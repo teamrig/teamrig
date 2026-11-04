@@ -49,7 +49,7 @@ export function bashNativeWord(word: ShellWord, home: string): ShellWord {
 }
 
 /** `dir` resolved and normalised, so a folder the line never leaves compares equal to one it returns to. */
-export function absoluteDir(dir: string, host: nodePath.PlatformPath): string {
+export function absoluteDir(dir: string, host: nodePath.PlatformPath = nodePath): string {
   return pathRules(host, dir).resolve(dir);
 }
 

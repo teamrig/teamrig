@@ -66,6 +66,7 @@ export function setMembersOf(deps: GuardSetDeps): ReadonlyMap<string, SetMember>
     ['secret-guard', guardMember(async (...call) => (await import('./hook-secret-guard.ts')).secretGuardReplyOf(...call))],
     ['db-write-guard', guardMember(async (...call) => (await import('./hook-db-write-guard.ts')).dbWriteGuardReplyOf(...call))],
     ['exec-guard', guardMember(async (...call) => (await import('./hook-exec-guard.ts')).execGuardReplyOf(...call))],
+    ['queue-guard', guardMember(async (...call) => (await import('./hook-queue-guard.ts')).queueGuardReplyOf(...call))],
     [
       'pass-record-guard',
       guardMember(async (runtime, guard, event) => (await import('./hook-pass-record-guard.ts')).passRecordGuardReplyOf(runtime, event, () => Promise.resolve(guard))),
