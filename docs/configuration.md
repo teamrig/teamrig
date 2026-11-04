@@ -468,6 +468,7 @@ The host lock and the limits of one queued step.
 | `maxHeavyParallel` | integer (1 to 64) | `2` | In pipeline admission, at most this many heavy queued steps share the host at once, each let in only while the memory gate has room for it beside the steps already sharing it; a merge and a deploy still take the whole host, waiting for every share to end. |
 | `maxSmallParallel` | integer (1 to 64) | `4` | In pipeline admission, small queued steps (teamrig queue --small) wait in a line of their own, never behind a heavy step, and at most this many share the host at once, each let in only while the memory gate has room for its need (smallReserveMb when none is learned or declared); a merge or a deploy holding the whole host still keeps them out. |
 | `heavyIdleCpuPct` | integer (0 to 100) | `25` | In pipeline admission, a heavy queued step joins another heavy one already sharing the host only while at least this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each other until their time limits fire; a heavy step alone on the host never waits on CPU; 0 reads no CPU. |
+| `unqueued` | one of `"allow"`, `"deny"` | `"allow"` | A Bash or PowerShell call that runs a test suite or a build (npm test, npm run build, tsc, node --test, npx vitest) outside teamrig queue and teamrig test, so outside the host lock: allow lets it run, deny refuses it and hands back the teamrig queue call that runs it. |
 
 ## `delivery.freezes`
 

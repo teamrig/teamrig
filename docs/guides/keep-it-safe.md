@@ -146,7 +146,8 @@ It is a guard against mistakes, not a sandbox; protect the branch on your git ho
 
 Many sessions merge their branches one at a time through teamrig's delivery commands: `teamrig merge` and
 `teamrig deploy` run under the host lock `teamrig queue` takes for builds and test runs
-([Ship from many sessions](ship-from-many-sessions.md)).
+([Ship from many sessions](ship-from-many-sessions.md)). With `delivery.queue.unqueued` at `deny`, a guard refuses a
+test or a build run outside that lock and hands back the `teamrig queue` call that runs it.
 
 ## Skipped hooks
 

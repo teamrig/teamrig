@@ -18,6 +18,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `PreToolUse` on `Bash` and `PowerShell` | `hook db-write-guard` | Refuses a line that writes to a database by hand (a built-in SQL client, a database program or Node client module the team names, a data script the team names run with its apply flag), naming the counts or preview to show the owner first, unless `dbWriteGuard.writes` is `allow` ([the db-write guard](#before-a-shell-command-the-db-write-guard)) |
 | `PostToolUse` on `Bash`, `PowerShell`, `Read`, `Grep` and every MCP tool (`mcp__.*`) | `hook secret-redact` | Replaces each secret a call's result holds before Claude and the transcript see it, and tells the session which kinds it held and the task it filed to rotate each ([the secret redactor](#after-a-tool-call-the-secret-redactor)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook exec-guard` | Refuses a privileged command's review run as another session or the owner, any `exec` call through a client that is no install of the plugin, or one changed after its build, every `owner note` or `owner next`, which act as the owner, a settings writer's `--yes` write, which changes a permission, every `hook` command, which takes its tab from its stdin, a bound tab's `start` or `inbox read` as another session, a line that changes `$CLAUDECODE`, a shell fed its commands from a pipe, a raw `gh` write on one of the team's repositories, a raw read on one of their owners, and a raw `git worktree remove`, and names `teamrig worktree add` beside a raw `git worktree add` ([the exec guard](#before-a-shell-command-the-exec-guard)) |
+| `PreToolUse` on `Bash` and `PowerShell` | `hook queue-guard` | With `delivery.queue.unqueued` at `deny`, refuses a test or a build outside the host lock and names the `teamrig queue` call that runs it ([the queue guard](#before-a-shell-command-the-queue-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook pass-record-guard` | Refuses a session's own write of a tree's pass record, the proof that lets a push or a merge skip the checks the tree passed ([the pass-record guard](#before-a-write-or-a-shell-command-the-pass-record-guard)), and a file tool's write of the delivery queue's own files ([the delivery guard](#before-a-file-write-the-delivery-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook install-guard` | Refuses a session's own write of teamrig's install in the kit home or a host's hook files, which every guard runs from ([the install guard](#before-a-write-or-a-shell-command-the-install-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook service-role-guard` | Refuses a session's `teamrig roles grant` or `revoke` (the owner runs it from their own terminal), and refuses a session's own write of `serviceRoles` in the team config or of a team's exec audit log ([the service-role guard](#before-a-write-or-a-shell-command-the-service-role-guard)) |
@@ -974,6 +975,30 @@ whatever `NODE_DISABLE_COMPILE_CACHE` says): node then loads the client from the
 The reason names each option and where it sits; take it off node's command line, or unset `NODE_OPTIONS` (or take the
 option out of it) or `NODE_COMPILE_CACHE`, and run the command again. Like the list, this stops a slip, not a preload
 written to hide itself, as that runs before the check.
+
+## Before a shell command: the queue guard
+
+Sessions that each run a test suite or a build at once starve the host, which is why
+[`teamrig queue`](commands.md#teamrig-queue) runs such steps one at a time under the host lock. With
+`delivery.queue.unqueued` at `deny` (the default is `allow`), `hook queue-guard` reads each Bash or PowerShell call (a
+shell line as the push guard does) and refuses one that runs a test or a build that neither `teamrig queue` nor
+`teamrig test` starts: `tsc`, `jest`, `vitest`, `node --test`, and a package script named `test`, `verify`, `check`,
+`coverage`, `build`, `typecheck` or `lint` (`npm test`, `pnpm build`, `npm run test:cli`), also when a package runner
+starts it (`npx vitest run`, `pnpm exec tsc`). The reason hands back the call that runs the same words, the runner and
+its options kept, in the background [delivery.queue.unqueued]:
+
+```sh
+teamrig queue --session alpha --what 'npm test' -- teamrig test --session alpha -- npm test
+```
+
+A pipe or a redirect such as `| tail` may stay outside that call, and a line of several commands can go as one quoted
+word after `--`. The call is written for a POSIX shell, so a PowerShell line is told to run it in the Bash tool, and a
+tab bound to no session of the team gets `<you>` to fill in.
+
+A tool that only prints its version or usage (`tsc --version`) passes, and so does a line that only quotes a step
+(`git commit -m "npm test"`). Under `deny` it always refuses and never asks. A missing or unreadable config gets
+`allow`: the guard protects the host's load, not a secret, so a broken config must not refuse the tests that would
+help repair it. It reads only the call, so a script that runs a suite itself goes unseen.
 
 ## Before a write or a shell command: the pass-record guard
 
@@ -2178,6 +2203,10 @@ outlives its timeout, so a guard that breaks would stop guarding with no sign. T
 `picker-guard`) therefore run through `dist/cli/guard-main.js`, a runner that loads the CLI itself on a worker
 thread and blocks the call (exit 2) when the guard:
 
+(`push-guard`, `package-guard`, `secret-guard`, `exec-guard`, `queue-guard`, `pass-record-guard`, `cold-send`,
+`helper-gate` and `picker-guard`) therefore run through `dist/cli/guard-main.js`, a runner that loads the CLI itself
+and blocks the call (exit 2) when the guard:
+
 - cannot load, from a missing or broken file of the install;
 - throws, leaves an error unhandled, or its thread ends;
 - gives no answer within 12 seconds, under the hooks' 15 second timeout, so the runner answers before Claude Code
@@ -2245,6 +2274,8 @@ allow lets a call skip the prompt, and only a shell line it proves only reads.
 - **The exec guard** refuses a privileged command's review run as another session or the owner, any
   `exec` call through a client that is no install of the plugin or was changed, every `owner` and `hook` command, a shell fed its commands from a pipe, and a raw `gh` write on the team's repositories or read on their owners, on its own, whatever the mode
   or allow rules.
+- **The queue guard** refuses a test or a build outside the host lock on its own, whatever the mode, when
+  `delivery.queue.unqueued` is `deny`.
 - **The read-only allow** (`readonlyShell.enabled`) lets a shell line that only reads run with no prompt in default
   mode too; it never asks or refuses, so in a mode that already allows the line it changes nothing.
 - **The picker guard** (`pickerGuard.enabled`, on by default) refuses the question picker to every session and helper,

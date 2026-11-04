@@ -56,6 +56,11 @@ above, gets both the lock and the short summary. The lock is `host.lock` in the 
 host, unless `delivery.queue.lockPath` names another; a lock past `lockTtlMinutes` (150), or whose process is
 gone, is taken over by the next step that takes the lock (a step that shares the host leaves it).
 
+The lock only helps the steps that take it. With `delivery.queue.unqueued` at `deny`,
+[the queue guard](../../plugins/teamrig/skills/teamrig-guide/hooks.md#before-a-shell-command-the-queue-guard) refuses
+a test or a build a session runs outside it and hands back the `teamrig queue` call that runs the same words. The
+default is `allow`, so a new team's first `npm test` just runs.
+
 A step runs at below-normal CPU priority (nice 10 on POSIX), and every process it starts inherits it, as do a merge's
 and a deploy's commands and checks: your terminal and apps win the CPU while it runs, and it takes what they leave,
 so a build on a busy host no longer freezes your screen.
