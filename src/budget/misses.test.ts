@@ -69,6 +69,8 @@ describe('toolMissesOf', () => {
       'npm install': '',
       'npm run dev': '',
       'node scripts/build-report.ts': '',
+      'tsc --version': '',
+      'npx vitest --help': '',
     });
   });
 
