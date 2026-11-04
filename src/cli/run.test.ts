@@ -873,6 +873,27 @@ describe('runCli: hook exec-guard', () => {
   });
 });
 
+describe('runCli: hook queue-guard', () => {
+  const guard = (kit: CliHarness, command: string, env: Record<string, string> = {}) => kit.run(['hook', 'queue-guard'], { stdin: bash(command), env });
+  const DENYING: JsonRecord = { ...TEAM, delivery: { queue: { unqueued: 'deny' } } };
+
+  it("lets a test outside the host lock through by default, so a fresh team's first npm test runs", async () => {
+    assert.deepEqual(await guard(new CliHarness(), 'npm test'), { code: EXIT.ok, stdout: [], stderr: [] });
+  });
+
+  it('refuses one under deny and names the bound tab in the call to run instead (T838)', async () => {
+    const result = await guard(new CliHarness(DENYING), 'npm test', { TEAMRIG_SESSION: 'alpha' });
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(reasonOf(result) ?? '', /`teamrig queue --session alpha --what 'npm test' -- teamrig test --session alpha -- npm test`/);
+  });
+
+  it('names the placeholder from a tab bound to no session, and lets a queued step through', async () => {
+    const kit = new CliHarness(DENYING);
+    assert.match(reasonOf(await guard(kit, 'npm run build')) ?? '', /teamrig queue --session <you> --what/);
+    assert.deepEqual((await guard(kit, "teamrig queue --session alpha --what 'build' -- npm run build")).stdout, []);
+  });
+});
+
 describe('runCli: hook secret-guard', () => {
   const read = (file_path: string): string => JSON.stringify({ tool_name: 'Read', tool_input: { file_path }, cwd: APP });
 

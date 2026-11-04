@@ -5,7 +5,7 @@ import type { ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { guardLoadOf, type GuardLoad } from './hook-guard-load.ts';
 import { membersNamed } from './hook-set-names.ts';
-import { dbWriteGuardReplyOf, execGuardReplyOf, installGuardReplyOf, packageGuardReplyOf, passRecordGuardReplyOf, pushGuardReplyOf, secretGuardReplyOf, serviceRoleGuardReplyOf } from './hook-guard-outputs.ts';
+import { dbWriteGuardReplyOf, execGuardReplyOf, installGuardReplyOf, packageGuardReplyOf, passRecordGuardReplyOf, pushGuardReplyOf, queueGuardReplyOf, secretGuardReplyOf, serviceRoleGuardReplyOf } from './hook-guard-outputs.ts';
 import { readHookInput } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
 import { pickerGuardReplyOf } from './hook-picker-guard.ts';
@@ -66,6 +66,7 @@ export function setMembersOf(deps: GuardSetDeps): ReadonlyMap<string, SetMember>
     ['secret-guard', guardMember(secretGuardReplyOf)],
     ['db-write-guard', guardMember(dbWriteGuardReplyOf)],
     ['exec-guard', guardMember(execGuardReplyOf)],
+    ['queue-guard', guardMember(queueGuardReplyOf)],
     ['pass-record-guard', guardMember((_runtime, guard, event) => passRecordGuardReplyOf(event, () => Promise.resolve(guard)))],
     ['install-guard', guardMember((runtime, _guard, event) => installGuardReplyOf(runtime, event))],
     ['service-role-guard', guardMember(serviceRoleGuardReplyOf)],

@@ -88,6 +88,7 @@ import {
   packageGuardReplyOf,
   passRecordGuardReplyOf,
   pushGuardReplyOf,
+  queueGuardReplyOf,
   secretGuardReplyOf,
   serviceRoleGuardReplyOf,
 } from './hook-guard-outputs.ts';
@@ -223,6 +224,21 @@ export async function execGuard(args: ParsedArgs, runtime: CliRuntime): Promise<
     return EXIT.ok;
   }
   writeReply(runtime, 'tool-start', await execGuardReplyOf(runtime, guard, event));
+  return EXIT.ok;
+}
+
+/**
+ * PreToolUse on Bash and PowerShell: under `delivery.queue.unqueued: deny`, refuses a test or a build outside the host
+ * lock and names the `teamrig queue` call that runs it.
+ */
+export async function queueGuard(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  noPositionals(args);
+  const { event } = await readHookInput(runtime);
+  const guard = await guardLoadOf(event?.cwd, runtime);
+  if (guard === undefined || event === undefined) {
+    return EXIT.ok;
+  }
+  writeReply(runtime, 'tool-start', await queueGuardReplyOf(runtime, guard, event));
   return EXIT.ok;
 }
 

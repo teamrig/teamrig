@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { queueGuardReply, type QueueGuardEnv } from '../../hooks/queue-guard.ts';
 import { queuedLineOf, refusalOf, unboundShellEventOf } from './queue-step-guards.ts';
 
 describe('queuedLineOf (T4265)', () => {
@@ -30,5 +31,21 @@ describe('unboundShellEventOf (T4265)', () => {
     assert.equal(event.cwd, '/repo');
     assert.equal(event.helper, undefined);
     assert.deepEqual(event.call?.kind === 'shell' ? [event.call.dialect, event.call.command, event.call.readings] : undefined, ['bash', 'teamrig queue -- git push', ['teamrig queue -- git push']]);
+  });
+});
+
+describe('a queued step under the queue guard (T838)', () => {
+  const guard: QueueGuardEnv = { cwd: '/repo', home: '/home/u', unqueued: 'deny', session: async () => undefined };
+
+  it('passes the re-check of a test or build step: the queue starts its words under the host lock', async () => {
+    for (const words of [['npm', 'test'], ['npm', 'run', 'build'], ['teamrig', 'test', '--', 'node', '--test', 'src/a.test.ts'], ['npm run lint && npm test']]) {
+      const reply = await queueGuardReply(unboundShellEventOf(queuedLineOf(words), '/repo'), guard);
+      assert.equal(refusalOf(reply), undefined, words.join(' '));
+    }
+  });
+
+  it('still refuses the same words typed outside the queue', async () => {
+    const reply = await queueGuardReply(unboundShellEventOf('npm test', '/repo'), guard);
+    assert.match(refusalOf(reply) ?? '', /^teamrig queue guard: /);
   });
 });

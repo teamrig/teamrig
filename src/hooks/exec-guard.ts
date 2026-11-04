@@ -81,6 +81,7 @@ export const HOOK_COMMANDS: ReadonlySet<string> = new Set([
   'pre-compact',
   'prompt-refuse',
   'push-guard',
+  'queue-guard',
   'readonly-allow',
   'refresh-mid',
   'refresh-wake',

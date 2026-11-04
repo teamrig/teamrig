@@ -3,7 +3,7 @@ import { NPM_VALUED } from './runners.ts';
 
 /**
  * The steps a command line runs that belong in `teamrig queue`: a test suite or a build, which starve the host when
- * parallel sessions run them at once. The budget's miss count reads them here.
+ * parallel sessions run them at once. The budget's miss count and the queue guard read them here.
  */
 
 export type QueuedStep = 'test' | 'build';

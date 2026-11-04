@@ -9950,6 +9950,24 @@ Output: nothing for a line that runs no `exec` command, a review as the tab's ow
 unchanged client, outside a team's projects, or for input that is not a hook payload; otherwise a JSON `deny` with
 each reason.
 
+### teamrig hook queue-guard
+
+Before a Bash or PowerShell call, refuses a test suite or a build that neither `teamrig queue` nor `teamrig test`
+starts, when `delivery.queue.unqueued` is `deny`, and names the `teamrig queue` call that runs the same words. See
+[Hooks and permissions](hooks.md#before-a-shell-command-the-queue-guard).
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig hook queue-guard < pre-tool-use.json
+```
+
+Output: nothing with `delivery.queue.unqueued` at its default `allow`, for a line that runs no test or build, for one
+`teamrig queue` or `teamrig test` starts, outside a team's projects, or for input that is not a hook payload; otherwise
+a JSON `deny` with the call to run.
+
 ### teamrig hook pass-record-guard
 
 Before a Write, Edit, MultiEdit, NotebookEdit, Bash or PowerShell call, refuses one that would write a tree's pass

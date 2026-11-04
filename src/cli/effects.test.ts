@@ -210,6 +210,7 @@ const EXPECTED = {
   'hook db-write-guard': 'internal',
   'hook secret-redact': 'internal',
   'hook exec-guard': 'internal',
+  'hook queue-guard': 'internal',
   'hook pass-record-guard': 'internal',
   'hook install-guard': 'internal',
   'hook service-role-guard': 'internal',

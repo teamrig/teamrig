@@ -7,7 +7,7 @@
       {
         "event": "PreToolUse",
         "index": 5,
-        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
+        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard queue-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
         "code": 0,
         "stdout": [
           {
@@ -30,7 +30,7 @@
       {
         "event": "PreToolUse",
         "index": 5,
-        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
+        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard queue-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
         "code": 0,
         "stdout": [
           {
@@ -76,7 +76,7 @@
       {
         "event": "PreToolUse",
         "index": 6,
-        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
+        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard queue-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
         "code": 0,
         "stdout": [
           {
@@ -99,7 +99,7 @@
       {
         "event": "PreToolUse",
         "index": 5,
-        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
+        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard queue-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
         "code": 0,
         "stdout": [
           {
@@ -168,7 +168,7 @@
       {
         "event": "PreToolUse",
         "index": 5,
-        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
+        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard queue-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
         "code": 0,
         "stdout": [
           {
@@ -191,7 +191,7 @@
       {
         "event": "PreToolUse",
         "index": 5,
-        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
+        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard queue-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
         "code": 0,
         "stdout": [
           {
@@ -199,6 +199,29 @@
               "hookEventName": "PreToolUse",
               "permissionDecision": "deny",
               "permissionDecisionReason": "teamrig picker guard: Claude Code asks a person before a `cd` compound that runs git or leaves the session's folder, and that prompt holds this session until someone answers. Do not retry this line; rerun it as: git -C sub status"
+            }
+          }
+        ],
+        "stderr": []
+      }
+    ]
+  },
+  {
+    "guard": "queue-guard",
+    "tool": "Bash",
+    "index": 5,
+    "runs": [
+      {
+        "event": "PreToolUse",
+        "index": 5,
+        "hook": "hook guards push-guard package-guard secret-guard db-write-guard exec-guard queue-guard pass-record-guard install-guard service-role-guard picker-guard readonly-allow route-allow sandbox-writer --host claude-code",
+        "code": 0,
+        "stdout": [
+          {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "deny",
+              "permissionDecisionReason": "teamrig queue guard: this line runs a test or a build outside the host lock, which keeps parallel sessions from starving the host. Run it as `teamrig queue --session alpha --what tsc -- tsc`, in the background. A pipe or a redirect such as `| tail` may stay outside the teamrig queue call; a line of several commands can also go as one quoted word after --, which runs as written. [delivery.queue.unqueued]"
             }
           }
         ],

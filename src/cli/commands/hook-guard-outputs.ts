@@ -16,6 +16,7 @@ import { installGuardReply, type GuardedPlace } from '../../hooks/install-guard.
 import { packageGuardOf, packageGuardReply } from '../../hooks/package-guard.ts';
 import { passRecordGuardReply } from '../../hooks/pass-record-guard.ts';
 import { commitsOf, protectedBranchesOf, pushGuardReply, pushToProtectedOf, skipHooksOf, type PushClearance } from '../../hooks/push-guard.ts';
+import { queueGuardReply, unqueuedOf } from '../../hooks/queue-guard.ts';
 import { secretGuardOf, secretGuardReply, secretPatternsOf } from '../../hooks/secret-guard.ts';
 import { serviceRoleGuardReply } from '../../hooks/service-role-guard.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
@@ -299,15 +300,34 @@ export async function installGuardReplyOf(runtime: CliRuntime, event: HookEvent)
 }
 
 /**
+ * The queue guard's reply (T838): under `delivery.queue.unqueued: deny` it refuses a test or a build outside the host
+ * lock and names the `teamrig queue` call that runs it, for the tab's own session when the tab is bound to one; none
+ * when it lets the call go.
+ */
+export function queueGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, event: HookEvent): Promise<HookReply | undefined> {
+  return queueGuardReply(event, {
+    cwd: runtime.cwd,
+    home: runtime.userHome,
+    unqueued: unqueuedOf(guard.load),
+    session: async () => {
+      const identity = await tabIdentityOf(runtime, guard.kit, event.session ?? null);
+      return identity.kind === 'bound' ? identity.session : undefined;
+    },
+  });
+}
+
+/**
  * Every Bash guard's answer for one call, as plugins/teamrig/hooks/hooks.json runs them on PreToolUse Bash: push,
- * package, exec, db-write, service-role, install, secret and pass-record. One list, so a check that must know they
- * all passed (the route allow, a queued step's re-check) never misses a guard its hook runs.
+ * package, exec, queue, db-write, service-role, install, secret and pass-record. One list, so a check that must know
+ * they all passed (the route allow, a queued step's re-check) never misses a guard its hook runs. The queue guard is
+ * safe in a queued step's re-check: that reads the step as `teamrig queue -- <words>`, whose words the queue starts.
  */
 export async function bashGuardAnswersOf(runtime: CliRuntime, guard: GuardLoad, event: HookEvent): Promise<readonly (HookReply | undefined)[]> {
   const answers = await Promise.all([
     pushGuardReplyOf(runtime, guard, event),
     packageGuardReplyOf(runtime, guard, event),
     execGuardReplyOf(runtime, guard, event),
+    queueGuardReplyOf(runtime, guard, event),
     dbWriteGuardReplyOf(runtime, guard, event),
     serviceRoleGuardReplyOf(runtime, guard, event),
     installGuardReplyOf(runtime, event),

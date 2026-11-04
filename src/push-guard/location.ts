@@ -84,7 +84,7 @@ function pathRules(host: nodePath.PlatformPath, ...paths: readonly (string | und
 }
 
 /** `dir` resolved and normalised, so a folder the line never leaves compares equal to one it returns to. */
-function absoluteDir(dir: string, host: nodePath.PlatformPath): string {
+export function absoluteDir(dir: string, host: nodePath.PlatformPath = nodePath): string {
   return pathRules(host, dir).resolve(dir);
 }
 
