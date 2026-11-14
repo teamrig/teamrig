@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { ok } from '../testing/hired-team.ts';
+import { EXIT } from './runtime.ts';
+
+const LOG = join(TEAM_HOME, 'state', 'delegations.jsonl');
+const DOC = join(APP, 'conditions.md');
+const DOC_TEXT = 'Rebuildable data only: scores and derived counts.\n';
+const DOC_SHA = createHash('sha256').update(DOC_TEXT).digest('hex');
+/** The owner typing at a terminal of their own: no CLAUDECODE, stdin and stdout a terminal. */
+const AT_TERMINAL: RunOptions = { env: {}, interactive: true };
+/** The harness clock reads 2030-01-08 10:00 UTC. */
+const GRANT = ['delegation', 'grant', 'rebuildable-data', '--gate', 'destructive data operations', '--conditions', 'conditions.md', '--until', '2030-03-31', '--evidence', 'archive,dry-run,parity'];
+
+async function team(config = TEAM): Promise<CliHarness> {
+  const kit = new CliHarness(config);
+  await kit.files.write(DOC, DOC_TEXT);
+  return kit;
+}
+
+function refused(result: CliResult, pattern: RegExp): void {
+  assert.equal(result.code, EXIT.refused, [...result.stdout, ...result.stderr].join('\n'));
+  assert.match(result.stdout.join('\n'), pattern);
+}
+
+describe('delegation grant', () => {
+  it('writes a grant to the lead, pinned to the conditions doc, that list shows active', async () => {
+    const kit = await team();
+    const granted = ok(await kit.run(GRANT, AT_TERMINAL));
+    assert.match(granted.stdout.join('\n'), /^GRANTED rebuildable-data: app-lead approves "destructive data operations" for this class in your place until 2030-03-31/);
+    const record: unknown = JSON.parse(kit.files.get(LOG) ?? '');
+    assert.deepEqual(record, {
+      v: 1,
+      kind: 'grant',
+      class: 'rebuildable-data',
+      gate: 'destructive data operations',
+      to: 'lead',
+      conditions: DOC,
+      sha256: DOC_SHA,
+      until: '2030-03-31',
+      evidence: ['archive', 'dry-run', 'parity'],
+      trialUses: 3,
+      vetoHours: 24,
+      by: 'owner',
+      at: '2030-01-08T10:00:00.000Z',
+    });
+    const listed = ok(await kit.run(['delegation', 'list'])).stdout;
+    assert.equal(listed.length, 1);
+    assert.match(listed[0] ?? '', /^ACTIVE rebuildable-data: app-lead approves "destructive data operations" until 2030-03-31/);
+  });
+
+  // Which variables mark an agent's run on each AI CLI is runBy's, held by src/cli/agent-run.test.ts; this harness
+  // ships one host, so its mark stands for all of them here.
+  it('is refused where an agent runs it, and off a terminal (security C1)', async () => {
+    const kit = await team();
+    refused(await kit.run(GRANT, { ...AT_TERMINAL, env: { CLAUDECODE: '1' } }), /refused where an agent runs it \(CLAUDECODE is set/);
+    refused(await kit.run(GRANT, { env: {}, interactive: false }), /runs only typed at a terminal/);
+    assert.equal(kit.files.get(LOG), undefined);
+  });
+
+  it('refuses permissions and budget, a gate not in ownerGates, a delegate who leads no one, and a far until', async () => {
+    const kit = await team();
+    const withFlag = (flag: string, value: string): string[] => {
+      const args = [...GRANT];
+      args[args.indexOf(flag) + 1] = value;
+      return args;
+    };
+    refused(await kit.run(withFlag('--gate', 'permissions'), AT_TERMINAL), /gate "permissions" is never delegated/);
+    refused(await kit.run(withFlag('--gate', 'budget'), AT_TERMINAL), /gate "budget" is never delegated/);
+    refused(await kit.run(withFlag('--gate', 'coffee'), AT_TERMINAL), /gate "coffee" is not one of ownerGates \(the owner gates: /);
+    refused(await kit.run([...GRANT, '--to', 'alpha'], AT_TERMINAL), /"alpha" leads no session of this team/);
+    refused(await kit.run(withFlag('--until', '2030-04-09'), AT_TERMINAL), /--until 2030-04-09 is not between today \(2030-01-08\) and 2030-04-08, 90 days off/);
+    refused(await kit.run(withFlag('--until', '2030-01-07'), AT_TERMINAL), /is not between today/);
+    refused(await kit.run(withFlag('--conditions', 'missing.md'), AT_TERMINAL), /no conditions doc at/);
+    assert.equal(kit.files.get(LOG), undefined);
+  });
+
+  it('grants to a sub-lead named by its session', async () => {
+    const kit = await team({ ...TEAM, leads: { alpha: ['bravo'] } });
+    ok(await kit.run([...GRANT, '--to', 'alpha', '--trial-uses', '0', '--veto-hours', '12'], AT_TERMINAL));
+    assert.match(ok(await kit.run(['delegation', 'list'])).stdout[0] ?? '', /^ACTIVE rebuildable-data: app-alpha approves .* the first 0 use\(s\) wait 12 h for a veto$/);
+  });
+
+  it('refuses to write onto a suspended log, naming the line', async () => {
+    const kit = await team();
+    await kit.files.write(LOG, '{"v":1,"kind":"grant","extra":true}\n');
+    refused(await kit.run(GRANT, AT_TERMINAL), /every delegation is suspended, line 1: unknown field "extra" of .*delegations\.jsonl: fix or move that file by hand/);
+  });
+});
+
+describe('delegation revoke', () => {
+  it('ends a grant at once, and is refused for a class never granted or revoked already', async () => {
+    const kit = await team();
+    refused(await kit.run(['delegation', 'revoke', 'rebuildable-data'], AT_TERMINAL), /no grant of rebuildable-data to revoke/);
+    ok(await kit.run(GRANT, AT_TERMINAL));
+    refused(await kit.run(['delegation', 'revoke', 'rebuildable-data'], { env: { CLAUDECODE: '1' }, interactive: true }), /CLAUDECODE is set/);
+    assert.deepEqual(ok(await kit.run(['delegation', 'revoke', 'rebuildable-data', '--note', 'pause'], AT_TERMINAL)).stdout, ['REVOKED rebuildable-data: from now only you approve it again']);
+    assert.match(ok(await kit.run(['delegation', 'list'])).stdout[0] ?? '', /^REVOKED rebuildable-data \(revoked 2030-01-08T10:00:00\.000Z: pause\)/);
+    refused(await kit.run(['delegation', 'revoke', 'rebuildable-data'], AT_TERMINAL), /rebuildable-data is revoked already/);
+  });
+});
+
+describe('delegation list', () => {
+  it('says the owner delegated nothing on an empty log', async () => {
+    const kit = await team();
+    assert.deepEqual(ok(await kit.run(['delegation', 'list'])).stdout, ['NONE the owner delegated nothing; the owner grants a class with teamrig delegation grant']);
+  });
+
+  it('shows a grant CHANGED once its conditions doc is edited', async () => {
+    const kit = await team();
+    ok(await kit.run(GRANT, AT_TERMINAL));
+    await kit.files.write(DOC, `${DOC_TEXT}And raw trades too.\n`);
+    assert.match(ok(await kit.run(['delegation', 'list'])).stdout[0] ?? '', /^CHANGED rebuildable-data \(the conditions doc changed since the grant\)/);
+  });
+
+  it('shows SUSPENDED for every class when a line was added by hand', async () => {
+    const kit = await team();
+    ok(await kit.run(GRANT, AT_TERMINAL));
+    await kit.files.write(LOG, `${kit.files.get(LOG) ?? ''}not json\n`);
+    const listed = ok(await kit.run(['delegation', 'list'])).stdout;
+    assert.match(listed[0] ?? '', /^SUSPENDED every delegation: line 2: not JSON of .*; the owner fixes or moves that file by hand$/);
+    assert.match(listed[1] ?? '', /^ACTIVE rebuildable-data/);
+  });
+});
