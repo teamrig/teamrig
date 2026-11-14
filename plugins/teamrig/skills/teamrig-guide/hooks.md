@@ -599,7 +599,9 @@ nested shells, `cd`, pipes and substitutions) and refuses a call that would prin
   names it at any depth below the searched folder, as ripgrep reads it, while a wildcard over a secret's spelled-out
   name, `*.json` for `settings.local.json`, is read beside the folder only, as a Grep with no glob is; a glob
   over 1,024 characters or with over 64
-  alternatives counts as naming one; a `!glob` skips files, so it names none).
+  alternatives counts as naming one; a `!glob` skips files, so it names none). A folder's `dir/**` names its secret
+  files: a glob overrides ripgrep's skips, so it reads a gitignored or hidden `.env` that a search of `dir` by path
+  skips; `dir/**/*.ts` names only the kinds searched.
   The defaults: `**/.env`, `**/.env.*`, `~/.npmrc`, `~/.ssh/**`,
   `~/.aws/credentials`, `**/.kube/config`, `~/.docker/config.json`, `**/.git-credentials`, `~/.config/gh/hosts.yml`,
   `~/AppData/Roaming/GitHub CLI/hosts.yml` (gh's hosts file on Windows),
