@@ -9,6 +9,7 @@ import { CORE_RULE_KEYS, type CoreRuleKey } from './keys.ts';
 import {
   CONTEXT_MAX_CHARS,
   CORE_PACK_MAX_CHARS,
+  DELEGATED_CLAUSES_MAX_CHARS,
   coreRuleTexts,
   KEPT_RULES_MAX_CHARS,
   LEAD_RULES_MAX_CHARS,
@@ -101,13 +102,15 @@ describe('renderCorePack', () => {
     for (const pushToProtected of PUSH_TO_PROTECTED) {
       for (const hookAsks of HOOK_ASKS) {
         for (const wakeEnabled of [true, false]) {
-          const config = worstCaseConfig({ pushToProtected, hookAsks, wakeEnabled });
-          const pack = renderCorePack(config, COMMAND, 'win32', RULES_CLOCK);
-          const kept = renderKeptRules(config.ruleConflicts, COMMAND);
-          assert.ok(pack.endsWith(kept));
-          const bound = pack.length - kept.length + KEPT_RULES_MAX_CHARS;
-          if (bound > CORE_PACK_MAX_CHARS) {
-            over.push(`pushToProtected ${pushToProtected}, hookAsks ${hookAsks}, wake ${wakeEnabled}: ${bound}`);
+          for (const delegated of [true, false]) {
+            const config = worstCaseConfig({ pushToProtected, hookAsks, wakeEnabled });
+            const pack = renderCorePack(config, COMMAND, 'win32', RULES_CLOCK, [], delegated);
+            const kept = renderKeptRules(config.ruleConflicts, COMMAND);
+            assert.ok(pack.endsWith(kept));
+            const bound = pack.length - kept.length + KEPT_RULES_MAX_CHARS;
+            if (bound > CORE_PACK_MAX_CHARS + (delegated ? DELEGATED_CLAUSES_MAX_CHARS : 0)) {
+              over.push(`pushToProtected ${pushToProtected}, hookAsks ${hookAsks}, wake ${wakeEnabled}, delegated ${delegated}: ${bound}`);
+            }
           }
         }
       }
@@ -118,6 +121,18 @@ describe('renderCorePack', () => {
   it('has rule 11 send a security hole only to private reporting, its fix naming the hardening (T3098)', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
     assert.match(pack, /^11\. .* Report security holes only privately \(SECURITY\.md\); fixes name the hardening, not the attack\.$/m);
+  });
+
+  it('names a delegate as the approver in rules 6 and 11 only while the owner holds a class delegated (T2743)', () => {
+    const config = testConfig();
+    const off = coreRuleTexts(config, COMMAND, 'win32', RULES_CLOCK);
+    const on = coreRuleTexts(config, COMMAND, 'win32', RULES_CLOCK, true);
+    assert.equal(on['owner-gates'], `${off['owner-gates']} A class the owner delegated (\`${COMMAND} delegation list\`) is its delegate's to approve, under its conditions doc.`);
+    assert.match(on.data, /^Hand-run changes or deletes of stored data need the owner's OK, or a delegate's for a class the owner delegated, after counts or a preview;/);
+    assert.doesNotMatch(off.data, /delegate/);
+    const changed = CORE_RULE_KEYS.filter((key) => on[key] !== off[key]);
+    assert.deepEqual(changed, ['owner-gates', 'data']);
+    assert.equal(renderCorePack(config, COMMAND, 'win32', RULES_CLOCK, [], true).includes(on['owner-gates']), true);
   });
 
   it('has breaking a named caller wait for its answer, silence being no consent, and the proof load that caller', () => {

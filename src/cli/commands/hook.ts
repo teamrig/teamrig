@@ -96,6 +96,7 @@ import { dueFactsAt, inMeetingNow } from './hook-refresh-mod.ts';
 import { recordSessionStart } from './hook-session-record.ts';
 import { envSession, hookScopeOf, readHookInput, sessionScopeOf, sessionTeam, startSessionOf, teamScopeOf, teamSessionOf, turnLeadPathsOf, type SessionScope, type TeamScope } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
+import { ownerDelegatesNow } from './delegation.ts';
 import { recordTabNeed } from './hook-tab-need.ts';
 import { tabStatusOn, tabTitleOf } from './hook-tab-status.ts';
 import { logPrompt, logReply, logStart, noteLastTyped, promptOriginOf, sentPromptOf } from './hook-turn-log.ts';
@@ -523,7 +524,7 @@ const UNKNOWN_START: StartEvent = { session: undefined, cwd: undefined, transcri
 
 type TeamParts = Pick<
   SessionStartInput,
-  'teamRules' | 'keptRulesAbove' | 'renames' | 'titleNote' | 'refreshNote' | 'liveTasksNote' | 'modelNote' | 'verifyNote' | 'duplicateNote' | 'worktreeNote' | 'treeNote' | 'session' | 'sessionInEnv' | 'tree'
+  'teamRules' | 'keptRulesAbove' | 'delegated' | 'renames' | 'titleNote' | 'refreshNote' | 'liveTasksNote' | 'modelNote' | 'verifyNote' | 'duplicateNote' | 'worktreeNote' | 'treeNote' | 'session' | 'sessionInEnv' | 'tree'
 > & {
   /** Why the start's Claude Code process could not be recorded; undefined when it was, or there was nothing to record. */
   readonly recordNote: string | undefined;
@@ -575,6 +576,7 @@ async function teamPartsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, sta
     // A project's rules file the session's host cannot read comes after the teams' own, which keep the room first (T6158).
     teamRules: [...(await readTeamRules(runtime, kit, kitTree)), ...(await projectRulesOf(runtime, config.hosts, start.cwd))],
     keptRulesAbove: keptRulesAboveOf(kit, kitTree),
+    delegated: await ownerDelegatesNow(runtime, kit.paths, config, roster),
     renames,
     titleNote,
     refreshNote: refresh.note,
@@ -1085,6 +1087,7 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
           envBindNote: undefined,
           teamRules: [],
           keptRulesAbove: [],
+          delegated: false,
           renames: [],
           titleNote: undefined,
           refreshNote: undefined,

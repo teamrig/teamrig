@@ -103,6 +103,26 @@ describe('delegation revoke', () => {
   });
 });
 
+describe('the rules a session starts with', () => {
+  const CLAUSE = /A class the owner delegated \(`teamrig delegation list`\) is its delegate's to approve/;
+
+  it('name a delegate in rule 6 only while a grant is active, not once its doc changed or the log was edited by hand', async () => {
+    const kit = await team();
+    assert.doesNotMatch(ok(await kit.run(['rules'])).stdout.join('\n'), CLAUSE);
+    ok(await kit.run(GRANT, AT_TERMINAL));
+    assert.match(ok(await kit.run(['rules'])).stdout.join('\n'), CLAUSE);
+    await kit.files.write(LOG, `${kit.files.get(LOG) ?? ''}not json\n`);
+    assert.doesNotMatch(ok(await kit.run(['rules'])).stdout.join('\n'), CLAUSE);
+  });
+
+  it('drop the clause once the conditions doc is edited', async () => {
+    const kit = await team();
+    ok(await kit.run(GRANT, AT_TERMINAL));
+    await kit.files.write(DOC, `${DOC_TEXT}And raw trades too.\n`);
+    assert.doesNotMatch(ok(await kit.run(['rules'])).stdout.join('\n'), CLAUSE);
+  });
+});
+
 describe('delegation list', () => {
   it('says the owner delegated nothing on an empty log', async () => {
     const kit = await team();

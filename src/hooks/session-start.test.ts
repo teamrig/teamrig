@@ -22,6 +22,7 @@ function context(overrides: Partial<SessionStartInput> = {}): string {
     load: loaded(),
     teamRules: [],
     keptRulesAbove: [],
+    delegated: false,
     renames: [],
     titleNote: undefined,
     refreshNote: undefined,
@@ -69,6 +70,11 @@ describe('sessionStartContext', () => {
     const text = context();
     assert.ok(text.startsWith(renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK)));
     assert.ok(text.endsWith(`\n\nYou are the \`alpha\` session of team \`app\` (name \`app-alpha\`). Message the lead as \`captain\`.\n${NAMES}`));
+  });
+
+  it('gives the delegate clauses of rules 6 and 11 while the owner holds a class delegated (T2743)', () => {
+    assert.ok(context({ delegated: true }).startsWith(renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK, [], true)));
+    assert.doesNotMatch(context(), /delegat/);
   });
 
   it('renders the rules for the platform the hook runs on', () => {
