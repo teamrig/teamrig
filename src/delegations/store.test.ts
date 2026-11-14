@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { describe, it } from 'node:test';
+import { TimeZone } from '../core/zone.ts';
+import { InlineMutex } from '../testing/inline-mutex.ts';
+import { MemoryFiles } from '../testing/memory-files.ts';
+import { textFileBytes } from '../testing/text-file-bytes.ts';
+import type { DelegationRules, Grant } from './log.ts';
+import { DelegationLog, sha256Of } from './store.ts';
+
+const LOG = '/team/state/delegations.jsonl';
+const DOC = '/team/conditions.md';
+const RULES: DelegationRules = { ownerGates: ['destructive data operations'], ownerSource: 'owner', delegateOf: (to) => (to === 'lead' ? 'captain' : undefined), zone: TimeZone.UTC };
+const NOW = new Date('2026-11-15T10:00:00Z');
+
+function setup(): { files: MemoryFiles; log: DelegationLog } {
+  const files = new MemoryFiles();
+  return { files, log: new DelegationLog({ files, fileBytes: textFileBytes(files), mutex: new InlineMutex() }, LOG) };
+}
+
+function grant(sha256: string): Grant {
+  return { kind: 'grant', class: 'rebuildable-data', gate: 'destructive data operations', to: 'lead', conditions: DOC, sha256, until: '2026-12-31', evidence: ['parity'], trialUses: 3, vetoHours: 24, by: 'owner', at: '2026-11-15T09:00:00.000Z' };
+}
+
+describe('DelegationLog', () => {
+  it('appends a whole versioned line, after a newline a hand edit left out', async () => {
+    const { files, log } = setup();
+    await files.write(LOG, '{"hand":1}');
+    await log.append(grant('a'.repeat(64)), () => undefined);
+    assert.equal(await files.read(LOG), `{"hand":1}\n${JSON.stringify({ v: 1, ...grant('a'.repeat(64)) })}\n`);
+  });
+
+  it('writes nothing when the check on the current log throws', async () => {
+    const { files, log } = setup();
+    await assert.rejects(
+      log.append(grant('a'.repeat(64)), () => {
+        throw new Error('no');
+      }),
+      /no/,
+    );
+    assert.equal(await files.read(LOG), undefined);
+  });
+
+  it('reads a grant active while its doc is unchanged, and changed once the doc is edited', async () => {
+    const { files, log } = setup();
+    await files.write(DOC, 'rebuildable data only\n');
+    const pinned = await sha256Of(textFileBytes(files), DOC);
+    assert.equal(pinned, createHash('sha256').update('rebuildable data only\n').digest('hex'));
+    await log.append(grant(pinned ?? ''), () => undefined);
+    assert.equal((await log.read(RULES, NOW)).classes[0]?.status, 'active');
+    await files.write(DOC, 'rebuildable data and more\n');
+    assert.equal((await log.read(RULES, NOW)).classes[0]?.status, 'changed');
+  });
+});
