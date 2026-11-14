@@ -36,6 +36,8 @@ export interface HelperStartInput {
   readonly teamRules: readonly TeamRules[];
   /** The kept local rules [ruleConflicts] of each team above the session's, root first; its own team's are in `load`. */
   readonly keptRulesAbove: readonly KeptRule[];
+  /** Whether the owner holds a class of an owner gate delegated now, which rules 6 and 11 then name (`renderCorePack`). */
+  readonly delegated: boolean;
   /** The team's rename log, so the helper learns its session's current name. */
   readonly renames: readonly Rename[];
   /** The helper's agent type, printed when Claude Code gave a plain name. */
@@ -83,6 +85,6 @@ export function helperStartContext(input: HelperStartInput): string {
     return unloadedContext(input.team, load, command);
   }
   const roster = new Roster(load.config, input.team, input.renames);
-  const core = renderCorePack(load.config, command, input.platform, input.clock, input.keptRulesAbove);
+  const core = renderCorePack(load.config, command, input.platform, input.clock, input.keptRulesAbove, input.delegated);
   return renderSessionContext(`${core}\n\n${helperLine(roster, input)}`, input.teamRules, command);
 }
