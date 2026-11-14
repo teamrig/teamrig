@@ -88,7 +88,7 @@ function searchFindings(call: SearchCall, dir: string, rules: SecretRules): Secr
   }
   return grepIncludes(call.glob ?? '')
     .filter((glob) => mayPick(rules, target, glob))
-    .map((glob): SecretFinding => ({ kind: 'file', path: glob }));
+    .map((glob): SecretFinding => ({ kind: 'glob', glob }));
 }
 
 /**
