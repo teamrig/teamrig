@@ -38,6 +38,8 @@ function findings(payload: JsonRecord, rules = RULES): string[] {
     switch (finding.kind) {
       case 'file':
         return finding.path;
+      case 'glob':
+        return finding.glob;
       case 'literal':
       case 'written':
         return finding.id;
@@ -169,6 +171,20 @@ describe('secretFindingsOf', () => {
     }
     assert.deepEqual(grep('b[!.]pem'), []);
     assert.deepEqual(grep('*.ts'), [], '*.ts meets .env.* only as .env.ts, each wildcard over the other’s text');
+  });
+
+  it("reads a folder's ** glob as picking its secret files, which ripgrep then reads though hidden or gitignored, and says so (T2799)", () => {
+    assert.deepEqual(grep('{modules/fit/**,scripts/fit*}'), ['{modules/fit/**,scripts/fit*}']);
+    assert.deepEqual(grep('modules/fit/**'), ['modules/fit/**']);
+    for (const narrow of ['scripts/fit*', 'modules/fit/**/*.ts', '{modules/fit/**/*.ts,scripts/fit*.ts}']) {
+      assert.deepEqual(grep(narrow), [], narrow);
+    }
+    assert.deepEqual(findings(call('Grep', { pattern: 'x', path: 'C:/w/t/modules/fit', output_mode: 'content' })), []);
+    const verdict = verdictOf(secretGuardOutput(call('Grep', { pattern: 'x', path: 'C:/w/t', glob: 'modules/fit/**', output_mode: 'content' }), env()));
+    assert.match(
+      verdict?.reason ?? '',
+      /would print the content of any secret file the Grep glob modules\/fit\/\*\* picks \(a glob overrides ripgrep's skips, so it reads gitignored and hidden files such as \.env too; name only the kinds searched, such as dir\/\*\*\/\*\.ts\) into the conversation/,
+    );
   });
 
   it('counts a Grep glob too long to read in time as naming a secret, one at the bound still read', () => {
