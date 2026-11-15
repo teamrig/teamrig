@@ -46,8 +46,8 @@ export interface PanelRegister {
 }
 
 export interface PanelInput {
-  /** The daily meeting, or a booked one's start (T2808): cards decided since then are checked off. */
-  readonly meeting: Pick<Meeting, 'startedAt'>;
+  /** The daily meeting, or a booked one's start (T2808): cards decided since then are checked off, those moved to the next meeting set apart. */
+  readonly meeting: Pick<Meeting, 'startedAt' | 'moved'>;
   readonly registers: readonly PanelRegister[];
   /** The cards the agenda asks now, in its order (askedDecisions). */
   readonly asked: { readonly daily: readonly Decision[]; readonly batch: readonly Decision[] };

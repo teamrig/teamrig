@@ -18,6 +18,8 @@ const STARTED = '2030-01-08T10:00:00.000Z';
 const AS_WEB = { env: { TEAMRIG_TEAM: 'web' } };
 /** `meeting start M<n>` opens the met session's tab when none runs, in the project folder, which must exist. */
 const OPENS = { probe: new FakePathProbe({ folders: [APP] }) };
+/** The Later today slots at 10:00 UTC, the team clock UTC with no quiet hours: the whole hours past 11:00. */
+const SLOTS = ['12:00', '13:00', '14:00', '15:00'].map((label) => ({ label, at: `2030-01-08T${label}:00.000Z` }));
 
 function ok(result: CliResult): void {
   assert.equal(result.code, EXIT.ok, `${result.stdout.join('\n')}\n${result.stderr.join('\n')}`);
@@ -70,6 +72,7 @@ describe('runCli: hook meeting-panel', () => {
       items: [T1, T2],
       current: 'T1',
       left: 2,
+      presses: { slots: SLOTS },
       watch: [MEETING_PATH, MEETINGS_PATH, EVENTS_PATH],
     });
   });
@@ -85,6 +88,7 @@ describe('runCli: hook meeting-panel', () => {
       items: [{ ...T1, settled: true, decision: 'the middle tier' }, T2],
       current: 'T2',
       left: 1,
+      presses: { slots: SLOTS },
       watch: [MEETING_PATH, MEETINGS_PATH, EVENTS_PATH],
     });
   });
@@ -123,11 +127,11 @@ describe('runCli: hook meeting-panel', () => {
     ok(await kit.run(['meeting', 'start', '--session', 'lead']));
     const watch = [MEETING_PATH, MEETINGS_PATH, EVENTS_PATH, teamEventsOf('ops'), teamEventsOf('web'), teamEventsOf('ui')];
     const card = { id: 'web/T1', title: 'Pick the login provider', summary: SUMMARY, settled: false, decision: null, moved: false };
-    assert.deepEqual(answerOf(await panel(kit)), { kind: 'open', startedAt: STARTED, items: [card], current: 'web/T1', left: 1, watch });
+    assert.deepEqual(answerOf(await panel(kit)), { kind: 'open', startedAt: STARTED, items: [card], current: 'web/T1', left: 1, presses: { slots: SLOTS }, watch });
     kit.clock.advance(60_000);
     ok(await kit.run(['update', 'web/T1', '--decided', '--note', 'owner decided: the first one', '--session', 'lead']));
     const settled = { ...card, settled: true, decision: 'the first one' };
-    assert.deepEqual(answerOf(await panel(kit)), { kind: 'open', startedAt: STARTED, items: [settled], current: null, left: 0, watch });
+    assert.deepEqual(answerOf(await panel(kit)), { kind: 'open', startedAt: STARTED, items: [settled], current: null, left: 0, presses: { slots: SLOTS }, watch });
   });
 
   it("shows a sub-team's lead the panel of its own meeting with the owner, over its subtree's cards (T2985)", async () => {
@@ -138,9 +142,9 @@ describe('runCli: hook meeting-panel', () => {
     assert.deepEqual(answerOf(await webLeadPanel(kit)), { kind: 'off', why: 'no meeting is open', watch: [WEB_MEETING_PATH, WEB_MEETINGS_PATH] });
 
     ok(await kit.run(['meeting', 'start', '--session', 'lead'], AS_WEB));
-    const card = { id: 'ui/T1', title: 'Pick the icon set', summary: SUMMARY, settled: false, decision: null };
+    const card = { id: 'ui/T1', title: 'Pick the icon set', summary: SUMMARY, settled: false, decision: null, moved: false };
     const watch = [WEB_MEETING_PATH, WEB_MEETINGS_PATH, teamEventsOf('web'), teamEventsOf('ui')];
-    assert.deepEqual(answerOf(await webLeadPanel(kit)), { kind: 'open', startedAt: STARTED, items: [card], current: 'ui/T1', left: 1, watch });
+    assert.deepEqual(answerOf(await webLeadPanel(kit)), { kind: 'open', startedAt: STARTED, items: [card], current: 'ui/T1', left: 1, presses: { slots: SLOTS }, watch });
   });
 });
 
@@ -164,7 +168,7 @@ async function webBooked(): Promise<CliHarness> {
 }
 
 describe('runCli: hook meeting-panel, booked meetings (T2808)', () => {
-  const card = { id: 'T1', title: 'Pick the login provider', summary: SUMMARY, settled: false, decision: null };
+  const card = { id: 'T1', title: 'Pick the login provider', summary: SUMMARY, settled: false, decision: null, moved: false };
   const watch = [WEB_MEETINGS_PATH, teamEventsOf('web')];
 
   it("shows nothing in the session's tab while its booked meeting is only scheduled", async () => {
@@ -176,7 +180,7 @@ describe('runCli: hook meeting-panel, booked meetings (T2808)', () => {
   it("opens in a sub-team lead's tab once its booked meeting starts: the owner's cards of the meeting's tasks and those they need", async () => {
     const kit = await webBooked();
     ok(await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], { ...AS_WEB, ...OPENS }));
-    assert.deepEqual(answerOf(await webLeadPanel(kit)), { kind: 'open', startedAt: STARTED, items: [card], current: 'T1', left: 1, watch });
+    assert.deepEqual(answerOf(await webLeadPanel(kit)), { kind: 'open', startedAt: STARTED, items: [card], current: 'T1', left: 1, presses: null, watch });
   });
 
   it('checks a card off once the session met records the decision, and shows nothing once the meeting ends', async () => {
@@ -185,7 +189,7 @@ describe('runCli: hook meeting-panel, booked meetings (T2808)', () => {
     kit.clock.advance(60_000);
     ok(await kit.run(['update', 'T1', '--decided', '--note', 'owner decided: the first one', '--session', 'lead'], AS_WEB));
     const settled = { ...card, settled: true, decision: 'the first one' };
-    assert.deepEqual(answerOf(await webLeadPanel(kit)), { kind: 'open', startedAt: STARTED, items: [settled], current: null, left: 0, watch });
+    assert.deepEqual(answerOf(await webLeadPanel(kit)), { kind: 'open', startedAt: STARTED, items: [settled], current: null, left: 0, presses: null, watch });
     ok(await kit.run(['meeting', 'end', 'M1', '--session', 'lead'], AS_WEB));
     const why = 'no meeting is open';
     assert.deepEqual(answerOf(await webLeadPanel(kit)), { kind: 'off', why, watch: [WEB_MEETING_PATH, WEB_MEETINGS_PATH] });
@@ -195,7 +199,7 @@ describe('runCli: hook meeting-panel, booked meetings (T2808)', () => {
     const kit = await twoCards();
     ok(await kit.run(['meeting', 'schedule', '--meets', 'alpha', '--at', '2030-01-08 14:00', '--about', 'pricing', '--tasks', 'T1', '--session', 'lead']));
     ok(await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], OPENS));
-    assert.deepEqual(answerOf(await panel(kit, ALPHA_TAB)), { kind: 'open', startedAt: STARTED, items: [T1], current: 'T1', left: 1, watch: [MEETINGS_PATH, EVENTS_PATH] });
+    assert.deepEqual(answerOf(await panel(kit, ALPHA_TAB)), { kind: 'open', startedAt: STARTED, items: [T1], current: 'T1', left: 1, presses: null, watch: [MEETINGS_PATH, EVENTS_PATH] });
     assert.deepEqual(answerOf(await panel(kit)), { kind: 'off', why: 'no meeting is open', watch: [MEETING_PATH, MEETINGS_PATH] });
   });
 });
