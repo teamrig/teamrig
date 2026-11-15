@@ -60,9 +60,12 @@ export type TeamrigNeedsYou = {
 
 /**
  * The meeting's agenda panel in the root team lead's tab (src/mod/meeting-panel-hand.ts MeetingPanelView): when the
- * meeting started, its cards in order (each one's id, title, whether it is decided and the decision, and a short
- * summary of what it asks), the card on the table and how many are left. The meeting panel hand writes it each time
- * it asks the CLI, null once no meeting is open, and the pane's drawing reads it.
+ * meeting started, its cards in order (each one's id, title, whether it is decided and the decision, a short summary
+ * of what it asks, and whether a press moved it to the next meeting), the card on the table, how many are left, and
+ * what it may press: the Later today slots its Postpone offers, or null for a booked meeting's panel, which takes no
+ * presses. The meeting panel hand writes it each time it asks the CLI, null once no meeting is open, and the pane's
+ * drawing reads it. T2776 added `moved` and `presses` under a new key, `meetingAgenda`, so a module reloaded over a
+ * value of the old `meetingPanel` never reads one without them.
  */
 export type TeamrigMeetingPanel = {
   readonly startedAt: string
@@ -72,10 +75,26 @@ export type TeamrigMeetingPanel = {
     readonly settled: boolean
     readonly decision: string | null
     readonly summary: string | null
+    readonly moved: boolean
   }[]
   readonly current: string | null
   readonly left: number
+  readonly presses: { readonly slots: readonly { readonly label: string; readonly at: string }[] } | null
 }
+
+/**
+ * Where the agenda pane's header stands (T2776): its End and Postpone buttons at rest, the End confirm, the Postpone
+ * choices, the Later today slots, a press running, what an End or Postpone did (shown until the pane closes), or why a
+ * press did nothing.
+ */
+export type TeamrigMeetingPress =
+  | { readonly mode: 'idle' }
+  | { readonly mode: 'confirm-end' }
+  | { readonly mode: 'postpone' }
+  | { readonly mode: 'later' }
+  | { readonly mode: 'busy' }
+  | { readonly mode: 'ended'; readonly text: string }
+  | { readonly mode: 'failed'; readonly why: string }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -85,7 +104,8 @@ declare module 'claude-code' {
       band: TeamrigBand | null
       updateView: TeamrigUpdate | null
       needsYou: TeamrigNeedsYou | null
-      meetingPanel: TeamrigMeetingPanel | null
+      meetingAgenda: TeamrigMeetingPanel | null
+      meetingPress: TeamrigMeetingPress
     }
   }
 }

@@ -18,9 +18,15 @@ export const MEETING_PANEL_RECHECK_MS = 10 * 60_000;
 /** How long one CLI run may take before it is stopped. */
 export const MEETING_PANEL_TIMEOUT_MS = 30_000;
 
-/** The command line that runs the plugin's CLI as `hook meeting-panel`, given the plugin's folder. */
-export function meetingPanelCliArgv(pluginRoot: string): readonly string[] {
-  return ['node', `${pluginRoot}/dist/cli/main.js`, 'hook', 'meeting-panel'];
+/** How long the pane stays up after an End or Postpone press, showing what the press did, before it closes. */
+export const MEETING_PANEL_ENDED_HOLD_MS = 60_000;
+
+/** The hooks the hand runs: the panel it draws, and a press in the pane (T2776). */
+export type MeetingPanelCommand = 'meeting-panel' | 'meeting-press';
+
+/** The command line that runs the plugin's CLI as `hook <command>`, given the plugin's folder. */
+export function meetingPanelCliArgv(pluginRoot: string, command: MeetingPanelCommand): readonly string[] {
+  return ['node', `${pluginRoot}/dist/cli/main.js`, 'hook', command];
 }
 
 /** One card on the panel (src/meeting/panel.ts PanelItem). */
@@ -31,15 +37,42 @@ export interface MeetingPanelItem {
   readonly decision: string | null;
   /** What the card asks, in one short line, so a vague title still says what is to decide; null, nothing to add. */
   readonly summary: string | null;
+  /** Moved to the next meeting by a press (T2776): off the table, asked there again. */
+  readonly moved: boolean;
 }
 
-/** The panel the mod draws (src/meeting/panel.ts MeetingPanel). */
+/** A Later today time a Postpone offers (src/meeting/later-slots.ts LaterSlot). */
+export interface MeetingPanelSlot {
+  readonly label: string;
+  /** The ISO instant the press books. */
+  readonly at: string;
+}
+
+/** What the pane may press (src/cli/commands/hook-meeting-panel.ts MeetingPresses): the Later today slots a Postpone offers. */
+export interface MeetingPanelPresses {
+  readonly slots: readonly MeetingPanelSlot[];
+}
+
+/** The panel the mod draws (src/meeting/panel.ts MeetingPanel), with what it may press: null for a booked meeting's, which takes none. */
 export interface MeetingPanelView {
   readonly startedAt: string;
   readonly items: readonly MeetingPanelItem[];
   readonly current: string | null;
   readonly left: number;
+  readonly presses: MeetingPanelPresses | null;
 }
+
+/** A press in the pane (src/cli/commands/hook-meeting-press.ts MeetingPress). */
+export type MeetingPanelPress =
+  | { readonly kind: 'end' }
+  | { readonly kind: 'postpone'; readonly to: { readonly kind: 'in-hour' } | { readonly kind: 'at'; readonly at: string } | { readonly kind: 'tomorrow' } }
+  | { readonly kind: 'next-meeting'; readonly card: string };
+
+/** What a press did: the CLI's answer (MeetingPressAnswer), or why it could not run. */
+export type MeetingPanelPressResult =
+  | { readonly kind: 'done'; readonly summary: string; readonly lines: readonly string[] }
+  | { readonly kind: 'refused'; readonly why: string }
+  | { readonly kind: 'failed'; readonly error: string };
 
 /** What `hook meeting-panel` answers (src/cli/commands/hook-meeting-panel.ts). */
 export type MeetingPanelAnswer =
@@ -60,8 +93,8 @@ export interface MeetingPanelHost {
   cwd(): Promise<string>;
   /** The project root the tab started in. */
   root(): Promise<string>;
-  /** Runs `hook meeting-panel` in `cwd`, `env` set over Claude Code's own; rejects when it cannot start. */
-  cli(stdin: string, env: Readonly<Record<string, string>>, cwd: string): Promise<MeetingPanelRun>;
+  /** Runs `hook <command>` in `cwd`, `env` set over Claude Code's own; rejects when it cannot start. */
+  cli(command: MeetingPanelCommand, stdin: string, env: Readonly<Record<string, string>>, cwd: string): Promise<MeetingPanelRun>;
   /** When the file last changed, epoch ms; undefined when it is missing. */
   changedAt(path: string): Promise<number | undefined>;
   /** Opens the agenda pane; opening it while it is open leaves it as it is. */
@@ -85,11 +118,13 @@ export type MeetingPanelTick =
   | { readonly kind: 'dismissed' }
   /** No panel in this tab now; `closed` when the hand closed a pane for it. */
   | { readonly kind: 'off'; readonly why: string; readonly closed: boolean }
+  /** The meeting ended by a press: the pane stays up, showing what the press did, until `until` (epoch ms). */
+  | { readonly kind: 'held'; readonly until: number }
   | { readonly kind: 'failed'; readonly error: string };
 
 /** One card as the pane draws it: its mark, title and id apart, so the drawing gives each its own line and look. */
 export interface MeetingPanelCard {
-  readonly mark: 'current' | 'next' | 'done';
+  readonly mark: 'current' | 'next' | 'moved' | 'done';
   readonly id: string;
   readonly title: string;
   readonly summary: string | null;
@@ -120,14 +155,55 @@ function itemOf(value: unknown): MeetingPanelItem | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const { id, title, settled, decision, summary } = value;
-  if (typeof id !== 'string' || typeof title !== 'string' || typeof settled !== 'boolean') {
+  const { id, title, settled, decision, summary, moved } = value;
+  if (typeof id !== 'string' || typeof title !== 'string' || typeof settled !== 'boolean' || typeof moved !== 'boolean') {
     return undefined;
   }
   if (!isTextOrNull(decision) || !isTextOrNull(summary)) {
     return undefined;
   }
-  return { id, title, settled, decision, summary };
+  return { id, title, settled, decision, summary, moved };
+}
+
+function slotsOf(value: unknown): readonly MeetingPanelSlot[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const slots = value.flatMap((entry): MeetingPanelSlot[] => {
+    if (!isRecord(entry)) {
+      return [];
+    }
+    const { label, at } = entry;
+    return typeof label === 'string' && typeof at === 'string' ? [{ label, at }] : [];
+  });
+  return slots.length === value.length ? slots : undefined;
+}
+
+/** What a panel may press: null for none (a booked meeting's), undefined for anything that is neither. */
+function pressesOf(value: unknown): MeetingPanelPresses | null | undefined {
+  if (value === null) {
+    return null;
+  }
+  const slots = isRecord(value) ? slotsOf(value['slots']) : undefined;
+  return slots === undefined ? undefined : { slots };
+}
+
+/** A hook meeting-press answer; undefined for anything else. */
+export function parseMeetingPressAnswer(stdout: string): MeetingPanelPressResult | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(stdout.trim());
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const { kind, summary, lines, why } = value;
+  if (kind === 'done' && typeof summary === 'string' && isTextList(lines)) {
+    return { kind, summary, lines };
+  }
+  return kind === 'refused' && typeof why === 'string' ? { kind, why } : undefined;
 }
 
 function isTextOrNull(value: unknown): value is string | null {
@@ -164,31 +240,37 @@ export function parseMeetingPanelAnswer(stdout: string): MeetingPanelAnswer | un
     return { kind, why, watch };
   }
   const items = itemsOf(value['items']);
+  const presses = pressesOf(value['presses']);
   const leftOk = typeof left === 'number' && Number.isInteger(left) && left >= 0;
-  if (kind === 'open' && typeof startedAt === 'string' && items !== undefined && (current === null || typeof current === 'string') && leftOk) {
-    return { kind, watch, startedAt, items, current, left };
+  const currentOk = current === null || typeof current === 'string';
+  if (kind === 'open' && typeof startedAt === 'string' && items !== undefined && presses !== undefined && currentOk && leftOk) {
+    return { kind, watch, startedAt, items, current, left, presses };
   }
   return undefined;
 }
 
 /**
  * The pane's layout (T2519): a header with how many cards are left and decided, then the card on the table, the ones
- * still to come and the decided ones, each group under its heading, in the agenda's order within it. The decided ones
- * go last, so the card on the table stays at the top as the meeting goes on; a group with no card is left out.
+ * still to come, the ones moved to the next meeting (T2776) and the decided ones, each group under its heading, in the
+ * agenda's order within it. The decided ones go last, so the card on the table stays at the top as the meeting goes
+ * on; a group with no card is left out.
  */
 export function panelLayout(view: MeetingPanelView): MeetingPanelLayout {
   const cards = view.items.map((item): MeetingPanelCard => ({
-    mark: item.settled ? 'done' : item.id === view.current ? 'current' : 'next',
+    mark: item.settled ? 'done' : item.moved ? 'moved' : item.id === view.current ? 'current' : 'next',
     id: item.id,
     title: item.title,
     summary: item.summary,
     decision: item.decision,
   }));
   const decided = cards.filter((card) => card.mark === 'done').length;
-  const header = view.left === 0 ? 'Every card decided' : `${view.left} to decide · ${decided} decided`;
+  const moved = cards.filter((card) => card.mark === 'moved').length;
+  const counts = [`${view.left} to decide`, `${decided} decided`, ...(moved === 0 ? [] : [`${moved} to the next meeting`])];
+  const header = view.left === 0 && moved === 0 ? 'Every card decided' : counts.join(' · ');
   const groups: readonly (readonly [string, MeetingPanelCard['mark']])[] = [
     ['On the table', 'current'],
     ['Up next', 'next'],
+    ['Next meeting', 'moved'],
     ['Decided', 'done'],
   ];
   const sections = groups.flatMap(([heading, mark]): MeetingPanelSection[] => {
@@ -210,6 +292,10 @@ export class MeetingPanelHand {
   private openFor: string | null | undefined = null;
   /** The meeting the person closed the pane during. */
   private closedFor: string | undefined;
+  /** Until when the pane stays up after an End or Postpone press (epoch ms); 0, no hold. */
+  private holdUntil = 0;
+  /** The meeting ended while the pane was held: the first tick past the hold closes it. */
+  private closeDue = false;
 
   constructor(host: MeetingPanelHost) {
     this.host = host;
@@ -239,28 +325,75 @@ export class MeetingPanelHand {
     }
   }
 
-  private async step(): Promise<MeetingPanelTick> {
-    if (!(await this.looks.due(this.host.now()))) {
-      return { kind: 'quiet' };
+  /**
+   * Runs a press of the pane on the meeting it shows; never rejects. A done End or Postpone holds the pane up
+   * MEETING_PANEL_ENDED_HOLD_MS, so the person reads what it did before the pane closes.
+   */
+  async press(press: MeetingPanelPress): Promise<MeetingPanelPressResult> {
+    const startedAt = this.openFor;
+    if (typeof startedAt !== 'string') {
+      return { kind: 'refused', why: 'the pane shows no meeting' };
     }
+    try {
+      const run = await this.runCli('meeting-press', { startedAt, press });
+      const answer = run.exitCode === 0 ? parseMeetingPressAnswer(run.stdout) : undefined;
+      if (answer === undefined) {
+        return { kind: 'failed', error: `hook meeting-press exited ${run.exitCode}: ${run.stdout.trim().slice(0, 200)}` };
+      }
+      if (answer.kind === 'done' && press.kind !== 'next-meeting') {
+        this.holdUntil = this.host.now() + MEETING_PANEL_ENDED_HOLD_MS;
+      }
+      // The press changed the meeting file: the next tick asks again.
+      this.looks.askAgain();
+      return answer;
+    } catch (error) {
+      return { kind: 'failed', error: messageOf(error) };
+    }
+  }
+
+  private async runCli(command: MeetingPanelCommand, fields: Readonly<Record<string, unknown>>): Promise<MeetingPanelRun> {
     const [sessionId, cwd, root] = await Promise.all([this.host.sessionId(), this.host.cwd(), this.host.root()]);
     const env = { CLAUDE_CODE_SESSION_ID: sessionId, CLAUDE_PROJECT_DIR: root };
-    const run = await this.host.cli(JSON.stringify({ session_id: sessionId, cwd }), env, cwd);
+    return this.host.cli(command, JSON.stringify({ session_id: sessionId, cwd, ...fields }), env, cwd);
+  }
+
+  private async closePane(): Promise<void> {
+    await this.host.close();
+    await this.host.show(null);
+    this.openFor = undefined;
+  }
+
+  private async step(): Promise<MeetingPanelTick> {
+    const now = this.host.now();
+    if (this.closeDue && now >= this.holdUntil) {
+      this.closeDue = false;
+      if (this.openFor !== undefined) {
+        await this.closePane();
+        return { kind: 'off', why: 'the meeting ended', closed: true };
+      }
+    }
+    if (!(await this.looks.due(now))) {
+      return { kind: 'quiet' };
+    }
+    const run = await this.runCli('meeting-panel', {});
     const answer = run.exitCode === 0 ? parseMeetingPanelAnswer(run.stdout) : undefined;
     if (answer === undefined) {
       return { kind: 'failed', error: `hook meeting-panel exited ${run.exitCode}: ${run.stdout.trim().slice(0, 200)}` };
     }
     this.looks.waitFor(answer.watch, null);
     if (answer.kind === 'off') {
-      const closed = this.openFor !== undefined;
-      if (closed) {
-        await this.host.close();
-        await this.host.show(null);
-        this.openFor = undefined;
+      const open = this.openFor !== undefined;
+      if (open && now < this.holdUntil) {
+        this.closeDue = true;
+        return { kind: 'held', until: this.holdUntil };
       }
-      return { kind: 'off', why: answer.why, closed };
+      if (open) {
+        await this.closePane();
+      }
+      return { kind: 'off', why: answer.why, closed: open };
     }
-    const view: MeetingPanelView = { startedAt: answer.startedAt, items: answer.items, current: answer.current, left: answer.left };
+    this.closeDue = false;
+    const view: MeetingPanelView = { startedAt: answer.startedAt, items: answer.items, current: answer.current, left: answer.left, presses: answer.presses };
     if (this.closedFor === view.startedAt) {
       return { kind: 'dismissed' };
     }

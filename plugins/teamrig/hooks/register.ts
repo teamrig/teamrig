@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code';
-import type { Register, StateRef } from 'claude-code';
-import type { TeamrigBand, TeamrigMeetingPanel, TeamrigNeedsYou, TeamrigUpdate } from '../types';
+import type { Register, RenderElement, StateRef } from 'claude-code';
+import type { TeamrigBand, TeamrigMeetingPanel, TeamrigMeetingPress, TeamrigNeedsYou, TeamrigUpdate } from '../types';
 import { hostPlugin } from '../dist/adapters/hosts/claude-code/plugin.js';
 import { bandLine, CLEAR_TIMEOUT_MS, ClearHand, liveAgentsOf, sameBand, TICK_MS } from '../dist/mod/clear-hand.js';
 import { HAND_TRACE_TIMEOUT_MS, HandWatch, STALL_MS, type HandTrace } from '../dist/mod/hand-watch.js';
@@ -23,6 +23,7 @@ import {
   meetingPanelCliArgv,
   panelLayout,
   type MeetingPanelCard,
+  type MeetingPanelPress,
 } from '../dist/mod/meeting-panel-hand.js';
 import { WAKE_TICK_MS, WAKE_TIMEOUT_MS, WakeHand, wakeCliArgv } from '../dist/mod/wake-hand.js';
 import {
@@ -94,9 +95,11 @@ import {
  * The meeting's agenda panel (`meeting-panel-hand.ts`): every 15 s, a turn running or not, the hand asks the CLI
  * (`hook meeting-panel`) once the meeting file or a register the meeting covers changed, or 10 minutes passed. While
  * the owner meets the root team's lead, the lead's tab opens the `meeting-agenda` pane: a header with how many
- * cards are left and decided, then On the table (boxed), Up next and Decided, each card with its summary. The pane closes once the meeting
- * ends; a person's close keeps it closed until another meeting starts. The panel's value is the session's
- * `meetingPanel` (types/index.d.ts).
+ * cards are left and decided, then On the table (boxed), Up next, Next meeting and Decided, each card with its summary.
+ * The header's End (confirmed once) and Postpone (in an hour, a Later today slot, tomorrow) and each open card's Next
+ * meeting run `hook meeting-press` as the lead (T2776); after End or Postpone the header shows what it did and the pane
+ * closes a minute later. The pane closes once the meeting ends; a person's close keeps it closed until another meeting
+ * starts. The panel's value is the session's `meetingAgenda`, the header's `meetingPress` (types/index.d.ts).
  *
  * The update notice (`update-hand.ts`): a minute after the module loads, then every 10 minutes, the hand asks the
  * CLI (`hook update-check`, which asks the network at most every 6 hours across the machine) whether a newer teamrig
@@ -147,13 +150,18 @@ const UPDATE = atom({ plugin: 'teamrig', key: 'updateView' } as const, null);
 const NEEDS_YOU = atom({ plugin: 'teamrig', key: 'needsYou' } as const, null);
 
 /** The meeting's agenda panel the pane draws; null, none (types/index.d.ts). */
-const MEETING_PANEL = atom({ plugin: 'teamrig', key: 'meetingPanel' } as const, null);
+const MEETING_PANEL = atom({ plugin: 'teamrig', key: 'meetingAgenda' } as const, null);
+
+/** The agenda pane's header at rest: its End and Postpone buttons. */
+const PRESS_IDLE: TeamrigMeetingPress = { mode: 'idle' };
+/** Where the agenda pane's header stands (types/index.d.ts). */
+const MEETING_PRESS = atom({ plugin: 'teamrig', key: 'meetingPress' } as const, PRESS_IDLE);
 
 /** The agenda pane's id and tab title. */
 const MEETING_PANE = 'meeting-agenda';
 const MEETING_PANE_TITLE = 'Meeting agenda';
-/** The mark before each card's title: on the table, still to come, decided. */
-const CARD_MARKS: Readonly<Record<MeetingPanelCard['mark'], string>> = { current: '▶', next: '·', done: '✓' };
+/** The mark before each card's title: on the table, still to come, moved to the next meeting, decided. */
+const CARD_MARKS: Readonly<Record<MeetingPanelCard['mark'], string>> = { current: '▶', next: '·', moved: '↷', done: '✓' };
 
 /** The bands' Buttons, by the key a press names. */
 const REFRESH_NOW_KEY = 'refresh-now';
@@ -414,8 +422,8 @@ export const register: Register = (on) => {
         sessionId: () => $.session.id(),
         cwd: () => $.session.cwd(),
         root: () => $.session.root(),
-        cli: async (stdin, env, cwd) => {
-          const run = await $.process.run(meetingPanelCliArgv($.plugin.root), { cwd, env: { ...env }, stdin, timeoutMs: MEETING_PANEL_TIMEOUT_MS });
+        cli: async (command, stdin, env, cwd) => {
+          const run = await $.process.run(meetingPanelCliArgv($.plugin.root, command), { cwd, env: { ...env }, stdin, timeoutMs: MEETING_PANEL_TIMEOUT_MS });
           return { exitCode: run.exitCode, stdout: run.stdout };
         },
         changedAt: (path) => $.fs.stat(path).then(
@@ -431,6 +439,9 @@ export const register: Register = (on) => {
         close: () => $.ui.close({ id: MEETING_PANE }),
         show: async (view) => {
           await update($, MEETING_PANEL, () => view);
+          if (view === null) {
+            await update($, MEETING_PRESS, () => PRESS_IDLE);
+          }
         },
         now: () => Date.now(),
       });
@@ -719,14 +730,78 @@ export const register: Register = (on) => {
   });
 
   on('ui.render', { component: 'Pane', requestId: MEETING_PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e);
+    const { Box, Text, Button } = $.ui.resolve(e);
     const view: TeamrigMeetingPanel | null = await read($, MEETING_PANEL);
     if (view === null) {
       return Text({ dimColor: true, children: 'No meeting is open.' });
     }
+    const pressState: TeamrigMeetingPress = await read($, MEETING_PRESS);
+    const hand = meetingPanelHand;
+    const setPress = (next: TeamrigMeetingPress): void => {
+      void update($, MEETING_PRESS, () => next);
+    };
+    // T2776: a press runs the CLI as the lead; End and Postpone leave what they did in the header until the pane
+    // closes, a moved card asks the panel again so it leaves the table at once.
+    const run = (press: MeetingPanelPress): void => {
+      if (hand === undefined) {
+        return;
+      }
+      setPress({ mode: 'busy' });
+      void hand.press(press).then(async (result) => {
+        if (result.kind === 'failed') {
+          $.ui.log(`teamrig meeting press: ${JSON.stringify(result)}`, { to: 'debug' });
+        }
+        setPress(
+          result.kind === 'done'
+            ? press.kind === 'next-meeting'
+              ? PRESS_IDLE
+              : { mode: 'ended', text: result.summary }
+            : { mode: 'failed', why: result.kind === 'refused' ? result.why : result.error },
+        );
+        await hand.tick();
+      });
+    };
+    const button = (key: string, label: string, onPress: () => void, primary = false): RenderElement =>
+      Button({ key: `meeting-${key}`, label, plain: true, ...(primary ? { variant: 'primary' as const } : {}), onPress });
+    const back = button('back', 'Back', () => setPress(PRESS_IDLE));
+    const headerRow = (text: string, buttons: readonly RenderElement[], color?: 'warning'): RenderElement =>
+      Box({ flexDirection: 'row', flexWrap: 'wrap', gap: 2, children: [Text({ bold: true, ...(color === undefined ? {} : { color }), children: text }), ...buttons] });
+    // No hotkeys: the digits stay the person's, and a stray key never ends the owner's meeting.
+    const layout = panelLayout(view);
+    // A booked meeting's panel (T2808) takes no presses: `meeting end M<n>` and `meeting postpone M<n>` stop it.
+    const slots = view.presses?.slots ?? [];
+    const header = ((): RenderElement => {
+      if (view.presses === null) {
+        return headerRow(layout.header, []);
+      }
+      switch (pressState.mode) {
+        case 'confirm-end':
+          return headerRow('End the meeting now?', [button('yes-end', 'Yes, end', () => run({ kind: 'end' }), true), back]);
+        case 'postpone':
+          return headerRow('Postpone the rest', [
+            button('in-hour', 'In 1 h', () => run({ kind: 'postpone', to: { kind: 'in-hour' } })),
+            ...(slots.length === 0 ? [] :[button('later', 'Later today', () => setPress({ mode: 'later' }))]),
+            button('tomorrow', 'Tomorrow', () => run({ kind: 'postpone', to: { kind: 'tomorrow' } })),
+            back,
+          ]);
+        case 'later':
+          return headerRow('Postpone the rest to', [
+            ...slots.map((slot) => button(`at-${slot.label}`, slot.label, () => run({ kind: 'postpone', to: { kind: 'at', at: slot.at } }))),
+            button('back-postpone', 'Back', () => setPress({ mode: 'postpone' })),
+          ]);
+        case 'busy':
+          return headerRow('Working…', []);
+        case 'ended':
+          return headerRow(pressState.text, []);
+        case 'failed':
+          return headerRow(pressState.why, [back], 'warning');
+        case 'idle':
+          return headerRow(layout.header, [button('end', 'End', () => setPress({ mode: 'confirm-end' })), button('postpone', 'Postpone', () => setPress({ mode: 'postpone' }))]);
+      }
+    })();
+    const ended = pressState.mode === 'ended';
     // T2519: sections with gaps between them, and each card's summary under its title, so a vague title still says
     // what is to decide; the card on the table sits in a rounded box at the top.
-    const layout = panelLayout(view);
     const cardOf = (card: MeetingPanelCard) => {
       const lines = [Text({ bold: card.mark !== 'done', dimColor: card.mark === 'done', children: `${CARD_MARKS[card.mark]} ${card.title}` })];
       if (card.summary !== null) {
@@ -735,7 +810,17 @@ export const register: Register = (on) => {
       if (card.decision !== null) {
         lines.push(Text({ wrap: 'wrap', children: `Decided: ${card.decision}` }));
       }
-      lines.push(Text({ dimColor: true, children: card.id }));
+      const open = (card.mark === 'current' || card.mark === 'next') && !ended && view.presses !== null;
+      // A dim plain button, so the card's own text stays what the eye reads first.
+      lines.push(
+        open
+          ? Box({
+              flexDirection: 'row',
+              gap: 2,
+              children: [Text({ dimColor: true, children: card.id }), Button({ key: `next-meeting:${card.id}`, label: 'Next meeting', plain: true, dimColor: true, onPress: () => run({ kind: 'next-meeting', card: card.id }) })],
+            })
+          : Text({ dimColor: true, children: card.id }),
+      );
       return card.mark === 'current'
         ? Box({ flexDirection: 'column', borderStyle: 'round', paddingX: 1, children: lines })
         : Box({ flexDirection: 'column', paddingLeft: 2, children: lines });
@@ -747,7 +832,7 @@ export const register: Register = (on) => {
         children: [Text({ bold: true, dimColor: true, children: section.heading }), ...section.cards.map(cardOf)],
       }),
     );
-    return Box({ flexDirection: 'column', paddingX: 1, paddingY: 1, gap: 1, children: [Text({ bold: true, children: layout.header }), ...sections] });
+    return Box({ flexDirection: 'column', paddingX: 1, paddingY: 1, gap: 1, children: [header, ...sections] });
   });
 
   // The person's close of the agenda pane keeps it closed until another meeting starts.
