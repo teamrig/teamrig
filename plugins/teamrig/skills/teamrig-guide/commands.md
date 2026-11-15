@@ -10985,11 +10985,38 @@ Example:
 teamrig hook meeting-panel < session.json
 ```
 
-Output: one JSON line, exit 0: `{"kind":"open","startedAt","items","current","left","watch"}` (`items`: each card as
-`{"id","title","settled","decision"}`, a team under the lead's naming its card `<team>/<id>`; `current`: the card on
-the table, null once every one is settled; `left`: how many are still to decide; ask again once a `watch` file
-changes), or `{"kind":"off","why","watch"}` (`watch` names the booked meetings file in every team session's tab, the
-daily meeting file too in a team lead's; nothing outside a team session or with the panel off).
+Output: one JSON line, exit 0: `{"kind":"open","startedAt","items","current","left","presses","watch"}` (`items`: each
+card as `{"id","title","settled","decision","summary","moved"}`, a team under the lead's naming its card `<team>/<id>`,
+`moved` once a Next meeting press moved it to the next meeting; `current`: the card on the table, null once every one
+is settled or moved; `left`: how many are still to decide; `presses`: what the pane may press, `{"slots"}` with the
+Later today times a Postpone offers, each `{"label","at"}`, for the daily meeting, null for a booked one, which
+`meeting end M<n>` and `meeting postpone M<n>` stop; ask again once a `watch` file changes), or
+`{"kind":"off","why","watch"}` (`watch` names the booked meetings file in every team session's tab, the daily meeting
+file too in a team lead's; nothing outside a team session or with the panel off).
+
+### teamrig hook meeting-press
+
+Run by the plugin's mod in a team lead's tab when the owner presses a button of the daily meeting's agenda pane, so
+the owner ends, postpones or trims the meeting with no words in the chat. `end` runs `meeting end` and `postpone` runs
+`meeting postpone` (`--in 1h`, `--at` a Later today slot, or `--tomorrow`), both in this process as the lead, so each
+does and prints what the lead's own command would; `next-meeting` moves one open card out of this meeting, to be asked
+again at the next. Each press tells the lead by one inbox line from the owner. It answers only where `hook
+meeting-panel` shows the daily meeting, and only for the meeting the pane showed: a press on a meeting that ended
+meanwhile, a slot no longer offered, or a card decided or not on the panel is refused, changing nothing. Stdin:
+`{"session_id", "cwd", "startedAt", "press"}`, the press `{"kind":"end"}`,
+`{"kind":"postpone","to":{"kind":"in-hour"|"tomorrow"}}`, `{"kind":"postpone","to":{"kind":"at","at"}}` or
+`{"kind":"next-meeting","card"}`.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig hook meeting-press < press.json
+```
+
+Output: one JSON line, exit 0: `{"kind":"done","summary","lines"}` (`summary`: the line the pane shows, as `Ended 10:25 ·
+1 decided · 1 carried`; `lines`: what the command printed) or `{"kind":"refused","why"}`.
 
 ### teamrig hook update-check
 

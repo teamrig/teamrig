@@ -1174,6 +1174,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       (run by the plugin's mod: the band naming another tab that asks the user something, and its Focus)
   hook meeting-panel
       (run by the plugin's mod: the agenda panel beside the chat of the lead's daily meeting or a started M<n>)
+  hook meeting-press
+      (run by the plugin's mod: the agenda pane's End, Postpone and Next meeting presses)
   hook update-check | hook update-dismiss | hook update-apply
       (run by the plugin's mod: the band telling of a newer teamrig or teamrig-pane, its Update and Dismiss)
   hook refresh-mid | hook compact-check

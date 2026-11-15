@@ -38,6 +38,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | The mod, every 30 s in each tab | `hook meeting-due` | Sends a scheduled meeting's notices before, at and past its time (OS notification, tab toast, a missed one to the lead), from one tab of the team ([a scheduled meeting's notification](#the-mod-a-scheduled-meetings-notification)) |
 | The mod, in each tab once the tab asks change (10 s while asks show) | `hook needs-you`, `hook needs-you-focus` | Names another tab of the team that asks the user something (a permission prompt, a question, a decision line) in a toast and a band above the prompt, whose Focus brings that tab to the front ([the needs-you band](#the-mod-the-needs-you-band)) |
 | The mod, every 15 s in each tab | `hook meeting-panel` | While the owner's daily meeting is open, shows its cards in a pane beside the chat of the team's lead that started it, and while a booked `M<n>` is started, its cards beside the chat of the session it meets, in sections (on the table, up next, decided), each with a one-line summary and a decided one with its decision ([the meeting's agenda panel](#the-mod-the-meetings-agenda-panel)) |
+| The mod, at a press in the daily meeting's agenda pane | `hook meeting-press` | Ends or postpones the meeting as the lead, or moves an open card to the next meeting, and tells the lead by one inbox line ([the meeting's agenda panel](#the-mod-the-meetings-agenda-panel)) |
 | The mod, a minute after a tab starts and every 10 minutes, and when an install changes `installed_plugins.json` | `hook update-check`, `hook update-dismiss`, `hook update-apply` | Tells, in a band above the prompt, of a newer teamrig or teamrig-pane than the one installed, and runs the band's Update or Dismiss ([the update notice](#the-mod-the-update-notice)) |
 | `PreCompact` (a compaction Claude Code runs on its own) | `hook pre-compact` | While the session's handover is asked for or written, holds the compaction under `refresh.compactCeilingTokens`, and a tab's first one once for the refresh, where a managed mod keeps the plugin's mod from holding it ([the hold within a turn](#the-mod-the-refresh-within-a-turn)) |
 | `Stop` (end of each turn) | `hook stop` | Sends the session back once to [a skill edit it dropped](#end-of-a-turn-or-a-helper-a-dropped-skill-edit), once to [a hand step typed into its reply](#end-of-a-turn-a-hand-step-typed-into-the-reply), and after a task is set waiting, once to [its other work](#end-of-a-turn-keep-working-while-a-task-waits); asks for a handover when a context refresh is due, then starts the automatic restart; writes [an `/effort` the user typed](#end-of-a-turn-a-typed-effort-becomes-the-launch-effort) to the session's `launch` entry; tells the user of another effort than `launch` asks, or of a model Claude Code switched to; shows the budget lines; names a verifying task whose verify-by day has come; in an AI CLI whose transcript tells the plan's use of the week, saves that reading as the session's snapshot, as `teamrig statusline` does from a status line; in an AI CLI whose transcript tells the restriction a session runs under (its approval, sandbox, network and profile), tells the user once for each restriction, never changing one; starts the team's `issue watch` hidden in the background when none runs; every 10 minutes for the whole team, tells the lead of [a tab that runs without its hooks](#end-of-a-turn-hookless-tabs); with tab status on, sets the tab's ready circle, or the decision circle after a turn that asks the user to decide |
@@ -1825,6 +1826,16 @@ meets, in any team, a sub-team's lead or a member too: its cards are the owner's
 and the tasks they need first, the Improvements batch and a dedicated session's cards included, and it closes at
 `meeting end M<n>` (or 4 hours after the start). Every other tab shows none. Closing the pane by hand keeps it closed
 until the next meeting starts. `meeting.panel.enabled: false` turns it off.
+
+The owner stops or trims the daily meeting from the pane, with no words in the chat
+([`teamrig hook meeting-press`](commands.md#teamrig-hook-meeting-press)). The header's End asks once more (Yes, end
+or Back), then ends the meeting as `meeting end` does; Postpone offers In 1 h, Later today (the next four whole hours
+past the next hour, outside the quiet hours) and Tomorrow, and puts the rest off as `meeting postpone` does. The header
+then says what it did (`Ended 10:25 · 3 decided · 2 carried`) and the pane closes a minute later. Each card still to
+decide offers Next meeting, which takes it off the table into a Next meeting section, asked first at the next meeting.
+Every press tells the lead by one inbox line, and a refused one shows why in the header, with Back. No key presses a
+button, so a stray key never ends the owner's meeting. A booked meeting's pane has no buttons: `meeting end M<n>` and
+`meeting postpone M<n>` stop it.
 
 ## Meeting start: the spotlight
 
