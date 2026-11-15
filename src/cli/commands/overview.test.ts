@@ -32,7 +32,7 @@ async function holdEvents(kit: CliHarness, ...events: readonly RegisterEvent[]):
 }
 
 function ended(at: number): Meeting {
-  return { startedAt: iso(at - HOUR), by: 'lead', endedAt: iso(at), since: null, carried: [], kind: 'daily' };
+  return { startedAt: iso(at - HOUR), by: 'lead', endedAt: iso(at), since: null, carried: [], kind: 'daily', moved: [] };
 }
 
 /** A leader's budget stop on alpha, given an hour before now. */

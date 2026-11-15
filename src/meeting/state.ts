@@ -46,6 +46,12 @@ export interface Meeting {
    */
   readonly carried: readonly string[];
   readonly kind: MeetingKind;
+  /**
+   * The cards the owner talked over in this meeting and moved to the next one undecided (T2776, the agenda pane's
+   * Next meeting press), by decisionKey, in the order moved. The pane shows them apart, off the table; having no answer,
+   * they carry over at the end as every unanswered card does. A file written before T2776 had none.
+   */
+  readonly moved: readonly string[];
 }
 
 /**
@@ -100,18 +106,24 @@ export function parseMeeting(text: string): Meeting | undefined {
   const since = record['since'];
   const carried = record['carried'] ?? [];
   const kind = format === MEETING_FORMAT_NO_KIND ? 'daily' : record['kind'];
+  const moved = record['moved'] ?? [];
   if (startedAt === undefined || by === undefined || Number.isNaN(Date.parse(startedAt))) {
     return undefined;
   }
-  if ((endedAt !== null && typeof endedAt !== 'string') || (since !== null && typeof since !== 'string') || !isStringArray(carried) || !isMeetingKind(kind)) {
+  if ((endedAt !== null && typeof endedAt !== 'string') || (since !== null && typeof since !== 'string') || !isStringArray(carried) || !isMeetingKind(kind) || !isStringArray(moved)) {
     return undefined;
   }
-  return { startedAt, by, endedAt, since, carried, kind };
+  return { startedAt, by, endedAt, since, carried, kind, moved };
+}
+
+/** `meeting` with card `key` moved to the next meeting; a card moved already stays where it is. */
+export function withMoved(meeting: Meeting, key: string): Meeting {
+  return meeting.moved.includes(key) ? meeting : { ...meeting, moved: [...meeting.moved, key] };
 }
 
 export function formatMeeting(meeting: Meeting): string {
-  const { startedAt, by, endedAt, since, carried, kind } = meeting;
-  return toJsonlLine({ [VERSION_FIELD]: MEETING_FORMAT, startedAt, by, endedAt, since, carried: [...carried], kind });
+  const { startedAt, by, endedAt, since, carried, kind, moved } = meeting;
+  return toJsonlLine({ [VERSION_FIELD]: MEETING_FORMAT, startedAt, by, endedAt, since, carried: [...carried], kind, moved: [...moved] });
 }
 
 /** The latest meeting, one small JSON file (`state/meeting.json`). */
