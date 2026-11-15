@@ -12,7 +12,7 @@ function bookedMeeting(id: string, status: ScheduledMeeting['status'], startedAg
 }
 
 function daily(endedAt: string | null, startedAgoMs = 0): Meeting {
-  return { startedAt: new Date(NOW - startedAgoMs).toISOString(), by: 'lead', endedAt, since: null, carried: [], kind: 'daily' };
+  return { startedAt: new Date(NOW - startedAgoMs).toISOString(), by: 'lead', endedAt, since: null, carried: [], kind: 'daily', moved: [] };
 }
 
 const WAYS = { starting: 'M4 (the plan)', remind: 'teamrig meeting move M4 --in <minutes>', switchTo: 'teamrig meeting start M4 --switch' };
