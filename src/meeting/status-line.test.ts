@@ -7,7 +7,7 @@ import type { Meeting } from './state.ts';
 import { coloured, statusLineMeetingOf } from './status-line.ts';
 
 const START = Date.parse('2030-01-08T08:00:00Z');
-const OPEN: Meeting = { startedAt: new Date(START).toISOString(), by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily' };
+const OPEN: Meeting = { startedAt: new Date(START).toISOString(), by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily', moved: [] };
 const SHOWN = DEFAULT_MEETING.statusLine;
 const TAB = { kind: 'tab', colour: '#8b57e3', title: 'daily' };
 // #1675: only messages to the meeting's own session wait, so another tab's mark names the meeting and never says held.

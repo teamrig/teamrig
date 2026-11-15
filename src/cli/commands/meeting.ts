@@ -307,6 +307,7 @@ export async function meetingStart(args: ParsedArgs, runtime: CliRuntime): Promi
     since: before === undefined ? null : new Date(before).toISOString(),
     carried: phase.kind === 'none' ? [] : phase.meeting.carried,
     kind: startingKindOf(phase, mk.now, mk.zone),
+    moved: [],
   };
   await mk.store.write(meeting);
   const extra = meeting.kind === 'extra' ? ", an extra meeting after the day's daily one" : '';

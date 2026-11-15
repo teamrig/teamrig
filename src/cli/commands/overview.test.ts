@@ -31,7 +31,7 @@ async function holdEvents(kit: CliHarness, ...events: readonly RegisterEvent[]):
 }
 
 function ended(at: number): Meeting {
-  return { startedAt: iso(at - HOUR), by: 'lead', endedAt: iso(at), since: null, carried: [], kind: 'daily' };
+  return { startedAt: iso(at - HOUR), by: 'lead', endedAt: iso(at), since: null, carried: [], kind: 'daily', moved: [] };
 }
 
 /** The stdout lines past the header, each call's own text. */

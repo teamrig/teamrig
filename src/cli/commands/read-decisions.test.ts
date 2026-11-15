@@ -32,7 +32,7 @@ async function holdEvents(kit: CliHarness, ...events: readonly RegisterEvent[]):
 }
 
 function meeting(startedAt: number, endedAt: number | null, since: number | null = null): Meeting {
-  return { startedAt: iso(startedAt), by: 'lead', endedAt: endedAt === null ? null : iso(endedAt), since: since === null ? null : iso(since), carried: [], kind: 'daily' };
+  return { startedAt: iso(startedAt), by: 'lead', endedAt: endedAt === null ? null : iso(endedAt), since: since === null ? null : iso(since), carried: [], kind: 'daily', moved: [] };
 }
 
 /** Each served call as its task, writer and what it changed. */

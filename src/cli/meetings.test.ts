@@ -582,7 +582,7 @@ describe('runCli: meeting start --about, a meeting on the spot (T2985)', () => {
     const now = kit.clock.now();
     const own: ScheduledMeeting = { id: 'M1', at: now, minutes: 30, session: 'lead', with: [], tasks: [], about: 'the hiring plan', brief: null, status: 'started', notifiedAt: null, by: 'lead', changedAt: now, note: null };
     await new MeetingSchedule(kit.files, MEETINGS_PATH).write(own, now);
-    await new MeetingStore(kit.files, join(TEAM_HOME, 'state', 'meeting.json')).write({ startedAt: new Date(now).toISOString(), by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily' });
+    await new MeetingStore(kit.files, join(TEAM_HOME, 'state', 'meeting.json')).write({ startedAt: new Date(now).toISOString(), by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily', moved: [] });
     assert.equal((await kit.run(['meeting', 'end', '--session', 'lead'])).code, EXIT.ok);
     assert.equal((await stored(kit, 'M1'))?.status, 'started', 'the daily meeting ended first');
     assert.equal((await kit.run(['meeting', 'end', '--session', 'lead'])).code, EXIT.ok);

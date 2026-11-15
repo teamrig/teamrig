@@ -5,11 +5,11 @@ import { MS_PER_HOUR } from '../core/time.ts';
 import { TimeZone } from '../core/zone.ts';
 import { fieldPaths } from '../testing/field-paths.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { formatMeeting, inMeeting, MEETING_FORMAT, MEETING_LAPSE_MS, MeetingStore, parseMeeting, phaseOf, startingKindOf, stoppedAt, type Meeting } from './state.ts';
+import { formatMeeting, inMeeting, MEETING_FORMAT, MEETING_LAPSE_MS, MeetingStore, parseMeeting, phaseOf, startingKindOf, stoppedAt, withMoved, type Meeting } from './state.ts';
 
 const STARTED = '2030-01-08T09:00:00.000Z';
 const START = Date.parse(STARTED);
-const OPEN: Meeting = { startedAt: STARTED, by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily' };
+const OPEN: Meeting = { startedAt: STARTED, by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily', moved: [] };
 
 describe('the meeting phase', () => {
   it('is none before any meeting, open while one runs, closed once ended', () => {
@@ -41,11 +41,25 @@ describe('the meeting phase', () => {
   });
 });
 
+describe('a card moved to the next meeting', () => {
+  it('joins the moved ones in the order moved, once, the meeting left as it was', () => {
+    const one = withMoved(OPEN, 'T4');
+    const two = withMoved(one, 'web/T2');
+    assert.deepEqual(two.moved, ['T4', 'web/T2']);
+    assert.equal(withMoved(two, 'T4'), two);
+    assert.deepEqual(OPEN.moved, []);
+  });
+});
+
 describe('the meeting file', () => {
   it('reads back what it writes, open or ended', () => {
     assert.deepEqual(parseMeeting(formatMeeting(OPEN)), OPEN);
-    const ended: Meeting = { startedAt: STARTED, by: 'lead', endedAt: '2030-01-08T09:40:00.000Z', since: '2030-01-07T09:30:00.000Z', carried: ['T4', 'web/T2'], kind: 'daily' };
+    const ended: Meeting = { startedAt: STARTED, by: 'lead', endedAt: '2030-01-08T09:40:00.000Z', since: '2030-01-07T09:30:00.000Z', carried: ['T4', 'web/T2'], kind: 'daily', moved: ['T4'] };
     assert.deepEqual(parseMeeting(formatMeeting(ended)), ended);
+  });
+
+  it('reads a file written before the Next meeting press (T2776) as having moved nothing', () => {
+    assert.deepEqual(parseMeeting(JSON.stringify({ v: 1, startedAt: STARTED, by: 'lead', endedAt: null, since: null, carried: [], moved: [] })), OPEN);
   });
 
   it('reads a file written before carry-over (T2775) as carrying nothing', () => {
@@ -69,7 +83,7 @@ describe('the meeting file', () => {
 
   it('reads a damaged file, another format or a bad field as no meeting', () => {
     assert.equal(parseMeeting('{not json'), undefined);
-    assert.equal(parseMeeting(JSON.stringify({ v: 3, startedAt: STARTED, by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily' })), undefined);
+    assert.equal(parseMeeting(JSON.stringify({ v: 3, startedAt: STARTED, by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily', moved: [] })), undefined);
     assert.equal(parseMeeting(JSON.stringify({ v: 1, startedAt: 'soon', by: 'lead', endedAt: null, since: null })), undefined);
     assert.equal(parseMeeting(JSON.stringify({ v: 1, by: 'lead', endedAt: null, since: null })), undefined);
     assert.equal(parseMeeting(JSON.stringify({ v: 1, startedAt: STARTED, endedAt: null, since: null })), undefined);
@@ -77,6 +91,8 @@ describe('the meeting file', () => {
     assert.equal(parseMeeting(JSON.stringify({ v: 1, startedAt: STARTED, by: 'lead', endedAt: null, since: false })), undefined);
     assert.equal(parseMeeting(JSON.stringify({ v: 1, startedAt: STARTED, by: 'lead', endedAt: null, since: null, carried: 'T4' })), undefined);
     assert.equal(parseMeeting(JSON.stringify({ v: 1, startedAt: STARTED, by: 'lead', endedAt: null, since: null, carried: [4] })), undefined);
+    assert.equal(parseMeeting(JSON.stringify({ v: 1, startedAt: STARTED, by: 'lead', endedAt: null, since: null, carried: [], moved: 'T4' })), undefined);
+    assert.equal(parseMeeting(JSON.stringify({ v: 1, startedAt: STARTED, by: 'lead', endedAt: null, since: null, carried: [], moved: [4] })), undefined);
   });
 
   it('stores the latest meeting in one file, none before the first', async () => {
