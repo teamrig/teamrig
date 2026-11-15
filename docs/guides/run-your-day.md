@@ -68,8 +68,9 @@ session with none.
 
 While the meeting is open, the lead's tab shows the agenda in a pane beside the chat: how many cards are left and
 decided, then the card on the table in a box, the ones up next and the ones you decided with your answer, each with a
-one-line summary of what it asks. It closes at the
-meeting's end; `meeting.panel.enabled: false` turns it off
+one-line summary of what it asks. Its End and Postpone buttons end the meeting or put the rest off (in an hour, a
+later hour today or tomorrow) with no words in the chat, and Next meeting on a card leaves it for the next meeting.
+It closes at the meeting's end; `meeting.panel.enabled: false` turns it off
 ([the meeting's agenda panel](../../plugins/teamrig/skills/teamrig-guide/hooks.md#the-mod-the-meetings-agenda-panel)).
 On Windows Terminal, the meeting also dims every screen but the lead's window until it ends; clicks go through the
 dimming, a CRITICAL message that breaks through to the lead lifts it for two minutes
