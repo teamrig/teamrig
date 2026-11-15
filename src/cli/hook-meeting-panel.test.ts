@@ -52,8 +52,8 @@ function answerOf(result: CliResult): unknown {
 
 /** Each card's summary: the test card's question. */
 const SUMMARY = TEST_CARD.question;
-const T1 = { id: 'T1', title: 'Pick the pricing tier', summary: SUMMARY, settled: false, decision: null };
-const T2 = { id: 'T2', title: 'Pick the launch day', summary: SUMMARY, settled: false, decision: null };
+const T1 = { id: 'T1', title: 'Pick the pricing tier', summary: SUMMARY, settled: false, decision: null, moved: false };
+const T2 = { id: 'T2', title: 'Pick the launch day', summary: SUMMARY, settled: false, decision: null, moved: false };
 
 describe('runCli: hook meeting-panel', () => {
   it("shows nothing in the lead's tab before the meeting starts, and watches the meeting files", async () => {
@@ -122,7 +122,7 @@ describe('runCli: hook meeting-panel', () => {
     ok(await kit.run(['set', 'T1', '--status', 'waiting', '--waits', 'decision:owner', '--note', 'two providers', ...TEST_OWNER_CARD_FLAGS, '--session', 'front'], AS_WEB));
     ok(await kit.run(['meeting', 'start', '--session', 'lead']));
     const watch = [MEETING_PATH, MEETINGS_PATH, EVENTS_PATH, teamEventsOf('ops'), teamEventsOf('web'), teamEventsOf('ui')];
-    const card = { id: 'web/T1', title: 'Pick the login provider', summary: SUMMARY, settled: false, decision: null };
+    const card = { id: 'web/T1', title: 'Pick the login provider', summary: SUMMARY, settled: false, decision: null, moved: false };
     assert.deepEqual(answerOf(await panel(kit)), { kind: 'open', startedAt: STARTED, items: [card], current: 'web/T1', left: 1, watch });
     kit.clock.advance(60_000);
     ok(await kit.run(['update', 'web/T1', '--decided', '--note', 'owner decided: the first one', '--session', 'lead']));

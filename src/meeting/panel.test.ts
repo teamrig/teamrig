@@ -52,10 +52,10 @@ describe('the meeting agenda panel (T2512)', () => {
     const below: PanelRegister = { team: 'web', tasks: [decidedTask('T1', '2030-01-08T10:10:00.000Z', 'keep it', 'app/lead')], decidedBy: 'app/lead' };
     const panel = meetingPanelOf(inputOf([own([later, earlier]), below], [asked(testTask({ id: 'T8' }))]));
     assert.deepEqual(panel.items, [
-      { id: 'T5', title: 'Card T5', summary: null, settled: true, decision: null },
-      { id: 'web/T1', title: 'Card T1', summary: null, settled: true, decision: 'keep it' },
-      { id: 'T3', title: 'Card T3', summary: null, settled: true, decision: 'ship tier B first' },
-      { id: 'T8', title: 'Add a health check', summary: null, settled: false, decision: null },
+      { id: 'T5', title: 'Card T5', summary: null, settled: true, decision: null, moved: false },
+      { id: 'web/T1', title: 'Card T1', summary: null, settled: true, decision: 'keep it', moved: false },
+      { id: 'T3', title: 'Card T3', summary: null, settled: true, decision: 'ship tier B first', moved: false },
+      { id: 'T8', title: 'Add a health check', summary: null, settled: false, decision: null, moved: false },
     ]);
     assert.equal(panel.current, 'T8');
     assert.equal(panel.left, 1);
@@ -70,6 +70,33 @@ describe('the meeting agenda panel (T2512)', () => {
   it("leaves out a leader's answer to its own decision wait, which settles no card of the owner's (T4325)", () => {
     const leaders = testTask({ id: 'T6', status: 'waiting', decided: { by: 'lead', at: '2030-01-08T10:30:00.000Z', note: 'lead decided: go', of: 'lead' } });
     assert.deepEqual(meetingPanelOf(inputOf([own([leaders])])).items, []);
+  });
+
+  it('puts a card moved to the next meeting after the open ones, off the table and not left (T2776)', () => {
+    const input = inputOf([own([])], [asked(testTask({ id: 'T2' })), asked(testTask({ id: 'T7' }), 'web'), asked(testTask({ id: 'T9' }))]);
+    const panel = meetingPanelOf({ ...input, meeting: { ...MEETING, moved: ['T2', 'web/T7'] } });
+    assert.deepEqual(
+      panel.items.map((item) => [item.id, item.moved]),
+      [
+        ['T9', false],
+        ['T2', true],
+        ['web/T7', true],
+      ],
+    );
+    assert.equal(panel.current, 'T9');
+    assert.equal(panel.left, 1);
+    const all = meetingPanelOf({ ...input, meeting: { ...MEETING, moved: ['T2', 'web/T7', 'T9'] } });
+    assert.equal(all.current, null);
+    assert.equal(all.left, 0);
+  });
+
+  it('checks off a card moved to the next meeting once it is decided after all', () => {
+    const task = decidedTask('T3', '2030-01-08T10:20:00.000Z', 'owner decided: yes');
+    const panel = meetingPanelOf({ ...inputOf([own([task])], [asked(task)]), meeting: { ...MEETING, moved: ['T3'] } });
+    assert.deepEqual(
+      panel.items.map((item) => [item.id, item.settled, item.moved]),
+      [['T3', true, false]],
+    );
   });
 
   it('shows a card once, settled, when it is decided yet still asked', () => {

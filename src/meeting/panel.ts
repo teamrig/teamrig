@@ -8,7 +8,8 @@ import type { Meeting } from './state.ts';
  * The meeting's agenda panel (T2512): the owner's cards of an open meeting as one checklist beside the lead's chat.
  * It keeps no state of its own: a card the lead recorded a decision on since the meeting started (`update --decided`)
  * is checked off, in the order decided, then the cards still asked follow in the agenda's order (askedDecisions), and
- * the first of those is the one on the table now.
+ * the first of those is the one on the table now. A card the owner moved to the next meeting (Meeting.moved, T2776)
+ * stays on the panel, off the table and not counted as left, until it is decided or the meeting ends.
  */
 
 /** One card on the panel; `id` names a task of a team under the lead's as `<team>/<id>`, as the agenda's rows do. */
@@ -23,14 +24,16 @@ export interface PanelItem {
   readonly settled: boolean;
   /** What the owner decided, from the note the lead recorded; null on a card still asked, or one decided with no note. */
   readonly decision: string | null;
+  /** Moved to the next meeting undecided (Meeting.moved): off the table now, asked again there. */
+  readonly moved: boolean;
 }
 
 export interface MeetingPanel {
   readonly startedAt: string;
   readonly items: readonly PanelItem[];
-  /** The card on the table now, the first one not settled; null once every card is. */
+  /** The card on the table now, the first one neither settled nor moved; null once none is left. */
   readonly current: string | null;
-  /** How many cards are still to decide. */
+  /** How many cards are still to decide in this meeting, those moved to the next left out. */
   readonly left: number;
 }
 
@@ -61,8 +64,9 @@ export function summaryOf(task: Task): string | null {
   return text === '' ? null : cut(text, SUMMARY_CHARS);
 }
 
-function itemOf(team: string | undefined, task: Task, decision: string | null, settled: boolean): PanelItem {
-  return { id: cardLabel(team, task.id), title: oneLine(task.title), summary: summaryOf(task), settled, decision };
+function itemOf(team: string | undefined, task: Task, decision: string | null, settled: boolean, moved: ReadonlySet<string>): PanelItem {
+  const id = cardLabel(team, task.id);
+  return { id, title: oneLine(task.title), summary: summaryOf(task), settled, decision, moved: !settled && moved.has(id) };
 }
 
 /** The decision a recorded note gives, its `<marker> decided:` lead-in dropped. */
@@ -81,26 +85,29 @@ interface Settled {
   readonly at: number;
 }
 
-function settledOf(register: PanelRegister, since: number, ownerMarker: string): Settled[] {
+function settledOf(register: PanelRegister, since: number, ownerMarker: string, moved: ReadonlySet<string>): Settled[] {
   return register.tasks.flatMap((task) => {
     const { decided } = task;
     // A leader's answer to its own decision wait (T4325) settles no card of the owner's.
     if (decided === null || decided.of !== undefined || decided.by !== register.decidedBy || Date.parse(decided.at) < since) {
       return [];
     }
-    return [{ item: itemOf(register.team, task, decisionOf(decided.note, ownerMarker), true), at: Date.parse(decided.at) }];
+    return [{ item: itemOf(register.team, task, decisionOf(decided.note, ownerMarker), true, moved), at: Date.parse(decided.at) }];
   });
 }
 
 export function meetingPanelOf(input: PanelInput): MeetingPanel {
   const since = Date.parse(input.meeting.startedAt);
+  const moved = new Set(input.meeting.moved);
   const settled = input.registers
-    .flatMap((register) => settledOf(register, since, input.ownerMarker))
+    .flatMap((register) => settledOf(register, since, input.ownerMarker, moved))
     .sort((a, b) => a.at - b.at)
     .map(({ item }) => item);
   const done = new Set(settled.map((item) => item.id));
   const asked = [...input.asked.daily, ...input.asked.batch]
-    .map((card) => itemOf(card.team, card.task, null, false))
+    .map((card) => itemOf(card.team, card.task, null, false, moved))
     .filter((item) => !done.has(item.id));
-  return { startedAt: input.meeting.startedAt, items: [...settled, ...asked], current: asked[0]?.id ?? null, left: asked.length };
+  const open = asked.filter((item) => !item.moved);
+  const later = asked.filter((item) => item.moved);
+  return { startedAt: input.meeting.startedAt, items: [...settled, ...open, ...later], current: open[0]?.id ?? null, left: open.length };
 }
