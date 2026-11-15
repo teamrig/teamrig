@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  MEETING_PANEL_ENDED_HOLD_MS,
   MEETING_PANEL_RECHECK_MS,
   MEETING_PANEL_TICK_MS,
   MeetingPanelHand,
   meetingPanelCliArgv,
   panelLayout,
   parseMeetingPanelAnswer,
+  parseMeetingPressAnswer,
+  type MeetingPanelCommand,
   type MeetingPanelAnswer,
   type MeetingPanelHost,
   type MeetingPanelRun,
@@ -20,12 +23,13 @@ const STARTED = '2026-11-12T10:00:00.000Z';
 const VIEW: MeetingPanelView = {
   startedAt: STARTED,
   items: [
-    { id: 'T1', title: 'Pick the release day', settled: true, decision: 'Tuesday', summary: 'Ship on Tuesday or Thursday?' },
-    { id: 'bravo/T2', title: 'Raise the budget', settled: false, decision: null, summary: 'Lift the week cap to 60%?' },
-    { id: 'T3', title: 'Name the product', settled: false, decision: null, summary: null },
+    { id: 'T1', title: 'Pick the release day', settled: true, decision: 'Tuesday', summary: 'Ship on Tuesday or Thursday?', moved: false },
+    { id: 'bravo/T2', title: 'Raise the budget', settled: false, decision: null, summary: 'Lift the week cap to 60%?', moved: false },
+    { id: 'T3', title: 'Name the product', settled: false, decision: null, summary: null, moved: false },
   ],
   current: 'bravo/T2',
   left: 2,
+  presses: { slots: [{ label: '14:00', at: '2026-11-12T14:00:00.000Z' }] },
 };
 const OPEN: MeetingPanelAnswer = { kind: 'open', watch: [MEETING, EVENTS], ...VIEW };
 const NONE: MeetingPanelAnswer = { kind: 'off', why: 'no meeting is open', watch: [MEETING] };
@@ -42,7 +46,7 @@ class FakeHost implements MeetingPanelHost {
     [MEETING, 5],
     [EVENTS, 7],
   ]);
-  readonly calls: { readonly stdin: unknown; readonly env: Readonly<Record<string, string>>; readonly cwd: string }[] = [];
+  readonly calls: { readonly command: MeetingPanelCommand; readonly stdin: unknown; readonly env: Readonly<Record<string, string>>; readonly cwd: string }[] = [];
   /** What the pane saw, in order: opened, closed, or the panel handed to its drawing. */
   readonly pane: (string | MeetingPanelView | null)[] = [];
 
@@ -58,8 +62,8 @@ class FakeHost implements MeetingPanelHost {
     return '/work/app';
   }
 
-  async cli(stdin: string, env: Readonly<Record<string, string>>, cwd: string): Promise<MeetingPanelRun> {
-    this.calls.push({ stdin: JSON.parse(stdin), env, cwd });
+  async cli(command: MeetingPanelCommand, stdin: string, env: Readonly<Record<string, string>>, cwd: string): Promise<MeetingPanelRun> {
+    this.calls.push({ command, stdin: JSON.parse(stdin), env, cwd });
     const next = this.answers.length > 1 ? this.answers.shift() : this.answers[0];
     assert.ok(next !== undefined, 'the test set an answer');
     return next;
@@ -96,8 +100,9 @@ async function settled(host: FakeHost): Promise<MeetingPanelHand> {
 }
 
 describe('meetingPanelCliArgv', () => {
-  it("runs the plugin's CLI as hook meeting-panel", () => {
-    assert.deepEqual(meetingPanelCliArgv('/plugins/teamrig'), ['node', '/plugins/teamrig/dist/cli/main.js', 'hook', 'meeting-panel']);
+  it("runs the plugin's CLI as the hook named", () => {
+    assert.deepEqual(meetingPanelCliArgv('/plugins/teamrig', 'meeting-panel'), ['node', '/plugins/teamrig/dist/cli/main.js', 'hook', 'meeting-panel']);
+    assert.deepEqual(meetingPanelCliArgv('/plugins/teamrig', 'meeting-press'), ['node', '/plugins/teamrig/dist/cli/main.js', 'hook', 'meeting-press']);
   });
 });
 
@@ -116,7 +121,13 @@ describe('parseMeetingPanelAnswer', () => {
     assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, items: [{ id: 'T1', title: 'x', settled: 'yes', decision: null }] })), undefined);
     assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, items: [{ id: 'T1', title: 'x', settled: true, decision: 3, summary: null }] })), undefined);
     assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, items: [{ id: 'T1', title: 'x', settled: true, decision: null, summary: 3 }] })), undefined);
-    assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, items: [{ id: 'T1', title: 'x', settled: true, decision: null }] })), undefined, 'no summary');
+    assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, items: [{ id: 'T1', title: 'x', settled: true, decision: null, moved: false }] })), undefined, 'no summary');
+    assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, items: [{ id: 'T1', title: 'x', settled: true, decision: null, summary: null }] })), undefined, 'no moved');
+    assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, presses: undefined })), undefined, 'no presses');
+    assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, presses: {} })), undefined, 'no slots');
+    assert.deepEqual(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, presses: null })), { ...OPEN, presses: null }, "a booked meeting's panel takes no presses");
+    assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, presses: { slots: [{ label: '14:00' }] } })), undefined);
+    assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, presses: { slots: [3] } })), undefined);
     assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, items: [7] })), undefined);
     assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, items: 'none' })), undefined);
     assert.equal(parseMeetingPanelAnswer(JSON.stringify({ ...OPEN, left: -1 })), undefined);
@@ -142,11 +153,12 @@ describe('panelLayout', () => {
     const done: MeetingPanelView = {
       startedAt: STARTED,
       items: [
-        { id: 'T1', title: 'Pick the release day', settled: true, decision: null, summary: null },
-        { id: 'T2', title: 'Name the product', settled: true, decision: 'Rig', summary: null },
+        { id: 'T1', title: 'Pick the release day', settled: true, decision: null, summary: null, moved: false },
+        { id: 'T2', title: 'Name the product', settled: true, decision: 'Rig', summary: null, moved: false },
       ],
       current: null,
       left: 0,
+      presses: { slots: [] },
     };
     assert.deepEqual(panelLayout(done), {
       header: 'Every card decided',
@@ -172,6 +184,30 @@ describe('panelLayout', () => {
       ],
     );
   });
+it('lists a card moved to the next meeting apart, off the table, and counts it in the header (T2776)', () => {
+    const moved: MeetingPanelView = { ...VIEW, items: VIEW.items.map((item) => (item.id === 'T3' ? { ...item, moved: true } : item)), left: 1 };
+    const layout = panelLayout(moved);
+    assert.equal(layout.header, '1 to decide · 1 decided · 1 to the next meeting');
+    assert.deepEqual(
+      layout.sections.map((section) => [section.heading, section.cards.map((card) => `${card.mark} ${card.id}`)]),
+      [
+        ['On the table', ['current bravo/T2']],
+        ['Next meeting', ['moved T3']],
+        ['Decided', ['done T1']],
+      ],
+    );
+    assert.equal(panelLayout({ ...moved, items: moved.items.filter((item) => item.id !== 'bravo/T2'), current: null, left: 0 }).header, '0 to decide · 1 decided · 1 to the next meeting');
+  });
+});
+
+describe('parseMeetingPressAnswer', () => {
+  it('reads a done or refused press, and nothing else', () => {
+    assert.deepEqual(parseMeetingPressAnswer(JSON.stringify({ kind: 'done', summary: 'Ended 10:25', lines: ['MEETING ended'] })), { kind: 'done', summary: 'Ended 10:25', lines: ['MEETING ended'] });
+    assert.deepEqual(parseMeetingPressAnswer(JSON.stringify({ kind: 'refused', why: 'no meeting is open' })), { kind: 'refused', why: 'no meeting is open' });
+    for (const stdout of ['not json', '[]', '{"kind":"done","summary":"x"}', '{"kind":"done","summary":"x","lines":[1]}', '{"kind":"refused"}', '{"kind":"failed","why":"x"}']) {
+      assert.equal(parseMeetingPressAnswer(stdout), undefined, stdout);
+    }
+  });
 });
 
 describe('MeetingPanelHand', () => {
@@ -179,7 +215,7 @@ describe('MeetingPanelHand', () => {
     const host = new FakeHost();
     const hand = new MeetingPanelHand(host);
     assert.deepEqual(await hand.tick(), { kind: 'shown', current: 'bravo/T2', left: 2 });
-    assert.deepEqual(host.calls[0], { stdin: { session_id: TAB, cwd: '/work/app/src' }, env: { CLAUDE_CODE_SESSION_ID: TAB, CLAUDE_PROJECT_DIR: '/work/app' }, cwd: '/work/app/src' });
+    assert.deepEqual(host.calls[0], { command: 'meeting-panel', stdin: { session_id: TAB, cwd: '/work/app/src' }, env: { CLAUDE_CODE_SESSION_ID: TAB, CLAUDE_PROJECT_DIR: '/work/app' }, cwd: '/work/app/src' });
     assert.deepEqual(await hand.tick(), { kind: 'shown', current: 'bravo/T2', left: 2 });
     assert.deepEqual(await hand.tick(), { kind: 'quiet' });
     assert.deepEqual(host.pane, [VIEW, 'open', VIEW]);
@@ -281,5 +317,57 @@ describe('MeetingPanelHand', () => {
     }
     release();
     assert.deepEqual(await first, { kind: 'shown', current: 'bravo/T2', left: 2 });
+  });
+it('runs a press as the tab on the meeting the pane shows, then asks for the panel again', async () => {
+    const host = new FakeHost();
+    const hand = await settled(host);
+    host.answers = [{ exitCode: 0, stdout: JSON.stringify({ kind: 'done', summary: 'T3 moves to the next meeting', lines: [] }) }, run(OPEN)];
+    assert.deepEqual(await hand.press({ kind: 'next-meeting', card: 'T3' }), { kind: 'done', summary: 'T3 moves to the next meeting', lines: [] });
+    assert.deepEqual(host.calls.at(-1), {
+      command: 'meeting-press',
+      stdin: { session_id: TAB, cwd: '/work/app/src', startedAt: STARTED, press: { kind: 'next-meeting', card: 'T3' } },
+      env: { CLAUDE_CODE_SESSION_ID: TAB, CLAUDE_PROJECT_DIR: '/work/app' },
+      cwd: '/work/app/src',
+    });
+    assert.deepEqual(await hand.tick(), { kind: 'shown', current: 'bravo/T2', left: 2 }, 'asked again with no file change');
+  });
+
+  it('holds the pane up a minute after an End or Postpone, then closes it', async () => {
+    assert.equal(MEETING_PANEL_ENDED_HOLD_MS, 60_000);
+    const host = new FakeHost();
+    const hand = await settled(host);
+    host.answers = [{ exitCode: 0, stdout: JSON.stringify({ kind: 'done', summary: 'Ended 10:25 · 1 decided · 1 carried', lines: ['MEETING ended'] }) }, run(NONE)];
+    assert.deepEqual(await hand.press({ kind: 'end' }), { kind: 'done', summary: 'Ended 10:25 · 1 decided · 1 carried', lines: ['MEETING ended'] });
+    assert.deepEqual(await hand.tick(), { kind: 'held', until: host.time + MEETING_PANEL_ENDED_HOLD_MS });
+    assert.notEqual(host.pane.at(-1), 'close');
+    host.time += MEETING_PANEL_ENDED_HOLD_MS - 1;
+    assert.notEqual((await hand.tick()).kind, 'off', 'still held');
+    host.time += 1;
+    assert.deepEqual(await hand.tick(), { kind: 'off', why: 'the meeting ended', closed: true });
+    assert.deepEqual(host.pane.slice(-2), ['close', null]);
+  });
+
+  it('holds nothing after a refused press or a moved card', async () => {
+    const host = new FakeHost();
+    const hand = await settled(host);
+    host.answers = [{ exitCode: 0, stdout: JSON.stringify({ kind: 'refused', why: 'the meeting the pane showed is over' }) }, run(NONE)];
+    assert.deepEqual(await hand.press({ kind: 'postpone', to: { kind: 'in-hour' } }), { kind: 'refused', why: 'the meeting the pane showed is over' });
+    assert.deepEqual(await hand.tick(), { kind: 'off', why: 'no meeting is open', closed: true });
+  });
+
+  it('refuses a press with no meeting shown, and reports a press the CLI fails', async () => {
+    const host = new FakeHost();
+    host.answers = [run(NONE)];
+    const idle = new MeetingPanelHand(host);
+    await idle.tick();
+    assert.deepEqual(await idle.press({ kind: 'end' }), { kind: 'refused', why: 'the pane shows no meeting' });
+    const shown = new FakeHost();
+    const hand = await settled(shown);
+    shown.answers = [{ exitCode: 1, stdout: 'boom' }];
+    assert.deepEqual(await hand.press({ kind: 'end' }), { kind: 'failed', error: 'hook meeting-press exited 1: boom' });
+    shown.cli = async () => {
+      throw new Error('node is missing');
+    };
+    assert.deepEqual(await hand.press({ kind: 'end' }), { kind: 'failed', error: 'node is missing' });
   });
 });

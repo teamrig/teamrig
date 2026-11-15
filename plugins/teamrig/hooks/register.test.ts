@@ -453,12 +453,19 @@ const OPEN_PANEL = {
   watch: [MEETING_FILE],
   startedAt: '2030-01-08T10:00:00.000Z',
   items: [
-    { id: 'T1', title: 'Pick the release day', settled: true, decision: 'Tuesday', summary: 'Ship on Tuesday or Thursday?' },
-    { id: 'bravo/T2', title: 'Raise the budget', settled: false, decision: null, summary: 'Lift the week cap to 60%?' },
+    { id: 'T1', title: 'Pick the release day', settled: true, decision: 'Tuesday', summary: 'Ship on Tuesday or Thursday?', moved: false },
+    { id: 'bravo/T2', title: 'Raise the budget', settled: false, decision: null, summary: 'Lift the week cap to 60%?', moved: false },
   ],
   current: 'bravo/T2',
   left: 1,
+  presses: { slots: [{ label: '14:00', at: '2030-01-08T14:00:00.000Z' }] },
 };
+/** What `hook meeting-press` answers an End press. */
+const ENDED = { kind: 'done', summary: 'Ended 10:25 · 1 decided · 1 carried', lines: ['MEETING ended'] };
+/** The stdin of a press on the open meeting. */
+function pressStdin(press: unknown): unknown {
+  return { session_id: TAB, cwd: '/work/app', startedAt: OPEN_PANEL.startedAt, press };
+}
 /** The agenda pane as a terminal lays it out. */
 const AGENDA_PANE = {
   plugin: 'teamrig',
@@ -468,16 +475,18 @@ const AGENDA_PANE = {
   props: { title: 'Meeting agenda', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
 } as const;
 
-/** The lead's tab: what `hook meeting-panel` answers now, and the panes opened and closed under the mod. */
+/** The lead's tab: what `hook meeting-panel` and `hook meeting-press` answer now, each press's stdin, and the panes opened and closed under the mod. */
 interface PanelTab {
   readonly clock: MockClock;
   answer: unknown;
+  pressAnswer: unknown;
+  readonly presses: unknown[];
   readonly opened: string[];
   readonly closed: string[];
 }
 
 async function panelTab($: Engine, on: On): Promise<PanelTab> {
-  const tab: PanelTab = { clock: mock.clock(on, { now: 1_000_000 }), answer: OPEN_PANEL, opened: [], closed: [] };
+  const tab: PanelTab = { clock: mock.clock(on, { now: 1_000_000 }), answer: OPEN_PANEL, pressAnswer: ENDED, presses: [], opened: [], closed: [] };
   on('session.id', () => ({ value: TAB }));
   on('session.cwd', () => ({ value: '/work/app' }));
   on('session.root', () => ({ value: '/work/app' }));
@@ -493,7 +502,10 @@ async function panelTab($: Engine, on: On): Promise<PanelTab> {
   });
   on('process.run', (_$, e) => {
     const command = e.argv.at(-1);
-    const answer = command === 'meeting-panel' ? tab.answer : command === 'needs-you' ? NEEDS_YOU_OFF : undefined;
+    if (command === 'meeting-press') {
+      tab.presses.push(JSON.parse(e.init?.stdin ?? 'null'));
+    }
+    const answer = command === 'meeting-panel' ? tab.answer : command === 'meeting-press' ? tab.pressAnswer : command === 'needs-you' ? NEEDS_YOU_OFF : undefined;
     return {
       value: {
         exitCode: answer === undefined ? 1 : 0,
@@ -542,6 +554,71 @@ describe("the meeting's agenda pane", () => {
     expect(tab.closed).toEqual(['meeting-agenda']);
     const pane = await $.ui.mount(AGENDA_PANE);
     expect((await pane.find({ type: 'Text' }))?.text).toBe('No meeting is open.');
+    await pane.unmount();
+  });
+
+  test('End asks once more, ends the meeting through the CLI, and shows what it did until the pane closes a minute later (T2776)', async ($, on) => {
+    const tab = await panelTab($, on);
+    await tab.clock.advance(PANEL_TICK);
+    const pane = await $.ui.mount(AGENDA_PANE);
+    await pane.press({ key: 'meeting-end' });
+    expect((await pane.find({ type: 'Text' }))?.text).toBe('End the meeting now?');
+    await pane.press({ key: 'meeting-back' });
+    expect((await pane.find({ type: 'Text' }))?.text).toBe('1 to decide · 1 decided');
+    await pane.press({ key: 'meeting-end' });
+    tab.answer = { kind: 'off', why: 'no meeting is open', watch: [MEETING_FILE] };
+    await pane.press({ key: 'meeting-yes-end' });
+    await tab.clock.settle();
+    expect(tab.presses).toEqual([pressStdin({ kind: 'end' })]);
+    expect((await pane.find({ type: 'Text' }))?.text).toBe('Ended 10:25 · 1 decided · 1 carried');
+    expect(await pane.find({ key: 'next-meeting:bravo/T2' })).toBeUndefined();
+    expect(tab.closed).toEqual([]);
+    await tab.clock.advance(60_000);
+    expect(tab.closed).toEqual(['meeting-agenda']);
+    await pane.unmount();
+  });
+
+  test('Postpone offers an hour, the Later today slots and tomorrow, and books the slot pressed (T2776)', async ($, on) => {
+    const tab = await panelTab($, on);
+    await tab.clock.advance(PANEL_TICK);
+    tab.pressAnswer = { kind: 'done', summary: 'Postponed 10:25 · 1 decided · 1 carried · the rest at 14:00', lines: [] };
+    const pane = await $.ui.mount(AGENDA_PANE);
+    await pane.press({ key: 'meeting-postpone' });
+    for (const key of ['meeting-in-hour', 'meeting-later', 'meeting-tomorrow', 'meeting-back']) {
+      expect(await pane.find({ key })).not.toBeUndefined();
+    }
+    await pane.press({ key: 'meeting-later' });
+    await pane.press({ key: 'meeting-at-14:00' });
+    await tab.clock.settle();
+    expect(tab.presses).toEqual([pressStdin({ kind: 'postpone', to: { kind: 'at', at: '2030-01-08T14:00:00.000Z' } })]);
+    expect((await pane.find({ type: 'Text' }))?.text).toBe('Postponed 10:25 · 1 decided · 1 carried · the rest at 14:00');
+    await pane.unmount();
+  });
+
+  test('Next meeting on an open card moves it through the CLI; a refused press shows why, with Back (T2776)', async ($, on) => {
+    const tab = await panelTab($, on);
+    await tab.clock.advance(PANEL_TICK);
+    const pane = await $.ui.mount(AGENDA_PANE);
+    expect(await pane.find({ key: 'next-meeting:T1' })).toBeUndefined();
+    tab.pressAnswer = { kind: 'refused', why: 'the meeting the pane showed is over' };
+    await pane.press({ key: 'next-meeting:bravo/T2' });
+    await tab.clock.settle();
+    expect(tab.presses).toEqual([pressStdin({ kind: 'next-meeting', card: 'bravo/T2' })]);
+    expect(await pane.find({ type: 'Text' })).toMatchObject({ text: 'the meeting the pane showed is over', props: { color: 'warning' } });
+    await pane.press({ key: 'meeting-back' });
+    expect((await pane.find({ type: 'Text' }))?.text).toBe('1 to decide · 1 decided');
+    await pane.unmount();
+  });
+
+  test("a booked meeting's panel offers no End, Postpone or Next meeting, which act on the daily meeting only (T2776)", async ($, on) => {
+    const tab = await panelTab($, on);
+    tab.answer = { ...OPEN_PANEL, presses: null };
+    await tab.clock.advance(PANEL_TICK);
+    const pane = await $.ui.mount(AGENDA_PANE);
+    expect((await pane.find({ type: 'Text' }))?.text).toBe('1 to decide · 1 decided');
+    for (const key of ['meeting-end', 'meeting-postpone', 'next-meeting:bravo/T2']) {
+      expect(await pane.find({ key })).toBeUndefined();
+    }
     await pane.unmount();
   });
 });
