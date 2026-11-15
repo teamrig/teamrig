@@ -259,6 +259,14 @@ export function configWrite(args: readonly ShellWord[]): ConfigWrite | undefined
   return value === undefined ? undefined : { kind: 'set', key, value };
 }
 
+/**
+ * True when what `command` prints goes on to another command: down a pipe (`|`, `|&`, also from a `( )` group the
+ * command ends), or into the command holding the substitution it sits in.
+ */
+function outputFeedsCommand(command: ShellCommand): boolean {
+  return command.nesting > 0 || PIPE_TERMINATOR.test(command.terminator.replace(/[()]/g, ''));
+}
+
 /** Quotes a word for a bash command line, so a git shell alias gets its arguments as typed. */
 function shellQuote(word: ShellWord): string {
   return word.dynamic ? word.text : `'${word.text.replace(/'/g, `'\\''`)}'`;
@@ -637,8 +645,10 @@ class GitInvocationFinder {
       }
       const launched = this.visitCommand(command.words, dialect, location, depth, stdin, fedByPipe, fedText);
       // An interpreter's words and stdin are its script, judged by visitCommand, not shell words that name a push:
-      // a python heredoc that posts a message saying "push" arms no doubt about the line.
-      const script = launched?.kind === 'program' && interpreterOf(launched) !== undefined;
+      // a python heredoc that posts a message saying "push" arms no doubt about the line. Its output feeding another
+      // command (a pipe, a substitution) may be shell code it prints, so there its words and stdin still name a push
+      // for the gated doubts that command raises (`python3 -c 'print("git push ...")' | sh`).
+      const script = launched?.kind === 'program' && interpreterOf(launched) !== undefined && !outputFeedsCommand(command);
       if (!script) {
         command.words.forEach((word) => this.mention(word.text));
       }
