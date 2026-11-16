@@ -65,6 +65,7 @@ import {
   isLinkAdd,
   isMentionRead,
   isPullFilesRead,
+  isPullRead,
   isReviewRead,
   isRunRead,
   isRunRerun,
@@ -94,6 +95,7 @@ import {
   mentionListArgs,
   PULL_FILES_PAGE,
   pullFilesArgs,
+  pullReadArgs,
   reviewListArgs,
   type GhCall,
   type GhResult,
@@ -470,6 +472,30 @@ describe('the duplicate close and the issue read', () => {
       assert.equal(isIssueRead(args), false, args.slice(1).join(' '));
       assert.equal(isAllowedGh(args), false, args.slice(1).join(' '));
     }
+  });
+
+  it('reads one pull request with GET and nothing more, never a review or a merge (T3211)', () => {
+    const read = pullReadArgs(ISSUE);
+    assert.deepEqual(read, ['api', 'repos/acme/web/pulls/7', '-X', 'GET']);
+    assert.ok(isPullRead(read) && isAllowedGh(read));
+    const path = 'repos/acme/web/pulls/7';
+    for (const args of [
+      [...read, '-f', 'state=closed'],
+      [...read, '--paginate'],
+      [...read, '--hostname', 'example.com'],
+      ['api', path, '-X', 'PATCH'],
+      ['api', `${path}/merge`, '-X', 'PUT'],
+      ['api', `${path}/merge`, '-X', 'GET'],
+      ['api', `${path}/reviews`, '-X', 'POST', '-f', 'event=APPROVE'],
+      ['api', `${path}/comments`, '-X', 'GET'],
+      ['api', 'repos/acme/web/pulls', '-X', 'GET'],
+      ['api', 'repos/acme/../pulls/7', '-X', 'GET'],
+      ['api', 'repos/acme/web/pulls/0', '-X', 'GET'],
+    ]) {
+      assert.equal(isPullRead(args), false, args.slice(1).join(' '));
+      assert.equal(isAllowedGh(args), false, args.slice(1).join(' '));
+    }
+    assert.ok(!isIssueRead(read) && !isPullFilesRead(read) && !isReviewRead(read));
   });
 
   it("reads one bounded page of an issue's comments since a time, and nothing more", () => {

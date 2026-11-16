@@ -29,7 +29,7 @@ export const GH_PROGRAM = 'gh';
  * comment on, the close or the reopen of one issue or pull request (issue reply, issue close, a close with or without
  * its reason, and issue reopen), its body replaced (issue edit), its labels: the read of one label of a repository, labels added to one
  * issue, one label taken off it (issue label), the read of one issue, for the id a duplicate close names (issue close
- * --duplicate-of), logins added to one issue's assignees, the read of one user, for the case GitHub spells its login
+ * --duplicate-of), the read of one pull request (the stale-write check's mark of what a session read), logins added to one issue's assignees, the read of one user, for the case GitHub spells its login
  * in, the read of whether one login may be assigned (the status push) or assigned to one issue (issue assign, which
  * also reads the issue for its labels), one login taken off one issue's
  * assignees (a claim the sync made that ran out), the creation of one of the labels teamrig makes (the status push
@@ -203,6 +203,26 @@ export function issueReopenArgs(target: IssueNumber): string[] {
 /** The command line that reads one issue or pull request, for its id or its labels. */
 export function issueReadArgs(target: IssueNumber): string[] {
   return ['api', `repos/${target.repo}/issues/${target.number}`, '-X', 'GET'];
+}
+
+/**
+ * The command line that reads one pull request's own fields, which the issue read lacks: its head commit, its base,
+ * its commit and review comment counts (the stale-write mark, T3211).
+ */
+export function pullReadArgs(target: IssueNumber): string[] {
+  return ['api', `repos/${target.repo}/pulls/${target.number}`, '-X', 'GET'];
+}
+
+/** `repos/<owner>/<name>/pulls/<number>`. */
+const PULL_PATH = /^repos\/([^/]+\/[^/]+)\/pulls\/[1-9][0-9]{0,9}$/;
+
+/**
+ * True for `gh api repos/<owner>/<name>/pulls/<number> -X GET` and nothing more: the read of one pull request. A
+ * field (which gh would send as a query, or turn the call into a write) is refused.
+ */
+export function isPullRead(args: readonly string[]): boolean {
+  const repo = PULL_PATH.exec(args[1] ?? '')?.[1];
+  return args.length === 4 && args[0] === 'api' && repo !== undefined && REPO_NAME.test(repo) && args[2] === '-X' && args[3] === 'GET';
 }
 
 /** The comments one read of an issue's new comments gives at most, oldest first: the first claim among them wins. */
@@ -1154,6 +1174,7 @@ export function isAllowedGh(args: readonly string[]): boolean {
     isLabelRead(args) ||
     isLabelFileRead(args) ||
     isIssueRead(args) ||
+    isPullRead(args) ||
     isIssueSearch(args) ||
     isIssueAssign(args) ||
     isIssueUnassign(args) ||
