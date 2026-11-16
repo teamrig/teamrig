@@ -2,12 +2,13 @@ import type { CliRuntime } from '../cli/runtime.ts';
 import { FakeChangeGit } from './fake-change-git.ts';
 import { FakeMergeGit } from './fake-merge-git.ts';
 import { FakePullGit } from './fake-pull-git.ts';
+import { FakeTaskFilesGit } from './fake-task-files-git.ts';
 import { noWorktrees } from './fake-worktrees.ts';
 
 /** The git parts of a run's outside world: the repo, its commits, worktrees and the trees merge and pre-push read. */
 export type GitWorld = Pick<
   CliRuntime,
-  'git' | 'pointerGit' | 'commitLog' | 'secretsGit' | 'worktrees' | 'trees' | 'mergeGit' | 'pulls' | 'changeGit'
+  'git' | 'pointerGit' | 'commitLog' | 'secretsGit' | 'worktrees' | 'trees' | 'mergeGit' | 'pulls' | 'changeGit' | 'taskFiles'
 >;
 
 /**
@@ -34,5 +35,6 @@ export function quietGit(branch: string): GitWorld {
     mergeGit: new FakeMergeGit(),
     pulls: new FakePullGit(),
     changeGit: new FakeChangeGit(),
+    taskFiles: new FakeTaskFilesGit(),
   };
 }

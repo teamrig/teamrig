@@ -37,6 +37,7 @@ import { nodeExecSpawner } from '../exec/runner.ts';
 import { processRuntimeProbe } from '../exec/runtime-pin.ts';
 import { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS } from '../plugin-api/index.ts';
 import { GIT_PULLS } from '../sync/pull-conflicts.ts';
+import { GIT_TASK_FILES } from '../overlap/task-files.ts';
 import { GIT_MERGE } from '../merge/git.ts';
 import { nodeProcesses } from '../open/processes.ts';
 import { nodeLoadedModules, systemOwnerProof } from '../owner-proof/system.ts';
@@ -193,6 +194,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     mergeGit: GIT_MERGE,
     pulls: GIT_PULLS,
     changeGit: GIT_CHANGES,
+    taskFiles: GIT_TASK_FILES,
     trees: GIT_TREES,
     hooks: nodeHookRunner(process.platform),
     packageRegistry: httpPackageRegistry(),

@@ -48,6 +48,7 @@ import type { FolderSignals } from '../core/folder-signals.ts';
 import type { StepRunner } from '../delivery/steps.ts';
 import type { HookRunner } from '../deploy/hooks.ts';
 import type { PullGit } from '../sync/pull-conflicts.ts';
+import type { TaskFilesGit } from '../overlap/task-files.ts';
 import type { MergeGit } from '../merge/git.ts';
 import type { TreeState } from '../delivery/push-pass.ts';
 import type { PackageRegistry } from '../package-guard/registry.ts';
@@ -287,6 +288,7 @@ export interface RunOptions {
   readonly mergeGit?: MergeGit;
   /** The git `teamrig pr conflicts` drives; default the fake clone of acme/web at /repo/web (testing/fake-pull-git.ts). */
   readonly pulls?: PullGit;
+  readonly taskFiles?: TaskFilesGit;
   /** The working tree `teamrig queue --pre-push` reads; default no repository. */
   readonly trees?: TreeState;
   /** The runner `teamrig deploy` runs its checks, afterPull hooks and deploy command in; default one whose programs print nothing and exit 0. */
@@ -409,6 +411,7 @@ export class CliHarness {
       ...(options.signals === undefined ? {} : { signals: options.signals }),
       ...(options.mergeGit === undefined ? {} : { mergeGit: options.mergeGit }),
       ...(options.pulls === undefined ? {} : { pulls: options.pulls }),
+      ...(options.taskFiles === undefined ? {} : { taskFiles: options.taskFiles }),
       ...(options.trees === undefined ? {} : { trees: options.trees }),
       ...(options.hooks === undefined ? {} : { hooks: options.hooks }),
       ...(options.packageRegistry === undefined ? {} : { packageRegistry: options.packageRegistry }),

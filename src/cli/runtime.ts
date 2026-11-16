@@ -27,6 +27,7 @@ import type { CredentialStore } from '../core/credentials.ts';
 import type { KeyPorts } from '../core/terminal.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import type { PullGit } from '../sync/pull-conflicts.ts';
+import type { TaskFilesGit } from '../overlap/task-files.ts';
 import type { MergeGit } from '../merge/git.ts';
 import type { RequirementsCheck } from '../requirements/requirements.ts';
 import type { HookRunner } from '../deploy/hooks.ts';
@@ -173,6 +174,8 @@ export interface CliRuntime {
   readonly changeGit: ChangeGit;
   /** The git steps `teamrig pr conflicts` takes: a pull request's head fetched and merged in the object store alone. */
   readonly pulls: PullGit;
+  /** What each task's branches change, which a first start reads to name other work in its files or areas (T3190). */
+  readonly taskFiles: TaskFilesGit;
   /** The programs `teamrig deploy` runs, its checks, afterPull hooks and deploy command: no shell, each with a time limit. */
   readonly hooks: HookRunner;
   /** The registry the package guard asks about the versions an install names: their publish times and advisories. */
