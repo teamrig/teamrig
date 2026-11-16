@@ -936,7 +936,8 @@ comes to the lead, AREA-UNMAPPED: an `area:` label on open
 issues that [github.areaOwners] maps to no session, by the labels the last writing `teamrig issue sync` kept, so each
 such issue goes to its repository's session or the lead; it is raised once a label and ends once the map names it or
 no open issue carries it, GH-DRIFT: an open GitHub issue that an open pull request closes does not show
-`status:in review`, by what the last writing `teamrig issue sync` read; it is raised once while it stands, and from
+`status:in review`, or an open outside pull request carries no label, by what the last writing `teamrig issue sync`
+read; it is raised once while it stands, and from
 the restore's record (`<kit home>/bin/launchers.json`, written by [restore install](#teamrig-restore-install),
 `uninstall` and a newer version's first session start) RESTORE-DEAD: a logon entry or shortcut teamrig set up that
 starts a Node or launcher that is gone, such as one left on a Node an upgrade removed, and RESTORE-STRAY: a `Restore
@@ -1830,7 +1831,8 @@ is an active contributor's (a recent outside pull request author or a login in [
 woken as its reminder would be, and a second window later (as long as the target, at most 24 h) `teamrig check` shows
 it to the lead; at the target already when the lead answers it or its session is not on the team. It also keeps
 each open issue an open pull request closes that does not show `status:in review`, and `teamrig check` shows the lead
-GH-DRIFT for it until it does. A preview times and keeps nothing.
+GH-DRIFT for it until it does, and the same for each open outside pull request with no label. A preview times and
+keeps nothing.
 Pull requests: each run also reads every open pull request of each repository, and those changed since the last
 `--auto` read, and compares them with what that read kept. The news is a pull request opened, merged or closed
 unmerged, or one that starts to conflict with its base, to fail its checks, or gets approved or changes requested,
