@@ -10,6 +10,7 @@ import { landedRun, type WorkCommit, workChanges } from '../../src/merge/work-co
 import { DEFAULT_SENSITIVE_PATHS } from '../../src/config/defaults.ts';
 import { sensitivePathsOf } from '../../src/cli/approval-clearance.ts';
 import {
+  approvalReads,
   changedPathsOf,
   changePatch,
   changePatchFrom,
@@ -942,6 +943,20 @@ describe('a branch stacked on a parent that merged first keeps its approval once
   it("reads the approved change from the parent's last commit inside it, the fingerprint the rebased head has", () => {
     assert.notEqual(changePatch(git, approved, 'main', WRITES), changePatch(git, 'HEAD', 'main', WRITES), "from the merge base it holds the parent's work");
     assert.equal(changePatchFrom(git, parentWork, approved, WRITES), changePatch(git, 'HEAD', 'main', WRITES));
+  });
+
+  it('reads the same through approvalReads, the reads a --merge run is wired with', () => {
+    const reads = approvalReads(git, 'main', () => WRITES);
+    assert.deepEqual(reads.landedOf(approved).map((commit) => commit.sha), [parentWork]);
+    assert.deepEqual(reads.workOf(approved), workCommitsOf(git, approved, 'main', WRITES));
+    assert.equal(reads.patchOf(approved, parentWork), reads.patchOf('HEAD', null));
+  });
+
+  it('builds the approval reads without reading the writes, which only a read needs', () => {
+    const reads = approvalReads(git, 'main', () => {
+      throw new Error('regenerated path x is no folder the build rebuilds');
+    });
+    assert.throws(() => reads.workOf('HEAD'), /regenerated path x/);
   });
 
   it('still tells an edited own commit apart', () => {
