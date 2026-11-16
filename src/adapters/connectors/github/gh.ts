@@ -37,12 +37,14 @@ export const GH_PROGRAM = 'gh';
  * conditional reads that tell whether a repository changed (isWatchProbe), the read of one failed Actions job's log
  * (the pull request monitor names its failed step), the reads of a repository's comments, review comments, issue
  * and pull request bodies changed since a time and of one pull request's reviews (the mention scan), the read of one
- * page of a pull request's changed files (issue intake, which keeps their paths), and `pr approve` and `pr merge`'s
- * lines (T4817): one pull request's stand read, its APPROVE review pinned to a full head sha with a fixed body, and
- * its landing pinned to that sha, by enqueue where the repository has a merge queue, else a rebase merge. The runner
- * refuses any other command line before it starts: no title or state edit besides the close and the bare reopen,
- * removal of more than one assignee at once, label create but teamrig's own, label edit or delete, link removal, a
- * merge not pinned to a head, a review other than that approval, branch delete, run rerun or cancel, or log download.
+ * page of a pull request's changed files (issue intake keeps the first page's paths; `pr run-approve` reads up to
+ * FILES_PAGES_MAX pages), `pr approve` and `pr merge`'s lines (T4817): one pull request's stand read, its APPROVE
+ * review pinned to a full head sha with a fixed body, and its landing pinned to that sha, by enqueue where the
+ * repository has a merge queue, else a rebase merge, and `pr run-approve`'s (T3200): the read of one commit's runs
+ * held for a maintainer's approval and the approve of one such run. The runner refuses any other command line before
+ * it starts: no title or state edit besides the close and the bare reopen, removal of more than one assignee at once,
+ * label create but teamrig's own, label edit or delete, link removal, a merge not pinned to a head, a review other
+ * than that approval, branch delete, a whole run's rerun, a cancel, or log download.
  *
  * isIssueQuery is true for `gh api graphql -f query=<a text of queries.ts> -f <variable>=<value> ...` and nothing more: the query
  * word for word, each variable one it declares and given once, every field raw (`-f`). Any other flag (`-F`,
@@ -241,33 +243,47 @@ export function commentsReadArgs(target: IssueNumber, since: string): string[] {
   return ['api', `repos/${target.repo}/issues/${target.number}/comments`, '-X', 'GET', RAW_FIELD, `since=${since}`, RAW_FIELD, `per_page=${COMMENTS_PAGE}`];
 }
 
-/** The changed files one read of a pull request gives at most: issue intake routes by the paths of this one page. */
+/** The changed files one read of a pull request gives at most: issue intake routes by the paths of the first page. */
 export const PULL_FILES_PAGE = 100;
 
-/** The command line that reads the first page of one pull request's changed files, for their paths. */
-export function pullFilesArgs(target: IssueNumber): string[] {
-  return ['api', `repos/${target.repo}/pulls/${target.number}/files`, '-X', 'GET', RAW_FIELD, `per_page=${PULL_FILES_PAGE}`];
+/**
+ * The most pages of a pull request's files read: GitHub lists at most 3000 files of one pull request, so a larger one
+ * cannot be read whole (T3200).
+ */
+export const FILES_PAGES_MAX = 30;
+
+/**
+ * The command line that reads page `page` (from 1, default the first) of one pull request's changed files, for their
+ * paths. The first page names no page, so issue intake's read stays the line it always was.
+ */
+export function pullFilesArgs(target: IssueNumber, page = 1): string[] {
+  const first = ['api', `repos/${target.repo}/pulls/${target.number}/files`, '-X', 'GET', RAW_FIELD, `per_page=${PULL_FILES_PAGE}`];
+  return page === 1 ? first : [...first, RAW_FIELD, `page=${page}`];
 }
+
+/** A later page of a files read: 2 to FILES_PAGES_MAX, digits only, no leading zero. */
+const LATER_FILES_PAGE = /^(?:[2-9]|[12][0-9]|30)$/u;
 
 /** `repos/<owner>/<name>/pulls/<number>/files`. */
 const PULL_FILES_PATH = /^repos\/([^/]+\/[^/]+)\/pulls\/[1-9][0-9]{0,9}\/files$/;
 
 /**
- * True for `gh api repos/<owner>/<name>/pulls/<number>/files -X GET -f per_page=100` and nothing more: one page of
- * one pull request's changed files. Another field, page, page size, method or `--paginate` is refused, so the read
- * stays one bounded page and writes nothing.
+ * True for `gh api repos/<owner>/<name>/pulls/<number>/files -X GET -f per_page=100`, optionally followed by `-f
+ * page=<2..30>`, and nothing more: one page of one pull request's changed files. Another field, page, page size,
+ * method or `--paginate` is refused, so the read stays one bounded page and writes nothing.
  */
 export function isPullFilesRead(args: readonly string[]): boolean {
   const match = PULL_FILES_PATH.exec(args[1] ?? '');
-  const [page, ...rest] = rawPairs(args.slice(4)) ?? [];
+  const [size, page, ...rest] = rawPairs(args.slice(4)) ?? [];
   return (
     args[0] === 'api' &&
     match !== null &&
     REPO_NAME.test(match[1] ?? '') &&
     args[2] === '-X' &&
     args[3] === 'GET' &&
-    page?.[0] === 'per_page' &&
-    page[1] === String(PULL_FILES_PAGE) &&
+    size?.[0] === 'per_page' &&
+    size[1] === String(PULL_FILES_PAGE) &&
+    (page === undefined || (page[0] === 'page' && LATER_FILES_PAGE.test(page[1]))) &&
     rest.length === 0
   );
 }
@@ -1164,12 +1180,54 @@ export function isPullMerge(args: readonly string[]): boolean {
   return target !== undefined && FULL_SHA.test(head) && sameArgs(args, pullMergeArgs(target, head));
 }
 
-/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, link, type or field, a failed job's log, a CI run's read or re-run, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
+/** The workflow runs one read of a commit's held runs lists at most: GitHub's largest page. */
+export const HELD_RUNS_PAGE = 100;
+
+/** The command line that reads the workflow runs of `repo` at commit `headSha` held for a maintainer's approval (T3200). */
+export function heldRunsReadArgs(repo: string, headSha: string): string[] {
+  return ['api', `repos/${repo}/actions/runs`, '-X', 'GET', RAW_FIELD, `head_sha=${headSha}`, RAW_FIELD, 'status=action_required', RAW_FIELD, `per_page=${HELD_RUNS_PAGE}`];
+}
+
+/** `repos/<owner>/<name>/actions/runs`: the list of a repository's runs. */
+const RUNS_LIST_PATH = /^repos\/([^/]+\/[^/]+)\/actions\/runs$/u;
+
+/**
+ * True for heldRunsReadArgs's line and nothing more: one page of the runs of one full commit sha that wait for
+ * approval, a read. Another field, status, page size, method or `--paginate` is refused.
+ */
+export function isHeldRunsRead(args: readonly string[]): boolean {
+  const repo = RUNS_LIST_PATH.exec(args[1] ?? '')?.[1] ?? '';
+  const field = args[5] ?? '';
+  const head = field.startsWith('head_sha=') ? field.slice('head_sha='.length) : '';
+  return REPO_NAME.test(repo) && FULL_SHA.test(head) && sameArgs(args, heldRunsReadArgs(repo, head));
+}
+
+/** The command line that approves one workflow run of `repo` held for a first-time contributor, by the run's id (T3200). */
+export function runApproveArgs(repo: string, runId: number): string[] {
+  return ['api', `repos/${repo}/actions/runs/${String(runId)}/approve`, '-X', 'POST'];
+}
+
+/** `repos/<owner>/<name>/actions/runs/<id>/approve`. */
+const RUN_APPROVE_PATH = /^repos\/([^/]+\/[^/]+)\/actions\/runs\/([^/]+)\/approve$/u;
+
+/**
+ * True for runApproveArgs's line and nothing more: one held run approved, which starts that run and changes no code,
+ * setting or secret. A run id is shaped as a job's (JOB_ID); a field, another method or another run path (a rerun, a
+ * cancel, a delete) is refused.
+ */
+export function isRunApprove(args: readonly string[]): boolean {
+  const match = RUN_APPROVE_PATH.exec(args[1] ?? '');
+  const repo = match?.[1] ?? '';
+  const runId = match?.[2] ?? '';
+  return REPO_NAME.test(repo) && JOB_ID.test(runId) && sameArgs(args, runApproveArgs(repo, Number(runId)));
+}
+
+/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, link, type or field, a failed job's log, a CI run's read or re-run, a commit's held runs read or one held run's approve, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
 export class GhRefusedError extends Error {
   override readonly name = 'GhRefusedError';
 
   constructor(args: readonly string[]) {
-    super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
+    super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a commit's held runs and approve one, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
   }
 }
 
@@ -1218,6 +1276,8 @@ export function isAllowedGh(args: readonly string[]): boolean {
     isJobLogRead(args) ||
     isRunRead(args) ||
     isRunRerun(args) ||
+    isHeldRunsRead(args) ||
+    isRunApprove(args) ||
     isMentionRead(args) ||
     isReviewRead(args) ||
     isPullFilesRead(args) ||

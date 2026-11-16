@@ -69,6 +69,12 @@ import {
   isReviewRead,
   isRunRead,
   isRunRerun,
+  isHeldRunsRead,
+  isRunApprove,
+  heldRunsReadArgs,
+  HELD_RUNS_PAGE,
+  runApproveArgs,
+  FILES_PAGES_MAX,
   isWatchProbe,
   runReadArgs,
   runRerunArgs,
@@ -1087,7 +1093,10 @@ describe('isPullFilesRead (T3187)', () => {
       ['api', path, '-X', 'GET', '-f', 'per_page=30'],
       ['api', path, '-X', 'POST', '-f', 'per_page=100'],
       ['api', path, '-X', 'GET', '-F', 'per_page=100'],
-      [...read, '-f', 'page=2'],
+      [...read, '-f', 'page=1'],
+      [...read, '-f', 'page=31'],
+      [...read, '-f', 'page=02'],
+      [...read, '-f', 'page=2', '-f', 'page=3'],
       [...read, '--paginate'],
       ['api', path, '-f', 'per_page=100', '-X', 'GET'],
       ['api', 'repos/acme/web/pulls/7', '-X', 'GET', '-f', 'per_page=100'],
@@ -1107,6 +1116,84 @@ describe('isPullFilesRead (T3187)', () => {
     assert.ok(!isIssueQuery(read) && !isIssueRead(read) && !isCommentsRead(read) && !isWatchProbe(read) && !isIssueComment({ args: read }) && !isLabelRead(read));
     for (const args of [READ, issueReadArgs(ISSUE), commentsReadArgs(ISSUE, '2030-01-01T09:00:00.000Z'), issueCommentCall(ISSUE, 'b').args, labelReadArgs('acme/web', 'p1')]) {
       assert.equal(isPullFilesRead(args), false, args[1]);
+    }
+  });
+});
+
+describe('the later pages of a files read (T3200)', () => {
+  it('takes pages 2 to FILES_PAGES_MAX, each named by pullFilesArgs, and leaves page 1 the bare first read', () => {
+    assert.deepEqual(pullFilesArgs(ISSUE, 1), pullFilesArgs(ISSUE));
+    assert.deepEqual(pullFilesArgs(ISSUE, 2), ['api', 'repos/acme/web/pulls/7/files', '-X', 'GET', '-f', `per_page=${String(PULL_FILES_PAGE)}`, '-f', 'page=2']);
+    for (const page of [2, 9, 10, 19, 20, 29, FILES_PAGES_MAX]) {
+      const read = pullFilesArgs(ISSUE, page);
+      assert.equal(isPullFilesRead(read), true, read.join(' '));
+      assert.equal(isAllowedGh(read), true, read.join(' '));
+    }
+  });
+
+  it('refuses a page past FILES_PAGES_MAX, page 0, or the page named before the page size', () => {
+    for (const args of [
+      pullFilesArgs(ISSUE, FILES_PAGES_MAX + 1),
+      pullFilesArgs(ISSUE, 0),
+      ['api', 'repos/acme/web/pulls/7/files', '-X', 'GET', '-f', 'page=2', '-f', 'per_page=100'],
+    ]) {
+      assert.equal(isPullFilesRead(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
+  });
+});
+
+describe('isHeldRunsRead (T3200)', () => {
+  const SHA = 'a'.repeat(40);
+
+  it("takes one page of a commit's runs held for approval, as heldRunsReadArgs makes it", () => {
+    const args = heldRunsReadArgs('acme/web', SHA);
+    assert.deepEqual(args, ['api', 'repos/acme/web/actions/runs', '-X', 'GET', '-f', `head_sha=${SHA}`, '-f', 'status=action_required', '-f', `per_page=${String(HELD_RUNS_PAGE)}`]);
+    assert.equal(isHeldRunsRead(args), true);
+    assert.equal(isAllowedGh(args), true);
+  });
+
+  it('refuses a short or upper-case sha, another status, page size, field, path or method, and --paginate', () => {
+    const runs = heldRunsReadArgs('acme/web', SHA);
+    for (const args of [
+      heldRunsReadArgs('acme/web', 'abc1234'),
+      heldRunsReadArgs('acme/web', 'A'.repeat(40)),
+      ['api', 'repos/acme/web/actions/runs', '-X', 'GET', '-f', `head_sha=${SHA}`, '-f', 'status=completed', '-f', 'per_page=100'],
+      ['api', 'repos/acme/web/actions/runs', '-X', 'GET', '-f', `head_sha=${SHA}`, '-f', 'status=action_required', '-f', 'per_page=30'],
+      ['api', 'repos/acme/web/actions/runs', '-X', 'POST', '-f', `head_sha=${SHA}`, '-f', 'status=action_required', '-f', 'per_page=100'],
+      ['api', 'repos/acme/web/actions/runs/1', '-X', 'GET', '-f', `head_sha=${SHA}`, '-f', 'status=action_required', '-f', 'per_page=100'],
+      ['api', 'repos/acme/../actions/runs', '-X', 'GET', '-f', `head_sha=${SHA}`, '-f', 'status=action_required', '-f', 'per_page=100'],
+      [...runs, '-f', 'branch=main'],
+      [...runs, '--paginate'],
+    ]) {
+      assert.equal(isHeldRunsRead(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
+  });
+});
+
+describe('isRunApprove (T3200)', () => {
+  it('takes the approve of one held run, as runApproveArgs makes it', () => {
+    const args = runApproveArgs('acme/web', 9876543210);
+    assert.deepEqual(args, ['api', 'repos/acme/web/actions/runs/9876543210/approve', '-X', 'POST']);
+    assert.equal(isRunApprove(args), true);
+    assert.equal(isAllowedGh(args), true);
+  });
+
+  it('refuses a whole rerun, a cancel or delete, a run id that is not one, a field or another method', () => {
+    for (const args of [
+      ['api', 'repos/acme/web/actions/runs/7/rerun', '-X', 'POST'],
+      ['api', 'repos/acme/web/actions/runs/7/cancel', '-X', 'POST'],
+      ['api', 'repos/acme/web/actions/runs/7', '-X', 'DELETE'],
+      ['api', 'repos/acme/web/actions/runs/07/approve', '-X', 'POST'],
+      ['api', 'repos/acme/web/actions/runs/-7/approve', '-X', 'POST'],
+      ['api', 'repos/acme/web/actions/runs/7/approve', '-X', 'GET'],
+      ['api', 'repos/acme/web/actions/runs/7/approve', '-X', 'POST', '-f', 'reason=x'],
+      ['api', 'repos/acme/web/actions/runs/7/approve'],
+      ['api', 'repos/acme/../actions/runs/7/approve', '-X', 'POST'],
+    ]) {
+      assert.equal(isRunApprove(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
     }
   });
 });
@@ -1347,7 +1434,7 @@ describe('ghRunnerOver', () => {
     }
     await assert.rejects(
       ghRunnerOver(run).run({ args: ['issue', 'close', '7'], env: {} }),
-      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
+      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a commit's held runs and approve one, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
     );
     assert.deepEqual(asked, []);
   });
