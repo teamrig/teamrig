@@ -123,7 +123,7 @@ describe('teamrig queue', () => {
     });
     const result = await kit.run(BUILD, { steps });
     assert.deepEqual(result, { code: 0, stdout: [heavyShared('2030-01-08 10:00:02 UTC'), '2030-01-08 10:00:02 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
-    const request = { kind: 'build', class: 'Improvements', classPct: 15, needMb: 2048, heavy: true, exclusive: false };
+    const request = { kind: 'build', class: 'Improvements', classPct: 15, needMb: 2048, heavy: true, exclusive: false, maxRunMinutes: 45 };
     const share = { id: 'id-1', pid: 4242, session: 'alpha', purpose: 'heavy: build api', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:02.000Z', expiresAt: '2030-01-08T12:30:02.000Z', reserveMb: 2048, heavy: true, request };
     assert.deepEqual(whileRunning, [undefined, share]);
     assert.equal(kit.files.get(`${SHARED}/id-1.json`), undefined, 'the share is released');
@@ -455,10 +455,11 @@ describe('teamrig queue', () => {
     assert.deepEqual([result.code, result.stdout.at(-1), kit.files.get(LOCK)], [0, 'DONE exit 0', undefined]);
   });
 
-  it("gives its command the lock's id, so a queued step the command starts runs under this lock", async () => {
+  it("gives its command the lock's id, so a queued step the command starts runs under this lock, and the file it may write its status to", async () => {
     const { kit, steps } = harness();
     await kit.run(BUILD, { steps });
     assert.equal(steps.ran[0]?.env['TEAMRIG_HOST_LOCK'], 'id-1');
+    assert.equal(steps.ran[0]?.env['TEAMRIG_STEP_STATUS'], join(`${LOCK}.status`, 'id-1.json'), 'the file it may write its status to, for teamrig queue --json (T3364)');
   });
 
   it("runs a step its parent's live lock covers at once, in the parent's session, without a ledger record", async () => {
@@ -647,7 +648,7 @@ describe('teamrig queue', () => {
     };
     const result = await kit.run(['queue', '--session', 'alpha', '--what', 'T1 build', '--', 'npm', 'run', 'build'], { steps, sessionProcesses: otherRuns(), sleep });
     assert.equal(result.code, 2, 'po holds the lock past the wait');
-    const request = { kind: 'build', task: 'T1', priority: 2, class: 'Maintenance', classPct: 25, needMb: 2048, heavy: true, exclusive: false };
+    const request = { kind: 'build', task: 'T1', priority: 2, class: 'Maintenance', classPct: 25, needMb: 2048, heavy: true, exclusive: false, maxRunMinutes: 45 };
     assert.deepEqual([requests.length > 0, requests.filter((seen) => !isDeepStrictEqual(seen, request))], [true, []]);
   });
 
@@ -712,7 +713,7 @@ describe('teamrig queue --small', () => {
     const result = await kit.run(SPECS, { steps });
     const lines = [`2030-01-08 10:00:02 UTC sharing the host: 2048 MB held for it (${ROOMY_FREE_MB} MB free, 0 other small steps)`, '2030-01-08 10:00:02 UTC running: specs (killed after 10m)', 'DONE exit 0'];
     assert.deepEqual(result, { code: 0, stdout: lines, stderr: [] });
-    const request = { kind: 'test', class: 'Improvements', classPct: 15, needMb: 2048, heavy: false, exclusive: false };
+    const request = { kind: 'test', class: 'Improvements', classPct: 15, needMb: 2048, heavy: false, exclusive: false, maxRunMinutes: 10 };
     const share = { id: 'id-1', pid: 4242, session: 'alpha', purpose: 'small: specs', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:02.000Z', expiresAt: '2030-01-08T12:30:02.000Z', reserveMb: 2048, request };
     assert.deepEqual(whileRunning, [undefined, share], 'a step whose label names no task asks at the default class, with no priority');
     assert.equal(kit.files.get(`${SHARED}/id-1.json`), undefined, 'the share is released');
@@ -926,7 +927,7 @@ describe('teamrig queue --exclusive', () => {
     const held = '1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC';
     assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${held}`, `REFUSED host lock still held by ${held}`], stderr: [] });
     assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(`${SHARED}/other.json`)], [[], undefined, sharedBy()]);
-    const request = { kind: 'build', class: 'Improvements', classPct: 15, needMb: 2048, heavy: true, exclusive: true };
+    const request = { kind: 'build', class: 'Improvements', classPct: 15, needMb: 2048, heavy: true, exclusive: true, maxRunMinutes: 45 };
     assert.deepEqual([requests.length > 0, requests.filter((seen) => !isDeepStrictEqual(seen, request))], [true, []]);
   });
 

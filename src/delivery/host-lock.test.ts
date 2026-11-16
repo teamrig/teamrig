@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isRecord } from '../core/guards.ts';
 import type { Sleep } from '../core/lock.ts';
@@ -1309,6 +1310,15 @@ describe("HostLock tickets and shares: what the step asks (T2210)", () => {
     assert.deepEqual([taking.kind === 'taken' ? taking.lock : undefined, files.get(`${SHARED}/t1.json`), await lock.shares()], [share, storedText(share), [share]]);
   });
 
+  it('carries the minutes its step may run onto its share, for a reader to show when it is killed (T3364)', async () => {
+    const { files, lock } = world({}, undefined, new FakeHostMemory(6144));
+    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, 30_000, () => undefined, { need: SMALL, request: REQUEST, maxRunMinutes: 45 });
+    const share = shareOf({ id: 't1', pid: ME, session: 'alpha', acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:00.000Z', request: { ...REQUEST, needMb: 2048, heavy: false, exclusive: false, maxRunMinutes: 45 } });
+    assert.deepEqual([taking.kind === 'taken' ? taking.lock : undefined, await lock.shares()], [share, [share]]);
+    await files.write(`${SHARED}/t9.json`, storedText({ ...share, id: 't9', request: { ...REQUEST, needMb: 2048, heavy: false, exclusive: false, maxRunMinutes: 1.5 } }));
+    assert.deepEqual((await lock.shares()).map((held) => held.request?.maxRunMinutes), [45, undefined]);
+  });
+
   it("keeps in line an older kit's ticket, which names no request, and one whose request this teamrig cannot read, leaving that field out", async () => {
     const older = waiterOf('2030-01-08T09:58:00.000Z', { id: 'older' });
     const later = waiterOf('2030-01-08T09:59:00.000Z');
@@ -2211,6 +2221,31 @@ describe('HostLock setting a share aside while its step waits on a remote servic
     await lock.setAside('t1');
     running.delete(ME);
     assert.deepEqual([await lock.takeBack('t1', 0, 30_000, () => undefined), files.get(`${AWAY}/t1.json`)], [{ kind: 'none' }, undefined]);
+  });
+
+  it("lists the shares set aside, for a reader to show as waiting on a remote service, leaving out a gone step's (T3364)", async () => {
+    const { files, running, lock } = await merging();
+    assert.deepEqual(await lock.asideShares(), []);
+    const aside = await lock.setAside('t1');
+    assert.ok(aside.kind === 'aside');
+    await files.write(`${AWAY}/notes.txt`, 'not a share');
+    const listed = { ...aside.share, awayAt: '2030-01-08T10:00:00.000Z' };
+    assert.deepEqual(await lock.asideShares(), [listed], 'with when it was set aside, which its run limit does not count (T4218)');
+    running.delete(ME);
+    assert.deepEqual([await lock.asideShares(), shareIn(files, AWAY)], [[], listed], 'read only: it removes nothing');
+  });
+});
+
+describe('HostLock step status files (T3364)', () => {
+  it("names a step's status file by its ticket id beside the lock, and removes it as the step releases its hold", async () => {
+    const { files, lock } = world({}, undefined, undefined, PIPELINE);
+    const taking = await lock.acquire('alpha', 'heavy: merge', 0, 30_000, () => undefined, { request: { ...REQUEST, kind: 'merge' } });
+    assert.ok(taking.kind === 'taken');
+    const status = lock.statusPathOf(taking.lock.id);
+    assert.equal(status, join(`${PATH}.status`, `${taking.lock.id}.json`));
+    await files.write(status, '{"merge":null}');
+    assert.equal(await lock.release(taking.lock), true);
+    assert.deepEqual([files.get(status), await lock.shares()], [undefined, []]);
   });
 });
 
