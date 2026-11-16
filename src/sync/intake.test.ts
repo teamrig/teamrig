@@ -20,6 +20,7 @@ function input(paths: readonly string[], changes: Partial<IntakeInput> = {}): In
     isSecurityPath: (path) => path.startsWith('src/guard/'),
     securityReviewer: 'ops/security',
     caller: 'gh',
+    sharing: [],
     ...changes,
   };
 }
@@ -95,6 +96,16 @@ describe('intakePlan (T3187)', () => {
     const alone = intakePlan(input([], { files: undefined, securityReviewer: undefined, areas: new AreaMap({ areaOwners: { 'area:web': 'docs' }, areaPaths: { 'area:web': ['acme/api:docs/**'] } }) }));
     assert.deepEqual(alone.asks, [], 'an area of another repository is not asked');
     assert.ok(alone.reply.description.endsWith('set roles.securityReviewer.'), alone.reply.description);
+  });
+
+  it('names the open work sharing its files or areas in the reply by id, owner and counts, never the paths, the rest counted (T3190)', () => {
+    const work = (id: string, files: readonly string[], areas: readonly string[]) => ({ task: { id, owner: 'guards', status: 'in-progress' as const, after: [], waits: [] }, files, areas });
+    const sharing = [work('T5', ['acme/web:src/guard/a.ts'], ['area:guard']), work('T6', [], ['area:guard']), ...['T7', 'T8', 'T9', 'T10', 'T11'].map((id) => work(id, ['acme/web:x', 'acme/web:y'], []))];
+    const plan = intakePlan(input(['src/guard/a.ts'], { sharing }));
+    const said = 'Open work in its files or areas, to weigh in the reply and order with its owners: T5 (owner guards; 1 shared file(s); areas area:guard), T6 (owner guards; areas area:guard), T7 (owner guards; 2 shared file(s)), T8 (owner guards; 2 shared file(s)), T9 (owner guards; 2 shared file(s)) and 2 more.';
+    assert.ok(plan.reply.description.includes(said), plan.reply.description);
+    assert.ok(!plan.reply.description.includes('acme/web:'), 'a shared path is named only in the quoted lists');
+    assert.ok(!intakePlan(input(['src/guard/a.ts'])).reply.description.includes('Open work'));
   });
 
   it("quotes each path as JSON, so an outsider's name stays text, and cuts a long list to a task's description with a count", () => {
