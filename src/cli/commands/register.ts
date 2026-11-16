@@ -104,7 +104,7 @@ import { markKeepWorkingAsk } from './keep-working.ts';
 import { markLastTaskAsk } from './last-task-ask.ts';
 import { readSpentClasses } from '../class-share.ts';
 import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tellLine, wakeWaitedOn, type Team } from './register-team.ts';
-import { noteOverlaps } from './start-overlap.ts';
+import { noteOverlaps, teamOverlapFlags } from './start-overlap.ts';
 import { askTeam, treeCallerOf } from './team-ask.ts';
 import { levelLabelsFor, type LevelLabelSources } from '../level-labels.ts';
 
@@ -1267,7 +1267,8 @@ function withOverLimit(sections: readonly CheckSection[], fit: WeekFit): CheckSe
  * and the batch of the owner's decisions its lead asks next (src/decisions/batch.ts), over its register and every
  * register under it, in a root team only (leadDecisionsOf).
  * The `stopgap T<id>` tags in those skills and in the team's `register.check.stopgapFiles` add a STOPGAP-DONE flag
- * per finished task they name. Last, doctor's context-size and context-lists findings against the own team's
+ * per finished task they name, and the own team's in-progress tasks whose branches meet with no agreed order an
+ * OVERLAP flag (start-overlap.ts). Last, doctor's context-size and context-lists findings against the own team's
  * `contextFiles` budgets: the text every call of a session on this machine re-reads (T393). Those findings, the
  * skill flags no session on the team owns, the own team's idle pass gone stale or failing (FLEET-STALE,
  * src/cli/idle-pass-check.ts), each of its repositories whose git hooks skip the secret scan (SECRET-HOOK,
@@ -1308,6 +1309,8 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   // OVER-SIZE reads the own team's metered use, as STOPGAP-DONE reads its files: a sub-team's sessions meter in its own home.
   const { overSizeMultiple } = own.config.register.check;
   const spent = overSizeMultiple > 0 ? await readTaskSpend(runtime, own.paths, own.config, now.getTime()) : undefined;
+  // OVERLAP reads the own team's branches, in the worktrees of its own delivery repos.
+  const overlaps = teamOverlapFlags(runtime, own.config, own.paths, [...own.snapshot.state.tasks.values()]);
   const runFiles = await readRunFiles(
     runtime,
     teams.flatMap((rolled) => [...rolled.snapshot.state.tasks.values()]),
@@ -1330,7 +1333,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
     );
     const ownFlags =
       rolled.team === own.team
-        ? [...stopgapFlags(tags, rolled.snapshot.state.tasks, zone), ...(spent === undefined ? [] : overSizeFlags(rolled.snapshot.state.tasks.values(), spent, overSizeMultiple))]
+        ? [...stopgapFlags(tags, rolled.snapshot.state.tasks, zone), ...overlaps, ...(spent === undefined ? [] : overSizeFlags(rolled.snapshot.state.tasks.values(), spent, overSizeMultiple))]
         : [];
     return { ...section, flags: [...section.flags, ...ownFlags].sort(byFlagKind) };
   });

@@ -1,4 +1,7 @@
+import type { DeliveryRepoConfig } from '../config/types.ts';
 import { query, queryLine } from '../core/git-run.ts';
+import type { TeamPaths } from '../core/home.ts';
+import { teamPlace } from '../delivery/places.ts';
 import { githubRepoOf } from '../sync/pull-conflicts.ts';
 import { GIT_WORKTREES, parseStatus, type WorktreeEntry } from '../worktree/git.ts';
 import { branchTaskOf } from '../worktree/owner.ts';
@@ -20,6 +23,11 @@ export interface TaskFilesGit {
 export interface TaskRepo {
   readonly name: string;
   readonly mainDir: string;
+}
+
+/** The team's `delivery.repos`, each with its main checkout as a place (a relative one is in the team's folder). */
+export function teamReposOf(repos: Readonly<Record<string, Pick<DeliveryRepoConfig, 'mainCheckout'>>>, paths: Pick<TeamPaths, 'home'>): TaskRepo[] {
+  return Object.entries(repos).map(([name, config]) => ({ name, mainDir: teamPlace(paths, config.mainCheckout) }));
 }
 
 /** What each task's branches change, and each repository or worktree that could not be read. */

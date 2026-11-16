@@ -1,7 +1,10 @@
 import { AreaMap } from '../../config/areas.ts';
-import { teamPlace } from '../../delivery/places.ts';
-import { overlapsOf, type Overlap } from '../../overlap/overlap.ts';
-import { taskFilesOf } from '../../overlap/task-files.ts';
+import type { KitConfig } from '../../config/types.ts';
+import type { TeamPaths } from '../../core/home.ts';
+import { overlapFlags } from '../../overlap/overlap-flags.ts';
+import { overlapsOf, sharedText } from '../../overlap/overlap.ts';
+import { taskFilesOf, teamReposOf } from '../../overlap/task-files.ts';
+import type { Flag } from '../../register/check.ts';
 import type { Task } from '../../register/fold.ts';
 import type { TaskStatus } from '../../register/model.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -10,20 +13,17 @@ import { tellLine, type Team } from './register-team.ts';
 /** The statuses whose work is still open on a branch: a verifying task's change has landed. */
 const OPEN_WORK: ReadonlySet<TaskStatus> = new Set(['open', 'in-progress', 'waiting']);
 
-/** How many shared files a line names before it counts the rest. */
-const SHOWN_FILES = 3;
-
-/** The files and areas two tasks share, as one line names them. */
-export function sharedText(overlap: Pick<Overlap, 'files' | 'areas'>): string {
-  const parts: string[] = [];
-  if (overlap.files.length > 0) {
-    const more = overlap.files.length - SHOWN_FILES;
-    parts.push(`files ${overlap.files.slice(0, SHOWN_FILES).join(', ')}${more > 0 ? ` and ${more} more` : ''}`);
+/**
+ * The OVERLAP flags of a team's in-progress tasks (overlap-flags.ts), read from the branches named for each in the
+ * worktrees of its `delivery.repos`. A repository or worktree it cannot read gives no flag: each start warns of it.
+ */
+export function teamOverlapFlags(runtime: Pick<CliRuntime, 'taskFiles'>, config: Pick<KitConfig, 'delivery' | 'github'>, paths: Pick<TeamPaths, 'home'>, tasks: readonly Task[]): Flag[] {
+  const started = tasks.filter((task) => task.status === 'in-progress');
+  if (started.length < 2) {
+    return [];
   }
-  if (overlap.areas.length > 0) {
-    parts.push(`areas ${overlap.areas.join(', ')}`);
-  }
-  return parts.join('; ');
+  const { files } = taskFilesOf(teamReposOf(config.delivery.repos, paths), new Set(started.map((task) => task.id)), runtime.taskFiles);
+  return overlapFlags(started, files, new AreaMap(config.github));
 }
 
 /**
@@ -33,7 +33,7 @@ export function sharedText(overlap: Pick<Overlap, 'files' | 'areas'>): string {
  * before their changes meet. A repository or worktree that cannot be read is a WARN; the status is written either way.
  */
 export async function noteOverlaps(runtime: CliRuntime, team: Team, by: string, task: Task, before: Task | null): Promise<void> {
-  const repos = Object.entries(team.config.delivery.repos).map(([name, config]) => ({ name, mainDir: teamPlace(team.paths, config.mainCheckout) }));
+  const repos = teamReposOf(team.config.delivery.repos, team.paths);
   if (repos.length === 0) {
     return;
   }
