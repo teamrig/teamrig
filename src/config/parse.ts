@@ -136,6 +136,7 @@ import {
   isPushToProtected,
   isReviewClass,
   isReviewPathMode,
+  isRefusalTriage,
   isRouteAllow,
   isSecretReads,
   isSecretWrites,
@@ -158,6 +159,7 @@ import {
   PUSH_TO_PROTECTED,
   REVIEW_CLASSES,
   REVIEW_PATH_MODES,
+  REFUSAL_TRIAGES,
   ROUTE_ALLOWS,
   SECRET_READS,
   SECRET_WRITES,
@@ -2343,10 +2345,12 @@ function parseSkipHooks(read: ConfigReader, raw: JsonRecord): SkipHooks {
 function parsePrompts(read: ConfigReader, raw: JsonRecord): PromptsConfig {
   const asks = read.string(raw, 'hookAsks', 'prompts', DEFAULT_PROMPTS.hookAsks, oneOf(HOOK_ASKS));
   const routeAllow = read.string(raw, 'routeAllow', 'prompts', DEFAULT_PROMPTS.routeAllow, oneOf(ROUTE_ALLOWS));
+  const triage = read.string(raw, 'refusalTriage', 'prompts', DEFAULT_PROMPTS.refusalTriage, oneOf(REFUSAL_TRIAGES));
   return {
     hookAsks: isHookAsks(asks) ? asks : DEFAULT_PROMPTS.hookAsks,
     routeAllow: isRouteAllow(routeAllow) ? routeAllow : DEFAULT_PROMPTS.routeAllow,
     serviceRoleDailyCap: read.integer(raw, 'serviceRoleDailyCap', 'prompts', DEFAULT_PROMPTS.serviceRoleDailyCap, CONFIG_LIMITS.serviceRoleDailyCap),
+    refusalTriage: isRefusalTriage(triage) ? triage : DEFAULT_PROMPTS.refusalTriage,
   };
 }
 

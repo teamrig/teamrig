@@ -558,6 +558,12 @@
           "minimum": 0,
           "maximum": 200,
           "default": 10
+        },
+        "refusalTriage": {
+          "description": "While hookAsks is refuse no person sees a hook's refusal, so a false flag would go unseen: on posts each refusal of a tool call (a PreToolUse deny or a refused permission prompt) as one silent inbox line, with no wake, to roles.securityReviewer, naming the session, its task in progress, the masked command and the guard's reason, for security to judge safe or a false flag; off posts none. Inert while hookAsks is ask or with no security reviewer.",
+          "type": "string",
+          "enum": ["on", "off"],
+          "default": "on"
         }
       }
     },

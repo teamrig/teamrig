@@ -370,7 +370,16 @@ export interface PromptsConfig {
    * it, the role's next call is refused.
    */
   readonly serviceRoleDailyCap: number;
+  /** Whether each hook refusal also goes to the security reviewer's inbox while asks are refused. */
+  readonly refusalTriage: RefusalTriage;
 }
+
+/**
+ * Under `hookAsks: refuse`, no human sees a guard's refusal, so a false flag would go unseen: `on` posts each refusal
+ * of a tool call (a PreToolUse deny, a refused permission prompt) as a silent line to the team's security reviewer,
+ * who judges it safe or a false flag; `off` posts none. Inert while `hookAsks` is `ask`, or with no security reviewer.
+ */
+export type RefusalTriage = 'on' | 'off';
 
 /**
  * Under `hookAsks: refuse`, `on` lets a Bash line that runs a sanctioned route marked for it (permissions/sanctioned.ts)
@@ -557,6 +566,12 @@ export const ROUTE_ALLOWS: readonly RouteAllow[] = ['on', 'off'];
 
 export function isRouteAllow(value: unknown): value is RouteAllow {
   return ROUTE_ALLOWS.some((choice) => choice === value);
+}
+
+export const REFUSAL_TRIAGES: readonly RefusalTriage[] = ['on', 'off'];
+
+export function isRefusalTriage(value: unknown): value is RefusalTriage {
+  return REFUSAL_TRIAGES.some((choice) => choice === value);
 }
 
 export const SECRET_READS: readonly SecretReads[] = ['deny', 'ask', 'allow'];

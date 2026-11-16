@@ -1823,7 +1823,7 @@ describe('parseConfig', () => {
     }
     const bad = parseConfig({ ...ROSTER, prompts: { hookAsks: 'refuse', routeAllow: true } });
     assert.deepEqual(paths(bad.issues), ['prompts.routeAllow']);
-    assert.deepEqual(bad.config.prompts, { hookAsks: 'refuse', routeAllow: 'on', serviceRoleDailyCap: 10 });
+    assert.deepEqual(bad.config.prompts, { hookAsks: 'refuse', routeAllow: 'on', serviceRoleDailyCap: 10, refusalTriage: 'on' });
   });
 
   it('reads how many calls a service role lets run in 24 hours, defaulting to 10 and refusing one out of bounds', () => {
@@ -1838,6 +1838,18 @@ describe('parseConfig', () => {
       assert.deepEqual(paths(read.issues), ['prompts.serviceRoleDailyCap'], String(bad));
       assert.equal(read.config.prompts.serviceRoleDailyCap, 10);
     }
+  });
+
+  it('reads whether each hook refusal goes to the security reviewer, defaulting to on and refusing another word', () => {
+    assert.equal(parseConfig(ROSTER).config.prompts.refusalTriage, 'on');
+    for (const choice of ['on', 'off']) {
+      const set = parseConfig({ ...ROSTER, prompts: { refusalTriage: choice } });
+      assert.deepEqual(set.issues, []);
+      assert.equal(set.config.prompts.refusalTriage, choice);
+    }
+    const bad = parseConfig({ ...ROSTER, prompts: { hookAsks: 'refuse', refusalTriage: 'reviewer' } });
+    assert.deepEqual(paths(bad.issues), ['prompts.refusalTriage']);
+    assert.deepEqual(bad.config.prompts, { hookAsks: 'refuse', routeAllow: 'on', serviceRoleDailyCap: 10, refusalTriage: 'on' });
   });
 
   it('reads the db-write guard, asking by default with no program, client or script of the team', () => {
