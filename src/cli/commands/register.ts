@@ -104,6 +104,7 @@ import { markKeepWorkingAsk } from './keep-working.ts';
 import { markLastTaskAsk } from './last-task-ask.ts';
 import { readSpentClasses } from '../class-share.ts';
 import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tellLine, wakeWaitedOn, type Team } from './register-team.ts';
+import { noteOverlaps } from './start-overlap.ts';
 import { askTeam, treeCallerOf } from './team-ask.ts';
 import { levelLabelsFor, type LevelLabelSources } from '../level-labels.ts';
 
@@ -620,6 +621,7 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   const exit = report(runtime, verdict, 'SET', team);
   if (verdict.ok && input.status === 'in-progress' && verdict.value.before?.status !== 'in-progress') {
     noteBugHint(runtime, team, verdict.value.task);
+    await noteOverlaps(runtime, team, by, verdict.value.task, verdict.value.before);
   }
   const told = await tellLeadersOfWaits(runtime, team, by, verdict);
   await tellAskerOfEnd(runtime, team, by, verdict);
