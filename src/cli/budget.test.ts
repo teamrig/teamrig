@@ -28,6 +28,7 @@ import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { shippedStatusSource } from '../testing/shipped-status-line.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
 import { promptLine, replyLine, transcript, type FixtureTool } from '../testing/transcript-lines.ts';
+import type { GitRead } from '../core/git-run.ts';
 import type { RepoState } from '../push-guard/push.ts';
 import { EXIT } from './runtime.ts';
 
@@ -1073,9 +1074,9 @@ describe('teamrig statusline', () => {
   /** A repository whose branch and HEAD answers are counted. */
   function countedRepo(branch: string | undefined, head: string | undefined) {
     return {
-      branch: mock.fn((_dir: string): string | undefined => branch),
+      branch: mock.fn((_dir: string): GitRead<string | undefined> => ({ ok: true, value: branch })),
       head: mock.fn((_dir: string): string | undefined => head),
-      pushTarget: (): string | undefined => undefined,
+      pushTarget: (): GitRead<string | undefined> => ({ ok: true, value: undefined }),
       config: () => ({ kind: 'unset' }),
     } satisfies RepoState;
   }
@@ -1251,6 +1252,13 @@ describe('teamrig statusline', () => {
     ]);
     assert.deepEqual(repo.branch.mock.calls.map((call) => call.arguments), [[APP]]);
     assert.deepEqual(repo.head.mock.calls.map((call) => call.arguments), [[APP]]);
+  });
+
+  it('shows no branch or commit when git did not answer the branch read, asking it nothing more (T3384)', async () => {
+    const repo = { ...countedRepo('main', '1a2b3c4'), branch: mock.fn((_dir: string): GitRead<string | undefined> => ({ ok: false, reason: 'git symbolic-ref did not answer: stopped by SIGTERM' })) };
+    const kit = new CliHarness(LIMITED);
+    assert.deepEqual(ok(await kit.run(['statusline'], { stdin: status(APP), git: repo })), [`Opus 5.5, ${basename(APP)}, week 30% (pace 20%), 5h 6%`]);
+    assert.equal(repo.head.mock.callCount(), 0);
   });
 
   it("shows only what the team's statusLine config leaves on, and asks git nothing when the branch is off", async () => {

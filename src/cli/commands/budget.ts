@@ -786,8 +786,10 @@ async function pacePctOf(runtime: CliRuntime, snapshot: StatusSnapshot, shown: S
  * it shows, and for the commit only on a detached HEAD.
  */
 function statusLineView(git: Pick<RepoState, 'branch' | 'head'>, dir: string, show: StatusLineConfig, reading: StatusLineReading): StatusLineView {
-  const branch = show.branch ? git.branch(dir) : undefined;
-  const commit = show.branch && branch === undefined ? git.head(dir) : undefined;
+  // A branch read git did not answer shows nothing: the status line only shows it, so it never judges by it (T3384).
+  const read = show.branch ? git.branch(dir) : undefined;
+  const branch = read?.ok === true ? read.value : undefined;
+  const commit = read?.ok === true && branch === undefined ? git.head(dir) : undefined;
   return {
     ...(reading.host === undefined ? {} : { host: reading.host }),
     ...(reading.effort === undefined ? {} : { effort: reading.effort }),

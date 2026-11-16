@@ -17,7 +17,7 @@ export type GitWorld = Pick<
  */
 export function quietGit(branch: string): GitWorld {
   return {
-    git: { branch: () => branch, head: () => undefined, pushTarget: () => undefined, config: () => ({ kind: 'unset' }) },
+    git: { branch: () => ({ ok: true, value: branch }), head: () => undefined, pushTarget: () => ({ ok: true, value: undefined }), config: () => ({ kind: 'unset' }) },
     pointerGit: { state: () => ({ kind: 'no-git' }) },
     commitLog: { between: () => ({ kind: 'listed', commits: [] }) },
     secretsGit: {

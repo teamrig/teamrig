@@ -17,7 +17,7 @@ describe('quietWorld', () => {
 
   it('puts the branch on git and stdin on readStdin', async () => {
     const world = quietWorld('feat', 'in');
-    assert.equal(world.git.branch('/w'), 'feat');
+    assert.deepEqual(world.git.branch('/w'), { ok: true, value: 'feat' });
     assert.equal(await world.readStdin(), 'in');
   });
 
