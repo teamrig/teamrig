@@ -19,6 +19,11 @@ export const ENV = {
    * a `teamrig queue` among them, such as a git hook's checks, runs at once under that lock instead of waiting on its parent.
    */
   hostLock: 'TEAMRIG_HOST_LOCK',
+  /**
+   * The file a queued step may write its status to, one JSON object (a merge's read of its checks), set for the
+   * processes it starts; `teamrig queue --json` shows it while the step runs.
+   */
+  stepStatus: 'TEAMRIG_STEP_STATUS',
   /** The session `teamrig launch` runs Claude Code for: it starts Claude Code again after an automatic restart. */
   launched: 'TEAMRIG_LAUNCHED',
   /** `off` turns `teamrig issue sync` off on this machine: it reads nothing and writes nothing. */

@@ -705,7 +705,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
             waits.tell({ cause: causeOfLockWait(holder), text });
             say(text);
           },
-          { need, request: line, exclusive, arrivedAt, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }) },
+          { need, request: line, exclusive, arrivedAt, maxRunMinutes, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }) },
           watching.stop,
         ),
       );
@@ -747,7 +747,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       // A merge that steps away while its checks run (teamrig step-away) holds nothing meanwhile: that time, and its wait
       // in line to take its share back, does not count against its limit (T4218).
       const awayMs = (): Promise<number> => lock.awayMs(taking.lock.id);
-      const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: underLock(step.env, taking.lock), timeoutMs: maxRunMinutes * MINUTE_MS, awayMs };
+      const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock(step.env, taking.lock), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: maxRunMinutes * MINUTE_MS, awayMs };
       const mark = { ...owner, id: taking.lock.id, what, ...waited, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true as const }), ranIn: treeFieldsOf(folder, tree) };
       const end = await runStoppable(runtime, watching, (stop) =>
         runRecorded(runtime, { places, delivery, opened: (start) => reporting.opened({ ledger: places.ledger, start }) }, { ...mark, request: { ...asked, stop } }),
