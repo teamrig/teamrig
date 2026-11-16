@@ -1,0 +1,109 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { FakeIssueHost } from '../testing/fake-issue-host.ts';
+import type { IssueTarget } from './host.ts';
+import { markOf, type Seen, type ThreadRead } from './seen.ts';
+import { seenRef } from './seen-store.ts';
+import { StaleGuardHost } from './stale-guard.ts';
+
+const TARGET: IssueTarget = { repo: 'acme/web', number: 7 };
+
+const READ: ThreadRead = { state: 'open', title: 'Fix it', body: 'Steps', labels: ['bug'], assignees: [], comments: 2, pull: null };
+
+const NOW = 5_000;
+
+/** The session's marks, holding TARGET as `read` showed it. */
+function marksOf(read: ThreadRead): Map<string, Seen> {
+  return new Map([[seenRef(TARGET), { ref: seenRef(TARGET), at: 1_000, mark: markOf(read) }]]);
+}
+
+function guarded(host: FakeIssueHost, read: ThreadRead = READ): StaleGuardHost {
+  return new StaleGuardHost(host, marksOf(read), NOW);
+}
+
+describe('the stale-write gate (T3211)', () => {
+  it('lets every write through on a thread as the session read it, reading it once', async () => {
+    const host = new FakeIssueHost().holdsRead(7, READ);
+    const guard = guarded(host);
+    assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'done' });
+    assert.deepEqual(await guard.addLabels(TARGET, ['status:in progress']), { kind: 'done' });
+    assert.deepEqual(await guard.close(TARGET, 'completed'), { kind: 'done' });
+    assert.deepEqual(
+      host.calls.map((call) => call.kind),
+      ['comment', 'label-add', 'close'],
+    );
+  });
+
+  it('refuses a write on a thread the session never read, writing nothing', async () => {
+    const host = new FakeIssueHost().holdsRead(7, READ);
+    const end = await new StaleGuardHost(host, new Map(), NOW).comment(TARGET, 'Thanks');
+    assert.deepEqual(end, { kind: 'failed', reason: 'this session has not read acme/web#7: run teamrig issue read acme/web#7, then write again' });
+    assert.deepEqual(host.calls, []);
+  });
+
+  it('refuses every write on a thread someone changed since the read, naming each change', async () => {
+    const host = new FakeIssueHost().holdsRead(7, { ...READ, comments: 3, labels: ['bug', 'blocked'] });
+    const guard = guarded(host);
+    const reason = 'acme/web#7 changed since your read (comments 2 -> 3; labels +blocked): run teamrig issue read acme/web#7, then write again';
+    assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'failed', reason });
+    assert.deepEqual(await guard.assign(TARGET, ['octocat']), { kind: 'failed', reason });
+    assert.equal(await guard.check(TARGET), reason);
+    assert.deepEqual(host.calls, []);
+    assert.deepEqual(guard.kept(), []);
+  });
+
+  it("refuses a pull request pushed since the read, so no write lands on a head the session has not seen", async () => {
+    const pull = { head: 'a'.repeat(40), base: 'main', commits: 1, reviews: 0, reviewComments: 0 };
+    const host = new FakeIssueHost().holdsRead(7, { ...READ, pull: { ...pull, head: 'b'.repeat(40), commits: 2 } });
+    const end = await guarded(host, { ...READ, pull }).comment(TARGET, 'LGTM');
+    assert.deepEqual(end, { kind: 'failed', reason: 'acme/web#7 changed since your read (head aaaaaaa -> bbbbbbb; commits 1 -> 2): run teamrig issue read acme/web#7, then write again' });
+  });
+
+  it("refuses when the thread cannot be read to check, naming the host's reason", async () => {
+    assert.deepEqual(await guarded(new FakeIssueHost().readsWhole({ kind: 'failed', reason: 'gh timed out' })).comment(TARGET, 'x'), {
+      kind: 'failed',
+      reason: 'could not read acme/web#7 to check it is as you read it: gh timed out',
+    });
+    assert.deepEqual(await guarded(new FakeIssueHost().readsWhole({ kind: 'missing' })).editBody(TARGET, 'x'), { kind: 'failed', reason: 'found no acme/web#7 to check it is as you read it' });
+  });
+
+  it("keeps a mark moved by the session's own writes, so its next run's writes go and another's change still refuses", async () => {
+    const host = new FakeIssueHost().holdsRead(7, { ...READ, assignees: ['Octocat'] });
+    const first = guarded(host, { ...READ, assignees: ['Octocat'] });
+    for (const end of [
+      await first.comment(TARGET, 'Thanks'),
+      await first.editBody(TARGET, 'New steps'),
+      await first.addLabels(TARGET, ['status:in progress', 'BUG']),
+      await first.removeLabel(TARGET, 'bug'),
+      await first.assign(TARGET, ['hubot', 'octocat']),
+      await first.unassign(TARGET, 'octocat'),
+      await first.close(TARGET),
+    ]) {
+      assert.deepEqual(end, { kind: 'done' });
+    }
+    const kept = first.kept();
+    assert.deepEqual(kept.map((seen) => seen.at), [NOW]);
+    const next = new StaleGuardHost(host, new Map(kept.map((seen) => [seen.ref, seen])), NOW + 1);
+    assert.equal(await next.check(TARGET), undefined);
+    host.holdsRead(7, { ...READ, state: 'closed', body: 'New steps', labels: ['status:in progress'], assignees: ['hubot'], comments: 4 });
+    const third = new StaleGuardHost(host, new Map(kept.map((seen) => [seen.ref, seen])), NOW + 2);
+    assert.equal(await third.check(TARGET), 'acme/web#7 changed since your read (comments 3 -> 4): run teamrig issue read acme/web#7, then write again');
+  });
+
+  it("moves no mark for a write the host failed, so the next run reads again", async () => {
+    const host = new FakeIssueHost().holdsRead(7, READ).failsComment('gh: rate limited');
+    const guard = guarded(host);
+    assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'failed', reason: 'gh: rate limited' });
+    assert.deepEqual(guard.kept().map((seen) => seen.mark), [markOf(READ)]);
+  });
+
+  it('guards a link on the thread, and passes a write on no thread and every read straight through', async () => {
+    const host = new FakeIssueHost().holdsRead(7, { ...READ, comments: 9 });
+    const guard = guarded(host);
+    assert.equal((await guard.addSubIssue(TARGET, 11)).kind, 'failed');
+    assert.equal((await guard.addBlockedBy(TARGET, 12)).kind, 'failed');
+    assert.equal((await guard.open({ repo: 'acme/web', title: 'Next', body: '', labels: [] })).kind, 'opened');
+    assert.equal((await guard.thread(TARGET)).kind, 'read');
+    assert.equal(guard.name, host.name);
+  });
+});

@@ -618,12 +618,12 @@ export class FakeIssueHost implements IssueHost {
 
   addLabels(target: IssueTarget, labels: readonly string[]): Promise<HostEnd> {
     this.calls.push({ kind: 'label-add', target, labels });
-    return Promise.resolve(this.took(this.labelEnd, target.number, (read) => ({ ...read, labels: [...new Set([...read.labels, ...labels])] })));
+    return Promise.resolve(this.took(this.labelEnd, target.number, (read) => ({ ...read, labels: withNames(read.labels, labels) })));
   }
 
   removeLabel(target: IssueTarget, label: string): Promise<HostEnd> {
     this.calls.push({ kind: 'label-remove', target, label });
-    return Promise.resolve(this.took(this.removeEnds.get(label) ?? this.labelEnd, target.number, (read) => ({ ...read, labels: read.labels.filter((one) => one !== label) })));
+    return Promise.resolve(this.took(this.removeEnds.get(label) ?? this.labelEnd, target.number, (read) => ({ ...read, labels: withoutName(read.labels, label) })));
   }
 
   links(repo: string): Promise<HostLinks> {
@@ -666,7 +666,7 @@ export class FakeIssueHost implements IssueHost {
 
   assign(target: IssueTarget, logins: readonly string[]): Promise<HostEnd> {
     this.calls.push({ kind: 'assign', target, logins });
-    return Promise.resolve(this.took(this.assignEnd, target.number, (read) => ({ ...read, assignees: [...new Set([...read.assignees, ...logins])] })));
+    return Promise.resolve(this.took(this.assignEnd, target.number, (read) => ({ ...read, assignees: withNames(read.assignees, logins) })));
   }
 
   /** Each repository changed when no marks are given (it holds no issue to change later), else unchanged. */
@@ -676,7 +676,7 @@ export class FakeIssueHost implements IssueHost {
 
   unassign(target: IssueTarget, login: string): Promise<HostEnd> {
     this.calls.push({ kind: 'unassign', target, login });
-    return Promise.resolve(this.took(this.unassignEnd, target.number, (read) => ({ ...read, assignees: read.assignees.filter((one) => one !== login) })));
+    return Promise.resolve(this.took(this.unassignEnd, target.number, (read) => ({ ...read, assignees: withoutName(read.assignees, login) })));
   }
 
   /** Its issues have no new comments. */
@@ -685,4 +685,13 @@ export class FakeIssueHost implements IssueHost {
   }
 
 
+}
+
+/** `names` added to `list`, each only when no name on it matches whatever the case: GitHub matches labels and logins so. */
+function withNames(list: readonly string[], names: readonly string[]): string[] {
+  return names.reduce<string[]>((out, name) => (out.some((one) => one.toLowerCase() === name.toLowerCase()) ? out : [...out, name]), [...list]);
+}
+
+function withoutName(list: readonly string[], name: string): string[] {
+  return list.filter((one) => one.toLowerCase() !== name.toLowerCase());
 }
