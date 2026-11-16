@@ -272,6 +272,7 @@ const EXPECTED = {
   'hook needs-you': 'internal',
   'hook needs-you-focus': 'internal',
   'hook meeting-panel': 'internal',
+  'hook meeting-press': 'internal',
   'hook update-check': 'internal',
   'hook update-dismiss': 'internal',
   'hook update-apply': 'internal',
