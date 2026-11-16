@@ -1,6 +1,6 @@
 import { packagedStartOf, type PackagedStart } from '../package-guard/packaged.ts';
 import { isAssignmentWord, LineCommands, rereadingCommands } from './held-reread.ts';
-import { interpreterDoubt, interpreterOf, interpreterText, readScriptFile, scriptMayPush } from './interpreters.ts';
+import { interpreterDoubt, interpreterOf, interpreterText, MAX_LINE_SCRIPT_BYTES, readScriptFile, scriptMayPush, type ScriptBudget } from './interpreters.ts';
 import { isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch, type ScriptLaunch } from './launchers.ts';
 import { bashNativeWord, Location, resolveDir } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
@@ -89,7 +89,7 @@ export interface FinderContext {
   readonly dialect: ShellDialect;
   readonly git: GitConfigReader;
   /** Reads a script file an interpreter runs (see interpreters.ts); undefined when unreadable. Defaults to the file system. */
-  readonly readScript?: (path: string) => string | undefined;
+  readonly readScript?: (path: string, maxBytes: number) => string | undefined;
 }
 
 /** Git's own commands; an alias never overrides one. */
@@ -580,10 +580,13 @@ class GitInvocationFinder {
   private readonly context: FinderContext;
   /** The nested reads left to the whole line, shared with every finder it starts (see {@link MAX_NESTED_READS}). */
   private readonly budget: ReadBudget;
+  /** The script file bytes the line's interpreters may still read, shared with every finder it starts. */
+  private readonly scriptBudget: ScriptBudget;
 
-  constructor(context: FinderContext, budget: ReadBudget = { left: MAX_NESTED_READS }) {
+  constructor(context: FinderContext, budget: ReadBudget = { left: MAX_NESTED_READS }, scriptBudget: ScriptBudget = { left: MAX_LINE_SCRIPT_BYTES }) {
     this.context = context;
     this.budget = budget;
+    this.scriptBudget = scriptBudget;
   }
 
   find(command: string): GitInvocations {
@@ -731,7 +734,7 @@ class GitInvocationFinder {
     }
     const parsed = parseHeldText(text);
     const unread = parsed.skipped ? 'it holds quoted text the guard cannot read for the commands bash runs if an expansion reads it again' : undefined;
-    const held = new GitInvocationFinder(this.context, this.budget);
+    const held = new GitInvocationFinder(this.context, this.budget, this.scriptBudget);
     held.visitParsed(parsed, text, unread, 'bash', location.child(), depth + 1);
     // Inside a script only known when it runs, what the held text raises is about shell code the guard cannot read.
     const kept = held.doubts.filter((doubt) => rereads || !doubt.gated);
@@ -791,7 +794,7 @@ class GitInvocationFinder {
         if (language !== undefined) {
           const inner = location.child();
           launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-          const text = interpreterText(launched, stdin, inner.dir, this.context.readScript ?? readScriptFile);
+          const text = interpreterText(launched, stdin, inner.dir, this.context.readScript ?? readScriptFile, this.scriptBudget);
           if (scriptMayPush(text, language)) {
             this.doubt(interpreterDoubt(language), false);
           }
@@ -871,7 +874,7 @@ class GitInvocationFinder {
       if (line.dynamic || line.text.trim() === '' || !this.spendRead()) {
         return false;
       }
-      const handed = new GitInvocationFinder(this.context, this.budget);
+      const handed = new GitInvocationFinder(this.context, this.budget, this.scriptBudget);
       handed.visitScript(staticWord(line.text), 'bash', location.child(), depth + 1);
       return handed.invocations.some((invocation) => invocation.subcommand === 'push') || handed.doubts.some((doubt) => !doubt.gated);
     });
