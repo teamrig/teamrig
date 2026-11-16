@@ -43,6 +43,14 @@ describe('runRecorded', () => {
     assert.deepEqual(records(files), [START, { ...START, endedAt: '2030-01-08T10:01:30.000Z', exitCode: 3 }]);
   });
 
+  it("records the step under the id its mark names, with the detached run it runs in, on its start and end (T3364)", async () => {
+    const { files, steps, ports } = world();
+    steps.ends(0, 1_000);
+    await runRecorded(ports, SAMPLED, { ...STEP, id: 'ticket-7', run: '20300108-100000-4242' });
+    const start = { ...START, id: 'ticket-7', run: '20300108-100000-4242' };
+    assert.deepEqual(records(files), [start, { ...start, endedAt: '2030-01-08T10:00:01.000Z', exitCode: 0 }]);
+  });
+
   it('tells the start record once it is in the ledger, before the step runs (T2942)', async () => {
     const { files, steps, ports } = world();
     const told: unknown[] = [];

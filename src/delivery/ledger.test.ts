@@ -110,6 +110,12 @@ describe('parseLedger', () => {
     assert.deepEqual(parseLedger([ranIn, outside, damaged].map((line) => JSON.stringify(line)).join('\n')), [ranIn, outside, queuedStep]);
   });
 
+  it('reads the detached run a queued step ran in, and leaves out a run id of another shape (T3364)', () => {
+    const run = '20261116-172426-62136';
+    const lines = [{ ...queuedStep, run }, { ...queuedStep, run: '../log' }, { ...queuedStep, run: 7 }];
+    assert.deepEqual(parseLedger(lines.map((line) => JSON.stringify(line)).join('\n')), [{ ...queuedStep, run }, queuedStep, queuedStep]);
+  });
+
   it('keeps a priority only as a whole number beside a good task, as it is that task\'s (T2209)', () => {
     const lines = [{ ...queuedStep, task: 'T12', priority: -1 }, { ...queuedStep, task: 'T12', priority: 1.5 }, { ...queuedStep, priority: 2 }, { ...queuedStep, task: 'T0', priority: 2 }];
     assert.deepEqual(parseLedger(lines.map((line) => JSON.stringify(line)).join('\n')), [{ ...queuedStep, task: 'T12' }, { ...queuedStep, task: 'T12' }, queuedStep, queuedStep]);
@@ -146,6 +152,11 @@ describe('parseLedger: refusals', () => {
     await appendRecord(files, PLACES.ledger, measured);
     await files.append(PLACES.ledger, `${JSON.stringify({ ...refusal, kind: 5, task: 'merge', priority: 1, kit: 309, waits: { lock: -1 }, queueFreeMb: 'low', endFreeMb: 1.5 })}\n`);
     assert.deepEqual(parseLedger((await files.read(PLACES.ledger)) ?? ''), [measured, refusal]);
+  });
+
+  it('reads the detached run a refused step waited in (T3364)', () => {
+    const run = '20261116-172426-62136';
+    assert.deepEqual(parseLedger([{ ...refusal, run }, { ...refusal, run: 'r' }].map((record) => JSON.stringify(record)).join('\n')), [{ ...refusal, run }, refusal]);
   });
 
   it('leaves out a refusal with an unknown outcome, a bad last wait or a missing field (T2209)', () => {
