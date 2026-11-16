@@ -62,6 +62,24 @@ describe('teamrig set --status in-progress names other work in its files and are
     assert.deepEqual([unbranched.code, unbranched.stderr], [EXIT.ok, []]);
   });
 
+  it('check flags OVERLAP once on the later of two in-progress tasks sharing a file with no agreed order', async () => {
+    const kit = new CliHarness({ ...TEAM, ...REPOS });
+    await twoTasks(kit);
+    const taskFiles = branches(['src/parser.ts'], ['src/parser.ts']);
+    for (const [id, session] of [
+      ['T1', 'alpha'],
+      ['T2', 'bravo'],
+    ]) {
+      const started = await kit.run(['set', id ?? '', '--status', 'in-progress', '--session', session ?? ''], { taskFiles });
+      assert.equal(started.code, EXIT.ok, started.stderr.join('\n'));
+    }
+    const checked = await kit.run(['check', '--all'], { taskFiles });
+    assert.deepEqual(
+      checked.stdout.filter((line) => line.startsWith('OVERLAP')).map((line) => line.slice(0, line.indexOf(') T') + 4)),
+      [`OVERLAP (shares files acme/app:src/parser.ts with T1 (owner alpha), no order agreed: one sets --after on the other, or waits on it) T2`],
+    );
+  });
+
   it('writes the start and warns when a worktree cannot be read', async () => {
     const kit = new CliHarness({ ...TEAM, ...REPOS });
     await twoTasks(kit);

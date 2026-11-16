@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { AreaMap } from '../config/areas.ts';
-import { haveOrder, overlapsOf, type OverlapTask, type WorkFiles } from './overlap.ts';
+import { haveOrder, overlapsOf, sharedText, type OverlapTask, type WorkFiles } from './overlap.ts';
 
 const AREAS = new AreaMap({
   areaOwners: { 'area:guard': 'guards', 'area:docs': 'docs' },
@@ -43,6 +43,14 @@ describe('overlapsOf (T3190)', () => {
       ['T2', [{ repo: 'acme/api', paths: ['src/a.ts'] }]],
     ]);
     assert.deepEqual(overlapsOf(task('T1', 'dev'), [task('T2', 'api')], changed, AREAS), []);
+  });
+});
+
+describe('sharedText', () => {
+  it('names up to three shared files, counts the rest, then the shared areas', () => {
+    assert.equal(sharedText({ files: ['r:a', 'r:b', 'r:c', 'r:d', 'r:e'], areas: ['area:guard'] }), 'files r:a, r:b, r:c and 2 more; areas area:guard');
+    assert.equal(sharedText({ files: ['r:a'], areas: [] }), 'files r:a');
+    assert.equal(sharedText({ files: [], areas: ['area:docs', 'area:guard'] }), 'areas area:docs, area:guard');
   });
 });
 
