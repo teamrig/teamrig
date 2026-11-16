@@ -15,7 +15,7 @@ import { type ClearMerge, type ClearTaskMerge, type ShipWrites, approvedRebase, 
 import { shippedHostGlobs } from './host-globs.ts';
 import { buildScriptOf, buildSteps } from './build-steps.ts';
 import { type CatchUp, type CatchUpRequest, catchUp } from './catch-up.ts';
-import { type CheckOutcome, type ChecksRead, type Gh, type JobsMemo, type RequiredChecks, GITHUB_REFUSAL, ghWithToken, heldRunsOf, readChecks, rerunFailedJobs, verdictOf } from './github.ts';
+import { type CheckOutcome, type ChecksRead, type Gh, type JobsMemo, type RequiredChecks, type Verdict, GITHUB_REFUSAL, ghWithToken, heldRunsOf, readChecks, rerunFailedJobs, verdictOf } from './github.ts';
 import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell } from './keychain.ts';
 import { type MergeOutcome, type PullRequest, commentOnPull, findOpenPull, openPull, rebaseMerge } from './pulls.ts';
 import { type MergedHead, pullsOfHead, sweepAfterMerge } from './leftovers.ts';
@@ -31,6 +31,7 @@ import { APPROVED_SHA } from './ship-plan.ts';
 import { type PullTaskRead, labelPull, pullFaceOf, pullTaskFrom } from './pull-task.ts';
 import { postedTextRefusal, postedTextsOf } from './pull-scrub.ts';
 import { type Supersede, pullCommitsOf, supersedeFrom } from './superseded.ts';
+import { NO_STEP_STATUS, type StepStatus, stepStatusOf, writeStatusFile } from './step-status.ts';
 import { describeCredential } from './token-check.ts';
 
 /**
@@ -140,6 +141,7 @@ export async function waitForChecks(
   waiter: Waiter,
   polling: Polling,
   log: (line: string) => void = () => {},
+  seen: (outcomes: readonly CheckOutcome[], verdict: Verdict) => void = () => {},
 ): Promise<ChecksResult> {
   const deadline = waiter.now() + polling.timeoutMs;
   const noCiBy = waiter.now() + NO_CI_MINUTES * 60_000;
@@ -159,6 +161,7 @@ export async function waitForChecks(
     }
     const { outcomes, ciStarted } = read;
     const verdict = verdictOf(outcomes);
+    seen(outcomes, verdict);
     if (verdict === 'passed' || verdict === 'failed') return { verdict, outcomes, passedOnRerun: recovered(outcomes) };
     if (!ciStarted && waiter.now() >= noCiBy) return { verdict: 'no-ci', outcomes, passedOnRerun: [] };
     if (verdict === 'rerun') {
@@ -230,11 +233,11 @@ const listed = (outcomes: readonly CheckOutcome[], state: CheckOutcome['state'])
     .join('; ');
 
 /** The `ci` gate: every check in `required` green on GitHub for the sha, in the runs of `branch` (the head merged). */
-export function ciProof(gh: Gh, repo: string, branch: string, required: RequiredChecks, waiter: Waiter, polling: Polling): Proof {
+export function ciProof(gh: Gh, repo: string, branch: string, required: RequiredChecks, waiter: Waiter, polling: Polling, status: StepStatus = NO_STEP_STATUS): Proof {
   return {
     before: () => null,
     prove: async (sha, log) => {
-      const checks = await waitForChecks(gh, repo, sha, branch, required, waiter, polling, log);
+      const checks = await waitForChecks(gh, repo, sha, branch, required, waiter, polling, log, status.checks);
       for (const outcome of checks.outcomes) log(`check ${outcome.state}: ${outcome.name} (${outcome.detail})`);
       if (checks.verdict === 'failed') return { passed: false, reason: `failed: ${listed(checks.outcomes, 'failed')}` };
       if (checks.verdict === 'no-ci') return { passed: false, reason: noCiRefusal(sha, branch) };
@@ -484,6 +487,7 @@ export async function mergeThroughPull(
   supersede: Supersede,
   landing: Landing,
   headSettle: Settle,
+  status: StepStatus = NO_STEP_STATUS,
 ): Promise<MergeResult> {
   const { repo, head, base, sha } = request;
   const stale = landing.behind(request);
@@ -506,6 +510,7 @@ export async function mergeThroughPull(
   // Before the checks, which may run long: the earlier pushes' pull requests stop asking for review now (T4780). The
   // release pull request has no earlier pushes: its tool rewrites one head.
   if (request.opens) supersede(atHead);
+  status.pull(atHead);
 
   const proven = await proof.prove(sha, log);
   if (!proven.passed) return { kind: 'refused', pull: atHead, reason: proven.reason };
@@ -728,6 +733,8 @@ export interface MergeDeps {
   turn: LandingTurn;
   /** The scrub's generic rules and the repo's private denylist, or why they cannot be loaded (scrub/run.ts, T3442). */
   scrubRules: () => Promise<readonly ScrubRule[] | string>;
+  /** Where the merge of a head in a repo writes its pull request and checks for `teamrig queue --json` (step-status.ts). */
+  stepStatus: (repo: string, head: string) => StepStatus;
   out: (line: string) => void;
   err: (line: string) => void;
 }
@@ -1066,7 +1073,8 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
   }
   const polling = { timeoutMs: args.timeoutMin * 60_000, intervalMs: args.intervalS * 1000 };
   const main = mainBranchOf(git, profile.main);
-  const checks = (): Proof => ciProof(gh, repo, head, { names: profile.checks, summary: profile.summary, flaky: profile.flaky, conditional: profile.conditional, checkMinutes: profile.checkMinutes }, deps.waiter, polling);
+  const status = deps.stepStatus(repo, sha);
+  const checks = (): Proof => ciProof(gh, repo, head, { names: profile.checks, summary: profile.summary, flaky: profile.flaky, conditional: profile.conditional, checkMinutes: profile.checkMinutes }, deps.waiter, polling, status);
   // The release pull request may need the queue where the repo's own ones merge directly (T5853).
   const queued = profile.queue || (args.release !== null && profile.release?.queue === true);
   // Under the merge queue the queue orders the landings, so the head takes no landing turn: one would hold every
@@ -1089,6 +1097,7 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
     supersedeFrom(gh, repo, profile.main, pullCommitsOf(git, profile.main, profile.regenerated), deps.out),
     queued ? queueLanding(gh, main, deps.waiter, polling) : directLanding(gh, main, { waiter: deps.waiter, polling: MERGE_SETTLE }),
     { waiter: deps.waiter, polling: PULL_HEAD_SETTLE },
+    status,
   );
   if (result.kind === 'moved') {
     // A move is caught up or shipped again: local work (rebase, build, specs) that takes the share back first.
@@ -1175,6 +1184,7 @@ export function realMergeDeps(dir: string): MergeDeps {
     pullTask: pullTaskFrom(process.env, kitReader),
     share: stepShareOf(process.env, runOwnCli),
     turn: processLandingTurn(dir, git),
+    stepStatus: stepStatusOf(process.env, writeStatusFile),
     out,
     err,
   };

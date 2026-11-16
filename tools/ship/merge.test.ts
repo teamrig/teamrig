@@ -12,6 +12,7 @@ import type { PullTask } from './pull-task.ts';
 import { parseProfiles } from './repos.ts';
 import { parseDenylist } from '../scrub/denylist.ts';
 import { GENERIC_RULES, type ScrubRule } from '../scrub/rules.ts';
+import { stepStatus } from './step-status.ts';
 import type { Supersede } from './superseded.ts';
 import { TempRepo } from '../lib/temp-repo.ts';
 
@@ -872,8 +873,11 @@ function runFixture(fixture: RunFixture = {}): {
   shareCalls: string[];
   /** Each enqueue call to GitHub's merge queue (fixture `queue`). */
   enqueued: string[][];
+  /** Each text the merge wrote to its step status file, in turn (T3364). */
+  statusWrites: string[];
 } {
   const gitCalls: string[] = [];
+  const statusWrites: string[] = [];
   const shareCalls: string[] = [];
   const answers: Record<string, string> = {
     'remote get-url origin': fixture.remote ?? `git@github.com:${REPO}.git`,
@@ -1003,10 +1007,11 @@ function runFixture(fixture: RunFixture = {}): {
       end: () => undefined,
     },
     scrubRules: () => Promise.resolve(fixture.scrubRules ?? GENERIC_RULES),
+    stepStatus: (repo, head) => stepStatus(repo, head, () => Date.parse('2026-10-15T10:00:00Z'), text => statusWrites.push(text)),
     out: line => out.push(line),
     err: line => err.push(line),
   };
-  return { deps, gitCalls, out, err, ghFor, ghWrites: writes, local, renamedCallers, sweep, clearMerge, clearTaskMerge, pullTask, releaseRefusal, catchUp, releaseCatchUp, releaseRepush, shareCalls, enqueued };
+  return { deps, gitCalls, out, err, ghFor, ghWrites: writes, local, renamedCallers, sweep, clearMerge, clearTaskMerge, pullTask, releaseRefusal, catchUp, releaseCatchUp, releaseRepush, shareCalls, enqueued, statusWrites };
 }
 
 const ARGS: MergeArgs = { dir: 'C:/repo', head: BRANCH, timeoutMin: 10, intervalS: 60, noteFile: null, approved: null, release: null };
@@ -1048,6 +1053,26 @@ test("a ship's own merge asks no clearance: the ship cleared its head before it 
   assert.deepEqual(await mergeBranch(['C:/repo', '--head', BRANCH], () => deps), { kind: 'done', code: 0 });
   assert.equal(clearMerge.mock.callCount(), 0);
   assert.equal(out.at(-1), 'MERGED #3 into main, now at main999');
+});
+
+test('a ci merge writes its pull request, then each read of its checks with its verdict, to its step status (T3364)', async () => {
+  const { deps, statusWrites } = runFixture({ rounds: [[['gates', 'completed', 'success'], ['test', 'in_progress', null]], green] });
+  assert.equal(await runMerge(ARGS, deps), 0);
+  const merges = statusWrites.map((text): unknown => JSON.parse(text));
+  const block = { pr: 3, url: `https://github.com/${REPO}/pull/3`, repo: REPO, head: SHA };
+  const check = (name: string, status: string, conclusion: string | null): object => ({ name, status, conclusion, startedAt: null, completedAt: null, url: null });
+  const passed = [check('gates', 'completed', 'success'), check('test', 'completed', 'success')];
+  assert.deepEqual(merges, [
+    { merge: { ...block, checkedAt: null, checks: [], verdict: null } },
+    { merge: { ...block, checkedAt: '2026-10-15T10:00:00.000Z', checks: [check('gates', 'completed', 'success'), check('test', 'in_progress', null)], verdict: 'waiting' } },
+    { merge: { ...block, checkedAt: '2026-10-15T10:00:00.000Z', checks: passed, verdict: 'passed' } },
+  ]);
+});
+
+test('a merge on the local gate writes only its pull request to its step status: it reads no GitHub checks', async () => {
+  const { deps, statusWrites } = runFixture({ local: {} });
+  await runMerge(ARGS, deps);
+  assert.deepEqual(statusWrites.map((text): unknown => JSON.parse(text)), [{ merge: { pr: 3, url: `https://github.com/${REPO}/pull/3`, repo: REPO, head: SHA, checkedAt: null, checks: [], verdict: null } }]);
 });
 
 test('merges the pushed head of a repo found from its origin remote, with the token from the keychain', async () => {
