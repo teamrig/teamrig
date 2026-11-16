@@ -7,6 +7,7 @@ import { teamRequestsOf } from '../../delivery/line-requests.ts';
 import { pipelineFrozenRefusal } from '../../delivery/pipeline-freezes.ts';
 import { runRecordPathOf } from '../../delivery/detached-runs.ts';
 import { deliveryPlaces, detachedDirOf, detachedLogOf } from '../../delivery/places.ts';
+import { queueJson } from './queue-json.ts';
 import { passOf, PRE_PUSH_MAX_WAIT_MS, recordPass, type CheckedTree, type CleanTree } from '../../delivery/push-pass.ts';
 import { isStepKind, kindOfCommand, processRequest, STEP_KINDS, takesShipSlot, taskOfLabel, type LineRequest, type ProcessRequest, type StepKind } from '../../delivery/process-request.ts';
 import { recordRefusal, recordRefusalAlways, runRecorded, type RefusalMark, type StepOwner } from '../../delivery/recorded-step.ts';
@@ -519,6 +520,9 @@ interface Step {
 export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   if (args.switches.has(DISPATCH_SWITCH)) {
     return dispatchParked(args, runtime);
+  }
+  if (args.switches.has('json')) {
+    return await queueJson(args, runtime);
   }
   const words = shellWordsOf(args, runtime.platform);
   const what = requiredFlag(args.flags, 'what');

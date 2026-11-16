@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { DetachedRunRecord } from './detached-runs.ts';
+import { RUN_RECORD_FORMAT, type DetachedRunRecord } from './detached-runs.ts';
 import type { HostShare, LockState, LockWaiter, TicketRequest } from './host-lock.ts';
 import type { LedgerRecord, QueuedStepRecord, RefusalRecord } from './ledger.ts';
 import { FINISHED_SHOWN, mergeViewOf, queueView, type QueueViewInput, type RunningView } from './queue-view.ts';
@@ -41,7 +41,7 @@ function ended(id: string, kind: QueuedStepRecord['kind'], startedAt: string, en
   return { type: 'heavy', id, session: 'beta', what: `${id} ${kind ?? 'step'}`, ...(kind === undefined ? {} : { kind }), ...(run === undefined ? {} : { run }), startedAt, endedAt, exitCode };
 }
 
-const RUN_RECORD: DetachedRunRecord = { v: 2, id: RUN, team: 'core', session: 'alpha', what: 'T7 merge', log: LOG, pid: 4242, startedAt: '2030-01-08T10:00:00.000Z', runningAt: '2030-01-08T10:05:00.000Z' };
+const RUN_RECORD: DetachedRunRecord = { v: RUN_RECORD_FORMAT, command: 'merge', id: RUN, team: 'core', session: 'alpha', what: 'T7 merge', log: LOG, pid: 4242, startedAt: '2030-01-08T10:00:00.000Z', runningAt: '2030-01-08T10:05:00.000Z' };
 
 const STATUS = {
   merge: {
