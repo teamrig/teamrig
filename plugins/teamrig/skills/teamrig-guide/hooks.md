@@ -636,9 +636,10 @@ nested shells, `cd`, pipes and substitutions) and refuses a call that would prin
   `[Environment]::GetEnvironmentVariables()`, `/proc/<pid>/environ`, and inline code that prints `process.env` or
   `os.environ`. An `env` that runs a program is that run, a shell handed a script file too (`env -u FOO sh run`).
 - **a secret variable's value**: `echo $GITHUB_TOKEN`, `printenv NPM_TOKEN`, a bare `$env:GH_TOKEN`,
-  `[Environment]::GetEnvironmentVariable("X")`, `[Console]::WriteLine($env:X)` (even in an assignment), a call that
-  passes one on into what it prints (`[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($env:X))`,
-  `[string]::Join`; a call that only tests it, such as `[string]::IsNullOrEmpty($env:X)`, passes), and inline code
+  `[Environment]::GetEnvironmentVariable("X")`, `[Console]::WriteLine($env:X)` (even in an assignment), any `[Type]::Member`
+  call it is handed to (`[Convert]::ToBase64String`, `[regex]::Replace`, a type teamrig does not know), as one passes
+  it on into what it prints; only a call that tests, compares or counts it (`[string]::IsNullOrEmpty($env:X)`,
+  `[string]::Equals`) or sends it on unprinted (`[Environment]::SetEnvironmentVariable`) passes, and inline code
   (`node -e`, `python -c`, `ruby -e`, `perl -e`, `php -r`) that prints one. A name is secret when a default pattern matches it (case ignored): `TOKEN`, `SECRET`,
   `PASSW`, `PASS`, `CRED`, `AUTH` (not `AUTHOR`, nor an auth mechanism or source), `PRIVATE`, `KEY`, `DSN`, `WEBHOOK`,
   `COOKIE`, `PAT`, `SALT`, and a store's connection URL or string by its kind (`DB_URL`, `DATABASE_URL`, `PG_URI`,
