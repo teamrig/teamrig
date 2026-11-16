@@ -23,6 +23,16 @@ describe('splitAreaGlob', () => {
 });
 
 describe('AreaMap', () => {
+  it('names the area labels holding a path, each once, in the order of github.areaOwners, a prefixed glob to its repository (T3190)', () => {
+    const areas = new AreaMap({
+      areaOwners: { 'area:guard': 'guards', 'area:docs': 'docs', 'area:web': 'docs' },
+      areaPaths: { 'area:guard': ['src/push-guard/**', 'src/push-guard/*.ts'], 'area:docs': ['*.md'], 'area:web': ['acme/web:src/**'] },
+    });
+    assert.deepEqual(areas.areasOf('acme/web', 'src/push-guard/README.md'), ['area:guard', 'area:docs', 'area:web']);
+    assert.deepEqual(areas.areasOf('acme/api', 'src/push-guard/rules.ts'), ['area:guard']);
+    assert.deepEqual(areas.areasOf('acme/api', 'lib/a.ts'), []);
+  });
+
   it('gives a path to the owner of each area whose glob covers it, in the order of github.areaOwners, and a bare name at any depth', () => {
     const areas = map({ docs: ['docs/**', '*.md'], guards: ['src/push-guard/**'] });
     assert.deepEqual(areas.ownersOf('acme/web', 'src/push-guard/rules.ts'), ['guards']);
