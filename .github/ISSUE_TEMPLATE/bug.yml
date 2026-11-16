@@ -11,6 +11,13 @@ body:
         private advisory instead (see the links when you open an issue), never a public issue.
         Before pasting output, remove tokens, keys, home-folder paths and names from it: an issue is public.
   - type: textarea
+    id: tldr
+    attributes:
+      label: TL;DR
+      description: What this issue is about, in one or two short sentences of plain words.
+    validations:
+      required: true
+  - type: textarea
     id: what-happened
     attributes:
       label: What happened

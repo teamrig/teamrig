@@ -7,6 +7,13 @@ body:
     attributes:
       value: Each section becomes part of the task teamrig tracks for this issue.
   - type: textarea
+    id: tldr
+    attributes:
+      label: TL;DR
+      description: What this issue is about, in one or two short sentences of plain words.
+    validations:
+      required: true
+  - type: textarea
     id: what
     attributes:
       label: What

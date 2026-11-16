@@ -1,7 +1,7 @@
 /**
  * The format every issue and pull request on the repo carries: the sections that hold a task's fields
- * (what, why, how to tell it is done) and the type label the import reads as the task's type. The issue
- * forms under .github/ISSUE_TEMPLATE and the pull request template are held to these lists by
+ * (a TL;DR first, then what, why, how to tell it is done) and the type label the import reads as the task's
+ * type. The issue forms under .github/ISSUE_TEMPLATE and the pull request template are held to these lists by
  * github-format.test.ts, so the forms, the docs and the format checks read one source.
  */
 
@@ -19,12 +19,15 @@ export interface IssueForm {
 
 const required = (name: string): FormSection => ({ name, required: true });
 
-/** The forms by file name (without `.yml`); each sets one type label. */
+/** Every issue body opens with it: what the issue is about, in plain words, for a reader skimming the list. */
+const TLDR = required('TL;DR');
+
+/** The forms by file name (without `.yml`); each sets one type label and opens with the TL;DR. */
 export const ISSUE_FORMS: Readonly<Record<string, IssueForm>> = {
-  bug: { label: 'bug', sections: [required('What happened'), required('What was expected'), required('Steps'), required('Version'), required('OS')] },
-  task: { label: 'task', sections: [required('What'), required('Why'), required('Done when'), required('Risks')] },
-  feature: { label: 'feature', sections: [required('Problem'), required('Proposal'), { name: 'Alternatives', required: false }, required('Risks')] },
-  design: { label: 'design', sections: [required('Question'), required('Context'), required('Options'), { name: 'Proposal', required: false }, required('Risks')] },
+  bug: { label: 'bug', sections: [TLDR, required('What happened'), required('What was expected'), required('Steps'), required('Version'), required('OS')] },
+  task: { label: 'task', sections: [TLDR, required('What'), required('Why'), required('Done when'), required('Risks')] },
+  feature: { label: 'feature', sections: [TLDR, required('Problem'), required('Proposal'), { name: 'Alternatives', required: false }, required('Risks')] },
+  design: { label: 'design', sections: [TLDR, required('Question'), required('Context'), required('Options'), { name: 'Proposal', required: false }, required('Risks')] },
 };
 
 /** The pull request template's `## ` sections, in order. */

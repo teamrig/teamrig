@@ -58,6 +58,12 @@ describe('.github issue forms, labels and pull request template', () => {
     });
   }
 
+  it('opens every issue form with a required TL;DR, so each body starts with what it is about (T3249)', () => {
+    for (const form of Object.keys(ISSUE_FORMS)) {
+      assert.deepEqual(formInputs(read(`ISSUE_TEMPLATE/${form}.yml`))[0], { label: 'TL;DR', required: true }, form);
+    }
+  });
+
   it('takes no blank issue and sends a vulnerability to a private advisory', () => {
     const config = read('ISSUE_TEMPLATE/config.yml');
     assert.match(config, /^blank_issues_enabled: false$/m);
