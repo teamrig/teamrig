@@ -138,6 +138,14 @@ member's change with a `--note` that tells none of its leaders (no wait on the l
 sees it in its [prompt digest](hooks.md#each-prompt-the-leader-digest), so it is "noted in the register", not "reported to
 the lead".
 
+A start (`--status in-progress`) names the other work it may collide with: each open, in-progress or waiting task
+whose branch, in any worktree of a `[delivery.repos]` checkout, changes one of the files the started task's branch
+changes, or a file in the same area (`[github.areaPaths]`), gets a line on stderr:
+`NOTE T12 shares files acme/web:src/a.ts with T9 (owner api); agree an order: one sets --after on the other, or waits on it`.
+At a first start, from open, that task's owner also gets an inbox line. Two tasks one of which comes `--after` the
+other, or waits on it, have an order and are not named. A task with no branch yet has no files to compare, and a
+worktree whose changes cannot be read is a `WARN`; the start is written either way.
+
 Flags:
 
 - `--session <id|name>`: the caller, who must own the task.
