@@ -218,7 +218,7 @@ export function mergeViewOf(status: unknown): MergeView | null {
 }
 
 /** A wait cause in kebab case, as the view names it: `shipSlot` is `ship-slot`. */
-function kebabOf(cause: string): string {
+export function waitReasonOf(cause: string): string {
   return cause.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 }
 
@@ -302,7 +302,7 @@ export function queueView(input: QueueViewInput): QueueView {
 
   const waiting = input.line.map((waiter, index): WaitingView => {
     const { step } = stepOf(waiter);
-    const waitingOn = waiter.waitingOn === undefined ? null : { reason: kebabOf(waiter.waitingOn.reason), text: waiter.waitingOn.text, since: waiter.waitingOn.since };
+    const waitingOn = waiter.waitingOn === undefined ? null : { reason: waitReasonOf(waiter.waitingOn.reason), text: waiter.waitingOn.text, since: waiter.waitingOn.since };
     return { ...step, merge: null, position: index + 1, arrivedAt: waiter.arrivedAt, waitingOn };
   });
 
