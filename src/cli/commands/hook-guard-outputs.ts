@@ -22,6 +22,7 @@ import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { approvedTaskOf } from '../../register/approval.ts';
 import { JsonlEventLog } from '../../register/store.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
+import { diskScriptTexts } from '../../secret-guard/script-files.ts';
 import { STAGING_FOLDER } from '../../team-move/import-apply.ts';
 import { IMPORT_RECORD_PATH } from '../../team-move/import-writes.ts';
 import { runBy } from '../agent-run.ts';
@@ -149,6 +150,7 @@ export function secretGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, event:
     rules: secretRulesOf(config, runtime.userHome, runtime.platform, secretFilesOf(runtime), secretPatternsOf(guard.load)),
     secretReads: config.secretReads,
     writes: config.writes,
+    scripts: diskScriptTexts(),
   });
 }
 
