@@ -47,9 +47,11 @@ import type { GithubConfig } from '../../config/types.ts';
 import { mirrorsIssue } from '../../issues/similar.ts';
 import { duplicateFinds, duplicateRunLine, type DuplicateFind } from '../../sync/duplicates.ts';
 import type { Thread } from '../../sync/clock.ts';
+import { issueDrift, type Drift } from '../../sync/drift.ts';
 import type { HostIssue } from '../../issues/issue.ts';
 import { claimBudget, recordClaims } from './issue-claim.ts';
 import { clockMarking, pullThreads, recordClocks, repoThreads } from './issue-clock.ts';
+import { recordDrift } from './issue-drift.ts';
 import { fieldRunOf } from './issue-field-push.ts';
 import { reserveHour, settleHour } from './issue-push-hour.ts';
 import { issuePush, pushEndLine, pushRepos } from './issue-push.ts';
@@ -168,6 +170,8 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   /** The open threads of the repositories read, for the response clock, and those repositories. */
   const threads: Thread[] = [...others.threads];
   const clocked = new Set<string>(others.clocked);
+  /** The GitHub threads out of step in the repositories read, for GH-DRIFT. */
+  const drift: Drift[] = [];
   /** The area labels on each repository's open issues, kept by a writing run for check's AREA-UNMAPPED. */
   const areas = new Map<string, AreaRead>();
   // The tracker marks whose post is the team's answer (tracker.clocks); one that cannot keeps every clock as it was.
@@ -253,6 +257,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
       const outcomes = await writeSteps(plan.steps);
       // Against the tasks as written, so an issue the import just took is held by its new task.
       issueThreads = mark === undefined ? [] : repoThreads(GITHUB_CONNECTOR_ID, read.issues, [...(await register.snapshot()).state.tasks.values()], rules, mark, (issue) => issueRef(issue.repo, issue.number));
+      drift.push(...read.issues.flatMap(issueDrift));
       claimRead.set(repo, read.issues);
       areas.set(repo, { labels: areaLabelsOf(read.issues), cut: read.cut === true });
       [...resultLines(repo, plan, outcomes), ...leftOutText].forEach(say);
@@ -352,6 +357,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (write) {
     (await recordClocks(runtime, kit, config, clocked, threads, { pulls: readPullList, ours })).forEach(say);
     await recordAreaLabels(runtime, kit, config, areas);
+    await recordDrift(runtime, kit, config, new Set(claimRead.keys()), drift);
   }
   if (pushing) {
     const hour = await reserveHour(runtime, kit, config);

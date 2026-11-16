@@ -75,6 +75,7 @@ import { teamOwnerGateWarnings } from '../owner-gate-check.ts';
 import { teamProofState } from '../owner-proof-act.ts';
 import { checkLines, listLines, SHORT_TITLE_CHARS, waitingOnLines, type CheckReport, type CheckSection, type LeadDecisions, type TaskRow } from '../reports.ts';
 import { fiveHourWarnings } from '../five-hour-check.ts';
+import { githubDriftWarnings } from '../github-drift-check.ts';
 import { transcriptsIfKept } from '../host.ts';
 import { idleFactsOf } from '../idle-check.ts';
 import { hostPinChanges, terminalHostsDir } from '../../composition/terminal-host-pins.ts';
@@ -1435,7 +1436,8 @@ function withOverLimit(sections: readonly CheckSection[], fit: WeekFit): CheckSe
  * (SECRET-GUARD-OFF, src/cli/secret-guard-off-check.ts), each owner-gated key or service role grant no act the owner's
  * key signed accounts for (OWNER-GATE-UNPROVEN, src/cli/owner-gate-check.ts), a five-hour window near full (FIVE-HOUR,
  * src/cli/five-hour-check.ts), a reset grant about to expire unused (RESET-EXPIRING, src/cli/reset-expiry-check.ts),
- * each GitHub thread past its answer target (GH-LATE, src/cli/github-late-check.ts), each part of this machine that
+ * each GitHub thread past its answer target (GH-LATE, src/cli/github-late-check.ts), each GitHub thread whose labels
+ * disagree with what is happening on it (GH-DRIFT, src/cli/github-drift-check.ts), each part of this machine that
  * starts the restore and starts a file gone or something install did not set up (RESTORE-DEAD, RESTORE-STRAY,
  * src/cli/launcher-record-check.ts), each of its tabs held on a permission prompt (PROMPT-HELD,
  * src/cli/prompt-hold-page.ts), each file of its state or inbox near the task pane's read limit (LOG-SIZE,
@@ -1547,6 +1549,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const resets = resetExpiryWarnings(own.config.budget, zone, now.getTime());
   const late = await githubLateWarnings(runtime.files, own.paths, zone, now.getTime(), own.config.replies, teamOwnerFirst(own.config));
   const areas = await areaLabelWarnings(runtime.files, own.paths, own.config.github.areaOwners);
+  const threadDrift = await githubDriftWarnings(runtime.files, own.paths);
   const restore = await restoreLauncherWarnings(runtime.files, resolveKitHome(runtime.env, runtime.userHome));
   const holds = await promptHoldWarnings(runtime, own.paths, zone, new SecretScanner(own.config.register.secretPatterns), now.getTime());
   const logs = await logSizeWarnings(runtime.files, own.paths);
@@ -1563,7 +1566,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
   const lead = own.config.roles.lead;
-  const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
+  const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...threadDrift, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
   return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, held, unowned: cover.unowned, covered: cover.covered, lead, decisions };
 }
 

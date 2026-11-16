@@ -39,6 +39,8 @@ export interface ConnectorState {
   readonly reporters: string;
   /** The area labels on each place's open issues at the last writing sync, which `check` holds to the area map (sync/area-labels.ts). */
   readonly areas: string;
+  /** Each GitHub thread whose labels disagree with what is happening on it, as the last writing sync read it (sync/drift.ts). */
+  readonly drift: string;
   /** Each outside pull request author's newest pull request time, for the active contributor clock (sync/contributors.ts). */
   readonly contributors: string;
 }
@@ -66,6 +68,7 @@ export function connectorState(paths: TeamPaths, id: string): ConnectorState {
     scope: join(dir, 'scope.json'),
     reporters: join(dir, 'reporters.json'),
     areas: join(dir, 'area-labels.json'),
+    drift: join(dir, 'drift.json'),
     contributors: join(dir, 'contributors.json'),
   };
 }
