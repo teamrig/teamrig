@@ -1656,6 +1656,46 @@ NO ROW 1 live task(s) no row names: T44
 PREVIEW nothing was written; teamrig issue migrate <file> --yes opens the issues and sets each task's ref
 ```
 
+### teamrig issue read
+
+Reads one issue or change request of the team's repositories whole, named as `owner/name#number`, and marks it read
+for your session. Every write on a thread (`teamrig issue reply`, `edit`, `close`, `reopen`, `label` and `assign`)
+first checks it is still as your session last read it here, so no write lands over a comment, a push, a review, an
+edit or a label you have not seen: a thread your session never read, or one anyone else changed since, is refused,
+writing nothing, with a `REFUSED` line naming each change. Read it again, look at what changed, then write. Your
+session's own writes keep the mark, so a reply after your label goes through. A thread the host cannot show stops the
+write with a `FAILED` line instead, as a later try may pass; so does a tracker that cannot read a thread whole
+(GitHub can; Jira and the local tracker cannot yet).
+
+It prints the thread's kind, state and title, its labels, assignees, comment count and body length, and for a change
+request its head, base, commits, reviews and review comments; then what changed since your last read, and the
+`teamrig issue show` line that shows its words. It reads with the same access as the writes. Exit 1 when the host has
+no such thread, it could not be read or the tracker cannot read a thread whole (nothing is marked), 2 when refused,
+else 0.
+
+Flags:
+
+- `--session <id|name>`: the caller, a session of the team.
+
+Example:
+
+```sh
+teamrig issue read acme/web#7
+```
+
+Output:
+
+```text
+ACCESS acme: read with the token saved as teamrig-gh-acme
+READ acme/web#7: issue, open, "Fix the login page"
+  labels: bug, status:in progress
+  assignees: octocat
+  comments: 3; body: 412 characters
+  its words: teamrig issue show acme/web#7
+  since your last read: comments 2 -> 3
+MARKED acme/web#7: your writes on it go while it stays as read here
+```
+
 ### teamrig issue reply
 
 A maintainer's reply on an issue or pull request of the team's repositories, named as `owner/name#number`, that
@@ -1664,8 +1704,9 @@ issue still `status:open`, unassigned, with its pull request unlinked, is the ca
 session posts a comment; `teamrig issue close --comment` posts one as it closes. A security hole is never its
 subject: that goes only to private reporting ([security skill](../security/SKILL.md#a-security-hole)).
 
-It reads first and, on a refusal, writes nothing: the thread, the `--pr` (an open pull request of the same
-repository) and each `--assign` login. Then, in this order:
+It reads first and, on a refusal, writes nothing: the thread and the `--pr` (an open pull request of the same
+repository), each as your session last read it (`teamrig issue read`), and each `--assign` login. Then, in this
+order:
 
 1. `--status` sets the task holding the issue, through `teamrig set` with its own gates (`--note`, `--evidence`,
    `--skill`, `--followups`, `--waits` and `--proof` go to it); a status may be given as the label shows it, such as
@@ -1686,7 +1727,8 @@ request shows no status of its own: a reply on one takes no `--status` or `--pr`
 GitHub is the only host so far: the repository must be in `github.repos`, and every write goes through `gh api` with
 the token saved for the owner as `teamrig-gh-<owner>`, never the `gh auth login` account (an `ACCESS` line names
 it). The token needs Issues and Pull requests: Read and write. It refuses, writing nothing, a caller not on the
-team, a target that is not `owner/name#number`, a repository not in `github.repos`, and a text (the body file, the
+team, a target that is not `owner/name#number`, a repository not in `github.repos`, a thread your session has not
+read or that changed since (`teamrig issue read` it again), and a text (the body file, the
 follow-up's title and body) that is empty, past 65,536 characters, looks like it holds a secret, holds private data
 (a path inside a home folder, an e-mail address, an IPv4 address or an internal host name: the refusal names the
 shape, never the text), or names a task id (`T12`: ids are the team's own, so link issues by `#number`). The text
@@ -1729,8 +1771,8 @@ COMMENTED acme/web#7
 ### teamrig issue edit
 
 Replaces the body (the description) of one issue or pull request of the team's repositories with the text of a file,
-with the same access and checks as `teamrig issue reply`: the text is refused, changing nothing, when it is empty,
-past 65,536 characters, looks like it holds a secret, holds private data or names a task id. The title, state,
+with the same access and checks as `teamrig issue reply`, the thread as your session read it among them: the text is
+refused, changing nothing, when it is empty, past 65,536 characters, looks like it holds a secret, holds private data or names a task id. The title, state,
 labels and assignees stay, and GitHub keeps the old body in the issue's edit history. The text comes from a file, as
 a full description runs to many lines a shell argument would mangle; a byte-order mark at its start is dropped, and a
 relative path is read from the working folder. A file the secret guard keeps (`secretGuard.paths`, such as `.env` or
@@ -1758,8 +1800,8 @@ EDITED acme/web#7: its body is now 1832 characters
 ### teamrig issue close
 
 Closes one issue or change request of the team's repositories (a change request closes unmerged), first posting
-`--comment` when given, with the same access and checks as `teamrig issue reply`. When the comment fails nothing
-is closed. When the close fails after the comment was posted, the `FAILED` line says the comment is posted: rerun
+`--comment` when given, with the same access and checks as `teamrig issue reply`, the thread as your session read it
+among them. When the comment fails nothing is closed. When the close fails after the comment was posted, the `FAILED` line says the comment is posted: rerun
 `teamrig issue close` without `--comment`. Exit 1 when it failed, 2 when refused, else 0.
 
 Flags:
@@ -1789,7 +1831,7 @@ CLOSED acme/web#12
 ### teamrig issue reopen
 
 Reopens one closed issue or change request of the team's repositories, first posting `--comment` when given, with
-the same access and checks as `teamrig issue close`. Reopening a change request makes the host read its branch
+the same access and checks as `teamrig issue close`, the thread as your session read it among them. Reopening a change request makes the host read its branch
 again, which refreshes a head it shows stale; close it, then reopen it. When the comment fails nothing is reopened;
 when the reopen fails after the comment was posted, the `FAILED` line says so: rerun without `--comment`. A tracker
 that cannot reopen (a connector built before plugin API 0.4.0, or one whose host has no reopen) is refused, writing
@@ -1817,7 +1859,7 @@ REOPENED acme/web#12
 ### teamrig issue label
 
 Adds labels to and takes labels off one issue or change request of the team's repositories, with the same access as
-`teamrig issue reply`. `--add` and `--remove` are comma-separated lists; give at least one, and no label in both.
+`teamrig issue reply`, on a thread as your session read it (`teamrig issue read`). `--add` and `--remove` are comma-separated lists; give at least one, and no label in both.
 Each label to add must already be one of the repository's, read before any change, so a typo never makes a new
 label: make it on the host first. Three kinds are made where the repository lacks them, each with a `MADE` line:
 `design`, the label of a design issue (talk about how something should work, not work to take until agreed); a
@@ -2021,7 +2063,7 @@ OPENED acme/web#31: Login fails after a password reset
 ### teamrig issue assign
 
 Gives one issue or change request of the team's repositories to its takers, with the same access as `teamrig issue
-reply`: use it once someone says they take the item, such as a commenter asking for it. `--add` and `--remove` are
+reply`, on a thread as your session read it (`teamrig issue read`): use it once someone says they take the item, such as a commenter asking for it. `--add` and `--remove` are
 comma-separated lists of the tracker's logins (a leading `@` is dropped); give at least one, no login in both, and at most 3
 logins in all. Before any change it reads the item's labels and each login to add: an add to a design issue (one
 labelled `design`, talk not yet agreed) is refused, as no one takes design talk until it is agreed and the label
