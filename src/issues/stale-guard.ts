@@ -26,6 +26,15 @@ import { markOf, staleCheck, textHash, type Seen, type ThreadMark } from './seen
 import { seenRef } from './seen-store.ts';
 
 /**
+ * Why the gate stops a write: `stale` when the session never read the thread or someone changed it since (read it
+ * again), `failed` when the thread could not be read to check (the host's trouble, so the same write may go later).
+ */
+export interface GateStop {
+  readonly kind: 'stale' | 'failed';
+  readonly reason: string;
+}
+
+/**
  * The stale-write gate (T3211, an owner order): an issue host whose every write on a thread first checks that the
  * thread is as this session last read it (`teamrig issue read`), so a session never writes over a comment, a push, a
  * review or an edit it has not seen. It reads each thread whole once per run, before its first write there, and
@@ -39,7 +48,7 @@ export class StaleGuardHost implements IssueHost {
   private readonly inner: IssueHost;
   private readonly seen: ReadonlyMap<string, Seen>;
   private readonly now: number;
-  private readonly checks = new Map<string, Promise<ThreadMark | string>>();
+  private readonly checks = new Map<string, Promise<ThreadMark | GateStop>>();
   private readonly marks = new Map<string, ThreadMark>();
 
   /** `seen` is the session's marks by ref (SeenStore.marks); `now` the time a mark it keeps is dated. */
@@ -54,9 +63,9 @@ export class StaleGuardHost implements IssueHost {
    * Whether this run may write on `target`: undefined when the thread is as the session read it, else why not. Read
    * once per run; a command that writes elsewhere first (the register) asks before it, so a refusal writes nothing.
    */
-  async check(target: IssueTarget): Promise<string | undefined> {
+  async check(target: IssueTarget): Promise<GateStop | undefined> {
     const checked = await this.checked(target);
-    return typeof checked === 'string' ? checked : undefined;
+    return 'reason' in checked ? checked : undefined;
   }
 
   /** The marks to keep for the session: each thread this run checked fresh, after its writes, dated now. */
@@ -64,7 +73,7 @@ export class StaleGuardHost implements IssueHost {
     return [...this.marks].map(([ref, mark]) => ({ ref, at: this.now, mark }));
   }
 
-  private checked(target: IssueTarget): Promise<ThreadMark | string> {
+  private checked(target: IssueTarget): Promise<ThreadMark | GateStop> {
     const ref = seenRef(target);
     const known = this.checks.get(ref);
     if (known !== undefined) {
@@ -75,22 +84,22 @@ export class StaleGuardHost implements IssueHost {
     return check;
   }
 
-  private async firstCheck(target: IssueTarget, ref: string): Promise<ThreadMark | string> {
+  private async firstCheck(target: IssueTarget, ref: string): Promise<ThreadMark | GateStop> {
     const shown = targetText(target);
     const read = await this.inner.threadRead(target);
     if (read.kind === 'missing') {
-      return `found no ${shown} to check it is as you read it`;
+      return { kind: 'failed', reason: `found no ${shown} to check it is as you read it` };
     }
     if (read.kind === 'failed') {
-      return `could not read ${shown} to check it is as you read it: ${read.reason}`;
+      return { kind: 'failed', reason: `could not read ${shown} to check it is as you read it: ${read.reason}` };
     }
     const now = markOf(read.read);
     const check = staleCheck(this.seen.get(ref), now);
     if (check.kind === 'unread') {
-      return `this session has not read ${shown}: run teamrig issue read ${shown}, then write again`;
+      return { kind: 'stale', reason: `this session has not read ${shown}: run teamrig issue read ${shown}, then write again` };
     }
     if (check.kind === 'changed') {
-      return `${shown} changed since your read (${check.changes.join('; ')}): run teamrig issue read ${shown}, then write again`;
+      return { kind: 'stale', reason: `${shown} changed since your read (${check.changes.join('; ')}): run teamrig issue read ${shown}, then write again` };
     }
     this.marks.set(ref, now);
     return now;
@@ -99,8 +108,8 @@ export class StaleGuardHost implements IssueHost {
   /** Runs `write` once the thread checks fresh, then moves its mark by `effect` when the host took it. */
   private async guarded(target: IssueTarget, write: () => Promise<HostEnd>, effect: (mark: ThreadMark) => ThreadMark): Promise<HostEnd> {
     const checked = await this.checked(target);
-    if (typeof checked === 'string') {
-      return { kind: 'failed', reason: checked };
+    if ('reason' in checked) {
+      return { kind: 'failed', reason: checked.reason };
     }
     const end = await write();
     const ref = seenRef(target);

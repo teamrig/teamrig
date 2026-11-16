@@ -47,7 +47,7 @@ describe('the stale-write gate (T3211)', () => {
     const reason = 'acme/web#7 changed since your read (comments 2 -> 3; labels +blocked): run teamrig issue read acme/web#7, then write again';
     assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'failed', reason });
     assert.deepEqual(await guard.assign(TARGET, ['octocat']), { kind: 'failed', reason });
-    assert.equal(await guard.check(TARGET), reason);
+    assert.deepEqual(await guard.check(TARGET), { kind: 'stale', reason });
     assert.deepEqual(host.calls, []);
     assert.deepEqual(guard.kept(), []);
   });
@@ -65,6 +65,10 @@ describe('the stale-write gate (T3211)', () => {
       reason: 'could not read acme/web#7 to check it is as you read it: gh timed out',
     });
     assert.deepEqual(await guarded(new FakeIssueHost().readsWhole({ kind: 'missing' })).editBody(TARGET, 'x'), { kind: 'failed', reason: 'found no acme/web#7 to check it is as you read it' });
+    assert.deepEqual(await guarded(new FakeIssueHost().readsWhole({ kind: 'failed', reason: 'gh timed out' })).check(TARGET), {
+      kind: 'failed',
+      reason: 'could not read acme/web#7 to check it is as you read it: gh timed out',
+    });
   });
 
   it("keeps a mark moved by the session's own writes, so its next run's writes go and another's change still refuses", async () => {
@@ -87,7 +91,7 @@ describe('the stale-write gate (T3211)', () => {
     assert.equal(await next.check(TARGET), undefined);
     host.holdsRead(7, { ...READ, state: 'closed', body: 'New steps', labels: ['status:in progress'], assignees: ['hubot'], comments: 4 });
     const third = new StaleGuardHost(host, new Map(kept.map((seen) => [seen.ref, seen])), NOW + 2);
-    assert.equal(await third.check(TARGET), 'acme/web#7 changed since your read (comments 3 -> 4): run teamrig issue read acme/web#7, then write again');
+    assert.deepEqual(await third.check(TARGET), { kind: 'stale', reason: 'acme/web#7 changed since your read (comments 3 -> 4): run teamrig issue read acme/web#7, then write again' });
   });
 
   it("moves no mark for a write the host failed, so the next run reads again", async () => {
