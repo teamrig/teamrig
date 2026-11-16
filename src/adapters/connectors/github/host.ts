@@ -37,6 +37,7 @@ import {
   type HostRerun,
   type HostSearch,
   type HostThread,
+  type HostThreadRead,
   type HostUse,
   type HostViewer,
   type HostWatch,
@@ -51,8 +52,10 @@ import {
   type IssueThread,
   type LabelSpec,
   type PostMarks,
+  type PullMark,
   type PullStand,
   type SecretScanner,
+  type ThreadRead,
   type WatchMarks,
 } from '../../../plugin-api/index.ts';
 import {
@@ -81,7 +84,9 @@ import {
   pullApproveArgs,
   pullEnqueueArgs,
   pullMergeArgs,
+  pullReadArgs,
   pullStandArgs,
+  reviewListArgs,
   BASE_BRANCH,
   commitReadArgs,
   pullCompareArgs,
@@ -413,6 +418,42 @@ export class GitHubIssueHost implements IssueHost {
     }
     const thread = threadIn(read.stdout);
     return thread === undefined ? { kind: 'failed', reason: `gh printed no issue for ${shown}` } : { kind: 'read', thread };
+  }
+
+  /**
+   * Reads one issue or pull request whole (T3211): the issue read, then for a pull request its own read and one page
+   * of its reviews. Missing on Not Found of the issue; a pull request whose own reads end any other way than found,
+   * or have no shape, fails, as a mark without its head would let a push go unseen.
+   */
+  async threadRead(target: IssueTarget): Promise<HostThreadRead> {
+    const shown = targetText(target);
+    const issue = await this.read(target.repo, issueReadArgs(target), shown);
+    if (issue.kind !== 'found') {
+      return issue;
+    }
+    const fields = threadReadIn(issue.stdout);
+    if (fields === undefined) {
+      return { kind: 'failed', reason: `gh printed no issue for ${shown}` };
+    }
+    if (!fields.pull) {
+      return { kind: 'read', read: { ...fields.read, pull: null } };
+    }
+    const pull = await this.found(target.repo, pullReadArgs(target), `pull request ${shown}`);
+    if (pull.kind === 'failed') {
+      return pull;
+    }
+    const reviews = await this.found(target.repo, reviewListArgs(target.repo, target.number), `reviews of ${shown}`);
+    if (reviews.kind === 'failed') {
+      return reviews;
+    }
+    const mark = pullMarkIn(pull.stdout, reviews.stdout);
+    return mark === undefined ? { kind: 'failed', reason: `gh printed no pull request for ${shown}` } : { kind: 'read', read: { ...fields.read, pull: mark } };
+  }
+
+  /** A read that must find what it reads: Not Found is a failure too, naming `what`. */
+  private async found(repo: string, args: readonly string[], what: string): Promise<{ readonly kind: 'found'; readonly stdout: string } | { readonly kind: 'failed'; readonly reason: string }> {
+    const read = await this.read(repo, args, what);
+    return read.kind === 'missing' ? { kind: 'failed', reason: `gh found no ${what}` } : read;
   }
 
   /**
@@ -914,6 +955,61 @@ export function threadIn(stdout: string): IssueThread | undefined {
   }
   const pull = parsed['pull_request'];
   return { state, labels: names, assignees: logins, pull: pull !== undefined && pull !== null, body: body ?? '', ...(typeof title === 'string' ? { title } : {}) };
+}
+
+/**
+ * An issue or pull request as GitHub's REST API prints it, with what threadIn reads and its `title` and `comments`
+ * (the count), for the stale-write check's mark; `pull` says whether the pull request's own reads must follow.
+ */
+export function threadReadIn(stdout: string): { readonly read: Omit<ThreadRead, 'pull'>; readonly pull: boolean } | undefined {
+  const thread = threadIn(stdout);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  if (thread === undefined || !isRecord(parsed)) {
+    return undefined;
+  }
+  const { title, comments } = parsed;
+  if (typeof title !== 'string' || !isCount(comments)) {
+    return undefined;
+  }
+  const { state, labels, assignees, body, pull } = thread;
+  return { read: { state, title, body, labels, assignees, comments }, pull };
+}
+
+/**
+ * A pull request's mark from its REST read (`head.sha`, `base.ref`, `commits`, `review_comments`) and one page of
+ * its reviews (a list, counted; past one page the count stays at the page, while the head and comment counts still
+ * move), else undefined.
+ */
+export function pullMarkIn(pullStdout: string, reviewsStdout: string): PullMark | undefined {
+  let pull: unknown;
+  let reviews: unknown;
+  try {
+    pull = JSON.parse(pullStdout);
+    reviews = JSON.parse(reviewsStdout);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(pull) || !Array.isArray(reviews)) {
+    return undefined;
+  }
+  const { head, base, commits } = pull;
+  const reviewComments = pull['review_comments'];
+  const sha: unknown = isRecord(head) ? head['sha'] : undefined;
+  const ref: unknown = isRecord(base) ? base['ref'] : undefined;
+  if (typeof sha !== 'string' || typeof ref !== 'string' || !isCount(commits) || !isCount(reviewComments)) {
+    return undefined;
+  }
+  return { head: sha, base: ref, commits, reviews: reviews.length, reviewComments };
+}
+
+/** A count GitHub prints: a whole number, zero or more. */
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 /** The string `key` of each record of a REST list, or undefined when it is no list or one item has none. */

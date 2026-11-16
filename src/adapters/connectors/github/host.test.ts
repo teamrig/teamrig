@@ -32,6 +32,8 @@ import {
   isFieldValueSet,
   isIssueTypeSet,
   isLinkAdd,
+  isPullRead,
+  isReviewRead,
   isWatchProbe,
   isUserRead,
   LabelFileReads,
@@ -47,7 +49,7 @@ import {
   type GhResult,
   type GhRunner,
 } from './gh.ts';
-import { GitHubIssueHost, issueIdIn, labelNamesIn, loginIn, threadIn } from './host.ts';
+import { GitHubIssueHost, issueIdIn, labelNamesIn, loginIn, pullMarkIn, threadIn, threadReadIn } from './host.ts';
 import { ISSUE_LIMIT, issuePageArgs } from './issues.ts';
 import { CLOSED_ISSUES_QUERY, PULL_PAGE_SIZE } from './queries.ts';
 import { PULL_LIMIT } from './pulls.ts';
@@ -87,6 +89,38 @@ class ClosedFails implements GhRunner {
     return request.args.includes(`query=${CLOSED_ISSUES_QUERY}`)
       ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'HTTP 403: API rate limit exceeded\n' }
       : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(page), stderr: '' };
+  }
+}
+
+/** A pull request as GitHub's REST issue read prints it. */
+const REST_PULL = { state: 'open', title: 'Fix it', body: 'Closes #4', labels: [{ name: 'bug' }], assignees: [], comments: 3, pull_request: { url: 'x' } };
+
+/** The fields GitHub's REST pull request read prints that its mark takes. */
+const PULL_FIELDS = { head: { sha: 'f'.repeat(40), ref: 't1' }, base: { ref: 'main', sha: 'e'.repeat(40) }, commits: 2, review_comments: 5 };
+
+/** The path of the one page of #7's reviews the whole read takes. */
+const REVIEWS_PATH = 'repos/acme/web/pulls/7/reviews?per_page=100';
+
+/** A gh that answers each read by its path with the JSON given, Not Found for any other. */
+class PathGh implements GhRunner {
+  readonly ran: (readonly string[])[] = [];
+  private readonly answers: Readonly<Record<string, unknown>>;
+
+  constructor(answers: Readonly<Record<string, unknown>>) {
+    this.answers = answers;
+  }
+
+  /** The paths read, in order. */
+  get paths(): string[] {
+    return this.ran.map((args) => args[1] ?? '');
+  }
+
+  run(request: GhRequest): Promise<GhResult> {
+    this.ran.push(request.args);
+    const answer = this.answers[request.args[1] ?? ''];
+    return Promise.resolve(
+      answer === undefined ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' } : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(answer), stderr: '' },
+    );
   }
 }
 
@@ -592,6 +626,45 @@ describe('GitHubIssueHost', () => {
     assert.ok(gh.ran.every((request) => isIssueRead(request.args)));
     const blank = new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 0 }, stdout: '{"id":7}', stderr: '' });
     assert.deepEqual(await hostWith(blank).thread(TARGET), { kind: 'failed', reason: 'gh printed no issue for acme/web#7' });
+  });
+
+  it('reads a pull request whole through its three allowlisted reads, an issue through one (T3211)', async () => {
+    const gh = new PathGh({ 'repos/acme/web/issues/7': REST_PULL, 'repos/acme/web/pulls/7': PULL_FIELDS, [REVIEWS_PATH]: [{ id: 1 }, { id: 2 }] });
+    assert.deepEqual(await hostWith(gh).threadRead(TARGET), {
+      kind: 'read',
+      read: { state: 'open', title: 'Fix it', body: 'Closes #4', labels: ['bug'], assignees: [], comments: 3, pull: { head: 'f'.repeat(40), base: 'main', commits: 2, reviews: 2, reviewComments: 5 } },
+    });
+    assert.deepEqual(gh.paths, ['repos/acme/web/issues/7', 'repos/acme/web/pulls/7', REVIEWS_PATH]);
+    assert.ok(gh.ran.every((args) => isIssueRead(args) || isPullRead(args) || isReviewRead(args)));
+    const issue = new PathGh({ 'repos/acme/web/issues/7': { ...REST_PULL, pull_request: undefined } });
+    const read = await hostWith(issue).threadRead(TARGET);
+    assert.ok(read.kind === 'read' && read.read.pull === null);
+    assert.equal(issue.paths.length, 1);
+  });
+
+  it('fails a whole read of a pull request whose own reads find nothing or print no shape, and is missing for no issue', async () => {
+    assert.deepEqual(await hostWith(new PathGh({})).threadRead(TARGET), { kind: 'missing' });
+    assert.deepEqual(await hostWith(new PathGh({ 'repos/acme/web/issues/7': REST_PULL })).threadRead(TARGET), { kind: 'failed', reason: 'gh found no pull request acme/web#7' });
+    assert.deepEqual(await hostWith(new PathGh({ 'repos/acme/web/issues/7': REST_PULL, 'repos/acme/web/pulls/7': PULL_FIELDS })).threadRead(TARGET), { kind: 'failed', reason: 'gh found no reviews of acme/web#7' });
+    assert.deepEqual(await hostWith(new PathGh({ 'repos/acme/web/issues/7': REST_PULL, 'repos/acme/web/pulls/7': {}, [REVIEWS_PATH]: [] })).threadRead(TARGET), {
+      kind: 'failed',
+      reason: 'gh printed no pull request for acme/web#7',
+    });
+    assert.deepEqual(await hostWith(new PathGh({ 'repos/acme/web/issues/7': { ...REST_PULL, comments: 'x' } })).threadRead(TARGET), { kind: 'failed', reason: 'gh printed no issue for acme/web#7' });
+  });
+
+  it("takes a whole read's fields only in the REST shape", () => {
+    assert.deepEqual(threadReadIn(JSON.stringify(REST_PULL)), { read: { state: 'open', title: 'Fix it', body: 'Closes #4', labels: ['bug'], assignees: [], comments: 3 }, pull: true });
+    for (const odd of [{ ...REST_PULL, title: 3 }, { ...REST_PULL, comments: -1 }, { ...REST_PULL, comments: 1.5 }, { ...REST_PULL, state: 'OPEN' }]) {
+      assert.equal(threadReadIn(JSON.stringify(odd)), undefined, JSON.stringify(odd));
+    }
+    const reviews = JSON.stringify([{}, {}, {}]);
+    assert.deepEqual(pullMarkIn(JSON.stringify(PULL_FIELDS), reviews), { head: 'f'.repeat(40), base: 'main', commits: 2, reviews: 3, reviewComments: 5 });
+    for (const odd of [{ ...PULL_FIELDS, head: 'x' }, { ...PULL_FIELDS, base: { sha: 'x' } }, { ...PULL_FIELDS, commits: '2' }, { ...PULL_FIELDS, review_comments: null }]) {
+      assert.equal(pullMarkIn(JSON.stringify(odd), reviews), undefined, JSON.stringify(odd));
+    }
+    assert.equal(pullMarkIn(JSON.stringify(PULL_FIELDS), '{}'), undefined);
+    assert.equal(pullMarkIn('not json', reviews), undefined);
   });
 
   it('takes a printed issue only in the REST shape, telling a pull request by its pull_request field, with its title when it is text', () => {

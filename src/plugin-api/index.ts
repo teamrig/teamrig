@@ -278,6 +278,7 @@ export {
   type HostPullWork,
   type HostReach,
   type HostThread,
+  type HostThreadRead,
   type HostUse,
   type HostViewer,
   type HostWatch,
@@ -295,6 +296,7 @@ export {
   type PullStand,
   type Reopenable,
   type Searchable,
+  type ThreadReads,
   type Tracker,
   type WatchMarks,
 } from '../issues/host.ts';
@@ -307,6 +309,8 @@ export { NO_TRUST_RULE, parseTrustRule, type TrustSyntax } from '../sync/trust-c
 // GitHub's author ties: who is inside a repository, and who of them the team named, for a tracker's post marks.
 export { isInsideAuthor, isOurAuthor, type OurLogins } from '../sync/trust.ts';
 export type { HostIssue, IssueComment, IssueState, IssueThread, LabelEvent, LinkedIssue, ReadComment } from '../issues/issue.ts';
+// An issue or pull request read whole, which the stale-write check marks before a write (T3211).
+export type { PullMark, ThreadRead } from '../issues/seen.ts';
 // A repository's label file, and the labels teamrig keeps: the only labels a tracker may make.
 export { LABEL_FILE, parseLabelFile } from '../issues/label-file.ts';
 export { areaLabelSpec, MANAGED_LABEL_SPECS } from '../issues/managed-labels.ts';

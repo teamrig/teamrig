@@ -1,16 +1,20 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type LabelSpec, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type LabelSpec, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
 import type { HostPost, HostPosts } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
+import type { PullMark, ThreadRead } from '../issues/seen.ts';
 
 /** The login a fake host's access, and FakeGh's token, belong to until a test says otherwise: the account the sync runs as. */
 export const FAKE_VIEWER = 'sync-bot';
 
 /** An issue as the fake reads one a test did not give: open, with no labels, assignees or body. */
 const BLANK_THREAD: IssueThread = { state: 'open', labels: [], assignees: [], pull: false, body: '' };
+
+/** A pull request as the fake reads one whole that a test gave no head: one commit on main, nothing reviewed. */
+export const BLANK_PULL: PullMark = { head: 'a'.repeat(40), base: 'main', commits: 1, reviews: 0, reviewComments: 0 };
 
 /** What each use does, as the fake's access line words it. */
 const USE_VERB: Readonly<Record<HostUse, string>> = { read: 'reads', open: 'opens issues', write: 'writes' };
@@ -158,7 +162,9 @@ export class FakeIssueHost implements IssueHost {
     return this;
   }
   private readonly threads = new Map<number, IssueThread>();
-  private threadRead: HostThread | undefined;
+  private threadEnd: HostThread | undefined;
+  private readonly wholeReads = new Map<number, ThreadRead>();
+  private wholeEnd: HostThreadRead | undefined;
 
   private readonly files = new Map<string, HostPullFiles>();
   /**
@@ -511,17 +517,17 @@ export class FakeIssueHost implements IssueHost {
 
   comment(target: IssueTarget, body: string): Promise<HostEnd> {
     this.calls.push({ kind: 'comment', target, body });
-    return Promise.resolve(this.commentEnd);
+    return Promise.resolve(this.took(this.commentEnd, target.number, (read) => ({ ...read, comments: read.comments + 1 })));
   }
 
   editBody(target: IssueTarget, body: string): Promise<HostEnd> {
     this.calls.push({ kind: 'body', target, body });
-    return Promise.resolve(this.bodyEnd);
+    return Promise.resolve(this.took(this.bodyEnd, target.number, (read) => ({ ...read, body })));
   }
 
   close(target: IssueTarget, reason?: CloseReason, duplicateId?: number): Promise<HostEnd> {
     this.calls.push({ kind: 'close', target, ...(reason === undefined ? {} : { reason }), ...(duplicateId === undefined ? {} : { duplicateId }) });
-    return Promise.resolve(this.closeEnd);
+    return Promise.resolve(this.took(this.closeEnd, target.number, (read) => ({ ...read, state: 'closed' })));
   }
 
   issueId(target: IssueTarget): Promise<HostIssueId> {
@@ -536,13 +542,53 @@ export class FakeIssueHost implements IssueHost {
 
   /** From now on, every read of an issue or pull request ends as `end`. */
   readsThread(end: HostThread): this {
-    this.threadRead = end;
+    this.threadEnd = end;
     return this;
+  }
+
+  /**
+   * From now on, a whole read of `number` in any repository gives `read`, its other fields those of an open issue
+   * with no title, text or comment. Call it again to show a change someone else made.
+   */
+  holdsRead(number: number, read: Partial<ThreadRead>): this {
+    this.wholeReads.set(number, { state: 'open', title: '', body: '', labels: [], assignees: [], comments: 0, pull: null, ...read });
+    return this;
+  }
+
+  /** From now on, every whole read ends as `end`. */
+  readsWhole(end: HostThreadRead): this {
+    this.wholeEnd = end;
+    return this;
+  }
+
+  /**
+   * The whole read a test gave the number, with each write the fake took on it since, as GitHub's next read would
+   * show it; else the thread a test gave it, read whole with no title or comment (a pull request at BLANK_PULL).
+   */
+  threadRead(target: IssueTarget): Promise<HostThreadRead> {
+    return Promise.resolve(this.wholeEnd ?? { kind: 'read', read: this.wholeOf(target.number) });
+  }
+
+  private wholeOf(number: number): ThreadRead {
+    const held = this.wholeReads.get(number);
+    if (held !== undefined) {
+      return held;
+    }
+    const { state, labels, assignees, body, pull } = this.threads.get(number) ?? BLANK_THREAD;
+    return { state, title: '', body, labels, assignees, comments: 0, pull: pull ? BLANK_PULL : null };
+  }
+
+  /** Keeps a done write in the number's later whole reads; a failed one changes nothing. */
+  private took(end: HostEnd, number: number, change: (read: ThreadRead) => ThreadRead): HostEnd {
+    if (end.kind === 'done') {
+      this.wholeReads.set(number, change(this.wholeOf(number)));
+    }
+    return end;
   }
 
   /** The thread a test gave the number, else an open issue with no labels, assignees or body. */
   thread(target: IssueTarget): Promise<HostThread> {
-    return Promise.resolve(this.threadRead ?? { kind: 'read', thread: this.threads.get(target.number) ?? BLANK_THREAD });
+    return Promise.resolve(this.threadEnd ?? { kind: 'read', thread: this.threads.get(target.number) ?? BLANK_THREAD });
   }
 
   labelName(label: string): string {
@@ -572,12 +618,12 @@ export class FakeIssueHost implements IssueHost {
 
   addLabels(target: IssueTarget, labels: readonly string[]): Promise<HostEnd> {
     this.calls.push({ kind: 'label-add', target, labels });
-    return Promise.resolve(this.labelEnd);
+    return Promise.resolve(this.took(this.labelEnd, target.number, (read) => ({ ...read, labels: [...new Set([...read.labels, ...labels])] })));
   }
 
   removeLabel(target: IssueTarget, label: string): Promise<HostEnd> {
     this.calls.push({ kind: 'label-remove', target, label });
-    return Promise.resolve(this.removeEnds.get(label) ?? this.labelEnd);
+    return Promise.resolve(this.took(this.removeEnds.get(label) ?? this.labelEnd, target.number, (read) => ({ ...read, labels: read.labels.filter((one) => one !== label) })));
   }
 
   links(repo: string): Promise<HostLinks> {
@@ -620,7 +666,7 @@ export class FakeIssueHost implements IssueHost {
 
   assign(target: IssueTarget, logins: readonly string[]): Promise<HostEnd> {
     this.calls.push({ kind: 'assign', target, logins });
-    return Promise.resolve(this.assignEnd);
+    return Promise.resolve(this.took(this.assignEnd, target.number, (read) => ({ ...read, assignees: [...new Set([...read.assignees, ...logins])] })));
   }
 
   /** Each repository changed when no marks are given (it holds no issue to change later), else unchanged. */
@@ -630,7 +676,7 @@ export class FakeIssueHost implements IssueHost {
 
   unassign(target: IssueTarget, login: string): Promise<HostEnd> {
     this.calls.push({ kind: 'unassign', target, login });
-    return Promise.resolve(this.unassignEnd);
+    return Promise.resolve(this.took(this.unassignEnd, target.number, (read) => ({ ...read, assignees: read.assignees.filter((one) => one !== login) })));
   }
 
   /** Its issues have no new comments. */

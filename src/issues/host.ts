@@ -9,6 +9,7 @@ import type { IssueFields } from './fields.ts';
 import type { HostIssue, IssueComment, IssueState, IssueThread, LinkedIssue, ReadComment } from './issue.ts';
 import type { HostPosts } from './post.ts';
 import type { HostPull, PullChecks, PullState } from './pull.ts';
+import type { ThreadRead } from './seen.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 
 /** One issue or pull request: its repository (`owner/name`, in lowercase) and its number. */
@@ -66,6 +67,9 @@ export type HostIssueId = { readonly kind: 'found'; readonly id: number } | { re
 
 /** One read of an issue or pull request: read, missing (none the access can see), or the read failed. */
 export type HostThread = { readonly kind: 'read'; readonly thread: IssueThread } | { readonly kind: 'missing' } | { readonly kind: 'failed'; readonly reason: string };
+
+/** One whole read of an issue or pull request, which the stale-write check marks: read, missing, or the read failed. */
+export type HostThreadRead = { readonly kind: 'read'; readonly read: ThreadRead } | { readonly kind: 'missing' } | { readonly kind: 'failed'; readonly reason: string };
 
 /** A label to make on a host: its name, its colour as six hex digits with no `#`, and the line describing it. */
 export interface LabelSpec {
@@ -212,6 +216,18 @@ export interface IssueStore {
   issueId(target: IssueTarget): Promise<HostIssueId>;
   /** One issue or pull request as it is now: its state, labels, assignees, kind and body. */
   thread(target: IssueTarget): Promise<HostThread>;
+}
+
+/**
+ * A host's whole read of one issue or pull request, which the stale-write check marks before a write (T3211). Its own
+ * capability, so a tracker that has no such read yet (Jira) still is one; a host the check guards gives it.
+ */
+export interface ThreadReads {
+  /**
+   * One issue or pull request whole, as a session reads it before a write: its text, labels, assignees and comment
+   * count, and a pull request's head, base, commit, review and review comment counts.
+   */
+  threadRead(target: IssueTarget): Promise<HostThreadRead>;
 }
 
 /** A tracker's comments: one posted, and an issue's new ones read. */
@@ -503,7 +519,7 @@ export interface PullLanding {
 export interface CodeHost extends HostAccess, PullRequests, Checks, ReviewPosts, LabelFiles, PullLanding {}
 
 /** A host of both kinds, as GitHub is: one adapter that is the tracker and the code host of its repositories. */
-export interface IssueHost extends Tracker, CodeHost {}
+export interface IssueHost extends Tracker, CodeHost, ThreadReads {}
 
 /** What a host gave for its last answers about one repository: the caller keeps them between looks and never reads them. */
 export type WatchMarks = ReadonlyMap<string, string>;
