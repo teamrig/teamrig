@@ -7,6 +7,7 @@ import { refuseUnlessPerson } from './agent-run.ts';
 import { cutLineMessage, shimArgs } from './cmd-shim.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './commands/queue-args.ts';
 import { CommandHelp } from './help.ts';
+import { isHookCommand, runHook } from './hook-run.ts';
 import { parseArgs, UsageError, type CommandEffect, type CommandEffects, type CommandFlags, type CommandRest, type CommandSwitches, type ParsedArgs } from './args.ts';
 import { RENAMED } from './renamed.ts';
 import { EXIT, RefusedError, type CliRuntime, type ProcessExit } from './runtime.ts';
@@ -1586,14 +1587,21 @@ export async function runCli(given: readonly string[], runtime: CliRuntime): Pro
         // A write runs only as the tab's own session, whatever --session says (T3082); a tab's binding has its own rule.
         await (await tabSessionCommands()).refuseAnotherTabSession(args, run);
       }
-      const command = await spec.load();
+      const loaded = await spec.load();
       const lockDeadline = hookLockDeadline(args.command, run.clock.now());
       const hookRuntime = lockDeadline === undefined ? run : { ...run, lockDeadline };
-      if (args.hostEvent === undefined) {
-        return await command(args, hookRuntime);
-      }
-      const gated = await guardInputGate(args.command, { ...hookRuntime, hostEvent: args.hostEvent });
-      return gated === undefined ? EXIT.ok : await command(args, gated);
+      const hostEvent = args.hostEvent;
+      const gatedRun: Command = async (given, gateRun) => {
+        if (hostEvent === undefined) {
+          return await loaded(given, gateRun);
+        }
+        const gated = await guardInputGate(given.command, { ...gateRun, hostEvent });
+        return gated === undefined ? EXIT.ok : await loaded(given, gated);
+      };
+      // A hook's refusal, the input gate's included, also goes to the security reviewer while asks are refused
+      // (hook-run.ts); every other command runs as it is.
+      const command: Command = isHookCommand(args.command) ? (given, hookRun) => runHook(gatedRun, given, hookRun) : gatedRun;
+      return await command(args, hookRuntime);
     };
     // A dry run is no act: it promises to write nothing, the act log included; so is a settings writer's preview, its
     // run without --yes (a team export's line naming its --out folder would stop the next export as a loose path).
