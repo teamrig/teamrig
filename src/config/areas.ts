@@ -37,6 +37,7 @@ export interface AreaSplit {
 }
 
 interface AreaEntry {
+  readonly label: string;
   readonly session: string;
   readonly repo: string | undefined;
   readonly matches: (path: string) => boolean;
@@ -49,7 +50,7 @@ export class AreaMap {
     this.entries = Object.entries(github.areaOwners).flatMap(([label, session]) =>
       (Object.hasOwn(github.areaPaths, label) ? (github.areaPaths[label] ?? []) : []).map((text): AreaEntry => {
         const { repo, glob } = splitAreaGlob(text);
-        return { session, repo, matches: reviewPathMatcher(glob) };
+        return { label, session, repo, matches: reviewPathMatcher(glob) };
       }),
     );
   }
@@ -61,9 +62,20 @@ export class AreaMap {
 
   /** The sessions that own `path` of `repo` (`owner/name`, any case), in the order of `github.areaOwners`. */
   ownersOf(repo: string, path: string): readonly string[] {
+    return [...new Set(this.holding(repo, path).map((entry) => entry.session))];
+  }
+
+  /**
+   * The area labels whose paths hold `path` of `repo` (`owner/name`, any case), in the order of `github.areaOwners`:
+   * two pieces of work touching one area can conflict even when they change different files (T3190).
+   */
+  areasOf(repo: string, path: string): readonly string[] {
+    return [...new Set(this.holding(repo, path).map((entry) => entry.label))];
+  }
+
+  private holding(repo: string, path: string): readonly AreaEntry[] {
     const lower = repo.toLowerCase();
-    const owners = this.entries.filter((entry) => (entry.repo === undefined || entry.repo === lower) && entry.matches(path)).map((entry) => entry.session);
-    return [...new Set(owners)];
+    return this.entries.filter((entry) => (entry.repo === undefined || entry.repo === lower) && entry.matches(path));
   }
 
   /**
