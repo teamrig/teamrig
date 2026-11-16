@@ -1,6 +1,6 @@
 import { dirname } from 'node:path';
-import type { GitOutcome } from '../core/git-run.ts';
-import { ORIGIN, pathInCheckout, type Checkout, type FileCheckout, type GitRead, type MergeGit, type LocalUpdate } from '../merge/git.ts';
+import type { GitOutcome, GitRead } from '../core/git-run.ts';
+import { ORIGIN, pathInCheckout, type Checkout, type FileCheckout, type MergeGit, type LocalUpdate } from '../merge/git.ts';
 import type { WorkCommit } from '../merge/work-commits.ts';
 
 /** The linked worktree a fake merge runs in. */
