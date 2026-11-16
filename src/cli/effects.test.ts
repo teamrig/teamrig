@@ -122,6 +122,7 @@ const EXPECTED = {
   'issue watch': 'internal',
   'issue migrate': 'write',
   'issue reply': 'write',
+  'issue read': 'write',
   'issue edit': 'write',
   'issue close': 'write',
   'issue reopen': 'write',

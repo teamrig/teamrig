@@ -293,6 +293,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
     flags: ['session', 'body-file', 'status', 'pr', 'followup', 'followup-body-file', 'assign', 'note', 'evidence', 'skill', 'followups', 'waits', 'proof'],
     load: async () => (await issueCommands()).issueReply,
   },
+  'issue read': { effect: 'write', flags: ['session'], load: async () => (await issueCommands()).issueRead },
   'issue edit': { effect: 'write', flags: ['session', 'body-file'], load: async () => (await issueCommands()).issueEdit },
   'issue close': { effect: 'write', flags: ['session', 'comment', 'reason', 'duplicate-of'], load: async () => (await issueCommands()).issueClose },
   'issue reopen': { effect: 'write', flags: ['session', 'comment'], load: async () => (await issueCommands()).issueReopen },
@@ -1040,6 +1041,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       failure stops it, saying what was done, the comment not posted; a pull request needs labels and
       takes no --status or --pr; refuses an empty text, a secret shape, private data (a home folder
       path, an e-mail address) or a task id in it; no saved token, or one that cannot be read, stops it
+  issue read <owner/name#n>   reads one issue or pull request of the team's repositories whole and
+      marks it read for your session: prints its state, title, labels, assignees, comment count, a pull
+      request's head, base, commits and reviews, what changed since your last read, and the gh line
+      that shows its words; issue reply, edit, close, label and assign on it are refused, writing
+      nothing, until your session has read it, and again once anyone else changes it (a comment, a
+      push, a review, an edit, a label), naming each change; your own writes keep the mark
   issue edit <owner/name#n> --body-file <path>   replaces the body (the description) of one issue or
       pull request of the team's repositories with the file's text, with the same access and checks as
       issue reply; the title, state, labels and assignees stay; the host keeps the old body in its

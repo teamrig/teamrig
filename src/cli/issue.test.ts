@@ -7,7 +7,7 @@ import { isAreaLabelCreate, isIssueAssign, isIssueAssigneeRead, isIssueBodyEdit,
 import { areaLabelSpec } from '../issues/managed-labels.ts';
 import { APP, CliHarness, EVENTS_PATH, TEAM } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
-import { FakeGh, ghIssue, sentBody, sentOf } from '../testing/fake-gh.ts';
+import { commentNode, FakeGh, ghIssue, sentBody, sentOf } from '../testing/fake-gh.ts';
 import { rotateRegister } from '../testing/rotation.ts';
 import { EXIT } from './runtime.ts';
 
@@ -15,6 +15,22 @@ const DAY_MS = 86_400_000;
 const GITHUB_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web'] } };
 const AS_LEAD = { env: { TEAMRIG_SESSION: 'lead' } };
 const LOGIN = 'ACCESS acme: writes with the token saved as teamrig-gh-acme';
+/** A gh whose acme/web holds open issues `numbers`, as ghIssue builds them. */
+function holding(...numbers: number[]): FakeGh {
+  return new FakeGh().holds('acme/web', numbers.map((number) => ghIssue('acme/web', number)));
+}
+
+/**
+ * Runs `issue read` as the lead on each of `targets`, so the lead's writes there pass the stale-write gate, then drops
+ * those reads from what `gh` recorded.
+ */
+async function readFirst(kit: CliHarness, gh: FakeGh, ...targets: string[]): Promise<void> {
+  for (const target of targets) {
+    const read = await kit.run(['issue', 'read', target], { ...AS_LEAD, gh });
+    assert.equal(read.code, EXIT.ok, [...read.stdout, ...read.stderr].join('\n'));
+  }
+  gh.forget();
+}
 
 describe('teamrig issue reply (T3169)', () => {
   const REPLY = join(APP, 'reply.md');
@@ -680,5 +696,85 @@ describe('teamrig issue open (T4860)', () => {
     assert.equal(result.code, EXIT.usage);
     assert.match(result.stderr.join('\n'), /unexpected "acme\/web#7"/u);
     assert.deepEqual(gh.ran, []);
+  });
+});
+describe('teamrig issue read and the stale-write gate (T3211)', () => {
+  const COMMENT = commentNode('2030-01-02T00:00:00Z', 'NONE', 'User', { login: 'octocat', body: 'Still broken' });
+
+  it('reads a thread whole, prints what it holds and marks it, then names what changed at the next read', async () => {
+    const issue = { title: 'Fix the "login"\u0007 page', body: 'Steps', labels: ['bug'], assignees: ['octocat'], comments: [COMMENT] };
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, issue)]);
+    const kit = new CliHarness(GITHUB_TEAM);
+    const first = await kit.run(['issue', 'read', 'acme/web#7'], { ...AS_LEAD, gh });
+    assert.equal(first.code, EXIT.ok, [...first.stdout, ...first.stderr].join('\n'));
+    assert.deepEqual(first.stdout, [
+      'READ acme/web#7: issue, open, "Fix the \\"login\\" page"',
+      '  labels: bug',
+      '  assignees: octocat',
+      '  comments: 1; body: 5 characters',
+      '  its words: teamrig issue show acme/web#7',
+      '  first read of it by this session',
+      'MARKED acme/web#7: your writes on it go while it stays as read here',
+    ]);
+    assert.deepEqual(gh.ran.map((request) => request.args), [['api', 'repos/acme/web/issues/7', '-X', 'GET']]);
+    const same = await kit.run(['issue', 'read', 'acme/web#7'], { ...AS_LEAD, gh });
+    assert.ok(same.stdout.includes('  since your last read: nothing changed'), same.stdout.join('\n'));
+    gh.holds('acme/web', [ghIssue('acme/web', 7, { ...issue, comments: [COMMENT, COMMENT] })]);
+    const next = await kit.run(['issue', 'read', 'acme/web#7'], { ...AS_LEAD, gh });
+    assert.ok(next.stdout.includes('  since your last read: comments 1 -> 2'), next.stdout.join('\n'));
+  });
+
+  it("reads a pull request's head, base and reviews too, by the allowlisted reads", async () => {
+    const gh = holding(9).holdsPullRead('acme/web', 9, { head: 'a'.repeat(40), base: 'main', commits: 2, reviews: 1, reviewComments: 3 });
+    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'read', 'acme/web#9'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.match(result.stdout[0] ?? '', /^READ acme\/web#9: pull request, open, "Issue 9"$/u);
+    assert.ok(result.stdout.includes('  head aaaaaaa on main: 2 commits, 1 reviews, 3 review comments'), result.stdout.join('\n'));
+    assert.ok(result.stdout.includes('  its words: teamrig issue show acme/web#9'));
+    assert.deepEqual(gh.ran.map((request) => request.args[1]), ['repos/acme/web/issues/9', 'repos/acme/web/pulls/9', 'repos/acme/web/pulls/9/reviews']);
+  });
+
+  it("refuses, writing nothing, a write on a thread the session never read, or one someone changed since; the session's own writes keep the mark", async () => {
+    const gh = holding(7).hasLabels('acme/web', ['p1']);
+    const kit = new CliHarness(GITHUB_TEAM);
+    const unread = await kit.run(['issue', 'close', 'acme/web#7'], { ...AS_LEAD, gh });
+    assert.equal(unread.code, EXIT.refused);
+    assert.match(unread.stdout.join('\n'), /^REFUSED this session has not read acme\/web#7: run teamrig issue read acme\/web#7, then write again; nothing was written$/mu);
+    await readFirst(kit, gh, 'acme/web#7');
+    assert.equal((await kit.run(['issue', 'label', 'acme/web#7', '--add', 'p1'], { ...AS_LEAD, gh })).code, EXIT.ok);
+    assert.equal((await kit.run(['issue', 'assign', 'acme/web#7', '--login', 'octocat'], { ...AS_LEAD, gh })).code, EXIT.ok);
+    const asOther = await kit.run(['issue', 'close', 'acme/web#7'], { env: { TEAMRIG_SESSION: 'alpha' }, gh });
+    assert.match(asOther.stdout.join('\n'), /^REFUSED this session has not read acme\/web#7/mu);
+    gh.holds('acme/web', [ghIssue('acme/web', 7, { comments: [COMMENT] })]);
+    gh.forget();
+    const changed = await kit.run(['issue', 'close', 'acme/web#7', '--comment', 'Done'], { ...AS_LEAD, gh });
+    assert.equal(changed.code, EXIT.refused);
+    assert.match(changed.stdout.join('\n'), /^REFUSED acme\/web#7 changed since your read \(comments 0 -> 1\): run teamrig issue read acme\/web#7, then write again; nothing was written$/mu);
+    assert.ok(gh.ran.every((request) => isIssueRead(request.args)));
+  });
+
+  it('refuses a reply before setting its task when the --pr is not as the session read it', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    assert.equal((await kit.run(['add', '--title', 'Picked-up issue', '--description', 'Work tracked on an issue.', '--priority', 'p2', '--ref', 'gh:acme/web#922'], AS_LEAD)).code, EXIT.ok);
+    await kit.files.write(join(APP, 'reply.md'), 'Fixed in the pull request.');
+    const gh = holding(922, 40);
+    await readFirst(kit, gh, 'acme/web#922');
+    const result = await kit.run(['issue', 'reply', 'acme/web#922', '--body-file', 'reply.md', '--status', 'in progress', '--pr', '40'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.refused);
+    assert.match(result.stdout.join('\n'), /^REFUSED this session has not read acme\/web#40/mu);
+    assert.match((await kit.run(['list', '--session', 'lead'], AS_LEAD)).stdout.join('\n'), /T1 open/u);
+    assert.ok(gh.ran.every((request) => isIssueRead(request.args)));
+  });
+
+  it('fails, marking or writing nothing, when GitHub has no such thread or cannot be read', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const none = await kit.run(['issue', 'read', 'acme/web#7'], { ...AS_LEAD, gh: holding() });
+    assert.equal(none.code, EXIT.failed);
+    assert.deepEqual(none.stdout, ['FAILED acme/web#7: the tracker has no such issue or pull request the key can see; nothing was marked read']);
+    const down = new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: HTTP 502\n' });
+    const failed = await kit.run(['issue', 'close', 'acme/web#7'], { ...AS_LEAD, gh: down });
+    assert.equal(failed.code, EXIT.failed);
+    assert.match(failed.stdout.join('\n'), /^FAILED acme\/web#7: could not read acme\/web#7 to check it is as you read it: .*HTTP 502.*; nothing was written$/mu);
+    assert.deepEqual(kit.files.paths().filter((path) => path.includes('seen')), []);
   });
 });

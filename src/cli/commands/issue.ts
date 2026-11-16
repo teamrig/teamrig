@@ -3,12 +3,16 @@ import { SecretScanner } from '../../core/secrets.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { issueRef } from '../../sync/map.ts';
 import { assignIssue, loginRefusal, MAX_ASSIGN_LOGINS } from '../../issues/assign.ts';
+import { plainLine } from '../../core/printable.ts';
 import { CLOSE_REASONS, parseIssueTarget, targetText, type CloseReason, type IssueQuery, type IssueTarget } from '../../issues/host.ts';
 import { openIssue } from '../../issues/open.ts';
 import { searchIssues, showIssue } from '../../issues/read.ts';
 import { bareRef, refOf } from '../../issues/ref.ts';
 import { checkReply, sendReply, type FollowUp, type ReplyWrite } from '../../issues/reply.ts';
 import { issueDoc, mirroredIssues, mirrorsIssue, similarIssues } from '../../issues/similar.ts';
+import { markChanges, markOf, type ThreadRead } from '../../issues/seen.ts';
+import { SeenStore, seenRef } from '../../issues/seen-store.ts';
+import { StaleGuardTracker } from '../../issues/stale-guard.ts';
 import { holderOf, sessionLogins } from '../../issues/status-push.ts';
 import { editIssueBody, labelIssue, labelRefusal, postRefusal, reopenIssue, writeIssue, type IssueWrite, type ReopenWrite } from '../../issues/write.ts';
 import type { Task } from '../../register/fold.ts';
@@ -21,7 +25,7 @@ import type { Hosts } from '../issue-hosts.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { set } from './register.ts';
 import { openTeam } from './register-team.ts';
-import { checkedRepo, hostsAfter, type Posted } from './team-repo.ts';
+import { checkedRepo, hostsAfter, type CheckedRepo, type Posted } from './team-repo.ts';
 
 /**
  * `issue reply <owner/name#n> --body-file <path> [--status <status>] [--pr <n>] [--followup <title>
@@ -36,7 +40,8 @@ import { checkedRepo, hostsAfter, type Posted } from './team-repo.ts';
  * `--note`, `--evidence`, `--skill`, `--followups`, `--waits`, `--proof` passed to it), and the reply sends the issue's
  * status from the register, the assignees, the pull request's link, the follow-up issue, and the comment last
  * (issues/reply.ts). On a pull request (no status of its own) it refuses `--status` and `--pr` and needs labels on
- * it. Exit 1 when the host failed, else 0.
+ * it. Before any of it, the issue and the `--pr` must be as the session last read them (the stale-write gate). Exit 1
+ * when the host failed, else 0.
  */
 export async function issueReply(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const target = targetOf(args);
@@ -55,10 +60,27 @@ export async function issueReply(args: ParsedArgs, runtime: CliRuntime): Promise
   if (followupRefused !== undefined) {
     throw new RefusedError(followupRefused);
   }
-  const hosts = await hostsAfter(checked, runtime, { flag: '--body-file', text: body });
-  if (hosts === undefined) {
-    return EXIT.ok;
-  }
+  const threads = pull === undefined ? [target] : [target, { repo: target.repo, number: pull }];
+  return gated(checked, runtime, { flag: '--body-file', text: body }, threads, (hosts) => sendChecked(hosts, { args, runtime, checked, target, body, pull, assign, followup, status, passed }));
+}
+
+/** What `issue reply` read and checked before its host. */
+interface ReplyAsk {
+  readonly args: ParsedArgs;
+  readonly runtime: CliRuntime;
+  readonly checked: CheckedRepo;
+  readonly target: IssueTarget;
+  readonly body: string;
+  readonly pull: number | undefined;
+  readonly assign: readonly string[];
+  readonly followup: FollowUp | undefined;
+  readonly status: string | undefined;
+  readonly passed: readonly string[];
+}
+
+/** The reply's reads, the `--status` set, then its writes, once the gate found the threads as the session read them. */
+async function sendChecked(hosts: Hosts, ask: ReplyAsk): Promise<ExitCode> {
+  const { args, runtime, checked, target, body, pull, assign, followup, status, passed } = ask;
   const say = (line: string): void => runtime.out.stdout(line);
   const write: ReplyWrite = { target, body, assign, ...(pull === undefined ? {} : { pull }), ...(followup === undefined ? {} : { followup }) };
   const check = await checkReply(hosts.tracker, write, say);
@@ -156,11 +178,7 @@ export async function issueEdit(args: ParsedArgs, runtime: CliRuntime): Promise<
   const target = targetOf(args);
   const checked = await checkedRepo(args, runtime, target.repo);
   const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
-  const hosts = await hostsAfter(checked, runtime, { flag: '--body-file', text: body });
-  if (hosts === undefined) {
-    return EXIT.ok;
-  }
-  return (await editIssueBody(hosts.tracker, { target, body }, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed;
+  return gated(checked, runtime, { flag: '--body-file', text: body }, [target], async (hosts) => ((await editIssueBody(hosts.tracker, { target, body }, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
 }
 
 /**
@@ -216,12 +234,9 @@ export async function issueClose(args: ParsedArgs, runtime: CliRuntime): Promise
 export async function issueReopen(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const target = targetOf(args);
   const comment = args.flags.get('comment');
-  const hosts = await hostsFor(args, runtime, target.repo, comment === undefined ? undefined : { flag: '--comment', text: comment });
-  if (hosts === undefined) {
-    return EXIT.ok;
-  }
+  const posted = comment === undefined ? undefined : { flag: '--comment', text: comment };
   const write: ReopenWrite = { target, ...(comment === undefined ? {} : { comment }) };
-  return (await reopenIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed;
+  return gated(await checkedRepo(args, runtime, target.repo), runtime, posted, [target], async (hosts) => ((await reopenIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
 }
 
 /**
@@ -243,13 +258,9 @@ export async function issueLabel(args: ParsedArgs, runtime: CliRuntime): Promise
     throw new RefusedError(`the label ${JSON.stringify(both)} is in both --add and --remove: give it in one`);
   }
   const checked = await checkedRepo(args, runtime, target.repo);
-  const hosts = await hostsAfter(checked, runtime, undefined);
-  if (hosts === undefined) {
-    return EXIT.ok;
-  }
   const areaLabels = Object.keys(checked.config.github.areaOwners);
   // The tracker holds the labels, the code host the repository's label file.
-  return (await labelIssue(hosts.tracker, hosts.codeHost, { target, add, remove, areaLabels }, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed;
+  return gated(checked, runtime, undefined, [target], async (hosts) => ((await labelIssue(hosts.tracker, hosts.codeHost, { target, add, remove, areaLabels }, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
 }
 
 /**
@@ -274,13 +285,11 @@ export async function issueAssign(args: ParsedArgs, runtime: CliRuntime): Promis
     throw new RefusedError(`issue assign takes at most ${MAX_ASSIGN_LOGINS} logins in all, not ${add.length + remove.length}: an item goes to its takers`);
   }
   const checked = await checkedRepo(args, runtime, target.repo);
-  const hosts = await hostsAfter(checked, runtime, undefined);
-  if (hosts === undefined) {
-    return EXIT.ok;
-  }
   const { designAssignees } = checked.config.github;
-  const end = await assignIssue(hosts.tracker, { target, add, remove, designAssignees }, (line) => runtime.out.stdout(line));
-  return end === 'done' ? EXIT.ok : end === 'refused' ? EXIT.refused : EXIT.failed;
+  return gated(checked, runtime, undefined, [target], async (hosts) => {
+    const end = await assignIssue(hosts.tracker, { target, add, remove, designAssignees }, (line) => runtime.out.stdout(line));
+    return end === 'done' ? EXIT.ok : end === 'refused' ? EXIT.refused : EXIT.failed;
+  });
 }
 
 /** The logins of a comma-separated `flag`, each trimmed, a leading @ dropped, and named once in any case; refused when one is no login. */
@@ -476,11 +485,93 @@ export function targetOf(args: ParsedArgs): IssueTarget {
 
 /** Checks the caller, the repository and the text, then writes through the repository's host. */
 async function writeOn(args: ParsedArgs, runtime: CliRuntime, write: IssueWrite, textFlag: string): Promise<ExitCode> {
-  const hosts = await hostsFor(args, runtime, write.target.repo, write.comment === undefined ? undefined : { flag: textFlag, text: write.comment });
+  const posted = write.comment === undefined ? undefined : { flag: textFlag, text: write.comment };
+  return gated(await checkedRepo(args, runtime, write.target.repo), runtime, posted, [write.target], async (hosts) => ((await writeIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
+}
+
+/**
+ * Runs `run` on the repository's hosts behind the stale-write gate (T3211, issues/stale-guard.ts): refused, writing
+ * nothing, unless each of `threads` is as the calling session last read it (`issue read`); after the run, its marks
+ * move by what its writes did, so the session's next write there goes. Exit 1, writing nothing, when a thread could
+ * not be read to check; exit 0, after an OFF line, while GitHub is off.
+ */
+async function gated(checked: CheckedRepo, runtime: CliRuntime, posted: Posted | undefined, threads: readonly IssueTarget[], run: (hosts: Hosts) => Promise<ExitCode>): Promise<ExitCode> {
+  const hosts = await hostsAfter(checked, runtime, posted);
   if (hosts === undefined) {
     return EXIT.ok;
   }
-  return (await writeIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed;
+  const store = new SeenStore(runtime.files, checked.team.paths.seen);
+  const guard = new StaleGuardTracker(hosts.tracker, await store.marks(checked.caller), runtime.clock.now());
+  for (const thread of threads) {
+    const stop = await guard.check(thread);
+    if (stop?.kind === 'stale') {
+      throw new RefusedError(`${stop.reason}; nothing was written`);
+    }
+    if (stop?.kind === 'failed') {
+      runtime.out.stdout(`FAILED ${targetText(thread)}: ${stop.reason}; nothing was written`);
+      return EXIT.failed;
+    }
+  }
+  try {
+    return await run({ ...hosts, tracker: guard });
+  } finally {
+    await store.keep(checked.caller, guard.kept());
+  }
+}
+
+/**
+ * `issue read <owner/name#n>` (T3211): reads one issue or pull request of the team's repositories whole and marks it
+ * read for the calling session, so that session's writes on it (issue reply, edit, close, reopen, label, assign) go
+ * while it stays as read here, and are refused, naming each change, once anyone else changes it. Prints its state,
+ * title, labels, assignees, comment count, a pull request's head, base, commits and reviews, what changed since the
+ * session's last read, and the command that shows its words. Exit 1 when the read failed or the tracker has no whole
+ * read of a thread (tracker.threadReads), else 0.
+ */
+export async function issueRead(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  const target = targetOf(args);
+  const checked = await checkedRepo(args, runtime, target.repo);
+  const hosts = await hostsAfter(checked, runtime, undefined, 'read');
+  if (hosts === undefined) {
+    return EXIT.ok;
+  }
+  const shown = targetText(target);
+  const say = (line: string): void => runtime.out.stdout(line);
+  const reads = hosts.tracker.threadReads;
+  if (reads === undefined) {
+    say(`FAILED ${shown}: the ${hosts.tracker.name} tracker cannot read a thread whole (tracker.threadReads); nothing was marked read`);
+    return EXIT.failed;
+  }
+  const read = await reads.threadRead(target);
+  if (read.kind !== 'read') {
+    say(`FAILED ${shown}: ${read.kind === 'missing' ? 'the tracker has no such issue or pull request the key can see' : read.reason}; nothing was marked read`);
+    return EXIT.failed;
+  }
+  const store = new SeenStore(runtime.files, checked.team.paths.seen);
+  const ref = seenRef(target);
+  const before = (await store.marks(checked.caller)).get(ref);
+  const mark = markOf(read.read);
+  readLines(target, read.read).forEach(say);
+  const changes = before === undefined ? undefined : markChanges(before.mark, mark);
+  say(changes === undefined ? '  first read of it by this session' : `  since your last read: ${changes.length === 0 ? 'nothing changed' : changes.join('; ')}`);
+  await store.keep(checked.caller, [{ ref, at: runtime.clock.now(), mark }]);
+  say(`MARKED ${shown}: your writes on it go while it stays as read here`);
+  return EXIT.ok;
+}
+
+/** What `issue read` shows of a thread, each outside name on one plain line. */
+function readLines(target: IssueTarget, read: ThreadRead): string[] {
+  const kind = read.pull === null ? 'issue' : 'pull request';
+  const names = (list: readonly string[]): string => (list.length === 0 ? 'none' : list.map(plainLine).join(', '));
+  return [
+    `READ ${targetText(target)}: ${kind}, ${read.state}, ${JSON.stringify(plainLine(read.title))}`,
+    `  labels: ${names(read.labels)}`,
+    `  assignees: ${names(read.assignees)}`,
+    `  comments: ${read.comments}; body: ${read.body.length} characters`,
+    ...(read.pull === null
+      ? []
+      : [`  head ${read.pull.head.slice(0, 7)} on ${plainLine(read.pull.base)}: ${read.pull.commits} commits, ${read.pull.reviews} reviews, ${read.pull.reviewComments} review comments`]),
+    `  its words: teamrig issue show ${targetText(target)}`,
+  ];
 }
 
 /**
