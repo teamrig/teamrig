@@ -98,7 +98,7 @@ A merge run by a ship tool writes what it last read of its pull request to the s
 | `repo` | the repository, `owner/name` |
 | `head` | the commit its checks run on, or null |
 | `checkedAt` | when the checks were last read, or null |
-| `checks` | each check: `name`, `status`, `conclusion`, `startedAt`, `completedAt`, `url` |
+| `checks` | each check: `name`, `status` and `conclusion` in GitHub's words, and `startedAt`, `completedAt` and `url`, each null when not read |
 | `verdict` | the merge's own reading: `waiting`, `passed`, `failed` or `rerun`; null when it wrote none |
 
 Example, one merge running and one test waiting, pretty-printed here:
