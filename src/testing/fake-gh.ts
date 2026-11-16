@@ -28,6 +28,7 @@ import {
   isLabelRead,
   isLabelRemove,
   isLinkAdd,
+  isPullRead,
   isMentionRead,
   isPullApprove,
   isPullEnqueue,
@@ -54,6 +55,7 @@ import {
 import { MENTION_PAGE_SIZE } from '../issues/scan-caps.ts';
 import { nodesOf } from '../adapters/connectors/github/issues.ts';
 import { FAKE_VIEWER } from './fake-issue-host.ts';
+import type { PullMark } from '../issues/seen.ts';
 import { CLOSED_ISSUES_QUERY, ISSUE_FIELDS_QUERY, ISSUE_LINKS_QUERY, ISSUE_PAGE_SIZE, OPEN_ISSUES_QUERY, OPEN_PULLS_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, RAW_FIELD } from '../adapters/connectors/github/queries.ts';
 
 /** What a test sets on an issue; the rest takes a plain default. */
@@ -132,18 +134,50 @@ export function ghIssue(repo: string, number: number, spec: IssueSpec = {}): Jso
   };
 }
 
+/** What the issue writes the fake took did to one thread, as its REST read shows them after (T3211). */
+interface Took {
+  readonly posted: number;
+  readonly state?: string;
+  readonly body?: string;
+  readonly labels?: readonly string[];
+  readonly assignees?: readonly string[];
+}
+
 /**
- * A held issue (ghIssue's GraphQL shape) as GitHub's REST issue read prints it: its id 1000 + the number, the state
- * in lowercase, labels and assignees as lists of records, and a null body for an empty one.
+ * A held issue (ghIssue's GraphQL shape) as GitHub's REST issue read prints it: its id 1000 + the number, its title,
+ * the state in lowercase, labels and assignees as lists of records, a null body for an empty one, its comment count,
+ * and a `pull_request` field on a pull request only; each as the writes the fake took since (`took`) left it.
  */
-function heldIssueRest(issue: JsonRecord, number: number): JsonRecord {
-  const nodesOf = (key: string): unknown[] => {
-    const field = issue[key];
-    const nodes = isRecord(field) ? field['nodes'] : undefined;
-    return Array.isArray(nodes) ? nodes : [];
+function heldIssueRest(issue: JsonRecord, number: number, took?: Took, pull = false): JsonRecord {
+  const body = took?.body ?? stringField(issue, 'body') ?? '';
+  return {
+    id: 1000 + number,
+    number,
+    title: stringField(issue, 'title') ?? '',
+    state: took?.state ?? (stringField(issue, 'state') ?? 'OPEN').toLowerCase(),
+    labels: (took?.labels ?? heldNames(issue, 'labels', 'name')).map((name) => ({ name })),
+    assignees: (took?.assignees ?? heldNames(issue, 'assignees', 'login')).map((login) => ({ login })),
+    body: body === '' ? null : body,
+    comments: nodesOf(issue['comments']).length + (took?.posted ?? 0),
+    ...(pull ? { pull_request: { url: `https://api.github.com/repos/pulls/${number}` } } : {}),
   };
-  const body = stringField(issue, 'body') ?? '';
-  return { id: 1000 + number, number, title: stringField(issue, 'title') ?? '', state: (stringField(issue, 'state') ?? 'OPEN').toLowerCase(), labels: nodesOf('labels'), assignees: nodesOf('assignees'), body: body === '' ? null : body };
+}
+
+/** The `name` field of each node of the held issue's `key` connection (its labels' names, its assignees' logins). */
+function heldNames(issue: JsonRecord, key: string, name: string): string[] {
+  return nodesOf(issue[key]).flatMap((node) => {
+    const value = node[name];
+    return typeof value === 'string' ? [value] : [];
+  });
+}
+
+/** `names` with `name` added unless one matches it whatever the case, as GitHub matches labels and logins. */
+function withName(names: readonly string[], name: string): string[] {
+  return names.some((one) => one.toLowerCase() === name.toLowerCase()) ? [...names] : [...names, name];
+}
+
+function withoutName(names: readonly string[], name: string): string[] {
+  return names.filter((one) => one.toLowerCase() !== name.toLowerCase());
 }
 
 /** A timeline item: `actor`, an account of `kind`, put `label` on the issue at `at`. */
@@ -490,6 +524,26 @@ export class FakeGh implements GhRunner {
   /** How often each `<repo> <probe path>` changed: its entity tag is `W/"v<count>"`. */
   private readonly versions = new Map<string, number>();
   private readonly probeFailures = new Map<string, GhResult>();
+  /** By `owner/name#n`: the pull requests whose own REST reads `holdsPullRead` set. */
+  private readonly pullReads = new Map<string, PullMark>();
+  /** By `owner/name#n`: what the issue writes taken did to the thread, which its REST read shows. */
+  private readonly taken = new Map<string, Took>();
+
+  /**
+   * From now on, issue `number` of `repo` (held by `holds`) is a pull request whose own read answers `mark`'s head,
+   * base and counts, whose reviews read lists `mark.reviews` reviews, and whose issue read carries `pull_request`.
+   */
+  holdsPullRead(repo: string, number: number, mark: PullMark): this {
+    this.pullReads.set(`${repo}#${number}`, mark);
+    this.reviews.set(`${repo}#${number}`, Array.from({ length: mark.reviews }, (_, at) => ({ id: at + 1, state: 'COMMENTED' })));
+    return this;
+  }
+
+  /** Drops the requests recorded so far, so a test holds to only what runs after its setup. */
+  forget(): this {
+    this.ran.splice(0);
+    return this;
+  }
 
   /**
    * From now on, `repo` has these issue fields and types, and its open issues these values, as the fields query
@@ -767,6 +821,9 @@ export class FakeGh implements GhRunner {
       const [, repo = '', number = ''] = REVIEW_PAGE.exec(request.args[1] ?? '') ?? [];
       return this.canned.get(repo) ?? { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(this.reviews.get(`${repo}#${number}`) ?? []), stderr: '' };
     }
+    if (isPullRead(request.args)) {
+      return this.pullRead(request.args[1] ?? '');
+    }
     if (isJobLogRead(request.args)) {
       const repo = request.args[6] ?? '';
       const log = this.jobLogs.get(Number(request.args[3]));
@@ -778,7 +835,11 @@ export class FakeGh implements GhRunner {
       return this.canned.get(repo) ?? (run === undefined ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'HTTP 404: Not Found\n' } : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(run), stderr: '' });
     }
     if (isIssueComment(request) || isIssueBodyEdit(request) || isIssueClose(request.args) || isIssueReopen(request.args) || isLabelAdd(request.args) || isLabelRemove(request.args) || isIssueAssign(request.args) || isIssueUnassign(request.args) || isFieldValueSet(request.args) || isIssueTypeSet(request.args)) {
-      return this.writeFailure ?? { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' };
+      if (this.writeFailure !== undefined) {
+        return this.writeFailure;
+      }
+      this.take(request);
+      return { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' };
     }
     if (isLinkAdd(request.args)) {
       return this.writeFailure ?? this.link(request.args);
@@ -1026,9 +1087,61 @@ export class FakeGh implements GhRunner {
       return canned;
     }
     const held = (this.issues.get(`${owner}/${name}`) ?? []).find((issue) => String(issue['number']) === number);
+    const key = `${owner}/${name}#${number}`;
     return held === undefined
       ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' }
-      : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(heldIssueRest(held, Number(number))), stderr: '' };
+      : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(heldIssueRest(held, Number(number), this.taken.get(key), this.pullReads.has(key))), stderr: '' };
+  }
+
+  /** A pull request's own read as GitHub's REST API answers it: the head, base and counts `holdsPullRead` set, else Not Found. */
+  private pullRead(path: string): GhResult {
+    const [, owner = '', name = '', , number = ''] = path.split('/');
+    const canned = this.canned.get(`${owner}/${name}`);
+    if (canned !== undefined) {
+      return canned;
+    }
+    const mark = this.pullReads.get(`${owner}/${name}#${number}`);
+    return mark === undefined
+      ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' }
+      : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ number: Number(number), head: { sha: mark.head }, base: { ref: mark.base }, commits: mark.commits, review_comments: mark.reviewComments }), stderr: '' };
+  }
+
+  /**
+   * Keeps what an issue write GitHub took did to its thread (a comment, the body sent on stdin, a close or reopen,
+   * labels, assignees), so a later REST read shows it; a field or type write leaves the thread as it was.
+   */
+  private take(request: GhRequest): void {
+    const { args } = request;
+    const [, owner = '', name = '', , number = '', , label] = (args[1] ?? '').split('/');
+    const key = `${owner}/${name}#${number}`;
+    const held = (this.issues.get(`${owner}/${name}`) ?? []).find((issue) => String(issue['number']) === number);
+    if (held === undefined) {
+      return;
+    }
+    const before = this.taken.get(key) ?? { posted: 0 };
+    const labels = before.labels ?? heldNames(held, 'labels', 'name');
+    const assignees = before.assignees ?? heldNames(held, 'assignees', 'login');
+    const values = (field: string): string[] => args.flatMap((arg, at) => (args[at - 1] === RAW_FIELD && arg.startsWith(`${field}=`) ? [arg.slice(field.length + 1)] : []));
+    const change: Took | undefined = isIssueComment(request)
+      ? { ...before, posted: before.posted + 1 }
+      : isIssueBodyEdit(request)
+        ? { ...before, body: sentBody(request) ?? '' }
+        : isIssueClose(args)
+          ? { ...before, state: 'closed' }
+          : isIssueReopen(args)
+            ? { ...before, state: 'open' }
+            : isLabelAdd(args)
+              ? { ...before, labels: values('labels[]').reduce(withName, labels) }
+              : isLabelRemove(args)
+                ? { ...before, labels: withoutName(labels, decodeURIComponent(label ?? '')) }
+                : isIssueAssign(args)
+                  ? { ...before, assignees: values('assignees[]').reduce(withName, assignees) }
+                  : isIssueUnassign(args)
+                    ? { ...before, assignees: values('assignees[]').reduce(withoutName, assignees) }
+                    : undefined;
+    if (change !== undefined) {
+      this.taken.set(key, change);
+    }
   }
 
   /**
