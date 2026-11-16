@@ -275,6 +275,12 @@ export interface PushGuardConfig {
    * host's declared repository globs (`HostDeclaration.repoGlobs`) stay sensitive whatever this list says.
    */
   readonly sensitivePaths: readonly string[];
+  /**
+   * Globs of script files an interpreter runs that the push guard trusts: it does not read their text for a push, so a
+   * team's own tool run (`node tools/ship/ship.ts`) or test run asks nothing. A glob with no slash names a file at any
+   * depth; one with a slash is read from the session's folder (or is absolute); case is ignored.
+   */
+  readonly trustedScripts: readonly string[];
 }
 
 /**
