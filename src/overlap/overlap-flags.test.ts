@@ -12,19 +12,22 @@ function files(entries: Record<string, readonly string[]>): ReadonlyMap<string, 
 }
 
 describe('overlapFlags (T3190)', () => {
-  it('flags each pair of in-progress tasks sharing a file or an area once, on the one started later', () => {
+  it('flags each task of an in-progress pair sharing a file or an area, naming the other', () => {
     const tasks = [
-      testTask({ id: 'T1', owner: 'alpha', status: 'in-progress', statusAt: '2030-01-07T10:00:00.000Z' }),
-      testTask({ id: 'T2', owner: 'bravo', status: 'in-progress', statusAt: '2030-01-07T09:00:00.000Z' }),
-      testTask({ id: 'T3', owner: 'guards', status: 'in-progress', statusAt: '2030-01-07T09:00:00.000Z' }),
-      testTask({ id: 'T4', owner: 'guards', status: 'in-progress', statusAt: '2030-01-07T09:00:00.000Z' }),
+      testTask({ id: 'T1', owner: 'alpha', status: 'in-progress' }),
+      testTask({ id: 'T2', owner: 'bravo', status: 'in-progress' }),
+      testTask({ id: 'T3', owner: 'guards', status: 'in-progress' }),
+      testTask({ id: 'T4', owner: 'web', status: 'in-progress' }),
     ];
     const flags = overlapFlags(tasks, files({ T1: ['src/a.ts'], T2: ['src/a.ts'], T3: ['src/guard/x.ts'], T4: ['src/guard/y.ts'] }), AREAS);
+    const tail = 'no order agreed: one sets --after on the other, or waits on it';
     assert.deepEqual(
       flags.map((flag) => [flag.kind, flag.task.id, flag.detail]),
       [
-        ['OVERLAP', 'T1', 'shares files acme/app:src/a.ts with T2 (owner bravo), no order agreed: one sets --after on the other, or waits on it'],
-        ['OVERLAP', 'T4', 'shares areas area:guard with T3 (owner guards), no order agreed: one sets --after on the other, or waits on it'],
+        ['OVERLAP', 'T1', `shares files acme/app:src/a.ts with T2 (owner bravo), ${tail}`],
+        ['OVERLAP', 'T2', `shares files acme/app:src/a.ts with T1 (owner alpha), ${tail}`],
+        ['OVERLAP', 'T3', `shares areas area:guard with T4 (owner web), ${tail}`],
+        ['OVERLAP', 'T4', `shares areas area:guard with T3 (owner guards), ${tail}`],
       ],
     );
   });
