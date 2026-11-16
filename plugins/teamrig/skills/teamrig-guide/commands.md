@@ -2024,7 +2024,10 @@ class security, `[pushGuard.reviewPaths]`), or the read could not see every file
 out as no plain path), the security reviewer (`[roles.securityReviewer]`, on this team or one above) gets a "Security
 review of outside PR" task too, in that reviewer's team, saying which. Last comes the caller's task, "Reply to
 outside PR <owner/name#number> once its reviews are in", planned after every review task, so the answer waits for
-each verdict; it lists the paths no area holds, for the caller to judge. A code host that cannot list a change
+each verdict; it lists the paths no area holds, for the caller to judge. It also names the team's open work in the
+same files or areas, read from each task's branches in the worktrees of `[delivery.repos]`, by task, owner, a count of
+shared files and the area labels, so the reply can weigh work under way and its owners agree an order; a repository or
+worktree it cannot read is a `WARN`. A code host that cannot list a change
 request's files (no `codehost.pull-files`, see the parity page) reads nothing: every other session owning an area of
 that repository gets a review task, and the security reviewer always does, each saying the files could not be
 listed. Each task takes the priority, due date and goals given, as `teamrig add` does.
