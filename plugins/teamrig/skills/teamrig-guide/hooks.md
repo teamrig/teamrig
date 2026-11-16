@@ -536,6 +536,15 @@ route, never the command (a commit message is free text). `prompts.routeAllow: o
 release; no config adds a route. With asks on it never answers for a route; a service role's call it answers either
 way ([the service-role allow](#before-a-shell-command-the-service-role-allow)).
 
+With asks off no person reads a refusal, so a guard's false flag would go unseen. Each refusal of a tool call (any
+teamrig hook's refusal before the call runs, or a refused permission prompt, in every AI CLI) also goes as one silent
+inbox line, with no wake, to the team's security reviewer [roles.securityReviewer]: the session, its task in progress,
+what the call acts on (the first 200 characters of a command, or the path, files, URL, skill, helper type or message
+receiver), masked as above, and the guard's reason. Security judges each one safe or a false flag,
+and for a false flag raises with the lead whether the guard rule or the session guideline changes. A Stop block and a
+prompt refused for a secret are not sent. `prompts.refusalTriage: off` sends none [prompts.refusalTriage]; with no
+security reviewer, or with asks on, none goes. A line that cannot be posted is dropped: the refusal still stands.
+
 ## Before a shell command or a read: the secret guard
 
 A secret printed into the session stays in its transcript and in every prompt after it. Before Claude runs a Bash,
