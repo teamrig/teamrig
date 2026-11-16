@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { AreaMap } from '../config/areas.ts';
-import { haveOrder, overlapsOf, sharedText, type OverlapTask, type WorkFiles } from './overlap.ts';
+import { haveOrder, overlapsOf, sharedText, sharingWork, type OverlapTask, type WorkFiles } from './overlap.ts';
 
 const AREAS = new AreaMap({
   areaOwners: { 'area:guard': 'guards', 'area:docs': 'docs' },
@@ -43,6 +43,21 @@ describe('overlapsOf (T3190)', () => {
       ['T2', [{ repo: 'acme/api', paths: ['src/a.ts'] }]],
     ]);
     assert.deepEqual(overlapsOf(task('T1', 'dev'), [task('T2', 'api')], changed, AREAS), []);
+  });
+});
+
+describe('sharingWork (T3190)', () => {
+  it("names each task sharing a file or an area with an outside pull request's paths, whatever their order, and none for no paths", () => {
+    const changed = files({ T2: ['src/push-guard/b.ts'], T3: ['README.md'], T4: ['src/web/c.ts'] });
+    const others = [task('T2', 'guards', { after: ['T3'] }), task('T3', 'docs'), task('T4', 'web')];
+    assert.deepEqual(
+      sharingWork([{ repo: 'acme/WEB', paths: ['src/push-guard/a.ts', 'README.md'] }], others, changed, AREAS).map(({ task: other, files: shared, areas }) => [other.id, shared, areas]),
+      [
+        ['T2', [], ['area:guard']],
+        ['T3', ['acme/web:README.md'], []],
+      ],
+    );
+    assert.deepEqual(sharingWork([], others, changed, AREAS), []);
   });
 });
 

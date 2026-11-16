@@ -1,5 +1,6 @@
 import type { AreaMap } from '../config/areas.ts';
 import type { Task } from '../register/fold.ts';
+import type { TaskStatus } from '../register/model.ts';
 
 /**
  * Other live work in the same area or files as a task (T3190): two sessions changing one file, or one area, at once
@@ -12,6 +13,9 @@ export interface WorkFiles {
   readonly repo: string;
   readonly paths: readonly string[];
 }
+
+/** The statuses whose work is still open on a branch: a verifying task's change has landed. */
+export const OPEN_WORK: ReadonlySet<TaskStatus> = new Set(['open', 'in-progress', 'waiting']);
 
 /** The task fields an overlap reads. */
 export type OverlapTask = Pick<Task, 'id' | 'owner' | 'status' | 'after' | 'waits'>;
@@ -61,17 +65,22 @@ function areaSet(work: readonly WorkFiles[], areas: AreaMap): Set<string> {
  * given. A task with no files shares nothing.
  */
 export function overlapsOf<T extends OverlapTask>(task: OverlapTask, others: Iterable<T>, filesOf: ReadonlyMap<string, readonly WorkFiles[]>, areas: AreaMap): Overlap<T>[] {
-  const own = filesOf.get(task.id) ?? [];
-  const ownFiles = fileKeys(own);
-  const ownAreas = areaSet(own, areas);
+  const unordered = [...others].filter((other) => other.id !== task.id && !haveOrder(task, other));
+  return sharingWork(filesOf.get(task.id) ?? [], unordered, filesOf, areas);
+}
+
+/**
+ * The tasks of `others` whose files (`filesOf`) share a file or an area with `work`, in the order given: a task's own
+ * branches, or an outside pull request's paths. No work shares nothing.
+ */
+export function sharingWork<T extends OverlapTask>(work: readonly WorkFiles[], others: Iterable<T>, filesOf: ReadonlyMap<string, readonly WorkFiles[]>, areas: AreaMap): Overlap<T>[] {
+  const ownFiles = fileKeys(work);
+  const ownAreas = areaSet(work, areas);
   if (ownFiles.size === 0) {
     return [];
   }
   const found: Overlap<T>[] = [];
   for (const other of others) {
-    if (other.id === task.id || haveOrder(task, other)) {
-      continue;
-    }
     const theirs = filesOf.get(other.id) ?? [];
     const files = [...fileKeys(theirs)].filter((key) => ownFiles.has(key));
     const shared = [...areaSet(theirs, areas)].filter((label) => ownAreas.has(label));
