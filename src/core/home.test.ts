@@ -78,6 +78,7 @@ describe('teamPaths', () => {
     assert.equal(paths.ownerProofNoncesLock, join(TEAM_HOME, 'state', 'owner-proof-nonces.lock'));
     assert.equal(paths.skills, HOST_SKILLS);
     assert.equal(paths.refresh, join(TEAM_HOME, 'state', 'refresh'));
+    assert.equal(paths.seen, join(TEAM_HOME, 'state', 'seen'));
     assert.equal(paths.handover, join(TEAM_HOME, 'handover'));
     assert.equal(paths.tasks, join(TEAM_HOME, 'tasks'));
     assert.equal(paths.notes, join(TEAM_HOME, 'notes'));

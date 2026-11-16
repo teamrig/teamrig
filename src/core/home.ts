@@ -131,6 +131,8 @@ export interface TeamPaths {
   readonly skills: string;
   /** Each session's context-refresh state, one small file per session. */
   readonly refresh: string;
+  /** Each session's marks of the issues and pull requests it read, `<id>.json` each, which a write checks first (src/issues/seen-store.ts). */
+  readonly seen: string;
   /** The handover notes a session writes before a refresh, `<id>.md` each. */
   readonly handover: string;
   /** Each task's files (design, build notes, plan, evidence), `T<id>/` each: see {@link taskFolder} (T1457). */
@@ -329,6 +331,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     ownerProofNoncesLock: join(state, 'owner-proof-nonces.lock'),
     skills: inHome(overrides.skills) ?? hostSkills ?? join(home, 'skills'),
     refresh: join(state, 'refresh'),
+    seen: join(state, 'seen'),
     handover: inHome(overrides.handover) ?? join(home, 'handover'),
     tasks: join(home, TASKS_FOLDER),
     notes: join(home, 'notes'),
