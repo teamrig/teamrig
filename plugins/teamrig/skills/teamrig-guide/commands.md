@@ -144,7 +144,8 @@ changes, or a file in the same area (`[github.areaPaths]`), gets a line on stder
 `NOTE T12 shares files acme/web:src/a.ts with T9 (owner api); agree an order: one sets --after on the other, or waits on it`.
 At a first start, from open, that task's owner also gets an inbox line. Two tasks one of which comes `--after` the
 other, or waits on it, have an order and are not named. A task with no branch yet has no files to compare, and a
-worktree whose changes cannot be read is a `WARN`; the start is written either way.
+worktree whose changes cannot be read is a `WARN`; the start is written either way. Two in-progress tasks still
+sharing files or an area with no order are an `OVERLAP` in `teamrig check`.
 
 Flags:
 
