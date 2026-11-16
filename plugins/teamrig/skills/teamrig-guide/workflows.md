@@ -452,6 +452,8 @@ each flag (full table: [tasks.md](tasks.md#check-flags)):
   to its owner to have it read (`audit --verdict`).
 - `RUN-CHANGED`: a card hands the owner a hand step file that changed or went since its audit: never ask the owner
   to run it; one inbox line to its owner to have it audited again, or to set the card again without `--run`.
+- `OVERLAP`: two tasks in progress change the same files or area with no agreed order: one inbox line to both owners
+  to agree which goes first, the other setting `--after` on it or waiting on it.
 - `DECISIONS batch due`: ask the human the batch `teamrig decisions --session lead` prints, together, each card as it
   stands; record each answer (`update <id> --decided --note "owner decided: ..."`), then `teamrig decisions asked
   --session lead`.
