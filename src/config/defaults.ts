@@ -213,6 +213,7 @@ export const DEFAULT_PUSH_GUARD: PushGuardConfig = {
   reviewPaths: [],
   lowRiskPaths: DEFAULT_LOW_RISK_PATHS,
   sensitivePaths: DEFAULT_SENSITIVE_PATHS,
+  trustedScripts: [],
 };
 
 /**
