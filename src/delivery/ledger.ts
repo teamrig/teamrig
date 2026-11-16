@@ -10,6 +10,9 @@ import type { WaitTold, WaitTotals } from './wait-log.ts';
 /** The ledger's file name in the delivery folder: one JSON record a line, appended. */
 export const LEDGER_FILE = 'ledger.jsonl';
 
+/** A detached queue run's id, `<yyyymmdd>-<hhmmss>-<pid>` (UTC), which also names its log. */
+export const DETACHED_RUN_ID = /^\d{8}-\d{6}-\d+$/;
+
 /** The people's ledger beside it: one line a deploy, appended. */
 export const LEDGER_MD_FILE = 'ledger.md';
 
@@ -32,6 +35,8 @@ export interface QueuedStepRecord {
   readonly task?: string;
   /** That task's register priority when the step queued (`ProcessRequest.priority`), when the register has the task. */
   readonly priority?: number;
+  /** The detached queue run (`teamrig queue --detach`) the step ran in, which names its log; absent for a step run in a tab. */
+  readonly run?: string;
   /** The teamrig version that ran the step; an older teamrig or a team's own deploy tool leaves it out. */
   readonly kit?: string;
   /** An ISO time: when the step began to wait for the host lock, so its wait is `startedAt` less this. */
@@ -141,6 +146,8 @@ export interface RefusalRecord {
   readonly task?: string;
   /** That task's register priority when the step queued (`ProcessRequest.priority`). */
   readonly priority?: number;
+  /** The detached queue run (`teamrig queue --detach`) the step ran in, which names its log; absent for a step run in a tab. */
+  readonly run?: string;
   readonly kit?: string;
   /** An ISO time: when the step began to wait. */
   readonly queuedAt: string;
@@ -238,15 +245,16 @@ function waitsField(record: JsonRecord): WaitTotals | undefined {
 
 /**
  * A step's request as its record names it: a known kind, a register task id and that task's priority (a whole number),
- * each left out when it is missing or bad, and the priority also without its task.
+ * each left out when it is missing or bad, and the priority also without its task; then the detached run it ran in.
  */
-function requestFieldsOf(record: JsonRecord): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority'> {
-  const [kind, text, priority] = [record['kind'], stringField(record, 'task'), wholeField(record, 'priority')];
+function requestFieldsOf(record: JsonRecord): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run'> {
+  const [kind, text, priority, run] = [record['kind'], stringField(record, 'task'), wholeField(record, 'priority'), stringField(record, 'run')];
   const task = text !== undefined && TASK_ID.test(text) ? text : undefined;
   return {
     ...(isStepKind(kind) ? { kind } : {}),
     ...(task === undefined ? {} : { task }),
     ...(task === undefined || priority === undefined ? {} : { priority }),
+    ...(run !== undefined && DETACHED_RUN_ID.test(run) ? { run } : {}),
   };
 }
 
@@ -263,7 +271,7 @@ function parsedTreeFieldsOf(record: JsonRecord): Pick<QueuedStepRecord, 'cwd' | 
 }
 
 /** The optional fields a record carries, each left out when it is missing or bad, since they only add to it. */
-function queuedStepExtrasOf(record: JsonRecord): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'kit' | 'queuedAt' | 'waits' | 'shared' | 'cwd' | 'gitTop' | 'head' | 'dirty' | 'ownPeak' | StepMemoryField> {
+function queuedStepExtrasOf(record: JsonRecord): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run' | 'kit' | 'queuedAt' | 'waits' | 'shared' | 'cwd' | 'gitTop' | 'head' | 'dirty' | 'ownPeak' | StepMemoryField> {
   const [kit, queuedAt, waits] = [stringField(record, 'kit'), timeField(record, 'queuedAt'), waitsField(record)];
   const memory: Partial<Record<StepMemoryField, number>> = {};
   for (const field of STEP_MEMORY_FIELDS) {

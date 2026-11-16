@@ -1,4 +1,5 @@
 import { formatRunRecord, RUN_RECORD_FORMAT, type DetachedCommand, type DetachedRunRecord, type LedgerStep } from '../../delivery/detached-runs.ts';
+import { DETACHED_RUN_ID } from '../../delivery/ledger.ts';
 import { PARKED_FORMAT } from '../../delivery/parked.ts';
 import type { HostLock } from '../../delivery/host-lock.ts';
 import { detachedDirOf, detachedLogOf } from '../../delivery/places.ts';
@@ -127,12 +128,10 @@ export function detachedIdOf(now: number, pid: number): string {
   return `${stamp}-${pid}`;
 }
 
-const DETACHED_ID = /^\d{8}-\d{6}-\d+$/;
-
 /** `--detached-run`: the id of the run `--detach` started; set only by it. */
 export function detachedRunIdOf(args: ParsedArgs): string | undefined {
   const id = args.flags.get('detached-run');
-  if (id !== undefined && !DETACHED_ID.test(id)) {
+  if (id !== undefined && !DETACHED_RUN_ID.test(id)) {
     throw new UsageError('--detached-run is set by --detach: run the step with --detach');
   }
   return id;

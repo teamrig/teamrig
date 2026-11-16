@@ -584,7 +584,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     const shipped = withShipTask(request, () => shipTaskOfWords(runtime.mergeGit, kit, config, words, runtime.cwd));
     const line = withRepo(await requests.current(shipped), () => shipSlotRepoOf(runtime.mergeGit, kit, config, words, runtime.cwd));
     // Only the ticket carries the class for now: the ledger's start and refusal records keep the fields their readers take.
-    const owner: StepOwner = { session, ...processRequest(line.kind, line.task, line.priority) };
+    const owner: StepOwner = { session, ...processRequest(line.kind, line.task, line.priority), ...(detachedId === undefined ? {} : { run: detachedId }) };
     const waits = new WaitLog(runtime.clock, runtime.memory.freeMb());
     // A parked step is a file anyone can write: its words meet the session's Bash guards again before it waits (T4265).
     const guarded = detachedId === undefined ? undefined : await stepGuardRefusal(runtime, kit, words);
@@ -645,7 +645,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       // in line to take its share back, does not count against its limit (T4218).
       const awayMs = (): Promise<number> => lock.awayMs(taking.lock.id);
       const run = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: underLock(step.env, taking.lock), timeoutMs: maxRunMinutes * MINUTE_MS, awayMs, stop: watching.stop };
-      const mark = { ...owner, what, ...waited, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true as const }), ranIn: treeFieldsOf(folder, tree), request: run };
+      const mark = { ...owner, id: taking.lock.id, what, ...waited, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true as const }), ranIn: treeFieldsOf(folder, tree), request: run };
       const end = await runRecorded(runtime, { places, delivery, opened: (start) => reporting.opened({ ledger: places.ledger, start }) }, mark);
       const code = await report(runtime, say, end, step);
       return prePush === undefined ? code : await afterPrePush(runtime, prePush, what, code, waitedMs);
