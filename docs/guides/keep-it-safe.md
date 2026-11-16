@@ -87,8 +87,9 @@ PowerShell or cmd, each measured on the real shell), so it finds a push wherever
 - folder and branch moves earlier in the line: `cd sub && git push`, `git checkout main && git push`; on Windows a
   Git Bash drive folder (`cd /c/work && git push`, `git -C /c/work push`, `env -C /c/work`) is the folder `C:\work`;
 - a branch named alone, which goes where git sends it: under `push.default upstream`, `git push origin t1-x` counts
-  as a push to that branch's upstream when it is protected, and is refused outright with `--force`. It is refused
-  in doubt when `remote.<name>.push`
+  as a push to that branch's upstream when it is protected, and is refused outright with `--force`. A bare push
+  whose branch or upstream git gives no answer for is refused in doubt, never read as a branch with no upstream. It
+  is refused in doubt when `remote.<name>.push`
   is set for that remote, or when an earlier command in the line changes that config, makes a branch or gives one an
   upstream. A plain `git remote add up <url>` changes none of it; `--mirror`, or a word only known when it runs,
   does. Write `git push origin t1-x:t1-x` to send a branch to its own name for certain;
