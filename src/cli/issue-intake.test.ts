@@ -5,6 +5,8 @@ import { isPullFilesRead, PULL_FILES_PAGE } from '../adapters/connectors/github/
 import { intakeReplyTitle } from '../sync/intake.ts';
 import { CliHarness, EVENTS_PATH, TEAM } from '../testing/cli-harness.ts';
 import { FakeGh } from '../testing/fake-gh.ts';
+import { MAIN_CHECKOUT } from '../testing/fake-merge-git.ts';
+import { FakeTaskFilesGit } from '../testing/fake-task-files-git.ts';
 import { treeHarness } from '../testing/team-tree.ts';
 import { EXIT } from './runtime.ts';
 
@@ -43,6 +45,17 @@ describe('teamrig issue intake (T3187)', () => {
     const reply = eventOf(kit, REPLY);
     assert.ok(reply.includes('"after":["T1","T2","T3"]'), reply);
     assert.ok(reply.includes('"owner":"lead"') && reply.includes(JSON.stringify('README.md').slice(1, -1)), reply);
+  });
+
+  it('names in the reply the open work whose branches share its files or areas (T3190)', async () => {
+    const kit = new CliHarness({ ...INTAKE_TEAM, delivery: { repos: { web: { mainCheckout: MAIN_CHECKOUT } } } });
+    const added = await kit.run(['add', '--title', 'Docs rewrite', '--description', 'what and why', '--priority', 'p2', '--owner', 'bravo', '--session', 'lead']);
+    assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+    const taskFiles = new FakeTaskFilesGit().repo(MAIN_CHECKOUT, 'acme/web').worktree(MAIN_CHECKOUT, '/wt/t1', 'feat/t1-docs-rewrite', ['docs/b.md', 'docs/c.md']);
+    const result = await kit.run(INTAKE, { ...AS_LEAD, taskFiles, gh: new FakeGh().pullFiles('acme/web#7', ['docs/b.md', 'README.md']) });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    const reply = eventOf(kit, REPLY);
+    assert.ok(reply.includes('Open work in its files or areas, to weigh in the reply and order with its owners: T1 (owner bravo; 1 shared file(s); areas area:docs).'), reply);
   });
 
   it('refuses a pull request taken in already, writing nothing more, until its reply is dropped, then keeps its open reviews', async () => {

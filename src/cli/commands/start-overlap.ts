@@ -2,16 +2,12 @@ import { AreaMap } from '../../config/areas.ts';
 import type { KitConfig } from '../../config/types.ts';
 import type { TeamPaths } from '../../core/home.ts';
 import { overlapFlags } from '../../overlap/overlap-flags.ts';
-import { overlapsOf, sharedText } from '../../overlap/overlap.ts';
+import { OPEN_WORK, overlapsOf, sharedText, sharingWork, type Overlap, type WorkFiles } from '../../overlap/overlap.ts';
 import { taskFilesOf, teamReposOf } from '../../overlap/task-files.ts';
 import type { Flag } from '../../register/check.ts';
 import type { Task } from '../../register/fold.ts';
-import type { TaskStatus } from '../../register/model.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { tellLine, type Team } from './register-team.ts';
-
-/** The statuses whose work is still open on a branch: a verifying task's change has landed. */
-const OPEN_WORK: ReadonlySet<TaskStatus> = new Set(['open', 'in-progress', 'waiting']);
 
 /**
  * The OVERLAP flags of a team's in-progress tasks (overlap-flags.ts), read from the branches named for each in the
@@ -24,6 +20,25 @@ export function teamOverlapFlags(runtime: Pick<CliRuntime, 'taskFiles'>, config:
   }
   const { files } = taskFilesOf(teamReposOf(config.delivery.repos, paths), new Set(started.map((task) => task.id)), runtime.taskFiles);
   return overlapFlags(started, files, new AreaMap(config.github));
+}
+
+/**
+ * The team's tasks with open work sharing a file or an area with `work` (an outside pull request's paths), read from
+ * the branches named for each in the worktrees of its `delivery.repos`; none with no delivery repos. A repository or
+ * worktree it cannot read is a WARN.
+ */
+export async function openWorkSharing(runtime: CliRuntime, team: Team, work: readonly WorkFiles[]): Promise<Overlap<Task>[]> {
+  const repos = teamReposOf(team.config.delivery.repos, team.paths);
+  if (repos.length === 0) {
+    return [];
+  }
+  const { state } = await team.register.snapshot();
+  const open = [...state.tasks.values()].filter((task) => OPEN_WORK.has(task.status));
+  const { files, unread } = taskFilesOf(repos, new Set(open.map((task) => task.id)), runtime.taskFiles);
+  for (const problem of unread) {
+    runtime.out.stderr(`WARN open work not read for ${problem}`);
+  }
+  return sharingWork(work, open, files, new AreaMap(team.config.github));
 }
 
 /**
