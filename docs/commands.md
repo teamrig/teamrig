@@ -951,7 +951,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       patch, one sharing no history with it. A dry
       run by default: lists each delete and the counts; --yes deletes them. REFUSED when git cannot
       list the branches and history; FAILED when a delete failed, the rest carried out
-  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--small] [--exclusive] [--pre-push] [--detach] -- <command ...>   runs one queued step
+  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--pre-push] [--detach] -- <command ...>   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
       below-normal CPU priority (nice 10 on POSIX), which every process it starts inherits, so your
       terminal and apps win the CPU: waits in line for the lock, kills the step and every process it started after
@@ -978,7 +978,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       more; with no such run, its session's runs of the same --kind and size, never other), or
       its --memory-mb when more; at least
       delivery.queue.heavyReserveMb without --small, else with neither delivery.queue.smallReserveMb (a seventh of a smaller host's RAM).
-      The wait line says where a learned or declared need came from. --small (a spec run, a lint):
+      The wait line says where a learned or declared need came from. --after: the tasks the step
+      follows; before it joins the line it waits, holding no place, memory or ship slot, until each has
+      landed (verifying, done, or merged since its status last changed), and tells the lead once after
+      delivery.queue.afterAlertMinutes; a merge or ship step follows its --task's own after-tasks unless
+      delivery.queue.waitOnAfter is false, and --after none follows none. --small (a spec run, a lint):
       shares the host with other small steps, waiting in a line of its own, never behind a heavy step,
       under pipeline at most delivery.queue.maxSmallParallel at once, and is killed after
       delivery.queue.smallMaxRunMinutes (--max-minutes up to it). A step without --small shares the host as a heavy step under
@@ -995,7 +999,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       when it ends or is refused, or, from the next start or idle pass, when it died with no end of its
       own (queue <id> died ...). Refused with --pre-push and under a live host lock
   withdraw (--what <text> | --all) [--session <id|name>]   takes this session's steps waiting for the
-      host lock (queue, merge, deploy) out of its line, so a re-ordered or abandoned step leaves it:
+      host lock (queue, merge, deploy) out of its line, and those still waiting on the tasks they
+      follow (queue --after) out of that wait, so a re-ordered or abandoned step leaves it:
       --what picks those whose purpose holds the text. Each stops at its next look and runs nothing;
       RUNNING when it took its turn first, LEFT when it left the line first, KEPT when an older
       teamrig queued it (its step runs anyway). With neither flag: lists them, REFUSED. No --session:

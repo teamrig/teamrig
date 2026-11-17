@@ -7956,6 +7956,14 @@ Flags:
   a task id is refused (exit 64).
 - `--memory-mb <MB>`: the MB the step needs besides `memoryFloorMb`, held when it is at least the need learned from
   its past runs (see above); a whole number from 1, else refused (exit 64).
+- `--after T5,T6|none`: the tasks the step follows. Before it joins the line it waits on them, holding no place in
+  line, no memory and no ship slot, so every step in line passes it, until each has landed: `verifying` or `done`, or
+  merged (a `MERGED` record from the merge tool) since its status last changed. `teamrig pipeline` lists it under
+  `WAITING ON TASKS` and `teamrig withdraw` takes it out. Once it has waited
+  `[delivery.queue.afterAlertMinutes]` (120) it tells the lead once and waits on: it is never refused for time; it
+  joins the line at the place its queue time gives it. A merge or ship step (`--kind merge` or `ship`) follows its
+  `--task`'s own after-tasks (`teamrig update --after`) with no flag, unless `[delivery.queue.waitOnAfter]` is
+  false; `--after none` follows none.
 - `--small`: share the host with other small steps while memory allows, instead of taking the lock (see above).
 - `--exclusive`: take the whole host, waiting for every step sharing it to end, where a heavy step would share it
   under `pipeline` admission: for a step that must run alone, such as one timed or one that takes the disk for
@@ -7991,8 +7999,9 @@ and the re-run advice above, a failed one with `FAILED exit <code>`.
 
 ### teamrig withdraw
 
-Takes this session's steps that wait for the host lock out of its line, so a re-ordered or abandoned `queue`,
-`merge` or `deploy` leaves it instead of running later. Each withdrawn step stops at its next look, runs nothing and
+Takes this session's steps that wait for the host lock out of its line, and those still waiting on the tasks they
+follow (`teamrig queue --after`) out of that wait, so a re-ordered or abandoned `queue`, `merge` or `deploy` leaves it
+instead of running later. Each withdrawn step stops at its next look, runs nothing and
 is refused (`REFUSED withdrawn from the host lock's line`). A step that took its turn first is `RUNNING`, one that left
 the line first `LEFT`; one an older teamrig queued is `KEPT`, as its step runs anyway. With neither `--what` nor
 `--all` it lists the session's waiting steps and is refused. From a tab bound to a session it withdraws only that
@@ -8081,6 +8090,8 @@ session that waits on the host lock sees why without reading the lock, the ticke
 - `WAITING`: the line in the order steps are let in (`delivery.queue.admission`: by class turn and priority in
   `pipeline`, by arrival in `serial`), each step with how long it has waited and what its ticket says it waits on: the
   holder of the lock and its place in line, or the memory numbers (free, held, its need, the floor and reserve).
+- `WAITING ON TASKS`, only while a step waits on the tasks it follows (`teamrig queue --after`) before it joins the
+  line: each with the tasks, how long since it was queued, and what it waited on at its last look.
 - `REFUSED in the last 24h`: queued steps that waited and did not run, from the ledger's refusal records.
 
 It runs from any folder. Exit 0.
