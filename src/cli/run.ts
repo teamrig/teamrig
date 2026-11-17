@@ -449,7 +449,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'step-away': { effect: 'write', flags: [], load: async () => (await stepAsideCommands()).stepAway },
   'step-back': { effect: 'write', flags: [], load: async () => (await stepAsideCommands()).stepBack },
   pipeline: { effect: 'read', flags: [], load: async () => (await pipelineCommand()).pipeline },
-  'pipeline freeze': { effect: 'write', flags: ['session', 'from', 'to', 'reason', 'kinds'], load: async () => (await pipelineFreezeCommands()).pipelineFreeze },
+  'pipeline freeze': { effect: 'write', flags: ['session', 'from', 'to', 'reason', 'kinds'], switches: ['while'], rest: true, load: async () => (await pipelineFreezeCommands()).pipelineFreeze },
   'pipeline unfreeze': { effect: 'write', flags: ['session'], load: async () => (await pipelineFreezeCommands()).pipelineUnfreeze },
   'pipeline front': { effect: 'write', flags: ['session'], switches: ['off'], load: async () => (await pipelineFrontCommand()).pipelineFront },
   merge: { effect: 'write', flags: MERGE_FLAGS, switches: MERGE_SWITCHES, load: async () => (await mergeCommand()).merge },
@@ -1613,10 +1613,15 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       order steps are let in: how long each waited and what its ticket says it waits on, with that
       wait's numbers), REFUSED (queued steps of the last 24h that waited and did not run)
   pipeline freeze --to <time> --reason "<why>" [--from <time>] [--kinds <a,b>] [--session <id|name>]
+      [--while -- <command ...>]
       a pipeline freeze, say for a PC downtime: from --from (default now) to --to, no new step of
       --kinds (build,test,lint,push,merge,deploy,other; default every kind) starts on this host: queue,
       merge and deploy are REFUSED naming its end and id; running steps finish. At most 7 days; the
-      lead or the delivery owner only; REFUSED for a start in the past or a secret in the reason
+      lead or the delivery owner only; REFUSED for a start in the past or a secret in the reason.
+      --while: from now while <command> runs here (not through the queue, so its own queued steps
+      are held too), held by this process: it ends as the command exits or this process dies, and at
+      --to at the latest (default 7 days; no --from), where the command is killed; exit 0 when the
+      command passed, 1 otherwise
   pipeline unfreeze <id> [--session <id|name>]   ends pipeline freeze <id> (F3) now, or drops one
       still to come; the lead or the delivery owner only
   pipeline front <task>|--off [--session <id|name>]   puts one of the team's active tasks at the
