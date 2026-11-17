@@ -20,6 +20,7 @@ import type {
   IssueTarget,
   LabelSpec,
   PostMarks,
+  RepoRenames,
   ThreadReads,
   Tracker,
   WatchMarks,
@@ -57,6 +58,7 @@ export class StaleGuardTracker implements Tracker {
   readonly clocks?: PostMarks;
   readonly threadReads?: ThreadReads;
   readonly reopen?: IssueReopen;
+  readonly renames?: RepoRenames;
   private readonly inner: Tracker;
   private readonly seen: ReadonlyMap<string, Seen>;
   private readonly now: number;
@@ -80,6 +82,9 @@ export class StaleGuardTracker implements Tracker {
     }
     if (inner.threadReads !== undefined) {
       this.threadReads = inner.threadReads;
+    }
+    if (inner.renames !== undefined) {
+      this.renames = inner.renames;
     }
     const reopen = inner.reopen;
     if (reopen !== undefined) {

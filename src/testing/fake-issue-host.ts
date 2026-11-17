@@ -1,4 +1,4 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
@@ -86,6 +86,7 @@ export class FakeIssueHost implements IssueHost {
   private readonly participants = new Set<string>();
   /** Each item a labels read was asked for, in order. */
   readonly labelReads: IssueTarget[] = [];
+  private readonly moves = new Map<string, string>();
   private unassignEnd: HostEnd = { kind: 'done' };
   /** No fields capability until a test gives one, as a tracker without issue fields has none. */
   fields?: IssueFields;
@@ -228,6 +229,12 @@ export class FakeIssueHost implements IssueHost {
   /** From now on, every read of whether a login may be assigned ends as `end`. */
   readsAssignee(end: HostAssignee): this {
     this.assigneeRead = end;
+    return this;
+  }
+
+  /** From now on, the repository `from` goes by the name `to`, as one renamed or moved. */
+  moved(from: string, to: string): this {
+    this.moves.set(from.toLowerCase(), to);
     return this;
   }
 
@@ -681,6 +688,20 @@ export class FakeIssueHost implements IssueHost {
   assign(target: IssueTarget, logins: readonly string[]): Promise<HostEnd> {
     this.calls.push({ kind: 'assign', target, logins });
     return Promise.resolve(this.took(this.assignEnd, target.number, (read) => ({ ...read, assignees: withNames(read.assignees, logins) })));
+  }
+
+  /** The name a test moved the repository to, else missing: the fake holds no repository of its own. */
+  renames?: RepoRenames = {
+    repoName: (_via: string, repo: string): Promise<HostRepoName> => {
+      const name = this.moves.get(repo.toLowerCase());
+      return Promise.resolve(name === undefined ? { kind: 'missing' } : { kind: 'found', name });
+    },
+  };
+
+  /** From now on, it reads no repository's name now, as a tracker without the renames capability has none. */
+  withoutRenames(): this {
+    delete this.renames;
+    return this;
   }
 
   /** Each repository changed when no marks are given (it holds no issue to change later), else unchanged. */

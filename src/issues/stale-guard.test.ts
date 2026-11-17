@@ -123,13 +123,19 @@ describe('the stale-write gate (T3211)', () => {
   });
 
   it('stops every guarded write on a tracker with no whole read, and carries the capabilities it lacks as absent', async () => {
-    const host = new FakeIssueHost().holdsRead(7, READ).withoutThreadReads().withoutReopen();
+    const host = new FakeIssueHost().holdsRead(7, READ).withoutThreadReads().withoutReopen().withoutRenames();
     const guard = guarded(host);
     const reason = 'the test host cannot read a thread whole (tracker.threadReads), so no write on acme/web#7 can be checked as you read it';
     assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'failed', reason });
     assert.deepEqual(await guard.check(TARGET), { kind: 'failed', reason });
     assert.equal(guard.threadReads, undefined);
     assert.equal(guard.reopen, undefined);
+    assert.equal(guard.renames, undefined);
     assert.deepEqual(host.calls, []);
+  });
+
+  it('passes the rename read straight through, as it writes nothing (#1496)', async () => {
+    const guard = guarded(new FakeIssueHost().moved('acme/old', 'acme/web'));
+    assert.deepEqual(await guard.renames?.repoName('acme/web', 'acme/old'), { kind: 'found', name: 'acme/web' });
   });
 });

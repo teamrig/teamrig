@@ -18,7 +18,7 @@ function provedOnWindows(feature: string): Support {
 }
 
 export const declaration: ConnectorDeclaration = {
-  apiVersion: '0.13.0',
+  apiVersion: '0.15.0',
   id: 'github',
   name: 'GitHub',
   kinds: ['tracker', 'codehost'],

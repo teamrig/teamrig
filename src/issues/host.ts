@@ -99,6 +99,13 @@ export type HostViewer = { readonly kind: 'found'; readonly login: string } | { 
 /** The labels one issue or pull request carries as one read found them; missing when the host shows no such item; or the read failed. */
 export type HostIssueLabels = { readonly kind: 'read'; readonly labels: readonly string[] } | { readonly kind: 'missing' } | { readonly kind: 'failed'; readonly reason: string };
 
+/**
+ * The name a repository goes by on the host now, as the host spells it: a repository renamed or moved to another
+ * owner answers with its new name, as GitHub follows its redirect. Missing when the host knows no such repository (or
+ * shows it to no one reading it), or the read failed.
+ */
+export type HostRepoName = { readonly kind: 'found'; readonly name: string } | { readonly kind: 'missing' } | { readonly kind: 'failed'; readonly reason: string };
+
 /** The comments one read of an issue's new comments gave, oldest first, each with its text matched and dropped; or the read failed. */
 export type HostComments = { readonly kind: 'read'; readonly comments: readonly ReadComment[] } | { readonly kind: 'failed'; readonly reason: string };
 
@@ -398,8 +405,26 @@ export interface ThreadReadable {
   readonly threadReads?: ThreadReads;
 }
 
+/** A tracker's read of the name a repository goes by now, so a rename or a move to another owner is followed. */
+export interface RepoRenames {
+  /**
+   * The name `repo` goes by now, read with the access `via` (a repository the team lists) is reached with: so the
+   * sync knows a name its tasks still hold is one a listed repository had before it was renamed or moved.
+   */
+  repoName(via: string, repo: string): Promise<HostRepoName>;
+}
+
+/** A tracker's rename read, when its repositories can be renamed or moved and it follows them. */
+export interface Renamable {
+  /**
+   * A capability (plugin API 0.15.0), so a tracker with no such read leaves it out and the sync checks no task's
+   * repository name against a moved one: each name is taken as it stands.
+   */
+  readonly renames?: RepoRenames;
+}
+
 /** A tracker: where a team's issues live, with every capability over them. */
-export interface Tracker extends HostAccess, IssueStore, Comments, Labels, Assignees, IssueLinks, IssueEvents, StatusFields, Searchable, Reopenable, Clocked, ThreadReadable {}
+export interface Tracker extends HostAccess, IssueStore, Comments, Labels, Assignees, IssueLinks, IssueEvents, StatusFields, Searchable, Reopenable, Clocked, ThreadReadable, Renamable {}
 
 /** A code host's pull requests, read. */
 export interface PullRequests {

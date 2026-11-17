@@ -34,6 +34,7 @@ import {
   type HostPullFiles,
   type PullFileRead,
   type HostReach,
+  type HostRepoName,
   type HostRerun,
   type HostSearch,
   type HostThread,
@@ -54,6 +55,7 @@ import {
   type PostMarks,
   type PullMark,
   type PullStand,
+  type RepoRenames,
   type SecretScanner,
   type ThreadRead,
   type ThreadReads,
@@ -102,6 +104,8 @@ import {
   watchProbeArgs,
   userReadArgs,
   viewerReadArgs,
+  isRepoName,
+  repoReadArgs,
   type GhCall,
   type GhResult,
   type GhRunner,
@@ -423,6 +427,18 @@ export class GitHubIssueHost implements IssueHost {
 
   /** The whole read of a thread the stale-write check marks (T3211). */
   readonly threadReads: ThreadReads = { threadRead: (target) => this.wholeRead(target) };
+
+  /** The name a repository goes by now: GitHub answers a read of a renamed or moved one under its new name (#1496). */
+  readonly renames: RepoRenames = { repoName: (via, repo) => this.repoNameRead(via, repo) };
+
+  private async repoNameRead(via: string, repo: string): Promise<HostRepoName> {
+    const read = await this.read(via, repoReadArgs(repo), `the repository ${repo}`);
+    if (read.kind !== 'found') {
+      return read;
+    }
+    const name = fullNameIn(read.stdout);
+    return name === undefined ? { kind: 'failed', reason: `gh printed no repository name for ${repo}` } : { kind: 'found', name };
+  }
 
   /**
    * Reads one issue or pull request whole (T3211): the issue read, then for a pull request its own read and one page
@@ -1030,6 +1046,21 @@ function namesIn(list: unknown, key: string): string[] | undefined {
     names.push(name);
   }
   return names;
+}
+
+/** The `full_name` of a repository as GitHub's REST API prints it, when it is a repository name, else undefined. */
+export function fullNameIn(stdout: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed)) {
+    return undefined;
+  }
+  const name = parsed['full_name'];
+  return typeof name === 'string' && isRepoName(name) ? name : undefined;
 }
 
 /** The `id` of an issue as GitHub's REST API prints it: a positive safe integer, else undefined. */

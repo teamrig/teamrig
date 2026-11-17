@@ -150,7 +150,7 @@ The AI CLIs a session runs in.
 
 The outside tools holding a team's issues (the `tracker` rows) or its code and pull requests (the `codehost` rows).
 
-- GitHub (`github`), built on plugin API 0.13.0
+- GitHub (`github`), built on plugin API 0.15.0
 - Jira (`jira`), built on plugin API 0.11.0
 - Local (`local`), built on plugin API 0.1.0
 
