@@ -18,6 +18,7 @@ import {
   pipelineFreezeText,
   pipelineFrozenRefusal,
   PIPELINE_FREEZES_LOCK_TTL_MS,
+  type HolderAlive,
   type PipelineFreeze,
   type PipelineFreezeRequest,
 } from './pipeline-freezes.ts';
@@ -25,6 +26,8 @@ import {
 const PLACES = { pipelineFreezes: '/team/deploys/pipeline-freezes.json' };
 const LOCK = '/team/deploys/pipeline-freezes.lock';
 const SCANNER = new SecretScanner();
+/** No holder process runs: a freeze that names none holds to its end. */
+const NONE: HolderAlive = () => false;
 const NOW = '2030-01-08T10:00:00.000Z';
 const REQUEST: PipelineFreezeRequest = { session: 'po', from: new Date('2030-01-08T12:00:00Z'), to: new Date('2030-01-08T14:00:00Z'), reason: 'PC  down\nfor a disk swap' };
 
@@ -63,21 +66,37 @@ describe('parsePipelineFreezes', () => {
     const text = JSON.stringify([good, { ...good, id: undefined }, { ...good, to: 'soon' }, { ...good, kinds: ['merge', 'nap'] }, { ...good, kinds: [] }, KEPT[1]]);
     assert.deepEqual(parsePipelineFreezes(text), { kind: 'read', freezes: [good, KEPT[1]] });
   });
+
+  it('reads the process holding a freeze, and skips one whose holder is no process id', () => {
+    const held = { ...KEPT[1]!, pid: 99 };
+    const text = JSON.stringify([held, { ...held, pid: 0 }, { ...held, pid: 1.5 }, { ...held, pid: '99' }]);
+    assert.deepEqual(parsePipelineFreezes(text), { kind: 'read', freezes: [held] });
+  });
 });
 
 describe('holdingFreeze', () => {
   const now = Date.parse(NOW);
 
   it('holds a step whose kind the freeze names, or any step for a freeze naming none, only between its start and end', () => {
-    assert.equal(holdingFreeze(KEPT, now, 'merge')?.id, 'F3');
-    assert.equal(holdingFreeze(KEPT, now, 'test'), undefined, 'F3 holds merges only');
-    assert.equal(holdingFreeze(KEPT, Date.parse('2030-01-09T01:00:00Z'), 'test')?.id, 'F4');
-    assert.equal(holdingFreeze(KEPT, Date.parse('2030-01-09T02:00:00Z'), 'test'), undefined, 'a freeze ends at its end');
-    assert.equal(holdingFreeze(KEPT, Date.parse('2030-01-08T09:00:00Z'), 'merge')?.id, 'F3', 'a freeze holds from its start');
+    assert.equal(holdingFreeze(KEPT, now, 'merge', NONE)?.id, 'F3');
+    assert.equal(holdingFreeze(KEPT, now, 'test', NONE), undefined, 'F3 holds merges only');
+    assert.equal(holdingFreeze(KEPT, Date.parse('2030-01-09T01:00:00Z'), 'test', NONE)?.id, 'F4');
+    assert.equal(holdingFreeze(KEPT, Date.parse('2030-01-09T02:00:00Z'), 'test', NONE), undefined, 'a freeze ends at its end');
+    assert.equal(holdingFreeze(KEPT, Date.parse('2030-01-08T09:00:00Z'), 'merge', NONE)?.id, 'F3', 'a freeze holds from its start');
   });
 
   it('lists the freezes not yet ended', () => {
-    assert.deepEqual(liveFreezes(KEPT, now).map((freeze) => freeze.id), ['F3', 'F4']);
+    assert.deepEqual(liveFreezes(KEPT, now, NONE).map((freeze) => freeze.id), ['F3', 'F4']);
+  });
+
+  it('holds under a freeze a process holds only while that process runs, whatever its end says', () => {
+    const held: readonly PipelineFreeze[] = [{ id: 'F8', session: 'po', from: '2030-01-08T09:00:00.000Z', to: '2030-01-08T11:00:00.000Z', reason: 'backup', pid: 99, at: '2030-01-08T08:00:00.000Z' }];
+    assert.equal(frozenReason(held[0]!, TimeZone.UTC), 'the pipeline is frozen while process 99 runs (at most until 2030-01-08 11:00 UTC) by po (backup; F8); no new step starts until then. The lead or the delivery owner ends it early with: teamrig pipeline unfreeze F8');
+    assert.equal(pipelineFreezeText(held[0]!, TimeZone.UTC), 'F8 2030-01-08 09:00 UTC → 2030-01-08 11:00 UTC, all steps, by po (backup), while process 99 runs');
+    assert.equal(holdingFreeze(held, now, 'test', (pid) => pid === 99)?.id, 'F8');
+    assert.equal(holdingFreeze(held, now, 'test', NONE), undefined, 'its holder ended, so it ended');
+    assert.deepEqual([liveFreezes(held, now, (pid) => pid === 99).length, liveFreezes(held, now, NONE).length], [1, 0]);
+    assert.equal(holdingFreeze(held, Date.parse('2030-01-08T11:00:00Z'), 'test', (pid) => pid === 99), undefined, 'its bound still ends it');
   });
 });
 
@@ -95,15 +114,15 @@ describe('pipelineFrozenRefusal', () => {
   const path = PLACES.pipelineFreezes;
 
   it('refuses a step any of whose kinds a freeze holds, and passes one no freeze holds or with no file', () => {
-    assert.equal(pipelineFrozenRefusal(text, path, now, ['merge'], TimeZone.UTC), frozenReason(F3, TimeZone.UTC));
-    assert.equal(pipelineFrozenRefusal(text, path, now, ['deploy', 'merge'], TimeZone.UTC), frozenReason(F3, TimeZone.UTC));
-    assert.equal(pipelineFrozenRefusal(text, path, now, ['test'], TimeZone.UTC), undefined);
-    assert.equal(pipelineFrozenRefusal(undefined, path, now, ['merge'], TimeZone.UTC), undefined);
+    assert.equal(pipelineFrozenRefusal(text, path, now, ['merge'], TimeZone.UTC, NONE), frozenReason(F3, TimeZone.UTC));
+    assert.equal(pipelineFrozenRefusal(text, path, now, ['deploy', 'merge'], TimeZone.UTC, NONE), frozenReason(F3, TimeZone.UTC));
+    assert.equal(pipelineFrozenRefusal(text, path, now, ['test'], TimeZone.UTC, NONE), undefined);
+    assert.equal(pipelineFrozenRefusal(undefined, path, now, ['merge'], TimeZone.UTC, NONE), undefined);
   });
 
   it('refuses every step while the file is unreadable, naming it', () => {
     assert.equal(
-      pipelineFrozenRefusal('[{', path, now, ['test'], TimeZone.UTC),
+      pipelineFrozenRefusal('[{', path, now, ['test'], TimeZone.UTC, NONE),
       'the pipeline freezes in /team/deploys/pipeline-freezes.json are unreadable (not JSON), so no new step starts until the file reads or is removed',
     );
   });
@@ -123,6 +142,13 @@ describe('addPipelineFreeze', () => {
     const { files, ports } = world();
     const outcome = await addPipelineFreeze(ports, PLACES, SCANNER, { ...REQUEST, from: new Date('2030-01-08T09:59:30Z') });
     const freeze = { id: 'F1', session: 'po', from: NOW, to: '2030-01-08T14:00:00.000Z', reason: 'PC down for a disk swap', at: NOW };
+    assert.deepEqual([outcome, freezesIn(files)], [{ kind: 'done', value: freeze }, [freeze]]);
+  });
+
+  it('stores the process holding the freeze', async () => {
+    const { files, ports } = world();
+    const outcome = await addPipelineFreeze(ports, PLACES, SCANNER, { ...REQUEST, from: new Date(NOW), pid: 4242 });
+    const freeze = { id: 'F1', session: 'po', from: NOW, to: '2030-01-08T14:00:00.000Z', reason: 'PC down for a disk swap', pid: 4242, at: NOW };
     assert.deepEqual([outcome, freezesIn(files)], [{ kind: 'done', value: freeze }, [freeze]]);
   });
 
@@ -176,21 +202,29 @@ describe('endPipelineFreeze', () => {
   it('ends a holding freeze now and keeps its record', async () => {
     const { files, ports } = world({ [PLACES.pipelineFreezes]: JSON.stringify(KEPT) });
     const ended = { ...F3, to: NOW };
-    assert.deepEqual(await endPipelineFreeze(ports, PLACES, 'teamrig', 'F3'), { kind: 'done', value: ended });
+    assert.deepEqual(await endPipelineFreeze(ports, PLACES, 'teamrig', 'F3', NONE), { kind: 'done', value: ended });
     assert.deepEqual(freezesIn(files), [ended, KEPT[1]]);
   });
 
   it('drops a freeze still to come', async () => {
     const { files, ports } = world({ [PLACES.pipelineFreezes]: JSON.stringify(KEPT) });
-    assert.deepEqual(await endPipelineFreeze(ports, PLACES, 'teamrig', 'F4'), { kind: 'done', value: KEPT[1] });
+    assert.deepEqual(await endPipelineFreeze(ports, PLACES, 'teamrig', 'F4', NONE), { kind: 'done', value: KEPT[1] });
     assert.deepEqual(freezesIn(files), [KEPT[0]]);
   });
 
   it('refuses an id no live freeze has, naming the live ones, and writes nothing', async () => {
     const text = JSON.stringify(KEPT);
     const { files, ports } = world({ [PLACES.pipelineFreezes]: text });
-    assert.deepEqual(await endPipelineFreeze(ports, PLACES, 'teamrig', 'F7'), { kind: 'refused', reason: 'no live pipeline freeze is F7 (live: F3, F4)' });
-    assert.deepEqual(await endPipelineFreeze(world().ports, PLACES, 'teamrig', 'F1'), { kind: 'refused', reason: 'no live pipeline freeze is F1 (live: none)' });
+    assert.deepEqual(await endPipelineFreeze(ports, PLACES, 'teamrig', 'F7', NONE), { kind: 'refused', reason: 'no live pipeline freeze is F7 (live: F3, F4)' });
+    assert.deepEqual(await endPipelineFreeze(world().ports, PLACES, 'teamrig', 'F1', NONE), { kind: 'refused', reason: 'no live pipeline freeze is F1 (live: none)' });
     assert.equal(files.get(PLACES.pipelineFreezes), text);
+  });
+
+  it('ends a freeze held by a process that still runs, and refuses one whose holder ended as no longer live', async () => {
+    const held = { id: 'F8', session: 'po', from: '2030-01-08T09:00:00.000Z', to: '2030-01-08T11:00:00.000Z', reason: 'backup', pid: 99, at: '2030-01-08T08:00:00.000Z' };
+    const running = world({ [PLACES.pipelineFreezes]: JSON.stringify([held]) });
+    assert.deepEqual(await endPipelineFreeze(running.ports, PLACES, 'po', 'F8', (pid) => pid === 99), { kind: 'done', value: { ...held, to: NOW } });
+    const gone = world({ [PLACES.pipelineFreezes]: JSON.stringify([held]) });
+    assert.deepEqual(await endPipelineFreeze(gone.ports, PLACES, 'po', 'F8', NONE), { kind: 'refused', reason: 'no live pipeline freeze is F8 (live: none)' });
   });
 });

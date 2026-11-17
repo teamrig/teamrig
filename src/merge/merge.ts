@@ -116,6 +116,8 @@ export interface MergePorts {
   readonly memory: StepRecordPorts['memory'];
   /** This process's id: the root of each queued step's process tree. */
   readonly pid: number;
+  /** Whether process `pid` still runs: a pipeline freeze held by a process that ended no longer holds the merge. */
+  alive(pid: number): boolean;
   /** The review gate's holds (`DeliveryPlaces.reviewHolds`). */
   readonly reviewHolds: Pick<ReviewHolds, 'read' | 'write' | 'remove'>;
   /** The self-merge gates' holds (`DeliveryPlaces.gateHolds`). */
@@ -486,7 +488,7 @@ function readinessOf(setup: MergeSetup, ports: MergePorts, repo: RepoMatch): () 
     const refusal =
       queueCutoffReason(now, schedule.queueCutoffUtc, setup.zone) ??
       (hours === undefined ? undefined : resetBlackoutReason(now, await ports.nextReset(now), hours, setup.zone)) ??
-      pipelineFrozenRefusal(await ports.files.read(setup.places.pipelineFreezes), setup.places.pipelineFreezes, now, kinds, setup.zone);
+      pipelineFrozenRefusal(await ports.files.read(setup.places.pipelineFreezes), setup.places.pipelineFreezes, now, kinds, setup.zone, (pid) => ports.alive(pid));
     if (refusal !== undefined) {
       return { kind: 'refuse', reason: refusal };
     }

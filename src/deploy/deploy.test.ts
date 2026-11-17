@@ -53,6 +53,8 @@ interface Options {
 }
 
 class World {
+  /** The processes that still run, for a pipeline freeze held by one. */
+  readonly running = new Set<number>();
   readonly git = new FakeMergeGit();
   readonly files: MemoryFiles;
   readonly clock = new FakeClock('2030-01-08T10:00:00Z');
@@ -103,6 +105,7 @@ class World {
       files: this.files,
       memory: this.memory,
       pid: 4242,
+      alive: (pid) => this.running.has(pid),
       clock: this.clock,
       sleep: this.clock.sleep,
       lock: this.lock,

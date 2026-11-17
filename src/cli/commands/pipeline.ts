@@ -5,7 +5,7 @@ import { hostFloorMb, tabsText } from '../../delivery/memory-gate.ts';
 import { holdersText, treeMb, type HostMemory, type ProcessRow } from '../../delivery/memory.ts';
 import type { FollowWaiter } from '../../delivery/follow-waits.ts';
 import { deliveryPlaces } from '../../delivery/places.ts';
-import { liveFreezes, parsePipelineFreezes, pipelineFreezeText } from '../../delivery/pipeline-freezes.ts';
+import { liveFreezes, parsePipelineFreezes, pipelineFreezeText, type HolderAlive } from '../../delivery/pipeline-freezes.ts';
 import { minutesText } from '../../delivery/schedule.ts';
 import { TabHolds, tabHoldsDir, type TabHold } from '../../sessions/tab-holds.ts';
 import type { ParsedArgs } from '../args.ts';
@@ -115,12 +115,12 @@ function isRecentRefusal(record: LedgerRecord, fromMs: number): record is Refusa
 }
 
 /** FROZEN: the pipeline freezes not yet ended, each saying whether it holds now; an unreadable file refuses every step. */
-function frozenLines(text: string | undefined, path: string, nowMs: number, zone: TimeZone): string[] {
+function frozenLines(text: string | undefined, path: string, nowMs: number, zone: TimeZone, alive: HolderAlive): string[] {
   const read = parsePipelineFreezes(text);
   if (read.kind === 'unreadable') {
     return [`FROZEN unknown: the pipeline freezes in ${path} are unreadable (${read.reason}), so every new step is refused`];
   }
-  const live = liveFreezes(read.freezes, nowMs);
+  const live = liveFreezes(read.freezes, nowMs, alive);
   return [
     `FROZEN ${live.length === 0 ? 'none' : live.length}`,
     ...live.map((freeze) => `  ${pipelineFreezeText(freeze, zone)}${Date.parse(freeze.from) <= nowMs ? ', holding now' : ''}`),
@@ -161,7 +161,7 @@ export async function pipeline(_args: ParsedArgs, runtime: CliRuntime): Promise<
   const refused = parseLedger((await runtime.files.read(places.ledger)) ?? '').filter((record) => isRecentRefusal(record, nowMs - REFUSED_SPAN_MS));
   const lines = [
     ...(await hostLines(runtime.memory, delivery.queue.memoryFloorMb, { shares, tabs }, pids, rows)),
-    ...frozenLines(await runtime.files.read(places.pipelineFreezes), places.pipelineFreezes, nowMs, zone),
+    ...frozenLines(await runtime.files.read(places.pipelineFreezes), places.pipelineFreezes, nowMs, zone, (pid) => runtime.sessionProcesses.alive(pid)),
     ...runningLines(state, shares, rows, nowMs, zone),
     `WAITING ${line.length === 0 ? 'none' : line.length}`,
     ...line.map((waiter, index) => waiterLine(waiter, index + 1, nowMs, zone)),

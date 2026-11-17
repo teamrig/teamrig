@@ -73,6 +73,8 @@ export interface DeployPorts {
   readonly memory: StepRecordPorts['memory'];
   /** This process's id: the root of the deploy's process tree. */
   readonly pid: number;
+  /** Whether process `pid` still runs: a pipeline freeze held by a process that ended no longer holds the deploy. */
+  alive(pid: number): boolean;
   readonly clock: Clock;
   readonly sleep: Sleep;
   readonly lock: Pick<HostLock, 'acquire' | 'release'>;
@@ -178,7 +180,7 @@ export async function scheduleReadiness(setup: DeploySetup, ports: DeployPorts, 
   const refusal =
     queueCutoffReason(now, schedule.queueCutoffUtc, setup.zone) ??
     (hours === undefined ? undefined : resetBlackoutReason(now, await ports.nextReset(now), hours, setup.zone)) ??
-    pipelineFrozenRefusal(await ports.files.read(setup.places.pipelineFreezes), setup.places.pipelineFreezes, now, ['deploy'], setup.zone);
+    pipelineFrozenRefusal(await ports.files.read(setup.places.pipelineFreezes), setup.places.pipelineFreezes, now, ['deploy'], setup.zone, (pid) => ports.alive(pid));
   if (refusal !== undefined) {
     return { kind: 'refuse', reason: refusal };
   }

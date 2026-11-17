@@ -77,7 +77,7 @@ export async function pipelineUnfreeze(args: ParsedArgs, runtime: CliRuntime): P
     throw new UsageError('give one pipeline freeze id, such as F3 (teamrig pipeline lists them)');
   }
   const context = await contextOf(args, runtime, 'ends a pipeline freeze');
-  const written = writtenOrExit(runtime, await endPipelineFreeze(context.ports, context.places, context.session, id));
+  const written = writtenOrExit(runtime, await endPipelineFreeze(context.ports, context.places, context.session, id, (pid) => runtime.sessionProcesses.alive(pid)));
   if (written.kind === 'exit') {
     return written.code;
   }

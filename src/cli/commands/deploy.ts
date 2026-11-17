@@ -69,6 +69,7 @@ export async function deploy(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
       files: runtime.files,
       memory: runtime.memory,
       pid: runtime.pid,
+      alive: (pid: number) => runtime.sessionProcesses.alive(pid),
       clock: runtime.clock,
       sleep: stoppableSleep(runtime.sleep, stop),
       lock: stoppableLock(lock, stop),
