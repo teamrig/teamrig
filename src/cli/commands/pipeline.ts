@@ -3,12 +3,13 @@ import { holderText, isHeavyShare, sharesCount, type HostShare, type LockState, 
 import { parseLedger, type LedgerRecord, type RefusalRecord } from '../../delivery/ledger.ts';
 import { hostFloorMb, tabsText } from '../../delivery/memory-gate.ts';
 import { holdersText, treeMb, type HostMemory, type ProcessRow } from '../../delivery/memory.ts';
+import type { FollowWaiter } from '../../delivery/follow-waits.ts';
 import { deliveryPlaces } from '../../delivery/places.ts';
 import { liveFreezes, parsePipelineFreezes, pipelineFreezeText } from '../../delivery/pipeline-freezes.ts';
 import { minutesText } from '../../delivery/schedule.ts';
 import { TabHolds, tabHoldsDir, type TabHold } from '../../sessions/tab-holds.ts';
 import type { ParsedArgs } from '../args.ts';
-import { hostLockOf, teamAdmissionOf } from '../delivery-ports.ts';
+import { followWaitsOf, hostLockOf, teamAdmissionOf } from '../delivery-ports.ts';
 import { openTeamKit, reloadTeamConfig, requireConfig, teamZone } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 
@@ -96,6 +97,18 @@ function waiterLine(waiter: LockWaiter, place: number, nowMs: number, zone: Time
   return `${head}, on ${on.reason} since ${zone.minute(new Date(on.since))}: ${on.text}`;
 }
 
+/** One step still waiting on the tasks it follows (T3461): how long since it was queued, and what it waited on at its last look. */
+function followLine(waiter: FollowWaiter, nowMs: number, zone: TimeZone): string {
+  const head = `  ${waiter.session} (${waiter.purpose}) after ${waiter.follows.join(', ')}, for ${spanText(waiter.arrivedAt, nowMs)}`;
+  const on = waiter.waitingOn;
+  return on === undefined ? `${head}: before its first look` : `${head}, since ${zone.minute(new Date(on.since))}: ${on.text}`;
+}
+
+/** WAITING ON TASKS, only while a step waits on the tasks it follows: such a step holds no place in the line yet. */
+function followLines(waiters: readonly FollowWaiter[], nowMs: number, zone: TimeZone): string[] {
+  return waiters.length === 0 ? [] : [`WAITING ON TASKS ${waiters.length}`, ...waiters.map((waiter) => followLine(waiter, nowMs, zone))];
+}
+
 function isRecentRefusal(record: LedgerRecord, fromMs: number): record is RefusalRecord {
   return record.type === 'refusal' && Date.parse(record.endedAt) >= fromMs;
 }
@@ -126,7 +139,8 @@ function refusalLine(record: RefusalRecord, zone: TimeZone): string {
  * now. RUNNING: the lock's holder and each step sharing the
  * host (a heavy one named so), with its run time, the MB held for it and what its tree uses. WAITING: the line in the
  * order steps are let in (`HostLock.line`), each with how long it has waited and what its ticket says it waits on, with
- * that wait's numbers. REFUSED: the queued steps of the last day that waited and
+ * that wait's numbers. WAITING ON TASKS, only while one does: the steps waiting on the tasks they follow (`--after`,
+ * T3461) before they join the line, each with what it waited on at its last look. REFUSED: the queued steps of the last day that waited and
  * did not run, from the ledger. Exit 0.
  */
 export async function pipeline(_args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
@@ -150,6 +164,7 @@ export async function pipeline(_args: ParsedArgs, runtime: CliRuntime): Promise<
     ...runningLines(state, shares, rows, nowMs, zone),
     `WAITING ${line.length === 0 ? 'none' : line.length}`,
     ...line.map((waiter, index) => waiterLine(waiter, index + 1, nowMs, zone)),
+    ...followLines(await followWaitsOf(runtime, places.hostLock).list(), nowMs, zone),
     `REFUSED in the last 24h: ${refused.length === 0 ? 'none' : refused.length}`,
     ...refused.map((record) => refusalLine(record, zone)),
   ];

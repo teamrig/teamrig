@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { KIT_VERSION } from '../core/version.ts';
+import type { FollowWaiter } from '../delivery/follow-waits.ts';
 import type { HostShare, LockWaiter } from '../delivery/host-lock.ts';
 import type { LedgerRecord } from '../delivery/ledger.ts';
 import type { ProcessRow } from '../delivery/memory.ts';
@@ -123,6 +124,35 @@ describe('teamrig pipeline', () => {
       ],
       stderr: [],
     });
+  });
+
+  it('lists the steps waiting on the tasks they follow apart from the line, leaving out one whose process ended (T3461)', async () => {
+    const kit = new CliHarness(TEAM);
+    const looked: FollowWaiter = {
+      id: 'f1',
+      pid: WAITER,
+      session: 'bravo',
+      purpose: 'merge app',
+      arrivedAt: '2030-01-08T09:50:00.000Z',
+      follows: ['T12', 'T15'],
+      waitingOn: { text: 'T12 is in review', since: '2030-01-08T09:58:00.000Z' },
+    };
+    const fresh: FollowWaiter = { id: 'f2', pid: OLDER_WAITER, session: 'alpha', purpose: 'heavy: specs', arrivedAt: '2030-01-08T09:59:00.000Z', follows: ['T7'] };
+    const gone: FollowWaiter = { ...fresh, id: 'f3', pid: 9999 };
+    for (const waiter of [looked, fresh, gone]) {
+      await kit.files.write(join(`${LOCK}.after`, `${waiter.id}.json`), JSON.stringify(waiter));
+    }
+    const memory = new FakeHostMemory(16000).lists(undefined);
+    const result = await kit.run(['pipeline'], { memory, sessionProcesses: running(WAITER, OLDER_WAITER) });
+    assert.deepEqual(result.stdout.slice(1), [
+      'FROZEN none',
+      'RUNNING none',
+      'WAITING none',
+      'WAITING ON TASKS 2',
+      '  bravo (merge app) after T12, T15, for 10m, since 2030-01-08 09:58 UTC: T12 is in review',
+      '  alpha (heavy: specs) after T7, for 1m: before its first look',
+      'REFUSED in the last 24h: none',
+    ]);
   });
 
   it('calls a lock whose process ended free, leaving it in place, and leaves out tree use where the host lists no processes', async () => {
