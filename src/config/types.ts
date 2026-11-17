@@ -1350,6 +1350,15 @@ export interface QueueConfig {
    * empty turns the check off.
    */
   readonly allCoreKinds: readonly StepKind[];
+  /**
+   * A merge or ship step waits, before it joins the line, until the tasks its own task is planned after (`teamrig update
+   * --after`) have landed: verifying, done, or merged since their status last changed. It holds no place in line, no
+   * memory and no ship slot meanwhile. `teamrig queue --after` names the tasks for any step and `--after none` follows
+   * none; false follows only those `--after` names.
+   */
+  readonly waitOnAfter: boolean;
+  /** A step waiting on the tasks it follows alerts the lead once after this many minutes, and waits on: it is never refused for time. */
+  readonly afterAlertMinutes: number;
 }
 
 /** How a delivery step waits. */

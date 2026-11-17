@@ -1679,6 +1679,8 @@ function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
     maxSmallParallel: read.integer(raw, 'maxSmallParallel', path, DEFAULT_QUEUE.maxSmallParallel, CONFIG_LIMITS.queueMaxSmallParallel),
     heavyIdleCpuPct: read.integer(raw, 'heavyIdleCpuPct', path, DEFAULT_QUEUE.heavyIdleCpuPct, CONFIG_LIMITS.queueHeavyIdleCpuPct),
     allCoreKinds: read.list(raw, 'allCoreKinds', path, DEFAULT_QUEUE.allCoreKinds, stepKind, STEP_KINDS.length),
+    waitOnAfter: read.boolean(raw, 'waitOnAfter', path, DEFAULT_QUEUE.waitOnAfter),
+    afterAlertMinutes: read.integer(raw, 'afterAlertMinutes', path, DEFAULT_QUEUE.afterAlertMinutes, CONFIG_LIMITS.queueAfterAlertMinutes),
   };
 }
 
