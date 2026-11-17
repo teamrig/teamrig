@@ -1,10 +1,11 @@
 import type { Roster } from '../../config/roster.ts';
+import type { FollowWaiter } from '../../delivery/follow-waits.ts';
 import type { LockWaiter, Withdrawal } from '../../delivery/host-lock.ts';
 import { deliveryPlaces } from '../../delivery/places.ts';
 import { ENV } from '../../core/home.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import { UsageError, type ParsedArgs } from '../args.ts';
-import { hostLockOf, teamAdmissionOf } from '../delivery-ports.ts';
+import { followWaitsOf, hostLockOf, teamAdmissionOf } from '../delivery-ports.ts';
 import { openTeamKit, reloadTeamConfig, requireConfig, rosterOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { tabSessionOf } from './tab-session.ts';
@@ -22,7 +23,7 @@ async function ownSessionOf(args: ParsedArgs, runtime: CliRuntime, kit: Kit, ros
 }
 
 /** Which of the session's waiting steps to withdraw: `--all`, or those whose purpose holds `--what`; undefined for neither. */
-function chosenOf(args: ParsedArgs): { readonly picks: (waiter: LockWaiter) => boolean; readonly text: string | undefined } | undefined {
+function chosenOf(args: ParsedArgs): { readonly picks: (waiter: Pick<LockWaiter, 'purpose'>) => boolean; readonly text: string | undefined } | undefined {
   const what = args.flags.get('what');
   const all = args.switches.has('all');
   if (what !== undefined && all) {
@@ -40,8 +41,17 @@ function chosenOf(args: ParsedArgs): { readonly picks: (waiter: LockWaiter) => b
   return { picks: (waiter) => waiter.purpose.includes(what), text: what };
 }
 
-function sinceText(waiter: LockWaiter, zone: TimeZone): string {
+function sinceText(waiter: Pick<LockWaiter, 'arrivedAt'>, zone: TimeZone): string {
   return `waiting since ${zone.minute(new Date(waiter.arrivedAt))}`;
+}
+
+/** A step still waiting on the tasks it follows (T3461), before it joins the host lock's line: `on T12, T15, waiting since ...`. */
+function followText(waiter: FollowWaiter, zone: TimeZone): string {
+  return `on ${waiter.follows.join(', ')}, ${sinceText(waiter, zone)}`;
+}
+
+function noneText(session: string, what: string | undefined): string {
+  return `NONE no step of ${session} waits for the host lock or on the tasks it follows${what === undefined ? '' : ` with "${what}" in its purpose`}`;
 }
 
 /**
@@ -64,7 +74,8 @@ export function withdrawalText(withdrawal: Withdrawal, zone: TimeZone): string {
 
 /**
  * `teamrig withdraw (--what <text> | --all)`: takes this session's steps that wait for the host lock (queue, merge,
- * deploy) out of its line, so a re-ordered or abandoned step leaves it; each stops at its next look and runs nothing.
+ * deploy) out of its line, and those still waiting on the tasks they follow (`--after`, T3461) out of that wait, so a
+ * re-ordered or abandoned step leaves it; each stops at its next look and runs nothing.
  * With neither flag it lists them and is refused. Exit 0 when each chosen step was withdrawn or none waits, 1 when
  * one went first or was queued by an older teamrig, 2 refused.
  */
@@ -75,24 +86,33 @@ export async function withdraw(args: ParsedArgs, runtime: CliRuntime): Promise<E
   const session = await ownSessionOf(args, runtime, kit, await rosterOf(runtime, kit, config));
   const zone = teamZone(config, runtime);
   const lock = hostLockOf(runtime, deliveryPlaces(config.delivery, kit.paths).hostLock, config.delivery.queue, config.open.headroom, teamAdmissionOf(config, () => reloadTeamConfig(runtime, kit)), zone);
+  const follows = followWaitsOf(runtime, deliveryPlaces(config.delivery, kit.paths).hostLock);
   if (chosen === undefined) {
     const waiting = (await lock.line()).filter((waiter) => waiter.session === session);
-    if (waiting.length === 0) {
-      runtime.out.stdout(`NONE no step of ${session} waits for the host lock`);
+    const following = (await follows.list()).filter((waiter) => waiter.session === session);
+    if (waiting.length === 0 && following.length === 0) {
+      runtime.out.stdout(noneText(session, undefined));
       return EXIT.ok;
     }
     for (const waiter of waiting) {
       runtime.out.stdout(`WAITING ${waiter.purpose}, ${sinceText(waiter, zone)} (pid ${waiter.pid})`);
     }
+    for (const waiter of following) {
+      runtime.out.stdout(`WAITING ${waiter.purpose}, ${followText(waiter, zone)} (pid ${waiter.pid})`);
+    }
     throw new RefusedError('name the steps to withdraw: --what <text in their purpose> or --all');
   }
   const done = await lock.withdraw(session, chosen.picks);
-  if (done.length === 0) {
-    runtime.out.stdout(`NONE no step of ${session} waits for the host lock${chosen.text === undefined ? '' : ` with "${chosen.text}" in its purpose`}`);
+  const unfollowed = await follows.withdraw(session, chosen.picks);
+  if (done.length === 0 && unfollowed.length === 0) {
+    runtime.out.stdout(noneText(session, chosen.text));
     return EXIT.ok;
   }
   for (const withdrawal of done) {
     runtime.out.stdout(withdrawalText(withdrawal, zone));
+  }
+  for (const waiter of unfollowed) {
+    runtime.out.stdout(`WITHDRAWN ${waiter.purpose}, ${followText(waiter, zone)}: it stops at its next look`);
   }
   return done.every((withdrawal) => withdrawal.kind === 'withdrawn') ? EXIT.ok : EXIT.failed;
 }

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import type { FollowWaiter } from '../delivery/follow-waits.ts';
 import type { LockWaiter } from '../delivery/host-lock.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { CliHarness, KIT, TEAM } from '../testing/cli-harness.ts';
@@ -12,6 +13,7 @@ import { withdrawalText } from './commands/withdraw.ts';
 
 const LOCK = join(KIT, 'host.lock');
 const QUEUE = `${LOCK}.queue`;
+const AFTER = `${LOCK}.after`;
 const ME = 4242;
 const OTHER = 9001;
 const TAB = { CLAUDE_CODE_SESSION_ID: '9f8e7d6c-1111-2222-3333-444455556666' };
@@ -98,11 +100,39 @@ describe('teamrig withdraw', () => {
     assert.deepEqual(
       [listed, none],
       [
-        { code: 0, stdout: ['NONE no step of bravo waits for the host lock with "lint" in its purpose'], stderr: [] },
-        { code: 0, stdout: ['NONE no step of lead waits for the host lock'], stderr: [] },
+        { code: 0, stdout: ['NONE no step of bravo waits for the host lock or on the tasks it follows with "lint" in its purpose'], stderr: [] },
+        { code: 0, stdout: ['NONE no step of lead waits for the host lock or on the tasks it follows'], stderr: [] },
       ],
     );
     assert.equal((await kit.files.list(QUEUE)).length, 2);
+  });
+
+  it('lists and withdraws a step still waiting on the tasks it follows, leaving another session’s (T3461)', async () => {
+    const kit = new CliHarness(TEAM);
+    const ours: FollowWaiter = { id: 'f1', pid: OTHER, session: 'alpha', purpose: 'merge app', arrivedAt: '2030-01-08T09:55:00.000Z', follows: ['T12', 'T15'] };
+    const theirs: FollowWaiter = { ...ours, id: 'f2', session: 'bravo' };
+    for (const waiter of [ours, theirs]) {
+      await kit.files.write(join(AFTER, `${waiter.id}.json`), JSON.stringify(waiter));
+    }
+    await queued(kit, BUILD);
+    const listed = await kit.run(['withdraw', '--session', 'alpha'], { sessionProcesses: running() });
+    const withdrawn = await kit.run(['withdraw', '--session', 'alpha', '--what', 'merge'], { sessionProcesses: running() });
+    assert.deepEqual(
+      [listed, withdrawn],
+      [
+        {
+          code: 2,
+          stdout: [
+            'WAITING heavy: build api, waiting since 2030-01-08 09:58 UTC (pid 9001)',
+            'WAITING merge app, on T12, T15, waiting since 2030-01-08 09:55 UTC (pid 9001)',
+            'REFUSED name the steps to withdraw: --what <text in their purpose> or --all',
+          ],
+          stderr: [],
+        },
+        { code: 0, stdout: ['WITHDRAWN merge app, on T12, T15, waiting since 2030-01-08 09:55 UTC: it stops at its next look'], stderr: [] },
+      ],
+    );
+    assert.deepEqual([await kit.files.list(AFTER), (await kit.files.list(QUEUE)).length], [['f2.json'], 1]);
   });
 
   it("takes the session this tab is bound to, and refuses another session's steps from it", async () => {
