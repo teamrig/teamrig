@@ -5,6 +5,7 @@ import type { ConfigLoad } from '../config/load.ts';
 import type { BudgetConfig, FocusConfig, HeadroomConfig, KitConfig, QueueConfig } from '../config/types.ts';
 import type { AdmissionRules, AdmissionSource } from '../delivery/admission.ts';
 import { CpuGate } from '../delivery/cpu.ts';
+import { FollowWaits } from '../delivery/follow-waits.ts';
 import { FREEZES_LOCK_TTL_MS } from '../delivery/freeze-store.ts';
 import { HostLock, type HostLockPorts } from '../delivery/host-lock.ts';
 import { MemoryGate } from '../delivery/memory-gate.ts';
@@ -109,6 +110,17 @@ export function pipelineFreezesLockOf(runtime: LockRuntime, path: string, zone: 
  * by, and where a waiting step reads its request again.
  */
 type StepGates = Pick<HostLockPorts, 'memory' | 'cpu' | 'admission' | 'requests'>;
+
+/** The steps waiting on the tasks they follow (T3461), beside the host lock at `lockPath`. */
+export function followWaitsOf(runtime: LockRuntime, lockPath: string): FollowWaits {
+  return new FollowWaits(lockPath, {
+    files: runtime.files,
+    clock: runtime.clock,
+    pid: runtime.pid,
+    alive: (pid) => runtime.sessionProcesses.alive(pid),
+    newId: () => runtime.newId(),
+  });
+}
 
 function lockAt(runtime: LockRuntime, path: string, ttlMs: number, zone: TimeZone, gates: StepGates): HostLock {
   return new HostLock(path, ttlMs, {

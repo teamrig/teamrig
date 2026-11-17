@@ -15,6 +15,8 @@ import { smallReserveOf } from '../../delivery/memory-gate.ts';
 import { stepFolderOf } from '../../delivery/step-folder.ts';
 import { stepNeedOf, type NeedAsk } from '../../delivery/step-need.ts';
 import { causeOfLockWait, WaitLog } from '../../delivery/wait-log.ts';
+import { waitForFollows } from '../../delivery/follow-waits.ts';
+import { afterFlagOf, followLookOf, followsOf } from '../follow-look.ts';
 import { queueCutoffReason, minutesText } from '../../delivery/schedule.ts';
 import { endedText, startedByGit, type StarterWatching } from '../../delivery/starter-watch.ts';
 import { exitCodeOf, STOPPED_EXIT, TIMED_OUT_EXIT, type StepEnd } from '../../delivery/steps.ts';
@@ -30,9 +32,10 @@ import { stepGuardRefusal } from './queue-step-guards.ts';
 import { ENV, type Env } from '../../core/home.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import { TASK_ID } from '../../register/model.ts';
+import { JsonlEventLog } from '../../register/store.ts';
 import { commandLine } from '../../test-run/shell.ts';
 import { requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
-import { hostLockOf, logLineOf, type Say, teamAdmissionOf } from '../delivery-ports.ts';
+import { followWaitsOf, hostLockOf, logLineOf, type Say, teamAdmissionOf } from '../delivery-ports.ts';
 import { identityOf } from '../host.ts';
 import { sessionRef, shellWordsOf } from '../inputs.ts';
 import { openTeamKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
@@ -244,6 +247,30 @@ async function refuseUnstartable(runtime: CliRuntime, gate: StartGate, inLine: b
   const reason = await startRefusal(runtime, gate, inLine);
   if (reason !== undefined) {
     throw new RefusedError(reason);
+  }
+}
+
+/** A step that waits on the tasks it follows, as its alert names it. */
+interface FollowWait {
+  readonly session: string;
+  readonly what: string;
+  readonly reason: string;
+  readonly waitedMs: number;
+}
+
+/**
+ * Tells the lead once that a step has waited `delivery.queue.afterAlertMinutes` on the tasks it follows (T3461): it
+ * waits on, as no time refuses it, so a task that never lands is seen by someone who can act on it.
+ */
+async function alertFollowWait(runtime: CliRuntime, context: { readonly kit: Kit; readonly config: KitConfig; readonly say: Say }, wait: FollowWait): Promise<void> {
+  const { kit, config, say } = context;
+  const lead = config.roles.lead;
+  const waited = minutesText(Math.round(wait.waitedMs / MINUTE_MS));
+  const text = `${wait.session}'s queued ${wait.what} has waited ${waited} on the tasks it follows (${wait.reason}); it waits on, holding no place in line; teamrig withdraw --session ${wait.session} --what "${wait.what}" stops it`;
+  say(`told ${lead}: it has waited ${waited} on the tasks it follows`);
+  const problem = await postUrgentLine(runtime, kit, config, { to: lead, from: wait.session, text });
+  if (problem !== undefined) {
+    say(`its alert was not posted to ${lead}'s inbox: ${problem}`);
   }
 }
 
@@ -618,6 +645,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const what = requiredFlag(args.flags, 'what');
   const request = requestOf(args, words, what);
   const declaredMb = declaredMbOf(args);
+  const afterFlag = afterFlagOf(args.flags.get('after'));
   const detach = args.switches.has('detach');
   if (detach) {
     refuseDetachUsage(args);
@@ -690,6 +718,48 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     const need = await needOf(runtime, places.ledger, { session, what, kind: request.kind, small, ...(declaredMb === undefined ? {} : { declaredMb }) }, delivery.queue);
     const waiting = small ? 'waiting to share the host' : 'waiting for the host lock';
     const arrivedAt = firstArrival ?? runtime.clock.now();
+    const stopped = async (): Promise<ExitCode> => {
+      const ended = endedText(watching);
+      const handed = handsOver(watching, prePush !== undefined) ? await handOver(runtime, { kit, config, say, args, ended }, { session, what, words, arrivedAt }) : undefined;
+      if (handed?.kind === 'handed') {
+        return EXIT.ok;
+      }
+      const notHanded = handed === undefined ? '' : `; its detached run did not start: ${handed.why}`;
+      await recordRefusal(runtime, places.ledger, waits, { ...owner, what, outcome: 'stopped', reason: `its launching shell ended (${ended}) while it waited${notHanded}` });
+      return stoppedWhileWaiting(runtime, say, watching);
+    };
+    // Before the line, so a step waiting on other tasks holds no place, memory or ship slot, and its wait is not the line's (T3461).
+    const register = new JsonlEventLog(runtime.files, kit.paths.events);
+    const own = line.task === undefined ? undefined : (await register.read()).state.tasks.get(line.task);
+    const follows = followsOf(afterFlag, request.kind, own, delivery.queue.waitOnAfter);
+    if (follows.length > 0) {
+      const followed = await unlessStopped(
+        watching.stop,
+        waitForFollows(
+          followWaitsOf(runtime, places.hostLock),
+          runtime,
+          { session, purpose: `heavy: ${what}`, follows, arrivedAt: new Date(arrivedAt).toISOString(), pollMs: delivery.wait.pollSeconds * 1_000, alertAfterMs: delivery.queue.afterAlertMinutes * MINUTE_MS },
+          {
+            look: followLookOf({ files: runtime.files, register, ledger: places.ledger, merges: places.merges, team: kit.paths.team }, line.task, follows),
+            onWait: (told) => {
+              waits.tell(told);
+              say(told.text);
+            },
+            alert: (reason, waitedMs) => alertFollowWait(runtime, { kit, config, say }, { session, what, reason, waitedMs }),
+            stop: watching.stop,
+          },
+        ),
+      );
+      if (followed === undefined) {
+        return await stopped();
+      }
+      if (followed.kind === 'refused') {
+        return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: `${what} follows ${follows.join(', ')}: ${followed.reason}` });
+      }
+      if (followed.kind === 'withdrawn') {
+        return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'withdrawn', reason: `withdrawn while it waited on the tasks it follows (teamrig withdraw): ${what} did not run` });
+      }
+    }
     const take = (): Promise<Taking | undefined> =>
       unlessStopped(
         watching.stop,
@@ -715,14 +785,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     if (start.kind === 'missed') {
       const { taking } = start;
       if (taking === undefined) {
-        const ended = endedText(watching);
-        const handed = handsOver(watching, prePush !== undefined) ? await handOver(runtime, { kit, config, say, args, ended }, { session, what, words, arrivedAt }) : undefined;
-        if (handed?.kind === 'handed') {
-          return EXIT.ok;
-        }
-        const notHanded = handed === undefined ? '' : `; its detached run did not start: ${handed.why}`;
-        await recordRefusal(runtime, places.ledger, waits, { ...owner, what, outcome: 'stopped', reason: `its launching shell ended (${ended}) while it waited${notHanded}` });
-        return stoppedWhileWaiting(runtime, say, watching);
+        return await stopped();
       }
       if (taking.kind === 'busy') {
         return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'timedOut', reason: busyText(taking.holder, zone) });
