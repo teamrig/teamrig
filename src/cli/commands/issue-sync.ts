@@ -5,6 +5,7 @@ import { addedTasks, type AddedTask, type RepoFailure } from '../../sync/auto.ts
 import { followersOf, parseFollows } from '../../sync/follows.ts';
 import { issueMarkStep, type IssueAudience, type IssueChangeRoute, type IssueMark } from '../../sync/issue-marks.ts';
 import { GITHUB_TRACKER, importRules, issueOwner, issueRef } from '../../sync/map.ts';
+import { matchMoved } from '../../sync/moved.ts';
 import { importedTasks, linkedRefs, planSync, refHolders, type SyncStep } from '../../sync/plan.ts';
 import { withCiExcerpts } from '../../sync/ci-excerpt.ts';
 import {
@@ -23,7 +24,7 @@ import { securityIssues, type SecurityIssue } from '../../sync/security-alert.ts
 import { eventsByRecipient, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, type PullEvent, type PullWatch } from '../../sync/pull-news.ts';
 import { ourLogins } from '../../sync/trust.ts';
 import { applySteps, closedSince, type StepOutcome } from '../../sync/sync.ts';
-import { GITHUB_REPOS_HOST, type PullRequests, type ReviewPosts } from '../../issues/host.ts';
+import { GITHUB_REPOS_HOST, type HostRepoName, type PullRequests, type ReviewPosts } from '../../issues/host.ts';
 import type { HostPull } from '../../issues/pull.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
 import type { Task } from '../../register/fold.ts';
@@ -155,6 +156,8 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   const places = new Map(takenScopes);
   const planned = { adds: 0 };
   const scopeHolds: string[] = [...others.scopeHolds];
+  /** The name each former repository name goes by now, read once a run. */
+  const formerNames = new Map<string, HostRepoName>();
   for (const repo of reposOf(config.github.repos, args.flags.get('repo'))) {
     const reach = await host.reach(repo, 'read');
     if (reach.kind === 'unreachable') {
@@ -168,11 +171,6 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
       told.add(reach.scope);
       say(`ACCESS ${reach.access}`);
     }
-    const tasks = [...(await register.snapshot()).state.tasks.values()];
-    const imported = importedTasks(tasks, GITHUB_SOURCE);
-    const active = [...imported.values()].filter((task) => ACTIVE_STATUSES.includes(task.status));
-    // GitHub names the team's people by the logins of github.owners, so the request carries them itself.
-    const request: ScopeRequest = { ...scopeRequestOf(config.sync.scope, rules.acceptLabel, heldAt(repo, active, parseRef)), people: [...ours] };
     // The whole open list is read, never the scope's alone: answer clocks, claims, security and mentions follow every
     // issue of the repository; the scope cuts only what the import plans (scopePlace).
     const read = await host.list(repo, since);
@@ -184,6 +182,21 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
       continue;
     }
     read.notes.forEach((note) => say(`NOTE ${repo}: ${note}`));
+    // Refs under a name the repository had before a rename or move match its issues, so none is added twice.
+    const matched = await matchMoved(host, { repo, issues: read.issues, tasks: [...(await register.snapshot()).state.tasks.values()], listed: config.github.repos }, rules, GITHUB_TRACKER, formerNames);
+    if (matched.kind === 'failed') {
+      say(`FAILED ${repo}: ${matched.reason}; its tasks stay as they are`);
+      ends.push('failed');
+      failures.push({ repo, reason: matched.reason });
+      unread.add(repo);
+      continue;
+    }
+    matched.lines.forEach(say);
+    const { tasks } = matched;
+    const imported = importedTasks(tasks, GITHUB_SOURCE);
+    const active = [...imported.values()].filter((task) => ACTIVE_STATUSES.includes(task.status));
+    // GitHub names the team's people by the logins of github.owners, so the request carries them itself.
+    const request: ScopeRequest = { ...scopeRequestOf(config.sync.scope, rules.acceptLabel, heldAt(repo, active, parseRef)), people: [...ours] };
     const scoped = scopePlace(
       { kind: runKind, source: GITHUB_SOURCE, target: repo, sync: config.sync, request, taken: places.get(repo), active: active.length, plannedAdds: planned.adds, refOf: (issue) => issueRef(repo, issue.number), cut: read.cut === true },
       read.issues,
