@@ -470,6 +470,8 @@ The host lock and the limits of one queued step.
 | `maxHeavyParallel` | integer (1 to 64) | `2` | In pipeline admission, at most this many heavy queued steps share the host at once, each let in only while the memory gate has room for it beside the steps already sharing it; a merge and a deploy still take the whole host, waiting for every share to end. |
 | `maxSmallParallel` | integer (1 to 64) | `4` | In pipeline admission, small queued steps (teamrig queue --small) wait in a line of their own, never behind a heavy step, and at most this many share the host at once, each let in only while the memory gate has room for its need (smallReserveMb when none is learned or declared); a merge or a deploy holding the whole host still keeps them out. |
 | `heavyIdleCpuPct` | integer (0 to 100) | `25` | In pipeline admission, a heavy queued step joins another heavy one already sharing the host only while at least this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each other until their time limits fire; a heavy step alone on the host never waits on CPU; 0 reads no CPU. |
+| `waitOnAfter` | boolean | `true` | A merge or ship step waits, before it joins the line, until the tasks its own task is planned after (teamrig update --after) have landed: verifying, done, or merged since their status last changed. It holds no place in line, no memory and no ship slot meanwhile. teamrig queue --after names the tasks for any step and --after none follows none; false follows only those --after names. |
+| `afterAlertMinutes` | integer (1 to 10080) | `120` | A step waiting on the tasks it follows alerts the lead once after this many minutes, and waits on: it is never refused for time. |
 
 ## `delivery.freezes`
 
