@@ -8585,7 +8585,8 @@ session that waits on the host lock sees why without reading the lock, the ticke
   session, held for `open.headroom.loadMinutes` after its open), what the running steps' process trees use, and the
   top memory holders.
 - `FROZEN`: the [pipeline freezes](#teamrig-pipeline-freeze) not yet ended (`none`, or their count and one line
-  each: id, start and end, the step kinds it holds, who set it and why), the one holding now marked `holding now`.
+  each: id, start and end, the step kinds it holds, who set it and why, and the process holding a `--while` one), the
+  one holding now marked `holding now`.
   An unreadable freezes file shows `FROZEN unknown: ...`, as every new step is refused until it reads.
 - `RUNNING`: the lock's holder (how long it has held the lock and what its process tree uses) and each step sharing
   the host (the MB held for it; a heavy one says `shares the host as a heavy step`). A lock whose process has ended is
@@ -8634,6 +8635,13 @@ REFUSED with the freeze's end and id, and nothing waits for it to end. Steps alr
 `pipeline-freezes.lock`; ended ones are dropped 7 days after their end. An unreadable file refuses every new step until
 it reads or is removed, and a freeze command leaves it as it is. Each freeze gets the next id, `F1`, `F2` and on.
 
+With `--while -- <command ...>` the freeze holds while a command runs, for a window whose end no one knows ahead, say
+a backup script. It starts now, held by this teamrig process, and the command runs here, not through the queue (so its
+own queued steps are held too). The freeze ends as the command exits, passed or failed, or as this process dies: every
+reader takes a freeze whose holding process no longer runs as ended, so a killed shell never leaves the pipeline held.
+`--to` still bounds it (default the 7-day most), and the command is killed there. It prints `FROZEN` as the command
+starts and `UNFROZEN` as it ends; exit 0 when the command passed, 1 otherwise.
+
 Only the lead or the delivery owner sets one, since it holds every team's steps. REFUSED (exit 2) for a start in the
 past, an end at or before the start, a window over 7 days, no reason, a secret in the reason, another session, or an
 unreadable freezes file. Exit 1 when the file stayed locked by another write.
@@ -8646,6 +8654,8 @@ Flags:
 - `--kinds <a,b>`: the step kinds it holds, of `build`, `test`, `lint`, `push`, `merge`, `deploy`, `other`; default
   every kind.
 - `--session <id|name>`: the session that sets it; default `$TEAMRIG_SESSION`.
+- `--while -- <command ...>`: hold the freeze while the command after `--` runs (above); `--to` is then optional, and
+  `--from` or a missing command is a usage error.
 
 Example:
 
@@ -8657,6 +8667,17 @@ Output:
 
 ```text
 FROZEN F3 2030-01-09 02:00 IST → 2030-01-09 04:00 IST, all steps, by lead (backup)
+```
+
+Held while a command runs:
+
+```sh
+teamrig pipeline freeze --session lead --while --reason "disk image" -- ./image-disk.sh
+```
+
+```text
+FROZEN F4 2030-01-09 02:00 IST → 2030-01-16 02:00 IST, all steps, by lead (disk image), while process 5120 runs
+UNFROZEN F4 2030-01-09 02:00 IST → 2030-01-09 02:41 IST, all steps, by lead (disk image), while process 5120 runs
 ```
 
 ### teamrig pipeline unfreeze
