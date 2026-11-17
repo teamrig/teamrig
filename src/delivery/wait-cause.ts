@@ -8,9 +8,10 @@
  * deploy check holding the step (`check`), its own session running its cap of steps (`session`, T2210), or the heavy
  * steps sharing the host at their cap (`heavyCap`, T2210), the host's CPU too busy for one more heavy step (`cpu`,
  * T2700), or, for a step that moves a main branch, another such step holding the host's one ship slot (`shipSlot`,
- * T2727), the small steps sharing the host at their cap (`smallCap`, T3286), or the queue cutoff holding the line
- * (`cutoff`, T2896). A new cause goes at the end: a reader of the ledger skips a cause it does not know.
+ * T2727), the small steps sharing the host at their cap (`smallCap`, T3286), the queue cutoff holding the line
+ * (`cutoff`, T2896), or, before it joined the line, the tasks it must follow not yet landed (`after`, T3461). A new
+ * cause goes at the end: a reader of the ledger skips a cause it does not know.
  */
-export const WAIT_CAUSES = ['lock', 'line', 'draining', 'memory', 'commit', 'freeze', 'check', 'session', 'heavyCap', 'cpu', 'shipSlot', 'smallCap', 'cutoff'] as const;
+export const WAIT_CAUSES = ['lock', 'line', 'draining', 'memory', 'commit', 'freeze', 'check', 'session', 'heavyCap', 'cpu', 'shipSlot', 'smallCap', 'cutoff', 'after'] as const;
 
 export type WaitCause = (typeof WAIT_CAUSES)[number];

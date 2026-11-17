@@ -667,6 +667,7 @@ const CAUSE_WORDS: Readonly<Record<WaitCause, string>> = {
   shipSlot: 'the ship slot',
   smallCap: 'the small cap',
   cutoff: 'the queue cutoff',
+  after: 'the tasks it follows',
 };
 
 /**
