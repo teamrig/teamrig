@@ -680,6 +680,7 @@ const CAUSE_WORDS: Readonly<Record<WaitCause, string>> = {
   smallCap: 'the small cap',
   cutoff: 'the queue cutoff',
   allCore: 'an all-core step',
+  after: 'the tasks it follows',
 };
 
 /**
