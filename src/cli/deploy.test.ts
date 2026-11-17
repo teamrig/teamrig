@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { PIPELINE_FREEZES_FILE } from '../delivery/pipeline-freezes.ts';
 import { CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
 import { FakeMergeGit, MAIN_CHECKOUT } from '../testing/fake-merge-git.ts';
@@ -10,6 +11,8 @@ import { EXIT } from './runtime.ts';
 
 const LEDGER = join(TEAM_HOME, 'state', 'deploys', 'ledger.jsonl');
 const LOCK = join(KIT, 'host.lock');
+/** The pipeline freezes beside the host lock in the kit home. */
+const FREEZES = join(KIT, PIPELINE_FREEZES_FILE);
 const COMMAND = ['node', 'tools/deploy.js'];
 const DEPLOYING = { ...TEAM, delivery: { repos: { app: { mainCheckout: MAIN_CHECKOUT, deploy: { targets: ['api'], command: COMMAND } } } } };
 const DEPLOY = ['deploy', '--session', 'alpha'];
@@ -200,5 +203,22 @@ describe('teamrig deploy', () => {
     assert.ok(refusal.startsWith('REFUSED teamrig deploy takes the whole host lock itself, so under the queued step of '), refusal);
     assert.ok(refusal.endsWith('run teamrig deploy without teamrig queue, as it waits in the host lock\'s line on its own'), refusal);
     assert.deepEqual([hooks.ran, kit.files.get(LOCK), ledgerOf(kit), starters.openWatches], [[], heldBy(), [], 0]);
+  });
+
+  it('holds the deploy under a pipeline freeze only while the process holding it runs', async () => {
+    const held = JSON.stringify([{ id: 'F2', session: 'po', from: '2030-01-08T09:00:00.000Z', to: '2030-01-08T12:00:00.000Z', reason: 'backup', pid: 99, at: '2030-01-08T08:00:00.000Z' }]);
+    const running = world();
+    running.kit.sessionProcesses.add({ pid: 99, parentPid: 1, name: 'node.exe', commandLine: 'node teamrig pipeline freeze --while' });
+    await running.kit.files.write(FREEZES, held);
+    running.hooks.answer(COMMAND, { lines: ['deployed api on c2'] });
+    const refused = await running.kit.run(DEPLOY, { ...ELSEWHERE, mergeGit: running.git, hooks: running.hooks });
+    assert.equal(refused.code, EXIT.refused, refused.stdout.join('\n'));
+    assert.match(refused.stdout.at(-1) ?? '', /^REFUSED the pipeline is frozen while process 99 runs \(at most until 2030-01-08 12:00 UTC\) by po \(backup; F2\)/);
+    assert.deepEqual(running.hooks.ran, []);
+    const ended = world();
+    await ended.kit.files.write(FREEZES, held);
+    ended.hooks.answer(COMMAND, { lines: ['deployed api on c2'] });
+    const deployed = await ended.kit.run(DEPLOY, { ...ELSEWHERE, mergeGit: ended.git, hooks: ended.hooks });
+    assert.equal(deployed.code, EXIT.ok, deployed.stdout.join('\n'));
   });
 });

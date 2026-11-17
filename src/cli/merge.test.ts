@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { formatSnapshot } from '../budget/snapshot.ts';
 import { KIT_VERSION } from '../core/version.ts';
+import { PIPELINE_FREEZES_FILE } from '../delivery/pipeline-freezes.ts';
 import type { CommitStat } from '../push-guard/commit-size.ts';
 import { passRecordPath } from '../push-guard/pass-record.ts';
 import { parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
@@ -19,6 +20,8 @@ import { EXIT } from './runtime.ts';
 
 const LEDGER = join(TEAM_HOME, 'state', 'deploys', 'ledger.jsonl');
 const LOCK = join(KIT, 'host.lock');
+/** The pipeline freezes beside the host lock in the kit home. */
+const FREEZES = join(KIT, PIPELINE_FREEZES_FILE);
 const MINUTE = 60_000;
 const SESSION_ID = '0f8e2c4a-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
 const DEPLOYING = { ...TEAM, delivery: { repos: { app: { mainCheckout: MAIN_CHECKOUT, deploysOnPush: ['cloud-api'] } } } };
@@ -212,6 +215,21 @@ describe('teamrig merge', () => {
     const { kit, git, steps } = world({ ...DEPLOYING, budget: { reset: { weekday: 'tue', timeUtc: '11:00' } }, delivery: { ...DEPLOYING.delivery, schedule: { resetBlackoutHours: 2 } } });
     const result = await kit.run(MERGE_RUN, { ...IN_WORKTREE, mergeGit: git, steps });
     assert.deepEqual(result.stdout, ['REFUSED deploy blackout before the weekly token reset: no deploy from Tue 01-08 09:00 UTC until Tue 01-08 11:00 UTC (reset from the budget.reset config)']);
+  });
+
+  it('holds the merge under a pipeline freeze only while the process holding it runs', async () => {
+    const held = JSON.stringify([{ id: 'F2', session: 'po', from: '2030-01-08T09:00:00.000Z', to: '2030-01-08T12:00:00.000Z', reason: 'backup', pid: 99, at: '2030-01-08T08:00:00.000Z' }]);
+    const running = world();
+    running.kit.sessionProcesses.add({ pid: 99, parentPid: 1, name: 'node.exe', commandLine: 'node teamrig pipeline freeze --while' });
+    await running.kit.files.write(FREEZES, held);
+    const refused = await running.kit.run(MERGE_RUN, { ...IN_WORKTREE, mergeGit: running.git, steps: running.steps });
+    assert.equal(refused.code, EXIT.refused, refused.stdout.join('\n'));
+    assert.match(refused.stdout.at(-1) ?? '', /^REFUSED the pipeline is frozen while process 99 runs \(at most until 2030-01-08 12:00 UTC\) by po \(backup; F2\)/);
+    assert.deepEqual(running.steps.ran, []);
+    const ended = world();
+    await ended.kit.files.write(FREEZES, held);
+    const merged = await ended.kit.run(MERGE_RUN, { ...IN_WORKTREE, mergeGit: ended.git, steps: ended.steps });
+    assert.equal(merged.code, EXIT.ok, merged.stdout.join('\n'));
   });
 
   it('refuses teamrig integrate, its old name, with the new one and exit 64, merging nothing', async () => {
