@@ -3,9 +3,13 @@ import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { localPath } from '../core/local-path.ts';
+import { JsonlRenameLog } from '../names/log.ts';
 import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { ok } from '../testing/hired-team.ts';
+import { openTeamKit, requireConfig } from './kit.ts';
+import { readLeadStart } from './lead-start.ts';
 import { EXIT } from './runtime.ts';
+import { loadTree } from './tree.ts';
 
 const LOG = join(TEAM_HOME, 'state', 'delegations.jsonl');
 const DOC = join(APP, 'conditions.md');
@@ -138,6 +142,21 @@ describe('the rules a session starts with', () => {
     ok(await kit.run(GRANT, AT_TERMINAL));
     await kit.files.write(DOC, `${DOC_TEXT}And raw trades too.\n`);
     assert.doesNotMatch(ok(await kit.run(['rules'])).stdout.join('\n'), CLAUSE);
+  });
+
+  it("count in the lead's start doctor measures while a grant is active", async () => {
+    const kit = await team();
+    const leadStartChars = async (): Promise<number> => {
+      const runtime = kit.runtime();
+      const opened = await openTeamKit(runtime);
+      const config = requireConfig(opened, runtime, 'read');
+      const { renames } = await new JsonlRenameLog(runtime.files, opened.paths.renames).read();
+      return (await readLeadStart(runtime, opened, await loadTree(runtime), config, renames)).chars;
+    };
+    const before = await leadStartChars();
+    ok(await kit.run(GRANT, AT_TERMINAL));
+    assert.match(ok(await kit.run(['rules'])).stdout.join('\n'), CLAUSE);
+    assert.ok((await leadStartChars()) > before, 'the clause an active grant adds is part of the lead start doctor measures');
   });
 });
 
