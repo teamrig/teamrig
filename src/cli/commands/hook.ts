@@ -9,6 +9,7 @@ import { errorMessage } from '../../core/guards.ts';
 import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import { routeReminderOf } from '../../inbox/route.ts';
+import { compactedShownMark } from '../../inbox/shown.ts';
 import { boundPromptNote, boundStartNote, tabTitleFor } from '../../hooks/bind.ts';
 import { modelCheckLine } from '../../hooks/model-check.ts';
 import { ModelNoticeStore } from '../../hooks/model-notices.ts';
@@ -16,7 +17,7 @@ import { sentMessageOf } from '../../hooks/cold-send.ts';
 import { failedSendLine, failedSendOf } from '../../hooks/failed-send.ts';
 import { deliveredSendOf } from '../../hooks/route-reminder.ts';
 import { JsonlHintLog } from '../../hooks/hint-log.ts';
-import { showsLiveTasks } from '../../hooks/live-tasks.ts';
+import { COMPACT_SOURCE, showsLiveTasks } from '../../hooks/live-tasks.ts';
 import { requirementsNoteOnce } from '../../hooks/requirements-note.ts';
 import { helperOf } from '../../hooks/helper-start.ts';
 import { sessionStartContext, sessionStartReply, type CuttableNote, type SessionStartInput } from '../../hooks/session-start.ts';
@@ -58,6 +59,7 @@ import { keptRulesAboveOf, readTeamRules } from '../team-rules.ts';
 import { loadTree } from '../tree.ts';
 import { bindAfterClear, bindHintOnce, bindNamedTab, bindTab, inboxLinesFor, readTitle, type TitleRead } from './hook-bind.ts';
 import { helperGateReply, promptBudgetLine, stopBudgetLines } from './hook-budget.ts';
+import { inboxDepsOf } from './inbox.ts';
 import { ensureWatch } from './issue-watch.ts';
 import { turnEndIdlePass } from './hook-turn-end-pass.ts';
 import { leaderDigestText } from './hook-leader-digest.ts';
@@ -531,7 +533,8 @@ type TeamParts = Pick<
  * set the team up keeps its identity across a compact or resume; after a refresh or a compaction its live
  * tasks; whether it runs on its configured model and effort; its verifying tasks; and where the team sits
  * in a tree of teams, read from every team config of the kit home. It records the Claude Code process the session
- * started in and the team's Claude config dir (budget/config-dir.ts), binds a tab `$TEAMRIG_SESSION` names to that session in the inbox marks, marks a /clear or a compaction in the session's turn log and prunes the log's old hours (hook-turn-log.ts).
+ * started in and the team's Claude config dir (budget/config-dir.ts), binds a tab `$TEAMRIG_SESSION` names to that session in the inbox marks, marks a /clear or a compaction in the session's turn log and prunes the log's old hours (hook-turn-log.ts),
+ * and after a compaction has the prompt hook show its unread inbox lines again.
  */
 async function teamPartsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, start: StartEvent): Promise<TeamParts> {
   const title = await readTitle(runtime, start);
@@ -555,6 +558,10 @@ async function teamPartsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, sta
     }
   }
   const recorded = id === undefined || hostSession === undefined ? undefined : await recordSessionStart(runtime, kit, roster.ids, id, hostSession, start.transcript);
+  if (id !== undefined && hostSession !== undefined && start.source === COMPACT_SOURCE) {
+    // As logStart: a start never fails for its bookkeeping; the lines then stay as shown, as before T4228.
+    await forgetShownAtCompact(runtime, kit, id, hostSession).catch(() => undefined);
+  }
   const envBindNote = fromEnv === undefined || id === undefined || hostSession === undefined ? undefined : await bindNamedTab(runtime, kit, id, hostSession);
   return {
     recordNote: recorded?.failure,
@@ -575,6 +582,14 @@ async function teamPartsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, sta
     sessionInEnv: fromEnv !== undefined,
     tree: kitTree.tree.placeOf(kit.paths.team),
   };
+}
+
+/**
+ * At a compaction, marks the session's inbox as shown through no line for its host session (inbox/shown.ts):
+ * the turns that showed its unread lines are gone from the context the session keeps.
+ */
+async function forgetShownAtCompact(runtime: CliRuntime, kit: Kit, id: string, hostSession: string): Promise<void> {
+  await inboxDepsOf(runtime, kit.paths).shown.append(compactedShownMark(id, hostSession, new Date(runtime.clock.now())));
 }
 
 /**

@@ -230,7 +230,8 @@ INBOX web, new in /home/you/.teamrig/teams/shop/state/inbox/web.md (each line is
 ```
 
 Read them there: each line is shown once per Claude Code session (recorded in `state/inbox-shown.jsonl`), and being
-shown does not mark it read. `teamrig inbox read --session web` then marks them read without printing them again. A
+shown does not mark it read. A compaction drops the turns that showed them, so the next prompt shows the unread ones
+once more. `teamrig inbox read --session web` then marks them read without printing them again. A
 first line over 1,500 characters is cut, and a note names the command that prints it whole.
 
 ### Each prompt: the leader digest

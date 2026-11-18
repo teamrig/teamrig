@@ -119,6 +119,46 @@ describe('runCli: a hand-started tab binds itself by its Claude Code title (T302
       'READ bravo: 1 new line, shown above, and 2 the prompt hook showed this session, now marked read too; new ones are shown at your next prompt',
     ]);
   });
+
+  it('shows again after a compaction an unread line shown before it, never a read one (T4228)', async () => {
+    const kit = new CliHarness();
+    const env = { TEAMRIG_SESSION: 'bravo', ...AS_CLAUDE };
+    const titled = prompt({ session_title: 'app-bravo' });
+    await kit.run(['inbox', 'add', '--to', 'bravo', '--text', 'read before', '--session', 'lead']);
+    await kit.run(['inbox', 'read'], { env });
+    await kit.run(['inbox', 'add', '--to', 'bravo', '--text', 'shown before', '--session', 'lead']);
+    assert.match((await kit.run(['hook', 'inbox-reminder'], { stdin: titled, env })).stdout[0] ?? '', /lead: shown before$/);
+    assert.deepEqual((await kit.run(['hook', 'inbox-reminder'], { stdin: titled, env })).stdout, []);
+
+    await kit.run(['hook', 'session-start'], { stdin: prompt({ source: 'compact' }), env });
+    const after = (await kit.run(['hook', 'inbox-reminder'], { stdin: titled, env })).stdout;
+    assert.equal(after.length, 1);
+    assert.match(after[0] ?? '', /^INBOX bravo, new in .*\n- 2030-01-08 10:00 UTC lead: shown before$/);
+    assert.deepEqual((await kit.run(['hook', 'inbox-reminder'], { stdin: titled, env })).stdout, []);
+  });
+
+  it('leaves the shown lines shown at a resume, which keeps the turns that showed them', async () => {
+    const kit = new CliHarness();
+    const env = { TEAMRIG_SESSION: 'bravo', ...AS_CLAUDE };
+    const titled = prompt({ session_title: 'app-bravo' });
+    await kit.run(['inbox', 'add', '--to', 'bravo', '--text', 'shown before', '--session', 'lead']);
+    await kit.run(['hook', 'inbox-reminder'], { stdin: titled, env });
+    await kit.run(['hook', 'session-start'], { stdin: prompt({ source: 'resume' }), env });
+    assert.deepEqual((await kit.run(['hook', 'inbox-reminder'], { stdin: titled, env })).stdout, []);
+  });
+
+  it('still starts a compacted session when its shown mark cannot be written, the lines staying shown', async () => {
+    const kit = new CliHarness();
+    const env = { TEAMRIG_SESSION: 'bravo', ...AS_CLAUDE };
+    const titled = prompt({ session_title: 'app-bravo' });
+    await kit.run(['inbox', 'add', '--to', 'bravo', '--text', 'shown before', '--session', 'lead']);
+    await kit.run(['hook', 'inbox-reminder'], { stdin: titled, env });
+    const files = new FaultyFiles(kit.files).fail('append', SHOWN_PATH, systemError('EACCES', 'EACCES: permission denied'));
+    const start = await kit.run(['hook', 'session-start'], { stdin: prompt({ source: 'compact' }), env, files });
+    assert.equal(start.code, EXIT.ok);
+    assert.ok(contextOf(start).includes('bravo'), contextOf(start));
+    assert.deepEqual((await kit.run(['hook', 'inbox-reminder'], { stdin: titled, env })).stdout, []);
+  });
 });
 
 describe('runCli: a tab $TEAMRIG_SESSION names is bound as it starts (T2130)', () => {
