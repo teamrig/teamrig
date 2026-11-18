@@ -58,6 +58,13 @@ describe('parseDelegationLine', () => {
     assert.equal(parseDelegationLine(line(grant({ trialUses: -1 }))), 'grant of rebuildable-data with a bad trialUses');
     assert.equal(parseDelegationLine(line(grant({ vetoHours: 0 }))), 'grant of rebuildable-data with a bad vetoHours');
   });
+
+  it('refuses a grant whose conditions doc is on a share, a device or relative (security T2898 F1)', () => {
+    for (const conditions of ['\\\\host\\share\\x.md', '//host/share/x.md', '\\\\?\\UNC\\host\\share\\x.md', '\\\\.\\pipe\\p', 'conditions.md']) {
+      assert.equal(parseDelegationLine(line(grant({ conditions }))), 'grant of rebuildable-data with a conditions path that is not a local absolute path', conditions);
+    }
+    assert.deepEqual(parseDelegationLine(line(grant({ conditions: 'C:\\team\\conditions.md' }))), grant({ conditions: 'C:\\team\\conditions.md' }));
+  });
 });
 
 describe('DELEGATION_FORMAT', () => {

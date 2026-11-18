@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
+import { localPath } from '../core/local-path.ts';
 import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { ok } from '../testing/hired-team.ts';
 import { EXIT } from './runtime.ts';
@@ -76,6 +77,23 @@ describe('delegation grant', () => {
     refused(await kit.run(withFlag('--until', '2030-01-07'), AT_TERMINAL), /is not between today/);
     refused(await kit.run(withFlag('--conditions', 'missing.md'), AT_TERMINAL), /no conditions doc at/);
     assert.equal(kit.files.get(LOG), undefined);
+  });
+
+  it('never writes a grant whose conditions doc resolves to a share (security T2898 F1)', async () => {
+    const kit = await team();
+    const typed = '//host/share/conditions.md';
+    // The doc is there, so only the path check stands between the share and the log. On POSIX `//host` resolves to
+    // the local folder `/host`, which the grant may name; on Windows it stays a UNC path, which it refuses.
+    const at = resolve(APP, typed);
+    await kit.files.write(at, DOC_TEXT);
+    const result = await kit.run([...GRANT.slice(0, GRANT.indexOf('--conditions') + 1), typed, ...GRANT.slice(GRANT.indexOf('--conditions') + 2)], AT_TERMINAL);
+    if (localPath(at) === undefined) {
+      refused(result, /--conditions .* is no local absolute path/);
+      assert.equal(kit.files.get(LOG), undefined);
+    } else {
+      ok(result);
+      assert.match(ok(await kit.run(['delegation', 'list'])).stdout[0] ?? '', /^ACTIVE rebuildable-data/);
+    }
   });
 
   it('grants to a sub-lead named by its session', async () => {

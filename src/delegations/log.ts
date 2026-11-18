@@ -1,4 +1,5 @@
 import { isNonNegativeInteger, isRecord, isStringArray, type JsonRecord } from '../core/guards.ts';
+import { localPath } from '../core/local-path.ts';
 import type { TimeZone } from '../core/zone.ts';
 
 /**
@@ -145,6 +146,9 @@ function parseGrant(record: JsonRecord): Grant | string {
   const vetoHours = record['vetoHours'];
   if (cls === undefined || !CLASS_PATTERN.test(cls)) return 'grant with no valid class';
   if (gate === undefined || to === undefined || conditions === undefined || by === undefined) return `grant of ${cls} missing gate, to, conditions or by`;
+  // Every session start hashes an active grant's doc, so a UNC or device path would send the owner's NTLM hash to the
+  // host a hand-written line names (security T2898 F1): the line suspends the log before anything opens it.
+  if (localPath(conditions) === undefined) return `grant of ${cls} with a conditions path that is not a local absolute path`;
   if (sha256 === undefined || !SHA256_PATTERN.test(sha256)) return `grant of ${cls} with no sha256 of its conditions doc`;
   if (until === undefined || !DAY_PATTERN.test(until)) return `grant of ${cls} with no until day`;
   if (at === undefined || !isInstant(at)) return `grant of ${cls} with no valid at`;
