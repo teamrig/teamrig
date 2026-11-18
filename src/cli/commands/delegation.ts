@@ -3,6 +3,8 @@ import { LeadTree } from '../../config/lead-tree.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { KIT_NAME, type TeamPaths } from '../../core/home.ts';
+import { localPath } from '../../core/local-path.ts';
+import { printable } from '../../core/printable.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import {
   activeDelegations,
@@ -145,6 +147,9 @@ export async function delegationGrant(args: ParsedArgs, runtime: CliRuntime): Pr
   const typedTo = args.flags.get('to') ?? LEAD_ROLE;
   const to = typedTo === LEAD_ROLE ? LEAD_ROLE : sessionIdOf(team.roster, typedTo);
   const conditions = resolve(runtime.cwd, requiredFlag(args.flags, 'conditions'));
+  if (localPath(conditions) === undefined) {
+    throw new RefusedError(`--conditions ${printable(conditions)} is no local absolute path: keep the conditions doc on this machine, not on a share or a device`);
+  }
   const sha256 = await sha256Of(runtime.fileBytes, conditions);
   if (sha256 === null) {
     throw new RefusedError(`no conditions doc at ${conditions}: write the conditions the delegate approves under first`);

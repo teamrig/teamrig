@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
+import type { FileBytes } from '../core/file-bytes.ts';
 import { TimeZone } from '../core/zone.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
@@ -50,5 +51,25 @@ describe('DelegationLog', () => {
     assert.equal((await log.read(RULES, NOW)).classes[0]?.status, 'active');
     await files.write(DOC, 'rebuildable data and more\n');
     assert.equal((await log.read(RULES, NOW)).classes[0]?.status, 'changed');
+  });
+
+  it('suspends a log naming a share or device doc, and opens no file to hash it (security T2898 F1)', async () => {
+    for (const conditions of ['\\\\host\\share\\x.md', '//host/share/x.md', '\\\\.\\pipe\\p']) {
+      const files = new MemoryFiles();
+      const opened: string[] = [];
+      const bytes = textFileBytes(files);
+      const recording: FileBytes = {
+        ...bytes,
+        read: async (path) => {
+          opened.push(path);
+          return bytes.read(path);
+        },
+      };
+      const log = new DelegationLog({ files, fileBytes: recording, mutex: new InlineMutex() }, LOG);
+      await files.write(LOG, `${JSON.stringify({ v: 1, ...grant('a'.repeat(64)), conditions })}\n`);
+      const fold = await log.read(RULES, NOW);
+      assert.equal(fold.suspended, 'line 1: grant of rebuildable-data with a conditions path that is not a local absolute path', conditions);
+      assert.deepEqual(opened, [], conditions);
+    }
   });
 });
