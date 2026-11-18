@@ -1,6 +1,7 @@
-import { posix, win32 } from 'node:path';
+import { posix } from 'node:path';
 import type { Files } from '../core/files.ts';
 import { errorCode } from '../core/guards.ts';
+import { localPath, slashed } from '../core/local-path.ts';
 import { printable } from '../core/printable.ts';
 import type { SkillScript } from './grants.ts';
 import type { SkillFile } from './lint.ts';
@@ -48,10 +49,6 @@ const COMMAND_START = /^\s*(?:[$>&.]\s+)?['"`]?$/;
 const RELATIVE_IMPORT = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*['"`](\.{1,2}\/[^'"`\n]+)['"`]/g;
 const JS_FILE = /\.[cm]?[jt]s$/;
 const HOME_START = /^(?:~|\$\{?HOME\}?)\//;
-
-function slashed(path: string): string {
-  return path.replaceAll('\\', '/');
-}
 
 /**
  * The script paths a SKILL.md runs: each rooted script path on a line that runs it, made absolute (`~` and `$HOME`
@@ -105,23 +102,6 @@ function displayName(path: string, folder: string, home: string): string {
  * name the OS refuses. Such a script is one the lint cannot read, as a missing one, and never fails the whole check.
  */
 const UNREADABLE = new Set(['EACCES', 'EPERM', 'ENOTDIR', 'EISDIR', 'ENAMETOOLONG', 'EINVAL', 'ELOOP']);
-
-/**
- * `path` as the check may read it: slashes turned, `.` and `..` resolved, and absolute on a drive (`C:/`) or a single
- * root (`/`); undefined for any other. A UNC or device path (`//host/share`, `//?/UNC/`, `//./pipe/`) would open the
- * share, sending the user's NTLM hash to the host the text names, and an import with enough `..` and backslashes left
- * one (T1401's security review). A drive path whose `..` pops past its drive turns relative, and would read under the cwd.
- */
-export function localPath(path: string): string | undefined {
-  const turned = slashed(path);
-  // Before normalising, which reads a leading `//` as one root and would read `//host/s` as the local `/host/s`.
-  if (turned.startsWith('//')) {
-    return undefined;
-  }
-  const normal = posix.normalize(turned);
-  const absolute = /^(?:[A-Za-z]:\/|\/(?!\/))/.test(normal);
-  return absolute && !/^[\\/]{2}/.test(win32.resolve(normal)) ? normal : undefined;
-}
 
 /** The head of the file at `path`, or undefined when it is no local path (`localPath`), missing or unreadable. */
 async function readNamed(files: Files, path: string): Promise<string | undefined> {
