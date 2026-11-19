@@ -931,6 +931,17 @@ describe('GitHubIssueHost links', () => {
     assert.ok(isIssueQuery(gh.ran[2]?.args ?? []) && gh.ran[2]?.env['GH_TOKEN'] === 'acme-issues-token');
   });
 
+  it("takes a sub-issue off its parent through the allowlisted call with the owner's token, and refuses one not under it (T3155)", async () => {
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7), ghIssue('acme/web', 8, { hostId: 6375244885, parent: { repo: 'acme/web', number: 7 } }), ghIssue('acme/web', 9)]);
+    const host = hostWith(gh, new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token'));
+    assert.deepEqual(await host.removeSubIssue({ repo: 'acme/web', number: 9 }, 6375244885), { kind: 'failed', reason: 'gh api to take a sub-issue off acme/web#9 exited with code 1: gh: Validation Failed (HTTP 422)' });
+    assert.deepEqual(await host.removeSubIssue(TARGET, 6375244885), { kind: 'done' });
+    assert.deepEqual(gh.ran[1]?.args, ['api', 'repos/acme/web/issues/7/sub_issue', '-X', 'DELETE', '-F', 'sub_issue_id=6375244885']);
+    assert.equal(gh.ran[1]?.env['GH_TOKEN'], 'acme-issues-token');
+    const links = await host.links('acme/web');
+    assert.equal(links.kind === 'listed' ? links.issues.find((issue) => issue.number === 8)?.parent : 'unread', undefined);
+  });
+
   it('names the link a refusal was for: one GitHub has already, or one the token may not add', async () => {
     const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { blockedBy: [{ repo: 'acme/web', number: 9 }] }), ghIssue('acme/web', 9)]);
     assert.deepEqual(await hostWith(gh).addBlockedBy(TARGET, 1009), { kind: 'failed', reason: 'gh api to add a blocker to acme/web#7 exited with code 1: gh: Validation Failed (HTTP 422)' });

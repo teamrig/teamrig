@@ -33,16 +33,17 @@ export const GH_PROGRAM = 'gh';
  * in, the read of whether one login may be assigned (the status push) or assigned to one issue (issue assign, which
  * also reads the issue for its labels), one login taken off one issue's
  * assignees (a claim the sync made that ran out), the creation of one of the labels teamrig makes (the status push
- * and issue label), one sub-issue or blocked-by link added (issue links), and `issue watch`'s two probes,
- * conditional reads that tell whether a repository changed (isWatchProbe), the read of one failed Actions job's log
+ * and issue label), one sub-issue or blocked-by link added (issue links), one sub-issue taken off its parent (issue
+ * links, for a link an ordering edge made, T3155), and `issue watch`'s two probes, conditional reads that tell whether a repository changed (isWatchProbe), the read of one failed Actions job's log
  * (the pull request monitor names its failed step), the reads of a repository's comments, review comments, issue
  * and pull request bodies changed since a time and of one pull request's reviews (the mention scan), the read of one
  * page of a pull request's changed files (issue intake, which keeps their paths), and `pr approve` and `pr merge`'s
  * lines (T4817): one pull request's stand read, its APPROVE review pinned to a full head sha with a fixed body, and
  * its landing pinned to that sha, by enqueue where the repository has a merge queue, else a rebase merge. The runner
  * refuses any other command line before it starts: no title or state edit besides the close and the bare reopen,
- * removal of more than one assignee at once, label create but teamrig's own, label edit or delete, link removal, a
- * merge not pinned to a head, a review other than that approval, branch delete, run rerun or cancel, or log download.
+ * removal of more than one assignee at once, label create but teamrig's own, label edit or delete, blocker removal,
+ * sub-issue reorder, a merge not pinned to a head, a review other than that approval, branch delete, run rerun or
+ * cancel, or log download.
  *
  * isIssueQuery is true for `gh api graphql -f query=<a text of queries.ts> -f <variable>=<value> ...` and nothing more: the query
  * word for word, each variable one it declares and given once, every field raw (`-f`). Any other flag (`-F`,
@@ -920,6 +921,34 @@ export function subIssueAddArgs(parent: IssueNumber, childId: number): string[] 
   return ['api', `repos/${parent.repo}/issues/${parent.number}/sub_issues`, '-X', 'POST', TYPED_FIELD, `sub_issue_id=${childId}`];
 }
 
+/** The command line that takes the issue whose id is `childId` from under `parent`, its sub-issue (T3155). */
+export function subIssueRemoveArgs(parent: IssueNumber, childId: number): string[] {
+  return ['api', `repos/${parent.repo}/issues/${parent.number}/sub_issue`, '-X', 'DELETE', TYPED_FIELD, `sub_issue_id=${childId}`];
+}
+
+/** `repos/<owner>/<name>/issues/<number>/sub_issue`: GitHub's endpoint that takes one sub-issue off. */
+const SUB_ISSUE_REMOVE_PATH = /^repos\/([^/]+\/[^/]+)\/issues\/([1-9][0-9]{0,9})\/sub_issue$/;
+
+/**
+ * True for `gh api repos/<owner>/<name>/issues/<number>/sub_issue -X DELETE -F sub_issue_id=<id>` and nothing more:
+ * one sub-issue taken off one parent, its id digits only. A blocker removal, a reorder or any other field is refused.
+ */
+export function isSubIssueRemove(args: readonly string[]): boolean {
+  const repo = SUB_ISSUE_REMOVE_PATH.exec(args[1] ?? '')?.[1];
+  const field = args[5] ?? '';
+  return (
+    args.length === 6 &&
+    args[0] === 'api' &&
+    repo !== undefined &&
+    REPO_NAME.test(repo) &&
+    args[2] === '-X' &&
+    args[3] === 'DELETE' &&
+    args[4] === TYPED_FIELD &&
+    field.startsWith('sub_issue_id=') &&
+    HOST_ID.test(field.slice('sub_issue_id='.length))
+  );
+}
+
 /** The command line that marks `target` blocked by the issue whose id is `blockerId`. */
 export function blockedByAddArgs(target: IssueNumber, blockerId: number): string[] {
   return ['api', `repos/${target.repo}/issues/${target.number}/dependencies/blocked_by`, '-X', 'POST', TYPED_FIELD, `issue_id=${blockerId}`];
@@ -928,7 +957,8 @@ export function blockedByAddArgs(target: IssueNumber, blockerId: number): string
 /**
  * True for `gh api repos/<owner>/<name>/issues/<number>/sub_issues -X POST -F sub_issue_id=<id>` and for
  * `.../dependencies/blocked_by -X POST -F issue_id=<id>`, and nothing more: one link added, its id digits only.
- * Another path, method (a DELETE that removes a link, a PATCH that reorders), field or flag is refused.
+ * Another path, method (a DELETE that removes a link, a PATCH that reorders), field or flag is refused; the one
+ * removal the runner starts is isSubIssueRemove's, on its own endpoint.
  */
 export function isLinkAdd(args: readonly string[]): boolean {
   const match = LINK_PATH.exec(args[1] ?? '');
@@ -1214,6 +1244,7 @@ export function isAllowedGh(args: readonly string[]): boolean {
     isLinkAdd(args) ||
     isFieldValueSet(args) ||
     isIssueTypeSet(args) ||
+    isSubIssueRemove(args) ||
     isWatchProbe(args) ||
     isJobLogRead(args) ||
     isRunRead(args) ||

@@ -855,6 +855,10 @@ export class JiraTracker implements Tracker {
     return Promise.resolve(failed(NOT_BUILT.links));
   }
 
+  removeSubIssue(): Promise<HostEnd> {
+    return Promise.resolve(failed(NOT_BUILT.links));
+  }
+
   addBlockedBy(): Promise<HostEnd> {
     return Promise.resolve(failed(NOT_BUILT.links));
   }

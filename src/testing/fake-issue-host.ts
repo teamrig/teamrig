@@ -30,6 +30,7 @@ export type HostCall =
   | { readonly kind: 'label-remove'; readonly target: IssueTarget; readonly label: string }
   | { readonly kind: 'label-create'; readonly repo: string; readonly label: LabelSpec }
   | { readonly kind: 'sub-issue'; readonly parent: IssueTarget; readonly childId: number }
+  | { readonly kind: 'sub-issue-remove'; readonly parent: IssueTarget; readonly childId: number }
   | { readonly kind: 'blocked-by'; readonly target: IssueTarget; readonly blockerId: number }
   | { readonly kind: 'assign'; readonly target: IssueTarget; readonly logins: readonly string[] }
   | { readonly kind: 'unassign'; readonly target: IssueTarget; readonly login: string }
@@ -653,6 +654,11 @@ export class FakeIssueHost implements IssueHost {
 
   addSubIssue(parent: IssueTarget, childId: number): Promise<LinkEnd> {
     this.calls.push({ kind: 'sub-issue', parent, childId });
+    return Promise.resolve(this.linkEnd);
+  }
+
+  removeSubIssue(parent: IssueTarget, childId: number): Promise<LinkEnd> {
+    this.calls.push({ kind: 'sub-issue-remove', parent, childId });
     return Promise.resolve(this.linkEnd);
   }
 

@@ -41,6 +41,7 @@ import {
   isReviewRead,
   isRunRead,
   isRunRerun,
+  isSubIssueRemove,
   isWatchProbe,
   LabelFileReads,
   labelFileRepoOf,
@@ -880,6 +881,9 @@ export class FakeGh implements GhRunner {
     if (isPullApprove(request.args) || isPullEnqueue(request.args) || isPullMerge(request.args) || isRunRerun(request.args)) {
       return this.writeFailure ?? { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' };
     }
+    if (isSubIssueRemove(request.args)) {
+      return this.writeFailure ?? this.unlink(request.args);
+    }
     const repo = ghRepoOf(request.args);
     const canned = this.canned.get(repo);
     if (canned !== undefined) {
@@ -1233,6 +1237,20 @@ export class FakeGh implements GhRunner {
     });
   }
 
+  /** A sub-issue removal as GitHub answers it: the issue the id names leaves the parent of the path; LINK_REFUSED when it is not under it. */
+  private unlink(args: readonly string[]): GhResult {
+    const match = SUB_ISSUE_REMOVE.exec(args[1] ?? '');
+    const id = (args[5] ?? '').split('=')[1] ?? '';
+    const parent = { repo: match?.[1] ?? '', number: Number(match?.[2]) };
+    const named = [...this.issues].flatMap(([holder, issues]) => issues.filter((issue) => issue['fullDatabaseId'] === id).map((issue) => ({ holder, issue })));
+    const child = named[0];
+    const under = recordField(child?.issue ?? {}, 'parent');
+    if (child === undefined || under === undefined || !issueNodeIs(under, parent)) {
+      return LINK_REFUSED;
+    }
+    return this.change({ repo: child.holder, number: Number(child.issue['number']) }, (issue) => ({ ...issue, parent: null }));
+  }
+
   private holdsIssue(at: IssueAt): boolean {
     return (this.issues.get(at.repo) ?? []).some((issue) => issue['number'] === at.number);
   }
@@ -1267,6 +1285,9 @@ function issueNodeIs(node: JsonRecord, at: IssueAt): boolean {
 
 /** The issue path of a link write, the endpoint, and its typed id field. */
 const LINK_WRITE = /^repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/(sub_issues|dependencies\/blocked_by)$/;
+
+/** The parent path of a sub-issue removal. */
+const SUB_ISSUE_REMOVE = /^repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/sub_issue$/;
 
 /** A comment node of the issue queries' shape, as GitHub's REST API spells it. */
 function restCommentOfNode(comment: JsonRecord): JsonRecord {

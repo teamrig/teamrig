@@ -69,6 +69,7 @@ import {
   isReviewRead,
   isRunRead,
   isRunRerun,
+  isSubIssueRemove,
   isWatchProbe,
   runReadArgs,
   runRerunArgs,
@@ -102,6 +103,7 @@ import {
   type GhCall,
   type GhResult,
   subIssueAddArgs,
+  subIssueRemoveArgs,
   WATCH_PATHS,
   watchProbeArgs,
   userReadArgs,
@@ -1107,6 +1109,39 @@ describe('isPullFilesRead (T3187)', () => {
     assert.ok(!isIssueQuery(read) && !isIssueRead(read) && !isCommentsRead(read) && !isWatchProbe(read) && !isIssueComment({ args: read }) && !isLabelRead(read));
     for (const args of [READ, issueReadArgs(ISSUE), commentsReadArgs(ISSUE, '2030-01-01T09:00:00.000Z'), issueCommentCall(ISSUE, 'b').args, labelReadArgs('acme/web', 'p1')]) {
       assert.equal(isPullFilesRead(args), false, args[1]);
+    }
+  });
+});
+
+describe('isSubIssueRemove (T3155)', () => {
+  const OFF = subIssueRemoveArgs(ISSUE, 3012345678);
+
+  it('takes the command line subIssueRemoveArgs builds, and the runner starts it', () => {
+    assert.deepEqual(OFF, ['api', 'repos/acme/web/issues/7/sub_issue', '-X', 'DELETE', '-F', 'sub_issue_id=3012345678']);
+    assert.equal(isSubIssueRemove(OFF), true);
+    assert.equal(isAllowedGh(OFF), true);
+    assert.equal(isLinkAdd(OFF), false);
+  });
+
+  it('refuses a blocker removal, a reorder, another method, field or flag, and an id of anything but digits', () => {
+    for (const args of [
+      ['api', 'repos/acme/web/issues/7/dependencies/blocked_by/9', '-X', 'DELETE'],
+      ['api', 'repos/acme/web/issues/7/dependencies/blocked_by', '-X', 'DELETE', '-F', 'issue_id=12'],
+      ['api', 'repos/acme/web/issues/7/sub_issues/priority', '-X', 'PATCH', '-F', 'sub_issue_id=12'],
+      ['api', 'repos/acme/web/issues/7/sub_issues', '-X', 'DELETE', '-F', 'sub_issue_id=12'],
+      ['api', OFF[1] ?? '', '-X', 'POST', '-F', 'sub_issue_id=12'],
+      ['api', OFF[1] ?? '', '-X', 'DELETE', '-f', 'sub_issue_id=12'],
+      ['api', OFF[1] ?? '', '-X', 'DELETE', '-F', 'issue_id=12'],
+      [...OFF, '--input', 'file.json'],
+      ['api', 'repos/acme/../issues/7/sub_issue', ...OFF.slice(2)],
+      ['api', 'repos/acme/web/issues/07/sub_issue', ...OFF.slice(2)],
+      ['graphql', ...OFF.slice(1)],
+    ]) {
+      assert.equal(isSubIssueRemove(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
+    for (const field of ['sub_issue_id=', 'sub_issue_id=0', 'sub_issue_id=@file', 'sub_issue_id=12 ', 'sub_issue_id=1000000000000000']) {
+      assert.equal(isSubIssueRemove([...OFF.slice(0, 5), field]), false, field);
     }
   });
 });

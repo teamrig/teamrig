@@ -193,6 +193,10 @@ export class StaleGuardTracker implements Tracker {
     return this.guarded(parent, () => this.inner.addSubIssue(parent, childId), (mark) => mark);
   }
 
+  removeSubIssue(parent: IssueTarget, childId: number): Promise<LinkEnd> {
+    return this.guarded(parent, () => this.inner.removeSubIssue(parent, childId), (mark) => mark);
+  }
+
   addBlockedBy(target: IssueTarget, blockerId: number): Promise<LinkEnd> {
     return this.guarded(target, () => this.inner.addBlockedBy(target, blockerId), (mark) => mark);
   }

@@ -106,6 +106,7 @@ describe('the stale-write gate (T3211)', () => {
     const host = new FakeIssueHost().holdsRead(7, { ...READ, comments: 9 });
     const guard = guarded(host);
     assert.equal((await guard.addSubIssue(TARGET, 11)).kind, 'failed');
+    assert.equal((await guard.removeSubIssue(TARGET, 11)).kind, 'failed');
     assert.equal((await guard.addBlockedBy(TARGET, 12)).kind, 'failed');
     assert.equal((await guard.open({ repo: 'acme/web', title: 'Next', body: '', labels: [] })).kind, 'opened');
     assert.equal((await guard.thread(TARGET)).kind, 'read');

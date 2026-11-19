@@ -1242,6 +1242,7 @@ describe('what the Jira tracker does not do yet', () => {
     const { tracker, http } = kit();
     assert.deepEqual(await tracker.links(), failed(NOT_BUILT.links));
     assert.deepEqual(await tracker.addSubIssue(), failed(NOT_BUILT.links));
+    assert.deepEqual(await tracker.removeSubIssue(), failed(NOT_BUILT.links));
     assert.deepEqual(await tracker.addBlockedBy(), failed(NOT_BUILT.links));
     assert.equal('fields' in tracker, false);
     assert.deepEqual(http.requests, []);
