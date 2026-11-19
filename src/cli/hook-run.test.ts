@@ -9,7 +9,7 @@ import type { ParsedArgs } from './args.ts';
 import { isHookCommand, REPORT_DEADLINE_MS, runHook, type CommandRun, type RefusalReporter } from './hook-run.ts';
 import { EXIT, type CliRuntime } from './runtime.ts';
 
-const ARGS: ParsedArgs = { command: 'hook push-guard', positionals: [], flags: new Map<string, string>(), switches: new Set<string>(), rest: [], help: false };
+const ARGS: ParsedArgs = { command: 'hook push-guard', positionals: [], flags: new Map<string, string>(), switches: new Set<string>(), rest: [], help: false, common: new Map<string, string>() };
 
 interface Reported {
   readonly input: string;
