@@ -32,6 +32,7 @@ export function trackerOnly(fake: FakeIssueHost): Tracker {
     unassign: (target, login) => fake.unassign(target, login),
     links: (repo) => fake.links(repo),
     addSubIssue: (parent, childId) => fake.addSubIssue(parent, childId),
+    removeSubIssue: (parent, childId) => fake.removeSubIssue(parent, childId),
     addBlockedBy: (target, blockerId) => fake.addBlockedBy(target, blockerId),
     watch: (repo, marks) => fake.watch(repo, marks),
     ...(fake.fields === undefined ? {} : { fields: fake.fields }),
