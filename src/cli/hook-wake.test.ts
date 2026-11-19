@@ -43,6 +43,7 @@ import { recordingRunner, WAKING_HOST, WAKING_PROGRAM, wakingHosts } from '../te
 import { WakeAsks } from '../wake/asks.ts';
 import { WakePrompts, type WakePrompt } from '../wake/prompts.ts';
 import type { ProgramRequest } from '../core/program-runner.ts';
+import { PromptMarks, promptMarksDir } from '../restore/prompt-marks.ts';
 
 const ALPHA_TAB = '0123abcd-0000-4000-8000-0000000000a1';
 const OTHER_TAB = '0123abcd-0000-4000-8000-0000000000b9';
@@ -162,7 +163,7 @@ describe('hook wake-check', () => {
     assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'never twice for one task');
   });
 
-  it('keeps the wake prompt with turnLog off too, so the last-typed mark does not move to it (T5388) and a restart it cancels is logged as its (#706)', async () => {
+  it("keeps the wake prompt with turnLog off too, so the last-typed mark does not move to it (T5388), a restart it cancels is logged as its (#706), and marks it as teamrig's for its tab (#921)", async () => {
     const kit = await teamWithAlphaTab({ ...TEAM, turnLog: { enabled: false } });
     await check(kit);
     await hand(kit, 'Fix the login', 'p1');
@@ -174,6 +175,7 @@ describe('hook wake-check', () => {
     const prompted = await kit.run(['hook', 'inbox-reminder'], { env: { TEAMRIG_SESSION: 'alpha' }, stdin: JSON.stringify({ session_id: ALPHA_TAB, cwd: APP, prompt: woke['text'] }) });
     assert.equal(prompted.code, EXIT.ok, prompted.stderr.join('\n'));
     assert.equal(await new LastTypedStore(kit.files, KIT).read(), undefined, "teamrig's wake leaves the last-typed record as it was");
+    assert.equal(await new PromptMarks(kit.files, promptMarksDir(KIT)).read({ tab: ALPHA_TAB }), woke['text']);
   });
 
   it('never wakes for less urgent work by default, and wakes for p2 when wake.priority is 2, costed cold with no transcript', async () => {
@@ -1404,8 +1406,11 @@ describe('hook wake-dropped', () => {
     const kit = await teamWithAlphaTab();
     const prompts = new WakePrompts(kit.files, join(TEAM_HOME, 'state', 'wake'));
     await prompts.remember('alpha', { tab: ALPHA_TAB, text: 'New work was handed to you.' });
+    const marks = new PromptMarks(kit.files, promptMarksDir(KIT));
+    await marks.mark({ tab: ALPHA_TAB }, 'New work was handed to you.', kit.clock.now());
     const dropped = await kit.run(['hook', 'wake-dropped'], { stdin: payload({ reason: 'blocked by a hook' }) });
     assert.equal(await keptPrompt(kit), undefined, 'a later typed prompt is never taken for it');
+    assert.equal(await marks.read({ tab: ALPHA_TAB }), undefined, 'nor recorded as teamrig\'s');
     assert.deepEqual(dropped, { code: 0, stdout: [], stderr: [] });
     await kit.run(['hook', 'wake-dropped'], { stdin: payload() });
     await kit.run(['hook', 'wake-dropped'], { stdin: payload({ reason: 'x' }, OTHER_TAB) });
