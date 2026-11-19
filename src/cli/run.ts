@@ -259,7 +259,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   start: { effect: 'write', flags: ['session'], switches: ['all'], load: async () => (await startCommands()).start },
   'meeting start': { effect: 'write', flags: ['session', 'about', 'meets', 'minutes', 'with', 'tasks', 'brief'], switches: ['switch'], load: async () => (await meetingCommands()).meetingStart },
   'meeting agenda': { effect: 'write', flags: ['session'], load: async () => (await meetingCommands()).meetingAgenda },
-  'meeting end': { effect: 'write', flags: ['session', 'note'], load: async () => (await meetingCommands()).meetingEnd },
+  'meeting end': { effect: 'write', flags: ['session', 'note'], switches: ['owner-left'], load: async () => (await meetingCommands()).meetingEnd },
   'meeting schedule': { effect: 'write', flags: ['session', 'meets', 'at', 'about', 'minutes', 'with', 'tasks', 'brief'], load: async () => (await meetingsCommands()).meetingSchedule },
   'meeting list': { effect: 'read', flags: ['session'], switches: ['all', 'json'], load: async () => (await meetingsCommands()).meetingList },
   'meeting move': { effect: 'write', flags: ['session', 'at', 'in', 'note'], load: async () => (await meetingsCommands()).meetingMove },
@@ -729,9 +729,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       caller's own, else --meets's; booked and started at once (M3), refused while another is on, as above.
       While a meeting is on, its tab is in meeting mode: messages to its session are held but CRITICAL
       ones, the question picker asks in plain text and its status line leads with Meeting: <its title>
-  meeting end <id> [--note "<what came of it>"] | meeting drop <id> --note "<why>"   the meeting was
-      held, or will not be; those it meets are told what came of it, or why; meeting end with no id
-      ends the meeting on in the caller's tab (the lead's daily one first)
+  meeting end <id> [--note "<what came of it>"] [--owner-left] | meeting drop <id> --note "<why>"
+      the meeting was held, or will not be; those it meets are told what came of it, or why; meeting
+      end with no id ends the meeting on in the caller's tab (the lead's daily one first); while the
+      owner prompted in the meeting's tab under meeting.ownerLeftMinutes ago, an end from a turn
+      teamrig started (a reopen note, a wake) is refused, the daily meeting's too; --owner-left ends
+      it anyway
   meeting postpone (--in <n>m|<n>h | --at <time> | --tomorrow) [--session <id|name>]   the lead stops
       the daily meeting before its cards are done: it ends as meeting end does, the open cards carried
       to the next daily meeting; --in or --at also books the rest with the lead (M<n>) on the open cards

@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { identityOf } from '../host.ts';
 import { resetSummaryLine } from '../../budget/resets.ts';
 import { terminalOf } from '../../config/launch.ts';
 import type { Roster } from '../../config/roster.ts';
@@ -14,6 +15,7 @@ import { agendaLines, agendaSince, askedDecisions } from '../../meeting/agenda.t
 import { answeredKeys, carriedKeys } from '../../meeting/carried.ts';
 import { mergeDigestLines, type MergeDigestInput, type MergeLogAt } from '../../meeting/merges.ts';
 import { decisionsByOwner, endNotice, type NoticeFacts } from '../../meeting/notices.ts';
+import { ownerInRefusal, ownerStillIn } from '../../meeting/owner-left.ts';
 import { MeetingSchedule } from '../../meeting/schedule.ts';
 import { SPOTLIGHT_LOG, spotlightHolderPath, spotlightLine, startSpotlight, type SpotlightPlace } from '../../meeting/spotlight.ts';
 import { MEETING_LAPSE_MS, MeetingStore, phaseOf, startingKindOf, stoppedAt, type Meeting, type MeetingPhase } from '../../meeting/state.ts';
@@ -346,12 +348,27 @@ async function withEventsSince(rolled: RolledTeam, since: number): Promise<Rolle
 }
 
 /**
+ * Refuses to end the open daily meeting while the owner is still in it (#921): the lead's turn was started by a prompt
+ * teamrig submitted and the owner prompted in the lead's tab under `meeting.ownerLeftMinutes` ago
+ * (src/meeting/owner-left.ts).
+ */
+async function refuseWhileOwnerIn(runtime: CliRuntime, mk: MeetingKit, meeting: Meeting): Promise<void> {
+  const tab = { team: mk.kit.paths.team, session: mk.lead, callerIsMet: true };
+  const minutes = await ownerStillIn(runtime.files, mk.kit.paths.kitHome, identityOf(runtime).sessionId, tab, mk.now, mk.config.meeting.ownerLeftMinutes);
+  if (minutes !== undefined) {
+    const endsAt = mk.zone.weekdayMinute(new Date(Date.parse(meeting.startedAt) + MEETING_LAPSE_MS));
+    throw new RefusedError(ownerInRefusal({ what: 'the daily meeting', where: 'this tab', minutes, endsAt, anyway: `${KIT_NAME} meeting end --owner-left` }));
+  }
+}
+
+/**
  * `meeting end`: closes the open meeting, or one that lapsed unended, and tells each session whose tasks the lead
  * updated during the meeting those updates (the decisions recorded) by one inbox line, in a team under the lead's
  * too (T1018); a session with none gets no line. Every card the agenda asked that got no answer (a Decided or a Later)
  * carries over (carried.ts): recorded on the meeting, the next agenda asks it first (T2775). `meeting end <id>` ends a
  * scheduled meeting instead (meetings.ts), and with no id, the meeting on in the caller's tab, the lead's daily one
- * first (T2985).
+ * first (T2985). While the owner is still in the open meeting, a turn teamrig started is refused, `--owner-left` ending
+ * it anyway (#921).
  */
 export async function meetingEnd(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   if (args.positionals.length > 0) {
@@ -364,7 +381,7 @@ export async function meetingEnd(args: ParsedArgs, runtime: CliRuntime): Promise
   if (args.flags.has('note')) {
     throw new UsageError('--note goes with meeting end <id>, a booked or on-the-spot meeting; the daily meeting records its decisions on the tasks');
   }
-  await endDaily(runtime, await meetingKit(args, runtime, 'write'));
+  await endDaily(runtime, await meetingKit(args, runtime, 'write'), !args.switches.has('owner-left'));
   return EXIT.ok;
 }
 
@@ -374,13 +391,20 @@ interface DailyEnd {
   readonly carried: readonly string[];
 }
 
-/** Ends the open or lapsed daily meeting (meetingEnd), printing its lines; refused with none. */
-async function endDaily(runtime: CliRuntime, mk: MeetingKit): Promise<DailyEnd> {
+/**
+ * Ends the open or lapsed daily meeting (meetingEnd), printing its lines; refused with none. With `ownerCheck`, an open
+ * one is refused while the owner is still in it (#921); `meeting end --owner-left` and `meeting postpone`, the lead
+ * stopping it on purpose, pass false.
+ */
+async function endDaily(runtime: CliRuntime, mk: MeetingKit, ownerCheck: boolean): Promise<DailyEnd> {
   const phase = phaseOf(await mk.store.read(), mk.now);
   if (phase.kind !== 'open' && phase.kind !== 'lapsed') {
     throw new RefusedError(`no meeting is open; ${KIT_NAME} meeting start opens one`);
   }
   const { meeting } = phase;
+  if (phase.kind === 'open' && ownerCheck) {
+    await refuseWhileOwnerIn(runtime, mk, meeting);
+  }
   const rollUp = await meetingRegisters(runtime, mk);
   const startedAt = Date.parse(meeting.startedAt);
   const own = await withEventsSince(rollUp.own, startedAt);
@@ -433,7 +457,7 @@ export async function meetingPostpone(args: ParsedArgs, runtime: CliRuntime): Pr
   const mk = await meetingKit(args, runtime, 'write');
   // The time is read before the end, so a wrong one ends nothing.
   const to = postponeToOf(args, mk.now, mk.zone, true);
-  const { startedAt, carried } = await endDaily(runtime, mk);
+  const { startedAt, carried } = await endDaily(runtime, mk, false);
   if (to.kind === 'next-daily') {
     runtime.out.stdout(`POSTPONED to the next daily meeting: it asks the ${carried.length} open card(s) first`);
   } else if (carried.length === 0) {
