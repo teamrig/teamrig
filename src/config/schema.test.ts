@@ -279,6 +279,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   spotlightBreakthroughSeconds: 'meeting.spotlight.breakthroughSeconds',
   ownerProofTtlSeconds: 'owner.proof.ttlSeconds',
   ownerProofPins: 'owner.proof.pins',
+  meetingOwnerLeftMinutes: 'meeting.ownerLeftMinutes',
 };
 
 function isLimitName(name: string): name is keyof typeof CONFIG_LIMITS {
