@@ -1,0 +1,76 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = fileURLToPath(new URL('.', import.meta.url));
+/** The entry and the module it ends a hook with, copied beside a stand-in `node-main.ts`. */
+const COPIED = ['main.ts', 'hook-exit.ts'];
+const DENY = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'no' } } });
+/** How long the stand-in's dropped work holds the event loop: past any hook timeout, so only an exit ends the run. */
+const HELD_MS = 30_000;
+/** When a run that never ends is killed, so the spec fails instead of hanging the suite. */
+const KILL_MS = 20_000;
+
+/**
+ * A `node-main.ts` whose run prints its answer and returns at once, leaving a live timer behind as a dropped refusal
+ * report leaves its pending file I/O; argv's last word is how long that timer holds the loop.
+ */
+const NODE_MAIN = `export function processOutput(closed) {
+  return { stdout: (line) => process.stdout.write(line + '\\n'), stderr: (line) => process.stderr.write(line + '\\n'), closed };
+}
+export function ignoreClosedPipe() {
+  return new AbortController().signal;
+}
+export async function runWithNode(argv, entry) {
+  setTimeout(() => entry.out.stdout('late'), Number(argv.at(-1)));
+  entry.out.stdout(${JSON.stringify(DENY)});
+  return argv[0] === 'hook' ? 2 : 0;
+}
+`;
+
+interface Ended {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly ms: number;
+}
+
+function runCopy(args: readonly string[]): Promise<Ended> {
+  const folder = mkdtempSync(join(tmpdir(), 'teamrig-main-exit-'));
+  writeFileSync(join(folder, 'package.json'), '{ "type": "module" }\n');
+  for (const name of COPIED) {
+    copyFileSync(join(HERE, name), join(folder, name));
+  }
+  writeFileSync(join(folder, 'node-main.ts'), NODE_MAIN);
+  const started = Date.now();
+  return new Promise<Ended>((resolve, reject) => {
+    const child = spawn(process.execPath, [join(folder, 'main.ts'), ...args], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const kill = setTimeout(() => child.kill(), KILL_MS);
+    let stdout = '';
+    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
+    child.on('error', reject);
+    child.on('close', (status) => {
+      clearTimeout(kill);
+      resolve({ status, stdout, ms: Date.now() - started });
+    });
+    child.stdin.end('{}');
+  }).finally(() => rmSync(folder, { recursive: true, force: true }));
+}
+
+describe('main.ts: a hook process ends with its answer (T2971)', () => {
+  it('ends a hook run once it answered, though dropped work still holds the event loop', async () => {
+    const ended = await runCopy(['hook', 'prompt-refuse', String(HELD_MS)]);
+    assert.equal(ended.stdout, `${DENY}\n`);
+    assert.equal(ended.status, 2);
+    assert.ok(ended.ms < KILL_MS, `ended by the kill at ${ended.ms} ms`);
+  });
+
+  it('lets any other command run to the end of its work', async () => {
+    const ended = await runCopy(['list', '200']);
+    assert.equal(ended.stdout, `${DENY}\nlate\n`);
+    assert.equal(ended.status, 0);
+  });
+});

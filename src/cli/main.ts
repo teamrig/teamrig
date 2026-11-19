@@ -1,13 +1,19 @@
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
+import { exitHook, isHookRun } from './hook-exit.ts';
 import { ignoreClosedPipe, processOutput, runWithNode } from './node-main.ts';
 
 const stdoutClosed = ignoreClosedPipe(process.stdout);
 ignoreClosedPipe(process.stderr);
 
+const argv = process.argv.slice(2);
 /** The CLI's entry script: the `teamrig` launchers and every hook but the guards (`guard-main.ts`) run it. */
-process.exitCode = await runWithNode(process.argv.slice(2), {
+const code = await runWithNode(argv, {
   out: processOutput(stdoutClosed),
   script: fileURLToPath(import.meta.url),
   readStdin: () => text(process.stdin),
 });
+if (isHookRun(argv)) {
+  await exitHook(code, [process.stdout, process.stderr], process.exit);
+}
+process.exitCode = code;
