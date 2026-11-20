@@ -160,6 +160,8 @@ export const CONFIG_LIMITS = {
   queueAfterAlertMinutes: { min: 1, max: 10_080 },
   // Under half the CPU, a team's own first step could keep every other one out.
   hostCpuMaxPct: { min: 50, max: 100 },
+  queueWaitToastAfterMinutes: { min: 1, max: 1440 },
+  queueWaitToastEveryMinutes: { min: 0, max: 1440 },
   headroomSessionMb: { min: 100, max: 65_536 },
   headroomCommitMaxPct: { min: 50, max: 100 },
   // The owner's own trade-off: a short close frees memory sooner but reopens tabs that only wait on a build (#3768).

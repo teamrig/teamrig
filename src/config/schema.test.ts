@@ -280,6 +280,8 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   queueHeavyIdleCpuPct: 'delivery.queue.heavyIdleCpuPct',
   queueAfterAlertMinutes: 'delivery.queue.afterAlertMinutes',
   hostCpuMaxPct: 'host.cpuMaxPct',
+  queueWaitToastAfterMinutes: 'delivery.queue.waitToast.afterMinutes',
+  queueWaitToastEveryMinutes: 'delivery.queue.waitToast.everyMinutes',
   headroomSessionMb: 'open.headroom.sessionMb',
   headroomCommitMaxPct: 'open.headroom.commitMaxPct',
   headroomCloseIdleMinutes: 'open.headroom.closeIdleMinutes',
