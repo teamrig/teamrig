@@ -344,6 +344,9 @@ const SECRET_KEY: Check<string> = (name) =>
 /** The key shape the skills lint recognises in frontmatter. */
 const isFrontmatterKey: Check<string> = (key) => (/^[A-Za-z0-9_-]+$/.test(key) ? undefined : 'expected a frontmatter key: letters, digits, _ or -');
 
+/** A config key's dotted path, as `teamrig config set` takes it: `open.idle.reopenForDueToday`. */
+const configKeyCheck: Check<string> = (key) => (/^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$/.test(key) ? undefined : 'expected a config key such as open.idle.reopenForDueToday');
+
 /** A git trailer key, such as `Large-commit`. */
 const isTrailerKey: Check<string> = (key) =>
   /^[A-Za-z][A-Za-z0-9-]{0,39}$/.test(key) ? undefined : 'expected a trailer key: a letter, then at most 39 letters, digits or -';
@@ -856,6 +859,9 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     open: parseOpen(read, read.section(raw, 'open', ''), sessions),
     statusLine: parseStatusLine(read, read.section(raw, 'statusLine', '')),
     priorities: parsePriorities(read, read.section(raw, 'priorities', '')),
+    featureHints: {
+      dismiss: read.stringList(read.section(raw, 'featureHints', ''), 'dismiss', 'featureHints', [], configKeyCheck, CONFIG_LIMITS.featureHintsDismiss.maxItems),
+    },
     launch,
     paths: parsePaths(read, read.section(raw, 'paths', '')),
   };

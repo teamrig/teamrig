@@ -185,6 +185,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   dedicatedOwners: 'decisions.dedicatedOwners',
   ownMeetingTeams: 'decisions.ownMeetingTeams',
   pluginDirs: 'pluginDirs',
+  featureHintsDismiss: 'featureHints.dismiss',
   decisionBatchAt: 'decisions.batchAt',
   chainNudgeAt: 'loops.chainNudgeAt',
   leadOwnPaths: 'leadBoundary.ownPaths',
