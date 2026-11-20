@@ -40,6 +40,7 @@ export const CONFIG_LIMITS = {
   dedicatedOwners: { maxItems: 32 },
   ownMeetingTeams: { maxItems: 32 },
   pluginDirs: { maxItems: 8, maxLength: 260 },
+  featureHintsDismiss: { maxItems: 64 },
   maxVerifying: { min: 0, max: 100 },
   maxReparks: { min: 0, max: 20 },
   maxSelfMadePerDay: { min: 0, max: 200 },

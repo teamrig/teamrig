@@ -2505,5 +2505,12 @@ export interface KitConfig {
   readonly priorities: PrioritiesConfig;
   /** Each session's Claude Code model and effort, by id; the lead's unset keys take its host's lead default. */
   readonly launch: Readonly<Record<string, LaunchConfig>>;
+  readonly featureHints: FeatureHintsConfig;
   readonly paths: PathsConfig;
+}
+
+/** The OFF-HELPS check lines (src/cli/off-helps-check.ts, T4584): a feature off by default that would help the team now. */
+export interface FeatureHintsConfig {
+  /** The config keys whose OFF-HELPS line the lead dismissed for good, such as `open.idle.reopenForDueToday`. */
+  readonly dismiss: readonly string[];
 }
