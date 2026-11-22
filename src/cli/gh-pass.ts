@@ -1,13 +1,15 @@
-import { GH_PROGRAM } from '../adapters/connectors/github/gh.ts';
 import { NoAccessError, type RepoAccess } from '../adapters/connectors/github/tokens.ts';
+import type { Files } from '../core/files.ts';
 import { errorMessage } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
+import type { PathSearchDeps } from '../core/path-search.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import { ghReachOf, repoHostRefusal, repoTarget, type GhReach } from '../hooks/gh-reach.ts';
 import { ghRouteOf } from '../hooks/gh-routes.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
 import { ghCallOf, remoteReposOf, repoValueOf } from '../hooks/gh-writes.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
+import { configDirRefusal, programOutsideCheckout } from './gh-child.ts';
 import type { Output } from './runtime.ts';
 
 /**
@@ -19,7 +21,8 @@ import type { Output } from './runtime.ts';
  * teamrig can tell, is refused, as is a group that changes gh itself (auth, config, alias, extension) or runs code that
  * is not gh's (an alias or an extension would hold the key). A write on one of the team's repositories
  * (`github.repos`) stays with teamrig's own commands, which check who may write. What the words reach is read in
- * hooks/gh-reach.ts, which the exec guard shares.
+ * hooks/gh-reach.ts, which the exec guard shares. gh and git run by an absolute path found outside the checkout, in an
+ * environment built for them (cli/gh-child.ts, T4961).
  */
 
 /**
@@ -36,7 +39,15 @@ export interface GhKeys {
 export interface GhPassPorts {
   /** Runs gh, and git to read the folder's remotes. */
   readonly run: ProgramRunner;
+  /** The saved key, added to the environment gh runs with: `childEnv` with `GH_TOKEN` set. */
   readonly keys: GhKeys;
+  /** The environment git runs with to read the remotes, built as gh's is (`ghChildEnvOf`), with no key. */
+  readonly childEnv: Env;
+  /** Where gh and git are found: the caller's PATH. */
+  readonly search: PathSearchDeps;
+  /** gh's config folder, checked before each run (`configDirRefusal`). */
+  readonly configDir: string;
+  readonly files: Pick<Files, 'read' | 'makeFolder'>;
   /** The caller's environment, for `GH_REPO` and `GH_HOST`. */
   readonly env: Env;
   /** The folder gh runs in. */
@@ -61,7 +72,7 @@ function refused(why: string): { readonly kind: 'refused'; readonly why: string 
  */
 type FolderRepos = () => Promise<readonly string[] | undefined>;
 
-function folderReposOf(ports: GhPassPorts): FolderRepos {
+function folderReposOf(ports: GhPassPorts, git: string): FolderRepos {
   let read: Promise<readonly string[] | undefined> | undefined;
   return () => {
     read ??= (async () => {
@@ -70,7 +81,7 @@ function folderReposOf(ports: GhPassPorts): FolderRepos {
         const value = repoValueOf(ghRepo);
         return value === undefined || repoHostRefusal(value.host, 'GH_REPO') !== undefined ? undefined : [value.repo];
       }
-      const listing = await ports.run({ program: 'git', args: ['-C', ports.cwd, 'remote', '-v'] }).catch(() => undefined);
+      const listing = await ports.run({ program: git, args: ['-C', ports.cwd, 'remote', '-v'], env: ports.childEnv }).catch(() => undefined);
       return listing === undefined || listing.end.kind !== 'exited' || listing.end.code !== 0 ? [] : remoteReposOf(listing.stdout);
     })();
     return read;
@@ -154,8 +165,24 @@ export async function ghPass(args: readonly string[], ports: GhPassPorts): Promi
     return refused(`GH_HOST names ${host}, and the saved keys are for github.com`);
   }
   const words: readonly ShellWord[] = args.map((text) => ({ text, dynamic: false }));
-  const folder = folderReposOf(ports);
-  const picked = await targetFor(ghReachOf(words), folder);
+  const reach = ghReachOf(words);
+  if (reach.kind === 'refused') {
+    return reach;
+  }
+  // Found once, before git reads the remotes, so neither program is ever started by a bare name.
+  const [gh, git] = await Promise.all([programOutsideCheckout('gh', ports.cwd, ports.search), programOutsideCheckout('git', ports.cwd, ports.search)]);
+  if (gh.kind === 'refused') {
+    return gh;
+  }
+  if (git.kind === 'refused') {
+    return git;
+  }
+  const config = await configDirRefusal(ports.configDir, ports.files, ports.search.platform);
+  if (config !== undefined) {
+    return refused(config);
+  }
+  const folder = folderReposOf(ports, git.path);
+  const picked = await targetFor(reach, folder);
   if (picked.kind === 'refused') {
     return picked;
   }
@@ -168,7 +195,7 @@ export async function ghPass(args: readonly string[], ports: GhPassPorts): Promi
     return refused(access.message);
   }
   try {
-    const result = await ports.run({ program: GH_PROGRAM, args, env: access.env });
+    const result = await ports.run({ program: gh.path, args, env: access.env });
     printLines(result.stdout, (line) => ports.out.stdout(line));
     printLines(result.stderr, (line) => ports.out.stderr(line));
     const ok = result.end.kind === 'exited' && result.end.code === 0;
