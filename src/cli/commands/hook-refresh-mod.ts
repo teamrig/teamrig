@@ -1,4 +1,3 @@
-import { sessionRefreshOf } from '../../config/refresh.ts';
 import { isNonNegativeInteger, type JsonRecord } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { inBookedMeeting, MeetingSchedule } from '../../meeting/schedule.ts';
@@ -6,6 +5,7 @@ import { inMeeting, MeetingStore } from '../../meeting/state.ts';
 import { decideCompact, decideMidTurn, handoverHashOf, type AskContext, type CompactDecision, type DueFacts } from '../../refresh/decide.ts';
 import { readRunningWork } from '../../refresh/running.ts';
 import { RefreshStore } from '../../refresh/store.ts';
+import { sessionSettingsOf } from '../../refresh/window.ts';
 import { readContextEstimate } from '../../refresh/usage.ts';
 import { contextSourceIfTold, identityOf, sessionTranscriptsIfKnown, transcriptsIfKept } from '../host.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
@@ -79,10 +79,11 @@ async function transcriptOf(runtime: CliRuntime, origin: HookOrigin): Promise<st
   return sessionTranscriptsIfKnown(runtime)?.fileOf(origin.session, project);
 }
 
-function askContextOf(runtime: CliRuntime, scope: SessionScope, store: RefreshStore): AskContext {
+/** What the ask names, the session's own limit capped by `window`, the context window last reported for it. */
+function askContextOf(runtime: CliRuntime, scope: SessionScope, store: RefreshStore, window: number | undefined): AskContext {
   const { config, roster, id } = scope;
   return {
-    settings: sessionRefreshOf(config, id),
+    settings: sessionSettingsOf(config, id, window),
     now: new Date(runtime.clock.now()).toISOString(),
     session: { id, team: scope.kit.paths.team, name: roster.nameOf(id) ?? id },
     handoverPath: store.handoverPath(id),
@@ -113,12 +114,14 @@ export async function refreshMid(args: ParsedArgs, runtime: CliRuntime): Promise
     return answer(runtime, OFF);
   }
   const store = new RefreshStore(runtime.files, scope.kit.paths);
-  const window = countOf(fields, 'window');
-  if (window !== undefined && window > 0 && (await store.window(scope.id)).window !== window) {
+  const sent = countOf(fields, 'window');
+  const kept = (await store.window(scope.id)).window;
+  const window = sent !== undefined && sent > 0 ? sent : kept;
+  if (window !== undefined && window !== kept) {
     await store.setWindow(scope.id, { window });
   }
   const state = await store.state(scope.id);
-  const context = askContextOf(runtime, scope, store);
+  const context = askContextOf(runtime, scope, store, window);
   const meeting = await inMeetingNow(runtime, scope);
   const first = decideMidTurn(state, context, { tokens, meeting, due: undefined });
   const decision =
