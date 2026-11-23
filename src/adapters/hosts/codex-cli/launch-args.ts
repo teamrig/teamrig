@@ -120,7 +120,8 @@ function resumeArgs(resume: string | undefined): readonly string[] {
  * that takes them (`takesWriteRoots`).
  *
  * Codex has no flag for a session's shown name or for a settings file loaded over the person's own, so `name` and
- * `settingsFile` pass nothing: the declaration keeps `sessions.open` partial and names both.
+ * `settingsFile` pass nothing, nor `pluginDirs`, which a start refuses for Codex before it runs (no `pluginManifest`):
+ * the declaration keeps `sessions.open` partial and names both.
  */
 export function launchArgs(start: SessionStart): readonly string[] {
   return [

@@ -429,10 +429,10 @@ export async function restoreResume(args: ParsedArgs, runtime: CliRuntime): Prom
   }
   const launcher = launcherOf(runtime);
   runtime.out.stdout(`Resuming ${launcher.programName} session ${hostSession} in ${project}${effort === undefined ? '' : ` at ${effort} effort`}`);
-  // A session outside any team has no name, model, settings file or team folders of teamrig's: the host keeps its own.
+  // A session outside any team has no name, model, settings file, plugin folder or team folders of teamrig's: the host keeps its own.
   // Nor is an effort the host's config already gives passed, as a passed one can cost the session a feature (T6195).
   const start = await withConfigEffort(
-    { name: undefined, model: undefined, effort, resume: hostSession, settingsFile: undefined, prompt, sandbox: undefined, approval: undefined, network: undefined, pinsInConfig: false, writeFolders: [] },
+    { name: undefined, model: undefined, effort, resume: hostSession, settingsFile: undefined, pluginDirs: [], prompt, sandbox: undefined, approval: undefined, network: undefined, pinsInConfig: false, writeFolders: [] },
     launcher.configEffort,
     { project, userHome: runtime.userHome },
     (file) => runtime.files.read(file),

@@ -9,6 +9,7 @@ const NEW: SessionStart = {
   effort: undefined,
   resume: undefined,
   settingsFile: undefined,
+  pluginDirs: [],
   prompt: undefined,
   sandbox: undefined,
   approval: undefined,

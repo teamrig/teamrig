@@ -15,6 +15,7 @@ const EMPTY: SessionStart = {
   network: undefined,
   pinsInConfig: false,
   writeFolders: [],
+  pluginDirs: [],
 };
 
 describe("Antigravity CLI's launchArgs", () => {

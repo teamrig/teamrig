@@ -27,6 +27,8 @@ export function sessionLauncher(env: HostDeps['env'], platform: HostDeps['platfo
   return {
     programName: declaration.name,
     program: PROGRAM,
+    // Codex loads no plugin folder: a team naming one is refused before Codex starts.
+    pluginManifest: undefined,
     launchArgs,
     restrictions: RESTRICTIONS,
     projectLoosening: projectLoosening(env, platform),

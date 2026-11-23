@@ -6448,6 +6448,9 @@ first. Claude Code starts without the credential variables (see [teamrig queue](
 session's tools run the team's code. The tab runs it through a small session launcher, which `open` writes as
 `bin/session-launch.mjs` in the kit home, so only that launcher stays in the tab while the session runs; when it
 cannot be written, `open` warns and the tab runs teamrig itself.
+Each plugin folder the team config names [pluginDirs] loads with
+`--plugin-dir`, for a teamrig or a plugin beside it that the host has not installed; launch refuses to start while
+one holds no `.claude-plugin/plugin.json`.
 
 Flags:
 

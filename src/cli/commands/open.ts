@@ -599,6 +599,26 @@ async function closeSince(runtime: CliRuntime, log: SessionLog, id: string, resu
 }
 
 /**
+ * The plugin folders the team config's `pluginDirs` names, each checked to hold the host's plugin file: the host
+ * would start without the hooks the team expects, and say nothing. Refused for a host that loads no plugin folder.
+ */
+async function pluginDirsOf(runtime: CliRuntime, config: KitConfig, launcher: SessionLauncher): Promise<readonly string[]> {
+  if (config.pluginDirs.length === 0) {
+    return [];
+  }
+  const manifest = launcher.pluginManifest;
+  if (manifest === undefined) {
+    throw new RefusedError(`pluginDirs names ${config.pluginDirs.join(', ')}, but ${launcher.programName} loads no plugin folder`);
+  }
+  for (const dir of config.pluginDirs) {
+    if ((await runtime.probe.kind(`${dir}/${manifest}`)) !== 'file') {
+      throw new RefusedError(`pluginDirs names ${dir}, which holds no ${manifest}`);
+    }
+  }
+  return config.pluginDirs;
+}
+
+/**
  * How to start the running host's program in `env`: the program its session launcher names, found on that PATH.
  * Refused when it is not there, and with the host's own reason on a host that tells nothing of its sessions.
  */
@@ -657,6 +677,8 @@ interface LaunchContext {
   readonly command: string;
   readonly prefix: readonly string[];
   readonly launcher: SessionLauncher;
+  /** The plugin folders each start loads (`pluginDirs`), checked and resolved once. */
+  readonly pluginDirs: readonly string[];
   readonly leadDefault: LaunchConfig;
   readonly store: RefreshStore;
   readonly closes: SessionLog;
@@ -691,6 +713,8 @@ async function launchContextOf(args: ParsedArgs, runtime: CliRuntime, id: string
     throw new RefusedError(`${id} is not a session of team ${team}`);
   }
   const { command, prefix } = await hostProgramOf(runtime, hostEnv);
+  const launcher = launcherOf(runtime);
+  const pluginDirs = await pluginDirsOf(runtime, config, launcher);
   return {
     runtime,
     sessionRuntime,
@@ -704,7 +728,8 @@ async function launchContextOf(args: ParsedArgs, runtime: CliRuntime, id: string
     hostEnv,
     command,
     prefix,
-    launcher: launcherOf(runtime),
+    launcher,
+    pluginDirs,
     leadDefault: launchHostOf(runtime).leadDefault,
     store: new RefreshStore(runtime.files, kit.paths),
     closes: new SessionLog(runtime.files, kit.paths.sessionLog),
@@ -800,6 +825,7 @@ async function runOf(ctx: LaunchContext, start: LaunchStart): Promise<RunRequest
         name: ctx.name,
         resume: start.resuming,
         settingsFile: start.listing.settingsFile,
+        pluginDirs: ctx.pluginDirs,
         prompt: start.first,
         writeFolders: teamWriteFoldersOf(ctx.kit.paths, await ctx.store.writableHandoverFolder(id)),
       }),
