@@ -14,7 +14,8 @@ import { markChanges, markOf } from '../../issues/seen.ts';
 import type { ThreadRead } from '../../issues/thread-read.ts';
 import { SeenStore, seenRef } from '../../issues/seen-store.ts';
 import { StaleGuardTracker } from '../../issues/stale-guard.ts';
-import { holderOf, sessionLogins } from '../../issues/status-push.ts';
+import { holderOf } from '../../issues/status-push.ts';
+import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
 import { editIssueBody, labelIssue, labelRefusal, postRefusal, reopenIssue, writeIssue, type IssueWrite, type ReopenWrite } from '../../issues/write.ts';
 import type { Task } from '../../register/fold.ts';
 import { publicIssueText } from '../../sync/migrate.ts';
@@ -88,7 +89,7 @@ async function sendChecked(hosts: Hosts, ask: ReplyAsk): Promise<ExitCode> {
   if (check.kind === 'refused') {
     throw new RefusedError(`${check.reason}; nothing was written`);
   }
-  const logins = sessionLogins(checked.config.github.owners);
+  const { logins } = issueAssigneesOf(checked.config);
   if (check.reads.issue.pull) {
     if (status !== undefined) {
       throw new RefusedError(`${targetText(target)} is a pull request, which shows no status of its own: --status sets the issue it answers; nothing was written`);
@@ -286,7 +287,7 @@ export async function issueAssign(args: ParsedArgs, runtime: CliRuntime): Promis
     throw new RefusedError(`issue assign takes at most ${MAX_ASSIGN_LOGINS} logins in all, not ${add.length + remove.length}: an item goes to its takers`);
   }
   const checked = await checkedRepo(args, runtime, target.repo);
-  const { designAssignees } = checked.config.github;
+  const { design: designAssignees } = issueAssigneesOf(checked.config);
   return gated(checked, runtime, undefined, [target], async (hosts) => {
     const end = await assignIssue(hosts.tracker, { target, add, remove, designAssignees }, (line) => runtime.out.stdout(line));
     return end === 'done' ? EXIT.ok : end === 'refused' ? EXIT.refused : EXIT.failed;
