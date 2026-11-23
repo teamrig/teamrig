@@ -19,6 +19,10 @@ export const CONFIG_LIMITS = {
   ruleConflicts: { maxItems: 40 },
   protectedBranches: { maxItems: 8, maxLength: 64 },
   reviewPaths: { maxItems: 128 },
+  /** As long as a review gate glob (REVIEW_PATH_LIMITS), and as many as that gate's list holds. */
+  sensitivePaths: { maxItems: 128, maxLength: 200 },
+  /** As the sensitive paths: the two lists read the same globs. */
+  lowRiskPaths: { maxItems: 128, maxLength: 200 },
   commitMaxLines: { min: 50, max: 5000 },
   commitMaxFiles: { min: 2, max: 500 },
   testPatterns: { maxItems: 8, maxLength: 100 },
@@ -78,10 +82,6 @@ export const CONFIG_LIMITS = {
   githubFollowMax: { min: 0, max: 100 },
   /** A few people own design talk; a GitHub login is at most 39 characters. */
   githubDesignAssignees: { maxItems: 10, maxLength: 39 },
-  /** As long as a review gate glob (REVIEW_PATH_LIMITS), and as many as that gate's list holds. */
-  githubSensitivePaths: { maxItems: 128, maxLength: 200 },
-  /** As the sensitive paths: the two lists read the same globs. */
-  githubLowRiskPaths: { maxItems: 128, maxLength: 200 },
   /** A label name up to the longest tracker cap (255), past the shortest (50): one list serves every tracker. */
   syncScopeLabels: { maxItems: 20, maxLength: 255 },
   syncMaxOpen: { min: 0, max: 5000 },
