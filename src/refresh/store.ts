@@ -95,7 +95,11 @@ export class RefreshStore {
     return window === undefined || windowHostSession === undefined || windowHostSession !== hostSession ? kept : { window, windowHostSession, ...kept };
   }
 
-  /** Writes the window fields given over the file's, keeping its state; throws NewerDataError as `setState` does. */
+  /**
+   * Writes the window fields given over the file's, keeping its state; throws NewerDataError as `setState` does. Both
+   * read, merge and write with no lock, so of two hooks writing at one moment the later drops the other's field, which
+   * heals itself at the next tick.
+   */
   async setWindow(id: string, window: RefreshWindow): Promise<void> {
     const path = this.statePath(id);
     const text = await this.files.read(path);
