@@ -779,11 +779,11 @@ describe('runCli: context refresh', () => {
     };
     const capped = 'teamrig: refresh.sessionContextTokens.alpha (900k) is past 80% of the 200k context window counted while none is reported, so alpha refreshes at 160k';
     assert.deepEqual(stopJson(await stop(100_000)), { systemMessage: capped }, 'no window reported: 200k counts');
-    assert.deepEqual(await store.window('alpha'), { windowWarned: 200_000 });
+    assert.deepEqual(await store.window('alpha', CLAUDE_SESSION), { windowWarned: 200_000 });
     assert.deepEqual(await stop(110_000), SILENT, 'told once on this window');
     assert.match(JSON.stringify(stopJson(await stop(160_000))), /"reason":"teamrig: your context is 160k \(refresh at 160k\)/);
     await store.setState('alpha', { phase: 'refreshed', task: null, at: '2030-01-08T09:59:00.000Z' });
-    await store.setWindow('alpha', { window: 1_000_000 });
+    await store.setWindow('alpha', { window: 1_000_000, windowHostSession: CLAUDE_SESSION });
     const large = stopJson(await stop(300_000));
     assert.deepEqual(large, {
       systemMessage: 'teamrig: refresh.sessionContextTokens.alpha (900k) is past 80% of its 1000k context window, so alpha refreshes at 800k',

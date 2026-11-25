@@ -98,8 +98,9 @@ function askContextOf(runtime: CliRuntime, scope: SessionScope, store: RefreshSt
  * before it is answered, so the turn's end asks again only when the handover is not written by then. The
  * running work, which takes the transcript's last 8 MiB, is read only once the context is past the size.
  * stdin: `{session_id, cwd, tokens, window?}`, `tokens` the context the last reply read, `window` the context window
- * reported with it. The window is kept in the session's state file, since the turn end is never told it: a session's
- * own refresh limit is checked against it there too (#1543). A mod that sends none leaves the one kept.
+ * reported with it. The window is kept in the session's state file, with the tab it is of, since the turn end is
+ * never told it: a session's own refresh limit is checked against it there too (#1543), in that tab alone. A mod that
+ * sends none leaves the one kept.
  */
 export async function refreshMid(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
@@ -115,10 +116,10 @@ export async function refreshMid(args: ParsedArgs, runtime: CliRuntime): Promise
   }
   const store = new RefreshStore(runtime.files, scope.kit.paths);
   const sent = countOf(fields, 'window');
-  const kept = (await store.window(scope.id)).window;
+  const kept = (await store.window(scope.id, event.session)).window;
   const window = sent !== undefined && sent > 0 ? sent : kept;
-  if (window !== undefined && window !== kept) {
-    await store.setWindow(scope.id, { window });
+  if (window !== undefined && window !== kept && event.session !== undefined) {
+    await store.setWindow(scope.id, { window, windowHostSession: event.session });
   }
   const state = await store.state(scope.id);
   const context = askContextOf(runtime, scope, store, window);

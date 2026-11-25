@@ -85,10 +85,14 @@ export class RefreshStore {
     await this.files.write(path, formatRefreshState(state, text === undefined ? {} : parseRefreshWindow(text)));
   }
 
-  /** What the session's state file keeps of its context window; none when it has no file or the file holds none. */
-  async window(id: string): Promise<RefreshWindow> {
+  /**
+   * What the session's state file keeps of the context window of its tab on `hostSession`: none when it has no file or
+   * the file holds none. A window another tab of the session reported is left out, so it counts as unreported here.
+   */
+  async window(id: string, hostSession: string | undefined): Promise<RefreshWindow> {
     const text = await this.files.read(this.statePath(id));
-    return text === undefined ? {} : parseRefreshWindow(text);
+    const { window, windowHostSession, ...kept } = text === undefined ? {} : parseRefreshWindow(text);
+    return window === undefined || windowHostSession === undefined || windowHostSession !== hostSession ? kept : { window, windowHostSession, ...kept };
   }
 
   /** Writes the window fields given over the file's, keeping its state; throws NewerDataError as `setState` does. */

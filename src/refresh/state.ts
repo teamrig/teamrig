@@ -113,15 +113,17 @@ export type RefreshState =
   | { readonly phase: 'refreshed'; readonly task: string | null; readonly at: string; readonly baseline?: number | null };
 
 /**
- * What the state file keeps of the session's context window beside its phase (#1543): the tab's, not the phase's,
+ * What the state file keeps of a tab's context window beside its phase (#1543): the tab's, not the phase's,
  * so each state write keeps them (`RefreshStore.setState`), and a file may hold them before it holds any phase.
  */
 export interface RefreshWindow {
   /**
-   * The context window the plugin's mod last reported for the session's tab: the turn end is never told it, so it caps
-   * the session's own refresh limit by this one. Absent when none was reported.
+   * The context window the plugin's mod last reported for a tab of the session: the turn end is never told it, so it
+   * caps the session's own refresh limit by this one. Absent when none was reported.
    */
   readonly window?: number;
+  /** The host session of the tab `window` was reported for: it holds in that tab alone (`RefreshStore.window`). */
+  readonly windowHostSession?: string;
   /** The window the session was last told its own limit was capped on, so it is told once per window; absent before. */
   readonly windowWarned?: number;
 }
@@ -332,7 +334,7 @@ function phaseOf(record: JsonRecord, task: string | null, at: string, base: { re
 }
 
 /** A positive whole number of tokens as a field to spread: none when absent or damaged, which counts as unreported. */
-function windowField(record: JsonRecord, key: keyof RefreshWindow): RefreshWindow {
+function windowField(record: JsonRecord, key: 'window' | 'windowWarned'): RefreshWindow {
   const value = record[key];
   return isNonNegativeInteger(value) && value > 0 ? { [key]: value } : {};
 }
@@ -340,7 +342,11 @@ function windowField(record: JsonRecord, key: keyof RefreshWindow): RefreshWindo
 /** The window fields of a state file's content; none for a file without them, a damaged one or another format. */
 export function parseRefreshWindow(text: string): RefreshWindow {
   const record = stateRecordOf(text);
-  return record === undefined ? {} : { ...windowField(record, 'window'), ...windowField(record, 'windowWarned') };
+  if (record === undefined) {
+    return {};
+  }
+  const windowHostSession = stringField(record, 'windowHostSession');
+  return { ...windowField(record, 'window'), ...(windowHostSession === undefined ? {} : { windowHostSession }), ...windowField(record, 'windowWarned') };
 }
 
 /** The state file's line: the phase, when there is one, then the window fields given. */

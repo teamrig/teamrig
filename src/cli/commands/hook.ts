@@ -159,7 +159,14 @@ async function scheduledPrompt(runtime: CliRuntime, kit: Kit, id: string, seen: 
  * logs it from the cancel record, written before the request is cleared so the runner finds it; a held-back one has no
  * runner, so its row is written here.
  */
-async function cancelledRestartLine(runtime: CliRuntime, kit: Kit, config: KitConfig, id: string, origin: PromptOrigin): Promise<string | undefined> {
+async function cancelledRestartLine(
+  runtime: CliRuntime,
+  kit: Kit,
+  config: KitConfig,
+  id: string,
+  hostSession: string,
+  origin: PromptOrigin,
+): Promise<string | undefined> {
   const store = new RefreshStore(runtime.files, kit.paths);
   const parked = await store.parked(id);
   const request = await store.restart(id);
@@ -179,7 +186,7 @@ async function cancelledRestartLine(runtime: CliRuntime, kit: Kit, config: KitCo
   if (parked === undefined && pending === undefined) {
     return undefined;
   }
-  const growth = reaskGrowth(sessionSettingsOf(config, id, (await store.window(id)).window));
+  const growth = reaskGrowth(sessionSettingsOf(config, id, (await store.window(id, hostSession)).window));
   const who = origin.kind === 'person' ? 'the user typed' : promptOriginText(origin);
   return `${KIT_NAME}: ${who}, so the automatic restart is cancelled and you keep this context; a new handover is asked at your next task end, or once your context grew ${thousands(growth)} more`;
 }
@@ -247,7 +254,7 @@ export async function inboxReminder(args: ParsedArgs, runtime: CliRuntime): Prom
   // A scheduled job's prompt is no one typing: it leaves the restart armed, which waits for the turn it starts to end.
   const waits = session !== undefined && (await restartWaits(runtime, kit, session));
   const scheduled = session !== undefined && waits && (await scheduledPrompt(runtime, kit, session, { transcript: event.transcript, prompt: event.prompt }));
-  const cancelled = session === undefined || !waits || scheduled ? undefined : await cancelledRestartLine(runtime, kit, config, session, origin).catch(() => undefined);
+  const cancelled = session === undefined || !waits || scheduled ? undefined : await cancelledRestartLine(runtime, kit, config, session, hostSession, origin).catch(() => undefined);
   const budgetLine = session === undefined ? undefined : await promptBudgetLine(runtime, { kit, config, roster: own.roster, id: session }).catch(() => undefined);
   // Like the inbox lines below, reading the digest moves its cursor, so it is read late; only a leader gets one.
   const digest = session === undefined ? undefined : await leaderDigestText(runtime, kit.paths, config, session).catch(() => undefined);
@@ -739,8 +746,8 @@ async function refreshDecisionOf(runtime: CliRuntime, scope: SessionScope, event
     await store.clearParked(id);
   }
   const target = restartTargetOf(runtime, event);
-  // The turn end is never told the window: the one the mod last reported caps the session's own limit (#1543).
-  const settings = sessionSettingsOf(config, id, (await store.window(id)).window);
+  // The turn end is never told the window: the one the mod last reported for this tab caps the session's own limit (#1543).
+  const settings = sessionSettingsOf(config, id, (await store.window(id, event.session)).window);
   const context: StopContext = {
     stopHookActive: event.stopActive,
     settings,
@@ -792,13 +799,13 @@ async function refreshDecisionOf(runtime: CliRuntime, scope: SessionScope, event
  * The line that tells the user, once per context window, that the session's own refresh limit is past what its
  * window takes and is capped (`windowWarningOf`, #1543); recorded before it is shown, so it is never shown twice.
  */
-async function windowWarningLinesOf(runtime: CliRuntime, scope: SessionScope): Promise<readonly string[]> {
+async function windowWarningLinesOf(runtime: CliRuntime, scope: SessionScope, hostSession: string | undefined): Promise<readonly string[]> {
   const { kit, config, id } = scope;
   if (!config.refresh.enabled) {
     return [];
   }
   const store = new RefreshStore(runtime.files, kit.paths);
-  const warning = windowWarningOf(config, id, await store.window(id), KIT_NAME);
+  const warning = windowWarningOf(config, id, await store.window(id, hostSession), KIT_NAME);
   if (warning === undefined) {
     return [];
   }
@@ -873,7 +880,7 @@ async function stopReplyOf(runtime: CliRuntime, event: HookEvent): Promise<HookR
     return blockReply(handStep);
   }
   const decision = await refreshDecisionOf(runtime, scope, event).catch((): StopDecision => ({ kind: 'none' }));
-  const window = await windowWarningLinesOf(runtime, scope).catch((): readonly string[] => []);
+  const window = await windowWarningLinesOf(runtime, scope, event.session).catch((): readonly string[] => []);
   // Before the model notices, which then read the level just written: no "runs at another effort" for a typed /effort.
   const effort = await effortWritebackOf(runtime, scope, event).catch((): EffortWritebackOutcome => ({ config: scope.config, lines: [] }));
   const notices = await modelNoticesOf(runtime, { ...scope, config: effort.config }, event).catch((): readonly string[] => []);

@@ -170,10 +170,10 @@ describe("an older release's largeWindow field", () => {
 describe('the context window fields (#1543)', () => {
   it('round-trip the window last reported and the one last warned on beside every phase, in format 3 still', () => {
     for (const phase of EVERY_PHASE) {
-      const text = formatRefreshState(phase, { window: 1_000_000, windowWarned: 200_000 });
+      const text = formatRefreshState(phase, { window: 1_000_000, windowHostSession: 'a-tab', windowWarned: 200_000 });
       assert.equal(JSON.parse(text).v, 3, phase.phase);
       assert.deepEqual(parseRefreshState(text), phase, phase.phase);
-      assert.deepEqual(parseRefreshWindow(text), { window: 1_000_000, windowWarned: 200_000 }, phase.phase);
+      assert.deepEqual(parseRefreshWindow(text), { window: 1_000_000, windowHostSession: 'a-tab', windowWarned: 200_000 }, phase.phase);
     }
   });
 
@@ -185,7 +185,7 @@ describe('the context window fields (#1543)', () => {
 
   it('read as no window reported from a file without them, a damaged value, another format or no file', () => {
     assert.deepEqual(parseRefreshWindow(formatRefreshState(EVERY_PHASE[0])), {});
-    assert.deepEqual(parseRefreshWindow('{"v":3,"phase":"refreshed","task":null,"at":"x","window":"1M","windowWarned":0}'), {});
+    assert.deepEqual(parseRefreshWindow('{"v":3,"phase":"refreshed","task":null,"at":"x","window":"1M","windowHostSession":7,"windowWarned":0}'), {});
     assert.deepEqual(parseRefreshWindow('{"v":3,"window":-200000,"windowWarned":1.5}'), {});
     assert.deepEqual(parseRefreshWindow('{"v":4,"window":1000000}'), {});
     assert.deepEqual(parseRefreshWindow('not json'), {});

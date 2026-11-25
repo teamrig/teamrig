@@ -1548,7 +1548,8 @@ result of the `refresh --ready` call itself is past the size, so the restart sti
 The mod sends the context window reported with the context, and the CLI keeps it in the session's refresh
 state, since the Stop hook is never told it. A session's own size in `refresh.sessionContextTokens` is capped at 80%
 of that window, within a turn and at its end, so it asks before the window compacts: 160k on a 200k window, 800k on
-a 1M one. A window not reported yet counts as 200k. The first turn end that caps it on a window tells the user, once
+a 1M one. A window not reported yet counts as 200k, and one tab's window says nothing of another tab of the session:
+there it counts as 200k until that tab's own mod reports. The first turn end that caps it on a window tells the user, once
 for that window: `teamrig: refresh.sessionContextTokens.lead (900k) is past 80% of its 1000k context window, so lead
 refreshes at 800k`. The team's `refresh.contextTokens` holds as set, on every window.
 
