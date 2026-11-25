@@ -148,7 +148,7 @@ describe('runCli: hook refresh-mid', () => {
     await large.transcript('{}\n');
     assert.deepEqual(answerOf(await large.run('refresh-mid', { tokens: 300_000, window: 1_000_000 })), { kind: 'wait', nextAt: 500_000 });
     assert.deepEqual(await large.mid(400_000), { kind: 'wait', nextAt: 500_000 }, 'on the window kept when the mod sends none');
-    assert.equal(((await large.mid(500_000)) as { kind: string }).kind, 'ask');
+    assert.match(JSON.stringify(await large.mid(500_000)), /^\{"kind":"ask"/);
     const small = new Tab(team);
     await small.transcript('{}\n');
     assert.deepEqual(answerOf(await small.run('refresh-mid', { tokens: 100_000, window: 200_000 })), { kind: 'wait', nextAt: 160_000 });
@@ -188,7 +188,7 @@ describe('runCli: hook refresh-mid', () => {
     assert.deepEqual([await store.state('alpha'), await store.window('alpha', CLAUDE_SESSION)], [undefined, { window: 1_000_000, windowHostSession: CLAUDE_SESSION }]);
     assert.deepEqual(await tab.mid(50_000), { kind: 'wait', nextAt: 120_000 });
     assert.deepEqual(await store.window('alpha', CLAUDE_SESSION), { window: 1_000_000, windowHostSession: CLAUDE_SESSION }, 'a mod that sends none leaves it');
-    assert.equal((answerOf(await tab.run('refresh-mid', { tokens: 130_000, window: 200_000 })) as { kind: string }).kind, 'ask');
+    assert.match(JSON.stringify(answerOf(await tab.run('refresh-mid', { tokens: 130_000, window: 200_000 }))), /^\{"kind":"ask"/);
     assert.deepEqual(await store.window('alpha', CLAUDE_SESSION), { window: 200_000, windowHostSession: CLAUDE_SESSION }, 'a new window replaces it');
     assert.equal((await store.state('alpha'))?.phase, 'asked', 'beside the ask');
     assert.deepEqual(answerOf(await tab.run('refresh-mid', { tokens: 131_000, window: 'large' })), { kind: 'wait', nextAt: 154_000 });
