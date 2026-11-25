@@ -300,19 +300,18 @@ test('the shipped repos.json leaves teamrig\'s windows and macOS test legs condi
   ]);
 });
 
-test('the shipped repos.json takes a teamrig-pane run on Node 22 or on Node 24 as green once its summary passed (T5286)', () => {
-  // The pane's move to Node 24 (T4033) renames its test jobs; until its main runs Node 24 only, a pane pull request
-  // runs one set or the other, and ship.ts must wait on neither set's absence.
+test('the shipped repos.json requires every teamrig-pane Node 24 test leg, now its main runs Node 24 only (T5288)', () => {
+  // T4033 moved the pane to Node 24 only, so a run lacking a Node 24 leg is not green, even with its summary passed.
   const pane = profileFor(readProfiles(), 'teamrig/teamrig-pane');
+  assert.deepEqual(pane.conditional, []);
+  assert.deepEqual(pane.checks.filter(name => name.includes('node 22')), []);
   const job = (name: string): Job => ({ name, status: 'completed', conclusion: 'success', runId: 1, runAttempt: 1, started: true });
   const gates = pane.checks.filter(name => !name.startsWith('test ('));
-  for (const node of ['22', '24']) {
-    const jobs = [...gates, ...['ubuntu', 'windows', 'macos'].map(os => `test (${os}-latest, node ${node})`)].map(job);
-    const outcomes = plannedOut(evaluate(pane.checks, jobs, [], pane.summary), pane.summary, pane.conditional);
-    assert.equal(verdictOf(outcomes), 'passed', `node ${node}: ${outcomes.map(o => `${o.name} ${o.state}`).join('; ')}`);
-  }
-  const unfinished = [...gates.filter(name => name !== pane.summary), 'test (ubuntu-latest, node 24)'].map(job);
-  assert.notEqual(verdictOf(plannedOut(evaluate(pane.checks, unfinished, [], pane.summary), pane.summary, pane.conditional)), 'passed', 'no summary yet');
+  const legs = (node: string): string[] => ['ubuntu', 'windows', 'macos'].map(os => `test (${os}-latest, node ${node})`);
+  const verdict = (names: string[]): string => verdictOf(plannedOut(evaluate(pane.checks, names.map(job), [], pane.summary), pane.summary, pane.conditional));
+  assert.equal(verdict([...gates, ...legs('24')]), 'passed');
+  assert.notEqual(verdict([...gates, ...legs('22')]), 'passed', 'a Node 22 run lacks the required Node 24 legs');
+  assert.notEqual(verdict([...gates, ...legs('24').slice(0, 2)]), 'passed', 'the macOS leg is missing');
 });
 
 test('finds a repo under each of its aliases, any case, as the same profile, and lists it once by its own name (T3275)', () => {
