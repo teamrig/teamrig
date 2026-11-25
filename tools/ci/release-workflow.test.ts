@@ -60,12 +60,13 @@ describe('release.yml', () => {
     assert.match(text, /^ {10}config-file: release-please-config\.json\n {10}manifest-file: \.release-please-manifest\.json$/m);
   });
 
-  it("writes the release pull request with the teamrig-release App's token, whose pull request runs GitHub never holds (T5390)", () => {
+  it("writes the release pull request with the teamrig-release-pr App's token, whose pull request runs GitHub never holds (T5390)", () => {
     const text = job('release-please');
-    assert.match(text, /^ {4}environment: release-merge$/m);
+    // Its own environment, not release-merge: the third-party action never holds the key of the App that may skip main's review (T5390).
+    assert.match(text, /^ {4}environment: release-pr$/m);
     assert.match(
       text,
-      /^ {6}- id: token\n {8}run: node tools\/release\/app-token-cli\.ts mint\n {8}env:\n {10}APP_ID: \$\{\{ vars\.RELEASE_APP_ID \}\}\n {10}APP_KEY: \$\{\{ secrets\.RELEASE_APP_KEY \}\}\n/m,
+      /^ {6}- id: token\n {8}run: node tools\/release\/app-token-cli\.ts mint\n {8}env:\n {10}APP_ID: \$\{\{ vars\.RELEASE_PR_APP_ID \}\}\n {10}APP_KEY: \$\{\{ secrets\.RELEASE_PR_APP_KEY \}\}\n/m,
     );
     assert.match(text, /^ {8}with:\n {10}token: \$\{\{ steps\.token\.outputs\.token \}\}\n/m);
     assert.ok(text.indexOf('id: token') < text.indexOf('id: release'), 'the token is minted before release-please');
@@ -146,7 +147,7 @@ describe('release.yml', () => {
     assert.match(text, /^ {4}environment: release$/m);
     assert.match(text, /^ {10}ssh-key: \$\{\{ secrets\.RELEASE_DEPLOY_KEY \}\}$/m);
     // The release pull request job holds the App's key alone, in its own environment (T5390); build holds no secret.
-    assert.doesNotMatch(job('release-please'), /secrets\.(?!RELEASE_APP_KEY\b)|environment: (?!release-merge$)/m);
+    assert.doesNotMatch(job('release-please'), /secrets\.(?!RELEASE_PR_APP_KEY\b)|environment: (?!release-pr$)/m);
     assert.doesNotMatch(job('build'), /secrets\.|environment:/);
   });
 

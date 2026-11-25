@@ -39,12 +39,14 @@ jobs:
     if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' && !inputs.main-as-is }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # release-please writes with the teamrig-release App's token, minted below (T5390): GitHub holds the pull_request
+    # release-please writes with the teamrig-release-pr App's token, minted below (T5390): GitHub holds the pull_request
     # runs of a pull request the job's own token opens or pushes for a person's approval, so the required check never
-    # reported on it; the App's pull request runs ci and codeql like a member's. The environment's secret is the App's
-    # key, and the environment deploys from main alone. The job's own token only reads: the code and, in the gate, the
-    # open release pull request.
-    environment: release-merge
+    # reported on it; the App's pull request runs ci and codeql like a member's. It is not the teamrig-release App that
+    # release-merge.yml merges with: that one may skip main's review, and release-please is third-party code, so this
+    # job holds only an App on no ruleset's bypass list. The environment's secret is that App's key,
+    # and the environment deploys from main alone. The job's own token only reads: the code and, in the gate, the open
+    # release pull request.
+    environment: release-pr
     permissions:
       contents: read
       pull-requests: read
@@ -70,8 +72,8 @@ jobs:
       - id: token
         run: node tools/release/app-token-cli.ts mint
         env:
-          APP_ID: ${{ vars.RELEASE_APP_ID }}
-          APP_KEY: ${{ secrets.RELEASE_APP_KEY }}
+          APP_ID: ${{ vars.RELEASE_PR_APP_ID }}
+          APP_KEY: ${{ secrets.RELEASE_PR_APP_KEY }}
       # On a run the gate shuts, release-please only tags and publishes a release pull request that merged.
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0

@@ -61,7 +61,7 @@ const pull = (over: JsonRecord = {}): JsonRecord => ({
   state: 'open',
   draft: false,
   commits: 1,
-  user: { login: 'teamrig-release[bot]' },
+  user: { login: 'teamrig-release-pr[bot]' },
   base: { ref: 'main', repo: { full_name: REPO } },
   head: { ref: TARGET.head, sha: SHA, repo: { full_name: REPO } },
   ...over,
@@ -191,8 +191,10 @@ describe('releaseGate', () => {
     ['another base', { base: { ref: 'next', repo: { full_name: REPO } } }, /does not go into `main`/],
     ['a base in another repository', { base: { ref: 'main', repo: { full_name: 'evil/tool' } } }, /does not go into `main`/],
     ['a head in a fork', { head: { ref: TARGET.head, sha: SHA, repo: { full_name: 'evil/tool' } } }, /head is not this repository's release branch/],
-    ['another author', { user: { login: 'someone' } }, /not opened by `teamrig-release\[bot\]`/],
-    ['one opened by the job token', { user: { login: 'github-actions[bot]' } }, /not opened by `teamrig-release\[bot\]`/],
+    ['another author', { user: { login: 'someone' } }, /not opened by `teamrig-release-pr\[bot\]`/],
+    ['one opened by the job token', { user: { login: 'github-actions[bot]' } }, /not opened by `teamrig-release-pr\[bot\]`/],
+    // The merging App, which may skip main's review, never writes the release pull request (T5390).
+    ['one opened by the merging App', { user: { login: 'teamrig-release[bot]' } }, /not opened by `teamrig-release-pr\[bot\]`/],
     ['two commits', { commits: 2 }, /holds 2 commits/],
   ] as const) {
     it(`refuses ${what}`, async () => {

@@ -16,8 +16,8 @@ import { isRecord, type JsonRecord } from '../lib/guards.ts';
 
 /** GitHub Actions' own App: the only one whose `every check passed` run counts (T4712 C7). */
 export const ACTIONS_APP_ID = 15368;
-/** Who release.yml opens the release pull request as, with the teamrig-release App's token: a filter, never a control (C6). */
-export const RELEASE_AUTHOR = 'teamrig-release[bot]';
+/** Who release.yml opens the release pull request as, with the teamrig-release-pr App's token: a filter, never a control (C6). */
+export const RELEASE_AUTHOR = 'teamrig-release-pr[bot]';
 /**
  * The events a ci run on the release branch may come from: the App's pull request starts ci as `pull_request`, and
  * release-slot.yml's hourly nudge starts it as `workflow_dispatch` when a held release gets no new run (T5390).
