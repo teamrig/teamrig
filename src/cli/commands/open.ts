@@ -603,7 +603,9 @@ async function closeSince(runtime: CliRuntime, log: SessionLog, id: string, resu
  * would start without the hooks the team expects, and say nothing. Refused for a host that loads no plugin folder,
  * and for a folder at or below a project folder a session works in (`projects`): a session there could rewrite the
  * hooks, and with them the guards, every session loads at its next start, around the owner gate on the key itself.
- * The check reads the paths as written, by the platform's rules.
+ * The check compares real paths, every link resolved, and refuses a folder that cannot be resolved; the folder it
+ * checked is the folder the host loads. It does not make a folder safe: a session runs as the same user, so it can
+ * still write one outside every project folder.
  */
 async function pluginDirsOf(runtime: CliRuntime, config: KitConfig, launcher: SessionLauncher, projects: readonly string[]): Promise<readonly string[]> {
   if (config.pluginDirs.length === 0) {
@@ -613,16 +615,29 @@ async function pluginDirsOf(runtime: CliRuntime, config: KitConfig, launcher: Se
   if (manifest === undefined) {
     throw new RefusedError(`pluginDirs names ${config.pluginDirs.join(', ')}, but ${launcher.programName} loads no plugin folder`);
   }
+  const realProjects = await Promise.all(projects.map(async (folder) => ({ folder, real: await realFolderOf(runtime, folder, 'the project folder') })));
+  const dirs: string[] = [];
   for (const dir of config.pluginDirs) {
-    const project = projects.find((folder) => isAtOrBelow(dir, folder, runtime.platform));
+    const real = await realFolderOf(runtime, dir, 'the plugin folder');
+    const project = realProjects.find((each) => isAtOrBelow(real, each.real, runtime.platform));
     if (project !== undefined) {
-      throw new RefusedError(`pluginDirs names ${dir}, inside the project folder ${project} a session works in; name a folder no session can write`);
+      throw new RefusedError(`pluginDirs names ${dir}, inside the project folder ${project.folder} a session works in; name a folder no session can write`);
     }
-    if ((await runtime.probe.kind(`${dir}/${manifest}`)) !== 'file') {
+    if ((await runtime.probe.kind(`${real}/${manifest}`)) !== 'file') {
       throw new RefusedError(`pluginDirs names ${dir}, which holds no ${manifest}`);
     }
+    dirs.push(real);
   }
-  return config.pluginDirs;
+  return dirs;
+}
+
+/** `folder` with every link in it resolved. Refused when it cannot be, so no check is made on a path that is not there. */
+async function realFolderOf(runtime: CliRuntime, folder: string, what: string): Promise<string> {
+  const real = await runtime.files.realPath(folder);
+  if (real === undefined) {
+    throw new RefusedError(`${what} ${folder} cannot be resolved (pluginDirs is set, so launch compares real paths)`);
+  }
+  return real;
 }
 
 /**

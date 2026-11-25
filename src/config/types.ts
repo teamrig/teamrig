@@ -2352,10 +2352,10 @@ export interface KitConfig {
    * Plugin folders each session's host loads (its launcher's plugin flag), absolute paths: a teamrig, or a plugin beside
    * it, that runs from a copy the host has not installed, such as one bundled with another app or a checkout no
    * session works in. Their hooks, guards among them, run in every session, so never a folder a session can write (the
-   * install guard refuses a session's write in one, and a shell line naming one; launch refuses one inside the team's
-   * or a session's project folder, src/cli/commands/open.ts `pluginDirsOf`). Read from the team's config, never the
-   * environment, so nothing a session's caller sets chooses the hooks every session runs; owner-gated (the config guard
-   * refuses a session's edit). Empty, the installed plugins only.
+   * install guard refuses a session's write in one, and a shell line naming one; launch refuses one whose real
+   * path is inside the team's or a session's project folder, and one it cannot resolve, src/cli/commands/open.ts
+   * `pluginDirsOf`). Read from the team's config, never the environment, so nothing a session's caller sets chooses the
+   * hooks every session runs; owner-gated (the config guard refuses a session's edit). Empty, the installed plugins only.
    */
   readonly pluginDirs: readonly string[];
   /**

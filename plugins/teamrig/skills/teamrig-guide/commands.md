@@ -6451,8 +6451,9 @@ cannot be written, `open` warns and the tab runs teamrig itself.
 Each plugin folder the team config names [pluginDirs] loads with
 `--plugin-dir`, for a teamrig or a plugin beside it that the host has not installed; launch refuses to start while
 one holds no `.claude-plugin/plugin.json`. Their hooks, guards among them, run in every session, so name only a
-folder no session can write, never one in a working tree a session edits: launch refuses one inside the team's or a
-session's project folder.
+folder no session can write, never one in a working tree a session edits: launch refuses one whose real path, every
+link resolved, is inside the team's or a session's project folder, and one it cannot resolve. That check alone does
+not make a folder safe: a session runs as the same user and can still write one outside every project folder.
 
 Flags:
 

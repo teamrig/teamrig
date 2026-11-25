@@ -56,6 +56,15 @@ function openAlpha(processes: FakeProcesses, options: RunOptions = {}, extra: re
 }
 
 /** Records that session `id` started in Claude Code `pid` at `at`, by default an hour before the harness clock. */
+/** A harness whose disk holds `folders`, as real-path checks need. */
+async function onDisk(config: JsonRecord, ...folders: readonly string[]): Promise<CliHarness> {
+  const kit = new CliHarness(config);
+  for (const folder of folders) {
+    await kit.files.makeFolder(folder);
+  }
+  return kit;
+}
+
 function recordStart(kit: CliHarness, pid: number, id: string = 'alpha', at: string = '2030-01-08T09:00:00.000Z'): Promise<void> {
   return new SessionRecordStore(kit.files, { sessions: join(TEAM_HOME, 'state', 'sessions') }).write(id, { claudePid: pid, hostSession: 'c0', at });
 }
@@ -779,14 +788,14 @@ describe('teamrig launch', () => {
     const team = { ...TEAM, pluginDirs: dirs };
     const probe = new FakePathProbe({ folders: [APP, ...dirs], files: [CLAUDE, ...dirs.map((dir) => `${dir}/.claude-plugin/plugin.json`)] });
     const loaded = new FakeProcesses();
-    const result = await new CliHarness(team).run(LAUNCH, { probe, processes: loaded, env: { PATH: '/usr/local/bin' } });
+    const result = await (await onDisk(team, APP, ...dirs)).run(LAUNCH, { probe, processes: loaded, env: { PATH: '/usr/local/bin' } });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.deepEqual(loaded.ran[0]?.args.slice(0, 4), ['--plugin-dir', '/opt/app/teamrig', '--plugin-dir', '/opt/app/pane']);
     const unset = new FakeProcesses();
     await launch(unset);
     assert.equal(unset.ran[0]?.args.includes('--plugin-dir'), false, 'none set, none loaded');
     const empty = new FakeProcesses();
-    const refused = await new CliHarness(team).run(LAUNCH, { probe: new FakePathProbe({ folders: [APP, ...dirs], files: [CLAUDE, `${dirs[0]}/.claude-plugin/plugin.json`] }), processes: empty, env: { PATH: '/usr/local/bin' } });
+    const refused = await (await onDisk(team, APP, ...dirs)).run(LAUNCH, { probe: new FakePathProbe({ folders: [APP, ...dirs], files: [CLAUDE, `${dirs[0]}/.claude-plugin/plugin.json`] }), processes: empty, env: { PATH: '/usr/local/bin' } });
     assert.deepEqual(refused.stdout, ['REFUSED pluginDirs names /opt/app/pane, which holds no .claude-plugin/plugin.json']);
     assert.deepEqual(empty.ran, [], 'Claude Code never starts without a named plugin');
   });
@@ -812,11 +821,43 @@ describe('teamrig launch', () => {
     for (const dir of [join(APP, 'plugins', 'teamrig'), '/work/shared/teamrig', '/work/bravo']) {
       const none = new FakeProcesses();
       const probe = new FakePathProbe({ folders: [APP, dir], files: [CLAUDE, `${dir}/.claude-plugin/plugin.json`] });
-      const refused = await new CliHarness({ ...team, pluginDirs: [dir] }).run(LAUNCH, { probe, processes: none, env: { PATH: '/usr/local/bin' } });
+      const refused = await (await onDisk({ ...team, pluginDirs: [dir] }, APP, '/work/shared', '/work/bravo', dir)).run(LAUNCH, { probe, processes: none, env: { PATH: '/usr/local/bin' } });
       assert.equal(refused.code, EXIT.refused, `${dir}: ${refused.stdout.join('\n')}`);
       assert.match(refused.stdout.join('\n'), /^REFUSED pluginDirs names .+, inside the project folder .+ a session works in/);
       assert.deepEqual(none.ran, [], `${dir}: Claude Code never starts on a plugin a session can write`);
     }
+  });
+
+  it('compares real paths: a plugin folder that is a link into a project folder is refused, and the folder a link resolves to is the one loaded', async () => {
+    const dir = '/opt/app/teamrig';
+    const start = async (target: string, files = [CLAUDE, `${dir}/.claude-plugin/plugin.json`, `${target}/.claude-plugin/plugin.json`]) => {
+      const kit = await onDisk({ ...TEAM, pluginDirs: [dir] }, APP, target);
+      kit.files.link(dir, target);
+      const processes = new FakeProcesses();
+      const result = await kit.run(LAUNCH, { probe: new FakePathProbe({ folders: [APP, dir, target], files }), processes, env: { PATH: '/usr/local/bin' } });
+      return { result, ran: processes.ran };
+    };
+    const inside = await start(join(APP, 'plugins', 'teamrig'));
+    assert.deepEqual([inside.result.code, inside.ran], [EXIT.refused, []]);
+    assert.match(inside.result.stdout.join('\n'), /^REFUSED pluginDirs names \/opt\/app\/teamrig, inside the project folder .+ a session works in/);
+    const outside = await start('/opt/releases/7');
+    assert.equal(outside.result.code, EXIT.ok, outside.result.stdout.join('\n'));
+    assert.deepEqual(outside.ran[0]?.args.slice(0, 2), ['--plugin-dir', '/opt/releases/7']);
+  });
+
+  it('refuses a plugin folder inside a project folder reached through a link, and a folder that cannot be resolved', async () => {
+    const dir = '/data/app/teamrig';
+    const probe = new FakePathProbe({ folders: [APP, dir], files: [CLAUDE, `${dir}/.claude-plugin/plugin.json`] });
+    const linked = await onDisk({ ...TEAM, pluginDirs: [dir] }, dir);
+    linked.files.link(APP, '/data/app');
+    const none = new FakeProcesses();
+    const refused = await linked.run(LAUNCH, { probe, processes: none, env: { PATH: '/usr/local/bin' } });
+    assert.match(refused.stdout.join('\n'), /^REFUSED pluginDirs names \/data\/app\/teamrig, inside the project folder /);
+    const gone = await (await onDisk({ ...TEAM, pluginDirs: [dir] }, APP)).run(LAUNCH, { probe, processes: none, env: { PATH: '/usr/local/bin' } });
+    assert.match(gone.stdout.join('\n'), /^REFUSED the plugin folder \/data\/app\/teamrig cannot be resolved/);
+    const noProject = await (await onDisk({ ...TEAM, launch: { bravo: { project: '/work/gone' } }, pluginDirs: [dir] }, APP, dir)).run(LAUNCH, { probe, processes: none, env: { PATH: '/usr/local/bin' } });
+    assert.match(noProject.stdout.join('\n'), /^REFUSED the project folder .+ cannot be resolved/);
+    assert.deepEqual(none.ran, []);
   });
 
   it('guards against a future environment read: no variable a caller sets chooses the plugin folders, so the hooks, a session runs', async () => {
