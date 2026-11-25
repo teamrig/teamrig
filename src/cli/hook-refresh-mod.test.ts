@@ -171,6 +171,15 @@ describe('runCli: hook refresh-mid', () => {
     assert.match(await stop(OTHER_TAB), /your context is 160k \(refresh at 160k\)/);
   });
 
+  it('leaves the window unrecorded in a state file a newer teamrig wrote, and decides by the one reported (#1543)', async () => {
+    const tab = new Tab({ ...TEAM, refresh: { tabTitle: false, sessionContextTokens: { alpha: 500_000 } } });
+    await tab.transcript('{}\n');
+    const newer = '{"v":4,"phase":"boundary","task":"T3","at":"x","finished":1,"ask":null,"later":true}\n';
+    await tab.kit.files.write(STATE, newer);
+    assert.deepEqual(answerOf(await tab.run('refresh-mid', { tokens: 100_000, window: 1_000_000 })), { kind: 'wait', nextAt: 500_000 });
+    assert.equal(tab.kit.files.get(STATE), newer);
+  });
+
   it('records the window the mod reports, before any phase too, and keeps it when a mod sends none (#1543)', async () => {
     const tab = new Tab();
     await tab.transcript('{}\n');

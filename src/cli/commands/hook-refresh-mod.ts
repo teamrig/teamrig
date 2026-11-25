@@ -1,9 +1,11 @@
 import { isNonNegativeInteger, type JsonRecord } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
+import { NewerDataError } from '../../core/jsonl.ts';
 import { inBookedMeeting, MeetingSchedule } from '../../meeting/schedule.ts';
 import { inMeeting, MeetingStore } from '../../meeting/state.ts';
 import { decideCompact, decideMidTurn, handoverHashOf, type AskContext, type CompactDecision, type DueFacts } from '../../refresh/decide.ts';
 import { readRunningWork } from '../../refresh/running.ts';
+import type { RefreshWindow } from '../../refresh/state.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { sessionSettingsOf } from '../../refresh/window.ts';
 import { readContextEstimate } from '../../refresh/usage.ts';
@@ -92,6 +94,20 @@ function askContextOf(runtime: CliRuntime, scope: SessionScope, store: RefreshSt
 }
 
 /**
+ * Keeps the window the mod reported for its tab. In a state file a newer teamrig wrote it is left unrecorded: the
+ * decision goes on by the window reported, and a throw at every tick would make the mod back off to its recheck.
+ */
+async function keepWindow(store: RefreshStore, id: string, window: RefreshWindow): Promise<void> {
+  try {
+    await store.setWindow(id, window);
+  } catch (error) {
+    if (!(error instanceof NewerDataError)) {
+      throw error;
+    }
+  }
+}
+
+/**
  * Run by the plugin's mod after a tool's result within a turn, once the context reached the size it was told to
  * check again at: asks the session to write its handover within this turn once its context reached the refresh
  * threshold (`decideMidTurn`), so a long turn refreshes before Claude Code compacts it. The ask is recorded
@@ -119,7 +135,7 @@ export async function refreshMid(args: ParsedArgs, runtime: CliRuntime): Promise
   const kept = (await store.window(scope.id, event.session)).window;
   const window = sent !== undefined && sent > 0 ? sent : kept;
   if (window !== undefined && window !== kept && event.session !== undefined) {
-    await store.setWindow(scope.id, { window, windowHostSession: event.session });
+    await keepWindow(store, scope.id, { window, windowHostSession: event.session });
   }
   const state = await store.state(scope.id);
   const context = askContextOf(runtime, scope, store, window);
