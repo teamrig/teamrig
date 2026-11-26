@@ -3,6 +3,7 @@ import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 import { PULL_CHECKS, PULL_MERGEABLE, PULL_REVIEWS } from '../issues/pull.ts';
 import { cut } from '../register/views.ts';
 import type { ActivityRoute } from './activity.ts';
+import type { DuplicateFind } from './duplicates.ts';
 import type { IssueChangeRoute, IssueMark } from './issue-marks.ts';
 import { issueRef } from './map.ts';
 import type { MentionRoute, MentionWatch, SeenMention } from './mention-route.ts';
@@ -87,6 +88,8 @@ export interface SyncRun {
   readonly issueRoutes: readonly IssueChangeRoute[];
   /** The lines for the lead about places of another tracker whose adds the run held for a new or wider scope (scope-hold.ts). */
   readonly scopeHolds: readonly string[];
+  /** The duplicate candidates of each issue it added, scored over the register's mirrors (duplicates.ts). */
+  readonly duplicates: readonly DuplicateFind[];
 }
 
 /** A repository a sync could not read, or whose tasks the task list refused, and why. */

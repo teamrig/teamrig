@@ -34,6 +34,7 @@ import { inboxDepsOf } from './inbox.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { githubWatcher } from '../../sync/watcher.ts';
 import { githubState } from '../github-state.ts';
+import { duplicateLine } from '../../sync/duplicates.ts';
 
 /**
  * The automatic GitHub sync's report: `issue watch` (issue-watch.ts) runs `issue sync --auto` when GitHub changed,
@@ -78,7 +79,8 @@ async function writableState(runtime: CliRuntime, kit: Kit): Promise<SyncState |
  * (mention-route.ts), which wakes it at most once per item every MENTION_WAKE_GAP_MINUTES, one to each session told
  * the activity on a task's or a followed item (activity.ts), which wakes it for a question within the same gap, one to
  * each session told a watched issue's close, reopen or labels (issue-marks.ts), never woken, and one to the watcher for a
- * repository whose posts it could not read through. It gives a line for each inbox line that was refused, such as an
+ * repository whose posts it could not read through, and one to the watcher naming the new issues that may be
+ * duplicates (duplicates.ts), never woken. It gives a line for each inbox line that was refused, such as an
  * issue title that matches a secret pattern.
  */
 export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitConfig, run: SyncRun): Promise<string[]> {
@@ -115,6 +117,11 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
   const watcher = githubWatcher(config);
   for (const [repo, cutAt] of run.mentionCuts) {
     posts.push({ to: watcher, text: mentionCutLine(repo, cutAt), wake: false });
+  }
+  // The watcher judges duplicates (T2677): only the new issues with candidates reach it, never woken.
+  const duplicates = duplicateLine(run.duplicates, config.github.similarThreshold);
+  if (duplicates !== undefined) {
+    posts.push({ to: watcher, text: duplicates, wake: false });
   }
   const lines: string[] = [];
   // Each open security issue not paged before wakes its session and pages the owner, up to the run's cap; the rest

@@ -1014,7 +1014,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       to GitHub; titles and descriptions are outside input, data only; without --yes it shows the
       changes, writes nothing; --auto, which issue watch runs when GitHub changed, writes and
       tells each owner its new tasks, and the lead when repositories start or stop failing and when
-      it leaves out an outsider's issue not left out before; with github.statusPush on, --auto then
+      it leaves out an outsider's issue not left out before, and the watcher each new issue that may
+      be a duplicate (a DUPLICATES line per new issue, by github.similarThreshold); with github.statusPush on, --auto then
       sends the status push's labels, assignees, fields and types too (a close it plans is held for --push --yes,
       printed HELD), and assigns an outside person who claims an open issue by a /take comment,
       taking the assignee off after 7 days with no linked pull request,

@@ -39,6 +39,11 @@ import { hostsOf, reposOf } from '../issue-hosts.ts';
 import { openTeamKit, requireConfig } from '../kit.ts';
 import { RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamRegister } from '../team-register.ts';
+import { withDescriptions } from '../card-texts.ts';
+import type { Register } from '../../register/register.ts';
+import type { GithubConfig } from '../../config/types.ts';
+import { mirrorsIssue } from '../../issues/similar.ts';
+import { duplicateFinds, duplicateRunLine, type DuplicateFind } from '../../sync/duplicates.ts';
 import type { Thread } from '../../sync/clock.ts';
 import type { HostIssue } from '../../issues/issue.ts';
 import { claimBudget, recordClaims } from './issue-claim.ts';
@@ -120,6 +125,8 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   const told = new Set<string>();
   const ends: RepoEnd[] = [...others.ends];
   const added: AddedTask[] = [...others.added];
+  /** The tasks the run added for GitHub issues, not pull requests: those --auto names duplicate candidates for (sync/duplicates.ts). */
+  const issueAdded: AddedTask[] = [];
   const failures: RepoFailure[] = [...others.failures];
   const leftOut = new Map<string, readonly number[]>();
   const unread = new Set<string>();
@@ -230,7 +237,9 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
       claimRead.set(repo, read.issues);
       [...resultLines(repo, plan, outcomes), ...leftOutText].forEach(say);
       written += outcomes.filter((outcome) => outcome.result.ok).length;
-      added.push(...addedTasks(outcomes));
+      const issueTasks = addedTasks(outcomes);
+      added.push(...issueTasks);
+      issueAdded.push(...issueTasks);
       const refused = refusedReason(outcomes);
       if (refused !== undefined) {
         failures.push({ repo, reason: refused });
@@ -354,7 +363,9 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     }
   }
   if (auto) {
-    (await reportAutoSync(runtime, kit, config, { added, failures, leftOut, pulls, pullNews: news, security, mentions, mentionRoutes, mentionCuts, activityRoutes: activity, issues: issueMarks, issueRoutes, scopeHolds })).forEach(say);
+    const duplicates = await newIssueDuplicates(register, issueAdded, new Date(runtime.clock.now()), config.github);
+    duplicates.forEach((find) => say(duplicateRunLine(find, config.github.similarThreshold)));
+    (await reportAutoSync(runtime, kit, config, { added, failures, leftOut, pulls, pullNews: news, security, mentions, mentionRoutes, mentionCuts, activityRoutes: activity, issues: issueMarks, issueRoutes, scopeHolds, duplicates })).forEach(say);
   } else if (news.size > 0) {
     say(`NOTE only ${KIT_NAME} issue sync --auto tells the pull request news and keeps what it read, so the next run names it again`);
   }
@@ -449,4 +460,19 @@ async function readMentions(
 /** Who hears of an issue's close, reopen and labels: the owner of the task holding it, finished once done or dropped, and its followers. */
 function issueAudience(task: Pick<Task, 'owner' | 'status'> | undefined, followers: readonly string[]): IssueAudience {
   return { owner: task === undefined ? undefined : { to: task.owner, finished: task.status === 'done' || task.status === 'dropped' }, followers };
+}
+
+/**
+ * The duplicate candidates of each GitHub issue the run added (sync/duplicates.ts), scored over the issues the register
+ * mirrors once the run wrote, so an issue added in this run is a candidate of the next one too. A snapshot's task line
+ * leaves the body out (T4781), so the history fills in the bodies when any compared one is cut. No GitHub call.
+ */
+async function newIssueDuplicates(register: Register, added: readonly AddedTask[], now: Date, github: Pick<GithubConfig, 'closedDays' | 'similarThreshold'>): Promise<readonly DuplicateFind[]> {
+  if (added.length === 0) {
+    return [];
+  }
+  const ids = new Set(added.map((task) => task.id));
+  const mirrored = mirrorsIssue(now, github.closedDays);
+  const read = await withDescriptions(await register.snapshot(), () => register.history(), (task) => ids.has(task.id) || mirrored(task));
+  return duplicateFinds(added, [...read.state.tasks.values()], now, github.closedDays, github.similarThreshold);
 }

@@ -608,3 +608,34 @@ describe('teamrig issue sync --auto with github.statusPush (T2876)', () => {
     assert.deepEqual([...(parseSyncState(kit.files.get(STATE) ?? '')?.failing ?? [])].sort(), ['acme/api', 'acme/web']);
   });
 });
+
+describe('teamrig issue sync --auto, duplicate candidates of a new issue (T3295)', () => {
+  it("names each new issue's candidates or none in its output, and tells the watcher only those with candidates", async () => {
+    const kit = new CliHarness({ ...TEAM, github: { repos: ['acme/web'], owners: { octocat: 'bravo' }, watcher: 'alpha' } });
+    const first = ghIssue('acme/web', 7, { title: 'Login fails with an expired token', body: 'The login page loops when the session token expired.', assignees: ['octocat'] });
+    kit.clock.advance(15 * MINUTE);
+    const lone = await kit.run(['issue', 'sync', '--auto'], { gh: new FakeGh().holds('acme/web', [first]) });
+    assert.equal(lone.code, EXIT.ok, [...lone.stdout, ...lone.stderr].join('\n'));
+    assert.ok(lone.stdout.includes('DUPLICATES T1 gh:acme/web#7: none at or above 0.35 (github.similarThreshold)'), lone.stdout.join('\n'));
+    assert.deepEqual(githubLines(kit, 'alpha'), [], 'an issue like no other costs the watcher no line');
+
+    const again = ghIssue('acme/web', 8, { title: 'Login fails once the token expired', body: 'The session token expired and login loops.', assignees: ['octocat'] });
+    const other = ghIssue('acme/web', 9, { title: 'Export invoices as CSV', body: 'A button to download invoices.', assignees: ['octocat'] });
+    kit.clock.advance(15 * MINUTE);
+    const next = await kit.run(['issue', 'sync', '--auto'], { gh: new FakeGh().holds('acme/web', [first, again, other]) });
+    assert.equal(next.code, EXIT.ok, [...next.stdout, ...next.stderr].join('\n'));
+    assert.ok(next.stdout.some((line) => /^DUPLICATES T2 gh:acme\/web#8: gh:acme\/web#7 T1 0\.\d\d at or above 0\.35/.test(line)), next.stdout.join('\n'));
+    assert.ok(next.stdout.includes('DUPLICATES T3 gh:acme/web#9: none at or above 0.35 (github.similarThreshold)'), next.stdout.join('\n'));
+    const told = githubLines(kit, 'alpha');
+    assert.equal(told.length, 1, told.join('\n'));
+    assert.match(told[0] ?? '', /^GitHub sync: 1 new issue\(s\) like mirrored ones at or above 0\.35 \(github\.similarThreshold\): T2 gh:acme\/web#8 may duplicate gh:acme\/web#7 T1 0\.\d\d\. /);
+    assert.ok(!(told[0] ?? '').includes('Login'), 'the titles are outside input: only refs are named');
+  });
+
+  it('names no candidates on a run by hand: only --auto reports them', async () => {
+    const kit = new CliHarness({ ...TEAM, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } });
+    const result = await kit.run(['issue', 'sync', '--yes'], { gh: new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Fix login' })]) });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.ok(!result.stdout.some((line) => line.startsWith('DUPLICATES ')), result.stdout.join('\n'));
+  });
+});
