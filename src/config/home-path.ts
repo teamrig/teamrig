@@ -36,7 +36,7 @@ function withPaths<T extends object, K extends keyof T>(record: T, keys: readonl
 
 /**
  * `config` with every path-valued key that may start with `~` read from `home`: the team's and each session's
- * project, the UI entry, the page webhook file, the delivery folder, the host lock, each repository's checkout, docs
+ * project, the page webhook file, the delivery folder, the host lock, each repository's checkout, docs
  * and worktree folders, the status line snapshots and the handover folder. The file keeps the `~`; only the loaded
  * config holds the full path.
  */
@@ -46,7 +46,6 @@ export function expandConfigHomePaths(config: KitConfig, home: string): KitConfi
     ...config,
     ...(config.team === undefined ? {} : { team: { ...config.team, ...(project === undefined ? {} : { project }) } }),
     launch: Object.fromEntries(Object.entries(config.launch).map(([id, entry]) => [id, withPaths(entry, ['project'], home)])),
-    ui: withPaths(config.ui, ['path'], home),
     alerts: withPaths(config.alerts, ['pageWebhookFile'], home),
     budget: withPaths(config.budget, ['statusSnapshotDir'], home),
     refresh: withPaths(config.refresh, ['handoverDir'], home),

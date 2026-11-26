@@ -40,7 +40,6 @@ describe('expandConfigHomePaths', () => {
     roles: { lead: 'alpha' },
     team: { id: 'web', project: '~/work/web' },
     launch: { alpha: { project: '~/work/alpha' }, bravo: { project: '/srv/bravo' } },
-    ui: { path: '~/ui/index.js' },
     alerts: { pageWebhookFile: '~/.secrets/hook.txt' },
     budget: { statusSnapshotDir: '~/snapshots' },
     refresh: { handoverDir: '~/handover' },
@@ -64,8 +63,6 @@ describe('expandConfigHomePaths', () => {
       Object.fromEntries(Object.entries(expanded.launch).map(([id, entry]) => [id, entry.project])),
       { alpha: '/u/work/alpha', bravo: '/srv/bravo' },
     );
-    assert.equal(expanded.ui.path, '/u/ui/index.js');
-    assert.equal(expanded.ui.mode, config.ui.mode);
     assert.equal(expanded.alerts.pageWebhookFile, '/u/.secrets/hook.txt');
     assert.equal(expanded.budget.statusSnapshotDir, '/u/snapshots');
     assert.equal(expanded.refresh.handoverDir, '/u/handover');
