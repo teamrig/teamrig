@@ -22,6 +22,7 @@ export function testTask(overrides: Partial<Task> = {}): Task {
     exempt: null,
     workClass: null,
     prepares: null,
+    level: null,
     status: 'open',
     descriptionCut: null,
     note: null,

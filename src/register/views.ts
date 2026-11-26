@@ -106,7 +106,8 @@ function rowHead(task: Task, team: string | undefined, tree: TaskTree): string[]
   const type = itemTypeOf(task);
   const typed = type === 'task' ? [] : [task.critical ? `critical ${type}` : type];
   const pinned = task.pin === null ? [] : ['pinned'];
-  const parts = [`${taskLabel(task, team)} ${task.status}`, ...rankParts(task, tree), priorityText(task.priority), ...pinned, ...typed, `owner ${task.owner}`];
+  const level = task.level === null ? [] : [task.level];
+  const parts = [`${taskLabel(task, team)} ${task.status}`, ...rankParts(task, tree), priorityText(task.priority), ...pinned, ...level, ...typed, `owner ${task.owner}`];
   const inherited = tree.effectiveDue(task.id);
   if (inherited !== undefined && inherited.from !== null) {
     parts.push(`due ${showStored(inherited.due, tree.zone)} (from ${inherited.from})`);
@@ -345,7 +346,7 @@ function changeText(name: string, value: unknown, zone: TimeZone): string {
   if (name === 'size') {
     return typeof value === 'number' ? sizeText(value) : 'none';
   }
-  if (name === 'workClass') {
+  if (name === 'workClass' || name === 'level') {
     return typeof value === 'string' ? value : 'none';
   }
   if (name === 'prepares') {
@@ -390,6 +391,7 @@ export function formatEvent(event: RegisterEvent, zone: TimeZone): string {
         task.exempt === null ? undefined : `exempt=${task.exempt}`,
         task.workClass === null ? undefined : `workClass=${task.workClass}`,
         task.prepares === null ? undefined : `prepares=${prepText(task.prepares)}`,
+        task.level === null ? undefined : `level=${task.level}`,
       ]
         .filter((part) => part !== undefined)
         .join(' ');

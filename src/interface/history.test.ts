@@ -43,6 +43,7 @@ function fields(changes: Partial<TaskFields> = {}): TaskFields {
     exempt: null,
     workClass: null,
     prepares: null,
+    level: null,
     ...changes,
   };
 }

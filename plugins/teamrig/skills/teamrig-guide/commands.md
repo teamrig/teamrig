@@ -72,6 +72,9 @@ Flags:
 - `--class <name>`: the work class, one of the team's `focus.classes` (`Roadmap`, `Maintenance`, `Improvements` by
   default), matched in any case and stored as the config spells it; any other name is refused. A task without one
   counts as `focus.defaultClass`.
+- `--level feature`: makes the task a feature, the whole its parts make: its parts are the tasks it is planned after
+  (`--after`). A feature is no work of its own: it is never next work nor `STALE` for itself, and is ready to close
+  once its parts are done or dropped. Its `list` row says `feature`.
 - `--team <team>`: asks another team of your tree for the work: the task lands in that team's register from you,
   owned by `--owner` (a session of that team, by id or name) or else that team's lead. The owner gets an inbox line
   and the team's lead, when it is not the owner, a copy. A team of a separate tree is refused. Its one `--source`
@@ -394,6 +397,8 @@ Flags:
   tasks too), never the owner: while the slice is the goal's open one (`goal set --slice`) or the next, the task runs
   outside the slice cap. The goal must be a goal record of the team or a team above, whatever `register.goals`
   says. `add` takes no `--prepares`: mark the task once it exists. Its `list --all` row says `prepares G1:2`.
+- `--level feature|none`: makes the task a feature (see `add --level`), or `none` to make it a plain task again; the
+  owner or a leader above it changes it.
 - `--later <date>|none`: the owner puts a waiting card off to that time, in place of an answer: it leaves the
   meeting's DECISIONS for its LATER block, and the decision batches, until the time passed, then is asked again;
   `none` brings it back at once. It goes with a `--note` alone (what the owner said), only on a task waiting on the

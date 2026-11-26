@@ -186,6 +186,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   add --title "<one line>" --description "<what and why>" --priority p<n>|blocker [--ref <where it was asked>]
       [--owner <session>] [--source <session>|<owner source>] [--due <date>] [--goals a,b|none]
       [--week <date>] [--after T5,T6] [--size <pct>] [--type task|bug] [--critical] [--class <name>]
+      [--level feature]
       --priority: p0 (urgent, right now), a level of register.priorities, or blocker, above p0: its owner
       drops everything and fixes it now; a blocker says why in its description and comes after no task
       --description: what the task is and why, in plain words for a person (newlines kept, at most 2,000
@@ -199,6 +200,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       to mark it, here and when it starts
       --class: the work class, one of focus.classes in any case, stored as configured (Roadmap, Maintenance,
       Improvements by default); a task without one counts as focus.defaultClass
+      --level feature: a feature, the whole its parts make: its parts are the tasks it is planned after
+      (--after); it is never next work nor STALE for itself, and is ready to close once its parts are done
       [--issue "<public title>" --issue-body "<public text>" [--issue-repo <owner/repo>] | --local "<why>" | --issue-later "<why>"]
       --issue: opens the task's GitHub issue with this public wording, labelled by --type and --priority, in
       --issue-repo, else github.issueAtAdd, else the one repo of github.repos, and points the task's ref at it
@@ -270,9 +273,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   update <id> [--title ..] [--description ..|none] [--owner ..] [--priority p<n>|blocker] [--ref ..|none]
       [--due <date>|none] [--goals a,b|none] [--week <date>|none] [--after T5,T6|none] [--size <pct>|none]
       [--type task|bug] [--class <name>|none] [--critical|--not-critical] [--pin|--unpin]
-      [--exempt|--not-exempt] [--prepares <goal>:<slice>|none] [--note ..]
-      the lead may change owner, priority, due, week, after, size, type, class, critical, pin and exempt on any
-      task
+      [--exempt|--not-exempt] [--prepares <goal>:<slice>|none] [--level feature|none] [--note ..]
+      the lead may change owner, priority, due, week, after, size, type, class, critical, pin, exempt and
+      level on any task; --level none makes a feature a plain task again
       --exempt: a held owner still wakes for the task past the daily cap or a plain budget cut, never a stop;
       set only by a leader above the owner (the lead on its own tasks too)
       --pin: puts the task above every other task on its owner's list, set by the owner's leaders (the lead

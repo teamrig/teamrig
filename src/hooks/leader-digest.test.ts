@@ -24,6 +24,7 @@ const fields = (owner: string, title = 'Ship it'): TaskFields => ({
   exempt: null,
   workClass: null,
   prepares: null,
+  level: null,
 });
 
 const at = (minute: number): string => new Date(Date.UTC(2030, 0, 8, 10, minute)).toISOString();
