@@ -1534,7 +1534,9 @@ Flags:
   line that never wakes: a close of a task already done or dropped, teamrig's own labels and a label put on by a login
   in `github.owners` are not told, and the first read of an issue only marks it. A read cut short (over 10 pages of 100 posts per list, or the reviews of 20 pull requests)
   is told to the watcher and goes on from the cut next run; a failed one fails the repository and keeps its scan. A
-  run without `--auto` reads no posts. It reads every
+  run without `--auto` reads no posts. For each issue it adds, `--auto` prints a `DUPLICATES <task> <ref>:` line naming the
+  issues the register mirrors that may be its duplicates, as `teamrig issue similar` scores them (at most 3 at or above
+  the similarity threshold, or none), and tells the watcher those with candidates in one line that never wakes. It reads every
   repository, so it refuses `--repo`. With `github.statusPush` on it
   then sends the status push (`--push --yes`) too, labels, assignees, fields and types only: a close it plans is printed as a `HELD` line and
   sent only by a session's `--push --yes`. It counts its writes over the rolling hour in

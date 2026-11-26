@@ -315,6 +315,10 @@ reaches its owner within about a minute while an idle repository costs nothing.
 - An outsider's issue left out for the first time is told to the lead's inbox once, by ref only, for example
   `github: GitHub sync left out 1 new open issue(s) by people outside the repository: gh:acme/web#12; add the
   "teamrig" label to one on GitHub to make it a task at the next sync`.
+- Each new issue is scored against the issues the register mirrors, as `teamrig issue similar` scores them: the run
+  prints a `DUPLICATES T43 gh:acme/web#8: gh:acme/web#7 T42 0.52 at or above 0.35 (github.similarThreshold)` line, or
+  `none`, for each, and the watcher gets one inbox line naming only the new issues with candidates, by ref, never woken,
+  so it judges a few look-alikes instead of every issue. No GitHub call: the score reads the register alone.
 
 ### Pull request news
 
