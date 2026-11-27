@@ -39,7 +39,7 @@ The AI CLIs a session runs in.
 | Feature | What it does | Claude Code | Codex CLI | Antigravity CLI |
 | --- | --- | --- | --- | --- |
 | `context.compact-hold` | holding a compaction while a handover is written | supported, built, not proven live | partial (missing: the hold never fires: it needs the transcripts port), built, not proven live | unsupported: Antigravity has no PreCompact hook |
-| `context.size` | the context size and its refresh thresholds | supported, proved on [windows](proofs/claude-code.md#contextsize); unproved on linux, macos | supported, built, not proven live | unsupported: transcript context sizing is not built yet |
+| `context.size` | the context size and its refresh thresholds | supported, proved on [windows](proofs/claude-code.md#contextsize); unproved on linux, macos | supported, built, not proven live | partial (missing: live Stop hook threshold block proof), proved on [windows](proofs/antigravity-cli.md#budgetusage); unproved on linux, macos |
 | `context.refresh` | how the CLI starts fresh (clear, compaction or a new process), with the handover read after | supported, proved on [windows](proofs/claude-code.md#contextrefresh); unproved on linux, macos | partial (missing: no size trigger (context.size) and no in-tab clear), built, not proven live | unsupported: Antigravity has no in-tab /clear mod |
 
 ### hooks
@@ -122,13 +122,13 @@ The AI CLIs a session runs in.
 | --- | --- | --- | --- | --- |
 | `budget.transcripts` | finding the transcripts | supported, built, not proven live | unsupported: not built for Codex CLI yet | partial (missing: helper/subagent thread split and disk discovery outside hook transcriptPath), proved on [windows](proofs/antigravity-cli.md#budgettranscripts); unproved on linux, macos |
 | `budget.usage` | the usage and weighted cost of each call | supported, built, not proven live | supported, built, not proven live | partial (missing: published Antigravity token weights), proved on [windows](proofs/antigravity-cli.md#budgetusage); unproved on linux, macos |
-| `budget.model-share` | the share of each model and effort level | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: Antigravity usage meter is not built yet |
-| `budget.week-reading` | the week reading and the pace line | supported, proved on [windows](proofs/claude-code.md#budgetweek-reading); unproved on linux, macos | unsupported: not built for Codex CLI yet | unsupported: Antigravity usage meter is not built yet |
-| `budget.five-hour` | the five-hour forecast | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: Antigravity usage meter is not built yet |
+| `budget.model-share` | the share of each model and effort level | supported, built, not proven live | unsupported: not built for Codex CLI yet | partial (missing: published Antigravity token weights), proved on [windows](proofs/antigravity-cli.md#budgetusage); unproved on linux, macos |
+| `budget.week-reading` | the week reading and the pace line | supported, proved on [windows](proofs/claude-code.md#budgetweek-reading); unproved on linux, macos | unsupported: not built for Codex CLI yet | unsupported: Antigravity has no rate-limit window feed in status input |
+| `budget.five-hour` | the five-hour forecast | supported, built, not proven live | unsupported: not built for Codex CLI yet | partial (missing: published Antigravity token weights), proved on [windows](proofs/antigravity-cli.md#budgetusage); unproved on linux, macos |
 | `budget.status-line` | teamrig's status-line text | supported, proved on [windows](proofs/claude-code.md#budgetstatus-line); unproved on linux, macos | unsupported: not built for Codex CLI yet | partial (missing: no live run yet), built, not proven live |
-| `budget.helper-weight` | the weight of a helper | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: Antigravity usage meter is not built yet |
-| `budget.pools` | a budget pool per CLI and account, never added to another | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: Antigravity usage meter is not built yet |
-| `budget.windows` | the usage windows beside the week, each with its share used and its reset | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: Antigravity usage meter is not built yet |
+| `budget.helper-weight` | the weight of a helper | supported, built, not proven live | unsupported: not built for Codex CLI yet | partial (missing: helper/subagent thread split and published token weights), proved on [windows](proofs/antigravity-cli.md#budgetusage); unproved on linux, macos |
+| `budget.pools` | a budget pool per CLI and account, never added to another | supported, built, not proven live | unsupported: not built for Codex CLI yet | partial (missing: published Antigravity token weights), proved on [windows](proofs/antigravity-cli.md#budgetusage); unproved on linux, macos |
+| `budget.windows` | the usage windows beside the week, each with its share used and its reset | supported, built, not proven live | unsupported: not built for Codex CLI yet | partial (missing: published Antigravity token weights), proved on [windows](proofs/antigravity-cli.md#budgetusage); unproved on linux, macos |
 | `budget.tuning` | model and effort tuned from the user's own results, on evidence only | unsupported: tuning from a user's own results is not built yet | unsupported: not built for Codex CLI yet | unsupported: Antigravity has no model tuning |
 
 ### errors
