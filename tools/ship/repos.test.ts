@@ -314,7 +314,23 @@ test('the shipped repos.json finds each repo under the name it had before the mo
   const profiles = readProfiles();
   assert.equal(profileFor(profiles, 'teamrig/teamrig'), profileFor(profiles, 'GeneralA6/teamrig'));
   assert.equal(profileFor(profiles, 'teamrig/teamrig-pane'), profileFor(profiles, 'GeneralA6/teamrig-pane'));
-  assert.deepEqual(repoSlugs(profiles), ['teamrig/teamrig', 'teamrig/teamrig-pane']);
+  assert.deepEqual(repoSlugs(profiles), ['teamrig/teamrig', 'teamrig/teamrig-pane', 'teamrig/teamrig-relay']);
+});
+
+test('the shipped repos.json lets ship open and merge teamrig-relay pull requests on its CI jobs (T5879)', () => {
+  // The relay's .github/workflows/ci.yml jobs; its main ruleset requires only the summary, which needs the others.
+  // Its rulesets match teamrig's (a merge queue rule beside main review's last-push approval), so it merges directly
+  // as teamrig does, off the queue (T5745), and has no local runner: CI is its only proof.
+  const relay = profileFor(readProfiles(), 'teamrig/teamrig-relay');
+  assert.equal(relay.main, 'main');
+  assert.equal(relay.gate, 'ci');
+  assert.deepEqual(relay.checks, ['scrub and DCO gates', 'dependency review', 'commit size rule', 'commit subject gate', 'every check passed']);
+  assert.equal(relay.summary, 'every check passed');
+  assert.equal(relay.queue, false);
+  assert.deepEqual(relay.pullSections, ['Reach', 'Risks']);
+  assert.deepEqual(relay.local, { runner: null });
+  assert.equal(relay.release, null);
+  assert.deepEqual(relay.aliases, []);
 });
 
 test('reads checkMinutes, 30 when not listed, and refuses one that is no positive whole number (#1341)', () => {
