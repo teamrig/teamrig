@@ -165,6 +165,9 @@ export interface ScriptBudget {
   left: number;
 }
 
+/** An option that loads a file before the script, its path attached to it: `-r./x.rb`, `--require=./x.js`. */
+const ATTACHED_PRELOAD = /^(?:-r|--(?:require|import|loader|experimental-loader|preload)=)(.+)$/;
+
 /**
  * The text an interpreter run takes as its program: every argument (inline `-c`/`-e`/`--eval` code, and the rest,
  * which only makes the rule stricter), the stdin a heredoc or here-string gives it, and any argument that names a
@@ -185,13 +188,15 @@ export function interpreterText(
   }
   const testRun = isTestRun(launched);
   for (const arg of launched.args) {
-    if (arg.dynamic || arg.text === '' || arg.text.startsWith('-') || arg.text.includes('\n')) {
+    // A preload's path attached to its option is read like one given alone (`-r ./x.rb`).
+    const file = arg.text.startsWith('-') ? ATTACHED_PRELOAD.exec(arg.text)?.[1] : arg.text;
+    if (arg.dynamic || file === undefined || file === '' || file.includes('\n')) {
       continue;
     }
-    if (testRun && isTestPath(arg.text)) {
+    if (testRun && isTestPath(file)) {
       continue;
     }
-    const path = isAbsolute(arg.text) ? arg.text : dir === undefined ? undefined : join(dir, arg.text);
+    const path = isAbsolute(file) ? file : dir === undefined ? undefined : join(dir, file);
     const body = path === undefined || budget.left <= 0 ? undefined : readScript(path, budget.left);
     if (body !== undefined) {
       budget.left -= Buffer.byteLength(body, 'utf8');

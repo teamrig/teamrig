@@ -199,6 +199,18 @@ describe('scriptMayPush: the process forms a review listed', () => {
     assert.equal(scriptMayPush("open('notes.txt', 'w').write('git push origin main')", 'python'), false);
   });
 
+  it('reads a preload whose path is attached to its option, as one given alone', () => {
+    const files = { '/w/x.rb': 'system("git push origin main")\n', '/w/x.js': 'require("child_process").execSync("git push origin main")\n' };
+    const ctx: FinderContext = { ...context(files), cwd: '/w' };
+    const doubted = (command: string): boolean => findGitInvocations(command, ctx).doubts.some((doubt) => /script that may run git push/.test(doubt.reason));
+    for (const command of ['ruby -r./x.rb -e 1', 'ruby -r ./x.rb -e 1', 'node --require=./x.js -e 1', 'node --import=./x.js -e 1', 'bun --preload=./x.js a.ts']) {
+      assert.equal(doubted(command), true, command);
+    }
+    for (const command of ['ruby -rjson -e 1', 'node --require=./absent.js -e 1']) {
+      assert.equal(doubted(command), false, command);
+    }
+  });
+
   it("reads Windows' py launcher as python", () => {
     const found = findGitInvocations('py -3 -c \'import os; os.system("git push origin main")\'', context());
     assert.ok(found.doubts.some((doubt) => /python script that may run git push/.test(doubt.reason)), JSON.stringify(found.doubts));
