@@ -6,9 +6,45 @@
 
 /**
  * The scopes a scoped API token needs, the least the connector does with: it reads issues, their history and their
- * people, and writes issues, comments and transitions.
+ * people, and writes issues, comments and transitions. Atlassian offers a scoped API token only granular scopes (the
+ * classic read:jira-work and its kin are OAuth app scopes), and a granular token needs every scope an endpoint lists,
+ * so this is the union of the `x-atlassian-oauth2-scopes` the Jira v3 OpenAPI spec gives the endpoints the tracker
+ * and trust reads call (read 2026-11-28). A new endpoint brings its own scopes here.
  */
-export const TOKEN_SCOPES = ['read:jira-work', 'write:jira-work', 'read:jira-user'] as const;
+export const TOKEN_SCOPES = [
+  'read:application-role:jira',
+  'read:audit-log:jira',
+  'read:avatar:jira',
+  'read:comment:jira',
+  'read:comment.property:jira',
+  'read:field:jira',
+  'read:field-configuration:jira',
+  'read:field.default-value:jira',
+  'read:field.option:jira',
+  'read:group:jira',
+  'read:issue:jira',
+  'read:issue-details:jira',
+  'read:issue-meta:jira',
+  'read:issue-security-level:jira',
+  'read:issue-type:jira',
+  'read:issue-type-hierarchy:jira',
+  'read:issue.changelog:jira',
+  'read:issue.transition:jira',
+  'read:issue.vote:jira',
+  'read:project:jira',
+  'read:project-category:jira',
+  'read:project-role:jira',
+  'read:project-version:jira',
+  'read:project.component:jira',
+  'read:project.property:jira',
+  'read:status:jira',
+  'read:user:jira',
+  'write:attachment:jira',
+  'write:comment:jira',
+  'write:comment.property:jira',
+  'write:issue:jira',
+  'write:issue.property:jira',
+] as const;
 
 /** Where an Atlassian account makes, lists and revokes its API tokens. */
 export const API_TOKENS_PAGE = 'https://id.atlassian.com/manage-profile/security/api-tokens';

@@ -18,7 +18,18 @@ const SAVE_LINE = `${CLASSIC_SAVE_WARNING}. To keep it, save the account's e-mai
 const CLOUD_ID = '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
 const TENANT_INFO = 'https://acme.atlassian.net/_edge/tenant_info';
 const GATEWAY = `https://api.atlassian.com/ex/jira/${CLOUD_ID}/rest/api/3`;
-const SCOPED_SAVE_LINE = `save the account's e-mail, a colon and a scoped API token with the scopes read:jira-work, write:jira-work, read:jira-user with save ${CREDENTIAL}`;
+/** The granular scopes Atlassian's Jira v3 spec lists for the endpoints the connector calls, spelled out apart from the code. */
+const SCOPES = [
+  'read:application-role:jira', 'read:audit-log:jira', 'read:avatar:jira', 'read:comment:jira', 'read:comment.property:jira',
+  'read:field:jira', 'read:field-configuration:jira', 'read:field.default-value:jira', 'read:field.option:jira',
+  'read:group:jira', 'read:issue:jira', 'read:issue-details:jira', 'read:issue-meta:jira', 'read:issue-security-level:jira',
+  'read:issue-type:jira', 'read:issue-type-hierarchy:jira', 'read:issue.changelog:jira', 'read:issue.transition:jira',
+  'read:issue.vote:jira', 'read:project:jira', 'read:project-category:jira', 'read:project-role:jira',
+  'read:project-version:jira', 'read:project.component:jira', 'read:project.property:jira', 'read:status:jira',
+  'read:user:jira', 'write:attachment:jira', 'write:comment:jira', 'write:comment.property:jira', 'write:issue:jira',
+  'write:issue.property:jira',
+];
+const SCOPED_SAVE_LINE = `save the account's e-mail, a colon and a scoped API token with the scopes ${SCOPES.join(', ')} with save ${CREDENTIAL}`;
 const UNSIGNED = { accept: 'application/json' };
 
 /** A text the scanner knows as a secret, joined here so this file holds none. */
@@ -292,7 +303,8 @@ describe('signing in with a scoped API token (T5922)', () => {
   });
 
   it('says to save a scoped token, naming each scope it needs', async () => {
-    assert.deepEqual(TOKEN_SCOPES, ['read:jira-work', 'write:jira-work', 'read:jira-user']);
+    assert.deepEqual(TOKEN_SCOPES, SCOPES);
+    assert.ok(TOKEN_SCOPES.every((scope) => scope.endsWith(':jira')), 'a scoped token takes only granular scopes');
     const http = new FakeHttp();
     const client = new JiraClient(http, new FakeCredentials(), connectorDeps().scanner, () => Promise.resolve(), () => 0, 'scoped-token');
     assert.deepEqual(await client.signIn('acme'), failed(`the test store holds no credential ${CREDENTIAL}: ${SCOPED_SAVE_LINE}`));
@@ -303,7 +315,7 @@ describe('signing in with a scoped API token (T5922)', () => {
     const { client, http } = scoped();
     http.answers('GET', `${GATEWAY}/a`, 401).answers('GET', `${GATEWAY}/b`, 403, '{"errorMessages":["scope does not match"]}').answers('GET', `${GATEWAY}/c`, 403);
     assert.deepEqual(await client.get('acme', '/a'), failed(`Jira refused the sign-in (401): the API token saved as ${CREDENTIAL} may have expired, or be a classic token, which signs in only with connectors.jira.signIn classic-token; ${SCOPED_SAVE_LINE}`));
-    const lacks = 'Jira answered 403: the scoped token or its account may lack a right this needs (the token\'s scopes: read:jira-work, write:jira-work, read:jira-user)';
+    const lacks = 'Jira answered 403: the scoped token or its account may lack a right this needs (the token\'s scopes: ' + SCOPES.join(', ') + ')';
     assert.deepEqual(await client.get('acme', '/b'), failed(`${lacks}: scope does not match`));
     assert.deepEqual(await client.get('acme', '/c'), failed(lacks));
   });
