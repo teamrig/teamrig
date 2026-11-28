@@ -41,12 +41,12 @@ async function writeLaunchEffort(runtime: CliRuntime, scope: SessionScope, level
   const config = requireConfig(scope.kit, runtime, 'write');
   return configLockOf(runtime, scope.kit, config).run(async (writer) => {
     const file = await configFileJson(runtime, scope.kit.load.path);
-    const from = launchOf(checkedNextConfig(file), scope.id, leadLaunchOf(runtime)).effort;
+    const from = launchOf(checkedNextConfig(file, runtime.userHome), scope.id, leadLaunchOf(runtime)).effort;
     if (from === level) {
       return undefined;
     }
     const next = withLaunchEffort(file, scope.id, level);
-    const updated = checkedNextConfig(next);
+    const updated = checkedNextConfig(next, runtime.userHome);
     const backup = await writer.write(next, effortBackupName(scope.id));
     return { written: { from, to: level, backup }, config: updated };
   });

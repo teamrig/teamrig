@@ -12,7 +12,7 @@ const ADD_FLAG: readonly ConfigMigration[] = [
 ];
 
 function loadOf(text: string, migrations: readonly ConfigMigration[] = ADD_FLAG): ConfigLoad {
-  return { ...parseConfigText(text, migrations, 2), path: PATH };
+  return { ...parseConfigText(text, '/u', migrations, 2), path: PATH };
 }
 
 const OLDER = loadOf(JSON.stringify({ configVersion: 1, ...ROSTER }));

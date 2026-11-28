@@ -201,7 +201,7 @@ export async function hire(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
     if (!plan.ok) {
       throw new RefusedError(plan.problem);
     }
-    const next = checkedNextConfig(plan.value.config);
+    const next = checkedNextConfig(plan.value.config, runtime.userHome);
     const nextRoster = await rosterOf(runtime, kit, next);
     await refuseNameClash(runtime, kit.paths.team, request.id, next, nextRoster);
     const { hire: record, leader } = plan.value;

@@ -75,8 +75,8 @@ async function checkSplit(split: SplitWrite): Promise<void> {
   if (live.length > 0) {
     throw new RefusedError(live.map(liveText).join('; '));
   }
-  checkedNextConfig(plan.config);
-  checkedNextConfig(trimmedParentOf(split.record, new Set(plan.spec.sessions)));
+  checkedNextConfig(plan.config, runtime.userHome);
+  checkedNextConfig(trimmedParentOf(split.record, new Set(plan.spec.sessions)), runtime.userHome);
 }
 
 /**
@@ -87,7 +87,7 @@ async function trimParent(split: SplitWrite): Promise<string> {
   const { runtime, kit, config, plan } = split;
   return configLockOf(runtime, kit, config).run(async (writer) => {
     const trimmed = trimmedParentOf(await configFileJson(runtime, kit.load.path), new Set(plan.spec.sessions));
-    checkedNextConfig(trimmed);
+    checkedNextConfig(trimmed, runtime.userHome);
     return writer.write(trimmed, SPLIT_BACKUP_NAME);
   });
 }

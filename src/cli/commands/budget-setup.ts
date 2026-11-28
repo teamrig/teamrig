@@ -104,7 +104,7 @@ export async function setup(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     if (!plan.ok) {
       throw new UsageError(plan.problem);
     }
-    const planned = checkedNextConfig(plan.value.config);
+    const planned = checkedNextConfig(plan.value.config, runtime.userHome);
     const { keys } = plan.value;
     const changed = keys.filter((key) => key.changed).length;
     const counts = `${changed} to change, ${keys.length - changed} unchanged`;

@@ -66,13 +66,13 @@ async function changeLeads(args: ParsedArgs, runtime: CliRuntime, verb: 'promote
   return configLockOf(runtime, kit, config).run(async (writer) => {
     const file = await configFileJson(runtime, kit.load.path);
     // Planned on the file as it is under the lock, so a retire that just rewrote `leads` is not undone.
-    const current = checkedNextConfig(file);
+    const current = checkedNextConfig(file, runtime.userHome);
     const planned = change.plan(current, by, subLead);
     if (!planned.ok) {
       throw new RefusedError(planned.problem);
     }
     const next = withLeads(file, planned.value);
-    checkedNextConfig(next);
+    checkedNextConfig(next, runtime.userHome);
     const what = change.describe(current, planned.value, by, subLead);
     if (!args.switches.has('yes')) {
       runtime.out.stdout(`PREVIEW ${verb} ${what}; nothing written (add --yes to write)`);

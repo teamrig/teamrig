@@ -50,13 +50,13 @@ async function changeRoles(args: ParsedArgs, runtime: CliRuntime, name: string, 
   const config = requireConfig(kit, runtime, 'write');
   return configLockOf(runtime, kit, config).run(async (writer) => {
     const file = await configFileJson(runtime, kit.load.path);
-    const current = checkedWholeConfig(file);
+    const current = checkedWholeConfig(file, runtime.userHome);
     const planned = change.plan(current.serviceRoles);
     if (!planned.ok) {
       throw new RefusedError(planned.problem);
     }
     const next = withRoles(file, planned.value);
-    checkedNextConfig(next);
+    checkedNextConfig(next, runtime.userHome);
     const role = planned.value[name];
     const what = describeRole(name, role);
     // A grant shows what its commands reach, pull requests included, so the owner says yes to that (T2984).

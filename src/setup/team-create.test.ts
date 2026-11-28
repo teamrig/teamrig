@@ -31,7 +31,7 @@ function problemOf<T>(checked: Checked<T>): string {
 }
 
 function plan(files: MemoryFiles, spec: TeamSpec = SPEC, tree: TeamTree = NO_TEAMS): Promise<Checked<SetupPlan>> {
-  return planTeamSetup(files, SHIPPED_CONFIG_FORMAT, spec, CONFIG, PROJECT, tree);
+  return planTeamSetup(files, '/u', SHIPPED_CONFIG_FORMAT, spec, CONFIG, PROJECT, tree);
 }
 
 describe('teamSpecOf', () => {

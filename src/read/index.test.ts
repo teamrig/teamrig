@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { importClosure } from '../testing/import-closure.ts';
 import * as read from './index.ts';
 
+const HOME = '/u';
+
 const ENTRY = fileURLToPath(new URL('./index.ts', import.meta.url));
 const SRC = dirname(dirname(ENTRY));
 
@@ -29,7 +31,7 @@ describe('the read entry', () => {
   });
 
   it('finds a session by its id, its name or a former name, from the config and the rename log', () => {
-    const config = read.parseConfigText('{"configVersion": 1, "sessions": ["lead", "alpha"], "roles": {"lead": "lead"}}');
+    const config = read.parseConfigText('{"configVersion": 1, "sessions": ["lead", "alpha"], "roles": {"lead": "lead"}}', HOME);
     assert.ok(config.status === 'loaded');
     const rename = { v: read.RENAME_VERSION, id: 'alpha', from: 'app-alpha', to: 'scout', at: '2030-01-08T09:00:00.000Z', by: 'alpha' };
     const roster = new read.Roster(config.config, 'app', read.readRenames(`${JSON.stringify(rename)}\n`).renames);
@@ -43,7 +45,7 @@ describe('the read entry', () => {
 
   it("finds a session's leader and a leader's group from the config's lead tree", () => {
     const config = read.parseConfigText(
-      JSON.stringify({ configVersion: read.CONFIG_VERSION, sessions: ['lead', 'sub', 'alpha', 'beta'], roles: { lead: 'lead' }, leads: { sub: ['alpha'] } }),
+      JSON.stringify({ configVersion: read.CONFIG_VERSION, sessions: ['lead', 'sub', 'alpha', 'beta'], roles: { lead: 'lead' }, leads: { sub: ['alpha'] } }), HOME,
     );
     assert.ok(config.status === 'loaded');
     const tree = new read.LeadTree(config.config);
@@ -52,7 +54,7 @@ describe('the read entry', () => {
   });
 
   it('judges a row by the park and untriaged rules the lists use', () => {
-    const config = read.parseConfigText(JSON.stringify({ configVersion: read.CONFIG_VERSION, sessions: ['lead', 'alpha'], roles: { lead: 'lead' } }));
+    const config = read.parseConfigText(JSON.stringify({ configVersion: read.CONFIG_VERSION, sessions: ['lead', 'alpha'], roles: { lead: 'lead' } }), HOME);
     assert.ok(config.status === 'loaded');
     const now = Date.parse('2030-02-01T00:00:00Z');
     const park = { focus: read.DEFAULT_FOCUS, ownerSource: read.DEFAULT_REGISTER.ownerSource, now, needed: () => false };
@@ -65,7 +67,7 @@ describe('the read entry', () => {
 
   it("finds a team's parent, children, root and lead from each team config's parent link", () => {
     const nodeOf = (team: string, text: string): read.TeamNode => {
-      const config = read.parseConfigText(text);
+      const config = read.parseConfigText(text, HOME);
       assert.ok(config.status === 'loaded');
       return read.teamNodeOf(team, config.config, new read.Roster(config.config, team));
     };
@@ -85,7 +87,7 @@ describe('the read entry', () => {
 
   it("gives a session's model and effort as teamrig launches it: its own entry, the lead's defaults under it", () => {
     const config = read.parseConfigText(
-      JSON.stringify({ configVersion: read.CONFIG_VERSION, sessions: ['lead', 'alpha', 'beta'], roles: { lead: 'lead' }, launch: { alpha: { model: 'sonnet' }, lead: { effort: 'high' } } }),
+      JSON.stringify({ configVersion: read.CONFIG_VERSION, sessions: ['lead', 'alpha', 'beta'], roles: { lead: 'lead' }, launch: { alpha: { model: 'sonnet' }, lead: { effort: 'high' } } }), HOME,
     );
     assert.ok(config.status === 'loaded');
     const launches: read.LaunchConfig[] = ['lead', 'alpha', 'beta'].map((id) => read.launchOf(config.config, id, { model: 'opus', effort: 'xhigh' }));
@@ -117,7 +119,7 @@ describe('the read entry', () => {
   });
 
   it('names a priority from the config text, as written by any config version', () => {
-    const config = read.parseConfigText(JSON.stringify({ configVersion: 1, sessions: ['alpha'], roles: { lead: 'alpha' }, register: { tiers: [{ id: 7, name: 'someday' }] } }));
+    const config = read.parseConfigText(JSON.stringify({ configVersion: 1, sessions: ['alpha'], roles: { lead: 'alpha' }, register: { tiers: [{ id: 7, name: 'someday' }] } }), HOME);
     assert.equal(config.status, 'loaded');
     if (config.status === 'loaded') {
       assert.equal(read.priorityName(config.config.register.priorities, 7), 'someday');
@@ -125,7 +127,7 @@ describe('the read entry', () => {
   });
 
   it('names a priority with no config at all, as a config that sets no register does', () => {
-    const config = read.parseConfigText(JSON.stringify({ configVersion: read.CONFIG_VERSION, sessions: ['alpha'], roles: { lead: 'alpha' } }));
+    const config = read.parseConfigText(JSON.stringify({ configVersion: read.CONFIG_VERSION, sessions: ['alpha'], roles: { lead: 'alpha' } }), HOME);
     assert.equal(config.status, 'loaded');
     if (config.status === 'loaded') {
       assert.deepEqual(config.config.register, read.DEFAULT_REGISTER);

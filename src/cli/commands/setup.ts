@@ -144,7 +144,7 @@ export async function teamCreate(args: ParsedArgs, runtime: CliRuntime): Promise
   const configPath = teamConfigFile(resolveKitHome(runtime.env, runtime.userHome), team);
   const format = runtime.configFormat ?? SHIPPED_CONFIG_FORMAT;
   const { tree } = await loadTree(runtime);
-  const planned = await planTeamSetup(runtime.files, format, spec.value, configPath, project, tree);
+  const planned = await planTeamSetup(runtime.files, runtime.userHome, format, spec.value, configPath, project, tree);
   if (!planned.ok) {
     throw new RefusedError(planned.problem);
   }

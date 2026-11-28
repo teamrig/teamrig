@@ -4,7 +4,6 @@ import { BurstLog } from '../budget/burst-log.ts';
 import { rushOverlay } from '../budget/rush.ts';
 import { ConfigLock } from '../config/config-lock.ts';
 import { formatConfig, loadConfig, type ConfigLoad } from '../config/load.ts';
-import { expandConfigHomePaths } from '../config/home-path.ts';
 import { SHIPPED_CONFIG_FORMAT } from '../config/migrate.ts';
 import type { ConfigIssue } from '../config/reader.ts';
 import { Roster } from '../config/roster.ts';
@@ -158,7 +157,7 @@ async function teamConfigOf(runtime: KitReader, team: string, below: readonly st
   const format = runtime.configFormat ?? SHIPPED_CONFIG_FORMAT;
   const path = teamConfigFile(resolveKitHome(runtime.env, runtime.userHome), team);
   const chain = [...below, team];
-  const load = await loadConfig(runtime.files, path, format.migrations, format.version, async (own) => {
+  return loadConfig(runtime.files, path, runtime.userHome, format.migrations, format.version, async (own) => {
     const parent = own.team?.parent;
     if (parent === undefined || chain.includes(parent)) {
       return undefined;
@@ -166,7 +165,6 @@ async function teamConfigOf(runtime: KitReader, team: string, below: readonly st
     const above = await teamConfigOf(runtime, parent, chain);
     return above.status === 'loaded' ? above.config.budget : undefined;
   });
-  return load.status === 'loaded' ? { ...load, config: expandConfigHomePaths(load.config, runtime.userHome) } : load;
 }
 
 /**
@@ -239,18 +237,19 @@ export function issueText(issue: ConfigIssue): string {
 
 /**
  * The config a command is about to write, read back as every later command will read it; refused, so nothing
- * is written, when it would not load or would load with a problem.
+ * is written, when it would not load or would load with a problem; `home` is the user's home folder its `~` paths read
+ * from.
  */
-export function checkedNextConfig(json: JsonRecord): KitConfig {
-  return checkedRead(json).config;
+export function checkedNextConfig(json: JsonRecord, home: string): KitConfig {
+  return checkedRead(json, home).config;
 }
 
 /**
  * The config a command rewrites from what this tab reads of it, refused when that read has a warning (#1478): the
  * tab reads a value only a newer teamrig knows as left out, so a write built from that read would delete it.
  */
-export function checkedWholeConfig(json: JsonRecord): KitConfig {
-  const { config, warnings } = checkedRead(json);
+export function checkedWholeConfig(json: JsonRecord, home: string): KitConfig {
+  const { config, warnings } = checkedRead(json, home);
   const [warning] = warnings;
   if (warning !== undefined) {
     throw new RefusedError(`nothing written: ${issueText(warning)}; a write from this tab would drop it`);
@@ -258,8 +257,8 @@ export function checkedWholeConfig(json: JsonRecord): KitConfig {
   return config;
 }
 
-function checkedRead(json: JsonRecord): { readonly config: KitConfig; readonly warnings: readonly ConfigIssue[] } {
-  const next = parseConfigText(formatConfig(json));
+function checkedRead(json: JsonRecord, home: string): { readonly config: KitConfig; readonly warnings: readonly ConfigIssue[] } {
+  const next = parseConfigText(formatConfig(json), home);
   if (next.status !== 'loaded') {
     throw new RefusedError(`the new config cannot be read: ${issueText(next.issue)}`);
   }

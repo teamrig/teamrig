@@ -19,7 +19,7 @@ const PATHS = teamPaths(join('/', 'kit'), TEAM_ID, join('/', 'claude', 'skills')
 
 /** The kit of team `app` whose config file holds `json`. */
 function kitOf(json: JsonRecord): Kit {
-  return { paths: PATHS, load: { ...parseConfigText(formatConfig(json)), path: CONFIG_FILE } };
+  return { paths: PATHS, load: { ...parseConfigText(formatConfig(json), USER_HOME), path: CONFIG_FILE } };
 }
 
 describe('lookForTeam and foundTeamOf', () => {
@@ -123,12 +123,12 @@ describe('openKit: path keys from the home folder', () => {
 
 describe('checkedNextConfig', () => {
   it('reads back a config that loads cleanly', () => {
-    assert.deepEqual(checkedNextConfig({ sessions: ['lead', 'alpha'], roles: { lead: 'lead' } }).sessions, ['lead', 'alpha']);
+    assert.deepEqual(checkedNextConfig({ sessions: ['lead', 'alpha'], roles: { lead: 'lead' } }, USER_HOME).sessions, ['lead', 'alpha']);
   });
 
   it('refuses a config that would not load, or would load with a problem', () => {
-    assert.throws(() => checkedNextConfig({ configVersion: 'x', sessions: ['lead'] }), (error: unknown) => error instanceof RefusedError && /^the new config cannot be read: configVersion/.test(error.message));
-    assert.throws(() => checkedNextConfig({ sessions: ['lead', 'alpha'], roles: { lead: 'ghost' } }), (error: unknown) => error instanceof RefusedError && /^nothing written: roles\.lead/.test(error.message));
+    assert.throws(() => checkedNextConfig({ configVersion: 'x', sessions: ['lead'] }, USER_HOME), (error: unknown) => error instanceof RefusedError && /^the new config cannot be read: configVersion/.test(error.message));
+    assert.throws(() => checkedNextConfig({ sessions: ['lead', 'alpha'], roles: { lead: 'ghost' } }, USER_HOME), (error: unknown) => error instanceof RefusedError && /^nothing written: roles\.lead/.test(error.message));
   });
 });
 

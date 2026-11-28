@@ -32,7 +32,7 @@ const WEB = join(KIT, 'teams', 'shop', 'repos', 'web');
 const OLD = join('/src/old');
 const BASE = 'refs/remotes/origin/main';
 const TIP = 'abc1234def';
-const REQUEST: RenamedCallersRequest = { base: BASE, tip: TIP, repo: 'owner/Teamrig', kitHome: KIT, claudeDir: CLAUDE };
+const REQUEST: RenamedCallersRequest = { base: BASE, tip: TIP, repo: 'owner/Teamrig', kitHome: KIT, userHome: join('/u'), claudeDir: CLAUDE };
 
 const renamedText = (entries: readonly (readonly [string, string])[], eol = '\n'): string =>
   ['export const RENAMED: Renamed = {', "  flags: { tier: 'priority' },", '  commands: {', ...entries.map(([old, renamed]) => `    ${old}: '${renamed}',`), '  },', '};', ''].join(eol);
@@ -335,6 +335,16 @@ test('the real gate reads git repos, a kit home and a Claude Code folder found f
   put(join(shipped, RENAMED_FILE), BASE_TEXT);
   const dropped = commit(shipped, 'main drops the renames');
   assert.equal(renamedCallersRefusal({ base: dropped, tip: older, repo: 'owner/teamrig' }, home, deps), null);
+});
+
+test('scans a checkout a team config names from ~ under the user home folder (T5936)', () => {
+  const homeConfig = JSON.stringify({ configVersion: CONFIG_VERSION, delivery: { repos: { app: { mainCheckout: '~/src/app' } } } });
+  const { deps, grepped } = fakeWorld({ shows: shows(BASE_TEXT, TIP_TEXT), files: { [join(KIT, 'teams', 'home', 'config.json')]: homeConfig } });
+  scanRenamedCallers(REQUEST, deps);
+  assert.deepEqual(
+    grepped.map(({ checkout }) => join(checkout)),
+    [join('/u', 'src', 'app')],
+  );
 });
 
 test("finds Claude Code's own folder at $CLAUDE_CONFIG_DIR, else ~/.claude", () => {

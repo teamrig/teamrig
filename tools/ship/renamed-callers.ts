@@ -88,6 +88,8 @@ export interface RenamedCallersRequest {
   /** The GitHub slug of the repo shipped: its own checkouts are not scanned. */
   repo: string;
   kitHome: string;
+  /** The user's home folder, where a config path from `~` starts (`parseConfigText`). */
+  userHome: string;
   /** Claude Code's own folder (`claudeDirOf`): its skills folder and each project's memory folder are read. */
   claudeDir: string;
 }
@@ -127,7 +129,7 @@ function consumerCheckouts(request: RenamedCallersRequest, deps: RenamedCallersD
     const home = join(teams, team.name);
     const text = deps.readText(join(home, 'config.json'));
     if (text === null) continue;
-    const read = parseConfigText(text);
+    const read = parseConfigText(text, request.userHome);
     if (read.status === 'unreadable') {
       deps.log(`renamed callers: ${team.name}'s config does not parse (${read.issue.message}): its repos are not scanned`);
       continue;
@@ -329,5 +331,5 @@ export function claudeDirOf(home: ConsumerHome): string {
 /** The gate as `ship.ts merge` runs it: the refusal, or null when no consumer calls only a newly renamed command. */
 export function renamedCallersRefusal(change: RenamedChange, home: ConsumerHome, deps: RenamedCallersDeps): string | null {
   const kitHome = resolveKitHome(home.env, home.userHome);
-  return refusalOf(scanRenamedCallers({ ...change, kitHome, claudeDir: claudeDirOf(home) }, deps));
+  return refusalOf(scanRenamedCallers({ ...change, kitHome, userHome: home.userHome, claudeDir: claudeDirOf(home) }, deps));
 }

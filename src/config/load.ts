@@ -18,11 +18,12 @@ export type BudgetAbove = (own: KitConfig) => Promise<AccountBudget | undefined>
 
 /**
  * Reads, migrates in memory and validates the config file, reading it again over `above`'s keys when it has a team
- * above. Never writes.
+ * above, its path keys read from `home` (`parseConfigText`). Never writes.
  */
 export async function loadConfig(
   files: Files,
   path: string,
+  home: string,
   migrations: readonly ConfigMigration[] = CONFIG_MIGRATIONS,
   target: number = CONFIG_VERSION,
   above?: BudgetAbove,
@@ -31,9 +32,9 @@ export async function loadConfig(
   if (text === undefined) {
     return { status: 'missing', path };
   }
-  const own = parseConfigText(text, migrations, target);
+  const own = parseConfigText(text, home, migrations, target);
   const inherited = own.status === 'loaded' && above !== undefined ? await above(own.config) : undefined;
-  return { ...(inherited === undefined ? own : parseConfigText(text, migrations, target, inherited)), path };
+  return { ...(inherited === undefined ? own : parseConfigText(text, home, migrations, target, inherited)), path };
 }
 
 /** The name a migration's backup starts with: `config.v<N>`, N the version it migrated from. */

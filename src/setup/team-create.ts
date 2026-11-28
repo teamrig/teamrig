@@ -121,8 +121,8 @@ function parentText(parent: string | undefined): string {
   return parent === undefined ? 'no parent' : `parent ${parent}`;
 }
 
-async function configStep(files: Files, format: ConfigFormat, spec: TeamSpec, path: string): Promise<Checked<ConfigStep>> {
-  const load = await loadConfig(files, path, format.migrations, format.version);
+async function configStep(files: Files, home: string, format: ConfigFormat, spec: TeamSpec, path: string): Promise<Checked<ConfigStep>> {
+  const load = await loadConfig(files, path, home, format.migrations, format.version);
   switch (load.status) {
     case 'missing':
       return ok({ file: { kind: 'create', path, text: formatConfig(configRecordOf(spec)) }, tabStatus: NEW_TEAM_TAB_STATUS.enabled });
@@ -200,16 +200,20 @@ async function pointerStep(files: Files, team: string, project: string, tree: Te
   }
 }
 
-/** Checks the config, the team's place in the tree of every team in the kit home, and the project's pointer; nothing is written. */
+/**
+ * Checks the config (its `~` paths read from `home`, the user's home folder), the team's place in the tree of every team
+ * in the kit home, and the project's pointer; nothing is written.
+ */
 export async function planTeamSetup(
   files: Files,
+  home: string,
   format: ConfigFormat,
   spec: TeamSpec,
   configPath: string,
   project: string,
   tree: TeamTree,
 ): Promise<Checked<SetupPlan>> {
-  const config = await configStep(files, format, spec, configPath);
+  const config = await configStep(files, home, format, spec, configPath);
   if (!config.ok) {
     return config;
   }
