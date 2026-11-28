@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import { inboxLineOf } from '../../inbox/inbox.ts';
 import { DOCUMENTS, INTERFACE_VERSION } from '../../interface/index.ts';
@@ -8,7 +8,7 @@ import { GITHUB_ACTOR } from '../../register/policy.ts';
 import { parseVersion } from '../../core/release-version.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { kitCurrentPath } from '../../kit/kit-versions.ts';
-import { CliHarness, CONFIG_PATH, KIT, type CliResult } from '../../testing/cli-harness.ts';
+import { CLI_PID, CliHarness, CONFIG_PATH, KIT, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { FakeFolderSignals } from '../../testing/fake-folder-signals.ts';
 import { FakeStarterWatch } from '../../testing/fake-starter-watch.ts';
@@ -20,6 +20,8 @@ import { WatchedFiles } from '../../testing/watched-files.ts';
 import type { Sleep } from '../../core/lock.ts';
 import { EXIT } from '../runtime.ts';
 import { EVENTS_FALLBACK_MS, EVENTS_PASS_MS } from './events.ts';
+import { PLAN_GAP_MS, PUBLISH_GAP_MS, PUBLISH_HEARTBEAT_MS, PUBLISHED_INDEX } from './events-publish.ts';
+import { PUBLISHED_DOCUMENTS, PUBLISHED_FINISHED_WITHIN_DAYS } from './read.ts';
 
 const EVENTS = ['events', '--json', '--session', 'alpha'] as const;
 const ALPHA_INBOX = teamInboxOf('app', 'alpha');
@@ -415,5 +417,215 @@ describe('teamrig events', () => {
       assert.match(result.stderr.join('\n'), ENDED_LINE);
       assert.equal(asked.length, 4, 'it ended at the look the install woke');
     });
+  });
+
+  describe('--publish (T5655)', () => {
+    const PUBLISH = ['events', '--json', '--publish'] as const;
+    const PUBLISHED = join(TEAM_HOME, 'state', 'documents');
+    const INDEX = join(PUBLISHED, PUBLISHED_INDEX);
+    const LOCK = join(TEAM_HOME, 'state', 'publisher.lock');
+    const SESSIONS = ['lead', 'alpha', 'bravo'] as const;
+    /** A live process other than the run's own, and a pid no process has. */
+    const OTHER_PID = 7;
+    const GONE_PID = 9;
+
+    function lockText(pid: number, at: number, id: string): string {
+      return JSON.stringify({ pid, at, id });
+    }
+
+    function withOther(kit: CliHarness): void {
+      kit.sessionProcesses.add({ pid: OTHER_PID, parentPid: 1, name: 'node.exe', commandLine: 'teamrig events --json --publish' });
+    }
+
+    async function jsonAt(kit: CliHarness, path: string): Promise<JsonRecord> {
+      const text = await kit.files.read(path);
+      assert.ok(text !== undefined, `no ${path}`);
+      const parsed: unknown = JSON.parse(text);
+      assert.ok(isRecord(parsed), path);
+      return parsed;
+    }
+
+    /** What `read` answers of a published document now, `tasks` over the days the publisher serves. */
+    async function readOf(kit: CliHarness, document: string): Promise<JsonRecord> {
+      const days = document === 'tasks' ? ['--finished-within', String(PUBLISHED_FINISHED_WITHIN_DAYS)] : [];
+      return served(await kit.run(['read', document, '--json', ...days]));
+    }
+
+    function timedWaits(kit: CliHarness, starters: FakeStarterWatch, steps: readonly Step[]): { readonly sleep: Sleep; readonly asked: number[] } {
+      const inner = waits(starters, steps);
+      const sleep: Sleep = async (ms) => {
+        kit.clock.advance(ms);
+        await inner.sleep(ms);
+      };
+      return { sleep, asked: inner.asked };
+    }
+
+    it('writes each team-wide document as read answers it, then an index naming each revision and every inbox', async () => {
+      const kit = new CliHarness();
+      const starters = new FakeStarterWatch();
+      const documents = new Map<string, JsonRecord>();
+      let index: JsonRecord = {};
+      const { sleep } = waits(starters, [
+        async () => {
+          for (const document of PUBLISHED_DOCUMENTS) {
+            documents.set(document, await jsonAt(kit, join(PUBLISHED, `${document}.json`)));
+          }
+          index = await jsonAt(kit, INDEX);
+        },
+      ]);
+      const [hello] = framesOf(await kit.run(PUBLISH, { starters, sleep }));
+      assert.deepEqual(namedIn(hello), [...PUBLISHED_DOCUMENTS]);
+      const revisions = [];
+      for (const document of PUBLISHED_DOCUMENTS) {
+        const read = await readOf(kit, document);
+        assert.deepEqual(documents.get(document), read, document);
+        revisions.push({ document, revision: read['revision'] });
+      }
+      const inbox = [];
+      for (const session of SESSIONS) {
+        inbox.push({ session, revision: served(await kit.run(['read', 'inbox', '--json', '--session', session]))['revision'] });
+      }
+      assert.deepEqual(index, {
+        interface: INTERFACE_VERSION,
+        at: new Date(kit.clock.now()).toISOString(),
+        publisher: { pid: CLI_PID, version: KIT_VERSION },
+        documents: revisions,
+        inbox,
+      });
+    });
+
+    it('removes its index and its lock once its starter ends', async () => {
+      const kit = new CliHarness();
+      const starters = new FakeStarterWatch();
+      const { sleep } = waits(starters, []);
+      framesOf(await kit.run(PUBLISH, { starters, sleep }));
+      assert.equal(await kit.files.read(INDEX), undefined);
+      assert.equal(await kit.files.read(LOCK), undefined);
+      assert.ok((await kit.files.read(join(PUBLISHED, 'tasks.json'))) !== undefined, 'the documents stay for the next publisher');
+    });
+
+    it('follows the asking session inbox too with --session, and serves tasks over the days --finished-within names', async () => {
+      const kit = new CliHarness();
+      const starters = new FakeStarterWatch();
+      let tasks: JsonRecord = {};
+      const { sleep } = waits(starters, [
+        async () => {
+          tasks = await jsonAt(kit, join(PUBLISHED, 'tasks.json'));
+        },
+      ]);
+      const [hello] = framesOf(await kit.run([...PUBLISH, '--session', 'alpha', '--finished-within', '3'], { starters, sleep }));
+      assert.deepEqual(namedIn(hello), [...PUBLISHED_DOCUMENTS, 'inbox']);
+      assert.deepEqual(tasks, served(await kit.run(['read', 'tasks', '--json', '--finished-within', '3'])));
+    });
+
+    it('ends with exit 0 and an ENDED line while a live publisher holds the lock, which it leaves', async () => {
+      const kit = new CliHarness();
+      withOther(kit);
+      const held = lockText(OTHER_PID, kit.clock.now(), 'other');
+      await kit.files.write(LOCK, held);
+      const starters = new FakeStarterWatch();
+      const result = await kit.run(PUBLISH, { starters });
+      assert.equal(result.code, EXIT.ok);
+      assert.deepEqual(result.stdout, []);
+      assert.match(result.stderr.join('\n'), /^ENDED another events --publish serves team app; read what it publishes$/u);
+      assert.equal(await kit.files.read(LOCK), held);
+      assert.equal(await kit.files.read(INDEX), undefined);
+      assert.equal(starters.openWatches, 0);
+    });
+
+    it('takes over the lock of a publisher whose process is gone', async () => {
+      const kit = new CliHarness();
+      await kit.files.write(LOCK, lockText(GONE_PID, kit.clock.now(), 'gone'));
+      const starters = new FakeStarterWatch();
+      let publisher: unknown;
+      const { sleep } = waits(starters, [
+        async () => {
+          publisher = (await jsonAt(kit, INDEX))['publisher'];
+        },
+      ]);
+      framesOf(await kit.run(PUBLISH, { starters, sleep }));
+      assert.deepEqual(publisher, { pid: CLI_PID, version: KIT_VERSION });
+    });
+
+    it('builds a moved document again only once its gap has passed, plan only once its longer gap has', async () => {
+      const kit = new CliHarness();
+      const starters = new FakeStarterWatch();
+      const tasks: (string | undefined)[] = [];
+      const plan: (string | undefined)[] = [];
+      const record = async (): Promise<void> => {
+        tasks.push(await kit.files.read(join(PUBLISHED, 'tasks.json')));
+        plan.push(await kit.files.read(join(PUBLISHED, 'plan.json')));
+      };
+      // Step k runs in the wait after the pass at k s; the config edit at 1 s moves every revision.
+      const steps = Array.from({ length: PLAN_GAP_MS / EVENTS_PASS_MS + 1 }, (_, k): Step => async () => {
+        await record();
+        if (k === 0) {
+          await kit.files.append(CONFIG_PATH, '\n');
+        }
+      });
+      const { sleep } = timedWaits(kit, starters, steps);
+      framesOf(await kit.run(PUBLISH, { starters, sleep }));
+      const tasksGap = PUBLISH_GAP_MS / EVENTS_PASS_MS;
+      const planGap = PLAN_GAP_MS / EVENTS_PASS_MS;
+      assert.deepEqual(new Set(tasks.slice(0, tasksGap)).size, 1, 'tasks stays as built until its gap passed');
+      assert.notEqual(tasks[tasksGap], tasks[0], 'tasks is built again once its gap passed');
+      assert.deepEqual(new Set(tasks.slice(tasksGap)).size, 1, 'one build for the one change');
+      assert.deepEqual(new Set(plan.slice(0, planGap)).size, 1, 'plan stays as built until its gap passed');
+      assert.notEqual(plan[planGap], plan[0], 'plan is built again once its gap passed');
+    });
+
+    it('builds nothing while nothing changes, and writes its index again at each heartbeat', async () => {
+      const kit = new CliHarness();
+      const starters = new FakeStarterWatch();
+      const files = new WatchedFiles(kit.files);
+      const at: unknown[] = [];
+      const steps = Array.from({ length: PUBLISH_HEARTBEAT_MS / EVENTS_PASS_MS + 1 }, (): Step => async () => {
+        at.push((await jsonAt(kit, INDEX))['at']);
+      });
+      const { sleep } = timedWaits(kit, starters, steps);
+      framesOf(await kit.run(PUBLISH, { starters, sleep, files }));
+      const beat = PUBLISH_HEARTBEAT_MS / EVENTS_PASS_MS;
+      assert.deepEqual(new Set(at.slice(0, beat)).size, 1, 'no index write between two heartbeats');
+      assert.notEqual(at[beat], at[0], 'the heartbeat writes the index again');
+      const documentWrites = files.written().filter((path) => path.endsWith('.json') && !path.endsWith(PUBLISHED_INDEX));
+      assert.equal(documentWrites.length, PUBLISHED_DOCUMENTS.length, documentWrites.join(', '));
+    });
+
+    it('ends with exit 0 and an ENDED line once another publisher took its lock over, and leaves that lock', async () => {
+      const kit = new CliHarness();
+      withOther(kit);
+      const starters = new FakeStarterWatch();
+      const taken = lockText(OTHER_PID, kit.clock.now(), 'other');
+      const { sleep, asked } = waits(starters, [
+        async () => {
+          await kit.files.write(LOCK, taken);
+          await post(kit, 'moves the index');
+        },
+        () => undefined,
+      ]);
+      const result = await kit.run(PUBLISH, { starters, sleep });
+      assert.equal(result.code, EXIT.ok);
+      assert.match(result.stderr.join('\n'), /^ENDED another events --publish took team app over; read what it publishes$/u);
+      assert.equal(asked.length, 1, 'no wait after the pass that found the lock taken');
+      assert.equal(await kit.files.read(LOCK), taken);
+    });
+
+    for (const [flag, value] of [
+      ['documents', 'tasks'],
+      ['team', 'app'],
+      ['owner', 'alpha'],
+      ['conversation', 'c1'],
+      ['task', 'T1'],
+      ['range', '30d'],
+    ] as const) {
+      it(`takes --${flag} as a usage error: a publisher serves its own team's team-wide view`, async () => {
+        const kit = new CliHarness();
+        const result = await kit.run([...PUBLISH, `--${flag}`, value]);
+        assert.equal(result.code, EXIT.usage);
+        assert.deepEqual(result.stdout, []);
+        assert.match(result.stderr.join('\n'), new RegExp(`--publish publishes its own team's team-wide documents .*: drop --${flag}`, 'u'));
+        assert.equal(await kit.files.read(LOCK), undefined);
+      });
+    }
   });
 });

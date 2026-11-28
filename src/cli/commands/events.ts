@@ -1,7 +1,17 @@
 import { changedFrame, DOCUMENTS, helloFrame, isDocumentName, movedDocuments, type DocumentName, type DocumentRevision } from '../../interface/index.ts';
 import { UsageError, type ParsedArgs } from '../args.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { documentFlagsOf, revisionOf, scopeFlagsOf, sourcesOf, type ReadRequest } from './read.ts';
+import { Publisher, type InboxRevision } from './events-publish.ts';
+import {
+  documentFlagsOf,
+  PUBLISHED_DOCUMENTS,
+  publishedSourcesOf,
+  revisionOf,
+  scopeFlagsOf,
+  sourcesOf,
+  type PublishedSources,
+  type ReadRequest,
+} from './read.ts';
 import type { DocumentSource } from './read-source.ts';
 import type { FolderWatch } from '../../core/folder-signals.ts';
 import { ReachedFolders } from '../../core/reached-folders.ts';
@@ -25,7 +35,8 @@ const DOCUMENTS_FORM = `--documents takes <document>[,<document>...]; the docume
  * runs `read --unless` for what it wants of them. A refusal goes to stderr before the first frame, as `read`'s does.
  *
  * It looks only at the stamps `read` hashes a revision from: it folds no register, builds no document, and writes no
- * file, no mark and no lock. It ends with exit 0 once the process that started it is gone or its stdout's reader is;
+ * file, no mark and no lock. With `--publish` it also builds the team-wide documents and writes them for every tab
+ * to read, under the publisher's lock (events-publish.ts, T5655); a second publisher of the team ends at once. It ends with exit 0 once the process that started it is gone or its stdout's reader is;
  * the reader's end is seen only at a frame's write, so with nothing changing it is the starter's end that stops it.
  * It also ends with exit 0, an `ENDED` line on stderr, once `<kit home>/current` moves to a version newer than its own
  * (T5813): a follower left on an old version after an update ran on for days. A version current already named at its
@@ -37,11 +48,12 @@ const DOCUMENTS_FORM = `--documents takes <document>[,<document>...]; the docume
  * answers, which costs the reader one full answer and nothing else.
  */
 export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  const request = requestOf(args, runtime);
+  const publish = args.switches.has('publish');
+  const request = publish ? publishRequestOf(args, runtime) : requestOf(args, runtime);
   const reached = new ReachedFolders(runtime.files);
-  let sources: ReadonlyMap<DocumentName, DocumentSource>;
+  let followed: Followed;
   try {
-    ({ sources } = await sourcesOf(request, { ...runtime, files: reached }));
+    followed = await followedOf(request, publish, { ...runtime, files: reached });
   } catch (error) {
     if (error instanceof RefusedError) {
       runtime.out.stderr(`REFUSED ${error.message}`);
@@ -49,43 +61,92 @@ export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     }
     throw error;
   }
+  const publisher = followed.published === undefined ? undefined : await Publisher.start(runtime, followed.published);
+  if (followed.published !== undefined && publisher === undefined) {
+    runtime.out.stderr(`ENDED another events --publish serves team ${followed.published.paths.team}; read what it publishes`);
+    return EXIT.ok;
+  }
   const watching = await runtime.starters.watch();
   const ended = (): boolean => watching.stop.aborted || runtime.out.closed?.aborted === true;
-  const looks = new Looks(runtime, reached, sources, resolveKitHome(runtime.env, runtime.userHome));
+  const looks = new Looks(runtime, reached, followed.sources, followed.published?.inboxes ?? new Map(), resolveKitHome(runtime.env, runtime.userHome));
+  const published = async (look: Look): Promise<boolean> => {
+    if (publisher === undefined) {
+      return true;
+    }
+    publisher.looked({ documents: look.revisions, inbox: look.inbox });
+    return publisher.pass();
+  };
+  const overtaken = (): ExitCode => {
+    runtime.out.stderr(`ENDED another events --publish took team ${followed.published?.paths.team ?? ''} over; read what it publishes`);
+    return EXIT.ok;
+  };
   try {
     const first = await looks.look();
+    if (!(await published(first))) {
+      return overtaken();
+    }
     let held = first.revisions;
+    let last = first;
     runtime.out.stdout(JSON.stringify(helloFrame(held)));
     while (!ended()) {
       await runtime.sleep(EVENTS_PASS_MS);
       if (ended()) {
         break;
       }
-      if (!looks.due()) {
-        continue;
+      if (looks.due()) {
+        last = await looks.look();
+        const superseding = last.current === first.current ? undefined : newerVersion(last.current, KIT_VERSION);
+        if (superseding !== undefined) {
+          runtime.out.stderr(`ENDED teamrig ${superseding} is installed, and this follower ran ${KIT_VERSION}; start it again`);
+          return EXIT.ok;
+        }
+        const frame = changedFrame(movedDocuments(held, last.revisions));
+        if (frame !== undefined) {
+          runtime.out.stdout(JSON.stringify(frame));
+        }
+        held = last.revisions;
       }
-      const { revisions: now, current } = await looks.look();
-      const superseding = current === first.current ? undefined : newerVersion(current, KIT_VERSION);
-      if (superseding !== undefined) {
-        runtime.out.stderr(`ENDED teamrig ${superseding} is installed, and this follower ran ${KIT_VERSION}; start it again`);
-        return EXIT.ok;
+      // A publisher passes every wait, a look or not: a build its gap held back is due with no new change.
+      if (!(await published(last))) {
+        return overtaken();
       }
-      const frame = changedFrame(movedDocuments(held, now));
-      if (frame !== undefined) {
-        runtime.out.stdout(JSON.stringify(frame));
-      }
-      held = now;
     }
     return EXIT.ok;
   } finally {
     looks.close();
     watching.close();
+    await publisher?.close();
   }
+}
+
+/** What a run follows: the documents its frames name, and with `--publish` what it publishes. */
+interface Followed {
+  readonly sources: ReadonlyMap<DocumentName, DocumentSource>;
+  readonly published: PublishedSources | undefined;
+}
+
+/**
+ * The sources a run follows. A publisher's frames name the published documents, and the asking session's inbox when
+ * `--session` names one, from the same sources it builds from, so one look serves both.
+ */
+async function followedOf(request: ReadRequest, publish: boolean, runtime: CliRuntime): Promise<Followed> {
+  if (!publish) {
+    return { sources: (await sourcesOf(request, runtime)).sources, published: undefined };
+  }
+  const published = await publishedSourcesOf(request, runtime);
+  const sources = new Map(published.documents);
+  if (request.session !== undefined) {
+    const { sources: inbox } = await sourcesOf({ ...request, documents: ['inbox'] }, runtime);
+    inbox.forEach((source, name) => sources.set(name, source));
+  }
+  return { sources, published };
 }
 
 /** What one look found. */
 interface Look {
   readonly revisions: DocumentRevision[];
+  /** Each session's inbox revision, for a publisher's index; empty when the run publishes nothing. */
+  readonly inbox: InboxRevision[];
   /** The version `<kit home>/current` names, undefined when none is. */
   readonly current: string | undefined;
 }
@@ -100,6 +161,7 @@ class Looks {
   private readonly runtime: Pick<CliRuntime, 'folderSignals' | 'clock'>;
   private readonly reached: ReachedFolders;
   private readonly sources: ReadonlyMap<DocumentName, DocumentSource>;
+  private readonly inboxes: ReadonlyMap<string, DocumentSource>;
   private readonly current: CurrentVersionReader;
   private watch: FolderWatch | undefined;
   private folders: readonly string[] = [];
@@ -110,11 +172,13 @@ class Looks {
     runtime: Pick<CliRuntime, 'folderSignals' | 'clock'>,
     reached: ReachedFolders,
     sources: ReadonlyMap<DocumentName, DocumentSource>,
+    inboxes: ReadonlyMap<string, DocumentSource>,
     kitHome: string,
   ) {
     this.runtime = runtime;
     this.reached = reached;
     this.sources = sources;
+    this.inboxes = inboxes;
     this.current = new CurrentVersionReader(reached, kitHome);
   }
 
@@ -132,6 +196,7 @@ class Looks {
     this.signalled = false;
     const { value, folders } = await this.reached.record(async () => ({
       revisions: await revisionsOf(this.sources),
+      inbox: await inboxRevisionsOf(this.inboxes),
       current: await this.current.version(),
     }));
     this.lastLookAt = this.runtime.clock.now();
@@ -169,6 +234,19 @@ function requestOf(args: ParsedArgs, runtime: CliRuntime): ReadRequest {
   return { documents, ...scopeFlagsOf(args, runtime.env), ...documentFlagsOf(args, documents), unless: new Map(), speaks: undefined };
 }
 
+/** The flags `--publish` refuses: it publishes one team-wide view of its own team, never one reader's. */
+const PUBLISH_REFUSES = ['documents', 'team', 'owner', 'conversation', 'task', 'range'] as const;
+
+/** A publisher's request: the published documents, the inbox too when `--session` names whose to follow. */
+function publishRequestOf(args: ParsedArgs, runtime: CliRuntime): ReadRequest {
+  const refused = PUBLISH_REFUSES.find((flag) => args.flags.has(flag));
+  if (refused !== undefined) {
+    throw new UsageError(`--publish publishes its own team's team-wide documents (${PUBLISHED_DOCUMENTS.join(', ')}): drop --${refused}`);
+  }
+  const request = requestOf(args, runtime);
+  return { ...request, documents: request.session === undefined ? PUBLISHED_DOCUMENTS : [...PUBLISHED_DOCUMENTS, 'inbox'] };
+}
+
 /**
  * `--documents`: the documents to follow, each once. With the flag left out, every document of the interface, but
  * `history` only when `--task` names its task: `history` is one task's, so with no task it would refuse the whole run.
@@ -198,6 +276,15 @@ async function revisionsOf(sources: ReadonlyMap<DocumentName, DocumentSource>): 
   const revisions: DocumentRevision[] = [];
   for (const [document, source] of sources) {
     revisions.push({ document, revision: await revisionOrNull(source) });
+  }
+  return revisions;
+}
+
+/** Each session's inbox revision, by the same rule: a stamp refused names the inbox with no revision. */
+async function inboxRevisionsOf(inboxes: ReadonlyMap<string, DocumentSource>): Promise<InboxRevision[]> {
+  const revisions: InboxRevision[] = [];
+  for (const [session, source] of inboxes) {
+    revisions.push({ session, revision: await revisionOrNull(source) });
   }
   return revisions;
 }

@@ -1,0 +1,168 @@
+import { join } from 'node:path';
+import { isRecord } from '../../core/guards.ts';
+import type { LockHold } from '../../core/lock.ts';
+import { KIT_VERSION } from '../../core/version.ts';
+import { answerOf, INTERFACE_VERSION, type DocumentName, type DocumentRevision } from '../../interface/index.ts';
+import { fileLockOf } from '../file-locks.ts';
+import type { CliRuntime } from '../runtime.ts';
+import { revisionOf, type PublishedSources } from './read.ts';
+
+/** The shortest time between two builds of one published document: every change inside it is one build. */
+export const PUBLISH_GAP_MS = 5_000;
+
+/** `plan` folds every task and ranks it, the costliest build, so it is built at most once a minute. */
+export const PLAN_GAP_MS = 60_000;
+
+/**
+ * How long a publisher's lock and index stay good with no heartbeat: past it, a tab takes the publisher for gone and
+ * reads as it did before, and the next `events --publish` takes the lock over. Two missed heartbeats and a slow pass.
+ */
+export const PUBLISHER_STALE_MS = 75_000;
+
+/** The longest the publisher goes without writing its index, so a tab tells a live publisher from a gone one. */
+export const PUBLISH_HEARTBEAT_MS = 30_000;
+
+/** The index's file name in the published folder; each document is `<document>.json` beside it. */
+export const PUBLISHED_INDEX = 'index.json';
+
+/** One session's inbox revision: only the stamp is published, the lines stay a `read inbox` of that session. */
+export interface InboxRevision {
+  readonly session: string;
+  readonly revision: string | null;
+}
+
+/** `index.json`: what the publisher wrote, and when it was last alive. */
+export interface PublishedIndex {
+  readonly interface: string;
+  /** When this index was written, ISO: a tab takes the publisher for gone once it is {@link PUBLISHER_STALE_MS} old. */
+  readonly at: string;
+  readonly publisher: { readonly pid: number; readonly version: string };
+  /** Each published document at the revision its file holds. */
+  readonly documents: readonly DocumentRevision[];
+  readonly inbox: readonly InboxRevision[];
+}
+
+/** What a look found of the published documents and the inboxes: the revisions their stamps hash to now. */
+export interface PublishLook {
+  readonly documents: readonly DocumentRevision[];
+  readonly inbox: readonly InboxRevision[];
+}
+
+export type PublisherRuntime = Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'pid' | 'sessionProcesses' | 'newId' | 'lockDeadline'>;
+
+/**
+ * The one `events --publish` of a team (T5655): it builds each team-wide document once a change moves it and writes
+ * it to the published folder, where every tab reads it, instead of each tab starting a `read` of its own. It holds
+ * the publisher's lock while it runs and refreshes it with each index write; a second publisher finds the lock held
+ * and ends. A document is built again only once a look saw its revision move and its gap has passed since it was
+ * last built; the index is written after the documents it names, so it never names a revision no file holds.
+ */
+export class Publisher {
+  private readonly runtime: PublisherRuntime;
+  private readonly sources: PublishedSources;
+  private readonly hold: LockHold;
+  private readonly published = new Map<DocumentName, { revision: string; builtAt: number }>();
+  private seen: PublishLook = { documents: [], inbox: [] };
+  private inbox: readonly InboxRevision[] = [];
+  private indexAt: number | undefined;
+
+  private constructor(runtime: PublisherRuntime, sources: PublishedSources, hold: LockHold) {
+    this.runtime = runtime;
+    this.sources = sources;
+    this.hold = hold;
+  }
+
+  /** Takes the publisher's lock, never waiting: undefined while a live publisher holds it. */
+  static async start(runtime: PublisherRuntime, sources: PublishedSources): Promise<Publisher | undefined> {
+    const lock = fileLockOf(runtime, sources.paths.publisherLock, { ttlMs: PUBLISHER_STALE_MS, pollMs: PUBLISH_GAP_MS, waitMs: 0 });
+    const hold = await lock.hold();
+    return hold === undefined ? undefined : new Publisher(runtime, sources, hold);
+  }
+
+  /** Takes in what a look found, which the next {@link pass} builds from. */
+  looked(look: PublishLook): void {
+    this.seen = { documents: look.documents.filter(({ document }) => this.sources.documents.has(document)), inbox: look.inbox };
+  }
+
+  /**
+   * Builds each document whose revision moved and whose gap passed, then writes the index when anything was built,
+   * an inbox moved, or the heartbeat is due. False once the lock is no longer this publisher's: another took it
+   * over as stale, and this one must end.
+   */
+  async pass(): Promise<boolean> {
+    const now = this.runtime.clock.now();
+    let built = false;
+    for (const { document, revision } of this.seen.documents) {
+      const held = this.published.get(document);
+      const gap = document === 'plan' ? PLAN_GAP_MS : PUBLISH_GAP_MS;
+      // A document whose files could not be stamped keeps its last copy: building it would fail on the same files.
+      if (revision === null || held?.revision === revision || (held !== undefined && now - held.builtAt < gap)) {
+        continue;
+      }
+      await this.build(document, now);
+      built = true;
+    }
+    const inboxMoved = !sameInbox(this.inbox, this.seen.inbox);
+    const heartbeat = this.indexAt === undefined || now - this.indexAt >= PUBLISH_HEARTBEAT_MS;
+    if (!built && !inboxMoved && !heartbeat) {
+      return true;
+    }
+    if (!(await this.hold.refresh())) {
+      return false;
+    }
+    this.inbox = this.seen.inbox;
+    await this.writeIndex(now);
+    return true;
+  }
+
+  /** Removes the index while it is still this publisher's, then the lock, so tabs fall back to their own reads. */
+  async close(): Promise<void> {
+    const index = join(this.sources.paths.published, PUBLISHED_INDEX);
+    const text = await this.runtime.files.read(index);
+    if (text !== undefined && publisherPidOf(text) === this.runtime.pid) {
+      await this.runtime.files.remove(index);
+    }
+    await this.hold.release();
+  }
+
+  /** Builds one document and writes its answer, the revision taken before the build, as `read` takes it. */
+  private async build(document: DocumentName, now: number): Promise<void> {
+    const source = this.sources.documents.get(document);
+    if (source === undefined) {
+      return;
+    }
+    const revision = revisionOf(await source.parts());
+    const answer = await source.build();
+    const body = answerOf(document, revision, [...this.sources.warnings, ...answer.problems], answer.body);
+    await this.runtime.files.write(join(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}\n`);
+    this.published.set(document, { revision, builtAt: now });
+  }
+
+  private async writeIndex(now: number): Promise<void> {
+    const index: PublishedIndex = {
+      interface: INTERFACE_VERSION,
+      at: new Date(now).toISOString(),
+      publisher: { pid: this.runtime.pid, version: KIT_VERSION },
+      documents: [...this.published].map(([document, { revision }]) => ({ document, revision })),
+      inbox: this.inbox,
+    };
+    await this.runtime.files.write(join(this.sources.paths.published, PUBLISHED_INDEX), `${JSON.stringify(index)}\n`);
+    this.indexAt = now;
+  }
+}
+
+function sameInbox(one: readonly InboxRevision[], other: readonly InboxRevision[]): boolean {
+  return one.length === other.length && one.every((entry, index) => entry.session === other[index]?.session && entry.revision === other[index]?.revision);
+}
+
+/** The pid an index names as its publisher; undefined when it cannot be read. */
+function publisherPidOf(text: string): number | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const publisher = isRecord(parsed) ? parsed['publisher'] : undefined;
+    const pid = isRecord(publisher) ? publisher['pid'] : undefined;
+    return typeof pid === 'number' ? pid : undefined;
+  } catch {
+    return undefined;
+  }
+}
