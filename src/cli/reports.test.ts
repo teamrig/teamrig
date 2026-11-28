@@ -126,6 +126,17 @@ describe('listLines', () => {
     assert.deepEqual(listLines([], false), ['LIST 0 task(s)']);
   });
 
+  it('prints a feature\'s listed parts under it, two spaces deeper, saying why only of top rows (T5201)', () => {
+    const rows = [row({ id: 'T9', level: 'feature', after: ['T1'] }), row({ id: 'T2', due: '2030-01-10' }), row({ id: 'T1', due: '2030-01-09' })];
+    const lines = listLines(rows, false).slice(1);
+    assert.deepEqual(
+      lines.map((line) => line.replace(/ \|.*/, '')),
+      ['T2 open, p2, owner alpha, due 01-10', 'T9 open, p2, feature, owner alpha, after T1', '  T1 open, p2, owner alpha, due 01-09'],
+    );
+    assert.match(lines[0] ?? '', / · ahead: /, 'the top row says why it sorts ahead of the feature');
+    assert.doesNotMatch(lines[2] ?? '', / · ahead: /, 'a part sits where its feature does');
+  });
+
   it(`stays within ${SHORT_FORM_CHARS} characters at 200 tasks and counts the rows it leaves out`, () => {
     const lines = listLines(manyTasks(200), false);
     assert.equal(printedChars(lines) <= SHORT_FORM_CHARS, true);

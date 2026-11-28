@@ -5,6 +5,7 @@ import type { DecisionBatch } from '../decisions/batch.ts';
 import { checkDecisionLines } from '../decisions/lines.ts';
 import { formatHireFlag, type HireFlag } from '../hiring/due.ts';
 import { FLAG_KINDS, formatFlag, type Flag, type FlagKind } from '../register/check.ts';
+import { groupUnderFeatures, type GroupedRow } from '../register/feature.ts';
 import type { Task } from '../register/fold.ts';
 import type { TaskStatus } from '../register/model.ts';
 import { planOrder, type TaskTree, type WaitingOnYou } from '../register/tree.ts';
@@ -167,7 +168,9 @@ function ownerLine(owner: string, rows: readonly TaskRow[]): string {
 /**
  * The short `list`: `LIST 12 task(s) of 3 owners (short rows; --all for every field)`; when several owners have tasks,
  * a line per owner with its status counts, the busiest first; then the short rows in plan order across every team, each
- * with why it sorts ahead of the next (`· ahead: due`), cut to SHORT_FORM_CHARS with a `+N more` line.
+ * with why it sorts ahead of the next (`· ahead: due`), cut to SHORT_FORM_CHARS with a `+N more` line. A listed
+ * feature's listed parts follow it, two spaces deeper ({@link groupUnderFeatures}); a part's place is its feature's,
+ * so only the top rows say why they sort ahead, each of the next top row.
  */
 function shortList(rows: readonly TaskRow[]): string[] {
   const owners = new Map<string, TaskRow[]>();
@@ -180,9 +183,15 @@ function shortList(rows: readonly TaskRow[]): string[] {
     owners.size > 1
       ? [...owners].sort(([a, x], [b, y]) => y.length - x.length || a.localeCompare(b)).map(([owner, owned]) => ownerLine(owner, owned))
       : [];
-  const sorted = [...rows].sort(byRowPlanOrder);
+  const grouped = groupUnderFeatures([...rows].sort(byRowPlanOrder));
+  const tops = grouped.filter(({ depth }) => depth === 0).map(({ row }) => row);
+  const nextTop = new Map(tops.map((row, index) => [row, tops[index + 1]]));
+  const line = ({ row, depth }: GroupedRow<TaskRow>) => {
+    const ahead = depth === 0 ? aheadText(row, nextTop.get(row)) : '';
+    return `${'  '.repeat(depth)}${formatShortTask(row.task, SHORT_TITLE_CHARS, row.team, row.tree)}${ahead}`;
+  };
   return fitBudget(
-    [`LIST ${rows.length} task(s)${ownerCount}${hint}`, ...summary, ...sorted.map((row, index) => `${formatShortTask(row.task, SHORT_TITLE_CHARS, row.team, row.tree)}${aheadText(row, sorted[index + 1])}`)],
+    [`LIST ${rows.length} task(s)${ownerCount}${hint}`, ...summary, ...grouped.map(line)],
     SHORT_FORM_CHARS,
     (left) => `+${left} more (--all lists every task in full)`,
   );

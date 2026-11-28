@@ -201,7 +201,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       --class: the work class, one of focus.classes in any case, stored as configured (Roadmap, Maintenance,
       Improvements by default); a task without one counts as focus.defaultClass
       --level feature: a feature, the whole its parts make: its parts are the tasks it is planned after
-      (--after); it is never next work nor STALE for itself, and is ready to close once its parts are done
+      (--after); it is never next work nor STALE for itself, and is ready to close once its parts are done;
+      list prints its listed parts under it, show each part's status
       [--issue "<public title>" --issue-body "<public text>" [--issue-repo <owner/repo>] | --local "<why>" | --issue-later "<why>"]
       --issue: opens the task's GitHub issue with this public wording, labelled by --type and --priority, in
       --issue-repo, else github.issueAtAdd, else the one repo of github.repos, and points the task's ref at it

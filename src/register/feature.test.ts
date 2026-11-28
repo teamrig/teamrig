@@ -5,6 +5,7 @@ import { testConfig } from '../testing/config.ts';
 import { testRanking } from '../testing/ranking.ts';
 import { testTask } from '../testing/task.ts';
 import { checkTasks } from './check.ts';
+import { groupUnderFeatures, type FeatureRow } from './feature.ts';
 import type { Task } from './fold.ts';
 import { NO_TASKS_ELSEWHERE } from './tree.ts';
 
@@ -57,5 +58,31 @@ describe('check on a feature (T5201)', () => {
     assert.deepEqual(paces([p1('T1'), p1('T9', { level: 'feature' })]), [], 'a held feature is no second held task');
     const closed = p1('T8', { level: 'feature', status: 'done', statusAt: '2030-01-08T09:00:00.000Z' });
     assert.equal(paces([p1('T1'), p1('T2'), closed]).length, 1, 'a closed feature is no finished pace');
+  });
+});
+
+describe('groupUnderFeatures (T5201)', () => {
+  const at = (id: string, overrides: Partial<Task> = {}, team?: string): FeatureRow => ({ task: testTask({ id, ...overrides }), team });
+  const shape = (rows: readonly FeatureRow[]) =>
+    groupUnderFeatures(rows).map(({ row, depth }) => `${'  '.repeat(depth)}${row.team === undefined ? '' : `${row.team}/`}${row.task.id}`);
+
+  it('moves a listed feature\'s listed parts under it, in the given order, leaving other rows in place', () => {
+    const rows = [at('T3'), at('T1'), at('T9', { level: 'feature', after: ['T1', 'T4', 'T3'] }), at('T5')];
+    assert.deepEqual(shape(rows), ['T9', '  T3', '  T1', 'T5'], 'T4 is not listed, so it is not shown');
+  });
+
+  it('nests a feature that is a part with its own parts, and puts a part of two features under the first', () => {
+    const rows = [at('T8', { level: 'feature', after: ['T9', 'T2'] }), at('T9', { level: 'feature', after: ['T1', 'T2'] }), at('T1'), at('T2')];
+    assert.deepEqual(shape(rows), ['T8', '  T9', '    T1', '  T2']);
+  });
+
+  it('never takes a row of another team as a part, nor a plain task\'s after as parts', () => {
+    const rows = [at('T9', { level: 'feature', after: ['T1'] }), at('T1', {}, 'web'), at('T7', { after: ['T2'] }), at('T2')];
+    assert.deepEqual(shape(rows), ['T9', 'web/T1', 'T7', 'T2']);
+  });
+
+  it('keeps every row of a loop of features, after the rest', () => {
+    const rows = [at('T1', { level: 'feature', after: ['T2'] }), at('T3'), at('T2', { level: 'feature', after: ['T1'] })];
+    assert.deepEqual(shape(rows), ['T3', 'T1', '  T2']);
   });
 });
