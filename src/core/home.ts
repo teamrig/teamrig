@@ -72,6 +72,11 @@ export interface TeamPaths {
   readonly state: string;
   readonly events: string;
   readonly eventsLock: string;
+  /** `events --publish` writes each team-wide document here as `<document>.json`, with an `index.json`, so tabs read
+   * one built copy instead of each spawning its own read (T5655). */
+  readonly published: string;
+  /** Held by the one `events --publish` serving the team, refreshed with its index heartbeat. */
+  readonly publisherLock: string;
   /** The team's goal records, beside the events (register/goals.ts GOALS_FILE, T1730). */
   readonly goals: string;
   /** Held while a lead appends a goal record, so two writes never both pass one check. */
@@ -295,6 +300,8 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     state,
     events: join(state, 'events.jsonl'),
     eventsLock: join(state, 'events.lock'),
+    published: join(state, 'documents'),
+    publisherLock: join(state, 'publisher.lock'),
     goals: join(state, 'goals.jsonl'),
     goalsLock: join(state, 'goals.lock'),
     idsLock: join(state, 'ids.lock'),

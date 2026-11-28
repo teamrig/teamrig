@@ -121,6 +121,12 @@ describe('teamPaths', () => {
     );
   });
 
+  it("keeps the published documents and the publisher's lock in the state folder, so a state override moves them", () => {
+    const paths = teamPaths(KIT, 'app', HOST_SKILLS, { state: '/data' });
+    assert.equal(paths.published, join('/data', 'documents'));
+    assert.equal(paths.publisherLock, join('/data', 'publisher.lock'));
+  });
+
   it('applies overrides', () => {
     const paths = teamPaths(KIT, 'app', HOST_SKILLS, { state: '/data', inbox: '/notes', skills: '/skills', handover: '/hand' });
     assert.equal(paths.events, join('/data', 'events.jsonl'));
