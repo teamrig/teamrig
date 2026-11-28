@@ -7,7 +7,7 @@ import { parseConfigText } from '../config/text.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { teamPaths } from '../core/home.ts';
 import { bareHost } from '../testing/bare-host.ts';
-import { CliHarness, POINTER, TEAM } from '../testing/cli-harness.ts';
+import { CliHarness, CONFIG_PATH, POINTER, TEAM, USER_HOME } from '../testing/cli-harness.ts';
 import { pathsIfKnown } from './host.ts';
 import { checkedNextConfig, configWarnings, findTeam, foundTeamOf, leadOrDeliveryOwnerOnly, loadedConfig, lookForTeam, openKit, type Kit, type KitReader } from './kit.ts';
 import { RefusedError } from './runtime.ts';
@@ -107,6 +107,17 @@ describe("openKit: the team's default skills folder", () => {
     assert.equal(kit.paths.skills, join(kit.paths.home, 'skills'));
     assert.equal((await openKit({ ...hostless, host: () => bareHost() }, TEAM_ID)).paths.skills, join(kit.paths.home, 'skills'), 'a host with no platform is none');
     assert.equal((await openKit({ ...hostless, host: () => bareHost(), platform }, TEAM_ID)).paths.skills, join(kit.paths.home, 'skills'));
+  });
+});
+
+describe('openKit: path keys from the home folder', () => {
+  it("reads a ~ project from the run's home folder, while the file keeps the ~", async () => {
+    const harness = new CliHarness({ ...TEAM, team: { id: TEAM_ID, project: '~/work/app' } });
+    const runtime = harness.runtime();
+    const kit = await openKit(runtime, TEAM_ID);
+    assert.equal(kit.load.status, 'loaded');
+    assert.equal(kit.load.status === 'loaded' ? kit.load.config.team?.project : undefined, `${USER_HOME}/work/app`);
+    assert.match((await runtime.files.read(CONFIG_PATH)) ?? '', /"project": "~\/work\/app"/);
   });
 });
 

@@ -193,8 +193,8 @@ describe('parseConfig', () => {
     assert.deepEqual(
       issues.map((issue) => `${issue.path}: ${issue.message}`),
       [
-        'launch.alpha.project: expected an absolute folder path on one line (got "projects/app")',
-        'launch.bravo.project: expected an absolute folder path on one line (got "/srv/app\\n/srv/web")',
+        'launch.alpha.project: expected an absolute folder path, or one from ~/, on one line (got "projects/app")',
+        'launch.bravo.project: expected an absolute folder path, or one from ~/, on one line (got "/srv/app\\n/srv/web")',
       ],
     );
     assert.deepEqual(config.launch, { alpha: { model: 'opus' }, bravo: {} });
@@ -2364,7 +2364,7 @@ describe('parseConfig', () => {
     }
     assert.deepEqual(kept.config.team, { id: 'web', parent: 'app', project: '/srv/web' });
     const relative = parseConfig({ ...ROSTER, team: { id: 'web', project: 'web' } });
-    assert.deepEqual(relative.issues, [{ path: 'team.project', message: 'expected an absolute folder path on one line (got "web")' }]);
+    assert.deepEqual(relative.issues, [{ path: 'team.project', message: 'expected an absolute folder path, or one from ~/, on one line (got "web")' }]);
     assert.deepEqual(relative.config.team, { id: 'web' });
     const itself = parseConfig({ ...ROSTER, team: { id: 'web', parent: 'web', project: '/srv/web' } });
     assert.deepEqual(itself.config.team, { id: 'web', project: '/srv/web' });

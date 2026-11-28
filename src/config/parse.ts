@@ -5,6 +5,7 @@ import { CHANGE_SOURCE_IDS, isChangeSourceId } from '../changes/ids.ts';
 import { deployTargetsOf } from '../delivery/targets.ts';
 import { ADDRESS_PATTERN, splitAddress } from '../core/address.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
+import { isHomePath } from './home-path.ts';
 import { isReservedName, NAME_PATTERN, NAME_RULE, RESERVED_NAMES } from '../core/ids.ts';
 import { isMinuteInSpan, parseUtcDeadline, utcMinuteOf } from '../core/time.ts';
 import { TimeZone } from '../core/zone.ts';
@@ -400,11 +401,16 @@ function readLeads(read: ConfigReader, raw: JsonRecord, sessions: readonly strin
   return Object.fromEntries(leads);
 }
 
+/** Whether `text` is one line naming a path in full: absolute, or from the home folder (`~/…`, `expandConfigHomePaths`). */
+function isFullPathLine(text: string): boolean {
+  return !/[\r\n]/.test(text) && (ABSOLUTE_PATH.test(text) || isHomePath(text));
+}
+
 /** A folder named in full, on one line: a relative one would turn on whichever folder a command runs in. */
-const isAbsoluteFolder: Check<string> = (text) => (/[\r\n]/.test(text) || !ABSOLUTE_PATH.test(text) ? 'expected an absolute folder path on one line' : undefined);
+const isAbsoluteFolder: Check<string> = (text) => (isFullPathLine(text) ? undefined : 'expected an absolute folder path, or one from ~/, on one line');
 
 /** A file named in full, on one line: a hook reads it from whichever folder its session runs in. */
-const isAbsoluteFile: Check<string> = (text) => (/[\r\n]/.test(text) || !ABSOLUTE_PATH.test(text) ? 'expected an absolute file path on one line' : undefined);
+const isAbsoluteFile: Check<string> = (text) => (isFullPathLine(text) ? undefined : 'expected an absolute file path, or one from ~/, on one line');
 
 /** The owner gate `typed` names, as `ownerGates` spells it, case aside; undefined when it names none. */
 function ownerGateNamed(typed: string, ownerGates: readonly string[]): string | undefined {

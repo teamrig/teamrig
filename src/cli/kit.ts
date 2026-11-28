@@ -4,6 +4,7 @@ import { BurstLog } from '../budget/burst-log.ts';
 import { rushOverlay } from '../budget/rush.ts';
 import { ConfigLock } from '../config/config-lock.ts';
 import { formatConfig, loadConfig, type ConfigLoad } from '../config/load.ts';
+import { expandConfigHomePaths } from '../config/home-path.ts';
 import { SHIPPED_CONFIG_FORMAT } from '../config/migrate.ts';
 import type { ConfigIssue } from '../config/reader.ts';
 import { Roster } from '../config/roster.ts';
@@ -157,7 +158,7 @@ async function teamConfigOf(runtime: KitReader, team: string, below: readonly st
   const format = runtime.configFormat ?? SHIPPED_CONFIG_FORMAT;
   const path = teamConfigFile(resolveKitHome(runtime.env, runtime.userHome), team);
   const chain = [...below, team];
-  return loadConfig(runtime.files, path, format.migrations, format.version, async (own) => {
+  const load = await loadConfig(runtime.files, path, format.migrations, format.version, async (own) => {
     const parent = own.team?.parent;
     if (parent === undefined || chain.includes(parent)) {
       return undefined;
@@ -165,6 +166,7 @@ async function teamConfigOf(runtime: KitReader, team: string, below: readonly st
     const above = await teamConfigOf(runtime, parent, chain);
     return above.status === 'loaded' ? above.config.budget : undefined;
   });
+  return load.status === 'loaded' ? { ...load, config: expandConfigHomePaths(load.config, runtime.userHome) } : load;
 }
 
 /**
