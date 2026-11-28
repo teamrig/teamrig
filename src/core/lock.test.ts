@@ -242,6 +242,52 @@ describe('FileLock', () => {
   });
 });
 
+describe('FileLock.hold', () => {
+  it('takes a free lock at once and keeps it until released', async () => {
+    const files = new MemoryFiles();
+    const clock = new FakeClock(1_000);
+    const hold = await lockWith(files, clock).hold();
+    assert.ok(hold !== undefined);
+    assert.deepEqual(JSON.parse(files.get(PATH) ?? ''), { pid: 42, at: 1_000, id: 'take-42' });
+    await hold.release();
+    assert.equal(files.get(PATH), undefined);
+    assert.deepEqual(clock.sleeps, []);
+  });
+
+  it('answers undefined at once while a live holder keeps the lock, and leaves the lock', async () => {
+    const clock = new FakeClock(10_000);
+    const files = new MemoryFiles({ [PATH]: lockText(7, 10_000) });
+    assert.equal(await lockWith(files, clock).hold(), undefined);
+    assert.equal(files.get(PATH), lockText(7, 10_000));
+    assert.deepEqual(clock.sleeps, [], 'a hold never waits');
+  });
+
+  it('takes over a lock whose process is gone', async () => {
+    const files = new MemoryFiles({ [PATH]: lockText(9, 10_000) });
+    const hold = await lockWith(files, new FakeClock(10_000)).hold();
+    assert.ok(hold !== undefined);
+    assert.equal(files.get(PATH), lockText(42, 10_000));
+    assert.equal(files.get(GUARD), undefined, 'the takeover guard is released');
+  });
+
+  it('stays held past the TTL while refreshed, and is taken over as stale once it is not', async () => {
+    const files = new MemoryFiles();
+    const clock = new FakeClock(0);
+    const ours = await lockWith(files, clock).hold();
+    assert.ok(ours !== undefined);
+    clock.advance(TIMINGS.ttlMs - 1);
+    assert.equal(await ours.refresh(), true);
+    clock.advance(TIMINGS.ttlMs - 1);
+    assert.equal(await lockWith(files, clock, { pid: 7 }).hold(), undefined, 'a refreshed hold is not stale');
+    clock.advance(2);
+    const theirs = await lockWith(files, clock, { pid: 7 }).hold();
+    assert.ok(theirs !== undefined, 'a hold not refreshed within the TTL is stale');
+    assert.equal(await ours.refresh(), false, 'a hold taken over refreshes nothing');
+    await ours.release();
+    assert.equal(files.get(PATH), lockText(7, clock.now()), "the old hold's release leaves the new holder's lock");
+  });
+});
+
 // The real clock and sleep run in other tests only when two processes contend for a lock, which
 // depends on the runner's speed; mocked timers cover them on every OS.
 describe('systemClock and realSleep', () => {

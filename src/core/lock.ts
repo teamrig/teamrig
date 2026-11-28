@@ -61,6 +61,17 @@ export interface FileLockDeps {
   readonly deadline?: number | undefined;
 }
 
+/** A lock taken by {@link FileLock.hold}, kept until released: for a holder that runs as long as its process does. */
+export interface LockHold {
+  /**
+   * Writes the lock's time anew, so it does not go stale while its holder runs: call it well inside `ttlMs`. False,
+   * with nothing written, once the lock is no longer this hold's (another process took it over as stale).
+   */
+  refresh(): Promise<boolean>;
+  /** Removes the lock while it is still this hold's. */
+  release(): Promise<void>;
+}
+
 /** What a lock file holds: who took it, when, and the id of that taking (absent in a lock an older kit took). */
 interface Holder {
   readonly pid: number | undefined;
@@ -97,6 +108,42 @@ export class FileLock implements Mutex {
     } finally {
       await this.removeIf(this.path, (text) => holderOf(text)?.id === id);
     }
+  }
+
+  /**
+   * Takes the lock once, never waiting: a hold kept until released, or undefined while a live holder keeps it (or
+   * another waiter is taking a stale one over). A stale lock is taken over as {@link run} takes it.
+   */
+  async hold(): Promise<LockHold | undefined> {
+    const id = this.deps.newId();
+    for (;;) {
+      if (await this.create(this.path, id)) {
+        return this.holdOf(id);
+      }
+      const seen = await this.deps.files.read(this.path);
+      if (seen === undefined) {
+        // Released between the create and the read: try to take it again.
+        continue;
+      }
+      if (!this.isStale(seen) || !(await this.takeOver(seen, id))) {
+        return undefined;
+      }
+    }
+  }
+
+  private holdOf(id: string): LockHold {
+    const { files, clock, pid } = this.deps;
+    return {
+      refresh: async () => {
+        const text = await files.read(this.path);
+        if (text === undefined || holderOf(text)?.id !== id) {
+          return false;
+        }
+        await files.write(this.path, JSON.stringify({ pid, at: clock.now(), id }));
+        return true;
+      },
+      release: () => this.removeIf(this.path, (text) => holderOf(text)?.id === id),
+    };
   }
 
   /** Takes the lock, waiting while another holds it; the id of this taking. */
