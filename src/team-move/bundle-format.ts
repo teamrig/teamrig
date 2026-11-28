@@ -1,0 +1,60 @@
+import type { JsonRecord } from '../core/guards.ts';
+import { parseObject, recordVersion, VERSION_FIELD } from '../core/jsonl.ts';
+import { KIT_VERSION } from '../core/version.ts';
+
+/** The manifest's name at the top of an export bundle (T5476 design, section 1). */
+export const BUNDLE_MANIFEST = 'bundle.json';
+
+/**
+ * The bundle format this teamrig writes and the newest it reads (T5476 design, early step 5). It starts at 1 so a
+ * manifest without the field is never taken for a bundle; raise it with any change an older importer would misread.
+ */
+export const BUNDLE_FORMAT = 1;
+
+/** The manifest field naming the teamrig version that wrote the bundle, so a refusal can say which one to install. */
+export const WRITER_FIELD = 'teamrig';
+
+/** The fields every manifest starts with: the bundle format in the kit's version field, and the writing teamrig. */
+export interface BundleStamp {
+  readonly [VERSION_FIELD]: number;
+  readonly [WRITER_FIELD]: string;
+}
+
+/** The stamp an export writes first into its manifest. */
+export function bundleStamp(writer: string = KIT_VERSION): BundleStamp {
+  return { [VERSION_FIELD]: BUNDLE_FORMAT, [WRITER_FIELD]: writer };
+}
+
+/** A manifest the importer may go on with, or why it refuses the bundle before reading anything else in it. */
+export type ManifestRead =
+  | { readonly kind: 'read'; readonly format: number; readonly manifest: JsonRecord }
+  | { readonly kind: 'refused'; readonly reason: string };
+
+/**
+ * Reads a bundle's manifest text and checks its format first: a manifest that is no JSON object, has no format or
+ * a damaged one, or is in a newer format than `known` is refused, so an older teamrig never imports what it would
+ * misread.
+ */
+export function readManifest(text: string, known: number = BUNDLE_FORMAT): ManifestRead {
+  const manifest = parseObject(text.trim());
+  if (manifest === undefined) {
+    return refused(`${BUNDLE_MANIFEST} is no JSON object: this folder holds no teamrig bundle`);
+  }
+  const format = recordVersion(manifest);
+  if (format === undefined || format < 1) {
+    return refused(`${BUNDLE_MANIFEST} names no bundle format in "${VERSION_FIELD}": this folder holds no teamrig bundle`);
+  }
+  if (format > known) {
+    const writer = manifest[WRITER_FIELD];
+    const by = typeof writer === 'string' && writer !== '' ? `, written by teamrig ${writer}` : '';
+    return refused(
+      `${BUNDLE_MANIFEST} is bundle format ${format}${by}; this teamrig reads up to format ${known}. ` +
+        'Update teamrig on this machine, then import again.',
+    );
+  }
+  return { kind: 'read', format, manifest };
+}
+
+function refused(reason: string): ManifestRead {
+  return { kind: 'refused', reason };
+}
