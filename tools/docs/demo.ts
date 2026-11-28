@@ -5,6 +5,7 @@ import { formatConfig } from '../../src/config/load.ts';
 import type { JsonRecord } from '../../src/core/guards.ts';
 import { FakeClock } from '../../src/testing/fake-clock.ts';
 import { MemoryFiles } from '../../src/testing/memory-files.ts';
+import { MemoryFolderListing } from '../../src/testing/memory-folder-listing.ts';
 import { quietWorld } from '../../src/testing/quiet-world.ts';
 import { textFileBytes } from '../../src/testing/text-file-bytes.ts';
 
@@ -67,6 +68,7 @@ export async function runDemo(steps: readonly DemoStep[], config: JsonRecord = D
       pid: 1,
       files,
       fileBytes: textFileBytes(files),
+      folders: new MemoryFolderListing(files),
       clock,
       timeZone: 'UTC',
       sleep: clock.sleep,

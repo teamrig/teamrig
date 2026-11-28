@@ -163,6 +163,12 @@ export class MemoryFiles implements Files {
     this.links.set(normalisePath(path), normalisePath(target));
   }
 
+  /** Each link `link` put anywhere below the folder `dir`, as its path from `dir` with `/` between names. */
+  linksUnder(dir: string): string[] {
+    const prefix = `${normalisePath(dir).replace(/\/$/, '')}/`;
+    return [...this.links.keys()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+  }
+
   async realPath(path: string): Promise<string | undefined> {
     let resolved = '';
     for (const part of normalisePath(path).split('/')) {

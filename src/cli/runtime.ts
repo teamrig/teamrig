@@ -11,6 +11,7 @@ import type { StepRunner } from '../delivery/steps.ts';
 import type { FileBytes } from '../core/file-bytes.ts';
 import type { Files } from '../core/files.ts';
 import type { FolderSignals } from '../core/folder-signals.ts';
+import type { FolderListing } from '../core/folder-walk.ts';
 import type { Env } from '../core/home.ts';
 import type { HttpClient } from '../core/http.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
@@ -133,6 +134,8 @@ export interface CliRuntime {
   readonly http: HttpClient;
   /** Whether a folder or a program is there. */
   readonly probe: PathProbe;
+  /** A folder's entries as lstat sees them, a link never followed: the walk `team export` takes of a team's folder. */
+  readonly folders: FolderListing;
   /** The plugin store's file and folder times, which the idle pass reads before it reopens a session. */
   readonly pluginStore: StoreFolders;
   readonly self: SelfLocation;

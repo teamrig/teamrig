@@ -13,6 +13,7 @@ import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
 import { resolveKitHome, type Env } from '../core/home.ts';
 import { cliLauncherFolder } from '../restore/cli-launcher.ts';
 import type { PathProbe } from '../core/path-probe.ts';
+import type { FolderListing } from '../core/folder-walk.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import type { StoreFolders } from '../plugin-store/store.ts';
 import type { TranscriptSource } from '../budget/discover.ts';
@@ -53,6 +54,7 @@ import { FakeClock } from './fake-clock.ts';
 import { FakeUserPath, quietRestore } from './fake-restore.ts';
 import { FakeSessionProcesses } from './fake-session-processes.ts';
 import { MemoryFiles } from './memory-files.ts';
+import { MemoryFolderListing } from './memory-folder-listing.ts';
 import { programOverGh } from './program-over-gh.ts';
 import { quietWorld } from './quiet-world.ts';
 import { shippedPermissions } from './shipped-permissions.ts';
@@ -200,6 +202,8 @@ export interface RunOptions {
   readonly shippedHosts?: ShippedHosts;
   /** The worktrees `worktree remove` sees; default none. */
   readonly worktrees?: WorktreePorts;
+  /** The folder listing `team export` walks; default one over the harness's own files. */
+  readonly folders?: FolderListing;
   /**
    * The shutdown log and countdown `restore` sees; default no shutdown on record, a countdown that goes at once, and a
    * user PATH that already holds the kit home's bin folder, as on a machine a session start set up (T5095), so a
@@ -323,6 +327,7 @@ export class CliHarness {
       ...(options.host === undefined ? {} : { host: options.host }),
       ...(options.shippedHosts === undefined ? {} : { shippedHosts: options.shippedHosts }),
       ...(options.worktrees === undefined ? {} : { worktrees: options.worktrees }),
+      folders: options.folders ?? new MemoryFolderListing(this.files),
       restore: options.restore ?? cliOnPathRestore(env, userHome),
       ...(options.kitTree === undefined ? {} : { kitTree: options.kitTree }),
       ...(options.installMark === undefined ? {} : { installMark: options.installMark }),

@@ -16,6 +16,7 @@ import { launchingShellsOf, nodeEvery, starterWatch } from '../delivery/starter-
 import { nodeStepRunner } from '../delivery/steps.ts';
 import { idleSleep, realSleep, systemClock } from '../core/lock.ts';
 import { NODE_PATH_PROBE } from '../core/path-probe.ts';
+import { NODE_FOLDER_LISTING } from '../core/folder-walk.ts';
 import { storeWriter } from '../core/store-program.ts';
 import { NODE_STORE_FOLDERS } from '../plugin-store/node-folders.ts';
 import { nodeKitTree } from '../kit/kit-tree.ts';
@@ -149,6 +150,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     },
     http: nodeHttpClient(),
     probe: NODE_PATH_PROBE,
+    folders: NODE_FOLDER_LISTING,
     pluginStore: NODE_STORE_FOLDERS,
     transcripts: nodeTranscriptSource,
     self: { node: process.execPath, script: entry.script, execArgv: process.execArgv },
