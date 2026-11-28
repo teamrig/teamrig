@@ -625,7 +625,8 @@ export interface UiConfig {
 
 /**
  * How the owner proves an act is their own (T4758): a challenge signed by a key behind the OS's own gesture (Windows
- * Hello, Touch ID, polkit, a security key), checked against the keys pinned here.
+ * Hello, Touch ID, polkit, a security key), checked against the keys pinned here. Before the key's prompt, teamrig
+ * shows the act and the challenge's short code; a key prompt not started there is to be declined.
  */
 export interface OwnerProofConfig {
   /** The OS gesture that signs; none: no act asks for a proof, as before this key. */

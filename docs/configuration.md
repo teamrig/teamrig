@@ -846,11 +846,11 @@ What only the team's owner holds. The owner's keys: the config guard refuses a s
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `proof` | [object](#ownerproof) |  | How the owner proves an act is their own: teamrig asks for a challenge signed by a key behind the operating system's own gesture, and checks it against the keys pinned here. |
+| `proof` | [object](#ownerproof) |  | How the owner proves an act is their own: teamrig asks for a challenge signed by a key behind the operating system's own gesture, and checks it against the keys pinned here. Before the key's prompt, teamrig shows the act and the challenge's short code; decline a key prompt not started there. |
 
 ## `owner.proof`
 
-How the owner proves an act is their own: teamrig asks for a challenge signed by a key behind the operating system's own gesture, and checks it against the keys pinned here.
+How the owner proves an act is their own: teamrig asks for a challenge signed by a key behind the operating system's own gesture, and checks it against the keys pinned here. Before the key's prompt, teamrig shows the act and the challenge's short code; decline a key prompt not started there.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |

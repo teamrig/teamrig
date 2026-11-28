@@ -2009,7 +2009,7 @@
       "type": "object",
       "properties": {
         "proof": {
-          "description": "How the owner proves an act is their own: teamrig asks for a challenge signed by a key behind the operating system's own gesture, and checks it against the keys pinned here.",
+          "description": "How the owner proves an act is their own: teamrig asks for a challenge signed by a key behind the operating system's own gesture, and checks it against the keys pinned here. Before the key's prompt, teamrig shows the act and the challenge's short code; decline a key prompt not started there.",
           "type": "object",
           "properties": {
             "adapter": {
