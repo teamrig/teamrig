@@ -61,6 +61,9 @@ export const declaration: HostDeclaration = {
     marks: ['ANTIGRAVITY_CONVERSATION_ID'],
     identity: ['ANTIGRAVITY_CONVERSATION_ID'],
   },
+  // Its own instruction file in any folder (AGENTS.md, which other hosts read too, is in the core's sensitive paths)
+  // and its project folder at any depth (rules, skills, agent types).
+  repoGlobs: ['GEMINI.md', '**/.agents/**'],
   manifest: {
     'rules.session-start': UNPROVED,
     'rules.instruction-files': UNPROVED,

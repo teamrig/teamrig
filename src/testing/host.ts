@@ -1,4 +1,6 @@
+import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { loadHostPorts, type HostSource, type ShippedHost } from '../composition/host-ports.ts';
+import { loadHost } from '../composition/loader.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import {
   isUnsupported,
@@ -29,13 +31,25 @@ import { bareHost } from './bare-host.ts';
  */
 export const SHIPPED_HOST: HostSource = await loadHostPorts(hostDeps().run);
 
+/** The repository globs the shipped host adapter's declaration names (T3448), for a spec's world beside `SHIPPED_HOST`. */
+export const SHIPPED_REPO_GLOBS: readonly string[] = await declaredRepoGlobs();
+
+async function declaredRepoGlobs(): Promise<readonly string[]> {
+  const load = await loadHost(DEFAULT_HOST);
+  if (load.kind === 'refused') {
+    throw new Error(`the shipped host adapter ${DEFAULT_HOST} did not load: ${load.notices.join('; ')}`);
+  }
+  return load.value.declaration.repoGlobs;
+}
+
 /**
  * A shipped-host entry for `ports`, as `loadShippedHosts` gives one: the session variables it declares are its session
- * launcher's when that launcher is built, else none. For a spec that ships a fake host beside the real ones.
+ * launcher's when that launcher is built, else none, and its repository globs `repoGlobs`. For a spec that ships a
+ * fake host beside the real ones.
  */
-export function shippedHost(ports: HostSource): ShippedHost {
+export function shippedHost(ports: HostSource, repoGlobs: readonly string[] = []): ShippedHost {
   const { launcher } = ports({ env: {}, platform: 'linux' });
-  return { ports, sessionVariables: isUnsupported(launcher) ? { marks: [], identity: [] } : launcher.variables };
+  return { ports, sessionVariables: isUnsupported(launcher) ? { marks: [], identity: [] } : launcher.variables, repoGlobs };
 }
 
 /**

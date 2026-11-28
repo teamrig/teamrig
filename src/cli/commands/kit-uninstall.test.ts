@@ -54,7 +54,7 @@ describe('teamrig kit uninstall', () => {
   function options(env: Readonly<Record<string, string>> = {}): RunOptions {
     assert.ok(codex, 'no shipped host keeps a hooks file of the person');
     return {
-      shippedHosts: { 'codex-cli': { ports: codex, sessionVariables: { marks: [], identity: [] } } },
+      shippedHosts: { 'codex-cli': { ports: codex, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] } },
       env: { CODEX_HOME, TEAMRIG_HOME: KIT_HOME, ...env },
       kitTree: tree,
     };

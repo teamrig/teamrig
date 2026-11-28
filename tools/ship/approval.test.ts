@@ -346,7 +346,7 @@ describe("sensitivePathsOf: the security verdict's paths stay sensitive under th
   const CARVED = ['docs/CLAUDE.md', 'docs/.claude/commands/x.md', 'docs/skills/x/SKILL.md', 'tools/ship/approval.test.ts', 'src/merge/merge.test.ts', 'src/testing/fake-guard.ts'];
 
   it('names each of them, and clears only docs text and pictures', async () => {
-    const team = await standing(await waitingKit(), 'alpha', await shippedHostGlobs({}, 'linux')());
+    const team = await standing(await waitingKit(), 'alpha', await shippedHostGlobs()());
     assert.deepEqual(sensitivePathsOf([...VERDICT, ...CARVED], team), [...VERDICT, ...CARVED]);
     const ranOnHost = ['src/cli/list.test.ts', 'src/testing/fake-steps.ts', 'web/app.spec.tsx', 'docs/build.ts', 'docs/setup.sh', 'docs/tools/run.mjs'];
     assert.deepEqual(sensitivePathsOf(ranOnHost, team), ranOnHost, 'tests and any code, in docs too, run on the host');
@@ -356,14 +356,14 @@ describe("sensitivePathsOf: the security verdict's paths stay sensitive under th
   });
 
   it("keeps the gate's own code, secrets and agent rules sensitive inside a team's broad low-risk folder", async () => {
-    const broad = { lowRisk: ['*'], sensitive: [...DEFAULT_SENSITIVE_PATHS, ...(await shippedHostGlobs({}, 'linux')())] };
+    const broad = { lowRisk: ['*'], sensitive: [...DEFAULT_SENSITIVE_PATHS, ...(await shippedHostGlobs()())] };
     const held = ['src/config/defaults.ts', 'src/cli/ship-approval.ts', 'src/register/approval.ts', 'src/core/secrets.ts', 'tsconfig.json', 'plugins/teamrig/skills/a/SKILL.md', 'src/CLAUDE.md'];
     assert.deepEqual(sensitivePathsOf([...held, 'src/pane/view.ts'], broad), held);
   });
 
   it("keeps every shipped host's instruction files and folders sensitive in a team whose own lists name none of them", async () => {
     const kit = new CliHarness({ ...TEAM, pushGuard: { lowRiskPaths: ['*'], sensitivePaths: [] } });
-    const team = await mergeStandingOf(kit.runtime(), 'app', 'alpha', 'T1', await shippedHostGlobs({}, 'linux')());
+    const team = await mergeStandingOf(kit.runtime(), 'app', 'alpha', 'T1', await shippedHostGlobs()());
     const held = ['CLAUDE.md', 'CLAUDE.local.md', 'src/.claude/settings.json', 'plugins/x/.claude-plugin/plugin.json', 'GEMINI.md', '.agents/rules.md'];
     assert.deepEqual(sensitivePathsOf([...held, 'src/pane/view.ts'], team), held);
   });

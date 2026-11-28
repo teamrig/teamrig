@@ -2,13 +2,6 @@ import { posix, win32 } from 'node:path';
 import type { HostDeps, HostPaths } from '../../../plugin-api/index.ts';
 
 /**
- * The repository paths through which Antigravity changes what a session does: its own instruction file in any folder
- * (`GEMINI.md`; `AGENTS.md`, which other hosts read too, is in the core's sensitive paths) and its project folder at
- * any depth (rules, skills, agent types).
- */
-const REPO_GLOBS: readonly string[] = ['GEMINI.md', '**/.agents/**'];
-
-/**
  * Antigravity's verified folders and files on `platform`. An unverified place answers undefined rather than a guess
  * teamrig might write to or guard, and each caller goes on without it.
  */
@@ -40,6 +33,5 @@ export function hostPaths(platform: HostDeps['platform']): HostPaths {
     transcriptsFolder: () => undefined,
     pluginsFolder: () => undefined,
     loginFile: () => undefined,
-    repoGlobs: () => REPO_GLOBS,
   };
 }

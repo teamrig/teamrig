@@ -8,7 +8,7 @@ import { DEFAULT_SECRET_PATHS } from '../secret-guard/paths.ts';
 import { secretRulesOf } from '../secret-guard/rules.ts';
 import { codexUserHooks } from '../adapters/hosts/codex-cli/user-hooks.ts';
 import { bareHost } from '../testing/bare-host.ts';
-import { HOOKS_ONLY_HOST, hostNaming, hostReadingLines, hostRunning, hostStarting, NO_PATHS_HOST, SHIPPED_HOST, shippedHost, testPaths, UNKNOWN_PLACES_HOST } from '../testing/host.ts';
+import { HOOKS_ONLY_HOST, hostNaming, hostReadingLines, hostRunning, hostStarting, NO_PATHS_HOST, SHIPPED_HOST, SHIPPED_REPO_GLOBS, shippedHost, UNKNOWN_PLACES_HOST } from '../testing/host.ts';
 import { quietWorld } from '../testing/quiet-world.ts';
 import { shippedModels } from '../testing/shipped-models.ts';
 import { shippedSteps } from '../testing/shipped-steps.ts';
@@ -281,25 +281,19 @@ const RUNNING_HOSTS: readonly (readonly [string, HostSource])[] = [
   ['a host naming its own files', OWN_FILES_HOST],
 ];
 
-/** The shipped host's repository globs (T3448). */
-const SHIPPED_REPO_GLOBS = ['CLAUDE.md', 'CLAUDE.local.md', '**/.claude/**', '**/.claude-plugin/**'];
-
-/** A host that names repository globs of its own, one of them a shipped host's too. */
-const OWN_GLOBS_HOST: HostSource = () => ({ ...BARE, paths: { ...testPaths(), repoGlobs: () => ['AGENT.md', '**/.claude/**'] } });
-
 describe('repoGlobsOf', () => {
-  it("gives every shipped host's repository globs, whatever host the run works in, even one whose folders are not known", () => {
-    const { shippedHosts, platform } = quietWorld();
-    for (const [name, host] of [['the shipped host', SHIPPED_HOST], ['a host with no port filled', bare], ['a host with no paths', NO_PATHS_HOST]] as const) {
-      assert.deepEqual(repoGlobsOf({ host, shippedHosts, env: {}, platform }), SHIPPED_REPO_GLOBS, name);
-    }
+  it("gives the shipped host's declared repository globs (T3448)", () => {
+    assert.deepEqual(repoGlobsOf(quietWorld()), SHIPPED_REPO_GLOBS);
   });
 
-  it("adds the running host's globs after the shipped ones, each glob once, and none from a shipped host whose folders are not known", () => {
-    const { shippedHosts, platform } = quietWorld();
-    assert.deepEqual(repoGlobsOf({ host: OWN_GLOBS_HOST, shippedHosts, env: {}, platform }), [...SHIPPED_REPO_GLOBS, 'AGENT.md']);
-    assert.deepEqual(repoGlobsOf({ host: OWN_GLOBS_HOST, shippedHosts: {}, env: {}, platform }), ['AGENT.md', '**/.claude/**']);
-    assert.deepEqual(repoGlobsOf({ host: bare, shippedHosts: { bare: shippedHost(bare), 'no-paths': shippedHost(NO_PATHS_HOST) }, env: {}, platform }), []);
+  it('gives every shipped host its declaration names, each glob once, even from a host whose folders are not known', () => {
+    const shippedHosts = {
+      shipped: shippedHost(SHIPPED_HOST, SHIPPED_REPO_GLOBS),
+      'no-paths': shippedHost(NO_PATHS_HOST, ['AGENT.md', '**/.claude/**']),
+      bare: shippedHost(bare),
+    };
+    assert.deepEqual(repoGlobsOf({ shippedHosts }), [...SHIPPED_REPO_GLOBS, 'AGENT.md']);
+    assert.deepEqual(repoGlobsOf({ shippedHosts: {} }), []);
   });
 });
 
@@ -342,7 +336,7 @@ describe('secretFilesOf', () => {
       seen.push(given);
       return BARE;
     };
-    secretFilesOf({ host: watching, shippedHosts: { watching: { ports: watching, sessionVariables: { marks: [], identity: [] } } }, env: { RUN: 'one' }, platform: 'darwin' });
+    secretFilesOf({ host: watching, shippedHosts: { watching: { ports: watching, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] } }, env: { RUN: 'one' }, platform: 'darwin' });
     assert.deepEqual(seen, [
       { env: { RUN: 'one' }, platform: 'darwin' },
       { env: { RUN: 'one' }, platform: 'darwin' },
@@ -540,7 +534,7 @@ describe('childEnvOf', () => {
   });
 
   it("parks the marks a shipped host declares while its session launcher is not built, and keeps its declared names from a child (T5188)", () => {
-    const unbuilt = { ports: bare, sessionVariables: { marks: ['UNBUILT_AGENT'], identity: ['UNBUILT_SESSION'] } };
+    const unbuilt = { ports: bare, sessionVariables: { marks: ['UNBUILT_AGENT'], identity: ['UNBUILT_SESSION'] }, repoGlobs: [] };
     const { session, parked } = childEnvOf({ host: bare, shippedHosts: { unbuilt }, env: {}, platform: 'linux' });
     assert.deepEqual([session, parked], [['UNBUILT_AGENT', 'UNBUILT_SESSION'], ['UNBUILT_AGENT']]);
   });

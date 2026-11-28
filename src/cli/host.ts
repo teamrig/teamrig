@@ -138,18 +138,14 @@ export function pathsOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>):
 }
 
 /**
- * The repository paths through which a host changes what its sessions do (`HostPaths.repoGlobs`), from every host
- * adapter teamrig ships with, then the run's own host, each glob once (T3448): a change from outside may add another
- * host's instruction or settings files than the one the merging session runs on, and those still steer whoever later
- * works in the repository with that host. A host whose folders teamrig does not know adds none; it never refuses.
+ * The repository paths through which a host changes what its sessions do (`HostDeclaration.repoGlobs`), from every
+ * host adapter teamrig ships with, each glob once (T3448): a change from outside may add another host's instruction
+ * or settings files than the one the merging session runs on, and those still steer whoever later works in the
+ * repository with that host. They are read from each declaration, its ports built or not; the run's own host is one
+ * of the shipped ones (`hostIdOf`), so it adds nothing more. It never refuses.
  */
-export function repoGlobsOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' | 'platform'>): readonly string[] {
-  const seen = { env: runtime.env, platform: runtime.platform };
-  const named = sourcesOf(runtime).flatMap((source) => {
-    const { paths } = source(seen);
-    return isUnsupported(paths) ? [] : paths.repoGlobs();
-  });
-  return [...new Set(named)];
+export function repoGlobsOf(runtime: Pick<CliRuntime, 'shippedHosts'>): readonly string[] {
+  return [...new Set(Object.values(runtime.shippedHosts).flatMap((shipped) => shipped.repoGlobs))];
 }
 
 /**

@@ -11,6 +11,14 @@ export interface HostDeclaration extends AdapterDeclaration<'host'> {
    * refuses a host that names no mark of an agent's run before any command runs under it.
    */
   readonly sessionVariables: SessionVariables;
+  /**
+   * The paths of a repository through which this host changes what its sessions there do (their instruction files, the
+   * host's project folder with its settings, hooks, skills, rules and agent types, a plugin's manifest), as review globs
+   * from the repository's root: a glob with no slash names a file at any depth. A change to one is never low-risk
+   * (T3448). They are declared, not asked of a built port, so a host whose folders teamrig does not know yet still
+   * names them: an empty list when it has none.
+   */
+  readonly repoGlobs: readonly string[];
 }
 
 /** What the loader hands a host adapter to build its ports from: nothing else of teamrig reaches it. */
@@ -64,8 +72,13 @@ function sessionVariableProblems(value: unknown): readonly string[] {
   ];
 }
 
+/** What is wrong with the repository globs a host declares; a declaration that is no object is told so elsewhere. */
+function repoGlobProblems(value: unknown): readonly string[] {
+  return !isRecord(value) || isStringArray(value['repoGlobs']) ? [] : ['its repoGlobs must be review globs, an empty list when it has none'];
+}
+
 export function hostDeclarationProblems(value: unknown): readonly string[] {
-  return [...declarationProblems('host', value), ...sessionVariableProblems(value)];
+  return [...declarationProblems('host', value), ...sessionVariableProblems(value), ...repoGlobProblems(value)];
 }
 
 export function isHostDeclaration(value: unknown): value is HostDeclaration {

@@ -28,7 +28,7 @@ const codex: HostSource | undefined = shipped.find((source) => {
 
 function options(over: RunOptions = {}): RunOptions {
   assert.ok(codex, 'no shipped host keeps a hooks file of the person');
-  return { shippedHosts: { 'codex-cli': { ports: codex, sessionVariables: { marks: [], identity: [] } } }, env: { CODEX_HOME, TEAMRIG_HOME: KIT_HOME }, ...over };
+  return { shippedHosts: { 'codex-cli': { ports: codex, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] } }, env: { CODEX_HOME, TEAMRIG_HOME: KIT_HOME }, ...over };
 }
 
 /** A machine with the plugin installed and Codex's hooks and config set up by `setup hooks --yes`. */

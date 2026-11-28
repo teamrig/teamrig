@@ -14,6 +14,10 @@ describe('the Antigravity CLI adapter', () => {
     assert.equal(apiVersionNotice(declaration.apiVersion, API_VERSION), undefined);
   });
 
+  it('declares its own instruction file at any depth and its project folder anywhere as the repository paths that change a session (T3448)', () => {
+    assert.deepEqual(declaration.repoGlobs, ['GEMINI.md', '**/.agents/**']);
+  });
+
   it('enters through defineHost with filled hooks, toolCall, and paths ports', () => {
     assert.equal(adapter.declaration, declaration);
     assert.deepEqual(hostAdapterProblems(adapter), []);

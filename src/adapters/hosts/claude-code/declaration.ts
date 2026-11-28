@@ -47,6 +47,9 @@ export const declaration: HostDeclaration = {
   id: 'claude-code',
   name: 'Claude Code',
   sessionVariables: SESSION_VARIABLES,
+  // The instruction files Claude Code reads in any folder, its project folder at any depth (settings, hooks, skills,
+  // rules, agent types and the CLAUDE.md inside it), and a plugin's manifest folder.
+  repoGlobs: ['CLAUDE.md', 'CLAUDE.local.md', '**/.claude/**', '**/.claude-plugin/**'],
   terms: ['Claude Code', 'CLAUDE.md', '.claude/', '/clear'],
   steps: ['host.rename', 'host.slim-setup', 'host.denial-sources'],
   manifest: {

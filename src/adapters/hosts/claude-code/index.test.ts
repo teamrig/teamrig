@@ -21,6 +21,10 @@ describe('the Claude Code adapter', () => {
     assert.equal(apiVersionNotice(declaration.apiVersion, API_VERSION), undefined);
   });
 
+  it("declares a repository's instruction files at any depth, its own folder and a plugin's manifest folder anywhere as the paths that change a session (T3448)", () => {
+    assert.deepEqual(declaration.repoGlobs, ['CLAUDE.md', 'CLAUDE.local.md', '**/.claude/**', '**/.claude-plugin/**']);
+  });
+
   it("declares the mark of an agent's run, and the variables that say which session it is and where it started", () => {
     assert.deepEqual(declaration.sessionVariables, { marks: ['CLAUDECODE'], identity: ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_PROJECT_DIR'] });
   });

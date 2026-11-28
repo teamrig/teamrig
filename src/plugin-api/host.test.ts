@@ -40,6 +40,16 @@ describe('a host declaration', () => {
   it('declares its marks and the other variables that say who a session is', () => {
     assert.deepEqual(hostDeclarationProblems(hostDeclarationData({ sessionVariables: { marks: ['SOME_CLI', '_agent2'], identity: ['SOME_CLI_SESSION'] } })), []);
   });
+
+  it('is refused when its repository globs are missing or not strings, and takes an empty list (T3448)', () => {
+    const problem = 'its repoGlobs must be review globs, an empty list when it has none';
+    for (const repoGlobs of [undefined, 'SOME.md', [1], ['SOME.md', null]]) {
+      const data = hostDeclarationData({ repoGlobs });
+      assert.deepEqual(hostDeclarationProblems(data), [problem], JSON.stringify(repoGlobs));
+      assert.equal(isHostDeclaration(data), false, JSON.stringify(repoGlobs));
+    }
+    assert.deepEqual(hostDeclarationProblems(hostDeclarationData({ repoGlobs: ['SOME.md', '**/.some/**'] })), []);
+  });
 });
 
 describe('defineHost', () => {

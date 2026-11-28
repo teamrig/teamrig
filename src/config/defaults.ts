@@ -177,7 +177,7 @@ export const DEFAULT_LOW_RISK_PATHS: readonly string[] = ['docs/**/*.md', 'docs/
  * installs (the lock files are generic review paths already), config and the code that reads it (these lists among
  * it), secrets and approvals, and the instructions agents follow (`AGENTS.md` at any depth and skills). Each host's
  * own instruction files and folders are not listed here: the answerer clearance adds every shipped host's
- * `HostPaths.repoGlobs()` whatever this list says (`mergeStandingOf`). A glob with no slash names a file at any
+ * declared `repoGlobs` whatever this list says (`mergeStandingOf`). A glob with no slash names a file at any
  * depth, so `*hook*` covers a `hook-*.ts` command beside the others, and `**\/hooks/**` a hooks folder anywhere.
  */
 export const DEFAULT_SENSITIVE_PATHS: readonly string[] = [

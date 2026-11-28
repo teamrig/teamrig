@@ -143,6 +143,22 @@ describe('loadShippedHosts', () => {
     }
   });
 
+  it('gives each shipped host the repository globs its declaration names, its paths port built or not (T3448)', async () => {
+    const repoGlobs = ['STANDIN.md', '**/.standin/**'];
+    const importer: ModuleImporter = (specifier) => {
+      const id = specifier.split('/').at(-2) ?? '';
+      return Promise.resolve({ default: { declaration: hostDeclarationData({ id, repoGlobs }), create: () => everyPortUnsupported() } });
+    };
+    const shipped = await loadShippedHosts(run, importer);
+    assert.deepEqual(Object.values(shipped).map((host) => host.repoGlobs), Object.keys(HOST_ADAPTERS).map(() => repoGlobs));
+    const real = await loadShippedHosts(run);
+    for (const id of Object.keys(HOST_ADAPTERS)) {
+      const load = await loadHost(id);
+      assert.ok(load.kind !== 'refused', `the shipped host adapter ${id} did not load`);
+      assert.deepEqual(real[id]?.repoGlobs, load.value.declaration.repoGlobs, id);
+    }
+  });
+
   it('gives no shipped host a built port whose every row its manifest says unsupported (T5559)', async () => {
     for (const id of Object.keys(HOST_ADAPTERS)) {
       const load = await loadHost(id);
