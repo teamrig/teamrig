@@ -3,6 +3,7 @@ import { ID_PATTERN } from '../core/ids.ts';
 import type { JsonlRecord } from '../core/jsonl.ts';
 import { parseIsoStamp, parseUtcDeadline } from '../core/time.ts';
 import { parseOwnerProofRecord, type OwnerProofRecord } from '../owner-proof/record.ts';
+import { parseOwnerAnswer, type OwnerAnswer } from './owner-answer.ts';
 import { BLOCKER_PRIORITY_ID, isTaskStatus, LEGACY_WAITING_STATUS, TASK_ID, WAIT_STATUSES, WORK_CLASS_NAME, type TaskStatus } from './model.ts';
 import { parseCard, type DecisionCard } from './card.ts';
 import { GOAL_TAG, isSlice } from './goals.ts';
@@ -234,6 +235,11 @@ export interface UpdateEvent extends EventBase {
   readonly decided?: true;
   /** The owner's signed proof of a Decided (T4758 C1), written only beside `decided` while the proof is on. */
   readonly ownerProof?: OwnerProofRecord;
+  /**
+   * The owner's own answer on a Decided (T5900), written only beside `decided` by `owner decide`, so an act it approves
+   * rebuilds what the proof signed from the register; a leader's `update --decided` writes none.
+   */
+  readonly answer?: OwnerAnswer;
   /** What the task had cost on the UTC day its size was set, when it was set (T649); only an update that gives a size writes it. */
   readonly sizeBase?: SizeBase;
   /** A hand step file a session other than the task's owner audited for it, pinned at its sha256 (T2312); only `audit` writes it. */
@@ -422,6 +428,13 @@ export function parseEvent(line: JsonlRecord): EventParse {
       if (ownerProof !== undefined && decided !== true) {
         return unreadable('ownerProof is only kept on a Decided');
       }
+      const answer = record['answer'] === undefined ? undefined : parseOwnerAnswer(record['answer']);
+      if (typeof answer === 'string') {
+        return unreadable(answer);
+      }
+      if (answer !== undefined && decided !== true) {
+        return unreadable('answer is only kept on a Decided');
+      }
       const sizeBase = record['sizeBase'] === undefined ? undefined : parseSizeBase(record['sizeBase']);
       if (typeof sizeBase === 'string') {
         return unreadable(sizeBase);
@@ -443,6 +456,7 @@ export function parseEvent(line: JsonlRecord): EventParse {
         ...(waits === undefined ? {} : { waits }),
         ...(decided === undefined ? {} : { decided }),
         ...(ownerProof === undefined ? {} : { ownerProof }),
+        ...(answer === undefined ? {} : { answer }),
         ...(sizeBase === undefined ? {} : { sizeBase }),
         ...(audit === undefined ? {} : { audit }),
         ...(securityVerdict === undefined ? {} : { securityVerdict }),

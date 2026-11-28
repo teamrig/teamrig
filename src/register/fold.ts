@@ -1,5 +1,6 @@
 import type { OwnerProofRecord } from '../owner-proof/record.ts';
 import type { DecisionCard } from './card.ts';
+import type { OwnerAnswer } from './owner-answer.ts';
 import type { DescriptionCut } from './description-cut.ts';
 import { withAudit, type HandStepAudit } from './hand-step.ts';
 import { namesApprovedHead, namesUnapprovedCommit } from './head-sha.ts';
@@ -30,6 +31,8 @@ export interface OwnerDecision {
    * decision approves checks it again before it runs, against what it is about to run.
    */
   readonly ownerProof?: OwnerProofRecord;
+  /** The owner's own answer (T5900), when `owner decide` wrote it; a leader's `update --decided` keeps none. */
+  readonly answer?: OwnerAnswer;
 }
 
 /** A task as the event log describes it after replaying every event in write order. */
@@ -349,13 +352,14 @@ function reparksAfter(task: Task, event: Extract<RegisterEvent, { type: 'status'
  * wrote it (T2312). An update that gives a description, or clears it, ends the mark of a cut one (T4781): the task
  * holds its text whole again.
  */
-function withChanges(task: Task, { changes, note, at, by, verdict, waits, decided, ownerProof, sizeBase, audit, securityVerdict }: UpdateEvent): Task {
+function withChanges(task: Task, { changes, note, at, by, verdict, waits, decided, ownerProof, answer: ownerAnswer, sizeBase, audit, securityVerdict }: UpdateEvent): Task {
   const priorityAt = changes.priority === undefined || changes.priority === task.priority ? task.priorityAt : at;
   const shown = note !== null && by === task.owner ? note : task.note;
   const answer = verdict === undefined ? task.answer : { verdict, by, at, note };
   const waitable = WAIT_STATUSES.includes(task.status);
   const kept = waits !== undefined && waitable ? waits : task.waits;
-  const decision = decided === true && waitable ? { by, at, note, ...(ownerProof === undefined ? {} : { ownerProof }) } : task.decided;
+  const decision =
+    decided === true && waitable ? { by, at, note, ...(ownerProof === undefined ? {} : { ownerProof }), ...(ownerAnswer === undefined ? {} : { answer: ownerAnswer }) } : task.decided;
   const base = changes.size === undefined ? task.sizeBase : (sizeBase ?? null);
   const next: Task = {
     ...task,

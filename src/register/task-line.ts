@@ -1,6 +1,7 @@
 import { isNonNegativeInteger, isRecord, type JsonRecord } from '../core/guards.ts';
 import { parseOwnerProofRecord } from '../owner-proof/record.ts';
 import { parseCard, type DecisionCard } from './card.ts';
+import { parseOwnerAnswer } from './owner-answer.ts';
 import { parseDescriptionCut } from './description-cut.ts';
 import { diskPriority, isApprovalVerdict, parseCompleteTaskFields, parseFollowups, parseSizeBase, type SizeBase } from './events.ts';
 import type { ApprovalAnswer, OwnerDecision, Task } from './fold.ts';
@@ -102,12 +103,18 @@ function parseDecided(value: unknown): OwnerDecision | null | string {
   if (by === undefined || note === undefined) {
     return `bad decision ${JSON.stringify(value)}`;
   }
+  const storedAnswer = isRecord(value) ? value['answer'] : undefined;
+  const answer = storedAnswer === undefined ? undefined : parseOwnerAnswer(storedAnswer);
+  if (typeof answer === 'string') {
+    return `bad decision: ${answer}`;
+  }
+  const answered = answer === undefined ? {} : { answer };
   const stored = isRecord(value) ? value['ownerProof'] : undefined;
   if (stored === undefined) {
-    return { ...by, note };
+    return { ...by, note, ...answered };
   }
   const ownerProof = parseOwnerProofRecord(stored);
-  return typeof ownerProof === 'string' ? `bad decision: ${ownerProof}` : { ...by, note, ownerProof };
+  return typeof ownerProof === 'string' ? `bad decision: ${ownerProof}` : { ...by, note, ownerProof, ...answered };
 }
 
 function parseCardOrNull(value: unknown): DecisionCard | null | string {

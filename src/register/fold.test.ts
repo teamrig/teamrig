@@ -6,7 +6,7 @@ import { TEST_CARD } from '../testing/card.ts';
 import { OWNER_PROOF_RECORD } from '../testing/owner-proof-record.ts';
 import type { DecisionCard } from './card.ts';
 import { cutOf, cutTask } from './description-cut.ts';
-import { EVENT_VERSION, type ApprovalVerdict, type RegisterEvent, type TaskFields } from './events.ts';
+import { EVENT_VERSION, type ApprovalVerdict, type RegisterEvent, type TaskFields, type UpdateEvent } from './events.ts';
 import { droppedApproval, foldEvents, RegisterFold, timeInProgress, type Task } from './fold.ts';
 import type { TaskStatus } from './model.ts';
 import type { ProblemReview } from './review.ts';
@@ -568,7 +568,7 @@ describe('foldEvents: the waits a Later gives a task (T1295)', () => {
   });
 });
 
-function decided(hour: number, waits: readonly WaitReason[], ownerProof?: OwnerProofRecord): RegisterEvent {
+function decided(hour: number, waits: readonly WaitReason[], ownerProof?: OwnerProofRecord): UpdateEvent {
   return {
     v: EVENT_VERSION,
     type: 'update',
@@ -590,6 +590,12 @@ describe("foldEvents: the owner's decision a leader records (T1366)", () => {
     const task = taskAfter([create(9), status(10, 'waiting', OWNER), decided(11, [])]);
     assert.deepEqual([task.waits, task.status, task.note], [[], 'waiting', 'n']);
     assert.deepEqual(task.decided, { by: 'lead', at: at(11), note: 'owner decided: ship it' });
+  });
+
+  it("keeps the owner's own answer on the decision (T5900), and none on a leader's update --decided", () => {
+    const answered: UpdateEvent = { ...decided(11, []), answer: { kind: 'approve' } };
+    assert.deepEqual(taskAfter([create(9), status(10, 'waiting', OWNER), answered]).decided?.answer, { kind: 'approve' });
+    assert.ok(!('answer' in (taskAfter([create(9), status(10, 'waiting', OWNER), decided(11, [])]).decided ?? {})));
   });
 
   it("keeps a signed Decided's proof record on the decision (T4758 C1), and none on an unsigned one", () => {

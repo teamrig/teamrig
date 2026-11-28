@@ -270,6 +270,8 @@ export interface DecideChange extends DeferChange {
   readonly decided: true;
   /** The owner's signed proof of this answer (T4758 C1), kept on the Decided while the proof is on. */
   readonly ownerProof?: OwnerProofRecord;
+  /** The owner's own answer (T5900): `owner decide` writes it, a leader's `update --decided` never. */
+  readonly answer?: OwnerAnswer;
 }
 
 /** An owner's action from the pane (T1298): an update written as `by`, the team's register.ownerSource. */
@@ -1107,7 +1109,7 @@ export class RegisterPolicy {
     if (!decided.ok) {
       return decided;
     }
-    return ok({ ...decided.value, by, ...(ownerProof === undefined ? {} : { ownerProof }) });
+    return ok({ ...decided.value, by, answer, ...(ownerProof === undefined ? {} : { ownerProof }) });
   }
 
   /**

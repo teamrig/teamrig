@@ -2346,6 +2346,13 @@ describe("RegisterPolicy.ownerDecide: the owner's proof goes on the Decided only
     assert.equal(error(policy.ownerDecide(task, optionOne, read, signedWith({ ...proof, challenge: { ...proof.challenge, commit: sha } }))), `the owner's proof was signed for commit ${sha}, not the card's none: answer T1 again and prove it`);
   });
 
+  it("writes the owner's answer on the Decided, signed or not (T5900)", () => {
+    const signed = policy.ownerDecide(task, optionOne, read, signedWith(proof));
+    assert.deepEqual(signed.ok ? signed.value.answer : signed.error, optionOne);
+    const unsigned = policy.ownerDecide(task, optionOne, read);
+    assert.deepEqual(unsigned.ok ? unsigned.value.answer : unsigned.error, optionOne);
+  });
+
   it('writes no proof when none is given', () => {
     const decided = policy.ownerDecide(task, { kind: 'option', option: 1 }, read);
     assert.ok(decided.ok && decided.value.ownerProof === undefined);
