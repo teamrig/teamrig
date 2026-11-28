@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
+import { toJsonlLine } from '../core/jsonl.ts';
+import { EVENT_VERSION } from '../register/events.ts';
 import { checkImport, type ImportChecks } from './import-checks.ts';
 import type { ImportPlan, PlannedImportFile, PlannedTeam } from './import-plan.ts';
 
@@ -26,6 +28,8 @@ function configOf(team: string, record: JsonRecord): PlannedImportFile {
 const APP: JsonRecord = { team: { id: 'app' }, sessions: ['lead', 'po'], roles: { lead: 'lead', deliveryOwner: 'po' } };
 const WEB: JsonRecord = { team: { id: 'web', parent: 'app' }, sessions: ['ann'], roles: { lead: 'ann', deliveryOwner: 'app/po' } };
 
+const DAY = '2030-01-08';
+
 function planOf(teams: readonly PlannedTeam[], files: readonly PlannedImportFile[]): ImportPlan {
   return { teams, files, tokens: [], refusals: [], highestId: 41 };
 }
@@ -37,7 +41,7 @@ function reasons(checks: ImportChecks): string[] {
 describe('checkImport configs', () => {
   it('reads each team config as this teamrig does and lists the owner-gated keys it sets', async () => {
     const plan = planOf([teamOf('app', undefined), teamOf('web', 'app')], [configOf('app', APP), configOf('web', WEB)]);
-    const checks = checkImport({ plan, schema: await schemaOf() });
+    const checks = await checkImport({ day: DAY, plan, schema: await schemaOf() });
     assert.deepEqual(checks.refusals, []);
     assert.deepEqual(
       checks.configs.map((config) => [config.team, config.gatedKeys]),
@@ -51,13 +55,13 @@ describe('checkImport configs', () => {
 
   it('lists every owner-gated key a config sets, in the gate list order', async () => {
     const record = { ...APP, pushGuard: { protectedBranches: ['main'] }, delivery: { repos: {} }, ownerGates: ['budget'] };
-    const checks = checkImport({ plan: planOf([teamOf('app', undefined)], [configOf('app', record)]), schema: await schemaOf() });
+    const checks = await checkImport({ day: DAY, plan: planOf([teamOf('app', undefined)], [configOf('app', record)]), schema: await schemaOf() });
     assert.deepEqual(checks.configs[0]?.gatedKeys, ['roles', 'ownerGates', 'delivery.repos', 'pushGuard']);
   });
 
   it('refuses a key the schema does not describe and a value this teamrig cannot read', async () => {
     const record = { ...APP, notAKey: 1, roles: { lead: 'nobody' } };
-    const checks = checkImport({ plan: planOf([teamOf('app', undefined)], [configOf('app', record)]), schema: await schemaOf() });
+    const checks = await checkImport({ day: DAY, plan: planOf([teamOf('app', undefined)], [configOf('app', record)]), schema: await schemaOf() });
     const found = reasons(checks);
     assert.ok(found.includes("teams/app/config.json: sets notAKey, a key this teamrig's config schema does not describe"), found.join('\n'));
     assert.ok(found.some((reason) => reason.startsWith('teams/app/config.json: roles.lead: ')), found.join('\n'));
@@ -65,28 +69,78 @@ describe('checkImport configs', () => {
 
   it('refuses a team with no config, or one that is no JSON object', async () => {
     const schema = await schemaOf();
-    assert.deepEqual(reasons(checkImport({ plan: planOf([teamOf('app', undefined)], []), schema })), ['team app: carries no config.json']);
+    assert.deepEqual(reasons(await checkImport({ day: DAY, plan: planOf([teamOf('app', undefined)], []), schema })), ['team app: carries no config.json']);
     const broken = planOf([teamOf('app', undefined)], [fileOf('app', 'config.json', '[1]')]);
-    assert.deepEqual(reasons(checkImport({ plan: broken, schema })), ['teams/app/config.json: is no JSON object']);
+    assert.deepEqual(reasons(await checkImport({ day: DAY, plan: broken, schema })), ['teams/app/config.json: is no JSON object']);
   });
 
   it('refuses a config whose team id or parent differs from the manifest tree', async () => {
     const schema = await schemaOf();
     const renamed = planOf([teamOf('app', undefined)], [configOf('app', { ...APP, team: { id: 'other' } })]);
-    assert.deepEqual(reasons(checkImport({ plan: renamed, schema })), ['teams/app/config.json: names its team other, but the manifest holds it as app']);
+    assert.deepEqual(reasons(await checkImport({ day: DAY, plan: renamed, schema })), ['teams/app/config.json: names its team other, but the manifest holds it as app']);
     const orphan = planOf([teamOf('web', undefined, undefined)], [configOf('web', WEB)]);
-    assert.deepEqual(reasons(checkImport({ plan: orphan, schema })), ["teams/web/config.json: names its parent app, but the manifest's tree has none"]);
+    assert.deepEqual(reasons(await checkImport({ day: DAY, plan: orphan, schema })), ["teams/web/config.json: names its parent app, but the manifest's tree has none"]);
   });
 
   it('reads a team under a bundled parent with the parent week keys, as it runs there', async () => {
     const app = { ...APP, budget: { weeklyLimitW: 2_000_000 } };
     const plan = planOf([teamOf('web', 'app'), teamOf('app', undefined)], [configOf('web', WEB), configOf('app', app)]);
-    const checks = checkImport({ plan, schema: await schemaOf() });
+    const checks = await checkImport({ day: DAY, plan, schema: await schemaOf() });
     assert.deepEqual(checks.refusals, []);
     assert.deepEqual(
       checks.configs.map((config) => config.team),
       ['web', 'app'],
     );
     assert.equal(checks.configs[0]?.config.budget.weeklyLimitW, 2_000_000);
+  });
+});
+
+function createLine(id: string, owner: string, after: readonly string[] = []): string {
+  const task = { title: `Task ${id}`, owner, source: owner, ref: null, priority: 2, due: null, goals: [], week: null, after };
+  return toJsonlLine({ v: EVENT_VERSION, type: 'create', id, at: '2030-01-07T09:00:00.000Z', by: owner, task });
+}
+
+function eventsOf(team: string, ...lines: string[]): PlannedImportFile {
+  return fileOf(team, 'state/events.jsonl', lines.join(''));
+}
+
+describe('checkImport detaches', () => {
+  it('plans the detach of a team made root: the role a team above held goes to its lead, ids go on past the tree', async () => {
+    const plan = planOf([teamOf('app', undefined), teamOf('web', undefined, 'app')], [configOf('app', APP), configOf('web', WEB), eventsOf('web', createLine('T2', 'ann'))]);
+    const checks = await checkImport({ day: DAY, plan, schema: await schemaOf() });
+    assert.deepEqual(checks.refusals, []);
+    const [detach] = checks.detaches;
+    assert.equal(checks.detaches.length, 1);
+    assert.equal(detach?.team, 'web');
+    assert.deepEqual(detach?.rolesMoved, [{ role: 'deliveryOwner', from: 'app/po', to: 'ann' }]);
+    assert.deepEqual(detach?.detached, { from: 'app', firstId: 42, away: [] });
+  });
+
+  it('plans no detach when every team keeps its parent', async () => {
+    const plan = planOf([teamOf('app', undefined), teamOf('web', 'app')], [configOf('app', APP), configOf('web', WEB)]);
+    assert.deepEqual((await checkImport({ day: DAY, plan, schema: await schemaOf() })).detaches, []);
+  });
+
+  it('refuses a team made root whose task waits on an approval of a session it leaves behind', async () => {
+    const waiting = toJsonlLine({ v: EVENT_VERSION, type: 'status', id: 'T2', at: '2030-01-07T10:00:00.000Z', by: 'ann', status: 'waiting', note: 'n', waits: [{ kind: 'approval', who: 'app/po' }] });
+    const plan = planOf([teamOf('app', undefined), teamOf('web', undefined, 'app')], [configOf('app', APP), configOf('web', WEB), eventsOf('web', createLine('T2', 'ann'), waiting)]);
+    const checks = await checkImport({ day: DAY, plan, schema: await schemaOf() });
+    assert.deepEqual(checks.detaches, []);
+    assert.deepEqual(reasons(checks), ["team web: team web's tasks wait on sessions it leaves behind; resolve them first: T2 waits on approval:app/po"]);
+  });
+
+  it('appends the rules of the bundled teams above and lists the tasks there that name its own', async () => {
+    const files = [
+      configOf('app', APP),
+      configOf('web', WEB),
+      fileOf('app', 'rules.md', '- Ship on Fridays only.\n'),
+      eventsOf('app', createLine('T1', 'lead', ['T2'])),
+      eventsOf('web', createLine('T2', 'ann')),
+    ];
+    const checks = await checkImport({ day: DAY, plan: planOf([teamOf('app', undefined), teamOf('web', undefined, 'app')], files), schema: await schemaOf() });
+    assert.deepEqual(checks.refusals, []);
+    const [detach] = checks.detaches;
+    assert.equal(detach?.rulesAppend, `## Rules kept from team app at detach, ${DAY}\n\n- Ship on Fridays only.\n`);
+    assert.deepEqual(detach?.leftBehind, [{ team: 'app', task: 'T1', kind: 'after', on: 'T2' }]);
   });
 });

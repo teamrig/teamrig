@@ -1,20 +1,32 @@
+import { join } from 'node:path';
 import { OWNER_GATED_KEYS } from '../config/owner-gated.ts';
 import { parseConfig } from '../config/parse.ts';
+import { Roster } from '../config/roster.ts';
 import type { AccountBudget, KitConfig } from '../config/types.ts';
 import { unknownConfigKeys } from '../config/unknown-keys.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { parseObject } from '../core/jsonl.ts';
+import type { Task } from '../register/fold.ts';
+import { layoutPaths, MissingSegmentError, readWorkingSet, type LayoutFiles } from '../register/layout.ts';
+import type { TaskElsewhere } from '../register/tree.ts';
+import type { KeptRule, TeamRules } from '../rules/pack.ts';
+import { planTeamDetach, type DetachingTeam, type DetachPlan, type DetachTree } from '../setup/team-detach.ts';
 import { bundleFilePath } from './bundle-format.ts';
 import type { ImportPlan, ImportRefusal, PlannedTeam } from './import-plan.ts';
 
 /**
  * The checks a team import runs on what its plan would write (T5476 design, section 2; T5950 slice I1): each team's
  * config read as this teamrig reads it, a key its schema does not describe refused, and the owner-gated keys it sets
- * listed first for the dry run. Pure: it reads only the plan's texts.
+ * listed first for the dry run; and each team the import makes a root team planned as `team detach` plans it
+ * (T5469), from its register and the bundled teams above it. It reads only the plan's texts.
  */
 
 /** The team config's file in a team's folder. */
 const CONFIG_PATH = 'config.json';
+
+/** The team's rules file and its register's events, in a team's folder (TeamPaths teamRules, events). */
+const RULES_PATH = 'rules.md';
+const EVENTS_PATH = 'state/events.jsonl';
 
 /** A team's imported config: what it parsed to, its JSON, and the owner-gated keys it sets, dotted. */
 export interface ImportedConfig {
@@ -26,6 +38,8 @@ export interface ImportedConfig {
 
 export interface ImportChecks {
   readonly configs: readonly ImportedConfig[];
+  /** The detach of each team the import makes a root team, which the import writes in place of its config. */
+  readonly detaches: readonly DetachPlan[];
   readonly refusals: readonly ImportRefusal[];
 }
 
@@ -33,6 +47,8 @@ export interface ImportCheckInput {
   readonly plan: ImportPlan;
   /** The config schema of this teamrig, which every key of an imported config must be described in. */
   readonly schema: JsonRecord;
+  /** The day of the import, YYYY-MM-DD on the team's clock, for the heading of the rules a detach copies. */
+  readonly day: string;
 }
 
 type Refuse = (subject: string, reason: string) => void;
@@ -118,12 +134,117 @@ function checkConfigs(input: ImportCheckInput, refuse: Refuse): ImportedConfig[]
   });
 }
 
+/** A team's register files, read from the plan at their paths in the team's folder. */
+function planFilesOf(plan: ImportPlan, team: string): LayoutFiles {
+  return {
+    read: (path) => Promise.resolve(plan.files.find((file) => file.team === team && file.path === path)?.text),
+  };
+}
+
+/** Each checked team's working set, by team; a team whose register names a segment the bundle lacks is refused. */
+async function tasksOf(plan: ImportPlan, configs: readonly ImportedConfig[], refuse: Refuse): Promise<Map<string, ReadonlyMap<string, Task>>> {
+  const tasks = new Map<string, ReadonlyMap<string, Task>>();
+  for (const { team } of configs) {
+    try {
+      tasks.set(team, (await readWorkingSet(planFilesOf(plan, team), layoutPaths(EVENTS_PATH))).state.tasks);
+    } catch (error) {
+      if (!(error instanceof MissingSegmentError)) {
+        throw error;
+      }
+      refuse(bundleFilePath(team, error.path), 'is missing: the register names it, so its tasks cannot be read');
+    }
+  }
+  return tasks;
+}
+
+/** The bundled teams above `team`, root first. */
+function ancestorsOf(team: PlannedTeam, plan: ImportPlan): PlannedTeam[] {
+  const byName = new Map(plan.teams.map((planned) => [planned.name, planned]));
+  const above: PlannedTeam[] = [];
+  let at = team.bundleParent === undefined ? undefined : byName.get(team.bundleParent);
+  while (at !== undefined && !above.includes(at)) {
+    above.unshift(at);
+    at = at.bundleParent === undefined ? undefined : byName.get(at.bundleParent);
+  }
+  return above;
+}
+
+/** The rules.md of each bundled team above, root first, at the path the import writes it to. */
+function rulesAboveOf(above: readonly PlannedTeam[], plan: ImportPlan): TeamRules[] {
+  return above.flatMap((ancestor): TeamRules[] => {
+    const file = plan.files.find((planned) => planned.team === ancestor.name && planned.path === RULES_PATH);
+    return file === undefined ? [] : [{ ancestor: ancestor.name, path: file.target, text: file.text }];
+  });
+}
+
+/** The kept rules of each bundled team above, tagged with the team that kept it. */
+function keptAboveOf(above: readonly PlannedTeam[], configs: ReadonlyMap<string, ImportedConfig>): KeptRule[] {
+  return above.flatMap((ancestor) => (configs.get(ancestor.name)?.config.ruleConflicts ?? []).map((rule): KeptRule => ({ ...rule, team: ancestor.name })));
+}
+
+/** Every other checked team's tasks, by id, with the team that holds each. */
+function elsewhereOf(team: string, tasks: ReadonlyMap<string, ReadonlyMap<string, Task>>): Map<string, TaskElsewhere> {
+  const elsewhere = new Map<string, TaskElsewhere>();
+  for (const [holder, held] of tasks) {
+    if (holder === team) {
+      continue;
+    }
+    for (const task of held.values()) {
+      elsewhere.set(task.id, { team: holder, task });
+    }
+  }
+  return elsewhere;
+}
+
+/**
+ * The detach of each team the import makes a root team (its parent stays behind, `--layout`), planned as `team
+ * detach` plans it from the bundled teams above it: its roles moved to its lead, the rules above it appended.
+ */
+async function checkDetaches(input: ImportCheckInput, configs: readonly ImportedConfig[], refuse: Refuse): Promise<DetachPlan[]> {
+  const { plan } = input;
+  const byTeam = new Map(configs.map((config) => [config.team, config]));
+  const madeRoot = plan.teams.filter((team) => team.madeRoot && byTeam.has(team.name));
+  if (madeRoot.length === 0) {
+    return [];
+  }
+  const tasks = await tasksOf(plan, configs, refuse);
+  return madeRoot.flatMap((team): DetachPlan[] => {
+    const imported = byTeam.get(team.name);
+    const own = tasks.get(team.name);
+    if (imported === undefined || own === undefined) {
+      return [];
+    }
+    const above = ancestorsOf(team, plan);
+    const detaching: DetachingTeam = {
+      team: team.name,
+      config: imported.config,
+      record: imported.record,
+      paths: { home: team.folder, state: join(team.folder, 'state') },
+      roster: new Roster(imported.config, team.name),
+    };
+    const tree: DetachTree = {
+      rulesAbove: rulesAboveOf(above, plan),
+      keptAbove: keptAboveOf(above, byTeam),
+      tasks: own,
+      elsewhere: elsewhereOf(team.name, tasks),
+      highest: plan.highestId,
+    };
+    const detach = planTeamDetach(detaching, tree, { roles: {}, day: input.day });
+    if (!detach.ok) {
+      refuse(`team ${team.name}`, detach.problem);
+      return [];
+    }
+    return [detach.value];
+  });
+}
+
 /** The checks of an import plan: every refusal at once, so a dry run lists all that stops the import. */
-export function checkImport(input: ImportCheckInput): ImportChecks {
+export async function checkImport(input: ImportCheckInput): Promise<ImportChecks> {
   const refusals: ImportRefusal[] = [];
   const refuse: Refuse = (subject, reason) => {
     refusals.push({ subject, reason });
   };
   const configs = checkConfigs(input, refuse);
-  return { configs, refusals };
+  const detaches = await checkDetaches(input, configs, refuse);
+  return { configs, detaches, refusals };
 }
