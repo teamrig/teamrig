@@ -14,6 +14,14 @@ export const BUNDLE_FORMAT = 1;
 /** The manifest field naming the teamrig version that wrote the bundle, so a refusal can say which one to install. */
 export const WRITER_FIELD = 'teamrig';
 
+/** The folder of a bundle that holds each team's files, one folder per team, beside the manifest. */
+export const BUNDLE_TEAMS = 'teams';
+
+/** Where a team's file sits in a bundle: under `teams/<team>/`, at its path under the team's folder (forward slashes). */
+export function bundleFilePath(team: string, path: string): string {
+  return `${BUNDLE_TEAMS}/${team}/${path}`;
+}
+
 /** The fields every manifest starts with: the bundle format in the kit's version field, and the writing teamrig. */
 export interface BundleStamp {
   readonly [VERSION_FIELD]: number;
