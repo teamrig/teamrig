@@ -2657,6 +2657,41 @@ Run again with the same team and sessions, it changes nothing. It refuses a team
 and a project folder already tied to another team. When git is not on the PATH or Claude Code or Node.js is too
 old, it first prints one `WARN` line each ([the check](requirements.md#the-requirements-check)).
 
+### teamrig team export
+
+Prints what a bundle of your team, to move it to another machine, would hold; it writes nothing yet. It walks the
+team's folder, names a link (a symlink or a junction) without walking into it, and keeps the team's own files: the
+machine's (locks, backups, caches) and any file teamrig does not know are counted and left out, and so are the
+private ones unless you add `--include-private`. In each file it keeps, a path under the kit home, your home, a
+team's folder or a project folder becomes a token an import turns back into that machine's path. It stops with exit
+2, naming each, on a file that looks like it holds a secret (the shape, never the text), one it cannot read and a
+path under none of those folders. E-mail addresses, git authors and names in notes go in as written.
+
+Flags:
+
+- `--session <id|name>`: the caller; it must be the lead.
+- `--out <dir>`: required: where the bundle goes; it must be missing or empty.
+- `--subtree`: every team below each named team too.
+- `--include-private`: the team's private files too.
+- `--skip <path,path>`: files it cannot read, left out.
+
+Example:
+
+```sh
+teamrig team export shop --out ./shop-bundle --session lead
+```
+
+Output:
+
+```text
+DRY RUN nothing is written
+BUNDLE /home/you/shop-bundle: 42 file(s), 81234 byte(s); teams shop (root)
+TEAM shop: 42 file(s) in; left out: machine 9, private 1, unknown 0, unreadable 0
+TOKENS kitHome, team:shop
+HIGHEST ID T120
+NOTE e-mail addresses, git authors and names in notes go in as written
+```
+
 ### teamrig team split
 
 Moves sessions of your team, with the tasks they own, into a new child team under you, the lead. Run it with

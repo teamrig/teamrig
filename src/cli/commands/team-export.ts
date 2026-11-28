@@ -1,0 +1,170 @@
+import { join, resolve } from 'node:path';
+import type { KitConfig } from '../../config/types.ts';
+import type { TeamPaths } from '../../core/home.ts';
+import { resolveKitHome } from '../../core/home.ts';
+import { walkFolder } from '../../core/folder-walk.ts';
+import { SecretScanner } from '../../core/secrets.ts';
+import { deliveryDirOf } from '../../delivery/places.ts';
+import { taskNumber } from '../../register/fold.ts';
+import { planExport, type ExportFile, type ExportPlan, type ExportTeam } from '../../team-move/export-plan.ts';
+import { teamInventory } from '../../team-move/inventory.ts';
+import type { PathRoot } from '../../team-move/path-tokens.ts';
+import { onePositional, requiredFlag, type ParsedArgs } from '../args.ts';
+import { callerOf, listOf } from '../inputs.ts';
+import { leadOnly, openTeamKit, requireConfig, rosterOf } from '../kit.ts';
+import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { teamRegister } from '../team-register.ts';
+import { loadTree, type KitTree } from '../tree.ts';
+
+/**
+ * `team export <team[,team]> [--subtree] --out <dir> [--include-private] [--skip <paths>]` (T5476 design, T5950 slice
+ * E2): the lead's dry run of a team move's bundle. It walks each team's folder without following a link, sides every
+ * file by the team's inventory, rewrites machine paths to tokens and scans the rewritten bytes for secrets, then
+ * prints what the bundle would hold and what stops it. It writes nothing; writing the bundle is the owner's step.
+ */
+
+/** A file bigger than this is not read: the plan counts it as unreadable, which refuses unless the owner skips it. */
+export const EXPORT_FILE_MAX_BYTES = 8 * 1024 * 1024;
+
+/** The teams to export: those named, and with --subtree every team below each, in walk order, each once. */
+function chosenTeams(names: readonly string[], subtree: boolean, loaded: KitTree, own: string): string[] {
+  const reach = new Set(loaded.tree.walk(own).map((step) => step.team));
+  const chosen: string[] = [];
+  for (const name of names) {
+    if (!reach.has(name) || !loaded.teams.has(name)) {
+      throw new RefusedError(`team ${name} is not ${own} or a team below it with a config that loads`);
+    }
+    for (const team of subtree ? loaded.tree.walk(name).map((step) => step.team) : [name]) {
+      if (!chosen.includes(team)) {
+        chosen.push(team);
+      }
+    }
+  }
+  return chosen;
+}
+
+/** The named roots a path may be tokenized to: the kit home, the user's home, each team's folder, each project folder. */
+function rootsOf(runtime: CliRuntime, loaded: KitTree, chosen: readonly string[]): PathRoot[] {
+  const roots: PathRoot[] = [
+    { name: 'kitHome', path: resolveKitHome(runtime.env, runtime.userHome) },
+    { name: 'userHome', path: runtime.userHome },
+  ];
+  for (const [team, { kit }] of loaded.teams) {
+    roots.push({ name: `team:${team}`, path: kit.paths.home });
+  }
+  const projects = new Map<string, string>();
+  for (const team of chosen) {
+    const found = loaded.teams.get(team);
+    if (found === undefined) {
+      continue;
+    }
+    for (const [repo, { mainCheckout }] of Object.entries(found.config.delivery.repos)) {
+      const path = resolve(found.kit.paths.home, mainCheckout);
+      const held = projects.get(repo);
+      // Two teams naming one repo name for two folders keep both, the second under its team's name.
+      const name = held === undefined || held === path ? repo : `${team}.${repo}`;
+      projects.set(name, path);
+    }
+  }
+  for (const [name, path] of projects) {
+    roots.push({ name: `project:${name}`, path });
+  }
+  return roots;
+}
+
+/** A file's text, or undefined when it cannot go in as text: unreadable, too big, or binary. */
+async function textOf(runtime: CliRuntime, path: string): Promise<string | undefined> {
+  const size = await runtime.files.size(path);
+  if (size === undefined || size > EXPORT_FILE_MAX_BYTES) {
+    return undefined;
+  }
+  try {
+    const text = await runtime.files.read(path);
+    return text === undefined || text.includes('\u0000') ? undefined : text;
+  } catch {
+    return undefined;
+  }
+}
+
+interface TeamRead {
+  readonly team: ExportTeam;
+  readonly links: readonly string[];
+  readonly highestId: number;
+}
+
+async function readTeam(runtime: CliRuntime, name: string, paths: TeamPaths, config: KitConfig, parent: string | undefined): Promise<TeamRead> {
+  const walked = await walkFolder(runtime.folders, paths.home, join);
+  const files: ExportFile[] = [];
+  for (const path of walked.files) {
+    files.push({ path, text: await textOf(runtime, path) });
+  }
+  for (const path of walked.others) {
+    files.push({ path, text: undefined });
+  }
+  const inventory = teamInventory(paths, { deliveryDir: deliveryDirOf(config.delivery, paths) });
+  const snapshot = await teamRegister(runtime, paths, config).snapshot();
+  return { team: { name, parent, folder: paths.home, inventory, files }, links: walked.links, highestId: taskNumber(snapshot.state.nextId) - 1 };
+}
+
+function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], highestId: number): string[] {
+  const tokens = [...new Set(plan.files.flatMap((file) => [...file.tokens.keys()]))].sort();
+  const bytes = plan.files.reduce((sum, file) => sum + file.size, 0);
+  const tree = reads.map(({ team }) => (team.parent === undefined ? `${team.name} (root)` : `${team.name} under ${team.parent}`));
+  return [
+    'DRY RUN nothing is written',
+    `BUNDLE ${out}: ${plan.files.length} file(s), ${bytes} byte(s); teams ${tree.join(', ')}`,
+    ...reads.map(({ team }) => {
+      const kept = plan.files.filter((file) => file.team === team.name).length;
+      const left = plan.leftOut.get(team.name);
+      const counts = left === undefined ? '' : `; left out: machine ${left.machine}, private ${left.private}, unknown ${left.unknown}, unreadable ${left.unreadable}`;
+      return `TEAM ${team.name}: ${kept} file(s) in${counts}`;
+    }),
+    ...reads.flatMap(({ links }) => links.map((link) => `LINK ${link}: a link, never followed or copied`)),
+    `TOKENS ${tokens.length === 0 ? 'none' : tokens.join(', ')}`,
+    `HIGHEST ID ${highestId === 0 ? 'none' : `T${highestId}`}`,
+    'NOTE e-mail addresses, git authors and names in notes go in as written',
+    ...plan.loosePaths.map((loose) => `UNRESOLVED ${loose.team}/${loose.file}:${loose.line} ${loose.path}: under no root`),
+    ...plan.refusals.map((refusal) => `REFUSED ${refusal.team}/${refusal.path}: ${refusal.reason}`),
+  ];
+}
+
+export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  const names = listOf('<team>', onePositional(args, 'team'));
+  const kit = await openTeamKit(runtime);
+  const config = requireConfig(kit, runtime, 'read');
+  const roster = await rosterOf(runtime, kit, config);
+  leadOnly(roster, callerOf(args.flags, runtime.env), 'exports a team');
+  const out = resolve(runtime.cwd, requiredFlag(args.flags, 'out'));
+  if ((await runtime.probe.kind(out)) === 'file' || (await runtime.files.list(out)).length > 0) {
+    throw new RefusedError(`--out ${out} is not an empty folder; a bundle goes in a new one`);
+  }
+  const skipFlag = args.flags.get('skip');
+  const skipUnreadable = skipFlag === undefined ? [] : listOf('--skip', skipFlag).map((path) => resolve(runtime.cwd, path));
+  const loaded = await loadTree(runtime);
+  const chosen = chosenTeams(names, args.switches.has('subtree'), loaded, kit.paths.team);
+  const reads: TeamRead[] = [];
+  const patterns = new Set<string>();
+  for (const name of chosen) {
+    const found = loaded.teams.get(name);
+    if (found === undefined) {
+      continue;
+    }
+    found.config.register.secretPatterns.forEach((pattern) => patterns.add(pattern));
+    reads.push(await readTeam(runtime, name, found.kit.paths, found.config, loaded.tree.parentOf(name)));
+  }
+  const highestId = Math.max(0, ...reads.map((read) => read.highestId));
+  const plan = planExport({
+    teams: reads.map((read) => read.team),
+    roots: rootsOf(runtime, loaded, chosen),
+    platform: runtime.platform,
+    includePrivate: args.switches.has('include-private'),
+    skipUnreadable,
+    scanner: new SecretScanner([...patterns]),
+    highestId,
+  });
+  planLines(plan, out, reads, highestId).forEach((line) => runtime.out.stdout(line));
+  if (plan.refusals.length > 0 || plan.loosePaths.length > 0) {
+    throw new RefusedError(`the export stops: ${plan.refusals.length} file(s) refused, ${plan.loosePaths.length} path(s) under no root`);
+  }
+  return EXIT.ok;
+}

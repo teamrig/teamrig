@@ -83,6 +83,7 @@ const worktreeCommands = () => import('./commands/worktree.ts');
 const refreshCommands = () => import('./commands/refresh.ts');
 const setupCommands = () => import('./commands/setup.ts');
 const teamSplitCommand = () => import('./commands/team-split.ts');
+const teamExportCommand = () => import('./commands/team-export.ts');
 const compactCommands = () => import('./commands/compact.ts');
 const rulesCommands = () => import('./commands/rules.ts');
 const ruleConflictCommands = () => import('./commands/rule-conflicts.ts');
@@ -202,6 +203,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'exec run': { effect: 'write', flags: [], load: async () => (await execCommands()).run },
   'exec status': { effect: 'read', flags: ['team'], load: async () => (await execCommands()).status },
   'team create': { effect: 'write', flags: ['sessions', 'lead', 'parent', 'project'], switches: ['dry-run'], load: async () => (await setupCommands()).teamCreate },
+  'team export': { effect: 'read', flags: ['session', 'out', 'skip'], switches: ['subtree', 'include-private'], load: async () => (await teamExportCommand()).teamExport },
   'team split': { effect: 'write', flags: ['session', 'lead', 'sessions'], switches: ['dry-run'], load: async () => (await teamSplitCommand()).teamSplit },
   'team tree': { effect: 'read', flags: [], load: async () => (await teamCommands()).teamTree },
   rules: { effect: 'read', flags: ['session'], load: async () => (await rulesCommands()).rules },
@@ -456,6 +458,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       writes the team config, ties the project folder to the team (the lead defaults to lead) and
       starts a root team's lead on its first task, setting the team up; --parent hangs it under
       that team's lead in a tree of teams
+  team export <team[,team]> --out <dir> [--subtree] [--include-private] [--skip <paths>]
+      the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
+      the team's files, rewrites machine paths to tokens and prints what the bundle would hold;
+      exit 2 on a file holding a secret, one it cannot read (--skip leaves it out) or a path under
+      no root; it writes nothing
   team split <team> --lead <id> --sessions <id,id> [--dry-run]
       moves sessions of the lead's team, with the tasks they own, into a new child team under it:
       the child's config and register, their files and renames, the parent's config trimmed; refused

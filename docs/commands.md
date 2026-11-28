@@ -20,6 +20,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       writes the team config, ties the project folder to the team (the lead defaults to lead) and
       starts a root team's lead on its first task, setting the team up; --parent hangs it under
       that team's lead in a tree of teams
+  team export <team[,team]> --out <dir> [--subtree] [--include-private] [--skip <paths>]
+      the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
+      the team's files, rewrites machine paths to tokens and prints what the bundle would hold;
+      exit 2 on a file holding a secret, one it cannot read (--skip leaves it out) or a path under
+      no root; it writes nothing
   team split <team> --lead <id> --sessions <id,id> [--dry-run]
       moves sessions of the lead's team, with the tasks they own, into a new child team under it:
       the child's config and register, their files and renames, the parent's config trimmed; refused
