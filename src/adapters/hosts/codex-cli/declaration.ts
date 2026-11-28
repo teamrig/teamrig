@@ -37,7 +37,9 @@ export const declaration: HostDeclaration = {
   id: 'codex-cli',
   name: 'Codex CLI',
   sessionVariables: SESSION_VARIABLES,
-  repoGlobs: [],
+  // Codex reads AGENTS.md and AGENTS.override.md from the repository root down to the working folder, and a project's
+  // .codex folder (its config and hooks): each changes what a session does, whether the paths port is built or not.
+  repoGlobs: ['AGENTS.md', 'AGENTS.override.md', '**/.codex/**'],
   terms: ['Codex', 'AGENTS.md', '.codex/', 'CODEX_HOME'],
   steps: ['host.hooks-file', 'host.skills-folder'],
   manifest: {

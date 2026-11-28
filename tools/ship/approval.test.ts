@@ -367,6 +367,15 @@ describe("sensitivePathsOf: the security verdict's paths stay sensitive under th
     const held = ['CLAUDE.md', 'CLAUDE.local.md', 'src/.claude/settings.json', 'plugins/x/.claude-plugin/plugin.json', 'GEMINI.md', '.agents/rules.md'];
     assert.deepEqual(sensitivePathsOf([...held, 'src/pane/view.ts'], team), held);
   });
+
+  it("keeps a host's instruction files sensitive when its paths port is not built, under the default lists and a team's list naming none (T3448)", async () => {
+    const codex = ['AGENTS.md', 'docs/AGENTS.override.md', 'docs/x/AGENTS.md', 'src/.codex/hooks.json'];
+    const byDefault = await standing(await waitingKit(), 'alpha', await shippedHostGlobs()());
+    assert.deepEqual(sensitivePathsOf([...codex, 'docs/commands.md'], byDefault), codex);
+    const kit = new CliHarness({ ...TEAM, pushGuard: { lowRiskPaths: ['*'], sensitivePaths: ['tools/**'] } });
+    const team = await mergeStandingOf(kit.runtime(), 'app', 'alpha', 'T1', await shippedHostGlobs()());
+    assert.deepEqual(sensitivePathsOf([...codex, 'src/pane/view.ts'], team), codex);
+  });
 });
 
 describe('clearMerge', () => {

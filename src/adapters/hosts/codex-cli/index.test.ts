@@ -17,6 +17,10 @@ describe('the Codex CLI adapter', () => {
     assert.deepEqual(declaration.sessionVariables, { marks: ['CODEX_THREAD_ID'], identity: [] });
   });
 
+  it('declares its instruction files at any depth and its project folder anywhere as the repository paths that change a session, its paths port unbuilt (T3448)', () => {
+    assert.deepEqual(declaration.repoGlobs, ['AGENTS.md', 'AGENTS.override.md', '**/.codex/**']);
+  });
+
   it('claims the rows its built ports serve, a proof only on the six the live Windows run proved (T5559)', () => {
     const claimed = (kind: string): readonly string[] => featuresOf('host').filter((row) => declaration.manifest[row.id].kind === kind).map((row) => row.id);
     assert.deepEqual(claimed('supported'), [
