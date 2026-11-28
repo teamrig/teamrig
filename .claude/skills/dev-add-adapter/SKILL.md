@@ -16,8 +16,8 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
   in code, defaults, tests or docs: those come from the team config, the environment the deps hand in, or the tool's
   own answer at run time. Tests use the fakes' invented sites and accounts (`acme`, `someone@example.com`).
 - **The user decides.** Support each way a user of that tool may choose to work, never only the one this team uses:
-  every sign-in kind the tool offers (a Jira site takes a scoped token, a classic token or OAuth, each chosen per
-  site), each permission mode, each layout. Pick a safe default that suits a team that never set it; a riskier
+  every sign-in kind the tool offers (Jira offers a classic token, a scoped token and OAuth, so its connector is to take
+  each, the team picking one in its config), each permission mode, each layout. Pick a safe default that suits a team that never set it; a riskier
   choice stays the user's opt-in, with security's warning where it weakens a guard (the permission mode defaults to
   auto, bypass only when the user turns it on). A choice not built yet is a `partial` or `unsupported` row with its
   notice, never a refusal to let the user pick it.
