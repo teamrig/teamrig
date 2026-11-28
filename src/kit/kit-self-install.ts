@@ -77,19 +77,35 @@ export function keptAsideNote(outcome: KeptAsideOutcome): string {
     : `teamrig ${outcome.current} stays current; this plugin's ${outcome.version} is older and kept; \`teamrig kit use ${outcome.version}\` moves to it.`;
 }
 
-/** The restore log's line for a self-copy that changed or refused something; undefined for one that did nothing. */
+/** What a session start or `teamrig kit install` says of a kept copy that failed its check and was copied again. */
+export function kitRepairNote(why: string): string {
+  return `a damaged kept copy was copied again: ${why}`;
+}
+
+/** Why an install copied a damaged kept copy again, or undefined for one that found it whole or copied nothing. */
+export function kitRepairOf(outcome: KitSelfInstallOutcome): string | undefined {
+  return 'repaired' in outcome ? outcome.repaired : undefined;
+}
+
+/**
+ * The restore log's line for a self-copy that changed, repaired or refused something; undefined for one that did
+ * nothing. A repair is always named, even on a start that left `current` as it was.
+ */
 export function kitSelfInstallLogLine(outcome: KitSelfInstallOutcome): string | undefined {
+  const why = kitRepairOf(outcome);
+  const repair = why === undefined ? '' : `; ${kitRepairNote(why)}`;
   switch (outcome.kind) {
     case 'installed':
-      return `kit: ${outcome.previous ?? 'none'} -> ${outcome.version}: current`;
+      return `kit: ${outcome.previous ?? 'none'} -> ${outcome.version}: current${repair}`;
     case 'pinned':
-      return `kit: ${outcome.version} kept; current pinned at ${outcome.pinned}`;
+      return `kit: ${outcome.version} kept; current pinned at ${outcome.pinned}${repair}`;
     case 'older':
-      return `kit: ${outcome.version} kept; current ${outcome.current} is newer`;
+      return `kit: ${outcome.version} kept; current ${outcome.current} is newer${repair}`;
+    case 'current':
+      return why === undefined ? undefined : `kit: ${outcome.version} current${repair}`;
     case 'refused':
       return `kit: refused: ${outcome.why}`;
     case 'skipped':
-    case 'current':
     case 'busy':
       return undefined;
   }

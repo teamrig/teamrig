@@ -14,7 +14,7 @@ import { channelReleaseOf, cloneRelease, isKitChannel, KIT_CHANNELS, listChannel
 import { findProgram } from '../../open/host-program.ts';
 import { cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { cliOnPathSteps } from '../../restore/cli-on-path.ts';
-import { installRunningKit, keptAsideNote, KIT_COMMAND_LOCK, kitInstallLockPath } from '../../kit/kit-self-install.ts';
+import { installRunningKit, keptAsideNote, KIT_COMMAND_LOCK, kitInstallLockPath, kitRepairNote, kitRepairOf } from '../../kit/kit-self-install.ts';
 import {
   damagedPreviewWhy,
   installKitVersion,
@@ -271,10 +271,15 @@ export async function kitInstall(args: ParsedArgs, runtime: KitInstallRuntime): 
 }
 
 /**
- * Prints what an install of `release` did, then writes the kit launcher of the version current names: refused for a
- * held lock or a release the install would not take, failed when no launcher could be written.
+ * Prints what an install of `release` did, a damaged kept copy it copied again first, then writes the kit launcher of
+ * the version current names: refused for a held lock or a release the install would not take, failed when no launcher
+ * could be written.
  */
 async function installReported(command: string, outcome: KitInstallOutcome, release: string, runtime: KitRuntime & Pick<CliRuntime, 'files'>, kitHome: string): Promise<ExitCode> {
+  const repaired = kitRepairOf(outcome);
+  if (repaired !== undefined) {
+    runtime.out.stdout(`NOTE ${kitRepairNote(repaired)}`);
+  }
   switch (outcome.kind) {
     case 'busy':
       throw new RefusedError(`teamrig ${command}: ${KIT_LOCK_BUSY}`);

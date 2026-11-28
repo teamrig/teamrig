@@ -6,7 +6,8 @@ import { InlineMutex } from '../testing/inline-mutex.ts';
 import { writeKitRelease } from '../testing/kit-release.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { MemoryKitTree } from '../testing/memory-kit-tree.ts';
-import { installRunningKit, keptAsideNote, kitSelfInstallLogLine, kitSelfInstallNote } from './kit-self-install.ts';
+import { CLIENT_MANIFEST } from '../exec/client-integrity.ts';
+import { installRunningKit, keptAsideNote, kitRepairNote, kitSelfInstallLogLine, kitSelfInstallNote } from './kit-self-install.ts';
 import { kitCurrentPath, kitVersionFolder, readKitCurrent, useKitVersion, type KitSource } from './kit-versions.ts';
 
 const KIT = '/home/user/.teamrig';
@@ -86,6 +87,36 @@ describe('installRunningKit', () => {
     const outcome = await installRunningKit({ files, tree, kitHome: KIT, clientRoot: join(PLUGIN, '0.508.0'), version: '0.508.0', source: FROM_PLUGIN, lock: new BusyMutex() });
     assert.deepEqual([outcome, kitSelfInstallNote(outcome), kitSelfInstallLogLine(outcome)], [{ kind: 'busy' }, undefined, undefined]);
     assert.deepEqual([tree.copies.length, files.get(kitCurrentPath(KIT))], [0, undefined]);
+  });
+
+  it('logs a start that copies a damaged current version again, though current stays as it was', async () => {
+    await selfInstall(join(PLUGIN, '0.508.0'), '0.508.0');
+    await files.write(join(kitVersionFolder(KIT, '0.508.0'), 'dist', 'cli', 'main.js'), 'edited\n');
+    const outcome = await selfInstall(join(PLUGIN, '0.508.0'), '0.508.0');
+    assert.equal(
+      kitSelfInstallLogLine(outcome),
+      `kit: 0.508.0 current; ${kitRepairNote(`files do not match ${CLIENT_MANIFEST}: dist/cli/main.js`)}`,
+    );
+    assert.equal(kitSelfInstallNote(outcome), undefined);
+  });
+
+  it('adds the repair to the log line of each outcome that copied a damaged kept copy again', () => {
+    const why = `${CLIENT_MANIFEST} is missing`;
+    const tail = `; a damaged kept copy was copied again: ${why}`;
+    assert.deepEqual(
+      [
+        kitSelfInstallLogLine({ kind: 'installed', version: '0.509.0', previous: '0.508.0', repaired: why }),
+        kitSelfInstallLogLine({ kind: 'pinned', version: '0.509.0', pinned: '0.508.0', repaired: why }),
+        kitSelfInstallLogLine({ kind: 'older', version: '0.508.0', current: '0.509.0', repaired: why }),
+        kitSelfInstallLogLine({ kind: 'current', version: '0.508.0' }),
+      ],
+      [
+        `kit: 0.508.0 -> 0.509.0: current${tail}`,
+        `kit: 0.509.0 kept; current pinned at 0.508.0${tail}`,
+        `kit: 0.508.0 kept; current 0.509.0 is newer${tail}`,
+        undefined,
+      ],
+    );
   });
 
   it('logs a refused copy and leaves current alone', async () => {

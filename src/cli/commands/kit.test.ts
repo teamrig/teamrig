@@ -280,6 +280,18 @@ describe('teamrig kit', () => {
       assert.deepEqual(userPath.folders, [BIN]);
     });
 
+    it('names a damaged kept copy that a second run copies again, before its other lines', async () => {
+      await kit.run(['kit', 'install', ...release, '--yes'], options);
+      await kit.files.write(join(kitVersionFolder(KIT, KIT_VERSION), 'dist', 'cli', 'main.js'), 'edited\n');
+      const again = await kit.run(['kit', 'install', ...release, '--yes'], options);
+      assert.equal(again.code, EXIT.ok, again.stdout.join('\n'));
+      assert.deepEqual(again.stdout.slice(0, 2), [
+        'NOTE a damaged kept copy was copied again: files do not match dist/integrity.json: dist/cli/main.js',
+        `UNCHANGED current ${KIT_VERSION} is installed already`,
+      ]);
+      assert.equal(kit.files.get(join(kitVersionFolder(KIT, KIT_VERSION), 'dist', 'cli', 'main.js')), kit.files.get(join(CLONE, 'dist', 'cli', 'main.js')));
+    });
+
     it('writes no cmd shim off Windows, and adds the folder to the PATH there too', async () => {
       const result = await kit.run(['kit', 'install', ...release, '--yes'], { ...options, platform: 'linux' });
       assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
