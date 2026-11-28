@@ -225,6 +225,28 @@ held place's tasks still change and close. `teamrig issue sync` shows what would
 --yes` takes the scope, after which automatic runs add again. A scope the same or narrower passes on its own. So a
 team upgrading, or widening `sync.scope`, runs `--yes` once.
 
+### Signing in to Jira
+
+`connectors.jira.signIn` picks how a site is signed in to; either way the credential is saved as
+`teamrig-jira-<site>`, the account's e-mail, a colon and the token, and a run with none says the command that saves
+it.
+
+- `scoped-token` (the default, and what a value teamrig does not know reads as): a scoped API token, made at
+  [id.atlassian.com/manage-profile/security/api-tokens](https://id.atlassian.com/manage-profile/security/api-tokens)
+  with the scopes `read:jira-work`, `write:jira-work` and `read:jira-user`. A scoped token signs in only at Atlassian's
+  gateway, so teamrig first reads the site's cloud id, unsigned, from `https://<site>.atlassian.net/_edge/tenant_info`,
+  then sends each signed request to `https://api.atlassian.com/ex/jira/<cloud id>/rest/api/3`. A `401` says the token
+  may have expired or be a classic one; a `403` names the scopes.
+- `classic-token`: a classic API token, sent to the site's own host. It has no scopes, so the line that says how to
+  save it starts with a warning, and so does every run's `ACCESS` line:
+
+```text
+ACCESS acme: read with the classic API token saved as teamrig-jira-acme. Signed in with a classic (unscoped) Atlassian token: it can do anything your account can. A scoped token or OAuth limits it to this connector's scopes.
+```
+
+A team that saved a classic token before `signIn` existed signs in as `scoped-token` now and gets a `401` naming the
+key: set `"signIn": "classic-token"` to keep it, or save a scoped token instead.
+
 ## Then it runs on its own
 
 Once the repositories are listed, nobody needs to run it. When a session of the team starts or ends a turn, its hook
