@@ -252,6 +252,8 @@ async function answererCleared(landing: AnswererLanding): Promise<Clearing> {
   const { config, caller } = checked;
   const sensitive = sensitivePathsOf(found.paths, { lowRisk: config.pushGuard.lowRiskPaths, sensitive: sensitiveGlobsOf(config, repoGlobsOf(runtime)) });
   const unapproved = `${task.id} has no approval of ${approvers.join(' or ')} naming ${given} in full`;
+  // No overlaps on purpose: an outside pull request is no session's branch, so none is read here; the ship merge of a
+  // session's own branch reads its open-branch overlaps.
   const change = { paths: found.paths.length, sensitive, overlaps: [] };
   const clearance = answererClearance({ caller, securityReviewer: config.roles.securityReviewer }, task, given, unapproved, change, answerNamesFullHead);
   if (clearance.kind === 'refused') {
