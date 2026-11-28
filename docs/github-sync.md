@@ -223,7 +223,8 @@ A person takes each place's scope: an automatic run (`--auto`) adds no task at a
 than the one last taken, says `HELD` with how many issues wait, and gives the lead one inbox line per scope; the
 held place's tasks still change and close. `teamrig issue sync` shows what would come in, and `teamrig issue sync
 --yes` takes the scope, after which automatic runs add again. A scope the same or narrower passes on its own. So a
-team upgrading, or widening `sync.scope`, runs `--yes` once.
+team upgrading, or widening `sync.scope`, runs `--yes` once. When a tracker's list stopped before its end, at its read
+limit, the `REPO`, `HELD` and lead's lines say `at least` the count of adds: an issue it never read may be one more.
 
 ### Signing in to Jira
 
