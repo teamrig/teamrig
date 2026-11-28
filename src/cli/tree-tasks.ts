@@ -11,6 +11,16 @@ export interface TreeRegister {
   readonly snapshot: RegisterSnapshot;
 }
 
+/** The tasks of the tree's other registers, with the ids of a tree the team left (`team.detached.away`, T5469). */
+class AwayTasks extends Map<string, TaskElsewhere> implements TasksElsewhere {
+  readonly away: ReadonlySet<string>;
+
+  constructor(tasks: Iterable<readonly [string, TaskElsewhere]>, away: Iterable<string>) {
+    super(tasks);
+    this.away = new Set(away);
+  }
+}
+
 /** Where a register of the tree is read from. */
 interface RegisterAt {
   readonly team: string;
@@ -50,7 +60,7 @@ export class TreeTasks {
     }
     const away = this.kitTree.teams.get(team)?.config.team?.detached?.away ?? [];
     if (away.length > 0) {
-      return Object.assign(tasks, { away: new Set(away) });
+      return new AwayTasks(tasks, away);
     }
     return tasks.size === 0 ? NO_TASKS_ELSEWHERE : tasks;
   }
