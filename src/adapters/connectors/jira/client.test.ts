@@ -18,16 +18,14 @@ const SAVE_LINE = `${CLASSIC_SAVE_WARNING}. To keep it, save the account's e-mai
 const CLOUD_ID = '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
 const TENANT_INFO = 'https://acme.atlassian.net/_edge/tenant_info';
 const GATEWAY = `https://api.atlassian.com/ex/jira/${CLOUD_ID}/rest/api/3`;
-/** The granular scopes Atlassian's Jira v3 spec lists for the endpoints the connector calls, spelled out apart from the code. */
+/** The granular scopes Atlassian's Jira v3 spec lists for the calls the connector signs, sorted, spelled out apart from the code. */
 const SCOPES = [
-  'read:application-role:jira', 'read:audit-log:jira', 'read:avatar:jira', 'read:comment:jira', 'read:comment.property:jira',
-  'read:field:jira', 'read:field-configuration:jira', 'read:field.default-value:jira', 'read:field.option:jira',
-  'read:group:jira', 'read:issue:jira', 'read:issue-details:jira', 'read:issue-meta:jira', 'read:issue-security-level:jira',
-  'read:issue-type:jira', 'read:issue-type-hierarchy:jira', 'read:issue.changelog:jira', 'read:issue.transition:jira',
-  'read:issue.vote:jira', 'read:project:jira', 'read:project-category:jira', 'read:project-role:jira',
-  'read:project-version:jira', 'read:project.component:jira', 'read:project.property:jira', 'read:status:jira',
-  'read:user:jira', 'write:attachment:jira', 'write:comment:jira', 'write:comment.property:jira', 'write:issue:jira',
-  'write:issue.property:jira',
+  'read:application-role:jira', 'read:avatar:jira', 'read:comment.property:jira', 'read:comment:jira',
+  'read:field-configuration:jira', 'read:field.default-value:jira', 'read:field.option:jira', 'read:field:jira',
+  'read:group:jira', 'read:issue-details:jira', 'read:issue-meta:jira', 'read:issue-security-level:jira',
+  'read:issue.changelog:jira', 'read:issue.transition:jira', 'read:issue.vote:jira', 'read:issue:jira',
+  'read:project-role:jira', 'read:project:jira', 'read:status:jira', 'read:user:jira', 'write:attachment:jira',
+  'write:comment.property:jira', 'write:comment:jira', 'write:issue.property:jira', 'write:issue:jira',
 ];
 const SCOPED_SAVE_LINE = `save the account's e-mail, a colon and a scoped API token with the scopes ${SCOPES.join(', ')} with save ${CREDENTIAL}`;
 const UNSIGNED = { accept: 'application/json' };

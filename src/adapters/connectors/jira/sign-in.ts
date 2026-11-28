@@ -4,47 +4,44 @@
  * by the method the user saved in `connectors.jira.signIn`, never by a guess from the token, and nothing hides them.
  */
 
+/** One call the connector signs, and the granular scopes Atlassian's Jira v3 OpenAPI spec lists for it. */
+export interface ScopedCall {
+  readonly call: string;
+  readonly scopes: readonly string[];
+}
+
 /**
- * The scopes a scoped API token needs, the least the connector does with: it reads issues, their history and their
- * people, and writes issues, comments and transitions. Atlassian offers a scoped API token only granular scopes (the
- * classic read:jira-work and its kin are OAuth app scopes), and a granular token needs every scope an endpoint lists,
- * so this is the union of the `x-atlassian-oauth2-scopes` the Jira v3 OpenAPI spec gives the endpoints the tracker
- * and trust reads call (read 2026-11-28). A new endpoint brings its own scopes here.
+ * Each call the connector signs with a scoped token, and its scopes as the spec's `x-atlassian-oauth2-scopes` give
+ * them (read 2026-11-28). Atlassian offers a scoped API token only granular scopes (the classic read:jira-work and
+ * its kin are OAuth app scopes), and a granular token needs every scope its endpoint lists. The project read in
+ * trust.ts goes unsigned, so it needs none. A new signed call brings its row here.
  */
-export const TOKEN_SCOPES = [
-  'read:application-role:jira',
-  'read:audit-log:jira',
-  'read:avatar:jira',
-  'read:comment:jira',
-  'read:comment.property:jira',
-  'read:field:jira',
-  'read:field-configuration:jira',
-  'read:field.default-value:jira',
-  'read:field.option:jira',
-  'read:group:jira',
-  'read:issue:jira',
-  'read:issue-details:jira',
-  'read:issue-meta:jira',
-  'read:issue-security-level:jira',
-  'read:issue-type:jira',
-  'read:issue-type-hierarchy:jira',
-  'read:issue.changelog:jira',
-  'read:issue.transition:jira',
-  'read:issue.vote:jira',
-  'read:project:jira',
-  'read:project-category:jira',
-  'read:project-role:jira',
-  'read:project-version:jira',
-  'read:project.component:jira',
-  'read:project.property:jira',
-  'read:status:jira',
-  'read:user:jira',
-  'write:attachment:jira',
-  'write:comment:jira',
-  'write:comment.property:jira',
-  'write:issue:jira',
-  'write:issue.property:jira',
-] as const;
+export const SCOPED_CALLS: readonly ScopedCall[] = [
+  { call: 'GET /myself', scopes: ['read:application-role:jira', 'read:group:jira', 'read:user:jira', 'read:avatar:jira'] },
+  { call: 'POST /search/jql', scopes: ['read:issue-details:jira', 'read:field.default-value:jira', 'read:field.option:jira', 'read:field:jira', 'read:group:jira'] },
+  {
+    call: 'POST /issue/bulkfetch, GET /issue/{key}',
+    scopes: ['read:issue-meta:jira', 'read:issue-security-level:jira', 'read:issue.vote:jira', 'read:issue.changelog:jira', 'read:avatar:jira', 'read:issue:jira', 'read:status:jira', 'read:user:jira', 'read:field-configuration:jira'],
+  },
+  { call: 'POST /issue', scopes: ['write:issue:jira', 'write:comment:jira', 'write:comment.property:jira', 'write:attachment:jira', 'read:issue:jira'] },
+  { call: 'PUT /issue/{key}, PUT /issue/{key}/assignee', scopes: ['write:issue:jira'] },
+  { call: 'GET /issue/{key}/transitions', scopes: ['read:issue.transition:jira', 'read:status:jira', 'read:field-configuration:jira'] },
+  { call: 'POST /issue/{key}/transitions', scopes: ['write:issue:jira', 'write:issue.property:jira'] },
+  { call: 'GET /issue/{key}/comment', scopes: ['read:comment:jira', 'read:comment.property:jira', 'read:group:jira', 'read:project:jira', 'read:project-role:jira', 'read:user:jira', 'read:avatar:jira'] },
+  {
+    call: 'POST /issue/{key}/comment',
+    scopes: ['read:comment:jira', 'read:comment.property:jira', 'read:group:jira', 'read:project:jira', 'read:project-role:jira', 'read:user:jira', 'write:comment:jira', 'read:avatar:jira'],
+  },
+  { call: 'GET /user/assignable/search', scopes: ['read:issue:jira', 'read:project:jira', 'read:user:jira', 'read:application-role:jira', 'read:avatar:jira', 'read:group:jira'] },
+  { call: 'GET /issue/createmeta/{key}/issuetypes', scopes: ['read:issue-meta:jira', 'read:avatar:jira', 'read:field-configuration:jira'] },
+  { call: 'GET /issue/{key}/changelog', scopes: ['read:issue-meta:jira', 'read:avatar:jira', 'read:issue.changelog:jira'] },
+];
+
+/**
+ * The scopes a scoped API token needs, the least the connector does with: the union of its signed calls' scopes,
+ * sorted. It reads issues, their history and their people, and writes issues, comments and transitions.
+ */
+export const TOKEN_SCOPES: readonly string[] = [...new Set(SCOPED_CALLS.flatMap((row) => row.scopes))].sort();
 
 /** Where an Atlassian account makes, lists and revokes its API tokens. */
 export const API_TOKENS_PAGE = 'https://id.atlassian.com/manage-profile/security/api-tokens';

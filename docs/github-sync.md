@@ -234,15 +234,13 @@ it.
 - `scoped-token` (the default, and what a value teamrig does not know reads as): a scoped API token, made at
   [id.atlassian.com/manage-profile/security/api-tokens](https://id.atlassian.com/manage-profile/security/api-tokens)
   for the app Jira. Atlassian offers such a token only granular scopes, and one needs every scope each endpoint the
-  connector calls lists, so tick these 32: `read:application-role:jira`, `read:audit-log:jira`, `read:avatar:jira`,
-  `read:comment:jira`, `read:comment.property:jira`, `read:field:jira`, `read:field-configuration:jira`,
-  `read:field.default-value:jira`, `read:field.option:jira`, `read:group:jira`, `read:issue:jira`,
-  `read:issue-details:jira`, `read:issue-meta:jira`, `read:issue-security-level:jira`, `read:issue-type:jira`,
-  `read:issue-type-hierarchy:jira`, `read:issue.changelog:jira`, `read:issue.transition:jira`, `read:issue.vote:jira`,
-  `read:project:jira`, `read:project-category:jira`, `read:project-role:jira`, `read:project-version:jira`,
-  `read:project.component:jira`, `read:project.property:jira`, `read:status:jira`, `read:user:jira`,
-  `write:attachment:jira`, `write:comment:jira`, `write:comment.property:jira`, `write:issue:jira` and
-  `write:issue.property:jira`. A scoped token signs in only at Atlassian's
+  connector signs lists, so tick these 25: `read:application-role:jira`, `read:avatar:jira`,
+  `read:comment.property:jira`, `read:comment:jira`, `read:field-configuration:jira`, `read:field.default-value:jira`,
+  `read:field.option:jira`, `read:field:jira`, `read:group:jira`, `read:issue-details:jira`, `read:issue-meta:jira`,
+  `read:issue-security-level:jira`, `read:issue.changelog:jira`, `read:issue.transition:jira`,
+  `read:issue.vote:jira`, `read:issue:jira`, `read:project-role:jira`, `read:project:jira`, `read:status:jira`,
+  `read:user:jira`, `write:attachment:jira` (Jira's create-issue endpoint lists it), `write:comment.property:jira`,
+  `write:comment:jira`, `write:issue.property:jira` and `write:issue:jira`. A scoped token signs in only at Atlassian's
   gateway, so teamrig first reads the site's cloud id, unsigned, from `https://<site>.atlassian.net/_edge/tenant_info`,
   then sends each signed request to `https://api.atlassian.com/ex/jira/<cloud id>/rest/api/3`. A `401` says the token
   may have expired or be a classic one; a `403` names the scopes.
