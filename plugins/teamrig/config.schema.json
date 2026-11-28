@@ -27,7 +27,7 @@
           "$ref": "#/$defs/sessionName"
         },
         "project": {
-          "description": "The team's project folder, an absolute path: where its CLAUDE.md and rule files sit (teamrig check, doctor and rule-conflicts read them there), and where teamrig open starts its sessions unless a session's launch.<id>.project names another. Unset, the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist.",
+          "description": "The team's project folder, an absolute path or one from ~/ (the user's home folder): where its CLAUDE.md and rule files sit (teamrig check, doctor and rule-conflicts read them there), and where teamrig open starts its sessions unless a session's launch.<id>.project names another. Unset, the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist.",
           "type": "string"
         },
         "detached": {
@@ -723,7 +723,7 @@
       "type": "object",
       "properties": {
         "dir": {
-          "description": "The delivery folder, which holds its ledger (ledger.jsonl); a relative path is in the team's folder. Unset: deploys in the state folder.",
+          "description": "The delivery folder, which holds its ledger (ledger.jsonl); a relative path is in the team's folder. A path starting ~/ is read from the user's home folder. Unset: deploys in the state folder.",
           "type": "string",
           "minLength": 1
         },
@@ -736,7 +736,7 @@
             "required": ["mainCheckout"],
             "properties": {
               "mainCheckout": {
-                "description": "The repository's main checkout; a branch merges from any worktree of it. A relative path is in the team's folder.",
+                "description": "The repository's main checkout; a branch merges from any worktree of it. A relative path is in the team's folder. A path starting ~/ is read from the user's home folder.",
                 "type": "string",
                 "minLength": 1
               },
@@ -768,7 +768,7 @@
                 "items": { "type": "string", "minLength": 1 }
               },
               "docsFolder": {
-                "description": "The project's docs folder, where decisionRecordGate finds its decisions folder. A relative path is in the repository; an absolute one may be outside it, such as a separate docs repository.",
+                "description": "The project's docs folder, where decisionRecordGate finds its decisions folder. A relative path is in the repository; an absolute one may be outside it, such as a separate docs repository. A path starting ~/ is read from the user's home folder.",
                 "type": "string",
                 "minLength": 1,
                 "default": "docs"
@@ -782,7 +782,7 @@
                 "type": "boolean"
               },
               "worktreeFolder": {
-                "description": "The folder teamrig worktree add makes each new worktree in, one folder per branch named after it with each / as -. A relative path is in the main checkout.",
+                "description": "The folder teamrig worktree add makes each new worktree in, one folder per branch named after it with each / as -. A relative path is in the main checkout. A path starting ~/ is read from the user's home folder.",
                 "type": "string",
                 "minLength": 1,
                 "default": ".claude/worktrees"
@@ -884,7 +884,7 @@
           "type": "object",
           "properties": {
             "lockPath": {
-              "description": "The host lock file every queued step takes; a relative path is in the team's folder. Unset: host.lock in the kit home, one lock for every team on the host.",
+              "description": "The host lock file every queued step takes; a relative path is in the team's folder. A path starting ~/ is read from the user's home folder. Unset: host.lock in the kit home, one lock for every team on the host.",
               "type": "string",
               "minLength": 1
             },
@@ -1353,7 +1353,7 @@
           }
         },
         "statusSnapshotDir": {
-          "description": "The folder of status line snapshots, <Claude session id>.json each. Unset: <kit home>/usage/live.",
+          "description": "The folder of status line snapshots, <Claude session id>.json each. A path starting ~/ is read from the user's home folder. Unset: <kit home>/usage/live.",
           "type": "string",
           "minLength": 1
         },
@@ -1800,7 +1800,7 @@
         },
         "pageWebhookFile": {
           "x-teamrig-served": "location",
-          "description": "The absolute path of a file holding that webhook URL as its first non-empty line, or as the value of pageWebhookKey's key, read at each page, so the URL never sits in an environment, a log or a session's read. Wins over pageWebhookEnv when both are set. A URL that is not https pages no one.",
+          "description": "The absolute path, or one from ~/ (the user's home folder), of a file holding that webhook URL as its first non-empty line, or as the value of pageWebhookKey's key, read at each page, so the URL never sits in an environment, a log or a session's read. Wins over pageWebhookEnv when both are set. A URL that is not https pages no one.",
           "type": "string",
           "pattern": "^(?:[A-Za-z]:)?[\\\\/][^\\r\\n]*$"
         },
@@ -1998,7 +1998,7 @@
           "default": "terminal"
         },
         "path": {
-          "description": "The absolute path of a UI entry script to start in place of the released UI: a build of your own, for work on the UI itself. Node.js runs it as you, outside every Claude Code guard, so name only a script you trust and never one in a working tree a session edits. The owner's key: the config guard refuses a session changing it. Unset: the released UI.",
+          "description": "The absolute path, or one from ~/ (the user's home folder), of a UI entry script to start in place of the released UI: a build of your own, for work on the UI itself. Node.js runs it as you, outside every Claude Code guard, so name only a script you trust and never one in a working tree a session edits. The owner's key: the config guard refuses a session changing it. Unset: the released UI.",
           "type": "string",
           "pattern": "^(?:[A-Za-z]:)?[\\\\/][^\\r\\n]*$"
         }
@@ -2329,7 +2329,7 @@
             "enum": ["low", "medium", "high", "xhigh", "max"]
           },
           "project": {
-            "description": "The session's project folder, an absolute path: teamrig open starts it there, and close and hire look for its Claude Code sessions there. Unset, team.project, else the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist.",
+            "description": "The session's project folder, an absolute path or one from ~/ (the user's home folder): teamrig open starts it there, and close and hire look for its Claude Code sessions there. Unset, team.project, else the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist.",
             "type": "string"
           },
           "terminal": {
@@ -2424,7 +2424,7 @@
           "maxItems": 16,
           "default": []
         },
-        "handoverDir": { "description": "The folder of the sessions' handovers, <session>.md each; a relative path is in the team's folder. Unset: handover in the team's folder.", "type": "string", "minLength": 1 }
+        "handoverDir": { "description": "The folder of the sessions' handovers, <session>.md each; a relative path is in the team's folder. A path starting ~/ is read from the user's home folder. Unset: handover in the team's folder.", "type": "string", "minLength": 1 }
       }
     },
     "hiring": {

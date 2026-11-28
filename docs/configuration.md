@@ -81,7 +81,7 @@ Where the team sits in a tree of teams. A team with no parent is the root of its
 | --- | --- | --- | --- |
 | `id` (required) | [session name](#shared-types) |  | The team's id: the name of its folder under \<kit home>/teams/. |
 | `parent` | [session name](#shared-types) |  | The parent team: this team's lead reports to that team's lead. A tree has at most 3 levels, and a team at most 8 child teams. |
-| `project` | string |  | The team's project folder, an absolute path: where its CLAUDE.md and rule files sit (teamrig check, doctor and rule-conflicts read them there), and where teamrig open starts its sessions unless a session's launch.\<id>.project names another. Unset, the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist. |
+| `project` | string |  | The team's project folder, an absolute path or one from \~/ (the user's home folder): where its CLAUDE.md and rule files sit (teamrig check, doctor and rule-conflicts read them there), and where teamrig open starts its sessions unless a session's launch.\<id>.project names another. Unset, the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist. |
 | `detached` | [object](#teamdetached) |  | Set by teamrig team detach when the team left its tree and became a root team, never beside parent. The team's new task ids start at firstId, past every id the tree had issued, and a wait on a task in away reads as unknown, never done, as this home no longer holds that task's register. |
 
 ## `team.detached`
@@ -368,7 +368,7 @@ The delivery flow: teamrig queue runs one queued step on the host at a time, und
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `dir` | string (at least 1 character) |  | The delivery folder, which holds its ledger (ledger.jsonl); a relative path is in the team's folder. Unset: deploys in the state folder. |
+| `dir` | string (at least 1 character) |  | The delivery folder, which holds its ledger (ledger.jsonl); a relative path is in the team's folder. A path starting \~/ is read from the user's home folder. Unset: deploys in the state folder. |
 | `repos` | map from string (matching `^[a-z0-9][a-z0-9._-]*$`) to [object](#deliveryrepos) |  | The repositories whose branches teamrig merge merges into their default branch, by name. |
 | `queue` | [object](#deliveryqueue) |  | The host lock and the limits of one queued step. |
 | `checkTimeoutSeconds` | integer (1 to 600) | `20` | A deploy's check still running after this many seconds is stopped, and the deploy waits. |
@@ -385,16 +385,16 @@ The repositories whose branches teamrig merge merges into their default branch, 
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `mainCheckout` (required) | string (at least 1 character) |  | The repository's main checkout; a branch merges from any worktree of it. A relative path is in the team's folder. |
+| `mainCheckout` (required) | string (at least 1 character) |  | The repository's main checkout; a branch merges from any worktree of it. A relative path is in the team's folder. A path starting \~/ is read from the user's home folder. |
 | `deploysOnPush` | array of string (matching `^[a-z0-9][a-z0-9._-]*$`) |  | The deploy targets a push to the default branch deploys by itself (a host that builds on push): deploy freezes on them hold the merge, and the push is recorded as their deploy. |
 | `dependencyGate` | boolean |  | Refuse a branch (merge) or a pushed range (deploy) whose package files need a dependency install, so the main checkout node\_modules, which its worktrees link to, never changes unreviewed; dependencyCheck clears one for merge, and with deploy.dependencyInstall for a deploy. |
 | `dependencyCheck` | array (1 to 64 items) of string (at least 1 character) |  | With dependencyGate, what clears a dependency change: a program and its arguments, run without a shell under the host lock with the base package-lock.json in the file TEAMRIG\_BASELINE\_LOCK names (unset when the base has none). teamrig merge runs it in the branch checkout after the rebase and before the push, the default branch its base; teamrig deploy in the main checkout after the pull, its old HEAD the base. Exit 0 lets the change go, anything else refuses it. |
 | `reviewGate` | boolean |  | Hold a branch (merge) whose changed paths hit a review entry (teamrig's generic list and pushGuard.reviewPaths) until its reviewer approves it, or reviewCheck clears its check hits. |
 | `reviewCheck` | array (1 to 64 items) of string (at least 1 character) |  | With reviewGate, what a check hit runs: a program and its arguments, run without a shell under the host lock in the branch checkout after the rebase, with the base commit in TEAMRIG\_REVIEW\_BASE. Exit 0 clears the change, 3 holds it for the entry's reviewer with the findings it prints, anything else for that reviewer too. Unset: a check hit is held like an always one. |
-| `docsFolder` | string (at least 1 character) | `"docs"` | The project's docs folder, where decisionRecordGate finds its decisions folder. A relative path is in the repository; an absolute one may be outside it, such as a separate docs repository. |
+| `docsFolder` | string (at least 1 character) | `"docs"` | The project's docs folder, where decisionRecordGate finds its decisions folder. A relative path is in the repository; an absolute one may be outside it, such as a separate docs repository. A path starting \~/ is read from the user's home folder. |
 | `decisionRecordGate` | boolean |  | Refuse a branch (merge) whose task (a branch named t\<n>-...) has a design note (a .md file in its task folder named for a design, such as design.md or pr2-design.md) until the change adds or changes a decision record in docsFolder/decisions/, so a design decided in a session's notes lands in the repository in its own words. With a docs folder outside the repository, a record there that names the task clears it. |
 | `updateMainCheckout` | boolean |  | After the push, fast-forward the main checkout to it: only a fast-forward, only on the default branch with no tracked changes. |
-| `worktreeFolder` | string (at least 1 character) | `".claude/worktrees"` | The folder teamrig worktree add makes each new worktree in, one folder per branch named after it with each / as -. A relative path is in the main checkout. |
+| `worktreeFolder` | string (at least 1 character) | `".claude/worktrees"` | The folder teamrig worktree add makes each new worktree in, one folder per branch named after it with each / as -. A relative path is in the main checkout. A path starting \~/ is read from the user's home folder. |
 | `shipTool` | string (at least 1 character) |  | The ship tool a service role may run through teamrig queue with no permission check, a run without --merge as --kind test and a merge as --kind ship or merge: its script, in a checkout of this repository kept clean at main's current code, checked at every allow, as a queued step that runs it is queued and again when it starts; at the start, a checkout moved on along main's history runs too when no file the tool runs (its relative imports, followed, the files it opens beside itself, and the files its \<tool>.roots.json beside it names, such as a CLI it spawns, with no import() followed in the modules it names as staticOnly, such as a CLI's command table whose other commands the tool never runs) changed. A relative path is in the main checkout. Unset: no role runs a ship. |
 | `worktreeSetup` | array (1 to 64 items) of string (at least 1 character) |  | What teamrig worktree add runs in a new worktree, such as a link to the main checkout node\_modules: a program and its arguments, run without a shell, with the main checkout folder in TEAMRIG\_MAIN\_CHECKOUT. Anything but exit 0 leaves the worktree in place and fails the add. Unset: nothing runs. |
 | `merge` | [object](#deliveryreposmerge) |  | How teamrig merge merges a branch through the team's own flow, such as a pull request the forge merges. Unset: it pushes the branch to the default branch. |
@@ -436,7 +436,7 @@ The host lock and the limits of one queued step.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `lockPath` | string (at least 1 character) |  | The host lock file every queued step takes; a relative path is in the team's folder. Unset: host.lock in the kit home, one lock for every team on the host. |
+| `lockPath` | string (at least 1 character) |  | The host lock file every queued step takes; a relative path is in the team's folder. A path starting \~/ is read from the user's home folder. Unset: host.lock in the kit home, one lock for every team on the host. |
 | `lockTtlMinutes` | integer (11 to 1440) | `150` | A taken host lock lasts this many minutes; past it, or once its process is gone, another step takes it over. |
 | `maxRunMinutes` | integer (1 to 1430) | `45` | A queued step still running after this many minutes is killed with every process it started; the time its share is set aside by teamrig step-away, until teamrig step-back takes it back, does not count. At most lockTtlMinutes less 10. |
 | `smallMaxRunMinutes` | integer (1 to 1430) | `10` | A small step (queue --small) still running after this many minutes is killed the same way, so a hung one does not hold back the steps waiting for the lock; a longer step runs without --small. At most maxRunMinutes. |
@@ -542,7 +542,7 @@ The weekly token budget: the pace line the team is measured against and each ses
 | `escalate` | one of `"session"`, `"session-and-fleet"` | `"session-and-fleet"` | When an action beyond the lines applies: session when the session is over its budget; session-and-fleet only when the team is also ahead of its pace line. |
 | `quietHours` | [object](#budgetquiethours) |  | UTC hours in which the live warning applies action on its own, while the team sleeps. Unset: none. |
 | `lift` | [object](#budgetlift) |  | Bounds on a leader's lift of a session's or a sub-lead's group's daily budget (teamrig budget lift). Every lift carries a stop %, the share of the week at which it ends. |
-| `statusSnapshotDir` | string (at least 1 character) |  | The folder of status line snapshots, \<Claude session id>.json each. Unset: \<kit home>/usage/live. |
+| `statusSnapshotDir` | string (at least 1 character) |  | The folder of status line snapshots, \<Claude session id>.json each. A path starting \~/ is read from the user's home folder. Unset: \<kit home>/usage/live. |
 | `maxBytesPerHook` | integer (100000 to 100000000) | `4000000` | The most transcript bytes one hook run reads; the rest waits for the next run. |
 
 ## `budget.modelWeights[]`
@@ -736,7 +736,7 @@ The alerting rule the core rules state, and where a page to the owner goes.
 | --- | --- | --- | --- |
 | `persistentFailureHours` | integer (1 to 720) | `24` | The same external failure for this long must page a human. |
 | `pageWebhookEnv` | string (matching `^[A-Za-z_][A-Za-z0-9_]{0,63}$`) |  | The name of the environment variable holding the chat webhook URL that a page to the owner (an expired Claude login) is posted to, never the URL itself. Unset, with pageWebhookFile unset too: nothing pages. |
-| `pageWebhookFile` | string (matching `^(?:[A-Za-z]:)?[\\/][^\r\n]*$`) |  | The absolute path of a file holding that webhook URL as its first non-empty line, or as the value of pageWebhookKey's key, read at each page, so the URL never sits in an environment, a log or a session's read. Wins over pageWebhookEnv when both are set. A URL that is not https pages no one. `teamrig read` serves this key without its value. |
+| `pageWebhookFile` | string (matching `^(?:[A-Za-z]:)?[\\/][^\r\n]*$`) |  | The absolute path, or one from \~/ (the user's home folder), of a file holding that webhook URL as its first non-empty line, or as the value of pageWebhookKey's key, read at each page, so the URL never sits in an environment, a log or a session's read. Wins over pageWebhookEnv when both are set. A URL that is not https pages no one. `teamrig read` serves this key without its value. |
 | `pageWebhookKey` | string (matching `^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`) |  | With pageWebhookFile: the key whose value in that file is the webhook URL, on a line `<key>: <value>` or `<key>=<value>` (a YAML map such as a Kubernetes secret's stringData, or a .env file), the value bare or in quotes. So a secrets file holding many keys is read in place, and the URL keeps one home. Unset: the file's first non-empty line is the URL. `teamrig read` serves this key without its value. |
 
 ## `decisions`
@@ -838,7 +838,7 @@ The dedicated UI that teamrig ui starts.
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `mode` | one of `"terminal"`, `"window"`, `"both"` | `"terminal"` | Where teamrig ui shows the UI: terminal, in the terminal it is run in, or, run from a session's shell, beside the session, in a split of its tmux pane or a new tab of its Windows Terminal window; window, in a terminal window of its own, opened the way open.terminal opens a session's tab; both, in the two at once. teamrig ui --mode overrides it for one run. |
-| `path` | string (matching `^(?:[A-Za-z]:)?[\\/][^\r\n]*$`) |  | The absolute path of a UI entry script to start in place of the released UI: a build of your own, for work on the UI itself. Node.js runs it as you, outside every Claude Code guard, so name only a script you trust and never one in a working tree a session edits. The owner's key: the config guard refuses a session changing it. Unset: the released UI. |
+| `path` | string (matching `^(?:[A-Za-z]:)?[\\/][^\r\n]*$`) |  | The absolute path, or one from \~/ (the user's home folder), of a UI entry script to start in place of the released UI: a build of your own, for work on the UI itself. Node.js runs it as you, outside every Claude Code guard, so name only a script you trust and never one in a working tree a session edits. The owner's key: the config guard refuses a session changing it. Unset: the released UI. |
 
 ## `owner`
 
@@ -1013,7 +1013,7 @@ Each session's Claude Code model and effort, and the folder it works in, by id: 
 | --- | --- | --- | --- |
 | `model` | string (at most 100 characters, matching `^[A-Za-z0-9][A-Za-z0-9._@:/-]*(?:\[[a-z0-9]+\])?$`) |  | A Claude Code model alias or a full model id such as claude-opus-5-5. best is Fable where the account has it, else Opus; default leaves the model to Claude Code. |
 | `effort` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  | The effort level; a model that lacks it runs at the highest level it has below it. An /effort the user types in the session's tab is written here. |
-| `project` | string |  | The session's project folder, an absolute path: teamrig open starts it there, and close and hire look for its Claude Code sessions there. Unset, team.project, else the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist. |
+| `project` | string |  | The session's project folder, an absolute path or one from \~/ (the user's home folder): teamrig open starts it there, and close and hire look for its Claude Code sessions there. Unset, team.project, else the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist. |
 | `terminal` | one of `"auto"`, `"tmux"`, `"windows-terminal"`, `"macos-terminal"`, `"gnome-terminal"`, `"konsole"`, `"x-terminal-emulator"`, `"headless"`, `"print"` |  | The terminal the session opens and reopens in (teamrig open, a refresh restart, the idle pass's reopen, a meeting's, a restore after a reboot), such as headless for a session no one watches; the values are open.terminal's. Unset, open.terminal; teamrig open --terminal wins over it. |
 
 ## `refresh`
@@ -1035,7 +1035,7 @@ Context refresh: when a session finishes a task (teamrig set \<id> --status done
 | `handoverMaxBytes` | integer (0 to 1000000) | `20000` | The turn end (and teamrig refresh --ready) takes no handover larger than this many bytes: the fresh start reads all of it, so a handover that grows section by section fills the next session's context before its work begins. 0: no cap. |
 | `handoverWarnBytes` | integer (0 to 1000000) | `10000` | A handover past this many bytes is still taken, with a note that it should move its how-tos to skills and its code map to a reference file, and teamrig doctor names its session, so a handover is cut before it reaches handoverMaxBytes. 0: no warning. |
 | `endCommand` | array (at most 16 items) of string (at least 1 character) | `[]` | A program (its path, then its arguments) run after an automatic restart ended a session, given Claude Code's SessionEnd hook input (reason clear) on stdin: for a SessionEnd hook the end skipped, since on Windows a process is ended without running them. Empty: none. |
-| `handoverDir` | string (at least 1 character) |  | The folder of the sessions' handovers, \<session>.md each; a relative path is in the team's folder. Unset: handover in the team's folder. |
+| `handoverDir` | string (at least 1 character) |  | The folder of the sessions' handovers, \<session>.md each; a relative path is in the team's folder. A path starting \~/ is read from the user's home folder. Unset: handover in the team's folder. |
 
 ## `hiring`
 

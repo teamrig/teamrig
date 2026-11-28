@@ -617,8 +617,8 @@ export function isUiMode(value: unknown): value is UiMode {
 export interface UiConfig {
   readonly mode: UiMode;
   /**
-   * The absolute path of a UI entry script to start in place of the released UI: a build of one's own, for work on
-   * the UI itself. Absent: the released UI.
+   * The absolute path, or one from `~/`, of a UI entry script to start in place of the released UI: a build of one's
+   * own, for work on the UI itself. Absent: the released UI.
    */
   readonly path?: string;
 }
@@ -1429,8 +1429,8 @@ export interface AlertsConfig {
    */
   readonly pageWebhookEnv?: string;
   /**
-   * The absolute path of a one-line file holding that URL, read at each page, so the URL never sits in an environment,
-   * a log or a session's read. Wins over `pageWebhookEnv` when both are set.
+   * The absolute path, or one from `~/`, of a one-line file holding that URL, read at each page, so the URL never
+   * sits in an environment, a log or a session's read. Wins over `pageWebhookEnv` when both are set.
    */
   readonly pageWebhookFile?: string;
   /**
@@ -1853,7 +1853,7 @@ export interface LaunchConfig {
   /** A Claude Code model alias, such as `best` or `opus`, or a full model id starting `claude-`. */
   readonly model?: string;
   readonly effort?: EffortLevel;
-  /** The session's project folder, an absolute path; unset, the team's (`TeamLink.project`). */
+  /** The session's project folder, an absolute path or one from `~/`; unset, the team's (`TeamLink.project`). */
   readonly project?: string;
   /** The terminal the session opens and reopens in, such as `headless` for one no one watches; unset, `open.terminal` (T5093). */
   readonly terminal?: TerminalChoice;
@@ -1884,8 +1884,9 @@ export interface TeamLink {
   /** The team whose lead this team's lead reports to; a team with none is the root of its own tree. */
   readonly parent?: string;
   /**
-   * The team's project folder, an absolute path: where its CLAUDE.md and rule files sit, and where its sessions
-   * work unless their own `launch` entry names another. Unset, the folder holding the team's pointer file.
+   * The team's project folder, an absolute path or one from `~/`: where its CLAUDE.md and rule files sit, and where
+   * its sessions work unless their own `launch` entry names another. Unset, the folder holding the team's pointer
+   * file.
    */
   readonly project?: string;
   /** Set when the team left a tree and became a root team (`teamrig team detach`, T5469); never beside a parent. */
