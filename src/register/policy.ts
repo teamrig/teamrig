@@ -11,7 +11,7 @@ import { waitAnswerersOf } from './approval.ts';
 import { blockerHold } from './blocker-hold.ts';
 import type { SlicedGoal } from './focus.ts';
 import { NO_GOAL_TAGS } from './goals.ts';
-import { AFFECTS_FLAG, AFFECTS_USAGE, CARD_FLAGS, cardProblem, cardTexts, GATE_FLAG, gateOf, gateUsage, keptCard, OPTION_SEPARATOR, proofWordOf, RUN_FLAG, sameCard, SECURITY_FLAG, typedHandStep, WHY_ASK_FLAG, whyAskUsage, type DecisionCard } from './card.ts';
+import { AFFECTS_FLAG, AFFECTS_USAGE, CARD_FLAGS, cardProblem, COMMIT_FLAG, cardTexts, GATE_FLAG, gateOf, gateUsage, keptCard, OPTION_SEPARATOR, proofWordOf, RUN_FLAG, sameCard, SECURITY_FLAG, typedHandStep, WHY_ASK_FLAG, whyAskUsage, type DecisionCard } from './card.ts';
 import { cardDigest } from './card-digest.ts';
 import { holdsDescription } from './description-cut.ts';
 import { auditOf, HAND_STEP_KINDS, handStepFileProblem, shortSha256, type AuditPin } from './hand-step.ts';
@@ -714,6 +714,7 @@ export class RegisterPolicy {
    * file only while an audit pins it (runProblem), and a card keeps it only while it asks the owner (T2312).
    * `--affects` goes only with a wait on the owner's decision or approval, and a card keeps it only while that holds;
    * while cards are required, a card asking the owner about a test, measure or proof asks only with it (proofCard, T2623).
+   * `--commit` goes only with a wait on the owner's approval, and a card keeps it only while that holds (T5900).
    */
   private cardChange(task: Task, input: StatusInput, waits: readonly WaitReason[]): Verdict<DecisionCard | null> {
     const asks = waits.filter((reason): reason is PersonWait => reason.kind === 'decision' || reason.kind === 'approval');
@@ -729,6 +730,10 @@ export class RegisterPolicy {
     }
     const ordered = task.source === ownerSource && owners.length > 0;
     const decidesOwner = owners.some((reason) => reason.kind === 'decision');
+    const approvesOwner = owners.some((reason) => reason.kind === 'approval');
+    if (given?.commit !== undefined && !approvesOwner) {
+      return refuse(`${COMMIT_FLAG} names the commit ${ownerSource} approves, which the owner's proof signs: it goes only with a wait on ${ownerSource}'s approval`);
+    }
     if (given?.whyAsk !== undefined && !ordered) {
       return refuse(`${WHY_ASK_FLAG} says why ${ownerSource} is asked about what ${ownerSource} ordered: it goes only with a wait on ${ownerSource}'s decision or approval of a task from ${ownerSource}`);
     }
@@ -743,7 +748,7 @@ export class RegisterPolicy {
       return refuse(`${GATE_FLAG} "${given.gate}" is no owner gate [ownerGates] and no business decision: ${gateUsage(this.config.ownerGates)}`);
     }
     const kept = WAIT_STATUSES.includes(task.status) ? task.card : null;
-    const before = kept === null ? null : keptCard(kept, { whyAsk: ordered, gate: decidesOwner, run: owners.length > 0, affects: owners.length > 0 });
+    const before = kept === null ? null : keptCard(kept, { whyAsk: ordered, gate: decidesOwner, run: owners.length > 0, affects: owners.length > 0, commit: approvesOwner });
     if (given === undefined) {
       if (before !== null || owners.length === 0 || !requireDecisionCard || ordered) {
         return this.ownerAsk(task, owners, before);
@@ -764,6 +769,7 @@ export class RegisterPolicy {
       ...(parts.gate === undefined ? {} : { gate: parts.gate }),
       ...(parts.run === undefined ? {} : { run: parts.run }),
       ...(parts.affects === undefined ? {} : { affects: parts.affects }),
+      ...(parts.commit === undefined ? {} : { commit: parts.commit }),
       ...(parts.security === true ? { security: true } : {}),
     };
     const problem = cardProblem(card, asks.some((reason) => reason.kind === 'decision'));

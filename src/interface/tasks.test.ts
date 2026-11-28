@@ -227,6 +227,7 @@ describe('the tasks document', () => {
           gate: 'resource changes',
           run: 'C:/steps/cap.ts',
           affects: 'the cap',
+          commit: 'd136ce3d905545095d7e30dcba6454ad6e5038a8',
           security: true,
         },
       }),
@@ -242,9 +243,10 @@ describe('the tasks document', () => {
       gate: 'resource changes',
       run: 'C:/steps/cap.ts',
       affects: 'the cap',
+      commit: 'd136ce3d905545095d7e30dcba6454ad6e5038a8',
       security: true,
     });
-    assert.deepEqual(bare?.card, { question: 'Merge it?', options: [], recommend: 'yes', byDefault: 'it waits', whyAsk: null, gate: null, run: null, affects: null, security: false });
+    assert.deepEqual(bare?.card, { question: 'Merge it?', options: [], recommend: 'yes', byDefault: 'it waits', whyAsk: null, gate: null, run: null, affects: null, commit: null, security: false });
   });
 
   it('serves the size base, the prep marker, the goal mark, the left-out description and the start and wait times', () => {
@@ -297,7 +299,7 @@ describe('the tasks document', () => {
     assert.equal(task.description?.text, cut);
     assert.deepEqual(task.ref, { text: cut, connector: null, id: null, label: null, url: null });
     assert.deepEqual([task.note, task.proof, task.evidence, task.skill, task.answer?.note, task.decided?.note], [cut, cut, cut, cut, cut, cut]);
-    assert.deepEqual(task.card, { question: cut, options: ['keep it', cut], recommend: cut, byDefault: cut, whyAsk: cut, gate: cut, run: cut, affects: cut, security: false });
+    assert.deepEqual(task.card, { question: cut, options: ['keep it', cut], recommend: cut, byDefault: cut, whyAsk: cut, gate: cut, run: cut, affects: cut, commit: null, security: false });
     assert.deepEqual(
       body.cuts,
       [

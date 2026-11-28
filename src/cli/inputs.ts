@@ -2,7 +2,8 @@ import { ENV, type Env } from '../core/home.ts';
 import { ID_PATTERN, NAME_PATTERN, NAME_RULE } from '../core/ids.ts';
 import { parseTypedInstant, parseUtcDay, storedDeadline, typedDeadline, typedTimeHint } from '../core/time.ts';
 import type { TimeZone } from '../core/zone.ts';
-import { OPTION_SEPARATOR, optionsSplitText, splitOptions, type DecisionCard } from '../register/card.ts';
+import { isFullCommitSha } from '../register/approval.ts';
+import { COMMIT_USAGE, OPTION_SEPARATOR, optionsSplitText, splitOptions, type DecisionCard } from '../register/card.ts';
 import { isItemType, ITEM_TYPES, MAX_SIZE_PCT, sizeProblem, type ItemType, type TaskFields, type TaskPrep } from '../register/events.ts';
 import { FIRST_SLICE, GOAL_TAG, isSlice } from '../register/goals.ts';
 import { BLOCKER_PRIORITY_ID, BLOCKER_PRIORITY_TEXT, isTaskStatus, LEGACY_WAITING_HINT, LEGACY_WAITING_STATUS, priorityText, TASK_ID, TASK_STATUSES, type TaskStatus } from '../register/model.ts';
@@ -505,6 +506,13 @@ function cardInputOf(flags: Flags): Partial<DecisionCard> | undefined {
   const affects = flagText(flags, 'affects');
   if (affects !== undefined) {
     card.affects = affects;
+  }
+  const commit = flagText(flags, 'commit');
+  if (commit !== undefined) {
+    if (!isFullCommitSha(commit.toLowerCase())) {
+      throw new UsageError(`${COMMIT_USAGE}, not "${commit}": a short sha could name another commit`);
+    }
+    card.commit = commit.toLowerCase();
   }
   return Object.keys(card).length === 0 ? undefined : card;
 }

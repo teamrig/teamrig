@@ -214,6 +214,10 @@ Flags:
   benchmark) is approved with that work, so while cards are required (`register.requireDecisionCard`) a card whose
   question asks about one is refused without it: go ahead instead, and tell your leader. `check` flags one an older
   row holds (`OWNER-PROOF`); once no wait is on the owner, the part is dropped.
+- `--commit <sha>`: allowed only with a wait on the owner's approval: the full 40-hex commit the approval covers (a
+  short sha is refused, since it could name another commit; upper case is lowered). The card prints it as
+  `commit: <sha>`, so the owner approves one head, not a branch; once no wait is on the owner's approval, the part is
+  dropped.
 - `--run <path>`: allowed only with a wait on the owner's decision or approval: the hand step file (`.ps1`, `.sh`
   or `.md`) the card hands the owner to run (core rule 11), refused unless an audit on the task (`teamrig audit`)
   pins it at the sha256 its bytes have now, so an edit needs a new audit. The card prints the line that runs it,
@@ -2827,9 +2831,10 @@ Every document carries:
 rest), and `cuts`. Since interface 1.6 each task also has:
 
 - `card`: what its wait on a decision or an approval asks, `{ "question", "options", "recommend", "byDefault",
-  "whyAsk", "gate", "run", "affects", "security" }`, a part the card leaves out as `null` and `security` `true` when
-  the question reaches the owner only with the security reviewer's verdict; `null` on any other task. Its texts are
-  cut as the other texts are, a cut named `card.<part>`.
+  "whyAsk", "gate", "run", "affects", "commit", "security" }`, a part the card leaves out as `null` and `security`
+  `true` when the question reaches the owner only with the security reviewer's verdict; `null` on any other task. Its
+  texts are cut as the other texts are, a cut named `card.<part>`; `commit`, a full 40-hex sha the register checked,
+  is served as is.
 - `descriptionCut`: `{ "chars", "hash" }` when the register's snapshot left out a description it has, so
   `description` is `null`.
 - `sizeBase`: `{ "day", "w" }`, what the task had cost that UTC day when it got its current size; its spend over size

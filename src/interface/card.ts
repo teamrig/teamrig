@@ -21,6 +21,8 @@ export interface ServedCard {
   readonly run: string | null;
   /** What a card about a test, measure or proof asks the owner for. */
   readonly affects: string | null;
+  /** The full commit sha an approval of the owner covers, so the owner approves one head, not a branch (T5900). */
+  readonly commit: string | null;
   /** True when the question reaches the owner only with the security reviewer's verdict on it. */
   readonly security: boolean;
 }
@@ -36,6 +38,7 @@ export function servedCard(served: ServedText, id: string, card: DecisionCard): 
     gate: served.plainOrNull(id, 'card.gate', card.gate ?? null),
     run: served.plainOrNull(id, 'card.run', card.run ?? null),
     affects: served.plainOrNull(id, 'card.affects', card.affects ?? null),
+    commit: card.commit ?? null,
     security: card.security === true,
   };
 }

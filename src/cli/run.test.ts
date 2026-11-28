@@ -106,7 +106,7 @@ describe('runCli: help, version and usage errors', () => {
     const setLines = [
       '  set <id> --status open|in-progress|verifying|waiting|done|dropped [--note "<what/why>"] [--evidence <proof>]',
       '      [--skill <name>|none] [--followups T<id>,...|none] [--waits decision:<who>,approval:<who>,task:T<id>,time:<date>|none]',
-      '      [--question ".." --options "<a> | <b>" --recommend ".." --default ".." --why-ask ".." --gate ".." --affects ".."]',
+      '      [--question ".." --options "<a> | <b>" --recommend ".." --default ".." --why-ask ".." --gate ".." --affects ".." --commit <sha>]',
       '      [--proof "<what proves it>"] [--watch "<what a sighting shows>"] [--met "<what shows it>"] [--due <date>]',
       '      [--ask <session> --text "<the work>"] [--one-commit] [--run <path>] [--security] [--drop-approval]',
       '      [--cause ".." --how ".." --prevent ".." --harden ".." --missed-test ".." --missed-monitor ".." --missed-log ".."]',
@@ -145,6 +145,8 @@ describe('runCli: help, version and usage errors', () => {
       '      only with --affects "<the approved number it changes, the money it spends or the data it writes>":',
       '      one of approved work that does none of those goes ahead, and you tell your leader; check flags it',
       '      OWNER-PROOF without one',
+      "      --commit <sha> (with a wait on the owner's approval only): the full 40-hex commit the approval covers,",
+      "      lower-cased; the card prints it, and drops it once no wait is on the owner's approval",
       "      --run <path> (with a wait on the owner's decision or approval): the hand step file the owner runs,",
       '      refused unless an audit (teamrig audit) pins it at its sha256 now; the card prints its run line',
       '      a card on a gate in securityGates (permissions by default), or marked --security, reaches the owner',

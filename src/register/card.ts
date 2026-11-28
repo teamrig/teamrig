@@ -1,4 +1,5 @@
 import { isRecord } from '../core/guards.ts';
+import { isFullCommitSha } from './approval.ts';
 import { auditOf, handStepShapeOf, runFileDrift, runLineOf, shortSha256, type HandStepAudit, type RunFiles } from './hand-step.ts';
 import { verdictIsCurrent, type SecurityVerdict } from './security-verdict.ts';
 
@@ -39,6 +40,12 @@ export interface DecisionCard {
    */
   readonly affects?: string;
   /**
+   * Only on a wait on the owner's approval (T5900, T4758 C1 design pick 2): the full commit sha the owner approves,
+   * which the owner's proof signs, so a merge or deploy the approval clears is checked against the head it runs. Not
+   * in the card's digest: the proof binds it as its own field.
+   */
+  readonly commit?: string;
+  /**
    * On any card (T2761, core rule 9): the question is security-related whatever its gate, a guard line, a secret or
    * a grant say, so it reaches the owner only with the security reviewer's verdict on it, as a card on a gate in
    * `securityGates` does. Kept as long as the card is, as the reviewer reads the card before the owner does.
@@ -60,6 +67,12 @@ export const RUN_FLAG = '--run';
 
 /** The CLI flag that writes a card's `affects`. */
 export const AFFECTS_FLAG = '--affects';
+
+/** The CLI flag that writes a card's `commit`. */
+export const COMMIT_FLAG = '--commit';
+
+/** How `--commit` is typed. */
+export const COMMIT_USAGE = `${COMMIT_FLAG} <the full 40-hex sha the approval covers>`;
 
 /** The CLI switch that writes a card's `security`. */
 export const SECURITY_FLAG = '--security';
@@ -180,7 +193,7 @@ export function cardTexts(card: DecisionCard): string[] {
   ];
 }
 
-/** Which of a card's owner parts still hold: `whyAsk`, `gate`, `run` and `affects` each go once what they answer no longer applies. */
+/** Which of a card's owner parts still hold: `whyAsk`, `gate`, `run`, `affects` and `commit` each go once what they answer no longer applies. */
 export interface KeptOwnerParts {
   /** The task is one the owner ordered and waits on the owner's decision or approval (T802). */
   readonly whyAsk: boolean;
@@ -190,6 +203,8 @@ export interface KeptOwnerParts {
   readonly run: boolean;
   /** The task waits on the owner's decision or approval, so what a test it asks about changes still goes to the owner (T2623). */
   readonly affects: boolean;
+  /** The task waits on the owner's approval, which the commit says what of (T5900). */
+  readonly commit: boolean;
 }
 
 /** The card with only the owner parts that still hold (`keep`). */
@@ -203,6 +218,7 @@ export function keptCard(card: DecisionCard, keep: KeptOwnerParts): DecisionCard
     ...(keep.gate && card.gate !== undefined ? { gate: card.gate } : {}),
     ...(keep.run && card.run !== undefined ? { run: card.run } : {}),
     ...(keep.affects && card.affects !== undefined ? { affects: card.affects } : {}),
+    ...(keep.commit && card.commit !== undefined ? { commit: card.commit } : {}),
     ...(card.security === true ? { security: true } : {}),
   };
 }
@@ -290,6 +306,7 @@ export function sameCard(a: DecisionCard | null, b: DecisionCard | null): boolea
     a.gate === b.gate &&
     a.run === b.run &&
     a.affects === b.affects &&
+    a.commit === b.commit &&
     a.security === b.security &&
     a.options.length === b.options.length &&
     a.options.every((option, index) => option === b.options[index])
@@ -307,7 +324,7 @@ export function parseCard(value: unknown): DecisionCard | undefined | string {
   if (!isRecord(value)) {
     return 'card is not an object';
   }
-  const { question, options, recommend, byDefault, whyAsk, gate, run, affects, security } = value;
+  const { question, options, recommend, byDefault, whyAsk, gate, run, affects, commit, security } = value;
   if (typeof question !== 'string' || typeof recommend !== 'string' || typeof byDefault !== 'string') {
     return 'card needs question, recommend and byDefault as text';
   }
@@ -326,6 +343,9 @@ export function parseCard(value: unknown): DecisionCard | undefined | string {
   if (affects !== undefined && typeof affects !== 'string') {
     return 'card affects is not text';
   }
+  if (commit !== undefined && (typeof commit !== 'string' || !isFullCommitSha(commit))) {
+    return 'card commit is not a full 40-hex commit sha';
+  }
   if (security !== undefined && security !== true) {
     return 'card security is not true';
   }
@@ -338,6 +358,7 @@ export function parseCard(value: unknown): DecisionCard | undefined | string {
     ...(gate === undefined ? {} : { gate }),
     ...(run === undefined ? {} : { run }),
     ...(affects === undefined ? {} : { affects }),
+    ...(commit === undefined ? {} : { commit }),
     ...(security === true ? { security } : {}),
   };
 }
@@ -359,6 +380,7 @@ export function cardLines(card: DecisionCard, indent: string, audits: readonly H
     ...card.options.map((option, index) => `${indent}  ${index + 1}. ${option}`),
     `${indent}recommended: ${card.recommend}`,
     `${indent}with no answer: ${card.byDefault}`,
+    ...(card.commit === undefined ? [] : [`${indent}commit: ${card.commit}`]),
     ...(card.run === undefined ? [] : [`${indent}run: ${runText(card.run, audits, runFiles)}`]),
   ];
 }

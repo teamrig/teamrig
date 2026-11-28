@@ -145,23 +145,23 @@ describe('the decision card', () => {
     const marked = { ...TEST_OWNER_CARD, security: true as const };
     assert.deepEqual(parseCard(marked), marked);
     assert.equal(parseCard({ ...TEST_CARD, security: 'yes' }), 'card security is not true');
-    assert.deepEqual(keptCard(marked, { whyAsk: false, gate: false, run: false, affects: false }), { ...TEST_CARD, security: true });
+    assert.deepEqual(keptCard(marked, { whyAsk: false, gate: false, run: false, affects: false, commit: false }), { ...TEST_CARD, security: true });
   });
 
   it('prints why the owner is asked under the question, and drops it on request', () => {
     const asked = { ...TEST_CARD, whyAsk: WHY_ASK };
     assert.deepEqual(cardTexts(asked), [TEST_CARD.question, WHY_ASK, ...TEST_CARD.options, TEST_CARD.recommend, TEST_CARD.byDefault]);
     assert.deepEqual(cardLines(asked, '  ', [], NO_FILES, null).slice(0, 2), ['  decide: Which pricing tier ships first', `  why asked: ${WHY_ASK}`]);
-    assert.deepEqual(keptCard(asked, { whyAsk: false, gate: true, run: false, affects: false }), TEST_CARD);
-    assert.deepEqual(keptCard(asked, { whyAsk: true, gate: true, run: false, affects: false }), asked);
+    assert.deepEqual(keptCard(asked, { whyAsk: false, gate: true, run: false, affects: false, commit: false }), TEST_CARD);
+    assert.deepEqual(keptCard(asked, { whyAsk: true, gate: true, run: false, affects: false, commit: false }), asked);
   });
 
   it('prints the gate that makes it the owner\'s under the question, and drops it on request (T1194)', () => {
     const both = { ...TEST_OWNER_CARD, whyAsk: WHY_ASK };
     assert.deepEqual(cardTexts(both), [TEST_CARD.question, TEST_GATE, WHY_ASK, ...TEST_CARD.options, TEST_CARD.recommend, TEST_CARD.byDefault]);
     assert.deepEqual(cardLines(both, '  ', [], NO_FILES, null).slice(0, 3), ['  decide: Which pricing tier ships first', `  gate: ${TEST_GATE}`, `  why asked: ${WHY_ASK}`]);
-    assert.deepEqual(keptCard(both, { whyAsk: true, gate: false, run: false, affects: false }), { ...TEST_CARD, whyAsk: WHY_ASK });
-    assert.deepEqual(keptCard(both, { whyAsk: false, gate: false, run: false, affects: false }), TEST_CARD);
+    assert.deepEqual(keptCard(both, { whyAsk: true, gate: false, run: false, affects: false, commit: false }), { ...TEST_CARD, whyAsk: WHY_ASK });
+    assert.deepEqual(keptCard(both, { whyAsk: false, gate: false, run: false, affects: false, commit: false }), TEST_CARD);
   });
 
   // T2623: a test, measure or proof of approved work is approved with it, so its card says what it changes.
@@ -225,8 +225,34 @@ describe('the decision card', () => {
       assert.equal(sameCard(tested, { ...tested }), true);
       assert.deepEqual(parseCard(tested), tested);
       assert.equal(parseCard({ ...TEST_CARD, affects: 400 }), 'card affects is not text');
-      assert.deepEqual(keptCard(tested, { whyAsk: false, gate: true, run: false, affects: true }), tested);
-      assert.deepEqual(keptCard(tested, { whyAsk: false, gate: true, run: false, affects: false }), TEST_OWNER_CARD);
+      assert.deepEqual(keptCard(tested, { whyAsk: false, gate: true, run: false, affects: true, commit: false }), tested);
+      assert.deepEqual(keptCard(tested, { whyAsk: false, gate: true, run: false, affects: false, commit: false }), TEST_OWNER_CARD);
+    });
+  });
+
+  describe('the commit an approval card covers (T5900)', () => {
+    const commit = 'd136ce3d905545095d7e30dcba6454ad6e5038a8';
+    const approved = { ...TEST_CARD, commit };
+
+    it('prints it after the default, leaves it out of the prose texts, and tells a card apart by it', () => {
+      assert.deepEqual(cardLines(approved, '  ', [], NO_FILES, null).at(-1), `  commit: ${commit}`);
+      assert.deepEqual(cardTexts(approved), cardTexts(TEST_CARD));
+      assert.equal(sameCard(approved, TEST_CARD), false);
+      assert.equal(sameCard(approved, { ...approved }), true);
+    });
+
+    it('reads a full 40-hex sha, and refuses a short sha, another type or upper case', () => {
+      assert.deepEqual(parseCard(approved), approved);
+      const refused = 'card commit is not a full 40-hex commit sha';
+      assert.equal(parseCard({ ...TEST_CARD, commit: commit.slice(0, 12) }), refused);
+      assert.equal(parseCard({ ...TEST_CARD, commit: 40 }), refused);
+      assert.equal(parseCard({ ...TEST_CARD, commit: commit.toUpperCase() }), refused);
+    });
+
+    it('keeps it only on request', () => {
+      const keep = { whyAsk: false, gate: false, run: false, affects: false };
+      assert.deepEqual(keptCard(approved, { ...keep, commit: true }), approved);
+      assert.deepEqual(keptCard(approved, { ...keep, commit: false }), TEST_CARD);
     });
   });
 
@@ -245,8 +271,8 @@ describe('the decision card', () => {
       assert.equal(sameCard(handed, TEST_OWNER_CARD), false);
       assert.equal(sameCard(handed, { ...TEST_OWNER_CARD, run: '/w/other.ps1' }), false);
       assert.equal(sameCard(handed, { ...handed }), true);
-      assert.deepEqual(keptCard(handed, { whyAsk: false, gate: true, run: true, affects: false }), handed);
-      assert.deepEqual(keptCard(handed, { whyAsk: false, gate: true, run: false, affects: false }), TEST_OWNER_CARD);
+      assert.deepEqual(keptCard(handed, { whyAsk: false, gate: true, run: true, affects: false, commit: false }), handed);
+      assert.deepEqual(keptCard(handed, { whyAsk: false, gate: true, run: false, affects: false, commit: false }), TEST_OWNER_CARD);
     });
 
     /** The file as its audit pinned it. */

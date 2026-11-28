@@ -1655,6 +1655,29 @@ describe('RegisterPolicy.setStatus: the decision card', () => {
     });
   });
 
+  describe('the commit an approval card covers (T5900)', () => {
+    const commit = 'd136ce3d905545095d7e30dcba6454ad6e5038a8';
+    const ownerApproval: readonly WaitReason[] = [{ kind: 'approval', who: 'owner' }];
+    const approvalCard = { ...TEST_CARD, options: [] };
+    const refusal = "--commit names the commit owner approves, which the owner's proof signs: it goes only with a wait on owner's approval";
+
+    it("writes it on a wait on the owner's approval, keeps it while that holds, and drops it once not", () => {
+      const asked = set(TASK, { waits: ownerApproval, card: { ...approvalCard, commit } });
+      assert.deepEqual(asked.ok ? asked.value.card : undefined, { ...approvalCard, commit });
+      const waiting = testTask({ status: 'waiting', startedAt: TASK.startedAt, waits: ownerApproval, card: { ...approvalCard, commit } });
+      const again = set(waiting, { waits: ownerApproval, note: 'asked again' });
+      assert.deepEqual(again.ok ? again.value.card : undefined, { ...approvalCard, commit });
+      const toLead = set(waiting, { waits: [{ kind: 'approval', who: 'lead' }] });
+      assert.deepEqual(toLead.ok ? toLead.value.card : undefined, approvalCard, "a wait moved to the lead's approval drops it");
+    });
+
+    it("refuses it on the owner's decision, and on a lead's approval or decision", () => {
+      assert.equal(error(set(TASK, { waits: OWNER_DECISION, card: { ...TEST_OWNER_CARD, commit } })), refusal, "the owner's decision");
+      assert.equal(error(set(TASK, { waits: [{ kind: 'approval', who: 'lead' }], card: { ...approvalCard, commit } })), refusal, "the lead's approval");
+      assert.equal(error(set(TASK, { waits: [{ kind: 'decision', who: 'lead' }], card: { ...TEST_CARD, commit } })), refusal, "the lead's decision");
+    });
+  });
+
   it('takes the same card again only with a new note', () => {
     const relaxed = new RegisterPolicy(testConfig({ register: { requireNoteOn: [] } }));
     const again = (card: Partial<DecisionCard>) => relaxed.setStatus(ASKED, 'alpha', { status: 'waiting', waits: OWNER_DECISION, card }, CTX);
