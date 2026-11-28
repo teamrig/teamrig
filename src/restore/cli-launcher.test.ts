@@ -6,7 +6,7 @@ import {
   CMD_SHIM_SCRIPT,
   cliLauncherFolder,
   cliLauncherPath,
-  cliLaunchers,
+  cliShims,
   cmdShimPath,
   KIT_LAUNCHER_FILE,
   SH_SHELL_WALK,
@@ -59,14 +59,10 @@ describe('the teamrig launchers in the kit home (T5095)', () => {
     assert.ok(pluginSkip > pluginLines.indexOf('setlocal DisableDelayedExpansion') && pluginSkip < pluginNode, PLUGIN_CMD_SHIM);
   });
 
-  it('keeps the Node launcher and the sh shim everywhere, and the cmd shim on Windows, each written when missing', () => {
+  it('keeps the sh shim everywhere and the cmd shim on Windows, each written when missing, never the kit launcher (T5842)', () => {
     const kit = join('/', 'kit');
-    const text = '// the kit launcher\n';
-    assert.deepEqual(cliLaunchers(kit, 'linux', text), [
-      { path: cliLauncherPath(kit), text, create: true },
-      { path: shShimPath(kit), text: SH_SHIM_SCRIPT, create: true },
-    ]);
-    assert.deepEqual(cliLaunchers(kit, 'darwin', text), cliLaunchers(kit, 'linux', text));
-    assert.deepEqual(cliLaunchers(kit, 'win32', text), [...cliLaunchers(kit, 'linux', text), { path: cmdShimPath(kit), text: CMD_SHIM_SCRIPT, create: true }]);
+    assert.deepEqual(cliShims(kit, 'linux'), [{ path: shShimPath(kit), text: SH_SHIM_SCRIPT, create: true }]);
+    assert.deepEqual(cliShims(kit, 'darwin'), cliShims(kit, 'linux'));
+    assert.deepEqual(cliShims(kit, 'win32'), [...cliShims(kit, 'linux'), { path: cmdShimPath(kit), text: CMD_SHIM_SCRIPT, create: true }]);
   });
 });

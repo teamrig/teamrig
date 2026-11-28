@@ -32,8 +32,9 @@ export function shShimPath(kitHome: string): string {
 }
 
 /**
- * Where a built client holds the kit launcher, which a session start copies as it is to `teamrig.mjs`: the build
- * compiles src/kit/launcher.ts there and lists it in the client's integrity list.
+ * Where a built client holds the kit launcher, which the kit install copies as it is to `teamrig.mjs` from the copy
+ * of the version current names (src/kit/hook-launcher.ts syncKitLauncher): the build compiles src/kit/launcher.ts
+ * there and lists it in the client's integrity list.
  */
 export const KIT_LAUNCHER_FILE = 'dist/kit/launcher.js';
 
@@ -80,14 +81,11 @@ ${SH_SHELL_WALK}exec node "$(dirname "$0")/teamrig.mjs" "$@"
 `;
 
 /**
- * The launchers a session start keeps on the kit home's bin folder for `platform`, each written when missing too:
- * the kit launcher (`launcherText`, the running client's KIT_LAUNCHER_FILE) and the sh shim everywhere, and on
- * Windows the cmd shim.
+ * The shims a session start keeps on the kit home's bin folder for `platform`, each written when missing too: the sh
+ * shim everywhere, and on Windows the cmd shim. Each runs `teamrig.mjs` beside it, which only the kit install writes,
+ * under its lock from the verified current copy (src/kit/hook-launcher.ts syncKitLauncher).
  */
-export function cliLaunchers(kitHome: string, platform: NodeJS.Platform, launcherText: string): Launcher[] {
-  const launchers: Launcher[] = [
-    { path: cliLauncherPath(kitHome), text: launcherText, create: true },
-    { path: shShimPath(kitHome), text: SH_SHIM_SCRIPT, create: true },
-  ];
-  return platform === 'win32' ? [...launchers, { path: cmdShimPath(kitHome), text: CMD_SHIM_SCRIPT, create: true }] : launchers;
+export function cliShims(kitHome: string, platform: NodeJS.Platform): Launcher[] {
+  const shims: Launcher[] = [{ path: shShimPath(kitHome), text: SH_SHIM_SCRIPT, create: true }];
+  return platform === 'win32' ? [...shims, { path: cmdShimPath(kitHome), text: CMD_SHIM_SCRIPT, create: true }] : shims;
 }

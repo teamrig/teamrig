@@ -9,7 +9,7 @@ import type { ChatWebhook } from '../core/webhook.ts';
 import { installKitVersion, kitCurrentPath, kitVersionFolder, useKitVersion } from '../kit/kit-versions.ts';
 import { dayProbePath, formatDayProbe, parseDayProbe, type DayProbe } from '../restore/day-probe.ts';
 import type { RestoreEntry } from '../restore/entry.ts';
-import { cliLauncherFolder, cliLaunchers, cliLauncherPath, KIT_LAUNCHER_FILE } from '../restore/cli-launcher.ts';
+import { cliLauncherFolder, cliLauncherPath, cliShims, KIT_LAUNCHER_FILE } from '../restore/cli-launcher.ts';
 import { cliOnPathNote } from '../restore/cli-on-path.ts';
 import { clientRootOf } from '../exec/client-integrity.ts';
 import { restoreLaunchers } from '../restore/install-plan.ts';
@@ -31,7 +31,7 @@ import { InlineMutex } from '../testing/inline-mutex.ts';
 import { kitReleaseMain, writeKitRelease } from '../testing/kit-release.ts';
 import { MemoryKitTree } from '../testing/memory-kit-tree.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
-import { seedKitHome } from '../testing/kit-home.ts';
+import { SEEDED_LAUNCHER_TEXT, seedKitHome } from '../testing/kit-home.ts';
 import { oldKitSweepStampPath, OLD_KIT_SWEEP_EVERY_MS } from '../kit/old-kit-sweep.ts';
 import { RecordingMark } from '../testing/recording-mark.ts';
 import { kitMarkedPaths } from '../kit/install-mark.ts';
@@ -504,13 +504,13 @@ describe('hook restore-track: the launcher refresh', () => {
   const OLDER_TEXT = '// an older launcher\n';
   const OLDER_RECORD = `${JSON.stringify({ v: LAUNCHER_RECORD_FORMAT, version: '0.0.1', at: '2030-01-01T10:00:00.000Z' })}\n`;
 
-  /** The kit launcher the harness's running client ships, at the client root its script sits in. */
-  const KIT_LAUNCHER_TEXT = '// the kit launcher\n';
+  /** A kit launcher the harness's running client ships, at the client root its script sits in, which no start copies. */
   const BUILT_LAUNCHER = join(clientRootOf(quietHost('').self.script), KIT_LAUNCHER_FILE);
 
-  async function oldLauncherKit(config: JsonRecord = TEAM, built = true): Promise<CliHarness> {
+  /** A kit home with old launchers; `seeded`, an intact current version and its kit launcher on PATH, as an install leaves it. */
+  async function oldLauncherKit(config: JsonRecord = TEAM, seeded = true): Promise<CliHarness> {
     const kit = new CliHarness(config);
-    if (built) await kit.files.write(BUILT_LAUNCHER, KIT_LAUNCHER_TEXT);
+    if (seeded) await seedKitHome(kit.files, KIT, KIT_VERSION);
     await kit.files.write(CHECK.path, OLDER_TEXT);
     await kit.files.write(RECORD, OLDER_RECORD);
     return kit;
@@ -529,8 +529,8 @@ describe('hook restore-track: the launcher refresh', () => {
     const restore = quietRestore();
     const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env, restore: { ...restore, userPath }, platform: 'win32', files });
     assert.deepEqual([result.code, result.stderr], [0, []]);
-    const launchers = cliLaunchers(KIT, 'win32', KIT_LAUNCHER_TEXT);
-    const written = await Promise.all(launchers.map(async (launcher) => (await kit.files.read(launcher.path)) !== undefined));
+    const shims = cliShims(KIT, 'win32');
+    const written = await Promise.all(shims.map(async (shim) => (await kit.files.read(shim.path)) !== undefined));
     return { path: userPath.folders, launcher: written.some(Boolean), stdout: result.stdout };
   }
 
@@ -541,23 +541,36 @@ describe('hook restore-track: the launcher refresh', () => {
     }
   });
 
-  it('writes the running client’s kit launcher as teamrig.mjs (T5278)', async () => {
+  it('writes teamrig.mjs from the intact current copy under the install lock, never from the running client, then puts it on the PATH (T5842)', async () => {
     const kit = await oldLauncherKit();
-    await startOnEmptyPath(kit, LAUNCHED);
-    assert.equal(await kit.files.read(cliLauncherPath(KIT)), KIT_LAUNCHER_TEXT);
+    kit.files.removeAll(cliLauncherPath(KIT));
+    await kit.files.write(BUILT_LAUNCHER, '// the running client’s launcher\n');
+    const mark = new RecordingMark();
+    const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, platform: 'win32', installMark: mark });
+    assert.deepEqual([result.code, result.stderr], [0, []]);
+    assert.equal(await kit.files.read(cliLauncherPath(KIT)), SEEDED_LAUNCHER_TEXT);
+    const log = (await kit.files.read(restoreLogPath(KIT))) ?? '';
+    assert.ok(log.includes(` kit: wrote the kit launcher ${cliLauncherPath(KIT)} of teamrig ${KIT_VERSION}\n`), log);
+    assert.ok(mark.log.length >= 2 && mark.log.every((line) => line.startsWith('lift ') || line.startsWith('set ')), mark.log.join('\n'));
   });
 
-  it('puts nothing on the PATH from a client with no built kit launcher, and still refreshes the others (T5278)', async () => {
+  it('keeps the folder off the PATH while no intact version is current, writes no record, and a later start adds it (T5842)', async () => {
     const kit = await oldLauncherKit(TEAM, false);
-    assert.deepEqual(await startOnEmptyPath(kit, LAUNCHED), { path: [], launcher: false, stdout: [] });
-    assert.equal(await kit.files.read(CHECK.path), RESTORE_CHECK_LAUNCHER_SCRIPT);
+    const userPath = new FakeUserPath();
+    assert.deepEqual(await startOnEmptyPath(kit, LAUNCHED, userPath), { path: [], launcher: false, stdout: [] });
+    const log = (await kit.files.read(restoreLogPath(KIT))) ?? '';
+    assert.ok(log.includes(`FAILED reading what is out of date: the kit launcher ${cliLauncherPath(KIT)} is not written yet`), log);
+    assert.ok(log.includes(' kit: the kit launcher is not written: no teamrig version is current'), log);
+    assert.equal(await kit.files.read(RECORD), OLDER_RECORD, 'the next session start tries again');
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    assert.deepEqual((await startOnEmptyPath(kit, LAUNCHED, userPath)).path, [cliLauncherFolder(KIT)]);
   });
 
-  it('puts nothing on the PATH when the client’s kit launcher cannot be read, and still refreshes the others (T5278)', async () => {
+  it('keeps the folder off the PATH when the kit launcher cannot be read (T5842)', async () => {
     const kit = await oldLauncherKit();
-    const files = new FaultyFiles(kit.files).fail('read', BUILT_LAUNCHER, systemError('EACCES'));
-    assert.deepEqual(await startOnEmptyPath(kit, LAUNCHED, new FakeUserPath(), files), { path: [], launcher: false, stdout: [] });
-    assert.equal(await kit.files.read(CHECK.path), RESTORE_CHECK_LAUNCHER_SCRIPT);
+    const files = new FaultyFiles(kit.files).fail('read', cliLauncherPath(KIT), systemError('EACCES'));
+    assert.deepEqual((await startOnEmptyPath(kit, LAUNCHED, new FakeUserPath(), files)).path, []);
+    assert.equal(await kit.files.read(RECORD), OLDER_RECORD);
   });
 
   it('says once, to the person and the model, that the start put teamrig on the PATH; a later start says nothing (T5095)', async () => {
@@ -623,12 +636,12 @@ describe('hook restore-track: the kit self-install (T5278)', () => {
     .map((marked) => marked.path)
     .join(' ');
 
-  it("lifts the install's read-only mark for the copy and sets it again after (T5828)", async () => {
+  it("lifts the install's read-only mark for the copy, then for the kit launcher, and sets it again after each (T5828, T5842)", async () => {
     const kit = new CliHarness();
     const mark = new RecordingMark();
     await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
     await startFrom(kit, new MemoryKitTree(kit.files), 'startup', mark);
-    assert.deepEqual(mark.log, [`lift ${MARKED}`, `set ${MARKED}`]);
+    assert.deepEqual(mark.log, [`lift ${MARKED}`, `set ${MARKED}`, `lift ${MARKED}`, `set ${MARKED}`]);
     assert.equal(await kit.files.read(kitCurrentPath(KIT)), `${KIT_VERSION}\n`);
   });
 

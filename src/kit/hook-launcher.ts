@@ -72,6 +72,20 @@ export async function syncKitLauncher(files: Pick<Files, 'read' | 'write'>, kitH
   }
 }
 
+/** The restore log line a session start writes for a launcher sync that changed it or could not; none when it was current. */
+export function kitLauncherLogLine(sync: KitLauncherSync): string | undefined {
+  switch (sync.kind) {
+    case 'written':
+      return `kit: wrote the kit launcher ${sync.path} of teamrig ${sync.version}`;
+    case 'missing':
+      return `kit: the kit launcher is not written: ${sync.why}; the next session start tries again`;
+    case 'busy':
+      return 'kit: the kit launcher is not written: another process holds the install lock; the next session start tries again';
+    case 'unchanged':
+      return undefined;
+  }
+}
+
 async function launcherSynced(files: Pick<Files, 'read' | 'write'>, kitHome: string): Promise<KitLauncherSync> {
   const current = await readKitCurrent(files, kitHome);
   if (current === undefined) {

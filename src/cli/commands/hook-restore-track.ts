@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { ENV, resolveKitHome } from '../../core/home.ts';
 import { ID_PATTERN } from '../../core/ids.ts';
 import { KIT_VERSION } from '../../core/version.ts';
@@ -11,7 +10,8 @@ import type { HookEvent } from '../../ports/host/index.ts';
 import { dayProbePath, dayProbeReleaseLine, type DayProbeReply } from '../../restore/day-probe.ts';
 import { DayProbeStore } from '../../restore/day-probe-store.ts';
 import { apiGaveUpLine, apiRetriesSpentOn } from '../../restore/api-error.ts';
-import { KIT_LAUNCHER_FILE } from '../../restore/cli-launcher.ts';
+import { kitLauncherLogLine, syncKitLauncher } from '../../kit/hook-launcher.ts';
+import { cliLauncherFolder, cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { cliOnPathNote, cliOnPathSteps } from '../../restore/cli-on-path.ts';
 import { applyEvent, type TrackEvent, type TrackFacts } from '../../restore/entry.ts';
 import { LAUNCHER_REFRESH_LOCK, launcherRecordPath, refreshLaunchers } from '../../restore/launcher-refresh.ts';
@@ -217,20 +217,35 @@ function addRecorded(userPath: UserPath, added: string[]): UserPath {
  * the stable program Claude Code starts its hooks with. Returns the note saying this start put teamrig on the user's
  * PATH, only on the start that did: a later one finds the folder there and adds nothing.
  */
-async function trackLaunchers(event: TrackEvent, facts: TrackFacts, runtime: CliRuntime, kitHome: string): Promise<string | undefined> {
+async function trackLaunchers(
+  event: TrackEvent,
+  facts: TrackFacts,
+  kit: Promise<KitVersionTracked | undefined>,
+  runtime: CliRuntime,
+  kitHome: string,
+): Promise<string | undefined> {
   if (event.kind !== 'start') {
     return undefined;
   }
   const { files, restore, platform } = runtime;
   const added: string[] = [];
   const userPath = addRecorded(restore.userPath, added);
-  // A client with no built kit launcher (a run from the source tree) puts nothing on the PATH: the PATH must never
-  // name a folder whose `teamrig.mjs` is missing, or an older one this client did not ship.
-  const launcherText = await files.read(join(clientRootOf(runtime.self.script), KIT_LAUNCHER_FILE)).catch(() => undefined);
-  const cliOnPath =
-    launcherText !== undefined && (await putsCliOnPath(runtime, facts.team))
-      ? [() => cliOnPathSteps({ files, kitHome, launcherText, platform, userPath, markExecutable: restore.markExecutable })]
-      : [];
+  // The PATH must never name a folder whose `teamrig.mjs` is missing. Only the kit install writes it, under its lock
+  // (`trackKitVersion`), so the PATH part waits for this start's install; with no launcher yet (another start holds
+  // the install lock, or no intact version is current) it fails the refresh, which writes no record, so the next
+  // session start tries again.
+  const cliOnPath = (await putsCliOnPath(runtime, facts.team))
+    ? [
+        async () => {
+          await kit;
+          const launcher = cliLauncherPath(kitHome);
+          if ((await files.read(launcher)) === undefined) {
+            throw new Error(`the kit launcher ${launcher} is not written yet, so ${cliLauncherFolder(kitHome)} stays off the PATH`);
+          }
+          return cliOnPathSteps({ files, kitHome, platform, userPath, markExecutable: restore.markExecutable });
+        },
+      ]
+    : [];
   await refreshLaunchers({
     machine: { files, kitHome, node: runtime.self.node, userHome: runtime.userHome, logon: restore.logon, shortcuts: restore.shortcuts },
     others: [
@@ -248,14 +263,19 @@ async function trackLaunchers(event: TrackEvent, facts: TrackFacts, runtime: Cli
 
 /**
  * At a session start, copies the running client into the kit home's `versions/` and names it current
- * (src/kit/kit-self-install.ts), logging a change or refusal to the restore log. Returns the note of a pinned install,
- * which names the pin at every start.
+ * (src/kit/kit-self-install.ts), then, under the same install lock, makes `<kit home>/bin/teamrig.mjs` the launcher
+ * of the version current names, only from a copy that matches its integrity list (src/kit/hook-launcher.ts),
+ * logging a change or refusal of either to the restore log. Returns the note of a pinned install, which names the
+ * pin at every start.
  */
 async function trackKitVersion(event: TrackEvent, runtime: CliRuntime, kitHome: string): Promise<KitVersionTracked | undefined> {
   if (event.kind !== 'start') {
     return undefined;
   }
   const logged = (line: string): Promise<void> => runtime.files.append(restoreLogPath(kitHome), `${new Date(runtime.clock.now()).toISOString()} ${line}\n`);
+  const lock = markedMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_INSTALL_LOCK), runtime.installMark, kitMarkedPaths(kitHome), (error) =>
+    logged(`${errorMessage(error)}; the next session start sets it again`),
+  );
   const outcome = await installRunningKit({
     files: runtime.files,
     tree: runtime.kitTree,
@@ -263,13 +283,15 @@ async function trackKitVersion(event: TrackEvent, runtime: CliRuntime, kitHome: 
     clientRoot: clientRootOf(runtime.self.script),
     version: KIT_VERSION,
     source: { kind: 'claude-code-plugin' },
-    lock: markedMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_INSTALL_LOCK), runtime.installMark, kitMarkedPaths(kitHome), (error) =>
-      logged(`${errorMessage(error)}; the next session start sets it again`),
-    ),
+    lock,
   });
   const line = kitSelfInstallLogLine(outcome);
   if (line !== undefined) {
     await logged(line);
+  }
+  const launcherLine = kitLauncherLogLine(await syncKitLauncher(runtime.files, kitHome, lock));
+  if (launcherLine !== undefined) {
+    await logged(launcherLine);
   }
   return { note: kitSelfInstallNote(outcome), installed: outcome.kind === 'installed' };
 }
@@ -333,8 +355,8 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
   const event = await codedEvent(reported, facts, runtime);
   const login = trackLogin(event, facts, runtime, kitHome).catch(() => undefined);
   const dayProbe = trackDayProbe(event, facts, runtime, kitHome).catch(() => undefined);
-  const launchers = trackLaunchers(event, facts, runtime, kitHome).catch(() => undefined);
   const kit = trackKitVersion(event, runtime, kitHome).catch(() => undefined);
+  const launchers = trackLaunchers(event, facts, kit, runtime, kitHome).catch(() => undefined);
   const sweep = trackOldKitSweep(event, kit, runtime, kitHome).catch(() => false);
   try {
     await trackEntry(event, facts, runtime, kitHome);

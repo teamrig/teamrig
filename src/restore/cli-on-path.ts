@@ -1,6 +1,6 @@
 import { chmod } from 'node:fs/promises';
 import type { Files } from '../core/files.ts';
-import { cliLauncherFolder, cliLaunchers, shShimPath } from './cli-launcher.ts';
+import { cliLauncherFolder, cliShims, shShimPath } from './cli-launcher.ts';
 import { launcherStep, type MachineStep } from './install-plan.ts';
 import type { UserPath } from './user-path.ts';
 
@@ -16,8 +16,6 @@ export function nodeMarkExecutable(platform: NodeJS.Platform): MarkExecutable {
 export interface CliOnPath {
   readonly files: Files;
   readonly kitHome: string;
-  /** The running client's kit launcher text, which `teamrig.mjs` is kept equal to (cli-launcher.ts KIT_LAUNCHER_FILE). */
-  readonly launcherText: string;
   readonly platform: NodeJS.Platform;
   readonly userPath: UserPath;
   readonly markExecutable: MarkExecutable;
@@ -43,21 +41,23 @@ export function cliOnPathNote(folder: string, where: string): string {
 }
 
 /**
- * The steps that make `teamrig` run from any terminal: write each launcher missing or out of date in the kit home's
- * bin folder (cli-launcher.ts), the sh shim marked a program, then add that folder to the user's PATH when it lacks
- * it, last, so the PATH never names a folder with no launcher in it. None when all are in place. Terminals open
- * already keep their PATH: only ones opened after the step find `teamrig`.
+ * The steps that make `teamrig` run from any terminal: write each shim missing or out of date in the kit home's bin
+ * folder (cli-launcher.ts), the sh shim marked a program, then add that folder to the user's PATH when it lacks it,
+ * last. None when all are in place. The shims run the kit launcher `teamrig.mjs` beside them, which only the kit
+ * install writes, under its lock (src/kit/hook-launcher.ts syncKitLauncher): a caller takes these steps only once it
+ * is there, so the PATH never names a folder with no launcher in it. Terminals open already keep their PATH: only
+ * ones opened after the step find `teamrig`.
  */
 export async function cliOnPathSteps(cli: CliOnPath): Promise<MachineStep[]> {
-  const { files, kitHome, launcherText, platform, userPath, markExecutable } = cli;
+  const { files, kitHome, platform, userPath, markExecutable } = cli;
   const shim = shShimPath(kitHome);
-  const perLauncher = await Promise.all(
-    cliLaunchers(kitHome, platform, launcherText).map(async (launcher) => {
+  const perShim = await Promise.all(
+    cliShims(kitHome, platform).map(async (launcher) => {
       const written = await launcherStep(files, launcher, 'refresh');
       return launcher.path === shim ? written.map((step) => markedStep(step, shim, markExecutable)) : written;
     }),
   );
-  const steps = perLauncher.flat();
+  const steps = perShim.flat();
   const folder = cliLauncherFolder(kitHome);
   if (!(await userPath.holds(folder))) {
     steps.push({

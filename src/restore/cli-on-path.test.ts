@@ -10,7 +10,7 @@ import { cliOnPathSteps, nodeMarkExecutable, type CliOnPath } from './cli-on-pat
 
 const KIT = join('/', 'srv', 'pat', '.teamrig');
 const BIN = cliLauncherFolder(KIT);
-/** The running client's kit launcher, as cli-launcher.ts KIT_LAUNCHER_FILE holds it. */
+/** The kit launcher the kit install wrote, which these steps never touch. */
 const LAUNCHER = '// the kit launcher\n';
 
 interface World {
@@ -24,7 +24,7 @@ function worldOf(platform: NodeJS.Platform, files: Readonly<Record<string, strin
   const memory = new MemoryFiles(files);
   const userPath = new FakeUserPath(folders);
   const executables = new FakeExecutables();
-  return { files: memory, userPath, executables, cli: { files: memory, kitHome: KIT, launcherText: LAUNCHER, platform, userPath, markExecutable: executables.mark } };
+  return { files: memory, userPath, executables, cli: { files: memory, kitHome: KIT, platform, userPath, markExecutable: executables.mark } };
 }
 
 async function takeAll(steps: ReadonlyArray<{ readonly act: () => Promise<void> }>): Promise<void> {
@@ -36,35 +36,41 @@ async function takeAll(steps: ReadonlyArray<{ readonly act: () => Promise<void> 
 const PATH_LINE = `ADD ${BIN} to the user's PATH (${new FakeUserPath().where}), so terminals opened from now on run teamrig`;
 
 describe('cliOnPathSteps (T5095)', () => {
-  it('writes the Node launcher and the sh shim, then adds the bin folder to the PATH last, off Windows', async () => {
-    const { files, userPath, executables, cli } = worldOf('linux');
+  it('writes the sh shim, then adds the bin folder to the PATH last, off Windows', async () => {
+    const { files, userPath, executables, cli } = worldOf('linux', { [cliLauncherPath(KIT)]: LAUNCHER });
     const steps = await cliOnPathSteps(cli);
-    assert.deepEqual(steps.map((step) => step.line), [`WRITE ${cliLauncherPath(KIT)}`, `WRITE ${shShimPath(KIT)}`, PATH_LINE]);
-    assert.deepEqual([files.get(cliLauncherPath(KIT)), userPath.folders], [undefined, []]);
+    assert.deepEqual(steps.map((step) => step.line), [`WRITE ${shShimPath(KIT)}`, PATH_LINE]);
+    assert.deepEqual(userPath.folders, []);
     await takeAll(steps);
-    assert.deepEqual([files.get(cliLauncherPath(KIT)), files.get(shShimPath(KIT)), files.get(cmdShimPath(KIT))], [LAUNCHER, SH_SHIM_SCRIPT, undefined]);
+    assert.deepEqual([files.get(shShimPath(KIT)), files.get(cmdShimPath(KIT))], [SH_SHIM_SCRIPT, undefined]);
     assert.deepEqual([userPath.folders, executables.marked], [[BIN], [shShimPath(KIT)]]);
   });
 
   it('also writes the cmd shim on Windows, marking only the sh shim a program', async () => {
     const { files, executables, cli } = worldOf('win32');
     const steps = await cliOnPathSteps(cli);
-    assert.deepEqual(steps.map((step) => step.line), [`WRITE ${cliLauncherPath(KIT)}`, `WRITE ${shShimPath(KIT)}`, `WRITE ${cmdShimPath(KIT)}`, PATH_LINE]);
+    assert.deepEqual(steps.map((step) => step.line), [`WRITE ${shShimPath(KIT)}`, `WRITE ${cmdShimPath(KIT)}`, PATH_LINE]);
     await takeAll(steps);
     assert.deepEqual([files.get(cmdShimPath(KIT)), executables.marked], [CMD_SHIM_SCRIPT, [shShimPath(KIT)]]);
   });
 
-  it('takes no step when every launcher is current and the PATH holds the folder', async () => {
+  it('never writes the kit launcher, which only the kit install writes under its lock (T5842)', async () => {
+    const { files, cli } = worldOf('linux', { [cliLauncherPath(KIT)]: '// older\n' });
+    await takeAll(await cliOnPathSteps(cli));
+    assert.equal(files.get(cliLauncherPath(KIT)), '// older\n');
+  });
+
+  it('takes no step when every shim is current and the PATH holds the folder', async () => {
     const current = { [cliLauncherPath(KIT)]: LAUNCHER, [shShimPath(KIT)]: SH_SHIM_SCRIPT };
     assert.deepEqual(await cliOnPathSteps(worldOf('linux', current, [BIN]).cli), []);
   });
 
-  it('rewrites an old launcher and leaves a PATH that holds the folder alone', async () => {
-    const { files, cli } = worldOf('linux', { [cliLauncherPath(KIT)]: '// older\n', [shShimPath(KIT)]: SH_SHIM_SCRIPT }, [BIN]);
+  it('rewrites an old shim and leaves a PATH that holds the folder alone', async () => {
+    const { files, cli } = worldOf('linux', { [cliLauncherPath(KIT)]: LAUNCHER, [shShimPath(KIT)]: '# older\n' }, [BIN]);
     const steps = await cliOnPathSteps(cli);
-    assert.deepEqual(steps.map((step) => step.line), [`WRITE ${cliLauncherPath(KIT)}`]);
+    assert.deepEqual(steps.map((step) => step.line), [`WRITE ${shShimPath(KIT)}`]);
     await takeAll(steps);
-    assert.equal(files.get(cliLauncherPath(KIT)), LAUNCHER);
+    assert.equal(files.get(shShimPath(KIT)), SH_SHIM_SCRIPT);
   });
 
   it('adds the folder to a PATH that lacks it though the launchers are current', async () => {

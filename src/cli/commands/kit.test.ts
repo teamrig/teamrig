@@ -236,8 +236,8 @@ describe('teamrig kit', () => {
       const result = await kit.run(['kit', 'install', ...release], options);
       assert.equal(result.code, EXIT.ok);
       assert.match(result.stdout[0] ?? '', new RegExp(`^PREVIEW nothing written .*github-release v${KIT_VERSION} ${COMMIT}.*current no version -> ${KIT_VERSION}`, 'u'));
+      assert.ok((result.stdout[0] ?? '').includes(`then write ${cliLauncherPath(KIT)}, the kit launcher, from the copy current names`), result.stdout[0]);
       assert.deepEqual(result.stdout.slice(1), [
-        `PREVIEW WRITE ${cliLauncherPath(KIT)}`,
         `PREVIEW WRITE ${shShimPath(KIT)}`,
         `PREVIEW WRITE ${cmdShimPath(KIT)}`,
         `PREVIEW ${ADD}`,

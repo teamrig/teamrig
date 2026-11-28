@@ -12,7 +12,7 @@ import { checkAttestation } from '../../kit/kit-attestation.ts';
 import { kitMarkedPaths, markedMutex } from '../../kit/install-mark.ts';
 import { channelReleaseOf, cloneRelease, isKitChannel, KIT_CHANNELS, listChannel, type KitChannel } from '../../kit/kit-release.ts';
 import { findProgram } from '../../open/host-program.ts';
-import { cliLauncherPath, KIT_LAUNCHER_FILE } from '../../restore/cli-launcher.ts';
+import { cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { cliOnPathSteps } from '../../restore/cli-on-path.ts';
 import { installRunningKit, keptAsideNote, KIT_COMMAND_LOCK, kitInstallLockPath } from '../../kit/kit-self-install.ts';
 import {
@@ -186,19 +186,13 @@ export const NEW_TERMINAL_NOTE = 'NOTE open a new terminal: one open already kee
 
 /**
  * Puts `teamrig` on the user's PATH as a plugin's session start does (src/restore/cli-on-path.ts): the kit home's bin
- * launchers, then that folder added to the user's PATH, every entry kept. The kit launcher is the one the kit home
- * holds, else (a preview of a first install) this client's, so the step never undoes the launcher of a pinned version.
- * Without `write` it names each step and takes none; failed when a step fails.
+ * shims, then that folder added to the user's PATH, every entry kept. It runs once `launcherWritten` wrote the kit
+ * launcher the shims run, or as a preview of that, so the PATH never names a folder with no launcher in it. Without
+ * `write` it names each step and takes none; failed when a step fails.
  */
 async function cliPutOnPath(runtime: KitInstallRuntime, kitHome: string, write: boolean): Promise<ExitCode> {
   const { files, platform, restore } = runtime;
-  const launcherText =
-    (await files.read(cliLauncherPath(kitHome))) ?? (await files.read(join(clientRootOf(runtime.self.script), KIT_LAUNCHER_FILE)).catch(() => undefined));
-  if (launcherText === undefined) {
-    runtime.out.stdout(`NOTE teamrig is not put on your PATH: ${clientRootOf(runtime.self.script)} ships no ${KIT_LAUNCHER_FILE}`);
-    return EXIT.failed;
-  }
-  const steps = await cliOnPathSteps({ files, kitHome, launcherText, platform, userPath: restore.userPath, markExecutable: restore.markExecutable });
+  const steps = await cliOnPathSteps({ files, kitHome, platform, userPath: restore.userPath, markExecutable: restore.markExecutable });
   if (steps.length === 0) {
     runtime.out.stdout(`UNCHANGED teamrig is on your PATH already (${restore.userPath.where})`);
     return EXIT.ok;
@@ -252,7 +246,8 @@ export async function kitInstall(args: ParsedArgs, runtime: KitInstallRuntime): 
     const current = await readKitCurrent(runtime.files, kitHome);
     runtime.out.stdout(
       `PREVIEW nothing written (add --${WRITE_SWITCH} to write): copy ${release} from ${clientRoot} to ${kitVersionFolder(kitHome, KIT_VERSION)}; ` +
-        `current ${current?.version ?? 'no version'} -> ${KIT_VERSION} unless a pin or a newer version holds it`,
+        `current ${current?.version ?? 'no version'} -> ${KIT_VERSION} unless a pin or a newer version holds it; ` +
+        `then write ${cliLauncherPath(kitHome)}, the kit launcher, from the copy current names once it matches its integrity list`,
     );
     return cliPutOnPath(runtime, kitHome, false);
   }
