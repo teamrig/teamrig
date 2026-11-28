@@ -25,6 +25,7 @@ const RUN: PlaceScopeRun = {
   active: 0,
   plannedAdds: 0,
   refOf: (issue) => issueRef(issue.repo, issue.number),
+  cut: false,
 };
 /** Issue 1 labelled, 2 assigned to ada, 3 a stranger's, 9 held. */
 const ISSUES = [testHostIssue(1, { labels: ['TeamRig'] }), testHostIssue(2, { assignees: ['Ada'] }), testHostIssue(3, { assignees: ['someone'] }), testHostIssue(9)];
@@ -61,6 +62,12 @@ describe('scopePlace (T5128)', () => {
     assert.deepEqual(scoped.heldLines, ['HELD acme/web: 3 issue(s) of a new or wider import scope wait for teamrig issue sync --yes']);
     assert.equal(scoped.scopeHolds.length, 1);
     assert.match(scoped.scopeHolds[0] ?? '', /^github acme\/web: the import scope is new or wider; 3 issue\(s\) would be added \(2 a run at most\)/);
+  });
+
+  it('says "at least" the held adds when the tracker read stopped before its end (T5087)', () => {
+    const scoped = scopePlace({ ...RUN, kind: 'auto', sync: { maxOpen: 200, maxNewPerSync: 2 }, cut: true }, ISSUES, plan);
+    assert.deepEqual(scoped.heldLines, ['HELD acme/web: at least 3 issue(s) of a new or wider import scope wait for teamrig issue sync --yes']);
+    assert.match(scoped.scopeHolds[0] ?? '', /; at least 3 issue\(s\) would be added \(2 a run at most\)/);
   });
 
   it('adds on an automatic run once a person took the same scope', () => {

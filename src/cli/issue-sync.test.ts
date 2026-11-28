@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
 import { teamPaths } from '../core/home.ts';
 import { isIssueQuery } from '../adapters/connectors/github/gh.ts';
+import { ISSUE_LIMIT } from '../adapters/connectors/github/issues.ts';
 import { foldEvents, type Task } from '../register/fold.ts';
 import { readEvents } from '../register/snapshot.ts';
 import { CliHarness, EVENTS_PATH, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
@@ -65,6 +66,15 @@ describe('teamrig issue sync', () => {
     assert.equal(kit.files.get(EVENTS_PATH), undefined);
     // Per repository: the open and the closed issue reads, the open and the changed pull request reads.
     assert.equal(gh.ran.length, 8);
+  });
+
+  it('previews "at least" the adds when the open list stopped at its limit (T5087)', async () => {
+    const kit = new CliHarness({ ...GITHUB_TEAM, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } });
+    // One more open issue than the limit: the read stops with a page still on GitHub.
+    const gh = new FakeGh().holds('acme/web', Array.from({ length: ISSUE_LIMIT + 1 }, (_, index) => ghIssue('acme/web', index + 1)));
+    const lines = await expectRun(kit, ['issue', 'sync'], gh, EXIT.ok);
+    const cap = 50;
+    assert.ok(lines.includes(`REPO acme/web: at least ${cap} to add, 0 to change, 0 unchanged`), lines.join('\n'));
   });
 
   it('writes the tasks as github with --yes, and a second run writes nothing', async () => {

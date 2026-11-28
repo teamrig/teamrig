@@ -56,6 +56,7 @@ export class FakeIssueHost implements IssueHost {
   private readonly removeEnds = new Map<string, HostEnd>();
   private labelReadFailure: string | undefined;
   private listed: readonly HostIssue[] = [];
+  private listCut = false;
   /** The scope request of each list, in order, undefined for a list asked with none. */
   readonly listRequests: (ScopeRequest | undefined)[] = [];
   private readonly labels = new Set<string>();
@@ -367,9 +368,15 @@ export class FakeIssueHost implements IssueHost {
     return this;
   }
 
+  /** From now on, a list says it stopped at its cap with more on the tracker (HostList.cut). */
+  cutsLists(): this {
+    this.listCut = true;
+    return this;
+  }
+
   list(repo: string, _closedSince: string, request?: ScopeRequest): Promise<HostList> {
     this.listRequests.push(request);
-    return Promise.resolve({ kind: 'listed', issues: this.listed.filter((issue) => issue.repo === repo), notes: [] });
+    return Promise.resolve({ kind: 'listed', issues: this.listed.filter((issue) => issue.repo === repo), notes: [], cut: this.listCut });
   }
 
   /** From now on, a pull request read of `repo` gives the open ones of `pulls`, and those changed at or after its time. */

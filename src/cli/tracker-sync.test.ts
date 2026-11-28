@@ -169,7 +169,7 @@ describe('syncTrackers', () => {
     const first = await syncTrackers(run('auto'), (line) => firstLines.push(line));
     assert.deepEqual(first.added, []);
     assert.ok(firstLines.includes(held), firstLines.join('\n'));
-    assert.deepEqual(first.scopeHolds, [heldScopeLine('jira', ENG, 1, cap)]);
+    assert.deepEqual(first.scopeHolds, [heldScopeLine('jira', ENG, 1, cap, false)]);
 
     const againLines: string[] = [];
     const again = await syncTrackers(run('auto'), (line) => againLines.push(line));
@@ -187,6 +187,19 @@ describe('syncTrackers', () => {
     assert.deepEqual(later.added.map((task) => task.ref), ['jira:ENG-2']);
     assert.deepEqual(later.scopeHolds, []);
     assert.ok(laterLines.every((line) => !line.startsWith('HELD')), laterLines.join('\n'));
+  });
+
+  it('previews "at least" the adds when the tracker read stopped before its end, and the exact count when it did not (T5087)', async () => {
+    const fake = new FakeIssueHost().lists(engIssue(1));
+    const { run } = importer(servingTracker(trackerOnly(fake)));
+    const whole: string[] = [];
+    await syncTrackers(run('preview'), (line) => whole.push(line));
+    assert.ok(whole.includes(`REPO ${ENG}: 1 to add, 0 to change, 0 unchanged`), whole.join('\n'));
+
+    fake.cutsLists();
+    const cut: string[] = [];
+    await syncTrackers(run('preview'), (line) => cut.push(line));
+    assert.ok(cut.includes(`REPO ${ENG}: at least 1 to add, 0 to change, 0 unchanged`), cut.join('\n'));
   });
 
   it('marks an inside reporter NEW until a --yes takes it, which a preview or an automatic run never does (T5012)', async () => {

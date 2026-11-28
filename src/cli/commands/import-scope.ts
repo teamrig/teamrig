@@ -4,7 +4,7 @@ import type { IssueTarget } from '../../issues/host.ts';
 import type { HostIssue } from '../../issues/issue.ts';
 import type { Task } from '../../register/fold.ts';
 import type { SyncPlan } from '../../sync/plan.ts';
-import { gateScope, heldScopeLine, scopeMark, type PlaceScope, type ScopeRunKind } from '../../sync/scope-hold.ts';
+import { addCountText, gateScope, heldScopeLine, scopeMark, type PlaceScope, type ScopeRunKind } from '../../sync/scope-hold.ts';
 import { capPlan, scopeIssues, type CappedPlan, type ImportScope, type IssueRefOf, type ScopeRequest } from '../../sync/scope.ts';
 
 /** What the scope of one place's import is judged with: the run, the place, its request and what the import already holds. */
@@ -23,6 +23,8 @@ export interface PlaceScopeRun {
   /** The adds this run already planned at the tracker's earlier places, which the caps count. */
   readonly plannedAdds: number;
   readonly refOf: IssueRefOf;
+  /** True when the tracker's read stopped before its end (HostList.cut), so each count of adds is a lower bound. */
+  readonly cut: boolean;
 }
 
 /**
@@ -57,8 +59,8 @@ export function scopePlace(run: PlaceScopeRun, issues: readonly HostIssue[], pla
     plan: gate.plan,
     place: gate.place,
     scopeLines: [...narrowLines(run.target, run.request.scope, run.taken), ...scopeLines(run.target, scoped.outside, gate.held > 0 ? { ...capped, held: 0 } : capped)],
-    heldLines: waiting > 0 ? [`HELD ${run.target}: ${waiting} issue(s) of a new or wider import scope wait for ${KIT_NAME} issue sync --yes`] : [],
-    scopeHolds: gate.tell ? [heldScopeLine(run.source, run.target, waiting, run.sync.maxNewPerSync)] : [],
+    heldLines: waiting > 0 ? [`HELD ${run.target}: ${addCountText(waiting, run.cut)} issue(s) of a new or wider import scope wait for ${KIT_NAME} issue sync --yes`] : [],
+    scopeHolds: gate.tell ? [heldScopeLine(run.source, run.target, waiting, run.sync.maxNewPerSync, run.cut)] : [],
   };
 }
 

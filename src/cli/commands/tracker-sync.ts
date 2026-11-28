@@ -231,7 +231,7 @@ async function syncTarget(run: TrackerSyncRun, on: TrackerRun, target: string, s
   read.notes.forEach((note) => say(`NOTE ${target}: ${note}`));
   const refOf = (issue: HostIssue): string | undefined => on.tracker.refOf({ repo: target, number: issue.number });
   const scoped = scopePlace(
-    { kind: run.kind, source: on.tracker.source, target, sync: run.config.sync, request: { ...request, people: read.people ?? [] }, taken: on.places.get(target), active: active.length, plannedAdds: on.planned.adds, refOf },
+    { kind: run.kind, source: on.tracker.source, target, sync: run.config.sync, request: { ...request, people: read.people ?? [] }, taken: on.places.get(target), active: active.length, plannedAdds: on.planned.adds, refOf, cut: read.cut === true },
     read.issues,
     (issues) => planSync(issues, imported, on.rules, on.tracker, linkedRefs(tasks)),
   );
@@ -252,7 +252,7 @@ async function syncTarget(run: TrackerSyncRun, on: TrackerRun, target: string, s
     ...leftOutLine(target, plan.leftOut.filter((number) => !ruled.has(number)).flatMap((number) => on.tracker.refOf({ repo: target, number }) ?? [])),
   ];
   if (run.kind === 'preview') {
-    [...previewLines(target, plan), ...leftOut].forEach(say);
+    [...previewLines(target, plan, read.cut === true), ...leftOut].forEach(say);
     return { end: 'ok', written: 0, added: [], failures: [], scopeHolds };
   }
   const outcomes = await applySteps(run.register, on.tracker.source, plan.steps);

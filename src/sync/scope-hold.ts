@@ -99,11 +99,19 @@ export function gateScope(kind: ScopeRunKind, place: PlaceScope | undefined, mar
 }
 
 /**
- * The line telling the lead an automatic run held a place's adds: its scope is new or wider than a person last took,
- * and how many issues a run would add, at most `cap` a run.
+ * A count of adds as a line says it: the number, or "at least" it when `cut`, the tracker's read having stopped
+ * before its end (HostList.cut), so an issue it never read may be one more to add.
  */
-export function heldScopeLine(source: string, target: string, adds: number, cap: number): string {
-  return `${source} ${target}: the import scope is new or wider; ${adds} issue(s) would be added (${cap} a run at most). Run teamrig issue sync to review it, --yes to take it`;
+export function addCountText(adds: number, cut: boolean): string {
+  return cut ? `at least ${adds}` : `${adds}`;
+}
+
+/**
+ * The line telling the lead an automatic run held a place's adds: its scope is new or wider than a person last took,
+ * and how many issues a run would add (a lower bound when the read was `cut`), at most `cap` a run.
+ */
+export function heldScopeLine(source: string, target: string, adds: number, cap: number, cut: boolean): string {
+  return `${source} ${target}: the import scope is new or wider; ${addCountText(adds, cut)} issue(s) would be added (${cap} a run at most). Run teamrig issue sync to review it, --yes to take it`;
 }
 
 function isStrings(value: unknown): value is readonly string[] {

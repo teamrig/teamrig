@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import type { SyncPlan } from './plan.ts';
-import { formatScopeFile, gateScope, heldScopeLine, holdAdds, parseScopeFile, sameMark, scopeMark, widens, type ScopeMark } from './scope-hold.ts';
+import { addCountText, formatScopeFile, gateScope, heldScopeLine, holdAdds, parseScopeFile, sameMark, scopeMark, widens, type ScopeMark } from './scope-hold.ts';
 import type { ScopeRequest } from './scope.ts';
 
 const TEAM: ScopeMark = { all: false, assigned: 'team', labels: ['teamrig'], people: ['a-me'] };
@@ -133,8 +133,19 @@ describe('the scope file', () => {
 describe('heldScopeLine', () => {
   it('names the place, the adds waiting and the cap, and how to take them', () => {
     assert.equal(
-      heldScopeLine('jira', 'acme/eng', 812, 50),
+      heldScopeLine('jira', 'acme/eng', 812, 50, false),
       'jira acme/eng: the import scope is new or wider; 812 issue(s) would be added (50 a run at most). Run teamrig issue sync to review it, --yes to take it',
     );
+  });
+
+  it('says "at least" the adds when the read stopped before its end (T5087)', () => {
+    assert.match(heldScopeLine('jira', 'acme/eng', 812, 50, true), /; at least 812 issue\(s\) would be added \(50 a run at most\)\./);
+  });
+});
+
+describe('addCountText (T5087)', () => {
+  it('gives the count of a whole read, and a lower bound for a cut one', () => {
+    assert.equal(addCountText(3, false), '3');
+    assert.equal(addCountText(3, true), 'at least 3');
   });
 });

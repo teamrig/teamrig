@@ -182,7 +182,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     }
     read.notes.forEach((note) => say(`NOTE ${repo}: ${note}`));
     const scoped = scopePlace(
-      { kind: runKind, source: GITHUB_SOURCE, target: repo, sync: config.sync, request, taken: places.get(repo), active: active.length, plannedAdds: planned.adds, refOf: (issue) => issueRef(repo, issue.number) },
+      { kind: runKind, source: GITHUB_SOURCE, target: repo, sync: config.sync, request, taken: places.get(repo), active: active.length, plannedAdds: planned.adds, refOf: (issue) => issueRef(repo, issue.number), cut: read.cut === true },
       read.issues,
       (issues) => planSync(issues, imported, rules, GITHUB_TRACKER, linkedRefs(tasks)),
     );
@@ -221,7 +221,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
         end = 'refused';
       }
     } else {
-      [...previewLines(repo, plan), ...leftOutText].forEach(say);
+      [...previewLines(repo, plan, read.cut === true), ...leftOutText].forEach(say);
     }
     const watch = await readPulls(codeHost, repo, watched.get(repo));
     watch.lines.forEach(say);

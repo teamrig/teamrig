@@ -1,5 +1,6 @@
 import { priorityText } from '../../register/model.ts';
 import type { SyncPlan, SyncStep } from '../../sync/plan.ts';
+import { addCountText } from '../../sync/scope-hold.ts';
 import type { StepOutcome } from '../../sync/sync.ts';
 import { EXIT, type ExitCode } from '../runtime.ts';
 
@@ -23,9 +24,13 @@ export function refusedReason(outcomes: readonly StepOutcome[]): string | undefi
   return errors.length === 0 ? undefined : `the task list refused ${errors.length} step(s), first: ${errors[0]}`;
 }
 
-export function previewLines(repo: string, plan: SyncPlan): string[] {
+/**
+ * What a preview prints for one place: its counts and its first steps. When the tracker's read was `cut` short
+ * (HostList.cut), the adds are "at least" their count, as an issue the read never reached may be one more.
+ */
+export function previewLines(repo: string, plan: SyncPlan, cut: boolean): string[] {
   return [
-    `REPO ${repo}: ${plan.inserted} to add, ${plan.changed} to change, ${plan.unchanged} unchanged`,
+    `REPO ${repo}: ${addCountText(plan.inserted, cut)} to add, ${plan.changed} to change, ${plan.unchanged} unchanged`,
     ...shown(plan.steps.map((step) => stepLine(step, step.kind === 'add' ? 'new' : step.id))),
   ];
 }
