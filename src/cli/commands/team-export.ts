@@ -14,7 +14,7 @@ import { callerOf, listOf } from '../inputs.ts';
 import { leadOnly, openTeamKit, requireConfig, rosterOf } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamRegister } from '../team-register.ts';
-import { loadTree, type KitTree } from '../tree.ts';
+import { loadTree, type KitTree, type TreeTeam } from '../tree.ts';
 
 /**
  * `team export <team[,team]> [--subtree] --out <dir> [--include-private] [--skip <paths>]` (T5476 design, T5950 slice
@@ -26,25 +26,34 @@ import { loadTree, type KitTree } from '../tree.ts';
 /** A file bigger than this is not read: the plan counts it as unreadable, which refuses unless the owner skips it. */
 export const EXPORT_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
-/** The teams to export: those named, and with --subtree every team below each, in walk order, each once. */
-function chosenTeams(names: readonly string[], subtree: boolean, loaded: KitTree, own: string): string[] {
+/** A team chosen for the export, with its loaded kit and config. */
+interface ChosenTeam {
+  readonly name: string;
+  readonly found: TreeTeam;
+}
+
+/**
+ * The teams to export: those named, and with --subtree every team below each, in walk order, each once. The tree holds
+ * only teams whose config loaded, so each team it walks is in `loaded.teams`.
+ */
+function chosenTeams(names: readonly string[], subtree: boolean, loaded: KitTree, own: string): ChosenTeam[] {
   const reach = new Set(loaded.tree.walk(own).map((step) => step.team));
-  const chosen: string[] = [];
+  const chosen: ChosenTeam[] = [];
   for (const name of names) {
-    if (!reach.has(name) || !loaded.teams.has(name)) {
+    if (!reach.has(name)) {
       throw new RefusedError(`team ${name} is not ${own} or a team below it with a config that loads`);
     }
-    for (const team of subtree ? loaded.tree.walk(name).map((step) => step.team) : [name]) {
-      if (!chosen.includes(team)) {
-        chosen.push(team);
-      }
+    const teams = subtree ? loaded.tree.walk(name).map((step) => step.team) : [name];
+    for (const team of teams.filter((team) => !chosen.some((held) => held.name === team))) {
+      const found = loaded.teams.get(team);
+      chosen.push(...(found === undefined ? [] : [{ name: team, found }]));
     }
   }
   return chosen;
 }
 
 /** The named roots a path may be tokenized to: the kit home, the user's home, each team's folder, each project folder. */
-function rootsOf(runtime: CliRuntime, loaded: KitTree, chosen: readonly string[]): PathRoot[] {
+function rootsOf(runtime: CliRuntime, loaded: KitTree, chosen: readonly ChosenTeam[]): PathRoot[] {
   const roots: PathRoot[] = [
     { name: 'kitHome', path: resolveKitHome(runtime.env, runtime.userHome) },
     { name: 'userHome', path: runtime.userHome },
@@ -53,11 +62,7 @@ function rootsOf(runtime: CliRuntime, loaded: KitTree, chosen: readonly string[]
     roots.push({ name: `team:${team}`, path: kit.paths.home });
   }
   const projects = new Map<string, string>();
-  for (const team of chosen) {
-    const found = loaded.teams.get(team);
-    if (found === undefined) {
-      continue;
-    }
+  for (const { name: team, found } of chosen) {
     for (const [repo, { mainCheckout }] of Object.entries(found.config.delivery.repos)) {
       const path = resolve(found.kit.paths.home, mainCheckout);
       const held = projects.get(repo);
@@ -144,11 +149,7 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
   const chosen = chosenTeams(names, args.switches.has('subtree'), loaded, kit.paths.team);
   const reads: TeamRead[] = [];
   const patterns = new Set<string>();
-  for (const name of chosen) {
-    const found = loaded.teams.get(name);
-    if (found === undefined) {
-      continue;
-    }
+  for (const { name, found } of chosen) {
     found.config.register.secretPatterns.forEach((pattern) => patterns.add(pattern));
     reads.push(await readTeam(runtime, name, found.kit.paths, found.config, loaded.tree.parentOf(name)));
   }
