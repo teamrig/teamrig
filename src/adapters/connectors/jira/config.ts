@@ -23,6 +23,20 @@ export interface JiraConfig {
    * site account (accountType atlassian) is inside on a project anonymous users cannot browse.
    */
   readonly trust: SiteTrust;
+  /** How the site is signed in to: the way the user picked, `scoped-token` when the section names none. */
+  readonly signIn: JiraSignInMethod;
+}
+
+/**
+ * The ways a user may sign a site in. A scoped API token reads only what it was granted, so it is the default; a
+ * classic token acts as the whole account and is warned of wherever it is used.
+ */
+export const SIGN_IN_METHODS = ['scoped-token', 'classic-token'] as const;
+
+export type JiraSignInMethod = (typeof SIGN_IN_METHODS)[number];
+
+function isSignInMethod(value: unknown): value is JiraSignInMethod {
+  return SIGN_IN_METHODS.some((method) => method === value);
 }
 
 /** The section's keys, each beside the line the declaration says of it. */
@@ -32,6 +46,7 @@ export const CONFIG_KEYS = {
   issueType: "the issue type a new issue opens as; without it a Task, or the project's first type that is no sub-task",
   people: "the account ids whose issues the import takes beside the signed-in account's own (sync.scope.assigned team)",
   trust: 'whose issues become tasks as written: inside, never and edits for the site, and projects for one project',
+  signIn: 'how the site is signed in to: scoped-token (the default) or classic-token, which acts as the whole account and warns',
 } as const;
 
 /** The account kinds Jira gives a reporter; a reporter with none is anonymous. */
@@ -123,6 +138,14 @@ function peopleOf(value: unknown, report: ConfigReport): readonly string[] {
   return ids;
 }
 
+function signInOf(value: unknown, report: ConfigReport): JiraSignInMethod {
+  if (value === undefined || isSignInMethod(value)) {
+    return value ?? 'scoped-token';
+  }
+  report('signIn', `must be one of ${SIGN_IN_METHODS.join(', ')}, not ${shown(value)}`);
+  return 'scoped-token';
+}
+
 /**
  * Reads the section as the team's JSON holds it. Total: a wrong key is reported and reads as if it were left out.
  * A project is named by its key alone, so a section that lists projects and no site is reported too: nothing says
@@ -140,5 +163,6 @@ export function parseJiraConfig(section: JsonRecord, report: ConfigReport): Jira
     issueType: issueTypeOf(section['issueType'], report),
     people: peopleOf(section['people'], report),
     trust: parseTrustRule(section['trust'], 'trust', TRUST_SYNTAX, report),
+    signIn: signInOf(section['signIn'], report),
   };
 }

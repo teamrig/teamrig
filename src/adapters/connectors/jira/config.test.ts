@@ -17,7 +17,7 @@ function read(section: JsonRecord): Read {
   return { config, problems };
 }
 
-const NOTHING: JiraConfig = { site: undefined, projects: [], issueType: undefined, people: [], trust: NO_TRUST_RULE };
+const NOTHING: JiraConfig = { site: undefined, projects: [], issueType: undefined, people: [], trust: NO_TRUST_RULE, signIn: 'scoped-token' };
 const SITE = "site must be the site's name, the part before .atlassian.net (acme for acme.atlassian.net), not ";
 const PROJECTS = 'projects must be a list of project keys, as Jira spells them (["ENG"])';
 const ISSUE_TYPE = 'issueType must be the name of an issue type on one line, as the project lists it (Task), not ';
@@ -31,15 +31,27 @@ describe("the Jira connector's config section (T4766)", () => {
 
   it('reads the site in lowercase, each project key in capitals and the issue type as written', () => {
     assert.deepEqual(read({ site: ' Acme ', projects: ['ENG', 'ops', ' Web_2 '], issueType: ' Bug ' }), {
-      config: { site: 'acme', projects: ['ENG', 'OPS', 'WEB_2'], issueType: 'Bug', people: [], trust: NO_TRUST_RULE },
+      config: { site: 'acme', projects: ['ENG', 'OPS', 'WEB_2'], issueType: 'Bug', people: [], trust: NO_TRUST_RULE, signIn: 'scoped-token' },
       problems: [],
     });
     assert.deepEqual(read({ site: 'acme-labs' }).config, { ...NOTHING, site: 'acme-labs' });
   });
 
   it('declares the keys it reads, each with its line', () => {
-    assert.deepEqual(Object.keys(CONFIG_KEYS), ['site', 'projects', 'issueType', 'people', 'trust']);
+    assert.deepEqual(Object.keys(CONFIG_KEYS), ['site', 'projects', 'issueType', 'people', 'trust', 'signIn']);
     assert.deepEqual(Object.keys(read({ site: 'acme' }).config), Object.keys(CONFIG_KEYS));
+  });
+
+  it('reads the sign-in the user picked, a scoped token when the section names none (T5922)', () => {
+    assert.equal(read({}).config.signIn, 'scoped-token');
+    assert.deepEqual(read({ signIn: 'classic-token' }), { config: { ...NOTHING, signIn: 'classic-token' }, problems: [] });
+    assert.deepEqual(read({ signIn: 'scoped-token' }), { config: NOTHING, problems: [] });
+  });
+
+  it('reports a sign-in that is no method it knows, and reads the scoped token, never the wider classic one', () => {
+    for (const signIn of ['classic', 'Classic-Token', '', 7, null, ['classic-token']]) {
+      assert.deepEqual(read({ signIn }), { config: NOTHING, problems: [`signIn must be one of scoped-token, classic-token, not ${JSON.stringify(signIn)}`] }, JSON.stringify(signIn));
+    }
   });
 
   it('reports a site that is no site name, one that could spell another host too, and reads none', () => {
