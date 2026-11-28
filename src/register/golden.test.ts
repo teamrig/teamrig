@@ -44,6 +44,7 @@ describe('golden register logs', () => {
       exempt: null,
       workClass: null,
       prepares: null,
+      level: null,
       review: {},
       reparks: 0,
       watch: null,
