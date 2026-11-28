@@ -9,6 +9,7 @@ import { nodeProgramRunner, type ProgramRequest, type ProgramResult } from '../c
 import { BusyMutex } from '../testing/busy-mutex.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { RecordingMark } from '../testing/recording-mark.ts';
+import { cliLauncherPath } from '../restore/cli-launcher.ts';
 import { kitCurrentPath, kitCurrentRecordPath, kitVersionsFolder } from './kit-versions.ts';
 import {
   kitMarkedPaths,
@@ -24,12 +25,13 @@ import {
 const PATHS: readonly MarkedPath[] = [{ path: 'a', tree: true }];
 
 describe('kitMarkedPaths', () => {
-  it('covers the versions tree and both records naming the one in use, never the launcher', () => {
+  it('covers the versions tree, both records naming the one in use and the kit launcher every hook line runs (T5842)', () => {
     const kit = join('home', '.teamrig');
     assert.deepEqual(kitMarkedPaths(kit), [
       { path: kitVersionsFolder(kit), tree: true },
       { path: kitCurrentPath(kit), tree: false },
       { path: kitCurrentRecordPath(kit), tree: false },
+      { path: cliLauncherPath(kit), tree: false },
     ]);
   });
 });

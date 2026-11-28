@@ -5014,9 +5014,11 @@ Output:
 installs one. A `NOTE no version is current` line means the records naming it are missing or disagree; `teamrig
 kit use --latest` names the newest.
 
-The kept versions and the `current` and `current.json` records are read-only to your own account: a stray edit or
-removal is refused, and only teamrig's own changes (a session start's copy, `kit use`, `kit prune`, `kit install`,
-`kit update`, `kit uninstall`) lift the mark while they hold the install lock and set it again after. On Windows it is
+The kept versions, the `current` and `current.json` records and the kit launcher `bin/teamrig.mjs` are read-only to
+your own account: a stray edit or removal is refused, and only teamrig's own changes (a session start's copy, `kit
+use`, `kit prune`, `kit install`, `kit update`, `kit uninstall`) lift the mark while they hold the install lock and
+set it again after. The launcher is written only there, from the copy `current` names once its files match its
+integrity list; the `teamrig` and `teamrig.cmd` shims beside it stay writable. On Windows it is
 a deny entry for your account in each one's access list, on macOS and Linux the write bits off. A `NOTE ... the next
 teamrig kit change sets it again` line (or a restore log line at a session start) means the mark could not be set back
 after a change that did happen; the next change sets it. The mark guards what is inside `versions` and the records'
