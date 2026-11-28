@@ -97,6 +97,11 @@ describe('planExport', () => {
     assert.doesNotMatch(reason, /INTERNAL-1234/);
   });
 
+  it("names the secret's line, so a long file needs no search", () => {
+    const plan = planExport(input([team([{ path: `${FOLDER}/notes/n.md`, text: 'a\nb\nkey INTERNAL-1234\nc' }])]));
+    assert.match(plan.refusals[0]?.reason ?? '', /\) on line 3; move the secret/);
+  });
+
   it('refuses a file outside the team folder', () => {
     const plan = planExport(input([team([{ path: '/u/other/x.md', text: 'x' }])]));
     assert.match(plan.refusals[0]?.reason ?? '', /outside team a's folder/);

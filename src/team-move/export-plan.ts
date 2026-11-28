@@ -96,6 +96,15 @@ function sameFile(a: string, b: string, rules: PathRules): boolean {
   return rules.relative(a, b) === '';
 }
 
+/**
+ * The first line a secret shape matches on its own, so the owner knows where to look in a long file; undefined when
+ * the match only spans lines, and then the refusal names the file alone.
+ */
+function secretLine(text: string, scanner: Pick<SecretScanner, 'find'>): number | undefined {
+  const index = text.split('\n').findIndex((line) => scanner.find(line) !== undefined);
+  return index === -1 ? undefined : index + 1;
+}
+
 interface TeamResult {
   readonly files: PlannedFile[];
   readonly refusals: ExportRefusal[];
@@ -135,7 +144,9 @@ function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules): TeamR
     const { text, replaced } = tokenizeText(file.text, input.roots, input.platform);
     const secret = input.scanner.find(text);
     if (secret !== undefined) {
-      refuse(path, `looks like it holds a secret (${secret.description}); move the secret out of it, then export again`);
+      const line = secretLine(text, input.scanner);
+      const where = line === undefined ? '' : ` on line ${line}`;
+      refuse(path, `looks like it holds a secret (${secret.description})${where}; move the secret out of it, then export again`);
       continue;
     }
     const bytes = Buffer.from(text, 'utf8');
