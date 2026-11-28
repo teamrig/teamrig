@@ -69,11 +69,13 @@ export function bashNativeWord(word: ShellWord, home: string): ShellWord {
 }
 
 /**
- * The rules that resolve `paths`: Windows rules when any of them names a drive, since only a Windows shell
- * writes one (so `cd /d D:\x` leads to `D:\x` on every host), and the host's rules otherwise.
+ * The rules that resolve `paths`: Windows rules when any of them names a drive or a `\\` share or device root, since
+ * only Windows writes one (so `cd /d D:\x` leads to `D:\x` on every host, and a file in the `\\host\share\` that
+ * `cd //host/share` reached from a drive stays in it rather than under the guard's own folder), and the host's
+ * rules otherwise.
  */
 function pathRules(host: nodePath.PlatformPath, ...paths: readonly (string | undefined)[]): nodePath.PlatformPath {
-  return paths.some((path) => driveOf(path) !== undefined) ? nodePath.win32 : host;
+  return paths.some((path) => driveOf(path) !== undefined || path?.startsWith('\\\\') === true) ? nodePath.win32 : host;
 }
 
 /** `dir` resolved and normalised, so a folder the line never leaves compares equal to one it returns to. */

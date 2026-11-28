@@ -41,6 +41,13 @@ describe('resolveDir', () => {
     assert.equal(resolveDir('C:\\work', '..\\other', HOME), 'C:\\other');
     assert.equal(resolveDir(CWD, '~/x', 'C:/u'), 'C:\\u\\x');
   });
+
+  it('keeps a path in the \\\\ share a drive folder led to by Windows rules, never under the guard\'s own folder, on every host', () => {
+    const share = resolveDir('C:/w', '//host/share', 'C:/u', posix);
+    assert.equal(share, '\\\\host\\share\\');
+    assert.equal(resolveDir(share, 'x.sh', 'C:/u', posix), '\\\\host\\share\\x.sh');
+    assert.equal(resolveDir(undefined, '\\\\?\\UNC\\host\\share', 'C:/u', posix), '\\\\?\\UNC\\host\\share');
+  });
 });
 
 describe('bashDrivePath', () => {
