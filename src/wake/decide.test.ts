@@ -366,6 +366,13 @@ describe('a parked task and the wake (T2090)', () => {
   });
 });
 
+describe('a feature and the wake (T5201)', () => {
+  it('wakes no session for a feature, its parts being the work, while the same task as a plain task wakes it', () => {
+    assert.equal(decideWake(input(tasksOf(p1()), QUIET, { batchMs: 0 })).verdict.kind, 'wake');
+    assert.deepEqual(decideWake(input(tasksOf(p1({ level: 'feature' })), QUIET, { batchMs: 0 })).verdict, { kind: 'none' });
+  });
+});
+
 describe('wakeRestOf', () => {
   const QUIET_HOURS = { startUtc: '09:00', endUtc: '11:00', action: 'ask' } as const;
   const facts = (overrides: Partial<BudgetFacts> = {}): BudgetFacts => ({

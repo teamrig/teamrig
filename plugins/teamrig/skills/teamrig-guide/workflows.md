@@ -430,6 +430,7 @@ each flag (full table: [tasks.md](tasks.md#check-flags)):
   (`teamrig hire <id> --review <YYYY-MM-DD> --reason "<why>" --session lead --yes`), else retire it.
 - `OVERDUE` or `STALE`: ask the owner what blocks it, then re-date it (`--due`), have it split a `STALE` task at a proof point, or tell the human.
 - `READY`: a waiting task can go on: one inbox line to its owner, if it has not set the next status.
+- `FEATURE-READY`: every part of a feature is finished: one inbox line to its owner to close it.
 - `ROADMAP-WAITS-ON-LEAD`: Roadmap work has waited on a leader past `focus.leaderWaitMinutes`: answer it before
   anything else (`teamrig approve <id>`, or the decision it asks for); it leads that leader's `WAITING ON YOU`. One
   held on a sub-lead is that sub-lead's to answer: one inbox line to it.

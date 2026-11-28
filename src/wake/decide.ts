@@ -10,6 +10,7 @@ import type { TimeZone } from '../core/zone.ts';
 import { isCold } from '../hooks/cold-send.ts';
 import { answerTo } from '../register/approval.ts';
 import { waitsLetGoOn } from '../register/can-move.ts';
+import { isFeature } from '../register/feature.ts';
 import type { PokeMark } from './rush-poke.ts';
 import { taskNumber, type Task } from '../register/fold.ts';
 import { BLOCKER_PRIORITY_ID, priorityText, type TaskStatus } from '../register/model.ts';
@@ -71,10 +72,12 @@ function goesOnByWaits(status: TaskStatus): boolean {
  * True when the task's owner can go on with it now: an open or in-progress task, or a waiting task (a verifying
  * task's proof waits) whose every reason cleared or was answered ({@link waitsLetGoOn}). A task never started also
  * waits for every task it comes after to finish: `after` gates its start, so a task already started is past it. A
- * finished task, or one waiting on a decision or an approval not yet answered, never.
+ * finished task, one waiting on a decision or an approval not yet answered, or a feature, never: a feature is the whole
+ * its parts make, no work of its own, so its parts are what its owner goes on with (`check` flags FEATURE-READY once
+ * they are finished).
  */
 export function canGoOn(task: Task, context: WaitContext): boolean {
-  if (task.status === 'done' || task.status === 'dropped') {
+  if (task.status === 'done' || task.status === 'dropped' || isFeature(task)) {
     return false;
   }
   if (goesOnByWaits(task.status) && !waitsLetGoOn(task, context)) {
