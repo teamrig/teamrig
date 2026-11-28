@@ -241,7 +241,8 @@ describe('mergeClearance: the answerer approves a low-risk change alone (owner o
   it('asks the security reviewer for a path no low-risk glob names, a new folder, a skill or an agent rule (security verdict)', async () => {
     const base = answering(await standing(await waitingKit()));
     for (const path of ['lib/new.ts', 'plugins/teamrig/skills/guide/SKILL.md', 'CLAUDE.md', 'llms.txt', 'tools/x.ts']) {
-      assert.match(reasonOf(mergeClearance(base, 'T1', HEAD, HEAD, pathsReader(['docs/a.md', path]).read)), new RegExp(`^T1 touches the sensitive ${path.replace(/\./g, '\\.')}: set it waiting approval:charlie`), path);
+      const reason = reasonOf(mergeClearance(base, 'T1', HEAD, HEAD, pathsReader(['docs/a.md', path]).read));
+      assert.ok(reason.startsWith(`T1 touches the sensitive ${path}: set it waiting approval:charlie`), `${path}: ${reason}`);
     }
     const none = answering(await standing(await waitingKit()), [], []);
     assert.match(reasonOf(mergeClearance(none, 'T1', HEAD, HEAD, pathsReader(['docs/a.md']).read)), /approval:charlie/, 'no low-risk glob: every path is sensitive');
