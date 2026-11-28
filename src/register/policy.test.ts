@@ -33,6 +33,7 @@ function elsewhereOf(...tasks: readonly Task[]): TasksElsewhere {
   return new Map(tasks.map((task) => [task.id, { team: 'web', task }]));
 }
 const OWNER_DECISION: readonly WaitReason[] = [{ kind: 'decision', who: 'owner' }];
+const OWNER_APPROVAL: readonly WaitReason[] = [{ kind: 'approval', who: 'owner' }];
 /** When a verifying task's proof runs: tonight, after NOW. */
 const RUN_TONIGHT: readonly WaitReason[] = [{ kind: 'time', at: '2030-01-08 22:00' }];
 /** The refusal of a verifying task that names no time or task its proof runs on. */
@@ -1702,7 +1703,6 @@ describe('RegisterPolicy.setStatus: the decision card', () => {
     const run = { path: step, sha256 };
     const audits = [{ path: step, sha256, by: 'gamma', at: '2030-01-08T09:00:00.000Z' }];
     const audited: Task = { ...TASK, audits };
-    const OWNER_APPROVAL: readonly WaitReason[] = [{ kind: 'approval', who: 'owner' }];
     const notOwner = "--run hands owner a hand step to run: it goes only with a wait on owner's decision or approval";
 
     it("writes the file on a card asking the owner's decision or approval, while an audit pins it at the sha256 read now", () => {
@@ -2324,6 +2324,25 @@ describe("RegisterPolicy.ownerDecide: the owner's proof goes on the Decided only
     assert.equal(error(policy.ownerDecide(task, optionOne, read, signedWith(beta))), "the owner's proof was signed on team beta, not alpha");
     assert.equal(error(policy.ownerDecide(task, optionOne, read, signedWith(withAct(ownerDecideAct('beta', 'T1', optionOne))))), "the owner's proof was signed for beta/T1, not alpha/T1");
     assert.equal(error(policy.ownerDecide(task, optionOne, read, signedWith(proof, 'beta'))), "the owner's proof was signed on team alpha, not beta");
+  });
+
+  it("refuses a proof signed for another commit than the approval card's, as cardDigest leaves the commit out (T5900)", () => {
+    const sha = 'a'.repeat(40);
+    const approval: DecisionCard = { ...TEST_OWNER_CARD, options: [], commit: sha };
+    const onApproval = testTask({ status: 'waiting', waits: OWNER_APPROVAL, card: approval });
+    const approve: OwnerAnswer = { kind: 'approve' };
+    const signed = (commit: string | null): OwnerProofRecord => ({
+      ...proof,
+      challenge: { ...proof.challenge, act: ownerDecideAct('alpha', 'T1', approve), cardDigest: cardDigest(approval), commit },
+    });
+    const kept = policy.ownerDecide(onApproval, approve, cardDigest(approval), signedWith(signed(sha)));
+    assert.ok(kept.ok, JSON.stringify(kept));
+    assert.equal(
+      error(policy.ownerDecide(onApproval, approve, cardDigest(approval), signedWith(signed('b'.repeat(40))))),
+      `the owner's proof was signed for commit ${'b'.repeat(40)}, not the card's ${sha}: answer T1 again and prove it`,
+    );
+    assert.equal(error(policy.ownerDecide(onApproval, approve, cardDigest(approval), signedWith(signed(null)))), `the owner's proof was signed for commit none, not the card's ${sha}: answer T1 again and prove it`);
+    assert.equal(error(policy.ownerDecide(task, optionOne, read, signedWith({ ...proof, challenge: { ...proof.challenge, commit: sha } }))), `the owner's proof was signed for commit ${sha}, not the card's none: answer T1 again and prove it`);
   });
 
   it('writes no proof when none is given', () => {

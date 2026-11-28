@@ -223,8 +223,8 @@ function untilOf(text: string, times: TypedTimes): string {
 
 /**
  * The owner's proof of this answer (T4758 C1 design pick 2), or undefined while no key was ever enrolled. The act is
- * `owner decide <team>/T<id> <answer>` bound to the card read (`--read`, required while the proof is on); a proof
- * not made throws, so nothing is written.
+ * `owner decide <team>/T<id> <answer>` bound to the card read (`--read`, required while the proof is on) and to the
+ * commit the card asks the owner to approve, if any; a proof not made throws, so nothing is written.
  */
 async function decideProof(runtime: CliRuntime, target: OwnerTarget, answer: OwnerAnswer, read: string | undefined): Promise<OwnerProofRecord | undefined> {
   const { paths } = target.kit;
@@ -234,7 +234,9 @@ async function decideProof(runtime: CliRuntime, target: OwnerTarget, answer: Own
     throw new RefusedError(`${KIT_NAME} owner decide needs --read <cardDigest> while the owner proof is on: the proof signs the card that was read`);
   }
   const act = ownerDecideAct(paths.team, target.id, answer);
-  const outcome = await proveOwnerAct(runtime, paths, config, state, { team: paths.team, act, commit: null, cardDigest: read ?? null });
+  // The commit an approval card names is signed with the answer (T5900): cardDigest leaves it out.
+  const commit = state.kind === 'off' ? null : ((await target.team.register.snapshot()).state.tasks.get(target.id)?.card?.commit ?? null);
+  const outcome = await proveOwnerAct(runtime, paths, config, state, { team: paths.team, act, commit, cardDigest: read ?? null });
   if (outcome.kind === 'off') return undefined;
   if (outcome.kind === 'refused') {
     throw new RefusedError(`${proveRefusalText(outcome.refusal)}; ${target.names.task(target.id)} stays in the decision queue`);

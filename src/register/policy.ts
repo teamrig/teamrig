@@ -1891,7 +1891,8 @@ export function normaliseTitle(title: string): string {
 
 /**
  * Why an owner's proof may not go on this task's Decided: it was signed on another team, for another task or answer
- * (its whole act is compared to the one rebuilt from team, task and answer), or for another card than the one read.
+ * (its whole act is compared to the one rebuilt from team, task and answer), for another card than the one read, or
+ * for another commit than the one the card asks the owner to approve.
  */
 function proofHeld(task: Task, answer: OwnerAnswer, read: string | undefined, signed: SignedAnswer): string | undefined {
   const { challenge } = signed.record;
@@ -1908,6 +1909,11 @@ function proofHeld(task: Task, answer: OwnerAnswer, read: string | undefined, si
   }
   if (read === undefined || challenge.cardDigest !== read.toLowerCase()) {
     return `the owner's proof was signed for another card than the one read: answer ${task.id} with --read and prove it again`;
+  }
+  // cardDigest leaves the card's commit out (T5900), so the commit the owner approves is compared on its own.
+  const commit = task.card?.commit ?? null;
+  if (challenge.commit !== commit) {
+    return `the owner's proof was signed for commit ${challenge.commit ?? 'none'}, not the card's ${commit ?? 'none'}: answer ${task.id} again and prove it`;
   }
   return undefined;
 }

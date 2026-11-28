@@ -261,6 +261,19 @@ describe('teamrig owner decide with the owner proof (T4758)', () => {
     assert.equal(event.ownerProof?.challenge.cardDigest, read);
   });
 
+  it("signs the commit an approval card names with the owner's yes, and none on a card that names none (T5900)", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedCards(world);
+    const sha = 'a'.repeat(40);
+    ok(await kit.run(['set', 'T3', '--status', 'waiting', '--waits', 'approval:owner', '--note', 'the commit', ...TEST_CARD_FLAGS, '--commit', sha, '--session', 'lead']));
+    ok(await kit.run(['owner', 'decide', 'T3', '--approve', '--read', cardDigest(TEST_CARD)], options));
+    const approved = readEvents(kit.files.get(EVENTS_PATH) ?? '').events.at(-1);
+    assert.equal(approved?.type === 'update' ? approved.ownerProof?.challenge.commit : 'not an update', sha);
+    ok(await kit.run(['owner', 'decide', 'T1', '--option', '2', '--read', read], options));
+    const decided = readEvents(kit.files.get(EVENTS_PATH) ?? '').events.at(-1);
+    assert.equal(decided?.type === 'update' ? decided.ownerProof?.challenge.commit : 'not an update', null);
+  });
+
   it('takes an upper-case --read as the same digest, signing it in lower case with one gesture (T5911)', async () => {
     const world = ownerProofWorld();
     const { kit, options } = await provedCards(world);
