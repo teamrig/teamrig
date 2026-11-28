@@ -1,5 +1,7 @@
 import { isRecord, isStringArray, recordField, type CredentialStore, type HttpClient, type HttpRequest, type HttpResult, type JsonRecord, type SecretScanner } from '../../../plugin-api/index.ts';
-import { baseUrl, credentialName } from './site.ts';
+import type { JiraSignInMethod } from './config.ts';
+import { CLASSIC_SAVE_WARNING, TOKEN_SCOPES } from './sign-in.ts';
+import { baseUrl, credentialName, isCloudId, scopedBaseUrl, tenantInfoUrl } from './site.ts';
 
 /**
  * Jira Cloud's REST API as the tracker calls it: each request signed in with the site's saved credential, each answer
@@ -10,8 +12,11 @@ import { baseUrl, credentialName } from './site.ts';
 /** What a request came to: Jira's answer as parsed JSON (undefined when it sent none), no such thing, or why not. */
 export type JiraAnswer = { readonly kind: 'ok'; readonly body: unknown } | { readonly kind: 'missing' } | { readonly kind: 'failed'; readonly reason: string };
 
-/** How a site is signed in to: the header every request carries, or why there is none. */
-export type JiraSignIn = { readonly kind: 'found'; readonly header: string } | { readonly kind: 'failed'; readonly reason: string };
+/**
+ * How a site is signed in to: the header every request carries and the API root it is sent to, or why there is none.
+ * A classic token signs in on the site's own host, a scoped one only on Atlassian's gateway, by the site's cloud id.
+ */
+export type JiraSignIn = { readonly kind: 'found'; readonly header: string; readonly root: string } | { readonly kind: 'failed'; readonly reason: string };
 
 /** Waits `ms` milliseconds. */
 export type Wait = (ms: number) => Promise<void>;
@@ -76,19 +81,22 @@ export class JiraClient {
   private readonly scanner: SecretScanner;
   private readonly wait: Wait;
   private readonly jitter: () => number;
+  /** The way the user picked to sign the site in (`connectors.jira.signIn`). */
+  readonly method: JiraSignInMethod;
   /** One read of each site's credential a run, shared by every request to it. */
   private readonly signIns = new Map<string, Promise<JiraSignIn>>();
 
   /** `jitter` gives a number from 0 up to 1, as Math.random does. */
-  constructor(http: HttpClient, credentials: CredentialStore, scanner: SecretScanner, wait: Wait, jitter: () => number) {
+  constructor(http: HttpClient, credentials: CredentialStore, scanner: SecretScanner, wait: Wait, jitter: () => number, method: JiraSignInMethod) {
     this.http = http;
     this.credentials = credentials;
     this.scanner = scanner;
     this.wait = wait;
     this.jitter = jitter;
+    this.method = method;
   }
 
-  /** How `site` is signed in to, from its saved credential. */
+  /** How `site` is signed in to, from its saved credential and, for a scoped token, the site's cloud id. */
   signIn(site: string): Promise<JiraSignIn> {
     const known = this.signIns.get(site);
     if (known !== undefined) {
@@ -100,15 +108,15 @@ export class JiraClient {
   }
 
   get(site: string, path: string): Promise<JiraAnswer> {
-    return this.call(site, (headers) => ({ method: 'GET', url: `${baseUrl(site)}${path}`, headers }));
+    return this.call(site, (headers, root) => ({ method: 'GET', url: `${root}${path}`, headers }));
   }
 
   post(site: string, path: string, body: JsonRecord): Promise<JiraAnswer> {
-    return this.call(site, (headers) => ({ method: 'POST', url: `${baseUrl(site)}${path}`, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+    return this.call(site, (headers, root) => ({ method: 'POST', url: `${root}${path}`, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
   }
 
   put(site: string, path: string, body: JsonRecord): Promise<JiraAnswer> {
-    return this.call(site, (headers) => ({ method: 'PUT', url: `${baseUrl(site)}${path}`, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+    return this.call(site, (headers, root) => ({ method: 'PUT', url: `${root}${path}`, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
   }
 
   /**
@@ -120,9 +128,15 @@ export class JiraClient {
     return this.http.send({ method: 'GET', url: `${baseUrl(site)}${path}`, headers: { accept: 'application/json' } });
   }
 
-  /** How the credential of `site` is saved, for a reason that asks for it. */
+  /**
+   * How the credential of `site` is saved, for a reason that asks for it: for a scoped token, the scopes to give it,
+   * one by one; for a classic one, the warning first.
+   */
   private saveLine(site: string): string {
-    return `save the account's e-mail, a colon and its API token with ${this.credentials.saveCommand(credentialName(site))}`;
+    const save = `with ${this.credentials.saveCommand(credentialName(site))}`;
+    return this.method === 'scoped-token'
+      ? `save the account's e-mail, a colon and a scoped API token with the scopes ${TOKEN_SCOPES.join(', ')} ${save}`
+      : `${CLASSIC_SAVE_WARNING}. To keep it, save the account's e-mail, a colon and its classic API token ${save}`;
   }
 
   private async readSignIn(site: string): Promise<JiraSignIn> {
@@ -133,19 +147,45 @@ export class JiraClient {
         return failed(`credential ${name} could not be read from ${this.credentials.label}: ${read.reason}`);
       case 'missing':
         return failed(`${this.credentials.label} holds no credential ${name}: ${this.saveLine(site)}`);
-      case 'found':
-        return PAIR.test(read.secret)
-          ? { kind: 'found', header: `Basic ${Buffer.from(read.secret, 'utf8').toString('base64')}` }
-          : failed(`credential ${name} is not an e-mail, a colon and an API token: ${this.saveLine(site)}`);
+      case 'found': {
+        if (!PAIR.test(read.secret)) {
+          return failed(`credential ${name} is not an e-mail, a colon and an API token: ${this.saveLine(site)}`);
+        }
+        const header = `Basic ${Buffer.from(read.secret, 'utf8').toString('base64')}`;
+        if (this.method === 'classic-token') {
+          return { kind: 'found', header, root: baseUrl(site) };
+        }
+        const cloudId = await this.cloudIdOf(site);
+        return cloudId.kind === 'failed' ? cloudId : { kind: 'found', header, root: scopedBaseUrl(cloudId.id) };
+      }
     }
   }
 
-  private async call(site: string, requestWith: (headers: Readonly<Record<string, string>>) => HttpRequest): Promise<JiraAnswer> {
+  /**
+   * The cloud id the site gives anyone unsigned, which names it on the gateway. Read with no sign-in, so the token
+   * goes nowhere before the root it is sent to is known; a redirect or an id of any other shape is no answer.
+   */
+  private async cloudIdOf(site: string): Promise<{ readonly kind: 'found'; readonly id: string } | { readonly kind: 'failed'; readonly reason: string }> {
+    const unread = (why: string): { readonly kind: 'failed'; readonly reason: string } =>
+      failed(`the site's cloud id, which a scoped token signs in by, could not be read from its _edge/tenant_info: ${why}`);
+    const result = await this.http.send({ method: 'GET', url: tenantInfoUrl(site), headers: { accept: 'application/json' } });
+    if (result.kind === 'failed') {
+      return unread(`Jira gave no answer: ${result.reason}`);
+    }
+    if (result.status !== 200) {
+      return unread(result.status === 404 ? `Jira answered 404: check that ${site} is the site's name` : `Jira answered ${result.status}`);
+    }
+    const body = parsed(result.body);
+    const id = isRecord(body) ? body['cloudId'] : undefined;
+    return typeof id === 'string' && isCloudId(id) ? { kind: 'found', id } : unread('the answer holds no cloud id');
+  }
+
+  private async call(site: string, requestWith: (headers: Readonly<Record<string, string>>, root: string) => HttpRequest): Promise<JiraAnswer> {
     const signIn = await this.signIn(site);
     if (signIn.kind === 'failed') {
       return signIn;
     }
-    return await this.send(site, requestWith({ authorization: signIn.header, accept: 'application/json' }), RATE_LIMIT_RETRIES, 0);
+    return await this.send(site, requestWith({ authorization: signIn.header, accept: 'application/json' }, signIn.root), RATE_LIMIT_RETRIES, 0);
   }
 
   /** Sends `request`, again after the wait Jira asks for while it answers 429 and `retries` are left. Nothing else is sent twice. */
@@ -177,7 +217,15 @@ export class JiraClient {
       return { kind: 'missing' };
     }
     if (status === 401) {
-      return failed(`Jira refused the sign-in (401): the API token saved as ${credentialName(site)} may have expired; ${this.saveLine(site)}`);
+      return failed(
+        this.method === 'scoped-token'
+          ? `Jira refused the sign-in (401): the API token saved as ${credentialName(site)} may have expired, or be a classic token, which signs in only with connectors.jira.signIn classic-token; ${this.saveLine(site)}`
+          : `Jira refused the sign-in (401): the API token saved as ${credentialName(site)} may have expired; ${this.saveLine(site)}`,
+      );
+    }
+    if (status === 403 && this.method === 'scoped-token') {
+      const said = firstError(body);
+      return failed(`Jira answered 403: the scoped token or its account may lack a right this needs (the token's scopes: ${TOKEN_SCOPES.join(', ')})${said === undefined ? '' : `: ${this.plainLine(said)}`}`);
     }
     if (status >= 300 && status < 400) {
       return failed(`Jira answered ${status}, a redirect, which teamrig does not follow`);

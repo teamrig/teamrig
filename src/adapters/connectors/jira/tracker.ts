@@ -43,11 +43,12 @@ import {
 } from '../../../plugin-api/index.ts';
 import { adfText, textAdf, type AdfDoc } from './adf.ts';
 import type { JiraAnswer, JiraClient } from './client.ts';
-import type { JiraConfig } from './config.ts';
+import type { JiraConfig, JiraSignInMethod } from './config.ts';
 import { NOT_BUILT } from './declaration.ts';
 import { openableNames, openingType } from './issue-type.ts';
 import { stateReasonOf } from './resolution.ts';
 import { jqlString, scopeClause } from './scope.ts';
+import { CLASSIC_RUN_WARNING } from './sign-in.ts';
 import { browseUrl, credentialName, issueKey, issueNumber, parseProject, projectProblem, type JiraProject } from './site.ts';
 import { closingStep, isDoneStatus } from './transitions.ts';
 import { exposureOf, insideKey, JIRA_TRUST_DEFAULTS, judgeIssue, openProjectLine, reporterOf, type Exposure } from './trust.ts';
@@ -95,6 +96,18 @@ const NO_ISSUE = 'none';
 
 /** What each use does with a sign-in, as its ACCESS line words it: the words every tracker's line uses. */
 const USE_VERB: Readonly<Record<HostUse, string>> = { read: 'read with', open: 'opens issues with', write: 'writes with' };
+
+/** Each sign-in's words on the ACCESS line. */
+const METHOD_WORDS: Readonly<Record<JiraSignInMethod, string>> = { 'scoped-token': 'the scoped API token', 'classic-token': 'the classic API token' };
+
+/**
+ * The ACCESS line of a site: how it is signed in to. A classic token's line carries security's warning, on every run
+ * and preview that reaches the site, with nothing that hides it.
+ */
+export function accessLine(site: string, use: HostUse, method: JiraSignInMethod): string {
+  const line = `${site}: ${USE_VERB[use]} ${METHOD_WORDS[method]} saved as ${credentialName(site)}`;
+  return method === 'classic-token' ? `${line}. ${CLASSIC_RUN_WARNING}` : line;
+}
 
 const MS_PER_DAY = 86_400_000;
 
@@ -373,7 +386,7 @@ export class JiraTracker implements Tracker {
     const signIn = await this.client.signIn(project.site);
     return signIn.kind === 'failed'
       ? { kind: 'unreachable', reason: signIn.reason }
-      : { kind: 'reached', access: `${project.site}: ${USE_VERB[use]} the API token saved as ${credentialName(project.site)}`, scope: project.site };
+      : { kind: 'reached', access: accessLine(project.site, use, this.client.method), scope: project.site };
   }
 
   /**

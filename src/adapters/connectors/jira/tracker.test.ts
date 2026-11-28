@@ -6,7 +6,8 @@ import { FakeCredentials } from '../../../testing/fake-credentials.ts';
 import { FakeHttp } from '../../../testing/fake-http.ts';
 import { JiraClient } from './client.ts';
 import { NOT_BUILT } from './declaration.ts';
-import { BULK_KEYS, COMMENT_PAGE, JiraTracker, LISTED_MISSING, LISTED_TYPES, MAX_PAGES, PAGE_SIZE } from './tracker.ts';
+import { CLASSIC_RUN_WARNING, CLASSIC_SAVE_WARNING } from './sign-in.ts';
+import { accessLine, BULK_KEYS, COMMENT_PAGE, JiraTracker, LISTED_MISSING, LISTED_TYPES, MAX_PAGES, PAGE_SIZE } from './tracker.ts';
 
 const API = 'https://acme.atlassian.net/rest/api/3';
 const SEARCH = `${API}/search/jql`;
@@ -53,7 +54,7 @@ function kit(options: KitOptions = {}): Kit {
     http.answers('GET', GUARD, guard);
   }
   const credentials = options.saved === false ? new FakeCredentials() : new FakeCredentials().saves(CREDENTIAL, 'someone@example.com:the-token');
-  const client = new JiraClient(http, credentials, connectorDeps().scanner, () => Promise.resolve(), () => 0);
+  const client = new JiraClient(http, credentials, connectorDeps().scanner, () => Promise.resolve(), () => 0, 'classic-token');
   const config = { site: options.site, issueType: options.issueType, people: options.people ?? [], ...(options.trust === undefined ? {} : { trust: options.trust }) };
   return { tracker: new JiraTracker(client, options.stamp ?? false, config), http };
 }
@@ -148,9 +149,9 @@ describe('reaching a Jira project', () => {
   it('says which saved sign-in each use goes through, the site as its scope', async () => {
     const { tracker, http } = kit();
     assert.equal(tracker.name, 'Jira');
-    assert.deepEqual(await tracker.reach(REPO, 'read'), { kind: 'reached', access: `acme: read with the API token saved as ${CREDENTIAL}`, scope: 'acme' });
-    assert.deepEqual(await tracker.reach(REPO, 'open'), { kind: 'reached', access: `acme: opens issues with the API token saved as ${CREDENTIAL}`, scope: 'acme' });
-    assert.deepEqual(await tracker.reach(REPO, 'write'), { kind: 'reached', access: `acme: writes with the API token saved as ${CREDENTIAL}`, scope: 'acme' });
+    assert.deepEqual(await tracker.reach(REPO, 'read'), { kind: 'reached', access: `acme: read with the classic API token saved as ${CREDENTIAL}. ${CLASSIC_RUN_WARNING}`, scope: 'acme' });
+    assert.deepEqual(await tracker.reach(REPO, 'open'), { kind: 'reached', access: `acme: opens issues with the classic API token saved as ${CREDENTIAL}. ${CLASSIC_RUN_WARNING}`, scope: 'acme' });
+    assert.deepEqual(await tracker.reach(REPO, 'write'), { kind: 'reached', access: `acme: writes with the classic API token saved as ${CREDENTIAL}. ${CLASSIC_RUN_WARNING}`, scope: 'acme' });
     assert.deepEqual(http.requests, []);
   });
 
@@ -158,8 +159,19 @@ describe('reaching a Jira project', () => {
     assert.deepEqual(await kit().tracker.reach('acme', 'read'), { kind: 'unreachable', reason: NOT_A_PROJECT });
     assert.deepEqual(await kit({ saved: false }).tracker.reach(REPO, 'read'), {
       kind: 'unreachable',
-      reason: `the test store holds no credential ${CREDENTIAL}: save the account's e-mail, a colon and its API token with save ${CREDENTIAL}`,
+      reason: `the test store holds no credential ${CREDENTIAL}: ${CLASSIC_SAVE_WARNING}. To keep it, save the account's e-mail, a colon and its classic API token with save ${CREDENTIAL}`,
     });
+  });
+});
+
+describe('the ACCESS line of a sign-in (T5922)', () => {
+  it('names a scoped token plainly, and a classic one with security\x27s warning on every use', () => {
+    assert.equal(accessLine('acme', 'read', 'scoped-token'), `acme: read with the scoped API token saved as ${CREDENTIAL}`);
+    assert.equal(accessLine('acme', 'write', 'scoped-token'), `acme: writes with the scoped API token saved as ${CREDENTIAL}`);
+    for (const use of ['read', 'open', 'write'] as const) {
+      assert.ok(accessLine('acme', use, 'classic-token').endsWith(`saved as ${CREDENTIAL}. ${CLASSIC_RUN_WARNING}`), use);
+      assert.ok(!accessLine('acme', use, 'scoped-token').includes(CLASSIC_RUN_WARNING), use);
+    }
   });
 });
 
@@ -1203,13 +1215,13 @@ describe("the site the team's config names (T4912, security N1 of T4806)", () =>
 
   it('reaches a project on the named site as before', async () => {
     const { tracker } = kit({ site: 'acme' });
-    assert.deepEqual(await tracker.reach(REPO, 'read'), { kind: 'reached', access: `acme: read with the API token saved as ${CREDENTIAL}`, scope: 'acme' });
+    assert.deepEqual(await tracker.reach(REPO, 'read'), { kind: 'reached', access: `acme: read with the classic API token saved as ${CREDENTIAL}. ${CLASSIC_RUN_WARNING}`, scope: 'acme' });
   });
 
   it("lets a task's ref name its site while the config names none", async () => {
     const credentials = new FakeCredentials().saves('teamrig-jira-other', 'someone@example.com:the-token');
-    const client = new JiraClient(new FakeHttp(), credentials, connectorDeps().scanner, () => Promise.resolve(), () => 0);
+    const client = new JiraClient(new FakeHttp(), credentials, connectorDeps().scanner, () => Promise.resolve(), () => 0, 'classic-token');
     const tracker = new JiraTracker(client, false);
-    assert.deepEqual(await tracker.reach(OTHER, 'read'), { kind: 'reached', access: 'other: read with the API token saved as teamrig-jira-other', scope: 'other' });
+    assert.deepEqual(await tracker.reach(OTHER, 'read'), { kind: 'reached', access: `other: read with the classic API token saved as teamrig-jira-other. ${CLASSIC_RUN_WARNING}`, scope: 'other' });
   });
 });

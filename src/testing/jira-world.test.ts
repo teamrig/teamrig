@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { HttpResult } from '../core/http.ts';
 import { JiraWorld } from './jira-world.ts';
 
-const API = 'https://acme.atlassian.net/rest/api/3';
+const API = `https://api.atlassian.com/ex/jira/${JiraWorld.CLOUD_ID}/rest/api/3`;
 
 function status(result: HttpResult): number | string {
   return result.kind === 'answered' ? result.status : result.reason;
@@ -15,7 +15,14 @@ describe('the fake Jira world', () => {
     await jira.world().fileByHand('Crash', 'Stops.');
     assert.equal(status(await jira.send({ method: 'DELETE', url: `${API}/issue/ENG-1` })), `the fake Jira does not know DELETE ${API}/issue/ENG-1`);
     assert.equal(status(await jira.send({ method: 'GET', url: 'https://other.atlassian.net/rest/api/3/myself' })), 'the fake Jira does not know GET https://other.atlassian.net/rest/api/3/myself');
-    assert.equal(jira.requests.length, 2);
+    assert.equal(status(await jira.send({ method: 'GET', url: 'https://acme.atlassian.net/rest/api/3/myself' })), 'the fake Jira does not know GET https://acme.atlassian.net/rest/api/3/myself');
+    assert.equal(jira.requests.length, 3);
+  });
+
+  it('gives the site\x27s cloud id unsigned, as a scoped sign-in reads it first (T5922)', async () => {
+    const jira = new JiraWorld('acme', 'ENG');
+    const result = await jira.send({ method: 'GET', url: 'https://acme.atlassian.net/_edge/tenant_info' });
+    assert.deepEqual(result.kind === 'answered' ? [result.status, result.body] : result.reason, [200, JSON.stringify({ cloudId: JiraWorld.CLOUD_ID })]);
   });
 
   it('answers Not Found for an issue it does not hold, and refuses an issue of another project', async () => {

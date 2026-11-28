@@ -9,7 +9,12 @@ import { declaration } from './declaration.ts';
 import adapter from './index.ts';
 import { JiraTracker } from './tracker.ts';
 
-const API = 'https://acme.atlassian.net/rest/api/3';
+/** The site's cloud id, which its tenant info gives unsigned, and the gateway root the default scoped token signs in at. */
+const CLOUD_ID = '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
+const TENANT_INFO = 'https://acme.atlassian.net/_edge/tenant_info';
+const API = `https://api.atlassian.com/ex/jira/${CLOUD_ID}/rest/api/3`;
+/** The site's own API root, where a classic token signs in. */
+const SITE_API = 'https://acme.atlassian.net/rest/api/3';
 const REPO = 'acme/eng';
 const TARGET = { repo: REPO, number: 12 };
 
@@ -20,9 +25,14 @@ interface Kit {
 
 /** The ports the adapter builds over a fake Jira API, the credential of site `acme` saved unless `saved` is false. */
 function kit(stamp: boolean = true, saved: boolean = true): Kit {
-  const http = new FakeHttp();
+  const http = tenant(new FakeHttp());
   const credentials = saved ? new FakeCredentials().saves('teamrig-jira-acme', 'someone@example.com:the-token') : new FakeCredentials();
   return { ports: portsOf(adapter, connectorDeps({ http, credentials, stamp })), http };
+}
+
+/** `http` with the site's tenant info answered, as a scoped sign-in reads it first. */
+function tenant(http: FakeHttp): FakeHttp {
+  return http.answers('GET', TENANT_INFO, 200, JSON.stringify({ cloudId: CLOUD_ID }));
 }
 
 /** The tracker of `ports`; the spec fails when the adapter built none. */
@@ -34,9 +44,9 @@ function trackerOf(ports: ConnectorPorts): JiraTracker {
   return tracker;
 }
 
-/** The body of the one request `http` was sent, read as JSON. */
+/** The body of the one request with a body `http` was sent, read as JSON. */
 function onlyBody(http: FakeHttp): unknown {
-  const [request, ...more] = http.requests;
+  const [request, ...more] = http.requests.filter((sent) => sent.method !== 'GET');
   if (request === undefined || more.length > 0 || !('body' in request) || request.body === undefined) {
     assert.fail(`expected one request with a body, got ${http.requests.length}`);
   }
@@ -74,7 +84,7 @@ describe('the Jira adapter', () => {
   });
 
   it('names targets its own tracker takes as places of the site its config names (T4912)', async () => {
-    const http = new FakeHttp();
+    const http = tenant(new FakeHttp());
     const credentials = new FakeCredentials().saves('teamrig-jira-acme', 'someone@example.com:the-token');
     const ports = portsOf(adapter, connectorDeps({ http, credentials, stamp: true }), { site: 'acme', projects: ['ENG'] });
     const [target] = ports.targets ?? [];
@@ -83,7 +93,7 @@ describe('the Jira adapter', () => {
   });
 
   it("reads its section of the team config: the issue type it names reaches the tracker (T4766)", async () => {
-    const http = new FakeHttp();
+    const http = tenant(new FakeHttp());
     const credentials = new FakeCredentials().saves('teamrig-jira-acme', 'someone@example.com:the-token');
     const ports = portsOf(adapter, connectorDeps({ http, credentials, stamp: false }), { site: 'acme', projects: ['ENG'], issueType: 'Bug' });
     http.answers('GET', `${API}/issue/createmeta/ENG/issuetypes`, 200, '{"issueTypes":[{"id":"1","name":"Task"},{"id":"2","name":"Bug"}]}').answers('POST', `${API}/issue`, 201, '{"key":"ENG-3"}');
@@ -100,7 +110,7 @@ describe('the Jira adapter', () => {
     const problems: string[] = [];
     adapter.configure({ site: 'acme.atlassian.net', board: 7 }, (key, problem) => problems.push(`${key} ${problem}`));
     assert.deepEqual(problems, [
-      `board is no key of the ${declaration.name} connector; it takes site, projects, issueType, people, trust`,
+      `board is no key of the ${declaration.name} connector; it takes site, projects, issueType, people, trust, signIn`,
       'site must be the site\'s name, the part before .atlassian.net (acme for acme.atlassian.net), not "acme.atlassian.net"',
     ]);
   });
@@ -111,7 +121,7 @@ describe('the Jira adapter', () => {
     assert.deepEqual(await trackerOf(signedIn.ports).viewer(REPO), { kind: 'found', login: 'a1' });
     assert.deepEqual(
       signedIn.http.requests.map((request) => [request.method, request.url]),
-      [['GET', `${API}/myself`]],
+      [['GET', TENANT_INFO], ['GET', `${API}/myself`]],
     );
 
     const signedOut = kit(true, false);
@@ -136,6 +146,14 @@ describe('the Jira adapter', () => {
     const { ports, http } = kit();
     http.answers('GET', `${API}/myself`, 429, '', { 'retry-after': '0' }).answers('GET', `${API}/myself`, 200, '{"accountId":"a1"}');
     assert.deepEqual(await trackerOf(ports).viewer(REPO), { kind: 'found', login: 'a1' });
-    assert.equal(http.requests.length, 2);
+    assert.equal(http.requests.length, 3);
+  });
+
+  it("signs in with the way its section picks: a classic token at the site's own host, with no cloud id read (T5922)", async () => {
+    const http = new FakeHttp().answers('GET', `${SITE_API}/myself`, 200, '{"accountId":"a1"}');
+    const credentials = new FakeCredentials().saves('teamrig-jira-acme', 'someone@example.com:the-token');
+    const ports = portsOf(adapter, connectorDeps({ http, credentials, stamp: true }), { site: 'acme', projects: ['ENG'], signIn: 'classic-token' });
+    assert.deepEqual(await trackerOf(ports).viewer(REPO), { kind: 'found', login: 'a1' });
+    assert.deepEqual(http.requests.map((request) => request.url), [`${SITE_API}/myself`]);
   });
 });

@@ -116,22 +116,28 @@ function parsed(request: HttpRequest): unknown {
  * past the port. It also answers the reads: one issue with its summary and description, and a text search of the
  * project, one page at a time. Jira's own answers are kept where the contracts can see them: an issue it does not
  * hold is Not Found, an account that may not be assigned is refused, a label exists once an issue carries it, and a
- * search past one page gives a next page's token. Any other request fails, so a spec sees a call this fake does not
- * know.
+ * search past one page gives a next page's token. It is signed in to as the connector does by default, with a scoped
+ * token: the site's tenant info gives its cloud id, and the API answers on the gateway by it. Any other request fails,
+ * so a spec sees a call this fake does not know.
  */
 export class JiraWorld implements HttpClient {
+  /** The cloud id the site gives unsigned, which names it on Atlassian's gateway. */
+  static readonly CLOUD_ID = '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
   /** Every request sent, in order. */
   readonly requests: HttpRequest[] = [];
   /** The tracker's place of the project, `<site>/<key>` as the port names it. */
   readonly repo: string;
+  /** The API root on the gateway, and where the site gives its cloud id unsigned. */
   private readonly api: string;
+  private readonly tenantInfo: string;
   private readonly key: string;
   private readonly issues = new Map<number, JiraIssue>();
   private readonly people = new Set<string>();
   private last = 0;
 
   constructor(site: string, key: string) {
-    this.api = `https://${site}.atlassian.net/rest/api/3`;
+    this.api = `https://api.atlassian.com/ex/jira/${JiraWorld.CLOUD_ID}/rest/api/3`;
+    this.tenantInfo = `https://${site}.atlassian.net/_edge/tenant_info`;
     this.key = key;
     this.repo = `${site}/${key.toLowerCase()}`;
   }
@@ -202,6 +208,9 @@ export class JiraWorld implements HttpClient {
   }
 
   private answer(request: HttpRequest): HttpResult | undefined {
+    if (request.method === 'GET' && request.url === this.tenantInfo) {
+      return answered(200, { cloudId: JiraWorld.CLOUD_ID });
+    }
     if (!request.url.startsWith(this.api)) {
       return undefined;
     }

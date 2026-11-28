@@ -23,7 +23,7 @@ function project(): JiraProject {
 
 function client(http: FakeHttp): JiraClient {
   const credentials = new FakeCredentials().saves(CREDENTIAL, 'someone@example.com:the-token');
-  return new JiraClient(http, credentials, connectorDeps().scanner, () => Promise.resolve(), () => 0);
+  return new JiraClient(http, credentials, connectorDeps().scanner, () => Promise.resolve(), () => 0, 'classic-token');
 }
 
 /** One change of the history, by `author` (left out for none), of the fields named. */

@@ -50,9 +50,27 @@ function siteUrl(site: string): string {
   return `https://${site}.atlassian.net`;
 }
 
-/** The root of the site's REST API, version 3. */
+/** The root of the site's REST API, version 3, on the site's own host: where a classic token and anyone unsigned read. */
 export function baseUrl(site: string): string {
   return `${siteUrl(site)}/rest/api/3`;
+}
+
+/** Where the site says, with no sign-in, the cloud id that names it on Atlassian's API gateway. */
+export function tenantInfoUrl(site: string): string {
+  return `${siteUrl(site)}/_edge/tenant_info`;
+}
+
+/** A cloud id as Atlassian gives it: a UUID. Held to that shape, it can spell no other host or path in a URL. */
+const CLOUD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whether `text` can be a cloud id. */
+export function isCloudId(text: string): boolean {
+  return CLOUD_ID.test(text);
+}
+
+/** The root of the REST API, version 3, on Atlassian's gateway, the only place a scoped API token signs in. */
+export function scopedBaseUrl(cloudId: string): string {
+  return `https://api.atlassian.com/ex/jira/${cloudId}/rest/api/3`;
 }
 
 /** The name the site's sign-in is saved under in the operating system's store: the account's e-mail, a colon and its API token. */

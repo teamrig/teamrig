@@ -29,11 +29,13 @@ import { trackerOnly } from '../testing/split-hosts.ts';
 import { heldScopeLine, type ScopeRunKind } from '../sync/scope-hold.ts';
 import { EXIT } from './runtime.ts';
 import { SHOWN_LEFT_OUT } from './commands/issue-sync-lines.ts';
+import { CLASSIC_RUN_WARNING } from '../adapters/connectors/jira/sign-in.ts';
 
 const SEARCH = 'https://acme.atlassian.net/rest/api/3/search/jql';
 const MYSELF = 'https://acme.atlassian.net/rest/api/3/myself';
 const CREDENTIAL = 'teamrig-jira-acme';
-const JIRA = { site: 'acme', projects: ['ENG'] };
+/** Signed in with a classic token, so the signed reads go to the site's own host as they always did. */
+const JIRA = { site: 'acme', projects: ['ENG'], signIn: 'classic-token' };
 /** The test team with the import scope at every open issue, since most tests here are not about the scope (T5128). */
 const WIDE_TEAM: JsonRecord = { ...TEAM, sync: { scope: { all: true } } };
 /** A team that reads the Jira project ENG on site acme, and no GitHub repository. */
@@ -41,7 +43,7 @@ const JIRA_TEAM: JsonRecord = { ...WIDE_TEAM, connectors: { jira: JIRA } };
 /** A team that reads ENG on Jira and acme/web on GitHub. */
 const BOTH_TEAM: JsonRecord = { ...WIDE_TEAM, github: { repos: ['acme/web'] }, connectors: { jira: JIRA } };
 
-const ACCESS = `ACCESS acme: read with the API token saved as ${CREDENTIAL}`;
+const ACCESS = `ACCESS acme: read with the classic API token saved as ${CREDENTIAL}. ${CLASSIC_RUN_WARNING}`;
 const NO_GITHUB = 'OFF no repository to read: list them as "owner/name" under github.repos in the team config; nothing of GitHub was read or written';
 /** The preview of ENG-1 and ENG-2 on a closed project: the default inside lets their inside reporter in, routed to the lead. */
 const LET_IN = 'TRUST acme/eng: 2 let in, the reporter matches inside (accountType atlassian): jira:ENG-1 jira:ENG-2';
@@ -220,6 +222,22 @@ describe('teamrig issue sync of another tracker', () => {
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(result.stdout, [ACCESS, ...TWO_TO_ADD, PREVIEW, NO_GITHUB]);
     assert.equal(kit.files.get(EVENTS_PATH), undefined);
+  });
+
+  it("previews on the default scoped token: the cloud id read unsigned, the signed reads at Atlassian's gateway, no warning (T5922)", async () => {
+    const gateway = 'https://api.atlassian.com/ex/jira/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b/rest/api/3';
+    const http = new FakeHttp()
+      .answers('GET', 'https://acme.atlassian.net/_edge/tenant_info', 200, '{"cloudId":"0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b"}')
+      .answers('GET', `${gateway}/myself`, 200, '{"accountId":"a-me"}')
+      .answers('GET', PROJECT, 404, '')
+      .answers('POST', `${gateway}/search/jql`, 200, JSON.stringify({ issues: [jiraIssue('ENG-1'), jiraIssue('ENG-2')] }));
+    for (const key of ['ENG-1', 'ENG-2']) {
+      http.answers('GET', `${gateway}/issue/${key}/changelog?startAt=0&maxResults=100`, 200, JSON.stringify({ values: [], isLast: true }));
+    }
+    const result = await new CliHarness({ ...TEAM, connectors: { jira: { site: 'acme', projects: ['ENG'] } } }).run(['issue', 'sync'], { http, credentials: savedToken() });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.deepEqual(result.stdout, [`ACCESS acme: read with the scoped API token saved as ${CREDENTIAL}`, ...TWO_TO_ADD, PREVIEW, NO_GITHUB]);
+    assert.ok(http.requests.filter((request) => request.headers?.['authorization'] !== undefined).every((request) => request.url.startsWith(gateway)));
   });
 
   it('writes the tasks as jira with --yes', async () => {
