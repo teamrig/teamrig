@@ -1,0 +1,159 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { sha256Of } from '../../setup/backup.ts';
+import { BUNDLE_MANIFEST, bundleFilePath } from '../../team-move/bundle-format.ts';
+import type { CliHarness, CliResult } from '../../testing/cli-harness.ts';
+import { teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
+import { EXIT, type SelfLocation } from '../runtime.ts';
+import { configSchemaPathOf } from './config.ts';
+import { IMPORT_FILE_MAX_BYTES } from './team-import.ts';
+
+const SELF: SelfLocation = { node: 'node', script: join('/', 'opt', 'teamrig', 'dist', 'cli', 'main.js'), execArgv: [] };
+const SCHEMA_TEXT = await readFile(new URL('../../../plugins/teamrig/config.schema.json', import.meta.url), 'utf8');
+
+/** Resolved as the command resolves its folder, so on Windows it carries the drive the command adds. */
+const BUNDLE = resolve('/', 'bundle');
+
+/** Team `shop`'s config text, a root team or one under `parent`. */
+function shopConfig(parent?: string): string {
+  const team = parent === undefined ? { id: 'shop' } : { id: 'shop', parent };
+  return `${JSON.stringify({ configVersion: 1, team, sessions: ['lead'], roles: { lead: 'lead', deliveryOwner: 'lead' } })}\n`;
+}
+
+/** A file of team `shop` in the bundle: its text as the manifest names it, and as the folder holds it. */
+interface Bundled {
+  readonly path: string;
+  readonly text: string;
+  readonly onDisk?: string | undefined;
+}
+
+interface BundleShape {
+  readonly onDisk?: string;
+  readonly parent?: string;
+  readonly tokens?: readonly string[];
+  readonly extra?: readonly Bundled[];
+}
+
+function onDiskOf(path: string): string {
+  return join(BUNDLE, ...bundleFilePath('shop', path).split('/'));
+}
+
+/** A tree with the schema beside the CLI and a bundle of team `shop`, each file as the manifest names it. */
+async function withBundle(shape: BundleShape = {}): Promise<CliHarness> {
+  const kit = await treeHarness();
+  await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
+  const files: Bundled[] = [{ path: 'config.json', text: shopConfig(shape.parent), onDisk: shape.onDisk }, ...(shape.extra ?? [])];
+  const manifest = {
+    v: 1,
+    teamrig: '1.2.3',
+    teams: [shape.parent === undefined ? { name: 'shop' } : { name: 'shop', parent: shape.parent }],
+    highestId: 0,
+    tokens: shape.tokens ?? [],
+    files: files.map((file) => {
+      const bytes = Buffer.from(file.text, 'utf8');
+      return { team: 'shop', path: file.path, size: bytes.length, sha256: sha256Of(bytes) };
+    }),
+  };
+  await kit.files.write(join(BUNDLE, BUNDLE_MANIFEST), JSON.stringify(manifest));
+  for (const file of files) {
+    await kit.files.write(onDiskOf(file.path), file.onDisk ?? file.text);
+  }
+  return kit;
+}
+
+function importOf(kit: CliHarness, argv: readonly string[] = [], session = 'lead'): Promise<CliResult> {
+  return kit.run(['team', 'import', BUNDLE, ...argv, '--session', session], { self: SELF });
+}
+
+function printed(result: CliResult): string {
+  return [...result.stdout, ...result.stderr].join('\n');
+}
+
+function startingWith(result: CliResult, prefix: string): string[] {
+  return result.stdout.filter((line) => line.startsWith(prefix));
+}
+
+describe('teamrig team import', () => {
+  it('prints the dry run of a clean bundle and writes nothing', async () => {
+    const kit = await withBundle();
+    const result = await importOf(kit);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.equal(result.stdout[0], 'DRY RUN nothing is written');
+    assert.match(result.stdout[1] ?? '', /^BUNDLE .+: format 1, written by teamrig 1\.2\.3; 1 file\(s\), \d+ byte\(s\); highest id none$/);
+    assert.deepEqual(startingWith(result, 'TEAM '), [`TEAM shop: root, into ${teamHomeOf('shop')}`]);
+    assert.deepEqual(startingWith(result, 'REFUSED'), []);
+    assert.deepEqual(await kit.files.list(teamHomeOf('shop')), [], 'a dry run writes no team');
+  });
+
+  it('refuses a folder with no manifest before reading anything else', async () => {
+    const kit = await treeHarness();
+    await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
+    const result = await importOf(kit);
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.match(printed(result), /holds no bundle\.json: it is no teamrig bundle/);
+  });
+
+  it('refuses a file changed since the export and stops with exit 2', async () => {
+    const result = await importOf(await withBundle({ onDisk: shopConfig().replace('lead', 'boss') }));
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.ok(startingWith(result, 'REFUSED ').length > 0, printed(result));
+    assert.match(printed(result), /the import stops: \d+ refusal\(s\); nothing was written/);
+  });
+
+  it('refuses a --layout item that is no <team>=<place> as a usage error', async () => {
+    const result = await importOf(await withBundle(), ['--layout', 'shop']);
+    assert.equal(result.code, EXIT.usage, printed(result));
+    assert.match(printed(result), /--layout "shop" is no <name>=<value>/);
+  });
+
+  it('refuses a --map naming one token twice as a usage error', async () => {
+    const result = await importOf(await withBundle(), ['--map', 'userHome=/u,userHome=/w']);
+    assert.equal(result.code, EXIT.usage, printed(result));
+    assert.match(printed(result), /--map names userHome twice/);
+  });
+
+  it('places a team under the parent --layout names', async () => {
+    const result = await importOf(await withBundle(), ['--layout', 'shop=app']);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'TEAM '), [`TEAM shop: under app (a root in the bundle), into ${teamHomeOf('shop')}`]);
+  });
+
+  it('names each token with the path it takes here, and the owner-gated keys a config sets', async () => {
+    const notes: Bundled = { path: 'notes/paths.md', text: 'the code is in {{tr:userHome}}/code\n' };
+    const result = await importOf(await withBundle({ tokens: ['userHome'], extra: [notes] }));
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.equal(startingWith(result, 'TOKEN userHome = ').length, 1, printed(result));
+    assert.deepEqual(startingWith(result, 'GATED '), ["GATED shop: roles: owner-gated keys, shown for the owner's check"]);
+  });
+
+  it('refuses a link in the bundle, a file it cannot read and one too big to read', async () => {
+    const kit = await withBundle({
+      extra: [
+        { path: 'notes/denied.md', text: 'no access\n' },
+        { path: 'notes/big.md', text: 'x', onDisk: 'x'.repeat(IMPORT_FILE_MAX_BYTES + 1) },
+      ],
+    });
+    kit.files.denyRead(onDiskOf('notes/denied.md'));
+    await kit.files.write(join('/', 'elsewhere', 'other.md'), 'not the bundle');
+    kit.files.link(onDiskOf('notes/out'), join('/', 'elsewhere'));
+    const result = await importOf(kit);
+    assert.equal(result.code, EXIT.refused, printed(result));
+    const refused = startingWith(result, 'REFUSED ').join('\n');
+    for (const path of ['notes/denied.md', 'notes/big.md', 'notes/out']) {
+      assert.ok(refused.includes(path), `${path}\n---\n${printed(result)}`);
+    }
+  });
+
+  it('plans the detach of a team whose parent stays behind, made a root here', async () => {
+    const result = await importOf(await withBundle({ parent: 'gone' }));
+    assert.deepEqual(startingWith(result, 'TEAM '), [`TEAM shop: root (under gone in the bundle), into ${teamHomeOf('shop')}`]);
+    assert.ok(startingWith(result, 'DETACH ').length > 0, printed(result));
+  });
+
+  it('refuses a session that is not the lead', async () => {
+    const result = await importOf(await withBundle(), [], 'alpha');
+    assert.equal(result.code, EXIT.refused, printed(result));
+  });
+});

@@ -25,6 +25,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the team's files, rewrites machine paths to tokens and prints what the bundle would hold;
       exit 2 on a file holding a secret, one it cannot read (--skip leaves it out) or a path under
       no root; it writes nothing
+  team import <dir> [--layout <team>=root|<parent>,...] [--map <token>=<path>,...]
+      the lead's dry run of a team move's import: checks every entry of the bundle against its
+      manifest, places each team (one whose parent stayed behind becomes a root, planned as team
+      detach plans it) and each token, reads each config as this teamrig does and lists what does
+      not cross; exit 2 on any refusal; it writes nothing
   team split <team> --lead <id> --sessions <id,id> [--dry-run]
       moves sessions of the lead's team, with the tasks they own, into a new child team under it:
       the child's config and register, their files and renames, the parent's config trimmed; refused

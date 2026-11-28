@@ -2717,6 +2717,43 @@ HIGHEST ID T120
 NOTE e-mail addresses, git authors and names in notes go in as written
 ```
 
+### teamrig team import
+
+Prints what importing a bundle `team export` made would do on this machine; it writes nothing yet. It reads the
+bundle's manifest first and refuses one in a newer format than this teamrig reads, then checks every entry under the
+folder against it: a link, an entry the manifest does not list, a missing file or one whose size or sha256 differs
+stops it. Each team keeps its bundle parent when that parent came along, else it becomes a root team, planned as
+`team detach` plans one (the roles a team above held go to its lead, its ids go on past the tree's highest, the rules
+above are appended); `--layout` chooses another place. Each token gets this machine's path: `--map` first, then the
+kit home, your home and each team's new folder. Each team config is read as this teamrig reads it: a key it does not
+describe or a value it cannot read stops it, and the owner-gated keys a config sets are listed for your check. Audits,
+open owner cards and approvals not yet used were given on the old machine, so none crosses; each is listed. It stops
+with exit 2, naming each refusal.
+
+Flags:
+
+- `--session <id|name>`: the caller; it must be the lead.
+- `--layout <team>=root|<parent>,...`: a team's new place: a root team, or under a bundled team or one already here.
+- `--map <token>=<path>,...`: a token's path on this machine; a `project:*` token always needs one.
+
+Example:
+
+```sh
+teamrig team import ./shop-bundle --map project:shop=/home/you/code/shop --session lead
+```
+
+Output:
+
+```text
+DRY RUN nothing is written
+BUNDLE /home/you/shop-bundle: format 1, written by teamrig 0.514.0; 42 file(s), 81234 byte(s); highest id T120
+TEAM shop: root, into /home/you/.teamrig/teams/shop
+TOKEN kitHome = /home/you/.teamrig (machine)
+TOKEN project:shop = /home/you/code/shop (map)
+TOKEN team:shop = /home/you/.teamrig/teams/shop (team)
+GATED shop: budget.weeklyLimitW: owner-gated keys, shown for the owner's check
+```
+
 ### teamrig team split
 
 Moves sessions of your team, with the tasks they own, into a new child team under you, the lead. Run it with
