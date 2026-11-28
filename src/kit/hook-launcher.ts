@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
+import { LockBusyError, type Mutex } from '../core/lock.ts';
 import { checkClient } from '../exec/client-integrity.ts';
 import type { HookLauncher } from '../ports/host/index.ts';
 import { cliLauncherPath, KIT_LAUNCHER_FILE } from '../restore/cli-launcher.ts';
@@ -49,19 +50,39 @@ export async function hookLauncherProblem(files: Pick<Files, 'read'>, kitHome: s
 /** What `syncKitLauncher` did to `<kit home>/bin/teamrig.mjs`. */
 export type KitLauncherSync =
   | { readonly kind: 'written' | 'unchanged'; readonly path: string; readonly version: string }
-  | { readonly kind: 'missing'; readonly why: string };
+  | { readonly kind: 'missing'; readonly why: string }
+  | { readonly kind: 'busy' };
 
 /**
  * Makes `<kit home>/bin/teamrig.mjs` the launcher the current version ships, the copy `hookLauncherProblem` holds a
- * hook line to. A session start writes it only when it puts teamrig on PATH, so an install that runs no session start
- * (a host with no teamrig plugin) writes it here. Names what is missing when no version is current or it ships none.
+ * hook line to. It runs under `lock`, the kit install lock with the install mark lifted, so the launcher changes only
+ * with the version it follows, and copies only from a current copy whose files match its integrity list, so a damaged
+ * or edited copy never reaches the launcher every hook line runs (design #2617, security Y5). Busy while another
+ * process holds the lock; names what is missing when no version is current, its copy is not intact, or it ships no
+ * launcher.
  */
-export async function syncKitLauncher(files: Pick<Files, 'read' | 'write'>, kitHome: string): Promise<KitLauncherSync> {
+export async function syncKitLauncher(files: Pick<Files, 'read' | 'write'>, kitHome: string, lock: Mutex): Promise<KitLauncherSync> {
+  try {
+    return await lock.run(() => launcherSynced(files, kitHome));
+  } catch (error) {
+    if (error instanceof LockBusyError) {
+      return { kind: 'busy' };
+    }
+    throw error;
+  }
+}
+
+async function launcherSynced(files: Pick<Files, 'read' | 'write'>, kitHome: string): Promise<KitLauncherSync> {
   const current = await readKitCurrent(files, kitHome);
   if (current === undefined) {
     return { kind: 'missing', why: `no teamrig version is current in the kit home ${kitHome}` };
   }
-  const shipped = await files.read(join(kitVersionFolder(kitHome, current.version), KIT_LAUNCHER_FILE));
+  const folder = kitVersionFolder(kitHome, current.version);
+  const check = await checkClient(folder, files);
+  if (check.kind !== 'intact') {
+    return { kind: 'missing', why: `teamrig ${current.version} in the kit home differs from its integrity list` };
+  }
+  const shipped = await files.read(join(folder, KIT_LAUNCHER_FILE));
   if (shipped === undefined) {
     return { kind: 'missing', why: `teamrig ${current.version} in the kit home ships no ${KIT_LAUNCHER_FILE}` };
   }

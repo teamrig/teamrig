@@ -299,9 +299,15 @@ async function installReported(command: string, outcome: KitInstallOutcome, rele
   return launcherWritten(runtime, kitHome);
 }
 
-/** Writes the kit launcher of the version current names, saying whether it changed; failed when none could be written. */
-async function launcherWritten(runtime: Pick<CliRuntime, 'files' | 'out'>, kitHome: string): Promise<ExitCode> {
-  const launcher = await syncKitLauncher(runtime.files, kitHome);
+/**
+ * Writes the kit launcher of the version current names under the install lock, saying whether it changed: refused
+ * while another process holds the lock, failed when none could be written.
+ */
+async function launcherWritten(runtime: KitRuntime & Pick<CliRuntime, 'files'>, kitHome: string): Promise<ExitCode> {
+  const launcher = await syncKitLauncher(runtime.files, kitHome, commandLockOf(runtime, kitHome));
+  if (launcher.kind === 'busy') {
+    throw new RefusedError(`teamrig kit: the kit launcher is not written: ${KIT_LOCK_BUSY}`);
+  }
   if (launcher.kind === 'missing') {
     runtime.out.stdout(`NOTE the kit launcher is not written: ${launcher.why}`);
     return EXIT.failed;
