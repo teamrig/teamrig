@@ -1,6 +1,6 @@
 import type { MainMove } from './merge.ts';
 import { pushOwnBranch } from './push.ts';
-import { type Regeneration, type ReplayPlan, planReplay, regenerate, regenerationFor, workPathspec } from './regenerate.ts';
+import { type Regeneration, type ReplayPlan, maskedAt, planReplay, regenerate, regenerationFor, workPathspec } from './regenerate.ts';
 import { mainMovedPast } from './sync.ts';
 
 /**
@@ -173,6 +173,9 @@ function replay(deps: CatchUpDeps, regeneration: Regeneration, plan: ReplayPlan,
     }
   }
   if (ownDiff(git, at.tip, git('rev-parse', 'HEAD'), pathspec) !== own) return giveUp(`its work diff changes when replayed onto that tip: rebase it by hand, check it, ${WITH_PLAN}`);
+  // workPathspec leaves the version files out, so work in one (T5869) is held equal outside the version the raise sets.
+  const changed = plan.edited.find((file) => maskedAt(git, 'HEAD', file) !== maskedAt(git, at.sha, file));
+  if (changed !== undefined) return giveUp(`its work in ${changed.path} reads otherwise when replayed onto that tip: rebase it by hand, check it, ${WITH_PLAN}`);
   try {
     return { kind: 'caught', done: regenerate(deps, regeneration, plan, at.tip), undo };
   } catch (error) {

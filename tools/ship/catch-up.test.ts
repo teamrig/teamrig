@@ -458,6 +458,50 @@ test('a release manifest set beside a raise follows the raise made again, before
   assert.equal(readFileSync(join(dir, RELEASE), 'utf8'), release('0.2.1'));
 });
 
+/**
+ * plugin.json at `version`, with its version and repository lines four lines apart, so git replays a change to one on
+ * a main that changed the other.
+ */
+const manifest = (version: string, repository: string, description = 'd'): string =>
+  `{\n  "version": "${version}",\n  "name": "teamrig",\n  "description": "${description}",\n  "author": "a",\n  "license": "l",\n  "repository": "${repository}"\n}\n`;
+const OLD_URL = 'https://example.com/old/teamrig';
+const NEW_URL = 'https://example.com/new/teamrig';
+
+/**
+ * main, from a base whose plugin.json is `manifest`, moved to 0.2.0 with `mainDescription`; the change edits its
+ * repository URL alone, then raises to 0.1.1 (T5869).
+ */
+function repositoryChange(t: { after: (fn: () => void) => void }, mainDescription = 'd') {
+  const repo = teamrigRepo(t);
+  const { git, commitFiles, build } = repo;
+  const base = commitFiles({ [PLUGIN]: manifest('0.1.0', OLD_URL) }, 'plugin: describe it');
+  commitFiles(MAIN_WORK, 'main: its own work');
+  commitFiles({ [PLUGIN]: manifest('0.2.0', OLD_URL, mainDescription), [KIT]: "export const KIT_VERSION = '0.2.0';\n" }, 'plugin: version 0.2.0');
+  build();
+  const tip = commitFiles({}, 'build: rebuild the plugin dist');
+  git('push', '-q', 'origin', 'main');
+  git('switch', '-q', '--create', HEAD, base);
+  commitFiles({ [PLUGIN]: manifest('0.1.0', NEW_URL) }, 'plugin: the repository moved (T9)');
+  const sha = commitFiles({ [PLUGIN]: manifest('0.1.1', NEW_URL), [KIT]: "export const KIT_VERSION = '0.1.1';\n" }, 'plugin: version 0.1.1 (T9)');
+  git('push', '-q', 'origin', HEAD);
+  return catchUpOf(repo, { base, tip, sha });
+}
+
+test('a commit that edits plugin.json beyond its version is replayed as work and kept through the raise made again (T5869)', (t) => {
+  const { git, dir, tip, request, deps } = repositoryChange(t);
+  const caught = catchUp(deps, request);
+  assert.equal(caught.kind, 'rebased', reasonOf(caught));
+  assert.deepEqual(git('log', '--format=%s', `${tip}..HEAD`).split('\n'), ['plugin: version 0.2.1 (T9)', 'plugin: the repository moved (T9)']);
+  assert.equal(readFileSync(join(dir, PLUGIN), 'utf8'), manifest('0.2.1', NEW_URL));
+  assert.equal(git('status', '--porcelain'), '');
+});
+
+test("a plugin.json edit that replays cleanly but reads otherwise on main's tip is refused, the repo dir back on the head (T5869)", (t) => {
+  const { git, request, deps, sha } = repositoryChange(t, 'main describes it');
+  assert.match(reasonOf(catchUp(deps, request)), /its work in plugins\/teamrig\/\.claude-plugin\/plugin\.json reads otherwise when replayed onto that tip: rebase it by hand/);
+  assertRestored(git, sha);
+});
+
 test('a work commit that conflicts with main is aborted and refused, the repo dir back on the head (T2988)', (t) => {
   const { git, request, deps, sha } = movedPast(t, { work: { 'src/a.ts': 'export const a = 2;\n' }, mainWork: { 'src/a.ts': 'export const a = 3;\n' } });
   assert.match(reasonOf(catchUp(deps, request)), /, and replaying its commit [0-9a-f]{9} onto that tip conflicts: rebase it by hand, ship it again with its plan \(ship\.ts <dir> <plan\.json> --merge\)/);

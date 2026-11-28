@@ -38,10 +38,15 @@ interface Change {
 const commit = (digit: string, files: readonly string[], parents: readonly string[] = [BASE]): LoggedCommit => ({ sha: shaOf(digit), parents, files });
 const messageOf = (sha: string): string => `the message of ${sha.slice(0, 7)}\n`;
 
-/** git in a repo where the change `BASE..head` sits on the base at 0.1.0; a call it does not expect throws. */
+/**
+ * git in a repo where the change `BASE..head` sits on the base at 0.1.0; a call it does not expect throws. A commit
+ * between the base and the head holds the base's version files, as no test's middle commit changes them; a file the
+ * rev does not hold throws, as `git show` does.
+ */
 function fakeGit(change: Change): { readonly git: (...args: string[]) => string; readonly head: string } {
   const head = change.commits.at(-1)?.sha ?? BASE;
-  const files: Readonly<Record<string, Readonly<Record<string, string>>>> = { [BASE]: versionsAt('0.1.0'), [head]: change.head, [TIP]: change.tip ?? versionsAt('0.2.0') };
+  const base = versionsAt('0.1.0');
+  const files: Readonly<Record<string, Readonly<Record<string, string>>>> = { [BASE]: base, [head]: change.head, [TIP]: change.tip ?? versionsAt('0.2.0') };
   const log = change.commits.map((logged) => `\0${[logged.sha, ...logged.parents].join(' ')}\n${logged.files.join('\n')}\n`).join('');
   const workDiff = ['diff', '--unified=0', '--no-color', '--no-ext-diff', '--no-renames', BASE, head, '--', ...workPathspec(TEAMRIG_REGENERATION)].join(' ');
   const git = (...args: string[]): string => {
@@ -52,7 +57,7 @@ function fakeGit(change: Change): { readonly git: (...args: string[]) => string;
     if (command === 'log' && first === '-1' && second === '--format=%B') return messageOf(third);
     if (command === 'show' && args.length === 2) {
       const at = first.indexOf(':');
-      const text = files[first.slice(0, at)]?.[first.slice(at + 1)];
+      const text = (files[first.slice(0, at)] ?? base)[first.slice(at + 1)];
       if (text !== undefined) return text;
     }
     throw new Error(`unexpected git ${key}`);
@@ -69,15 +74,15 @@ const planOf = (change: Change): ReplayPlan | string => {
 const shown = (plan: ReplayPlan | string): unknown =>
   typeof plan === 'string'
     ? plan
-    : { ...plan, raise: plan.raise && { ...plan.raise, set: formatVersion(plan.raise.set) }, follow: plan.follow && { ...plan.follow, files: plan.follow.files.map((file) => file.path), set: formatVersion(plan.follow.set) } };
+    : { ...plan, raise: plan.raise && { ...plan.raise, set: formatVersion(plan.raise.set) }, follow: plan.follow && { ...plan.follow, files: plan.follow.files.map((file) => file.path), set: formatVersion(plan.follow.set) }, edited: plan.edited.map((file) => file.path) };
 
 test('a change of work, a raise and a dist replays its work and makes the raise again with its kind and message, then the dist (T2988)', () => {
   const plan = planOf({ commits: [commit('1', ['src/a.ts']), commit('2', [PLUGIN, KIT], [shaOf('1')]), commit('3', [DIST_FILE], [shaOf('2')])], head: versionsAt('0.1.1') });
-  assert.deepEqual(shown(plan), { work: [shaOf('1')], raise: { kind: 'patch', set: '0.1.1', message: messageOf(shaOf('2')) }, follow: null, rebuild: true });
+  assert.deepEqual(shown(plan), { work: [shaOf('1')], raise: { kind: 'patch', set: '0.1.1', message: messageOf(shaOf('2')) }, follow: null, rebuild: true, edited: [] });
 });
 
 test('a change of work alone replays it and makes nothing again (T2988)', () => {
-  assert.deepEqual(shown(planOf({ commits: [commit('1', ['tools/x.ts'])], head: versionsAt('0.1.0') })), { work: [shaOf('1')], raise: null, follow: null, rebuild: false });
+  assert.deepEqual(shown(planOf({ commits: [commit('1', ['tools/x.ts'])], head: versionsAt('0.1.0') })), { work: [shaOf('1')], raise: null, follow: null, rebuild: false, edited: [] });
 });
 
 test('a minor raise is made again as a minor raise (T2988)', () => {
@@ -100,6 +105,23 @@ test('a version file changed with no raise is refused (T2988)', () => {
   assert.equal(plan, `its commit ${shaOf('2').slice(0, 9)} changes a version file without raising the version 0.1.0`);
 });
 
+/** The version files at `version`, with plugin.json naming its repository: work in a version file beyond its version. */
+function withRepository(version: string): Readonly<Record<string, string>> {
+  return { ...versionsAt(version), [PLUGIN]: `{\n  "name": "teamrig",\n  "version": "${version}",\n  "repository": "https://example.com/teamrig"\n}\n` };
+}
+
+test('a commit that changes a version file but leaves its version is work, replayed and named as edited (T5869)', () => {
+  const plan = planOf({ commits: [commit('1', ['src/a.ts']), commit('2', [PLUGIN], [shaOf('1')])], head: withRepository('0.1.0') });
+  assert.deepEqual(shown(plan), { work: [shaOf('1'), shaOf('2')], raise: null, follow: null, rebuild: false, edited: [PLUGIN] });
+});
+
+test('a commit that raises the version and changes a version file beyond it is refused as mixed (T5869)', () => {
+  assert.equal(
+    planOf({ commits: [commit('1', ['src/a.ts']), commit('2', [PLUGIN, KIT], [shaOf('1')])], head: withRepository('0.1.1') }),
+    `its commit ${shaOf('2').slice(0, 9)} changes the version files or the dist together with its work, so they cannot be made again apart`,
+  );
+});
+
 /** A work diff that adds `line` to docs/news.md, as `git diff --unified=0` prints it. */
 const addedToNews = (line: string): string => ['diff --git a/docs/news.md b/docs/news.md', 'new file mode 100644', '--- /dev/null', '+++ b/docs/news.md', '@@ -0,0 +1 @@', `+${line}`].join('\n');
 const RAISED_WITH_NEWS = [commit('1', ['src/a.ts', 'docs/news.md']), commit('2', [PLUGIN, KIT], [shaOf('1')])];
@@ -110,14 +132,14 @@ test("work that names the version it raised to is refused when main's raise sets
 });
 
 test('work that names the version it raised to replays when the raise on the tip sets that same version, or names another (T2988)', () => {
-  const replayed = { work: [shaOf('1')], raise: { kind: 'patch', set: '0.1.1', message: messageOf(shaOf('2')) }, follow: null, rebuild: false };
+  const replayed = { work: [shaOf('1')], raise: { kind: 'patch', set: '0.1.1', message: messageOf(shaOf('2')) }, follow: null, rebuild: false, edited: [] };
   assert.deepEqual(shown(planOf({ commits: RAISED_WITH_NEWS, head: versionsAt('0.1.1'), tip: versionsAt('0.1.0'), workDiff: addedToNews('New in 0.1.1: a is 2.') })), replayed, 'main did not move its version');
   assert.deepEqual(shown(planOf({ commits: RAISED_WITH_NEWS, head: versionsAt('0.1.1'), workDiff: addedToNews('Since 0.0.9: a is 2.') })), replayed, 'a mention of another version');
 });
 
 test("a release manifest the change set to its plugin version, in a commit of its own, is set again with that commit's message (T4298)", () => {
   const plan = planOf({ commits: [commit('1', ['tools/x.ts']), commit('2', [RELEASE], [shaOf('1')])], head: versionsAt('0.1.0', '0.1.0') });
-  assert.deepEqual(shown(plan), { work: [shaOf('1')], raise: null, follow: { files: [RELEASE], set: '0.1.0', message: messageOf(shaOf('2')) }, rebuild: false });
+  assert.deepEqual(shown(plan), { work: [shaOf('1')], raise: null, follow: { files: [RELEASE], set: '0.1.0', message: messageOf(shaOf('2')) }, rebuild: false, edited: [] });
 });
 
 test('a release manifest set in the raise commit, or to another version than the plugin version, is refused (T4298)', () => {

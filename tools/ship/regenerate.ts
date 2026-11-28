@@ -68,11 +68,44 @@ export interface ReplayPlan {
   readonly follow: Follow | null;
   /** Whether the change carried a dist, which is then built again from the replayed source. */
   readonly rebuild: boolean;
+  /**
+   * The version files and followers the work commits change beyond their version (a plugin.json repository URL,
+   * T5869): replayed as work, and held equal outside their version by the catch-up, as workPathspec leaves them out.
+   */
+  readonly edited: readonly VersionFile[];
 }
 
 type Git = (...args: string[]) => string;
 
 const versionAt = (git: Git, rev: string, file: VersionFile): Version => versionIn(git('show', `${rev}:${file.path}`), file);
+
+/**
+ * The file at `rev` with its version written as one fixed word, so two texts that differ only in the version a ship
+ * or a catch-up rewrites read equal; null when the file is not there.
+ */
+export function maskedAt(git: Git, rev: string, file: VersionFile): string | null {
+  let text: string;
+  try {
+    text = git('show', `${rev}:${file.path}`);
+  } catch {
+    return null;
+  }
+  return text.replace(file.pattern, (_match, before: string, _version: string, after: string) => `${before}<version>${after}`);
+}
+
+/**
+ * Whether the commit changes `path` only as a regeneration does: a path in the dist, or a version file or follower of
+ * which it changes nothing but the version. Any other change to a version file is work to replay (T5869).
+ */
+function regeneratedIn(git: Git, regeneration: Regeneration, commit: LoggedCommit, path: string): boolean {
+  if (!isRegenerated(path, listedPaths(regeneration))) return false;
+  const file = [...regeneration.versionFiles, ...regeneration.followers].find((listed) => listed.path === path);
+  if (file === undefined) return true;
+  const [parent] = commit.parents;
+  if (parent === undefined) return false;
+  const before = maskedAt(git, parent, file);
+  return before !== null && before === maskedAt(git, commit.sha, file);
+}
 
 /**
  * The followers the change's dropped commits set, or why they cannot be set again: a commit that sets one together
@@ -101,22 +134,27 @@ function followOf(git: Git, regeneration: Regeneration, dropped: readonly Logged
  * (`ship.ts <dir> <plan.json> --merge`), which sets the raise and the mentions on main's version (sync.ts).
  */
 export function planReplay(git: Git, regeneration: Regeneration, base: string, sha: string, tip: string): ReplayPlan | string {
-  const listed = listedPaths(regeneration);
   const commits = parseLog(git('log', '--reverse', '--format=%x00%H %P', '--name-only', `${base}..${sha}`));
   const merge = commits.find((commit) => commit.parents.length > 1);
   if (merge !== undefined) return `it holds the merge commit ${merge.sha.slice(0, 9)}, which is not replayed`;
-  const mixed = commits.find((commit) => commit.files.some((file) => isRegenerated(file, listed)) && commit.files.some((file) => !isRegenerated(file, listed)));
+  const regenerated = new Map(commits.map((commit) => [commit, commit.files.map((file) => regeneratedIn(git, regeneration, commit, file))]));
+  const mixed = commits.find((commit) => {
+    const marks = regenerated.get(commit) ?? [];
+    return marks.includes(true) && marks.includes(false);
+  });
   if (mixed !== undefined) return `its commit ${mixed.sha.slice(0, 9)} changes the version files or the dist together with its work, so they cannot be made again apart`;
 
-  const dropped = commits.filter((commit) => commit.files.length > 0 && commit.files.every((file) => isRegenerated(file, listed)));
+  const dropped = commits.filter((commit) => commit.files.length > 0 && !(regenerated.get(commit) ?? []).includes(false));
   const versionPaths = regeneration.versionFiles.map((file) => file.path);
   const raised = dropped.filter((commit) => commit.files.some((file) => versionPaths.includes(file))).at(-1);
   const rebuild = dropped.some((commit) => commit.files.some((file) => file.startsWith(`${regeneration.dist}/`)));
-  const work = commits.filter((commit) => !dropped.includes(commit)).map((commit) => commit.sha);
+  const kept = commits.filter((commit) => !dropped.includes(commit));
+  const work = kept.map((commit) => commit.sha);
+  const edited = [...regeneration.versionFiles, ...regeneration.followers].filter((file) => kept.some((commit) => commit.files.includes(file.path)));
   const follow = followOf(git, regeneration, dropped, sha);
   if (typeof follow === 'string') return follow;
   const [first] = regeneration.versionFiles;
-  if (raised === undefined || first === undefined) return { work, raise: null, follow, rebuild };
+  if (raised === undefined || first === undefined) return { work, raise: null, follow, rebuild, edited };
 
   const set = versionAt(git, sha, first);
   const kind = bumpKindOf(versionAt(git, base, first), set);
@@ -126,7 +164,7 @@ export function planReplay(git: Git, regeneration: Regeneration, base: string, s
     const named = mentionsIn(git('diff', '--unified=0', '--no-color', '--no-ext-diff', '--no-renames', base, sha, '--', ...workPathspec(regeneration)), versionMention(formatVersion(set)));
     if (named.size > 0) return `its work names the version ${formatVersion(set)} it raised to (${[...named.keys()].join(', ')}), which becomes ${formatVersion(to)} on that tip`;
   }
-  return { work, raise: { kind, set, message: git('log', '-1', '--format=%B', raised.sha) }, follow, rebuild };
+  return { work, raise: { kind, set, message: git('log', '-1', '--format=%B', raised.sha) }, follow, rebuild, edited };
 }
 
 export interface RegenerateDeps {
