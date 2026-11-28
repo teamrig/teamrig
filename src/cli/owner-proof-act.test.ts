@@ -13,7 +13,8 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { proveOwnerAct, proveRefusalText, teamProofState, type OwnerAct, type OwnerProofRuntime } from './owner-proof-act.ts';
+import { challengeCode } from '../owner-proof/challenge.ts';
+import { proveOwnerAct, proveRefusalText, shownActLines, teamProofState, type OwnerAct, type OwnerProofRuntime } from './owner-proof-act.ts';
 
 const KIT = '/kit';
 const PATHS = teamPaths(KIT, 'app', undefined);
@@ -24,6 +25,8 @@ interface Rig {
   readonly adapter: OwnerProofAdapter;
   readonly files: MemoryFiles;
   readonly runtime: OwnerProofRuntime;
+  readonly stdout: string[];
+  readonly stderr: string[];
 }
 
 function rig(adapters?: OwnerProofAdapters): Rig {
@@ -31,6 +34,8 @@ function rig(adapters?: OwnerProofAdapters): Rig {
   const adapter = fakeOwnerProof(world);
   const files = new MemoryFiles();
   const clock = new FakeClock(Date.parse('2030-01-08T10:00:00.000Z'));
+  const stdout: string[] = [];
+  const stderr: string[] = [];
   const runtime: OwnerProofRuntime = {
     files,
     clock,
@@ -39,8 +44,9 @@ function rig(adapters?: OwnerProofAdapters): Rig {
     sessionProcesses: new FakeSessionProcesses(),
     newId: () => 'lock-1',
     ownerProof: adapters ?? ((id) => (id === 'windows-hello' ? adapter : NO_OWNER_PROOF)),
+    out: { stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) },
   };
-  return { world, adapter, files, runtime };
+  return { world, adapter, files, runtime, stdout, stderr };
 }
 
 async function pinOf(adapter: OwnerProofAdapter): Promise<PinnedKey> {
@@ -81,6 +87,16 @@ describe('proveOwnerAct', () => {
     assert.deepEqual(r.world.prompts, []);
     assert.equal(r.files.get(PATHS.ownerProofNonces), undefined);
     assert.equal(r.files.get(hostIdFile(KIT)), undefined);
+    assert.deepEqual(r.stderr, []);
+  });
+
+  it("prints the act and the signed challenge's code on stderr before the prompt, stdout left to the command (T4758 C6)", async () => {
+    const r = rig();
+    const config = configOf([await pinOf(r.adapter)]);
+    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, config), ACT);
+    if (outcome.kind !== 'proved') throw new Error(JSON.stringify(outcome));
+    assert.deepEqual(r.stderr, shownActLines({ act: ACT.act, commit: null, code: challengeCode(outcome.record.challenge) }, 300));
+    assert.deepEqual(r.stdout, []);
   });
 
   it("signs the act with this machine's host id, spends its nonce in the team's ledger and names a UUID act id", async () => {
@@ -107,6 +123,18 @@ describe('proveOwnerAct', () => {
     r.world.gesture = 'decline';
     const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, config), ACT);
     assert.deepEqual(outcome, { kind: 'refused', refusal: { kind: 'declined' } });
+  });
+});
+
+describe('shownActLines', () => {
+  it('names the act as the command it is, the commit when there is one, the code and how long it can be signed', () => {
+    assert.deepEqual(shownActLines({ act: ['owner', 'decide', 'app/T1', '--approve'], commit: 'a'.repeat(40), code: 'e85a-5f8b' }, 300), [
+      "the owner's key is asked to sign: teamrig owner decide app/T1 --approve",
+      `  commit ${'a'.repeat(40)}`,
+      '  code e85a-5f8b, signable for 300 s',
+      '  decline any key prompt you did not start here',
+    ]);
+    assert.equal(shownActLines({ act: ['config', 'set'], commit: null, code: '0000-0000' }, 60).some((line) => line.includes('commit')), false);
   });
 });
 

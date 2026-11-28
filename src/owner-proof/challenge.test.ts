@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { challengeDigest, challengeHex, challengeText } from './challenge.ts';
+import { challengeCode, challengeDigest, challengeHex, challengeText } from './challenge.ts';
 import { PROOF_DOMAIN, isHex64, parseChallenge, type OwnerProofChallenge } from './challenge-shape.ts';
 
 const card = 'c'.repeat(64);
@@ -82,5 +82,12 @@ describe('owner proof challenge', () => {
     assert.equal(isHex64('0123456789abcdef'.repeat(4)), true);
     assert.equal(isHex64('0123456789ABCDEF'.repeat(4)), false);
     assert.equal(isHex64(`${'a'.repeat(64)}\n`), false);
+  });
+});
+
+describe('challengeCode (T4758 C6)', () => {
+  it("is the digest's first 8 hex digits in two groups of 4, so it changes with the challenge", () => {
+    assert.equal(challengeCode(vector), 'e85a-5f8b');
+    assert.notEqual(challengeCode({ ...vector, nonce: 'f'.repeat(64) }), challengeCode(vector));
   });
 });

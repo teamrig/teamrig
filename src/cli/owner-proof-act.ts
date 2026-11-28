@@ -3,14 +3,14 @@ import type { KitConfig } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { readHostId } from '../core/host-id.ts';
 import { NonceLedger } from '../owner-proof/nonce-store.ts';
-import { proveAct, type ProveOutcome, type ProveRefusal } from '../owner-proof/prove.ts';
+import { proveAct, type ProveOutcome, type ProveRefusal, type ShownAct } from '../owner-proof/prove.ts';
 import { proofState, type ProofState } from '../owner-proof/state.ts';
 import type { ActBinding } from '../owner-proof/verify.ts';
 import { fileLockOf, type FileLockRuntime } from './file-locks.ts';
 import type { CliRuntime } from './runtime.ts';
 
 /** The runtime parts an owner-only act's proof takes. */
-export type OwnerProofRuntime = FileLockRuntime & Pick<CliRuntime, 'ownerProof'>;
+export type OwnerProofRuntime = FileLockRuntime & Pick<CliRuntime, 'ownerProof' | 'out'>;
 
 /** How long past its expiry a nonce stays in the ledger, so a late proof reads as expired rather than unknown. */
 export const NONCE_GRACE_MS = 86_400_000;
@@ -43,9 +43,26 @@ export async function proveOwnerAct(runtime: OwnerProofRuntime, paths: TeamPaths
     graceMs: NONCE_GRACE_MS,
   });
   const { proof } = config.owner;
+  // stderr, so the command's own result line on stdout stays the only one there.
+  const show = (shown: ShownAct): void => {
+    for (const line of shownActLines(shown, proof.ttlSeconds)) runtime.out.stderr(line);
+  };
   // The act id is proveAct's own random UUID: a proof record refuses any other form, which runtime.newId need not give.
-  const deps = { state, adapter: runtime.ownerProof(proof.adapter), ledger, clock: runtime.clock, ttlSeconds: proof.ttlSeconds };
+  const deps = { state, adapter: runtime.ownerProof(proof.adapter), ledger, clock: runtime.clock, ttlSeconds: proof.ttlSeconds, show };
   return proveAct(deps, { binding: { ...act, hostId } });
+}
+
+/**
+ * What the owner reads just before the key's prompt (T4758 C6). The prompt itself is not known to name the act, so a
+ * prompt the owner did not start here is one to decline.
+ */
+export function shownActLines(shown: ShownAct, ttlSeconds: number): readonly string[] {
+  return [
+    `the owner's key is asked to sign: teamrig ${shown.act.join(' ')}`,
+    ...(shown.commit === null ? [] : [`  commit ${shown.commit}`]),
+    `  code ${shown.code}, signable for ${ttlSeconds} s`,
+    '  decline any key prompt you did not start here',
+  ];
 }
 
 const TURNED_DOWN = {

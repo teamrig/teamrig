@@ -5,11 +5,11 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { challengeHex } from './challenge.ts';
+import { challengeCode, challengeHex } from './challenge.ts';
 import { NonceLedger, parseLedger } from './nonce-store.ts';
 import type { PinnedKey } from './pin.ts';
 import type { OwnerProofAdapter } from './port.ts';
-import { proveAct, signingKey, type ProveActDeps, type ProveOutcome } from './prove.ts';
+import { proveAct, signingKey, type ProveActDeps, type ProveOutcome, type ShownAct } from './prove.ts';
 import { recordSignature } from './record-bytes.ts';
 import type { ProofState } from './state.ts';
 import { verifyRecordedProof, type ActBinding } from './verify.ts';
@@ -32,13 +32,15 @@ interface Rig {
   readonly files: MemoryFiles;
   readonly ledger: NonceLedger;
   readonly clock: FakeClock;
+  /** What proveAct showed the owner, each with the prompts the key had made by then. */
+  readonly shown: { readonly shown: ShownAct; readonly promptsBefore: readonly string[] }[];
 }
 
 function rig(world: OwnerProofWorld = ownerProofWorld()): Rig {
   const files = new MemoryFiles();
   const clock = new FakeClock(START);
   const ledger = new NonceLedger({ files, mutex: new InlineMutex(), clock, path: PATH, graceMs: 0 });
-  return { world, adapter: fakeOwnerProof(world), files, ledger, clock };
+  return { world, adapter: fakeOwnerProof(world), files, ledger, clock, shown: [] };
 }
 
 async function enrol(adapter: OwnerProofAdapter, keyId: string): Promise<PinnedKey> {
@@ -53,7 +55,7 @@ function on(pins: readonly PinnedKey[]): ProofState {
 }
 
 function deps(r: Rig, state: ProofState): ProveActDeps {
-  return { state, adapter: r.adapter, ledger: r.ledger, clock: r.clock, ttlSeconds: 300, newActId: () => ACT_ID };
+  return { state, adapter: r.adapter, ledger: r.ledger, clock: r.clock, ttlSeconds: 300, newActId: () => ACT_ID, show: (shown) => r.shown.push({ shown, promptsBefore: [...r.world.prompts] }) };
 }
 
 function proved(outcome: ProveOutcome): Extract<ProveOutcome, { kind: 'proved' }> {
@@ -67,6 +69,7 @@ describe('proveAct', () => {
     const r = rig();
     assert.deepEqual(await proveAct(deps(r, { kind: 'off' }), { binding: BINDING }), { kind: 'off' });
     assert.deepEqual(r.world.prompts, []);
+    assert.deepEqual(r.shown, []);
     assert.equal(r.files.get(PATH), undefined);
   });
 
@@ -75,6 +78,23 @@ describe('proveAct', () => {
     const outcome = await proveAct(deps(r, { kind: 'turned-down', why: 'no-pins' }), { binding: BINDING });
     assert.deepEqual(outcome, { kind: 'refused', refusal: { kind: 'turned-down', why: 'no-pins' } });
     assert.deepEqual(r.world.prompts, []);
+    assert.deepEqual(r.shown, []);
+  });
+
+  it("shows the owner the act, its commit and the signed challenge's code before the key's prompt (T4758 C6)", async () => {
+    const r = rig();
+    const pin = await enrol(r.adapter, 'key-1');
+    const commit = 'a'.repeat(40);
+    const { record } = proved(await proveAct(deps(r, on([pin])), { binding: { ...BINDING, commit } }));
+    assert.deepEqual(r.shown, [{ shown: { act: BINDING.act, commit, code: challengeCode(record.challenge) }, promptsBefore: ['enrol key-1'] }]);
+  });
+
+  it('shows a declined act too, since the prompt came after it', async () => {
+    const r = rig();
+    const pin = await enrol(r.adapter, 'key-1');
+    r.world.gesture = 'decline';
+    await proveAct(deps(r, on([pin])), { binding: BINDING });
+    assert.deepEqual(r.shown.map(({ shown }) => shown.act), [BINDING.act]);
   });
 
   it('refuses when the running adapter is not the configured one', async () => {

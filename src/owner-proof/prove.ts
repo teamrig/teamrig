@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Clock } from '../core/lock.ts';
-import { challengeHex } from './challenge.ts';
+import { challengeCode, challengeHex } from './challenge.ts';
 import { PROOF_DOMAIN, type OwnerProofChallenge } from './challenge-shape.ts';
 import type { NonceLedger } from './nonce-store.ts';
 import type { PinnedKey } from './pin.ts';
@@ -19,6 +19,18 @@ export interface ProveActDeps {
   readonly ttlSeconds: number;
   /** Makes the act id the nonce is spent by; a lowercase UUID. */
   readonly newActId?: (() => string) | undefined;
+  /**
+   * Shows the owner what the key is about to sign, just before its prompt (T4758 C6): no system prompt is known to
+   * name the act, so teamrig's own window names it, with the challenge's short code.
+   */
+  readonly show: (shown: ShownAct) => void;
+}
+
+/** What the owner is shown before the key's prompt: the act, the commit it names, and the challenge's short code. */
+export interface ShownAct {
+  readonly act: readonly string[];
+  readonly commit: string | null;
+  readonly code: string;
 }
 
 /** The act to prove, and the pinned key to sign it with when the owner pinned more than one. */
@@ -91,6 +103,7 @@ export async function proveAct(deps: ProveActDeps, request: ProveActRequest): Pr
     issuedAt: new Date(issuedAt).toISOString(),
     expires: new Date(expires).toISOString(),
   };
+  deps.show({ act: binding.act, commit: binding.commit, code: challengeCode(challenge) });
   const signed = await adapter.sign(keyId, challengeHex(challenge));
   if (signed.kind === 'declined') return refused({ kind: 'declined' });
   if (signed.kind === 'unavailable') return refused({ kind: 'unavailable', why: signed.why });
