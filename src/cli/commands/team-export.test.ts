@@ -1,9 +1,29 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
+import { formatConfig } from '../../config/load.ts';
+import type { FolderEntry, FolderListing } from '../../core/folder-walk.ts';
 import { TEAM_HOME, USER_HOME, type CliHarness, type CliResult, type RunOptions } from '../../testing/cli-harness.ts';
-import { treeHarness } from '../../testing/team-tree.ts';
+import { MemoryFolderListing } from '../../testing/memory-folder-listing.ts';
+import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { EXIT } from '../runtime.ts';
+import { EXPORT_FILE_MAX_BYTES } from './team-export.ts';
+
+/** A listing that also shows a named pipe, an entry lstat sees as no file, folder or link, in one folder. */
+class WithPipe implements FolderListing {
+  private readonly base: FolderListing;
+  private readonly dir: string;
+
+  constructor(base: FolderListing, dir: string) {
+    this.base = base;
+    this.dir = dir;
+  }
+
+  async entries(dir: string): Promise<readonly FolderEntry[]> {
+    const entries = await this.base.entries(dir);
+    return dir === this.dir ? [...entries, { name: 'pipe', kind: 'other' }] : entries;
+  }
+}
 
 /** Resolved as the command resolves --out, so on Windows it carries the drive the command adds. */
 const OUT = resolve('/', 'bundle');
@@ -73,6 +93,44 @@ describe('teamrig team export', () => {
     assert.equal(result.code, EXIT.ok, printed(result));
     const [tokens] = startingWith(result, 'TOKENS ');
     assert.match(tokens ?? '', /userHome/);
+  });
+
+  it("tokenizes a path under a team's project checkout, a second folder of one repo name under its team's name", async () => {
+    const kit = await treeHarness({ delivery: { repos: { api: { mainCheckout: 'checkouts/api' } } } });
+    await kit.files.write(teamConfigOf('web'), formatConfig({ ...SUB_TEAMS['web'], delivery: { repos: { api: { mainCheckout: 'checkouts/api' } } } }));
+    await kit.files.write(join(TEAM_HOME, 'notes', 'code.md'), `the code is in ${resolve(TEAM_HOME, 'checkouts', 'api', 'src')}\n`);
+    await kit.files.write(join(teamHomeOf('web'), 'notes', 'code.md'), `the code is in ${resolve(teamHomeOf('web'), 'checkouts', 'api', 'src')}\n`);
+    const result = await exportOf(kit, ['app', '--subtree']);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    const [tokens] = startingWith(result, 'TOKENS ');
+    assert.match(tokens ?? '', /project:api\b/);
+    assert.match(tokens ?? '', /project:web\.api\b/);
+  });
+
+  it('refuses a file it cannot read, one too big and one that is binary, and leaves each out once --skip names it', async () => {
+    const kit = await treeHarness();
+    const denied = join(TEAM_HOME, 'notes', 'denied.md');
+    const big = join(TEAM_HOME, 'notes', 'big.md');
+    const binary = join(TEAM_HOME, 'notes', 'binary.md');
+    await kit.files.write(denied, 'no access\n');
+    kit.files.denyRead(denied);
+    await kit.files.write(big, 'x'.repeat(EXPORT_FILE_MAX_BYTES + 1));
+    await kit.files.write(binary, 'a\u0000b');
+    const result = await exportOf(kit, ['app']);
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.deepEqual(startingWith(result, 'REFUSED app/').map((line) => line.split(':')[0]), ['REFUSED app/notes/big.md', 'REFUSED app/notes/binary.md', 'REFUSED app/notes/denied.md']);
+    const skipped = await exportOf(kit, ['app', '--skip', [denied, big, binary].join(',')]);
+    assert.equal(skipped.code, EXIT.ok, printed(skipped));
+    assert.match(startingWith(skipped, 'TEAM app: ')[0] ?? '', /unreadable 3$/);
+  });
+
+  it('refuses an entry that is no file, folder or link, as one it cannot read', async () => {
+    const kit = await treeHarness();
+    const notes = join(TEAM_HOME, 'notes');
+    await kit.files.write(join(notes, 'board.md'), 'the board\n');
+    const result = await exportOf(kit, ['app'], 'lead', { folders: new WithPipe(new MemoryFolderListing(kit.files), notes) });
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.deepEqual(startingWith(result, 'REFUSED app/').map((line) => line.split(':')[0]), ['REFUSED app/notes/pipe']);
   });
 
   it('prints the highest task id the bundle carries', async () => {
