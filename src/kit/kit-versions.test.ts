@@ -1,7 +1,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { CLIENT_MANIFEST, clientFileHash } from '../exec/client-integrity.ts';
+import { CLIENT_MANIFEST, clientFileHash, clientManifestText } from '../exec/client-integrity.ts';
 import { BusyMutex } from '../testing/busy-mutex.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { kitReleaseMain, writeKitRelease } from '../testing/kit-release.ts';
@@ -25,6 +25,10 @@ import {
 const KIT = '/home/user/.teamrig';
 const PLUGIN = '/home/user/.claude/plugins/cache/teamrig/teamrig';
 const SOURCE: KitSource = { kind: 'claude-code-plugin' };
+/** Why an install copies a kept version again whose integrity list was swapped for one that lists nothing. */
+const LIST_UNREAD = `${CLIENT_MANIFEST} is not a list of file hashes`;
+/** Why an install copies a kept version again whose built entry was edited under its list. */
+const MAIN_CHANGED = `files do not match ${CLIENT_MANIFEST}: dist/cli/main.js`;
 
 /** Files whose move to one path throws, as a held file or a full disk would at the step that puts a copy in place. */
 class FailingMoveFiles extends MemoryFiles {
@@ -114,14 +118,20 @@ describe('kit versions', () => {
     it('copies a damaged kept version again before naming it', async () => {
       await install('0.508.0');
       await files.write(join(kitVersionFolder(KIT, '0.509.0'), 'dist', 'cli', 'main.js'), 'stale\n');
-      assert.deepEqual(await install('0.509.0'), { kind: 'installed', version: '0.509.0', previous: '0.508.0' });
+      assert.deepEqual(await install('0.509.0'), { kind: 'installed', version: '0.509.0', previous: '0.508.0', repaired: `${CLIENT_MANIFEST} is missing` });
       assert.equal(files.get(join(kitVersionFolder(KIT, '0.509.0'), 'dist', 'cli', 'main.js')), kitReleaseMain('0.509.0'));
+    });
+
+    it("names no repair for a first copy that finds only a stopped copy's .partial folder", async () => {
+      await files.write(join(`${kitVersionFolder(KIT, '0.508.0')}.partial`, 'dist', 'cli', 'main.js'), 'half\n');
+      assert.deepEqual(await install('0.508.0'), { kind: 'installed', version: '0.508.0' });
+      assert.equal(files.get(join(kitVersionFolder(KIT, '0.508.0'), 'dist', 'cli', 'main.js')), kitReleaseMain('0.508.0'));
     });
 
     it('copies the version in use again when its kept list changed, never trusting the record alone', async () => {
       await install('0.508.0');
       await files.write(join(kitVersionFolder(KIT, '0.508.0'), CLIENT_MANIFEST), '{}\n');
-      assert.deepEqual(await install('0.508.0'), { kind: 'current', version: '0.508.0' });
+      assert.deepEqual(await install('0.508.0'), { kind: 'current', version: '0.508.0', repaired: LIST_UNREAD });
       assert.equal(tree.copies.length, 2);
       assert.equal(files.get(join(kitVersionFolder(KIT, '0.508.0'), CLIENT_MANIFEST)), files.get(join(PLUGIN, '0.508.0', CLIENT_MANIFEST)));
     });
@@ -143,7 +153,7 @@ describe('kit versions', () => {
       it('copies the version in use again at the next start', async () => {
         await install('0.508.0');
         await damage('0.508.0');
-        assert.deepEqual(await install('0.508.0'), { kind: 'current', version: '0.508.0' });
+        assert.deepEqual(await install('0.508.0'), { kind: 'current', version: '0.508.0', repaired: MAIN_CHANGED });
         assert.equal(whole('0.508.0'), kitReleaseMain('0.508.0'));
         assert.equal(tree.copies.length, 2);
       });
@@ -153,7 +163,7 @@ describe('kit versions', () => {
         await install('0.509.0');
         await useKitVersion({ files, kitHome: KIT, lock: new InlineMutex() }, { kind: 'version', version: '0.508.0' });
         await damage('0.509.0');
-        assert.deepEqual(await install('0.509.0'), { kind: 'pinned', version: '0.509.0', pinned: '0.508.0' });
+        assert.deepEqual(await install('0.509.0'), { kind: 'pinned', version: '0.509.0', pinned: '0.508.0', repaired: MAIN_CHANGED });
         assert.equal(whole('0.509.0'), kitReleaseMain('0.509.0'));
         assert.equal((await readKitCurrent(files, KIT))?.version, '0.508.0');
       });
@@ -162,7 +172,7 @@ describe('kit versions', () => {
         await install('0.509.0');
         await install('0.508.0');
         await damage('0.508.0');
-        assert.deepEqual(await install('0.508.0'), { kind: 'older', version: '0.508.0', current: '0.509.0' });
+        assert.deepEqual(await install('0.508.0'), { kind: 'older', version: '0.508.0', current: '0.509.0', repaired: MAIN_CHANGED });
         assert.equal(whole('0.508.0'), kitReleaseMain('0.508.0'));
         assert.equal((await readKitCurrent(files, KIT))?.version, '0.509.0');
       });
@@ -171,7 +181,7 @@ describe('kit versions', () => {
     it('replaces a damaged kept version by moves, leaving no aside copy behind', async () => {
       await install('0.508.0');
       await files.write(join(kitVersionFolder(KIT, '0.508.0'), CLIENT_MANIFEST), '{}\n');
-      assert.deepEqual(await install('0.508.0'), { kind: 'current', version: '0.508.0' });
+      assert.deepEqual(await install('0.508.0'), { kind: 'current', version: '0.508.0', repaired: LIST_UNREAD });
       assert.equal(files.get(join(kitVersionFolder(KIT, '0.508.0'), CLIENT_MANIFEST)), files.get(join(PLUGIN, '0.508.0', CLIENT_MANIFEST)));
       assert.deepEqual(await files.list(join(KIT, 'versions')), ['0.508.0', '0.508.0.source.json']);
     });
@@ -313,7 +323,7 @@ describe('kit versions', () => {
       await files.write(main, 'stale\n');
       assert.equal((await useKitVersion({ files, kitHome: KIT, lock: new InlineMutex() }, { kind: 'version', version: '0.508.0' })).kind, 'refused');
       assert.equal(files.get(join(KIT, 'versions', '0.508.0.source.json')), undefined);
-      assert.deepEqual(await install('0.508.0'), { kind: 'current', version: '0.508.0' });
+      assert.deepEqual(await install('0.508.0'), { kind: 'current', version: '0.508.0', repaired: MAIN_CHANGED });
       assert.deepEqual([tree.copies.length, files.get(main)], [2, kitReleaseMain('0.508.0')]);
     });
 
@@ -324,14 +334,21 @@ describe('kit versions', () => {
       const older = join(kitVersionFolder(KIT, '0.508.0'), 'dist', 'cli', 'main.js');
       await files.write(older, 'stale\n');
       assert.equal((await use('0.508.0')).kind, 'refused');
-      assert.deepEqual(await install('0.508.0'), { kind: 'older', version: '0.508.0', current: '0.509.0' });
+      assert.deepEqual(await install('0.508.0'), { kind: 'older', version: '0.508.0', current: '0.509.0', repaired: MAIN_CHANGED });
       assert.deepEqual([tree.copies.length, files.get(older)], [3, kitReleaseMain('0.508.0')]);
       assert.equal((await use('0.508.0')).kind, 'moved');
       const newer = join(kitVersionFolder(KIT, '0.509.0'), 'dist', 'cli', 'main.js');
       await files.write(newer, 'stale\n');
       assert.equal((await use('0.509.0')).kind, 'refused');
-      assert.deepEqual(await install('0.509.0'), { kind: 'pinned', version: '0.509.0', pinned: '0.508.0' });
+      assert.deepEqual(await install('0.509.0'), { kind: 'pinned', version: '0.509.0', pinned: '0.508.0', repaired: MAIN_CHANGED });
       assert.deepEqual([tree.copies.length, files.get(newer)], [4, kitReleaseMain('0.509.0')]);
+    });
+
+    it('names a kept copy whose whole list is not the one it was kept with as repaired', async () => {
+      await install('0.508.0');
+      await files.write(join(kitVersionFolder(KIT, '0.508.0'), CLIENT_MANIFEST), clientManifestText(new Map([['package.json', clientFileHash('{"type":"module"}\n')]])));
+      assert.deepEqual(await install('0.508.0'), { kind: 'current', version: '0.508.0', repaired: `its ${CLIENT_MANIFEST} is not the one it was kept with` });
+      assert.equal(files.get(join(kitVersionFolder(KIT, '0.508.0'), CLIENT_MANIFEST)), files.get(join(PLUGIN, '0.508.0', CLIENT_MANIFEST)));
     });
 
     it('refuses a kept version with no source record, or one that names another build, and moves nothing', async () => {

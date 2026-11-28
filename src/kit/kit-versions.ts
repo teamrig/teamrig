@@ -229,16 +229,28 @@ async function verifiedListHash(files: Files, root: string, version: string): Pr
   return { hash: clientFileHash(list) };
 }
 
+/**
+ * Why a kept copy that was already there was copied again, as an install that found it damaged says: a repair the
+ * person and the drift check must hear of, since it hides tampering or disk damage when it goes unlogged.
+ */
+interface KitRepair {
+  readonly repaired?: string;
+}
+
+/** Where an install left `current`, the version being whole in its folder. */
+type KitPlacedOutcome =
+  /** The version is in use already; nothing was copied unless `repaired` says why. */
+  | ({ readonly kind: 'current'; readonly version: string } & KitRepair)
+  /** The version was copied in if it was missing, and `current` now names it. */
+  | ({ readonly kind: 'installed'; readonly version: string; readonly previous?: string } & KitRepair)
+  /** The version's folder is kept, but `current` stays where `teamrig kit use` pinned it. */
+  | ({ readonly kind: 'pinned'; readonly version: string; readonly pinned: string } & KitRepair)
+  /** The version's folder is kept, but `current` names a newer one, which an install never moves down. */
+  | ({ readonly kind: 'older'; readonly version: string; readonly current: string } & KitRepair);
+
 /** What an install did. */
 export type KitInstallOutcome =
-  /** The version is in use already; nothing was copied. */
-  | { readonly kind: 'current'; readonly version: string }
-  /** The version was copied in if it was missing, and `current` now names it. */
-  | { readonly kind: 'installed'; readonly version: string; readonly previous?: string }
-  /** The version's folder is kept, but `current` stays where `teamrig kit use` pinned it. */
-  | { readonly kind: 'pinned'; readonly version: string; readonly pinned: string }
-  /** The version's folder is kept, but `current` names a newer one, which an install never moves down. */
-  | { readonly kind: 'older'; readonly version: string; readonly current: string }
+  | KitPlacedOutcome
   /** Another process holds the install lock; it does the same work. */
   | { readonly kind: 'busy' }
   /** Nothing moved: `current` still names what it named. */
@@ -326,12 +338,14 @@ async function installUnderLock(install: KitInstall, wanted: Version): Promise<K
   if ('hash' in verified && verified.hash !== running && kept === undefined) {
     return otherBuild;
   }
+  let repaired: string | undefined;
   if ('hash' in verified && verified.hash === running) {
     if (kept === undefined) {
       await writeKeptSource(files, kitHome, version, { source, listHash: verified.hash });
     }
   } else {
     const partial = `${folder}.partial`;
+    const damage = 'why' in verified ? verified.why : `its ${CLIENT_MANIFEST} is not the one it was kept with`;
     try {
       await tree.removeFolder(partial);
       await tree.copyFolder(install.from, partial);
@@ -344,7 +358,8 @@ async function installUnderLock(install: KitInstall, wanted: Version): Promise<K
         await tree.removeFolder(partial);
         return { kind: 'refused', why: `the release of ${version} changed while it was copied` };
       }
-      await replacedFolder(install, partial, folder);
+      // A missing folder or a leftover .partial is a first copy; only a folder that was there is a repair.
+      repaired = (await replacedFolder(install, partial, folder)) ? damage : undefined;
       await writeKeptSource(files, kitHome, version, { source, listHash: verified.hash });
     } catch (error) {
       await tree.removeFolder(partial).catch(() => undefined);
@@ -354,16 +369,16 @@ async function installUnderLock(install: KitInstall, wanted: Version): Promise<K
   const before = state.kind === 'current' ? state.current : undefined;
   const outcome = await movedCurrent(files, kitHome, before, { version, listHash: verified.hash, source, pinned: false }, wanted);
   await prunedUnderLock(install);
-  return outcome;
+  return repaired === undefined ? outcome : { ...outcome, repaired };
 }
 
 /**
  * Puts the whole copy in `partial` at `folder` by moves only, so a launcher reading `folder` finds the old copy or the
  * new one, never a half-removed tree: the old folder moves aside to `<v>.replaced`, the copy moves in, and the old one
  * is removed after. A failed move-in puts the old folder back; a `.replaced` a running process holds is left for a
- * prune.
+ * prune. True when a folder was there and so was replaced.
  */
-async function replacedFolder(ports: KitPorts, partial: string, folder: string): Promise<void> {
+async function replacedFolder(ports: KitPorts, partial: string, folder: string): Promise<boolean> {
   const { files, tree } = ports;
   const replaced = `${folder}.replaced`;
   await tree.removeFolder(replaced);
@@ -379,9 +394,10 @@ async function replacedFolder(ports: KitPorts, partial: string, folder: string):
   if (hadFolder) {
     await tree.removeFolder(replaced).catch(() => undefined);
   }
+  return hadFolder;
 }
 
-async function movedCurrent(files: Files, kitHome: string, before: KitCurrent | undefined, next: KitCurrent, wanted: Version): Promise<KitInstallOutcome> {
+async function movedCurrent(files: Files, kitHome: string, before: KitCurrent | undefined, next: KitCurrent, wanted: Version): Promise<KitPlacedOutcome> {
   const version = next.version;
   if (before?.version === version) {
     if (before.listHash !== next.listHash) {
