@@ -1981,7 +1981,9 @@ is older and kept; `teamrig kit use <old>` moves to it.`` Each change goes to `r
 <new>: current`, or `kit: refused: <reason>` when the copy does not match its list. After `teamrig kit use <version>`
 pinned an older one, the start keeps the newer copy but moves nothing, logs `kit: <new> kept; current pinned at
 <old>`, and says so at every start: `teamrig pinned at <old>; <new> is installed; teamrig kit use --latest moves to
-it.`
+it.` A start that finds its kept copy damaged (a file or the integrity list changed since it was copied) copies it
+again and always logs it, adding `; a damaged kept copy was copied again: <why>` to the line, or `kit: <version>
+current; a damaged kept copy was copied again: <why>` when current stays as it was.
 
 The first failure of an expiry in a team's tab also pages the owner, once per expiry: one line naming the tab and the
 time on its team's clock, posted to the chat webhook of the tab's team or the first team above it that names one,

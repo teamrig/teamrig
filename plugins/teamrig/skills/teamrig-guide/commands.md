@@ -5159,7 +5159,8 @@ NOTE open a new terminal: one open already keeps the PATH it started with
 
 A rerun prints `UNCHANGED` lines, `UNCHANGED teamrig is on your PATH already (<where>)` among them; a PATH step that
 fails prints `FAILED <step>: <why>` and exits 1. A pin or a newer current prints a `NOTE` naming it, and the launcher written is the
-one the current version ships. It is `REFUSED` for a folder with no integrity list (a source tree, no built release)
+one the current version ships. A kept copy found damaged is copied again, its first line `NOTE a damaged kept copy
+was copied again: <why>`. It is `REFUSED` for a folder with no integrity list (a source tree, no built release)
 and a copy that is not whole; it exits 1 with a `NOTE the kit launcher is not written: <why>` line when the current
 version ships no launcher.
 
