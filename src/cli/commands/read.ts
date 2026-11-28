@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ENV, type Env } from '../../core/home.ts';
+import { ENV, type Env, type TeamPaths } from '../../core/home.ts';
 import { ID_PATTERN, ID_RULE } from '../../core/ids.ts';
 import { PlainLogFile } from '../../core/log-file.ts';
 import { SecretScanner } from '../../core/secrets.ts';
@@ -371,6 +371,54 @@ export async function sourcesOf(request: ReadRequest, runtime: CliRuntime): Prom
   }
   const scope = await scopeOf(request, runtime, foundTeamOf(found).team);
   return { sources: new Map(request.documents.map((name) => [name, SOURCES[name](scope)])), warnings: scope.warnings };
+}
+
+/**
+ * The documents `events --publish` writes for the whole team (T5655), so each tab reads one built copy instead of
+ * spawning a `read` of its own. Each is the team-wide view: no owner, no conversation. `inbox` is one session's and
+ * `meetings`, `goals`, `history` and `stats` are read on demand, so none of them is published.
+ */
+export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps'] as const satisfies readonly DocumentName[];
+
+/** How many days back the published `tasks` serves done and dropped tasks, when `--finished-within` names no other. */
+export const PUBLISHED_FINISHED_WITHIN_DAYS = 7;
+
+/** What `events --publish` builds from: the published documents' sources, and each session's inbox for its stamps. */
+export interface PublishedSources {
+  readonly paths: TeamPaths;
+  readonly documents: ReadonlyMap<DocumentName, DocumentSource>;
+  /** Each session's inbox source, by session id, of which only the revision is published: its lines stay a `read`. */
+  readonly inboxes: ReadonlyMap<string, DocumentSource>;
+  readonly warnings: readonly string[];
+}
+
+/** What a publisher is asked of: `--finished-within` (null for {@link PUBLISHED_FINISHED_WITHIN_DAYS}) and `--since`. */
+export type PublishFlags = Pick<ReadRequest, 'finishedWithinDays' | 'sinceHours'>;
+
+/** The sources `events --publish` builds from, always of the caller's own team and of no one session. */
+export async function publishedSourcesOf(flags: PublishFlags, runtime: CliRuntime): Promise<PublishedSources> {
+  const own = foundTeamOf(await lookForTeam(runtime)).team;
+  const request: ReadRequest = {
+    documents: PUBLISHED_DOCUMENTS,
+    team: undefined,
+    owner: undefined,
+    session: undefined,
+    conversation: undefined,
+    sinceHours: flags.sinceHours,
+    task: undefined,
+    range: rangeOf(undefined),
+    page: null,
+    finishedWithinDays: flags.finishedWithinDays ?? PUBLISHED_FINISHED_WITHIN_DAYS,
+    unless: new Map(),
+    speaks: undefined,
+  };
+  const scope = await scopeOf(request, runtime, own);
+  return {
+    paths: scope.kit.paths,
+    documents: new Map(PUBLISHED_DOCUMENTS.map((name) => [name, SOURCES[name](scope)])),
+    inboxes: new Map(scope.roster.ids.map((id) => [id, inboxSource({ ...scope, asker: id })])),
+    warnings: scope.warnings,
+  };
 }
 
 /**

@@ -23,6 +23,7 @@ import { answersOf, problemsOf, rowsOf, served } from '../../testing/read-answer
 import { teamConfigOf, teamHomeOf, teamInboxOf, treeHarness } from '../../testing/team-tree.ts';
 import { WatchedFiles } from '../../testing/watched-files.ts';
 import { EXIT } from '../runtime.ts';
+import { PUBLISHED_DOCUMENTS, PUBLISHED_FINISHED_WITHIN_DAYS, publishedSourcesOf, revisionOf } from './read.ts';
 
 const READ_TASKS = ['read', 'tasks', '--json'] as const;
 const READ_INBOX = ['read', 'inbox', '--json', '--session', 'alpha'] as const;
@@ -996,5 +997,50 @@ describe('teamrig read: what could not be read', () => {
     const whole = served(await kit.run(READ_TASKS));
     assert.deepEqual([titlesOf(whole), problemsOf(whole)], [['Ship the gate'], []]);
     assert.notEqual(whole['revision'], broken['revision']);
+  });
+});
+
+describe('publishedSourcesOf', () => {
+  it("serves the team-wide documents at the revisions read answers, tasks with the last week's finished ones", async () => {
+    const kit = new CliHarness();
+    const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime());
+
+    assert.deepEqual([...published.documents.keys()], [...PUBLISHED_DOCUMENTS]);
+    const tasks = published.documents.get('tasks');
+    assert.ok(tasks !== undefined);
+    const read = served(await kit.run([...READ_TASKS, '--finished-within', String(PUBLISHED_FINISHED_WITHIN_DAYS)]));
+    assert.equal(revisionOf(await tasks.parts()), read['revision']);
+    const sessions = published.documents.get('sessions');
+    assert.ok(sessions !== undefined);
+    assert.equal(revisionOf(await sessions.parts()), served(await kit.run(READ_SESSIONS))['revision']);
+  });
+
+  it('keeps the --finished-within a publisher was given', async () => {
+    const kit = new CliHarness();
+    const published = await publishedSourcesOf({ finishedWithinDays: 30, sinceHours: 24 }, kit.runtime());
+
+    const tasks = published.documents.get('tasks');
+    assert.ok(tasks !== undefined);
+    assert.equal(revisionOf(await tasks.parts()), served(await kit.run([...READ_TASKS, '--finished-within', '30']))['revision']);
+  });
+
+  it("stamps every session's inbox at the revision that session's read answers, and moves only the one posted to", async () => {
+    const kit = new CliHarness();
+    const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime());
+    const revisions = async (): Promise<Map<string, string>> => {
+      const found = new Map<string, string>();
+      for (const [session, source] of published.inboxes) {
+        found.set(session, revisionOf(await source.parts()));
+      }
+      return found;
+    };
+
+    assert.deepEqual([...published.inboxes.keys()], ['lead', 'alpha', 'bravo']);
+    const before = await revisions();
+    assert.equal(before.get('alpha'), served(await kit.run(READ_INBOX))['revision']);
+    await kit.files.append(ALPHA_INBOX, `${inboxLineOf(new Date(kit.clock.now()), GITHUB_ACTOR, 'ship it')}\n`);
+    const after = await revisions();
+    assert.notEqual(after.get('alpha'), before.get('alpha'));
+    assert.deepEqual([after.get('lead'), after.get('bravo')], [before.get('lead'), before.get('bravo')]);
   });
 });
