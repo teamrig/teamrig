@@ -31,6 +31,7 @@ import { MIGRATE_COMMAND } from '../permissions/service-commands.ts';
 import type { OwnerProofRecord } from '../owner-proof/record.ts';
 import type { ProofState } from '../owner-proof/state.ts';
 import { roleHolding } from '../permissions/service-roles.ts';
+import type { OwnerAnswer } from './owner-answer.ts';
 
 /** Team policy, applied on WRITE only: the parser accepts any well-formed history. */
 export type Verdict<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
@@ -275,9 +276,6 @@ export interface DecideChange extends DeferChange {
 export interface OwnerChange extends UpdateChange {
   readonly by: string;
 }
-
-/** The owner's answer to a card from the pane (T4078): one of its options by its number (from 1), or yes or no to an approval. */
-export type OwnerAnswer = { readonly kind: 'option'; readonly option: number } | { readonly kind: 'approve' } | { readonly kind: 'decline' };
 
 /** The owner's signed proof of an answer (T4758 C1), with the team whose `owner decide` asked for it. */
 export interface SignedAnswer {
