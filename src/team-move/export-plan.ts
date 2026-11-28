@@ -1,0 +1,172 @@
+import * as nodePath from 'node:path';
+import type { JsonRecord } from '../core/guards.ts';
+import type { SecretScanner } from '../core/secrets.ts';
+import { sha256Of } from '../setup/backup.ts';
+import { bundleStamp } from './bundle-format.ts';
+import { sideOf, type InventoryEntry, type PathRules } from './inventory.ts';
+import { absolutePathsIn, tokenizeText, tokensIn, type PathRoot } from './path-tokens.ts';
+
+/**
+ * The plan of a team export (T5476 design, T5950 slice E2): which of each team's files go in the bundle, each one's
+ * text with its machine paths tokenized, and the manifest. Pure: the caller lists and reads the files and writes
+ * nothing on a dry run; the writer (slice E3) copies what the plan holds, only when it has no refusal.
+ */
+
+/** One file under a team's folder, as the caller read it: `text` is undefined when it could not be read. */
+export interface ExportFile {
+  readonly path: string;
+  readonly text: string | undefined;
+}
+
+/** One team to export: its folder, the files listed under it, and the inventory that sides them. */
+export interface ExportTeam {
+  readonly name: string;
+  /** The team above it in this home, written into the manifest's tree; undefined for a root team. */
+  readonly parent: string | undefined;
+  readonly folder: string;
+  readonly inventory: readonly InventoryEntry[];
+  readonly files: readonly ExportFile[];
+}
+
+export interface ExportInput {
+  readonly teams: readonly ExportTeam[];
+  readonly roots: readonly PathRoot[];
+  readonly platform: NodeJS.Platform;
+  /** Private files (the secret incident log) go in only when the owner asks. */
+  readonly includePrivate: boolean;
+  /** Files the owner named to leave out though they could not be read; any other unreadable file refuses the export. */
+  readonly skipUnreadable: readonly string[];
+  readonly scanner: Pick<SecretScanner, 'find'>;
+  /** The highest task id the exported registers hold, so an import never numbers a task over one it brought. */
+  readonly highestId: number;
+  readonly writer?: string;
+  readonly rules?: PathRules;
+}
+
+/** A file that goes in the bundle, at its path under the team's folder written with forward slashes. */
+export interface PlannedFile {
+  readonly team: string;
+  readonly path: string;
+  readonly text: string;
+  readonly size: number;
+  readonly sha256: string;
+  readonly tokens: ReadonlyMap<string, number>;
+}
+
+/** Why a file stops the export; the reason names a secret's shape, never its text. */
+export interface ExportRefusal {
+  readonly team: string;
+  readonly path: string;
+  readonly reason: string;
+}
+
+/** An absolute path no root covered, left in a planned file for the owner to map or drop. */
+export interface LoosePath {
+  readonly team: string;
+  readonly file: string;
+  readonly path: string;
+  readonly line: number;
+}
+
+/** How many files each team left out, by why. */
+export interface LeftOut {
+  machine: number;
+  private: number;
+  unknown: number;
+  unreadable: number;
+}
+
+export interface ExportPlan {
+  readonly files: readonly PlannedFile[];
+  readonly refusals: readonly ExportRefusal[];
+  readonly loosePaths: readonly LoosePath[];
+  readonly leftOut: ReadonlyMap<string, LeftOut>;
+  readonly manifest: JsonRecord;
+}
+
+function bundlePath(folder: string, file: string, rules: PathRules): string | undefined {
+  const rel = rules.relative(folder, file);
+  if (rel === '' || rel === '..' || rel.startsWith(`..${rules.sep}`) || rules.isAbsolute(rel)) {
+    return undefined;
+  }
+  return rel.split(rules.sep).join('/');
+}
+
+function sameFile(a: string, b: string, rules: PathRules): boolean {
+  return rules.relative(a, b) === '';
+}
+
+interface TeamResult {
+  readonly files: PlannedFile[];
+  readonly refusals: ExportRefusal[];
+  readonly loosePaths: LoosePath[];
+  readonly leftOut: LeftOut;
+}
+
+function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules): TeamResult {
+  const result: TeamResult = { files: [], refusals: [], loosePaths: [], leftOut: { machine: 0, private: 0, unknown: 0, unreadable: 0 } };
+  const refuse = (path: string, reason: string): void => {
+    result.refusals.push({ team: team.name, path, reason });
+  };
+  for (const file of team.files) {
+    const path = bundlePath(team.folder, file.path, rules);
+    if (path === undefined) {
+      refuse(file.path, `is outside team ${team.name}'s folder`);
+      continue;
+    }
+    const side = sideOf(team.inventory, file.path, rules);
+    if (side === 'machine' || side === 'unknown' || (side === 'private' && !input.includePrivate)) {
+      result.leftOut[side] += 1;
+      continue;
+    }
+    if (file.text === undefined) {
+      if (input.skipUnreadable.some((named) => sameFile(named, file.path, rules))) {
+        result.leftOut.unreadable += 1;
+      } else {
+        refuse(path, 'could not be read; name it to leave it out, or fix it and export again');
+      }
+      continue;
+    }
+    const held = tokensIn(file.text);
+    if (held.length > 0) {
+      refuse(path, `already holds a teamrig path token on line ${held.map((token) => token.line).join(', ')}; an import would rewrite it`);
+      continue;
+    }
+    const { text, replaced } = tokenizeText(file.text, input.roots, input.platform);
+    const secret = input.scanner.find(text);
+    if (secret !== undefined) {
+      refuse(path, `looks like it holds a secret (${secret.description}); move the secret out of it, then export again`);
+      continue;
+    }
+    const bytes = Buffer.from(text, 'utf8');
+    result.files.push({ team: team.name, path, text, size: bytes.length, sha256: sha256Of(bytes), tokens: replaced });
+    for (const loose of absolutePathsIn(text)) {
+      result.loosePaths.push({ team: team.name, file: path, path: loose.path, line: loose.line });
+    }
+  }
+  return result;
+}
+
+function byTeamAndPath(a: { readonly team: string; readonly path: string }, b: { readonly team: string; readonly path: string }): number {
+  return a.team === b.team ? (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) : a.team < b.team ? -1 : 1;
+}
+
+/** Each team's files planned in path order, with the manifest an import reads first. */
+export function planExport(input: ExportInput): ExportPlan {
+  const rules = input.rules ?? nodePath;
+  const results = input.teams.map((team) => ({ team, result: planTeam(team, input, rules) }));
+  const files = results.flatMap(({ result }) => result.files).sort(byTeamAndPath);
+  const refusals = results.flatMap(({ result }) => result.refusals).sort(byTeamAndPath);
+  const loosePaths = results.flatMap(({ result }) => result.loosePaths);
+  const leftOut = new Map(results.map(({ team, result }) => [team.name, result.leftOut]));
+  const tokens = [...new Set(files.flatMap((file) => [...file.tokens.keys()]))].sort();
+  const manifest: JsonRecord = {
+    ...bundleStamp(input.writer),
+    teams: input.teams.map((team) => (team.parent === undefined ? { name: team.name } : { name: team.name, parent: team.parent })),
+    highestId: input.highestId,
+    tokens,
+    files: files.map((file) => ({ team: file.team, path: file.path, size: file.size, sha256: file.sha256 })),
+    leftOut: Object.fromEntries([...leftOut].map(([name, counts]) => [name, { ...counts }])),
+  };
+  return { files, refusals, loosePaths, leftOut, manifest };
+}

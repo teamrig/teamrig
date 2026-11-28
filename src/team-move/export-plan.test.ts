@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { posix, win32 } from 'node:path';
+import { describe, it } from 'node:test';
+import { SecretScanner } from '../core/secrets.ts';
+import { sha256Of } from '../setup/backup.ts';
+import { BUNDLE_FORMAT } from './bundle-format.ts';
+import { planExport, type ExportFile, type ExportInput, type ExportTeam } from './export-plan.ts';
+import type { InventoryEntry } from './inventory.ts';
+
+const FOLDER = '/u/.teamrig/teams/a';
+
+const INVENTORY: readonly InventoryEntry[] = [
+  { path: `${FOLDER}/config.json`, kind: { side: 'team', folder: false } },
+  { path: `${FOLDER}/notes`, kind: { side: 'team', folder: true } },
+  { path: `${FOLDER}/state/logs`, kind: { side: 'machine', folder: true } },
+  { path: `${FOLDER}/state/secret-incidents.jsonl`, kind: { side: 'private', folder: false } },
+];
+
+function team(files: readonly ExportFile[], name = 'a', parent: string | undefined = undefined): ExportTeam {
+  return { name, parent, folder: FOLDER, inventory: INVENTORY, files };
+}
+
+function input(teams: readonly ExportTeam[], extra: Partial<ExportInput> = {}): ExportInput {
+  return {
+    teams,
+    roots: [
+      { name: 'kitHome', path: '/u/.teamrig' },
+      { name: 'userHome', path: '/u' },
+    ],
+    platform: 'linux',
+    includePrivate: false,
+    skipUnreadable: [],
+    scanner: new SecretScanner(['INTERNAL-[0-9]+']),
+    highestId: 42,
+    writer: '9.9.9',
+    rules: posix,
+    ...extra,
+  };
+}
+
+describe('planExport', () => {
+  it('plans team files with their paths tokenized, sized and hashed', () => {
+    const plan = planExport(input([team([{ path: `${FOLDER}/config.json`, text: '{"dir":"/u/.teamrig/x","code":"/u/code"}' }])]));
+    assert.deepEqual(plan.refusals, []);
+    assert.equal(plan.files.length, 1);
+    const [file] = plan.files;
+    assert.ok(file !== undefined);
+    const text = '{"dir":"{{tr:kitHome}}/x","code":"{{tr:userHome}}/code"}';
+    assert.equal(file.path, 'config.json');
+    assert.equal(file.text, text);
+    assert.equal(file.size, Buffer.byteLength(text));
+    assert.equal(file.sha256, sha256Of(Buffer.from(text)));
+    assert.deepEqual(Object.fromEntries(file.tokens), { kitHome: 1, userHome: 1 });
+  });
+
+  it('leaves out machine and unknown files, and private ones unless asked, counting each', () => {
+    const files: readonly ExportFile[] = [
+      { path: `${FOLDER}/state/logs/a.log`, text: 'x' },
+      { path: `${FOLDER}/stray.txt`, text: 'x' },
+      { path: `${FOLDER}/state/secret-incidents.jsonl`, text: '{}' },
+      { path: `${FOLDER}/notes/n.md`, text: 'n' },
+    ];
+    const plan = planExport(input([team(files)]));
+    assert.deepEqual(
+      plan.files.map((file) => file.path),
+      ['notes/n.md'],
+    );
+    assert.deepEqual(plan.leftOut.get('a'), { machine: 1, private: 1, unknown: 1, unreadable: 0 });
+    const withPrivate = planExport(input([team(files)], { includePrivate: true }));
+    assert.deepEqual(
+      withPrivate.files.map((file) => file.path),
+      ['notes/n.md', 'state/secret-incidents.jsonl'],
+    );
+  });
+
+  it('refuses an unreadable file unless the owner named it', () => {
+    const files: readonly ExportFile[] = [{ path: `${FOLDER}/notes/broken.md`, text: undefined }];
+    const refused = planExport(input([team(files)]));
+    assert.equal(refused.refusals.length, 1);
+    assert.match(refused.refusals[0]?.reason ?? '', /could not be read/);
+    const named = planExport(input([team(files)], { skipUnreadable: [`${FOLDER}/notes/../notes/broken.md`] }));
+    assert.deepEqual(named.refusals, []);
+    assert.equal(named.leftOut.get('a')?.unreadable, 1);
+  });
+
+  it('refuses a file that held a token before the export, naming its lines', () => {
+    const plan = planExport(input([team([{ path: `${FOLDER}/notes/n.md`, text: 'a\n{{tr:kitHome}}' }])]));
+    assert.deepEqual(plan.files, []);
+    assert.match(plan.refusals[0]?.reason ?? '', /on line 2/);
+  });
+
+  it('refuses a file holding a secret, naming its shape and never its text', () => {
+    const plan = planExport(input([team([{ path: `${FOLDER}/notes/n.md`, text: 'key INTERNAL-1234' }])]));
+    assert.deepEqual(plan.files, []);
+    const reason = plan.refusals[0]?.reason ?? '';
+    assert.match(reason, /secret pattern from the team config/);
+    assert.doesNotMatch(reason, /INTERNAL-1234/);
+  });
+
+  it('refuses a file outside the team folder', () => {
+    const plan = planExport(input([team([{ path: '/u/other/x.md', text: 'x' }])]));
+    assert.match(plan.refusals[0]?.reason ?? '', /outside team a's folder/);
+  });
+
+  it('lists absolute paths no root covered, with their file and line', () => {
+    const plan = planExport(input([team([{ path: `${FOLDER}/notes/n.md`, text: 'ok\nsee /srv/app/log' }])]));
+    assert.deepEqual(plan.loosePaths, [{ team: 'a', file: 'notes/n.md', path: '/srv/app/log', line: 2 }]);
+  });
+
+  it('writes the manifest: stamp, teams with the tree, highest id, tokens, files and what was left out', () => {
+    const plan = planExport(
+      input([
+        team([{ path: `${FOLDER}/notes/z.md`, text: '/u/.teamrig' }]),
+        team([{ path: `${FOLDER}/config.json`, text: '/u/x' }], 'b', 'a'),
+      ]),
+    );
+    assert.deepEqual(plan.manifest['v'], BUNDLE_FORMAT);
+    assert.equal(plan.manifest['teamrig'], '9.9.9');
+    assert.deepEqual(plan.manifest['teams'], [{ name: 'a' }, { name: 'b', parent: 'a' }]);
+    assert.equal(plan.manifest['highestId'], 42);
+    assert.deepEqual(plan.manifest['tokens'], ['kitHome', 'userHome']);
+    assert.deepEqual(
+      plan.manifest['files'],
+      plan.files.map((file) => ({ team: file.team, path: file.path, size: file.size, sha256: file.sha256 })),
+    );
+    assert.deepEqual(
+      plan.files.map((file) => `${file.team}/${file.path}`),
+      ['a/notes/z.md', 'b/config.json'],
+    );
+    assert.deepEqual(plan.manifest['leftOut'], { a: { machine: 0, private: 0, unknown: 0, unreadable: 0 }, b: { machine: 0, private: 0, unknown: 0, unreadable: 0 } });
+  });
+
+  it('writes bundle paths with forward slashes on Windows', () => {
+    const folder = 'D:\\u\\.teamrig\\teams\\a';
+    const windowsTeam: ExportTeam = {
+      name: 'a',
+      parent: undefined,
+      folder,
+      inventory: [{ path: `${folder}\\notes`, kind: { side: 'team', folder: true } }],
+      files: [{ path: `${folder}\\notes\\deep\\n.md`, text: 'D:\\u\\.teamrig\\x' }],
+    };
+    const plan = planExport(input([windowsTeam], { rules: win32, platform: 'win32', roots: [{ name: 'kitHome', path: 'D:\\u\\.teamrig' }] }));
+    assert.equal(plan.files[0]?.path, 'notes/deep/n.md');
+    assert.equal(plan.files[0]?.text, '{{tr:kitHome}}\\x');
+  });
+});
