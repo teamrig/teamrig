@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { toJsonlLine } from '../core/jsonl.ts';
 import { EVENT_VERSION } from '../register/events.ts';
+import { TEST_CARD } from '../testing/card.ts';
 import { checkImport, type ImportChecks } from './import-checks.ts';
 import type { ImportPlan, PlannedImportFile, PlannedTeam } from './import-plan.ts';
 
@@ -103,6 +104,36 @@ function createLine(id: string, owner: string, after: readonly string[] = []): s
 function eventsOf(team: string, ...lines: string[]): PlannedImportFile {
   return fileOf(team, 'state/events.jsonl', lines.join(''));
 }
+
+describe('checkImport uncarried marks', () => {
+  const at = (hour: number): string => `2030-01-07T${String(hour).padStart(2, '0')}:00:00.000Z`;
+  const waiting = (id: string, waits: readonly JsonRecord[], card?: JsonRecord): string =>
+    toJsonlLine({ v: EVENT_VERSION, type: 'status', id, at: at(10), by: 'lead', status: 'waiting', note: 'n', evidence: null, skill: null, waits, ...(card === undefined ? {} : { card }) });
+
+  it('lists every audit, open owner card and approval, which the import leaves behind', async () => {
+    const lines = [
+      createLine('T1', 'lead'),
+      waiting('T1', [{ kind: 'approval', who: 'lead' }]),
+      toJsonlLine({ v: EVENT_VERSION, type: 'update', id: 'T1', at: at(11), by: 'lead', changes: {}, note: 'checked', verdict: 'approved' }),
+      createLine('T3', 'lead'),
+      waiting('T3', [{ kind: 'decision', who: 'owner' }], { ...TEST_CARD }),
+      createLine('T4', 'lead'),
+      toJsonlLine({ v: EVENT_VERSION, type: 'update', id: 'T4', at: at(12), by: 'po', changes: {}, note: 'read it', audit: { path: '/w/step.ps1', sha256: 'a'.repeat(64) } }),
+    ];
+    const checks = await checkImport({ day: DAY, plan: planOf([teamOf('app', undefined)], [configOf('app', APP), eventsOf('app', ...lines)]), schema: await schemaOf() });
+    assert.deepEqual(checks.refusals, []);
+    assert.deepEqual(checks.uncarried, [
+      { team: 'app', task: 'T1', kind: 'approval', detail: `approved by lead at ${at(11)}` },
+      { team: 'app', task: 'T3', kind: 'owner card', detail: TEST_CARD.question },
+      { team: 'app', task: 'T4', kind: 'audit', detail: '/w/step.ps1 at aaaaaaaa' },
+    ]);
+  });
+
+  it('lists none for a register without them', async () => {
+    const checks = await checkImport({ day: DAY, plan: planOf([teamOf('app', undefined)], [configOf('app', APP), eventsOf('app', createLine('T1', 'lead'))]), schema: await schemaOf() });
+    assert.deepEqual(checks.uncarried, []);
+  });
+});
 
 describe('checkImport detaches', () => {
   it('plans the detach of a team made root: the role a team above held goes to its lead, ids go on past the tree', async () => {

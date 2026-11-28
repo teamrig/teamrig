@@ -7,6 +7,7 @@ import { unknownConfigKeys } from '../config/unknown-keys.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { parseObject } from '../core/jsonl.ts';
 import type { Task } from '../register/fold.ts';
+import { shortSha256 } from '../register/hand-step.ts';
 import { layoutPaths, MissingSegmentError, readWorkingSet, type LayoutFiles } from '../register/layout.ts';
 import type { TaskElsewhere } from '../register/tree.ts';
 import type { KeptRule, TeamRules } from '../rules/pack.ts';
@@ -40,7 +41,18 @@ export interface ImportChecks {
   readonly configs: readonly ImportedConfig[];
   /** The detach of each team the import makes a root team, which the import writes in place of its config. */
   readonly detaches: readonly DetachPlan[];
+  /** The audits, open owner cards and approvals the import leaves behind, by task. */
+  readonly uncarried: readonly UncarriedMark[];
   readonly refusals: readonly ImportRefusal[];
+}
+
+/** An audit, open owner card or approval of a task that does not cross to this machine. */
+export interface UncarriedMark {
+  readonly team: string;
+  readonly task: string;
+  readonly kind: 'audit' | 'owner card' | 'approval';
+  /** The audited file and its pin, the card's question, or who approved and when. */
+  readonly detail: string;
 }
 
 export interface ImportCheckInput {
@@ -200,14 +212,10 @@ function elsewhereOf(team: string, tasks: ReadonlyMap<string, ReadonlyMap<string
  * The detach of each team the import makes a root team (its parent stays behind, `--layout`), planned as `team
  * detach` plans it from the bundled teams above it: its roles moved to its lead, the rules above it appended.
  */
-async function checkDetaches(input: ImportCheckInput, configs: readonly ImportedConfig[], refuse: Refuse): Promise<DetachPlan[]> {
+function checkDetaches(input: ImportCheckInput, configs: readonly ImportedConfig[], tasks: ReadonlyMap<string, ReadonlyMap<string, Task>>, refuse: Refuse): DetachPlan[] {
   const { plan } = input;
   const byTeam = new Map(configs.map((config) => [config.team, config]));
   const madeRoot = plan.teams.filter((team) => team.madeRoot && byTeam.has(team.name));
-  if (madeRoot.length === 0) {
-    return [];
-  }
-  const tasks = await tasksOf(plan, configs, refuse);
   return madeRoot.flatMap((team): DetachPlan[] => {
     const imported = byTeam.get(team.name);
     const own = tasks.get(team.name);
@@ -245,6 +253,22 @@ export async function checkImport(input: ImportCheckInput): Promise<ImportChecks
     refusals.push({ subject, reason });
   };
   const configs = checkConfigs(input, refuse);
-  const detaches = await checkDetaches(input, configs, refuse);
-  return { configs, detaches, refusals };
+  const tasks = await tasksOf(input.plan, configs, refuse);
+  const detaches = checkDetaches(input, configs, tasks, refuse);
+  return { configs, detaches, uncarried: uncarriedOf(tasks), refusals };
+}
+
+/**
+ * What of each task stays behind (design section 2): an audit pins a hand step file's bytes, which the token
+ * rewrite changes, so the step is audited again here; an open owner card and an approval not yet used were given on
+ * the old machine. The import writes none of them, and its dry run lists each.
+ */
+function uncarriedOf(tasks: ReadonlyMap<string, ReadonlyMap<string, Task>>): UncarriedMark[] {
+  return [...tasks].flatMap(([team, held]) =>
+    [...held.values()].flatMap((task): UncarriedMark[] => [
+      ...task.audits.map((audit): UncarriedMark => ({ team, task: task.id, kind: 'audit', detail: `${audit.path} at ${shortSha256(audit.sha256)}` })),
+      ...(task.card === null ? [] : [{ team, task: task.id, kind: 'owner card' as const, detail: task.card.question }]),
+      ...(task.answer === null ? [] : [{ team, task: task.id, kind: 'approval' as const, detail: `${task.answer.verdict} by ${task.answer.by} at ${task.answer.at}` }]),
+    ]),
+  );
 }
