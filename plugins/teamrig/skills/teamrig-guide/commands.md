@@ -2822,7 +2822,7 @@ answered.
 
 Every document carries:
 
-- `interface`: the interface version that wrote it (`1.12`). Ignore fields you do not know: a minor version adds some.
+- `interface`: the interface version that wrote it (`1.13`). Ignore fields you do not know: a minor version adds some.
 - `document`: its name.
 - `revision`: 16 characters that stay the same while the files the document is read from, what you asked and the
   teamrig version stay the same. Compare it with the one you hold to know whether to draw again; it has no other
@@ -3187,7 +3187,7 @@ once the program that started it is gone, or once that program reads its stdout 
 frame's write. It also ends with exit 0 once an update makes a newer teamrig current, with one stderr line such as
 `ENDED teamrig 0.512.0 is installed, and this follower ran 0.511.0; start it again`: start it again from the CLI you
 find then. A newer version already current when it started ends nothing. It writes no file, marks nothing read and
-takes no lock. It keeps the team, sessions and paths it
+takes no lock, unless `--publish` asks it to (below). It keeps the team, sessions and paths it
 started with: start it again after the team config changed (every followed document is then named in one frame).
 
 Flags:
@@ -3205,9 +3205,36 @@ Flags:
 - `--task <id>`: the one task your `history` reads ask; refused when `history` is not followed.
 - `--range <days>`: the days your `stats` reads count over, `7d` when left out; refused when `stats` is not
   followed.
+- `--finished-within <days>`: with `--publish`, the days of done and dropped tasks the published `tasks` serves, 7
+  when left out.
+- `--publish`: also build the team-wide documents once and write them for every program to read (below).
 
 Give the follower the flags you give your reads: a revision counts what was asked, so only then are its revisions
 the ones your reads hold.
+
+Publishing for every tab: since interface 1.13 one follower can build the team-wide documents once for every program
+that shows the team, instead of each program running its own `teamrig read`: `teamrig events --json --publish`. It
+follows `tasks`, `sessions`, `config`, `plan` and `steps` of your own team (and your `inbox` too with `--session`),
+and writes each one, team-wide, to the team's `state/documents/<document>.json`, the same answer `teamrig read
+<document> --json` gives (`tasks` with the done and dropped tasks of the last 7 days, or of the days
+`--finished-within <days>` names). Beside them it writes `index.json`:
+
+- `interface`, `at` (when it was written, a UTC instant) and `publisher` (`pid` and teamrig `version`).
+- `documents`: each published document with the `revision` its file holds; the index is written after the files,
+  so it never names a revision no file holds.
+- `inbox`: each session with its inbox's `revision`. Only the revision is published: read your inbox with `teamrig
+  read inbox --json` once yours moved.
+
+A document is built again only once its revision moved, at most once every 5 seconds (`plan`, the costliest, once a
+minute). The index is written again at least every 30 seconds while nothing changes: an index older than 75 seconds
+means the publisher is gone, so read for yourself until a new one runs.
+
+One publisher serves a team: it holds `state/publisher.lock` while it runs, and a second one ends at once with exit
+0 and `ENDED another events --publish serves team <id>; read what it publishes`. A lock whose process is gone, or
+older than 75 seconds, is taken over; a publisher whose lock was taken over ends with `ENDED another events --publish
+took team <id> over`. On its end it removes its index and its lock; the documents stay. `--publish` refuses
+`--documents`, `--team`, `--owner`, `--conversation`, `--task` and `--range`: it serves one team-wide view of your
+own team.
 
 Example:
 
