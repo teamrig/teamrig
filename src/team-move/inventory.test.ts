@@ -36,10 +36,13 @@ describe('teamInventory and sideOf', () => {
     }
   });
 
-  it('keeps locks, meters, session records, turn logs, backups, audits and the run queue on the machine', () => {
+  it('keeps locks, meters, session records, turn logs, backups, audits, published documents and the run queue on the machine', () => {
     const inventory = inventoryOf();
     for (const file of [
       join(STATE, 'events.lock'),
+      join(STATE, 'documents', 'tasks.json'),
+      join(STATE, 'documents', 'index.json'),
+      join(STATE, 'publisher.lock'),
       join(STATE, 'usage', 'lead.json'),
       join(STATE, 'usage', 'meter-log.jsonl'),
       join(STATE, 'sessions', 'lead.json'),

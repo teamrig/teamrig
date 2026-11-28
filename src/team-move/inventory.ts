@@ -37,6 +37,8 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   backups: machine(true),
   events: team(),
   eventsLock: machine(),
+  published: machine(true),
+  publisherLock: machine(),
   goals: team(),
   goalsLock: machine(),
   idsLock: machine(),
