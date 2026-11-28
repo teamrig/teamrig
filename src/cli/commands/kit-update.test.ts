@@ -8,11 +8,11 @@ import { attestationArgs, attestedListName } from '../../kit/kit-attestation.ts'
 import { channelListingArgs, KIT_RELEASE_REPO } from '../../kit/kit-release.ts';
 import { kitInstallLockPath } from '../../kit/kit-self-install.ts';
 import { KIT_LOCK_BUSY, kitCurrentPath, kitVersionFolder, readKitCurrent } from '../../kit/kit-versions.ts';
-import { cliLauncherPath, KIT_LAUNCHER_FILE } from '../../restore/cli-launcher.ts';
+import { cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { CLI_PID, CliHarness, KIT, type RunOptions } from '../../testing/cli-harness.ts';
 import { FakePathProbe } from '../../testing/fake-processes.ts';
 import { holdFileLock } from '../../testing/held-file-lock.ts';
-import { writeKeptKitVersion, writeKitRelease } from '../../testing/kit-release.ts';
+import { kitReleaseLauncher, writeKeptKitVersion, writeKitRelease } from '../../testing/kit-release.ts';
 import { MemoryKitTree } from '../../testing/memory-kit-tree.ts';
 import { EXIT } from '../runtime.ts';
 
@@ -23,7 +23,7 @@ const MOVED = 'd'.repeat(40);
 const NEWER = '0.510.0';
 const CURRENT = '0.509.0';
 const CLONE = join(KIT, 'install', `kit-update-${CLI_PID}`);
-const LAUNCHER = `// the kit launcher of ${NEWER}\n`;
+const LAUNCHER = kitReleaseLauncher(NEWER);
 const COPY = join(CLONE, attestedListName(NEWER));
 
 function ok(stdout = ''): ProgramResult {
@@ -60,7 +60,6 @@ describe('teamrig kit update', () => {
       if (cloneFails) return { end: { kind: 'exited', code: 128 }, stdout: '', stderr: 'fatal: Remote branch v0.510.0 not found' };
       const plugin = join(CLONE, 'plugins', 'teamrig');
       await writeKitRelease(kit.files, plugin, NEWER);
-      await kit.files.write(join(plugin, KIT_LAUNCHER_FILE), LAUNCHER);
       return ok();
     }
     return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: `unexpected git ${request.args.join(' ')}` };
@@ -78,7 +77,6 @@ describe('teamrig kit update', () => {
     cloneFails = false;
     attestedAs = NEWER;
     await writeKeptKitVersion(kit.files, KIT, CURRENT);
-    await kit.files.write(join(kitVersionFolder(KIT, CURRENT), KIT_LAUNCHER_FILE), `// the kit launcher of ${CURRENT}\n`);
     const use = await kit.run(['kit', 'use', '--latest', '--yes'], options());
     assert.equal(use.code, EXIT.ok, use.stdout.join('\n'));
   });

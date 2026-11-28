@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { kitCurrentPath, kitVersionFolder } from './kit-versions.ts';
 import { ENTRY_FLAG, EVENT_FLAG, LAUNCHER_ENTRIES } from './launcher.ts';
-import { hookLauncher, hookLauncherProblem, syncKitLauncher } from './hook-launcher.ts';
+import { hookLauncher, hookLauncherProblem, launcherFollowing, syncKitLauncher } from './hook-launcher.ts';
 import { cliLauncherPath, KIT_LAUNCHER_FILE } from '../restore/cli-launcher.ts';
 import { BusyMutex } from '../testing/busy-mutex.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
@@ -101,13 +101,21 @@ describe('syncKitLauncher', () => {
     assert.equal(files.get(cliLauncherPath(KIT_HOME)), SEEDED_LAUNCHER_TEXT);
   });
 
-  it('leaves a launcher that is already the current one as it is', async () => {
-    assert.equal((await syncKitLauncher(await seeded(), KIT_HOME, new InlineMutex())).kind, 'unchanged');
+  it('leaves a launcher that is already the current one as it is, taking no lock', async () => {
+    const lock = new InlineMutex();
+    assert.equal((await syncKitLauncher(await seeded(), KIT_HOME, lock)).kind, 'unchanged');
+    assert.equal(lock.runs, 0);
   });
 
-  it('writes nothing for a kit home with no current version', async () => {
+  it('reads a current launcher as unchanged even while another process holds the install lock', async () => {
+    assert.equal((await syncKitLauncher(await seeded(), KIT_HOME, new BusyMutex())).kind, 'unchanged');
+  });
+
+  it('writes nothing for a kit home with no current version, taking no lock', async () => {
     const files = new MemoryFiles();
-    assert.deepEqual(await syncKitLauncher(files, KIT_HOME, new InlineMutex()), { kind: 'missing', why: `no teamrig version is current in the kit home ${KIT_HOME}` });
+    const lock = new InlineMutex();
+    assert.deepEqual(await syncKitLauncher(files, KIT_HOME, lock), { kind: 'missing', why: `no teamrig version is current in the kit home ${KIT_HOME}` });
+    assert.equal(lock.runs, 0);
     assert.equal(files.get(cliLauncherPath(KIT_HOME)), undefined);
   });
 
@@ -117,6 +125,29 @@ describe('syncKitLauncher', () => {
     await files.write(cliLauncherPath(KIT_HOME), '// an older launcher\n');
     assert.deepEqual(await syncKitLauncher(files, KIT_HOME, new InlineMutex()), { kind: 'missing', why: `teamrig ${VERSION} in the kit home differs from its integrity list` });
     assert.equal(files.get(cliLauncherPath(KIT_HOME)), '// an older launcher\n');
+  });
+
+  it('names no sync before any run under the lock it follows', () => {
+    assert.equal(launcherFollowing(new InlineMutex(), new MemoryFiles(), KIT_HOME).synced(), undefined);
+  });
+
+  it('syncs the launcher inside the same locked run as the task, so the install mark is lifted once', async () => {
+    const files = await seeded();
+    files.removeAll(cliLauncherPath(KIT_HOME));
+    const inner = new InlineMutex();
+    const following = launcherFollowing(inner, files, KIT_HOME);
+    const seen: (string | undefined)[] = [];
+    assert.equal(
+      await following.lock.run(async () => {
+        seen.push(files.get(cliLauncherPath(KIT_HOME)));
+        return 'installed';
+      }),
+      'installed',
+    );
+    assert.deepEqual(seen, [undefined]);
+    assert.equal(inner.runs, 1);
+    assert.deepEqual(following.synced(), { kind: 'written', path: cliLauncherPath(KIT_HOME), version: VERSION });
+    assert.equal(files.get(cliLauncherPath(KIT_HOME)), SEEDED_LAUNCHER_TEXT);
   });
 
   it('writes nothing when the current version ships no launcher', async () => {

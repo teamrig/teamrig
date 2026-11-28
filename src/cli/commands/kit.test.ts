@@ -8,8 +8,8 @@ import { kitInstallLockPath } from '../../kit/kit-self-install.ts';
 import { KIT_LOCK_BUSY, kitCurrentPath, kitVersionFolder, readKitCurrent } from '../../kit/kit-versions.ts';
 import { CliHarness, KIT, type RunOptions } from '../../testing/cli-harness.ts';
 import { holderLetsGo, holdFileLock } from '../../testing/held-file-lock.ts';
-import { writeKeptKitVersion, writeKitRelease } from '../../testing/kit-release.ts';
-import { CMD_SHIM_SCRIPT, cliLauncherFolder, cliLauncherPath, cmdShimPath, KIT_LAUNCHER_FILE, SH_SHIM_SCRIPT, shShimPath } from '../../restore/cli-launcher.ts';
+import { kitReleaseLauncher, writeKeptKitVersion, writeKitRelease } from '../../testing/kit-release.ts';
+import { CMD_SHIM_SCRIPT, cliLauncherFolder, cliLauncherPath, cmdShimPath, SH_SHIM_SCRIPT, shShimPath } from '../../restore/cli-launcher.ts';
 import { WINDOWS_ENVIRONMENT_KEY } from '../../restore/user-path.ts';
 import { FakeExecutables, FakeUserPath, quietRestore } from '../../testing/fake-restore.ts';
 import { MemoryKitTree } from '../../testing/memory-kit-tree.ts';
@@ -214,7 +214,7 @@ describe('teamrig kit', () => {
     /** The running teamrig: a release clone with this version's built client and its kit launcher. */
     const CLONE = join('/', 'srv', 'install', 'teamrig', 'plugins', 'teamrig');
     const SELF = { self: { node: '/usr/bin/node', script: join(CLONE, 'dist', 'cli', 'main.js'), execArgv: [] } };
-    const LAUNCHER = '// the kit launcher of this release\n';
+    const LAUNCHER = kitReleaseLauncher(KIT_VERSION);
     const COMMIT = 'c'.repeat(40);
     const release = ['--tag', `v${KIT_VERSION}`, '--commit', COMMIT];
 
@@ -226,7 +226,6 @@ describe('teamrig kit', () => {
 
     beforeEach(async () => {
       await writeKitRelease(kit.files, CLONE, KIT_VERSION);
-      await kit.files.write(join(CLONE, KIT_LAUNCHER_FILE), LAUNCHER);
       userPath = new FakeUserPath();
       executables = new FakeExecutables();
       options = { ...options, ...SELF, platform: 'win32', restore: { ...quietRestore(), userPath, markExecutable: executables.mark } };
@@ -298,18 +297,18 @@ describe('teamrig kit', () => {
 
     it('keeps a pinned current, naming the pin, and writes the launcher the pinned version ships', async () => {
       await keptWith('0.507.0');
-      await kit.files.write(join(kitVersionFolder(KIT, '0.507.0'), KIT_LAUNCHER_FILE), '// 0.507.0 launcher\n');
       const result = await kit.run(['kit', 'install', ...release, '--yes'], options);
       assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
       assert.match(result.stdout[0] ?? '', /^NOTE teamrig pinned at 0\.507\.0; /u);
       assert.equal(kit.files.get(kitCurrentPath(KIT)), '0.507.0\n');
       // The PATH step keeps the pinned version's launcher, never this client's.
-      assert.equal(kit.files.get(cliLauncherPath(KIT)), '// 0.507.0 launcher\n');
+      assert.equal(kit.files.get(cliLauncherPath(KIT)), kitReleaseLauncher('0.507.0'));
       assert.deepEqual(userPath.folders, [cliLauncherFolder(KIT)]);
     });
 
     it('fails naming the launcher when the current version ships none', async () => {
       await keptWith('0.507.0');
+      await writeKeptKitVersion(kit.files, KIT, '0.507.0', { launcher: false });
       const result = await kit.run(['kit', 'install', ...release, '--yes'], options);
       assert.equal(result.code, EXIT.failed);
       assert.match(result.stdout.at(-1) ?? '', /^NOTE the kit launcher is not written: teamrig 0\.507\.0 in the kit home ships no /u);

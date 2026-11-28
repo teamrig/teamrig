@@ -211,7 +211,7 @@ describe('kit versions', () => {
 
     it('refuses a release of a kept version from another build, current or not, and moves nothing', async () => {
       const other = '/home/user/other-build';
-      await writeKitRelease(files, other, '0.508.0', "export const v = '0.508.0'; // build B\n");
+      await writeKitRelease(files, other, '0.508.0', { main: "export const v = '0.508.0'; // build B\n" });
       await install('0.508.0');
       const refused = { kind: 'refused', why: `0.508.0 is kept from another build than the running client (its ${CLIENT_MANIFEST} differs)` };
       const record = files.get(kitCurrentRecordPath(KIT));

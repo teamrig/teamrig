@@ -28,7 +28,7 @@ import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { hostReadingLines, hostTelling, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import { quietHost } from '../testing/quiet-host.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
-import { kitReleaseMain, writeKitRelease } from '../testing/kit-release.ts';
+import { kitReleaseLauncher, kitReleaseMain, writeKitRelease } from '../testing/kit-release.ts';
 import { MemoryKitTree } from '../testing/memory-kit-tree.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { SEEDED_LAUNCHER_TEXT, seedKitHome } from '../testing/kit-home.ts';
@@ -636,13 +636,24 @@ describe('hook restore-track: the kit self-install (T5278)', () => {
     .map((marked) => marked.path)
     .join(' ');
 
-  it("lifts the install's read-only mark for the copy, then for the kit launcher, and sets it again after each (T5828, T5842)", async () => {
+  it("lifts the install's read-only mark once for the copy and the kit launcher it moves, then sets it again (T5828, T5842)", async () => {
     const kit = new CliHarness();
     const mark = new RecordingMark();
     await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
     await startFrom(kit, new MemoryKitTree(kit.files), 'startup', mark);
-    assert.deepEqual(mark.log, [`lift ${MARKED}`, `set ${MARKED}`, `lift ${MARKED}`, `set ${MARKED}`]);
+    assert.deepEqual(mark.log, [`lift ${MARKED}`, `set ${MARKED}`]);
     assert.equal(await kit.files.read(kitCurrentPath(KIT)), `${KIT_VERSION}\n`);
+    assert.equal(await kit.files.read(cliLauncherPath(KIT)), kitReleaseLauncher(KIT_VERSION));
+  });
+
+  it('takes no lock and lifts no mark at a start that finds the version and its launcher current', async () => {
+    const kit = new CliHarness();
+    const mark = new RecordingMark();
+    await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
+    await startFrom(kit, new MemoryKitTree(kit.files), 'startup', mark);
+    mark.log.length = 0;
+    await startFrom(kit, new MemoryKitTree(kit.files), 'startup', mark);
+    assert.deepEqual(mark.log, []);
   });
 
   it('logs a mark it could not set again, and the start and its install still go through', async () => {

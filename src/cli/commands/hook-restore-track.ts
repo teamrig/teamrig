@@ -10,7 +10,7 @@ import type { HookEvent } from '../../ports/host/index.ts';
 import { dayProbePath, dayProbeReleaseLine, type DayProbeReply } from '../../restore/day-probe.ts';
 import { DayProbeStore } from '../../restore/day-probe-store.ts';
 import { apiGaveUpLine, apiRetriesSpentOn } from '../../restore/api-error.ts';
-import { kitLauncherLogLine, syncKitLauncher } from '../../kit/hook-launcher.ts';
+import { kitLauncherLogLine, launcherFollowing, syncKitLauncher } from '../../kit/hook-launcher.ts';
 import { cliLauncherFolder, cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { cliOnPathNote, cliOnPathSteps } from '../../restore/cli-on-path.ts';
 import { applyEvent, type TrackEvent, type TrackFacts } from '../../restore/entry.ts';
@@ -276,6 +276,7 @@ async function trackKitVersion(event: TrackEvent, runtime: CliRuntime, kitHome: 
   const lock = markedMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_INSTALL_LOCK), runtime.installMark, kitMarkedPaths(kitHome), (error) =>
     logged(`${errorMessage(error)}; the next session start sets it again`),
   );
+  const following = launcherFollowing(lock, runtime.files, kitHome);
   const outcome = await installRunningKit({
     files: runtime.files,
     tree: runtime.kitTree,
@@ -283,13 +284,13 @@ async function trackKitVersion(event: TrackEvent, runtime: CliRuntime, kitHome: 
     clientRoot: clientRootOf(runtime.self.script),
     version: KIT_VERSION,
     source: { kind: 'claude-code-plugin' },
-    lock,
+    lock: following.lock,
   });
   const line = kitSelfInstallLogLine(outcome);
   if (line !== undefined) {
     await logged(line);
   }
-  const launcherLine = kitLauncherLogLine(await syncKitLauncher(runtime.files, kitHome, lock));
+  const launcherLine = kitLauncherLogLine(following.synced() ?? (await syncKitLauncher(runtime.files, kitHome, lock)));
   if (launcherLine !== undefined) {
     await logged(launcherLine);
   }
