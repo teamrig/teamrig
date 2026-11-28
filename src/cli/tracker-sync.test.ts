@@ -234,7 +234,7 @@ describe('teamrig issue sync of another tracker', () => {
     for (const key of ['ENG-1', 'ENG-2']) {
       http.answers('GET', `${gateway}/issue/${key}/changelog?startAt=0&maxResults=100`, 200, JSON.stringify({ values: [], isLast: true }));
     }
-    const result = await new CliHarness({ ...TEAM, connectors: { jira: { site: 'acme', projects: ['ENG'] } } }).run(['issue', 'sync'], { http, credentials: savedToken() });
+    const result = await new CliHarness({ ...WIDE_TEAM, connectors: { jira: { site: 'acme', projects: ['ENG'] } } }).run(['issue', 'sync'], { http, credentials: savedToken() });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(result.stdout, [`ACCESS acme: read with the scoped API token saved as ${CREDENTIAL}`, ...TWO_TO_ADD, PREVIEW, NO_GITHUB]);
     assert.ok(http.requests.filter((request) => request.headers?.['authorization'] !== undefined).every((request) => request.url.startsWith(gateway)));
