@@ -473,7 +473,7 @@ export class JiraTracker implements Tracker {
     if (held.kind === 'failed') {
       return held;
     }
-    return { kind: 'listed', issues: [...searched.issues, ...held.issues], notes: [...searched.notes, ...held.notes], people };
+    return { kind: 'listed', issues: [...searched.issues, ...held.issues], notes: [...searched.notes, ...held.notes], cut: searched.cut, people };
   }
 
   /** The pages of one search of `jql`: the issues read, the closed ones cut to `closedFrom`, and what the list says of its read. */

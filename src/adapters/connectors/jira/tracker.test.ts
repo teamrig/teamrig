@@ -334,6 +334,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
       kind: 'listed',
       issues: [hostIssue(1)],
       notes: [],
+      cut: false,
       people: ['p-asked', 'p-config', 'me'],
     });
     assert.deepEqual(sent(http), [
@@ -350,6 +351,19 @@ describe('listing a Jira project in an import scope (T5013)', () => {
     assert.equal(sent(http).filter(([, path]) => path === '/myself').length, 1);
   });
 
+  it('says the list was cut when its search stopped at the page bound, so the adds read "at least"', async () => {
+    const { tracker, http } = kit();
+    http.answers('GET', MYSELF, 200, '{"accountId":"me"}').answers('POST', SEARCH, 200, page([], 'more'));
+    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: [], held: [] }), {
+      kind: 'listed',
+      issues: [],
+      notes: [`the list reached ${MAX_PAGES * PAGE_SIZE} issues, so it may leave some out`],
+      cut: true,
+      people: ['me'],
+    });
+    assert.equal(sent(http).filter(([, path]) => path === '/search/jql').length, MAX_PAGES);
+  });
+
   it('reads the held issues the search left out by key, whatever their close day, and names the keys Jira did not give', async () => {
     const { tracker, http } = kit();
     http
@@ -363,6 +377,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
         "Jira gave no issue for 1 held key(s), deleted, moved or out of the sign-in's sight: ENG-4",
         '1 held item(s) Jira gave did not read as issues of ENG and were left out',
       ],
+      cut: false,
       people: ['me'],
     });
     assert.deepEqual(sent(http).slice(2), [['POST', '/issue/bulkfetch', { issueIdsOrKeys: ['ENG-3', 'ENG-4'], fields: LIST_FIELDS }]]);
@@ -381,6 +396,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
       kind: 'listed',
       issues: [],
       notes: [`Jira gave no issue for ${BULK_KEYS + 1} held key(s), deleted, moved or out of the sign-in's sight: ${named} and ${BULK_KEYS + 1 - LISTED_MISSING} more`],
+      cut: false,
       people: ['me'],
     });
     const batches = sent(http)
@@ -396,6 +412,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
       kind: 'listed',
       issues: [hostIssue(2)],
       notes: [],
+      cut: false,
       people: ['me'],
     });
     assert.deepEqual(
