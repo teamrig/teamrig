@@ -105,6 +105,16 @@ describe('parseBundleManifest', () => {
       },
       /notes\/A\.md of team web clashes with Notes\/a\.md/,
     ],
+    [
+      'two files differing only by Unicode form',
+      {
+        files: [
+          { team: 'web', path: 'notes/café.md', size: 1, sha256: SHA },
+          { team: 'web', path: 'notes/café.md', size: 1, sha256: SHA },
+        ],
+      },
+      /of team web clashes with notes\/café\.md, which differs only by case or Unicode form/,
+    ],
   ] as const) {
     it(`refuses ${what}, naming the manifest`, () => {
       const read = parseBundleManifest(1, manifest(fields));

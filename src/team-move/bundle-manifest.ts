@@ -148,11 +148,12 @@ function filesOf(value: unknown, teams: readonly ManifestTeam[]): Checked<Manife
     if (!file.ok) {
       return file;
     }
-    // Windows and macOS read two paths that differ only by case as one file, so the second would overwrite the first.
-    const key = `${file.value.team}/${file.value.path.toLowerCase()}`;
+    // Windows and macOS read two paths that differ only by case as one file, and macOS also two that differ only by
+    // Unicode form (an é as one code point or as e and an accent), so the second would overwrite the first.
+    const key = `${file.value.team}/${file.value.path.normalize('NFC').toLowerCase()}`;
     const held = keys.get(key);
     if (held !== undefined) {
-      return fail(`file ${file.value.path} of team ${file.value.team} clashes with ${held}, which differs only by case`);
+      return fail(`file ${file.value.path} of team ${file.value.team} clashes with ${held}, which differs only by case or Unicode form`);
     }
     keys.set(key, file.value.path);
     files.push(file.value);
