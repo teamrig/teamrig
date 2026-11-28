@@ -24,7 +24,8 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
 
 1. Read the side's API and one adapter of it: a connector `src/plugin-api/connector.ts` (`defineConnector`) and
    `src/adapters/connectors/jira/`; a host `src/plugin-api/host.ts` (`defineHost`) and
-   `src/adapters/hosts/codex-cli/`; a terminal `src/plugin-api/terminal.ts` and `src/adapters/terminals/tmux/`.
+   `src/adapters/hosts/codex-cli/`; a terminal `src/plugin-api/terminal.ts`, `src/plugin-api/terminal-adapter.ts`
+   (`defineTerminal`) and `src/adapters/terminals/tmux/`.
 2. The folder `src/adapters/{connectors,hosts,terminals}/<id>/` with `declaration.ts` and an `index.ts` whose default
    export is the define call, and its row in `src/composition/adapters.ts`, the one table that names adapters: a new
    adapter is a folder and a row.
@@ -43,7 +44,7 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
 6. Reach the outside only through the deps the define call hands in: `run` for a program (by its absolute path,
    capped), `http` (https only, no redirects), `credentials` for a secret, `env`. A secret is never read from a file
    path the adapter picks, printed, or put in a test.
-7. Specs beside the code, over the fakes in `src/testing`: `connectorDeps`, `hostDeps` and `portsOf` in
+7. Specs beside the code, over the fakes in `src/testing`: `connectorDeps`, `hostDeps`, `terminalDeps` and `portsOf` in
    `src/testing/adapter-deps.ts`, `src/testing/fake-http.ts`, `src/testing/fake-credentials.ts`, and a world for the
    tool (`src/testing/jira-world.ts`). The adapter's `contracts.test.ts` runs the conformance kit (`src/conformance`)
    with `describeContracts` (`src/testing/contracts.ts`) and one `bind` per contract it serves; a case it cannot hold
