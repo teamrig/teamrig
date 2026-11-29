@@ -15,6 +15,7 @@ const DAY_MS = 86_400_000;
 const GITHUB_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web'] } };
 const AS_LEAD = { env: { TEAMRIG_SESSION: 'lead' } };
 const LOGIN = 'ACCESS acme: writes with the token saved as teamrig-gh-acme';
+
 /** A gh whose acme/web holds open issues `numbers`, as ghIssue builds them. */
 function holding(...numbers: number[]): FakeGh {
   return new FakeGh().holds('acme/web', numbers.map((number) => ghIssue('acme/web', number)));
@@ -52,6 +53,7 @@ describe('teamrig issue reply (T3169)', () => {
   it('on #922 sets the task, then the status label and the assignee, and posts the comment last', async () => {
     const kit = await replyKit();
     const gh = stale();
+    await readFirst(kit, gh, 'acme/web#922');
     const result = await kit.run(['issue', 'reply', 'acme/web#922', '--body-file', 'reply.md', '--status', 'in progress', '--note', 'picked up'], { ...AS_LEAD, gh });
     const printed = [...result.stdout, ...result.stderr].join('\n');
     assert.equal(result.code, EXIT.ok, printed);
@@ -72,6 +74,7 @@ describe('teamrig issue reply (T3169)', () => {
   it('posts the reply as given, with no footer, for a team that turned github.stamp off', async () => {
     const kit = await replyKit({ repos: ['acme/web'], stamp: false });
     const gh = stale();
+    await readFirst(kit, gh, 'acme/web#922');
     const result = await kit.run(['issue', 'reply', 'acme/web#922', '--body-file', 'reply.md'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(gh.ran.filter(isIssueComment).map(sentBody), ['Picking this up.']);
@@ -80,9 +83,11 @@ describe('teamrig issue reply (T3169)', () => {
   it('writes nothing to the thread when the task may not be set, and nothing anywhere when no task holds the issue', async () => {
     const kit = await replyKit();
     const gh = stale();
+    await readFirst(kit, gh, 'acme/web#922');
     const bogus = await kit.run(['issue', 'reply', 'acme/web#922', '--body-file', 'reply.md', '--status', 'finished'], { ...AS_LEAD, gh });
     assert.notEqual(bogus.code, EXIT.ok);
-    const held = new FakeGh().holds('acme/web', [ghIssue('acme/web', 5)]);
+    const held = holding(5);
+    await readFirst(kit, held, 'acme/web#5');
     const unheld = await kit.run(['issue', 'reply', 'acme/web#5', '--body-file', 'reply.md'], { ...AS_LEAD, gh: held });
     assert.equal(unheld.code, EXIT.refused);
     assert.match(unheld.stdout.join('\n'), /no task holds acme\/web#5, so the reply has no status to show/u);
@@ -96,6 +101,7 @@ describe('teamrig issue reply (T3169)', () => {
     const second = await kit.run(['add', '--title', 'Follow-up on the issue', '--description', 'More work on the same issue.', '--priority', 'p2', '--ref', 'gh:acme/web#922'], AS_LEAD);
     assert.equal(second.code, EXIT.ok, [...second.stdout, ...second.stderr].join('\n'));
     const gh = stale();
+    await readFirst(kit, gh, 'acme/web#922');
     const result = await kit.run(['issue', 'reply', 'acme/web#922', '--body-file', 'reply.md', '--status', 'in progress'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.refused, [...result.stdout, ...result.stderr].join('\n'));
     assert.match(result.stdout.join('\n'), /T1, T2 all hold acme\/web#922, so no one task's status speaks for it/u);
@@ -150,37 +156,45 @@ describe('teamrig issue reply (T3169)', () => {
 });
 
 describe('teamrig issue close', () => {
-  it("comments, then closes, with the owner's token, never printing it", async () => {
-    const gh = new FakeGh();
+  it("checks the thread, comments, then closes, with the owner's token, never printing it", async () => {
+    const gh = holding(612);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#612');
     const credentials = new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token');
-    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'close', 'acme/web#612', '--comment', 'Closing in favour of #624.'], { ...AS_LEAD, gh, credentials });
+    const result = await kit.run(['issue', 'close', 'acme/web#612', '--comment', 'Closing in favour of #624.'], { ...AS_LEAD, gh, credentials });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(result.stdout, ['ACCESS acme: writes with the token saved as teamrig-gh-acme', 'COMMENTED acme/web#612', 'CLOSED acme/web#612']);
-    assert.equal(gh.ran.length, 2);
-    assert.ok(isIssueComment(gh.ran[0] ?? { args: [] }) && isIssueClose(gh.ran[1]?.args ?? []));
-    assert.deepEqual(gh.ran.map((request) => request.env['GH_TOKEN']), ['acme-issues-token', 'acme-issues-token']);
+    assert.equal(gh.ran.length, 3);
+    assert.ok(isIssueRead(gh.ran[0]?.args ?? []) && isIssueComment(gh.ran[1] ?? { args: [] }) && isIssueClose(gh.ran[2]?.args ?? []));
+    assert.deepEqual(gh.ran.map((request) => request.env['GH_TOKEN']), ['acme-issues-token', 'acme-issues-token', 'acme-issues-token']);
     assert.ok(![...result.stdout, ...result.stderr].some((line) => line.includes('acme-issues-token')));
   });
 
   it('closes with the reason given, in the word GitHub uses, and refuses one it does not know', async () => {
-    const gh = new FakeGh();
+    const gh = holding(7);
     const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
     const result = await kit.run(['issue', 'close', 'acme/web#7', '--reason', 'not-planned'], { ...AS_LEAD, gh });
     assert.deepEqual(result.stdout, [LOGIN, 'CLOSED acme/web#7 as not-planned']);
-    assert.deepEqual(gh.ran.map((request) => request.args), [['api', 'repos/acme/web/issues/7', '-X', 'PATCH', '-f', 'state=closed', '-f', 'state_reason=not_planned']]);
+    assert.deepEqual(gh.ran.map((request) => request.args), [
+      ['api', 'repos/acme/web/issues/7', '-X', 'GET'],
+      ['api', 'repos/acme/web/issues/7', '-X', 'PATCH', '-f', 'state=closed', '-f', 'state_reason=not_planned'],
+    ]);
     const refused = await kit.run(['issue', 'close', 'acme/web#7', '--reason', 'reopened'], { ...AS_LEAD, gh });
     assert.equal(refused.code, EXIT.refused);
     assert.match([...refused.stdout, ...refused.stderr].join('\n'), /--reason takes completed, not-planned, duplicate, not "reopened"/u);
-    assert.equal(gh.ran.length, 1);
+    assert.equal(gh.ran.length, 2);
   });
 
   it('closes as a duplicate of an issue of the same repository, naming it by the id GitHub gives for it', async () => {
-    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 3)]);
+    const gh = holding(3, 7, 8);
     const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7', 'acme/web#8');
     const result = await kit.run(['issue', 'close', 'acme/web#7', '--duplicate-of', 'Acme/Web#3'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(result.stdout, [LOGIN, 'CLOSED acme/web#7 as duplicate of acme/web#3']);
     assert.deepEqual(gh.ran.map((request) => request.args), [
+      ['api', 'repos/acme/web/issues/7', '-X', 'GET'],
       ['api', 'repos/acme/web/issues/3', '-X', 'GET'],
       ['api', 'repos/acme/web/issues/7', '-X', 'PATCH', '-f', 'state=closed', '-f', 'state_reason=duplicate', '-F', 'duplicate_issue_id=1003'],
     ]);
@@ -189,12 +203,14 @@ describe('teamrig issue close', () => {
   });
 
   it('writes nothing, not even the comment, when GitHub has no such original', async () => {
-    const gh = new FakeGh().holds('acme/web', []);
-    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'close', 'acme/web#7', '--comment', 'Same as #3.', '--duplicate-of', 'acme/web#3'], { ...AS_LEAD, gh });
+    const gh = holding(7);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'close', 'acme/web#7', '--comment', 'Same as #3.', '--duplicate-of', 'acme/web#3'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.failed);
     assert.deepEqual(result.stdout.slice(1), ['FAILED acme/web#7: acme/web#3 is no issue the access can see: name an existing one as the original; nothing was written']);
-    assert.equal(gh.ran.length, 1);
-    assert.ok(isIssueRead(gh.ran[0]?.args ?? []));
+    assert.equal(gh.ran.length, 2);
+    assert.ok(gh.ran.every((request) => isIssueRead(request.args)));
   });
 
   it('refuses, running no gh, --duplicate-of with another reason, naming no issue, one of another repository, or the issue itself', async () => {
@@ -216,61 +232,79 @@ describe('teamrig issue close', () => {
   });
 
   it('closes with no comment when none is given', async () => {
-    const gh = new FakeGh();
-    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'close', 'acme/web#7'], { ...AS_LEAD, gh });
+    const gh = holding(7);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'close', 'acme/web#7'], { ...AS_LEAD, gh });
     assert.deepEqual(result.stdout, [LOGIN, 'CLOSED acme/web#7']);
-    assert.deepEqual(gh.ran.map((request) => request.args), [['api', 'repos/acme/web/issues/7', '-X', 'PATCH', '-f', 'state=closed']]);
+    assert.deepEqual(gh.ran.map((request) => request.args), [
+      ['api', 'repos/acme/web/issues/7', '-X', 'GET'],
+      ['api', 'repos/acme/web/issues/7', '-X', 'PATCH', '-f', 'state=closed'],
+    ]);
   });
 
   it('stops, running no gh, when the store holds the key but cannot read it', async () => {
-    const gh = new FakeGh();
+    const gh = holding(7);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
     const credentials = new FakeCredentials().failsOn('teamrig-gh-acme', 'the keyring is locked');
-    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'close', 'acme/web#7', '--comment', 'Thanks'], { ...AS_LEAD, gh, credentials });
+    const result = await kit.run(['issue', 'close', 'acme/web#7', '--comment', 'Thanks'], { ...AS_LEAD, gh, credentials });
     assert.equal(result.code, EXIT.failed);
     assert.deepEqual(result.stdout, [
-      'FAILED acme/web#7: could not read teamrig-gh-acme from the test store: the keyring is locked; unlock the store and rerun, or save the key again with: save teamrig-gh-acme; nothing was written',
+      'FAILED acme/web#7: could not read acme/web#7 to check it is as you read it: could not read teamrig-gh-acme from the test store: the keyring is locked; unlock the store and rerun, or save the key again with: save teamrig-gh-acme; nothing was written',
     ]);
     assert.deepEqual(gh.ran, []);
   });
 
   it('fails, closing nothing, when GitHub refuses the comment', async () => {
-    const gh = new FakeGh().failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by integration (HTTP 403)\n' });
-    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'close', 'acme/web#7', '--comment', 'Thanks'], { ...AS_LEAD, gh });
+    const gh = holding(7).failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by integration (HTTP 403)\n' });
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'close', 'acme/web#7', '--comment', 'Thanks'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.failed);
     assert.deepEqual(result.stdout.slice(1), [
       'FAILED acme/web#7: the token saved as teamrig-gh-acme may not comment on acme/web#7: on GitHub, edit that token and set Issues and Pull requests to Read and write; its text stays the same, so nothing needs saving again; it was not closed',
     ]);
-    assert.equal(gh.ran.length, 1);
+    assert.equal(gh.ran.length, 2);
   });
 });
 
 describe('teamrig issue reopen (T5612)', () => {
-  it("comments, then reopens, with the owner's token, never printing it", async () => {
-    const gh = new FakeGh();
+  it("checks the thread, comments, then reopens, with the owner's token, never printing it", async () => {
+    const gh = holding(612);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#612');
     const credentials = new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token');
-    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'reopen', 'acme/web#612', '--comment', 'Reopening to refresh the head.'], { ...AS_LEAD, gh, credentials });
+    const result = await kit.run(['issue', 'reopen', 'acme/web#612', '--comment', 'Reopening to refresh the head.'], { ...AS_LEAD, gh, credentials });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(result.stdout, [LOGIN, 'COMMENTED acme/web#612', 'REOPENED acme/web#612']);
-    assert.equal(gh.ran.length, 2);
-    assert.ok(isIssueComment(gh.ran[0] ?? { args: [] }) && isIssueReopen(gh.ran[1]?.args ?? []));
-    assert.deepEqual(gh.ran.map((request) => request.env['GH_TOKEN']), ['acme-issues-token', 'acme-issues-token']);
+    assert.equal(gh.ran.length, 3);
+    assert.ok(isIssueRead(gh.ran[0]?.args ?? []) && isIssueComment(gh.ran[1] ?? { args: [] }) && isIssueReopen(gh.ran[2]?.args ?? []));
+    assert.deepEqual(gh.ran.map((request) => request.env['GH_TOKEN']), ['acme-issues-token', 'acme-issues-token', 'acme-issues-token']);
     assert.ok(![...result.stdout, ...result.stderr].some((line) => line.includes('acme-issues-token')));
   });
 
-  it('reopens by the one state=open call when no comment is given', async () => {
-    const gh = new FakeGh();
-    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'reopen', 'acme/web#7'], { ...AS_LEAD, gh });
+  it('reopens by the one state=open call, after the check, when no comment is given', async () => {
+    const gh = holding(7);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'reopen', 'acme/web#7'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(result.stdout, [LOGIN, 'REOPENED acme/web#7']);
-    assert.deepEqual(gh.ran.map((request) => request.args), [['api', 'repos/acme/web/issues/7', '-X', 'PATCH', '-f', 'state=open']]);
+    assert.deepEqual(gh.ran.map((request) => request.args), [
+      ['api', 'repos/acme/web/issues/7', '-X', 'GET'],
+      ['api', 'repos/acme/web/issues/7', '-X', 'PATCH', '-f', 'state=open'],
+    ]);
   });
 
   it('fails, reopening nothing, when GitHub refuses the comment', async () => {
-    const gh = new FakeGh().failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by integration (HTTP 403)\n' });
-    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'reopen', 'acme/web#7', '--comment', 'Again'], { ...AS_LEAD, gh });
+    const gh = holding(7).failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by integration (HTTP 403)\n' });
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'reopen', 'acme/web#7', '--comment', 'Again'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.failed);
     assert.match(result.stdout.join('\n'), /^FAILED acme\/web#7: .*it was not reopened$/mu);
-    assert.equal(gh.ran.length, 1);
+    assert.equal(gh.ran.length, 2);
   });
 
   it('refuses, running no gh, a caller not on the team or a repository not listed', async () => {
@@ -287,27 +321,33 @@ describe('teamrig issue reopen (T5612)', () => {
 
 describe('teamrig issue label', () => {
   it('reads that each label to add is the repository, adds them, then takes off each to remove, by allowlisted calls', async () => {
-    const gh = new FakeGh().hasLabels('acme/web', ['type: bug', 'p1']);
-    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'label', 'acme/web#7', '--add', 'type: bug, p1,p1', '--remove', 'needs triage'], { ...AS_LEAD, gh });
+    const gh = holding(7).hasLabels('acme/web', ['type: bug', 'p1']);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'label', 'acme/web#7', '--add', 'type: bug, p1,p1', '--remove', 'needs triage'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(result.stdout, [LOGIN, 'LABELED acme/web#7: "type: bug", "p1"', 'UNLABELED acme/web#7: "needs triage"']);
-    const [first, second, add, remove] = gh.ran.map((request) => request.args);
-    assert.ok(isLabelRead(first ?? []) && isLabelRead(second ?? []) && isLabelAdd(add ?? []) && isLabelRemove(remove ?? []));
-    assert.equal(gh.ran.length, 4);
+    const [check, first, second, add, remove] = gh.ran.map((request) => request.args);
+    assert.ok(isIssueRead(check ?? []) && isLabelRead(first ?? []) && isLabelRead(second ?? []) && isLabelAdd(add ?? []) && isLabelRemove(remove ?? []));
+    assert.equal(gh.ran.length, 5);
   });
 
   it('fails, changing nothing, when a label to add is not one of the repository', async () => {
-    const gh = new FakeGh().hasLabels('acme/web', ['p1']);
-    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'label', 'acme/web#7', '--add', 'tpye: bug'], { ...AS_LEAD, gh });
+    const gh = holding(7).hasLabels('acme/web', ['p1']);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'label', 'acme/web#7', '--add', 'tpye: bug'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.failed);
     assert.deepEqual(result.stdout.slice(1), ['FAILED acme/web#7: acme/web has no label "tpye: bug", and it has no .github/labels.json: add it to that file or make it there first, as adding it here would make a new one; nothing was changed']);
-    assert.ok(gh.ran.every((request) => isLabelRead(request.args) || isLabelFileRead(request.args)));
+    assert.ok(gh.ran.every((request) => isIssueRead(request.args) || isLabelRead(request.args) || isLabelFileRead(request.args)));
   });
 
   it("makes a missing label the repository's .github/labels.json defines, then adds it (T3206)", async () => {
     const file = JSON.stringify({ labels: [{ name: 'area:cli', color: '1d76db', description: 'Area: the teamrig command line' }] });
-    const gh = new FakeGh().hasLabels('acme/web', ['p1']).holdsLabelFile('acme/web', file);
-    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'label', 'acme/web#7', '--add', 'area:cli'], { ...AS_LEAD, gh });
+    const gh = holding(7).hasLabels('acme/web', ['p1']).holdsLabelFile('acme/web', file);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'label', 'acme/web#7', '--add', 'area:cli'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     assert.ok(result.stdout.includes('MADE acme/web: the label "area:cli", as its .github/labels.json names it'), result.stdout.join('\n'));
     const create = gh.ran.find((request) => request.args.includes('-X') && request.args.includes('repos/acme/web/labels'));
@@ -317,8 +357,10 @@ describe('teamrig issue label', () => {
 
   it("makes a missing label the team config's github.areaOwners names, in the area look, then adds it (T4053)", async () => {
     const team: JsonRecord = { ...TEAM, github: { repos: ['acme/web'], areaOwners: { 'Area:Pane': 'lead' } } };
-    const gh = new FakeGh().hasLabels('acme/web', ['p1']);
-    const result = await new CliHarness(team).run(['issue', 'label', 'acme/web#7', '--add', 'area:pane'], { ...AS_LEAD, gh });
+    const gh = holding(7).hasLabels('acme/web', ['p1']);
+    const kit = new CliHarness(team);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'label', 'acme/web#7', '--add', 'area:pane'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     assert.ok(result.stdout.includes(`MADE acme/web: the label "area:pane", as the team config's github.areaOwners names it`), result.stdout.join('\n'));
     assert.deepEqual(gh.ran.find((request) => isAreaLabelCreate(request.args))?.args, labelCreateArgs('acme/web', areaLabelSpec('area:pane')));
@@ -354,33 +396,39 @@ describe('teamrig issue label', () => {
 
 describe('teamrig issue assign (T3228)', () => {
   it('reads the item, its labels and each login on it, then assigns and takes off by allowlisted calls', async () => {
-    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7)]).spells('OctoCat').cannotAssign('acme/web', ['OctoCat']).tookPart('acme/web', 7, ['OctoCat']);
-    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'assign', 'acme/web#7', '--add', '@octocat, OCTOCAT', '--remove', 'mallory'], { ...AS_LEAD, gh });
+    const gh = holding(7).spells('OctoCat').cannotAssign('acme/web', ['OctoCat']).tookPart('acme/web', 7, ['OctoCat']);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'assign', 'acme/web#7', '--add', '@octocat, OCTOCAT', '--remove', 'mallory'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(result.stdout, [LOGIN, 'ASSIGNED acme/web#7: OctoCat', 'UNASSIGNED acme/web#7: mallory']);
-    const [labels, user, assignable, assign, unassign] = gh.ran.map((request) => request.args);
-    assert.ok(isIssueRead(labels ?? []) && isUserRead(user ?? []) && isIssueAssigneeRead(assignable ?? []) && isIssueAssign(assign ?? []) && isIssueUnassign(unassign ?? []));
-    assert.equal(gh.ran.length, 5);
+    const [check, labels, user, assignable, assign, unassign] = gh.ran.map((request) => request.args);
+    assert.ok(isIssueRead(check ?? []) && isIssueRead(labels ?? []) && isUserRead(user ?? []) && isIssueAssigneeRead(assignable ?? []) && isIssueAssign(assign ?? []) && isIssueUnassign(unassign ?? []));
+    assert.equal(gh.ran.length, 6);
   });
 
   it('refuses, assigning no one, on a design issue and for a login GitHub would drop', async () => {
     const design = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { labels: ['design'] })]);
-    const refused = await new CliHarness(GITHUB_TEAM).run(['issue', 'assign', 'acme/web#7', '--add', 'octocat'], { ...AS_LEAD, gh: design });
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, design, 'acme/web#7');
+    const refused = await kit.run(['issue', 'assign', 'acme/web#7', '--add', 'octocat'], { ...AS_LEAD, gh: design });
     assert.equal(refused.code, EXIT.refused);
     assert.match(refused.stdout.join('\n'), /REFUSED acme\/web#7: it is a design issue/u);
     assert.ok(design.ran.every((request) => isIssueRead(request.args)));
-    const stranger = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7)]).cannotAssign('acme/web', ['ghost']);
-    const dropped = await new CliHarness(GITHUB_TEAM).run(['issue', 'assign', 'acme/web#7', '--add', 'ghost'], { ...AS_LEAD, gh: stranger });
+    const stranger = holding(7).cannotAssign('acme/web', ['ghost']);
+    await readFirst(kit, stranger, 'acme/web#7');
+    const dropped = await kit.run(['issue', 'assign', 'acme/web#7', '--add', 'ghost'], { ...AS_LEAD, gh: stranger });
     assert.equal(dropped.code, EXIT.refused);
     assert.match(dropped.stdout.join('\n'), /REFUSED acme\/web#7: ghost may not be assigned to it/u);
     assert.ok(!stranger.ran.some((request) => isIssueAssign(request.args)));
   });
 
   it('fails, assigning no one, when GitHub shows no such item', async () => {
-    const gh = new FakeGh().holds('acme/web', []);
+    const gh = holding();
     const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'assign', 'acme/web#7', '--add', 'octocat'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.failed);
-    assert.match(result.stdout.join('\n'), /FAILED acme\/web#7: GitHub shows no such issue or pull request; nothing was changed/u);
+    assert.match(result.stdout.join('\n'), /FAILED acme\/web#7: found no acme\/web#7 to check it is as you read it; nothing was written/u);
+    assert.ok(!gh.ran.some((request) => isIssueAssign(request.args)));
   });
 
   it('refuses, running no gh, no list, a login in both, a bad login, too many, and a repository not listed', async () => {
@@ -419,21 +467,24 @@ describe('teamrig issue edit', () => {
     const kit = new CliHarness(GITHUB_TEAM);
     const log = kit.files.get(EVENTS_PATH);
     await kit.files.write(SPEC, BODY);
-    const gh = new FakeGh();
+    const gh = holding(612);
+    await readFirst(kit, gh, 'acme/web#612');
     const result = await kit.run(['issue', 'edit', 'Acme/Web#612', '--body-file', 'spec.md'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(result.stdout, [LOGIN, `EDITED acme/web#612: its body is now ${BODY.length} characters`]);
-    assert.deepEqual(gh.ran.map(sentOf), [{ args: ['api', 'repos/acme/web/issues/612', '-X', 'PATCH', '--input', '-'], input: JSON.stringify({ body: withStampFooter(BODY) }) }]);
-    assert.ok(isIssueBodyEdit(gh.ran[0] ?? { args: [] }));
+    const writes = gh.ran.filter((request) => !isIssueRead(request.args));
+    assert.deepEqual(writes.map(sentOf), [{ args: ['api', 'repos/acme/web/issues/612', '-X', 'PATCH', '--input', '-'], input: JSON.stringify({ body: withStampFooter(BODY) }) }]);
+    assert.ok(isIssueBodyEdit(writes[0] ?? { args: [] }));
     assert.equal(kit.files.get(EVENTS_PATH), log);
   });
 
   it("drops a byte-order mark an editor wrote at the file's start", async () => {
     const kit = new CliHarness(GITHUB_TEAM);
     await kit.files.write(SPEC, `\uFEFF${BODY}`);
-    const gh = new FakeGh();
+    const gh = holding(7);
+    await readFirst(kit, gh, 'acme/web#7');
     await kit.run(['issue', 'edit', 'acme/web#7', '--body-file', SPEC], { ...AS_LEAD, gh });
-    assert.deepEqual(gh.ran.map(sentBody), [withStampFooter(BODY)]);
+    assert.deepEqual(gh.ran.filter((request) => !isIssueRead(request.args)).map(sentBody), [withStampFooter(BODY)]);
   });
 
   it('refuses, running no gh, no file, a missing file, and a body that is empty, secret or names a task id', async () => {
@@ -475,15 +526,19 @@ describe('teamrig issue edit', () => {
       assert.equal(result.code, EXIT.refused, printed);
       assert.match(printed, /^REFUSED --body-file names a file the secret guard keeps \(secretGuard\.paths\): .* is never read or posted/u);
     }
+    assert.deepEqual(gh.ran, []);
     await kit.files.write(SPEC, BODY);
-    assert.equal((await kit.run(['issue', 'edit', 'acme/web#7', '--body-file', SPEC], { ...AS_LEAD, gh })).code, EXIT.ok);
-    assert.equal(gh.ran.length, 1);
+    const held = holding(7);
+    await readFirst(kit, held, 'acme/web#7');
+    assert.equal((await kit.run(['issue', 'edit', 'acme/web#7', '--body-file', SPEC], { ...AS_LEAD, gh: held })).code, EXIT.ok);
+    assert.equal(held.ran.filter((request) => !isIssueRead(request.args)).length, 1);
   });
 
   it('fails, saying the body stayed, when GitHub refuses the edit, and writes nothing while GitHub is off', async () => {
     const kit = new CliHarness(GITHUB_TEAM);
     await kit.files.write(SPEC, BODY);
-    const denied = new FakeGh().failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by integration (HTTP 403)\n' });
+    const denied = holding(7).failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by integration (HTTP 403)\n' });
+    await readFirst(kit, denied, 'acme/web#7');
     const failed = await kit.run(['issue', 'edit', 'acme/web#7', '--body-file', SPEC], { ...AS_LEAD, gh: denied });
     assert.equal(failed.code, EXIT.failed);
     assert.match(failed.stdout.join('\n'), /^FAILED acme\/web#7: the token saved as teamrig-gh-acme may not edit the body of acme\/web#7: .*; the body is as it was$/mu);
@@ -731,18 +786,18 @@ describe('teamrig issue read and the stale-write gate (T3211)', () => {
     assert.match(result.stdout[0] ?? '', /^READ acme\/web#9: pull request, open, "Issue 9"$/u);
     assert.ok(result.stdout.includes('  head aaaaaaa on main: 2 commits, 1 reviews, 3 review comments'), result.stdout.join('\n'));
     assert.ok(result.stdout.includes('  its words: teamrig issue show acme/web#9'));
-    assert.deepEqual(gh.ran.map((request) => request.args[1]), ['repos/acme/web/issues/9', 'repos/acme/web/pulls/9', 'repos/acme/web/pulls/9/reviews']);
+    assert.deepEqual(gh.ran.map((request) => request.args[1]), ['repos/acme/web/issues/9', 'repos/acme/web/pulls/9', 'repos/acme/web/pulls/9/reviews?per_page=100']);
   });
 
   it("refuses, writing nothing, a write on a thread the session never read, or one someone changed since; the session's own writes keep the mark", async () => {
-    const gh = holding(7).hasLabels('acme/web', ['p1']);
+    const gh = holding(7).hasLabels('acme/web', ['p1']).spells('octocat').cannotAssign('acme/web', ['octocat']).tookPart('acme/web', 7, ['octocat']);
     const kit = new CliHarness(GITHUB_TEAM);
     const unread = await kit.run(['issue', 'close', 'acme/web#7'], { ...AS_LEAD, gh });
     assert.equal(unread.code, EXIT.refused);
     assert.match(unread.stdout.join('\n'), /^REFUSED this session has not read acme\/web#7: run teamrig issue read acme\/web#7, then write again; nothing was written$/mu);
     await readFirst(kit, gh, 'acme/web#7');
     assert.equal((await kit.run(['issue', 'label', 'acme/web#7', '--add', 'p1'], { ...AS_LEAD, gh })).code, EXIT.ok);
-    assert.equal((await kit.run(['issue', 'assign', 'acme/web#7', '--login', 'octocat'], { ...AS_LEAD, gh })).code, EXIT.ok);
+    assert.equal((await kit.run(['issue', 'assign', 'acme/web#7', '--add', 'octocat'], { ...AS_LEAD, gh })).code, EXIT.ok);
     const asOther = await kit.run(['issue', 'close', 'acme/web#7'], { env: { TEAMRIG_SESSION: 'alpha' }, gh });
     assert.match(asOther.stdout.join('\n'), /^REFUSED this session has not read acme\/web#7/mu);
     gh.holds('acme/web', [ghIssue('acme/web', 7, { comments: [COMMENT] })]);
