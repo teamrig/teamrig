@@ -150,7 +150,7 @@ The AI CLIs a session runs in.
 
 The outside tools holding a team's issues (the `tracker` rows) or its code and pull requests (the `codehost` rows).
 
-- GitHub (`github`), built on plugin API 0.11.0
+- GitHub (`github`), built on plugin API 0.13.0
 - Jira (`jira`), built on plugin API 0.11.0
 - Local (`local`), built on plugin API 0.1.0
 
@@ -160,6 +160,7 @@ The outside tools holding a team's issues (the `tracker` rows) or its code and p
 | --- | --- | --- | --- | --- |
 | `tracker.issue-import` | a task per open issue, kept in step with it (`issue sync`) | supported, proved on [windows](proofs/github.md#trackerissue-import); unproved on linux, macos | partial (missing: a description's formatting, and the reporter's tie to the project), built, not proven live | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `tracker.issue-read` | one issue read as it is now: its title, body, state, labels and assignees (`issue show`) | supported, built, not proven live | partial (missing: a description's formatting), built, not proven live | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
+| `tracker.thread-read` | an issue or pull request read whole and marked, so each write on it first checks no one changed it (`issue read`) | supported, built, not proven live | unsupported: the Jira connector does not read an issue whole for the stale-write check yet | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `tracker.accept-label` | an outsider's issue is taken once one of the team's people labels it accepted | supported, built, not proven live | unsupported: the Jira connector does not read who put a label on an issue yet, so the accept label takes no issue | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `tracker.watch` | a look for changes every few seconds, a sync only after one (`issue watch`) | supported, proved on [windows](proofs/github.md#trackerwatch); unproved on linux, macos | partial (missing: a free look for a change), built, not proven live | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `tracker.issue-open` | opening a task's issue with its labels (`add --issue`, `issue migrate`) | supported, built, not proven live | partial (missing: Markdown, and a type chosen for one issue), built, not proven live | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |

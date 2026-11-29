@@ -7,6 +7,7 @@ import { NOT_BUILT, declaration } from './declaration.ts';
 const TRACKER_ROWS: Readonly<Record<string, Support['kind']>> = {
   'tracker.issue-import': 'partial',
   'tracker.issue-read': 'partial',
+  'tracker.thread-read': 'unsupported',
   'tracker.accept-label': 'unsupported',
   'tracker.watch': 'partial',
   'tracker.issue-open': 'partial',

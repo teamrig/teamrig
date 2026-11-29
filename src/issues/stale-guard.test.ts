@@ -4,7 +4,7 @@ import { FakeIssueHost } from '../testing/fake-issue-host.ts';
 import type { IssueTarget } from './host.ts';
 import { markOf, type Seen, type ThreadRead } from './seen.ts';
 import { seenRef } from './seen-store.ts';
-import { StaleGuardHost } from './stale-guard.ts';
+import { StaleGuardTracker } from './stale-guard.ts';
 
 const TARGET: IssueTarget = { repo: 'acme/web', number: 7 };
 
@@ -17,8 +17,8 @@ function marksOf(read: ThreadRead): Map<string, Seen> {
   return new Map([[seenRef(TARGET), { ref: seenRef(TARGET), at: 1_000, mark: markOf(read) }]]);
 }
 
-function guarded(host: FakeIssueHost, read: ThreadRead = READ): StaleGuardHost {
-  return new StaleGuardHost(host, marksOf(read), NOW);
+function guarded(host: FakeIssueHost, read: ThreadRead = READ): StaleGuardTracker {
+  return new StaleGuardTracker(host, marksOf(read), NOW);
 }
 
 describe('the stale-write gate (T3211)', () => {
@@ -36,7 +36,7 @@ describe('the stale-write gate (T3211)', () => {
 
   it('refuses a write on a thread the session never read, writing nothing', async () => {
     const host = new FakeIssueHost().holdsRead(7, READ);
-    const end = await new StaleGuardHost(host, new Map(), NOW).comment(TARGET, 'Thanks');
+    const end = await new StaleGuardTracker(host, new Map(), NOW).comment(TARGET, 'Thanks');
     assert.deepEqual(end, { kind: 'failed', reason: 'this session has not read acme/web#7: run teamrig issue read acme/web#7, then write again' });
     assert.deepEqual(host.calls, []);
   });
@@ -87,10 +87,10 @@ describe('the stale-write gate (T3211)', () => {
     }
     const kept = first.kept();
     assert.deepEqual(kept.map((seen) => seen.at), [NOW]);
-    const next = new StaleGuardHost(host, new Map(kept.map((seen) => [seen.ref, seen])), NOW + 1);
+    const next = new StaleGuardTracker(host, new Map(kept.map((seen) => [seen.ref, seen])), NOW + 1);
     assert.equal(await next.check(TARGET), undefined);
     host.holdsRead(7, { ...READ, state: 'closed', body: 'New steps', labels: ['status:in progress'], assignees: ['hubot'], comments: 4 });
-    const third = new StaleGuardHost(host, new Map(kept.map((seen) => [seen.ref, seen])), NOW + 2);
+    const third = new StaleGuardTracker(host, new Map(kept.map((seen) => [seen.ref, seen])), NOW + 2);
     assert.deepEqual(await third.check(TARGET), { kind: 'stale', reason: 'acme/web#7 changed since your read (comments 3 -> 4): run teamrig issue read acme/web#7, then write again' });
   });
 
@@ -109,5 +109,26 @@ describe('the stale-write gate (T3211)', () => {
     assert.equal((await guard.open({ repo: 'acme/web', title: 'Next', body: '', labels: [] })).kind, 'opened');
     assert.equal((await guard.thread(TARGET)).kind, 'read');
     assert.equal(guard.name, host.name);
+  });
+
+  it('guards a reopen and moves its mark to open, so the next write on the reopened thread goes', async () => {
+    const closed: ThreadRead = { ...READ, state: 'closed' };
+    const host = new FakeIssueHost().holdsRead(7, closed);
+    const guard = guarded(host, closed);
+    assert.deepEqual(await guard.reopen?.reopenIssue(TARGET), { kind: 'done' });
+    assert.deepEqual(guard.kept().map((seen) => seen.mark.state), ['open']);
+    const stale = guarded(new FakeIssueHost().holdsRead(7, { ...closed, comments: 3 }), closed);
+    assert.equal((await stale.reopen?.reopenIssue(TARGET))?.kind, 'failed');
+  });
+
+  it('stops every guarded write on a tracker with no whole read, and carries the capabilities it lacks as absent', async () => {
+    const host = new FakeIssueHost().holdsRead(7, READ).withoutThreadReads().withoutReopen();
+    const guard = guarded(host);
+    const reason = 'the test host cannot read a thread whole (tracker.threadReads), so no write on acme/web#7 can be checked as you read it';
+    assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'failed', reason });
+    assert.deepEqual(await guard.check(TARGET), { kind: 'failed', reason });
+    assert.equal(guard.threadReads, undefined);
+    assert.equal(guard.reopen, undefined);
+    assert.deepEqual(host.calls, []);
   });
 });

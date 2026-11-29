@@ -218,10 +218,7 @@ export interface IssueStore {
   thread(target: IssueTarget): Promise<HostThread>;
 }
 
-/**
- * A host's whole read of one issue or pull request, which the stale-write check marks before a write (T3211). Its own
- * capability, so a tracker that has no such read yet (Jira) still is one; a host the check guards gives it.
- */
+/** A tracker's whole read of one issue or pull request, which the stale-write check marks before a write (T3211). */
 export interface ThreadReads {
   /**
    * One issue or pull request whole, as a session reads it before a write: its text, labels, assignees and comment
@@ -385,8 +382,17 @@ export interface Clocked {
   readonly clocks?: PostMarks;
 }
 
+/** A tracker's whole read of a thread, when it has one. */
+export interface ThreadReadable {
+  /**
+   * A capability (feature `tracker.threadReads`), so a tracker that cannot read a thread whole leaves it out: `issue
+   * read` says so, and every write the stale-write check guards on it stops, as no read can show it fresh (T3211).
+   */
+  readonly threadReads?: ThreadReads;
+}
+
 /** A tracker: where a team's issues live, with every capability over them. */
-export interface Tracker extends HostAccess, IssueStore, Comments, Labels, Assignees, IssueLinks, IssueEvents, StatusFields, Searchable, Reopenable, Clocked {}
+export interface Tracker extends HostAccess, IssueStore, Comments, Labels, Assignees, IssueLinks, IssueEvents, StatusFields, Searchable, Reopenable, Clocked, ThreadReadable {}
 
 /** A code host's pull requests, read. */
 export interface PullRequests {
@@ -519,7 +525,7 @@ export interface PullLanding {
 export interface CodeHost extends HostAccess, PullRequests, Checks, ReviewPosts, LabelFiles, PullLanding {}
 
 /** A host of both kinds, as GitHub is: one adapter that is the tracker and the code host of its repositories. */
-export interface IssueHost extends Tracker, CodeHost, ThreadReads {}
+export interface IssueHost extends Tracker, CodeHost {}
 
 /** What a host gave for its last answers about one repository: the caller keeps them between looks and never reads them. */
 export type WatchMarks = ReadonlyMap<string, string>;

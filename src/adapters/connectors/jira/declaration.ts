@@ -50,6 +50,7 @@ export const declaration: ConnectorDeclaration = {
       'a Jira description is read as plain text, and Jira names no tie between a reporter and the project: every issue is read as an outsider\'s',
     ),
     'tracker.issue-read': partial("a description's formatting", 'a Jira description is read as plain text, and a Jira issue is never a pull request'),
+    'tracker.thread-read': unsupported('the Jira connector does not read an issue whole for the stale-write check yet'),
     'tracker.accept-label': unsupported('the Jira connector does not read who put a label on an issue yet, so the accept label takes no issue'),
     'tracker.watch': partial('a free look for a change', 'each look for a change is one Jira search, which counts against the site\'s rate limit'),
     'tracker.issue-open': partial(

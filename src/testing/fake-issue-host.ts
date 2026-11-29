@@ -1,4 +1,4 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type LabelSpec, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
@@ -565,8 +565,14 @@ export class FakeIssueHost implements IssueHost {
    * The whole read a test gave the number, with each write the fake took on it since, as GitHub's next read would
    * show it; else the thread a test gave it, read whole with no title or comment (a pull request at BLANK_PULL).
    */
-  threadRead(target: IssueTarget): Promise<HostThreadRead> {
-    return Promise.resolve(this.wholeEnd ?? { kind: 'read', read: this.wholeOf(target.number) });
+  threadReads?: ThreadReads = {
+    threadRead: (target: IssueTarget): Promise<HostThreadRead> => Promise.resolve(this.wholeEnd ?? { kind: 'read', read: this.wholeOf(target.number) }),
+  };
+
+  /** From now on, it has no whole read of a thread, as a tracker without tracker.threadReads has none. */
+  withoutThreadReads(): this {
+    delete this.threadReads;
+    return this;
   }
 
   private wholeOf(number: number): ThreadRead {

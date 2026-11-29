@@ -630,27 +630,27 @@ describe('GitHubIssueHost', () => {
 
   it('reads a pull request whole through its three allowlisted reads, an issue through one (T3211)', async () => {
     const gh = new PathGh({ 'repos/acme/web/issues/7': REST_PULL, 'repos/acme/web/pulls/7': PULL_FIELDS, [REVIEWS_PATH]: [{ id: 1 }, { id: 2 }] });
-    assert.deepEqual(await hostWith(gh).threadRead(TARGET), {
+    assert.deepEqual(await hostWith(gh).threadReads.threadRead(TARGET), {
       kind: 'read',
       read: { state: 'open', title: 'Fix it', body: 'Closes #4', labels: ['bug'], assignees: [], comments: 3, pull: { head: 'f'.repeat(40), base: 'main', commits: 2, reviews: 2, reviewComments: 5 } },
     });
     assert.deepEqual(gh.paths, ['repos/acme/web/issues/7', 'repos/acme/web/pulls/7', REVIEWS_PATH]);
     assert.ok(gh.ran.every((args) => isIssueRead(args) || isPullRead(args) || isReviewRead(args)));
     const issue = new PathGh({ 'repos/acme/web/issues/7': { ...REST_PULL, pull_request: undefined } });
-    const read = await hostWith(issue).threadRead(TARGET);
+    const read = await hostWith(issue).threadReads.threadRead(TARGET);
     assert.ok(read.kind === 'read' && read.read.pull === null);
     assert.equal(issue.paths.length, 1);
   });
 
   it('fails a whole read of a pull request whose own reads find nothing or print no shape, and is missing for no issue', async () => {
-    assert.deepEqual(await hostWith(new PathGh({})).threadRead(TARGET), { kind: 'missing' });
-    assert.deepEqual(await hostWith(new PathGh({ 'repos/acme/web/issues/7': REST_PULL })).threadRead(TARGET), { kind: 'failed', reason: 'gh found no pull request acme/web#7' });
-    assert.deepEqual(await hostWith(new PathGh({ 'repos/acme/web/issues/7': REST_PULL, 'repos/acme/web/pulls/7': PULL_FIELDS })).threadRead(TARGET), { kind: 'failed', reason: 'gh found no reviews of acme/web#7' });
-    assert.deepEqual(await hostWith(new PathGh({ 'repos/acme/web/issues/7': REST_PULL, 'repos/acme/web/pulls/7': {}, [REVIEWS_PATH]: [] })).threadRead(TARGET), {
+    assert.deepEqual(await hostWith(new PathGh({})).threadReads.threadRead(TARGET), { kind: 'missing' });
+    assert.deepEqual(await hostWith(new PathGh({ 'repos/acme/web/issues/7': REST_PULL })).threadReads.threadRead(TARGET), { kind: 'failed', reason: 'gh found no pull request acme/web#7' });
+    assert.deepEqual(await hostWith(new PathGh({ 'repos/acme/web/issues/7': REST_PULL, 'repos/acme/web/pulls/7': PULL_FIELDS })).threadReads.threadRead(TARGET), { kind: 'failed', reason: 'gh found no reviews of acme/web#7' });
+    assert.deepEqual(await hostWith(new PathGh({ 'repos/acme/web/issues/7': REST_PULL, 'repos/acme/web/pulls/7': {}, [REVIEWS_PATH]: [] })).threadReads.threadRead(TARGET), {
       kind: 'failed',
       reason: 'gh printed no pull request for acme/web#7',
     });
-    assert.deepEqual(await hostWith(new PathGh({ 'repos/acme/web/issues/7': { ...REST_PULL, comments: 'x' } })).threadRead(TARGET), { kind: 'failed', reason: 'gh printed no issue for acme/web#7' });
+    assert.deepEqual(await hostWith(new PathGh({ 'repos/acme/web/issues/7': { ...REST_PULL, comments: 'x' } })).threadReads.threadRead(TARGET), { kind: 'failed', reason: 'gh printed no issue for acme/web#7' });
   });
 
   it("takes a whole read's fields only in the REST shape", () => {

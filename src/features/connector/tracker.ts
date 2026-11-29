@@ -4,6 +4,7 @@ import type { ConnectorGroup } from '../feature.ts';
 export const TRACKER_FEATURES = {
   'tracker.issue-import': { kind: 'tracker', doc: 'a task per open issue, kept in step with it (`issue sync`)', byDefault: 'on' },
   'tracker.issue-read': { kind: 'tracker', doc: 'one issue read as it is now: its title, body, state, labels and assignees (`issue show`)', byDefault: 'on' },
+  'tracker.thread-read': { kind: 'tracker', doc: 'an issue or pull request read whole and marked, so each write on it first checks no one changed it (`issue read`)', byDefault: 'on' },
   'tracker.accept-label': { kind: 'tracker', doc: "an outsider's issue is taken once one of the team's people labels it accepted", byDefault: 'on' },
   'tracker.watch': { kind: 'tracker', doc: 'a look for changes every few seconds, a sync only after one (`issue watch`)', byDefault: 'on' },
   'tracker.issue-open': { kind: 'tracker', doc: "opening a task's issue with its labels (`add --issue`, `issue migrate`)", byDefault: 'on' },

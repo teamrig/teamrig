@@ -4,30 +4,35 @@ import type {
   HostComments,
   HostEnd,
   HostIssueId,
-  HostJobLog,
+  HostIssueLabels,
   HostLabel,
   HostLinks,
   HostList,
   HostOpen,
-  HostPulls,
   HostReach,
   HostThread,
-  HostThreadRead,
   HostUse,
+  HostViewer,
   HostWatch,
   IssueDraft,
-  IssueHost,
+  IssueReopen,
+  IssueSearch,
   IssueTarget,
   LabelSpec,
+  PostMarks,
+  ThreadReads,
+  Tracker,
   WatchMarks,
 } from './host.ts';
+import type { IssueFields } from './fields.ts';
+import type { ScopeRequest } from '../sync/scope.ts';
 import { targetText } from './host.ts';
 import { markOf, staleCheck, textHash, type Seen, type ThreadMark } from './seen.ts';
 import { seenRef } from './seen-store.ts';
 
 /**
  * Why the gate stops a write: `stale` when the session never read the thread or someone changed it since (read it
- * again), `failed` when the thread could not be read to check (the host's trouble, so the same write may go later).
+ * again), `failed` when the thread could not be read to check (the tracker's trouble, so the same write may go later).
  */
 export interface GateStop {
   readonly kind: 'stale' | 'failed';
@@ -35,28 +40,53 @@ export interface GateStop {
 }
 
 /**
- * The stale-write gate (T3211, an owner order): an issue host whose every write on a thread first checks that the
- * thread is as this session last read it (`teamrig issue read`), so a session never writes over a comment, a push, a
- * review or an edit it has not seen. It reads each thread whole once per run, before its first write there, and
- * refuses that write and every later one on the thread, naming each change since the read, or that the session never
- * read it. Each write it lets through and the host takes moves the mark by what the write did (a comment one more, the
- * new body, the labels added), so the session's own writes never refuse its next one while anyone else's change does.
- * A write on no thread (opening an issue, making a label) and every read pass straight through.
+ * The stale-write gate (T3211, an owner order): a tracker whose every write on a thread first checks that the thread
+ * is as this session last read it (`teamrig issue read`), so a session never writes over a comment, a push, a review
+ * or an edit it has not seen. It reads each thread whole once per run (the inner tracker's `threadReads`), before its
+ * first write there, and refuses that write and every later one on the thread, naming each change since the read, or
+ * that the session never read it. A tracker with no whole read stops every guarded write, as nothing can show the
+ * thread fresh. Each write it lets through and the tracker takes moves the mark by what the write did (a comment one
+ * more, the new body, the labels added), so the session's own writes never refuse its next one while anyone else's
+ * change does. A write on no thread (opening an issue, making a label), the issue fields (the status push's, which no
+ * issue command writes) and every read pass straight through.
  */
-export class StaleGuardHost implements IssueHost {
+export class StaleGuardTracker implements Tracker {
   readonly name: string;
-  private readonly inner: IssueHost;
+  readonly fields?: IssueFields;
+  readonly search?: IssueSearch;
+  readonly clocks?: PostMarks;
+  readonly threadReads?: ThreadReads;
+  readonly reopen?: IssueReopen;
+  private readonly inner: Tracker;
   private readonly seen: ReadonlyMap<string, Seen>;
   private readonly now: number;
   private readonly checks = new Map<string, Promise<ThreadMark | GateStop>>();
   private readonly marks = new Map<string, ThreadMark>();
 
   /** `seen` is the session's marks by ref (SeenStore.marks); `now` the time a mark it keeps is dated. */
-  constructor(inner: IssueHost, seen: ReadonlyMap<string, Seen>, now: number) {
+  constructor(inner: Tracker, seen: ReadonlyMap<string, Seen>, now: number) {
     this.name = inner.name;
     this.inner = inner;
     this.seen = seen;
     this.now = now;
+    if (inner.fields !== undefined) {
+      this.fields = inner.fields;
+    }
+    if (inner.search !== undefined) {
+      this.search = inner.search;
+    }
+    if (inner.clocks !== undefined) {
+      this.clocks = inner.clocks;
+    }
+    if (inner.threadReads !== undefined) {
+      this.threadReads = inner.threadReads;
+    }
+    const reopen = inner.reopen;
+    if (reopen !== undefined) {
+      this.reopen = {
+        reopenIssue: (target) => this.guarded(target, () => reopen.reopenIssue(target), (mark) => ({ ...mark, state: 'open' })),
+      };
+    }
   }
 
   /**
@@ -86,7 +116,11 @@ export class StaleGuardHost implements IssueHost {
 
   private async firstCheck(target: IssueTarget, ref: string): Promise<ThreadMark | GateStop> {
     const shown = targetText(target);
-    const read = await this.inner.threadRead(target);
+    const reads = this.inner.threadReads;
+    if (reads === undefined) {
+      return { kind: 'failed', reason: `${this.inner.name} cannot read a thread whole (tracker.threadReads), so no write on ${shown} can be checked as you read it` };
+    }
+    const read = await reads.threadRead(target);
     if (read.kind === 'missing') {
       return { kind: 'failed', reason: `found no ${shown} to check it is as you read it` };
     }
@@ -105,7 +139,7 @@ export class StaleGuardHost implements IssueHost {
     return now;
   }
 
-  /** Runs `write` once the thread checks fresh, then moves its mark by `effect` when the host took it. */
+  /** Runs `write` once the thread checks fresh, then moves its mark by `effect` when the tracker took it. */
   private async guarded(target: IssueTarget, write: () => Promise<HostEnd>, effect: (mark: ThreadMark) => ThreadMark): Promise<HostEnd> {
     const checked = await this.checked(target);
     if ('reason' in checked) {
@@ -161,16 +195,8 @@ export class StaleGuardHost implements IssueHost {
     return this.inner.reach(repo, use);
   }
 
-  list(repo: string, closedSince: string): Promise<HostList> {
-    return this.inner.list(repo, closedSince);
-  }
-
-  pulls(repo: string, since: string | undefined): Promise<HostPulls> {
-    return this.inner.pulls(repo, since);
-  }
-
-  jobLog(repo: string, jobId: number): Promise<HostJobLog> {
-    return this.inner.jobLog(repo, jobId);
+  list(repo: string, closedSince: string, request?: ScopeRequest): Promise<HostList> {
+    return request === undefined ? this.inner.list(repo, closedSince) : this.inner.list(repo, closedSince, request);
   }
 
   open(draft: IssueDraft): Promise<HostOpen> {
@@ -185,8 +211,12 @@ export class StaleGuardHost implements IssueHost {
     return this.inner.thread(target);
   }
 
-  threadRead(target: IssueTarget): Promise<HostThreadRead> {
-    return this.inner.threadRead(target);
+  newComments(target: IssueTarget, since: number): Promise<HostComments> {
+    return this.inner.newComments(target, since);
+  }
+
+  labelName(label: string): string {
+    return this.inner.labelName(label);
   }
 
   labelExists(repo: string, label: string): Promise<HostLabel> {
@@ -197,20 +227,28 @@ export class StaleGuardHost implements IssueHost {
     return this.inner.createLabel(repo, label);
   }
 
-  links(repo: string): Promise<HostLinks> {
-    return this.inner.links(repo);
+  issueLabels(target: IssueTarget): Promise<HostIssueLabels> {
+    return this.inner.issueLabels(target);
   }
 
   assigneeExists(repo: string, login: string): Promise<HostAssignee> {
     return this.inner.assigneeExists(repo, login);
   }
 
-  watch(repo: string, marks: WatchMarks): Promise<HostWatch> {
-    return this.inner.watch(repo, marks);
+  viewer(repo: string): Promise<HostViewer> {
+    return this.inner.viewer(repo);
   }
 
-  newComments(target: IssueTarget, since: number): Promise<HostComments> {
-    return this.inner.newComments(target, since);
+  assignableOn(target: IssueTarget, login: string): Promise<HostAssignee> {
+    return this.inner.assignableOn(target, login);
+  }
+
+  links(repo: string): Promise<HostLinks> {
+    return this.inner.links(repo);
+  }
+
+  watch(repo: string, marks: WatchMarks): Promise<HostWatch> {
+    return this.inner.watch(repo, marks);
   }
 }
 

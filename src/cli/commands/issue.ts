@@ -538,7 +538,7 @@ export async function issueRead(args: ParsedArgs, runtime: CliRuntime): Promise<
   const say = (line: string): void => runtime.out.stdout(line);
   const reads = hosts.tracker.threadReads;
   if (reads === undefined) {
-    say(`FAILED ${shown}: the ${hosts.tracker.name} tracker cannot read a thread whole (tracker.threadReads); nothing was marked read`);
+    say(`FAILED ${shown}: ${hosts.tracker.name} cannot read a thread whole (tracker.threadReads); nothing was marked read`);
     return EXIT.failed;
   }
   const read = await reads.threadRead(target);

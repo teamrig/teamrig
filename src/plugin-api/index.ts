@@ -295,6 +295,7 @@ export {
   type PullLanding,
   type PullStand,
   type Reopenable,
+  type ThreadReadable,
   type Searchable,
   type ThreadReads,
   type Tracker,

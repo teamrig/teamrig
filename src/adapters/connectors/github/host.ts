@@ -56,6 +56,7 @@ import {
   type PullStand,
   type SecretScanner,
   type ThreadRead,
+  type ThreadReads,
   type WatchMarks,
 } from '../../../plugin-api/index.ts';
 import {
@@ -420,12 +421,15 @@ export class GitHubIssueHost implements IssueHost {
     return thread === undefined ? { kind: 'failed', reason: `gh printed no issue for ${shown}` } : { kind: 'read', thread };
   }
 
+  /** The whole read of a thread the stale-write check marks (T3211). */
+  readonly threadReads: ThreadReads = { threadRead: (target) => this.wholeRead(target) };
+
   /**
    * Reads one issue or pull request whole (T3211): the issue read, then for a pull request its own read and one page
    * of its reviews. Missing on Not Found of the issue; a pull request whose own reads end any other way than found,
    * or have no shape, fails, as a mark without its head would let a push go unseen.
    */
-  async threadRead(target: IssueTarget): Promise<HostThreadRead> {
+  private async wholeRead(target: IssueTarget): Promise<HostThreadRead> {
     const shown = targetText(target);
     const issue = await this.read(target.repo, issueReadArgs(target), shown);
     if (issue.kind !== 'found') {
