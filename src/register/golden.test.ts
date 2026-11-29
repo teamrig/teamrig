@@ -56,6 +56,7 @@ describe('golden register logs', () => {
       card: null,
       answer: null,
       decided: null,
+      approvals: { asked: [], decided: null },
       sizeBase: null,
       audits: [],
       securityVerdict: null,

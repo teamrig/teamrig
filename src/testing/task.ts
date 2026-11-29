@@ -32,6 +32,7 @@ export function testTask(overrides: Partial<Task> = {}): Task {
     card: null,
     answer: null,
     decided: null,
+    approvals: { asked: [], decided: null },
     proof: null,
     watch: null,
     reparks: 0,

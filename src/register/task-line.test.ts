@@ -71,6 +71,10 @@ const richTask: Task = testTask({
   },
   answer: { verdict: 'approved', by: 'lead', at: '2030-01-08T10:00:00.000Z', note: 'checked the diff' },
   decided: { by: 'lead', at: '2030-01-08T11:00:00.000Z', note: 'the owner said yes', ownerProof: OWNER_PROOF_RECORD, answer: { kind: 'approve' } },
+  approvals: {
+    asked: ['lead', 'owner'],
+    decided: { by: 'lead', at: '2030-01-08T11:00:00.000Z', note: 'the owner said yes', ownerProof: OWNER_PROOF_RECORD, answer: { kind: 'approve' }, cleared: ['owner'] },
+  },
   proof: 'the health check answers',
   watch: 'a sighting in the log',
   reparks: 2,
@@ -118,6 +122,16 @@ describe('task lines', () => {
   it('reads a line written before inProgressMs existed as none spent, so its snapshot stays usable (#2584)', () => {
     const task = testTask({ id: 'T9', status: 'in-progress', inProgressMs: 5_400_000 });
     assert.deepEqual(parseTaskLine(editedLine(task, { inProgressMs: undefined })), { ...task, inProgressMs: 0 });
+  });
+
+  it('reads a line written before approvals existed as none asked, so its snapshot stays usable (T5900)', () => {
+    assert.deepEqual(parseTaskLine(editedLine(richTask, { approvals: undefined })), { ...richTask, approvals: { asked: [], decided: null } });
+  });
+
+  it('refuses bad approvals', () => {
+    assert.match(String(parseTaskLine(editedLine(richTask, { approvals: { asked: [1], decided: null } }))), /^T42: bad approvals /);
+    assert.match(String(parseTaskLine(editedLine(richTask, { approvals: { asked: [], decided: { by: 'lead', at: '2030-01-08T11:00:00.000Z', note: null } } }))), /^T42: bad approvals /);
+    assert.match(String(parseTaskLine(editedLine(richTask, { approvals: { asked: [], decided: { at: 'x', note: null, cleared: [] } } }))), /^T42: bad approvals: bad decision /);
   });
 
   it('reads back a card with none of its optional parts', () => {

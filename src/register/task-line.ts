@@ -4,7 +4,7 @@ import { parseCard, type DecisionCard } from './card.ts';
 import { parseOwnerAnswer } from './owner-answer.ts';
 import { parseDescriptionCut } from './description-cut.ts';
 import { diskPriority, isApprovalVerdict, parseCompleteTaskFields, parseFollowups, parseSizeBase, type SizeBase } from './events.ts';
-import type { ApprovalAnswer, OwnerDecision, Task } from './fold.ts';
+import { NO_APPROVALS, type ApprovalAnswer, type ApprovalTrail, type OwnerDecision, type Task } from './fold.ts';
 import { parseAuditPin, type HandStepAudit } from './hand-step.ts';
 import { isTaskStatus, TASK_ID } from './model.ts';
 import { parseReview } from './review.ts';
@@ -21,7 +21,8 @@ import { parseWaits } from './waits.ts';
  * folds it, until the next compaction writes the field. The one exception is `inProgressMs` (#2584): a snapshot
  * written before it existed (before 0.508.0) is only rewritten at the next archive, so skipping it folded the whole
  * history on every read for days. Its absence reads as 0, which only drops in-progress stretches that ended before the
- * snapshot (the current one counts from `statusAt`); `teamrig compact --from-history` restores them exactly.
+ * snapshot (the current one counts from `statusAt`); `teamrig compact --from-history` restores them exactly. So is
+ * `approvals` (T5900): its absence reads as no approval asked, which only forgets asks from before the snapshot.
  */
 
 /** The `type` of a task line. */
@@ -117,6 +118,31 @@ function parseDecided(value: unknown): OwnerDecision | null | string {
   return typeof ownerProof === 'string' ? `bad decision: ${ownerProof}` : { ...by, note, ownerProof, ...answered };
 }
 
+function isTextList(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+/** A task line's approval trail (T5900); absent on a line written before it existed, read as none, see the file comment. */
+function parseApprovals(task: JsonRecord): ApprovalTrail | string {
+  if (!Object.hasOwn(task, 'approvals')) {
+    return NO_APPROVALS;
+  }
+  const value = task['approvals'];
+  if (!isRecord(value) || !isTextList(value['asked'])) {
+    return `bad approvals ${JSON.stringify(value)}`;
+  }
+  const stored = value['decided'];
+  if (stored === null) {
+    return { asked: value['asked'], decided: null };
+  }
+  const decision = parseDecided(stored);
+  const cleared = isRecord(stored) ? stored['cleared'] : undefined;
+  if (typeof decision === 'string' || decision === null || !isTextList(cleared)) {
+    return typeof decision === 'string' ? `bad approvals: ${decision}` : `bad approvals ${JSON.stringify(value)}`;
+  }
+  return { asked: value['asked'], decided: { ...decision, cleared } };
+}
+
 function parseCardOrNull(value: unknown): DecisionCard | null | string {
   const card = parseCard(value);
   return card ?? null;
@@ -204,6 +230,10 @@ export function parseTaskLine(record: JsonRecord): Task | string {
   if (typeof decided === 'string') {
     return problem(decided);
   }
+  const approvals = parseApprovals(task);
+  if (typeof approvals === 'string') {
+    return problem(approvals);
+  }
   const followups = parseFollowups(task['followups']) ?? 'followups is missing';
   if (typeof followups === 'string') {
     return problem(followups);
@@ -231,5 +261,5 @@ export function parseTaskLine(record: JsonRecord): Task | string {
   if (descriptionCut !== null && fields.description !== null) {
     return problem('holds a description and the mark of a cut one');
   }
-  return { ...fields, id, status, descriptionCut, ...nullable, waits, card, answer, decided, reparks, inProgressMs, followups, review, sizeBase, audits, securityVerdict, ...texts };
+  return { ...fields, id, status, descriptionCut, ...nullable, waits, card, answer, decided, approvals, reparks, inProgressMs, followups, review, sizeBase, audits, securityVerdict, ...texts };
 }

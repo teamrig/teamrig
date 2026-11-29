@@ -641,6 +641,35 @@ describe("foldEvents: the owner's decision a leader records (T1366)", () => {
   });
 });
 
+describe('foldEvents: the approvals a task asked for and the Decided that gave one (T5900)', () => {
+  const OWNER_APPROVAL: readonly WaitReason[] = [{ kind: 'approval', who: 'owner' }];
+  const BOTH: readonly WaitReason[] = [{ kind: 'approval', who: 'lead' }, ...OWNER_APPROVAL];
+
+  it('records who each approval wait asked, once each, from a status and from an update', () => {
+    assert.deepEqual(taskAfter([create(9), status(10, 'waiting', BOTH), status(11, 'waiting', OWNER_APPROVAL)]).approvals, { asked: ['lead', 'owner'], decided: null });
+    assert.deepEqual(taskAfter([create(9), status(10, 'waiting', [{ kind: 'decision', who: 'owner' }]), later(11, OWNER_APPROVAL)]).approvals.asked, ['owner']);
+    assert.deepEqual(taskAfter([create(9)]).approvals, { asked: [], decided: null });
+  });
+
+  it('keeps a Decided that dropped an approval, with whose, through later status changes', () => {
+    const answered: UpdateEvent = { ...decided(11, [{ kind: 'approval', who: 'lead' }], OWNER_PROOF_RECORD), answer: { kind: 'approve' } };
+    const task = taskAfter([create(9), status(10, 'waiting', BOTH), answered, status(12, 'in-progress'), status(13, 'verifying')]);
+    assert.equal(task.decided, null, 'the status change cleared the decision');
+    assert.deepEqual(task.approvals.decided, { by: 'lead', at: at(11), note: 'owner decided: ship it', ownerProof: OWNER_PROOF_RECORD, answer: { kind: 'approve' }, cleared: ['owner'] });
+  });
+
+  it('keeps no Decided that dropped no approval, and keeps the earlier one past it', () => {
+    const decision: readonly WaitReason[] = [{ kind: 'decision', who: 'owner' }];
+    assert.equal(taskAfter([create(9), status(10, 'waiting', decision), decided(11, [])]).approvals.decided, null);
+    const task = taskAfter([create(9), status(10, 'waiting', OWNER_APPROVAL), decided(11, []), status(12, 'waiting', decision), decided(13, [])]);
+    assert.equal(task.approvals.decided?.at, at(11));
+  });
+
+  it('records nothing from an update outside a wait status', () => {
+    assert.deepEqual(taskAfter([create(9), status(10, 'in-progress'), later(11, OWNER_APPROVAL)]).approvals, { asked: [], decided: null });
+  });
+});
+
 describe('foldEvents: the mark of a description a task line left out (T4781)', () => {
   const described: RegisterEvent = { v: EVENT_VERSION, type: 'create', id: 'T1', at: at(9), by: 'lead', task: { ...FIELDS, description: 'what and why' } };
 
