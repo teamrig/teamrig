@@ -5,7 +5,7 @@ import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
 import type { HostPost, HostPosts } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
-import type { PullMark, ThreadRead } from '../issues/seen.ts';
+import type { PullMark, ThreadRead } from '../issues/thread-read.ts';
 
 /** The login a fake host's access, and FakeGh's token, belong to until a test says otherwise: the account the sync runs as. */
 export const FAKE_VIEWER = 'sync-bot';

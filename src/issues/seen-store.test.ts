@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { markOf, type Seen, type ThreadRead } from './seen.ts';
+import { markOf, type Seen } from './seen.ts';
+import type { ThreadRead } from './thread-read.ts';
 import { SEEN_KEEP, SeenStore, seenRef } from './seen-store.ts';
 
 const DIR = join('state', 'seen');

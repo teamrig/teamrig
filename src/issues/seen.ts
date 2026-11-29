@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isRecord, isStringArray } from '../core/guards.ts';
 import { parseObject, VERSION_FIELD } from '../core/jsonl.ts';
+import type { PullMark, ThreadRead } from './thread-read.ts';
 
 /**
  * The stale-write check's core (T3211, an owner order): a GitHub thread as one session last read it, kept as a mark
@@ -8,28 +9,6 @@ import { parseObject, VERSION_FIELD } from '../core/jsonl.ts';
  * so a session never writes over a comment, a push or a review it has not seen. Pure: the host read and the store's
  * file are the caller's.
  */
-
-/** What a pull request has beyond an issue's fields. */
-export interface PullMark {
-  /** The head commit's sha: an approve or a merge binds to it. */
-  readonly head: string;
-  readonly base: string;
-  readonly commits: number;
-  readonly reviews: number;
-  readonly reviewComments: number;
-}
-
-/** One issue or pull request as it was read, its text included. */
-export interface ThreadRead {
-  readonly state: 'open' | 'closed';
-  readonly title: string;
-  readonly body: string;
-  readonly labels: readonly string[];
-  readonly assignees: readonly string[];
-  readonly comments: number;
-  /** Null for an issue. */
-  readonly pull: PullMark | null;
-}
 
 /** A thread read, as kept: the title and body as hashes, the labels and assignees sorted. */
 export interface ThreadMark extends Omit<ThreadRead, 'title' | 'body'> {

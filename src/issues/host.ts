@@ -9,7 +9,7 @@ import type { IssueFields } from './fields.ts';
 import type { HostIssue, IssueComment, IssueState, IssueThread, LinkedIssue, ReadComment } from './issue.ts';
 import type { HostPosts } from './post.ts';
 import type { HostPull, PullChecks, PullState } from './pull.ts';
-import type { ThreadRead } from './seen.ts';
+import type { ThreadRead } from './thread-read.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 
 /** One issue or pull request: its repository (`owner/name`, in lowercase) and its number. */

@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
 import type { IssueTarget } from './host.ts';
-import { markOf, type Seen, type ThreadRead } from './seen.ts';
+import { markOf, type Seen } from './seen.ts';
+import type { ThreadRead } from './thread-read.ts';
 import { seenRef } from './seen-store.ts';
 import { StaleGuardTracker } from './stale-guard.ts';
 
