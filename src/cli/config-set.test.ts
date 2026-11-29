@@ -88,6 +88,8 @@ describe('config set', () => {
       [['budget.targetPct', '90'], /budget\.targetPct is read-only: owner gate: budget; once the owner enrolled a key \(owner\.proof\), the owner sets it with config set and that key's proof$/],
       [['dbWriteGuard.writes', 'allow'], /dbWriteGuard\.writes is read-only: owner gate: permissions; once the owner enrolled a key/],
       [['dbWriteGuard.programs', '[]'], /dbWriteGuard\.programs is read-only: [^;]*$/],
+      // A session that could set it could loosen its own next start (T6012).
+      [['open.restriction.sandbox', 'none'], /open\.restriction\.sandbox is read-only: owner gate: permissions; once the owner enrolled a key/],
       [['sessions', 'lead,alpha'], /sessions is read-only: the roster: /],
       [['messages', '3'], /messages holds 2 keys; set one: messages\.maxLines, messages\.coldAfterMinutes$/],
       [['message', '3'], /the config has no key message; teamrig config get lists them$/],

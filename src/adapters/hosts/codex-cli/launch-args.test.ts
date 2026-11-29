@@ -1,9 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionStart } from '../../../plugin-api/index.ts';
-import { CodexLaunchRefusedError, launchArgs, PROGRAM } from './launch-args.ts';
+import { CodexLaunchRefusedError, launchArgs, PROGRAM, RESTRICTIONS } from './launch-args.ts';
 
-const NEW: SessionStart = { name: undefined, model: undefined, effort: undefined, resume: undefined, settingsFile: undefined, prompt: undefined };
+const NEW: SessionStart = {
+  name: undefined,
+  model: undefined,
+  effort: undefined,
+  resume: undefined,
+  settingsFile: undefined,
+  prompt: undefined,
+  sandbox: undefined,
+  approval: undefined,
+};
 /** The override every start carries, so no guard is passed by a line sent into an interactive shell (T5270 C2). */
 const NO_TTY = ['-c', 'features.unified_exec_tty=false'];
 
@@ -50,5 +59,30 @@ describe("Codex CLI's launch arguments", () => {
 
   it('passes nothing for a shown name or a settings file, since Codex has no flag for either', () => {
     assert.deepEqual(launchArgs({ ...NEW, name: 'tr-dev', settingsFile: 'team-settings.json' }), NO_TTY);
+  });
+
+  it("passes the sandbox with --sandbox in Codex's word, none as danger-full-access (T6012)", () => {
+    assert.deepEqual(launchArgs({ ...NEW, sandbox: 'read-only' }), [...NO_TTY, '--sandbox', 'read-only']);
+    assert.deepEqual(launchArgs({ ...NEW, sandbox: 'workspace-write' }), [...NO_TTY, '--sandbox', 'workspace-write']);
+    assert.deepEqual(launchArgs({ ...NEW, sandbox: 'none' }), [...NO_TTY, '--sandbox', 'danger-full-access']);
+  });
+
+  it('passes the approval with --ask-for-approval, on a resume too, before the prompt (T6012)', () => {
+    assert.deepEqual(launchArgs({ ...NEW, resume: 't', sandbox: 'workspace-write', approval: 'on-request', prompt: 'go' }), [
+      'resume',
+      't',
+      ...NO_TTY,
+      '--sandbox',
+      'workspace-write',
+      '--ask-for-approval',
+      'on-request',
+      '--',
+      'go',
+    ]);
+  });
+
+  it('declares every sandbox and the approval words its flag takes, granular not among them', () => {
+    assert.deepEqual(RESTRICTIONS.sandboxes, ['read-only', 'workspace-write', 'none']);
+    assert.deepEqual(RESTRICTIONS.approvals, ['untrusted', 'on-request', 'on-failure', 'never']);
   });
 });

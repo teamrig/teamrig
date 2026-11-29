@@ -289,7 +289,7 @@ describe('settingRows over the shipped schema', async () => {
       assert.deepEqual([path, rowAt(rows, path).gatedBy, rowAt(rows, path).editable], [path, gate, false]);
     }
     const byGroup = (prefix: string): readonly SettingRow[] => rows.filter((row) => row.path.startsWith(prefix));
-    for (const [prefix, gate] of [['securityGates', 'permissions'], ['alerts.', 'permissions'], ['delivery.queue.', 'resource changes'], ['open.headroom.', 'resource changes'], ['open.idle.', 'resource changes']] as const) {
+    for (const [prefix, gate] of [['securityGates', 'permissions'], ['alerts.', 'permissions'], ['delivery.queue.', 'resource changes'], ['open.headroom.', 'resource changes'], ['open.idle.', 'resource changes'], ['open.restriction.', 'permissions']] as const) {
       assert.ok(byGroup(prefix).length > 0, `no rows under ${prefix}`);
       assert.deepEqual(byGroup(prefix).filter((row) => row.gatedBy !== gate || row.editable).map((row) => row.path), []);
     }

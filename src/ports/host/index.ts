@@ -63,6 +63,8 @@ export type {
   SessionPlace,
   SessionRestriction,
   SessionStart,
+  StartRestrictions,
+  StartSandbox,
   SessionVariables,
   SessionWake,
   WakeDelivery,

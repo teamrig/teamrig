@@ -4743,6 +4743,15 @@ the same admit file queued steps take, so two opens at once never count the same
 steps keep it for 31 s, the open is refused with `the host's room could not be read to open ...: other tabs and
 queued steps were being admitted for all of 31 s; try again`.
 
+A team that sets [open.restriction] (unset by default: the AI CLI's own sandbox and approval) starts every session
+under it: `open`, a refresh restart, the idle pass's reopen and a restore all pass its `sandbox` (`read-only`,
+`workspace-write` or `none`) and `approval` (the AI CLI's own word, such as `on-request`), a session's own
+`open.restriction.sessions.<id>` entry winning for each part it sets. The Starting line names it (`, under sandbox
+read-only and approval never`). A start on an AI CLI that cannot pass a part set there is refused with `<program>
+cannot start a session under sandbox read-only, which open.restriction sets for <id>`: change the key, or open the
+session on an AI CLI that passes it. The key is the person's: it is owner-gated under permissions, so a session cannot
+loosen what its own next start runs under.
+
 It refuses any session, the lead too, that already runs in a Claude Code, as [teamrig sessions](#teamrig-sessions)
 tells it (its recorded process still runs Claude Code, started before the record and bound to no other session
 since), naming that process: a second one would work beside it on the same tasks. Use its tab, or end it first.

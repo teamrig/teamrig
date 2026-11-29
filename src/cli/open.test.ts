@@ -11,7 +11,7 @@ import { SESSION_LAUNCHER_SCRIPT, sessionLauncherPath } from '../open/session-la
 import type { SessionStart } from '../ports/host/index.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
-import { hostCalled, hostNaming, hostRunning, hostStarting, NO_MARK_HOST, NO_SESSION_HOST, SHIPPED_HOST, shippedHost, TEST_PROGRAM } from '../testing/host.ts';
+import { hostCalled, hostNaming, hostRestricting, hostRunning, hostStarting, NO_MARK_HOST, NO_SESSION_HOST, SHIPPED_HOST, shippedHost, TEST_PROGRAM } from '../testing/host.ts';
 import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import type { RestartRequest } from '../refresh/state.ts';
@@ -1025,7 +1025,58 @@ describe('teamrig launch', () => {
     assert.equal(started.code, EXIT.ok, [...started.stdout, ...started.stderr].join('\n'));
     assert.deepEqual(processes.ran.map((run) => run.args), [['run', 'as=app-alpha']]);
     const settingsFile = join(TEAM_HOME, 'state', 'launch', 'alpha.settings.json');
-    assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, prompt: 'Go on' }]);
+    assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, prompt: 'Go on', sandbox: undefined, approval: undefined }]);
+  });
+
+  describe('under open.restriction (T6012)', () => {
+    const RESTRICTED = { ...TEAM, open: { restriction: { sandbox: 'workspace-write', sessions: { alpha: { approval: 'never' } } } } };
+    /** Each part as `--<part> <value>`: a host's spelling, so the spec knows no real host's flag. */
+    const spelled = (start: SessionStart): readonly string[] => [
+      ...(start.sandbox === undefined ? [] : ['--sandbox', start.sandbox]),
+      ...(start.approval === undefined ? [] : ['--approval', start.approval]),
+    ];
+    const PASSES = { sandboxes: ['read-only', 'workspace-write', 'none'], approvals: ['on-request', 'never'] } as const;
+
+    it('starts the session under the sandbox and approval the team and its own entry set, and says so', async () => {
+      const processes = new FakeProcesses();
+      const result = await new CliHarness(RESTRICTED).run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' }, host: hostRestricting(PASSES, spelled) });
+      assert.deepEqual([result.code, result.stdout, result.stderr], [
+        EXIT.ok,
+        [`Starting Claude Code as app-alpha (session alpha of team app) in ${APP}, on the default model and effort, under sandbox workspace-write and approval never`],
+        [],
+      ]);
+      assert.deepEqual(processes.ran.map((run) => run.args), [['--sandbox', 'workspace-write', '--approval', 'never']]);
+    });
+
+    it('passes the Codex CLI flags for it when the session runs on Codex CLI', async () => {
+      const codex = '/usr/local/bin/codex';
+      const processes = new FakeProcesses();
+      const shippedHosts = await loadShippedHosts(hostDeps().run);
+      const argv = [...LAUNCH, '--host', 'codex-cli', '--no-prompt'];
+      const result = await new CliHarness({ ...RESTRICTED, hosts: ['claude-code', 'codex-cli'] }).run(argv, { probe: new FakePathProbe({ folders: [APP], files: [codex] }), processes, env: { PATH: '/usr/local/bin' }, shippedHosts });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      assert.deepEqual(processes.ran.map((run) => run.args), [['-c', 'features.unified_exec_tty=false', '--sandbox', 'workspace-write', '--ask-for-approval', 'never']]);
+    });
+
+    it('refuses a start on a host that cannot pass a part it sets, and runs nothing, so the session never runs looser', async () => {
+      const processes = new FakeProcesses();
+      const result = await new CliHarness(RESTRICTED).run(LAUNCH, { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' } });
+      assert.equal(result.code, EXIT.refused);
+      assert.deepEqual(result.stdout.at(-1), 'REFUSED Claude Code cannot start a session under sandbox workspace-write and approval never, which open.restriction sets for alpha; change open.restriction in the team config, or open it on a host that passes it');
+      assert.deepEqual(processes.ran, []);
+      const wordless = await new CliHarness(RESTRICTED).run(LAUNCH, { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' }, host: hostRestricting({ sandboxes: ['workspace-write'], approvals: [] }, spelled) });
+      assert.match(wordless.stdout.at(-1) ?? '', /^REFUSED Claude Code cannot start a session under approval never, /);
+      assert.deepEqual(processes.ran, []);
+    });
+
+    it('starts a restart under the restriction the config sets by then, never the one the first start read', async () => {
+      const kit = new CliHarness(RESTRICTED);
+      const tightened = () => kit.files.write(CONFIG_PATH, formatConfig({ ...RESTRICTED, open: { restriction: { sandbox: 'read-only', sessions: {} } } }));
+      const processes = new RestartedOnce(kit, ENDING, tightened);
+      const result = await kit.run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' }, host: hostRestricting(PASSES, spelled) });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      assert.deepEqual(processes.ran.map((run) => run.args), [['--sandbox', 'workspace-write', '--approval', 'never'], ['--sandbox', 'read-only']]);
+    });
   });
 
   it('refuses a session not on the team or a missing project; reads a bad line as a usage error', async () => {

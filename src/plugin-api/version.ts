@@ -6,9 +6,10 @@
  * `restrictionReading`; 0.6.0: a host's paths may answer undefined for a place the host does not have; 0.7.0: a
  * tracker's `reopen`; 0.8.0: a hook bridge's `unreadable`; 0.9.0: a code host's `changedFiles`; 0.10.0: a tracker's
  * `clocks`; 0.11.0: a connector's `levelNames`; 0.12.0: a hook bridge's `inputRewrite` and the `rewrite` verdict;
- * 0.13.0: a tracker's `threadReads`), which a teamrig of the same major but an older minor leaves unread.
+ * 0.13.0: a tracker's `threadReads`; 0.14.0: a session launcher's `restrictions`), which a teamrig of the same major
+ * but an older minor leaves unread.
  */
-export const API_VERSION = '0.13.0';
+export const API_VERSION = '0.14.0';
 
 const SEMVER = /^(\d+)\.\d+\.\d+$/;
 

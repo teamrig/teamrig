@@ -2247,6 +2247,36 @@
               "default": false
             }
           }
+        },
+        "restriction": {
+          "description": "The sandbox and approval every start of the team's sessions passes the AI CLI: teamrig open, a refresh restart, the idle pass's reopen and a restore. A session's own entry under sessions wins over the team's for each part it sets; a part neither sets is the AI CLI's own config. A start on an AI CLI that cannot pass a part set here is refused, naming this key, so a session never runs looser than its team asked. Owner gate: permissions. Unset, the default: every session starts on the AI CLI's own sandbox and approval.",
+          "type": "object",
+          "properties": {
+            "sandbox": {
+              "description": "Where a session's commands may write: read-only nowhere, workspace-write in the session's workspace too, none anywhere (no sandbox). Each AI CLI spells it its own way: Codex CLI passes --sandbox read-only, workspace-write or danger-full-access. On Windows, Codex CLI's workspace-write with no [windows] sandbox in its config.toml reaches the model as read-only.",
+              "type": "string",
+              "enum": ["read-only", "workspace-write", "none"]
+            },
+            "approval": {
+              "description": "When the AI CLI asks a person before a step, in its own word: Codex CLI takes untrusted, on-request, on-failure and never (--ask-for-approval). A word the session's AI CLI does not pass refuses the start.",
+              "type": "string",
+              "pattern": "^[a-z][a-z-]{0,39}$"
+            },
+            "sessions": {
+              "description": "Each session's sandbox and approval over the team's, by id.",
+              "type": "object",
+              "propertyNames": { "$ref": "#/$defs/sessionName" },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "sandbox": { "description": "The session's sandbox, as open.restriction.sandbox.", "type": "string", "enum": ["read-only", "workspace-write", "none"] },
+                  "approval": { "description": "The session's approval word, as open.restriction.approval.", "type": "string", "pattern": "^[a-z][a-z-]{0,39}$" }
+                },
+                "additionalProperties": false
+              },
+              "default": {}
+            }
+          }
         }
       }
     },

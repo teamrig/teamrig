@@ -1,4 +1,4 @@
-import type { SessionStart } from '../../../plugin-api/index.ts';
+import type { SessionStart, StartRestrictions, StartSandbox } from '../../../plugin-api/index.ts';
 
 /** Codex CLI's program as npm installs it on PATH (`@openai/codex`'s `bin`), the native binary named the same. */
 export const PROGRAM = 'codex';
@@ -13,6 +13,22 @@ export const PROGRAM = 'codex';
  * `codex -p <name> -c features.unified_exec_tty=false debug prompt-input` while `<name>.config.toml` turns it on (T5361).
  */
 export const NO_TTY_SHELLS: readonly string[] = ['-c', 'features.unified_exec_tty=false'];
+
+/** Each sandbox of teamrig's in Codex's word for `--sandbox` (Codex 0.170.0 `SandboxMode`). */
+const CODEX_SANDBOX: { readonly [Sandbox in StartSandbox]: string } = {
+  'read-only': 'read-only',
+  'workspace-write': 'workspace-write',
+  none: 'danger-full-access',
+};
+
+/**
+ * What `launchArgs` passes: every sandbox, and the approval words `--ask-for-approval` takes (`on-failure` is the
+ * older name of `on-request`). Codex's `granular` approval is a config table no flag sets, so it is not one.
+ */
+export const RESTRICTIONS: StartRestrictions = {
+  sandboxes: ['read-only', 'workspace-write', 'none'],
+  approvals: ['untrusted', 'on-request', 'on-failure', 'never'],
+};
 
 /** The flag with its value, or nothing when the value is left to Codex CLI. */
 function flag(name: string, value: string | undefined): readonly string[] {
@@ -44,6 +60,9 @@ function resumeArgs(resume: string | undefined): readonly string[] {
  * `model_reasoning_effort` config key through `-c`; the first prompt goes last, after `--`, so a prompt starting with
  * `-` stays the prompt and is never read as a flag.
  *
+ * The sandbox is `--sandbox` in Codex's word for it, the approval `--ask-for-approval`; both beat the person's
+ * config.toml and a profile's for this session.
+ *
  * Codex has no flag for a session's shown name or for a settings file loaded over the person's own, so `name` and
  * `settingsFile` pass nothing: the declaration keeps `sessions.open` unsupported until a live run proves a start.
  */
@@ -53,6 +72,8 @@ export function launchArgs(start: SessionStart): readonly string[] {
     ...NO_TTY_SHELLS,
     ...flag('--model', start.model),
     ...(start.effort === undefined ? [] : ['-c', `model_reasoning_effort=${start.effort}`]),
+    ...flag('--sandbox', start.sandbox === undefined ? undefined : CODEX_SANDBOX[start.sandbox]),
+    ...flag('--ask-for-approval', start.approval),
     ...(start.prompt === undefined ? [] : ['--', start.prompt]),
   ];
 }

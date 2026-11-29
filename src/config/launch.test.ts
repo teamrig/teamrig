@@ -1,7 +1,22 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { testConfig } from '../testing/config.ts';
-import { describeLaunch, isDefaultModel, isEffort, isModel, isTerminalName, launchModelProblem, launchOf, MODEL_NAME_MAX_LENGTH, ownLaunchOf, terminalOf } from './launch.ts';
+import {
+  describeLaunch,
+  describeRestriction,
+  isApprovalWord,
+  isDefaultModel,
+  isEffort,
+  isModel,
+  isSandboxName,
+  isTerminalName,
+  launchModelProblem,
+  launchOf,
+  MODEL_NAME_MAX_LENGTH,
+  ownLaunchOf,
+  restrictionOf,
+  terminalOf,
+} from './launch.ts';
 import type { LaunchConfig } from './types.ts';
 
 /** A host's lead default, as the CLI hands it in (src/cli/host.ts `leadLaunchOf`). */
@@ -116,5 +131,51 @@ describe('describeLaunch', () => {
     assert.equal(describeLaunch({ effort: 'high' }), 'the default model at high effort');
     assert.equal(describeLaunch({ model: 'default', effort: 'low' }), 'the default model at low effort');
     assert.equal(describeLaunch({}), 'the default model and effort');
+  });
+});
+
+describe('restrictionOf', () => {
+  it("takes each part from the session's own entry, else the team's, and leaves a part neither sets to the host (T6012)", () => {
+    const config = testConfig({ open: { restriction: { sandbox: 'workspace-write', approval: 'on-request', sessions: { alpha: { sandbox: 'read-only' }, bravo: { approval: 'never' } } } } });
+    assert.deepEqual(restrictionOf(config, 'alpha'), { sandbox: 'read-only', approval: 'on-request' });
+    assert.deepEqual(restrictionOf(config, 'bravo'), { sandbox: 'workspace-write', approval: 'never' });
+    assert.deepEqual(restrictionOf(config, 'lead'), { sandbox: 'workspace-write', approval: 'on-request' });
+    assert.deepEqual(restrictionOf(testConfig({ open: { restriction: { sessions: { alpha: { approval: 'never' } } } } }), 'alpha'), { approval: 'never' });
+    assert.deepEqual(restrictionOf(testConfig(), 'alpha'), {});
+  });
+
+  it('never reads an id from the object prototype', () => {
+    const config = testConfig({ open: { restriction: { sandbox: 'read-only', sessions: {} } } });
+    assert.deepEqual(restrictionOf(config, 'constructor'), { sandbox: 'read-only' });
+    assert.deepEqual(restrictionOf(config, '__proto__'), { sandbox: 'read-only' });
+  });
+});
+
+describe('describeRestriction', () => {
+  it('names each part set for the Starting line, and is empty when neither is', () => {
+    assert.equal(describeRestriction({ sandbox: 'read-only', approval: 'never' }), ', under sandbox read-only and approval never');
+    assert.equal(describeRestriction({ sandbox: 'none' }), ', under sandbox none');
+    assert.equal(describeRestriction({ approval: 'on-request' }), ', under approval on-request');
+    assert.equal(describeRestriction({}), '');
+  });
+});
+
+describe('isSandboxName', () => {
+  it("takes teamrig's three sandboxes and refuses a host's own spelling", () => {
+    for (const sandbox of ['read-only', 'workspace-write', 'none']) {
+      assert.equal(isSandboxName(sandbox), undefined, sandbox);
+    }
+    assert.equal(isSandboxName('danger-full-access'), 'expected one of read-only, workspace-write, none');
+  });
+});
+
+describe('isApprovalWord', () => {
+  it('takes a lowercase word with hyphens up to 40 characters, and refuses capitals, spaces, a leading hyphen or a longer word', () => {
+    for (const approval of ['never', 'on-request', 'untrusted', 'a'.repeat(40)]) {
+      assert.equal(isApprovalWord(approval), undefined, approval);
+    }
+    for (const approval of ['On-Request', 'on request', '-never', '', 'a'.repeat(41), 'never2']) {
+      assert.match(isApprovalWord(approval) ?? '', /lowercase letters and hyphens/, approval);
+    }
   });
 });

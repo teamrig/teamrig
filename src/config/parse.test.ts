@@ -2246,7 +2246,7 @@ describe('parseConfig', () => {
     const chosen = { terminal: 'tmux', teamWindow: true, headroom: { sessionMb: 900, commitMaxPct: 95, closeIdleMinutes: 120, floorMb: 3000, loadMinutes: 8 } };
     const set = parseConfig({ ...ROSTER, open: chosen });
     assert.deepEqual(set.issues, []);
-    assert.deepEqual(set.config.open, { ...chosen, idle: DEFAULT_IDLE });
+    assert.deepEqual(set.config.open, { ...chosen, idle: DEFAULT_IDLE, restriction: { sessions: {} } });
     const bad = parseConfig({ ...ROSTER, open: { terminal: 'iterm', teamWindow: 'yes', headroom: { sessionMb: 99, commitMaxPct: 101, closeIdleMinutes: 5, floorMb: -1, loadMinutes: 0 } } });
     assert.deepEqual(paths(bad.issues).sort(), ['open.headroom.closeIdleMinutes', 'open.headroom.commitMaxPct', 'open.headroom.floorMb', 'open.headroom.loadMinutes', 'open.headroom.sessionMb', 'open.teamWindow', 'open.terminal']);
     assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { headroom: { floorMb: '4096', loadMinutes: 61 } } }).issues).sort(), ['open.headroom.floorMb', 'open.headroom.loadMinutes']);
@@ -2285,6 +2285,32 @@ describe('parseConfig', () => {
     assert.deepEqual(bad.config.open.idle, { mode: 'on', keepOpen: ['bravo'], leaders: 'root', reopenUnreadLines: 10, reopenForDueToday: false });
     assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { idle: { reopenUnreadLines: -1 } } }).issues), ['open.idle.reopenUnreadLines']);
     assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { idle: { keepOpen: 'bravo' } } }).issues), ['open.idle.keepOpen']);
+  });
+
+  it('reads the sandbox and approval every start passes, the team one and each session one, refusing a sandbox it does not know, a bad approval word or a session not on the team', () => {
+    // A team that sets nothing starts every session on the host's own sandbox and approval (T6012).
+    assert.deepEqual(parseConfig(ROSTER).config.open.restriction, { sessions: {} });
+    const chosen = { sandbox: 'workspace-write', approval: 'on-request', sessions: { alpha: { sandbox: 'read-only' }, bravo: { approval: 'never' } } };
+    const set = parseConfig({ ...ROSTER, open: { restriction: chosen } });
+    assert.deepEqual(set.issues, []);
+    assert.deepEqual(set.config.open.restriction, chosen);
+    const bad = parseConfig({
+      ...ROSTER,
+      open: { restriction: { sandbox: 'external', approval: 'On Request', sessions: { alpha: 'read-only', bravo: { approval: 7, sandbox: 'none' }, charlie: { sandbox: 'none' } } } },
+    });
+    assert.deepEqual(paths(bad.issues).sort(), [
+      'open.restriction.approval',
+      'open.restriction.sandbox',
+      'open.restriction.sessions.alpha',
+      'open.restriction.sessions.bravo.approval',
+      'open.restriction.sessions.charlie',
+    ]);
+    assert.match(bad.issues.find((issue) => issue.path === 'open.restriction.sandbox')?.message ?? '', /expected one of read-only, workspace-write, none/);
+    assert.match(bad.issues.find((issue) => issue.path === 'open.restriction.approval')?.message ?? '', /lowercase letters and hyphens/);
+    assert.match(bad.issues.find((issue) => issue.path === 'open.restriction.sessions.charlie')?.message ?? '', /not one of the sessions/);
+    // Each wrong part is left out, so the host's own holds for it; a good part beside it still holds.
+    assert.deepEqual(bad.config.open.restriction, { sessions: { bravo: { sandbox: 'none' } } });
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { restriction: 'read-only' } }).issues), ['open.restriction']);
   });
 
   it('reads how a session lists the skills of other areas, name-only unless set, refusing a listing it does not know', () => {

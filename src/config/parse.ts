@@ -81,7 +81,7 @@ import {
 } from './defaults.ts';
 import { OWNER_PROOF_ADAPTERS, isOwnerProofAdapterId } from '../owner-proof/port.ts';
 import { SIGNATURE_ALGORITHMS, isSignatureAlgorithm, pinKeyProblem, type PinnedKey } from '../owner-proof/pin.ts';
-import { isEffort, isModel, isTerminalName } from './launch.ts';
+import { isApprovalWord, isEffort, isModel, isSandboxName, isTerminalName } from './launch.ts';
 import {
   APPLY_FLAG_PATTERN,
   BUDGET_ACCOUNT_MAX_LENGTH,
@@ -141,6 +141,7 @@ import {
   isSecretWrites,
   isSkipHooks,
   isTerminalChoice,
+  isLaunchSandbox,
   isExpiringResetKind,
   isResetKind,
   isReviewMode,
@@ -197,9 +198,11 @@ import {
   type LeadBoundaryConfig,
   type KitConfig,
   type LaunchConfig,
+  type LaunchRestriction,
   type HeadroomConfig,
   type IdleConfig,
   type OpenConfig,
+  type RestrictionConfig,
   type OwnerConfig,
   type PathsConfig,
   type PermissionsConfig,
@@ -2057,7 +2060,40 @@ function parseOpen(read: ConfigReader, raw: JsonRecord, sessions: readonly strin
     teamWindow: read.boolean(raw, 'teamWindow', 'open', DEFAULT_OPEN.teamWindow),
     headroom: parseHeadroom(read, read.section(raw, 'headroom', 'open')),
     idle: parseIdle(read, read.section(raw, 'idle', 'open'), sessions),
+    restriction: parseRestriction(read, read.section(raw, 'restriction', 'open'), sessions),
   };
+}
+
+/** One restriction's sandbox and approval; a wrong one is reported and left out, so the host's own holds for it. */
+function readRestrictionParts(read: ConfigReader, raw: JsonRecord, path: string): LaunchRestriction {
+  const sandbox = read.optionalString(raw, 'sandbox', path, isSandboxName);
+  const approval = read.optionalString(raw, 'approval', path, isApprovalWord);
+  return {
+    ...(isLaunchSandbox(sandbox) ? { sandbox } : {}),
+    ...(approval === undefined ? {} : { approval }),
+  };
+}
+
+/**
+ * `open.restriction`: the team's sandbox and approval, and each session's over them. An entry for an id that is not a
+ * session is reported and left out.
+ */
+function parseRestriction(read: ConfigReader, raw: JsonRecord, sessions: readonly string[]): RestrictionConfig {
+  const path = 'open.restriction';
+  const perSession: Record<string, LaunchRestriction> = {};
+  for (const [id, value] of Object.entries(read.section(raw, 'sessions', path))) {
+    const entryPath = `${path}.sessions.${id}`;
+    const entry = read.objectItem(value, entryPath);
+    if (entry === undefined) {
+      continue;
+    }
+    if (!sessions.includes(id)) {
+      read.report(entryPath, 'is not one of the sessions');
+      continue;
+    }
+    perSession[id] = readRestrictionParts(read, entry, entryPath);
+  }
+  return { ...readRestrictionParts(read, raw, path), sessions: perSession };
 }
 
 /**

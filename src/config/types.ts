@@ -1746,6 +1746,36 @@ export interface OpenConfig {
   readonly teamWindow: boolean;
   readonly headroom: HeadroomConfig;
   readonly idle: IdleConfig;
+  /** The sandbox and approval every start of the team's sessions passes the host; unset, the host's own (T6012). */
+  readonly restriction: RestrictionConfig;
+}
+
+/**
+ * The sandboxes a start can ask a host for, in teamrig's words: commands write only where the host lets them read
+ * (`read-only`), in the workspace too (`workspace-write`), or anywhere (`none`). A host spells each its own way.
+ */
+export const LAUNCH_SANDBOXES = ['read-only', 'workspace-write', 'none'] as const;
+export type LaunchSandbox = (typeof LAUNCH_SANDBOXES)[number];
+
+export function isLaunchSandbox(value: unknown): value is LaunchSandbox {
+  return LAUNCH_SANDBOXES.some((sandbox) => sandbox === value);
+}
+
+/**
+ * The restriction a session starts under, each part left to the host's own config when unset. The approval is the
+ * host's own word (Codex CLI's `on-request`, `never`), as hosts share none; the host refuses one it cannot pass.
+ */
+export interface LaunchRestriction {
+  readonly sandbox?: LaunchSandbox;
+  readonly approval?: string;
+}
+
+/**
+ * `open.restriction`: the team's restriction, and one per session over it, by id. One owner-gated key, so a session
+ * cannot loosen what its own next start runs under; every start passes it, a restart and a reopen too.
+ */
+export interface RestrictionConfig extends LaunchRestriction {
+  readonly sessions: Readonly<Record<string, LaunchRestriction>>;
 }
 
 /** What `teamrig statusline` shows beside the model and the plan's use of the week. */

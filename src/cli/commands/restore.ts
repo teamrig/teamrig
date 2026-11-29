@@ -341,7 +341,7 @@ export async function restoreResume(args: ParsedArgs, runtime: CliRuntime): Prom
   const launcher = launcherOf(runtime);
   runtime.out.stdout(`Resuming ${launcher.programName} session ${hostSession} in ${project}${effort === undefined ? '' : ` at ${effort} effort`}`);
   // A session outside any team has no name, model or settings file of teamrig's: the host keeps its own.
-  const start = { name: undefined, model: undefined, effort, resume: hostSession, settingsFile: undefined, prompt };
+  const start = { name: undefined, model: undefined, effort, resume: hostSession, settingsFile: undefined, prompt, sandbox: undefined, approval: undefined };
   const run = { command, args: [...prefix, ...launcher.launchArgs(start)], cwd: project, env };
   if (step) {
     return handStep(runtime, run, 'restore resume', `${KIT_NAME} restore resume ${hostSession} --project ${project}`);

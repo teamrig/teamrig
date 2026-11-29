@@ -20,6 +20,7 @@ import {
   type SessionRestriction,
   type SessionVariables,
   type ShellCall,
+  type StartRestrictions,
   type TitleSwitch,
 } from '../ports/host/index.ts';
 import { hostDeps } from './adapter-deps.ts';
@@ -147,6 +148,14 @@ export function hostRunning(program: string): HostSource {
  */
 export function hostStarting(program: string, launchArgs: SessionLauncher['launchArgs'] = shippedLauncher().launchArgs): HostSource {
   return (given) => ({ ...SHIPPED_HOST(given), launcher: { ...shippedLauncher(), program, launchArgs } });
+}
+
+/**
+ * The shipped host, its sessions started with the arguments `launchArgs` spells, passing the sandboxes and approvals
+ * `restrictions` names: for a spec of a start under `open.restriction` that must know no host's flag itself.
+ */
+export function hostRestricting(restrictions: StartRestrictions, launchArgs: SessionLauncher['launchArgs']): HostSource {
+  return (given) => ({ ...SHIPPED_HOST(given), launcher: { ...shippedLauncher(), launchArgs, restrictions } });
 }
 
 /**

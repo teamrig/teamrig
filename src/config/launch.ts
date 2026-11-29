@@ -1,5 +1,16 @@
 import type { Check } from './reader.ts';
-import { EFFORT_LEVELS, isEffortLevel, isTerminalChoice, TERMINALS, type KitConfig, type LaunchConfig, type TerminalChoice } from './types.ts';
+import {
+  EFFORT_LEVELS,
+  isEffortLevel,
+  isLaunchSandbox,
+  isTerminalChoice,
+  LAUNCH_SANDBOXES,
+  TERMINALS,
+  type KitConfig,
+  type LaunchConfig,
+  type LaunchRestriction,
+  type TerminalChoice,
+} from './types.ts';
 
 /**
  * The team config's word that leaves the model to the host: a launch passes no model for it. It is teamrig's own
@@ -23,6 +34,31 @@ export const isModel: Check<string> = (model) =>
 export const isEffort: Check<string> = (effort) => (isEffortLevel(effort) ? undefined : `expected one of ${EFFORT_LEVELS.join(', ')}`);
 
 export const isTerminalName: Check<string> = (terminal) => (isTerminalChoice(terminal) ? undefined : `expected one of ${TERMINALS.join(', ')}`);
+
+export const isSandboxName: Check<string> = (sandbox) => (isLaunchSandbox(sandbox) ? undefined : `expected one of ${LAUNCH_SANDBOXES.join(', ')}`);
+
+/**
+ * The shape of an approval word: lowercase letters and hyphens, as hosts spell theirs (Codex CLI's `on-request`).
+ * Which words a host passes is its launcher's to say, asked at start, so a team config loads on every host.
+ */
+export const APPROVAL_WORD_PATTERN = /^[a-z][a-z-]{0,39}$/;
+
+export const isApprovalWord: Check<string> = (approval) =>
+  APPROVAL_WORD_PATTERN.test(approval) ? undefined : 'expected a word of lowercase letters and hyphens, such as on-request, at most 40 characters';
+
+/**
+ * The restriction session `id` starts under: each part from its own `open.restriction.sessions` entry, else the
+ * team's; a part neither sets stays the host's own. Every start reads it (open, a restart, a reopen), so a session
+ * comes back under the restriction it was opened with.
+ */
+export function restrictionOf(config: KitConfig, id: string): LaunchRestriction {
+  const { restriction } = config.open;
+  // By its own keys only, so an id such as `constructor` never reads the object's prototype.
+  const own = Object.entries(restriction.sessions).find(([key]) => key === id)?.[1] ?? {};
+  const sandbox = own.sandbox ?? restriction.sandbox;
+  const approval = own.approval ?? restriction.approval;
+  return { ...(sandbox === undefined ? {} : { sandbox }), ...(approval === undefined ? {} : { approval }) };
+}
 
 /**
  * What the team config itself sets for the session (`launch.<id>`), without the lead's defaults: the restore reopens a
@@ -80,4 +116,16 @@ export function describeLaunch(settings: LaunchConfig): string {
     return effort === undefined ? 'the default model and effort' : `the default model at ${effort} effort`;
   }
   return `model ${model} at ${effort ?? 'the default'} effort`;
+}
+
+/**
+ * The restriction in words for the Starting line, such as ", under sandbox read-only and approval never"; empty when
+ * it sets neither part, as the host's own config then holds.
+ */
+export function describeRestriction(restriction: LaunchRestriction): string {
+  const parts = [
+    ...(restriction.sandbox === undefined ? [] : [`sandbox ${restriction.sandbox}`]),
+    ...(restriction.approval === undefined ? [] : [`approval ${restriction.approval}`]),
+  ];
+  return parts.length === 0 ? '' : `, under ${parts.join(' and ')}`;
 }

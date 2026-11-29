@@ -911,6 +911,7 @@ How teamrig open starts a session in a new terminal tab.
 | `teamWindow` | boolean | `false` | Opens each tab of the team's sessions (teamrig open, a meeting start, a refresh restart, the idle pass's reopen and a restore after a reboot) in a Windows Terminal window of the team's own, named teamrig-\<team>, made when none is open, so each team's tabs stay apart from other teams'. Off opens them in the most recent window. Other terminals open as before. |
 | `headroom` | [object](#openheadroom) |  | The room teamrig open and teamrig hire --yes need on the host before they add a session: free memory over floorMb with the session and the tabs still loading counted, and the commit charge within commitMaxPct. One tab is admitted at a time on the host, for every team. The lead opens whatever the room. |
 | `idle` | [object](#openidle) |  | The idle pass: it would close a session the wake check would not wake once it has been quiet open.headroom.closeIdleMinutes, wake one that quiet with work it can start first and close it if it stays quiet that long after, and reopen it when the wake check would wake it. The delivery owner is never closed, nor the leads open.idle.leaders keeps. |
+| `restriction` | [object](#openrestriction) |  | The sandbox and approval every start of the team's sessions passes the AI CLI: teamrig open, a refresh restart, the idle pass's reopen and a restore. A session's own entry under sessions wins over the team's for each part it sets; a part neither sets is the AI CLI's own config. A start on an AI CLI that cannot pass a part set here is refused, naming this key, so a session never runs looser than its team asked. Owner gate: permissions. Unset, the default: every session starts on the AI CLI's own sandbox and approval. |
 
 ## `open.headroom`
 
@@ -936,6 +937,25 @@ The idle pass: it would close a session the wake check would not wake once it ha
 | `leaders` | one of `"root"`, `"all"` | `"root"` | Which leads are never closed for being quiet. root, the default: only the lead of the tree's root team (one with no team.parent); a child team's lead and a sub-lead close like any session once no task of theirs can start, nothing waits on them (an approval or decision they have not given, an open meeting they are in, an urgent line) and no session they lead runs, and reopen on the same triggers as any closed session. all: every team's lead stays open, as before. |
 | `reopenUnreadLines` | integer (0 to 1000) | `10` | How many inbox lines a session the idle pass closed has not seen (neither read nor shown at a prompt) reopen it, though none of them is urgent, unless its budget's rest holds it; 0 never reopens it for them. A lead or sub-lead reopens on it like any session. |
 | `reopenForDueToday` | boolean | `false` | A task due today or overdue handed to a session the idle pass closed starts its reopen at once, with a wake ask, when the session adding it may wake that session as inbox add --wake now allows (its own team, a team lead waking a team below, any team's lead or a session its config names in roles); otherwise its line is posted and it waits for a pass. false, the default, leaves every such reopen to a pass. |
+
+## `open.restriction`
+
+The sandbox and approval every start of the team's sessions passes the AI CLI: teamrig open, a refresh restart, the idle pass's reopen and a restore. A session's own entry under sessions wins over the team's for each part it sets; a part neither sets is the AI CLI's own config. A start on an AI CLI that cannot pass a part set here is refused, naming this key, so a session never runs looser than its team asked. Owner gate: permissions. Unset, the default: every session starts on the AI CLI's own sandbox and approval.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `sandbox` | one of `"read-only"`, `"workspace-write"`, `"none"` |  | Where a session's commands may write: read-only nowhere, workspace-write in the session's workspace too, none anywhere (no sandbox). Each AI CLI spells it its own way: Codex CLI passes --sandbox read-only, workspace-write or danger-full-access. On Windows, Codex CLI's workspace-write with no [windows] sandbox in its config.toml reaches the model as read-only. |
+| `approval` | string (matching `^[a-z][a-z-]{0,39}$`) |  | When the AI CLI asks a person before a step, in its own word: Codex CLI takes untrusted, on-request, on-failure and never (--ask-for-approval). A word the session's AI CLI does not pass refuses the start. |
+| `sessions` | map from [session name](#shared-types) to [object](#openrestrictionsessions) | `{}` | Each session's sandbox and approval over the team's, by id. |
+
+## `open.restriction.sessions.*`
+
+Each session's sandbox and approval over the team's, by id.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `sandbox` | one of `"read-only"`, `"workspace-write"`, `"none"` |  | The session's sandbox, as open.restriction.sandbox. |
+| `approval` | string (matching `^[a-z][a-z-]{0,39}$`) |  | The session's approval word, as open.restriction.approval. |
 
 ## `statusLine`
 

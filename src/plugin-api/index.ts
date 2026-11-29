@@ -158,6 +158,8 @@ export {
   type SessionPlace,
   type SessionRestriction,
   type SessionStart,
+  type StartRestrictions,
+  type StartSandbox,
   type SessionVariables,
   type SessionWake,
   type ShellCall,

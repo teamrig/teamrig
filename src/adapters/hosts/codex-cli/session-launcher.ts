@@ -1,7 +1,7 @@
 import type { HostDeps, SessionLauncher } from '../../../plugin-api/index.ts';
 import { CHILD_ENVIRONMENT } from './child-env.ts';
 import { declaration } from './declaration.ts';
-import { launchArgs, PROGRAM } from './launch-args.ts';
+import { launchArgs, PROGRAM, RESTRICTIONS } from './launch-args.ts';
 import { backgroundJobSession, isForkOf, sessionPlaceOf } from './session-command-lines.ts';
 import { isCodexSessionProcess } from './session-process.ts';
 import { newestRestriction } from './turn-context.ts';
@@ -24,6 +24,7 @@ export function sessionLauncher(env: HostDeps['env']): SessionLauncher {
     programName: declaration.name,
     program: PROGRAM,
     launchArgs,
+    restrictions: RESTRICTIONS,
     variables: declaration.sessionVariables,
     childEnv: CHILD_ENVIRONMENT,
     identity: () => ({

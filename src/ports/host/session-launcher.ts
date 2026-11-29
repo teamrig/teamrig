@@ -101,6 +101,25 @@ export interface SessionStart {
   readonly settingsFile: string | undefined;
   /** The first prompt, sent as the session starts; undefined waits for the person. */
   readonly prompt: string | undefined;
+  /**
+   * The sandbox the session's commands run in; undefined keeps the host's own config. The core asks only for one the
+   * launcher's `restrictions` names, and refuses the start otherwise.
+   */
+  readonly sandbox: StartSandbox | undefined;
+  /** When the host asks the person before a step, in the host's own word; undefined keeps the host's own config. */
+  readonly approval: string | undefined;
+}
+
+/** A sandbox a start can ask for: every kind but `external`, which a sandbox outside the host sets, not a flag. */
+export type StartSandbox = Exclude<SandboxKind, 'external'>;
+
+/**
+ * The sandboxes and approval words a host's start passes. A part a team sets that the host does not name here is
+ * refused at start, so a session never runs looser than its team asked.
+ */
+export interface StartRestrictions {
+  readonly sandboxes: readonly StartSandbox[];
+  readonly approvals: readonly string[];
 }
 
 export interface SessionLauncher {
@@ -119,6 +138,11 @@ export interface SessionLauncher {
    * is handed to the program as it is, through no shell.
    */
   launchArgs(start: SessionStart): readonly string[];
+  /**
+   * The sandbox and approval `launchArgs` passes. Left out, the host passes neither, so a start asking for either is
+   * refused: a launcher built before restrictions existed never drops one silently.
+   */
+  readonly restrictions?: StartRestrictions;
   /** The variables the host tells a run about its session by, the ones its declaration names. */
   readonly variables: SessionVariables;
   /** The variables the host sets for a session, by what a new session or a queued step may inherit of them. */
