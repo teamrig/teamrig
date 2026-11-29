@@ -85,11 +85,12 @@ describe('windowsHelloOwnerProof', () => {
     assert.equal(runner.calls(), 0);
   });
 
-  it('never runs when SystemRoot is not an absolute folder', async () => {
+  it('never runs when the Windows folder is unread or not a drive-letter folder', async () => {
     const runner = answering(printed('{"kind":"ready"}'));
-    for (const systemRoot of ['', 'Windows', '.\\Windows']) {
+    const roots = [undefined, '', 'Windows', '.\\Windows', '\\Windows', '\\\\srv\\share', '//srv/share', '\\\\?\\C:\\Windows', '\\\\.\\C:\\Windows'];
+    for (const systemRoot of roots) {
       const adapter = windowsHelloOwnerProof({ run: runner.run, systemRoot });
-      assert.equal(await adapter.available(), false, systemRoot);
+      assert.equal(await adapter.available(), false, String(systemRoot));
     }
     assert.equal(runner.calls(), 0);
   });

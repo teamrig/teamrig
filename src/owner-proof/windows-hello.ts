@@ -4,6 +4,7 @@ import type { ProgramRequest, ProgramRunner } from '../core/program-runner.ts';
 import { isHex64 } from './challenge-shape.ts';
 import { pinKeyProblem } from './pin.ts';
 import type { EnrolOutcome, OwnerProofAdapter, SignOutcome } from './port.ts';
+import { driveFolderProblem } from './system-root.ts';
 
 /**
  * The one script the Windows Hello adapter runs (T4758 security read, C5). It reads its verb, key name and digest only
@@ -76,8 +77,11 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 export interface WindowsHelloPorts {
   /** Runs PowerShell with no shell; the caller gives it WINDOWS_HELLO_TIMEOUT_MS and WINDOWS_HELLO_MAX_BYTES. */
   readonly run: ProgramRunner;
-  /** `%SystemRoot%`, an absolute folder; PowerShell is taken from it, never from PATH. */
-  readonly systemRoot: string;
+  /**
+   * The Windows folder, a drive-letter folder read from a source the environment cannot set (systemRootOfLoadedModules);
+   * PowerShell is taken from it, never from PATH. Undefined when it could not be read: the adapter is then unavailable.
+   */
+  readonly systemRoot: string | undefined;
   /** The script it runs; only a spec passes another, to prove a script off its pin is never run. */
   readonly script?: string;
 }
@@ -158,11 +162,12 @@ function pemOf(spkiBase64: string): string | { readonly why: string } {
  */
 export function windowsHelloOwnerProof(ports: WindowsHelloPorts): OwnerProofAdapter {
   const script = ports.script ?? WINDOWS_HELLO_SCRIPT;
-  const root = ports.systemRoot.replace(/[\\/]+$/u, '');
+  const root = (ports.systemRoot ?? '').replace(/[\\/]+$/u, '');
+  const rootProblem = ports.systemRoot === undefined ? 'it could not be read' : driveFolderProblem(root);
   const program = win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
   const ask = async (verb: Verb, keyId?: string, digestHex?: string): Promise<Answer> => {
-    if (!win32.isAbsolute(root)) return unavailable('SystemRoot is not an absolute folder, so PowerShell cannot be found in System32');
+    if (rootProblem !== undefined) return unavailable(`the Windows folder PowerShell is taken from is not in form: ${rootProblem}`);
     if (createHash('sha256').update(script, 'utf8').digest('hex') !== WINDOWS_HELLO_SCRIPT_SHA256) {
       return unavailable('the Windows Hello script does not match its pinned sha256');
     }
