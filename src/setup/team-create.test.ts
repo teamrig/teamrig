@@ -136,10 +136,9 @@ describe('planTeamSetup and applyTeamSetup', () => {
     valueOf(await applyTeamSetup(files, planned));
     assert.equal(valueOf(await plan(files, SPEC, NO_TEAMS, ['claude-code'], asked)).config.kind, 'keep');
     assert.equal(valueOf(await plan(files)).config.kind, 'keep', 'a repeat asking none keeps the restriction written');
-    assert.equal(
-      problemOf(await plan(files, SPEC, NO_TEAMS, ['claude-code'], { sandbox: 'workspace-write', approval: 'never' })),
-      `team shop already exists at ${CONFIG} under another open.restriction; --sandbox and --approval are written only for a new team, so change that config by hand`,
-    );
+    const refusal = `team shop already exists at ${CONFIG} under another open.restriction; --sandbox, --approval and --network are written only for a new team, so change that config by hand`;
+    assert.equal(problemOf(await plan(files, SPEC, NO_TEAMS, ['claude-code'], { sandbox: 'workspace-write', approval: 'never' })), refusal);
+    assert.equal(problemOf(await plan(files, SPEC, NO_TEAMS, ['claude-code'], { ...asked, network: false })), refusal, 'a network the kept config leaves unset is another restriction');
   });
 
   it('keeps both on a second run with the same team, in any session order', async () => {

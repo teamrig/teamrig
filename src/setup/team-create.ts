@@ -95,18 +95,31 @@ function sameHosts(hosts: readonly string[], others: readonly string[]): boolean
   return hosts.length === others.length && hosts.every((id, index) => others[index] === id);
 }
 
-/** The restriction's parts as `open.restriction` holds them; none when it sets neither, so the host's own config holds. */
+/** Whether the restriction sets any part, so the host's own config does not hold all of it. */
+function setsAny(restriction: LaunchRestriction): boolean {
+  return restriction.sandbox !== undefined || restriction.approval !== undefined || restriction.network !== undefined;
+}
+
+/** The restriction's parts as `open.restriction` holds them; none when it sets none, so the host's own config holds. */
 function restrictionRecordOf(restriction: LaunchRestriction): JsonRecord {
-  const { sandbox, approval } = restriction;
-  if (sandbox === undefined && approval === undefined) {
+  const { sandbox, approval, network } = restriction;
+  if (!setsAny(restriction)) {
     return {};
   }
-  return { open: { restriction: { ...(sandbox === undefined ? {} : { sandbox }), ...(approval === undefined ? {} : { approval }) } } };
+  return {
+    open: {
+      restriction: {
+        ...(sandbox === undefined ? {} : { sandbox }),
+        ...(approval === undefined ? {} : { approval }),
+        ...(network === undefined ? {} : { network }),
+      },
+    },
+  };
 }
 
 /** Whether a kept config's team restriction is the one asked for: a repeat never leaves a team looser than its line said. */
 function sameRestriction(kept: LaunchRestriction, asked: LaunchRestriction): boolean {
-  return kept.sandbox === asked.sandbox && kept.approval === asked.approval;
+  return kept.sandbox === asked.sandbox && kept.approval === asked.approval && kept.network === asked.network;
 }
 
 /**
@@ -166,9 +179,8 @@ async function configStep(
       break;
   }
   const { sessions, roles, team, tabStatus, open } = load.config;
-  const asked = restriction.sandbox !== undefined || restriction.approval !== undefined;
-  if (asked && !sameRestriction(open.restriction, restriction)) {
-    return fail(`team ${spec.team} already exists at ${path} under another open.restriction; --sandbox and --approval are written only for a new team, so change that config by hand`);
+  if (setsAny(restriction) && !sameRestriction(open.restriction, restriction)) {
+    return fail(`team ${spec.team} already exists at ${path} under another open.restriction; --sandbox, --approval and --network are written only for a new team, so change that config by hand`);
   }
   if (sameTeam(spec, sessions, roles.lead, team?.parent)) {
     return ok({ file: { kind: 'keep', path, why: `team ${spec.team} already has these sessions` }, tabStatus: tabStatus.enabled });

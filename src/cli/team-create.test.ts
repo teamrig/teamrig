@@ -236,8 +236,31 @@ describe('teamrig team create', () => {
       const again = await kit.run([...CREATE, '--sandbox', 'read-only'], { probe: FOLDERS, host });
       assert.deepEqual([again.code, again.stdout], [
         EXIT.refused,
-        [`REFUSED team shop already exists at ${SHOP_CONFIG} under another open.restriction; --sandbox and --approval are written only for a new team, so change that config by hand`],
+        [`REFUSED team shop already exists at ${SHOP_CONFIG} under another open.restriction; --sandbox, --approval and --network are written only for a new team, so change that config by hand`],
       ]);
+    });
+
+    it('writes --network as open.restriction.network on a host that pins it, and a repeat under another network is refused', async () => {
+      const kit = new CliHarness(null, null);
+      const host = hostRestricting({ sandboxes: ['workspace-write'], approvals: ['never'], network: true }, spelled);
+      const result = await kit.run([...RESTRICTED, '--network', 'off'], { probe: FOLDERS, host });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      const config: unknown = JSON.parse((await kit.files.read(SHOP_CONFIG)) ?? '');
+      assert.ok(typeof config === 'object' && config !== null && 'open' in config, 'the config names its restriction');
+      assert.deepEqual(config.open, { restriction: { sandbox: 'workspace-write', approval: 'never', network: false } });
+      const again = await kit.run([...RESTRICTED, '--network', 'on'], { probe: FOLDERS, host });
+      assert.equal(again.code, EXIT.refused);
+    });
+
+    it('refuses --network on a host that cannot pin the network, and writes nothing', async () => {
+      const kit = new CliHarness(null, null);
+      const host = hostRestricting({ sandboxes: ['workspace-write'], approvals: ['never'] }, spelled);
+      const result = await kit.run([...RESTRICTED, '--network', 'on'], { probe: FOLDERS, host });
+      assert.deepEqual([result.code, result.stdout], [
+        EXIT.refused,
+        ["REFUSED this AI CLI cannot start a session under network on, so the team's sessions could not open; leave the flag out to keep the AI CLI's own config"],
+      ]);
+      assert.equal(await kit.files.read(SHOP_CONFIG), undefined);
     });
 
     it('refuses a restriction the host cannot pass, and writes nothing', async () => {
@@ -255,6 +278,8 @@ describe('teamrig team create', () => {
       const cases: [readonly string[], string][] = [
         [[...CREATE, '--sandbox', 'danger-full-access'], '--sandbox "danger-full-access": expected one of read-only, workspace-write, none'],
         [[...CREATE, '--approval', 'Never'], '--approval "Never": expected a word of lowercase letters and hyphens'],
+        [[...CREATE, '--network', 'yes'], '--network "yes": expected on or off'],
+        [[...CREATE, '--network', 'constructor'], '--network "constructor": expected on or off'],
       ];
       for (const [argv, message] of cases) {
         const result = await create(new CliHarness(null, null), argv);

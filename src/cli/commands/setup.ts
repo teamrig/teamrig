@@ -124,13 +124,31 @@ async function setupTaskOf(runtime: CliRuntime, spec: TeamSpec, dryRun: boolean)
   return setupTaskLines(outcome.value, spec.lead);
 }
 
+/** The words `--network` takes, and whether each lets a session's commands reach the network. */
+const NETWORK_WORDS: Readonly<Record<string, boolean>> = { on: true, off: false };
+
+/** `--network on|off` as `open.restriction.network`; undefined when it is left out. */
+function networkFlagOf(args: ParsedArgs): boolean | undefined {
+  const word = args.flags.get('network');
+  if (word === undefined) {
+    return undefined;
+  }
+  // By its own keys only, so a word such as `constructor` never reads the object's prototype.
+  const network = Object.entries(NETWORK_WORDS).find(([key]) => key === word)?.[1];
+  if (network === undefined) {
+    throw new UsageError(`--network "${word}": expected on or off`);
+  }
+  return network;
+}
+
 /**
- * The new team's `open.restriction` from `--sandbox` and `--approval`, each checked as the config checks it, and
- * refused when the host this run works in, where the team runs, cannot pass it: its first start would be refused.
+ * The new team's `open.restriction` from `--sandbox`, `--approval` and `--network`, each checked as the config checks
+ * it, and refused when the host this run works in, where the team runs, cannot pass it: its first start would be refused.
  */
 function restrictionFlagsOf(args: ParsedArgs, runtime: CliRuntime): LaunchRestriction {
   const sandbox = args.flags.get('sandbox');
   const approval = args.flags.get('approval');
+  const network = networkFlagOf(args);
   const sandboxProblem = sandbox === undefined ? undefined : isSandboxName(sandbox);
   if (sandboxProblem !== undefined) {
     throw new UsageError(`--sandbox "${sandbox ?? ''}": ${sandboxProblem}`);
@@ -142,6 +160,7 @@ function restrictionFlagsOf(args: ParsedArgs, runtime: CliRuntime): LaunchRestri
   const restriction: LaunchRestriction = {
     ...(isLaunchSandbox(sandbox) ? { sandbox } : {}),
     ...(approval === undefined ? {} : { approval }),
+    ...(network === undefined ? {} : { network }),
   };
   const unpassed = unpassedRestriction(restriction, launcherIfTold(runtime)?.restrictions);
   if (unpassed.length > 0) {
@@ -152,8 +171,8 @@ function restrictionFlagsOf(args: ParsedArgs, runtime: CliRuntime): LaunchRestri
 
 /**
  * `team create <team> --sessions a,b [--lead <id>] [--parent <team>] [--project <dir>] [--sandbox <kind>]
- * [--approval <word>] [--dry-run]`: writes the team's config in the kit home, tab status on, its `open.restriction`
- * holding `--sandbox` and `--approval` when given, and the project's pointer to it, kept out of git
+ * [--approval <word>] [--network on|off] [--dry-run]`: writes the team's config in the kit home, tab status on, its
+ * `open.restriction` holding `--sandbox`, `--approval` and `--network` when given, and the project's pointer to it, kept out of git
  * in this clone (pointer-ignore.ts) whether it is new or was already there, and gives a root team's lead its
  * first task, setting the team up, in progress (setup-task.ts). It says whether the team's tabs
  * will show their status circle, and what the user does if not (tab-status-note.ts). It refuses a different
