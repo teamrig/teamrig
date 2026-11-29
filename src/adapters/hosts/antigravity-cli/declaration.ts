@@ -78,12 +78,36 @@ export const declaration: HostDeclaration = {
     'context.refresh': NO_HOST_SUPPORT('in-tab /clear mod'),
     'hooks.pretool-guard': provedWin('hookspretool-guard', '2026-11-27'),
     'hooks.file-guard': provedWin('hooksfile-guard', '2026-11-27'),
-    'hooks.exec-review': provedWin('hooksexec-review', '2026-11-27'),
-    'hooks.readonly-allow': provedWin('hooksreadonly-allow', '2026-11-27'),
+    'hooks.exec-review': {
+      kind: 'partial',
+      missing: 'only the self-approve refusal is proved live',
+      notice: 'exec-guard refuses self-approval on agy 1.5.14; the full teamrig exec approve route is not proved live yet',
+      proofs: [
+        {
+          os: 'windows',
+          toolVersion: '1.5.14',
+          date: '2026-11-27',
+          evidence: 'proofs/antigravity-cli.md#hooksexec-review',
+        },
+      ],
+    },
+    'hooks.readonly-allow': NO_HOST_SUPPORT('PreToolUse allow bypassing permission prompt'),
     'hooks.ask-refuse': UNPROVED,
     'hooks.permission-refuse': NO_HOST_SUPPORT('PermissionRequest hook'),
     'hooks.output-redact': NO_HOST_SUPPORT('PreToolUse input rewrite or PostToolUse output rewrite'),
-    'hooks.prompt-secret': provedWin('hooksprompt-secret', '2026-11-27'),
+    'hooks.prompt-secret': {
+      kind: 'partial',
+      missing: 'PreInvocation cannot take back a prompt that was already typed',
+      notice: 'blocks the turn before the model runs, but agy still saves the prompt to transcript files',
+      proofs: [
+        {
+          os: 'windows',
+          toolVersion: '1.5.14',
+          date: '2026-11-29',
+          evidence: 'proofs/antigravity-cli.md#hooksprompt-secret',
+        },
+      ],
+    },
     'hooks.tool-failure': UNPROVED,
     'permissions.deny-lines': {
       kind: 'partial',
