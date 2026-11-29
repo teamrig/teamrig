@@ -46,6 +46,11 @@ class FakeWindowsTerminal implements TerminalProcesses {
   }
 
   async run(request: RunRequest): Promise<RunOutcome> {
+    // A script run in this terminal would open a console window from a hidden program (T6057).
+    return { kind: 'failed', error: `the Windows Terminal port runs its scripts with no window, yet ran ${request.command} in this terminal` };
+  }
+
+  async runHidden(request: RunRequest): Promise<RunOutcome> {
     const title = request.env[FOCUS_TITLE_VAR];
     if (request.command !== 'powershell.exe' || title === undefined) {
       return { kind: 'failed', error: `fake Windows Terminal does not know ${request.command}` };

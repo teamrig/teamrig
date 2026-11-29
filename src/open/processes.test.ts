@@ -262,6 +262,13 @@ describe('nodeProcesses', () => {
     assert.equal(interrupts.listenerCount('SIGINT'), 0);
   });
 
+  it('runs a helper with no window in its folder with the given variables, none of its input or output this process\'s, until it exits (T6057)', async () => {
+    writeFileSync(join(DIR, 'marker.txt'), '');
+    const script = 'process.exit(process.env.TEAMRIG_SESSION === "api" && require("node:fs").existsSync("marker.txt") && !process.stdin.isTTY && !process.stdout.isTTY ? 7 : 8)';
+    assert.deepEqual(await processes.runHidden({ command: NODE, args: ['-e', script], cwd: DIR, env: { ...process.env, TEAMRIG_SESSION: 'api' } }), { kind: 'exited', code: 7 });
+    assert.deepEqual(await processes.runHidden({ command: MISSING, args: [], cwd: DIR, env: process.env }), { kind: 'missing' });
+    assert.equal((await processes.runHidden({ command: NODE, args: ['bad\0argument'], cwd: DIR, env: process.env })).kind, 'failed');
+  });
 });
 
 describe('exitText', () => {

@@ -23,6 +23,10 @@ class FakeKonsole implements TerminalProcesses {
     return { kind: 'failed', error: `the Konsole port runs nothing, yet ran ${request.command}` };
   }
 
+  async runHidden(request: RunRequest): Promise<RunOutcome> {
+    return { kind: 'failed', error: `the Konsole port runs nothing, yet ran ${request.command} with no window` };
+  }
+
   world(): TerminalWorld {
     return {
       panes: () => [...this.shown],

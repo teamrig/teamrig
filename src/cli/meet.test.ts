@@ -121,7 +121,7 @@ describe('teamrig meet <id|name>', () => {
     await runningAlpha(kit);
     const { options, processes } = hostOf([{ pid: CLAUDE_PID, parent: 8000, bytes: 1100 * MB }]);
     const result = ok(await kit.run(['meet', 'app-alpha'], options));
-    assert.equal(processes.ran[0]?.env[FOCUS_TITLE_VAR], '[app] alpha');
+    assert.equal(processes.ranHidden[0]?.env[FOCUS_TITLE_VAR], '[app] alpha');
     assert.deepEqual(result.stdout, [FOCUSED, `WAKES app-alpha (session alpha) within about 15 s once its tab is idle (a running turn ends first): 1 card(s) waiting on owner; an inbox line asks it to bring them now`]);
     assert.deepEqual(processes.started, []);
     const asks = await new WakeAsks(kit.files, ASKS).read('alpha');

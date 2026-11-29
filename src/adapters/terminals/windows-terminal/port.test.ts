@@ -35,7 +35,7 @@ describe('the Windows Terminal port', () => {
     assert.deepEqual(processes.started, [
       { command: 'wt.exe', args: ['-w', '0', 'new-tab', '--title', TITLE, '-d', PANE.folder, '--', ...PANE.argv], cwd: PANE.folder, mode: 'exit' },
     ]);
-    assert.deepEqual(processes.ran, []);
+    assert.deepEqual([processes.ran, processes.ranHidden], [[], []]);
   });
 
   it("opens the tab in the window it names, made by that name when none is open (T1427)", async () => {
@@ -61,11 +61,12 @@ describe('the Windows Terminal port', () => {
     assert.deepEqual(await windowsTerminalPort(terminalDeps({ processes: failing })).open(PANE), { kind: 'failed', why: 'exited with code 1' });
   });
 
-  it('keeps the focus through the script, the launcher and its command line as variables, never inside it (T2510)', async () => {
+  it('keeps the focus through the script, run with no window, the launcher and its command line as variables, never inside it (T2510, T6057)', async () => {
     const processes = new FakeProcesses().onRun('powershell.exe', { kind: 'exited', code: 0 });
     assert.deepEqual(await windowsTerminalPort(terminalDeps({ processes, env: ENV })).open({ ...PANE, focus: 'keep' }), { kind: 'opened', pane: TITLE });
     assert.deepEqual(processes.started, []);
-    const [run] = processes.ran;
+    assert.deepEqual(processes.ran, [], 'a plain run opens powershell a console window when the opener has none');
+    const [run] = processes.ranHidden;
     assert.equal(run?.command, 'powershell.exe');
     assert.deepEqual(run?.args.slice(0, 3), ['-NoProfile', '-NonInteractive', '-EncodedCommand']);
     assert.equal(scriptOf(run?.args ?? []), KEEP_FOCUS_SCRIPT);
@@ -102,10 +103,11 @@ describe('the Windows Terminal port', () => {
     }
   });
 
-  it("focuses the tab through the focus script, the title as a variable, run in teamrig's folder", async () => {
+  it("focuses the tab through the focus script, run with no window in teamrig's folder, the title as a variable (T6057)", async () => {
     const processes = new FakeProcesses();
     assert.deepEqual(await windowsTerminalPort(terminalDeps({ processes, env: ENV, cwd: 'C:\\team' })).focus(TITLE), { kind: 'done' });
-    const [run] = processes.ran;
+    assert.deepEqual(processes.ran, [], 'a plain run opens powershell a console window when the caller has none');
+    const [run] = processes.ranHidden;
     assert.equal(scriptOf(run?.args ?? []), FOCUS_SCRIPT);
     assert.equal(FOCUS_SCRIPT.includes(TITLE), false);
     assert.deepEqual(run?.env, { ...ENV, [FOCUS_TITLE_VAR]: TITLE });

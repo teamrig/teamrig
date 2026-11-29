@@ -16,13 +16,15 @@ export const NO_POWERSHELL: RunOutcome = { kind: 'missing' };
 export class FakeProcesses implements Processes {
   readonly started: StartRequest[] = [];
   readonly ran: RunRequest[] = [];
+  /** The helpers run with no window (`runHidden`), in order. */
+  readonly ranHidden: RunRequest[] = [];
   readonly hidden: HiddenRequest[] = [];
   private readonly startOutcomes = new Map<string, StartOutcome>();
   private readonly runOutcomes = new Map<string, RunOutcome>();
 
   /** The launchers started through the script that keeps the focus where it was (T2510), in order. */
   get keptFocus(): string[] {
-    return this.ran.flatMap((request) => request.env[KEEP_FOCUS_PROGRAM_VAR] ?? []);
+    return this.ranHidden.flatMap((request) => request.env[KEEP_FOCUS_PROGRAM_VAR] ?? []);
   }
 
   /** From now on, starting `command` gives `outcome`. */
@@ -31,7 +33,7 @@ export class FakeProcesses implements Processes {
     return this;
   }
 
-  /** From now on, running `command` gives `outcome`. */
+  /** From now on, running `command`, plainly or with no window, gives `outcome`. */
   onRun(command: string, outcome: RunOutcome): this {
     this.runOutcomes.set(command, outcome);
     return this;
@@ -44,6 +46,11 @@ export class FakeProcesses implements Processes {
 
   async run(request: RunRequest): Promise<RunOutcome> {
     this.ran.push(request);
+    return this.runOutcomes.get(request.command) ?? { kind: 'exited', code: 0 };
+  }
+
+  async runHidden(request: RunRequest): Promise<RunOutcome> {
+    this.ranHidden.push(request);
     return this.runOutcomes.get(request.command) ?? { kind: 'exited', code: 0 };
   }
 

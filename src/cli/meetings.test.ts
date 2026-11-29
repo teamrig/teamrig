@@ -330,7 +330,7 @@ describe('runCli: meeting start <id>', () => {
     const behind = await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], { ...(await alphaRuns(kit)), platform: 'win32', processes });
     assert.equal(behind.code, EXIT.ok, said(behind));
     assert.equal(behind.stdout[2], "SELECTED app-alpha's Windows Terminal tab, [app] alpha, in its window; Windows kept another app's window in front");
-    assert.equal(processes.ran[0]?.env[FOCUS_TITLE_VAR], '[app] alpha');
+    assert.equal(processes.ranHidden[0]?.env[FOCUS_TITLE_VAR], '[app] alpha');
     await booked(kit, '--session', 'lead');
     processes.onRun('powershell.exe', { kind: 'exited', code: 0 });
     const focused = await kit.run(['meeting', 'start', 'M2', '--session', 'lead'], { ...(await alphaRuns(kit)), platform: 'win32', processes });

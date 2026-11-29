@@ -59,6 +59,10 @@ class FakeTmux implements TerminalProcesses {
     return { kind: 'exited', code: 0 };
   }
 
+  async runHidden(request: RunRequest): Promise<RunOutcome> {
+    return { kind: 'failed', error: `the tmux port runs every helper in this terminal, yet ran ${request.command} with no window` };
+  }
+
   world(): TerminalWorld {
     return {
       panes: () => [...this.shown],

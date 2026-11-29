@@ -436,7 +436,7 @@ describe('teamrig ui', () => {
         const config = { ...TEAM, open: { terminal: 'gnome-terminal' } };
         const result = await starting(config).run(['ui', '--mode', 'window'], { processes, env: { WT_SESSION: 'guid' }, interactive: false });
         assert.deepEqual(result.stdout, ['NOTE no terminal window opened (gnome-terminal: gnome-terminal is not installed); the UI shows beside the session', 'OPENED the UI in a new tab of this windows-terminal window']);
-        assert.equal(processes.ran.length, 1, 'only the script that opens the tab runs; no UI runs here');
+        assert.deepEqual([processes.ran.length, processes.ranHidden.length], [0, 1], 'only the script that opens the tab runs; no UI runs here');
       });
 
       describe("in Windows Terminal, whose split-pane splits the focused tab, not the session's (T5831)", () => {
@@ -447,7 +447,7 @@ describe('teamrig ui', () => {
           const result = await starting(TEAM).run(['ui', '--session', 'alpha'], { processes, env: WT_ENV, interactive: false });
           assert.deepEqual(result, { code: 0, stdout: ['OPENED the UI in a new tab of this windows-terminal window'], stderr: [] });
           assert.deepEqual(processes.started, [], 'wt.exe starts only through the keep-focus script');
-          const launches = processes.ran.map((ran) => ran.env?.[KEEP_FOCUS_ARGS_VAR] ?? '');
+          const launches = processes.ranHidden.map((ran) => ran.env?.[KEEP_FOCUS_ARGS_VAR] ?? '');
           assert.equal(launches.length, 1);
           assert.match(launches[0] ?? '', /^-w 0 new-tab --title /);
           assert.doesNotMatch(launches[0] ?? '', /split-pane/);

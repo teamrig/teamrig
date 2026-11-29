@@ -22,8 +22,8 @@ describe('focusTab', () => {
   it("brings the tab to the front through Windows Terminal's port, handing it the title as a variable", async () => {
     const processes = new FakeProcesses();
     assert.deepEqual(await focusTab(depsOf(processes), 'auto', TITLE), { kind: 'focused', terminal: 'windows-terminal' });
-    assert.equal(processes.ran[0]?.env[FOCUS_TITLE_VAR], TITLE);
-    assert.equal(processes.ran[0]?.cwd, '/work');
+    assert.equal(processes.ranHidden[0]?.env[FOCUS_TITLE_VAR], TITLE);
+    assert.equal(processes.ranHidden[0]?.cwd, '/work');
   });
 
   it('says behind when the port answers the tab selected but kept behind another window', async () => {
@@ -44,7 +44,7 @@ describe('focusTab', () => {
     const processes = new FakeProcesses().onRun('tmux', { kind: 'exited', code: 1 });
     const deps = depsOf(processes, { env: { ...ENV, TMUX: '/tmp/tmux-1/default,7,0' } });
     assert.deepEqual(await focusTab(deps, 'auto', TITLE), { kind: 'focused', terminal: 'windows-terminal' });
-    assert.deepEqual(processes.ran.map((request) => request.command), ['tmux', 'powershell.exe']);
+    assert.deepEqual([processes.ran.map((request) => request.command), processes.ranHidden.map((request) => request.command)], [['tmux'], ['powershell.exe']]);
     assert.deepEqual(processes.ran[0]?.args, ['select-window', '-t', `=${TITLE}`]);
     processes.onRun('tmux', { kind: 'exited', code: 0 });
     assert.deepEqual(await focusTab({ ...deps, platform: 'linux' }, 'auto', TITLE), { kind: 'focused', terminal: 'tmux' });
@@ -75,13 +75,13 @@ describe('focusTab', () => {
     assert.equal(outcome.kind, 'none');
     assert.deepEqual(outcome.kind === 'none' ? outcome.reasons : [], [`headless: ${HEADLESS_FOCUS_NOTICE}`]);
     assert.match(HEADLESS_FOCUS_NOTICE, /tmux attach/);
-    assert.equal(processes.ran.length + processes.started.length, 0);
+    assert.equal(processes.ran.length + processes.ranHidden.length + processes.started.length, 0);
   });
 
   it('names a terminal teamrig cannot drive, running nothing', async () => {
     const processes = new FakeProcesses();
     const importer: ModuleImporter = () => Promise.resolve({ default: { declaration: terminalDeclarationData({ id: 'tmux' }), create: () => ({}) } });
     assert.deepEqual(await focusTab(depsOf(processes, { importer }), 'tmux', TITLE), { kind: 'none', reasons: ['tmux: its adapter builds no terminal port'] });
-    assert.equal(processes.ran.length, 0);
+    assert.equal(processes.ran.length + processes.ranHidden.length, 0);
   });
 });

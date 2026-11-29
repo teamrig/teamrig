@@ -99,7 +99,7 @@ describe('openSplit (T5105)', () => {
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
     const outcome = await openSplit({ processes, env: { WT_SESSION: 'guid' }, platform: 'win32', cwd: TAB.folder }, { ...TAB, focus: 'keep' });
     assert.deepEqual(outcome, { kind: 'none', reasons: ['this terminal is not tmux, the one that splits the pane a run works in'] });
-    assert.deepEqual([processes.started, processes.ran], [[], []]);
+    assert.deepEqual([processes.started, processes.ran, processes.ranHidden], [[], [], []]);
   });
 
   it('starts nothing in a terminal that cannot split, saying so, and says why a split failed', async () => {

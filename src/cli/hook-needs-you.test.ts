@@ -118,7 +118,7 @@ describe('runCli: hook needs-you', () => {
     assert.deepEqual(answerOf(await look(kit)), { kind: 'asks', asks: [shown(urgent), shown(plain, false)] });
     const processes = new FakeProcesses();
     assert.deepEqual(answerOf(await focus(kit, 'bravo', processes)), { kind: 'refused', why: "the owner's meeting is open and bravo's ask is no p0 task's" });
-    assert.deepEqual(processes.ran, []);
+    assert.deepEqual([processes.ran, processes.ranHidden], [[], []]);
     assert.deepEqual(answerOf(await focus(kit, 'lead', processes)), { kind: 'focused', text: 'focused [app] lead' });
   });
 
@@ -148,7 +148,7 @@ describe('runCli: hook needs-you-focus', () => {
     await tabs(kit, ASKING);
     const processes = new FakeProcesses();
     assert.deepEqual(answerOf(await focus(kit, 'bravo', processes)), { kind: 'focused', text: 'focused [app] bravo' });
-    assert.equal(processes.ran[0]?.env[FOCUS_TITLE_VAR], '[app] bravo');
+    assert.equal(processes.ranHidden[0]?.env[FOCUS_TITLE_VAR], '[app] bravo');
     assert.deepEqual(answerOf(await focus(kit, 'lead', processes)), { kind: 'refused', why: 'lead asks nothing now' });
     const unnamed = await kit.run(['hook', 'needs-you-focus'], { stdin: JSON.stringify({ session_id: ALPHA_TAB, cwd: APP }), processes });
     assert.deepEqual(answerOf(unnamed), { kind: 'refused', why: 'stdin names no session' });
@@ -159,7 +159,7 @@ describe('runCli: hook needs-you-focus', () => {
     await tabs(kit, ASKING);
     const processes = new FakeProcesses();
     const answer = answerOf(await focus(kit, 'bravo', processes));
-    assert.deepEqual(processes.ran, []);
+    assert.deepEqual([processes.ran, processes.ranHidden], [[], []]);
     assert.match(JSON.stringify(answer), /"kind":"none".*headless: a headless session has no window to bring forward: off Windows, watch it with tmux attach/);
   });
 });

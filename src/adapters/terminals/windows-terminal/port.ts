@@ -94,7 +94,8 @@ export function windowsTerminalPort(deps: TerminalDeps): TerminalPort {
   async function startKeepingFocus(launcher: StartRequest): Promise<StartOutcome> {
     const { program, args } = powerShellRequest(KEEP_FOCUS_SCRIPT);
     const env = { ...deps.env, [KEEP_FOCUS_PROGRAM_VAR]: launcher.command, [KEEP_FOCUS_ARGS_VAR]: windowsCommandLine(launcher.args) };
-    const outcome = await deps.processes.run({ command: program, args, cwd: launcher.cwd, env });
+    // Hidden: a run from a hidden background program (an idle pass's reopen) would open powershell a console window.
+    const outcome = await deps.processes.runHidden({ command: program, args, cwd: launcher.cwd, env });
     return outcome.kind === 'exited' ? keptStartOf(launcher, outcome.code) : deps.processes.start(launcher);
   }
 
@@ -120,7 +121,7 @@ export function windowsTerminalPort(deps: TerminalDeps): TerminalPort {
     },
     focus: async (pane: string): Promise<PaneAnswer> => {
       const { program, args } = powerShellRequest(FOCUS_SCRIPT);
-      const outcome = await deps.processes.run({ command: program, args, cwd: deps.cwd, env: { ...deps.env, [FOCUS_TITLE_VAR]: pane } });
+      const outcome = await deps.processes.runHidden({ command: program, args, cwd: deps.cwd, env: { ...deps.env, [FOCUS_TITLE_VAR]: pane } });
       switch (outcome.kind) {
         case 'exited':
           return focusAnswerOf(outcome.code);

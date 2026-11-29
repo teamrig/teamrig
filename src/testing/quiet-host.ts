@@ -50,6 +50,7 @@ export function quietHost(stdin: string): HostWorld {
     processes: {
       start: async () => ({ kind: 'missing' }),
       run: async () => ({ kind: 'missing' }),
+      runHidden: async () => ({ kind: 'missing' }),
       startHidden: async () => ({ kind: 'missing' }),
     },
     stepHandoff: new FakeStepHandoff({ kind: 'none' }),

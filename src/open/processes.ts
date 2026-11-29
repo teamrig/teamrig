@@ -56,6 +56,13 @@ export interface TerminalProcesses {
   start(request: StartRequest): Promise<StartOutcome>;
   /** Runs a program in this terminal, its input and output this process's own, until it exits. */
   run(request: RunRequest): Promise<RunOutcome>;
+  /**
+   * Runs a helper program whose exit code is all its caller reads, with no window and its input and output dropped,
+   * until it exits. On Windows a console program run so gets a console that never shows, even where this process has
+   * none (a hidden background program's): `run` would then open it a new console, which the default terminal app
+   * shows as a window on top of everything (T6057).
+   */
+  runHidden(request: RunRequest): Promise<RunOutcome>;
 }
 
 /** The child processes `teamrig open`, `teamrig launch` and the hooks start, as one port so all run in tests. */
@@ -302,6 +309,24 @@ function runAttached(request: RunRequest, interrupts: Interrupts): Promise<RunOu
   });
 }
 
+/**
+ * A helper run with no window: Node's windowsHide makes libuv add CREATE_NO_WINDOW only when no stdio slot is an
+ * inherited handle, so every slot is ignored here.
+ */
+function runWithoutWindow(request: RunRequest): Promise<RunOutcome> {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(request.command, request.args, { cwd: request.cwd, env: { ...request.env }, stdio: 'ignore', windowsHide: true });
+    } catch (error) {
+      resolve(outcomeOfError(error));
+      return;
+    }
+    child.once('error', (error) => resolve(outcomeOfError(error)));
+    child.once('exit', (code) => resolve({ kind: 'exited', code: code ?? 1 }));
+  });
+}
+
 /** Real child processes, each started with no shell. */
 export function nodeProcesses(options: NodeProcessesOptions = {}): Processes {
   const waitMs = options.exitWaitMs ?? EXIT_WAIT_MS;
@@ -309,6 +334,7 @@ export function nodeProcesses(options: NodeProcessesOptions = {}): Processes {
   return {
     start: (request) => (request.mode === 'exit' ? startUntilExit(request, waitMs) : startDetached(request)),
     run: (request) => runAttached(request, interrupts),
+    runHidden: runWithoutWindow,
     startHidden: startHiddenProgram,
   };
 }
