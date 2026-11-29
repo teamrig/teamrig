@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import type { SessionRestriction } from '../../ports/host/index.ts';
 import type { PathProbe } from '../../core/path-probe.ts';
-import { APP, CLAUDE_SESSION, CliHarness, KIT, POINTER, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, KIT, POINTER, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
 import { FakePathProbe } from '../../testing/fake-processes.ts';
 import { hostReadingRestriction, SHIPPED_HOST } from '../../testing/host.ts';
 import { resultLine } from './hook-sandbox-writer.ts';
@@ -157,6 +157,51 @@ describe('the sandbox writer: team create (T6012 W2)', () => {
     assert.equal(decisionOf(elsewhere), 'deny');
     assert.match(reasonOf(elsewhere), /--parent other is not the team this session leads/);
     assert.equal(await kit.files.read(WEB_CONFIG), undefined);
+  });
+});
+
+describe('the sandbox writer: hire and retire (T6012 W2, D2, D3)', () => {
+  /** A team whose lead hires by itself, with alpha holding a role. */
+  const HIRING_TEAM: JsonRecord = { ...TEAM, roles: { lead: 'lead', securityReviewer: 'alpha' }, hiring: { policy: 'lead' } };
+
+  /** What the writer's run of the call printed and how it ended, from the kept result. */
+  async function keptRun(kit: CliHarness): Promise<{ readonly code: unknown; readonly printed: string }> {
+    const stored: unknown = JSON.parse((await kit.files.read(join(TEAM_HOME, 'state', 'results', 'lead', `${CALL}.json`))) ?? '{}');
+    assert.ok(isRecord(stored), 'a result is kept');
+    const lines = [stored['stdout'], stored['stderr']].flatMap((each) => (Array.isArray(each) ? each.filter((line) => typeof line === 'string') : []));
+    return { code: stored['code'], printed: lines.join('\n') };
+  }
+
+  async function sessionsOf(kit: CliHarness): Promise<unknown> {
+    const config: unknown = JSON.parse((await kit.files.read(CONFIG_PATH)) ?? '{}');
+    return isRecord(config) ? config['sessions'] : undefined;
+  }
+
+  it('hires a session for the lead on its own host', async () => {
+    const kit = new CliHarness(HIRING_TEAM);
+    const result = await writer(kit, 'teamrig hire ui --scope "the UI" --reason "More work" --yes');
+    assert.equal(decisionOf(result), 'allow', reasonOf(result));
+    const run = await keptRun(kit);
+    assert.equal(run.code, 0, run.printed);
+    assert.deepEqual(await sessionsOf(kit), ['lead', 'alpha', 'bravo', 'ui']);
+  });
+
+  it("refuses a hire on a model the caller's host does not run, adding no session", async () => {
+    const kit = new CliHarness(HIRING_TEAM);
+    await writer(kit, 'teamrig hire ui --scope "the UI" --reason "More work" --model gpt-5 --yes');
+    const run = await keptRun(kit);
+    assert.notEqual(run.code, 0);
+    assert.match(run.printed, /--model gpt-5/);
+    assert.deepEqual(await sessionsOf(kit), ['lead', 'alpha', 'bravo']);
+  });
+
+  it('refuses the retire of a role holder, keeping it on the team (D3)', async () => {
+    const kit = new CliHarness(HIRING_TEAM);
+    await writer(kit, 'teamrig retire alpha --to bravo --reason "Done" --yes');
+    const run = await keptRun(kit);
+    assert.notEqual(run.code, 0);
+    assert.match(run.printed, /alpha holds roles\.securityReviewer/);
+    assert.deepEqual(await sessionsOf(kit), ['lead', 'alpha', 'bravo']);
   });
 });
 

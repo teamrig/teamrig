@@ -135,6 +135,14 @@ describe('writerLineOf', () => {
     assert.match(refusal(writerLineOf('teamrig team create web --sessions ui --parent', 'bash', LEAD, [])), /--parent needs a value/);
   });
 
+  it("takes hire and retire, leaving the owner's approval and a burst hire off the list (W2, D3, D5)", () => {
+    assert.equal(kindOf(writerLineOf('teamrig hire ui --scope "the UI" --reason "Why" --model opus --effort high --yes', 'bash', LEAD, [])), 'take');
+    assert.equal(kindOf(writerLineOf('teamrig retire bravo --to alpha --reason "Done" --yes', 'bash', LEAD, [])), 'take');
+    const refusal = (line: WriterLine): string => (line.kind === 'refuse' ? line.reason : `not refused: ${line.kind}`);
+    assert.match(refusal(writerLineOf('teamrig hire ui --scope a --reason b --approved-by owner --yes', 'bash', LEAD, [])), /hire takes no --approved-by/);
+    assert.match(refusal(writerLineOf('teamrig hire ui --scope a --reason b --burst --yes', 'bash', LEAD, [])), /hire takes no --burst/);
+  });
+
   it('says why and what to run instead', () => {
     const line = bash('teamrig add --title a; ls');
     assert.equal(line.kind, 'refuse');

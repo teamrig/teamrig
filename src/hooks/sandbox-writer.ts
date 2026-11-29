@@ -73,6 +73,14 @@ export const WRITER_COMMANDS: Readonly<Record<string, WriterCommand>> = {
   who: { flags: [], switches: [] },
   approve: { flags: ['session', 'note'], switches: ['decline'] },
   'team create': { flags: ['sessions', 'lead', 'parent'], switches: ['dry-run'], rule: teamCreateRule },
+  /**
+   * `hire` checks its caller is a lead, its policy and that the caller's host runs its model (src/hiring/plan.ts), so
+   * the writer adds no rule (D2, D3). Off the list: `--approved-by`, which stands for the owner's approval under
+   * `hiring.policy` owner and so is the owner's to give, never a model's; `--burst`, a hire on the burst's budget (D5).
+   */
+  hire: { flags: ['session', 'scope', 'reason', 'name', 'model', 'effort', 'review'], switches: ['yes'] },
+  /** `retire` refuses a role holder and any caller but a lead over the session (src/hiring/retire.ts, D3). */
+  retire: { flags: ['session', 'to', 'no-handover', 'reason'], switches: ['yes'] },
 };
 
 /** The flags every command reads for its caller (src/cli/args.ts COMMON_FLAGS): through the writer, only the caller's own. */
