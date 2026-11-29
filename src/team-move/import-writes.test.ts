@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { parseObject, toJsonlLine } from '../core/jsonl.ts';
-import { EVENT_VERSION } from '../register/events.ts';
+import { EVENT_VERSION, parseEvent, TASK_LINE_VERSION, type RegisterEvent } from '../register/events.ts';
 import { sha256Of } from '../setup/backup.ts';
-import { checkImport } from './import-checks.ts';
+import { checkImport, EVENTS_PATH } from './import-checks.ts';
 import type { ImportPlan, PlannedImportFile, PlannedTeam } from './import-plan.ts';
 import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH, importWrites, type TeamImportWrites } from './import-writes.ts';
 
@@ -37,6 +37,7 @@ const APP: JsonRecord = { team: { id: 'app' }, sessions: ['lead', 'po'], roles: 
 const WEB: JsonRecord = { team: { id: 'web', parent: 'app' }, sessions: ['ann'], roles: { lead: 'ann', deliveryOwner: 'app/po' } };
 const SHA = 'a'.repeat(64);
 const AT = '2030-01-08T10:00:00.000Z';
+const BY = 'lead';
 
 function planOf(teams: readonly PlannedTeam[], files: readonly PlannedImportFile[]): ImportPlan {
   return { teams, files, tokens: [], refusals: [], highestId: 41 };
@@ -45,7 +46,7 @@ function planOf(teams: readonly PlannedTeam[], files: readonly PlannedImportFile
 async function writesOf(plan: ImportPlan): Promise<TeamImportWrites[]> {
   const checks = await checkImport({ day: '2030-01-08', plan, schema: await schemaOf() });
   assert.deepEqual(checks.refusals, []);
-  return importWrites({ plan, checks, manifestSha256: SHA, at: AT });
+  return importWrites({ plan, checks, manifestSha256: SHA, at: AT, by: BY });
 }
 
 function fileIn(writes: readonly TeamImportWrites[], team: string, path: string): string | undefined {
@@ -111,6 +112,43 @@ describe('importWrites', () => {
     const plan = planOf([teamOf('app', undefined), teamOf('web', 'ops', 'app')], [configOf('app', APP), configOf('web', WEB)]);
     const link = parseObject(fileIn(await writesOf(plan), 'web', 'config.json') ?? '')?.['team'];
     assert.deepEqual(link, { id: 'web', parent: 'ops' });
+  });
+
+  it('appends one imported event to each task that leaves an audit behind, and records the written sha256', async () => {
+    const audit = (id: string, path: string): string =>
+      toJsonlLine({ v: TASK_LINE_VERSION, type: 'update', id, at: '2030-01-07T10:00:00.000Z', by: 'ann', changes: {}, note: 'read it', audit: { path, sha256: 'b'.repeat(64) } });
+    const bundled = `${eventsOf('web', 'T41', 'ann').text}${audit('T41', '/w/a.ps1')}${audit('T41', '/w/b.ps1')}`;
+    const plan = planOf([teamOf('app', undefined), teamOf('web', 'app')], [configOf('app', APP), configOf('web', WEB), fileOf('web', EVENTS_PATH, bundled)]);
+    const writes = await writesOf(plan);
+    const text = fileIn(writes, 'web', EVENTS_PATH) ?? '';
+    assert.ok(text.startsWith(bundled), 'the bundled lines stay as written');
+    const added = text.slice(bundled.length).split('\n').filter((line) => line !== '');
+    assert.equal(added.length, 1, 'one imported event per task, however many audits it held');
+    const record = parseObject(added[0] ?? '');
+    assert.ok(record !== undefined);
+    const imported: RegisterEvent = { v: TASK_LINE_VERSION, type: 'imported', id: 'T41', at: AT, by: BY, manifestSha256: SHA };
+    assert.deepEqual(parseEvent({ lineNumber: 1, raw: added[0] ?? '', record, version: TASK_LINE_VERSION }), { kind: 'event', event: imported });
+    const recorded = recordIn(writes, 'web')['files'];
+    assert.ok(Array.isArray(recorded));
+    assert.deepEqual(
+      recorded.find((entry) => isRecord(entry) && entry['path'] === EVENTS_PATH),
+      { path: EVENTS_PATH, sha256: sha256Of(Buffer.from(text, 'utf8')) },
+    );
+  });
+
+  it('starts the appended event on a line of its own when the bundled events end without a newline', async () => {
+    const line = toJsonlLine({ v: TASK_LINE_VERSION, type: 'update', id: 'T41', at: '2030-01-07T10:00:00.000Z', by: 'ann', changes: {}, note: 'n', audit: { path: '/w/a.ps1', sha256: 'b'.repeat(64) } });
+    const bundled = `${eventsOf('web', 'T41', 'ann').text}${line.trimEnd()}`;
+    const plan = planOf([teamOf('app', undefined), teamOf('web', 'app')], [configOf('app', APP), configOf('web', WEB), fileOf('web', EVENTS_PATH, bundled)]);
+    const text = fileIn(await writesOf(plan), 'web', EVENTS_PATH) ?? '';
+    assert.ok(text.startsWith(`${bundled}\n`), text);
+  });
+
+  it('keeps the events of a team with no audit, card or approval as bundled', async () => {
+    const events = eventsOf('web', 'T41', 'ann');
+    const plan = planOf([teamOf('app', undefined), teamOf('web', 'app')], [configOf('app', APP), configOf('web', WEB), events]);
+    const written = (await writesOf(plan)).find((team) => team.team === 'web')?.files.find((file) => file.path === EVENTS_PATH);
+    assert.deepEqual(written, { path: EVENTS_PATH, text: events.text, sha256: events.sha256 });
   });
 
   it("leaves out an import record the bundle carries, an earlier import's, and writes its own", async () => {

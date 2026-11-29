@@ -1,7 +1,9 @@
 import { formatConfig } from '../config/load.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
+import { toJsonlLine } from '../core/jsonl.ts';
+import { eventRecord, TASK_LINE_VERSION, type ImportedEvent } from '../register/events.ts';
 import { sha256Of } from '../setup/backup.ts';
-import type { ImportChecks } from './import-checks.ts';
+import { EVENTS_PATH, type ImportChecks } from './import-checks.ts';
 import type { ImportPlan, PlannedTeam } from './import-plan.ts';
 
 /**
@@ -43,6 +45,8 @@ export interface ImportWriteInput {
   readonly manifestSha256: string;
   /** When the import runs, as an ISO 8601 stamp. */
   readonly at: string;
+  /** The session that runs the import, which writes each imported event. */
+  readonly by: string;
 }
 
 function writeOf(path: string, text: string): ImportWrite {
@@ -67,9 +71,29 @@ function configOf(team: PlannedTeam, input: ImportWriteInput): string | undefine
   return formatConfig({ ...record, team: { ...link, parent: team.parent } });
 }
 
+/**
+ * The imported event lines for each task of the team that leaves an audit, owner card or approval behind: one per
+ * task, as the fold reads a task's state from its own events alone; empty when none does.
+ */
+function importedLinesOf(team: PlannedTeam, input: ImportWriteInput): string {
+  const ids = new Set(input.checks.uncarried.filter((mark) => mark.team === team.name).map((mark) => mark.task));
+  return [...ids]
+    .map((id) => {
+      const event: ImportedEvent = { v: TASK_LINE_VERSION, type: 'imported', id, at: input.at, by: input.by, manifestSha256: input.manifestSha256 };
+      return toJsonlLine(eventRecord(event));
+    })
+    .join('');
+}
+
+/** The bundled events text with the imported lines appended, on a line of their own. */
+function withImported(text: string, lines: string): string {
+  return text === '' || text.endsWith('\n') ? `${text}${lines}` : `${text}\n${lines}`;
+}
+
 /** A team's files with its config and rules as the import writes them; a rules.md the bundle lacks is added. */
 function filesOf(team: PlannedTeam, input: ImportWriteInput): ImportWrite[] {
   const config = configOf(team, input);
+  const imported = importedLinesOf(team, input);
   const append = input.checks.detaches.find((planned) => planned.team === team.name)?.rulesAppend ?? '';
   // A record a bundle carries is an earlier import's, of files this import may not write the same: this one's replaces it.
   const own = input.plan.files.filter((file) => file.team === team.name && file.path !== IMPORT_RECORD_PATH);
@@ -80,10 +104,16 @@ function filesOf(team: PlannedTeam, input: ImportWriteInput): ImportWrite[] {
     if (file.path === RULES_PATH && append !== '') {
       return writeOf(file.path, `${file.text}${append}`);
     }
+    if (file.path === EVENTS_PATH && imported !== '') {
+      return writeOf(file.path, withImported(file.text, imported));
+    }
     return { path: file.path, text: file.text, sha256: file.sha256 };
   });
   if (append !== '' && !own.some((file) => file.path === RULES_PATH)) {
     files.push(writeOf(RULES_PATH, append));
+  }
+  if (imported !== '' && !own.some((file) => file.path === EVENTS_PATH)) {
+    files.push(writeOf(EVENTS_PATH, imported));
   }
   return files;
 }

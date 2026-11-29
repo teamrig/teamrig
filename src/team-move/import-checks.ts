@@ -27,7 +27,7 @@ const CONFIG_PATH = 'config.json';
 
 /** The team's rules file and its register's events, in a team's folder (TeamPaths teamRules, events). */
 const RULES_PATH = 'rules.md';
-const EVENTS_PATH = 'state/events.jsonl';
+export const EVENTS_PATH = 'state/events.jsonl';
 
 /** A team's imported config: what it parsed to, its JSON, and the owner-gated keys it sets, dotted. */
 export interface ImportedConfig {

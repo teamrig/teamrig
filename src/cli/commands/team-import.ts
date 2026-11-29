@@ -151,7 +151,7 @@ export async function teamImport(args: ParsedArgs, runtime: CliRuntime): Promise
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
   const roster = await rosterOf(runtime, kit, config);
-  leadOnly(roster, callerOf(args.flags, runtime.env), 'imports a team');
+  const by = leadOnly(roster, callerOf(args.flags, runtime.env), 'imports a team');
   const layout = layoutOf(args.flags.get('layout'));
   const map = pairsOf('map', args.flags.get('map'));
   const writes = args.switches.has(WRITE_SWITCH);
@@ -183,7 +183,7 @@ export async function teamImport(args: ParsedArgs, runtime: CliRuntime): Promise
     throw new RefusedError(`the import stops: ${refused} refusal(s); nothing was written`);
   }
   if (writes) {
-    await writeTeams(runtime, join(kitHome, STAGING_FOLDER, stampOf(now)), plan, importWrites({ plan, checks, manifestSha256: sha256, at: now.toISOString() }));
+    await writeTeams(runtime, join(kitHome, STAGING_FOLDER, stampOf(now)), plan, importWrites({ plan, checks, manifestSha256: sha256, at: now.toISOString(), by }));
   }
   return EXIT.ok;
 }
