@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.515.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.514.0...teamrig-v0.515.0) (2026-11-29)
+
+
+### Features
+
+* **hooks:** the install guard keeps a session from writing a team's import record (T5950) ([5b06b6d](https://github.com/teamrig/teamrig/commit/5b06b6d487f7ac2748d78c70d5a8868e8550215e))
+* **hooks:** the install guard keeps a session out of a team import's staging folder (T5950) ([27d9ee9](https://github.com/teamrig/teamrig/commit/27d9ee9f4cb2a7109fda4213aed2d8d76efdd51c))
+* **register:** an imported event clears a task's audits, owner card and approval (T5950) ([b46e1cc](https://github.com/teamrig/teamrig/commit/b46e1ccb2f82982c6e95a450b99ed48d001602c8))
+* **team-move:** a team import appends an imported event to each task it leaves an audit, card or approval behind (T5950) ([aeec740](https://github.com/teamrig/teamrig/commit/aeec7402f08aa3bc8e9132ca441ae2fd2f6522fd))
+* **team-move:** a team import stages every team, then moves each into place (T5950) ([b1efc69](https://github.com/teamrig/teamrig/commit/b1efc69b7860cf56bd357d2fdee3115be1cafd37))
+* **team-move:** the writes of a team export's bundle, the manifest with its sha256 (T5950) ([67ddaf7](https://github.com/teamrig/teamrig/commit/67ddaf7ebf8a21954b9ad7a51da3fb0863560296))
+* **team-move:** the writes of a team import, each team's files and its import record (T5950) ([44cd666](https://github.com/teamrig/teamrig/commit/44cd66674c8271291ce22120f5a4877ef0e19149))
+* **team:** team export --yes writes the bundle, the owner's step alone (T5950) ([632bef7](https://github.com/teamrig/teamrig/commit/632bef7f710212e1fe8a655c2ff25d35234940c9))
+* **team:** team import --yes --manifest-sha writes the teams, the owner's step alone (T5950) ([555f63b](https://github.com/teamrig/teamrig/commit/555f63b9902d5de1e2fdcba3f67c9cbc29ffd7cf))
+
+
+### Bug Fixes
+
+* **cli:** a settings writer's preview, its run without --yes, logs no act (T5950) ([531cfa7](https://github.com/teamrig/teamrig/commit/531cfa7fbe803aaba0ca364aee4581878b9137d1))
+* **hooks:** a guard set run on a host the team does not list keeps its refusal, as a single guard does (T6028) ([05bd9d7](https://github.com/teamrig/teamrig/commit/05bd9d75dd42b39969b8aa3b98fbb4df82817507))
+* **hooks:** the prompt refusal names the AI CLI the session runs in, not always Claude Code (T6014) ([3c5e1a3](https://github.com/teamrig/teamrig/commit/3c5e1a30f2c16b3e4627540328d91deb0cb3989b))
+* **hooks:** the prompt refusal tells a host or shell with no synced rule to run a teamrig read as one plain line (T6014) ([533f5b6](https://github.com/teamrig/teamrig/commit/533f5b68cafc8d90aff7d370f763d447682a57e6))
+* **ship:** merge --release lands through the merge queue when repos.json says so (T5853) ([1cf59fb](https://github.com/teamrig/teamrig/commit/1cf59fbf640d644877a1b6b4c34aaa5dff0ef728))
+* **team-move:** a team import clears a task's security verdict and owner decision, with no card too (T5950) ([b3d58ba](https://github.com/teamrig/teamrig/commit/b3d58ba258da74b611af359640daac73ae7ada95))
+* **team-move:** a team import refuses a link on its staging path and re-reads each staged team before its move (T5950) ([a4631cb](https://github.com/teamrig/teamrig/commit/a4631cb2f7c378e0f09b29f1a7259c9de89b86c9))
+* **team:** team export --yes writes each bundle file only where none is yet (T5950) ([05fa75f](https://github.com/teamrig/teamrig/commit/05fa75f23e6031ca937eafa11eeaa433c892762b))
+
 ## [0.514.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.513.0...teamrig-v0.514.0) (2026-11-29)
 
 
