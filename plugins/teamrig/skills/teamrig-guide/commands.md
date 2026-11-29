@@ -2710,13 +2710,18 @@ old, it first prints one `WARN` line each ([the check](requirements.md#the-requi
 
 ### teamrig team export
 
-Prints what a bundle of your team, to move it to another machine, would hold; it writes nothing yet. It walks the
+Prints what a bundle of your team, to move it to another machine, would hold, and with `--yes` writes it. It walks the
 team's folder, names a link (a symlink or a junction) without walking into it, and keeps the team's own files: the
 machine's (locks, backups, caches) and any file teamrig does not know are counted and left out, and so are the
 private ones unless you add `--include-private`. In each file it keeps, a path under the kit home, your home, a
 team's folder or a project folder becomes a token an import turns back into that machine's path. It stops with exit
 2, naming each, on a file that looks like it holds a secret (the shape, never the text), one it cannot read and a
 path under none of those folders. E-mail addresses, git authors and names in notes go in as written.
+
+The write is the owner's step: `--yes` is refused where an agent runs it (an agent's tool call, a script it runs or a
+hook), so the owner types `/teamrig team export ... --yes` in a tab or runs it in their own terminal. It writes each
+file under `teams/<team>/` in the folder, then `bundle.json`, the manifest, last, and prints the manifest's sha256,
+which the owner gives `team import --yes --manifest-sha` on the new machine.
 
 Flags:
 
@@ -2725,6 +2730,7 @@ Flags:
 - `--subtree`: every team below each named team too.
 - `--include-private`: the team's private files too.
 - `--skip <path,path>`: files it cannot read, left out.
+- `--yes`: write the bundle (the owner's alone).
 
 Example:
 
@@ -2741,6 +2747,14 @@ TEAM shop: 42 file(s) in; left out: machine 9, private 1, unknown 0, unreadable 
 TOKENS kitHome, team:shop
 HIGHEST ID T120
 NOTE e-mail addresses, git authors and names in notes go in as written
+```
+
+With `--yes`, the `DRY RUN` line goes and the write ends with:
+
+```text
+WROTE /home/you/shop-bundle: 42 file(s) and bundle.json
+MANIFEST SHA256 3f1c...e9a0
+NEXT on the new machine, after its dry run: teamrig team import <dir> --yes --manifest-sha 3f1c...e9a0
 ```
 
 ### teamrig team import

@@ -35,7 +35,7 @@ const EXPECTED = {
   'inbox status': 'read',
   'inbox add': 'write',
   'team create': 'write',
-  'team export': 'read',
+  'team export': 'write',
   'team import': 'read',
   'team split': 'write',
   'team tree': 'read',

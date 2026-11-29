@@ -62,7 +62,6 @@ export const READ_ROUTE_EXCLUDED: ReadonlyMap<string, string> = new Map([
   ['issue search', 'new with T4860: it reads the tracker with the key saved for the repository and prints outside text; a prompt judges it until the security reviewer reads it as a route'],
   ['issue show', 'new with T4860: it reads the tracker with the key saved for the repository and prints outside text; a prompt judges it until the security reviewer reads it as a route'],
   ['kit versions', 'new with T5278: it stays judged by a prompt until the security reviewer reads it as a route'],
-  ['team export', 'new with T5950: it reads every file of the team tree and prints machine paths; a prompt judges it until the security reviewer reads it as a route'],
   ['team import', 'new with T5950: it reads a bundle folder the caller names and prints machine paths; a prompt judges it until the security reviewer reads it as a route'],
 ]);
 

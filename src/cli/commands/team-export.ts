@@ -4,8 +4,10 @@ import type { TeamPaths } from '../../core/home.ts';
 import { resolveKitHome } from '../../core/home.ts';
 import { walkFolder } from '../../core/folder-walk.ts';
 import { SecretScanner } from '../../core/secrets.ts';
+import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import { deliveryDirOf } from '../../delivery/places.ts';
 import { taskNumber } from '../../register/fold.ts';
+import { bundleWrites, type BundleWrites } from '../../team-move/bundle-write.ts';
 import { planExport, type ExportFile, type ExportPlan, type ExportTeam } from '../../team-move/export-plan.ts';
 import { teamInventory } from '../../team-move/inventory.ts';
 import type { PathRoot } from '../../team-move/path-tokens.ts';
@@ -17,10 +19,11 @@ import { teamRegister } from '../team-register.ts';
 import { loadTree, type KitTree, type TreeTeam } from '../tree.ts';
 
 /**
- * `team export <team[,team]> [--subtree] --out <dir> [--include-private] [--skip <paths>]` (T5476 design, T5950 slice
+ * `team export <team[,team]> [--subtree] --out <dir> [--include-private] [--skip <paths>] [--yes]` (T5476 design, T5950 slice
  * E2): the lead's dry run of a team move's bundle. It walks each team's folder without following a link, sides every
  * file by the team's inventory, rewrites machine paths to tokens and scans the rewritten bytes for secrets, then
- * prints what the bundle would hold and what stops it. It writes nothing; writing the bundle is the owner's step.
+ * prints what the bundle would hold and what stops it. With `--yes` (slice E3) it writes the bundle and prints the
+ * manifest's sha256; that write is the owner's step, refused where an agent runs it (src/core/settings-writers.ts).
  */
 
 /** A file bigger than this is not read: the plan counts it as unreadable, which refuses unless the owner skips it. */
@@ -111,12 +114,12 @@ async function readTeam(runtime: CliRuntime, name: string, paths: TeamPaths, con
   return { team: { name, parent, folder: paths.home, inventory, files }, links: walked.links, highestId: taskNumber(snapshot.state.nextId) - 1 };
 }
 
-function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], highestId: number): string[] {
+function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], highestId: number, writes: boolean): string[] {
   const tokens = [...new Set(plan.files.flatMap((file) => [...file.tokens.keys()]))].sort();
   const bytes = plan.files.reduce((sum, file) => sum + file.size, 0);
   const tree = reads.map(({ team }) => (team.parent === undefined ? `${team.name} (root)` : `${team.name} under ${team.parent}`));
   return [
-    'DRY RUN nothing is written',
+    ...(writes ? [] : ['DRY RUN nothing is written']),
     `BUNDLE ${out}: ${plan.files.length} file(s), ${bytes} byte(s); teams ${tree.join(', ')}`,
     ...reads.map(({ team }) => {
       const kept = plan.files.filter((file) => file.team === team.name).length;
@@ -163,9 +166,35 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
     scanner: new SecretScanner([...patterns]),
     highestId,
   });
-  planLines(plan, out, reads, highestId).forEach((line) => runtime.out.stdout(line));
+  const writes = args.switches.has(WRITE_SWITCH);
+  planLines(plan, out, reads, highestId, writes).forEach((line) => runtime.out.stdout(line));
   if (plan.refusals.length > 0 || plan.loosePaths.length > 0) {
     throw new RefusedError(`the export stops: ${plan.refusals.length} file(s) refused, ${plan.loosePaths.length} path(s) under no root`);
   }
+  if (writes) {
+    await writeBundle(runtime, out, bundleWrites(plan));
+  }
   return EXIT.ok;
+}
+
+/** The writes' bundle path as a path under `out` on this machine. */
+function placed(out: string, path: string): string {
+  return join(out, ...path.split('/'));
+}
+
+/**
+ * Writes each file, then the manifest last and only where none is yet, so a folder a crash or a second run left
+ * without `bundle.json` holds no bundle an import would read. Prints the manifest's sha256 for the import's pin.
+ */
+async function writeBundle(runtime: CliRuntime, out: string, writes: BundleWrites): Promise<void> {
+  for (const file of writes.files) {
+    await runtime.files.write(placed(out, file.path), file.text);
+  }
+  const manifest = placed(out, writes.manifest.path);
+  if (!(await runtime.files.createExclusive(manifest, writes.manifest.text))) {
+    throw new RefusedError(`${manifest} appeared while the export wrote; the bundle in ${out} is not this export's, so export again into a new folder`);
+  }
+  runtime.out.stdout(`WROTE ${out}: ${writes.files.length} file(s) and ${writes.manifest.path}`);
+  runtime.out.stdout(`MANIFEST SHA256 ${writes.manifest.sha256}`);
+  runtime.out.stdout(`NEXT on the new machine, after its dry run: teamrig team import <dir> --yes --manifest-sha ${writes.manifest.sha256}`);
 }

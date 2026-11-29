@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { formatConfig } from '../../config/load.ts';
 import type { FolderEntry, FolderListing } from '../../core/folder-walk.ts';
+import { settingsWriteRefusal } from '../../core/settings-writers.ts';
+import { sha256Of } from '../../setup/backup.ts';
 import { TEAM_HOME, USER_HOME, type CliHarness, type CliResult, type RunOptions } from '../../testing/cli-harness.ts';
 import { MemoryFolderListing } from '../../testing/memory-folder-listing.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
@@ -171,6 +173,38 @@ describe('teamrig team export', () => {
     assert.match(printed(result), /team app is not web or a team below it/);
     const sibling = await exportOf(await treeHarness(), ['ops'], 'lead', { env: { TEAMRIG_TEAM: 'web' } });
     assert.equal(sibling.code, EXIT.refused, printed(sibling));
+  });
+
+  it('writes the bundle with --yes run by the person, the manifest last, and prints its sha256 for the import', async () => {
+    const kit = await treeHarness();
+    await kit.files.write(join(TEAM_HOME, 'notes', 'board.md'), 'the board\n');
+    const result = await exportOf(kit, ['app', '--yes']);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.equal(result.stdout.includes('DRY RUN nothing is written'), false, printed(result));
+    assert.equal(await kit.files.read(join(OUT, 'teams', 'app', 'notes', 'board.md')), 'the board\n');
+    const manifest = await kit.files.read(join(OUT, 'bundle.json'));
+    assert.ok(manifest !== undefined, printed(result));
+    const sha = sha256Of(Buffer.from(manifest, 'utf8'));
+    assert.match(startingWith(result, 'WROTE ')[0] ?? '', /^WROTE .+: \d+ file\(s\) and bundle\.json$/);
+    has(result, `MANIFEST SHA256 ${sha}`);
+    has(result, `NEXT on the new machine, after its dry run: teamrig team import <dir> --yes --manifest-sha ${sha}`);
+  });
+
+  it('writes nothing with --yes when the plan refuses a file', async () => {
+    const kit = await treeHarness({ register: { secretPatterns: ['zz-secret-[0-9]+'] } });
+    await kit.files.write(join(TEAM_HOME, 'notes', 'key.md'), 'the key is zz-secret-12345\n');
+    const result = await exportOf(kit, ['app', '--yes']);
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.deepEqual(await kit.files.list(OUT), []);
+    assert.deepEqual(startingWith(result, 'WROTE '), []);
+  });
+
+  it('refuses --yes where an agent runs it, before it reads a team', async () => {
+    const kit = await treeHarness();
+    const result = await exportOf(kit, ['app', '--yes'], 'lead', { env: { CLAUDECODE: '1' } });
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.deepEqual(result.stdout, [`REFUSED ${settingsWriteRefusal('team export', 'CLAUDECODE')}`]);
+    assert.deepEqual(await kit.files.list(OUT), []);
   });
 
   it('refuses an --out folder that already holds files', async () => {

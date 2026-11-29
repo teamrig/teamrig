@@ -4,9 +4,8 @@ import { KIT_NAME } from './home.ts';
  * The commands whose write changes a permission: Claude Code's settings (the permission and auto-mode rules, the
  * status line), the settings a backup restores, a host's hooks file the person keeps (one whose host runs each
  * handler it lists), the team config's own format, which teamrig version every host's hooks run, or what runs at
- * login (T3083;
- * core rule 6 makes permissions an owner gate). Each previews without `--yes` and writes with it. Their write is
- * refused where an agent's host runs it (a mark of the host's is set: an agent's tool call, a script it runs, a hook)
+ * login (T3083; core rule 6 makes permissions an owner gate), or that copies a team's data out (`team export`, T5950).
+ * Each previews without `--yes` and writes with it. Their write is refused where an agent's host runs it (a mark of the host's is set: an agent's tool call, a script it runs, a hook)
  * and on a host that tells no such run from the person's, and the exec guard refuses a tool call that runs one; a
  * typed `/teamrig <command> --yes`, which the plugin's mod runs with the host's own environment, and the owner's own
  * terminal still write. Keyed by the command's group, then its actions.
@@ -22,7 +21,19 @@ export const SETTINGS_WRITERS: ReadonlyMap<string, ReadonlySet<string>> = new Ma
   ['setup', new Set(['restore', 'hooks'])],
   ['statusline', new Set(['install'])],
   ['steps', new Set(['run'])],
+  // Copies whole registers, notes and memory to any folder, so a session could carry a team's data off the machine in
+  // one line (T5476 design, owner-run verbs).
+  ['team', new Set(['export'])],
 ]);
+
+/**
+ * What a settings writer's write changes, said in its refusal, by the command's group, so a refusal of `team "$X"
+ * --yes` names it too; a group not named here changes settings or hooks.
+ */
+const WRITE_EFFECTS: ReadonlyMap<string, string> = new Map([['team', "copies whole teams' registers, notes and memory into a bundle folder, a move of team data only the owner makes"]]);
+
+const SETTINGS_EFFECT =
+  "changes Claude Code's settings, a host's hooks, the team config's format, the teamrig version the hooks run or what runs at login, permissions only the owner changes";
 
 /** The switch that turns a settings writer's preview into its write. */
 export const WRITE_SWITCH = 'yes';
@@ -42,8 +53,7 @@ export function settingsWriteRefusal(command: string, mark: string | undefined):
   const line = `${KIT_NAME} ${command} --${WRITE_SWITCH}`;
   const shown = mark === undefined ? '' : `${mark} is set: `;
   return (
-    `\`${line}\` changes Claude Code's settings, a host's hooks, the team config's format, the teamrig version the hooks run or what runs at login, permissions only the ` +
-    `owner changes, so it is refused where an agent runs it (${shown}an agent's tool call, a script it ` +
+    `\`${line}\` ${WRITE_EFFECTS.get(command.split(' ')[0] ?? '') ?? SETTINGS_EFFECT}, so it is refused where an agent runs it (${shown}an agent's tool call, a script it ` +
     `runs or a hook); run it without --${WRITE_SWITCH} for its preview, and the owner types \`/${line}\` in a tab or ` +
     'runs it in their own terminal.'
   );
