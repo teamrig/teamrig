@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
 import { ID_PATTERN, ID_RULE } from '../core/ids.ts';
-import { ISSUE_REF_PREFIX } from '../register/model.ts';
-import { targetText, type IssueTarget } from './host.ts';
+import type { IssueTarget } from './host.ts';
+import { refOf } from './ref.ts';
 import { formatSeen, parseSeen, type Seen } from './seen.ts';
 
 /**
@@ -16,7 +16,7 @@ export const SEEN_KEEP = 500;
 
 /** The ref a thread's mark is kept by, the one its task has: `gh:owner/name#n`. */
 export function seenRef(target: IssueTarget): string {
-  return `${ISSUE_REF_PREFIX}${targetText(target)}`;
+  return refOf(target);
 }
 
 export class SeenStore {
