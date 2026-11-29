@@ -1040,6 +1040,16 @@ describe('runCli: hook install-guard', () => {
     assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'teams', 'app', 'state', 'notes.json')) }), { code: EXIT.ok, stdout: [], stderr: [] });
   });
 
+  it("refuses a session's write in a team import's staging folder, by a file tool or a shell line (T6023 C1)", async () => {
+    const kit = new CliHarness();
+    const staged = join(KIT, 'import-staging', 'run', 'app', 'config.json');
+    for (const stdin of [write(staged), bash(`echo {} > ${staged.replaceAll('\\', '/')}`)]) {
+      const result = await kit.run(['hook', 'install-guard'], { ...run, stdin });
+      assert.equal(decisionOf(result), 'deny', stdin);
+      assert.match(reasonOf(result) ?? '', /teamrig team import's staging folder/, stdin);
+    }
+  });
+
   it("lets a team's own files in the kit home and a plain file run", async () => {
     const kit = new CliHarness();
     assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'teams', 'app', 'notes.md')) }), { code: EXIT.ok, stdout: [], stderr: [] });

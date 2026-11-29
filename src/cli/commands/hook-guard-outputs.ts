@@ -20,6 +20,7 @@ import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { approvedTaskOf } from '../../register/approval.ts';
 import { JsonlEventLog } from '../../register/store.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
+import { STAGING_FOLDER } from '../../team-move/import-apply.ts';
 import { IMPORT_RECORD_PATH } from '../../team-move/import-writes.ts';
 import { runBy } from '../agent-run.ts';
 import { hookFilePlacesOf, secretFilesOf, sessionVariablesOf } from '../host.ts';
@@ -238,18 +239,26 @@ async function importRecordPlacesOf(runtime: CliRuntime): Promise<GuardedPlace[]
  * lets the call go. It reads no team config, so a broken or missing one is no way around it.
  */
 export async function installGuardReplyOf(runtime: CliRuntime, event: HookEvent): Promise<HookReply | undefined> {
+  const kitHome = resolveKitHome(runtime.env, runtime.userHome);
   const install: GuardedPlace = {
-    folder: resolveKitHome(runtime.env, runtime.userHome),
+    folder: kitHome,
     entries: KIT_INSTALL_ENTRIES,
     what: 'the teamrig install',
     writer: 'run `teamrig` from PATH, whose install and upgrade write it',
+  };
+  // A session's file or link there would ride into a team folder with the import's teams (T6023 C1).
+  const staging: GuardedPlace = {
+    folder: kitHome,
+    entries: [STAGING_FOLDER],
+    what: "teamrig team import's staging folder",
+    writer: '`teamrig team import --write` writes it',
   };
   return installGuardReply(event, {
     cwd: runtime.cwd,
     home: runtime.userHome,
     platform: runtime.platform,
     variables: runtime.env,
-    places: [install, ...hookFilePlacesOf(runtime), ...(await importRecordPlacesOf(runtime))],
+    places: [install, staging, ...hookFilePlacesOf(runtime), ...(await importRecordPlacesOf(runtime))],
     canonical: (path) => runtime.worktrees.files.canonical(path),
   });
 }
