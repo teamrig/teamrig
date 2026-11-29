@@ -75,23 +75,40 @@ function callerNetwork(caller: SessionRestriction): boolean {
 }
 
 /**
- * Why the network part could be looser than the caller's; undefined when it is no looser. open.restriction pins no
- * network yet, so a target's network is known off only under read-only, which reaches none.
+ * Whether the target's commands reach the network: none reaches it and read-only does not, whatever the key says;
+ * under workspace-write it is `open.restriction.network`, undefined when that is left to the AI CLI's own config.
  */
-function networkProblem(target: LaunchSandbox | undefined, caller: SessionRestriction): string | undefined {
-  if (callerNetwork(caller) || target === 'read-only') {
-    return undefined;
+function targetNetwork(target: LaunchRestriction): boolean | undefined {
+  if (target.sandbox === 'none') {
+    return true;
   }
-  return "its network is the AI CLI's own config, which open.restriction does not pin, and the caller's network is off";
+  return target.sandbox === 'read-only' ? false : target.network;
 }
 
+/** Why the network part could be looser than the caller's; undefined when it is no looser. */
+function networkProblem(target: LaunchRestriction, caller: SessionRestriction): string | undefined {
+  if (callerNetwork(caller)) {
+    return undefined;
+  }
+  const network = targetNetwork(target);
+  if (network === undefined) {
+    return "its network is left to the AI CLI's own config, which open.restriction.network does not pin, and the caller's network is off";
+  }
+  return network ? "its network on is looser than the caller's off" : undefined;
+}
+
+/** A restriction whose sandbox and approval are set, and whose network is set where its sandbox reads it. */
+type PinnedParts = Required<Pick<LaunchRestriction, 'sandbox' | 'approval'>> & Pick<LaunchRestriction, 'network'>;
+
 /** The caller's own restriction as `open.restriction` holds it, or why the order cannot rank it. */
-export type PinnedRestriction = { readonly ok: true; readonly restriction: Required<Pick<LaunchRestriction, 'sandbox' | 'approval'>> } | { readonly ok: false; readonly problem: string };
+export type PinnedRestriction = { readonly ok: true; readonly restriction: PinnedParts } | { readonly ok: false; readonly problem: string };
 
 /**
- * The caller's sandbox and approval as a new team's `open.restriction` (security verdict T6079 E2): a team the writer
- * makes starts its sessions under its maker's own restriction, never looser by construction. A caller the order cannot
- * rank, in an outside sandbox or under an approval word off the table, is refused, so the keys are never written unset.
+ * The caller's sandbox, approval and network as a new team's `open.restriction` (security verdict T6079 E2): a team
+ * the writer makes starts its sessions under its maker's own restriction, never looser by construction. A caller the
+ * order cannot rank, in an outside sandbox or under an approval word off the table, is refused, so the keys are never
+ * written unset. The network is pinned only under workspace-write, the one sandbox that reads it, so a host that pins
+ * no network still takes a read-only or unsandboxed team; a network the host does not say of is pinned off.
  */
 export function pinnedRestrictionOf(caller: SessionRestriction): PinnedRestriction {
   const { sandbox, approval } = caller;
@@ -101,7 +118,7 @@ export function pinnedRestrictionOf(caller: SessionRestriction): PinnedRestricti
   if (approvalRankOf(approval) === undefined) {
     return { ok: false, problem: `the caller's approval ${approval} is not one teamrig can rank` };
   }
-  return { ok: true, restriction: { sandbox, approval } };
+  return { ok: true, restriction: { sandbox, approval, ...(sandbox === 'workspace-write' ? { network: callerNetwork(caller) } : {}) } };
 }
 
 /**
@@ -109,5 +126,5 @@ export function pinnedRestrictionOf(caller: SessionRestriction): PinnedRestricti
  * words for the refusal; undefined when every part is at least as strict as the caller's.
  */
 export function looserThan(target: LaunchRestriction, caller: SessionRestriction): string | undefined {
-  return sandboxProblem(target.sandbox, caller.sandbox) ?? approvalProblem(target.approval, caller.approval) ?? networkProblem(target.sandbox, caller);
+  return sandboxProblem(target.sandbox, caller.sandbox) ?? approvalProblem(target.approval, caller.approval) ?? networkProblem(target, caller);
 }

@@ -68,11 +68,21 @@ describe('looserThan', () => {
     assert.match(looserThan(target('read-only', 'on-failure'), caller('read-only', 'on-request', true)) ?? '', /cannot be ranked against each other/);
   });
 
-  it('refuses a writing target under a caller whose network is off or unsaid', () => {
+  it('refuses a writing target whose network is unpinned or on under a caller whose network is off or unsaid', () => {
     for (const network of [false, undefined]) {
-      assert.match(looserThan(target('workspace-write', 'never'), caller('workspace-write', 'never', network)) ?? '', /network is the AI CLI's own config/);
+      assert.match(looserThan(target('workspace-write', 'never'), caller('workspace-write', 'never', network)) ?? '', /network is left to the AI CLI's own config/);
+      assert.match(looserThan({ ...target('workspace-write', 'never'), network: true }, caller('workspace-write', 'never', network)) ?? '', /its network on is looser than the caller's off/);
       assert.match(looserThan(target('workspace-write', 'never'), caller('read-only', 'never', network)) ?? '', /sandbox workspace-write is looser/);
     }
+  });
+
+  it('allows a writing target whose pinned network is off under a caller whose network is off', () => {
+    assert.equal(looserThan({ ...target('workspace-write', 'never'), network: false }, caller('workspace-write', 'never', false)), undefined);
+  });
+
+  it('reads the network a sandbox fixes over the key: read-only reaches none, none reaches it', () => {
+    assert.equal(looserThan({ ...target('read-only', 'never'), network: true }, caller('workspace-write', 'never', false)), undefined);
+    assert.equal(looserThan({ ...target('workspace-write', 'never'), network: true }, caller('workspace-write', 'never', true)), undefined);
   });
 
   it('counts a caller with no sandbox as reaching the network, whatever the host says', () => {
@@ -93,13 +103,17 @@ describe('looserThan', () => {
 });
 
 describe('pinnedRestrictionOf', () => {
-  it("pins every ranked caller's own sandbox and approval, which the order then holds no looser", () => {
+  it("pins every ranked caller's own sandbox, approval and network, which the order then holds no looser", () => {
     for (const sandbox of ['read-only', 'workspace-write', 'none'] as const) {
       for (const approval of APPROVALS) {
-        const pinned = pinnedRestrictionOf(caller(sandbox, approval, true));
-        assert.deepEqual(pinned, { ok: true, restriction: { sandbox, approval } });
-        assert.ok(pinned.ok);
-        assert.equal(looserThan(pinned.restriction, caller(sandbox, approval, true)), undefined);
+        for (const network of [true, false, undefined]) {
+          const pinned = pinnedRestrictionOf(caller(sandbox, approval, network));
+          // Only workspace-write reads the network; one the host does not say of is pinned off.
+          const pinnedNetwork = sandbox === 'workspace-write' ? { network: network === true } : {};
+          assert.deepEqual(pinned, { ok: true, restriction: { sandbox, approval, ...pinnedNetwork } });
+          assert.ok(pinned.ok);
+          assert.equal(looserThan(pinned.restriction, caller(sandbox, approval, network)), undefined);
+        }
       }
     }
   });

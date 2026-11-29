@@ -86,7 +86,7 @@ const TEAM_CREATE = 'team create';
 type WriterRun = { readonly ok: true; readonly argv: readonly string[] } | { readonly ok: false; readonly reply: HookReply };
 
 /**
- * The words the writer runs for `line`: a `team create` carries the caller's own sandbox and approval, so the team it
+ * The words the writer runs for `line`: a `team create` carries the caller's own sandbox, approval and network, so the team it
  * makes never starts its sessions looser than its maker; the model never sets them (E6, off the line's flag list). A
  * caller whose restriction cannot be ranked is refused before anything runs, so the keys are never left unset.
  */
@@ -98,7 +98,9 @@ function writerRunOf(line: WriterTake, caller: SessionRestriction): WriterRun {
   if (!pinned.ok) {
     return { ok: false, reply: refuse(writerRefusal(`${TEAM_CREATE} gives the new team its caller's restriction, but ${pinned.problem}`).reason) };
   }
-  return { ok: true, argv: [...line.argv, '--sandbox', pinned.restriction.sandbox, '--approval', pinned.restriction.approval] };
+  const { sandbox, approval, network } = pinned.restriction;
+  const networkArgs = network === undefined ? [] : ['--network', network ? 'on' : 'off'];
+  return { ok: true, argv: [...line.argv, '--sandbox', sandbox, '--approval', approval, ...networkArgs] };
 }
 
 /** The command that starts a session, whose start the writer holds to its caller's restriction (security verdict T6079 E3). */

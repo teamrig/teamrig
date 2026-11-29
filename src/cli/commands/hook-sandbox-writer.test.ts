@@ -14,8 +14,8 @@ import { resultLine } from './hook-sandbox-writer.ts';
 
 const TRANSCRIPT = join(APP, 'rollout.jsonl');
 const SANDBOXED: SessionRestriction = { approval: 'never', sandbox: 'workspace-write', network: false, profile: undefined };
-/** The sandboxes and approvals a start can pass on the test hosts that pass any. */
-const PASSED = { sandboxes: ['read-only', 'workspace-write', 'none'], approvals: ['untrusted', 'on-request', 'on-failure', 'never'] } as const;
+/** The sandboxes, approvals and network a start can pass on the test hosts that pass any. */
+const PASSED = { sandboxes: ['read-only', 'workspace-write', 'none'], approvals: ['untrusted', 'on-request', 'on-failure', 'never'], network: true } as const;
 /** A host whose launcher reads every transcript as a sandboxed session's, and passes every restriction to a start. */
 const SANDBOXED_HOST = hostReadingRestriction(() => SANDBOXED, PASSED);
 /** A sandboxed host that passes no restriction to a start. */
@@ -190,13 +190,19 @@ describe('the sandbox writer: team create (T6012 W2)', () => {
 
   const SUB_TEAM = 'teamrig team create web --sessions lead,ui --parent app';
 
-  it("gives the sub-team its caller's own sandbox and approval as its open.restriction (E2)", async () => {
+  it("gives the sub-team its caller's own sandbox, approval and network as its open.restriction (E2)", async () => {
     const kit = new CliHarness(TEAM);
     const result = await writer(kit, SUB_TEAM, options);
     assert.equal(decisionOf(result), 'allow', reasonOf(result));
-    assert.deepEqual(await openOf(kit, WEB_CONFIG), { restriction: { sandbox: 'workspace-write', approval: 'never' } });
-    const strict = await writer(new CliHarness(TEAM), SUB_TEAM, { ...options, host: hostReadingRestriction(() => ({ ...SANDBOXED, sandbox: 'read-only', approval: 'untrusted' }), PASSED) });
-    assert.equal(decisionOf(strict), 'allow', reasonOf(strict));
+    assert.deepEqual(await openOf(kit, WEB_CONFIG), { restriction: { sandbox: 'workspace-write', approval: 'never', network: false } });
+    const unsaid = new CliHarness(TEAM);
+    const unsaidRun = await writer(unsaid, SUB_TEAM, { ...options, host: hostReadingRestriction(() => ({ ...SANDBOXED, network: undefined }), PASSED) });
+    assert.equal(decisionOf(unsaidRun), 'allow', reasonOf(unsaidRun));
+    assert.deepEqual(await openOf(unsaid, WEB_CONFIG), { restriction: { sandbox: 'workspace-write', approval: 'never', network: false } }, 'a network the host does not say of is pinned off');
+    const strict = new CliHarness(TEAM);
+    const strictRun = await writer(strict, SUB_TEAM, { ...options, host: hostReadingRestriction(() => ({ ...SANDBOXED, sandbox: 'read-only', approval: 'untrusted' }), PASSED) });
+    assert.equal(decisionOf(strictRun), 'allow', reasonOf(strictRun));
+    assert.deepEqual(await openOf(strict, WEB_CONFIG), { restriction: { sandbox: 'read-only', approval: 'untrusted' } }, 'read-only reads no network, so none is pinned');
   });
 
   it('refuses a caller whose approval the order cannot rank, writing no team', async () => {
@@ -207,9 +213,9 @@ describe('the sandbox writer: team create (T6012 W2)', () => {
     assert.equal(await kit.files.read(WEB_CONFIG), undefined);
   });
 
-  it('refuses a line that sets the sandbox or approval itself, writing no team (E6)', async () => {
+  it('refuses a line that sets the sandbox, approval or network itself, writing no team (E6)', async () => {
     const kit = new CliHarness(TEAM);
-    for (const flag of ['--sandbox none', '--approval never']) {
+    for (const flag of ['--sandbox none', '--approval never', '--network on']) {
       const result = await writer(kit, `${SUB_TEAM} ${flag}`, options);
       assert.equal(decisionOf(result), 'deny', flag);
       assert.match(reasonOf(result), /sandbox writer/, flag);
@@ -314,6 +320,12 @@ describe('the sandbox writer: open (T6012 W2, E3)', () => {
     assert.ok(await kept(kit), 'the run is kept under the call id');
   });
 
+  it("opens a writing session whose pinned network is off, as the caller's is", async () => {
+    const kit = await treeHarness({ open: { restriction: { sandbox: 'workspace-write', approval: 'never', network: false } } });
+    const result = await writer(kit, 'teamrig open alpha');
+    assert.equal(decisionOf(result), 'allow', reasonOf(result));
+  });
+
   it('opens a session of a team directly under the caller, by its own restriction', async () => {
     const kit = await treeHarness();
     await kit.files.write(teamConfigOf('web'), formatConfig({ ...SUB_TEAMS['web'], open: STRICT }));
@@ -326,8 +338,9 @@ describe('the sandbox writer: open (T6012 W2, E3)', () => {
       { open: { restriction: { sandbox: 'none', approval: 'never' } }, reason: /looser than this one: its sandbox none is looser than the caller's workspace-write/ },
       { open: { restriction: {} }, reason: /its sandbox is left to the AI CLI's own config/ },
       { open: { restriction: { sandbox: 'read-only' } }, reason: /its approval is left to the AI CLI's own config/ },
-      // The caller's network is off and open.restriction pins no network yet, so a writing sandbox fails closed.
-      { open: { restriction: { sandbox: 'workspace-write', approval: 'never' } }, reason: /its network is the AI CLI's own config/ },
+      // The caller's network is off, so a writing sandbox whose network is left unpinned fails closed.
+      { open: { restriction: { sandbox: 'workspace-write', approval: 'never' } }, reason: /its network is left to the AI CLI's own config/ },
+      { open: { restriction: { sandbox: 'workspace-write', approval: 'never', network: true } }, reason: /its network on is looser than the caller's off/ },
       { open: { restriction: { ...STRICT.restriction, sessions: { alpha: { sandbox: 'none' } } } }, reason: /its sandbox none is looser/ },
     ];
     for (const { open, reason } of cases) {
@@ -400,7 +413,7 @@ describe('the sandbox writer: bootstrap (T6012 W2, D4)', () => {
   /** The config the writer's `team create web` writes, under its caller's restriction, made in a harness of its own. */
   async function webConfig(): Promise<string> {
     const other = unbound();
-    await other.run(['team', 'create', 'web', '--sessions', 'lead,ui', '--sandbox', 'workspace-write', '--approval', 'never'], { probe: options.probe, host: SANDBOXED_HOST });
+    await other.run(['team', 'create', 'web', '--sessions', 'lead,ui', '--sandbox', 'workspace-write', '--approval', 'never', '--network', 'off'], { probe: options.probe, host: SANDBOXED_HOST });
     return (await other.files.read(WEB_CONFIG)) ?? '';
   }
 
@@ -416,11 +429,11 @@ describe('the sandbox writer: bootstrap (T6012 W2, D4)', () => {
     assert.match((await kit.files.read(POINTER)) ?? '', /"web"/, 'the folder points at the new team');
   });
 
-  it("gives the new team its maker's own sandbox and approval as its open.restriction (E2)", async () => {
+  it("gives the new team its maker's own sandbox, approval and network as its open.restriction (E2)", async () => {
     const kit = unbound();
     const result = await writer(kit, CREATE, options);
     assert.equal(decisionOf(result), 'allow', reasonOf(result));
-    assert.deepEqual(await openOf(kit, WEB_CONFIG), { restriction: { sandbox: 'workspace-write', approval: 'never' } });
+    assert.deepEqual(await openOf(kit, WEB_CONFIG), { restriction: { sandbox: 'workspace-write', approval: 'never', network: false } });
   });
 
   it('refuses a maker whose approval the order cannot rank, making and binding no team', async () => {
