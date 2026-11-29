@@ -6,13 +6,13 @@ import type { Env } from '../core/home.ts';
 import { toJsonlLine } from '../core/jsonl.ts';
 import type { HostSource } from '../composition/host-ports.ts';
 import { ASK_REFUSED_NOTE } from '../hooks/permission.ts';
-import { promptRefusedReason, rerunReason } from '../hooks/prompt-refuse.ts';
+import { promptRefusedReason, rerunReason, UNNAMED_HOST } from '../hooks/prompt-refuse.ts';
 import { routeHintOf } from '../permissions/route-hint.ts';
 import { unsupported } from '../ports/host/index.ts';
 import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakeMergeGit } from '../testing/fake-merge-git.ts';
-import { SHIPPED_HOST } from '../testing/host.ts';
+import { hostCalled, NO_SESSION_HOST, SHIPPED_HOST } from '../testing/host.ts';
 import { COMMAND_TABLE } from './run.ts';
 import { EXIT } from './runtime.ts';
 
@@ -22,7 +22,7 @@ const REFUSED = (tool: string): JsonRecord => ({ behavior: 'deny', message: `Cla
 /** The shipped host's allow rules for one teamrig command, as its permissions adapter writes them. */
 const SHIPPED_RULES = (command: string): readonly string[] => [`Bash(teamrig ${command} *)`, `PowerShell(teamrig ${command} *)`];
 /** The refusal of a teamrig `line` with the hint it takes on the shipped host. */
-const HINTED = (tool: string, line: string): JsonRecord => ({ behavior: 'deny', message: promptRefusedReason(tool, routeHintOf(line, COMMAND_TABLE, SHIPPED_RULES)) });
+const HINTED = (tool: string, line: string): JsonRecord => ({ behavior: 'deny', message: promptRefusedReason('Claude Code', tool, routeHintOf(line, COMMAND_TABLE, SHIPPED_RULES)) });
 const HOOK = ['hook', 'prompt-refuse'];
 const NOTHING = { code: EXIT.ok, stdout: [], stderr: [] };
 
@@ -59,10 +59,18 @@ describe('hook prompt-refuse', () => {
     assert.deepEqual(permissionOf(result), REFUSED('Bash'));
   });
 
+  it('names the host the prompt is in, and a host that does not say who it is as the AI CLI (T6014)', async () => {
+    const codex = await new CliHarness(ASKS_OFF).run(HOOK, { stdin: bashRequest('rm -rf x'), host: hostCalled('Codex CLI', 'codex') });
+    assert.deepEqual(permissionOf(codex), { behavior: 'deny', message: promptRefusedReason('Codex CLI', 'Bash') });
+    assert.doesNotMatch(codex.stdout.join('\n'), /Claude Code/u);
+    const unnamed = await new CliHarness(ASKS_OFF).run(HOOK, { stdin: bashRequest('rm -rf x'), host: NO_SESSION_HOST });
+    assert.deepEqual(permissionOf(unnamed), { behavior: 'deny', message: `${UNNAMED_HOST} would ask a person to allow this Bash call. ${ASK_REFUSED_NOTE}` });
+  });
+
   it('answers each prompt for its case: a read-only line runs, a line with a rerun form quotes it, anything else is refused', async () => {
     const kit = new CliHarness(ASKS_OFF);
     assert.deepEqual(permissionOf(await kit.run(HOOK, { stdin: bashRequest('cat f') })), { behavior: 'allow' });
-    assert.deepEqual(permissionOf(await kit.run(HOOK, { stdin: bashRequest('cd /w && npm test') })), { behavior: 'deny', message: rerunReason('Bash', 'env -C /w npm test') });
+    assert.deepEqual(permissionOf(await kit.run(HOOK, { stdin: bashRequest('cd /w && npm test') })), { behavior: 'deny', message: rerunReason('Claude Code', 'Bash', 'env -C /w npm test') });
     assert.deepEqual(permissionOf(await kit.run(HOOK, { stdin: bashRequest('rm -rf x') })), REFUSED('Bash'));
     assert.deepEqual(permissionOf(await kit.run(HOOK, { stdin: request('Write', { tool_input: { file_path: '/w/a', content: 'x' } }) })), REFUSED('Write'));
   });

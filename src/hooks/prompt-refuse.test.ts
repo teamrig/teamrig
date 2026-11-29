@@ -14,6 +14,7 @@ import {
   promptRefusedReason,
   refusedCall,
   rerunReason,
+  UNNAMED_HOST,
   type PromptAnswer,
 } from './prompt-refuse.ts';
 
@@ -33,9 +34,12 @@ function bashCall(command: string): ToolCall {
 }
 
 /** What the shipped host reads for the hook's answer to the prompt of a `tool` call. */
-function answerText(tool: string, answer: PromptAnswer): string {
-  return replyText('permission-prompt', promptAnswerReply(tool, answer));
+function answerText(tool: string, answer: PromptAnswer, host: string | undefined = HOST): string {
+  return replyText('permission-prompt', promptAnswerReply(host, tool, answer));
 }
+
+/** The host a reply names in these specs. */
+const HOST = 'Codex CLI';
 
 const READS = (): boolean => true;
 const WRITES = (): boolean => false;
@@ -117,23 +121,34 @@ describe('promptAnswerReply', () => {
   });
 
   it('refuses a line with a rerun form quoting the form, and anything else with what to do instead', () => {
-    assert.equal(answerText('Bash', { kind: 'rerun', form: 'git -C /w status' }), denial(rerunReason('Bash', 'git -C /w status')));
-    assert.match(rerunReason('Bash', 'git -C /w status'), /rerun it as: git -C \/w status$/);
-    assert.equal(answerText('Edit', { kind: 'refused' }), denial(promptRefusedReason('Edit')));
+    assert.equal(answerText('Bash', { kind: 'rerun', form: 'git -C /w status' }), denial(rerunReason(HOST, 'Bash', 'git -C /w status')));
+    assert.match(rerunReason(HOST, 'Bash', 'git -C /w status'), /rerun it as: git -C \/w status$/);
+    assert.equal(answerText('Edit', { kind: 'refused' }), denial(promptRefusedReason(HOST, 'Edit')));
   });
 
   it("puts a refusal's hint between the call and what to do instead", () => {
-    assert.equal(answerText('Bash', { kind: 'refused', hint: 'Use the route.' }), denial(promptRefusedReason('Bash', 'Use the route.')));
-    assert.equal(promptRefusedReason('Bash', 'Use the route.'), `Claude Code would ask a person to allow this Bash call. Use the route. ${ASK_REFUSED_NOTE}`);
+    assert.equal(answerText('Bash', { kind: 'refused', hint: 'Use the route.' }), denial(promptRefusedReason(HOST, 'Bash', 'Use the route.')));
+    assert.equal(promptRefusedReason(HOST, 'Bash', 'Use the route.'), `${HOST} would ask a person to allow this Bash call. Use the route. ${ASK_REFUSED_NOTE}`);
   });
 
   it('is a deny on the permission prompt whose message names the call and says what to do instead', () => {
     assert.deepEqual(JSON.parse(answerText('Bash', { kind: 'refused' })), {
       hookSpecificOutput: {
         hookEventName: 'PermissionRequest',
-        decision: { behavior: 'deny', message: `Claude Code would ask a person to allow this Bash call. ${ASK_REFUSED_NOTE}` },
+        decision: { behavior: 'deny', message: `${HOST} would ask a person to allow this Bash call. ${ASK_REFUSED_NOTE}` },
       },
     });
+  });
+
+  it('names the host the prompt is in, and a host whose name is not known as the AI CLI, never Claude Code', () => {
+    assert.match(promptRefusedReason('Codex CLI', 'Bash'), /^Codex CLI would ask a person/u);
+    assert.match(rerunReason('Codex CLI', 'Bash', 'git -C /w status'), /^Codex CLI would ask a person/u);
+    assert.match(promptRefusedReason(undefined, 'Bash'), new RegExp(`^${UNNAMED_HOST} would ask a person`, 'u'));
+    assert.match(rerunReason(undefined, 'Bash', 'git -C /w status'), new RegExp(`^${UNNAMED_HOST} would ask a person`, 'u'));
+    for (const host of ['Codex CLI', undefined]) {
+      assert.doesNotMatch(answerText('Bash', { kind: 'refused' }, host), /Claude Code/u);
+      assert.doesNotMatch(answerText('Bash', { kind: 'rerun', form: 'git -C /w status' }, host), /Claude Code/u);
+    }
   });
 });
 
