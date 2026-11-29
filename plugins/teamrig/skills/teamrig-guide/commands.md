@@ -1345,7 +1345,10 @@ A lead's session may also set up its team this way: `team create` of a sub-team 
 names its own team, and `--project` is not taken), `hire` (no `--approved-by` or `--burst`: under `hiring.policy`
 owner the owner approves the hire outside the sandbox) and `retire`. In a tab that is no session of any team yet,
 the only line taken is `teamrig team create <new team>`, with no `--parent`, `--project`, `--session` or `--team`;
-once the new team is made, the tab becomes its lead. A team that already exists, or a dry run, binds nothing.
+once the new team is made, the tab becomes its lead. The team is tied to the folder the call runs in, which must be a
+git repository's top folder or an empty folder, never your home folder, a folder above it or a drive root. A tab
+already bound to a session of any team, a team that already exists (or is made by another process meanwhile), or a
+dry run, binds nothing.
 
 Refusals: a word that is not a tool-call id (letters, digits, `_` and `-`); a result that never ran, ran for another
 session, or is over 24 hours old (`REFUSED no result <id> for <session>`).
