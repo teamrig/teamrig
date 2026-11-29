@@ -1,0 +1,93 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import type { LaunchRestriction, LaunchSandbox } from '../config/types.ts';
+import type { SandboxKind, SessionRestriction } from '../ports/host/index.ts';
+import { looserThan } from './restriction-order.ts';
+
+function caller(sandbox: SandboxKind, approval: string, network: boolean | undefined): SessionRestriction {
+  return { sandbox, approval, network, profile: undefined };
+}
+
+function target(sandbox: LaunchSandbox | undefined, approval: string | undefined): LaunchRestriction {
+  return { ...(sandbox === undefined ? {} : { sandbox }), ...(approval === undefined ? {} : { approval }) };
+}
+
+const TARGET_SANDBOXES = [undefined, 'read-only', 'workspace-write', 'none'] as const;
+const CALLER_SANDBOXES = ['read-only', 'workspace-write', 'none', 'external'] as const;
+const APPROVALS = ['untrusted', 'on-request', 'on-failure', 'never'] as const;
+
+describe('looserThan', () => {
+  // Every target sandbox against every caller sandbox, approvals equal and network on: true = refused.
+  const sandboxRefused: Readonly<Record<string, readonly boolean[]>> = {
+    'read-only': [true, false, true, true],
+    'workspace-write': [true, false, false, true],
+    none: [true, false, false, false],
+    external: [true, true, true, true],
+  };
+  for (const callerSandbox of CALLER_SANDBOXES) {
+    TARGET_SANDBOXES.forEach((targetSandbox, index) => {
+      const refused = sandboxRefused[callerSandbox]?.[index];
+      it(`sandbox ${targetSandbox ?? 'unset'} under a ${callerSandbox} caller is ${refused === true ? 'refused' : 'allowed'}`, () => {
+        const reason = looserThan(target(targetSandbox, 'never'), caller(callerSandbox, 'never', true));
+        assert.equal(reason !== undefined, refused);
+      });
+    });
+  }
+
+  // Every target approval against every caller approval, sandboxes equal: true = refused.
+  const approvalRefused: Readonly<Record<string, readonly boolean[]>> = {
+    untrusted: [false, true, true, true],
+    'on-request': [false, false, true, true],
+    'on-failure': [false, true, false, true],
+    never: [false, false, false, false],
+  };
+  for (const callerApproval of APPROVALS) {
+    APPROVALS.forEach((targetApproval, index) => {
+      const refused = approvalRefused[callerApproval]?.[index];
+      it(`approval ${targetApproval} under a ${callerApproval} caller is ${refused === true ? 'refused' : 'allowed'}`, () => {
+        const reason = looserThan(target('read-only', targetApproval), caller('read-only', callerApproval, true));
+        assert.equal(reason !== undefined, refused);
+      });
+    });
+  }
+
+  it('refuses an approval left to the host, naming the unpinned part', () => {
+    assert.match(looserThan(target('read-only', undefined), caller('read-only', 'never', true)) ?? '', /approval is left to the AI CLI's own config/);
+  });
+
+  it('refuses an approval word off the table, on either side', () => {
+    assert.match(looserThan(target('read-only', 'granular'), caller('read-only', 'never', true)) ?? '', /approval granular is not one teamrig can rank/);
+    assert.match(looserThan(target('read-only', 'never'), caller('read-only', 'granular', true)) ?? '', /caller's approval granular/);
+  });
+
+  it('never reads the prototype for a word such as constructor', () => {
+    assert.match(looserThan(target('read-only', 'constructor'), caller('read-only', 'never', true)) ?? '', /not one teamrig can rank/);
+  });
+
+  it('names the pair of equal rank it cannot order', () => {
+    assert.match(looserThan(target('read-only', 'on-failure'), caller('read-only', 'on-request', true)) ?? '', /cannot be ranked against each other/);
+  });
+
+  it('refuses a writing target under a caller whose network is off or unsaid', () => {
+    for (const network of [false, undefined]) {
+      assert.match(looserThan(target('workspace-write', 'never'), caller('workspace-write', 'never', network)) ?? '', /network is the AI CLI's own config/);
+      assert.match(looserThan(target('workspace-write', 'never'), caller('read-only', 'never', network)) ?? '', /sandbox workspace-write is looser/);
+    }
+  });
+
+  it('counts a caller with no sandbox as reaching the network, whatever the host says', () => {
+    for (const network of [false, undefined]) {
+      for (const sandbox of ['workspace-write', 'none'] as const) {
+        assert.equal(looserThan(target(sandbox, 'never'), caller('none', 'never', network)), undefined);
+      }
+    }
+  });
+
+  it('allows a read-only target under a caller whose network is off', () => {
+    assert.equal(looserThan(target('read-only', 'untrusted'), caller('workspace-write', 'on-request', false)), undefined);
+  });
+
+  it('names the sandbox first when more than one part is looser', () => {
+    assert.match(looserThan(target('none', 'never'), caller('read-only', 'untrusted', false)) ?? '', /sandbox none is looser than the caller's read-only/);
+  });
+});
