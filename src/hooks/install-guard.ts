@@ -5,7 +5,7 @@ import { Location } from '../push-guard/location.ts';
 import { pipesOn, printedText, redirectsInput, stdinUse } from '../push-guard/stdin.ts';
 import { parseShell, type ShellCommand, type ShellDialect, type ShellWord } from '../push-guard/tokenizer.ts';
 import { MAX_POSSIBLE_READINGS, resolvePossibleVariables } from '../push-guard/possible-values.ts';
-import { aliasFormOf, nativePathOf, samePathKey } from './path-spelling.ts';
+import { aliasFormOf, nativePathOf, samePathKey, streamFileOf, type AliasForm } from './path-spelling.ts';
 import { refusal } from './permission.ts';
 import { ANY, isPattern, ONE, REST, segmentRegExp, wordPathOf } from './shell-word-path.ts';
 
@@ -166,6 +166,22 @@ async function placeOfKeys(keys: readonly string[], env: InstallGuardEnv): Promi
   return undefined;
 }
 
+/**
+ * A Windows device or share path the guard refuses when any segment names a guarded part, as no text ties it to one
+ * file; undefined for a plain path or a stream. A stream is on one file, so it is held to it ({@link openedPathOf})
+ * and a prose word that only holds a colon, such as `--note "done: C:/u/.teamrig/teams/t/x.md"`, is not refused
+ * for naming the kit home's folder (T5975).
+ */
+function unheldAliasOf(path: string, platform: NodeJS.Platform): AliasForm | undefined {
+  const alias = platform === 'win32' ? aliasFormOf(path) : undefined;
+  return alias === 'an alternate data stream' ? undefined : alias;
+}
+
+/** The path a file tool or shell word opens: on Windows a stream's file, which the guard checks as any path. */
+function openedPathOf(path: string, platform: NodeJS.Platform): string {
+  return platform === 'win32' ? (streamFileOf(path) ?? path) : path;
+}
+
 /** True when a segment of the path is a place's folder name or entry, by name or short name. */
 function namesPlacePart(path: string, place: GuardedPlace, platform: NodeJS.Platform): boolean {
   const names = [segmentPattern(pathsOf(platform).basename(place.folder)), ...namePatterns(place)];
@@ -187,7 +203,7 @@ async function editReply(call: EditCall, cwd: string, env: InstallGuardEnv): Pro
     if (path === undefined) {
       continue;
     }
-    const alias = env.platform === 'win32' ? aliasFormOf(path) : undefined;
+    const alias = unheldAliasOf(path, env.platform);
     if (alias !== undefined) {
       const named = env.places.find((place) => namesPlacePart(path, place, env.platform));
       if (named !== undefined) {
@@ -195,7 +211,7 @@ async function editReply(call: EditCall, cwd: string, env: InstallGuardEnv): Pro
       }
       continue;
     }
-    const absolute = pathsOf(env.platform).resolve(cwd, nativePathOf(path, env.platform));
+    const absolute = pathsOf(env.platform).resolve(cwd, nativePathOf(openedPathOf(path, env.platform), env.platform));
     const real = await realKeyOf(absolute, env);
     const place = await placeOfKeys([keyOf(absolute, env), ...(real === undefined ? [] : [real])], env);
     if (place !== undefined) {
@@ -387,11 +403,11 @@ async function wordReach(path: string, cwd: string | undefined, env: InstallGuar
     const place = await placeOfPattern(whole, base, env);
     return place === undefined ? undefined : { place, how: 'a word that only the running shell completes, inside it' };
   }
-  if (env.platform === 'win32' && aliasFormOf(path) !== undefined) {
+  if (unheldAliasOf(path, env.platform) !== undefined) {
     const place = env.places.find((candidate) => namesPlacePart(path, candidate, env.platform));
     return place === undefined ? undefined : { place, how: 'a path to it in a spelling the guard cannot hold to one file' };
   }
-  const absolute = paths.resolve(base, native);
+  const absolute = paths.resolve(base, nativePathOf(openedPathOf(path, env.platform), env.platform));
   const real = await realKeyOf(absolute, env);
   const place = await placeOfKeys([keyOf(absolute, env), ...(real === undefined ? [] : [real])], env);
   return place === undefined ? undefined : { place, how: 'a path in it' };

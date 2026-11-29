@@ -35,7 +35,17 @@ export function aliasFormOf(path: string): AliasForm | undefined {
   if (/^[\\/]{2}[^\\/]/.test(path)) {
     return 'a network share path';
   }
-  return lastSegmentOf(path).includes(':') ? 'an alternate data stream' : undefined;
+  return streamFileOf(path) === undefined ? undefined : 'an alternate data stream';
+}
+
+/**
+ * The path of the file an alternate data stream is on: the path with its last segment cut at its first `:`
+ * (`C:/u/a.json:s` is on `C:/u/a.json`, `C:/u/kit/:s` on the folder), or undefined for a path with no stream.
+ */
+export function streamFileOf(path: string): string | undefined {
+  const segment = lastSegmentOf(path);
+  const colon = segment.indexOf(':');
+  return colon === -1 ? undefined : path.slice(0, path.length - segment.length + colon);
 }
 
 /** The file name Windows opens for a path: its last segment with a stream cut and trailing dots and spaces dropped. */

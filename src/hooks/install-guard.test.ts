@@ -164,6 +164,13 @@ describe('installGuardReply: file tools', () => {
     assert.equal(await decisionOf(call('Write', { file_path: 'C:/w/notes.md:x', content: 'x' })), undefined);
   });
 
+  it('holds a stream to the file it is on: a guarded file or the folder by any spelling is refused, another file passes (T5975)', async () => {
+    for (const path of ['C:/u/.teamrig/current::$DATA', 'C:/u/TEAMRI~1/bin:s', 'C:/u/.teamrig:s', 'C:/u/.teamrig/current. :s', 'C:/u/.codex/HOOKS~1.JSO:s']) {
+      assert.equal(await decisionOf(call('Write', { file_path: path, content: 'x' })), 'deny', path);
+    }
+    assert.equal(await decisionOf(call('Write', { file_path: 'C:/u/.teamrig/teams/shop/notes.md:x', content: 'x' })), undefined);
+  });
+
   it('passes the kit home\'s other entries and other files', async () => {
     for (const path of ['C:/u/.teamrig/teams/shop/notes.md', 'C:/u/.teamrig/scratch/x', 'C:/u/.codex/sessions/a.jsonl', 'C:/w/current.json', 'C:/u/.teamrig-old/current']) {
       assert.equal(await decisionOf(call('Write', { file_path: path, content: 'x' })), undefined, path);
@@ -201,6 +208,26 @@ describe('installGuardReply: shell lines', () => {
     }
     assert.equal(await decisionOf(call('PowerShell', { command: 'Remove-Item $env:USERPROFILE\\.teamrig\\current' })), 'deny');
     assert.equal(await decisionOf(call('PowerShell', { command: 'Set-Content %USERPROFILE%\\.codex\\config.toml x' })), 'deny');
+  });
+
+  it('passes a prose word holding a colon and a path in the kit home\'s open part (T5975)', async () => {
+    const bash = [
+      'teamrig add --description "Write-up: C:/u/.teamrig/teams/t/tasks/T1/fix.md. lands: the PASS"',
+      'teamrig set T1 --evidence "C:/u/.teamrig/teams/t/x.md (verdict: parity)"',
+      'teamrig audit --file C:/u/.teamrig/teams/t/tasks/T1/step.ps1',
+      `node -e "console.log('a' + ':' + 'C:/u/.teamrig/teams/t')"`,
+    ];
+    for (const command of bash) {
+      assert.equal(await decisionOf(call('Bash', { command })), undefined, command);
+    }
+    const powershell = "teamrig inbox add --to x --text 'T1 done: C:\\u\\.teamrig\\teams\\t\\n.md. Beta: 1.02'";
+    assert.equal(await decisionOf(call('PowerShell', { command: powershell })), undefined);
+  });
+
+  it('still refuses a shell line writing a stream of a guarded entry (T5975)', async () => {
+    for (const command of ['echo x > C:/u/.teamrig/current:s', 'echo x > "C:/u/.teamrig/current.json::$DATA"', 'cp a C:/u/TEAMRI~1/installs.json:s']) {
+      assert.equal(await decisionOf(call('Bash', { command })), 'deny', command);
+    }
   });
 
   it('refuses a guarded entry as a word of its own once the line names the folder, or runs in it', async () => {
