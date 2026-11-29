@@ -7,7 +7,7 @@ import { sha256Of } from '../../setup/backup.ts';
 import { detachLines } from '../../setup/team-detach.ts';
 import { BUNDLE_MANIFEST, readManifest } from '../../team-move/bundle-format.ts';
 import { parseBundleManifest, type BundleManifest } from '../../team-move/bundle-manifest.ts';
-import { applyImport } from '../../team-move/import-apply.ts';
+import { applyImport, STAGING_FOLDER } from '../../team-move/import-apply.ts';
 import { checkImport, type ImportChecks } from '../../team-move/import-checks.ts';
 import { planImport, type BundleEntry, type ImportPlan, type PlannedTeam } from '../../team-move/import-plan.ts';
 import { IMPORT_RECORD_PATH, importWrites, type TeamImportWrites } from '../../team-move/import-writes.ts';
@@ -183,28 +183,22 @@ export async function teamImport(args: ParsedArgs, runtime: CliRuntime): Promise
     throw new RefusedError(`the import stops: ${refused} refusal(s); nothing was written`);
   }
   if (writes) {
-    await writeTeams(runtime, join(kitHome, STAGING_FOLDER, stampOf(now)), plan, importWrites({ plan, checks, manifestSha256: sha256, at: now.toISOString(), by }));
+    await writeTeams(runtime, kitHome, join(kitHome, STAGING_FOLDER, stampOf(now)), plan, importWrites({ plan, checks, manifestSha256: sha256, at: now.toISOString(), by }));
   }
   return EXIT.ok;
 }
-
-/**
- * The folder under the kit home where an import stages its teams before it moves them into place: outside the teams
- * folder, which reads each folder in it as a team.
- */
-export const STAGING_FOLDER = 'import-staging';
 
 /** A run's staging folder name: its start, with no character a file name refuses on any system. */
 function stampOf(now: Date): string {
   return now.toISOString().replace(/[:.]/g, '-');
 }
 
-async function writeTeams(runtime: CliRuntime, staging: string, plan: ImportPlan, writes: readonly TeamImportWrites[]): Promise<void> {
+async function writeTeams(runtime: CliRuntime, home: string, staging: string, plan: ImportPlan, writes: readonly TeamImportWrites[]): Promise<void> {
   if ((await runtime.files.list(staging)).length > 0) {
     throw new RefusedError(`${staging} holds files already: another import runs, or one stopped there; nothing was written`);
   }
   const targets = plan.teams.map((team) => ({ team: team.name, folder: team.folder }));
-  const applied = await applyImport({ files: runtime.files, staging, targets, writes });
+  const applied = await applyImport({ files: runtime.files, home, staging, targets, writes });
   if (applied.kind === 'stopped') {
     throw new RefusedError(`the import stopped: ${applied.reason}`);
   }

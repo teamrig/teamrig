@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import type { Files } from '../core/files.ts';
 import { sha256Of } from '../setup/backup.ts';
 import type { ImportWrite, TeamImportWrites } from './import-writes.ts';
@@ -11,6 +11,12 @@ import type { ImportWrite, TeamImportWrites } from './import-writes.ts';
  * import record an undo reads.
  */
 
+/**
+ * The folder under the kit home where an import stages its teams before it moves them into place: outside the teams
+ * folder, which reads each folder in it as a team. The install guard refuses a session's write in it.
+ */
+export const STAGING_FOLDER = 'import-staging';
+
 /** A team the import moves into place: its name, and its folder on this machine. */
 export interface ImportTarget {
   readonly team: string;
@@ -19,7 +25,9 @@ export interface ImportTarget {
 
 export interface ImportApplyInput {
   readonly files: Files;
-  /** A folder of this import alone, outside the teams folder, which lists each folder there as a team. */
+  /** The kit home, which holds the staging folder: no folder from it down to a staged team's may be a link. */
+  readonly home: string;
+  /** A folder of this import alone under the kit home, outside the teams folder, which lists each folder there as a team. */
   readonly staging: string;
   readonly targets: readonly ImportTarget[];
   readonly writes: readonly TeamImportWrites[];
@@ -62,9 +70,56 @@ function stagedOf(staging: string, team: string): string {
   return join(staging, team);
 }
 
+/** Whether `real`, a resolved path, is `parentReal` with one more name, as the OS joins it: no link took that step. */
+function isStepOf(real: string, parentReal: string, name: string): boolean {
+  const rest = real.slice(parentReal.length);
+  // A drive or file-system root already ends with its separator.
+  const joined = /[\\/]$/.test(parentReal) ? rest === name : rest === `/${name}` || rest === `\\${name}`;
+  return real.startsWith(parentReal) && joined;
+}
+
+/**
+ * The first folder from below `home` down to `folder` that is a link (a symlink or a junction) or is missing, else
+ * undefined (T6023 C1): a link planted there would send the staged files, or the folder moved into the teams
+ * folder, somewhere the import never checked. The kit home itself is the user's to place, so it may be one.
+ */
+async function linkOnPath(files: Files, home: string, folder: string): Promise<string | undefined> {
+  let parentReal = await files.realPath(home);
+  if (parentReal === undefined) {
+    return home;
+  }
+  let path = home;
+  for (const name of relative(home, folder).split(/[\\/]+/).filter((part) => part !== '')) {
+    path = join(path, name);
+    const real = await files.realPath(path);
+    if (real === undefined || !isStepOf(real, parentReal, name)) {
+      return path;
+    }
+    parentReal = real;
+  }
+  return undefined;
+}
+
+/** Why a staged team's files no longer hold what the import wrote, read again right before its move; else undefined. */
+async function changedSince(files: Files, folder: string, writes: TeamImportWrites): Promise<string | undefined> {
+  for (const write of [...writes.files, writes.record]) {
+    const path = placed(folder, write.path);
+    const text = await files.read(path);
+    if (text === undefined || sha256Of(Buffer.from(text, 'utf8')) !== write.sha256) {
+      return `${path} changed after the import staged it`;
+    }
+  }
+  return undefined;
+}
+
 /** Stages every team, then moves each into place in the targets' order. */
 export async function applyImport(input: ImportApplyInput): Promise<ImportApplied> {
-  const { files, staging } = input;
+  const { files, home, staging } = input;
+  await files.makeFolder(staging);
+  const linked = await linkOnPath(files, home, staging);
+  if (linked !== undefined) {
+    return { kind: 'stopped', reason: `${linked} is a link or is missing, so the import would stage outside the kit home; nothing was written`, moved: [] };
+  }
   for (const target of input.targets) {
     const writes = input.writes.find((planned) => planned.team === target.team);
     if (writes === undefined) {
@@ -82,8 +137,18 @@ export async function applyImport(input: ImportApplyInput): Promise<ImportApplie
       reason: `${why}; ${moved.length === 0 ? 'no team was' : `${moved.join(', ')} ${moved.length === 1 ? 'was' : 'were'}`} moved, the rest stays staged in ${staging}`,
       moved,
     });
+    const staged = stagedOf(staging, target.team);
+    const moving = input.writes.find((planned) => planned.team === target.team);
+    const linkedTeam = await linkOnPath(files, home, staged);
+    if (linkedTeam !== undefined) {
+      return stopped(`${linkedTeam} is a link or is missing, so team ${target.team} is not the folder the import staged`);
+    }
+    const changed = moving === undefined ? `the import has no writes for team ${target.team}` : await changedSince(files, staged, moving);
+    if (changed !== undefined) {
+      return stopped(changed);
+    }
     try {
-      if (!(await files.move(stagedOf(staging, target.team), target.folder))) {
+      if (!(await files.move(staged, target.folder))) {
         return stopped(`the staged folder of team ${target.team} went missing before its move`);
       }
     } catch (error) {

@@ -8,8 +8,9 @@ import { MemoryFiles, normalisePath } from '../testing/memory-files.ts';
 import { applyImport, type ImportTarget } from './import-apply.ts';
 import { IMPORT_RECORD_PATH, type ImportWrite, type TeamImportWrites } from './import-writes.ts';
 
-const TEAMS = join('/', 'w', '.teamrig', 'teams');
-const STAGING = join('/', 'w', '.teamrig', 'import-staging', 'run');
+const HOME = join('/', 'w', '.teamrig');
+const TEAMS = join(HOME, 'teams');
+const STAGING = join(HOME, 'import-staging', 'run');
 
 function writeOf(path: string, text: string): ImportWrite {
   return { path, text, sha256: sha256Of(Buffer.from(text, 'utf8')) };
@@ -68,10 +69,32 @@ class RewrittenFiles extends FaultyFiles {
   }
 }
 
+/** Files where another writer rewrites `path` once the import created `after`, as a process racing the staging would. */
+class RewrittenAfterFiles extends FaultyFiles {
+  private readonly disk: Files;
+  private readonly after: string;
+  private readonly path: string;
+
+  constructor(disk: Files, after: string, path: string) {
+    super(disk);
+    this.disk = disk;
+    this.after = normalisePath(after);
+    this.path = path;
+  }
+
+  override async createExclusive(path: string, text: string): Promise<boolean> {
+    const created = await super.createExclusive(path, text);
+    if (normalisePath(path) === this.after) {
+      await this.disk.write(this.path, 'rewritten\n');
+    }
+    return created;
+  }
+}
+
 describe('applyImport', () => {
   it('moves every staged team into place with its files and its import record', async () => {
     const disk = new MemoryFiles();
-    const applied = await applyImport({ files: disk, staging: STAGING, targets: TARGETS, writes: WRITES });
+    const applied = await applyImport({ files: disk, home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
     assert.deepEqual(applied, { kind: 'written', teams: ['app', 'web'] });
     assert.equal(await disk.read(join(TEAMS, 'web', 'notes', 'board.md')), 'web board\n');
     assert.equal(await disk.read(join(TEAMS, 'app', 'state', 'imported.json')), '{"team":"app"}\n');
@@ -81,7 +104,7 @@ describe('applyImport', () => {
   it('moves nothing when a staged file appears while it stages, and overwrites nothing', async () => {
     const disk = new MemoryFiles();
     const board = join(STAGING, 'web', 'notes', 'board.md');
-    const applied = await applyImport({ files: new RacedFiles(disk, board, 'another writer\n'), staging: STAGING, targets: TARGETS, writes: WRITES });
+    const applied = await applyImport({ files: new RacedFiles(disk, board, 'another writer\n'), home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
     assert.equal(applied.kind, 'stopped');
     assert.match(applied.kind === 'stopped' ? applied.reason : '', /board\.md appeared while the import staged it; nothing was moved into the teams folder/);
     assert.equal(await disk.read(board), 'another writer\n');
@@ -92,7 +115,7 @@ describe('applyImport', () => {
   it('moves nothing when a staged file reads back other than written', async () => {
     const disk = new MemoryFiles();
     const config = join(STAGING, 'app', 'config.json');
-    const applied = await applyImport({ files: new RewrittenFiles(disk, config), staging: STAGING, targets: TARGETS, writes: WRITES });
+    const applied = await applyImport({ files: new RewrittenFiles(disk, config), home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
     assert.equal(applied.kind, 'stopped');
     assert.match(applied.kind === 'stopped' ? applied.reason : '', /config\.json changed while the import staged it/);
     assert.deepEqual(await disk.list(TEAMS), []);
@@ -101,7 +124,7 @@ describe('applyImport', () => {
   it('stops at a team folder that appeared since the dry run, keeping it, and names the teams moved before it', async () => {
     const disk = new MemoryFiles();
     const theirs = join(TEAMS, 'web', 'config.json');
-    const applied = await applyImport({ files: new RacedFiles(disk, theirs, 'their team\n'), staging: STAGING, targets: TARGETS, writes: WRITES });
+    const applied = await applyImport({ files: new RacedFiles(disk, theirs, 'their team\n'), home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
     assert.equal(applied.kind, 'stopped');
     assert.deepEqual(applied.kind === 'stopped' ? applied.moved : [], ['app']);
     assert.match(applied.kind === 'stopped' ? applied.reason : '', /team web could not move into .+; app was moved, the rest stays staged in /);
@@ -112,8 +135,43 @@ describe('applyImport', () => {
 
   it('refuses a target the writes do not hold before it stages anything', async () => {
     const disk = new MemoryFiles();
-    const applied = await applyImport({ files: disk, staging: STAGING, targets: [targetOf('ops')], writes: WRITES });
+    const applied = await applyImport({ files: disk, home: HOME, staging: STAGING, targets: [targetOf('ops')], writes: WRITES });
     assert.deepEqual(applied, { kind: 'stopped', reason: 'the import has no writes for team ops; nothing was moved', moved: [] });
     assert.deepEqual(await disk.list(STAGING), []);
+  });
+
+  it('writes nothing when a folder on the staging path is a link out of the kit home', async () => {
+    const disk = new MemoryFiles();
+    const elsewhere = join('/', 'elsewhere');
+    await disk.makeFolder(elsewhere);
+    disk.link(join(HOME, 'import-staging'), elsewhere);
+    const applied = await applyImport({ files: disk, home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
+    assert.equal(applied.kind, 'stopped');
+    assert.match(applied.kind === 'stopped' ? applied.reason : '', /import-staging is a link or is missing, so the import would stage outside the kit home; nothing was written/);
+    assert.deepEqual(await disk.list(STAGING), [], 'no team was staged');
+    assert.deepEqual(await disk.list(TEAMS), []);
+  });
+
+  it('stops before moving a staged team folder that is a link, keeping the teams moved before it', async () => {
+    const disk = new MemoryFiles();
+    const elsewhere = join('/', 'elsewhere');
+    await disk.makeFolder(elsewhere);
+    disk.link(join(STAGING, 'web'), elsewhere);
+    const applied = await applyImport({ files: disk, home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
+    assert.equal(applied.kind, 'stopped');
+    assert.deepEqual(applied.kind === 'stopped' ? applied.moved : [], ['app']);
+    assert.match(applied.kind === 'stopped' ? applied.reason : '', /web is a link or is missing, so team web is not the folder the import staged; app was moved/);
+    assert.deepEqual(await disk.list(join(TEAMS, 'web')), [], 'the linked team is not moved');
+  });
+
+  it('stops before moving a team whose staged file changed after the import staged it', async () => {
+    const disk = new MemoryFiles();
+    const config = join(STAGING, 'app', 'config.json');
+    const lastStaged = join(STAGING, 'web', IMPORT_RECORD_PATH);
+    const applied = await applyImport({ files: new RewrittenAfterFiles(disk, lastStaged, config), home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
+    assert.equal(applied.kind, 'stopped');
+    assert.deepEqual(applied.kind === 'stopped' ? applied.moved : [], []);
+    assert.match(applied.kind === 'stopped' ? applied.reason : '', /config\.json changed after the import staged it; no team was moved/);
+    assert.deepEqual(await disk.list(TEAMS), [], 'the teams folder is as it was');
   });
 });
