@@ -313,17 +313,19 @@ matrix.
   commits as they are, so the `commit subjects` check (`tools/ci/commit-subjects-cli.ts`, run by the local gate, CI
   and `npm run check`) fails a commit whose subject is not one, and says how to reword it.
 - Nothing is pushed to `main` directly, and release tags are set only by the release workflow.
-- The `release` workflow (`.github/workflows/release.yml`, run on each push to `main`, hourly and by hand) keeps one
-  release pull request open through release-please (`release-please-config.json`): it raises the version in the
-  plugin's `plugin.json` and `src/core/version.ts` and writes the notes. It writes the pull request with a short-lived
+- The `release` workflow (`.github/workflows/release.yml`, run on each push to `main`, hourly, when ci ends on the
+  release branch and by hand) keeps one release pull request open through release-please
+  (`release-please-config.json`): it raises the version in the plugin's `plugin.json` and `src/core/version.ts` and
+  writes the notes. It writes the pull request with a short-lived
   token of the `teamrig-release-pr` App (contents and pull requests only, its id in the `RELEASE_PR_APP_ID` variable),
   minted in the `release-pr` environment, which deploys from `main` alone, and revoked when the job ends, so its ci and
   CodeQL runs start like any pull request's; runs a job token's pull request starts wait for a click (T5390). That App
   is on no ruleset's bypass list: release-please is third-party code, so it never holds the `teamrig-release` App's
-  token, which may skip `main`'s review. The pull request takes main's new commits
-  only once per preview slot: on the first push or hourly run that finds its head older than the slot's start, or on
-  a run by hand (`tools/release/pull-update.ts`); any later push in the slot only tags and publishes a release that
-  merged, and a dropped or late hourly run never leaves it behind. So between slots
+  token, which may skip `main`'s review. The pull request takes main's new commits once per preview slot: on the
+  first push or hourly run that finds its head older than the slot's start, or on a run by hand
+  (`tools/release/pull-update.ts`). A head that cannot merge in its slot, because a release already merged in it or
+  its ci failed, takes them again once its ci ended and main gained commits; any other later push in the slot only
+  tags and publishes a release that merged, and a dropped or late hourly run never leaves it behind. So between slots
   its head stays still and its ci finishes once, however busy `main` is. Once the `teamrig-release` GitHub App is set up (its id in the
   `RELEASE_APP_ID` variable, its key in the `release-merge` environment), the `release merge` workflow
   (`.github/workflows/release-merge.yml`, `tools/release/release-merge.ts`) merges it on its own when ci passed on its

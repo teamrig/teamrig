@@ -41,8 +41,9 @@ opened: one the job token opened is closed once, so the next release run opens i
 
 - `--release` takes no `--head` and no `--note-file`: the branch is the one `repos.json` names, and the merge never
   opens the pull request. With none open it refuses: the release workflow opens it on its next run.
-- Main moved past the head: release-please rewrites the head only at a preview slot's start or on a run by hand of the
-  release workflow (T5186), and then only when main gained a commit its changelog shows. When
+- Main moved past the head: release-please rewrites the head only at a preview slot's start, on a run by hand of the
+  release workflow (T5186), or once the ci of a head that cannot merge in its slot ended (a release merged in it, or
+  its ci failed: T6044), and then only when main gained a commit its changelog shows. When
   every commit main gained is a hidden type (`docs`, `style`, `chore`, `refactor`, `test`, `build`, `ci`) with no `!`,
   no `BREAKING CHANGE` or `Release-As` footer and no edit of release-please's config or manifest, the merge rebases
   the head onto main itself, pushes it to the same branch with a lease on the approved sha, and merges it on the same
