@@ -500,8 +500,9 @@ allow, in a mode that asks, or a check of its own that always asks): `hook promp
   BSD env with `-C`); a plain `git worktree remove P` runs as `teamrig worktree remove P`. Any doubt gives no form: a
   glob, `~`, a variable or substitution, a subshell, a heredoc, a relative redirection once the folder moves, a
   builtin after the `cd`, a trailing `&`.
-- **Anything else is refused** with "Claude Code would ask a person to allow this <tool> call." and then the note
-  above. A Bash line that is one teamrig command also gets a hint, so a session knows why its own
+- **Anything else is refused** with "<host> would ask a person to allow this <tool> call." and then the note
+  above, `<host>` being the AI CLI the session runs in (Claude Code, Codex CLI), or "The AI CLI" on a host that does
+  not say its name. A Bash line that is one teamrig command also gets a hint, so a session knows why its own
   command was stopped: a command whose host allow rule `teamrig automode install` syncs (one that reads or writes
   only the team's files, such as `list` or `set`) names that rule, `Bash(teamrig <command> *)`, and says the person
   runs `teamrig automode install --yes` once to add it; a command of a narrower route (`merge`, `deploy`, `exec
