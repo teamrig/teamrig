@@ -32,7 +32,7 @@ import { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS } from '../plugin-api
 import { GIT_PULLS } from '../sync/pull-conflicts.ts';
 import { GIT_MERGE } from '../merge/git.ts';
 import { nodeProcesses } from '../open/processes.ts';
-import { unprovedOwnerProof } from '../owner-proof/port.ts';
+import { nodeLoadedModules, systemOwnerProof } from '../owner-proof/system.ts';
 import { nodeSessionProcesses } from '../open/session-processes.ts';
 import { nodeStepHandoff } from '../open/step-handoff.ts';
 import { httpPackageRegistry } from '../package-guard/registry.ts';
@@ -177,7 +177,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     packageRegistry: httpPackageRegistry(),
     exec: { spawner: nodeExecSpawner(process.platform), checkout: GIT_CHECKOUT },
     webhook: chatWebhook(),
-    ownerProof: unprovedOwnerProof,
+    ownerProof: systemOwnerProof({ platform: process.platform, runner: nodeProgramRunner, loadedModules: nodeLoadedModules }),
     cmdShimLine,
     readStdin: entry.readStdin,
     newId: () => randomUUID(),
