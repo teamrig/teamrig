@@ -5,7 +5,7 @@ import { formatConfig } from '../config/load.ts';
 import { SHIPPED_CONFIG_FORMAT } from '../config/migrate.ts';
 import { parseConfig } from '../config/parse.ts';
 import { TeamTree } from '../config/tree.ts';
-import { CONFIG_VERSION } from '../config/types.ts';
+import { CONFIG_VERSION, type LaunchRestriction } from '../config/types.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { applyTeamSetup, configRecordOf, planTeamSetup, teamNodeOfSpec, teamSpecOf, type Checked, type SetupPlan, type TeamSpec } from './team-create.ts';
 
@@ -30,8 +30,14 @@ function problemOf<T>(checked: Checked<T>): string {
   return checked.problem;
 }
 
-function plan(files: MemoryFiles, spec: TeamSpec = SPEC, tree: TeamTree = NO_TEAMS, hosts: readonly string[] = ['claude-code']): Promise<Checked<SetupPlan>> {
-  return planTeamSetup(files, '/u', SHIPPED_CONFIG_FORMAT, spec, hosts, CONFIG, PROJECT, tree);
+function plan(
+  files: MemoryFiles,
+  spec: TeamSpec = SPEC,
+  tree: TeamTree = NO_TEAMS,
+  hosts: readonly string[] = ['claude-code'],
+  restriction: LaunchRestriction = {},
+): Promise<Checked<SetupPlan>> {
+  return planTeamSetup(files, '/u', SHIPPED_CONFIG_FORMAT, spec, hosts, restriction, CONFIG, PROJECT, tree);
 }
 
 describe('teamSpecOf', () => {
@@ -85,6 +91,16 @@ describe('configRecordOf', () => {
     assert.deepEqual(parsed.config.hosts, ['codex-cli']);
   });
 
+  it('writes open.restriction only for the parts set, and it reads back as the team restriction (T6012)', () => {
+    assert.equal(configRecordOf(SPEC, ['claude-code'], {})['open'], undefined, 'no restriction leaves the AI CLI its own config');
+    const both = configRecordOf(SPEC, ['claude-code'], { sandbox: 'workspace-write', approval: 'never' });
+    assert.deepEqual(both['open'], { restriction: { sandbox: 'workspace-write', approval: 'never' } });
+    const parsed = parseConfig(both);
+    assert.deepEqual(parsed.issues, []);
+    assert.deepEqual(parsed.config.open.restriction, { sandbox: 'workspace-write', approval: 'never', sessions: {} });
+    assert.deepEqual(configRecordOf(SPEC, ['claude-code'], { approval: 'on-request' })['open'], { restriction: { approval: 'on-request' } });
+  });
+
   it('throws rather than write a config its own parser would refuse', () => {
     assert.throws(() => configRecordOf(SPEC, ['no-such-host']), /breaks its own schema at hosts/);
     assert.throws(() => configRecordOf({ team: 'shop', lead: 'Lead', sessions: ['Lead', 'api'], parent: undefined }), /breaks its own schema/);
@@ -110,6 +126,20 @@ describe('planTeamSetup and applyTeamSetup', () => {
     assert.deepEqual(planned.config, { kind: 'create', path: CONFIG, text: formatConfig(configRecordOf(SPEC, ['codex-cli'])) });
     valueOf(await applyTeamSetup(files, valueOf(await plan(files))));
     assert.equal(valueOf(await plan(files, SPEC, NO_TEAMS, ['codex-cli'])).config.kind, 'keep', 'a repeat from another host leaves the config as it is');
+  });
+
+  it('keeps a config under the restriction asked, or when none is asked, and refuses one under another (T6012)', async () => {
+    const files = new MemoryFiles();
+    const asked: LaunchRestriction = { sandbox: 'read-only', approval: 'never' };
+    const planned = valueOf(await plan(files, SPEC, NO_TEAMS, ['claude-code'], asked));
+    assert.deepEqual(planned.config, { kind: 'create', path: CONFIG, text: formatConfig(configRecordOf(SPEC, ['claude-code'], asked)) });
+    valueOf(await applyTeamSetup(files, planned));
+    assert.equal(valueOf(await plan(files, SPEC, NO_TEAMS, ['claude-code'], asked)).config.kind, 'keep');
+    assert.equal(valueOf(await plan(files)).config.kind, 'keep', 'a repeat asking none keeps the restriction written');
+    assert.equal(
+      problemOf(await plan(files, SPEC, NO_TEAMS, ['claude-code'], { sandbox: 'workspace-write', approval: 'never' })),
+      `team shop already exists at ${CONFIG} under another open.restriction; --sandbox and --approval are written only for a new team, so change that config by hand`,
+    );
   });
 
   it('keeps both on a second run with the same team, in any session order', async () => {

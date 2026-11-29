@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
-import { ownLaunchOf } from '../../config/launch.ts';
+import { isApprovalWord, isSandboxName, ownLaunchOf } from '../../config/launch.ts';
 import { SHIPPED_CONFIG_FORMAT } from '../../config/migrate.ts';
-import type { KitConfig } from '../../config/types.ts';
+import { isLaunchSandbox, type KitConfig, type LaunchRestriction } from '../../config/types.ts';
 import { KIT_NAME, resolveKitHome, teamConfigFile } from '../../core/home.ts';
 import { describeRequirement } from '../../requirements/requirements.ts';
 import { applyIgnore, ignoreLines, ignoreStep, type IgnoreStep } from '../../setup/pointer-ignore.ts';
@@ -10,7 +10,8 @@ import { tabStatusLine } from '../../setup/tab-status-note.ts';
 import { applyTeamSetup, planTeamSetup, teamSpecOf, type FileStep, type SetupPlan, type TeamSpec } from '../../setup/team-create.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { pointerTeam, resolveTeam } from '../../core/team.ts';
-import { hostIdOf, identityOf, pathsIfKnown } from '../host.ts';
+import { hostIdOf, identityOf, launcherIfTold, pathsIfKnown } from '../host.ts';
+import { unpassedRestriction } from '../../open/session-start.ts';
 import { openKit, requireConfig, teamFolders, teamProjectOf, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamRegister } from '../team-register.ts';
@@ -124,8 +125,35 @@ async function setupTaskOf(runtime: CliRuntime, spec: TeamSpec, dryRun: boolean)
 }
 
 /**
- * `team create <team> --sessions a,b [--lead <id>] [--parent <team>] [--project <dir>] [--dry-run]`:
- * writes the team's config in the kit home, tab status on, and the project's pointer to it, kept out of git
+ * The new team's `open.restriction` from `--sandbox` and `--approval`, each checked as the config checks it, and
+ * refused when the host this run works in, where the team runs, cannot pass it: its first start would be refused.
+ */
+function restrictionFlagsOf(args: ParsedArgs, runtime: CliRuntime): LaunchRestriction {
+  const sandbox = args.flags.get('sandbox');
+  const approval = args.flags.get('approval');
+  const sandboxProblem = sandbox === undefined ? undefined : isSandboxName(sandbox);
+  if (sandboxProblem !== undefined) {
+    throw new UsageError(`--sandbox "${sandbox ?? ''}": ${sandboxProblem}`);
+  }
+  const approvalProblem = approval === undefined ? undefined : isApprovalWord(approval);
+  if (approvalProblem !== undefined) {
+    throw new UsageError(`--approval "${approval ?? ''}": ${approvalProblem}`);
+  }
+  const restriction: LaunchRestriction = {
+    ...(isLaunchSandbox(sandbox) ? { sandbox } : {}),
+    ...(approval === undefined ? {} : { approval }),
+  };
+  const unpassed = unpassedRestriction(restriction, launcherIfTold(runtime)?.restrictions);
+  if (unpassed.length > 0) {
+    throw new RefusedError(`this AI CLI cannot start a session under ${unpassed.join(' and ')}, so the team's sessions could not open; leave the flag out to keep the AI CLI's own config`);
+  }
+  return restriction;
+}
+
+/**
+ * `team create <team> --sessions a,b [--lead <id>] [--parent <team>] [--project <dir>] [--sandbox <kind>]
+ * [--approval <word>] [--dry-run]`: writes the team's config in the kit home, tab status on, its `open.restriction`
+ * holding `--sandbox` and `--approval` when given, and the project's pointer to it, kept out of git
  * in this clone (pointer-ignore.ts) whether it is new or was already there, and gives a root team's lead its
  * first task, setting the team up, in progress (setup-task.ts). It says whether the team's tabs
  * will show their status circle, and what the user does if not (tab-status-note.ts). It refuses a different
@@ -139,13 +167,14 @@ export async function teamCreate(args: ParsedArgs, runtime: CliRuntime): Promise
   if (!spec.ok) {
     throw new UsageError(spec.problem);
   }
+  const restriction = restrictionFlagsOf(args, runtime);
   (await runtime.requirements.problems()).forEach((problem) => runtime.out.stdout(`WARN ${describeRequirement(problem, KIT_NAME)}`));
   const project = await projectOf(runtime, args.flags.get('project'));
   const configPath = teamConfigFile(resolveKitHome(runtime.env, runtime.userHome), team);
   const format = runtime.configFormat ?? SHIPPED_CONFIG_FORMAT;
   const { tree } = await loadTree(runtime);
   // The team runs where it was created: its sessions open, and its files install, on the host this run works in.
-  const planned = await planTeamSetup(runtime.files, runtime.userHome, format, spec.value, [hostIdOf(runtime)], configPath, project, tree);
+  const planned = await planTeamSetup(runtime.files, runtime.userHome, format, spec.value, [hostIdOf(runtime)], restriction, configPath, project, tree);
   if (!planned.ok) {
     throw new RefusedError(planned.problem);
   }

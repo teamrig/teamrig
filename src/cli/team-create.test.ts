@@ -2,11 +2,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { FakePathProbe } from '../testing/fake-processes.ts';
-import { hostTelling, hostTitledBy, NO_PATHS_HOST, NO_SESSION_HOST, TEST_PROGRAM, testTitleSwitch } from '../testing/host.ts';
+import { hostRestricting, hostTelling, hostTitledBy, NO_PATHS_HOST, NO_SESSION_HOST, TEST_PROGRAM, testTitleSwitch } from '../testing/host.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { APP, CliHarness, KIT, POINTER, TEAM, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { CONFIG_VERSION } from '../config/types.ts';
 import type { PointerGit, PointerInGit } from '../setup/pointer-ignore.ts';
+import type { SessionStart } from '../ports/host/index.ts';
 import { EXIT } from './runtime.ts';
 
 const SHOP = resolve('/', 'w', 'shop');
@@ -214,6 +215,53 @@ describe('teamrig team create', () => {
     const config: unknown = JSON.parse((await kit.files.read(SHOP_CONFIG)) ?? '');
     assert.ok(typeof config === 'object' && config !== null && 'hosts' in config, 'the config names its hosts');
     assert.deepEqual(config.hosts, ['codex-cli']);
+  });
+
+  describe('with --sandbox and --approval (T6012)', () => {
+    /** Each part as `--<part> <value>`: a host's spelling, so the spec knows no real host's flag. */
+    const spelled = (start: SessionStart): readonly string[] => [
+      ...(start.sandbox === undefined ? [] : ['--sandbox', start.sandbox]),
+      ...(start.approval === undefined ? [] : ['--approval', start.approval]),
+    ];
+    const RESTRICTED = [...CREATE, '--sandbox', 'workspace-write', '--approval', 'never'];
+
+    it("writes them as the new team's open.restriction on a host that passes them", async () => {
+      const kit = new CliHarness(null, null);
+      const host = hostRestricting({ sandboxes: ['read-only', 'workspace-write', 'none'], approvals: ['on-request', 'never'] }, spelled);
+      const result = await kit.run(RESTRICTED, { probe: FOLDERS, host });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      const config: unknown = JSON.parse((await kit.files.read(SHOP_CONFIG)) ?? '');
+      assert.ok(typeof config === 'object' && config !== null && 'open' in config, 'the config names its restriction');
+      assert.deepEqual(config.open, { restriction: { sandbox: 'workspace-write', approval: 'never' } });
+      const again = await kit.run([...CREATE, '--sandbox', 'read-only'], { probe: FOLDERS, host });
+      assert.deepEqual([again.code, again.stdout], [
+        EXIT.refused,
+        [`REFUSED team shop already exists at ${SHOP_CONFIG} under another open.restriction; --sandbox and --approval are written only for a new team, so change that config by hand`],
+      ]);
+    });
+
+    it('refuses a restriction the host cannot pass, and writes nothing', async () => {
+      const kit = new CliHarness(null, null);
+      const host = hostRestricting({ sandboxes: ['read-only', 'workspace-write', 'none'], approvals: ['on-request'] }, spelled);
+      const result = await kit.run(RESTRICTED, { probe: FOLDERS, host });
+      assert.deepEqual([result.code, result.stdout], [
+        EXIT.refused,
+        ["REFUSED this AI CLI cannot start a session under approval never, so the team's sessions could not open; leave the flag out to keep the AI CLI's own config"],
+      ]);
+      assert.equal(await kit.files.read(SHOP_CONFIG), undefined);
+    });
+
+    it('reads a sandbox kind or approval word the config would refuse as a usage error', async () => {
+      const cases: [readonly string[], string][] = [
+        [[...CREATE, '--sandbox', 'danger-full-access'], '--sandbox "danger-full-access": expected one of read-only, workspace-write, none'],
+        [[...CREATE, '--approval', 'Never'], '--approval "Never": expected a word of lowercase letters and hyphens'],
+      ];
+      for (const [argv, message] of cases) {
+        const result = await create(new CliHarness(null, null), argv);
+        assert.equal(result.code, EXIT.usage, argv.join(' '));
+        assert.ok(result.stderr[0]?.startsWith(message), result.stderr[0]);
+      }
+    });
   });
 
   it("says on a repeat's dry run what it keeps, and gives a team already at work no setup task", async () => {

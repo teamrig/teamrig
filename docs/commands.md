@@ -16,10 +16,11 @@ This is what `teamrig help` prints:
 
 ```text
 teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION; every command takes --session <id|name> and --team <team>, and --host <id> for the host it runs in, else the first in hosts)
-  team create <team> --sessions <id,id> [--lead <id>] [--project <dir>] [--parent <team>] [--new] [--dry-run]
+  team create <team> --sessions <id,id> [--lead <id>] [--project <dir>] [--parent <team>] [--sandbox <kind>] [--approval <word>] [--new] [--dry-run]
       writes the team config, ties the project folder to the team (the lead defaults to lead) and
       starts a root team's lead on its first task, setting the team up; --parent hangs it under
-      that team's lead in a tree of teams; --new refuses a team whose config is already there
+      that team's lead in a tree of teams; --new refuses a team whose config is already there;
+      --sandbox and --approval write the new team's open.restriction, refused when this AI CLI cannot pass them
   team export <team[,team]> --out <dir> [--subtree] [--include-private] [--skip <paths>] [--yes]
       the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
       the team's files, rewrites machine paths to tokens and prints what the bundle would hold;
