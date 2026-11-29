@@ -149,6 +149,11 @@ export async function teamCreate(args: ParsedArgs, runtime: CliRuntime): Promise
   if (!planned.ok) {
     throw new RefusedError(planned.problem);
   }
+  // A caller that must know this run made the team (the sandbox writer binds a tab to its lead) asks for --new; the
+  // config's create is exclusive (applyTeamSetup), so one that appears after this check still fails the run.
+  if (args.switches.has('new') && planned.value.config.kind === 'keep') {
+    throw new RefusedError(`team ${team} already exists at ${configPath}; --new creates a team only where none is`);
+  }
   const ignore = ignoreStep(runtime.pointerGit, planned.value.pointer.path);
   const dryRun = args.switches.has('dry-run');
   const done = dryRun ? planned : await applyTeamSetup(runtime.files, planned.value);

@@ -207,7 +207,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'exec escalate': { effect: 'write', flags: ['session', 'note', 'team'], load: async () => (await execCommands()).escalate },
   'exec run': { effect: 'write', flags: [], load: async () => (await execCommands()).run },
   'exec status': { effect: 'read', flags: ['team'], load: async () => (await execCommands()).status },
-  'team create': { effect: 'write', flags: ['sessions', 'lead', 'parent', 'project'], switches: ['dry-run'], load: async () => (await setupCommands()).teamCreate },
+  'team create': { effect: 'write', flags: ['sessions', 'lead', 'parent', 'project'], switches: ['new', 'dry-run'], load: async () => (await setupCommands()).teamCreate },
   'team export': { effect: 'write', flags: ['session', 'out', 'skip'], switches: ['subtree', 'include-private', 'yes'], load: async () => (await teamExportCommand()).teamExport },
   'team import': { effect: 'write', flags: ['session', 'layout', 'map', 'manifest-sha'], switches: ['yes'], load: async () => (await teamImportCommand()).teamImport },
   'team detach': { effect: 'write', flags: ['session', 'role'], switches: ['yes'], load: async () => (await teamDetachCommand()).teamDetach },
@@ -462,10 +462,10 @@ export const COMMAND_REST: CommandRest = new Set(Object.entries(COMMANDS).flatMa
 export const COMMAND_TABLE: CommandTable = { flags: COMMAND_FLAGS, switches: COMMAND_SWITCHES, renamed: RENAMED, rest: COMMAND_REST, effects: COMMAND_EFFECTS };
 
 export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|name>, else $${ENV.session}; every command takes --session <id|name> and --team <team>, and --host <id> for the host it runs in, else the first in hosts)
-  team create <team> --sessions <id,id> [--lead <id>] [--project <dir>] [--parent <team>] [--dry-run]
+  team create <team> --sessions <id,id> [--lead <id>] [--project <dir>] [--parent <team>] [--new] [--dry-run]
       writes the team config, ties the project folder to the team (the lead defaults to lead) and
       starts a root team's lead on its first task, setting the team up; --parent hangs it under
-      that team's lead in a tree of teams
+      that team's lead in a tree of teams; --new refuses a team whose config is already there
   team export <team[,team]> --out <dir> [--subtree] [--include-private] [--skip <paths>] [--yes]
       the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
       the team's files, rewrites machine paths to tokens and prints what the bundle would hold;

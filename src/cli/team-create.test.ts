@@ -86,6 +86,24 @@ describe('teamrig team create', () => {
     assert.equal(again.code, EXIT.ok);
   });
 
+  it('with --new refuses a team whose config is already there, and writes nothing', async () => {
+    const kit = new CliHarness(null, null);
+    await create(kit);
+    const before = await kit.files.read(SHOP_CONFIG);
+    const again = await create(kit, [...CREATE, '--new']);
+    assert.deepEqual(
+      [again.code, again.stdout],
+      [EXIT.refused, [`REFUSED team shop already exists at ${SHOP_CONFIG}; --new creates a team only where none is`]],
+    );
+    assert.equal(await kit.files.read(SHOP_CONFIG), before);
+  });
+
+  it('with --new creates a team where none is', async () => {
+    const kit = new CliHarness(null, null);
+    const result = await create(kit, [...CREATE, '--new']);
+    assert.deepEqual([result.code, result.stdout.slice(0, 2)], [EXIT.ok, [`CREATED ${SHOP_CONFIG}`, `CREATED ${SHOP_POINTER}`]]);
+  });
+
   it('prints what it would write on a dry run, and writes nothing', async () => {
     const kit = new CliHarness(null, null);
     const result = await create(kit, [...CREATE, '--dry-run', '--lead', 'boss']);
