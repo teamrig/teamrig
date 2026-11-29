@@ -86,6 +86,7 @@ const setupCommands = () => import('./commands/setup.ts');
 const teamSplitCommand = () => import('./commands/team-split.ts');
 const teamExportCommand = () => import('./commands/team-export.ts');
 const teamImportCommand = () => import('./commands/team-import.ts');
+const teamDetachCommand = () => import('./commands/team-detach.ts');
 const compactCommands = () => import('./commands/compact.ts');
 const rulesCommands = () => import('./commands/rules.ts');
 const ruleConflictCommands = () => import('./commands/rule-conflicts.ts');
@@ -209,6 +210,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'team create': { effect: 'write', flags: ['sessions', 'lead', 'parent', 'project'], switches: ['dry-run'], load: async () => (await setupCommands()).teamCreate },
   'team export': { effect: 'write', flags: ['session', 'out', 'skip'], switches: ['subtree', 'include-private', 'yes'], load: async () => (await teamExportCommand()).teamExport },
   'team import': { effect: 'write', flags: ['session', 'layout', 'map', 'manifest-sha'], switches: ['yes'], load: async () => (await teamImportCommand()).teamImport },
+  'team detach': { effect: 'write', flags: ['session', 'role'], switches: ['yes'], load: async () => (await teamDetachCommand()).teamDetach },
   'team split': { effect: 'write', flags: ['session', 'lead', 'sessions'], switches: ['dry-run'], load: async () => (await teamSplitCommand()).teamSplit },
   'team tree': { effect: 'read', flags: [], load: async () => (await teamCommands()).teamTree },
   rules: { effect: 'read', flags: ['session'], load: async () => (await rulesCommands()).rules },
@@ -476,6 +478,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       not cross; exit 2 on any refusal; --yes, the owner's alone, writes the teams of the bundle
       whose manifest has the sha256 team export printed, each staged first, then moved into place
       with its import record
+  team detach <team> [--role <role>=<session>,...] [--yes]
+      the lead's dry run of making its team, or one below it with no team below, a root team of
+      its own: the roles a team above held go to its lead or the --role session, the week keys it
+      inherited and the rules above it are written into it, its ids go on past the tree's; exit 2
+      on a refusal; --yes, the owner's alone, writes its rules.md and then its config
   team split <team> --lead <id> --sessions <id,id> [--dry-run]
       moves sessions of the lead's team, with the tasks they own, into a new child team under it:
       the child's config and register, their files and renames, the parent's config trimmed; refused

@@ -467,6 +467,8 @@ describe('execGuardReply', () => {
       [bash(`node ${INSTALL}/dist/cli/main.js team export app --out D:/b --yes`), 'team export'],
       [bash('teamrig team import D:/b --yes --manifest-sha 0a1b'), 'team import'],
       [powershell('teamrig team import D:\\b --layout shop=root --yes --manifest-sha 0a1b'), 'team import'],
+      [bash('teamrig team detach ops --yes'), 'team detach'],
+      [powershell('teamrig team detach ops --role securityReviewer=run --yes'), 'team detach'],
       [bash('teamrig team "$X" --yes'), 'team'],
     ] as const) {
       const found = await verdict(payload, quiet);

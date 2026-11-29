@@ -37,6 +37,7 @@ const EXPECTED = {
   'team create': 'write',
   'team export': 'write',
   'team import': 'write',
+  'team detach': 'write',
   'team split': 'write',
   'team tree': 'read',
   rules: 'read',

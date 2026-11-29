@@ -15,7 +15,7 @@ const WRITERS = [...SETTINGS_WRITERS].flatMap(([group, actions]) => [...actions]
 
 describe('settings writers where an agent runs them (T3083)', () => {
   it('names only write commands of the CLI that take --yes, and knows none else', () => {
-    assert.equal(WRITERS.length, 15);
+    assert.equal(WRITERS.length, 16);
     for (const command of WRITERS) {
       assert.equal(COMMAND_EFFECTS[command], 'write', command);
       assert.ok(COMMAND_SWITCHES[command]?.includes(WRITE_SWITCH), command);
@@ -42,7 +42,12 @@ describe('settings writers where an agent runs them (T3083)', () => {
       settingsWriteRefusal('team export', 'CLAUDECODE'),
       /^`teamrig team export --yes` copies whole teams' registers, notes and memory out to a bundle folder or in from one, a move of team data only the owner makes, so it is refused where an agent runs it \(CLAUDECODE is set: /,
     );
+    assert.match(settingsWriteRefusal('team import', undefined), /^`teamrig team import --yes` copies whole teams' registers/);
     assert.match(settingsWriteRefusal('team', undefined), /^`teamrig team --yes` copies whole teams' registers/);
+    assert.match(
+      settingsWriteRefusal('team detach', 'CLAUDECODE'),
+      /^`teamrig team detach --yes` writes a team's config, roles and rules as a root team of its own, a change of who approves its work only the owner makes, so it is refused where an agent runs it \(CLAUDECODE is set: /,
+    );
   });
 
   it("refuses each one with --yes under a shipped host's mark whatever host runs, the mark named", async () => {
