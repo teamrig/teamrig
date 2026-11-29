@@ -1552,8 +1552,10 @@ export async function runCli(given: readonly string[], runtime: CliRuntime): Pro
       const gated = await guardInputGate(args.command, { ...hookRuntime, hostEvent: args.hostEvent });
       return gated === undefined ? EXIT.ok : await command(args, gated);
     };
-    // A dry run is no act: it promises to write nothing, the act log included.
-    if (spec.effect !== 'write' || args.switches.has('dry-run')) {
+    // A dry run is no act: it promises to write nothing, the act log included; so is a settings writer's preview, its
+    // run without --yes (a team export's line naming its --out folder would stop the next export as a loose path).
+    const preview = isSettingsWriter(args.command) && !args.switches.has(WRITE_SWITCH);
+    if (spec.effect !== 'write' || args.switches.has('dry-run') || preview) {
       return await execute(hosted);
     }
     // Every write is an act the team's log keeps, its refusals too (T4813); loaded only for a write, so a hook or a

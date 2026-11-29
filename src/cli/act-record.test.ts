@@ -96,6 +96,22 @@ describe('the act log of write commands', () => {
     );
   });
 
+  it("logs no settings writer's preview, its run without --yes, and logs its write", async () => {
+    const kit = new CliHarness();
+    await kit.run(ADD);
+    const preview = await kit.run(['permissions', 'trim']);
+    assert.equal(preview.code, EXIT.ok, preview.stderr.join('\n'));
+    assert.deepEqual(
+      actsOf(kit).map((act) => act['command']),
+      ['add'],
+    );
+    await kit.run(['permissions', 'trim', '--yes'], { env: { CLAUDECODE: '1' } });
+    assert.deepEqual(
+      actsOf(kit).map((act) => act['command']),
+      ['add', 'permissions trim'],
+    );
+  });
+
   it('logs nothing for a run with no team', async () => {
     const kit = new CliHarness(null, null);
     await kit.run(ADD);
