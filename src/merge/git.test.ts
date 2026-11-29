@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import { catFileBatchOf, GIT_MERGE as git, ORIGIN, rebaseStopReason } from './git.ts';
+import type { WorkCommit } from './work-commits.ts';
 
 /** The bare origin's folder inside a repo's outside folder. */
 const ORIGIN_FOLDER = 'origin.git';
@@ -214,6 +215,61 @@ describe('GIT_MERGE reading origin and a range', () => {
       assert.equal(git.sha(repo.dir, 'upstream/trunk'), landed);
       assert.deepEqual(git.updateLocalBranch(repo.dir, 'upstream', 'trunk'), { kind: 'updated' });
       assert.equal(git.sha(repo.dir, 'refs/heads/trunk'), landed);
+    } finally {
+      repo.remove();
+    }
+  });
+
+  it("reads a range's work commits with patch ids a rebase keeps and any change to their lines moves (T5900)", () => {
+    const { repo } = repoWithOrigin('merge-work');
+    const numbered = (first: string): string => `${first}${Array.from({ length: 12 }, (_, i) => `line ${i + 1}\n`).join('')}`;
+    try {
+      landElsewhere(repo, 'list.txt', numbered(''));
+      repo.git('fetch', '-q', 'origin');
+      repo.git('switch', '-q', '-c', 'feat', 'origin/main');
+      const edit = commit(repo, 'list.txt', numbered('').replace('line 11\n', 'line eleven\n'), 'edit');
+      const before = git.workCommits(repo.dir, 'origin/main', 'HEAD');
+      assert.deepEqual(before?.map(({ sha, subject, merge }) => ({ sha, subject, merge })), [{ sha: edit, subject: 'edit', merge: false }]);
+
+      landElsewhere(repo, 'list.txt', numbered('line 0\n'));
+      repo.git('fetch', '-q', 'origin');
+      repo.git('rebase', '-q', 'origin/main');
+      const after = git.workCommits(repo.dir, 'origin/main', 'HEAD');
+      assert.notEqual(after?.[0]?.sha, edit, 'the rebase made a new commit');
+      assert.equal(after?.[0]?.patch, before?.[0]?.patch, 'over a line it moved and a blob it changed, the patch id stays');
+
+      repo.write('list.txt', numbered('line 0\n').replace('line 11\n', '  line eleven\n'));
+      repo.git('commit', '-q', '-a', '--amend', '--no-edit');
+      assert.notEqual(git.workCommits(repo.dir, 'origin/main', 'HEAD')?.[0]?.patch, after?.[0]?.patch, 'an indent alone moves it');
+      assert.equal(git.workCommits(repo.dir, 'no-such-ref', 'HEAD'), undefined);
+    } finally {
+      repo.remove();
+    }
+  });
+
+  it('reads a merge commit as one, skips an empty commit and hashes a binary change by its content (T5900)', () => {
+    const { repo } = repoWithOrigin('merge-work-kinds');
+    try {
+      const binary = (branch: string, content: string): readonly WorkCommit[] | undefined => {
+        repo.git('switch', '-q', '-c', branch, 'origin/main');
+        commit(repo, 'b.bin', content, `binary ${branch}`);
+        return git.workCommits(repo.dir, 'origin/main', 'HEAD');
+      };
+      const first = binary('one', 'a\0b');
+      assert.equal(binary('same', 'a\0b')?.[0]?.patch, first?.[0]?.patch);
+      assert.notEqual(binary('other', 'a\0c')?.[0]?.patch, first?.[0]?.patch, 'another binary content is another patch');
+
+      repo.git('switch', '-q', '-c', 'side', 'one');
+      const side = commit(repo, 'side.txt', 'side\n', 'side');
+      repo.git('switch', '-q', 'one');
+      repo.git('commit', '-q', '--allow-empty', '-m', 'empty');
+      const own = commit(repo, 'own.txt', 'own\n', 'own');
+      repo.git('merge', '-q', '--no-ff', '-m', 'merge side', 'side');
+      const merge = repo.git('rev-parse', 'HEAD').trim();
+      const work = git.workCommits(repo.dir, 'origin/main', 'HEAD') ?? [];
+      assert.deepEqual(work.map((one) => one.subject).sort(), ['binary one', 'merge side', 'own', 'side']);
+      assert.deepEqual(work.find((one) => one.sha === merge), { sha: merge, subject: 'merge side', merge: true, patch: '' });
+      assert.ok([side, own].every((sha) => work.find((one) => one.sha === sha)?.merge === false));
     } finally {
       repo.remove();
     }

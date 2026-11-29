@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /** One commit a branch carries over its base. */
 export interface WorkCommit {
   readonly sha: string;
@@ -13,6 +15,21 @@ export interface WorkCommit {
 }
 
 export const named = (commit: WorkCommit): string => `${commit.sha.slice(0, 9)} "${commit.subject}"`;
+
+/** A hunk header (`@@ -12,3 +12,4 @@ heading`): where the hunk sits and the base's nearby line, both moved by a rebase. */
+const HUNK_HEADER = /^@@ .*$/gmu;
+/** An `index <blob>..<blob> <mode>` line: its blob ids change with any line of the file a rebase brings in. */
+const INDEX_LINE = /^index .*\n/gmu;
+
+/**
+ * The patch id of one commit's diff as git prints it with `--binary --full-index` (T5900): a hash of the diff with
+ * each hunk header cut to `@@` and its `index` lines dropped, so a rebase over other lines keeps it. Unlike
+ * `git patch-id`, whitespace counts (an indent is code in YAML or Python) and a binary change hashes its content, not
+ * one fixed line.
+ */
+export function patchIdOf(diff: string): string {
+  return createHash('sha256').update(diff.replace(INDEX_LINE, '').replace(HUNK_HEADER, '@@')).digest('hex');
+}
 
 /**
  * The leading run of `approved`'s work commits whose patch one of `main`'s work commits carries (T3343): a branch

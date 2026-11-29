@@ -1,6 +1,7 @@
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { outcome, query, queryBytes, queryLine, runGit, type GitOutcome } from '../core/git-run.ts';
 import { printable } from '../core/printable.ts';
+import { patchIdOf, type WorkCommit } from './work-commits.ts';
 
 /** Where a checkout sits in its repository. */
 export interface Checkout {
@@ -88,6 +89,12 @@ export interface MergeGit {
   blobsAt(dir: string, ref: string, paths: readonly string[]): ReadonlyMap<string, string> | undefined;
   /** The commits in `from..to`, oldest first. */
   commits(dir: string, from: string, to: string): readonly string[];
+  /**
+   * The work commits in `from..to`, oldest first (T5900): each merge commit, and each other commit that changes
+   * anything, with its {@link patchIdOf}; a commit whose diff is empty changes nothing, so it is none. Undefined when git
+   * could not tell, such as when either end names no commit.
+   */
+  workCommits(dir: string, from: string, to: string): readonly WorkCommit[] | undefined;
   isAncestor(dir: string, ancestor: string, descendant: string): boolean;
   /** Rebases the checked-out branch onto `onto`; a stopped rebase is aborted, so the branch is left as it was. */
   rebase(dir: string, onto: string): GitOutcome;
@@ -118,6 +125,34 @@ function trackingRefs(remote: string): string {
 }
 /** A full commit id: SHA-1, or SHA-256 in a repository that uses it. */
 const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/**
+ * How `workCommits` asks `git log` for a range: each commit as `NUL<sha> <parents>NUL<subject>` and its diff in full,
+ * binary content and whole blob ids too, with no rename guess, colour, external diff, textconv or signature check, so
+ * no user setting changes what is hashed. A merge commit prints no diff; NUL never appears in one, since git prints a
+ * file holding it as binary, which `--binary` encodes.
+ */
+const WORK_LOG_OPTIONS = ['--reverse', '-p', '--binary', '--full-index', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature', '--format=%x00%H %P%x00%s'];
+
+/** The work commits of a `git log` read with {@link WORK_LOG_OPTIONS}. */
+export function workCommitsOfLog(log: string): readonly WorkCommit[] {
+  const fields = log.split('\0').slice(1);
+  const work: WorkCommit[] = [];
+  for (let at = 0; at + 1 < fields.length; at += 2) {
+    const [sha = '', ...parents] = (fields[at] ?? '').trim().split(' ');
+    const body = fields[at + 1] ?? '';
+    const end = body.indexOf('\n');
+    const subject = end === -1 ? body : body.slice(0, end);
+    // A diff line is never empty (context starts with a space), so the blank lines git puts around it are cut.
+    const diff = end === -1 ? '' : body.slice(end + 1).replace(/^\n+/u, '').replace(/\n+$/u, '\n');
+    if (parents.length > 1) {
+      work.push({ sha, subject, merge: true, patch: '' });
+    } else if (diff !== '') {
+      work.push({ sha, subject, merge: false, patch: patchIdOf(diff) });
+    }
+  }
+  return work;
+}
 
 function lines(text: string | undefined): readonly string[] {
   return text === undefined ? [] : text.split('\n').filter((line) => line !== '');
@@ -368,6 +403,10 @@ export const GIT_MERGE: MergeGit = {
     return blobs;
   },
   commits: (dir, from, to) => lines(query(dir, ['rev-list', '--reverse', '--end-of-options', `${from}..${to}`])),
+  workCommits: (dir, from, to) => {
+    const log = query(dir, ['-c', 'diff.relative=false', 'log', ...WORK_LOG_OPTIONS, '--end-of-options', `${from}..${to}`]);
+    return log === undefined ? undefined : workCommitsOfLog(log);
+  },
   isAncestor: (dir, ancestor, descendant) => runGit(dir, ['merge-base', '--is-ancestor', '--end-of-options', ancestor, descendant]).status === 0,
   rebase(dir, onto) {
     const run = runGit(dir, ['rebase', '--end-of-options', onto], LONG_TIMEOUT_MS);

@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { landedRun, type WorkCommit, workChanges } from './work-commits.ts';
+import { landedRun, patchIdOf, type WorkCommit, workChanges } from './work-commits.ts';
+
+describe('patchIdOf: a diff hashed so a rebase keeps it and a change to its lines moves it (T5900)', () => {
+  const diff = (index: string, hunk: string, line: string): string =>
+    `diff --git a/a.ts b/a.ts\nindex ${index} 100644\n--- a/a.ts\n+++ b/a.ts\n@@ ${hunk} @@ near\n-old\n+${line}\n`;
+
+  it('drops the blob ids and the hunk positions', () => {
+    assert.equal(patchIdOf(diff('1111111..2222222', '-3,1 +3,1', 'new')), patchIdOf(diff('3333333..4444444', '-9,1 +10,1', 'new')));
+  });
+
+  it('counts every other byte, whitespace too', () => {
+    assert.notEqual(patchIdOf(diff('1111111..2222222', '-3,1 +3,1', 'new')), patchIdOf(diff('1111111..2222222', '-3,1 +3,1', ' new')));
+  });
+});
 
 describe('workChanges: how a head differs from the approved one, commit for commit (T2913)', () => {
   const commit = (sha: string, subject: string, patch: string, merge = false): WorkCommit => ({ sha, subject, merge, patch });

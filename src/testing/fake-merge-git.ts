@@ -1,6 +1,7 @@
 import { dirname } from 'node:path';
 import type { GitOutcome } from '../core/git-run.ts';
 import { ORIGIN, pathInCheckout, type Checkout, type FileCheckout, type GitRead, type MergeGit, type LocalUpdate } from '../merge/git.ts';
+import type { WorkCommit } from '../merge/work-commits.ts';
 
 /** The linked worktree a fake merge runs in. */
 export const WORKTREE = '/w/feat';
@@ -76,6 +77,11 @@ export class FakeMergeGit implements MergeGit {
   readonly diffs = new Map<string, readonly string[]>();
   /** The commits a range holds, oldest first, whatever its ends; a range from a commit to itself holds none. */
   landed: readonly string[] = ['rebased'];
+  /**
+   * The work commits by `<commit>..<commit>`; a range not listed holds its `commits`, each with a patch of its own,
+   * and a range with an end that names no commit reads as git not telling.
+   */
+  readonly work = new Map<string, readonly WorkCommit[]>();
   rebasedTo = 'rebased';
   localUpdate: LocalUpdate = { kind: 'checkedOut' };
   fetchFails: string | undefined;
@@ -268,6 +274,15 @@ export class FakeMergeGit implements MergeGit {
 
   commits(dir: string, from: string, to: string): readonly string[] {
     return this.commitOf(dir, from) === this.commitOf(dir, to) ? [] : this.landed;
+  }
+
+  workCommits(dir: string, from: string, to: string): readonly WorkCommit[] | undefined {
+    const older = this.commitOf(dir, from);
+    const newer = this.commitOf(dir, to);
+    if (older === undefined || newer === undefined) {
+      return undefined;
+    }
+    return this.work.get(`${older}..${newer}`) ?? this.commits(dir, from, to).map((sha) => ({ sha, subject: sha, merge: false, patch: `patch-${sha}` }));
   }
 
   isAncestor(dir: string, ancestor: string, descendant: string): boolean {
