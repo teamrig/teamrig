@@ -2770,11 +2770,19 @@ describe or a value it cannot read stops it, and the owner-gated keys a config s
 open owner cards and approvals not yet used were given on the old machine, so none crosses; each is listed. It stops
 with exit 2, naming each refusal.
 
+The write is the owner's step: `--yes` is refused where an agent runs it, so the owner types `/teamrig team import ...
+--yes --manifest-sha <sha256>` in a tab or runs it in their own terminal, with the sha256 `team export --yes`
+printed; a bundle whose `bundle.json` has another sha256 is refused before anything else is read. It writes every
+team into a staging folder under the kit home first, each file read back against its sha256, then moves each team's
+folder into place, never over a folder already there, each with `state/imported.json`, the record of what it wrote.
+
 Flags:
 
 - `--session <id|name>`: the caller; it must be the lead.
 - `--layout <team>=root|<parent>,...`: a team's new place: a root team, or under a bundled team or one already here.
 - `--map <token>=<path>,...`: a token's path on this machine; a `project:*` token always needs one.
+- `--yes`: write the teams (the owner's alone); it needs `--manifest-sha`.
+- `--manifest-sha <sha256>`: the manifest's sha256 `team export` printed; the import refuses any other bundle.
 
 Example:
 

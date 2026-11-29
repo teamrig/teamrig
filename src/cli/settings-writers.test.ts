@@ -15,7 +15,7 @@ const WRITERS = [...SETTINGS_WRITERS].flatMap(([group, actions]) => [...actions]
 
 describe('settings writers where an agent runs them (T3083)', () => {
   it('names only write commands of the CLI that take --yes, and knows none else', () => {
-    assert.equal(WRITERS.length, 14);
+    assert.equal(WRITERS.length, 15);
     for (const command of WRITERS) {
       assert.equal(COMMAND_EFFECTS[command], 'write', command);
       assert.ok(COMMAND_SWITCHES[command]?.includes(WRITE_SWITCH), command);
@@ -40,7 +40,7 @@ describe('settings writers where an agent runs them (T3083)', () => {
     assert.match(settingsWriteRefusal('permissions trim', undefined), / refused where an agent runs it \(an agent's tool call, a script it runs or a hook\); /);
     assert.match(
       settingsWriteRefusal('team export', 'CLAUDECODE'),
-      /^`teamrig team export --yes` copies whole teams' registers, notes and memory into a bundle folder, a move of team data only the owner makes, so it is refused where an agent runs it \(CLAUDECODE is set: /,
+      /^`teamrig team export --yes` copies whole teams' registers, notes and memory out to a bundle folder or in from one, a move of team data only the owner makes, so it is refused where an agent runs it \(CLAUDECODE is set: /,
     );
     assert.match(settingsWriteRefusal('team', undefined), /^`teamrig team --yes` copies whole teams' registers/);
   });

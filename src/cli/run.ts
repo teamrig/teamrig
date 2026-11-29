@@ -208,7 +208,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'exec status': { effect: 'read', flags: ['team'], load: async () => (await execCommands()).status },
   'team create': { effect: 'write', flags: ['sessions', 'lead', 'parent', 'project'], switches: ['dry-run'], load: async () => (await setupCommands()).teamCreate },
   'team export': { effect: 'write', flags: ['session', 'out', 'skip'], switches: ['subtree', 'include-private', 'yes'], load: async () => (await teamExportCommand()).teamExport },
-  'team import': { effect: 'read', flags: ['session', 'layout', 'map'], load: async () => (await teamImportCommand()).teamImport },
+  'team import': { effect: 'write', flags: ['session', 'layout', 'map', 'manifest-sha'], switches: ['yes'], load: async () => (await teamImportCommand()).teamImport },
   'team split': { effect: 'write', flags: ['session', 'lead', 'sessions'], switches: ['dry-run'], load: async () => (await teamSplitCommand()).teamSplit },
   'team tree': { effect: 'read', flags: [], load: async () => (await teamCommands()).teamTree },
   rules: { effect: 'read', flags: ['session'], load: async () => (await rulesCommands()).rules },
@@ -469,11 +469,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       exit 2 on a file holding a secret, one it cannot read (--skip leaves it out) or a path under
       no root; --yes, the owner's alone, writes the bundle, its manifest last, and prints the
       manifest's sha256 for the import
-  team import <dir> [--layout <team>=root|<parent>,...] [--map <token>=<path>,...]
+  team import <dir> [--layout <team>=root|<parent>,...] [--map <token>=<path>,...] [--yes --manifest-sha <sha256>]
       the lead's dry run of a team move's import: checks every entry of the bundle against its
       manifest, places each team (one whose parent stayed behind becomes a root, planned as team
       detach plans it) and each token, reads each config as this teamrig does and lists what does
-      not cross; exit 2 on any refusal; it writes nothing
+      not cross; exit 2 on any refusal; --yes, the owner's alone, writes the teams of the bundle
+      whose manifest has the sha256 team export printed, each staged first, then moved into place
+      with its import record
   team split <team> --lead <id> --sessions <id,id> [--dry-run]
       moves sessions of the lead's team, with the tasks they own, into a new child team under it:
       the child's config and register, their files and renames, the parent's config trimmed; refused

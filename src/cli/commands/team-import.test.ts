@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import { sha256Of } from '../../setup/backup.ts';
 import { BUNDLE_MANIFEST, bundleFilePath } from '../../team-move/bundle-format.ts';
 import type { CliHarness, CliResult } from '../../testing/cli-harness.ts';
@@ -156,4 +157,60 @@ describe('teamrig team import', () => {
     const result = await importOf(await withBundle(), [], 'alpha');
     assert.equal(result.code, EXIT.refused, printed(result));
   });
+
+  it('writes the team with --yes and the manifest sha the export printed, with its import record', async () => {
+    const kit = await withBundle({ extra: [{ path: 'notes/board.md', text: 'the board\n' }] });
+    const sha = await manifestShaOf(kit);
+    const result = await importOf(kit, ['--yes', '--manifest-sha', sha.toUpperCase()]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.equal(result.stdout.includes('DRY RUN nothing is written'), false, printed(result));
+    assert.deepEqual(startingWith(result, 'WROTE '), ['WROTE shop: 2 file(s) and state/imported.json']);
+    assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'notes', 'board.md')), 'the board\n');
+    assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'config.json')), shopConfig());
+    assert.match((await kit.files.read(join(teamHomeOf('shop'), 'state', 'imported.json'))) ?? '', new RegExp(`"manifestSha256": "${sha}"`));
+  });
+
+  it('refuses --yes without --manifest-sha, and a pin that is no sha256, as usage errors writing nothing', async () => {
+    const kit = await withBundle();
+    for (const [argv, said] of [
+      [['--yes'], /--yes needs --manifest-sha <sha256>/],
+      [['--yes', '--manifest-sha', 'abc'], /--manifest-sha "abc" is no sha256/],
+    ] as const) {
+      const result = await importOf(kit, argv);
+      assert.equal(result.code, EXIT.usage, printed(result));
+      assert.match(printed(result), said);
+    }
+    assert.deepEqual(await kit.files.list(teamHomeOf('shop')), []);
+  });
+
+  it('refuses a bundle whose manifest is not the one the pin names, before it plans', async () => {
+    const kit = await withBundle();
+    const result = await importOf(kit, ['--yes', '--manifest-sha', 'b'.repeat(64)]);
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.match(printed(result), new RegExp(`has sha256 ${await manifestShaOf(kit)}, not the ${'b'.repeat(64)} --manifest-sha names`));
+    assert.deepEqual(startingWith(result, 'TEAM '), [], 'no plan is printed');
+    assert.deepEqual(await kit.files.list(teamHomeOf('shop')), []);
+  });
+
+  it('writes nothing with --yes when the plan refuses', async () => {
+    const kit = await withBundle({ onDisk: shopConfig().replace('lead', 'boss') });
+    const result = await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)]);
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.deepEqual(startingWith(result, 'WROTE '), []);
+    assert.deepEqual(await kit.files.list(teamHomeOf('shop')), []);
+  });
+
+  it('refuses --yes where an agent runs it, before it reads the bundle', async () => {
+    const kit = await withBundle();
+    const argv = ['team', 'import', BUNDLE, '--yes', '--manifest-sha', await manifestShaOf(kit), '--session', 'lead'];
+    const result = await kit.run(argv, { self: SELF, env: { CLAUDECODE: '1' } });
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.deepEqual(result.stdout, [`REFUSED ${settingsWriteRefusal('team import', 'CLAUDECODE')}`]);
+    assert.deepEqual(await kit.files.list(teamHomeOf('shop')), []);
+  });
 });
+
+/** The sha256 of the bundle's manifest bytes, as team export prints it. */
+async function manifestShaOf(kit: CliHarness): Promise<string> {
+  return sha256Of(Buffer.from((await kit.files.read(join(BUNDLE, BUNDLE_MANIFEST))) ?? '', 'utf8'));
+}
