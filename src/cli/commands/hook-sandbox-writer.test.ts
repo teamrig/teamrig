@@ -320,6 +320,48 @@ describe('the sandbox writer: bootstrap (T6012 W2, D4)', () => {
     assert.equal(await files.read(join(WEB, 'state', 'results', 'lead', `${CALL}.json`)), undefined);
   });
 
+  it('refuses a tab bound to a worker of another team in an untied folder, writing no config, pointer or mark (N1)', async () => {
+    const kit = new CliHarness(TEAM);
+    await kit.run(['inbox', 'read', '--session', 'alpha'], { env: { CLAUDE_CODE_SESSION_ID: CLAUDE_SESSION } });
+    await kit.files.remove(POINTER);
+    const result = await writer(kit, CREATE, options);
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(reasonOf(result), /already bound to app\/alpha/);
+    assert.deepEqual(
+      [await kit.files.read(WEB_CONFIG), await kit.files.read(POINTER), await kit.files.read(MARKS)],
+      [undefined, undefined, undefined],
+    );
+  });
+
+  it('refuses a tab already the lead of a team it made, so it never makes a second (N1)', async () => {
+    const kit = unbound();
+    await writer(kit, CREATE, options);
+    await kit.files.remove(POINTER);
+    const result = await writer(kit, 'teamrig team create shop --sessions lead,api', { ...options, id: 'toolu_02' });
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(reasonOf(result), /already bound to web\/lead/);
+    assert.equal(await kit.files.read(join(KIT, 'teams', 'shop', 'config.json')), undefined);
+  });
+
+  it('refuses while a team config that does not read could hold the binding, making no team (N1)', async () => {
+    const kit = unbound();
+    await kit.files.write(join(KIT, 'teams', 'old', 'config.json'), '{ not json');
+    const result = await writer(kit, CREATE, options);
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(reasonOf(result), /maybe team old, whose config does not read/);
+    assert.equal(await kit.files.read(WEB_CONFIG), undefined);
+  });
+
+  it('refuses a --lead whose session name another team holds, binding nothing (D4)', async () => {
+    const kit = unbound();
+    // web's x-boss and web-x's boss share the machine-wide session name web-x-boss.
+    await kit.run(['team', 'create', 'web-x', '--sessions', 'boss,api', '--lead', 'boss', '--project', FRESH], { probe: options.probe });
+    const result = await writer(kit, 'teamrig team create web --sessions ui --lead x-boss', options);
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(reasonOf(result), /already used by web-x\/boss/);
+    assert.deepEqual([await kit.files.read(WEB_CONFIG), await kit.files.read(MARKS)], [undefined, undefined]);
+  });
+
   it("ties the folder the call runs in, not the host's project folder (N3)", async () => {
     const kit = unbound();
     const result = await writer(kit, CREATE, { ...options, host: sandboxedStartedIn(FRESH) });

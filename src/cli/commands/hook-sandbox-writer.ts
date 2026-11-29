@@ -13,6 +13,7 @@ import { EXIT, type CliRuntime, type ProcessExit } from '../runtime.ts';
 import type { GuardLoad } from './hook-guard-load.ts';
 import { markedSessionOf, teamSessionOf } from './hook-input.ts';
 import { inboxDepsOf } from './inbox.ts';
+import { loadTree } from '../tree.ts';
 import { restrictionOfEvent } from './hook-restriction.ts';
 
 /**
@@ -171,6 +172,23 @@ export async function sandboxWriterReplyOf(runtime: CliRuntime, guard: GuardLoad
 }
 
 /**
+ * The `<team>/<session>` a tab is bound to in any team of the kit home, or undefined (security D4): a bound session,
+ * such as a worker in a folder no team is tied to, may never make itself the lead of a new team. A team whose config
+ * is there but does not read could hold the tab's binding unseen, so it counts as one.
+ */
+async function teamBindingOf(runtime: CliRuntime, tab: string): Promise<string | undefined> {
+  const { teams, leftOut } = await loadTree(runtime);
+  for (const [team, { kit, roster }] of teams) {
+    const session = await markedSessionOf(runtime, kit, roster, tab);
+    if (session !== undefined) {
+      return `${team}/${session}`;
+    }
+  }
+  const unread = [...leftOut].find(([, load]) => load.status !== 'missing');
+  return unread === undefined ? undefined : `maybe team ${unread[0]}, whose config does not read`;
+}
+
+/**
  * Why a bootstrap may not tie `folder` to a new team (security D1), or undefined: it takes only a git top-level or an
  * empty folder, and never the user home, a folder above it or a drive root, each of which would tie every untied
  * folder below it.
@@ -226,6 +244,10 @@ export async function sandboxBootstrapReplyOf(runtime: CliRuntime, event: HookEv
   }
   // The folder the guard set found tied to no team is the one the team is tied to (D1), never the host's project
   // folder team create would take by default; --new makes a team another process made meanwhile a refusal (D4).
+  const boundTo = await teamBindingOf(runtime, tab);
+  if (boundTo !== undefined) {
+    return refuse(writerRefusal(`this tab is already bound to ${boundTo}; only a tab bound to no team may create a new team`).reason);
+  }
   const folder = event.cwd ?? runtime.cwd;
   const unfit = await unfitFolderOf(runtime, folder);
   if (unfit !== undefined) {
