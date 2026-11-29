@@ -1229,7 +1229,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   config set <key> <value> | config set <key> --unset [--yes] [--session <id|name>]   the lead only:
       changes one key config get marks editable, the value read by the key's type (a list as JSON or
       a,b); --unset removes it to read its default; without --yes it shows the change; the whole new
-      config is checked before it is written, the old one kept as a backup; REFUSED for a read-only key
+      config is checked before it is written, the old one kept as a backup; REFUSED for a read-only key;
+      an owner-gated key of one value, once the owner enrolled a key, the owner sets in their own
+      terminal, --yes asking that key's proof (REFUSED where an agent runs it)
   config validate | config migrate [--yes]   migrate shows an older config rewritten in this format and
       the first teamrig that reads it, as a tab on an older one refuses every write after; --yes writes it
   steps | steps run <id> [--yes]   the one-time steps teamrig needs you to take, such as updating the

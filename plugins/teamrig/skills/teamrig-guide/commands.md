@@ -6014,10 +6014,16 @@ The lead changes one key of the team config that `config get` marks editable. Th
 change and writes nothing. The whole new config is checked before it is written, and the old file is kept in
 `backups/`.
 
+An owner-gated key that holds one value (`budget.targetPct`, not a map or a list of records) stays read-only until the
+owner enrolled a key (`owner.proof`). From then on the owner, not the lead, sets it: without `--yes` any run
+shows the change; `--yes` runs only in the owner's own terminal (refused under `$CLAUDECODE` and where an agent's run
+cannot be told), shows the act on stderr and asks the key's gesture, and a declined, turned-down or unverified proof
+writes nothing. The gesture runs outside the config lock; a value changed meanwhile refuses the write.
+
 Flags:
 
 - `--unset`: removes the key, so it reads its default; takes no value.
-- `--yes`: writes the change.
+- `--yes`: writes the change; for an owner-gated key, after the owner's key signed it.
 - `--session <id|name>`: the caller, who must be the lead (default `$TEAMRIG_SESSION`).
 
 Example:
