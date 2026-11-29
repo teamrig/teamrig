@@ -16,7 +16,9 @@ import { InboxDir, JsonlMarkLog } from '../../inbox/store.ts';
 import { unreadOf } from '../../inbox/unread.ts';
 import { sessionsBody, type MemberInput, type ServedHost, type SessionPlace, type ServedWeek, type TeamFailure, type TeamInput, type TeamReach } from '../../interface/index.ts';
 import { JsonlRenameLog } from '../../names/log.ts';
+import { rolesHeldBy } from '../../permissions/service-roles.ts';
 import { SessionRecordStore, type SessionRecord } from '../../sessions/record.ts';
+import { githubWatcher } from '../../sync/watcher.ts';
 import { TabNeedStore } from '../../tabs/need.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { teamsFolderOf, type KitTree, type TreeTeam } from '../tree.ts';
@@ -135,6 +137,8 @@ async function teamInputOf(runtime: CliRuntime, tree: TeamTree, own: string, { k
   const members: MemberInput[] = [];
   // Resolved as the session starts: the lead's unset keys show the host's lead default, so a reader hard-codes none.
   const leadDefault = leadLaunchOf(runtime);
+  // Served resolved, so a reader never repeats githubWatcher's fallbacks; a team reading no repository has no watcher.
+  const watcher = config.github.repos.length === 0 ? undefined : githubWatcher(config);
   for (const id of config.sessions) {
     const mark = marks.get(id);
     const launch = launchOf(config, id, leadDefault);
@@ -143,6 +147,8 @@ async function teamInputOf(runtime: CliRuntime, tree: TeamTree, own: string, { k
       name: roster.nameOf(id) ?? id,
       formerNames: roster.formerNamesOf(id),
       roles: roster.rolesOf(id),
+      serviceRoles: rolesHeldBy(config.serviceRoles, id),
+      githubWatcher: watcher === id,
       leader: namedLeader(leads.leaderOf(id)) ?? null,
       ledBy: leads.chainOf(id).filter((leader) => namedLeader(leader) !== undefined),
       leads: leads.membersOf(id).length,

@@ -20,6 +20,8 @@ function member(id: string, input: Partial<MemberInput> = {}): MemberInput {
     name: `app-${id}`,
     formerNames: [],
     roles: [],
+    serviceRoles: [],
+    githubWatcher: false,
     leader: 'lead',
     ledBy: ['lead'],
     leads: 0,
@@ -81,6 +83,8 @@ describe('sessionsBody', () => {
         name: 'app-alpha',
         formerNames: ['app-a'],
         roles: [],
+        serviceRoles: [],
+        githubWatcher: false,
         leader: 'lead',
         ledBy: ['lead'],
         leads: 0,
@@ -98,6 +102,11 @@ describe('sessionsBody', () => {
       },
     ]);
     assert.deepEqual(Object.keys(body), ['self', 'teams', 'sessions', 'failures', 'cuts']);
+  });
+
+  it("serves a member's service roles and whether it is the GitHub watcher, as its team's config resolved them (T4063)", () => {
+    const served = servedOf({ roles: ['lead'], serviceRoles: ['github', 'triage'], githubWatcher: true });
+    assert.deepEqual([served.roles, served.serviceRoles, served.githubWatcher], [['lead'], ['github', 'triage'], true]);
   });
 
   it('serves the tab as busy, idle or asking, and no state without a tab', () => {
@@ -215,6 +224,8 @@ describe('sessionsBody', () => {
         name: 'app-old',
         formerNames: ['app-first'],
         roles: [],
+        serviceRoles: [],
+        githubWatcher: false,
         leader: null,
         ledBy: [],
         leads: 0,

@@ -473,6 +473,8 @@ describe('teamrig read sessions', () => {
       id: 'bravo',
       name: 'app-bravo',
       roles: [],
+      serviceRoles: [],
+      githubWatcher: false,
       leader: 'alpha',
       ledBy: ['alpha', 'lead'],
       leads: 0,
@@ -482,6 +484,20 @@ describe('teamrig read sessions', () => {
     const lead = sessionOf(answer, 'app', 'lead');
     assert.deepEqual([lead['roles'], lead['leader'], lead['ledBy'], lead['leads']], [['lead'], null, [], 1]);
     assert.deepEqual(sessionOf(answer, 'app', 'alpha')['launch'], { model: null, effort: null, text: 'the default model and effort' });
+  });
+
+  it("serves each member's service roles and the GitHub watcher teamrig resolves, none on a team reading no repository (T4063)", async () => {
+    const serviceRoles = { github: { holders: ['alpha'], commands: ['issue close'] }, crew: { holders: 'team', commands: ['queue merge'] } };
+    const reading = served(await (await treeHarness({ serviceRoles, github: { repos: ['acme/web'] } })).run(READ_SESSIONS));
+    const rolesOf = (answer: JsonRecord, id: string): unknown[] => {
+      const row = sessionOf(answer, 'app', id);
+      return [row['serviceRoles'], row['githubWatcher']];
+    };
+    assert.deepEqual([rolesOf(reading, 'alpha'), rolesOf(reading, 'lead'), rolesOf(reading, 'bravo')], [[['github'], true], [[], false], [[], false]]);
+    const named = served(await (await treeHarness({ serviceRoles, github: { repos: ['acme/web'], watcher: 'bravo' } })).run(READ_SESSIONS));
+    assert.deepEqual([rolesOf(named, 'alpha'), rolesOf(named, 'bravo')], [[['github'], false], [[], true]]);
+    const unread = served(await (await treeHarness({ serviceRoles })).run(READ_SESSIONS));
+    assert.deepEqual([rolesOf(unread, 'alpha'), rolesOf(unread, 'lead')], [[['github'], false], [[], false]]);
   });
 
   it('serves no leader, never an empty id, for the sessions of a team whose config names no lead', async () => {

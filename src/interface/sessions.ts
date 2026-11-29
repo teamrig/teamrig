@@ -85,6 +85,16 @@ export interface ServedSession {
   readonly name: string;
   readonly formerNames: readonly string[];
   readonly roles: readonly Role[];
+  /**
+   * Since 1.14: the service roles it holds by name (`serviceRoles.<name>.holders`), in name order. A role its team
+   * holds as `team` is every session's, so it is named on none; empty for a retired session.
+   */
+  readonly serviceRoles: readonly string[];
+  /**
+   * Since 1.14: it hears its team's GitHub news no task owner takes (`github.watcher`, else the role holder or lead
+   * teamrig resolves it to), so a reader never repeats that rule; false on a team that reads no repository.
+   */
+  readonly githubWatcher: boolean;
   /** Its direct leader, by id; null for the team's lead and for a retired session. */
   readonly leader: string | null;
   /** The leaders above it, nearest first, ending at the team's lead. */
@@ -190,6 +200,8 @@ export interface MemberInput {
   readonly name: string;
   readonly formerNames: readonly string[];
   readonly roles: readonly Role[];
+  readonly serviceRoles: readonly string[];
+  readonly githubWatcher: boolean;
   readonly leader: string | null;
   readonly ledBy: readonly string[];
   readonly leads: number;
@@ -301,6 +313,8 @@ function memberOf(text: TeamText, team: TeamInput, member: MemberInput): ServedS
     id: member.id,
     ...namesOf(text, member),
     roles: member.roles,
+    serviceRoles: member.serviceRoles,
+    githubWatcher: member.githubWatcher,
     leader: member.leader,
     ledBy: member.ledBy,
     leads: member.leads,
@@ -324,6 +338,8 @@ function retiredOf(text: TeamText, team: TeamInput, retired: RetiredInput): Serv
     id: retired.id,
     ...namesOf(text, retired),
     roles: [],
+    serviceRoles: [],
+    githubWatcher: false,
     leader: null,
     ledBy: [],
     leads: 0,
