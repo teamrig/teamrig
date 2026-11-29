@@ -183,18 +183,23 @@ function placed(out: string, path: string): string {
 }
 
 /**
- * Writes each file, then the manifest last and only where none is yet, so a folder a crash or a second run left
- * without `bundle.json` holds no bundle an import would read. Prints the manifest's sha256 for the import's pin.
+ * Writes each file, then the manifest last, every one only where none is yet: a file another writer put in `out`
+ * after the empty-folder check stops the export instead of being overwritten or carried as this export's, and a
+ * folder a crash or a second run left without `bundle.json` holds no bundle an import would read. Prints the
+ * manifest's sha256 for the import's pin.
  */
 async function writeBundle(runtime: CliRuntime, out: string, writes: BundleWrites): Promise<void> {
   for (const file of writes.files) {
-    await runtime.files.write(placed(out, file.path), file.text);
+    await createOrRefuse(runtime, placed(out, file.path), file.text, out);
   }
-  const manifest = placed(out, writes.manifest.path);
-  if (!(await runtime.files.createExclusive(manifest, writes.manifest.text))) {
-    throw new RefusedError(`${manifest} appeared while the export wrote; the bundle in ${out} is not this export's, so export again into a new folder`);
-  }
+  await createOrRefuse(runtime, placed(out, writes.manifest.path), writes.manifest.text, out);
   runtime.out.stdout(`WROTE ${out}: ${writes.files.length} file(s) and ${writes.manifest.path}`);
   runtime.out.stdout(`MANIFEST SHA256 ${writes.manifest.sha256}`);
   runtime.out.stdout(`NEXT on the new machine, after its dry run: teamrig team import <dir> --yes --manifest-sha ${writes.manifest.sha256}`);
+}
+
+async function createOrRefuse(runtime: CliRuntime, path: string, text: string, out: string): Promise<void> {
+  if (!(await runtime.files.createExclusive(path, text))) {
+    throw new RefusedError(`${path} appeared while the export wrote; the bundle in ${out} is not this export's, so export again into a new folder`);
+  }
 }

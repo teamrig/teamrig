@@ -6,6 +6,9 @@ import type { FolderEntry, FolderListing } from '../../core/folder-walk.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import { sha256Of } from '../../setup/backup.ts';
 import { TEAM_HOME, USER_HOME, type CliHarness, type CliResult, type RunOptions } from '../../testing/cli-harness.ts';
+import type { Files } from '../../core/files.ts';
+import { FaultyFiles } from '../../testing/faulty-files.ts';
+import { normalisePath } from '../../testing/memory-files.ts';
 import { MemoryFolderListing } from '../../testing/memory-folder-listing.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { EXIT } from '../runtime.ts';
@@ -24,6 +27,27 @@ class WithPipe implements FolderListing {
   async entries(dir: string): Promise<readonly FolderEntry[]> {
     const entries = await this.base.entries(dir);
     return dir === this.dir ? [...entries, { name: 'pipe', kind: 'other' }] : entries;
+  }
+}
+
+/** Files where another writer puts `text` at `path` just before the export creates it there, as a race would. */
+class RacedFiles extends FaultyFiles {
+  private readonly disk: Files;
+  private readonly path: string;
+  private readonly text: string;
+
+  constructor(disk: Files, path: string, text: string) {
+    super(disk);
+    this.disk = disk;
+    this.path = normalisePath(path);
+    this.text = text;
+  }
+
+  override async createExclusive(path: string, text: string): Promise<boolean> {
+    if (normalisePath(path) === this.path) {
+      await this.disk.write(path, this.text);
+    }
+    return super.createExclusive(path, text);
   }
 }
 
@@ -188,6 +212,18 @@ describe('teamrig team export', () => {
     assert.match(startingWith(result, 'WROTE ')[0] ?? '', /^WROTE .+: \d+ file\(s\) and bundle\.json$/);
     has(result, `MANIFEST SHA256 ${sha}`);
     has(result, `NEXT on the new machine, after its dry run: teamrig team import <dir> --yes --manifest-sha ${sha}`);
+  });
+
+  it('stops with --yes, overwriting nothing and writing no manifest, when a bundle file appears while it writes', async () => {
+    const kit = await treeHarness();
+    await kit.files.write(join(TEAM_HOME, 'notes', 'board.md'), 'the board\n');
+    const board = join(OUT, 'teams', 'app', 'notes', 'board.md');
+    const result = await exportOf(kit, ['app', '--yes'], 'lead', { files: new RacedFiles(kit.files, board, 'another writer\n') });
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.match(printed(result), /board\.md appeared while the export wrote/);
+    assert.equal(await kit.files.read(board), 'another writer\n', 'the file another writer put there stays');
+    assert.equal(await kit.files.read(join(OUT, 'bundle.json')), undefined, 'no manifest names a bundle that is not this one');
+    assert.deepEqual(startingWith(result, 'WROTE '), []);
   });
 
   it('writes nothing with --yes when the plan refuses a file', async () => {
