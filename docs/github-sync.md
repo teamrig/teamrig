@@ -240,7 +240,9 @@ it.
   `read:issue-security-level:jira`, `read:issue.changelog:jira`, `read:issue.transition:jira`,
   `read:issue.vote:jira`, `read:issue:jira`, `read:project-role:jira`, `read:project:jira`, `read:status:jira`,
   `read:user:jira`, `write:attachment:jira` (Jira's create-issue endpoint lists it), `write:comment.property:jira`,
-  `write:comment:jira`, `write:issue.property:jira` and `write:issue:jira`. A scoped token signs in only at Atlassian's
+  `write:comment:jira`, `write:issue.property:jira` and `write:issue:jira`. The five `write:` scopes serve only
+  teamrig's writes to Jira (opening, editing, commenting on, labelling, assigning or closing an issue): a site teamrig
+  only syncs from (`teamrig issue sync`) gets the 20 `read:` scopes alone. A scoped token signs in only at Atlassian's
   gateway, so teamrig first reads the site's cloud id, unsigned, from `https://<site>.atlassian.net/_edge/tenant_info`,
   then sends each signed request to `https://api.atlassian.com/ex/jira/<cloud id>/rest/api/3`. A `401` says the token
   may have expired or be a classic one; a `403` names the scopes.
