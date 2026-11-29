@@ -2750,6 +2750,11 @@ Flags:
 - `--lead <id>`: the lead's id; default `lead`.
 - `--project <dir>`: the project folder; default `$CLAUDE_PROJECT_DIR`, else the current folder.
 - `--parent <team>`: hang the new team under that team's lead, in a tree of teams.
+- `--sandbox <kind>`: the sandbox every session of the new team starts under (`read-only`, `workspace-write` or
+  `none`), written as `open.restriction.sandbox`; refused when the AI CLI this runs in cannot start a session under it.
+- `--approval <word>`: the approval word every session starts under, such as `never`, written as
+  `open.restriction.approval`; refused like `--sandbox`. A repeat under another restriction is refused: change a kept
+  config by hand.
 - `--new`: refuse when the team's config is already there, so a success always means this run made the team.
 - `--dry-run`: print what it would write, and write nothing.
 
