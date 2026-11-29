@@ -33,6 +33,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       not cross; exit 2 on any refusal; --yes, the owner's alone, writes the teams of the bundle
       whose manifest has the sha256 team export printed, each staged first, then moved into place
       with its import record
+  team detach <team> [--role <role>=<session>,...] [--yes]
+      the lead's dry run of making its team, or one below it with no team below, a root team of
+      its own: the roles a team above held go to its lead or the --role session, the week keys it
+      inherited and the rules above it are written into it, its ids go on past the tree's; exit 2
+      on a refusal; --yes, the owner's alone, writes its rules.md and then its config
   team split <team> --lead <id> --sessions <id,id> [--dry-run]
       moves sessions of the lead's team, with the tasks they own, into a new child team under it:
       the child's config and register, their files and renames, the parent's config trimmed; refused

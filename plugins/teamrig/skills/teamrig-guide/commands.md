@@ -2804,6 +2804,46 @@ TOKEN team:shop = /home/you/.teamrig/teams/shop (team)
 GATED shop: budget.weeklyLimitW: owner-gated keys, shown for the owner's check
 ```
 
+### teamrig team detach
+
+Prints what making a team of your tree a root team of its own, on this machine, would do; it writes nothing yet. The
+team is yours or one below it, and it has no team below it: v1 detaches one team, never a subtree. What the team took
+from the teams above is written into it, so it runs as it did: each role a team above held goes to its lead, or to
+the session `--role` names; the account's week keys it inherited are written with the values it read; the rules and
+kept rules of the teams above are appended to its `rules.md` and its `ruleConflicts`; a `delivery.dir` outside its
+folder is dropped. Its task ids go on past the highest the tree issued, and `team.detached` records the parent it
+left and the ids of the tree its tasks still name, which read as unknown from then on. Other teams' tasks that name
+its tasks or sessions are listed as left behind.
+
+It is refused, exit 2, for a root team, a team with teams below it, a team whose sessions hold another team's role,
+a team whose tasks wait on a decision or an approval of a session it leaves behind, and a config the detach would
+break. The write is the owner's step: `--yes` is refused where an agent runs it, so the owner types `/teamrig team
+detach <team> --yes` in a tab or runs it in their own terminal. It writes `rules.md` first and the config last,
+under the config's lock, keeping the old config in the team's backups; then restart the team's sessions.
+
+Flags:
+
+- `--session <id|name>`: the caller; it must be the lead.
+- `--role <role>=<session>,...`: the team's own session that takes a role a team above held, instead of its lead.
+- `--yes`: write the detach (the owner's alone).
+
+Example:
+
+```sh
+teamrig team detach shop --role securityReviewer=shop-ops --session lead
+```
+
+Output:
+
+```text
+DRY RUN nothing is written
+DETACH team shop leaves team acme and becomes a root team; its task ids go on from T121
+DETACH   securityReviewer: acme/security -> shop-ops
+DETACH   budget keys written with the values read from above: weeklyLimitW
+DETACH   rules of the teams above appended to its rules.md (812 characters)
+DETACH   left behind: team acme's T88 waits on T97
+```
+
 ### teamrig team split
 
 Moves sessions of your team, with the tasks they own, into a new child team under you, the lead. Run it with
