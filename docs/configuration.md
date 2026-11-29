@@ -946,16 +946,18 @@ The sandbox and approval every start of the team's sessions passes the AI CLI: t
 | --- | --- | --- | --- |
 | `sandbox` | one of `"read-only"`, `"workspace-write"`, `"none"` |  | Where a session's commands may write: read-only nowhere, workspace-write in the session's workspace too, none anywhere (no sandbox). Each AI CLI spells it its own way: Codex CLI passes --sandbox read-only, workspace-write or danger-full-access. On Windows, Codex CLI's workspace-write with no [windows] sandbox in its config.toml reaches the model as read-only. |
 | `approval` | string (matching `^[a-z][a-z-]{0,39}$`) |  | When the AI CLI asks a person before a step, in its own word: Codex CLI takes untrusted, on-request, on-failure and never (--ask-for-approval). A word the session's AI CLI does not pass refuses the start. |
-| `sessions` | map from [session name](#shared-types) to [object](#openrestrictionsessions) | `{}` | Each session's sandbox and approval over the team's, by id. |
+| `network` | boolean |  | Whether a session's commands reach the network under the workspace-write sandbox; read-only reaches none and none reaches it anyway. An AI CLI that cannot pin it refuses a start that sets it. |
+| `sessions` | map from [session name](#shared-types) to [object](#openrestrictionsessions) | `{}` | Each session's sandbox, approval and network over the team's, by id. |
 
 ## `open.restriction.sessions.*`
 
-Each session's sandbox and approval over the team's, by id.
+Each session's sandbox, approval and network over the team's, by id.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `sandbox` | one of `"read-only"`, `"workspace-write"`, `"none"` |  | The session's sandbox, as open.restriction.sandbox. |
 | `approval` | string (matching `^[a-z][a-z-]{0,39}$`) |  | The session's approval word, as open.restriction.approval. |
+| `network` | boolean |  | Whether the session's commands reach the network, as open.restriction.network. |
 
 ## `statusLine`
 

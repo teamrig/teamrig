@@ -57,7 +57,8 @@ export function restrictionOf(config: KitConfig, id: string): LaunchRestriction 
   const own = Object.entries(restriction.sessions).find(([key]) => key === id)?.[1] ?? {};
   const sandbox = own.sandbox ?? restriction.sandbox;
   const approval = own.approval ?? restriction.approval;
-  return { ...(sandbox === undefined ? {} : { sandbox }), ...(approval === undefined ? {} : { approval }) };
+  const network = own.network ?? restriction.network;
+  return { ...(sandbox === undefined ? {} : { sandbox }), ...(approval === undefined ? {} : { approval }), ...(network === undefined ? {} : { network }) };
 }
 
 /**

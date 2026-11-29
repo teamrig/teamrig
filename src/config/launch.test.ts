@@ -142,6 +142,9 @@ describe('restrictionOf', () => {
     assert.deepEqual(restrictionOf(config, 'lead'), { sandbox: 'workspace-write', approval: 'on-request' });
     assert.deepEqual(restrictionOf(testConfig({ open: { restriction: { sessions: { alpha: { approval: 'never' } } } } }), 'alpha'), { approval: 'never' });
     assert.deepEqual(restrictionOf(testConfig(), 'alpha'), {});
+    const network = testConfig({ open: { restriction: { network: true, sessions: { alpha: { network: false } } } } });
+    assert.deepEqual(restrictionOf(network, 'alpha'), { network: false });
+    assert.deepEqual(restrictionOf(network, 'bravo'), { network: true });
   });
 
   it('never reads an id from the object prototype', () => {

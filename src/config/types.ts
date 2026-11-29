@@ -1768,6 +1768,8 @@ export function isLaunchSandbox(value: unknown): value is LaunchSandbox {
 export interface LaunchRestriction {
   readonly sandbox?: LaunchSandbox;
   readonly approval?: string;
+  /** Whether the session's commands reach the network under a workspace-write sandbox. */
+  readonly network?: boolean;
 }
 
 /**

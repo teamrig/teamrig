@@ -2064,13 +2064,15 @@ function parseOpen(read: ConfigReader, raw: JsonRecord, sessions: readonly strin
   };
 }
 
-/** One restriction's sandbox and approval; a wrong one is reported and left out, so the host's own holds for it. */
+/** One restriction's sandbox, approval and network; a wrong one is reported and left out, so the host's own holds for it. */
 function readRestrictionParts(read: ConfigReader, raw: JsonRecord, path: string): LaunchRestriction {
   const sandbox = read.optionalString(raw, 'sandbox', path, isSandboxName);
   const approval = read.optionalString(raw, 'approval', path, isApprovalWord);
+  const network = read.optionalBoolean(raw, 'network', path);
   return {
     ...(isLaunchSandbox(sandbox) ? { sandbox } : {}),
     ...(approval === undefined ? {} : { approval }),
+    ...(network === undefined ? {} : { network }),
   };
 }
 

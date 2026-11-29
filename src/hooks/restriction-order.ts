@@ -86,7 +86,7 @@ function networkProblem(target: LaunchSandbox | undefined, caller: SessionRestri
 }
 
 /** The caller's own restriction as `open.restriction` holds it, or why the order cannot rank it. */
-export type PinnedRestriction = { readonly ok: true; readonly restriction: Required<LaunchRestriction> } | { readonly ok: false; readonly problem: string };
+export type PinnedRestriction = { readonly ok: true; readonly restriction: Required<Pick<LaunchRestriction, 'sandbox' | 'approval'>> } | { readonly ok: false; readonly problem: string };
 
 /**
  * The caller's sandbox and approval as a new team's `open.restriction` (security verdict T6079 E2): a team the writer

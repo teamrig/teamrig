@@ -2290,21 +2290,24 @@ describe('parseConfig', () => {
   it('reads the sandbox and approval every start passes, the team one and each session one, refusing a sandbox it does not know, a bad approval word or a session not on the team', () => {
     // A team that sets nothing starts every session on the host's own sandbox and approval (T6012).
     assert.deepEqual(parseConfig(ROSTER).config.open.restriction, { sessions: {} });
-    const chosen = { sandbox: 'workspace-write', approval: 'on-request', sessions: { alpha: { sandbox: 'read-only' }, bravo: { approval: 'never' } } };
+    const chosen = { sandbox: 'workspace-write', approval: 'on-request', network: false, sessions: { alpha: { sandbox: 'read-only' }, bravo: { approval: 'never', network: true } } };
     const set = parseConfig({ ...ROSTER, open: { restriction: chosen } });
     assert.deepEqual(set.issues, []);
     assert.deepEqual(set.config.open.restriction, chosen);
     const bad = parseConfig({
       ...ROSTER,
-      open: { restriction: { sandbox: 'external', approval: 'On Request', sessions: { alpha: 'read-only', bravo: { approval: 7, sandbox: 'none' }, charlie: { sandbox: 'none' } } } },
+      open: { restriction: { sandbox: 'external', approval: 'On Request', network: 'off', sessions: { alpha: 'read-only', bravo: { approval: 7, sandbox: 'none', network: 1 }, charlie: { sandbox: 'none' } } } },
     });
     assert.deepEqual(paths(bad.issues).sort(), [
       'open.restriction.approval',
+      'open.restriction.network',
       'open.restriction.sandbox',
       'open.restriction.sessions.alpha',
       'open.restriction.sessions.bravo.approval',
+      'open.restriction.sessions.bravo.network',
       'open.restriction.sessions.charlie',
     ]);
+    assert.match(bad.issues.find((issue) => issue.path === 'open.restriction.network')?.message ?? '', /true or false/);
     assert.match(bad.issues.find((issue) => issue.path === 'open.restriction.sandbox')?.message ?? '', /expected one of read-only, workspace-write, none/);
     assert.match(bad.issues.find((issue) => issue.path === 'open.restriction.approval')?.message ?? '', /lowercase letters and hyphens/);
     assert.match(bad.issues.find((issue) => issue.path === 'open.restriction.sessions.charlie')?.message ?? '', /not one of the sessions/);

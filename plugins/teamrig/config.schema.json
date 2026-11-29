@@ -2262,15 +2262,20 @@
               "type": "string",
               "pattern": "^[a-z][a-z-]{0,39}$"
             },
+            "network": {
+              "description": "Whether a session's commands reach the network under the workspace-write sandbox; read-only reaches none and none reaches it anyway. An AI CLI that cannot pin it refuses a start that sets it.",
+              "type": "boolean"
+            },
             "sessions": {
-              "description": "Each session's sandbox and approval over the team's, by id.",
+              "description": "Each session's sandbox, approval and network over the team's, by id.",
               "type": "object",
               "propertyNames": { "$ref": "#/$defs/sessionName" },
               "additionalProperties": {
                 "type": "object",
                 "properties": {
                   "sandbox": { "description": "The session's sandbox, as open.restriction.sandbox.", "type": "string", "enum": ["read-only", "workspace-write", "none"] },
-                  "approval": { "description": "The session's approval word, as open.restriction.approval.", "type": "string", "pattern": "^[a-z][a-z-]{0,39}$" }
+                  "approval": { "description": "The session's approval word, as open.restriction.approval.", "type": "string", "pattern": "^[a-z][a-z-]{0,39}$" },
+                  "network": { "description": "Whether the session's commands reach the network, as open.restriction.network.", "type": "boolean" }
                 },
                 "additionalProperties": false
               },

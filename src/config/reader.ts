@@ -90,13 +90,18 @@ export class ConfigReader {
   }
 
   boolean(parent: JsonRecord, key: string, path: string, fallback: boolean): boolean {
+    return this.optionalBoolean(parent, key, path) ?? fallback;
+  }
+
+  /** A true or false the config may leave out; an invalid one is an issue and reads as unset. */
+  optionalBoolean(parent: JsonRecord, key: string, path: string): boolean | undefined {
     const value = parent[key];
     if (value === undefined) {
-      return fallback;
+      return undefined;
     }
     if (typeof value !== 'boolean') {
       this.problem(join(path, key), 'true or false', value);
-      return fallback;
+      return undefined;
     }
     return value;
   }
