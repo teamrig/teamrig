@@ -356,7 +356,8 @@ describe('teamrig restore resume', () => {
     const probe = new FakePathProbe({ folders: [APP], files: ['/usr/local/bin/agent-desk'] });
     okResult(await new CliHarness(TEAM).run(['restore', 'resume', NOTES, '--project', APP, '--effort', 'high', '--encoded-prompt', encodePrompt('Go on')], { probe, processes, env: OPENER_ENV, host }));
     assert.deepEqual(processes.ran.map((run) => run.args), [['continue', NOTES]]);
-    assert.deepEqual(seen, [{ name: undefined, model: undefined, effort: 'high', resume: NOTES, settingsFile: undefined, prompt: 'Go on' }]);
+    // A session outside any team has no open.restriction: the host keeps its own sandbox and approval.
+    assert.deepEqual(seen, [{ name: undefined, model: undefined, effort: 'high', resume: NOTES, settingsFile: undefined, prompt: 'Go on', sandbox: undefined, approval: undefined }]);
   });
 
   it("resumes with no session variable of any host: the shipped host's and those the running host names", async () => {
