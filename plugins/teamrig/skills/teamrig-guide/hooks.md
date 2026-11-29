@@ -2081,7 +2081,7 @@ thread and blocks the call (exit 2) when the guard:
 
 The runner runs nothing but a hook: its words must be exactly `hook <name>`, or `hook guards <name> ...` naming each
 hook once, all of them hooks that can run in a set (the eight guards before `cold-send` above, `picker-guard`,
-`readonly-allow` and `route-allow`), and any other
+`readonly-allow`, `route-allow` and `sandbox-writer`), and any other
 (`guard-main.js owner next ...`, `guard-main.js exec approve ...`) exits 2, saying "teamrig blocked this run", before
 the CLI loads, so the guard entry is no second way into the CLI's commands.
 
@@ -2090,7 +2090,9 @@ started its own Node.js and loaded the CLI again: a shell line ran four `PreTool
 answers as the host combines separate hooks: any guard's refusal refuses the call, with every refusing guard's
 reason; else any allow; and every guard's notes are kept. A guard of the set that throws refuses the call, naming it
 (`its <name> guard crashed (...)`), whatever the others said; `picker-guard`, `readonly-allow` and `route-allow`
-print nothing on an error when they run alone, so in a set their throw is no answer and the others decide. The 12
+print nothing on an error when they run alone, so in a set their throw is no answer and the others decide.
+`sandbox-writer` answers last, only once every other guard answered and none refused, so it never runs a line another
+guard would stop; its throw refuses the call. The 12
 seconds are the set's, and its block line names every hook in it (`its guards push-guard, ... and route-allow gave
 no answer within 12 s`). A hooks file written by an earlier teamrig, with a line per guard, still runs.
 

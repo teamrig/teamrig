@@ -55,6 +55,7 @@ The AI CLIs a session runs in.
 | `hooks.output-redact` | redacting a secret in tool output | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: PreToolUse overwrite redact-exec wrapper is not built yet |
 | `hooks.prompt-secret` | stopping a secret pasted in a prompt | supported, built, not proven live | supported, built, not proven live | partial (missing: PreInvocation cannot take back a prompt that was already typed), built, not proven live |
 | `hooks.tool-failure` | the status at a tool call end and the missing-command hint | supported, proved on [windows](proofs/claude-code.md#hookstool-failure); unproved on linux, macos | partial (missing: Codex has no tool-failure hook; only the missing-command hint runs), built, not proven live | partial (missing: no live run yet), built, not proven live |
+| `hooks.sandbox-writer` | a sandboxed model's teamrig line run outside the sandbox, as its session (the sandbox writer) | unsupported: the sandbox writer does not read Claude Code's /sandbox yet | supported, built, not proven live | unsupported: Antigravity has no new tool input in its PreToolUse reply |
 
 ### permissions
 
