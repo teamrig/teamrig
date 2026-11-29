@@ -309,6 +309,21 @@ describe('teamrig ui', () => {
       assert.deepEqual([argsRun(processes), processes.ran[0]?.env['TEAMRIG_TEAM']], [[[ENTRY]], 'app']);
     });
 
+    it('from a folder of no team and no usable last-typed record, refuses naming each fix, and starts nothing (T6011)', async () => {
+      const fixes = /^REFUSED no team here: create one with teamrig team create <team> .*set \$TEAMRIG_TEAM.*\.teamrig\.json/;
+      for (const record of [undefined, '{"v":1,"team":"../app","session":"alpha","tab":"t","at":"2026-11-23T16:00:00.000Z"}\n']) {
+        const kit = new CliHarness(TEAM, null);
+        if (record !== undefined) {
+          kit.files.write(join(KIT, 'last-typed.json'), record);
+        }
+        const processes = new FakeProcesses();
+        const result = await runUi(kit, ['ui'], { processes, cwd: resolve('/', 'elsewhere') });
+        assert.equal(result.code, EXIT.refused);
+        assert.match(result.stdout.join('\n'), fixes);
+        assert.deepEqual([processes.ran, processes.started], [[], []]);
+      }
+    });
+
     it('window opens a terminal window running the UI in terminal mode, on the session named, and runs nothing here', async () => {
       const { processes } = opening();
       const result = await starting(IN_TMUX).run(['ui', '--mode', 'window', '--session', 'alpha'], { processes });
