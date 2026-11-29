@@ -17,6 +17,7 @@ const WRAPPED = GUARD_HOOKS;
 const SET_ONLY: ReadonlyMap<string, string> = new Map([
   ['readonly-allow', 'an allow hook: when it fails, the call falls back to the permission rules'],
   ['route-allow', "an allow hook: when it fails, the call gets Claude Code's own check"],
+  ['sandbox-writer', 'runs only in a set, after every guard passed the call; its throw refuses the call there'],
 ]);
 
 /** The PreToolUse hooks left on the plain CLI, each with why failing open is its safe side. */

@@ -16,15 +16,18 @@ function kindOf(line: WriterLine): WriterLine['kind'] {
 
 describe('writerLineOf', () => {
   it('takes one plain teamrig command off the list, with its words as the CLI reads them', () => {
-    assert.deepEqual(bash('teamrig add --title "fix the build" --priority p1'), { kind: 'take', command: 'add', argv: ['add', '--title', 'fix the build', '--priority', 'p1'] });
+    assert.deepEqual(bash('teamrig add --title "fix the build" --priority p1'), { kind: 'take', command: 'add', program: 'teamrig', argv: ['add', '--title', 'fix the build', '--priority', 'p1'] });
     assert.deepEqual(bash("teamrig inbox add --to lead --text 'done: T12' --wake now"), {
       kind: 'take',
       command: 'inbox add',
+      program: 'teamrig',
       argv: ['inbox', 'add', '--to', 'lead', '--text', 'done: T12', '--wake', 'now'],
     });
-    assert.deepEqual(bash('teamrig set T12 --status done --one-commit'), { kind: 'take', command: 'set', argv: ['set', 'T12', '--status', 'done', '--one-commit'] });
+    assert.deepEqual(bash('teamrig set T12 --status done --one-commit'), { kind: 'take', command: 'set', program: 'teamrig', argv: ['set', 'T12', '--status', 'done', '--one-commit'] });
     assert.equal(kindOf(bash('teamrig who')), 'take');
     assert.equal(kindOf(bash(`${KIT_PATH} list --session w1`)), 'take', "the kit's resolved path");
+    const viaPath = bash(`${KIT_PATH} who`);
+    assert.equal(viaPath.kind === 'take' ? viaPath.program : undefined, KIT_PATH, 'the program word the line ran it by');
   });
 
   it('takes the same line from PowerShell and cmd', () => {

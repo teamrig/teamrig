@@ -161,6 +161,7 @@ export const SET_GUARDS: ReadonlySet<string> = new Set([
   'picker-guard',
   'readonly-allow',
   'route-allow',
+  'sandbox-writer',
 ]);
 
 /** The flag naming the host a hook line runs in (args.ts `HOST_FLAG`, not imported: see above). */

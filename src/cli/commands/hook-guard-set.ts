@@ -1,7 +1,7 @@
 import { errorMessage } from '../../core/guards.ts';
 import { combinedGuardReply, type GuardAnswer } from '../../hooks/guard-set.ts';
 import { passRecordGuardReply } from '../../hooks/pass-record-guard.ts';
-import type { HookEvent, HookReply } from '../../ports/host/index.ts';
+import { refusalOf, type HookEvent, type HookReply } from '../../ports/host/index.ts';
 import type { ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { guardLoadOf, type GuardLoad } from './hook-guard-load.ts';
@@ -11,6 +11,7 @@ import { readHookInput, writeReply } from './hook-input.ts';
 import { pickerGuardReplyOf } from './hook-picker-guard.ts';
 import { readonlyAllowReplyOf } from './hook-readonly-allow.ts';
 import { routeAllowReplyOf, type RouteAllowDeps } from './hook-route-allow.ts';
+import { sandboxWriterReplyOf, type SandboxWriterDeps } from './hook-sandbox-writer.ts';
 
 /**
  * `hook guards <name> ...` (T5553, T5821): the PreToolUse hooks a host runs on one tool call, in one process and one CLI
@@ -33,10 +34,18 @@ export type OnThrow = 'refuse' | 'pass';
 export interface SetMember {
   readonly reply: MemberReplyOf;
   readonly onThrow: OnThrow;
+  /**
+   * `after` for a member that acts on the call rather than only answering it (the sandbox writer, T6012): it runs only
+   * once every other member answered and none refused, so a call any guard refuses is never run in its place.
+   */
+  readonly stage?: 'after' | undefined;
 }
 
-/** What the set's members take from the CLI: route-allow's command table, given so this module never imports run.ts. */
-export type GuardSetDeps = RouteAllowDeps;
+/**
+ * What the set's members take from the CLI: route-allow's command table and the sandbox writer's run of a command,
+ * given so this module never imports run.ts.
+ */
+export type GuardSetDeps = RouteAllowDeps & SandboxWriterDeps;
 
 const guardMember = (reply: MemberReplyOf): SetMember => ({ reply, onThrow: 'refuse' });
 const passMember = (reply: MemberReplyOf): SetMember => ({ reply, onThrow: 'pass' });
@@ -58,6 +67,7 @@ export function setMembersOf(deps: GuardSetDeps): ReadonlyMap<string, SetMember>
     ['picker-guard', passMember((runtime, _guard, event) => pickerGuardReplyOf(runtime, event))],
     ['readonly-allow', passMember((runtime, _guard, event) => readonlyAllowReplyOf(runtime, event))],
     ['route-allow', passMember((runtime, _guard, event) => routeAllowReplyOf(runtime, event, deps))],
+    ['sandbox-writer', { reply: (runtime, guard, event) => sandboxWriterReplyOf(runtime, guard, event, deps), onThrow: 'refuse', stage: 'after' }],
   ]);
 }
 
@@ -93,8 +103,12 @@ export function guardSetOf(members: ReadonlyMap<string, SetMember>): (args: Pars
     if (guard === undefined || event === undefined) {
       return EXIT.ok;
     }
-    const answers = await Promise.all(named.map(([name, member]) => answerOf(name, member, runtime, guard, event)));
-    writeReply(runtime, 'tool-start', combinedGuardReply(answers));
+    const answersOf = (stage: SetMember['stage']): Promise<GuardAnswer[]> =>
+      Promise.all(named.filter(([, member]) => member.stage === stage).map(([name, member]) => answerOf(name, member, runtime, guard, event)));
+    const first = await answersOf(undefined);
+    const refused = refusalOf(combinedGuardReply(first)?.verdict) !== undefined;
+    const after = refused ? [] : await answersOf('after');
+    writeReply(runtime, 'tool-start', combinedGuardReply([...first, ...after]));
     return EXIT.ok;
   };
 }

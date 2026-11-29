@@ -6,7 +6,7 @@ import { APP, bash, CliHarness, decisionOf, reasonOf, TEAM, type CliResult } fro
 import type { ParsedArgs } from '../args.ts';
 import { SET_GUARDS } from '../guard-runner.ts';
 import { EXIT } from '../runtime.ts';
-import { COMMAND_TABLE } from '../run.ts';
+import { COMMAND_TABLE, runCli } from '../run.ts';
 import { guardSetOf, setMembersOf, type SetMember } from './hook-guard-set.ts';
 
 /** Every guard the plugin runs on a shell call, in the order hooks.json names them. */
@@ -38,7 +38,7 @@ function alone(kit: CliHarness, guard: string, command: string): Promise<CliResu
 
 describe('hook guards (T5553, T5821)', () => {
   it('names the same guards as the runner lets run in a set, which may import neither', () => {
-    assert.deepEqual([...setMembersOf({ table: COMMAND_TABLE }).keys()].sort(), [...SET_GUARDS].sort());
+    assert.deepEqual([...setMembersOf({ table: COMMAND_TABLE, run: runCli }).keys()].sort(), [...SET_GUARDS].sort());
   });
 
   it('refuses a call one guard of the set refuses, with the reason that guard gives alone', async () => {
@@ -118,5 +118,46 @@ describe('hook guards (T5553, T5821)', () => {
       assert.equal(result.code, EXIT.usage, guards.join(' '));
       assert.deepEqual(result.stdout, [], guards.join(' '));
     }
+  });
+});
+
+describe('hook guards: a member of the after stage (T6012)', () => {
+  /** An after-stage member that counts its runs and rewrites the call. */
+  function acting(): { readonly member: SetMember; readonly runs: () => number } {
+    let runs = 0;
+    const member: SetMember = {
+      reply: () => {
+        runs += 1;
+        return { verdict: { kind: 'rewrite', input: { command: 'teamrig result c1' } } };
+      },
+      onThrow: 'refuse',
+      stage: 'after',
+    };
+    return { member, runs: () => runs };
+  }
+
+  it('runs once every other member answered and none refused, and its rewrite beats their allow', async () => {
+    const kit = new CliHarness(TEAM);
+    const after = acting();
+    const members = new Map<string, SetMember>([
+      ['allow', { reply: () => ({ verdict: { kind: 'allow', reason: undefined } }), onThrow: 'pass' }],
+      ['acting', after.member],
+    ]);
+    const result = await runSet(kit, members, ['acting', 'allow']);
+    assert.equal(after.runs(), 1);
+    assert.equal(decisionOf(result), 'allow');
+    assert.match(result.stdout[0] ?? '', /"updatedInput":\{"command":"teamrig result c1"\}/);
+  });
+
+  it('never runs when a member before it refuses the call, which stays refused', async () => {
+    const kit = new CliHarness(TEAM);
+    const after = acting();
+    const members = new Map<string, SetMember>([
+      ['deny', { reply: () => ({ verdict: { kind: 'deny', reason: 'no' } }), onThrow: 'refuse' }],
+      ['acting', after.member],
+    ]);
+    const result = await runSet(kit, members, ['deny', 'acting']);
+    assert.equal(after.runs(), 0);
+    assert.equal(decisionOf(result), 'deny');
   });
 });

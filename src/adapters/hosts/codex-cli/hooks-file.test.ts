@@ -108,7 +108,7 @@ describe("teamrig's own hooks file, rewritten for Codex", () => {
     const shell = file.hooks.PreToolUse?.find((group) => group.matcher === 'Bash|PowerShell');
     const hooksOf = (command: string): readonly string[] => command.split(' hook ')[1]?.split(' --host ')[0]?.split(' ') ?? [];
     assert.deepEqual(shell?.hooks.map((handler) => hooksOf(handler.command)), [
-      ['guards', 'push-guard', 'package-guard', 'secret-guard', 'db-write-guard', 'exec-guard', 'pass-record-guard', 'install-guard', 'service-role-guard', 'picker-guard', 'readonly-allow', 'route-allow'],
+      ['guards', 'push-guard', 'package-guard', 'secret-guard', 'db-write-guard', 'exec-guard', 'pass-record-guard', 'install-guard', 'service-role-guard', 'picker-guard', 'readonly-allow', 'route-allow', 'sandbox-writer'],
     ]);
   });
 

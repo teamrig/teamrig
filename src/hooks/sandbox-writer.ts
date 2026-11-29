@@ -62,8 +62,11 @@ export interface WriterCaller {
 
 /** What the writer does with a shell call. */
 export type WriterLine =
-  /** One allowed `teamrig` command: the hook runs `argv` (the words after the program) as the caller. */
-  | { readonly kind: 'take'; readonly command: string; readonly argv: readonly string[] }
+  /**
+   * One allowed `teamrig` command: the hook runs `argv` (the words after the program) as the caller. `program` is the
+   * word the line ran it by, so the rewritten call reads the result through the same program.
+   */
+  | { readonly kind: 'take'; readonly command: string; readonly program: string; readonly argv: readonly string[] }
   /** A `teamrig` run the writer will not take: the call is refused with `reason`, never run in a cleaned-up form. */
   | { readonly kind: 'refuse'; readonly reason: string }
   /** No `teamrig` run: the line runs as it would without the writer. */
@@ -138,8 +141,8 @@ function plainCommand(parse: ShellParse, dialect: ShellDialect): parse is ShellP
   );
 }
 
-/** The refusal of a line that runs teamrig some way the writer does not take. */
-function refuse(why: string): WriterLine {
+/** The refusal of a line that runs teamrig some way the writer does not take, saying `why`. */
+export function writerRefusal(why: string): WriterLine & { readonly kind: 'refuse' } {
   return { kind: 'refuse', reason: `${KIT_NAME} sandbox writer: ${why}. Do not retry this line; run ${KIT_NAME} alone on its line, every word plain.` };
 }
 
@@ -196,16 +199,16 @@ export function writerLineOf(command: string, dialect: ShellDialect, caller: Wri
     return { kind: 'pass' };
   }
   if (!plainCommand(parse, dialect)) {
-    return refuse('this line runs more than one plain command, or a word only the shell knows (a variable, a substitution, a glob, a redirection)');
+    return writerRefusal('this line runs more than one plain command, or a word only the shell knows (a variable, a substitution, a glob, a redirection)');
   }
   const [program, ...argv] = parse.commands[0].words.map((word) => word.text);
   if (program === undefined || (program !== KIT_NAME && !programs.includes(program))) {
-    return refuse(`${program ?? 'the program'} is not how the writer runs ${KIT_NAME}: an assignment, a wrapper or another spelling leads the line`);
+    return writerRefusal(`${program ?? 'the program'} is not how the writer runs ${KIT_NAME}: an assignment, a wrapper or another spelling leads the line`);
   }
   const found = commandOf(argv);
   if (found === undefined) {
-    return refuse(`${argv.slice(0, 2).join(' ') || 'no command'} is not a command the writer runs; it takes ${Object.keys(WRITER_COMMANDS).join(', ')}`);
+    return writerRefusal(`${argv.slice(0, 2).join(' ') || 'no command'} is not a command the writer runs; it takes ${Object.keys(WRITER_COMMANDS).join(', ')}`);
   }
   const problem = flagProblem(found.name, found.spec, found.tail, caller);
-  return problem === undefined ? { kind: 'take', command: found.name, argv } : refuse(problem);
+  return problem === undefined ? { kind: 'take', command: found.name, program, argv } : writerRefusal(problem);
 }
