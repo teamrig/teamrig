@@ -937,7 +937,9 @@ host.hooks-file` names them). A session that rewrote one would turn every guard 
 Write, Edit, MultiEdit or NotebookEdit call, `hook install-guard` refuses one whose file reaches a guarded place by any
 spelling (an 8.3 short name, trailing dots, a Git Bash drive, a link); before a Bash or PowerShell call, one whose line
 names a guarded place at all, its reads too, since a shell line's writes cannot be told from its reads. The kit's
-`teams/` folder and the Read tool stay open. The reason: "teamrig install guard: this Write writes
+`teams/` folder and the Read tool stay open. A Windows data stream (`current.json:s`) counts as the file it is on, so
+a word that only holds a colon, such as `--note "done: <kit home>/teams/t/x.md"`, passes; a device or share path
+that names a guarded part is refused, as no spelling check holds it to one file. The reason: "teamrig install guard: this Write writes
 <kit home>/current.json. the teamrig install (<kit home>) is what every session's guards run from, so only teamrig
 writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it with the Read tool; do not retry this
 or route around it: the lead takes the change." For a hook file the writer is `teamrig setup hooks`.
