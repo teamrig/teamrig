@@ -2,9 +2,10 @@ import { appendFileSync } from 'node:fs';
 import { isRecord } from '../lib/guards.ts';
 import { EXIT_CLEAN } from '../lib/exit.ts';
 import { profileFor, type RepoProfile } from '../ship/repos.ts';
-import { clockText, currentSlot, slotStart, type Channels } from './channels.ts';
-import { fetchGitHubApi, releasePulls, type Fetch, type ReleaseBranch, type RepoGet } from './release-merge.ts';
+import { clockText, currentSlot, slotHold, slotStart, type Channels } from './channels.ts';
+import { fetchGitHubApi, lastMergeOf, releasePulls, type Fetch, type ReleaseBranch, type RepoGet } from './release-merge.ts';
 import type { Env } from './release-merge-commands.ts';
+import { CI_WORKFLOW } from './release-slot.ts';
 
 /**
  * Whether a run of .github/workflows/release.yml may open or update the release pull request (T5186). Each update
@@ -15,12 +16,30 @@ import type { Env } from './release-merge-commands.ts';
  * and release-merge.yml merges it. The decision reads the head's own time, not the run's: GitHub drops and delays
  * scheduled runs, and a gate only the hourly run opened, inside a slot's first hour, left the pull request unmoved
  * for a whole day (T5330).
+ *
+ * A head that already moved in this slot still takes main's commits when it cannot merge in the slot anyway (a release
+ * already merged in it, or its ci failed) and its ci has ended (T6044). Holding it then gained nothing: on 11-29 a
+ * release merged at 13:58 IST, the head moved at 14:10 and its ci passed, and the pushes at 14:24, 14:37 and 14:50
+ * were held, so the head the next slot released lacked a fix, and GitHub ran few hourly runs to move it. Waiting for
+ * the ci's end keeps T5186's goal, at most one move per finished ci, and release.yml also runs when ci ends on the
+ * release branch, so the move needs no later push or hourly run.
  */
+
+/** Where ci stands on the release head: no run that counts, one still going, or the newest one's end. */
+export type HeadCi = 'none' | 'running' | 'passed' | 'failed';
 
 /** The open release pull request's head, as the gate needs it. */
 export type ReleaseHead =
   | { readonly kind: 'none' }
-  | { readonly kind: 'one'; readonly committedAt: Date }
+  | {
+      readonly kind: 'one';
+      readonly committedAt: Date;
+      /** When the newest release pull request merged, or null when none did. */
+      readonly lastRelease: Date | null;
+      readonly ci: HeadCi;
+      /** Whether main holds commits the head lacks. */
+      readonly behindMain: boolean;
+    }
   | { readonly kind: 'many'; readonly count: number };
 
 export interface PullUpdate {
@@ -28,16 +47,25 @@ export interface PullUpdate {
   readonly reason: string;
 }
 
+/** The events release.yml runs the gate on besides a run by hand. */
+const GATED_EVENTS: ReadonlySet<string> = new Set(['push', 'schedule', 'workflow_run']);
+
 export function pullUpdate(event: string, now: Date, channels: Channels, head: ReleaseHead): PullUpdate {
   if (event === 'workflow_dispatch') return { update: true, reason: 'a run by hand updates the release pull request' };
-  if (event !== 'push' && event !== 'schedule') throw new Error(`release.yml runs on push, schedule or workflow_dispatch, not ${event}`);
+  if (!GATED_EVENTS.has(event)) throw new Error(`release.yml runs on push, schedule, workflow_run or workflow_dispatch, not ${event}`);
   if (head.kind === 'none') return { update: true, reason: 'no release pull request is open: release-please may open one' };
   if (head.kind === 'many') return { update: false, reason: `${head.count} open pull requests come from the release branch: none is moved` };
   const slot = clockText(currentSlot(now, channels));
   if (head.committedAt.getTime() < slotStart(now, channels).getTime()) {
     return { update: true, reason: `the release pull request's head predates the ${slot} slot: it takes main's commits` };
   }
-  return { update: false, reason: `the release pull request already moved in the ${slot} slot: it stays as it is until the next slot` };
+  const moved = `the release pull request already moved in the ${slot} slot`;
+  if (head.ci === 'none' || head.ci === 'running') return { update: false, reason: `${moved} and its ci has not ended: it stays as it is` };
+  if (!head.behindMain) return { update: false, reason: `${moved} and holds every commit of main: it stays as it is` };
+  if (head.ci === 'failed') return { update: true, reason: `${moved}, but its ci failed: it takes main's commits` };
+  const hold = slotHold(now, head.lastRelease, channels);
+  if (hold === null) return { update: false, reason: `${moved} and its ci passed: release-merge.yml merges it as it is` };
+  return { update: true, reason: `${hold}, so its ci passed for nothing in this slot: it takes main's commits` };
 }
 
 /** When `sha` was committed, read from GitHub's commit. */
@@ -51,7 +79,36 @@ async function committedAt(get: RepoGet, sha: string): Promise<Date> {
   return at;
 }
 
-/** The open release pull request's head: none, the one with its commit time, or how many when more than one. */
+/**
+ * Where ci stands on `sha`, from its runs on that commit, newest first. A run held for a maintainer's approval
+ * (`action_required`) never ran, so it is passed over: the approval may still start it.
+ */
+async function headCi(get: RepoGet, sha: string): Promise<HeadCi> {
+  const runs = await get(`/actions/workflows/${CI_WORKFLOW}/runs?head_sha=${sha}&per_page=100`);
+  const list = isRecord(runs) ? runs['workflow_runs'] : undefined;
+  if (!Array.isArray(list)) throw new Error("GitHub's workflow run list is not a list");
+  const counted: unknown[] = list.filter((run) => !isRecord(run) || run['conclusion'] !== 'action_required');
+  for (const run of counted) {
+    if (!isRecord(run) || typeof run['status'] !== 'string') throw new Error("GitHub's workflow run status is not text");
+    if (run['status'] !== 'completed') return 'running';
+  }
+  const [newest] = counted;
+  if (newest === undefined) return 'none';
+  return isRecord(newest) && newest['conclusion'] === 'success' ? 'passed' : 'failed';
+}
+
+/** Whether `main` holds commits `sha` lacks, from GitHub's compare of the two. */
+async function behind(get: RepoGet, sha: string, main: string): Promise<boolean> {
+  const compare = await get(`/compare/${sha}...${encodeURIComponent(main)}`);
+  const ahead = isRecord(compare) ? compare['ahead_by'] : undefined;
+  if (typeof ahead !== 'number') throw new Error("GitHub's compare ahead_by is not a number");
+  return ahead > 0;
+}
+
+/**
+ * The open release pull request's head: none; the one with its commit time, the last release's merge, its ci and
+ * whether main moved past it; or how many when more than one.
+ */
 export async function releaseHead(get: RepoGet, branch: ReleaseBranch): Promise<ReleaseHead> {
   const open = await releasePulls(get, branch, 'open');
   const [pull] = open;
@@ -60,7 +117,13 @@ export async function releaseHead(get: RepoGet, branch: ReleaseBranch): Promise<
   const head = pull['head'];
   const sha = isRecord(head) ? head['sha'] : undefined;
   if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/.test(sha)) throw new Error("GitHub's pull list[0].head.sha is not a commit sha");
-  return { kind: 'one', committedAt: await committedAt(get, sha) };
+  return {
+    kind: 'one',
+    committedAt: await committedAt(get, sha),
+    lastRelease: lastMergeOf(await releasePulls(get, branch, 'closed')),
+    ci: await headCi(get, sha),
+    behindMain: await behind(get, sha, branch.main),
+  };
 }
 
 function envValue(env: Env, name: string): string {
