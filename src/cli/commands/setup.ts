@@ -10,7 +10,7 @@ import { tabStatusLine } from '../../setup/tab-status-note.ts';
 import { applyTeamSetup, planTeamSetup, teamSpecOf, type FileStep, type SetupPlan, type TeamSpec } from '../../setup/team-create.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { pointerTeam, resolveTeam } from '../../core/team.ts';
-import { identityOf, pathsIfKnown } from '../host.ts';
+import { hostIdOf, identityOf, pathsIfKnown } from '../host.ts';
 import { openKit, requireConfig, teamFolders, teamProjectOf, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamRegister } from '../team-register.ts';
@@ -144,7 +144,8 @@ export async function teamCreate(args: ParsedArgs, runtime: CliRuntime): Promise
   const configPath = teamConfigFile(resolveKitHome(runtime.env, runtime.userHome), team);
   const format = runtime.configFormat ?? SHIPPED_CONFIG_FORMAT;
   const { tree } = await loadTree(runtime);
-  const planned = await planTeamSetup(runtime.files, runtime.userHome, format, spec.value, configPath, project, tree);
+  // The team runs where it was created: its sessions open, and its files install, on the host this run works in.
+  const planned = await planTeamSetup(runtime.files, runtime.userHome, format, spec.value, [hostIdOf(runtime)], configPath, project, tree);
   if (!planned.ok) {
     throw new RefusedError(planned.problem);
   }

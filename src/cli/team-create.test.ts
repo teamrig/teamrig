@@ -188,6 +188,16 @@ describe('teamrig team create', () => {
     );
   });
 
+  it('names the host it runs on in the new config when that is not the default host', async () => {
+    const kit = new CliHarness(null, null);
+    const codex = { ports: NO_PATHS_HOST, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] };
+    const result = await kit.run(CREATE, { probe: FOLDERS, host: NO_PATHS_HOST, shippedHosts: { 'codex-cli': codex } });
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    const config: unknown = JSON.parse((await kit.files.read(SHOP_CONFIG)) ?? '');
+    assert.ok(typeof config === 'object' && config !== null && 'hosts' in config, 'the config names its hosts');
+    assert.deepEqual(config.hosts, ['codex-cli']);
+  });
+
   it("says on a repeat's dry run what it keeps, and gives a team already at work no setup task", async () => {
     const kit = new CliHarness(null, null);
     await create(kit);

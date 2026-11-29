@@ -30,8 +30,8 @@ function problemOf<T>(checked: Checked<T>): string {
   return checked.problem;
 }
 
-function plan(files: MemoryFiles, spec: TeamSpec = SPEC, tree: TeamTree = NO_TEAMS): Promise<Checked<SetupPlan>> {
-  return planTeamSetup(files, '/u', SHIPPED_CONFIG_FORMAT, spec, CONFIG, PROJECT, tree);
+function plan(files: MemoryFiles, spec: TeamSpec = SPEC, tree: TeamTree = NO_TEAMS, hosts: readonly string[] = ['claude-code']): Promise<Checked<SetupPlan>> {
+  return planTeamSetup(files, '/u', SHIPPED_CONFIG_FORMAT, spec, hosts, CONFIG, PROJECT, tree);
 }
 
 describe('teamSpecOf', () => {
@@ -76,7 +76,17 @@ describe('configRecordOf', () => {
     assert.deepEqual(configRecordOf({ ...SPEC, parent: 'app' })['team'], { id: 'shop', parent: 'app' });
   });
 
+  it('names the hosts only when they are not the default, so the config reads back on the host it was made on', () => {
+    assert.equal(configRecordOf(SPEC, ['claude-code'])['hosts'], undefined);
+    const record = configRecordOf(SPEC, ['codex-cli']);
+    assert.deepEqual(record['hosts'], ['codex-cli']);
+    const parsed = parseConfig(record);
+    assert.deepEqual(parsed.issues, []);
+    assert.deepEqual(parsed.config.hosts, ['codex-cli']);
+  });
+
   it('throws rather than write a config its own parser would refuse', () => {
+    assert.throws(() => configRecordOf(SPEC, ['no-such-host']), /breaks its own schema at hosts/);
     assert.throws(() => configRecordOf({ team: 'shop', lead: 'Lead', sessions: ['Lead', 'api'], parent: undefined }), /breaks its own schema/);
   });
 });
@@ -92,6 +102,14 @@ describe('planTeamSetup and applyTeamSetup', () => {
     valueOf(await applyTeamSetup(files, planned));
     assert.equal(files.get(CONFIG), formatConfig(configRecordOf(SPEC)));
     assert.equal(files.get(POINTER), '{\n  "team": "shop"\n}\n');
+  });
+
+  it('writes the running host into a new config, and keeps a config that names none', async () => {
+    const files = new MemoryFiles();
+    const planned = valueOf(await plan(files, SPEC, NO_TEAMS, ['codex-cli']));
+    assert.deepEqual(planned.config, { kind: 'create', path: CONFIG, text: formatConfig(configRecordOf(SPEC, ['codex-cli'])) });
+    valueOf(await applyTeamSetup(files, valueOf(await plan(files))));
+    assert.equal(valueOf(await plan(files, SPEC, NO_TEAMS, ['codex-cli'])).config.kind, 'keep', 'a repeat from another host leaves the config as it is');
   });
 
   it('keeps both on a second run with the same team, in any session order', async () => {

@@ -4,6 +4,7 @@ import type { ConfigFormat } from '../config/migrate.ts';
 import { parseConfig } from '../config/parse.ts';
 import { Roster } from '../config/roster.ts';
 import { describeTreeProblem, teamNodeOf, type TeamNode, type TeamTree, type TreeProblem } from '../config/tree.ts';
+import { DEFAULT_HOSTS } from '../config/defaults.ts';
 import { CONFIG_VERSION } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import type { JsonRecord } from '../core/guards.ts';
@@ -90,14 +91,23 @@ export function teamSpecOf(team: string, sessionList: string, lead: string, pare
   return ok({ team, lead, sessions: [lead, ...workers], parent });
 }
 
-/** The smallest config that runs a team, with its place in a tree and tab status on: every other setting takes its default. */
-export function configRecordOf(spec: TeamSpec): JsonRecord {
+function sameHosts(hosts: readonly string[], others: readonly string[]): boolean {
+  return hosts.length === others.length && hosts.every((id, index) => others[index] === id);
+}
+
+/**
+ * The smallest config that runs a team, with its place in a tree and tab status on: every other setting takes its default.
+ * `hosts` are the hosts its sessions run on; a list other than the default is written, so a team created from another
+ * AI CLI installs and opens on that CLI rather than the default one.
+ */
+export function configRecordOf(spec: TeamSpec, hosts: readonly string[] = DEFAULT_HOSTS): JsonRecord {
   const team: JsonRecord = spec.parent === undefined ? { id: spec.team } : { id: spec.team, parent: spec.parent };
   const record: JsonRecord = {
     configVersion: CONFIG_VERSION,
     team,
     sessions: [...spec.sessions],
     roles: { lead: spec.lead },
+    ...(sameHosts(hosts, DEFAULT_HOSTS) ? {} : { hosts: [...hosts] }),
     tabStatus: { ...NEW_TEAM_TAB_STATUS },
   };
   const [issue] = parseConfig(record).issues;
@@ -121,11 +131,11 @@ function parentText(parent: string | undefined): string {
   return parent === undefined ? 'no parent' : `parent ${parent}`;
 }
 
-async function configStep(files: Files, home: string, format: ConfigFormat, spec: TeamSpec, path: string): Promise<Checked<ConfigStep>> {
+async function configStep(files: Files, home: string, format: ConfigFormat, spec: TeamSpec, hosts: readonly string[], path: string): Promise<Checked<ConfigStep>> {
   const load = await loadConfig(files, path, home, format.migrations, format.version);
   switch (load.status) {
     case 'missing':
-      return ok({ file: { kind: 'create', path, text: formatConfig(configRecordOf(spec)) }, tabStatus: NEW_TEAM_TAB_STATUS.enabled });
+      return ok({ file: { kind: 'create', path, text: formatConfig(configRecordOf(spec, hosts)) }, tabStatus: NEW_TEAM_TAB_STATUS.enabled });
     case 'unreadable':
       return fail(`team ${spec.team} already has a config at ${path}, and it cannot be read (${load.issue.message}); choose another team name`);
     case 'loaded':
@@ -202,18 +212,20 @@ async function pointerStep(files: Files, team: string, project: string, tree: Te
 
 /**
  * Checks the config (its `~` paths read from `home`, the user's home folder), the team's place in the tree of every team
- * in the kit home, and the project's pointer; nothing is written.
+ * in the kit home, and the project's pointer; nothing is written. A new config names `hosts` ({@link configRecordOf});
+ * a kept one keeps its own.
  */
 export async function planTeamSetup(
   files: Files,
   home: string,
   format: ConfigFormat,
   spec: TeamSpec,
+  hosts: readonly string[],
   configPath: string,
   project: string,
   tree: TeamTree,
 ): Promise<Checked<SetupPlan>> {
-  const config = await configStep(files, home, format, spec, configPath);
+  const config = await configStep(files, home, format, spec, hosts, configPath);
   if (!config.ok) {
     return config;
   }
