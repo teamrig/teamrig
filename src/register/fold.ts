@@ -6,7 +6,7 @@ import { withAudit, type HandStepAudit } from './hand-step.ts';
 import { namesApprovedHead, namesUnapprovedCommit } from './head-sha.ts';
 import type { ProblemReview } from './review.ts';
 import type { SecurityVerdict } from './security-verdict.ts';
-import type { ApprovalVerdict, RegisterEvent, SizeBase, TaskFields, UpdateEvent } from './events.ts';
+import type { ApprovalVerdict, ImportedEvent, RegisterEvent, SizeBase, TaskFields, UpdateEvent } from './events.ts';
 import { WAIT_STATUSES, type TaskStatus } from './model.ts';
 import { namesNewWait, sameWait, type WaitReason } from './waits.ts';
 
@@ -196,6 +196,10 @@ export class RegisterFold {
       this.moved.set(event.id, event.to);
       return true;
     }
+    if (event.type === 'imported') {
+      this.tasks.set(event.id, imported(current, event));
+      return true;
+    }
     this.tasks.set(event.id, event.type === 'status' ? withStatus(current, event) : withChanges(current, event));
     return true;
   }
@@ -338,6 +342,15 @@ function reparksAfter(task: Task, event: Extract<RegisterEvent, { type: 'status'
     return 0;
   }
   return isRepark(task, event.status, event.waits ?? []) ? task.reparks + 1 : task.reparks;
+}
+
+/**
+ * A task a team import carried here (T5950): what was audited, asked or answered on the old machine is cleared, as
+ * its audits pin bytes the import rewrote and its card, decision, approval and verdict were given there; its status
+ * and waits stay, so the task asks anew.
+ */
+function imported(task: Task, { at, by }: ImportedEvent): Task {
+  return { ...task, audits: [], card: null, answer: null, decided: null, securityVerdict: null, updatedAt: at, updatedBy: by, ownerSeenAt: by === task.owner ? at : task.ownerSeenAt };
 }
 
 /**

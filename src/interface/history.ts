@@ -91,8 +91,17 @@ export interface ServedMoved extends ServedEventHead {
   readonly to: string;
 }
 
+/**
+ * Since 1.15: a team import carried the task to this machine from the bundle whose manifest has this sha256, and
+ * cleared its audits, owner card, decision, approval and security verdict, which were given on the old machine.
+ */
+export interface ServedImported extends ServedEventHead {
+  readonly kind: 'imported';
+  readonly manifestSha256: string;
+}
+
 /** One event of a task's history. A minor may add a kind, so a reader passes over one it does not know. */
-export type ServedEvent = ServedCreate | ServedStatusChange | ServedUpdate | ServedMoved;
+export type ServedEvent = ServedCreate | ServedStatusChange | ServedUpdate | ServedMoved | ServedImported;
 
 /** The `history` document's own fields. */
 export interface HistoryBody {
@@ -143,6 +152,7 @@ function sourceAfter(event: RegisterEvent, before: string | null): string | null
       return event.changes.source ?? before;
     case 'status':
     case 'moved':
+    case 'imported':
       return before;
   }
 }
@@ -167,6 +177,8 @@ function servedEvent(event: RegisterEvent, context: EventContext): ServedEvent {
       return servedUpdate(event, context);
     case 'moved':
       return { kind: 'moved', at: event.at, by: event.by, to: event.to };
+    case 'imported':
+      return { kind: 'imported', at: event.at, by: event.by, manifestSha256: event.manifestSha256 };
   }
 }
 

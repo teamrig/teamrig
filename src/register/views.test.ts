@@ -521,6 +521,11 @@ describe('formatEvent and formatTaskDetail', () => {
     assert.equal(formatEvent(event, TimeZone.UTC), '2030-01-07 09:00 UTC lead moved to=web');
   });
 
+  it('prints an imported line with the short sha256 of the manifest it carried the task from (T5950)', () => {
+    const event: RegisterEvent = { v: 2, type: 'imported', id: 'T1', at: AT, by: 'owner', manifestSha256: `abcdef12${'0'.repeat(56)}` };
+    assert.equal(formatEvent(event, TimeZone.UTC), '2030-01-07 09:00 UTC owner imported manifest=abcdef12');
+  });
+
   it('prints each event type on one line', () => {
     assert.deepEqual(events.map((event) => formatEvent(event, TimeZone.UTC)), [
       '2030-01-07 09:00 UTC lead create owner=alpha source=owner priority=p1 ref=inbox:3 due=2030-01-08 goals=G1',

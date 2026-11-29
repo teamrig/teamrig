@@ -26,7 +26,7 @@ import { parseWaits, type WaitReason } from './waits.ts';
  * (T1306), an update's `waits` (T1295), a task's `noGoal` mark (T1730), an update's `decided` mark (T1366) and its
  * `sizeBase` (T649), a task's `workClass` (T2076), a start's `oneCommit` mark (T2110), an update's hand step `audit`
  * (T2312), a card's `affects` (T2623), a task's `prepares` marker (T2453), an update's `securityVerdict` (T2761), a task's `blocker` mark on p0 (T4329)
- * and its `level` (T5201), which an older reader ignores:
+ * and its `level` (T5201), which an older reader ignores, and the `imported` record (T5950), which it skips as unreadable:
  * each reads there as none (an answered update as a note alone). An older teamrig re-serialized the events of the snapshot a rotation or
  * `compact` rewrites, so it dropped such a field there (the archive keeps the lines as written); this one copies
  * each kept line as written (compaction.ts).
@@ -281,7 +281,22 @@ export interface MovedEvent extends EventBase {
   readonly to: string;
 }
 
-export type RegisterEvent = CreateEvent | StatusEvent | UpdateEvent | MovedEvent;
+/**
+ * A team import (T5950) carried the task to this machine from the bundle whose manifest has this sha256: what was
+ * given or audited on the old machine stays behind, so its audits, owner card, the owner's decision, the lead's answer
+ * and the security verdict are cleared, its status and waits kept. One per task that held any of them, as the fold
+ * reads a task's state from its own events alone. Written with TASK_LINE_VERSION: an older reader skips it as an
+ * unreadable line.
+ */
+export interface ImportedEvent extends EventBase {
+  readonly type: 'imported';
+  readonly manifestSha256: string;
+}
+
+/** A sha256 as the register writes one: 64 lowercase hex digits. */
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+export type RegisterEvent = CreateEvent | StatusEvent | UpdateEvent | MovedEvent | ImportedEvent;
 
 export type EventParse =
   | { readonly kind: 'event'; readonly event: RegisterEvent }
@@ -466,6 +481,12 @@ export function parseEvent(line: JsonlRecord): EventParse {
     case 'moved': {
       const to = record['to'];
       return typeof to === 'string' && ID_PATTERN.test(to) ? { kind: 'event', event: { ...base, type: 'moved', to } } : unreadable(`bad team ${JSON.stringify(to)}`);
+    }
+    case 'imported': {
+      const sha = record['manifestSha256'];
+      return typeof sha === 'string' && SHA256_HEX.test(sha)
+        ? { kind: 'event', event: { ...base, type: 'imported', manifestSha256: sha } }
+        : unreadable(`bad manifestSha256 ${JSON.stringify(sha)}`);
     }
     default:
       return unreadable(`unknown event type ${JSON.stringify(record['type'])}`);

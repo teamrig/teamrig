@@ -259,6 +259,11 @@ describe('historyBody', () => {
     assert.deepEqual(at(bodyOf(create(), moved), 1), { kind: 'moved', at: '2030-01-07T12:00:00.000Z', by: 'lead', to: 'web' });
   });
 
+  it('serves a team import as the manifest it carried the task from (1.15)', () => {
+    const imported: RegisterEvent = { ...HEAD, at: '2030-01-07T12:00:00.000Z', type: 'imported', manifestSha256: 'c'.repeat(64) };
+    assert.deepEqual(at(bodyOf(create(), imported), 1), { kind: 'imported', at: '2030-01-07T12:00:00.000Z', by: 'lead', manifestSha256: 'c'.repeat(64) });
+  });
+
   it('marks the title and description of a tracker import as outside text and escapes their control characters', () => {
     const [served] = bodyOf(create({ source: 'tracker', title: 'Fix \u001b[31mlogin', description: 'steps‮ reversed' })).events;
     assert.ok(served?.kind === 'create');

@@ -360,6 +360,36 @@ describe('RegisterFold: going on from a folded state', () => {
   });
 });
 
+describe('foldEvents: a task a team import carried here (T5950)', () => {
+  const imported = (hour: number, id = 'T1'): RegisterEvent => ({ v: EVENT_VERSION, type: 'imported', id, at: at(hour), by: 'owner', manifestSha256: 'c'.repeat(64) });
+  const read = { question: TEST_CARD.question, options: TEST_CARD.options, recommend: TEST_CARD.recommend };
+  const waits: readonly WaitReason[] = [{ kind: 'approval', who: 'lead' }];
+  const given: readonly RegisterEvent[] = [
+    create(9),
+    { v: EVENT_VERSION, type: 'status', id: 'T1', at: at(10), by: 'alpha', status: 'waiting', note: 'merge it', evidence: null, skill: null, waits, card: TEST_CARD },
+    { v: EVENT_VERSION, type: 'update', id: 'T1', at: at(11), by: 'gamma', changes: {}, note: 'read it', audit: { path: '/w/a.ps1', sha256: 'a'.repeat(64) } },
+    { v: EVENT_VERSION, type: 'update', id: 'T1', at: at(12), by: 'gamma', changes: {}, note: null, securityVerdict: { text: 'Pass', read } },
+    { v: EVENT_VERSION, type: 'update', id: 'T1', at: at(13), by: 'lead', changes: {}, note: 'the owner picked A', decided: true },
+    { v: EVENT_VERSION, type: 'update', id: 'T1', at: at(14), by: 'lead', changes: {}, note: 'checked', verdict: 'approved' },
+  ];
+
+  it('clears the audits, card, decision, approval and security verdict given on the old machine', () => {
+    const before = taskAfter(given);
+    assert.deepEqual([before.audits.length, before.card !== null, before.decided !== null, before.answer !== null, before.securityVerdict !== null], [1, true, true, true, true]);
+    const task = taskAfter([...given, imported(15)]);
+    assert.deepEqual([task.audits, task.card, task.decided, task.answer, task.securityVerdict], [[], null, null, null, null]);
+  });
+
+  it('keeps the status, waits and note, so the task asks anew, and marks who wrote it and when', () => {
+    const task = taskAfter([...given, imported(15)]);
+    assert.deepEqual([task.status, task.waits, task.note, task.statusAt, task.updatedAt, task.updatedBy], ['waiting', waits, 'merge it', at(10), at(15), 'owner']);
+  });
+
+  it('counts an imported line naming no task as an orphan', () => {
+    assert.equal(foldEvents([imported(9, 'T5')]).orphans, 1);
+  });
+});
+
 function moved(hour: number, to: string, id = 'T1'): RegisterEvent {
   return { v: EVENT_VERSION, type: 'moved', id, at: at(hour), by: 'lead', to };
 }

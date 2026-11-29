@@ -423,6 +423,8 @@ export function formatEvent(event: RegisterEvent, zone: TimeZone): string {
     }
     case 'moved':
       return `${head} to=${event.to}`;
+    case 'imported':
+      return `${head} manifest=${shortSha256(event.manifestSha256)}`;
   }
 }
 

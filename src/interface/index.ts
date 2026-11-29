@@ -27,6 +27,7 @@ export {
   type ServedCreate,
   type ServedEvent,
   type ServedFields,
+  type ServedImported,
   type ServedMoved,
   type ServedStatusChange,
   type ServedUpdate,

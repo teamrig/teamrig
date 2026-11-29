@@ -15,6 +15,7 @@ function weekOf(event: RegisterEvent): string | null | undefined {
       return event.changes.week;
     case 'status':
     case 'moved':
+    case 'imported':
       return undefined;
   }
 }

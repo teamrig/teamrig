@@ -528,6 +528,19 @@ describe('parseEvent: the waits a Later gives a task (T1295)', () => {
   });
 });
 
+describe('parseEvent: a task a team import carried here (T5950)', () => {
+  it('reads an imported line of the task line version, and writes it back as it is', () => {
+    const imported: RegisterEvent = { ...BASE, v: TASK_LINE_VERSION, type: 'imported', manifestSha256: 'c'.repeat(64) };
+    assert.deepEqual(parse(eventRecord(imported), TASK_LINE_VERSION), { kind: 'event', event: imported });
+  });
+
+  it('cannot read an imported line without a manifest sha256 of 64 lowercase hex digits', () => {
+    assert.match(reason(parse({ ...BASE, type: 'imported' }, TASK_LINE_VERSION)), /bad manifestSha256 undefined/);
+    assert.match(reason(parse({ ...BASE, type: 'imported', manifestSha256: 'C'.repeat(64) }, TASK_LINE_VERSION)), /bad manifestSha256 "C+"/);
+    assert.match(reason(parse({ ...BASE, type: 'imported', manifestSha256: 'c'.repeat(63) }, TASK_LINE_VERSION)), /bad manifestSha256/);
+  });
+});
+
 describe('parseEvent: a task moved to another team (T1144)', () => {
   it('reads a moved line of this version, and writes it back as it is', () => {
     const moved: RegisterEvent = { ...BASE, v: EVENT_VERSION, type: 'moved', to: 'web' };
