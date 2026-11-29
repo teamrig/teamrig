@@ -502,13 +502,15 @@ allow, in a mode that asks, or a check of its own that always asks): `hook promp
   builtin after the `cd`, a trailing `&`.
 - **Anything else is refused** with "<host> would ask a person to allow this <tool> call." and then the note
   above, `<host>` being the AI CLI the session runs in (Claude Code, Codex CLI), or "The AI CLI" on a host that does
-  not say its name. A Bash line that is one teamrig command also gets a hint, so a session knows why its own
+  not say its name. A shell line that is one teamrig command also gets a hint, so a session knows why its own
   command was stopped: a command whose host allow rule `teamrig automode install` syncs (one that reads or writes
   only the team's files, such as `list` or `set`) names that rule, `Bash(teamrig <command> *)`, and says the person
   runs `teamrig automode install --yes` once to add it; a command of a narrower route (`merge`, `deploy`, `exec
   request`, `worktree remove`, `pr approve`, `pr merge`) names that route's exact form, never a wider rule, and what
-  the line missed (a program word that is not a bare `teamrig`, a pipe into more than one read-only filter). Any other
-  teamrig command, and a host with no permission rules to keep, gets no hint. A teamrig command the auto-mode
+  the line missed (a program word that is not a bare `teamrig`, a pipe into more than one read-only filter). On a host
+  with no permission rules to keep (Codex CLI), or for a line of another shell than Bash, a synced command's hint
+  says only to run it as one plain line of its own, with no ask to run it outside the host's sandbox, and a route's
+  command gets none. Any other teamrig command gets no hint. A teamrig command the auto-mode
   classifier denies reaches no hook that could say so: it means the synced rules are missing, and the same `teamrig
   automode install --yes` adds them.
 

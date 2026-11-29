@@ -5,9 +5,9 @@ import { ALLOW_COMMANDS } from './allow-sync.ts';
 import { KIT_SHAPES, matchesKit, type KitContext, type KitShape } from './route-kit.ts';
 import { routeLineOf } from './route-line.ts';
 import { LANDING_COMMANDS, matchesLanding, type LandingContext } from './route-pr.ts';
-import { ROUTE_FORMS, routeHintOf, type AllowRulesFor } from './route-hint.ts';
+import { ROUTE_FORMS, routeHintOf, type HintRules } from './route-hint.ts';
 
-const RULES: AllowRulesFor = (command) => [`Bash(teamrig ${command} *)`, `PowerShell(teamrig ${command} *)`];
+const RULES: HintRules = { kind: 'synced', allowRulesFor: (command) => [`Bash(teamrig ${command} *)`, `PowerShell(teamrig ${command} *)`] };
 const CONTEXT: KitContext & LandingContext = { cli: COMMAND_TABLE, ownClient: () => Promise.resolve(true), approversOf: () => Promise.resolve(['lead']) };
 
 /** The sample value each placeholder of a route form takes, longest first so `<name>` never eats part of a target. */
@@ -74,6 +74,17 @@ describe('routeHintOf', () => {
     );
     assert.match(hint('C:/bin/teamrig.cmd worktree remove /w/x --base main') ?? '', /`teamrig worktree remove <path> .*`, with the program word a bare `teamrig`, through/u);
     assert.match(hint(`teamrig pr merge acme/app#12 --head ${'a'.repeat(40)}`) ?? '', /, and only for a head your leader approved, from the tab bound to your session, through/u);
+  });
+
+  it('says only to run a synced command as one plain line where no rule is synced, and names no route form there (T6014)', () => {
+    const none = (line: string): string | undefined => routeHintOf(line, COMMAND_TABLE, { kind: 'none' });
+    assert.equal(
+      none('teamrig list --session alpha'),
+      "`teamrig list` reads or writes only the team's own files. This host keeps no allow rule teamrig syncs, so run it as one plain line of its own, with no ask to run it outside the host's sandbox.",
+    );
+    assert.match(none('./teamrig list') ?? '', /of its own, with the program word a bare `teamrig`, with no ask/u);
+    assert.equal(none('teamrig merge --session alpha'), undefined);
+    assert.equal(none('teamrig list && rm x'), undefined);
   });
 
   it('gives no hint for a command with neither a route nor a synced rule, a line the CLI refuses, or no teamrig line', () => {

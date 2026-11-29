@@ -7,7 +7,7 @@ import { toJsonlLine } from '../core/jsonl.ts';
 import type { HostSource } from '../composition/host-ports.ts';
 import { ASK_REFUSED_NOTE } from '../hooks/permission.ts';
 import { promptRefusedReason, rerunReason, UNNAMED_HOST } from '../hooks/prompt-refuse.ts';
-import { routeHintOf } from '../permissions/route-hint.ts';
+import { routeHintOf, type HintRules } from '../permissions/route-hint.ts';
 import { unsupported } from '../ports/host/index.ts';
 import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
@@ -20,7 +20,7 @@ const ASKS_OFF: JsonRecord = { ...TEAM, prompts: { hookAsks: 'refuse' } };
 const ANSWERS_LOG = join(TEAM_HOME, 'state', 'prompt-answers.jsonl');
 const REFUSED = (tool: string): JsonRecord => ({ behavior: 'deny', message: `Claude Code would ask a person to allow this ${tool} call. ${ASK_REFUSED_NOTE}` });
 /** The shipped host's allow rules for one teamrig command, as its permissions adapter writes them. */
-const SHIPPED_RULES = (command: string): readonly string[] => [`Bash(teamrig ${command} *)`, `PowerShell(teamrig ${command} *)`];
+const SHIPPED_RULES: HintRules = { kind: 'synced', allowRulesFor: (command) => [`Bash(teamrig ${command} *)`, `PowerShell(teamrig ${command} *)`] };
 /** The refusal of a teamrig `line` with the hint it takes on the shipped host. */
 const HINTED = (tool: string, line: string): JsonRecord => ({ behavior: 'deny', message: promptRefusedReason('Claude Code', tool, routeHintOf(line, COMMAND_TABLE, SHIPPED_RULES)) });
 const HOOK = ['hook', 'prompt-refuse'];
@@ -127,14 +127,25 @@ describe('hook prompt-refuse', () => {
     assert.match(routeHintOf(relative, COMMAND_TABLE, SHIPPED_RULES) ?? '', /written `teamrig merge \[--session <id>\].*`, with the program word a bare `teamrig`/u);
   });
 
-  it("names the allow rule a synced command takes, and gives no hint on a host that keeps no permission rule", async () => {
+  it("names the allow rule a synced command takes, and only the plain-line hint on a host that keeps no permission rule (T6014)", async () => {
     const kit = new CliHarness(ASKS_OFF);
     const piped = 'teamrig list | sort';
     const answer = permissionOf(await kit.run(HOOK, { stdin: bashRequest(piped) }));
     assert.deepEqual(answer, HINTED('Bash', piped));
     assert.match(routeHintOf(piped, COMMAND_TABLE, SHIPPED_RULES) ?? '', /`teamrig automode install --yes`, which adds the host rule `Bash\(teamrig list \*\)`/u);
     const noRules: HostSource = (given) => ({ ...SHIPPED_HOST(given), permissions: unsupported('no permission rule is kept') });
-    assert.deepEqual(permissionOf(await kit.run(HOOK, { stdin: bashRequest(piped), host: noRules })), REFUSED('Bash'));
+    const plain = { behavior: 'deny', message: promptRefusedReason('Claude Code', 'Bash', routeHintOf(piped, COMMAND_TABLE, { kind: 'none' })) };
+    assert.deepEqual(permissionOf(await kit.run(HOOK, { stdin: bashRequest(piped), host: noRules })), plain);
+    assert.match(plain.message, /run it as one plain line of its own, piped into nothing but one read-only filter/u);
+    assert.doesNotMatch(plain.message, /automode install/u);
+  });
+
+  it("gives a line of another shell the plain-line hint for a synced command, and no route's form (T6014)", async () => {
+    const kit = new CliHarness(ASKS_OFF);
+    const line = 'teamrig list --session alpha';
+    const result = await kit.run(HOOK, { stdin: request('PowerShell', { tool_input: { command: line } }), host: hostCalled('Codex CLI', 'codex') });
+    assert.deepEqual(permissionOf(result), { behavior: 'deny', message: promptRefusedReason('Codex CLI', 'PowerShell', routeHintOf(line, COMMAND_TABLE, { kind: 'none' })) });
+    assert.match(result.stdout.join('\n'), /This host keeps no allow rule teamrig syncs, so run it as one plain line of its own, with no ask/u);
   });
 
   it('refuses on Windows a line whose halved text, the one bash receives there, runs a hidden command', async () => {

@@ -4,7 +4,7 @@ import { hookAsksOf } from '../../hooks/permission.ts';
 import { promptAnswerOf, promptAnswerRecord, promptAnswerReply, refusedCall } from '../../hooks/prompt-refuse.ts';
 import { callReads } from '../../hooks/readonly-shell.ts';
 import { allowRulesOf } from '../../permissions/allow-sync.ts';
-import { routeHintOf } from '../../permissions/route-hint.ts';
+import { routeHintOf, type HintRules } from '../../permissions/route-hint.ts';
 import type { HookEvent, HookReply, ToolCall } from '../../ports/host/index.ts';
 import type { CommandTable } from '../../slash/plan.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
@@ -26,17 +26,18 @@ export interface PromptRefuseDeps {
 
 /**
  * What a refusal says of a bash line running one of teamrig's own commands (permissions/route-hint.ts): the route's
- * form or the synced allow rule. The rules come from the run's host; a host that keeps none gets no hint, since
- * `permissionsOf` would throw and a throw turns the answer into an open prompt. Route lines are read as bash words,
- * so no other dialect gets one.
+ * form or the synced allow rule. The rules come from the run's host, read only for a bash line, the dialect the routes
+ * match. A host that keeps none (`permissionsOf` would throw, and a throw turns the answer into an open prompt), or a
+ * line of another shell, gets the plain-line hint alone (T6014: Codex CLI on Windows runs PowerShell and keeps none).
  */
 function hintOf(runtime: CliRuntime, call: ToolCall, table: CommandTable): (line: string) => string | undefined {
-  if (call.kind !== 'shell' || call.dialect !== 'bash') {
+  if (call.kind !== 'shell') {
     return () => undefined;
   }
   return (line) => {
-    const permissions = permissionsIfKept(runtime);
-    return permissions === undefined ? undefined : routeHintOf(line, table, (command) => allowRulesOf(permissions, [command]));
+    const permissions = call.dialect === 'bash' ? permissionsIfKept(runtime) : undefined;
+    const rules: HintRules = permissions === undefined ? { kind: 'none' } : { kind: 'synced', allowRulesFor: (command) => allowRulesOf(permissions, [command]) };
+    return routeHintOf(line, table, rules);
   };
 }
 
