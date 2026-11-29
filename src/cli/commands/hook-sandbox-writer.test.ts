@@ -8,6 +8,8 @@ import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, KIT, POINTER, TEAM, TEAM_
 import { FakePathProbe } from '../../testing/fake-processes.ts';
 import { MemoryFiles } from '../../testing/memory-files.ts';
 import { hostReadingRestriction, hostTelling, SHIPPED_HOST } from '../../testing/host.ts';
+import { SUB_TEAMS, teamConfigOf, treeHarness } from '../../testing/team-tree.ts';
+import { formatConfig } from '../../config/load.ts';
 import { resultLine } from './hook-sandbox-writer.ts';
 
 const TRANSCRIPT = join(APP, 'rollout.jsonl');
@@ -267,6 +269,75 @@ describe('the sandbox writer: hire and retire (T6012 W2, D2, D3)', () => {
     assert.notEqual(run.code, 0);
     assert.match(run.printed, /alpha holds roles\.securityReviewer/);
     assert.deepEqual(await sessionsOf(kit), ['lead', 'alpha', 'bravo']);
+  });
+});
+
+describe('the sandbox writer: open (T6012 W2, E3)', () => {
+  /** A restriction no looser than SANDBOXED's: read-only reaches no network, so the caller's network off holds. */
+  const STRICT = { restriction: { sandbox: 'read-only', approval: 'never' } } as const;
+
+  async function kept(kit: CliHarness): Promise<boolean> {
+    return (await kit.files.read(join(TEAM_HOME, 'state', 'results', 'lead', `${CALL}.json`))) !== undefined;
+  }
+
+  it("opens a session of the lead's own team that starts no looser than the lead, outside the sandbox", async () => {
+    const kit = await treeHarness({ open: STRICT });
+    const result = await writer(kit, 'teamrig open alpha --resume');
+    assert.equal(decisionOf(result), 'allow', reasonOf(result));
+    assert.equal(rewrittenOf(result)?.['command'], `teamrig result ${CALL} --session lead`);
+    assert.ok(await kept(kit), 'the run is kept under the call id');
+  });
+
+  it('opens a session of a team directly under the caller, by its own restriction', async () => {
+    const kit = await treeHarness();
+    await kit.files.write(teamConfigOf('web'), formatConfig({ ...SUB_TEAMS['web'], open: STRICT }));
+    const result = await writer(kit, 'teamrig open web/front');
+    assert.equal(decisionOf(result), 'allow', reasonOf(result));
+  });
+
+  it('refuses a session that would start looser than the caller, or under what the AI CLI leaves unpinned, running nothing', async () => {
+    const cases = [
+      { open: { restriction: { sandbox: 'none', approval: 'never' } }, reason: /looser than this one: its sandbox none is looser than the caller's workspace-write/ },
+      { open: { restriction: {} }, reason: /its sandbox is left to the AI CLI's own config/ },
+      { open: { restriction: { sandbox: 'read-only' } }, reason: /its approval is left to the AI CLI's own config/ },
+      // The caller's network is off and open.restriction pins no network yet, so a writing sandbox fails closed.
+      { open: { restriction: { sandbox: 'workspace-write', approval: 'never' } }, reason: /its network is the AI CLI's own config/ },
+      { open: { restriction: { ...STRICT.restriction, sessions: { alpha: { sandbox: 'none' } } } }, reason: /its sandbox none is looser/ },
+    ];
+    for (const { open, reason } of cases) {
+      const kit = await treeHarness({ open });
+      const result = await writer(kit, 'teamrig open alpha');
+      assert.equal(decisionOf(result), 'deny', JSON.stringify(open));
+      assert.match(reasonOf(result), reason, JSON.stringify(open));
+      assert.equal(await kept(kit), false, 'nothing ran');
+    }
+  });
+
+  it('refuses a worker, a second session and a flag off the list (D1, D5)', async () => {
+    const kit = await treeHarness({ open: STRICT });
+    const worker = await writer(kit, 'teamrig open bravo', { env: { TEAMRIG_SESSION: 'alpha', CLAUDECODE: '1' } });
+    assert.match(reasonOf(worker), /for a team's lead only/);
+    assert.match(reasonOf(await writer(kit, 'teamrig open alpha bravo')), /open takes one session/);
+    assert.match(reasonOf(await writer(kit, 'teamrig open')), /open takes one session/);
+    for (const flag of ['--prompt "Go"', `--project ${APP}`]) {
+      const result = await writer(kit, `teamrig open alpha ${flag}`);
+      assert.equal(decisionOf(result), 'deny', flag);
+      assert.match(reasonOf(result), /open takes no --pro/, flag);
+    }
+    assert.equal(await kept(kit), false);
+  });
+
+  it("refuses a session of a team not directly under the caller's, or one not on the team", async () => {
+    const kit = await treeHarness({ open: STRICT });
+    await kit.files.write(teamConfigOf('blog'), formatConfig({ configVersion: 1, team: { id: 'blog' }, sessions: ['lead'], roles: { lead: 'lead' }, open: STRICT }));
+    await kit.files.write(teamConfigOf('ui'), formatConfig({ ...SUB_TEAMS['ui'], open: STRICT }));
+    for (const target of ['ui/pixel', 'blog/lead', 'gone/lead']) {
+      const result = await writer(kit, `teamrig open ${target}`);
+      assert.equal(decisionOf(result), 'deny', target);
+      assert.match(reasonOf(result), /is not a team directly under app/, target);
+    }
+    assert.match(reasonOf(await writer(kit, 'teamrig open zulu')), /zulu is not a session on this team/);
+    assert.equal(await kept(kit), false);
   });
 });
 

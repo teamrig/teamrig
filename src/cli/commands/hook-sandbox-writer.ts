@@ -1,7 +1,11 @@
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { ENV, KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import { bindByEnv } from '../../hooks/bind.ts';
-import { bootstrapLineOf, writerLineOf, writerRefusal, type WriterCaller, type WriterLineOf, type WriterTake } from '../../hooks/sandbox-writer.ts';
+import { bootstrapLineOf, openTargetOf, writerLineOf, writerRefusal, type WriterCaller, type WriterLineOf, type WriterTake } from '../../hooks/sandbox-writer.ts';
+import { restrictionOf } from '../../config/launch.ts';
+import type { Roster } from '../../config/roster.ts';
+import type { KitConfig } from '../../config/types.ts';
+import { splitAddress } from '../../core/address.ts';
 import { isCallId, resultsFolder, WriterResults, type WriterResult } from '../../hooks/writer-results.ts';
 import { posixQuote, powershellQuote } from '../../open/quote.ts';
 import type { HookEvent, HookReply, SessionRestriction, ShellCall } from '../../ports/host/index.ts';
@@ -15,7 +19,7 @@ import { markedSessionOf, teamSessionOf } from './hook-input.ts';
 import { inboxDepsOf } from './inbox.ts';
 import { loadTree } from '../tree.ts';
 import { restrictionOfEvent } from './hook-restriction.ts';
-import { pinnedRestrictionOf } from '../../hooks/restriction-order.ts';
+import { looserThan, pinnedRestrictionOf } from '../../hooks/restriction-order.ts';
 
 /**
  * The sandbox writer's hook (T6012 W1): a model in a sandboxed AI CLI cannot write the team's register, which lies
@@ -95,6 +99,50 @@ function writerRunOf(line: WriterTake, caller: SessionRestriction): WriterRun {
     return { ok: false, reply: refuse(writerRefusal(`${TEAM_CREATE} gives the new team its caller's restriction, but ${pinned.problem}`).reason) };
   }
   return { ok: true, argv: [...line.argv, '--sandbox', pinned.restriction.sandbox, '--approval', pinned.restriction.approval] };
+}
+
+/** The command that starts a session, whose start the writer holds to its caller's restriction (security verdict T6079 E3). */
+const OPEN = 'open';
+
+/** A team's id, config and roster with renames applied. */
+interface TeamRead {
+  readonly team: string;
+  readonly config: KitConfig;
+  readonly roster: Roster;
+}
+
+/** The config and roster of `team` when the caller may open its sessions through the writer: its own team or a direct child. */
+async function openableTeamOf(runtime: CliRuntime, own: TeamRead, team: string): Promise<Omit<TeamRead, 'team'> | string> {
+  if (team === own.team) {
+    return own;
+  }
+  const child = (await loadTree(runtime)).teams.get(team);
+  if (child === undefined || child.config.team?.parent !== own.team) {
+    return `team ${team} is not a team directly under ${own.team}; through the writer a lead opens only its own team's sessions or a child team's`;
+  }
+  return child;
+}
+
+/**
+ * Why the writer will not run `line`'s `open` for a caller under `caller`, or undefined when it may: the session must
+ * be on the caller's own team or a direct child, and start under a restriction no looser than the caller's (E3).
+ */
+async function openProblemOf(runtime: CliRuntime, own: TeamRead, line: WriterTake, caller: SessionRestriction): Promise<string | undefined> {
+  const target = openTargetOf(line.argv.slice(1)) ?? '';
+  const address = splitAddress(target);
+  if (address === undefined) {
+    return `${target} is not a session to open`;
+  }
+  const team = await openableTeamOf(runtime, own, address.team ?? own.team);
+  if (typeof team === 'string') {
+    return team;
+  }
+  const found = team.roster.lookup(address.session);
+  if (!found.ok) {
+    return found.error;
+  }
+  const looser = looserThan(restrictionOf(team.config, found.id), caller);
+  return looser === undefined ? undefined : `${OPEN} ${target} would start a session looser than this one: ${looser}`;
 }
 
 /** The line that reads call `id`'s result, by the program the model ran, quoted for its shell. */
@@ -183,6 +231,10 @@ export async function sandboxWriterReplyOf(runtime: CliRuntime, guard: GuardLoad
   }
   if (line.command === BINDING_COMMAND && (await markedSessionOf(runtime, kit, roster, event.session ?? null)) !== session) {
     return refuse(writerRefusal(`${BINDING_COMMAND} would bind this tab to ${session}; run it outside the sandbox once`).reason);
+  }
+  const openProblem = line.command === OPEN ? await openProblemOf(runtime, { team: kit.paths.team, config: kit.load.config, roster }, line, restriction) : undefined;
+  if (openProblem !== undefined) {
+    return refuse(writerRefusal(openProblem).reason);
   }
   const run = writerRunOf(line, restriction);
   if (!run.ok) {
