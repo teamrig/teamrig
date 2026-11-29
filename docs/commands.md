@@ -898,7 +898,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       delivery.schedule.queueCutoffUtc to midnight UTC and in the
       resetBlackoutHours before the weekly token reset; waits up to delivery.wait.maxMinutes for
       deploy freezes on its deploysOnPush targets and for the host lock (longer while its line moves), rebases, runs the
-      dependencyCheck on a dependency change (REFUSED unless it exits 0), where reviewGate holds a
+      dependencyCheck on a dependency change (REFUSED unless it exits 0), while the owner proof is
+      not off REFUSES a branch whose t<n> task waited on approval:<owner> unless the owner's signed
+      approve still verifies and its commit's work is what lands, where reviewGate holds a
       change of a review path until its reviewer approves the branch's t<n> task (REFUSED with the
       set command that asks; reviewCheck clears a check path), under pushGuard.pushToProtected gated
       checks the self-merge gates (a live task of its own, a pass record of the rebased tree, commit

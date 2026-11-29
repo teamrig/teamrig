@@ -12,6 +12,7 @@ import type { ParsedArgs } from '../args.ts';
 import { hostLockOf, logLineOf, nextResetFrom, teamAdmissionOf } from '../delivery-ports.ts';
 import { callerOf } from '../inputs.ts';
 import { openTeamKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone } from '../kit.ts';
+import { ownerProofHostId, ownerProofLedger, teamProofState } from '../owner-proof-act.ts';
 import { refuseUnderParentLock } from '../parent-lock.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
@@ -56,6 +57,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           gated: config.pushGuard.pushToProtected === 'gated' ? { tree, roles: config.roles, commits: config.commits } : undefined,
           tasksFolder: kit.paths.tasks,
           focus: config.focus,
+          ownerApproval: { team: kit.paths.team, owner: config.register.ownerSource, state: await teamProofState(runtime, config) },
         },
         {
           git: runtime.mergeGit,
@@ -70,6 +72,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           merges: new MergeLog(runtime.files, places.merges),
           commitLog: runtime.commitLog,
           taskOf: async (id) => (await new JsonlEventLog(runtime.files, kit.paths.events).read()).state.tasks.get(id),
+          ownerProof: { hostId: () => ownerProofHostId(runtime, kit.paths), nonceOf: (nonce) => ownerProofLedger(runtime, kit.paths, config).read(nonce) },
           clock: runtime.clock,
           sleep: stoppableSleep(runtime.sleep, stop),
           lock: stoppableLock(lock, stop),

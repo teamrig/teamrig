@@ -32,6 +32,7 @@ import { gatedVerdict, type GatedSetup, type GatedTask, type GatedVerdict } from
 import { ORIGIN, type Checkout, type MergeGit } from './git.ts';
 import { LOCKFILE } from './manifest.ts';
 import type { MergeLog, MergeRecord } from './merge-log.ts';
+import { ownerApprovalVerdict, type ApprovedTask, type OwnerApprovalPorts, type OwnerApprovalSetup } from './owner-approval.ts';
 import { readPendingMerge, removePendingMerge, writePendingMerge, type PendingMerge } from './pending-merges.ts';
 import { checkExitCode, runReviewCheck } from './review-check.ts';
 import { reviewGateVerdict, taskOfBranch, type GatedChange, type ReviewClearance, type ReviewGatePorts, type ReviewGateSetup } from './review-gate-step.ts';
@@ -43,7 +44,8 @@ import type { ReviewHolds } from './review-holds.ts';
  * gate holds and no dependency check clears, a task with a design note and no decision record under the decision record
  * gate), waits out deploy freezes on what the push deploys, takes the host lock,
  * rebases onto the fresh default branch, runs the dependency check when the branch changes the package files, the
- * review gate when the repo has one (a change of a review path waits for its reviewer) and, under
+ * owner-approval check while owner-only acts ask for a proof (a task that waited on the owner's approval lands only on
+ * the owner's signed approve of this work), the review gate when the repo has one (a change of a review path waits for its reviewer) and, under
  * `pushGuard.pushToProtected: gated`, the self-merge gates (a change that misses one waits for a leader's approval), and
  * pushes (the pre-push hook runs as a queued step), then logs what the self-merge gates let merge, tidies the branch away
  * and, when configured, fast-forwards the main checkout. It never deploys: a push a host deploys by itself is recorded
@@ -91,10 +93,15 @@ export interface MergeSetup {
   readonly tasksFolder: string;
   /** The team's focus, for the class and share its ticket in the host lock's line says it works for. */
   readonly focus: RequestFocus;
+  /** The owner-approval check: the team and owner a recorded approval names, and whether owner-only acts ask for a proof. */
+  readonly ownerApproval: OwnerApprovalSetup;
 }
 
-/** A register task as a merge reads it: what its gates weigh, and the priority and class its recorded steps and ticket carry. */
-export type MergedTask = GatedTask & LineTask;
+/**
+ * A register task as a merge reads it: what its gates weigh, the priority and class its recorded steps and ticket
+ * carry, and the approvals the owner-approval check weighs.
+ */
+export type MergedTask = GatedTask & LineTask & ApprovedTask;
 
 export interface MergePorts {
   readonly git: MergeGit;
@@ -118,6 +125,8 @@ export interface MergePorts {
   readonly commitLog: CommitLog;
   /** The register's task by id, for the review gate, the self-merge gates and the priority its steps record; undefined when it has none. */
   taskOf(id: string): Promise<MergedTask | undefined>;
+  /** This host's id and the nonce ledger, which the owner-approval check reads a recorded proof against. */
+  readonly ownerProof: Pick<OwnerApprovalPorts, 'hostId' | 'nonceOf'>;
   readonly clock: Clock;
   readonly sleep: Sleep;
   readonly lock: Pick<HostLock, 'acquire' | 'release'>;
@@ -338,6 +347,33 @@ async function dependencyCheckRefusal(setup: MergeSetup, ports: MergePorts, plan
   return { kind: 'refused', reason: `${changed}: the dependency check \`${argv.join(' ')}\` ${hookEndText(end)}, so ${branch} stays off ${defaultBranch}; its output is above` };
 }
 
+/**
+ * Why the owner's recorded approval of the branch's task does not hold for the rebased `base..head` (see
+ * {@link ownerApprovalVerdict}); undefined when it does, when the proof is off, or when the branch names no task the
+ * register has. A proved approval names the key that signed it.
+ */
+async function ownerApprovalRefusal(setup: MergeSetup, ports: MergePorts, plan: Plan, base: string, head: string): Promise<Extract<MergeOutcome, { kind: 'refused' }> | undefined> {
+  if (setup.ownerApproval.state.kind === 'off') {
+    return undefined;
+  }
+  const id = taskOfBranch(plan.branch);
+  const task = id === undefined ? undefined : await ports.taskOf(id);
+  if (task === undefined) {
+    return undefined;
+  }
+  const approvalPorts: OwnerApprovalPorts = { ...ports.ownerProof, workCommits: (from, to) => ports.git.workCommits(plan.top, from, to) };
+  const verdict = await ownerApprovalVerdict(setup.ownerApproval, approvalPorts, task, base, head);
+  switch (verdict.kind) {
+    case 'clear':
+      return undefined;
+    case 'proved':
+      ports.say(`owner approval of ${task.id}: proved by owner key ${verdict.keyId}`);
+      return undefined;
+    case 'refused':
+      return { kind: 'refused', reason: `owner approval of ${task.id} does not hold for ${short(head)}: ${verdict.reason}` };
+  }
+}
+
 /** The review gate's ports: its check runs under the lock `taking` holds, recorded as a queued step, its lines redacted. */
 function reviewGatePorts(setup: MergeSetup, ports: MergePorts, plan: Plan, taking: Taking): ReviewGatePorts {
   const { top, branch, repo } = plan;
@@ -369,12 +405,13 @@ function reviewGatePorts(setup: MergeSetup, ports: MergePorts, plan: Plan, takin
 
 /**
  * The checks on what the rebase made from `base` to `head`, under the lock `taking` holds: the dependency check (see
- * {@link dependencyCheckRefusal}), the review gate (see {@link reviewGateVerdict}) and, under `gated`, the self-merge
+ * {@link dependencyCheckRefusal}), the owner-approval check (see {@link ownerApprovalRefusal}), the review gate (see
+ * {@link reviewGateVerdict}) and, under `gated`, the self-merge
  * step (see {@link gatedStep}). A new rebase makes a new change, so an approved gate hold binds it no more. Cleared lets
  * the merge go; else the refusal.
  */
 async function checksOf(setup: MergeSetup, ports: MergePorts, plan: Plan, taking: Taking, base: string, head: string): Promise<Cleared | Extract<MergeOutcome, { kind: 'refused' }>> {
-  const refused = await dependencyCheckRefusal(setup, ports, plan, taking, base);
+  const refused = (await dependencyCheckRefusal(setup, ports, plan, taking, base)) ?? (await ownerApprovalRefusal(setup, ports, plan, base, head));
   if (refused !== undefined) {
     return refused;
   }

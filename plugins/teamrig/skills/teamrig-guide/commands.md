@@ -7413,7 +7413,8 @@ The repository is the entry of `delivery.repos` whose `mainCheckout` is this che
 
 A repository not listed gets a NOTE and none of these. Then `teamrig merge` waits up to `delivery.wait.maxMinutes` (60),
 looking every `delivery.wait.pollSeconds` (30), for the freezes and the host lock (see `teamrig queue`; longer while its line moves), fetches,
-rebases onto origin's default branch, runs the `dependencyCheck` on a dependency change, the review gate and, under
+rebases onto origin's default branch, runs the `dependencyCheck` on a dependency change, the owner-approval check
+(see Owner approvals below), the review gate and, under
 `pushGuard.pushToProtected: gated`, the self-merge gates (see Gate holds below), and pushes there (or runs the
 `merge` command), the push a queued step in the ledger that runs the pre-push
 hook (kind `merge`, with the task the branch name holds and its register priority). It merged when origin's default branch is at the rebased commit, whatever the push's exit code. When origin
@@ -7424,7 +7425,16 @@ Like `teamrig queue`, it watches the processes that started it. Once its launchi
 push it runs, records exit 129, frees the lock and pushes no more (FAILED). Either way its session runs the same
 merge again in the background, with no human's OK.
 Exit 0 merged, 1 failed (FAILED and the reason; the branch is kept), 2 when the dependency check, the decision record
-gate, the review gate or a self-merge gate refused it, 75 when the merge command waits.
+gate, the owner-approval check, the review gate or a self-merge gate refused it, 75 when the merge command waits.
+
+Owner approvals (the owner proof not off): after the dependency check, `teamrig merge` weighs the task the branch
+names (`t<n>-…`, as the review gate reads it). A task that ever waited on `approval:<owner>` (`register.ownerSource`)
+merges only when it no longer waits on it, the proof is on (turned down refuses), and the latest Decided that gave an
+approval cleared the owner's with the owner's own signed `owner decide --approve`. That proof is checked again here,
+against the act rebuilt from the register and this host and the nonce ledger, and its commit's work must be what
+lands: the same commit, or the same work commits patch for patch after any a parent branch landed first. New work
+needs the owner's approval again. A proved approval prints `owner approval of T<n>: proved by owner key <key>`. A
+branch naming no task, or one the register lacks, and a task that never asked the owner, are not weighed.
 
 Review holds (`reviewGate`): after the rebase, `teamrig merge` lists the paths the change touches (a rename at both its
 paths, a deletion at its path) and matches them against the review entries: teamrig's own, which every gated repo

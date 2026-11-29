@@ -31,6 +31,10 @@ import { REVIEW_BASE_ENV } from './review-check.ts';
 import type { ReviewGateSetup } from './review-gate-step.ts';
 import { ReviewHolds } from './review-holds.ts';
 import { KEEPALIVE_SSH_COMMAND } from './ssh-keepalive.ts';
+import type { ProofState } from '../owner-proof/state.ts';
+import type { NonceState } from '../owner-proof/verify.ts';
+import { NO_APPROVALS } from '../register/fold.ts';
+import { signedApproval, type SignedApproval } from '../testing/signed-approval.ts';
 
 /** What git's environment always carries so a queued push never waits on a prompt (core/git-run.ts, T4897). */
 const PROMPTS_OFF = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' };
@@ -54,6 +58,8 @@ const NO_REVIEW: ReviewGateSetup = { reviewPaths: [], tree: new LeadTree(testCon
 const PLAIN: DeliveryRepoConfig = { mainCheckout: MAIN_CHECKOUT, deploysOnPush: [], dependencyGate: false, reviewGate: false, decisionRecordGate: false, updateMainCheckout: false };
 /** The team's task folders. */
 const TASKS = '/team/tasks';
+/** The register fields of task T9 the owner-approval check weighs: no waits, and no approval ever asked. */
+const T9 = { id: 'T9', waits: [], approvals: NO_APPROVALS } as const;
 /** A commit of a source file with its test, under the size limits. */
 const COMMIT: CommitStat = { sha: 'rebased', subject: 'Add the feature', body: '', files: [{ path: 'src/app.ts', added: 10, deleted: 2 }, { path: 'src/app.test.ts', added: 20, deleted: 0 }] };
 
@@ -69,6 +75,8 @@ interface Options {
   readonly gated?: GatedSetup;
   /** The host lock waits for host memory, as the CLI's does. */
   readonly memoryGated?: true;
+  /** Whether owner-only acts ask for a proof; off unless given. */
+  readonly ownerProof?: ProofState;
 }
 
 class World {
@@ -92,6 +100,8 @@ class World {
   commits: readonly CommitStat[] | undefined = [COMMIT];
   /** How often the next reset was read. */
   resetReads = 0;
+  /** The nonce ledger's state of every nonce, as the owner-approval check reads it. */
+  nonce: NonceState = { kind: 'unknown' };
   readonly setup: MergeSetup;
   private readonly reset: ResetTime | undefined;
 
@@ -137,6 +147,7 @@ class World {
       gated: options.gated,
       tasksFolder: TASKS,
       focus: DEFAULT_FOCUS,
+      ownerApproval: { team: 'alpha', owner: 'owner', state: options.ownerProof ?? { kind: 'off' } },
     };
     this.pushLands();
   }
@@ -165,6 +176,7 @@ class World {
       merges: this.merges,
       commitLog: { between: () => (this.commits === undefined ? { kind: 'refused' } : { kind: 'listed', commits: this.commits }) },
       taskOf: async (id) => this.tasks.get(id),
+      ownerProof: { hostId: async () => 'host-1', nonceOf: async () => this.nonce },
       clock: this.clock,
       sleep: this.clock.sleep,
       lock: this.lock,
@@ -492,7 +504,7 @@ describe('merge pushes a branch to the default branch', () => {
   it("records the task its branch names, at that task's register priority, on the push's start and end records (T2209)", async () => {
     const world = new World();
     world.git.checkouts.set(WORKTREE, { top: WORKTREE, branch: 't9-feat', mainCheckout: MAIN_CHECKOUT, linked: true });
-    world.tasks.set('T9', { owner: 'alpha', priority: 1, workClass: null, status: 'in-progress', answer: null });
+    world.tasks.set('T9', { ...T9, owner: 'alpha', priority: 1, workClass: null, status: 'in-progress', answer: null });
     assert.equal((await world.run()).kind, 'done');
     const start = { type: 'heavy', id: 'step-1', session: 'api', what: 'merge app: push t9-feat to main', kind: 'merge', task: 'T9', priority: 1, kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: world.memory.free, startedAt: '2030-01-08T10:00:00.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(world.records(PLACES.ledger), [start, { ...start, endedAt: '2030-01-08T10:01:30.000Z', exitCode: 0 }]);
@@ -1040,7 +1052,7 @@ describe('merge waits for what may hold a deploy, and refuses what forbids one',
   it("waits in the host lock's line with a ticket naming its task, that task's priority and class, the class's share and its memory need (T2210)", async () => {
     const world = new World({ repos: deploying, waitMinutes: 1, memoryGated: true });
     world.git.checkouts.set(WORKTREE, { top: WORKTREE, branch: 't9-feat', mainCheckout: MAIN_CHECKOUT, linked: true });
-    world.tasks.set('T9', { owner: 'alpha', priority: 1, workClass: 'Maintenance', status: 'in-progress', answer: null });
+    world.tasks.set('T9', { ...T9, owner: 'alpha', priority: 1, workClass: 'Maintenance', status: 'in-progress', answer: null });
     await world.files.write(PLACES.hostLock, heldBy());
     refused(await world.run(), /^host lock still held by po/);
     assert.ok(world.asked.length > 0);
@@ -1176,7 +1188,7 @@ describe('mergeBranch with the review gate', () => {
   function gatedWorld(config: Partial<DeliveryRepoConfig> = {}): World {
     const world = new World({ repos: { app: { ...PLAIN, reviewGate: true, ...config } }, review: REVIEW });
     world.git.checkouts.set(WORKTREE, { top: WORKTREE, branch: 't9-feat', mainCheckout: MAIN_CHECKOUT, linked: true });
-    world.tasks.set('T9', { owner: 'alpha', priority: 1, workClass: null, status: 'in-progress', answer: null });
+    world.tasks.set('T9', { ...T9, owner: 'alpha', priority: 1, workClass: null, status: 'in-progress', answer: null });
     return world;
   }
 
@@ -1191,7 +1203,7 @@ describe('mergeBranch with the review gate', () => {
     assert.deepEqual(world.steps.ran, []);
     assert.ok(world.lockFree());
     world.clock.advance(60_000);
-    world.tasks.set('T9', { owner: 'alpha', priority: 1, workClass: null, status: 'waiting', answer: { verdict: 'approved', by: 'bravo', at: new Date(world.clock.now()).toISOString(), note: null } });
+    world.tasks.set('T9', { ...T9, owner: 'alpha', priority: 1, workClass: null, status: 'waiting', answer: { verdict: 'approved', by: 'bravo', at: new Date(world.clock.now()).toISOString(), note: null } });
     world.clock.advance(60_000);
     assert.equal((await world.run(ALPHA)).kind, 'done');
     assert.equal(world.steps.ran.length, 1);
@@ -1243,7 +1255,7 @@ describe('mergeBranch under pushToProtected: gated', () => {
   function gatedWorld(config: Partial<DeliveryRepoConfig> = {}, review: ReviewGateSetup = NO_REVIEW): World {
     const world = new World({ repos: { app: { ...PLAIN, reviewGate: true, ...config } }, review, gated: GATED });
     world.git.checkouts.set(WORKTREE, { top: WORKTREE, branch: 't9-feat', mainCheckout: MAIN_CHECKOUT, linked: true });
-    world.tasks.set('T9', { owner: 'alpha', priority: 1, workClass: null, status: 'in-progress', answer: null });
+    world.tasks.set('T9', { ...T9, owner: 'alpha', priority: 1, workClass: null, status: 'in-progress', answer: null });
     return world;
   }
 
@@ -1292,7 +1304,7 @@ describe('mergeBranch under pushToProtected: gated', () => {
     const world = gatedWorld();
     refused(await world.run(ALPHA), /^gate hold /);
     world.clock.advance(60_000);
-    world.tasks.set('T9', { owner: 'alpha', priority: 1, workClass: null, status: 'waiting', answer: { verdict: 'approved', by: 'lead', at: new Date(world.clock.now()).toISOString(), note: null } });
+    world.tasks.set('T9', { ...T9, owner: 'alpha', priority: 1, workClass: null, status: 'waiting', answer: { verdict: 'approved', by: 'lead', at: new Date(world.clock.now()).toISOString(), note: null } });
     world.clock.advance(60_000);
     assert.equal((await world.run(ALPHA)).kind, 'done');
     assert.equal(world.steps.ran.length, 1);
@@ -1335,5 +1347,51 @@ describe('mergeBranch under pushToProtected: gated', () => {
     assert.equal((await world.run(ALPHA)).kind, 'done');
     assert.equal(world.files.get(PLACES.merges), undefined);
     assert.ok(!world.files.paths().some((path) => path.includes('gate-holds')), world.files.paths().join('\n'));
+  });
+});
+
+describe('mergeBranch with the owner proof on (T5900)', () => {
+  const HEAD = 'f'.repeat(40);
+  const signed = signedApproval({ team: 'alpha', task: 'T9', commit: HEAD, hostId: 'host-1', keyId: 'key-1' });
+  const on: ProofState = { kind: 'on', adapter: 'windows-hello', pins: [signed.pin] };
+
+  /** A world on branch t9-feat whose rebase lands HEAD, pinning the key of `approval` and holding its spent nonce. */
+  function worldOf(approval: SignedApproval = signed): World {
+    const world = new World({ ownerProof: { kind: 'on', adapter: 'windows-hello', pins: [approval.pin] } });
+    world.git.checkouts.set(WORKTREE, { top: WORKTREE, branch: 't9-feat', mainCheckout: MAIN_CHECKOUT, linked: true });
+    world.git.rebasedTo = HEAD;
+    world.git.landed = [HEAD];
+    world.nonce = approval.nonce;
+    return world;
+  }
+
+  it('refuses a task that still waits on approval:owner, and pushes nothing', async () => {
+    const world = worldOf();
+    world.tasks.set('T9', { ...T9, owner: 'alpha', priority: 1, workClass: null, status: 'waiting', answer: null, waits: [{ kind: 'approval', who: 'owner' }], approvals: { asked: ['owner'], decided: null } });
+    assert.deepEqual(await world.run(), { kind: 'refused', reason: `owner approval of T9 does not hold for ${HEAD.slice(0, 8)}: T9 still waits on approval:owner` });
+    assert.deepEqual(world.steps.ran, []);
+    assert.ok(world.lockFree());
+  });
+
+  it("merges a task the owner's signed approve of the head cleared, naming the key", async () => {
+    const world = worldOf();
+    world.tasks.set('T9', { ...T9, owner: 'alpha', priority: 1, workClass: null, status: 'in-progress', answer: null, approvals: { asked: ['owner'], decided: signed.decided } });
+    assert.equal((await world.run()).kind, 'done');
+    assert.ok(world.said.includes('owner approval of T9: proved by owner key key-1'), world.said.join('\n'));
+  });
+
+  it('refuses when the approval was signed on another host', async () => {
+    const elsewhere = signedApproval({ team: 'alpha', task: 'T9', commit: HEAD, hostId: 'host-2', keyId: 'key-1' });
+    const world = worldOf(elsewhere);
+    world.tasks.set('T9', { ...T9, owner: 'alpha', priority: 1, workClass: null, status: 'in-progress', answer: null, approvals: { asked: ['owner'], decided: elsewhere.decided } });
+    const end = await world.run();
+    assert.equal(end.kind, 'refused');
+    assert.match(end.kind === 'refused' ? end.reason : '', /^owner approval of T9 does not hold for ffffffff: T9 waited on approval:owner, but the owner's proof does not hold \(/);
+    assert.deepEqual(world.steps.ran, []);
+  });
+
+  it('lets a branch naming no task through with the proof on', async () => {
+    const world = new World({ ownerProof: on });
+    assert.equal((await world.run()).kind, 'done');
   });
 });
