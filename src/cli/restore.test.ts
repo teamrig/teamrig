@@ -13,6 +13,7 @@ import { ROOM_POLL_MS, TAB_STAGGER_MS } from '../restore/run.ts';
 import { APP, CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FakePathProbe, FakeProcesses, NO_POWERSHELL } from '../testing/fake-processes.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
+import { FakeStepHandoff } from '../testing/fake-step-handoff.ts';
 import type { SessionStart } from '../ports/host/index.ts';
 import { hostNaming, hostStarting, NO_SESSION_HOST } from '../testing/host.ts';
 import { FakeCountdown, FakeShutdownLog, FakeStopWatch, quietRestore } from '../testing/fake-restore.ts';
@@ -101,7 +102,7 @@ function windowsTab(title: string, folder: string, argv: readonly string[]): str
 }
 
 const ALPHA_LAUNCH = [NODE, TAB_SCRIPT, 'launch', 'alpha', '--team', 'app', '--project', APP, ...HOME_ARGS, '--resume', ALPHA, '--effort', 'high', '--no-prompt'];
-const NOTES_RESUME = [NODE, SCRIPT, 'restore', 'resume', NOTES, '--project', APP, ...HOME_ARGS, '--encoded-prompt', encodePrompt(continuePrompt({ cause: 'killed', apiError: undefined }, { background: 0, crons: 0, wake: false }, undefined))];
+const NOTES_RESUME = [NODE, TAB_SCRIPT, 'restore', 'resume', NOTES, '--project', APP, ...HOME_ARGS, '--encoded-prompt', encodePrompt(continuePrompt({ cause: 'killed', apiError: undefined }, { background: 0, crons: 0, wake: false }, undefined))];
 
 async function logOf(kit: CliHarness): Promise<string> {
   return (await kit.files.read(restoreLogPath(KIT))) ?? '';
@@ -395,5 +396,31 @@ describe('teamrig restore resume', () => {
     const kit = new CliHarness(TEAM);
     assert.equal((await kit.run(['restore', 'resume', NOTES, '--project', '/gone'], { probe: ON_PATH })).code, EXIT.refused);
     assert.equal((await kit.run(['restore', 'resume', 'not.an.id', '--project', APP], { probe: ON_PATH })).code, EXIT.usage);
+  });
+
+  it('with --step hands the session launcher the resume to run and runs nothing itself, so the CLI does not stay in the tab (T5759)', async () => {
+    const processes = new FakeProcesses();
+    const stepHandoff = new FakeStepHandoff();
+    const result = await new CliHarness(TEAM).run(['restore', 'resume', NOTES, '--project', APP, '--effort', 'high', '--step'], { probe: ON_PATH, processes, env: OPENER_ENV, stepHandoff });
+    assert.deepEqual(result, { code: EXIT.ok, stdout: [`Resuming Claude Code session ${NOTES} in ${APP} at high effort`], stderr: [] });
+    assert.deepEqual(stepHandoff.given, [{ command: CLAUDE, args: ['--effort', 'high', '--resume', NOTES], cwd: APP, env: { TEAMRIG_HOME: KIT, PATH: '/usr/local/bin' } }]);
+    assert.deepEqual(processes.ran, []);
+  });
+
+  it('with --ended ends the tab on the program exit, never resuming it again, as a session outside a team has no restart', async () => {
+    const stepHandoff = new FakeStepHandoff();
+    const resume = (ended: string): Promise<CliResult> =>
+      new CliHarness(TEAM).run(['restore', 'resume', NOTES, '--project', APP, '--step', '--ended', ended, '--started-at', '0'], { probe: ON_PATH, processes: new FakeProcesses(), env: OPENER_ENV, stepHandoff });
+    assert.deepEqual(await resume('exited:0'), { code: EXIT.ok, stdout: [], stderr: [] });
+    assert.deepEqual((await resume('exited:3')).code, EXIT.failed);
+    assert.deepEqual(stepHandoff.given, []);
+  });
+
+  it('refuses a --step no session launcher started, and reads --ended without --step as a usage error', async () => {
+    const kit = new CliHarness(TEAM);
+    const none = await kit.run(['restore', 'resume', NOTES, '--project', APP, '--step'], { probe: ON_PATH, processes: new FakeProcesses(), env: OPENER_ENV, stepHandoff: new FakeStepHandoff({ kind: 'none' }) });
+    assert.deepEqual([none.code, none.stdout.at(-1)], [EXIT.refused, `REFUSED restore resume --step runs only under the session launcher; run teamrig restore resume ${NOTES} --project ${APP}`]);
+    const bare = await kit.run(['restore', 'resume', NOTES, '--project', APP, '--ended', 'exited:0', '--started-at', '0'], { probe: ON_PATH, processes: new FakeProcesses(), env: OPENER_ENV });
+    assert.equal(bare.code, EXIT.usage);
   });
 });

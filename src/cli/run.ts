@@ -249,7 +249,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'restore check': { effect: 'write', flags: ['terminal', 'home'], load: async () => (await restoreCommands()).restoreCheck },
   'restore install': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await restoreInstallCommands()).restoreInstall },
   'restore uninstall': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await restoreInstallCommands()).restoreUninstall },
-  'restore resume': { effect: 'internal', flags: ['project', 'home', 'effort', 'encoded-prompt'], load: async () => (await restoreCommands()).restoreResume },
+  'restore resume': { effect: 'internal', flags: ['project', 'home', 'effort', 'encoded-prompt', 'ended', 'started-at'], switches: ['step'], load: async () => (await restoreCommands()).restoreResume },
   'kit versions': { effect: 'read', flags: [], load: async () => (await kitCommands()).kitVersions },
   'kit use': { effect: 'write', flags: [], switches: ['latest', 'yes'], load: async () => (await kitCommands()).kitUse },
   'kit prune': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await kitCommands()).kitPrune },
@@ -1486,7 +1486,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       (run by the plugin's mod: /teamrig <command> typed in a Claude Code tab; /teamrig alone tells what it runs)
   launch <id> --team <team> --project <dir> [--home <dir>] [--encoded-prompt <text> | --no-prompt] [--resume <session>] [--effort <level>] [--step [--ended <how> --started-at <ms>]]
       (run by the tab that open starts: sets the session and starts Claude Code; --step hands one start to the session launcher)
-  restore resume <claude-session> --project <dir> [--home <dir>] [--effort <level>] [--encoded-prompt <text>]
+  restore resume <claude-session> --project <dir> [--home <dir>] [--effort <level>] [--encoded-prompt <text>] [--step [--ended <how> --started-at <ms>]]
       (run by the tab restore run starts for a session outside any team: resumes it in Claude Code)
   restart <id> --team <team> --at <time> --project <dir>
       (run hidden by the Stop hook: starts the session fresh once its handover is written and it is idle)
