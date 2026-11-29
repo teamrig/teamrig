@@ -254,10 +254,38 @@ describe('pullUpdateCommand', () => {
     assert.equal(readFileSync(output, 'utf8'), 'update=false\n');
   });
 
+  /** Writes a workflow_run event payload into the run's folder and returns its path. */
+  const eventFile = (fullName: string, branch: string): string => {
+    const path = join(dir, 'event.json');
+    writeFileSync(path, JSON.stringify({ workflow_run: { head_repository: { full_name: fullName }, head_branch: branch } }));
+    return path;
+  };
+  const HELD = { ...OLD, [COMMIT]: { commit: { committer: { date: '2026-11-22T07:02:00Z' } } }, [CLOSED]: [{ number: 9, merged_at: '2026-11-22T07:01:00Z' }] };
+
   it('writes update=true when ci ends on a moved head held by a release in this slot', async () => {
-    const held = { ...OLD, [COMMIT]: { commit: { committer: { date: '2026-11-22T07:02:00Z' } } }, [CLOSED]: [{ number: 9, merged_at: '2026-11-22T07:01:00Z' }] };
-    assert.equal(await run({ GITHUB_EVENT_NAME: 'workflow_run' }, minutesAfter(30), held), 0);
+    assert.equal(await run({ GITHUB_EVENT_NAME: 'workflow_run', GITHUB_EVENT_PATH: eventFile(REPO, HEAD) }, minutesAfter(30), HELD), 0);
     assert.equal(readFileSync(output, 'utf8'), 'update=true\n');
+  });
+
+  it("refuses a workflow_run from a fork's branch of the release head's name, reading nothing from GitHub", async () => {
+    const env = { GITHUB_EVENT_NAME: 'workflow_run', GITHUB_EVENT_PATH: eventFile('someone/fork', HEAD) };
+    await assert.rejects(run(env, minutesAfter(30), HELD), /came from someone\/fork, not acme\/tool/);
+    assert.equal(readFileSync(output, 'utf8'), '');
+    assert.deepEqual(tokens, []);
+  });
+
+  it('refuses a workflow_run on another branch of this repository', async () => {
+    const env = { GITHUB_EVENT_NAME: 'workflow_run', GITHUB_EVENT_PATH: eventFile(REPO, 'feat/other') };
+    await assert.rejects(run(env, minutesAfter(30), HELD), /ran on feat\/other, not the release head/);
+    assert.equal(readFileSync(output, 'utf8'), '');
+  });
+
+  it('refuses a workflow_run with no event payload, or one without workflow_run', async () => {
+    await assert.rejects(run({ GITHUB_EVENT_NAME: 'workflow_run' }, minutesAfter(30), HELD), /GITHUB_EVENT_PATH is not set/);
+    const path = join(dir, 'empty.json');
+    writeFileSync(path, '{}');
+    await assert.rejects(run({ GITHUB_EVENT_NAME: 'workflow_run', GITHUB_EVENT_PATH: path }, minutesAfter(30), HELD), /payload has no workflow_run/);
+    assert.equal(readFileSync(output, 'utf8'), '');
   });
 
   it('reads nothing from GitHub on a run by hand', async () => {

@@ -1,4 +1,4 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { isRecord } from '../lib/guards.ts';
 import { EXIT_CLEAN } from '../lib/exit.ts';
 import { profileFor, type RepoProfile } from '../ship/repos.ts';
@@ -132,6 +132,22 @@ function envValue(env: Env, name: string): string {
   return value;
 }
 
+/**
+ * Throws unless the ci run that ended came from `repo` itself and from the release head: workflow_run carries this
+ * repository's secrets, and a fork's branch of the same name fires it too. The job's `if` holds the same checks;
+ * this one keeps the gate safe when the workflow's guard drifts.
+ */
+function assertOwnReleaseRun(eventPath: string, repo: string, releaseHead: string): void {
+  const payload: unknown = JSON.parse(readFileSync(eventPath, 'utf8'));
+  const run = isRecord(payload) ? payload['workflow_run'] : undefined;
+  if (!isRecord(run)) throw new Error("the workflow_run event's payload has no workflow_run");
+  const from = run['head_repository'];
+  const fullName = isRecord(from) ? from['full_name'] : undefined;
+  if (fullName !== repo) throw new Error(`the ci run that ended came from ${String(fullName)}, not ${repo}: the gate takes only this repository's runs`);
+  const branch = run['head_branch'];
+  if (branch !== releaseHead) throw new Error(`the ci run that ended ran on ${String(branch)}, not the release head ${releaseHead}`);
+}
+
 export interface PullUpdateDeps {
   readonly profiles: ReadonlyMap<string, RepoProfile>;
   readonly fetchFn: Fetch;
@@ -142,7 +158,8 @@ export interface PullUpdateDeps {
 
 /**
  * Writes `update=true|false` to GITHUB_OUTPUT and the reason to the step summary; a missing value throws. A run by
- * hand reads nothing from GitHub; any other run reads the open release pull request with the job's token.
+ * hand reads nothing from GitHub; any other run reads the open release pull request with the job's token. A
+ * workflow_run first proves from GITHUB_EVENT_PATH that the ci run came from this repository's release head.
  */
 export async function pullUpdateCommand(env: Env, deps: PullUpdateDeps): Promise<number> {
   const event = envValue(env, 'GITHUB_EVENT_NAME');
@@ -154,6 +171,7 @@ export async function pullUpdateCommand(env: Env, deps: PullUpdateDeps): Promise
     const token = envValue(env, 'GITHUB_TOKEN');
     const profile = profileFor(deps.profiles, repo);
     if (profile.release === null) throw new Error(`repos.json names no release pull request for ${repo}`);
+    if (event === 'workflow_run') assertOwnReleaseRun(envValue(env, 'GITHUB_EVENT_PATH'), repo, profile.release.head);
     const api = fetchGitHubApi(deps.fetchFn, env['GITHUB_API_URL'] || undefined);
     const get: RepoGet = (path) => api({ method: 'GET', path: `/repos/${repo}${path}`, token });
     head = await releaseHead(get, { repo, main: profile.main, head: profile.release.head });
