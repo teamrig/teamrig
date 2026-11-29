@@ -34,6 +34,7 @@ import {
   type DetailExtras,
 } from './views.ts';
 import type { Task } from './fold.ts';
+import { LEVEL_PRESETS } from './level-names.ts';
 import { BLOCKER_PRIORITY_ID } from './model.ts';
 import { decidingKey, NO_TASKS_ELSEWHERE, TaskTree, type TasksElsewhere } from './tree.ts';
 import { TEST_OWNER_SOURCE, testRanking, type TestRankingFacts } from '../testing/ranking.ts';
@@ -685,7 +686,8 @@ describe('formatEvent and formatTaskDetail', () => {
   });
 
   it('names a feature on its row after the priority, and prints its level on create and its updates, a cleared one as none (T5201)', () => {
-    assert.equal(formatTask(testTask({ level: 'feature' }), undefined, TREE), 'T1 open, p2, feature, owner alpha, from lead | Add a health check');
+    assert.equal(formatTask(testTask({ level: 'feature' }), undefined, TREE), 'T1 open, p2, Feature, owner alpha, from lead | Add a health check');
+    assert.equal(formatTask(testTask({ level: 'feature' }), undefined, TREE, LEVEL_PRESETS.jira), 'T1 open, p2, Epic, owner alpha, from lead | Add a health check');
     const created: RegisterEvent = { v: 2, type: 'create', id: 'T1', at: AT, by: 'alpha', task: testTask({ id: 'T1', level: 'feature' }) };
     assert.match(formatEvent(created, TimeZone.UTC), / level=feature$/);
     const leveled = (level: 'feature' | null): RegisterEvent => ({ v: 2, type: 'update', id: 'T1', at: AT, by: 'lead', changes: { level }, note: null });

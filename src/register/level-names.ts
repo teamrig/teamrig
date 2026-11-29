@@ -48,6 +48,9 @@ export const LEVEL_PRESET_NAMES: readonly LevelPreset[] = ['default', 'youtrack'
 /** The set shown when nothing names one: no key, `auto` with no tracker that names its levels. */
 export const DEFAULT_LEVEL_PRESET: LevelPreset = 'default';
 
+/** The labels of {@link DEFAULT_LEVEL_PRESET}: what output shows when its caller reads no setting. */
+export const DEFAULT_LEVEL_NAMES: LevelNames = LEVEL_PRESETS[DEFAULT_LEVEL_PRESET];
+
 /** `auto`: the names of the one tracker in use that declares them (composition/team-connectors.ts), else the default set. */
 export const AUTO_LEVEL_NAMES = 'auto';
 

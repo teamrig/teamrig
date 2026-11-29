@@ -7,6 +7,7 @@ import { formatHireFlag, type HireFlag } from '../hiring/due.ts';
 import { FLAG_KINDS, formatFlag, type Flag, type FlagKind } from '../register/check.ts';
 import { groupUnderFeatures, type GroupedRow } from '../register/feature.ts';
 import type { Task } from '../register/fold.ts';
+import { DEFAULT_LEVEL_NAMES, type LevelNames } from '../register/level-names.ts';
 import type { TaskStatus } from '../register/model.ts';
 import { planOrder, type TaskTree, type WaitingOnYou } from '../register/tree.ts';
 import { aheadText, formatShortTask, formatTask, formatWaitingOnYou, type PlacedRow } from '../register/views.ts';
@@ -146,10 +147,10 @@ function firstOf(lines: readonly string[], shown: number): string[] {
 
 /**
  * `list`: every field of every row with `all`, in the given order, else the short form; each row ends with why it
- * sorts ahead of the next one ({@link aheadText}).
+ * sorts ahead of the next one ({@link aheadText}); `names` labels each level.
  */
-export function listLines(rows: readonly TaskRow[], all: boolean): string[] {
-  return all ? rows.map((row, index) => `${formatTask(row.task, row.team, row.tree)}${aheadText(row, rows[index + 1])}`) : shortList(rows);
+export function listLines(rows: readonly TaskRow[], all: boolean, names: LevelNames = DEFAULT_LEVEL_NAMES): string[] {
+  return all ? rows.map((row, index) => `${formatTask(row.task, row.team, row.tree, names)}${aheadText(row, rows[index + 1])}`) : shortList(rows, names);
 }
 
 function ownerOf({ task, team }: TaskRow): string {
@@ -172,7 +173,7 @@ function ownerLine(owner: string, rows: readonly TaskRow[]): string {
  * feature's listed parts follow it, two spaces deeper ({@link groupUnderFeatures}); a part's place is its feature's,
  * so only the top rows say why they sort ahead, each of the next top row.
  */
-function shortList(rows: readonly TaskRow[]): string[] {
+function shortList(rows: readonly TaskRow[], names: LevelNames): string[] {
   const owners = new Map<string, TaskRow[]>();
   for (const row of rows) {
     owners.set(ownerOf(row), [...(owners.get(ownerOf(row)) ?? []), row]);
@@ -188,7 +189,7 @@ function shortList(rows: readonly TaskRow[]): string[] {
   const nextTop = new Map(tops.map((row, index) => [row, tops[index + 1]]));
   const line = ({ row, depth }: GroupedRow<TaskRow>) => {
     const ahead = depth === 0 ? aheadText(row, nextTop.get(row)) : '';
-    return `${'  '.repeat(depth)}${formatShortTask(row.task, SHORT_TITLE_CHARS, row.team, row.tree)}${ahead}`;
+    return `${'  '.repeat(depth)}${formatShortTask(row.task, SHORT_TITLE_CHARS, row.team, row.tree, names)}${ahead}`;
   };
   return fitBudget(
     [`LIST ${rows.length} task(s)${ownerCount}${hint}`, ...summary, ...grouped.map(line)],

@@ -131,7 +131,7 @@ describe('listLines', () => {
     const lines = listLines(rows, false).slice(1);
     assert.deepEqual(
       lines.map((line) => line.replace(/ \|.*/, '')),
-      ['T2 open, p2, owner alpha, due 01-10', 'T9 open, p2, feature, owner alpha, after T1', '  T1 open, p2, owner alpha, due 01-09'],
+      ['T2 open, p2, owner alpha, due 01-10', 'T9 open, p2, Feature, owner alpha, after T1', '  T1 open, p2, owner alpha, due 01-09'],
     );
     assert.match(lines[0] ?? '', / · ahead: /, 'the top row says why it sorts ahead of the feature');
     assert.doesNotMatch(lines[2] ?? '', / · ahead: /, 'a part sits where its feature does');

@@ -74,7 +74,8 @@ Flags:
   counts as `focus.defaultClass`.
 - `--level feature`: makes the task a feature, the whole its parts make: its parts are the tasks it is planned after
   (`--after`). A feature is no work of its own: it is never next work nor `STALE` for itself, and is ready to close
-  once its parts are done or dropped. Its `list` row says `feature`.
+  once its parts are done or dropped. Its `list` and `show` row names it by its label: your user file's
+  `levels.names`, else the team's (`Feature` by default, `Epic` under `jira`); the stored level stays `feature`.
 - `--team <team>`: asks another team of your tree for the work: the task lands in that team's register from you,
   owned by `--owner` (a session of that team, by id or name) or else that team's lead. The owner gets an inbox line
   and the team's lead, when it is not the owner, a copy. A team of a separate tree is refused. Its one `--source`
