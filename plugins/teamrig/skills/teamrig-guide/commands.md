@@ -5225,7 +5225,9 @@ WROTE the changes below
 ### teamrig restore resume
 
 What the tab `restore run` opens for a session outside any team runs: it resumes that Claude Code session in its
-folder, as no teamrig session. You do not run it yourself.
+folder, as no teamrig session. You do not run it yourself. Like `launch`, the tab runs it through the session
+launcher (`bin/session-launch.mjs` in the kit home), so only that launcher stays in the tab while the session runs;
+when it cannot be written, `restore run` warns and the tab runs teamrig itself.
 
 Flags:
 
@@ -5233,6 +5235,9 @@ Flags:
 - `--home <dir>`: the kit home the session's hooks record to.
 - `--effort <level>`: the effort to resume on, the session's last.
 - `--encoded-prompt <text>`: the first prompt, as `restore run` encoded it; none reopens it idle.
+- `--step`: the session launcher's call: hand it the one start of the session's program to run, then exit.
+- `--ended <how>`: with `--step`, how that start ended, as the session launcher saw it.
+- `--started-at <ms>`: with `--ended`, when that start began, in milliseconds since 1970.
 
 Example:
 
