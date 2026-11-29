@@ -432,7 +432,10 @@ as how teamrig works today.
   lets go unmerged stops the merge with GitHub's reason and the failed merge group run's jobs; one still queued at
   the timeout stays queued, and a merge run again waits on it. teamrig keeps it off: its main review ruleset wants an
   approval by someone other than the last pusher, which only the direct merge's bypass meets, and GitHub's queue
-  honours no bypass.
+  honours no bypass. The release pull request has its own switch, `"queue": true` under `release`: teamrig sets it,
+  since main's merge queue rule refuses the direct merge of the release tool's bot-pushed pull request, while the
+  release tool, as its last pusher, leaves the review rule met. The repository's own pull requests still merge
+  directly.
 - **Auto-merge on at open**: the `auto-merge` workflow (`.github/workflows/auto-merge.yml`) switches GitHub's
   auto-merge on for each pull request into `main` that is not a draft, at open, reopen, ready for review and each
   push, so one that is approved and green enters the merge queue with no click. It runs `main`'s copy of the file

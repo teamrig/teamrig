@@ -24,7 +24,9 @@ without the App: read that summary first, and fix the cause before approving.
 3. Once approved, from the session that owns the task, queue the merge as a ship run:
    `node tools/ship/ship.ts merge <repo dir> --release T<id> --approved <sha>`. It reads the head from origin, refuses
    it before its gate when it changes anything but the version raises and the changelog's new notes (naming
-   the path, `tools/ship/release-pull.ts`), proves its checks as the repository's gate does, and rebase-merges it.
+   the path, `tools/ship/release-pull.ts`), proves its checks as the repository's gate does, and rebase-merges it,
+   or, when `repos.json` sets `"queue": true` under `release` (teamrig does: main's merge queue rule refuses the
+   direct merge of the bot-pushed release change), puts it in the merge queue at that sha and waits for it to land.
    Written as `teamrig queue --kind merge --detach --session <you> --what "..." --task T<id> -- node <abs shipTool>
    merge <abs main checkout> --release T<id> --approved <full sha>`, it is a ship role call the route allow lets run
    with no permission prompt (T4672); any other shape goes to the permission check.
@@ -55,4 +57,4 @@ without the App: read that summary first, and fix the cause before approving.
 - The approval clears only the task's owner, from its own tab, at the approved sha; a merge from another session is
   refused as for any branch.
 
-Last verified: 2026-11-28
+Last verified: 2026-11-29
