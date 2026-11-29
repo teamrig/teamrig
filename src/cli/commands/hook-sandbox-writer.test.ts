@@ -5,9 +5,13 @@ import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import type { SessionRestriction } from '../../ports/host/index.ts';
 import type { PathProbe } from '../../core/path-probe.ts';
 import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, KIT, POINTER, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
-import { FakePathProbe } from '../../testing/fake-processes.ts';
+import { FakePathProbe, FakeProcesses } from '../../testing/fake-processes.ts';
+import { FakeHostMemory } from '../../testing/fake-host-memory.ts';
+import { SessionLog } from '../../sessions/log.ts';
+import type { SessionStart } from '../../ports/host/index.ts';
 import { MemoryFiles } from '../../testing/memory-files.ts';
-import { hostReadingRestriction, hostTelling, SHIPPED_HOST } from '../../testing/host.ts';
+import { hostReadingRestriction, hostRestricting, hostTelling, SHIPPED_HOST, shippedHost } from '../../testing/host.ts';
+import type { ShippedHosts } from '../../composition/host-ports.ts';
 import { SUB_TEAMS, teamConfigOf, treeHarness } from '../../testing/team-tree.ts';
 import { formatConfig } from '../../config/load.ts';
 import { resultLine } from './hook-sandbox-writer.ts';
@@ -57,17 +61,29 @@ interface WriterOptions {
   readonly userHome?: string;
   /** The files the run sees in place of the harness's own, such as one that races a write. */
   readonly files?: MemoryFiles;
+  /** The processes the run starts, such as a closed session's reopen. */
+  readonly processes?: FakeProcesses;
+  /** The host memory a reopen weighs its room by. */
+  readonly memory?: FakeHostMemory;
+  /** Words the hook's own line carries past its set, such as the `--host` a Codex hook line names. */
+  readonly hookArgs?: readonly string[];
+  readonly platform?: NodeJS.Platform;
+  readonly shippedHosts?: ShippedHosts;
 }
 
 async function writer(kit: CliHarness, command: string, options: WriterOptions = {}): Promise<CliResult> {
   await (options.files ?? kit.files).write(TRANSCRIPT, '{}\n');
-  return kit.run(SET, {
+  return kit.run([...SET, ...(options.hookArgs ?? [])], {
     stdin: payload(command, 'id' in options ? options.id : CALL, options.cwd),
     env: options.env ?? LEAD_AGENT,
     host: options.host ?? SANDBOXED_HOST,
     ...(options.probe === undefined ? {} : { probe: options.probe }),
     ...(options.userHome === undefined ? {} : { userHome: options.userHome }),
     ...(options.files === undefined ? {} : { files: options.files }),
+    ...(options.processes === undefined ? {} : { processes: options.processes }),
+    ...(options.memory === undefined ? {} : { memory: options.memory }),
+    ...(options.platform === undefined ? {} : { platform: options.platform }),
+    ...(options.shippedHosts === undefined ? {} : { shippedHosts: options.shippedHosts }),
   });
 }
 
@@ -261,6 +277,29 @@ describe('the sandbox writer: hire and retire (T6012 W2, D2, D3)', () => {
     assert.deepEqual(await sessionsOf(kit), ['lead', 'alpha', 'bravo', 'ui']);
   });
 
+  it('reopens a session it hired, closed since, on a wake through the writer, under the restriction its team pins (E5)', async () => {
+    const kit = new CliHarness(HIRING_TEAM);
+    assert.equal(decisionOf(await writer(kit, 'teamrig hire ui --scope "the UI" --reason "More work" --yes')), 'allow');
+    await new SessionLog(kit.files, join(TEAM_HOME, 'state', 'session-log.jsonl')).append({
+      kind: 'close', session: 'ui', by: 'idle-pass', at: '2030-01-08T08:00:00.000Z', hostSession: CLAUDE_SESSION, idleMinutes: 63, freedMb: 1600, folder: APP,
+    });
+    const processes = new FakeProcesses();
+    const memory = new FakeHostMemory().lists([], { usedMb: 40_000, limitMb: 100_700 });
+    const wake = await writer(kit, 'teamrig inbox add --session lead --to ui --text "Go on" --wake now', { id: 'toolu_02', probe: new FakePathProbe({ folders: [APP] }), processes, memory });
+    assert.equal(decisionOf(wake), 'allow', reasonOf(wake));
+    const reopen = processes.hidden.find((start) => start.args[1] === 'idle-open');
+    assert.deepEqual(reopen?.args.slice(2), ['ui', '--team', 'app', '--project', APP], 'the wake started its reopen, which runs no restriction of its own');
+    // Every start, the reopen's too, runs launch, which reads the restriction from the team config at that moment.
+    const spelled = (start: SessionStart): readonly string[] => [...(start.sandbox === undefined ? [] : ['--sandbox', start.sandbox]), ...(start.approval === undefined ? [] : ['--approval', start.approval])];
+    const started = new FakeProcesses();
+    const claude = '/usr/local/bin/claude';
+    const launch = await kit.run(['launch', 'ui', '--team', 'app', '--project', APP, '--no-prompt'], {
+      probe: new FakePathProbe({ folders: [APP], files: [claude] }), processes: started, env: { PATH: '/usr/local/bin' }, host: hostRestricting(PASSED, spelled),
+    });
+    assert.equal(launch.code, 0, [...launch.stdout, ...launch.stderr].join('\n'));
+    assert.deepEqual(started.ran.map((run) => run.args), [['--sandbox', 'read-only', '--approval', 'never']]);
+  });
+
   it('refuses a hire whose new session would start looser than the caller, or under what the AI CLI leaves unpinned, adding no session (E1)', async () => {
     const cases = [
       { restriction: {}, reason: /hire ui would add a session that starts looser than this one: its sandbox is left to the AI CLI's own config/ },
@@ -324,6 +363,21 @@ describe('the sandbox writer: open (T6012 W2, E3)', () => {
     const kit = await treeHarness({ open: { restriction: { sandbox: 'workspace-write', approval: 'never', network: false } } });
     const result = await writer(kit, 'teamrig open alpha');
     assert.equal(decisionOf(result), 'allow', reasonOf(result));
+  });
+
+  it("starts the session on its caller's own host, the one the hook's line names (D2)", async () => {
+    const shippedHosts = { 'claude-code': shippedHost(SANDBOXED_HOST), 'antigravity-cli': shippedHost(SANDBOXED_HOST) };
+    /** The tab line the writer's `open alpha` started, from a hook line carrying `hookArgs`. */
+    async function tabLine(hookArgs: readonly string[]): Promise<string> {
+      const kit = await treeHarness({ open: STRICT, hosts: ['claude-code', 'antigravity-cli'] });
+      const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+      const result = await writer(kit, 'teamrig open alpha', { hookArgs, processes, platform: 'win32', shippedHosts, probe: new FakePathProbe({ folders: [APP] }) });
+      assert.equal(decisionOf(result), 'allow', reasonOf(result));
+      // On Windows the tab starts through the keep-focus launcher, which carries the tab's line in its env.
+      return processes.ran[0]?.env?.['TEAMRIG_KEEP_FOCUS_ARGS'] ?? '';
+    }
+    assert.match(await tabLine(['--host', 'antigravity-cli']), / launch alpha .*--host antigravity-cli /);
+    assert.doesNotMatch(await tabLine([]), /--host antigravity-cli/);
   });
 
   it('opens a session of a team directly under the caller, by its own restriction', async () => {

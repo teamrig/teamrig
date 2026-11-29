@@ -210,4 +210,16 @@ describe('WRITER_COMMANDS', () => {
       assert.equal(all.includes(flag), false, flag);
     }
   });
+
+  it('holds no command or flag that sets open.restriction: the keys stay the user\'s, and team create pins only its caller\'s own (E6)', () => {
+    for (const command of ['config set', 'config', 'session add', 'launch']) {
+      assert.equal(Object.hasOwn(WRITER_COMMANDS, command), false, command);
+    }
+    for (const [name, spec] of Object.entries(WRITER_COMMANDS)) {
+      const words = [...spec.flags, ...spec.switches];
+      for (const word of ['sandbox', 'approval', 'network', 'restriction', 'set', 'unset']) {
+        assert.equal(words.includes(word), false, `${name} --${word}`);
+      }
+    }
+  });
 });
