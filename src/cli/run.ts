@@ -96,6 +96,7 @@ const openCommands = () => import('./commands/open.ts');
 const meetCommands = () => import('./commands/meet.ts');
 const ownerCommands = () => import('./commands/owner.ts');
 const ownerWakeCommands = () => import('./commands/owner-wake.ts');
+const ownerEnrolCommands = () => import('./commands/owner-enrol.ts');
 const restartCommands = () => import('./commands/restart.ts');
 const idleActCommands = () => import('./commands/idle-act.ts');
 const budgetCommands = () => import('./commands/budget.ts');
@@ -243,6 +244,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'owner decide': { effect: 'write', flags: ['option', 'read'], switches: ['approve', 'decline'], load: async () => (await ownerCommands()).ownerDecide },
   'owner later': { effect: 'write', flags: ['until'], load: async () => (await ownerCommands()).ownerLater },
   'owner wake': { effect: 'write', flags: ['terminal', 'project'], load: async () => (await ownerWakeCommands()).ownerWake },
+  'owner enrol': { effect: 'write', flags: ['adapter', 'key'], switches: ['yes'], load: async () => (await ownerEnrolCommands()).ownerEnrol },
   launch: { effect: 'internal', flags: ['team', 'project', 'home', 'encoded-prompt', 'resume', 'effort', 'ended', 'started-at'], switches: ['no-prompt', 'step'], load: async () => (await openCommands()).launch },
   restore: { effect: 'read', flags: [], load: async () => (await restoreCommands()).restorePreview },
   'restore run': { effect: 'write', flags: ['since', 'terminal', 'home'], switches: ['tab'], load: async () => (await restoreCommands()).restoreRun },
@@ -537,6 +539,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       pane: a running idle tab gets an inbox line that wakes it at once to work its list (none more while
       that ask waits), a closed one opens in a new tab; refused on a tab in a turn, at a tool call or with
       a decision put to the person, where wake.enabled is false, and where Claude Code sets $CLAUDECODE
+  owner enrol --adapter <id> [--key <name>] [--yes]   the owner's one gesture makes the key that signs
+      their acts (owner.proof): the adapter (windows-hello, touch-id, polkit, security-key) makes the key
+      named --key (default teamrig-owner) and its public key is pinned in owner.proof.pins with
+      owner.proof.adapter, the old config kept; without --yes it shows what it would do and asks nothing;
+      refused when a key is pinned already, the adapter cannot make a key on this system, the gesture is
+      declined, and with --yes where Claude Code sets $CLAUDECODE
   restore                      what a restore would do now with each Claude Code session this machine
       recorded: RESTORE (how it comes back, at which effort), CLOSED (kept, reopened only on ask), HUNG
       (still running but mid-turn with its transcript unwritten 3 h, ended and reopened only on ask),

@@ -61,6 +61,7 @@ const EXPECTED = {
   'owner later': 'write',
   'owner next': 'write',
   'owner wake': 'write',
+  'owner enrol': 'write',
   'page test': 'write',
   decisions: 'read',
   'decisions asked': 'write',
