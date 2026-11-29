@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isRecord, recordField, stringField, type JsonRecord } from '../lib/guards.ts';
+import { RELEASE_AUTHOR } from '../release/release-merge.ts';
 import { profileFor, readProfiles } from '../ship/repos.ts';
 
 const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
@@ -224,9 +225,9 @@ describe('release-please-config.json', () => {
     assert.equal(root['bump-patch-for-minor-pre-major'], undefined);
   });
 
-  it("signs off its commits as the teamrig-release App's bot, which writes them and the DCO gate reads as their author", () => {
-    // 359619066 is the bot's user id (GET /users/teamrig-release[bot]), not the App's id.
-    assert.equal(stringField(config, 'signoff'), 'teamrig-release[bot] <359619066+teamrig-release[bot]@users.noreply.github.com>');
+  it('signs off its commits as the bot that writes the release pull request, which the DCO gate reads as their author', () => {
+    // 361892730 is that bot's user id (the author id of the release pull request's commits), not the App's id.
+    assert.equal(stringField(config, 'signoff'), `${RELEASE_AUTHOR} <361892730+${RELEASE_AUTHOR}@users.noreply.github.com>`);
   });
 
   it('starts from a commit of main, not from the whole history', () => {
