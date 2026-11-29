@@ -10,7 +10,7 @@ import { readHookInput, writeReply } from './hook-input.ts';
 import { pickerGuardReplyOf } from './hook-picker-guard.ts';
 import { readonlyAllowReplyOf } from './hook-readonly-allow.ts';
 import { routeAllowReplyOf, type RouteAllowDeps } from './hook-route-allow.ts';
-import { sandboxWriterReplyOf, type SandboxWriterDeps } from './hook-sandbox-writer.ts';
+import { sandboxBootstrapReplyOf, sandboxWriterReplyOf, type SandboxWriterDeps } from './hook-sandbox-writer.ts';
 
 /**
  * `hook guards <name> ...` (T5553, T5821): the PreToolUse hooks a host runs on one tool call, in one process and one CLI
@@ -38,6 +38,11 @@ export interface SetMember {
    * once every other member answered and none refused, so a call any guard refuses is never run in its place.
    */
   readonly stage?: 'after' | undefined;
+  /**
+   * The member's reply to a call in a folder tied to no team, where every other member prints nothing: only the sandbox
+   * writer's bootstrap (T6012 D4) answers there. Undefined for a member that answers only inside a team's projects.
+   */
+  readonly outside?: ((runtime: CliRuntime, event: HookEvent) => Promise<HookReply | undefined>) | undefined;
 }
 
 /**
@@ -66,7 +71,15 @@ export function setMembersOf(deps: GuardSetDeps): ReadonlyMap<string, SetMember>
     ['picker-guard', passMember((runtime, _guard, event) => pickerGuardReplyOf(runtime, event))],
     ['readonly-allow', passMember((runtime, _guard, event) => readonlyAllowReplyOf(runtime, event))],
     ['route-allow', passMember((runtime, _guard, event) => routeAllowReplyOf(runtime, event, deps))],
-    ['sandbox-writer', { reply: (runtime, guard, event) => sandboxWriterReplyOf(runtime, guard, event, deps), onThrow: 'refuse', stage: 'after' }],
+    [
+      'sandbox-writer',
+      {
+        reply: (runtime, guard, event) => sandboxWriterReplyOf(runtime, guard, event, deps),
+        onThrow: 'refuse',
+        stage: 'after',
+        outside: (runtime, event) => sandboxBootstrapReplyOf(runtime, event, deps),
+      },
+    ],
   ]);
 }
 
@@ -74,9 +87,9 @@ export function setMembersOf(deps: GuardSetDeps): ReadonlyMap<string, SetMember>
  * One member's answer: what it replied, or why it could not, a throw caught so the other members still answer. A
  * `pass` member's throw is no answer.
  */
-async function answerOf(name: string, member: SetMember, runtime: CliRuntime, guard: GuardLoad, event: HookEvent): Promise<GuardAnswer> {
+async function answerOf(name: string, member: SetMember, reply: () => Promise<HookReply | undefined> | HookReply | undefined): Promise<GuardAnswer> {
   try {
-    return { guard: name, kind: 'replied', reply: await member.reply(runtime, guard, event) };
+    return { guard: name, kind: 'replied', reply: await reply() };
   } catch (error) {
     if (member.onThrow === 'pass') {
       return { guard: name, kind: 'replied', reply: undefined };
@@ -87,7 +100,8 @@ async function answerOf(name: string, member: SetMember, runtime: CliRuntime, gu
 
 /**
  * PreToolUse on the tools the named members watch: runs them on the one call and prints their combined reply. Outside
- * a team's projects, or for input that is no hook payload, it prints nothing, as each member's own hook does.
+ * a team's projects only the members with an `outside` reply answer, so a set of guards alone prints nothing there, as
+ * each guard's own hook does; for input that is no hook payload it prints nothing.
  */
 export function guardSet(deps: GuardSetDeps): (args: ParsedArgs, runtime: CliRuntime) => Promise<ExitCode> {
   return guardSetOf(setMembersOf(deps));
@@ -98,12 +112,20 @@ export function guardSetOf(members: ReadonlyMap<string, SetMember>): (args: Pars
   return async (args, runtime) => {
     const named = membersNamed(args, members, 'guard');
     const { event } = await readHookInput(runtime);
-    const guard = await guardLoadOf(event?.cwd, runtime);
-    if (guard === undefined || event === undefined) {
+    if (event === undefined) {
+      return EXIT.ok;
+    }
+    const guard = await guardLoadOf(event.cwd, runtime);
+    if (guard === undefined) {
+      const outside = named.flatMap(([name, member]) => {
+        const reply = member.outside;
+        return reply === undefined ? [] : [answerOf(name, member, () => reply(runtime, event))];
+      });
+      writeReply(runtime, 'tool-start', combinedGuardReply(await Promise.all(outside)));
       return EXIT.ok;
     }
     const answersOf = (stage: SetMember['stage']): Promise<GuardAnswer[]> =>
-      Promise.all(named.filter(([, member]) => member.stage === stage).map(([name, member]) => answerOf(name, member, runtime, guard, event)));
+      Promise.all(named.filter(([, member]) => member.stage === stage).map(([name, member]) => answerOf(name, member, () => member.reply(runtime, guard, event))));
     const first = await answersOf(undefined);
     const refused = refusalOf(combinedGuardReply(first)?.verdict) !== undefined;
     const after = refused ? [] : await answersOf('after');

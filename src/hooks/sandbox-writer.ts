@@ -88,17 +88,38 @@ export interface WriterCaller {
   readonly lead: boolean;
 }
 
-/** What the writer does with a shell call. */
-export type WriterLine =
-  /**
-   * One allowed `teamrig` command: the hook runs `argv` (the words after the program) as the caller. `program` is the
-   * word the line ran it by, so the rewritten call reads the result through the same program.
-   */
-  | { readonly kind: 'take'; readonly command: string; readonly program: string; readonly argv: readonly string[] }
-  /** A `teamrig` run the writer will not take: the call is refused with `reason`, never run in a cleaned-up form. */
-  | { readonly kind: 'refuse'; readonly reason: string }
-  /** No `teamrig` run: the line runs as it would without the writer. */
-  | { readonly kind: 'pass' };
+/**
+ * One allowed `teamrig` command: the hook runs `argv` (the words after the program) as the caller. `program` is the
+ * word the line ran it by, so the rewritten call reads the result through the same program.
+ */
+export interface WriterTake {
+  readonly kind: 'take';
+  readonly command: string;
+  readonly program: string;
+  readonly argv: readonly string[];
+}
+
+/** A `teamrig` run the writer will not take: the call is refused with `reason`, never run in a cleaned-up form. */
+export interface WriterRefuse {
+  readonly kind: 'refuse';
+  readonly reason: string;
+}
+
+/** No `teamrig` run: the line runs as it would without the writer. */
+export interface WriterPass {
+  readonly kind: 'pass';
+}
+
+/** What the writer does with a shell call, its take carrying `T`'s more. */
+export type WriterLineOf<T extends WriterTake> = T | WriterRefuse | WriterPass;
+
+/** What the writer does with a bound caller's shell call. */
+export type WriterLine = WriterLineOf<WriterTake>;
+
+/** The bootstrap's take (D4): `team create` of `team`, from a tab bound to no team. */
+export interface BootstrapTake extends WriterTake {
+  readonly team: string;
+}
 
 /** A leading `NAME=value` word, which sets a variable for the command instead of naming its program. */
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
@@ -185,8 +206,11 @@ function commandOf(argv: readonly string[]): { readonly name: string; readonly s
   return single === undefined ? undefined : { name: first, spec: single, tail: argv.slice(1) };
 }
 
-/** Why the command's words break its closed flag list or name another caller (C1), or undefined when they keep it. */
-function flagProblem(name: string, spec: WriterCommand, tail: readonly string[], caller: WriterCaller): string | undefined {
+/**
+ * Why the command's words break its closed flag list or name another caller (C1), or undefined when they keep it. A
+ * caller bound to no team (undefined) may name no caller at all.
+ */
+function flagProblem(name: string, spec: WriterCommand, tail: readonly string[], caller: WriterCaller | undefined): string | undefined {
   for (let index = 0; index < tail.length; index += 1) {
     const token = tail[index] ?? '';
     if (!token.startsWith('--')) {
@@ -196,7 +220,7 @@ function flagProblem(name: string, spec: WriterCommand, tail: readonly string[],
     if (spec.switches.includes(flag)) {
       continue;
     }
-    const callerFlag = flag === CALLER_FLAGS.session || flag === CALLER_FLAGS.team;
+    const callerFlag = caller !== undefined && (flag === CALLER_FLAGS.session || flag === CALLER_FLAGS.team);
     if (!spec.flags.includes(flag) && !callerFlag) {
       return `${name} takes no ${token} through the writer`;
     }
@@ -204,10 +228,10 @@ function flagProblem(name: string, spec: WriterCommand, tail: readonly string[],
     if (value === undefined || value.startsWith('--')) {
       return `${token} needs a value`;
     }
-    if (flag === CALLER_FLAGS.session && !caller.sessions.includes(value)) {
+    if (flag === CALLER_FLAGS.session && !(caller?.sessions.includes(value) ?? false)) {
       return `--session ${value} is not this session: the writer runs every command as the session the hook proved`;
     }
-    if (flag === CALLER_FLAGS.team && value !== caller.team) {
+    if (flag === CALLER_FLAGS.team && value !== caller?.team) {
       return `--team ${value} is not this session's team`;
     }
     index += 1;
@@ -215,13 +239,18 @@ function flagProblem(name: string, spec: WriterCommand, tail: readonly string[],
   return undefined;
 }
 
+/** A line that runs teamrig as one plain command: the program word it ran it by and the words after it. */
+interface KitRun {
+  readonly kind: 'run';
+  readonly program: string;
+  readonly argv: readonly string[];
+}
+
 /**
- * What the writer does with a shell call's `command` in `dialect`, for `caller`. `programs` are the spellings of the
- * kit's own program besides a bare `teamrig`, such as its resolved path. A line that runs no teamrig passes; one that
- * runs it as one plain command off {@link WRITER_COMMANDS}, within its flags, is taken; every other teamrig run is
- * refused.
+ * The teamrig run in `command`: passed when it runs none, refused unless it runs one plain command led by the kit's
+ * own program (a bare `teamrig` or one of `programs`), else that run's words.
  */
-export function writerLineOf(command: string, dialect: ShellDialect, caller: WriterCaller, programs: readonly string[]): WriterLine {
+function kitRunOf(command: string, dialect: ShellDialect, programs: readonly string[]): KitRun | WriterRefuse | WriterPass {
   const parse = parseShell(command, dialect);
   if (!parse.commands.some(runsKit) && !(parse.readings ?? []).some((reading) => reading.commands.some(runsKit))) {
     return { kind: 'pass' };
@@ -233,10 +262,70 @@ export function writerLineOf(command: string, dialect: ShellDialect, caller: Wri
   if (program === undefined || (program !== KIT_NAME && !programs.includes(program))) {
     return writerRefusal(`${program ?? 'the program'} is not how the writer runs ${KIT_NAME}: an assignment, a wrapper or another spelling leads the line`);
   }
-  const found = commandOf(argv);
+  return { kind: 'run', program, argv };
+}
+
+/**
+ * What the writer does with a shell call's `command` in `dialect`, for `caller`. `programs` are the spellings of the
+ * kit's own program besides a bare `teamrig`, such as its resolved path. A line that runs no teamrig passes; one that
+ * runs it as one plain command off {@link WRITER_COMMANDS}, within its flags, is taken; every other teamrig run is
+ * refused.
+ */
+export function writerLineOf(command: string, dialect: ShellDialect, caller: WriterCaller, programs: readonly string[]): WriterLine {
+  const run = kitRunOf(command, dialect, programs);
+  if (run.kind !== 'run') {
+    return run;
+  }
+  const found = commandOf(run.argv);
   if (found === undefined) {
-    return writerRefusal(`${argv.slice(0, 2).join(' ') || 'no command'} is not a command the writer runs; it takes ${Object.keys(WRITER_COMMANDS).join(', ')}`);
+    return writerRefusal(`${run.argv.slice(0, 2).join(' ') || 'no command'} is not a command the writer runs; it takes ${Object.keys(WRITER_COMMANDS).join(', ')}`);
   }
   const problem = flagProblem(found.name, found.spec, found.tail, caller) ?? found.spec.rule?.(found.tail, caller);
-  return problem === undefined ? { kind: 'take', command: found.name, program, argv } : writerRefusal(problem);
+  return problem === undefined ? { kind: 'take', command: found.name, program: run.program, argv: run.argv } : writerRefusal(problem);
+}
+
+/** The one command a tab bound to no team may run through the writer (D4). */
+const BOOTSTRAP_NAME = 'team create';
+
+/** What the bootstrap may carry: no --parent (a new top-level team) and no --project (the tab's own folder, D1). */
+const BOOTSTRAP_COMMAND: WriterCommand = { flags: ['sessions', 'lead'], switches: ['dry-run'] };
+
+/** The words of `tail` that are neither a flag nor a flag's value, read against `spec`. */
+function positionalsOf(spec: WriterCommand, tail: readonly string[]): string[] {
+  const words: string[] = [];
+  for (let index = 0; index < tail.length; index += 1) {
+    const token = tail[index] ?? '';
+    if (!token.startsWith('--')) {
+      words.push(token);
+    } else if (spec.flags.includes(token.slice(2))) {
+      index += 1;
+    }
+  }
+  return words;
+}
+
+/**
+ * What the writer does with a shell call from a tab bound to no team, in a folder tied to none (security D4): its one
+ * bootstrap, `team create <team>` of a new top-level team on the tab's own folder, which the hook then binds the tab
+ * to as that team's lead, is taken; every other teamrig run is refused, so no other command ever binds a tab.
+ */
+export function bootstrapLineOf(command: string, dialect: ShellDialect, programs: readonly string[]): WriterLineOf<BootstrapTake> {
+  const run = kitRunOf(command, dialect, programs);
+  if (run.kind !== 'run') {
+    return run;
+  }
+  const [first = '', second = ''] = run.argv;
+  if (`${first} ${second}` !== BOOTSTRAP_NAME) {
+    return writerRefusal(`this tab is bound to no team, so through the writer it runs only ${BOOTSTRAP_NAME} <team> --sessions <ids>, which makes a new team of this folder with this tab its lead`);
+  }
+  const tail = run.argv.slice(2);
+  const problem = flagProblem(BOOTSTRAP_NAME, BOOTSTRAP_COMMAND, tail, undefined);
+  if (problem !== undefined) {
+    return writerRefusal(`${problem}: from a tab bound to no team, ${BOOTSTRAP_NAME} makes a new top-level team of this folder only`);
+  }
+  const [team, extra] = positionalsOf(BOOTSTRAP_COMMAND, tail);
+  if (team === undefined || extra !== undefined) {
+    return writerRefusal(`${BOOTSTRAP_NAME} takes one team name`);
+  }
+  return { kind: 'take', command: BOOTSTRAP_NAME, program: run.program, argv: run.argv, team };
 }

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { COMMAND_FLAGS, COMMAND_SWITCHES } from '../cli/run.ts';
-import { WRITER_COMMANDS, writerLineOf, type WriterCaller, type WriterLine } from './sandbox-writer.ts';
+import { bootstrapLineOf, WRITER_COMMANDS, writerLineOf, type BootstrapTake, type WriterCaller, type WriterLine, type WriterLineOf } from './sandbox-writer.ts';
 
 const CALLER: WriterCaller = { team: 'alpha', sessions: ['w1', 'alpha-w1', 'alpha/w1'], lead: false };
 const LEAD: WriterCaller = { team: 'alpha', sessions: ['lead', 'alpha-lead', 'alpha/lead'], lead: true };
@@ -139,6 +139,42 @@ describe('writerLineOf', () => {
     const line = bash('teamrig add --title a; ls');
     assert.equal(line.kind, 'refuse');
     assert.match(line.kind === 'refuse' ? line.reason : '', /sandbox writer: .*run teamrig alone on its line/);
+  });
+});
+
+describe('bootstrapLineOf (W2, D4)', () => {
+  const refusal = (line: WriterLineOf<BootstrapTake>): string => (line.kind === 'refuse' ? line.reason : `not refused: ${line.kind}`);
+
+  it('takes team create of one new top-level team on this folder, naming the team it makes', () => {
+    assert.deepEqual(bootstrapLineOf('teamrig team create web --sessions lead,ui', 'bash', []), {
+      kind: 'take',
+      command: 'team create',
+      program: 'teamrig',
+      argv: ['team', 'create', 'web', '--sessions', 'lead,ui'],
+      team: 'web',
+    });
+    const dry = bootstrapLineOf(`${KIT_PATH} team create --lead boss --dry-run web --sessions boss,ui`, 'bash', [KIT_PATH]);
+    assert.equal(dry.kind === 'take' ? dry.team : refusal(dry), 'web', 'a switch and a flag before the name');
+  });
+
+  it('passes a line that runs no teamrig', () => {
+    assert.deepEqual(bootstrapLineOf('git status', 'bash', []), { kind: 'pass' });
+  });
+
+  it('refuses every other command, which would bind an unbound tab (liar: binds for a command other than team create)', () => {
+    for (const line of ['teamrig who', 'teamrig inbox read --session lead', 'teamrig add --title a', 'teamrig team split web']) {
+      assert.match(refusal(bootstrapLineOf(line, 'bash', [])), /bound to no team, so through the writer it runs only team create/, line);
+    }
+  });
+
+  it('refuses a parent, a project, a caller, a second name or none, and a compound line', () => {
+    assert.match(refusal(bootstrapLineOf('teamrig team create web --sessions ui --parent app', 'bash', [])), /takes no --parent through the writer: .*top-level team/);
+    assert.match(refusal(bootstrapLineOf('teamrig team create web --sessions ui --project /x', 'bash', [])), /takes no --project/);
+    assert.match(refusal(bootstrapLineOf('teamrig team create web --sessions ui --session lead', 'bash', [])), /takes no --session/);
+    assert.match(refusal(bootstrapLineOf('teamrig team create web --sessions ui --team app', 'bash', [])), /takes no --team/);
+    assert.match(refusal(bootstrapLineOf('teamrig team create web other --sessions ui', 'bash', [])), /takes one team name/);
+    assert.match(refusal(bootstrapLineOf('teamrig team create --sessions ui', 'bash', [])), /takes one team name/);
+    assert.match(refusal(bootstrapLineOf('teamrig team create web --sessions ui && ls', 'bash', [])), /more than one plain command/);
   });
 });
 

@@ -122,6 +122,11 @@ describe('hook guards (T5553, T5821)', () => {
     assert.deepEqual(result, { code: EXIT.ok, stdout: [], stderr: [] });
   });
 
+  it('prints nothing outside a team for a set whose members have no reply there (T6012)', async () => {
+    const kit = new CliHarness(null, null);
+    assert.deepEqual(await set(kit, SHELL_SET, 'teamrig who'), { code: EXIT.ok, stdout: [], stderr: [] });
+  });
+
   it('refuses a set naming no guard, a guard twice, or a guard that runs only alone, as a usage error', async () => {
     const kit = new CliHarness();
     for (const guards of [[], ['push-guard', 'push-guard'], ['push-guard', 'cold-send']]) {

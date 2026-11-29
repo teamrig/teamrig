@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import type { SessionRestriction } from '../../ports/host/index.ts';
 import type { PathProbe } from '../../core/path-probe.ts';
-import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CliHarness, KIT, POINTER, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
 import { FakePathProbe } from '../../testing/fake-processes.ts';
 import { hostReadingRestriction, SHIPPED_HOST } from '../../testing/host.ts';
 import { resultLine } from './hook-sandbox-writer.ts';
@@ -157,6 +157,67 @@ describe('the sandbox writer: team create (T6012 W2)', () => {
     assert.equal(decisionOf(elsewhere), 'deny');
     assert.match(reasonOf(elsewhere), /--parent other is not the team this session leads/);
     assert.equal(await kit.files.read(WEB_CONFIG), undefined);
+  });
+});
+
+describe('the sandbox writer: bootstrap (T6012 W2, D4)', () => {
+  const WEB = join(KIT, 'teams', 'web');
+  const options = { probe: new FakePathProbe({ folders: [APP] }), env: { CLAUDECODE: '1' } } as const;
+  const CREATE = 'teamrig team create web --sessions lead,ui';
+
+  /** A folder tied to no team: no team config, no pointer. */
+  const unbound = (): CliHarness => new CliHarness(null, null);
+
+  it('creates a new team from a tab bound to none, binds the tab as its lead and rewrites the call to read the result', async () => {
+    const kit = unbound();
+    const result = await writer(kit, CREATE, options);
+    assert.equal(decisionOf(result), 'allow', reasonOf(result));
+    assert.deepEqual(rewrittenOf(result), { command: `teamrig result ${CALL} --session lead`, description: "the model's words" });
+    const config: unknown = JSON.parse((await kit.files.read(join(WEB, 'config.json'))) ?? '{}');
+    assert.ok(isRecord(config) && isRecord(config['team']), 'the new team has a config');
+    const stored: unknown = JSON.parse((await kit.files.read(join(WEB, 'state', 'results', 'lead', `${CALL}.json`))) ?? '{}');
+    assert.ok(isRecord(stored) && stored['code'] === 0, JSON.stringify(stored));
+    assert.match((await kit.files.read(POINTER)) ?? '', /"web"/, 'the folder points at the new team');
+  });
+
+  it('reads a repeat of the same call back from its kept result, running team create once', async () => {
+    const kit = unbound();
+    await writer(kit, CREATE, options);
+    const resultFile = join(WEB, 'state', 'results', 'lead', `${CALL}.json`);
+    const first = await kit.files.read(resultFile);
+    await kit.files.remove(POINTER);
+    const again = await writer(kit, CREATE, options);
+    assert.equal(decisionOf(again), 'allow', reasonOf(again));
+    assert.equal(rewrittenOf(again)?.['command'], `teamrig result ${CALL} --session lead`);
+    assert.equal(await kit.files.read(resultFile), first, 'the kept result is the first run, not a second');
+  });
+
+  it('refuses team create of a team that already exists, binding nothing', async () => {
+    const kit = unbound();
+    await kit.run(['team', 'create', 'web', '--sessions', 'lead,ui'], { probe: options.probe });
+    await kit.files.remove(POINTER);
+    const result = await writer(kit, CREATE, { ...options, id: 'toolu_02' });
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(reasonOf(result), /already exists/);
+    assert.equal(await kit.files.read(join(WEB, 'state', 'results', 'lead', 'toolu_02.json')), undefined);
+  });
+
+  it('refuses any other teamrig line from a tab bound to no team', async () => {
+    const result = await writer(unbound(), 'teamrig who', options);
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(reasonOf(result), /bound to no team/);
+  });
+
+  it('refuses a dry run with what it printed, making and binding no team', async () => {
+    const kit = unbound();
+    const result = await writer(kit, `${CREATE} --dry-run`, options);
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(reasonOf(result), /bound this tab to no team\. It printed:\n./);
+    assert.equal(await kit.files.read(join(WEB, 'config.json')), undefined);
+  });
+
+  it('leaves a line that runs no teamrig alone', async () => {
+    assert.equal(hookOutput(await writer(unbound(), 'ls', options)), undefined);
   });
 });
 
