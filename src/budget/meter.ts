@@ -226,6 +226,16 @@ class TranscriptFold {
 
   private reply(line: CallLine): void {
     const open = this.call;
+    // A reply with no W is Claude Code's own line, not an API call: Code Mode writes each call its code runs as one
+    // (model `<synthetic>`, usage all zero, a fresh id each). Its tools belong to the open call that ran the code.
+    if (this.usage.ofCall(line.usage) <= 0) {
+      if (open !== null) {
+        this.turn?.named(line.tools);
+        this.tracker.callJoined(line.tools);
+        this.misses.callJoined(line.tools, open.day);
+      }
+      return;
+    }
     if (open !== null && line.key !== undefined && line.key === open.key) {
       const added = Math.max(0, line.usage.output - open.output) * this.usage.weights.output * this.multiplier(line);
       this.turn?.named(line.tools);

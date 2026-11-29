@@ -219,6 +219,22 @@ describe('runMeter', () => {
     assert.equal(result.state.recentKeys.length, RECENT_KEYS_KEPT);
   });
 
+  it("counts a Code Mode run's inner calls as tools of the call that ran the code, not as calls", async () => {
+    const run: FixtureReply = { id: 'c1', requestId: 'qc', at: at(9), usage: { input: 5 }, tools: [{ id: 'repl1', name: 'REPL' }] };
+    const inner = (index: number): string => replyLine({ id: `s${index}`, at: at(9, index), model: '<synthetic>', usage: { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 }, tools: [{ id: `repl_${index}`, name: 'Bash', command: 'git status' }] });
+    const meter = world(at(12), { [MAIN]: transcript([replyLine(run), inner(1), inner(2), inner(3), replyLine({ id: 'c2', requestId: 'qd', at: at(9, 5), usage: { input: 7 } })]) });
+    const totals = day((await meter.run()).state, DAY);
+    assert.equal(totals?.calls, 2);
+    near(totals?.w, 12);
+  });
+
+  it('counts no call for a zero-usage line Claude Code writes with no call open', async () => {
+    const meter = world(at(12), { [MAIN]: transcript([replyLine({ id: 's1', at: at(9), model: '<synthetic>', usage: { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 } }), replyLine({ id: 'c1', at: at(9, 1), usage: { input: 3 } })]) });
+    const totals = day((await meter.run()).state, DAY);
+    assert.equal(totals?.calls, 1);
+    near(totals?.w, 3);
+  });
+
   it('counts unkeyed replies each time', async () => {
     const unkeyed: FixtureReply = { at: at(9), usage: { input: 3 } };
     const meter = world(at(12), { [MAIN]: transcript([replyLine(unkeyed), replyLine(unkeyed)]) });
