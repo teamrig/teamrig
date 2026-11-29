@@ -1,4 +1,4 @@
-import type { HookReply } from '../ports/host/index.ts';
+import { refusalOf, type HookReply } from '../ports/host/index.ts';
 
 /**
  * One reply for a set of guards run on the same call in one process (T5553), combined as the host combines the replies
@@ -34,12 +34,20 @@ function joined(texts: readonly (string | undefined)[], separator: string): stri
   return present.length === 0 ? undefined : present.join(separator);
 }
 
-/** The combined verdict: every refusal's reason when any refuses, else every allow's reason when any allows. */
+/**
+ * The combined verdict: every refusal's reason when any refuses, else the first rewrite (T6012), else every allow's
+ * reason when any allows. A refusal beats a rewrite, so a call any guard refuses never runs in a new form; a second
+ * rewrite is dropped, as the call can run in only one form.
+ */
 function verdictOf(replies: readonly HookReply[]): HookReply['verdict'] {
   const verdicts = replies.flatMap(({ verdict }) => (verdict === undefined ? [] : [verdict]));
-  const refusals = verdicts.flatMap((verdict) => (verdict.kind === 'allow' ? [] : [verdict.reason]));
+  const refusals = verdicts.flatMap((verdict) => refusalOf(verdict)?.reason ?? []);
   if (refusals.length > 0) {
     return { kind: 'deny', reason: refusals.join('\n') };
+  }
+  const rewrite = verdicts.find((verdict) => verdict.kind === 'rewrite');
+  if (rewrite !== undefined) {
+    return rewrite;
   }
   if (verdicts.length === 0) {
     return undefined;

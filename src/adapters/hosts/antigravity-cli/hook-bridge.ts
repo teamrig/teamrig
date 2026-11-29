@@ -2,6 +2,7 @@ import {
   isRecord,
   isStringArray,
   recordField,
+  refusalOf,
   stringField,
   type HookBridge,
   type HookEvent,
@@ -124,10 +125,19 @@ function injectStepsOf(reply: HookReply): readonly JsonRecord[] {
   return steps;
 }
 
+/**
+ * Antigravity's PreToolUse reply has no field for a new tool input, so the bridge declares no `inputRewrite`; a
+ * rewrite reaching it anyway is refused, never run as the model's unchanged call (T6012).
+ */
+const NO_REWRITE = 'This AI CLI cannot run teamrig\'s rewritten call, so the call is refused.';
+
 function preToolReply(reply: HookReply): string {
   const { verdict } = reply;
   if (verdict === undefined) {
     return '';
+  }
+  if (verdict.kind === 'rewrite') {
+    return JSON.stringify({ decision: 'deny', reason: NO_REWRITE });
   }
   const decision = verdict.kind === 'allow' ? 'allow' : 'deny';
   return JSON.stringify({
@@ -137,10 +147,10 @@ function preToolReply(reply: HookReply): string {
 }
 
 function invocationReply(reply: HookReply): string {
-  const { verdict } = reply;
-  if (verdict !== undefined && verdict.kind !== 'allow') {
+  const refusal = refusalOf(reply.verdict);
+  if (refusal !== undefined) {
     return JSON.stringify({
-      injectSteps: [{ errorMessage: { userMessage: verdict.reason } }],
+      injectSteps: [{ errorMessage: { userMessage: refusal.reason } }],
       terminationBehavior: 'terminate',
     });
   }
@@ -154,13 +164,13 @@ function sessionStartReply(reply: HookReply): string {
 }
 
 function stopReply(reply: HookReply): string {
-  const { verdict } = reply;
-  if (verdict === undefined || verdict.kind === 'allow') {
+  const refusal = refusalOf(reply.verdict);
+  if (refusal === undefined) {
     return JSON.stringify({});
   }
   return JSON.stringify({
     decision: 'continue',
-    reason: verdict.reason,
+    reason: refusal.reason,
   });
 }
 

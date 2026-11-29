@@ -109,6 +109,7 @@ describe('the plugin API surface', () => {
       'powerShellRequest',
       'provedOn',
       'recordField',
+      'refusalOf',
       'repoTokenName',
       'resolveTrust',
       'shellCommand',

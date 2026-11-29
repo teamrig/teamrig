@@ -35,6 +35,23 @@ describe('combinedGuardReply (T5553)', () => {
     assert.deepEqual(reply?.verdict, { kind: 'deny', reason: 'first reason\nsecond reason' });
   });
 
+  it('refuses a call any guard refuses over another guard that rewrites it (T6012)', () => {
+    const reply = combinedGuardReply([
+      replied('sandbox-writer', { verdict: { kind: 'rewrite', input: { command: 'teamrig result 7' } } }),
+      replied('push-guard', { verdict: { kind: 'deny', reason: 'no push to main' } }),
+    ]);
+    assert.deepEqual(reply?.verdict, { kind: 'deny', reason: 'no push to main' });
+  });
+
+  it('runs the first rewrite over a later one and over an allow (T6012)', () => {
+    const reply = combinedGuardReply([
+      replied('package-guard', { verdict: { kind: 'allow', reason: 'fine by me' } }),
+      replied('sandbox-writer', { verdict: { kind: 'rewrite', input: { command: 'teamrig result 7' }, reason: 'outside the sandbox' } }),
+      replied('other-writer', { verdict: { kind: 'rewrite', input: { command: 'teamrig result 8' } } }),
+    ]);
+    assert.deepEqual(reply?.verdict, { kind: 'rewrite', input: { command: 'teamrig result 7' }, reason: 'outside the sandbox' });
+  });
+
   it('allows when a guard allows and none refuses, keeping each reason', () => {
     const reply = combinedGuardReply([
       replied('push-guard', { verdict: { kind: 'allow', reason: 'cleared by the lead' } }),

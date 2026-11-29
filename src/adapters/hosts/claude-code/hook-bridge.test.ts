@@ -198,6 +198,21 @@ describe("a reply to Claude Code's hook", () => {
     assert.equal(bridge.reply('tool-start', { verdict: { kind: 'allow' } }), '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}');
   });
 
+  it('runs a rewritten tool call with its new input, before the call and on the permission prompt (T6012)', () => {
+    const input = { command: 'teamrig result 7' };
+    assert.deepEqual(JSON.parse(bridge.reply('tool-start', { verdict: { kind: 'rewrite', input, reason: 'run outside the sandbox' } })), {
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'run outside the sandbox', updatedInput: input },
+    });
+    assert.deepEqual(JSON.parse(bridge.reply('permission-prompt', { verdict: { kind: 'rewrite', input } })), {
+      hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow', updatedInput: input } },
+    });
+    assert.equal(bridge.inputRewrite, true);
+  });
+
+  it('blocks nothing at the top for a rewrite, as it is no refusal', () => {
+    assert.equal(bridge.reply('stop', { verdict: { kind: 'rewrite', input: {} } }), '');
+  });
+
   it('gives the model context before a tool call, and the human a notice alone', () => {
     assert.equal(bridge.reply('tool-start', { context: 'the route is api' }), '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"the route is api"}}');
     assert.equal(bridge.reply('tool-start', { notice: 'teamrig is not installed' }), '{"systemMessage":"teamrig is not installed"}');

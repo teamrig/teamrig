@@ -128,6 +128,33 @@ describe('the reply Codex CLI reads', () => {
     assert.equal(replyOf('permission-prompt', {}), undefined);
   });
 
+  it('runs a rewritten tool call as an allow carrying the new input, which Codex applies whole (T6012)', () => {
+    const rewrite = { kind: 'rewrite', input: { command: 'teamrig result 7' }, reason: 'run outside the sandbox' } as const;
+    const text = bridge.reply('tool-start', { verdict: rewrite });
+    assert.deepEqual(JSON.parse(text), {
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'run outside the sandbox', updatedInput: { command: 'teamrig result 7' } },
+    });
+    const read = codexReply('PreToolUse', text);
+    assert.deepEqual(read.dropped, []);
+    assert.deepEqual(JSON.parse(read.stdout), JSON.parse(text));
+    assert.equal(bridge.inputRewrite, true);
+  });
+
+  it('refuses a rewrite on the approval prompt, where Codex takes no new input, rather than run the call unchanged', () => {
+    assert.deepEqual(replyOf('permission-prompt', { verdict: { kind: 'rewrite', input: { command: 'teamrig result 7' } } }), {
+      hookSpecificOutput: {
+        hookEventName: 'PermissionRequest',
+        decision: { behavior: 'deny', message: "Codex's approval prompt cannot run teamrig's rewritten call; run the call again so its hook rewrites it." },
+      },
+    });
+  });
+
+  it('refuses with a stand-in reason when a refusal gives none, so Codex still refuses', () => {
+    assert.deepEqual(replyOf('tool-start', { verdict: { kind: 'deny', reason: '  ' } }), {
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'A teamrig hook refused this and gave no reason.' },
+    });
+  });
+
   it('blocks at the top where Codex reads a block', () => {
     for (const on of ['prompt', 'tool-end', 'stop', 'helper-stop'] as const) {
       assert.deepEqual(replyOf(on, { verdict: BLOCK }), { decision: 'block', reason: 'finish the task first' }, on);

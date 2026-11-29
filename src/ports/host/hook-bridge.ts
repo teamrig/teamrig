@@ -90,7 +90,20 @@ export type HookVerdict =
   | { readonly kind: 'allow'; readonly reason?: string | undefined }
   | { readonly kind: 'deny'; readonly reason: string }
   /** `hidePrompt` asks the host to keep a refused prompt out of the transcript. */
-  | { readonly kind: 'block'; readonly reason: string; readonly hidePrompt?: boolean | undefined };
+  | { readonly kind: 'block'; readonly reason: string; readonly hidePrompt?: boolean | undefined }
+  /**
+   * Run the tool call with `input` in place of the model's (T6012): the whole tool input, the host's own shape. Only a
+   * bridge that declares {@link HookBridge.inputRewrite} is given one, and only before a tool call.
+   */
+  | { readonly kind: 'rewrite'; readonly input: JsonRecord; readonly reason?: string | undefined };
+
+/** A verdict that stops what the hook was called on: a deny or a block. */
+export type HookRefusal = Extract<HookVerdict, { readonly kind: 'deny' | 'block' }>;
+
+/** The refusal in a verdict; undefined for an allow, a rewrite and no verdict. */
+export function refusalOf(verdict: HookVerdict | undefined): HookRefusal | undefined {
+  return verdict?.kind === 'deny' || verdict?.kind === 'block' ? verdict : undefined;
+}
 
 /**
  * What a hook answers, in the core's terms: each part is optional, and a host drops the parts it has no place
@@ -141,4 +154,9 @@ export interface HookBridge {
   reply(on: HookEventName, reply: HookReply): string;
   /** The switch that leaves the tab's title to hooks; undefined when the host writes no title of its own, so hooks always have it. */
   readonly titleSwitch: TitleSwitch | undefined;
+  /**
+   * Whether the host runs a tool call with the input a hook's reply gives before it, so a `rewrite` verdict reaches
+   * the model as the call it runs (T6012). Optional (plugin API 0.12.0): left out, the host is never given a rewrite.
+   */
+  readonly inputRewrite?: boolean | undefined;
 }

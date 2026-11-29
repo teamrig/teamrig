@@ -92,6 +92,14 @@ describe("Antigravity's hook bridge", () => {
     assert.equal(stopped?.reason, 'NO_TOOL_CALL');
   });
 
+  it('refuses a rewritten tool call, which Antigravity cannot run, and declares no input rewrite (T6012)', () => {
+    assert.deepEqual(JSON.parse(bridge.reply('tool-start', { verdict: { kind: 'rewrite', input: { command: 'teamrig result 7' } } })), {
+      decision: 'deny',
+      reason: "This AI CLI cannot run teamrig's rewritten call, so the call is refused.",
+    });
+    assert.equal(bridge.inputRewrite, undefined);
+  });
+
   it('formats PreToolUse allow/deny replies', () => {
     assert.equal(bridge.reply('tool-start', {}), '');
     assert.deepEqual(JSON.parse(bridge.reply('tool-start', { verdict: { kind: 'allow', reason: 'safe read' } })), {

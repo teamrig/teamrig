@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { HOOK_EVENTS, HOST_PORT_NAMES, SHELL_DIALECTS, TOOL_KINDS, isHookEventName, isToolKind, isUnsupported, unsupported, type HostPorts } from './index.ts';
+import { HOOK_EVENTS, HOST_PORT_NAMES, SHELL_DIALECTS, TOOL_KINDS, isHookEventName, isToolKind, isUnsupported, refusalOf, unsupported, type HostPorts } from './index.ts';
 
 describe('the host ports', () => {
   it('name the moments a host may call at, each once', () => {
@@ -21,6 +21,21 @@ describe('the host ports', () => {
 
   it('list every port an adapter must name', () => {
     assert.deepEqual(HOST_PORT_NAMES, ['hooks', 'toolCall', 'transcripts', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills']);
+  });
+});
+
+describe('the refusal in a hook verdict (T6012)', () => {
+  it('is the deny or the block itself', () => {
+    const deny = { kind: 'deny', reason: 'no' } as const;
+    const block = { kind: 'block', reason: 'wait', hidePrompt: true } as const;
+    assert.equal(refusalOf(deny), deny);
+    assert.equal(refusalOf(block), block);
+  });
+
+  it('is none for an allow, a rewrite and no verdict', () => {
+    assert.equal(refusalOf({ kind: 'allow', reason: 'fine' }), undefined);
+    assert.equal(refusalOf({ kind: 'rewrite', input: { command: 'ls' } }), undefined);
+    assert.equal(refusalOf(undefined), undefined);
   });
 });
 
