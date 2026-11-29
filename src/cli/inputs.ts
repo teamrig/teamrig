@@ -128,6 +128,24 @@ export function listOf(flag: string, text: string): string[] {
   return items;
 }
 
+/** `<key>=<value>` pairs of a comma list flag, each key once; the value may hold `=` (a path), never a comma. */
+export function pairsOf(flag: string, text: string | undefined): Map<string, string> {
+  const pairs = new Map<string, string>();
+  for (const item of text === undefined ? [] : listOf(`--${flag}`, text)) {
+    const at = item.indexOf('=');
+    const key = at < 0 ? '' : item.slice(0, at).trim();
+    const value = at < 0 ? '' : item.slice(at + 1).trim();
+    if (key === '' || value === '') {
+      throw new UsageError(`--${flag} "${item}" is no <name>=<value>`);
+    }
+    if (pairs.has(key)) {
+      throw new UsageError(`--${flag} names ${key} twice`);
+    }
+    pairs.set(key, value);
+  }
+  return pairs;
+}
+
 /** What a typed time is read against: now, for a time of today, and the team's zone. */
 export interface TypedTimes {
   readonly nowMs: number;

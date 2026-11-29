@@ -12,7 +12,7 @@ import { checkImport, type ImportChecks } from '../../team-move/import-checks.ts
 import { planImport, type BundleEntry, type ImportPlan, type PlannedTeam } from '../../team-move/import-plan.ts';
 import { IMPORT_RECORD_PATH, importWrites, type TeamImportWrites } from '../../team-move/import-writes.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
-import { callerOf, listOf } from '../inputs.ts';
+import { callerOf, pairsOf } from '../inputs.ts';
 import { leadOnly, openTeamKit, requireConfig, rosterOf, teamZone } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamsFolderOf } from '../tree.ts';
@@ -33,24 +33,6 @@ export const IMPORT_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
 /** The `--layout` word that makes a team a root team. */
 const ROOT_WORD = 'root';
-
-/** `<key>=<value>` pairs of a comma list flag, each key once; the value may hold `=` (a path), never a comma. */
-function pairsOf(flag: string, text: string | undefined): Map<string, string> {
-  const pairs = new Map<string, string>();
-  for (const item of text === undefined ? [] : listOf(`--${flag}`, text)) {
-    const at = item.indexOf('=');
-    const key = at < 0 ? '' : item.slice(0, at).trim();
-    const value = at < 0 ? '' : item.slice(at + 1).trim();
-    if (key === '' || value === '') {
-      throw new UsageError(`--${flag} "${item}" is no <name>=<value>`);
-    }
-    if (pairs.has(key)) {
-      throw new UsageError(`--${flag} names ${key} twice`);
-    }
-    pairs.set(key, value);
-  }
-  return pairs;
-}
 
 /** The owner's layout: each named team's new parent, or undefined for `root`. */
 function layoutOf(text: string | undefined): Map<string, string | undefined> {

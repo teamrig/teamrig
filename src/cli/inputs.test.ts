@@ -4,7 +4,7 @@ import { TimeZone } from '../core/zone.ts';
 import { BLOCKER_PRIORITY_ID, TASK_STATUSES } from '../register/model.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import { UsageError } from './args.ts';
-import { addInputOf, callerOf, changesOf, criticalOf, deadlineOf, dropApprovalOf, exemptOf, goalsOf, instantOf, listFilterOf, pinOf, priorityOf, sessionRef, setInputOf, sizeOf, statusInputOf, taskIdOf, taskRefOf, typeOf, waitsOf, weekOf, withSecurityCard, type TypedTimes } from './inputs.ts';
+import { addInputOf, callerOf, changesOf, criticalOf, deadlineOf, dropApprovalOf, exemptOf, goalsOf, instantOf, listFilterOf, pairsOf, pinOf, priorityOf, sessionRef, setInputOf, sizeOf, statusInputOf, taskIdOf, taskRefOf, typeOf, waitsOf, weekOf, withSecurityCard, type TypedTimes } from './inputs.ts';
 
 const flags = (entries: Readonly<Record<string, string>>): ReadonlyMap<string, string> => new Map(Object.entries(entries));
 
@@ -209,6 +209,21 @@ describe('pinOf', () => {
     assert.deepEqual(pinOf(new Set(['unpin']), 'lead'), { pin: null });
     assert.deepEqual(pinOf(new Set(), 'lead'), {});
     assert.throws(() => pinOf(new Set(['pin', 'unpin']), 'lead'), /--pin and --unpin: give one/);
+  });
+});
+
+describe('pairsOf', () => {
+  it('reads <key>=<value> pairs, trimmed, a value keeping its own = signs', () => {
+    assert.deepEqual([...pairsOf('map', ' a = /w/x=y , b=/u ')], [['a', '/w/x=y'], ['b', '/u']]);
+    assert.deepEqual([...pairsOf('map', undefined)], []);
+  });
+
+  it('refuses an item with no key or value, a key named twice and an empty list', () => {
+    assert.throws(() => pairsOf('role', 'lead'), /--role "lead" is no <name>=<value>/);
+    assert.throws(() => pairsOf('role', '=x'), /--role "=x" is no <name>=<value>/);
+    assert.throws(() => pairsOf('role', 'lead='), /--role "lead=" is no <name>=<value>/);
+    assert.throws(() => pairsOf('role', 'lead=a,lead=b'), /--role names lead twice/);
+    assert.throws(() => pairsOf('role', ' , '), /--role " , " is an empty list/);
   });
 });
 
