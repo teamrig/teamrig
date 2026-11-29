@@ -129,6 +129,35 @@ describe('checkImport uncarried marks', () => {
     ]);
   });
 
+  it('lists a security verdict and an owner decision on a task whose card is gone (T6023 C4)', async () => {
+    const read = { question: TEST_CARD.question, options: [...TEST_CARD.options], recommend: TEST_CARD.recommend };
+    const status = (id: string, hour: number): string =>
+      toJsonlLine({ v: EVENT_VERSION, type: 'status', id, at: at(hour), by: 'lead', status: 'in-progress', note: 'n', evidence: null, skill: null });
+    const lines = [
+      createLine('T5', 'lead'),
+      waiting('T5', [{ kind: 'decision', who: 'owner' }], { ...TEST_CARD }),
+      toJsonlLine({ v: EVENT_VERSION, type: 'update', id: 'T5', at: at(11), by: 'security', changes: {}, note: 'read it', securityVerdict: { text: 'safe', read } }),
+      status('T5', 12),
+      createLine('T6', 'lead'),
+      waiting('T6', [{ kind: 'decision', who: 'owner' }], { ...TEST_CARD }),
+      toJsonlLine({ v: EVENT_VERSION, type: 'update', id: 'T6', at: at(13), by: 'lead', changes: {}, note: 'go', decided: true, waits: [] }),
+    ];
+    const checks = await checkImport({ day: DAY, plan: planOf([teamOf('app', undefined)], [configOf('app', APP), eventsOf('app', ...lines)]), schema: await schemaOf() });
+    assert.deepEqual(checks.refusals, []);
+    assert.deepEqual(
+      checks.uncarried.filter((mark) => mark.kind !== 'owner card'),
+      [
+        { team: 'app', task: 'T5', kind: 'security verdict', detail: `by security at ${at(11)}` },
+        { team: 'app', task: 'T6', kind: 'owner decision', detail: `recorded by lead at ${at(13)}` },
+      ],
+    );
+    assert.equal(
+      checks.uncarried.some((mark) => mark.task === 'T5' && mark.kind === 'owner card'),
+      false,
+      'the status change dropped T5 card',
+    );
+  });
+
   it('lists none for a register without them', async () => {
     const checks = await checkImport({ day: DAY, plan: planOf([teamOf('app', undefined)], [configOf('app', APP), eventsOf('app', createLine('T1', 'lead'))]), schema: await schemaOf() });
     assert.deepEqual(checks.uncarried, []);

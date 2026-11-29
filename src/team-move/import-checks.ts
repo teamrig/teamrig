@@ -46,12 +46,12 @@ export interface ImportChecks {
   readonly refusals: readonly ImportRefusal[];
 }
 
-/** An audit, open owner card or approval of a task that does not cross to this machine. */
+/** An audit, open owner card, security verdict, owner decision or approval of a task that does not cross to this machine. */
 export interface UncarriedMark {
   readonly team: string;
   readonly task: string;
-  readonly kind: 'audit' | 'owner card' | 'approval';
-  /** The audited file and its pin, the card's question, or who approved and when. */
+  readonly kind: 'audit' | 'owner card' | 'security verdict' | 'owner decision' | 'approval';
+  /** The audited file and its pin, the card's question, who gave the verdict, decision or approval and when. */
   readonly detail: string;
 }
 
@@ -260,14 +260,20 @@ export async function checkImport(input: ImportCheckInput): Promise<ImportChecks
 
 /**
  * What of each task stays behind (design section 2): an audit pins a hand step file's bytes, which the token
- * rewrite changes, so the step is audited again here; an open owner card and an approval not yet used were given on
- * the old machine. The import writes none of them, and its dry run lists each.
+ * rewrite changes, so the step is audited again here; an open owner card, a security verdict, an owner decision and an
+ * approval not yet used were given on the old machine. The import writes none of them, and its dry run lists each.
+ * A verdict and a decision are listed with no card too: a status change drops the card but keeps the verdict, and a
+ * card set again with the same text would pass the security gate on the old reviewer's read (T6023 C4).
  */
 function uncarriedOf(tasks: ReadonlyMap<string, ReadonlyMap<string, Task>>): UncarriedMark[] {
   return [...tasks].flatMap(([team, held]) =>
     [...held.values()].flatMap((task): UncarriedMark[] => [
       ...task.audits.map((audit): UncarriedMark => ({ team, task: task.id, kind: 'audit', detail: `${audit.path} at ${shortSha256(audit.sha256)}` })),
       ...(task.card === null ? [] : [{ team, task: task.id, kind: 'owner card' as const, detail: task.card.question }]),
+      ...(task.securityVerdict === null
+        ? []
+        : [{ team, task: task.id, kind: 'security verdict' as const, detail: `by ${task.securityVerdict.by} at ${task.securityVerdict.at}` }]),
+      ...(task.decided === null ? [] : [{ team, task: task.id, kind: 'owner decision' as const, detail: `recorded by ${task.decided.by} at ${task.decided.at}` }]),
       ...(task.answer === null ? [] : [{ team, task: task.id, kind: 'approval' as const, detail: `${task.answer.verdict} by ${task.answer.by} at ${task.answer.at}` }]),
     ]),
   );
