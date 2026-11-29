@@ -108,6 +108,11 @@ export interface SessionStart {
   readonly sandbox: StartSandbox | undefined;
   /** When the host asks the person before a step, in the host's own word; undefined keeps the host's own config. */
   readonly approval: string | undefined;
+  /**
+   * Whether the session's commands reach the network under a workspace-write sandbox; undefined keeps the host's own
+   * config. The core asks for it only from a launcher whose `restrictions` pins the network.
+   */
+  readonly network: boolean | undefined;
 }
 
 /** A sandbox a start can ask for: every kind but `external`, which a sandbox outside the host sets, not a flag. */
@@ -120,6 +125,11 @@ export type StartSandbox = Exclude<SandboxKind, 'external'>;
 export interface StartRestrictions {
   readonly sandboxes: readonly StartSandbox[];
   readonly approvals: readonly string[];
+  /**
+   * Whether `launchArgs` pins the network a start asks for over every config the host reads, a project's too. Left
+   * out, it does not, so a start that sets the network is refused.
+   */
+  readonly network?: boolean;
 }
 
 export interface SessionLauncher {

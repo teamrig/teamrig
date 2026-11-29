@@ -5,7 +5,7 @@ import type { StartRestrictions } from '../ports/host/index.ts';
 
 const REST = { name: 'app-alpha', resume: undefined, settingsFile: undefined, prompt: 'Go on' };
 
-const UNSET = { sandbox: undefined, approval: undefined };
+const UNSET = { sandbox: undefined, approval: undefined, network: undefined };
 
 describe('sessionStartOf', () => {
   it('names the model and the effort that are set, with what the start adds', () => {
@@ -27,8 +27,10 @@ describe('sessionStartOf', () => {
       effort: undefined,
       sandbox: 'workspace-write',
       approval: 'on-request',
+      network: undefined,
     });
-    assert.deepEqual(sessionStartOf({}, { approval: 'never' }, REST), { ...REST, model: undefined, effort: undefined, sandbox: undefined, approval: 'never' });
+    assert.deepEqual(sessionStartOf({}, { approval: 'never' }, REST), { ...REST, model: undefined, effort: undefined, sandbox: undefined, approval: 'never', network: undefined });
+    assert.deepEqual(sessionStartOf({}, { sandbox: 'workspace-write', network: false }, REST), { ...REST, ...UNSET, model: undefined, effort: undefined, sandbox: 'workspace-write', network: false });
   });
 });
 
@@ -51,5 +53,11 @@ describe('unpassedRestriction', () => {
   it('names a part the host does not list, and only that one', () => {
     assert.deepEqual(unpassedRestriction({ sandbox: 'read-only', approval: 'untrusted' }, CODEX_LIKE), ['approval untrusted']);
     assert.deepEqual(unpassedRestriction({ sandbox: 'none' }, { sandboxes: ['read-only'], approvals: [] }), ['sandbox none']);
+  });
+
+  it('names a set network to a launcher that does not pin it, on or off alike, and nothing to one that does', () => {
+    assert.deepEqual(unpassedRestriction({ sandbox: 'workspace-write', network: false }, CODEX_LIKE), ['network off']);
+    assert.deepEqual(unpassedRestriction({ network: true }, undefined), ['network on']);
+    assert.deepEqual(unpassedRestriction({ sandbox: 'workspace-write', network: true }, { ...CODEX_LIKE, network: true }), []);
   });
 });

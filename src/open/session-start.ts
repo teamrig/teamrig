@@ -10,10 +10,11 @@ import type { SessionStart, StartRestrictions } from '../ports/host/index.ts';
 export function sessionStartOf(
   settings: LaunchConfig,
   restriction: LaunchRestriction,
-  rest: Omit<SessionStart, 'model' | 'effort' | 'sandbox' | 'approval'>,
+  rest: Omit<SessionStart, 'model' | 'effort' | 'sandbox' | 'approval' | 'network'>,
 ): SessionStart {
   const { model, effort } = settings;
-  return { ...rest, model: isDefaultModel(model) ? undefined : model, effort, sandbox: restriction.sandbox, approval: restriction.approval };
+  const { sandbox, approval, network } = restriction;
+  return { ...rest, model: isDefaultModel(model) ? undefined : model, effort, sandbox, approval, network };
 }
 
 /**
@@ -22,9 +23,10 @@ export function sessionStartOf(
  * looser than its team asked (T6012).
  */
 export function unpassedRestriction(restriction: LaunchRestriction, passes: StartRestrictions | undefined): readonly string[] {
-  const { sandbox, approval } = restriction;
+  const { sandbox, approval, network } = restriction;
   return [
     ...(sandbox === undefined || passes?.sandboxes.includes(sandbox) === true ? [] : [`sandbox ${sandbox}`]),
     ...(approval === undefined || passes?.approvals.includes(approval) === true ? [] : [`approval ${approval}`]),
+    ...(network === undefined || passes?.network === true ? [] : [`network ${network ? 'on' : 'off'}`]),
   ];
 }

@@ -54,6 +54,7 @@ const FULL: SessionStart = {
   prompt: 'read your handover',
   sandbox: undefined,
   approval: undefined,
+  network: undefined,
 };
 
 const EMPTY: SessionStart = {
@@ -65,6 +66,7 @@ const EMPTY: SessionStart = {
   prompt: undefined,
   sandbox: undefined,
   approval: undefined,
+  network: undefined,
 };
 
 /** Processes of the system's own and of other programs, a runtime among them running a script of no host. */
@@ -178,6 +180,12 @@ const CASES: readonly LauncherCase[] = [
         const approval = restrictions?.approvals[index] ?? '';
         assert.ok(args.includes(approval), `the approval ${approval} is not one argument of ${JSON.stringify(args)}`);
         assert.ok(!launchArgs(EMPTY).includes(approval), `a start that asks no approval passes ${approval}`);
+      }
+      // A launcher that says it pins the network starts workspace-write apart with the network on and off.
+      if (restrictions?.network === true) {
+        const on = JSON.stringify(launchArgs({ ...EMPTY, sandbox: 'workspace-write', network: true }));
+        const off = JSON.stringify(launchArgs({ ...EMPTY, sandbox: 'workspace-write', network: false }));
+        assert.notEqual(on, off, 'the network on and off start alike under workspace-write');
       }
     },
   },
