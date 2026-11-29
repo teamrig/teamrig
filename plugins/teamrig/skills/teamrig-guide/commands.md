@@ -1664,8 +1664,8 @@ first checks it is still as your session last read it here, so no write lands ov
 edit or a label you have not seen: a thread your session never read, or one anyone else changed since, is refused,
 writing nothing, with a `REFUSED` line naming each change. Read it again, look at what changed, then write. Your
 session's own writes keep the mark, so a reply after your label goes through. A thread the host cannot show stops the
-write with a `FAILED` line instead, as a later try may pass; so does a tracker that cannot read a thread whole
-(GitHub can; Jira and the local tracker cannot yet).
+write with a `FAILED` line instead, as a later try may pass; so does a tracker that cannot read a thread whole yet
+(its connector's page says whether it can).
 
 It prints the thread's kind, state and title, its labels, assignees, comment count and body length, and for a change
 request its head, base, commits, reviews and review comments; then what changed since your last read, and the
