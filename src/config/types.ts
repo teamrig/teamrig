@@ -824,8 +824,9 @@ export interface GithubConfig {
    */
   readonly acceptLabel: string;
   /**
-   * The GitHub logins (lowercase) `issue assign` may add to a design issue before it is agreed, such as the team owner
-   * every design issue goes to (T5461); every other login stays refused there. Empty, the default: none.
+   * The GitHub logins (lowercase) design issues go to, such as the team owner: the status push assigns an open design
+   * issue no one is assigned to all of them, `issue migrate` each design issue it opens (T3487), and `issue assign` may
+   * add them before it is agreed (T5461); every other login stays refused there. Empty, the default: none.
    */
   readonly designAssignees: readonly string[];
   /**

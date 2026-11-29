@@ -1704,7 +1704,7 @@
           "default": "teamrig"
         },
         "designAssignees": {
-          "description": "The GitHub logins teamrig issue assign may add to a design issue before it is agreed, such as the team owner every design issue goes to; matched without case. Every other login stays refused on a design issue until its design label comes off. Empty, the default: no one.",
+          "description": "The GitHub logins design issues go to, such as the team owner: the status push assigns an open design issue no one is assigned to all of them, teamrig issue migrate each design issue it opens, and teamrig issue assign may add them before it is agreed; matched without case. Every other login stays refused on a design issue until its design label comes off. Empty, the default: no one.",
           "type": "array",
           "items": {
             "type": "string",
