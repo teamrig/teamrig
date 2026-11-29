@@ -1348,7 +1348,22 @@ them (`add`, `set`, `inbox add` and the like) itself, as your session, and turns
 
 A lead's session may also set up its team this way: `team create` of a sub-team under its own team (`--parent`
 names its own team, and `--project` is not taken), `hire` (no `--approved-by` or `--burst`: under `hiring.policy`
-owner the owner approves the hire outside the sandbox) and `retire`. In a tab that is no session of any team yet,
+owner the owner approves the hire outside the sandbox) and `retire`, and `open` of one session of its own team or a
+team right under it (`--terminal` and `--resume` only, no `--project` or `--prompt`). None of them starts a session
+looser than the lead's own sandbox, approval and network, read by a fixed order (sandbox `read-only` before
+`workspace-write` before `none`; approval `untrusted` before `on-request` and `on-failure` before `never`):
+
+- `team create` gives the new team the lead's own `--sandbox`, `--approval` and, under `workspace-write`, `--network`
+  (off when the AI CLI does not say), so its sessions start no looser; a lead the order cannot rank (an approval word
+  off the table, a sandbox outside the AI CLI) is refused before anything runs.
+- `hire` names one session, and is refused while that session's [open.restriction] is unset or looser than the lead's:
+  `hire <id> would add a session that starts looser than this one: its sandbox none is looser than the caller's
+  workspace-write`. Set the key for the new session first.
+- `open` is refused the same way (`open <id> would start a session looser than this one: ...`), and runs on the AI
+  CLI the lead runs in. A network-off lead opens a `workspace-write` session only when its
+  `open.restriction.network` is false.
+
+In a tab that is no session of any team yet,
 the only line taken is `teamrig team create <new team>`, with no `--parent`, `--project`, `--session` or `--team`;
 once the new team is made, the tab becomes its lead. The team is tied to the folder the call runs in, which must be a
 git repository's top folder or an empty folder, never your home folder, a folder above it or a drive root. A tab
@@ -4758,6 +4773,14 @@ read-only and approval never`). A start on an AI CLI that cannot pass a part set
 cannot start a session under sandbox read-only, which open.restriction sets for <id>`: change the key, or open the
 session on an AI CLI that passes it. The key is the person's: it is owner-gated under permissions, so a session cannot
 loosen what its own next start runs under.
+
+Under `workspace-write`, the key's network part, [open.restriction.network] (true or false), says whether the
+session's commands reach the network. Codex CLI then starts with no extra write roots, its temp folders left out, and
+the network off unless the key says true, whatever a `config.toml` widened. A start under the key is refused while
+a project file the AI CLI would load could loosen it past those flags: for Codex CLI, a `.codex/config.toml` in the
+project or any folder above it that sets `default_permissions` or a `[permissions.*]` profile (`Codex CLI would load
+<file> over the restriction open.restriction sets for <id>: it sets permissions..., a permissions profile the
+start's flags do not pin, ...`). Remove the profile from that file, or open the session without the key.
 
 It refuses any session, the lead too, that already runs in a Claude Code, as [teamrig sessions](#teamrig-sessions)
 tells it (its recorded process still runs Claude Code, started before the record and bound to no other session
