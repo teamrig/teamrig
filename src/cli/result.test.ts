@@ -7,6 +7,8 @@ import { CliHarness, TEAM_HOME, type RunOptions } from '../testing/cli-harness.t
 import { EXIT } from './runtime.ts';
 
 const AS_ALPHA: RunOptions = { env: { TEAMRIG_SESSION: 'alpha' } };
+/** A Claude Code tab, by its session id; `inbox read --session <id>` binds it to that session. */
+const TAB = { CLAUDE_CODE_SESSION_ID: '9f8e7d6c-1111-2222-3333-444455556666' };
 const STATE = join(TEAM_HOME, 'state');
 
 function store(kit: CliHarness, session: string): WriterResults {
@@ -28,6 +30,18 @@ describe('result <id>: a sandbox writer run read back (T6012, C6)', () => {
     assert.equal(shown.code, EXIT.refused);
     assert.match(shown.stdout[0] ?? '', /^REFUSED no result call_9x for alpha/);
     assert.equal(shown.stdout.includes('secret'), false);
+  });
+
+  it("refuses, in a tab bound to alpha, a --session or $TEAMRIG_SESSION naming bravo, and reads alpha's own with neither", async () => {
+    const kit = new CliHarness();
+    assert.equal((await kit.run(['inbox', 'read', '--session', 'alpha'], { env: TAB })).code, EXIT.ok);
+    await store(kit, 'alpha').write('call_own', { stdout: ['mine'], stderr: [], code: EXIT.ok });
+    await store(kit, 'bravo').write('call_9x', { stdout: ['secret'], stderr: [], code: EXIT.ok });
+    const flag = await kit.run(['result', 'call_9x', '--session', 'bravo'], { env: TAB });
+    assert.deepEqual(flag, { code: EXIT.refused, stdout: ["REFUSED this tab is alpha's: a session reads only its own results, not bravo's"], stderr: [] });
+    assert.equal((await kit.run(['result', 'call_9x'], { env: { ...TAB, TEAMRIG_SESSION: 'bravo' } })).code, EXIT.refused);
+    const own = await kit.run(['result', 'call_own'], { env: TAB });
+    assert.deepEqual([own.code, own.stdout], [EXIT.ok, ['mine']]);
   });
 
   it('refuses a result past its hours, and an id never stored', async () => {
