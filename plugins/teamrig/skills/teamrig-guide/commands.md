@@ -5035,6 +5035,37 @@ Output:
 WAKES shop-web (session web) within about 15 s: an inbox line from owner asks it to work its task list in plan order
 ```
 
+### teamrig owner enrol
+
+The owner makes the key that signs their own acts (the owner proof, `owner.proof`) with one gesture:
+`teamrig owner enrol --adapter <id> --yes`. The adapter (`windows-hello`, `touch-id`, `polkit` or `security-key`)
+asks the owner's gesture and makes the key in the system's key store; its public key is then pinned in
+`owner.proof.pins` and `owner.proof.adapter` names the adapter, the old config kept as a backup. Without `--yes` it
+prints what it would do and asks no gesture. The gesture runs outside the config lock, as the owner may take long;
+the config is read again under the lock, so a key pinned meanwhile refuses this one. It is refused when a key is
+pinned already (replacing a pinned key is not supported yet), when the adapter cannot make a key on this system, when
+the owner declines the gesture, on a config of another layout, as `config set` refuses one, and, as `owner note` is,
+from an agent's tool call and under `$CLAUDECODE`.
+
+Flags:
+
+- `--adapter <id>`: the adapter that makes the key; `none` makes none, so it is refused.
+- `--key <name>`: the key's name in the key store, 1 to 64 letters, digits, dots, dashes or underscores; default
+  `teamrig-owner`.
+- `--yes`: asks the gesture, makes the key and writes the config.
+
+Example:
+
+```sh
+teamrig owner enrol --adapter windows-hello
+```
+
+Output:
+
+```text
+PREVIEW owner enrol: windows-hello makes the key teamrig-owner after the owner's gesture, and it is pinned as owner.proof.pins with owner.proof.adapter windows-hello; nothing asked or written (add --yes)
+```
+
 ### teamrig launch
 
 What a tab started by `open` runs: it sets the session's variables and starts Claude Code under the session's

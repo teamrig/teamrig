@@ -91,6 +91,12 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       pane: a running idle tab gets an inbox line that wakes it at once to work its list (none more while
       that ask waits), a closed one opens in a new tab; refused on a tab in a turn, at a tool call or with
       a decision put to the person, where wake.enabled is false, and where Claude Code sets $CLAUDECODE
+  owner enrol --adapter <id> [--key <name>] [--yes]   the owner's one gesture makes the key that signs
+      their acts (owner.proof): the adapter (windows-hello, touch-id, polkit, security-key) makes the key
+      named --key (default teamrig-owner) and its public key is pinned in owner.proof.pins with
+      owner.proof.adapter, the old config kept; without --yes it shows what it would do and asks nothing;
+      refused when a key is pinned already, the adapter cannot make a key on this system, the gesture is
+      declined, and with --yes where Claude Code sets $CLAUDECODE
   restore                      what a restore would do now with each Claude Code session this machine
       recorded: RESTORE (how it comes back, at which effort), CLOSED (kept, reopened only on ask), HUNG
       (still running but mid-turn with its transcript unwritten 3 h, ended and reopened only on ask),
