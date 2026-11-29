@@ -488,9 +488,12 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       (the session itself or the lead); then prints the follow-up steps under the new name
   hire <id> --scope "<its job>" --reason "<why>" [--name <name>] [--model <model>] [--effort <level>]
       [--review <YYYY-MM-DD>] [--approved-by "<who>"] [--burst] [--yes]
+  hire <id> --role security|delivery [--scope "<its job>"] [--reason "<why>"] [...the flags above]
       (a lead: the lead, or a sub-lead into its own group) adds a worker the leader is sure the team needs,
       or hires a retired one back, within hiring.policy, on the lead's model and effort unless given;
       without --yes it shows the hire and writes nothing;
+      --role: a hire for the team's unheld security reviewer or delivery owner, written as its holder
+      (roles.securityReviewer, roles.deliveryOwner), its job and reason from the role's brief unless given;
       with no room on the host for one more session it is hired home, left closed until there is room;
       --burst: a hire for the burst in force, within its hires, never a cheaper model or lower effort, due to
       retire when the burst is over (under hiring.policy owner the burst's approver approves it);

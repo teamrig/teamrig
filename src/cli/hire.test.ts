@@ -182,7 +182,7 @@ describe('hire', () => {
     assert.equal((await hire(kit, 'helper', ...JOB, '--yes')).code, EXIT.ok);
     assert.equal(refusal(await hire(kit, 'alpha', ...JOB)), 'REFUSED alpha is already on the team: a hired session is kept with --review <YYYY-MM-DD> --reason "<why>"');
     assert.match(refusal(await hire(kit, 'helper', ...JOB)), /^REFUSED helper is already on the team: /);
-    for (const extra of [['--scope', 'x'], ['--name', 'hand'], ['--model', 'opus'], ['--effort', 'high'], ['--approved-by', 'the owner'], ['--burst']]) {
+    for (const extra of [['--scope', 'x'], ['--role', 'security'], ['--name', 'hand'], ['--model', 'opus'], ['--effort', 'high'], ['--approved-by', 'the owner'], ['--burst']]) {
       const result = await hire(kit, 'helper', '--review', '2030-02-01', '--reason', 'x', ...extra);
       assert.equal(result.code, EXIT.usage, extra.join(' '));
       assert.match(result.stderr.join('\n'), /a keep of helper changes only its review day/);
@@ -190,6 +190,25 @@ describe('hire', () => {
     assert.equal((await hire(kit, 'helper', '--review', '2030-02-01')).code, EXIT.usage);
     assert.match(refusal(await hire(kit, 'helper', '--review', '2030-01-07', '--reason', 'x')), /has passed/);
     assert.equal(kit.files.get(HIRES)?.split('\n').filter((line) => line !== '').length, 1);
+  });
+
+  it("hires the team's unheld security reviewer from its brief with --role, and refuses a role held or unknown (T5477)", async () => {
+    const kit = new CliHarness(LEAD_TEAM);
+    const result = await hire(kit, 'guard', '--role', 'security', '--yes');
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.match(result.stdout[0] ?? '', /^HIRED guard \(name app-guard\) for "Security reviewer \(roles\.securityReviewer\): /);
+    const config = configOf(kit);
+    assert.deepEqual(config['roles'], { lead: 'lead', securityReviewer: 'guard' });
+    const logged: unknown = JSON.parse(kit.files.get(HIRES) ?? '');
+    assert.ok(isRecord(logged));
+    assert.equal(logged['reason'], 'the team has no security reviewer (roles.securityReviewer)');
+    assert.match(refusal(await hire(kit, 'warden', '--role', 'security')), /^REFUSED roles\.securityReviewer is held by guard already: /);
+    const own = await hire(kit, 'ship', '--role', 'delivery', ...JOB);
+    assert.equal(own.code, EXIT.ok, own.stderr.join('\n'));
+    assert.match(own.stdout[0] ?? '', /for "port the importer"/, 'a --scope given wins over the brief');
+    const unknown = await hire(kit, 'other', '--role', 'lead');
+    assert.equal(unknown.code, EXIT.usage);
+    assert.match(unknown.stderr.join('\n'), /--role "lead" is not one of security, delivery/);
   });
 
   it('refuses bad flags', async () => {

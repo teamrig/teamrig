@@ -8,6 +8,7 @@ import { burstHireOf } from '../../hiring/burst-hire.ts';
 import { planKeep } from '../../hiring/keep.ts';
 import { HiringLog } from '../../hiring/log.ts';
 import { activeHires, retiredSessions, type HireRecord, type RetireRecord } from '../../hiring/record.ts';
+import { isOversightWord, OVERSIGHT_ROLES, OVERSIGHT_WORDS, type OversightRole } from '../../hiring/oversight.ts';
 import { hirerProblem, planHire, type HireRequest } from '../../hiring/plan.ts';
 import type { ResumeVerdict } from '../../hiring/rehire.ts';
 import type { TimeZone } from '../../core/zone.ts';
@@ -51,6 +52,18 @@ function effortFlag(flags: Flags): EffortLevel | undefined {
   return text;
 }
 
+/** The oversight role `--role` names (T5477), whose brief fills an unset --scope and --reason. */
+function roleFlag(flags: Flags): OversightRole | undefined {
+  const text = flags.get('role');
+  if (text === undefined) {
+    return undefined;
+  }
+  if (!isOversightWord(text)) {
+    throw new UsageError(`--role "${text}" is not one of ${OVERSIGHT_WORDS.join(', ')}`);
+  }
+  return OVERSIGHT_ROLES[text];
+}
+
 /** The request the command line makes, by the caller, at the clock's now. */
 function requestOf(args: ParsedArgs, runtime: CliRuntime, id: string, by: string): HireRequest {
   const { flags } = args;
@@ -59,10 +72,12 @@ function requestOf(args: ParsedArgs, runtime: CliRuntime, id: string, by: string
   const reviewBy = flags.get('review');
   const approvedBy = flags.get('approved-by');
   const effort = effortFlag(flags);
+  const oversight = roleFlag(flags);
   return {
     id,
-    scope: requiredFlag(flags, 'scope'),
-    reason: requiredFlag(flags, 'reason'),
+    scope: oversight === undefined ? requiredFlag(flags, 'scope') : (flags.get('scope') ?? oversight.brief),
+    reason: oversight === undefined ? requiredFlag(flags, 'reason') : (flags.get('reason') ?? `the team has no ${oversight.title} (roles.${oversight.role})`),
+    ...(oversight === undefined ? {} : { role: oversight.role }),
     ...(name === undefined ? {} : { name }),
     ...(model === undefined ? {} : { model }),
     ...(reviewBy === undefined ? {} : { reviewBy }),
@@ -131,7 +146,7 @@ function whenOpensOf(id: string, rehire: Rehire | undefined, home: boolean, idle
 }
 
 /** The flags a keep refuses: it changes only the review day, the job and launch stay as hired. */
-const HIRE_ONLY_FLAGS = ['scope', 'name', 'model', 'effort', 'approved-by'] as const;
+const HIRE_ONLY_FLAGS = ['scope', 'role', 'name', 'model', 'effort', 'approved-by'] as const;
 
 /** `hire <id> --review <YYYY-MM-DD> --reason "<why>" [--yes]` on a session already on the team: keep its hire. */
 async function keep(args: ParsedArgs, runtime: CliRuntime, kit: Kit, config: KitConfig, id: string, by: string): Promise<ExitCode> {

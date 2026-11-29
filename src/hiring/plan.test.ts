@@ -115,6 +115,16 @@ describe('planHire', () => {
     assert.deepEqual(planned(file).config['sessions'], ['lead', 'alpha', 'one', 'two', 'three', 'helper']);
   });
 
+  it('writes a hire for an unheld oversight role as its holder, and refuses one another holds (T5477)', () => {
+    const result = planned(FILE, { role: 'securityReviewer' });
+    assert.deepEqual(result.config['roles'], { lead: 'lead', securityReviewer: 'helper' });
+    assert.deepEqual(planned(FILE).config['roles'], { lead: 'lead' }, 'a hire without a role takes none');
+    assert.equal(
+      problem({ ...FILE, roles: { lead: 'lead', deliveryOwner: 'alpha' } }, { role: 'deliveryOwner' }),
+      'roles.deliveryOwner is held by alpha already: hire without --role, or free the role first (config set roles.deliveryOwner --unset)',
+    );
+  });
+
   it('refuses a review day that is not a date or has passed', () => {
     assert.match(problem(FILE, { reviewBy: 'next week' }), /not a YYYY-MM-DD date/);
     assert.match(problem(FILE, { reviewBy: '2030-01-07' }), /has passed/);

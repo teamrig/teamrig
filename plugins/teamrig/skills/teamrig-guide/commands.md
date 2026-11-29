@@ -3695,7 +3695,12 @@ names are machine-wide.
 - Past its review day, `check` flags it REVIEW-DUE. While the team still needs it, keep it to a new review day: the
   same command on the session already on the team, `teamrig hire <id> --review <YYYY-MM-DD> --reason "<why>"`. Only
   a lead over it (the lead, or its sub-lead) keeps it, under every `hiring.policy`, and only the hire log changes;
-  `--scope`, `--name`, `--model`, `--effort`, `--approved-by` and `--burst` are refused, as its job and launch stay.
+  `--scope`, `--role`, `--name`, `--model`, `--effort`, `--approved-by` and `--burst` are refused, as its job and
+  launch stay.
+- A hire for an oversight role the team has no holder for (`--role security` or `--role delivery`) is written as
+  that role's holder (`roles.securityReviewer` or `roles.deliveryOwner`), with the role's brief as its job and "the
+  team has no <role>" as its reason unless `--scope` or `--reason` gives one. A role another session holds is
+  refused: free it first (`teamrig config set roles.<key> --unset`), or hire without `--role`.
 - A burst hire (`--burst`) is for the burst in force ([teamrig burst start](#teamrig-burst-start)), within that burst's
   `--hires`. It runs on the lead's model at no lower effort: another `--model` or a lower
   `--effort` is refused. Under `hiring.policy` `owner` the burst's approver approves it unless `--approved-by`
@@ -3711,8 +3716,9 @@ prompt sends it to that handover. The measure writes nothing, so the preview sho
 Flags:
 
 - `--session <id|name>`: the caller, the lead.
-- `--scope "<its job>"`: its job; required.
-- `--reason "<why>"`: why it is needed; required.
+- `--scope "<its job>"`: its job; required, unless `--role` gives it.
+- `--reason "<why>"`: why it is needed; required, unless `--role` gives it.
+- `--role security|delivery`: hire it as the team's unheld security reviewer or delivery owner.
 - `--name <name>`: its display and Claude Code session name.
 - `--model <model>`: the model it starts on; the lead's own by default. A name the host does not run is refused.
 - `--effort <level>`: the effort it starts at; the lead's own by default.
