@@ -28,20 +28,30 @@ export async function teamProofState(runtime: Pick<CliRuntime, 'ownerProof'>, co
 /** The act to prove, as teamrig is about to run it; the host id is this machine's, read at the proof. */
 export type OwnerAct = Omit<ActBinding, 'hostId'>;
 
-/**
- * Asks the owner's key to sign `act` now (proveAct), with this machine's host id under the kit home and the team's
- * nonce ledger. An `off` state answers at once, asking nothing, so an act runs as before the proof existed.
- */
-export async function proveOwnerAct(runtime: OwnerProofRuntime, paths: TeamPaths, config: KitConfig, state: ProofState, act: OwnerAct): Promise<ProveOutcome> {
-  if (state.kind === 'off') return { kind: 'off' };
-  const hostId = await readHostId(runtime.files, paths.kitHome, () => randomBytes(16).toString('hex'));
-  const ledger = new NonceLedger({
+/** This machine's host id under the kit home, written at its first read: the one a proof signed here names. */
+export function ownerProofHostId(runtime: Pick<FileLockRuntime, 'files'>, paths: Pick<TeamPaths, 'kitHome'>): Promise<string> {
+  return readHostId(runtime.files, paths.kitHome, () => randomBytes(16).toString('hex'));
+}
+
+/** The team's ledger of the nonces its owner proofs were issued and spent with. */
+export function ownerProofLedger(runtime: FileLockRuntime, paths: Pick<TeamPaths, 'ownerProofNonces' | 'ownerProofNoncesLock'>, config: Pick<KitConfig, 'lock'>): NonceLedger {
+  return new NonceLedger({
     files: runtime.files,
     mutex: fileLockOf(runtime, paths.ownerProofNoncesLock, config.lock),
     clock: runtime.clock,
     path: paths.ownerProofNonces,
     graceMs: NONCE_GRACE_MS,
   });
+}
+
+/**
+ * Asks the owner's key to sign `act` now (proveAct), with this machine's host id under the kit home and the team's
+ * nonce ledger. An `off` state answers at once, asking nothing, so an act runs as before the proof existed.
+ */
+export async function proveOwnerAct(runtime: OwnerProofRuntime, paths: TeamPaths, config: KitConfig, state: ProofState, act: OwnerAct): Promise<ProveOutcome> {
+  if (state.kind === 'off') return { kind: 'off' };
+  const hostId = await ownerProofHostId(runtime, paths);
+  const ledger = ownerProofLedger(runtime, paths, config);
   const { proof } = config.owner;
   // stderr, so the command's own result line on stdout stays the only one there.
   const show = (shown: ShownAct): void => {
