@@ -1,5 +1,57 @@
 # Changelog
 
+## [0.516.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.515.0...teamrig-v0.516.0) (2026-11-29)
+
+
+### Features
+
+* **cli:** teamrig issue read marks a thread, and every issue write first checks it is as read (T3211) ([deac351](https://github.com/teamrig/teamrig/commit/deac35115175f911745ec41fb588c315820b91fd))
+* **github:** issue migrate opens a design row and assigns it to the design assignees ([#1491](https://github.com/teamrig/teamrig/issues/1491)) ([567abfc](https://github.com/teamrig/teamrig/commit/567abfcc93b133d9941fcc1576c77e08367025b1))
+* **github:** keep a thread as the session read it, and name each change since before a write (T3211) ([db7d2c2](https://github.com/teamrig/teamrig/commit/db7d2c26f5fb58e46a3e02f9501bc463bbaeed6f))
+* **hooks:** a file tool's write of the delivery queue's own files is refused (T4265) ([3d19423](https://github.com/teamrig/teamrig/commit/3d19423b713b215d2cad1962aff20308b3462dda))
+* **hooks:** the sandbox writer runs team create for a lead, under its own team (T6012) ([5b052d9](https://github.com/teamrig/teamrig/commit/5b052d9eedb7976d55ef8f5f6573f94bdf3cad76))
+* **hooks:** the sandbox writer takes hire and retire for a lead (T6012) ([5a00338](https://github.com/teamrig/teamrig/commit/5a0033838da10e668f24b39d26424420e18caff2))
+* **hooks:** the sandbox writer's one bootstrap, team create of a new team, binds an unbound tab as its lead (T6012) ([3a33467](https://github.com/teamrig/teamrig/commit/3a33467ddd00db34351b14f9c1bc757e648ed435))
+* **issues:** a host that checks a thread is as the session read it before each write on it (T3211) ([59a430f](https://github.com/teamrig/teamrig/commit/59a430fddf6d2d4b9001fd576248003eb4c96a13))
+* **issues:** keep each session's thread marks in one small file in the team state (T3211) ([1790404](https://github.com/teamrig/teamrig/commit/179040496d9d86d19aef2d0ff68c058ac43a1195))
+* **issues:** read a thread whole for the stale-write mark (T3211) ([80037cd](https://github.com/teamrig/teamrig/commit/80037cdaeb143d837cca723b7b88c43815ddc6d9))
+* **issues:** the stale-write gate tells a stale thread from one it could not read (T3211) ([4dc833a](https://github.com/teamrig/teamrig/commit/4dc833a19d7758af6fa53befe69bfa3904604ead))
+* **issues:** the status push assigns an open design issue to the design assignees ([#1491](https://github.com/teamrig/teamrig/issues/1491)) ([d074d99](https://github.com/teamrig/teamrig/commit/d074d995e9e049b7119bbe5ccc5b00b6436d195c))
+* **ledger:** a refusal record may name no wait, for a step refused at once (T4265) ([3bdd815](https://github.com/teamrig/teamrig/commit/3bdd815bd661141b01802bd0efb50d156fc563bb))
+* **queue:** a detached step's words meet the Bash guards before it waits (T4265) ([15f5151](https://github.com/teamrig/teamrig/commit/15f5151c46cdc5c6ac84a4e9e625737a89ea885d))
+* **register:** list and show print each level by its team's or person's label (T5205) ([c4ecb92](https://github.com/teamrig/teamrig/commit/c4ecb92d9df7cc66464b6ebfc146a525b16a5428))
+* **release:** a CLI that mints and revokes the teamrig-release App's token in a workflow step (T5390) ([6740075](https://github.com/teamrig/teamrig/commit/6740075f57bf9167fd0e4f431ff17480ad8d473d))
+* **team:** team create --new refuses a team whose config is already there (T6012) ([b19a1c4](https://github.com/teamrig/teamrig/commit/b19a1c4c18fec9ee3fde9989339196ba37f4db51))
+* **team:** team detach makes a team of your tree a root team of its own, the owner's --yes writing it (T5950) ([849fd82](https://github.com/teamrig/teamrig/commit/849fd82c3f093adde07d1c3d99f61b1da14a54a4))
+
+
+### Bug Fixes
+
+* **budget:** a Code Mode run's inner calls count as tools of its call, not as calls (T6034) ([ce8446c](https://github.com/teamrig/teamrig/commit/ce8446caa4f585fd80d7c98d869b8dff57e575fd))
+* **env:** programs that run the team's code drop credentials by name shape too (T4052) ([69650cc](https://github.com/teamrig/teamrig/commit/69650cc3d858b7dd8e7970738566b90c262eb5ed))
+* **features:** tracker.thread-read's doc fits the 100-character row (T3211) ([eaff2a4](https://github.com/teamrig/teamrig/commit/eaff2a403abbb8a37d1b45fe92df3ee6be63c60e))
+* **hooks:** hook guards runs the delivery write check with pass-record-guard, as the hook does alone (T4265) ([bfebfa5](https://github.com/teamrig/teamrig/commit/bfebfa506b319daef7d077d8b9e8915d85a100e5))
+* **hooks:** the exec guard reads teamrig issue read as teamrig's, not gh's (T3211) ([1656757](https://github.com/teamrig/teamrig/commit/165675715a6579793e6e84392b43c608ed192f10))
+* **hooks:** the sandbox bootstrap refuses a tab already bound to a team (T6012) ([fad2a6e](https://github.com/teamrig/teamrig/commit/fad2a6e8d67fa33f5417d9223df1165affd7f5d2))
+* **hooks:** the sandbox bootstrap ties only the folder it checked, and binds only a team its run made (T6012) ([56c49ed](https://github.com/teamrig/teamrig/commit/56c49edf91d14a480c97918e8e546d6d15fa0ff6))
+* **issues:** a thread read's types live apart from the node-only hashing, so the browser entries stay node-free (T3211) ([808bf49](https://github.com/teamrig/teamrig/commit/808bf49175cf4cb0394b66f0a207bab35ae11776))
+* **queue:** the detached step's guard event names no permission mode, as main's hook event now asks (T4265) ([40ffdc8](https://github.com/teamrig/teamrig/commit/40ffdc8d21afbc00acc909cd5017b5c94eda21d2))
+* **register:** an inbox write error on a notice line warns, never fails the landed write ([#745](https://github.com/teamrig/teamrig/issues/745)) ([04f2516](https://github.com/teamrig/teamrig/commit/04f2516e3c1a759ec43e0fbc287abe11d7e62de3))
+* **release:** a release head that cannot merge in its slot takes main's commits once its ci ended (T6044) ([7f5d5c6](https://github.com/teamrig/teamrig/commit/7f5d5c6f11b8cce6edb21f34511fbc05891d7381))
+* **release:** release-please signs off as the bot that writes the release pull request (T6071) ([5594807](https://github.com/teamrig/teamrig/commit/559480763004a177c9ffbab52f277480a34cef21))
+* **release:** release-please writes with a second App that bypasses no ruleset (T5390) ([961361d](https://github.com/teamrig/teamrig/commit/961361d42628054e2af911b965da512330f86d55))
+* **release:** the gate takes a ci run's end only from this repository's release head (T6044) ([5a0d348](https://github.com/teamrig/teamrig/commit/5a0d3486f0fe97032eebcc82bf5343633f9b9eb2))
+* **release:** the release job takes a ci run's end only as release-merge.yml does (T6044) ([7bfabfc](https://github.com/teamrig/teamrig/commit/7bfabfcd8d33cc46a3cf1f7c57980b77b6c74ef8))
+* **release:** the teamrig-release App opens the release pull request, so its ci runs start unheld (T5390) ([94e0c13](https://github.com/teamrig/teamrig/commit/94e0c138f41510500c403d05136343dd5b85a5de))
+* **setup:** team create names the host it runs on in the new team's config (T6012) ([ebaa8aa](https://github.com/teamrig/teamrig/commit/ebaa8aa458e4b2aee0484cd25a5665f1656dcbc2))
+* **ship:** a merge catch-up refuses a commit added to the branch after the approval (T4710) ([340cee9](https://github.com/teamrig/teamrig/commit/340cee9f26993e6a3495af4fd92d0887afc18aa4))
+* **team-move:** list the session thread-mark file as team state (T3211) ([f134dac](https://github.com/teamrig/teamrig/commit/f134dacf35380f6d9e38f9ad14506213aef9a328))
+
+
+### Performance Improvements
+
+* **github:** the runner reads one pull request and one page of its reviews, nothing more (T3211) ([474b3ad](https://github.com/teamrig/teamrig/commit/474b3ad80b2191d9637bd6e1e6aa4e7465f23fbc))
+
 ## [0.515.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.514.0...teamrig-v0.515.0) (2026-11-29)
 
 
