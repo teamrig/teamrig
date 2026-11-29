@@ -31,6 +31,7 @@ describe('the Codex CLI adapter', () => {
       'hooks.file-guard',
       'hooks.permission-refuse',
       'hooks.prompt-secret',
+      'hooks.sandbox-writer',
       'helpers.start-rules',
       'plugin.hooks-file',
       'budget.usage',

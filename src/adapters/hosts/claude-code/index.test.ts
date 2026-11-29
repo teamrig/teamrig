@@ -29,11 +29,11 @@ describe('the Claude Code adapter', () => {
     assert.deepEqual(declaration.sessionVariables, { marks: ['CLAUDECODE'], identity: ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_PROJECT_DIR'] });
   });
 
-  it('supports every host feature but the two it says it lacks', () => {
+  it('supports every host feature but the three it says it lacks', () => {
     const lacking = featuresOf('host')
       .filter((row) => declaration.manifest[row.id].kind !== 'supported')
       .map((row) => row.id);
-    assert.deepEqual(lacking, ['budget.tuning', 'errors.kinds']);
+    assert.deepEqual(lacking, ['hooks.sandbox-writer', 'budget.tuning', 'errors.kinds']);
   });
 
   it('says tuning is not built, and which kinds of error have no rule of their own yet', () => {
