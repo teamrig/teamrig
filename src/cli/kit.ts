@@ -17,6 +17,7 @@ import { TimeZone } from '../core/zone.ts';
 import { JsonlRenameLog } from '../names/log.ts';
 import type { RenameDeps } from '../names/record.ts';
 import type { RulesClock } from '../rules/pack.ts';
+import { CONFIG_FORMAT_STEP, stepCommandOf } from '../steps/pending.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
 import { fileLockOf } from './file-locks.ts';
 import { identityOf, pathsIfKnown } from './host.ts';
@@ -320,6 +321,24 @@ export function loadedConfig(kit: Kit): LoadedConfig {
     case 'loaded':
       return load;
   }
+}
+
+/**
+ * The kit's config as it loaded, for a command that rewrites the file itself: refused, beside what loadedConfig
+ * refuses, when the file is from a newer teamrig, whose keys a rewrite would drop, or in an older layout, which the
+ * config-format step updates first with a backup.
+ */
+export function rewritableConfig(kit: Kit): LoadedConfig {
+  const load = loadedConfig(kit);
+  if (load.newerVersion !== undefined) {
+    throw new RefusedError(`${load.path} is config version ${load.newerVersion}, from a newer teamrig; update teamrig before writing`);
+  }
+  if (load.pending !== undefined) {
+    throw new RefusedError(
+      `${load.path} is config version ${load.pending.fromVersion}, an older layout, so a setting cannot change until it is updated; to update it, with a backup kept first, type: ${stepCommandOf(CONFIG_FORMAT_STEP.id)}`,
+    );
+  }
+  return load;
 }
 
 /**

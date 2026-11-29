@@ -17,12 +17,12 @@ import {
   openKit,
   openTeamKit,
   requireConfig,
+  rewritableConfig,
   rosterOf,
   type Kit,
   type LoadedConfig,
 } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { CONFIG_FORMAT_STEP, stepCommandOf } from '../../steps/pending.ts';
 import { loadTree } from '../tree.ts';
 
 /**
@@ -150,18 +150,7 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   }
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
-  const { load } = kit;
-  if (load.status !== 'loaded') {
-    throw new RefusedError(`no team config at ${load.path}`);
-  }
-  if (load.newerVersion !== undefined) {
-    throw new RefusedError(`${load.path} is config version ${load.newerVersion}, from a newer teamrig; update teamrig before writing`);
-  }
-  if (load.pending !== undefined) {
-    throw new RefusedError(
-      `${load.path} is config version ${load.pending.fromVersion}, an older layout, so a setting cannot change until it is updated; to update it, with a backup kept first, type: ${stepCommandOf(CONFIG_FORMAT_STEP.id)}`,
-    );
-  }
+  const load = rewritableConfig(kit);
   leadOnly(await rosterOf(runtime, kit, config), callerOf(args.flags, runtime.env), 'changes the team config');
   const row = editableRowOf(await settingRowsOf(runtime, load), key);
   const typed = text === undefined ? undefined : settingValueOf(row, text);
