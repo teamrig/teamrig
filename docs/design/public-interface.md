@@ -101,7 +101,8 @@ team's `week`; 1.9: `steps`; 1.10 added paging, `tasks` read a page of `--max-by
 each page's `next` naming the task the next one starts after, so a reader with a capped run reads a large register
 whole; 1.12 added `--finished-within`, `tasks` with only the done and dropped tasks of the last days asked, and its
 `finishedSince`; 1.13 added `events --publish`, one follower a team that writes the team-wide documents and an
-index of their revisions to `state/documents` for every tab to read); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
+index of their revisions to `state/documents` for every tab to read; 1.14 added each `sessions` row's
+`serviceRoles` and `githubWatcher`, so a pane shows every role a member holds); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
 the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and

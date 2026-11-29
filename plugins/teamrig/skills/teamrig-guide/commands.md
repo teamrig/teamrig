@@ -3150,7 +3150,10 @@ is your own.
   for a team with its children, and drop a week whose `resetsAt` has passed. Its file moves as the team works, and
   each write is a new revision.
 - `sessions`: each team's sessions in its config's order, then its retired ones. A row holds `team`, `id`, `name`,
-  `formerNames`, `roles`, `leader` (its direct leader's id; `null` for the team's lead and for a retired session),
+  `formerNames`, `roles`, `serviceRoles` (the service roles naming it among their holders, in name order; a role
+  held by `team` is named on no one), `githubWatcher` (`true` for the one session hearing the team's GitHub news no
+  task owner takes, as teamrig resolves `github.watcher`; `false` on a team reading no repository), `leader` (its
+  direct leader's id; `null` for the team's lead and for a retired session),
   `ledBy` (the leaders above it, nearest first), `leads` (how many it leads directly), `active` (`false` once it is
   retired and not hired again), `launch` (`{ "model", "effort", "text" }`, the first two `null` for the default),
   `hire` (`{ "at", "by", "scope", "reason", "reviewBy", "approvedBy", "burst" }`; `null` for a session the config
