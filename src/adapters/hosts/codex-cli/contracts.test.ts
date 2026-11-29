@@ -56,7 +56,7 @@ function preToolAnswer(reply: string): Readonly<Record<string, unknown>> {
 
 /** Codex CLI's shell call as its source builds one, and its reading of a reply: `updatedInput` on an allow runs, a deny refuses. */
 const sandboxWriterWorld: SandboxWriterWorld = {
-  shellStart: (command, id) => JSON.stringify({ ...SOURCE_BUILT_HOOK_INPUTS.preToolUseShell.input, tool_input: { command }, tool_use_id: id }),
+  shellStart: (command, id, session) => JSON.stringify({ ...SOURCE_BUILT_HOOK_INPUTS.preToolUseShell.input, tool_input: { command }, tool_use_id: id, session_id: session }),
   ranInput: (reply) => {
     const answer = preToolAnswer(reply);
     const input = answer['updatedInput'];
