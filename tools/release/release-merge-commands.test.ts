@@ -23,7 +23,7 @@ const PROFILE: RepoProfile = {
   ...profileFor(readProfiles(), 'teamrig/teamrig'),
   main: 'main',
   summary: 'every check passed',
-  release: { head: HEAD_BRANCH, changelog: CHANGELOG },
+  release: { head: HEAD_BRANCH, changelog: CHANGELOG, queue: false },
   regenerated: TEAMRIG_SHIP_VERSION_FILES.map((file) => file.path),
 };
 const PROFILES: ReadonlyMap<string, RepoProfile> = new Map([[REPO, PROFILE]]);

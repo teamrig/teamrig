@@ -949,9 +949,11 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
   const polling = { timeoutMs: args.timeoutMin * 60_000, intervalMs: args.intervalS * 1000 };
   const main = mainBranchOf(git, profile.main);
   const checks = (): Proof => ciProof(gh, repo, head, { names: profile.checks, summary: profile.summary, flaky: profile.flaky, conditional: profile.conditional, checkMinutes: profile.checkMinutes }, deps.waiter, polling);
+  // The release pull request may need the queue where the repo's own ones merge directly (T5853).
+  const queued = profile.queue || (args.release !== null && profile.release?.queue === true);
   // Under the merge queue the queue orders the landings, so the head takes no landing turn: one would hold every
   // queued head of the repo behind the oldest for nothing (T3386).
-  const proof = profile.queue
+  const proof = queued
     ? awayDuring(checks(), deps.share)
     : profile.gate === 'ci'
       ? awayDuring(inTurn(checks(), deps.turn), deps.share)
@@ -967,7 +969,7 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
     proof.proof,
     deps.out,
     supersedeFrom(gh, repo, profile.main, pullCommitsOf(git, profile.main, profile.regenerated), deps.out),
-    profile.queue ? queueLanding(gh, main, deps.waiter, polling) : directLanding(gh, main),
+    queued ? queueLanding(gh, main, deps.waiter, polling) : directLanding(gh, main),
   );
   if (result.kind === 'moved') {
     // A move is caught up or shipped again: local work (rebase, build, specs) that takes the share back first.

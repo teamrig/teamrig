@@ -32,6 +32,12 @@ export interface ReleasePull {
   head: string;
   /** The release notes file, relative to the repo dir, to which the release pull request adds its version's notes. */
   changelog: string;
+  /**
+   * Whether the release pull request lands through GitHub's merge queue though the repo's own pull requests merge
+   * directly (T5853): main's merge_queue rule lets an admin's direct merge pass, but the release tool's bot-pushed
+   * pull request only through the queue. False when not listed; true needs the `ci` gate, like the repo's `queue`.
+   */
+  queue: boolean;
 }
 
 export interface RepoProfile {
@@ -147,14 +153,18 @@ function parsePullSections(slug: string, value: unknown): readonly string[] {
 
 const BRANCH = /^[\w./-]+$/u;
 
-function parseRelease(slug: string, value: unknown): ReleasePull | null {
+function parseRelease(slug: string, value: unknown, gate: Gate): ReleasePull | null {
   if (value === undefined) return null;
   const head = isRecord(value) ? value['head'] : undefined;
   const changelog = isRecord(value) ? value['changelog'] : undefined;
   if (!isText(head) || !BRANCH.test(head) || !isText(changelog) || changelog.startsWith('/') || changelog.split('/').includes('..')) {
     throw new Error(`repos.json: ${slug} "release" needs a "head" branch name and a "changelog" path inside the repo`);
   }
-  return { head, changelog };
+  const queue = isRecord(value) ? value['queue'] : undefined;
+  if (queue === undefined || queue === false) return { head, changelog, queue: false };
+  if (queue !== true) throw new Error(`repos.json: ${slug} "release" "queue" is true (the release pull request lands through GitHub's merge queue) or false`);
+  if (gate !== 'ci') throw new Error(`repos.json: ${slug} "release" "queue": true needs the "ci" gate: the merge queue lands only what required CI checks pass`);
+  return { head, changelog, queue };
 }
 
 function parseCheckMinutes(slug: string, value: unknown): number {
@@ -225,7 +235,7 @@ export function parseProfiles(json: string): Map<string, RepoProfile> {
       conditional: parseConditional(slug, entry['conditional'], entry['checks'], summary),
       mergeChecks: parseMergeChecks(slug, entry['mergeChecks'], gate),
       pullSections: parsePullSections(slug, entry['pullSections']),
-      release: parseRelease(slug, entry['release']),
+      release: parseRelease(slug, entry['release'], gate),
       queue: parseQueue(slug, entry['queue'], gate),
       checkMinutes: parseCheckMinutes(slug, entry['checkMinutes']),
     };

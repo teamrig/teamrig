@@ -26,7 +26,7 @@
     "conditional": ["test (windows-latest, node 22, 1/2)", "test (windows-latest, node 22, 2/2)", "test (windows-latest, node 22, checks)", "test (macos-latest, node 22)"],
     "mergeChecks": "changed",
     "pullSections": ["Reach", "Risks"],
-    "release": { "head": "release-please--branches--main--components--teamrig", "changelog": "CHANGELOG.md" }
+    "release": { "head": "release-please--branches--main--components--teamrig", "changelog": "CHANGELOG.md", "queue": true }
   },
   "teamrig/teamrig-pane": {
     "aliases": ["GeneralA6/teamrig-pane"],

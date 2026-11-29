@@ -600,7 +600,7 @@ interface RunFixture {
    * The repo's release pull request (T4645), on RELEASE at SHA as origin has it: whether it is open (yes unless given)
    * and why the release check refuses its head (it never does unless given). Unset, repos.json lists none.
    */
-  release?: { open?: boolean; refusal?: string };
+  release?: { open?: boolean; refusal?: string; queue?: boolean };
   /**
    * What catching up the release head main moved past answers, in turn (the last repeats; T5055); refused unless
    * given. A rebased answer moves the release branch on origin to its sha, or to `releaseRewritten` when given, as the
@@ -619,6 +619,11 @@ interface RunFixture {
   releaseRepush?: readonly CatchUp[];
   /** Whether main merges through GitHub's merge queue (T3386): its pull request is out of the queue, then merged at QUEUED. */
   queue?: boolean;
+  /**
+   * Whether repos.json lists a release pull request that lands through the merge queue (T5853) while GitHub holds no
+   * open one, for a merge of the repo's own branch; `release.queue` sets it for the release pull request's own merge.
+   */
+  releaseQueued?: boolean;
   /** The register's task of the branch (T4796): TASK unless given; null for none. */
   task?: PullTask | null;
   /** The labels the repo has (T4796); none unless given, so no label is added. */
@@ -800,7 +805,7 @@ function runFixture(fixture: RunFixture = {}): {
   const local = fakeGate(fixture.local ?? {}, line => out.push(line));
   const enqueued: string[][] = [];
   const held = withHeldRuns(gh, fixture.heldAt ?? []);
-  const github = fixture.queue === true ? withMergeQueue(held, enqueued) : held;
+  const github = fixture.queue === true || fixture.release?.queue === true ? withMergeQueue(held, enqueued) : held;
   const ghFor = mock.fn((_token: string): Gh => github);
   const renamedCallers = mock.fn((_base: string, _tip: string, _repo: string): string | null => fixture.renamedCallers ?? null);
   const sweep = mock.fn<MergeDeps['sweep']>(() => undefined);
@@ -808,7 +813,8 @@ function runFixture(fixture: RunFixture = {}): {
   const clearTaskMerge = mock.fn<MergeDeps['clearTaskMerge']>(() => Promise.resolve(fixture.clearance ?? { kind: 'approved', by: 'lead' }));
   const pullTask = mock.fn<MergeDeps['pullTask']>(() => Promise.resolve(fixture.task === null ? undefined : (fixture.task ?? TASK)));
   const releaseRefusal = mock.fn<MergeDeps['releaseRefusal']>(() => fixture.release?.refusal ?? null);
-  const releaseProfile = fixture.release === undefined ? '' : `,"release":{"head":"${RELEASE}","changelog":"CHANGELOG.md"}`;
+  const releaseQueued = fixture.release?.queue === true || fixture.releaseQueued === true;
+  const releaseProfile = fixture.release === undefined && !releaseQueued ? '' : `,"release":{"head":"${RELEASE}","changelog":"CHANGELOG.md"${releaseQueued ? ',"queue":true' : ''}}`;
   const answersOfCatchUp = fixture.catchUp ?? [CAUGHT_UP_REFUSED];
   let caughtUp = 0;
   const catchUp = mock.fn<MergeDeps['catchUp']>(() => answersOfCatchUp[Math.min(caughtUp++, answersOfCatchUp.length - 1)] ?? CAUGHT_UP_REFUSED);
@@ -1178,12 +1184,30 @@ test("the release pull request merges on its release task's approval, its head r
   assert.equal(await runMerge(RELEASE_ARGS, deps), 0, err.join('\n'));
   assert.deepEqual(clearTaskMerge.mock.calls.map(call => call.arguments), [['T7', SHA, 'abc1234']]);
   assert.equal(clearMerge.mock.callCount(), 0, 'the release branch names no task to clear on');
-  assert.deepEqual(releaseRefusal.mock.calls.map(call => call.arguments.slice(1)), [[{ head: RELEASE, changelog: 'CHANGELOG.md' }, SHA]]);
+  assert.deepEqual(releaseRefusal.mock.calls.map(call => call.arguments.slice(1)), [[{ head: RELEASE, changelog: 'CHANGELOG.md', queue: false }, SHA]]);
   assert.equal(out[0], `merge of the release pull request ${RELEASE} abc1234de: approved by lead on T7`);
   assert.equal(out.at(-1), 'MERGED #3 into main, now at main999');
   assert.ok(!gitCalls.some(call => call === 'rev-parse --abbrev-ref HEAD' || call.startsWith('rev-parse refs/heads/')), 'no local branch is read');
   assert.ok(!ghWrites.some(args => args[1] === `repos/${REPO}/pulls`), 'it opens no pull request');
   assert.deepEqual(sweep.mock.calls.map(call => call.arguments[0]), [{ repo: REPO, head: RELEASE, sha: SHA }]);
+});
+
+test("a release pull request repos.json lands through the merge queue is enqueued at its sha with no landing turn and no merge call (T5853)", async () => {
+  const { deps, gitCalls, out, err, ghWrites, enqueued } = runFixture({ release: { queue: true } });
+  assert.equal(await runMerge(RELEASE_ARGS, deps), 0, err.join('\n'));
+  assert.equal(enqueued.length, 1);
+  assert.ok(enqueued[0]?.includes(`head=${SHA}`), 'the queue takes the approved head only');
+  assert.ok(!gitCalls.includes('turn wait'), 'the queue orders the landings, so no landing turn is waited for');
+  assert.deepEqual(ghWrites.filter(write => write.some(arg => arg.endsWith('/merge'))), []);
+  assert.equal(out.at(-1), `MERGED #3 into main, now at ${QUEUED.slice(0, 7)}`);
+});
+
+test("the release pull request's queue leaves the repo's own pull requests on the direct merge (T5853)", async () => {
+  const { deps, err, gitCalls, ghWrites, enqueued } = runFixture({ releaseQueued: true });
+  assert.equal(await runMerge(ARGS, deps), 0, err.join('\n'));
+  assert.ok(gitCalls.includes('turn wait'));
+  assert.deepEqual(enqueued, []);
+  assert.equal(ghWrites.filter(write => write.some(arg => arg.endsWith('/merge'))).length, 1);
 });
 
 test('a release pull request that is not open is refused, never opened by the merge (T4645)', async () => {

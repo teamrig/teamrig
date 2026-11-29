@@ -112,7 +112,7 @@ describe('releaseHead', () => {
 });
 
 describe('pullUpdateCommand', () => {
-  const PROFILE: RepoProfile = { ...profileFor(readProfiles(), 'teamrig/teamrig'), main: 'main', release: { head: HEAD, changelog: 'CHANGELOG.md' } };
+  const PROFILE: RepoProfile = { ...profileFor(readProfiles(), 'teamrig/teamrig'), main: 'main', release: { head: HEAD, changelog: 'CHANGELOG.md', queue: false } };
   const PROFILES: ReadonlyMap<string, RepoProfile> = new Map([[REPO, PROFILE]]);
   let dir: string;
   let output: string;

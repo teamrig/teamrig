@@ -41,11 +41,24 @@ test('reads the sections a pull request note must hold, and refuses a list that 
 
 test('reads the release pull request\'s branch and changelog, none when not listed, and refuses a bad branch or a path outside the repo (T4645)', () => {
   const release = (value: string): string => `{"O/R":{"main":"main","gate":"ci","checks":["a"],"release":${value}}}`;
-  assert.deepEqual(profileFor(parseProfiles(release('{"head":"release-please--main","changelog":"CHANGELOG.md"}')), 'O/R').release, { head: 'release-please--main', changelog: 'CHANGELOG.md' });
+  assert.deepEqual(profileFor(parseProfiles(release('{"head":"release-please--main","changelog":"CHANGELOG.md"}')), 'O/R').release, { head: 'release-please--main', changelog: 'CHANGELOG.md', queue: false });
   assert.equal(profileFor(parseProfiles('{"O/R":{"main":"main","gate":"ci","checks":["a"]}}'), 'O/R').release, null);
   for (const value of ['"x"', '{"head":"r"}', '{"changelog":"C.md"}', '{"head":"r b","changelog":"C.md"}', '{"head":"r","changelog":"/C.md"}', '{"head":"r","changelog":"../C.md"}', '{"head":"","changelog":"C.md"}']) {
     assert.throws(() => parseProfiles(release(value)), /O\/R "release" needs a "head" branch name and a "changelog" path inside the repo/, value);
   }
+});
+
+test('reads whether the release pull request lands through the merge queue, false when not listed, and refuses another value or true without the ci gate (T5853)', () => {
+  const release = (gate: string, queue: string): string => `{"O/R":{"main":"main","gate":"${gate}","checks":["a"],${LOCAL},"release":{"head":"r","changelog":"C.md"${queue}}}}`;
+  assert.equal(profileFor(parseProfiles(release('ci', '')), 'O/R').release?.queue, false);
+  assert.equal(profileFor(parseProfiles(release('ci', ',"queue":false')), 'O/R').release?.queue, false);
+  assert.equal(profileFor(parseProfiles(release('ci', ',"queue":true')), 'O/R').release?.queue, true);
+  // The release pull request's queue is its own: the repo's own pull requests still merge directly.
+  assert.equal(profileFor(parseProfiles(release('ci', ',"queue":true')), 'O/R').queue, false);
+  for (const value of ['"true"', '1', 'null', '[true]']) {
+    assert.throws(() => parseProfiles(release('ci', `,"queue":${value}`)), /O\/R "release" "queue" is true \(the release pull request lands through GitHub's merge queue\) or false/, value);
+  }
+  assert.throws(() => parseProfiles(release('local', ',"queue":true')), /O\/R "release" "queue": true needs the "ci" gate/);
 });
 
 test('the shipped repos.json names teamrig\'s release-please pull request branch and its CHANGELOG (T4645)', () => {
@@ -53,12 +66,20 @@ test('the shipped repos.json names teamrig\'s release-please pull request branch
   const config = readFileSync(new URL('../../release-please-config.json', import.meta.url), 'utf8');
   const component = /"component":\s*"([^"]+)"/.exec(config)?.[1];
   const changelog = /"changelog-path":\s*"([^"]+)"/.exec(config)?.[1];
-  assert.deepEqual(readProfiles().get('teamrig/teamrig')?.release, { head: `release-please--branches--main--components--${component ?? ''}`, changelog });
+  assert.deepEqual(readProfiles().get('teamrig/teamrig')?.release, { head: `release-please--branches--main--components--${component ?? ''}`, changelog, queue: true });
+});
+
+test('the shipped repos.json lands teamrig\'s release pull request through the merge queue main\'s ruleset holds (T5853)', () => {
+  // main's merge_queue rule lets the admin's direct merge of an own pull request pass, but refuses the direct merge
+  // of the release tool's bot-pushed pull request, so that one must enqueue.
+  const ruleset = readFileSync(new URL('../../.github/rulesets/main.json', import.meta.url), 'utf8');
+  assert.match(ruleset, /"type": "merge_queue"/);
+  assert.equal(readProfiles().get('teamrig/teamrig')?.release?.queue, true);
 });
 
 test('the shipped repos.json names teamrig-pane\'s release-please branch, from its component teamrig-pane, and its CHANGELOG (T4821)', () => {
   // The pane's release-please-config.json lives in its own repo: component teamrig-pane, changelog-path CHANGELOG.md.
-  assert.deepEqual(readProfiles().get('teamrig/teamrig-pane')?.release, { head: 'release-please--branches--main--components--teamrig-pane', changelog: 'CHANGELOG.md' });
+  assert.deepEqual(readProfiles().get('teamrig/teamrig-pane')?.release, { head: 'release-please--branches--main--components--teamrig-pane', changelog: 'CHANGELOG.md', queue: false });
 });
 
 test('refuses a missing or unknown gate', () => {

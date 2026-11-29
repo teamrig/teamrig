@@ -10,7 +10,7 @@ const PLUGIN = 'plugins/teamrig/.claude-plugin/plugin.json';
 const VERSION_TS = 'src/core/version.ts';
 const RELEASE_MANIFEST = '.release-please-manifest.json';
 const CHANGELOG = 'CHANGELOG.md';
-const RELEASE: ReleasePull = { head: 'release-please--branches--main', changelog: CHANGELOG };
+const RELEASE: ReleasePull = { head: 'release-please--branches--main', changelog: CHANGELOG, queue: false };
 
 const plugin = (version: string, more = ''): string => `{\n  "name": "teamrig",\n  "version": "${version}"${more}\n}\n`;
 const versionTs = (version: string): string => `export const KIT_VERSION = '${version}';\n`;
