@@ -1333,6 +1333,32 @@ Output:
 /home/you/.teamrig/teams/web/tasks/T12
 ```
 
+### teamrig result
+
+Prints what a `teamrig` call printed when teamrig ran it for you outside your AI CLI's sandbox, and ends with that
+call's exit code. In a sandbox that cannot write the team's files, the guard hook runs a `teamrig` line that changes
+them (`add`, `set`, `inbox add` and the like) itself, as your session, and turns your call into
+`teamrig result <id>`, so you read the run's output as if your own call had printed it. You never need to type it.
+
+Refusals: a word that is not a tool-call id (letters, digits, `_` and `-`); a result that never ran, ran for another
+session, or is over 24 hours old (`REFUSED no result <id> for <session>`).
+
+Flags:
+
+- `--session <id|name>`: the caller, whose own results it reads.
+
+Example, the line the hook turned a sandboxed `teamrig add` into:
+
+```sh
+teamrig result toolu_01Ab
+```
+
+Output:
+
+```text
+ADDED T12 open, p2, owner web, from lead | Plan the layout
+```
+
 ### teamrig issue sync
 
 Imports GitHub issues into the task list, inbound only. For each repository in `github.repos` it lists the open

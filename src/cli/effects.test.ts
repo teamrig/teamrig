@@ -30,6 +30,7 @@ const EXPECTED = {
   'goal list': 'read',
   'goal show': 'read',
   files: 'write',
+  result: 'internal',
   'inbox read': 'write',
   'inbox status': 'read',
   'inbox add': 'write',

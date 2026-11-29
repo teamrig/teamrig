@@ -78,6 +78,7 @@ const stampCommands = () => import('./commands/stamp.ts');
 const doctorCommands = () => import('./commands/doctor.ts');
 const pageCommands = () => import('./commands/page.ts');
 const filesCommands = () => import('./commands/files.ts');
+const resultCommand = () => import('./commands/result.ts');
 const uiCommands = () => import('./commands/ui.ts');
 const worktreeCommands = () => import('./commands/worktree.ts');
 const refreshCommands = () => import('./commands/refresh.ts');
@@ -193,6 +194,8 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'goal list': { effect: 'read', flags: ['session'], load: async () => (await goalCommands()).goalList },
   'goal show': { effect: 'read', flags: ['session'], load: async () => (await goalCommands()).goalShow },
   files: { effect: 'write', flags: ['session'], switches: ['notes'], load: async () => (await filesCommands()).files },
+  // The call the sandbox writer rewrites a model's teamrig line to: only that hook sends it, so `/teamrig` never runs it.
+  result: { effect: 'internal', flags: ['session'], load: async () => (await resultCommand()).result },
   'inbox read': { effect: 'write', bindsTab: true, flags: ['session'], load: async () => (await inboxCommands()).read },
   'inbox status': { effect: 'read', flags: ['session'], load: async () => (await inboxCommands()).status },
   'inbox add': { effect: 'write', flags: ['session', 'from', 'to', 'text', 'wake', 'wake-by'], load: async () => (await inboxCommands()).add },
@@ -816,6 +819,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   files <id> | files --notes [--session <id|name>]   prints the folder for a task's files (design.md,
       build.md, plan.md, review.md, evidence/, scripts/, out/) in the team that holds it, or for your notes
       that belong to no task; makes it when missing
+  result <id> [--session <id|name>]   prints what a teamrig call the sandbox writer ran outside your AI CLI's
+      sandbox printed, and ends with its exit code; your own results only, kept 24 hours
   inbox read [--session <area>]     prints the unread lines and marks them read
   inbox status [--session <area>]   unread lines per area
   inbox add --to <id|name|team/id|all|leads|group:<leader>|team:<team>|tree:leads|task:T<n>>[,...] --text "<one line>" [--wake now | --wake-by <time>]
