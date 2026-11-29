@@ -1,5 +1,112 @@
 # Changelog
 
+## [0.514.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.513.0...teamrig-v0.514.0) (2026-11-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **ui:** the ui.path config key is gone; a config naming it is reported as no longer read, with what to delete, and its other keys are still read; run `npm run ui:dev` in teamrig-pane to run a UI checkout instead.
+
+### Features
+
+* **cli:** repoGlobsOf joins every shipped host's repository globs with the run's host (T3448) ([feac6b3](https://github.com/teamrig/teamrig/commit/feac6b346a9dca5a8d4bbafdcc9557654df1c8c0))
+* **cli:** the answerer clears its own low-risk outside pull request in teamrig pr (T3448) ([8db14a3](https://github.com/teamrig/teamrig/commit/8db14a347643f13f8c28ee2a83bea4817299c635))
+* **config:** github.sensitivePaths, the globs whose outside change security passes first (T3448) ([f7e63eb](https://github.com/teamrig/teamrig/commit/f7e63ebb61a0c2ab179c811f9274cbc788cdfd48))
+* **config:** name the keys of a team config its schema does not describe (T5950) ([396a707](https://github.com/teamrig/teamrig/commit/396a70718d0e2470fe683b2664541d3da7dc3ae6))
+* **config:** path-valued keys accept ~ and ~/ as the user's home folder (T5936) ([41b9fcb](https://github.com/teamrig/teamrig/commit/41b9fcb2ae3da39a38c91aef3f419624e4a5dc5e)), closes [#2618](https://github.com/teamrig/teamrig/issues/2618)
+* **config:** replies.targetHours, how long each kind of thread may wait for an answer (T5796) ([5fb1812](https://github.com/teamrig/teamrig/commit/5fb18124ba8fcd27fda7ab1c34933cb2ba905a91))
+* **connectors:** GitHub and Jira declare their level names (T5206) ([f70d989](https://github.com/teamrig/teamrig/commit/f70d9896c354d4408b2f8821a29cf9597d2f3a54))
+* **core:** a folder walk that names a link and never enters it (T5950) ([c20c77f](https://github.com/teamrig/teamrig/commit/c20c77ff241ba62c3760183d815e5ab5c1dcee3f))
+* **events:** events --publish builds the team-wide documents once for every tab (T5655) ([0072759](https://github.com/teamrig/teamrig/commit/00727590d44d5fc7055f1bd00208a51dc48100a1))
+* **home:** the team's paths name the published documents folder and the publisher's lock (T5655) ([769c0ea](https://github.com/teamrig/teamrig/commit/769c0ea816061e0b114d9b55157d5c29e49d0a15))
+* **hosts:** each host names the repository paths that change its sessions (T3448) ([29fe44e](https://github.com/teamrig/teamrig/commit/29fe44e723baaa8f3eb83ef5c773ac21c412838a))
+* **interface:** sessions serves each member's service roles and whether it is the GitHub watcher, as interface 1.14 (T4063) ([c2ba160](https://github.com/teamrig/teamrig/commit/c2ba16061a79be4d1f41b7f7ddb42994a8806e1a))
+* **interface:** the served interface is 1.12, the minor that adds tasks' finishedSince (T5820) ([05e4916](https://github.com/teamrig/teamrig/commit/05e4916ada9d0066a73fb53d69c2826012a1745d))
+* **jira:** a scoped API token signs in at Atlassian's gateway, a classic one with security's warning (T5922) ([eccb8eb](https://github.com/teamrig/teamrig/commit/eccb8eb83ddd9268a3f216c676b0287ec7215eaf))
+* **jira:** connectors.jira.signIn picks the sign-in, a scoped token by default (T5922) ([82874ae](https://github.com/teamrig/teamrig/commit/82874ae791d821dab9e6697bb20aac5abd091c84))
+* **kit:** a session start and kit install name a damaged kept copy they copied again (T5844) ([0484880](https://github.com/teamrig/teamrig/commit/0484880f1f5686b76b89fb15980c7bb3b73b22e7))
+* **kit:** a session start writes the kit launcher under the install lock from the intact current copy (T5842) ([8646d57](https://github.com/teamrig/teamrig/commit/8646d57a5f2b6ddf418fe5130ce8f4c3013a8cae))
+* **kit:** the install mark covers the kit launcher bin/teamrig.mjs (T5842) ([c86e19d](https://github.com/teamrig/teamrig/commit/c86e19df35bad5e53fcb61d3999753ba835ea271))
+* **kit:** the kit launcher is written under the install lock, only from an intact current copy (T5842) ([b7919da](https://github.com/teamrig/teamrig/commit/b7919da43060d04581e0edb6cb492fb26599b002))
+* **levels:** levels.names auto reads the one tracker in use that declares its names (T5206) ([4b84232](https://github.com/teamrig/teamrig/commit/4b842328a4798b5f3e76da032bfe543c1441c7b3))
+* **lock:** FileLock.hold takes a lock once and keeps it until released (T5655) ([3a2ecb3](https://github.com/teamrig/teamrig/commit/3a2ecb32d61658281581b4457a216299d8f51635))
+* **merge:** a merge command learns the check scope from delivery.repos.&lt;n&gt;.merge.checks (T3421) ([449d15b](https://github.com/teamrig/teamrig/commit/449d15b4dac5f4106d9edc79d5ccbe30e087d08f))
+* **open:** a session launcher script runs each launch step and its host program in the tab (T5757) ([7d1bda9](https://github.com/teamrig/teamrig/commit/7d1bda9653a358da6b00313ce7b515d2df75ebab))
+* **open:** launch --step hands one start of the host program to a session launcher (T5757) ([5bf11e8](https://github.com/teamrig/teamrig/commit/5bf11e8f4751bfdd5edce2c1958f79d56f08c67f))
+* **owner-proof:** a Windows Hello proof adapter running one pinned PowerShell script (T4758) ([c0e78cb](https://github.com/teamrig/teamrig/commit/c0e78cb0199bfa6a752ff9c27458e5bc1412b2a3))
+* **owner-proof:** teamrig shows the act and the challenge's short code before the key's prompt (T4758) ([469100b](https://github.com/teamrig/teamrig/commit/469100bf261d92cede18c91316756ea35cf1b49e))
+* **owner:** owner decide signs the approval card's commit, and the Decided refuses a proof for another (T5900) ([2d08968](https://github.com/teamrig/teamrig/commit/2d0896878575085b54c34cabbafa2b4f13a93a64))
+* **permissions:** name the service roles a session holds by name (T4063) ([c298ccc](https://github.com/teamrig/teamrig/commit/c298ccc5ccd44e44824c6b7c42b6fe35b97d76e8))
+* **plugin-api:** a connector may declare levelNames, what its tracker calls each level of work (T5206) ([f52d21d](https://github.com/teamrig/teamrig/commit/f52d21df336f22a6dec89eec2d7804183f2b534a))
+* **read:** teamrig read tasks --finished-within serves only recent done and dropped tasks (T5820) ([792375d](https://github.com/teamrig/teamrig/commit/792375dfeef5eb654ea873ed3bcc1d5c89777701))
+* **read:** the published sources serve the team-wide documents and every session's inbox stamps (T5655) ([0e8c27f](https://github.com/teamrig/teamrig/commit/0e8c27fbe4d7bbefbc9cb1deadece1d028db9877))
+* **register:** a feature is never work to start and is flagged FEATURE-READY once its parts are done (T5201) ([c9cd341](https://github.com/teamrig/teamrig/commit/c9cd3411ba1a138c9b74f31a07fcba5103a4309c))
+* **register:** a task may be a feature, set with --level feature on add and update (T5201) ([46c94a9](https://github.com/teamrig/teamrig/commit/46c94a95a6ac1eb0ac2a6935b9607922a2a730f9))
+* **register:** an approval card names the commit the owner approves (T5900) ([2a78665](https://github.com/teamrig/teamrig/commit/2a78665a198d7eb83ce4d9104594d36ec920165a))
+* **register:** any session may approve the GitHub answerer's own task (T3448) ([aade285](https://github.com/teamrig/teamrig/commit/aade2859e55c80f05e7939d20b59d60c7d89c08d))
+* **register:** list prints a feature's parts under it and show gives each part's status (T5201) ([ea2e9f3](https://github.com/teamrig/teamrig/commit/ea2e9f36161229baa4cbcd8bf13646977f538f20))
+* **register:** the Decided keeps the owner's answer in structured form (T5900) ([c0c9db2](https://github.com/teamrig/teamrig/commit/c0c9db215eef09a1eeb6723b71d8c6db534ce93b))
+* **setup:** plan detaching a child team into a root team (T5469) ([6dcb5ef](https://github.com/teamrig/teamrig/commit/6dcb5ef2890b6a6c9ace6dc774aafa4f0fc40398))
+* **ship:** repos.json lists teamrig-relay, so ship opens and merges its pull requests (T5879) ([cb7bb88](https://github.com/teamrig/teamrig/commit/cb7bb88ab39408f5dc7d84aea6226c11ddeaa62e))
+* **ship:** the answerer clearance counts every host's repository paths sensitive (T3448) ([a5919e2](https://github.com/teamrig/teamrig/commit/a5919e21df3a0ddc63978449b4bb5adc05353ed6))
+* **sync:** the answer clock times each thread by [replies.targetHours] (T5796) ([924a4df](https://github.com/teamrig/teamrig/commit/924a4df98d24d1564c8603b30468113dda1117ac))
+* **sync:** the GitHub import reads its narrow scope, capped and held like Jira's (T5128) ([17a9edd](https://github.com/teamrig/teamrig/commit/17a9edd0feea07613b886f8f4786fca60c6226cb))
+* **sync:** the response clock reads its post marks through the tracker port, plugin API 0.10.0 (T5796) ([dac3ba1](https://github.com/teamrig/teamrig/commit/dac3ba14245e3529307538dc98673d67a1d7aa66))
+* **sync:** the response clocks live in the team's tracker-neutral replies file, format 2 (T5796) ([269a958](https://github.com/teamrig/teamrig/commit/269a9588ba00a1310f9575ff2d822045b341f643))
+* **team-move:** a bundle manifest is read field by field, its file paths confined (T5950) ([ae5b8a8](https://github.com/teamrig/teamrig/commit/ae5b8a8ef5881c98b8c08b1c654f27cd9c7ee1ee))
+* **team-move:** a secret refusal names the line it is on (T5950) ([8998cea](https://github.com/teamrig/teamrig/commit/8998cea0f47cd4a81573eebf9ef463d0badc4a2a))
+* **team-move:** an import lists the audits, owner cards and approvals it leaves behind (T5950) ([124ea39](https://github.com/teamrig/teamrig/commit/124ea397d6296aa687f099536061ad6df6f71be9))
+* **team-move:** an import plan checks the bundle against its manifest and places each team and token (T5950) ([088aa51](https://github.com/teamrig/teamrig/commit/088aa516a383f990dd96b9f7e461325e72073ab7))
+* **team-move:** an import plans the detach of each team it makes a root team (T5950) ([40a0c17](https://github.com/teamrig/teamrig/commit/40a0c17c8240393e526dfb028e818e3fa29b88c0))
+* **team-move:** an import reads each team config as this teamrig does and lists its owner-gated keys (T5950) ([e690b68](https://github.com/teamrig/teamrig/commit/e690b684db6a9809f4d78938eebab9a605add16e))
+* **team-move:** one file inventory per team says which files are team data, private or machine state (T5937) ([9728e19](https://github.com/teamrig/teamrig/commit/9728e196c669a376ffd5d5749c58502ed98b79be))
+* **team-move:** path tokens for a team move bundle (T5950) ([ab94625](https://github.com/teamrig/teamrig/commit/ab946255a4e3b9c6c09b31d762fcea1a71ae3c19))
+* **team-move:** plan a team export with a dry run (T5950) ([c844948](https://github.com/teamrig/teamrig/commit/c844948e632fea7cb937954e855d89a0314413e6))
+* **team-move:** the bundle manifest carries a format version from day one; a newer one is refused (T5938) ([4872068](https://github.com/teamrig/teamrig/commit/4872068b83873ed2319137a4f9d9b672ff8145bd)), closes [#2684](https://github.com/teamrig/teamrig/issues/2684) [#2618](https://github.com/teamrig/teamrig/issues/2618)
+* **team:** team export prints the dry run of a team move's bundle (T5950) ([c5b6ae8](https://github.com/teamrig/teamrig/commit/c5b6ae83f7550d86c3af5b453f6bfa8a68b6ae69))
+* **team:** team import prints the dry run of a team move's bundle (T5950) ([b296459](https://github.com/teamrig/teamrig/commit/b2964598dac2041df9cc20fee45d8a5284c29d3e))
+* **ui:** teamrig ui no longer takes a UI folder from ui.path (T5129) ([6487ed2](https://github.com/teamrig/teamrig/commit/6487ed2998f029252fc29ef35e3bded8115bdd1b))
+* **ui:** teamrig ui runs teamrig-pane 0.87.0's released UI, pinned by its sha256 (T5965) ([bb7c3dd](https://github.com/teamrig/teamrig/commit/bb7c3ddcef419ff8d48acb6172ed7168f0f1067f))
+
+
+### Bug Fixes
+
+* **budget:** start and the meeting agenda say the week is unmeasured on a host with no transcripts, not refused (T6018) ([17bc2f6](https://github.com/teamrig/teamrig/commit/17bc2f6fbf9879694c2d3cd6fe8c5c33ae123835))
+* **config:** every config read takes ~ paths from the home folder, not only the CLI's (T5936) ([cd5060c](https://github.com/teamrig/teamrig/commit/cd5060cf2eabf7d3e06efc7b028b2a309f1c3b43))
+* **config:** the config guard still refuses a session's write of the retired ui.path (T5129) ([c483e70](https://github.com/teamrig/teamrig/commit/c483e70a8af7cee5a2049c490b9522d93e08b1aa))
+* **core:** the stamp, the plugin manifest and the config schema id name the org repository (T4444) ([37ef0d3](https://github.com/teamrig/teamrig/commit/37ef0d3fcf71c2eef8c591c416b77f0f5d1d240d))
+* **hooks:** the install guard holds a Windows data stream to the file it is on (T5975) ([e6b029a](https://github.com/teamrig/teamrig/commit/e6b029aa56679d82c9e5a8b6dc05a265ed8e52aa))
+* **hosts:** Codex declares AGENTS.md, AGENTS.override.md and .codex as repository globs (T3448) ([65c3f49](https://github.com/teamrig/teamrig/commit/65c3f49a8923aa2630a214131bba3d3002cdf55a))
+* **jira:** a scoped token asks only the scopes of the calls teamrig signs (T5922) ([e82fd09](https://github.com/teamrig/teamrig/commit/e82fd090aa759ea79f0afd590c5658528dd75cb6))
+* **jira:** a scoped token names the granular scopes Atlassian offers it (T5922) ([30ac49f](https://github.com/teamrig/teamrig/commit/30ac49fd27f074de14b24f0a2ac32b7157f2a605))
+* **jira:** an edit-history read reason names no issue, so the TRUST line groups the failures (T5302) ([dabb962](https://github.com/teamrig/teamrig/commit/dabb9622ddc3a34033d893fc5685ff8f4f0b1b13))
+* **kit:** an install that copies a damaged kept version again names the damage it repaired (T5844) ([726755c](https://github.com/teamrig/teamrig/commit/726755cf6ea1f175f00a56b033dcf21fd387dff7))
+* **open:** a new tab runs launch through the small session launcher, so the CLI no longer stays resident (T5757) ([b37cce7](https://github.com/teamrig/teamrig/commit/b37cce7a51e23cdcb5321b91b332119f45d61d55))
+* **open:** the session launcher's two starts are marked shown on purpose, as they run on the tab's console (T5757) ([bb34ed5](https://github.com/teamrig/teamrig/commit/bb34ed5cf06675b5efbd74cde40017e9179b0d79))
+* **permissions:** team export stays off the read route until security reads it (T5950) ([5980f4e](https://github.com/teamrig/teamrig/commit/5980f4ebd65b77438206c7962f059c6ed31d5530))
+* **push-guard:** a command find -execdir or systemd-run starts in a folder of its own runs in an unknown folder ([b79e59d](https://github.com/teamrig/teamrig/commit/b79e59d97a0aafe1d143abd776d4ac721834cc2e))
+* **push-guard:** an xargs script that holds the replace string reads its commands from stdin ([68cd6be](https://github.com/teamrig/teamrig/commit/68cd6beff2c4c863ba13a50df69b82f40fee7a5d))
+* **push-guard:** read launcher and wrapper options by each program's own option table ([2d59362](https://github.com/teamrig/teamrig/commit/2d5936231e8d057ec2fe03ca80fe1d05e5a53b32))
+* **push-guard:** read the command su -c, flock, find -exec, trap, entr, tracers and namespace wrappers run ([578743d](https://github.com/teamrig/teamrig/commit/578743deeb9bdbcc5930ae4b20047ad983ea564c))
+* **push-guard:** su and runuser take a leading - before the user ([4aa8a33](https://github.com/teamrig/teamrig/commit/4aa8a33f6b65e8c0e04cac1e35fa79f91972f27b))
+* **register:** an owner's proof is judged against the register's own team, never one the caller names (T5910) ([2b9d96f](https://github.com/teamrig/teamrig/commit/2b9d96faefce4682a66a951567eaed99b7ce0cfa))
+* **register:** no session records the owner's answer once an owner key is enrolled (T5910) ([e9f48ff](https://github.com/teamrig/teamrig/commit/e9f48ff228db683c73ca189e5052cb5cafd0dea2))
+* **security:** the private report link names the org repository (T4444) ([b524b37](https://github.com/teamrig/teamrig/commit/b524b37d82ba82c98ebacf955a79fae50dfea63f))
+* **ship:** a merge catches up a branch stacked on a parent that merged first from the parent's tip (T3343) ([b204044](https://github.com/teamrig/teamrig/commit/b204044192a58013e1551d542b7389df41fbef92))
+* **ship:** an approved head stacked on a parent that merged first keeps its approval past the parent's work (T3343) ([3048548](https://github.com/teamrig/teamrig/commit/304854885dacdcf7eb5e5676f036dedce1f872ba))
+* **ship:** an outside change is sensitive unless every path it touches is low-risk (T3448) ([096ec0b](https://github.com/teamrig/teamrig/commit/096ec0b7e9107c767dcd8915b5b33d040c0a56ac))
+* **ship:** ship.ts merge replays a version-file commit that leaves the version as work (T5869) ([07c8465](https://github.com/teamrig/teamrig/commit/07c846572212d5e6e17ce11c6306a4c4bf174d34))
+* **ship:** the answerer's low-risk default holds docs text and pictures only (T3448) ([cec1cc5](https://github.com/teamrig/teamrig/commit/cec1cc531f73aa111667b7e79b4dc56157ad2770))
+* **ship:** the GitHub answerer merges its outside change alone unless it touches sensitive or others' files (T3448) ([edf18eb](https://github.com/teamrig/teamrig/commit/edf18ebf3c7c19f7eb989719aaf1b335fb6cb9c3))
+* **sync:** the TRUST line puts a block's failed reads on one line, each reason once with its count (T5302) ([074a3b2](https://github.com/teamrig/teamrig/commit/074a3b235898bac59b9a0876ec51d391eeff1491))
+* **team-move:** a bundle refuses two paths that differ only by Unicode form (T5950) ([d460b21](https://github.com/teamrig/teamrig/commit/d460b215412e0c94e39650253c273ff333619e64))
+* **team-move:** the published documents and the publisher's lock stay on the machine (T5655) ([beefaf5](https://github.com/teamrig/teamrig/commit/beefaf56b1b4c5cdb758851c2b37d2e3d9fdbbc3))
+
+
+### Performance Improvements
+
+* **kit:** a session start syncs the kit launcher in the install's locked run, and takes no lock when it is current (T5842) ([67e2a86](https://github.com/teamrig/teamrig/commit/67e2a8697a21dc5112442db360cf1dc56bfcd43c))
+
 ## [0.513.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.512.0...teamrig-v0.513.0) (2026-11-28)
 
 
