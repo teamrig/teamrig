@@ -43,7 +43,16 @@ jobs:
     # --release` on the lead's approval of a release task at its head. Both refuse anything but the version raises and
     # the notes. Once it merged, the next run tags main's commit teamrig-v<version>,
     # publishes the notes as a GitHub release, and the jobs below build and publish the plugin.
-    if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' && !inputs.main-as-is }}
+    # A ci run's end counts only as release-merge.yml takes it (T6044): every workflow_run job runs on main's ref, so the
+    # ref check never narrows that event, and its branches filter matches a branch by name alone, so a fork's pull
+    # request on a branch of the release head's name would start this job too. No conclusion check: a failed ci must
+    # run the gate. No step reads the event's payload; the gate re-checks it.
+    if: >-
+      ${{ !github.event.repository.private && github.ref == 'refs/heads/main' && !inputs.main-as-is &&
+      (github.event_name != 'workflow_run' ||
+      ((github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch') &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'release-please--branches--main--components--teamrig')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # release-please writes with the teamrig-release-pr App's token, minted below (T5390): GitHub holds the pull_request

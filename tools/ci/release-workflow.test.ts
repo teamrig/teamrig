@@ -22,6 +22,13 @@ const job = (id: string): string => {
 /** A job's own permissions block, as `name: level` lines; empty when it keeps the workflow's read-only token. */
 const permissionsOf = (text: string): readonly string[] => [...(/^ {4}permissions:\n((?: {6}.+\n)+)/m.exec(text)?.[1] ?? '').matchAll(/^ {6}(.+)$/gm)].map((match) => match[1] ?? '');
 
+/** A job's `if`, one line or a `>-` block, folded to one line as GitHub reads it. */
+function conditionOf(text: string): string {
+  const block = /^ {4}if: >-\n((?: {6}.+\n)+)/m.exec(text)?.[1];
+  if (block !== undefined) return block.split('\n').map((line) => line.trim()).filter((line) => line !== '').join(' ');
+  return /^ {4}if: (.+)$/m.exec(text)?.[1] ?? '';
+}
+
 function readRecord(path: string): JsonRecord {
   const parsed: unknown = JSON.parse(read(path));
   assert.ok(isRecord(parsed), `${path} is a JSON object`);
@@ -66,9 +73,25 @@ describe('release.yml', () => {
 
   it('keeps the release pull request on main, with only the writes it needs', () => {
     const text = job('release-please');
-    assert.match(text, /^ {4}if: \$\{\{ !github\.event\.repository\.private && github\.ref == 'refs\/heads\/main' && !inputs\.main-as-is \}\}$/m);
+    const release = profileFor(readProfiles(), 'teamrig/teamrig').release;
+    assert.ok(release !== null, 'repos.json names the release branch of teamrig/teamrig');
+    assert.equal(
+      conditionOf(text),
+      "${{ !github.event.repository.private && github.ref == 'refs/heads/main' && !inputs.main-as-is && " +
+        "(github.event_name != 'workflow_run' || " +
+        "((github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch') && " +
+        'github.event.workflow_run.head_repository.full_name == github.repository && ' +
+        `github.event.workflow_run.head_branch == '${release.head}')) }}`,
+    );
     assert.deepEqual(permissionsOf(text), ['contents: read', 'pull-requests: read']);
     assert.match(text, /^ {10}config-file: release-please-config\.json\n {10}manifest-file: \.release-please-manifest\.json$/m);
+  });
+
+  it("reads a ci run's payload only in a job's if, so no step hands its text to a shell or a checkout (T6044)", () => {
+    for (const [id, text] of jobs) {
+      const steps = text.replace(/^ {4}if: >-\n(?: {6}.+\n)+/m, '').replace(/^ {4}if: .+\n/m, '');
+      assert.doesNotMatch(steps, /github\.event\.workflow_run/, id);
+    }
   });
 
   it("writes the release pull request with the teamrig-release-pr App's token, whose pull request runs GitHub never holds (T5390)", () => {
