@@ -1029,6 +1029,17 @@ describe('runCli: hook install-guard', () => {
     }
   });
 
+  it("refuses a session's write of a team's import record, by a file tool or a shell line (T5950)", async () => {
+    const kit = new CliHarness();
+    const record = join(KIT, 'teams', 'app', 'state', 'imported.json');
+    for (const stdin of [write(record), bash(`echo {} > ${record.replaceAll('\\', '/')}`)]) {
+      const result = await kit.run(['hook', 'install-guard'], { ...run, stdin });
+      assert.equal(decisionOf(result), 'deny', stdin);
+      assert.match(reasonOf(result) ?? '', /team app's import record/, stdin);
+    }
+    assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'teams', 'app', 'state', 'notes.json')) }), { code: EXIT.ok, stdout: [], stderr: [] });
+  });
+
   it("lets a team's own files in the kit home and a plain file run", async () => {
     const kit = new CliHarness();
     assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'teams', 'app', 'notes.md')) }), { code: EXIT.ok, stdout: [], stderr: [] });

@@ -1,3 +1,4 @@
+import { basename, dirname, join } from 'node:path';
 import { LeadTree } from '../../config/lead-tree.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { formatAddress } from '../../core/address.ts';
@@ -19,11 +20,12 @@ import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { approvedTaskOf } from '../../register/approval.ts';
 import { JsonlEventLog } from '../../register/store.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
+import { IMPORT_RECORD_PATH } from '../../team-move/import-writes.ts';
 import { runBy } from '../agent-run.ts';
 import { hookFilePlacesOf, secretFilesOf, sessionVariablesOf } from '../host.ts';
 import { rosterOf, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
-import { leadAboveOf } from '../tree.ts';
+import { leadAboveOf, teamsFolderOf } from '../tree.ts';
 import type { GuardLoad } from './hook-guard-load.ts';
 import { teamSessionOf } from './hook-input.ts';
 
@@ -216,11 +218,26 @@ export function serviceRoleGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, e
 }
 
 /**
- * The install guard's reply (T5278): a refusal of a session's own write of teamrig's install in the kit home (its
- * versions, `current`, bin and records) or of a shipped host's hook files; none when it lets the call go. It reads no
- * team config, so a broken or missing one is no way around it.
+ * The import record of each team in the kit's teams folder (T5950): an undo removes the files it lists at the sha256
+ * it names, so only `team import` writes it, never a session.
  */
-export function installGuardReplyOf(runtime: CliRuntime, event: HookEvent): Promise<HookReply | undefined> {
+async function importRecordPlacesOf(runtime: CliRuntime): Promise<GuardedPlace[]> {
+  const teamsFolder = teamsFolderOf(runtime);
+  const [folder, name] = [dirname(IMPORT_RECORD_PATH), basename(IMPORT_RECORD_PATH)];
+  return (await runtime.files.list(teamsFolder)).map((team) => ({
+    folder: join(teamsFolder, team, folder),
+    entries: [name],
+    what: `team ${team}'s import record`,
+    writer: '`teamrig team import --write` writes it',
+  }));
+}
+
+/**
+ * The install guard's reply (T5278): a refusal of a session's own write of teamrig's install in the kit home (its
+ * versions, `current`, bin and records), of a shipped host's hook files or of a team's import record; none when it
+ * lets the call go. It reads no team config, so a broken or missing one is no way around it.
+ */
+export async function installGuardReplyOf(runtime: CliRuntime, event: HookEvent): Promise<HookReply | undefined> {
   const install: GuardedPlace = {
     folder: resolveKitHome(runtime.env, runtime.userHome),
     entries: KIT_INSTALL_ENTRIES,
@@ -232,7 +249,7 @@ export function installGuardReplyOf(runtime: CliRuntime, event: HookEvent): Prom
     home: runtime.userHome,
     platform: runtime.platform,
     variables: runtime.env,
-    places: [install, ...hookFilePlacesOf(runtime)],
+    places: [install, ...hookFilePlacesOf(runtime), ...(await importRecordPlacesOf(runtime))],
     canonical: (path) => runtime.worktrees.files.canonical(path),
   });
 }
