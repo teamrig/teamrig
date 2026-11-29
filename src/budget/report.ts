@@ -148,6 +148,11 @@ export function weekLine(week: WeekReading, zone: TimeZone): string {
   return `Week: ${formatPct(week.usedPct)} used${source}${paceText}. ${resets}${periodText(week, zone)}${poolText(week.pool)}`;
 }
 
+/** The week line on a host whose session transcripts teamrig cannot read, with the host's own reason. */
+export function unmeasuredWeekLine(notice: string): string {
+  return `Week: not measured: this host's session transcripts are not read (${notice}).`;
+}
+
 /**
  * Where the week heads at the last day's rise (`WeekReading.forecast`): when it reaches 100%, before the reset, else
  * near what it ends the week at; nothing while that rise is unknown.

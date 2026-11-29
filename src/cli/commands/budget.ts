@@ -37,6 +37,7 @@ import {
   sumUsage,
   taskLines,
   todayLines,
+  unmeasuredWeekLine,
   weekLine,
   type GroupToday,
   type PeerToday,
@@ -171,8 +172,16 @@ export async function usageReadingOf(runtime: CliRuntime, kit: Kit, config: KitC
   return { week, bySession: measured.bySession };
 }
 
-/** The week's use line, measured up to now as `budget` measures it, for `start`. */
+/**
+ * The week's use line, measured up to now as `budget` measures it, for `start` and the meeting's agenda. On a host whose
+ * transcripts teamrig cannot read it says the week is unmeasured: the line closes a start whose every other line was
+ * shown, and a refusal there reads as the whole start refused (T6018).
+ */
 export async function weekLineOf(runtime: CliRuntime, kit: Kit, config: KitConfig, roster: Roster): Promise<string> {
+  const { transcripts } = hostOf(runtime);
+  if (isUnsupported(transcripts)) {
+    return unmeasuredWeekLine(transcripts.notice);
+  }
   return weekLine((await usageReadingOf(runtime, kit, config, roster)).week, teamZone(config, runtime));
 }
 

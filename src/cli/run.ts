@@ -594,8 +594,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   start [--session <id|name>] [--all]   the start of a work block in one call: the team's time, how far
       the checkout is behind origin's main as last fetched (only when it is), today's scheduled meetings
       it is in (the lead: all), the unread inbox lines (marked read), the session's tasks, the other
-      sessions' tasks waiting on it, the check flags it acts on (the lead: all) and the week's use;
-      --all: the tasks and flags in full, and every task waiting on it
+      sessions' tasks waiting on it, the check flags it acts on (the lead: all) and the week's use
+      (not measured on a host whose transcripts it cannot read); --all: the tasks and flags in full,
+      and every task waiting on it
   meeting start | meeting agenda | meeting end [--session <id|name>]   the lead's daily meeting with
       the owner: start holds messages to the lead until its end (one starting CRITICAL goes; the hook
       tells each sender, so no session is told) and prints the agenda: the stats' Health, flow and

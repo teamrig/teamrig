@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { HostSource } from '../composition/host-ports.ts';
+import { unsupported } from '../ports/host/index.ts';
 import { APP, CliHarness, TEAM } from '../testing/cli-harness.ts';
 import { FakeMergeGit, MAIN_CHECKOUT } from '../testing/fake-merge-git.ts';
+import { SHIPPED_HOST } from '../testing/host.ts';
 import { EXIT } from './runtime.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -112,6 +115,16 @@ describe('runCli: start prints the start of a work block in one call', () => {
     git.heads.set(APP, 'newer');
     const current = await kit.run(['start', '--session', 'alpha'], { mergeGit: git });
     assert.ok(!current.stdout.some((line) => line.startsWith('BEHIND')), current.stdout.join('\n'));
+  });
+
+  it("ends with the week unmeasured, not a refusal, on a host whose transcripts it cannot read (T6018)", async () => {
+    const kit = await overdueTeam();
+    const noTranscripts: HostSource = (given) => ({ ...SHIPPED_HOST(given), transcripts: unsupported('no transcript is kept') });
+    const started = await kit.run(['start', '--session', 'alpha'], { host: noTranscripts });
+    assert.equal(started.code, EXIT.ok, [...started.stdout, ...started.stderr].join('\n'));
+    assert.ok(![...started.stdout, ...started.stderr].some((line) => line.startsWith('REFUSED')), started.stdout.join('\n'));
+    assert.match(started.stdout[3] ?? '', /^LIST 1 task\(s\)/);
+    assert.equal(started.stdout.at(-1), "Week: not measured: this host's session transcripts are not read (no transcript is kept).");
   });
 
   it('needs to know the caller', async () => {
