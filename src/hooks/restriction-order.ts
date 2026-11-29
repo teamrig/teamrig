@@ -85,6 +85,25 @@ function networkProblem(target: LaunchSandbox | undefined, caller: SessionRestri
   return "its network is the AI CLI's own config, which open.restriction does not pin, and the caller's network is off";
 }
 
+/** The caller's own restriction as `open.restriction` holds it, or why the order cannot rank it. */
+export type PinnedRestriction = { readonly ok: true; readonly restriction: Required<LaunchRestriction> } | { readonly ok: false; readonly problem: string };
+
+/**
+ * The caller's sandbox and approval as a new team's `open.restriction` (security verdict T6079 E2): a team the writer
+ * makes starts its sessions under its maker's own restriction, never looser by construction. A caller the order cannot
+ * rank, in an outside sandbox or under an approval word off the table, is refused, so the keys are never written unset.
+ */
+export function pinnedRestrictionOf(caller: SessionRestriction): PinnedRestriction {
+  const { sandbox, approval } = caller;
+  if (sandbox === 'external') {
+    return { ok: false, problem: 'the caller runs in a sandbox outside the AI CLI, which teamrig cannot rank or pass on' };
+  }
+  if (approvalRankOf(approval) === undefined) {
+    return { ok: false, problem: `the caller's approval ${approval} is not one teamrig can rank` };
+  }
+  return { ok: true, restriction: { sandbox, approval } };
+}
+
 /**
  * Why a session starting under `target` would run looser than the `caller`, or could not be ranked against it, in
  * words for the refusal; undefined when every part is at least as strict as the caller's.

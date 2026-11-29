@@ -4,7 +4,7 @@ import { bindByEnv } from '../../hooks/bind.ts';
 import { bootstrapLineOf, writerLineOf, writerRefusal, type WriterCaller, type WriterLineOf, type WriterTake } from '../../hooks/sandbox-writer.ts';
 import { isCallId, resultsFolder, WriterResults, type WriterResult } from '../../hooks/writer-results.ts';
 import { posixQuote, powershellQuote } from '../../open/quote.ts';
-import type { HookEvent, HookReply, ShellCall } from '../../ports/host/index.ts';
+import type { HookEvent, HookReply, SessionRestriction, ShellCall } from '../../ports/host/index.ts';
 import type { SandboxKind } from '../../ports/host/session-launcher.ts';
 import { cmdShimPath, shShimPath } from '../../restore/cli-launcher.ts';
 import { hooksOf } from '../host.ts';
@@ -15,6 +15,7 @@ import { markedSessionOf, teamSessionOf } from './hook-input.ts';
 import { inboxDepsOf } from './inbox.ts';
 import { loadTree } from '../tree.ts';
 import { restrictionOfEvent } from './hook-restriction.ts';
+import { pinnedRestrictionOf } from '../../hooks/restriction-order.ts';
 
 /**
  * The sandbox writer's hook (T6012 W1): a model in a sandboxed AI CLI cannot write the team's register, which lies
@@ -68,10 +69,32 @@ function programsOf(kitHome: string): readonly string[] {
   return [...new Set(shims.flatMap((shim) => [shim, shim.replaceAll('\\', '/')]))];
 }
 
-/** True when the call runs in a session whose sandbox keeps its shell from writing the kit home. */
-async function sandboxed(runtime: CliRuntime, event: HookEvent): Promise<boolean> {
+/** The restriction of the call's session when its sandbox keeps its shell from writing the kit home, else undefined. */
+async function writerRestrictionOf(runtime: CliRuntime, event: HookEvent): Promise<SessionRestriction | undefined> {
   const restriction = await restrictionOfEvent(runtime, event);
-  return restriction !== undefined && WRITER_SANDBOXES.has(restriction.sandbox);
+  return restriction !== undefined && WRITER_SANDBOXES.has(restriction.sandbox) ? restriction : undefined;
+}
+
+/** The command whose new team's sessions start under its maker's restriction (security verdict T6079 E2). */
+const TEAM_CREATE = 'team create';
+
+/** The words the writer runs for `line`, or the refusal of a line it may not run under the caller's restriction. */
+type WriterRun = { readonly ok: true; readonly argv: readonly string[] } | { readonly ok: false; readonly reply: HookReply };
+
+/**
+ * The words the writer runs for `line`: a `team create` carries the caller's own sandbox and approval, so the team it
+ * makes never starts its sessions looser than its maker; the model never sets them (E6, off the line's flag list). A
+ * caller whose restriction cannot be ranked is refused before anything runs, so the keys are never left unset.
+ */
+function writerRunOf(line: WriterTake, caller: SessionRestriction): WriterRun {
+  if (line.command !== TEAM_CREATE) {
+    return { ok: true, argv: line.argv };
+  }
+  const pinned = pinnedRestrictionOf(caller);
+  if (!pinned.ok) {
+    return { ok: false, reply: refuse(writerRefusal(`${TEAM_CREATE} gives the new team its caller's restriction, but ${pinned.problem}`).reason) };
+  }
+  return { ok: true, argv: [...line.argv, '--sandbox', pinned.restriction.sandbox, '--approval', pinned.restriction.approval] };
 }
 
 /** The line that reads call `id`'s result, by the program the model ran, quoted for its shell. */
@@ -136,7 +159,8 @@ export async function sandboxWriterReplyOf(runtime: CliRuntime, guard: GuardLoad
   if (call === undefined || kit === undefined || kit.load.status !== 'loaded') {
     return undefined;
   }
-  if (!(await sandboxed(runtime, event))) {
+  const restriction = await writerRestrictionOf(runtime, event);
+  if (restriction === undefined) {
     return undefined;
   }
   const roster = await rosterOf(runtime, kit, kit.load.config);
@@ -160,13 +184,17 @@ export async function sandboxWriterReplyOf(runtime: CliRuntime, guard: GuardLoad
   if (line.command === BINDING_COMMAND && (await markedSessionOf(runtime, kit, roster, event.session ?? null)) !== session) {
     return refuse(writerRefusal(`${BINDING_COMMAND} would bind this tab to ${session}; run it outside the sandbox once`).reason);
   }
+  const run = writerRunOf(line, restriction);
+  if (!run.ok) {
+    return run.reply;
+  }
   const kept = withId(call);
   if (kept === undefined) {
     return refuse(writerRefusal(NO_ID).reason);
   }
   const results = new WriterResults(runtime.files, runtime.clock, resultsFolder(kit.paths.state, session));
   if ((await results.read(kept.id)) === undefined) {
-    await results.write(kept.id, await runAs(runtime, event, session, line.argv, deps));
+    await results.write(kept.id, await runAs(runtime, event, session, run.argv, deps));
   }
   return rewriteTo(kept, line, session);
 }
@@ -222,7 +250,8 @@ function unmadeReply(line: WriterTake, run: Omit<WriterResult, 'at'>): HookReply
  */
 export async function sandboxBootstrapReplyOf(runtime: CliRuntime, event: HookEvent, deps: SandboxWriterDeps): Promise<HookReply | undefined> {
   const call = writerCallOf(runtime, event);
-  if (call === undefined || !(await sandboxed(runtime, event))) {
+  const restriction = call === undefined ? undefined : await writerRestrictionOf(runtime, event);
+  if (call === undefined || restriction === undefined) {
     return undefined;
   }
   const programs = programsOf(resolveKitHome(runtime.env, runtime.userHome));
@@ -253,7 +282,11 @@ export async function sandboxBootstrapReplyOf(runtime: CliRuntime, event: HookEv
   if (unfit !== undefined) {
     return refuse(writerRefusal(unfit).reason);
   }
-  const run = await runWith(runtime, event, runtime.env, [...line.argv, '--new', '--project', folder], deps);
+  const pinned = writerRunOf(line, restriction);
+  if (!pinned.ok) {
+    return pinned.reply;
+  }
+  const run = await runWith(runtime, event, runtime.env, [...pinned.argv, '--new', '--project', folder], deps);
   const made = await openKit(runtime, line.team);
   if (run.code !== EXIT.ok || made.load.status !== 'loaded') {
     return unmadeReply(line, run);

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LaunchRestriction, LaunchSandbox } from '../config/types.ts';
 import type { SandboxKind, SessionRestriction } from '../ports/host/index.ts';
-import { looserThan } from './restriction-order.ts';
+import { looserThan, pinnedRestrictionOf } from './restriction-order.ts';
 
 function caller(sandbox: SandboxKind, approval: string, network: boolean | undefined): SessionRestriction {
   return { sandbox, approval, network, profile: undefined };
@@ -89,5 +89,31 @@ describe('looserThan', () => {
 
   it('names the sandbox first when more than one part is looser', () => {
     assert.match(looserThan(target('none', 'never'), caller('read-only', 'untrusted', false)) ?? '', /sandbox none is looser than the caller's read-only/);
+  });
+});
+
+describe('pinnedRestrictionOf', () => {
+  it("pins every ranked caller's own sandbox and approval, which the order then holds no looser", () => {
+    for (const sandbox of ['read-only', 'workspace-write', 'none'] as const) {
+      for (const approval of APPROVALS) {
+        const pinned = pinnedRestrictionOf(caller(sandbox, approval, true));
+        assert.deepEqual(pinned, { ok: true, restriction: { sandbox, approval } });
+        assert.ok(pinned.ok);
+        assert.equal(looserThan(pinned.restriction, caller(sandbox, approval, true)), undefined);
+      }
+    }
+  });
+
+  it('refuses a caller in a sandbox outside the AI CLI', () => {
+    assert.deepEqual(pinnedRestrictionOf(caller('external', 'never', true)), {
+      ok: false,
+      problem: 'the caller runs in a sandbox outside the AI CLI, which teamrig cannot rank or pass on',
+    });
+  });
+
+  it('refuses an approval word off the table, and never reads the prototype', () => {
+    for (const approval of ['granular', 'constructor']) {
+      assert.deepEqual(pinnedRestrictionOf(caller('workspace-write', approval, true)), { ok: false, problem: `the caller's approval ${approval} is not one teamrig can rank` });
+    }
   });
 });

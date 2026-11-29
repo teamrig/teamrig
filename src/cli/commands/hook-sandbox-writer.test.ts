@@ -12,8 +12,12 @@ import { resultLine } from './hook-sandbox-writer.ts';
 
 const TRANSCRIPT = join(APP, 'rollout.jsonl');
 const SANDBOXED: SessionRestriction = { approval: 'never', sandbox: 'workspace-write', network: false, profile: undefined };
-/** A host whose launcher reads every transcript as a sandboxed session's. */
-const SANDBOXED_HOST = hostReadingRestriction(() => SANDBOXED);
+/** The sandboxes and approvals a start can pass on the test hosts that pass any. */
+const PASSED = { sandboxes: ['read-only', 'workspace-write', 'none'], approvals: ['untrusted', 'on-request', 'on-failure', 'never'] } as const;
+/** A host whose launcher reads every transcript as a sandboxed session's, and passes every restriction to a start. */
+const SANDBOXED_HOST = hostReadingRestriction(() => SANDBOXED, PASSED);
+/** A sandboxed host that passes no restriction to a start. */
+const UNPASSING_HOST = hostReadingRestriction(() => SANDBOXED);
 const UNSANDBOXED_HOST = hostReadingRestriction(() => ({ ...SANDBOXED, sandbox: 'none' }));
 
 /** A sandboxed host that says the session started in `projectDir`, whatever folder a call runs in. */
@@ -21,7 +25,7 @@ function sandboxedStartedIn(projectDir: string): typeof SHIPPED_HOST {
   const telling = hostTelling({ projectDir });
   return (given) => {
     const host = telling(given);
-    return { ...host, launcher: { ...host.launcher, restrictionReading: () => SANDBOXED } };
+    return { ...host, launcher: { ...host.launcher, restrictionReading: () => SANDBOXED, restrictions: PASSED } };
   };
 }
 /** A tab bound to lead whose run is an agent's, as the shipped host marks one. */
@@ -80,6 +84,12 @@ function decisionOf(result: CliResult): string | undefined {
 function rewrittenOf(result: CliResult): JsonRecord | undefined {
   const input = hookOutput(result)?.['updatedInput'];
   return isRecord(input) ? input : undefined;
+}
+
+/** The `open` section of the config at `path`. */
+async function openOf(kit: CliHarness, path: string): Promise<unknown> {
+  const config: unknown = JSON.parse((await kit.files.read(path)) ?? '{}');
+  return isRecord(config) ? config['open'] : undefined;
 }
 
 function reasonOf(result: CliResult): string {
@@ -175,6 +185,44 @@ describe('the sandbox writer: team create (T6012 W2)', () => {
     assert.match(reasonOf(elsewhere), /--parent other is not the team this session leads/);
     assert.equal(await kit.files.read(WEB_CONFIG), undefined);
   });
+
+  const SUB_TEAM = 'teamrig team create web --sessions lead,ui --parent app';
+
+  it("gives the sub-team its caller's own sandbox and approval as its open.restriction (E2)", async () => {
+    const kit = new CliHarness(TEAM);
+    const result = await writer(kit, SUB_TEAM, options);
+    assert.equal(decisionOf(result), 'allow', reasonOf(result));
+    assert.deepEqual(await openOf(kit, WEB_CONFIG), { restriction: { sandbox: 'workspace-write', approval: 'never' } });
+    const strict = await writer(new CliHarness(TEAM), SUB_TEAM, { ...options, host: hostReadingRestriction(() => ({ ...SANDBOXED, sandbox: 'read-only', approval: 'untrusted' }), PASSED) });
+    assert.equal(decisionOf(strict), 'allow', reasonOf(strict));
+  });
+
+  it('refuses a caller whose approval the order cannot rank, writing no team', async () => {
+    const kit = new CliHarness(TEAM);
+    const result = await writer(kit, SUB_TEAM, { ...options, host: hostReadingRestriction(() => ({ ...SANDBOXED, approval: 'granular' }), PASSED) });
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(reasonOf(result), /gives the new team its caller's restriction, but the caller's approval granular is not one teamrig can rank/);
+    assert.equal(await kit.files.read(WEB_CONFIG), undefined);
+  });
+
+  it('refuses a line that sets the sandbox or approval itself, writing no team (E6)', async () => {
+    const kit = new CliHarness(TEAM);
+    for (const flag of ['--sandbox none', '--approval never']) {
+      const result = await writer(kit, `${SUB_TEAM} ${flag}`, options);
+      assert.equal(decisionOf(result), 'deny', flag);
+      assert.match(reasonOf(result), /sandbox writer/, flag);
+    }
+    assert.equal(await kit.files.read(WEB_CONFIG), undefined);
+  });
+
+  it("keeps the run's refusal on a host that cannot pass the caller's restriction, writing no team", async () => {
+    const kit = new CliHarness(TEAM);
+    await writer(kit, SUB_TEAM, { ...options, host: UNPASSING_HOST });
+    const stored: unknown = JSON.parse((await kit.files.read(join(TEAM_HOME, 'state', 'results', 'lead', `${CALL}.json`))) ?? '{}');
+    assert.ok(isRecord(stored) && stored['code'] !== 0, JSON.stringify(stored));
+    assert.match(JSON.stringify([stored['stdout'], stored['stderr']]), /cannot start a session under/);
+    assert.equal(await kit.files.read(WEB_CONFIG), undefined);
+  });
 });
 
 describe('the sandbox writer: hire and retire (T6012 W2, D2, D3)', () => {
@@ -252,10 +300,10 @@ describe('the sandbox writer: bootstrap (T6012 W2, D4)', () => {
     }
   }
 
-  /** The config `team create web` writes, made in a harness of its own. */
+  /** The config the writer's `team create web` writes, under its caller's restriction, made in a harness of its own. */
   async function webConfig(): Promise<string> {
     const other = unbound();
-    await other.run(['team', 'create', 'web', '--sessions', 'lead,ui'], { probe: options.probe });
+    await other.run(['team', 'create', 'web', '--sessions', 'lead,ui', '--sandbox', 'workspace-write', '--approval', 'never'], { probe: options.probe, host: SANDBOXED_HOST });
     return (await other.files.read(WEB_CONFIG)) ?? '';
   }
 
@@ -269,6 +317,36 @@ describe('the sandbox writer: bootstrap (T6012 W2, D4)', () => {
     const stored: unknown = JSON.parse((await kit.files.read(join(WEB, 'state', 'results', 'lead', `${CALL}.json`))) ?? '{}');
     assert.ok(isRecord(stored) && stored['code'] === 0, JSON.stringify(stored));
     assert.match((await kit.files.read(POINTER)) ?? '', /"web"/, 'the folder points at the new team');
+  });
+
+  it("gives the new team its maker's own sandbox and approval as its open.restriction (E2)", async () => {
+    const kit = unbound();
+    const result = await writer(kit, CREATE, options);
+    assert.equal(decisionOf(result), 'allow', reasonOf(result));
+    assert.deepEqual(await openOf(kit, WEB_CONFIG), { restriction: { sandbox: 'workspace-write', approval: 'never' } });
+  });
+
+  it('refuses a maker whose approval the order cannot rank, making and binding no team', async () => {
+    const kit = unbound();
+    const result = await writer(kit, CREATE, { ...options, host: hostReadingRestriction(() => ({ ...SANDBOXED, approval: 'granular' }), PASSED) });
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(reasonOf(result), /the caller's approval granular is not one teamrig can rank/);
+    assert.deepEqual([await kit.files.read(WEB_CONFIG), await kit.files.read(MARKS)], [undefined, undefined]);
+  });
+
+  it('refuses a line that sets the sandbox itself, making no team (E6)', async () => {
+    const kit = unbound();
+    const result = await writer(kit, `${CREATE} --sandbox none`, options);
+    assert.equal(decisionOf(result), 'deny');
+    assert.equal(await kit.files.read(WEB_CONFIG), undefined);
+  });
+
+  it("refuses with the run's words on a host that cannot pass the maker's restriction, binding nothing", async () => {
+    const kit = unbound();
+    const result = await writer(kit, CREATE, { ...options, host: UNPASSING_HOST });
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(reasonOf(result), /bound this tab to no team\. It printed:\n.*cannot start a session under/s);
+    assert.deepEqual([await kit.files.read(WEB_CONFIG), await kit.files.read(MARKS)], [undefined, undefined]);
   });
 
   it('reads a repeat of the same call back from its kept result, running team create once', async () => {
