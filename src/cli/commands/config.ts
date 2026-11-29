@@ -1,9 +1,13 @@
 import { extname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { settingAt, settingValueOf, withSetting } from '../../config/setting-edit.ts';
-import { entryRows, rowsUnder, settingRows, type SettingRow } from '../../config/settings.ts';
+import { entryRows, isOwnerSettable, rowsUnder, settingRows, type SettingRow } from '../../config/settings.ts';
+import type { KitConfig } from '../../config/types.ts';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
+import { KIT_NAME } from '../../core/home.ts';
 import { clientRootOf } from '../../exec/client-integrity.ts';
+import type { ProofState } from '../../owner-proof/state.ts';
+import { refuseUnlessPerson } from '../agent-run.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { writeConfigMigration } from '../config-migration.ts';
 import { callerOf } from '../inputs.ts';
@@ -22,6 +26,7 @@ import {
   type Kit,
   type LoadedConfig,
 } from '../kit.ts';
+import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
 
@@ -131,7 +136,8 @@ export const SET_BACKUP_NAME = 'config.set';
  * `config set <key> <value> | <key> --unset [--yes]`, the lead only: one key `config get` marks editable, its value
  * read by the key's type; --unset removes it so it reads its default. Without --yes it shows the change. The loader
  * checks the whole new config before it is written, so a config with a problem elsewhere is refused until fixed, and a
- * set that fixes the only problem goes through; the old file is kept in the backups folder.
+ * set that fixes the only problem goes through; the old file is kept in the backups folder. An owner-gated key of one
+ * value stays read-only until the owner enrolled a key; then the owner, not the lead, sets it with that key's proof.
  */
 export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const [key, text, extra] = args.positionals;
@@ -151,13 +157,22 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
   const load = rewritableConfig(kit);
-  leadOnly(await rosterOf(runtime, kit, config), callerOf(args.flags, runtime.env), 'changes the team config');
-  const row = editableRowOf(await settingRowsOf(runtime, load), key);
+  const row = keyRowOf(await settingRowsOf(runtime, load), key);
+  const proof = isOwnerSettable(row) ? await teamProofState(runtime, config) : undefined;
+  if (row.readOnly !== undefined && (proof === undefined || proof.kind === 'off')) {
+    const enrol = proof === undefined ? '' : `; once the owner enrolled a key (owner.proof), the owner sets it with config set and that key's proof`;
+    throw new RefusedError(`${key} is read-only: ${row.readOnly}${enrol}`);
+  }
   const typed = text === undefined ? undefined : settingValueOf(row, text);
   if (typed !== undefined && !typed.ok) {
     throw new RefusedError(typed.problem);
   }
   const value = typed?.value;
+  if (proof !== undefined) {
+    // The owner's proof stands in for the lead's say: the owner, not a session, sets an owner gate.
+    return ownerSet(runtime, { kit, config, path: load.path, row, key, value, act: configSetAct(key, text), proof, yes: args.switches.has('yes') });
+  }
+  leadOnly(await rosterOf(runtime, kit, config), callerOf(args.flags, runtime.env), 'changes the team config');
   return configLockOf(runtime, kit, config).run(async (writer) => {
     // Read under the lock, so a change written meanwhile is kept.
     const file = await configFileJson(runtime, load.path);
@@ -179,17 +194,75 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   });
 }
 
-/** The row of `key` when `config set` may change it; refused for an unknown key, a group or a read-only key. */
-function editableRowOf(rows: readonly SettingRow[], key: string): SettingRow {
+/** The words of `config set` the owner's key signs: the key and its value as typed, or `--unset`. */
+export function configSetAct(key: string, text: string | undefined): readonly string[] {
+  return ['config', 'set', key, text ?? '--unset'];
+}
+
+interface OwnerSet {
+  readonly kit: Kit;
+  readonly config: KitConfig;
+  readonly path: string;
+  readonly row: SettingRow;
+  readonly key: string;
+  readonly value: unknown;
+  readonly act: readonly string[];
+  readonly proof: ProofState;
+  readonly yes: boolean;
+}
+
+/**
+ * `config set` of an owner-gated key once the owner enrolled a key (T5900 S4): without --yes a preview, in any run;
+ * with --yes only in the person's own run, after their key signed the act. The gesture runs outside the config lock,
+ * as the owner may take long; the file is read again under it, and a value changed meanwhile refuses the write, since
+ * the owner signed against the value they were shown.
+ */
+async function ownerSet(runtime: CliRuntime, set: OwnerSet): Promise<ExitCode> {
+  const { kit, config, row, key, value } = set;
+  if (set.yes) {
+    refuseUnlessPerson(
+      runtime,
+      `${KIT_NAME} config set ${key}`,
+      (mark) => `${key} is an owner gate, so ${KIT_NAME} config set of it is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`,
+    );
+  }
+  const shown = await configFileJson(runtime, set.path);
+  const old = settingAt(shown, key);
+  if (isDeepStrictEqual(old, value)) {
+    runtime.out.stdout(`UNCHANGED ${key} ${shownSetting(old, row)}`);
+    return EXIT.ok;
+  }
+  checkedNextConfig(withSetting(shown, key, value), runtime.userHome);
+  const what = `${key} ${shownSetting(old, row)} -> ${shownSetting(value, row)}`;
+  if (!set.yes) {
+    runtime.out.stdout(`PREVIEW set ${what}; nothing written (add --yes: the owner's key signs it)`);
+    return EXIT.ok;
+  }
+  const outcome = await proveOwnerAct(runtime, kit.paths, config, set.proof, { team: kit.paths.team, act: set.act, commit: null, cardDigest: null });
+  if (outcome.kind === 'refused') {
+    throw new RefusedError(`${proveRefusalText(outcome.refusal)}; ${key} is unchanged`);
+  }
+  return configLockOf(runtime, kit, config).run(async (writer) => {
+    const file = await configFileJson(runtime, set.path);
+    if (!isDeepStrictEqual(settingAt(file, key), old)) {
+      throw new RefusedError(`${key} changed while the owner's key was asked (now ${shownSetting(settingAt(file, key), row)}); nothing written, run config set again`);
+    }
+    const next = withSetting(file, key, value);
+    checkedNextConfig(next, runtime.userHome);
+    const backup = await writer.write(next, SET_BACKUP_NAME);
+    runtime.out.stdout(`SET ${what}, signed by the owner's key; the old config is at ${backup}`);
+    return EXIT.ok;
+  });
+}
+
+/** The row of `key`; refused for an unknown key or a group. Whether it is read-only is the caller's to judge. */
+function keyRowOf(rows: readonly SettingRow[], key: string): SettingRow {
   const row = rows.find((candidate) => candidate.path === key);
   if (row === undefined) {
     const under = rowsUnder(rows, key);
     throw new RefusedError(
       under.length === 0 ? `the config has no key ${key}; teamrig config get lists them` : `${key} holds ${under.length} keys; set one: ${under.map((one) => one.path).join(', ')}`,
     );
-  }
-  if (row.readOnly !== undefined) {
-    throw new RefusedError(`${key} is read-only: ${row.readOnly}`);
   }
   return row;
 }

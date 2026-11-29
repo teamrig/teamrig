@@ -239,10 +239,24 @@ function readOnlyNote(path: string, group: string, type: string, items: string |
   if (FOLDER_KEYS.has(path)) {
     return FOLDER_NOTE;
   }
-  if (type === 'object' || (type === 'array' && (items === 'object' || items === 'array'))) {
+  if (isStructure(type, items)) {
     return STRUCTURE_NOTE;
   }
   return undefined;
+}
+
+/** A key that holds entries or fields, not one value `config set` reads from a word. */
+function isStructure(type: string, items: string | undefined): boolean {
+  return type === 'object' || (type === 'array' && (items === 'object' || items === 'array'));
+}
+
+/**
+ * Whether a row is read-only only because it is an owner gate, and holds one value a word gives: such a key the owner
+ * may set through `config set` with their key's own proof (T5900 S4). A roster key keeps its own commands, and a
+ * structure stays read-only, gate or not.
+ */
+export function isOwnerSettable(row: SettingRow): boolean {
+  return row.gatedBy !== undefined && row.readOnly === `owner gate: ${row.gatedBy}` && !isStructure(row.type, row.items);
 }
 
 const GUARD_KEY = /^[a-z][A-Za-z]*Guard$/;

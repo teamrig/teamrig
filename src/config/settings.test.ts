@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { LEAD_KEYS } from './lead-keys.ts';
 import { OWNER_GATED_KEYS, RETIRED_GUARDED_KEYS } from './owner-gated.ts';
-import { definitionsOf, entryRows, resolvedNode, rowsUnder, settingNodes, settingRows, type SettingRow } from './settings.ts';
+import { definitionsOf, entryRows, isOwnerSettable, resolvedNode, rowsUnder, settingNodes, settingRows, type SettingRow } from './settings.ts';
 
 const SCHEMA: JsonRecord = {
   $defs: { sessionName: { description: 'A session id.', type: 'string', pattern: '^[a-z]+$' } },
@@ -134,6 +134,17 @@ describe('settingRows', () => {
     assert.deepEqual([rowAt(rows, 'budget.targetPct').gatedBy, rowAt(rows, 'budget.targetPct').readOnly, rowAt(rows, 'budget.targetPct').editable], ['budget', 'owner gate: budget', false]);
     assert.equal(rowAt(rows, 'focus.allocation').gatedBy, 'budget');
     assert.deepEqual([rowAt(rows, 'focus.wip').gatedBy, rowAt(rows, 'focus.wip').editable], [undefined, true]);
+  });
+
+  it('lets the owner set a gated key of one value, never a structure, an ungated key or a key read-only for another reason', () => {
+    assert.equal(isOwnerSettable(rowAt(rows, 'budget.targetPct')), true);
+    const base = rowAt(rows, 'budget.targetPct');
+    assert.equal(isOwnerSettable({ ...base, type: 'object' }), false);
+    assert.equal(isOwnerSettable({ ...base, type: 'array', items: 'object' }), false);
+    assert.equal(isOwnerSettable({ ...base, type: 'array', items: 'string' }), true);
+    assert.equal(isOwnerSettable({ ...base, readOnly: 'the roster: changed only by teamrig hire' }), false);
+    assert.equal(isOwnerSettable(rowAt(rows, 'focus.wip')), false);
+    assert.equal(isOwnerSettable(rowAt(rows, 'register.priorities')), false);
   });
 
   it('keeps a key off the lead list read-only, the owner deciding it; a gate wins over the list', () => {

@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { CONFIG_MIGRATIONS, type ConfigFormat } from '../config/migrate.ts';
 import { CONFIG_VERSION } from '../config/types.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
-import { CliHarness, CONFIG_PATH, TEAM } from '../testing/cli-harness.ts';
+import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
+import { CliHarness, CONFIG_PATH, TEAM, type RunOptions } from '../testing/cli-harness.ts';
+import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
+import { NO_SESSION_HOST } from '../testing/host.ts';
 import { configSchemaPathOf } from './commands/config.ts';
 import type { SelfLocation } from './runtime.ts';
 import { EXIT } from './runtime.ts';
@@ -82,8 +85,9 @@ describe('config set', () => {
   it('refuses an owner-gated key, a roster key, a group and an unknown key', async () => {
     const kit = await teamWithSchema();
     const cases: readonly (readonly [readonly string[], RegExp])[] = [
-      [['budget.targetPct', '90'], /budget\.targetPct is read-only: owner gate: budget$/],
-      [['dbWriteGuard.writes', 'allow'], /dbWriteGuard\.writes is read-only: owner gate: permissions$/],
+      [['budget.targetPct', '90'], /budget\.targetPct is read-only: owner gate: budget; once the owner enrolled a key \(owner\.proof\), the owner sets it with config set and that key's proof$/],
+      [['dbWriteGuard.writes', 'allow'], /dbWriteGuard\.writes is read-only: owner gate: permissions; once the owner enrolled a key/],
+      [['dbWriteGuard.programs', '[]'], /dbWriteGuard\.programs is read-only: [^;]*$/],
       [['sessions', 'lead,alpha'], /sessions is read-only: the roster: /],
       [['messages', '3'], /messages holds 2 keys; set one: messages\.maxLines, messages\.coldAfterMinutes$/],
       [['message', '3'], /the config has no key message; teamrig config get lists them$/],
@@ -130,5 +134,101 @@ describe('config set', () => {
     for (const words of [[], ['messages.maxLines'], ['messages.maxLines', '3', '--unset'], ['messages.maxLines', '3', '4']]) {
       assert.equal((await kit.run(['config', 'set', ...words], AS_LEAD)).code, EXIT.usage, words.join(' '));
     }
+  });
+});
+
+/** A team whose owner enrolled a key with the fake adapter, the world answering its prompts (T5900 S4). */
+async function provedTeam(world: OwnerProofWorld, adapter: OwnerProofAdapter = fakeOwnerProof(world)): Promise<{ kit: CliHarness; options: RunOptions }> {
+  const enrolled = await adapter.enrol('teamrig-owner');
+  if (enrolled.kind !== 'enrolled') throw new Error(`not enrolled: ${enrolled.kind}`);
+  world.prompts.length = 0;
+  const kit = await teamWithSchema({ ...CURRENT_TEAM, budget: { targetPct: 95 }, owner: { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] } } });
+  return { kit, options: { self: SELF, env: {}, ownerProof: (id) => (id === 'windows-hello' ? adapter : NO_OWNER_PROOF) } };
+}
+
+function budgetOf(file: JsonRecord): unknown {
+  const budget = file['budget'];
+  return isRecord(budget) ? budget['targetPct'] : undefined;
+}
+
+describe("config set of an owner-gated key with the owner's proof (T5900 S4)", () => {
+  it("writes the key after one gesture of the owner's key, showing the act signed on stderr", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const result = await kit.run(['config', 'set', 'budget.targetPct', '90', '--yes'], options);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.match(result.stdout[0] ?? '', /^SET budget\.targetPct 95 -> 90, signed by the owner's key; the old config is at .*config\.set\.json$/);
+    assert.equal(world.prompts.length, 1);
+    assert.ok(result.stderr.includes("the owner's key is asked to sign: teamrig config set budget.targetPct 90"), result.stderr.join('\n'));
+    assert.equal(budgetOf(await fileOf(kit)), 90);
+  });
+
+  it('signs --unset as the act, and previews without --yes asking no gesture, even in an agent run', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const preview = await kit.run(['config', 'set', 'budget.targetPct', '80'], { ...options, env: { CLAUDECODE: '1' } });
+    assert.deepEqual([preview.code, preview.stdout], [EXIT.ok, ["PREVIEW set budget.targetPct 95 -> 80; nothing written (add --yes: the owner's key signs it)"]]);
+    assert.deepEqual(world.prompts, []);
+    const unset = await kit.run(['config', 'set', 'budget.targetPct', '--unset', '--yes'], options);
+    assert.equal(unset.code, EXIT.ok, unset.stdout.join('\n'));
+    assert.ok(unset.stderr.includes("the owner's key is asked to sign: teamrig config set budget.targetPct --unset"));
+    assert.equal(budgetOf(await fileOf(kit)), undefined);
+  });
+
+  it('writes nothing on a declined gesture, a turned-down proof or an agent run', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const before = await kit.files.read(CONFIG_PATH);
+    world.gesture = 'decline';
+    const declined = await kit.run(['config', 'set', 'budget.targetPct', '90', '--yes'], options);
+    assert.equal(declined.code, EXIT.refused);
+    assert.match(declined.stdout[0] ?? '', /the owner declined the proof at the prompt; budget\.targetPct is unchanged$/);
+    world.gesture = 'approve';
+    world.ready = false;
+    const down = await kit.run(['config', 'set', 'budget.targetPct', '90', '--yes'], options);
+    assert.equal(down.code, EXIT.refused);
+    assert.match(down.stdout[0] ?? '', /the owner proof is turned down: .*; budget\.targetPct is unchanged$/);
+    world.ready = true;
+    world.prompts.length = 0;
+    const agent = await kit.run(['config', 'set', 'budget.targetPct', '90', '--yes'], { ...options, env: { CLAUDECODE: '1' } });
+    assert.equal(agent.code, EXIT.refused);
+    assert.match(agent.stdout[0] ?? '', /budget\.targetPct is an owner gate, so teamrig config set of it is refused where an agent runs it \(CLAUDECODE is set: /);
+    const untold = await kit.run(['config', 'set', 'budget.targetPct', '90', '--yes'], { ...options, host: NO_SESSION_HOST });
+    assert.equal(untold.code, EXIT.refused);
+    assert.deepEqual(world.prompts, []);
+    assert.equal(await kit.files.read(CONFIG_PATH), before);
+  });
+
+  it('keeps a gated structure read-only, and an unchanged value asks no gesture', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const structure = await kit.run(['config', 'set', 'focus.allocation', '{}', '--yes'], options);
+    assert.equal(structure.code, EXIT.refused);
+    assert.match(structure.stdout[0] ?? '', /^REFUSED focus\.allocation is read-only: [^;]*$/);
+    const same = await kit.run(['config', 'set', 'budget.targetPct', '95', '--yes'], options);
+    assert.deepEqual([same.code, same.stdout], [EXIT.ok, ['UNCHANGED budget.targetPct 95']]);
+    assert.deepEqual(world.prompts, []);
+  });
+
+  it('refuses the write when the key changed while the gesture waited, keeping that change', async () => {
+    const world = ownerProofWorld();
+    let kit: CliHarness | undefined;
+    const adapter = fakeOwnerProof(world);
+    const racing: OwnerProofAdapter = {
+      ...adapter,
+      sign: async (keyId, digestHex) => {
+        if (kit !== undefined) {
+          const file = await fileOf(kit);
+          await kit.files.write(CONFIG_PATH, JSON.stringify({ ...file, budget: { targetPct: 70 } }));
+        }
+        return adapter.sign(keyId, digestHex);
+      },
+    };
+    const proved = await provedTeam(world, racing);
+    kit = proved.kit;
+    const result = await kit.run(['config', 'set', 'budget.targetPct', '90', '--yes'], proved.options);
+    assert.equal(result.code, EXIT.refused);
+    assert.match(result.stdout[0] ?? '', /budget\.targetPct changed while the owner's key was asked \(now 70\); nothing written, run config set again$/);
+    assert.equal(budgetOf(await fileOf(kit)), 70);
   });
 });
