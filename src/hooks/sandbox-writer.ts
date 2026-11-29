@@ -1,0 +1,211 @@
+import { KIT_NAME } from '../core/home.ts';
+import { isStaticWord, parseShell, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from '../push-guard/tokenizer.ts';
+
+/**
+ * The sandbox writer's line check (T6012, security verdict T6013 C1-C2): on a host whose model shell cannot write the
+ * kit home, the PreToolUse hook, which runs outside the sandbox, runs a model's `teamrig` call itself, as the session
+ * the hook process proves, and hands the model the stored result. This module only decides what such a line is: one
+ * plain `teamrig` command off a closed list, with each command's own closed flag list, taken; a `teamrig` run any
+ * other way (a compound line, a prefix assignment, a wrapper, an expansion, a flag off the list, another session's
+ * `--session`), refused and never cleaned up, so nothing else on the line leaves the sandbox; any other line, passed.
+ */
+
+/** What one allowed command may carry: flags that take a value and switches that take none. */
+interface WriterCommand {
+  readonly flags: readonly string[];
+  readonly switches: readonly string[];
+}
+
+/** The task fields `add` and `update` share (src/cli/run.ts TASK_FIELDS). */
+const TASK_FIELDS = ['title', 'description', 'owner', 'ref', 'priority', 'due', 'goals', 'week', 'after', 'size', 'type', 'class', 'level'];
+
+/** The parts of a bug's review `set` takes (src/cli/run.ts REVIEW_FLAGS). */
+const REVIEW_FLAGS = ['cause', 'how', 'prevent', 'harden', 'missed-test', 'missed-monitor', 'missed-log'];
+
+/**
+ * W1's commands: register and inbox data only (C1). Each list is a subset of the CLI's own, which a spec holds. Left
+ * out on purpose: `add --issue`, `--issue-body` and `--issue-repo`, which write to GitHub, outside the sandbox's reach;
+ * `inbox add --from`, which writes a line as no session; and every flag that names a path, so W1 reads no file (C5).
+ * `approve` is the register's approval, never `exec approve`, which approves a privileged command.
+ */
+export const WRITER_COMMANDS: Readonly<Record<string, WriterCommand>> = {
+  start: { flags: ['session'], switches: ['all'] },
+  list: { flags: ['session', 'status', 'source', 'priority', 'due-before', 'week', 'goal', 'type'], switches: ['tree', 'all', 'parked', 'untriaged'] },
+  show: { flags: ['session'], switches: ['tree', 'history'] },
+  add: { flags: ['session', 'source', 'team', ...TASK_FIELDS, 'local', 'issue-later'], switches: ['critical'] },
+  update: { flags: ['session', 'note', 'later', 'prepares', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'] },
+  set: {
+    flags: [
+      'session', 'status', 'note', 'evidence', 'skill', 'followups', 'waits', 'question', 'options', 'recommend', 'default', 'why-ask', 'gate', 'affects',
+      'commit', 'run', 'proof', 'watch', 'met', 'due', 'ask', 'text', ...REVIEW_FLAGS,
+    ],
+    switches: ['one-commit', 'security', 'drop-approval'],
+  },
+  verify: { flags: ['session'], switches: [] },
+  'inbox add': { flags: ['session', 'to', 'text', 'wake', 'wake-by'], switches: [] },
+  'inbox read': { flags: ['session'], switches: [] },
+  files: { flags: ['session'], switches: ['notes'] },
+  who: { flags: [], switches: [] },
+  approve: { flags: ['session', 'note'], switches: ['decline'] },
+};
+
+/** The flags every command reads for its caller (src/cli/args.ts COMMON_FLAGS): through the writer, only the caller's own. */
+const CALLER_FLAGS = { session: 'session', team: 'team' } as const;
+
+/** The session the hook process proved, and the spellings of it a line may name. */
+export interface WriterCaller {
+  /** The caller's team. */
+  readonly team: string;
+  /** Every way a line may name the caller: its id, its name, `<team>/<id>`. */
+  readonly sessions: readonly string[];
+}
+
+/** What the writer does with a shell call. */
+export type WriterLine =
+  /** One allowed `teamrig` command: the hook runs `argv` (the words after the program) as the caller. */
+  | { readonly kind: 'take'; readonly command: string; readonly argv: readonly string[] }
+  /** A `teamrig` run the writer will not take: the call is refused with `reason`, never run in a cleaned-up form. */
+  | { readonly kind: 'refuse'; readonly reason: string }
+  /** No `teamrig` run: the line runs as it would without the writer. */
+  | { readonly kind: 'pass' };
+
+/** A leading `NAME=value` word, which sets a variable for the command instead of naming its program. */
+const ASSIGNMENT = /^[A-Za-z_]\w*=/;
+
+/** Programs that run another program named in their words, whose line so runs `teamrig` too (C2). */
+const WRAPPERS: ReadonlySet<string> = new Set([
+  'env', 'call', '&', '.', 'cmd', 'start', 'pwsh', 'powershell', 'sh', 'bash', 'zsh', 'dash', 'exec', 'command', 'builtin', 'nohup', 'time', 'sudo',
+  'xargs', 'invoke-expression', 'iex', 'start-process', 'npx', 'node',
+]);
+
+/** File endings a shell may add to a program's name on Windows, or a wrapper script's. */
+const PROGRAM_ENDINGS = /\.(?:cmd|bat|exe|ps1|mjs|js|ts)$/i;
+
+/** The bare name of a program word: its last path part, lowercased, without a launcher's ending. */
+function programName(text: string): string {
+  const last = text.split(/[\\/]/).pop() ?? text;
+  return last.toLowerCase().replace(PROGRAM_ENDINGS, '');
+}
+
+/** True when a word runs teamrig where a program stands, or holds a line that starts with it (`cmd /c "teamrig add"`). */
+function namesKit(word: ShellWord): boolean {
+  const [head = ''] = word.text.trim().split(/\s+/);
+  return programName(head) === KIT_NAME;
+}
+
+/** The first word that names the program: past leading assignments. */
+function programIndex(words: readonly ShellWord[]): number {
+  const index = words.findIndex((word) => !ASSIGNMENT.test(word.text));
+  return index === -1 ? words.length : index;
+}
+
+/** True when the command runs teamrig: as its program, after an assignment, or through a wrapper. */
+function runsKit(command: ShellCommand): boolean {
+  const { words } = command;
+  const at = programIndex(words);
+  const program = words[at];
+  if (program === undefined) {
+    return false;
+  }
+  if (namesKit(program)) {
+    return true;
+  }
+  return WRAPPERS.has(programName(program.text)) && words.slice(at + 1).some(namesKit);
+}
+
+/** True when the word's text is its value in `dialect`: nothing in it is known only when the shell runs it. */
+function staticIn(word: ShellWord, dialect: ShellDialect): boolean {
+  return dialect === 'bash' ? isStaticWord(word) : !word.dynamic && word.string !== true;
+}
+
+/** True when the parse is one plain command the shell reads one way, with nothing around it. */
+function plainCommand(parse: ShellParse, dialect: ShellDialect): parse is ShellParse & { readonly commands: readonly [ShellCommand] } {
+  const [only, extra] = parse.commands;
+  return (
+    parse.complete &&
+    !parse.skipped &&
+    !parse.bindingsUnclear &&
+    parse.unreadBodies.length === 0 &&
+    parse.readings === undefined &&
+    only !== undefined &&
+    extra === undefined &&
+    only.nesting === 0 &&
+    only.subshells.length === 0 &&
+    only.redirections.length === 0 &&
+    only.stdin === undefined &&
+    only.terminator === '' &&
+    only.words.every((word) => staticIn(word, dialect))
+  );
+}
+
+/** The refusal of a line that runs teamrig some way the writer does not take. */
+function refuse(why: string): WriterLine {
+  return { kind: 'refuse', reason: `${KIT_NAME} sandbox writer: ${why}. Do not retry this line; run ${KIT_NAME} alone on its line, every word plain.` };
+}
+
+/** The command a line's words name, two words before one, as the CLI reads it (src/cli/args.ts commandOf). */
+function commandOf(argv: readonly string[]): { readonly name: string; readonly spec: WriterCommand; readonly tail: readonly string[] } | undefined {
+  const [first = '', second] = argv;
+  const pair = WRITER_COMMANDS[`${first} ${second ?? ''}`];
+  if (second !== undefined && pair !== undefined) {
+    return { name: `${first} ${second}`, spec: pair, tail: argv.slice(2) };
+  }
+  const single = WRITER_COMMANDS[first];
+  return single === undefined ? undefined : { name: first, spec: single, tail: argv.slice(1) };
+}
+
+/** Why the command's words break its closed flag list or name another caller (C1), or undefined when they keep it. */
+function flagProblem(name: string, spec: WriterCommand, tail: readonly string[], caller: WriterCaller): string | undefined {
+  for (let index = 0; index < tail.length; index += 1) {
+    const token = tail[index] ?? '';
+    if (!token.startsWith('--')) {
+      continue;
+    }
+    const flag = token.slice(2);
+    if (spec.switches.includes(flag)) {
+      continue;
+    }
+    const callerFlag = flag === CALLER_FLAGS.session || flag === CALLER_FLAGS.team;
+    if (!spec.flags.includes(flag) && !callerFlag) {
+      return `${name} takes no ${token} through the writer`;
+    }
+    const value = tail[index + 1];
+    if (value === undefined || value.startsWith('--')) {
+      return `${token} needs a value`;
+    }
+    if (flag === CALLER_FLAGS.session && !caller.sessions.includes(value)) {
+      return `--session ${value} is not this session: the writer runs every command as the session the hook proved`;
+    }
+    if (flag === CALLER_FLAGS.team && value !== caller.team) {
+      return `--team ${value} is not this session's team`;
+    }
+    index += 1;
+  }
+  return undefined;
+}
+
+/**
+ * What the writer does with a shell call's `command` in `dialect`, for `caller`. `programs` are the spellings of the
+ * kit's own program besides a bare `teamrig`, such as its resolved path. A line that runs no teamrig passes; one that
+ * runs it as one plain command off {@link WRITER_COMMANDS}, within its flags, is taken; every other teamrig run is
+ * refused.
+ */
+export function writerLineOf(command: string, dialect: ShellDialect, caller: WriterCaller, programs: readonly string[]): WriterLine {
+  const parse = parseShell(command, dialect);
+  if (!parse.commands.some(runsKit) && !(parse.readings ?? []).some((reading) => reading.commands.some(runsKit))) {
+    return { kind: 'pass' };
+  }
+  if (!plainCommand(parse, dialect)) {
+    return refuse('this line runs more than one plain command, or a word only the shell knows (a variable, a substitution, a glob, a redirection)');
+  }
+  const [program, ...argv] = parse.commands[0].words.map((word) => word.text);
+  if (program === undefined || (program !== KIT_NAME && !programs.includes(program))) {
+    return refuse(`${program ?? 'the program'} is not how the writer runs ${KIT_NAME}: an assignment, a wrapper or another spelling leads the line`);
+  }
+  const found = commandOf(argv);
+  if (found === undefined) {
+    return refuse(`${argv.slice(0, 2).join(' ') || 'no command'} is not a command the writer runs; it takes ${Object.keys(WRITER_COMMANDS).join(', ')}`);
+  }
+  const problem = flagProblem(found.name, found.spec, found.tail, caller);
+  return problem === undefined ? { kind: 'take', command: found.name, argv } : refuse(problem);
+}

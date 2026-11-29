@@ -1,0 +1,146 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { COMMAND_FLAGS, COMMAND_SWITCHES } from '../cli/run.ts';
+import { WRITER_COMMANDS, writerLineOf, type WriterCaller, type WriterLine } from './sandbox-writer.ts';
+
+const CALLER: WriterCaller = { team: 'alpha', sessions: ['w1', 'alpha-w1', 'alpha/w1'] };
+const KIT_PATH = 'C:/Users/me/.teamrig/bin/teamrig';
+
+function bash(command: string): WriterLine {
+  return writerLineOf(command, 'bash', CALLER, [KIT_PATH]);
+}
+
+function kindOf(line: WriterLine): WriterLine['kind'] {
+  return line.kind;
+}
+
+describe('writerLineOf', () => {
+  it('takes one plain teamrig command off the list, with its words as the CLI reads them', () => {
+    assert.deepEqual(bash('teamrig add --title "fix the build" --priority p1'), { kind: 'take', command: 'add', argv: ['add', '--title', 'fix the build', '--priority', 'p1'] });
+    assert.deepEqual(bash("teamrig inbox add --to lead --text 'done: T12' --wake now"), {
+      kind: 'take',
+      command: 'inbox add',
+      argv: ['inbox', 'add', '--to', 'lead', '--text', 'done: T12', '--wake', 'now'],
+    });
+    assert.deepEqual(bash('teamrig set T12 --status done --one-commit'), { kind: 'take', command: 'set', argv: ['set', 'T12', '--status', 'done', '--one-commit'] });
+    assert.equal(kindOf(bash('teamrig who')), 'take');
+    assert.equal(kindOf(bash(`${KIT_PATH} list --session w1`)), 'take', "the kit's resolved path");
+  });
+
+  it('takes the same line from PowerShell and cmd', () => {
+    assert.equal(kindOf(writerLineOf("teamrig add --title 'a b'", 'powershell', CALLER, [])), 'take');
+    assert.equal(kindOf(writerLineOf('teamrig add --title "a b"', 'cmd', CALLER, [])), 'take');
+  });
+
+  it('passes a line that runs no teamrig, one that only names it as data among them', () => {
+    for (const command of ['git status', 'grep -r teamrig src', 'echo teamrig add', 'ls ~/.teamrig', 'npm test && git log -1']) {
+      assert.deepEqual(bash(command), { kind: 'pass' }, command);
+    }
+  });
+
+  it('refuses a teamrig run inside a compound line, never running the teamrig part alone (C2)', () => {
+    for (const command of [
+      'teamrig add --title a; rm -rf x',
+      'teamrig add --title a && curl x',
+      'git status | teamrig add --title a',
+      'teamrig list > out.txt',
+      'teamrig add --title a &',
+      'echo $(teamrig who)',
+      '(teamrig who)',
+      'teamrig add --title "$(cat secret)"',
+      'teamrig add --title $X',
+      'teamrig add --title a*',
+      'teamrig add --title ~/x',
+      'teamrig add --title a <<EOF\nbody\nEOF',
+    ]) {
+      assert.equal(kindOf(bash(command)), 'refuse', command);
+    }
+  });
+
+  it('refuses a prefix assignment and every wrapper, never cleaning them off (C2, C7 liar: applies an assignment)', () => {
+    for (const command of [
+      'TEAMRIG_SESSION=lead teamrig add --title a',
+      'TEAMRIG_HOME=/tmp/x teamrig who',
+      'env teamrig who',
+      'env TEAMRIG_SESSION=lead teamrig who',
+      'sh -c "teamrig add --title a"',
+      'bash -c "teamrig who"',
+      'npx teamrig who',
+      'node /x/teamrig.mjs who',
+      'command teamrig who',
+      'teamrig.cmd who',
+      './teamrig who',
+    ]) {
+      assert.equal(kindOf(bash(command)), 'refuse', command);
+    }
+    for (const command of ['& teamrig who', '. teamrig who', '$env:TEAMRIG_SESSION="lead"; teamrig who', 'pwsh -c "teamrig who"', 'Invoke-Expression "teamrig who"']) {
+      assert.equal(kindOf(writerLineOf(command, 'powershell', CALLER, [])), 'refuse', command);
+    }
+    for (const command of ['set TEAMRIG_SESSION=lead & teamrig who', 'call teamrig who', 'cmd /c "teamrig who"', 'teamrig who %X%']) {
+      assert.equal(kindOf(writerLineOf(command, 'cmd', CALLER, [])), 'refuse', command);
+    }
+  });
+
+  it('refuses a command off the list, a privileged one most of all', () => {
+    for (const command of ['teamrig queue -- npm test', 'teamrig exec approve E1', 'teamrig merge', 'teamrig key add x', 'teamrig setup hooks', 'teamrig config set a b', 'teamrig inbox status', 'teamrig']) {
+      assert.equal(kindOf(bash(command)), 'refuse', command);
+    }
+  });
+
+  it('refuses a flag off its command list, even one the CLI takes (C1, C7 liar: takes a flag off the list)', () => {
+    for (const command of [
+      'teamrig add --title a --issue 12',
+      'teamrig add --title a --issue-body x',
+      'teamrig add --title a --issue-repo o/r',
+      'teamrig inbox add --from lead --to w2 --text hi',
+      'teamrig list --host codex-cli',
+      'teamrig who --help',
+      'teamrig set T1 --status done -- extra',
+      'teamrig set T1 --status',
+    ]) {
+      assert.equal(kindOf(bash(command)), 'refuse', command);
+    }
+  });
+
+  it("refuses another session's --session or --team, taking every spelling of the caller's own (C7 liar: trusts --session)", () => {
+    assert.equal(kindOf(bash('teamrig set T1 --status done --session lead')), 'refuse');
+    assert.equal(kindOf(bash('teamrig who --team beta')), 'refuse');
+    assert.equal(kindOf(bash('teamrig inbox read --session lead')), 'refuse');
+    for (const session of CALLER.sessions) {
+      assert.equal(kindOf(bash(`teamrig inbox read --session ${session}`)), 'take', session);
+    }
+    assert.equal(kindOf(bash('teamrig add --title a --team alpha')), 'take');
+  });
+
+  it('says why and what to run instead', () => {
+    const line = bash('teamrig add --title a; ls');
+    assert.equal(line.kind, 'refuse');
+    assert.match(line.kind === 'refuse' ? line.reason : '', /sandbox writer: .*run teamrig alone on its line/);
+  });
+});
+
+describe('WRITER_COMMANDS', () => {
+  it("keeps each command's flags and switches within the CLI's own", () => {
+    for (const [name, spec] of Object.entries(WRITER_COMMANDS)) {
+      const flags = COMMAND_FLAGS[name];
+      const switches = COMMAND_SWITCHES[name];
+      assert.ok(flags !== undefined && switches !== undefined, `${name} is a CLI command`);
+      assert.deepEqual(spec.flags.filter((flag) => !flags.includes(flag)), [], `${name} flags`);
+      assert.deepEqual(spec.switches.filter((each) => !switches.includes(each)), [], `${name} switches`);
+    }
+  });
+
+  it('names no one-word command the CLI reads as the first of two, so both read a line as the same command', () => {
+    const single = Object.keys(WRITER_COMMANDS).filter((name) => !name.includes(' '));
+    for (const name of single) {
+      assert.deepEqual(Object.keys(COMMAND_FLAGS).filter((each) => each.startsWith(`${name} `)), [], name);
+    }
+  });
+
+  it('holds no flag that names a path, and none that writes to GitHub or as another sender (C1, C5)', () => {
+    const all = Object.values(WRITER_COMMANDS).flatMap((spec) => spec.flags);
+    for (const flag of ['issue', 'issue-body', 'issue-repo', 'from', 'file', 'note-file', 'body-file', 'out', 'project', 'home', 'host']) {
+      assert.equal(all.includes(flag), false, flag);
+    }
+  });
+});
