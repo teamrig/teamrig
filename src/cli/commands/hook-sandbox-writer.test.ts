@@ -228,8 +228,10 @@ describe('the sandbox writer: team create (T6012 W2)', () => {
 });
 
 describe('the sandbox writer: hire and retire (T6012 W2, D2, D3)', () => {
-  /** A team whose lead hires by itself, with alpha holding a role. */
-  const HIRING_TEAM: JsonRecord = { ...TEAM, roles: { lead: 'lead', securityReviewer: 'alpha' }, hiring: { policy: 'lead' } };
+  /** A restriction no looser than SANDBOXED's: read-only reaches no network, so the caller's network off holds. */
+  const STRICT = { sandbox: 'read-only', approval: 'never' } as const;
+  /** A team whose lead hires by itself, with alpha holding a role, whose sessions start no looser than the lead. */
+  const HIRING_TEAM: JsonRecord = { ...TEAM, roles: { lead: 'lead', securityReviewer: 'alpha' }, hiring: { policy: 'lead' }, open: { restriction: STRICT } };
 
   /** What the writer's run of the call printed and how it ended, from the kept result. */
   async function keptRun(kit: CliHarness): Promise<{ readonly code: unknown; readonly printed: string }> {
@@ -251,6 +253,30 @@ describe('the sandbox writer: hire and retire (T6012 W2, D2, D3)', () => {
     const run = await keptRun(kit);
     assert.equal(run.code, 0, run.printed);
     assert.deepEqual(await sessionsOf(kit), ['lead', 'alpha', 'bravo', 'ui']);
+  });
+
+  it('refuses a hire whose new session would start looser than the caller, or under what the AI CLI leaves unpinned, adding no session (E1)', async () => {
+    const cases = [
+      { restriction: {}, reason: /hire ui would add a session that starts looser than this one: its sandbox is left to the AI CLI's own config/ },
+      { restriction: { sandbox: 'read-only' }, reason: /its approval is left to the AI CLI's own config/ },
+      { restriction: { sandbox: 'none', approval: 'never' }, reason: /its sandbox none is looser than the caller's workspace-write/ },
+    ];
+    for (const { restriction, reason } of cases) {
+      const kit = new CliHarness({ ...HIRING_TEAM, open: { restriction } });
+      const result = await writer(kit, 'teamrig hire ui --scope "the UI" --reason "More work" --yes');
+      assert.equal(decisionOf(result), 'deny', JSON.stringify(restriction));
+      assert.match(reasonOf(result), reason, JSON.stringify(restriction));
+      assert.deepEqual(await sessionsOf(kit), ['lead', 'alpha', 'bravo'], JSON.stringify(restriction));
+    }
+  });
+
+  it('refuses a hire line that names no session id, or more than one', async () => {
+    const kit = new CliHarness(HIRING_TEAM);
+    for (const line of ['teamrig hire --scope "the UI" --reason "More work"', 'teamrig hire ui web --scope "the UI" --reason "More work"']) {
+      const result = await writer(kit, line);
+      assert.equal(decisionOf(result), 'deny', line);
+      assert.match(reasonOf(result), /hire takes one session id/, line);
+    }
   });
 
   it("refuses a hire on a model the caller's host does not run, adding no session", async () => {

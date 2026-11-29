@@ -1,7 +1,7 @@
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { ENV, KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import { bindByEnv } from '../../hooks/bind.ts';
-import { bootstrapLineOf, openTargetOf, writerLineOf, writerRefusal, type WriterCaller, type WriterLineOf, type WriterTake } from '../../hooks/sandbox-writer.ts';
+import { bootstrapLineOf, hireTargetOf, openTargetOf, writerLineOf, writerRefusal, type WriterCaller, type WriterLineOf, type WriterTake } from '../../hooks/sandbox-writer.ts';
 import { restrictionOf } from '../../config/launch.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
@@ -145,6 +145,30 @@ async function openProblemOf(runtime: CliRuntime, own: TeamRead, line: WriterTak
   return looser === undefined ? undefined : `${OPEN} ${target} would start a session looser than this one: ${looser}`;
 }
 
+/** The command that adds a session, which starts under its team's restriction (security verdict T6079 E1). */
+const HIRE = 'hire';
+
+/**
+ * A hire's new session starts on its team's restriction (`open.restriction`), so the writer refuses one that would
+ * start looser than its caller, or under what the AI CLI leaves unpinned (E1). A sessions entry left for an id before
+ * its hire is no way round it: the config then has a problem, and hire refuses to run on it. The new session's host
+ * is its first start's: a writer `open` runs on the caller's host, as the writer's run keeps the caller's `--host`
+ * (D2), and a start on a host that cannot pass the pinned keys is refused (src/open/session-start.ts).
+ */
+function hireProblemOf(own: TeamRead, line: WriterTake, caller: SessionRestriction): string | undefined {
+  const id = hireTargetOf(line.argv.slice(1)) ?? '';
+  const looser = looserThan(restrictionOf(own.config, id), caller);
+  return looser === undefined ? undefined : `${HIRE} ${id} would add a session that starts looser than this one: ${looser}`;
+}
+
+/** Why the writer will not run a line that starts or adds a session, or undefined when it may, or the line does neither. */
+async function startProblemOf(runtime: CliRuntime, own: TeamRead, line: WriterTake, caller: SessionRestriction): Promise<string | undefined> {
+  if (line.command === OPEN) {
+    return openProblemOf(runtime, own, line, caller);
+  }
+  return line.command === HIRE ? hireProblemOf(own, line, caller) : undefined;
+}
+
 /** The line that reads call `id`'s result, by the program the model ran, quoted for its shell. */
 export function resultLine(dialect: ShellCall['dialect'], program: string, id: string, session: string): string {
   const tail = `result ${id} --session ${session}`;
@@ -232,9 +256,9 @@ export async function sandboxWriterReplyOf(runtime: CliRuntime, guard: GuardLoad
   if (line.command === BINDING_COMMAND && (await markedSessionOf(runtime, kit, roster, event.session ?? null)) !== session) {
     return refuse(writerRefusal(`${BINDING_COMMAND} would bind this tab to ${session}; run it outside the sandbox once`).reason);
   }
-  const openProblem = line.command === OPEN ? await openProblemOf(runtime, { team: kit.paths.team, config: kit.load.config, roster }, line, restriction) : undefined;
-  if (openProblem !== undefined) {
-    return refuse(writerRefusal(openProblem).reason);
+  const startProblem = await startProblemOf(runtime, { team: kit.paths.team, config: kit.load.config, roster }, line, restriction);
+  if (startProblem !== undefined) {
+    return refuse(writerRefusal(startProblem).reason);
   }
   const run = writerRunOf(line, restriction);
   if (!run.ok) {
