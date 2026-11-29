@@ -114,6 +114,7 @@ export async function sandboxWriterReplyOf(runtime: CliRuntime, guard: GuardLoad
   const caller: WriterCaller = {
     team: kit.paths.team,
     sessions: [session, ...(name === undefined ? [] : [name]), ...roster.formerNamesOf(session), `${kit.paths.team}/${session}`],
+    lead: kit.load.config.roles.lead === session,
   };
   const line = lineOfReadings(call, caller, programsOf(kit));
   if (line.kind === 'pass') {

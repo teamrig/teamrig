@@ -14,6 +14,30 @@ import { isStaticWord, parseShell, type ShellCommand, type ShellDialect, type Sh
 interface WriterCommand {
   readonly flags: readonly string[];
   readonly switches: readonly string[];
+  /** Why the words, past the flag list, still ask for more than the caller may do through the writer; undefined when they do not. */
+  readonly rule?: (tail: readonly string[], caller: WriterCaller) => string | undefined;
+}
+
+/** The value a line gives `flag`, or undefined when it gives none. */
+function flagValue(tail: readonly string[], flag: string): string | undefined {
+  const at = tail.indexOf(`--${flag}`);
+  return at === -1 ? undefined : tail[at + 1];
+}
+
+/**
+ * `team create` through the writer (W2, security D1 and D3): only a team's lead runs it, and the new team hangs under
+ * that lead's own team, so no tree gains a team its lead did not make. `--project` is off the flag list: the new team
+ * ties to the folder the caller works in, its own repo (D1).
+ */
+function teamCreateRule(tail: readonly string[], caller: WriterCaller): string | undefined {
+  if (!caller.lead) {
+    return `team create runs through the writer for a team's lead only; ask your lead to create the team`;
+  }
+  const parent = flagValue(tail, 'parent');
+  if (parent === undefined) {
+    return `team create needs --parent ${caller.team}: through the writer a new team hangs under the team its caller leads`;
+  }
+  return parent === caller.team ? undefined : `--parent ${parent} is not the team this session leads (${caller.team})`;
 }
 
 /** The task fields `add` and `update` share (src/cli/run.ts TASK_FIELDS). */
@@ -26,7 +50,8 @@ const REVIEW_FLAGS = ['cause', 'how', 'prevent', 'harden', 'missed-test', 'misse
  * W1's commands: register and inbox data only (C1). Each list is a subset of the CLI's own, which a spec holds. Left
  * out on purpose: `add --issue`, `--issue-body` and `--issue-repo`, which write to GitHub, outside the sandbox's reach;
  * `inbox add --from`, which writes a line as no session; and every flag that names a path, so W1 reads no file (C5).
- * `approve` is the register's approval, never `exec approve`, which approves a privileged command.
+ * `approve` is the register's approval, never `exec approve`, which approves a privileged command. W2 adds the setup
+ * commands, each with a {@link WriterCommand.rule} for what its caller may set up (security D1-D5).
  */
 export const WRITER_COMMANDS: Readonly<Record<string, WriterCommand>> = {
   start: { flags: ['session'], switches: ['all'] },
@@ -47,6 +72,7 @@ export const WRITER_COMMANDS: Readonly<Record<string, WriterCommand>> = {
   files: { flags: ['session'], switches: ['notes'] },
   who: { flags: [], switches: [] },
   approve: { flags: ['session', 'note'], switches: ['decline'] },
+  'team create': { flags: ['sessions', 'lead', 'parent'], switches: ['dry-run'], rule: teamCreateRule },
 };
 
 /** The flags every command reads for its caller (src/cli/args.ts COMMON_FLAGS): through the writer, only the caller's own. */
@@ -58,6 +84,8 @@ export interface WriterCaller {
   readonly team: string;
   /** Every way a line may name the caller: its id, its name, `<team>/<id>`. */
   readonly sessions: readonly string[];
+  /** True when the caller is its team's lead (`roles.lead`). */
+  readonly lead: boolean;
 }
 
 /** What the writer does with a shell call. */
@@ -209,6 +237,6 @@ export function writerLineOf(command: string, dialect: ShellDialect, caller: Wri
   if (found === undefined) {
     return writerRefusal(`${argv.slice(0, 2).join(' ') || 'no command'} is not a command the writer runs; it takes ${Object.keys(WRITER_COMMANDS).join(', ')}`);
   }
-  const problem = flagProblem(found.name, found.spec, found.tail, caller);
+  const problem = flagProblem(found.name, found.spec, found.tail, caller) ?? found.spec.rule?.(found.tail, caller);
   return problem === undefined ? { kind: 'take', command: found.name, program, argv } : writerRefusal(problem);
 }

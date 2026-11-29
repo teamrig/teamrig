@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { COMMAND_FLAGS, COMMAND_SWITCHES } from '../cli/run.ts';
 import { WRITER_COMMANDS, writerLineOf, type WriterCaller, type WriterLine } from './sandbox-writer.ts';
 
-const CALLER: WriterCaller = { team: 'alpha', sessions: ['w1', 'alpha-w1', 'alpha/w1'] };
+const CALLER: WriterCaller = { team: 'alpha', sessions: ['w1', 'alpha-w1', 'alpha/w1'], lead: false };
+const LEAD: WriterCaller = { team: 'alpha', sessions: ['lead', 'alpha-lead', 'alpha/lead'], lead: true };
 const KIT_PATH = 'C:/Users/me/.teamrig/bin/teamrig';
 
 function bash(command: string): WriterLine {
@@ -113,6 +114,25 @@ describe('writerLineOf', () => {
       assert.equal(kindOf(bash(`teamrig inbox read --session ${session}`)), 'take', session);
     }
     assert.equal(kindOf(bash('teamrig add --title a --team alpha')), 'take');
+  });
+
+  it("takes team create from a team's lead under its own team (W2, D3)", () => {
+    assert.deepEqual(writerLineOf('teamrig team create web --sessions lead,ui --parent alpha', 'bash', LEAD, []), {
+      kind: 'take',
+      command: 'team create',
+      program: 'teamrig',
+      argv: ['team', 'create', 'web', '--sessions', 'lead,ui', '--parent', 'alpha'],
+    });
+    assert.equal(kindOf(writerLineOf('teamrig team create web --sessions ui --lead boss --parent alpha --dry-run', 'bash', LEAD, [])), 'take');
+  });
+
+  it('refuses team create from a worker, with no parent, under another team, or with a project (D1, D3; liar: trusts --parent)', () => {
+    const refusal = (line: WriterLine): string => (line.kind === 'refuse' ? line.reason : `not refused: ${line.kind}`);
+    assert.match(refusal(bash('teamrig team create web --sessions ui --parent alpha')), /for a team's lead only/);
+    assert.match(refusal(writerLineOf('teamrig team create web --sessions ui', 'bash', LEAD, [])), /needs --parent alpha/);
+    assert.match(refusal(writerLineOf('teamrig team create web --sessions ui --parent beta', 'bash', LEAD, [])), /--parent beta is not the team this session leads \(alpha\)/);
+    assert.match(refusal(writerLineOf('teamrig team create web --sessions ui --parent alpha --project /x', 'bash', LEAD, [])), /team create takes no --project/);
+    assert.match(refusal(writerLineOf('teamrig team create web --sessions ui --parent', 'bash', LEAD, [])), /--parent needs a value/);
   });
 
   it('says why and what to run instead', () => {

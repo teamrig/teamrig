@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import type { SessionRestriction } from '../../ports/host/index.ts';
-import { APP, CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
+import type { PathProbe } from '../../core/path-probe.ts';
+import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
+import { FakePathProbe } from '../../testing/fake-processes.ts';
 import { hostReadingRestriction, SHIPPED_HOST } from '../../testing/host.ts';
 import { resultLine } from './hook-sandbox-writer.ts';
 
@@ -29,9 +31,21 @@ function payload(command: string, id: string | undefined): string {
   });
 }
 
-async function writer(kit: CliHarness, command: string, options: { readonly id?: string | undefined; readonly host?: typeof SHIPPED_HOST; readonly env?: Readonly<Record<string, string>> } = {}): Promise<CliResult> {
+interface WriterOptions {
+  readonly id?: string | undefined;
+  readonly host?: typeof SHIPPED_HOST;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly probe?: PathProbe;
+}
+
+async function writer(kit: CliHarness, command: string, options: WriterOptions = {}): Promise<CliResult> {
   await kit.files.write(TRANSCRIPT, '{}\n');
-  return kit.run(SET, { stdin: payload(command, 'id' in options ? options.id : CALL), env: options.env ?? LEAD_AGENT, host: options.host ?? SANDBOXED_HOST });
+  return kit.run(SET, {
+    stdin: payload(command, 'id' in options ? options.id : CALL),
+    env: options.env ?? LEAD_AGENT,
+    host: options.host ?? SANDBOXED_HOST,
+    ...(options.probe === undefined ? {} : { probe: options.probe }),
+  });
 }
 
 function hookOutput(result: CliResult): JsonRecord | undefined {
@@ -117,7 +131,33 @@ describe('the sandbox writer (T6012 W1)', () => {
     assert.equal(rewrittenOf(await writer(kit, 'teamrig who', { host: SHIPPED_HOST })), undefined);
     assert.equal(await kit.files.read(join(TEAM_HOME, 'state', 'results', 'lead', `${CALL}.json`)), undefined);
   });
+});
 
+describe('the sandbox writer: team create (T6012 W2)', () => {
+  const WEB_CONFIG = join(KIT, 'teams', 'web', 'config.json');
+  const options = { probe: new FakePathProbe({ folders: [APP] }) } as const;
+
+  it('creates a sub-team under the team its lead leads, outside the sandbox, as the lead', async () => {
+    const kit = new CliHarness(TEAM);
+    const result = await writer(kit, 'teamrig team create web --sessions lead,ui --parent app', options);
+    assert.equal(decisionOf(result), 'allow', reasonOf(result));
+    const stored: unknown = JSON.parse((await kit.files.read(join(TEAM_HOME, 'state', 'results', 'lead', `${CALL}.json`))) ?? '{}');
+    assert.ok(isRecord(stored) && stored['code'] === 0, JSON.stringify(stored));
+    const config: unknown = JSON.parse((await kit.files.read(WEB_CONFIG)) ?? '{}');
+    assert.ok(isRecord(config) && isRecord(config['team']), 'the new team has a config');
+    assert.deepEqual(config['team'], { id: 'web', parent: 'app' });
+  });
+
+  it("refuses team create from a worker, and under a team its caller does not lead, writing no team", async () => {
+    const kit = new CliHarness(TEAM);
+    const worker = await writer(kit, 'teamrig team create web --sessions lead,ui --parent app', { ...options, env: { TEAMRIG_SESSION: 'alpha', CLAUDECODE: '1' } });
+    assert.equal(decisionOf(worker), 'deny');
+    assert.match(reasonOf(worker), /for a team's lead only/);
+    const elsewhere = await writer(kit, 'teamrig team create web --sessions lead,ui --parent other', options);
+    assert.equal(decisionOf(elsewhere), 'deny');
+    assert.match(reasonOf(elsewhere), /--parent other is not the team this session leads/);
+    assert.equal(await kit.files.read(WEB_CONFIG), undefined);
+  });
 });
 
 describe('resultLine', () => {
