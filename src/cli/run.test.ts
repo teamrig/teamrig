@@ -1032,11 +1032,20 @@ describe('runCli: hook install-guard', () => {
   it("refuses a session's write of a team's import record, by a file tool or a shell line (T5950)", async () => {
     const kit = new CliHarness();
     const record = join(KIT, 'teams', 'app', 'state', 'imported.json');
-    for (const stdin of [write(record), bash(`echo {} > ${record.replaceAll('\\', '/')}`)]) {
+    const edit = JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: record, old_string: '{', new_string: '{"files":[]' }, cwd: APP });
+    const powershell = JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: `Set-Content -Path '${record}' -Value '{}'` }, cwd: APP });
+    const writes = [write(record), edit, powershell, bash(`echo {} > ${record.replaceAll('\\', '/')}`)];
+    if (process.platform === 'win32') {
+      // NTFS folds case, so another spelling names the same record.
+      writes.push(write(join(KIT, 'teams', 'app', 'STATE', 'IMPORTED.JSON')));
+    }
+    for (const stdin of writes) {
       const result = await kit.run(['hook', 'install-guard'], { ...run, stdin });
       assert.equal(decisionOf(result), 'deny', stdin);
       assert.match(reasonOf(result) ?? '', /team app's import record/, stdin);
     }
+    const read = JSON.stringify({ tool_name: 'Read', tool_input: { file_path: record }, cwd: APP });
+    assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: read }), { code: EXIT.ok, stdout: [], stderr: [] }, 'a read of the record runs');
     assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'teams', 'app', 'state', 'notes.json')) }), { code: EXIT.ok, stdout: [], stderr: [] });
   });
 
