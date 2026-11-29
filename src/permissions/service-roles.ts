@@ -14,6 +14,19 @@ function holds(role: ServiceRoleConfig, command: ServiceCommand, holder: string)
   return role.holders === 'team' ? TEAM_HELD_COMMANDS.has(command) : role.holders.includes(holder);
 }
 
+/**
+ * The roles, by name in name order, that name `holder` among their holders: what a reader shows as the session's own
+ * roles. A role held by `team` is every session's alike, so it names no one and is left out.
+ */
+export function rolesHeldBy(roles: Readonly<Record<string, ServiceRoleConfig>>, holder: string): string[] {
+  return Object.keys(roles)
+    .sort()
+    .filter((name) => {
+      const held = roles[name]?.holders;
+      return held !== undefined && held !== 'team' && held.includes(holder);
+    });
+}
+
 /** The role, by name, that gives `holder` the command; the first by name when two do, so the cap counts one; else undefined. */
 export function roleHolding(roles: Readonly<Record<string, ServiceRoleConfig>>, command: ServiceCommand, holder: string): string | undefined {
   return Object.keys(roles)

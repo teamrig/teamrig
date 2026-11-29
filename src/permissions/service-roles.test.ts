@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ServiceRoleConfig } from '../config/types.ts';
-import { roleHolding } from './service-roles.ts';
+import { roleHolding, rolesHeldBy } from './service-roles.ts';
 
 const ROLES: Readonly<Record<string, ServiceRoleConfig>> = {
   github: { holders: ['alpha'], commands: ['issue close'] },
@@ -27,5 +27,12 @@ describe('service roles: who holds what', () => {
     assert.equal(roleHolding(ROLES, 'queue ship', 'charlie'), 'ship');
     assert.equal(roleHolding(ROLES, 'queue merge', 'alpha'), 'ship');
     assert.equal(roleHolding({ github: { holders: ['alpha'], commands: ['issue close'] } }, 'queue ship', 'alpha'), undefined);
+  });
+
+  it('names the roles a session is a named holder of, in name order, and none held by "team"', () => {
+    assert.deepEqual(rolesHeldBy(ROLES, 'alpha'), ['bot', 'github']);
+    assert.deepEqual(rolesHeldBy(ROLES, 'delta'), ['bot']);
+    assert.deepEqual(rolesHeldBy(ROLES, 'charlie'), []);
+    assert.deepEqual(rolesHeldBy({}, 'alpha'), []);
   });
 });
