@@ -76,7 +76,7 @@ const BOUND = [
   bind({ contract: USAGE_CONTRACT, make: () => ({ port: usageMeter, world: usageWorld }) }),
   bind({
     contract: LAUNCHER_CONTRACT,
-    make: () => ({ port: sessionLauncher, world: launcherWorld }),
+    make: () => ({ port: (env) => sessionLauncher(env, 'linux'), world: launcherWorld }),
     without: {
       'launcher.tells-identity': ONLY_THE_ID,
       'launcher.blank-tells-nothing': ONLY_THE_ID,

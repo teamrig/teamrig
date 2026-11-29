@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { sessionStartOf, unpassedRestriction } from './session-start.ts';
-import type { StartRestrictions } from '../ports/host/index.ts';
+import { looseningFileOf, sessionStartOf, unpassedRestriction } from './session-start.ts';
+import type { ProjectLoosening, StartRestrictions } from '../ports/host/index.ts';
 
 const REST = { name: 'app-alpha', resume: undefined, settingsFile: undefined, prompt: 'Go on' };
 
@@ -59,5 +59,36 @@ describe('unpassedRestriction', () => {
     assert.deepEqual(unpassedRestriction({ sandbox: 'workspace-write', network: false }, CODEX_LIKE), ['network off']);
     assert.deepEqual(unpassedRestriction({ network: true }, undefined), ['network on']);
     assert.deepEqual(unpassedRestriction({ sandbox: 'workspace-write', network: true }, { ...CODEX_LIKE, network: true }), []);
+  });
+});
+
+describe('looseningFileOf', () => {
+  const WHERE = { project: '/work/app', userHome: '/u' };
+  const LOOSENING: ProjectLoosening = {
+    files: (project, userHome) => [`${project}/.host/config`, `/work/.host/config`, `${userHome}/.host/own`],
+    problem: (text) => (text.startsWith('wide') ? `it reads ${text}` : undefined),
+  };
+  const reader = (files: Readonly<Record<string, string>>) => {
+    const asked: string[] = [];
+    return { asked, read: (file: string) => (asked.push(file), Promise.resolve(files[file])) };
+  };
+
+  it('reads no file for a start with no restriction, or a host that reads none', async () => {
+    const { asked, read } = reader({ '/work/app/.host/config': 'wide' });
+    assert.equal(await looseningFileOf({}, LOOSENING, WHERE, read), undefined);
+    assert.equal(await looseningFileOf({ sandbox: 'read-only' }, undefined, WHERE, read), undefined);
+    assert.deepEqual(asked, []);
+  });
+
+  it('names the first file that loosens the start, skipping missing ones and those that loosen nothing', async () => {
+    const { asked, read } = reader({ '/work/.host/config': 'wide open', '/u/.host/own': 'wide too' });
+    assert.deepEqual(await looseningFileOf({ approval: 'never' }, LOOSENING, WHERE, read), { file: '/work/.host/config', problem: 'it reads wide open' });
+    assert.deepEqual(asked, ['/work/app/.host/config', '/work/.host/config']);
+  });
+
+  it('reads each file for a network alone, and answers undefined when none loosens it', async () => {
+    const { asked, read } = reader({ '/work/app/.host/config': 'narrow' });
+    assert.equal(await looseningFileOf({ network: false }, LOOSENING, WHERE, read), undefined);
+    assert.deepEqual(asked, ['/work/app/.host/config', '/work/.host/config', '/u/.host/own']);
   });
 });

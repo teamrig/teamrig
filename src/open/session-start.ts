@@ -1,6 +1,6 @@
 import { isDefaultModel } from '../config/launch.ts';
 import type { LaunchConfig, LaunchRestriction } from '../config/types.ts';
-import type { SessionStart, StartRestrictions } from '../ports/host/index.ts';
+import type { ProjectLoosening, SessionStart, StartRestrictions } from '../ports/host/index.ts';
 
 /**
  * What a launch asks of the host's session launcher: the session's settings and restriction with what this start adds
@@ -29,4 +29,32 @@ export function unpassedRestriction(restriction: LaunchRestriction, passes: Star
     ...(approval === undefined || passes?.approvals.includes(approval) === true ? [] : [`approval ${approval}`]),
     ...(network === undefined || passes?.network === true ? [] : [`network ${network ? 'on' : 'off'}`]),
   ];
+}
+
+/** A project config file that loosens a restricted start, and why. */
+export interface LooseningFile {
+  readonly file: string;
+  readonly problem: string;
+}
+
+/**
+ * The first of the host's project config files for `project` that loosens a start under `restriction` past what the
+ * launcher pins, read with `read` (undefined for a file that is not there); undefined when the restriction sets
+ * nothing, the host reads no such file, or none loosens it. A session's workspace holds these files, so a session
+ * could plant one for the next restricted start there (T6012, security verdict T6079 E4).
+ */
+export async function looseningFileOf(
+  restriction: LaunchRestriction,
+  loosening: ProjectLoosening | undefined,
+  where: { readonly project: string; readonly userHome: string },
+  read: (file: string) => Promise<string | undefined>,
+): Promise<LooseningFile | undefined> {
+  const { sandbox, approval, network } = restriction;
+  if (loosening === undefined || (sandbox === undefined && approval === undefined && network === undefined)) return undefined;
+  for (const file of loosening.files(where.project, where.userHome)) {
+    const text = await read(file);
+    const problem = text === undefined ? undefined : loosening.problem(text);
+    if (problem !== undefined) return { file, problem };
+  }
+  return undefined;
 }

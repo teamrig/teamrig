@@ -31,7 +31,7 @@ export default defineHost({
       secrets: { secretFiles: () => codexSecretFiles(deps.env, deps.platform) },
       permissions: NOT_BUILT,
       plugin: NOT_BUILT,
-      launcher: sessionLauncher(deps.env),
+      launcher: sessionLauncher(deps.env, deps.platform),
       models: NOT_BUILT,
       steps: NOT_BUILT,
       userHooks: codexUserHooks(deps.env, deps.platform),

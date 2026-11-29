@@ -14,7 +14,7 @@ import { rehiredFrom, type RetireRecord } from '../../hiring/record.ts';
 import type { ResumeVerdict } from '../../hiring/rehire.ts';
 import { findProgram, type HostProgram } from '../../open/host-program.ts';
 import type { FocusOutcome } from '../../open/focus.ts';
-import { sessionStartOf, unpassedRestriction } from '../../open/session-start.ts';
+import { looseningFileOf, sessionStartOf, unpassedRestriction } from '../../open/session-start.ts';
 import { openTab, type OpenOutcome } from '../../open/open-tab.ts';
 import { decodePrompt, defaultPrompt, encodePrompt, PROMPT_MAX, promptProblem, recoverPrompt, refreshPrompt, rehirePrompt, reopenPrompt, resumePrompt } from '../../open/prompt.ts';
 import { shellCommand } from '../../open/quote.ts';
@@ -664,6 +664,10 @@ async function runOf(ctx: LaunchContext, start: LaunchStart): Promise<RunRequest
     throw new RefusedError(
       `${ctx.launcher.programName} cannot start a session under ${unpassed.join(' and ')}, which open.restriction sets for ${id}; change open.restriction in the team config, or open it on a host that passes it`,
     );
+  }
+  const loosening = await looseningFileOf(start.restriction, ctx.launcher.projectLoosening, { project: ctx.project, userHome: ctx.runtime.userHome }, (file) => ctx.runtime.files.read(file));
+  if (loosening !== undefined) {
+    throw new RefusedError(`${ctx.launcher.programName} would load ${loosening.file} over the restriction open.restriction sets for ${id}: ${loosening.problem}`);
   }
   await refuseLiveRun(ctx.runtime, ctx.kit, ctx.roster, id, ctx.name);
   // The host spells its own flags: this start only says what the session is to be.

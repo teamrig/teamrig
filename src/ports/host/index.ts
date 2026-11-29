@@ -56,6 +56,7 @@ export type { FolderSettings, HostPaths } from './paths.ts';
 export type { HostSecrets } from './secrets.ts';
 export type {
   ChildEnvironment,
+  ProjectLoosening,
   RunningProgram,
   SessionIdentity,
   SessionLauncher,

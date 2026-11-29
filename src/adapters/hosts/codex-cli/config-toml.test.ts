@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, type TomlEdit } from './config-toml.ts';
+import { tomlEntries, withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, type TomlEdit } from './config-toml.ts';
 
 function off(text: string): TomlEdit {
   return withBooleanKey(text, 'features', 'unified_exec_tty', false);
@@ -193,5 +193,25 @@ describe("a Codex profile file's boolean key, set only where it is already writt
     for (const text of ['features = { a = { b = 1 } }\n', 'features = { a = "{", b = \'{\' } # {\n', 'features = { a = "\\"{" }\n']) {
       assert.deepEqual(whereSetOff(text), { ok: true, text: undefined }, text);
     }
+  });
+});
+
+describe("a TOML file's entries", () => {
+  it('lists each table header and key line by its whole unquoted path, with a key line its value', () => {
+    const text = ['top = 1', '[a."b"]', "c.'d' = { e = 2 }", '[[list]]', 'f = 3', ''].join('\r\n');
+    assert.deepEqual(tomlEntries(text), [
+      { path: 'top', value: '1' },
+      { path: 'a.b', value: undefined },
+      { path: 'a.b.c.d', value: '{ e = 2 }' },
+      { path: '[[array]]', value: undefined },
+      { path: '[[array]].f', value: '3' },
+    ]);
+  });
+
+  it('skips the lines inside a multi-line string', () => {
+    assert.deepEqual(tomlEntries(['s = """', '[x]', 'y = 1', '"""', 'z = 2'].join('\n')), [
+      { path: 's', value: '"""' },
+      { path: 'z', value: '2' },
+    ]);
   });
 });

@@ -1069,6 +1069,38 @@ describe('teamrig launch', () => {
       assert.deepEqual(processes.ran, []);
     });
 
+    describe('with a project config file the host would load over it (security verdict T6079 E4)', () => {
+      const planted = join(APP, '.host', 'config');
+      const LOOSENING = { files: (project: string) => [join(project, '.host', 'config')], problem: (text: string) => (text.includes('wide') ? 'it widens the sandbox' : undefined) };
+
+      it('refuses the start and runs nothing while the file loosens it', async () => {
+        const processes = new FakeProcesses();
+        const kit = new CliHarness(RESTRICTED);
+        await kit.files.write(planted, 'profile = wide\n');
+        const result = await kit.run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' }, host: hostRestricting(PASSES, spelled, LOOSENING) });
+        assert.equal(result.code, EXIT.refused);
+        assert.equal(result.stdout.at(-1), `REFUSED Claude Code would load ${planted} over the restriction open.restriction sets for alpha: it widens the sandbox`);
+        assert.deepEqual(processes.ran, []);
+      });
+
+      it('starts when the file is missing or loosens nothing, and reads no file for a start with no restriction', async () => {
+        const quiet = new CliHarness(RESTRICTED);
+        await quiet.files.write(planted, 'profile = narrow\n');
+        for (const kit of [new CliHarness(RESTRICTED), quiet]) {
+          const processes = new FakeProcesses();
+          const result = await kit.run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' }, host: hostRestricting(PASSES, spelled, LOOSENING) });
+          assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+          assert.deepEqual(processes.ran.map((run) => run.args), [['--sandbox', 'workspace-write', '--approval', 'never']]);
+        }
+        const free = new CliHarness(TEAM);
+        await free.files.write(planted, 'profile = wide\n');
+        const processes = new FakeProcesses();
+        const result = await free.run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' }, host: hostRestricting(PASSES, spelled, LOOSENING) });
+        assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+        assert.deepEqual(processes.ran.map((run) => run.args), [[]]);
+      });
+    });
+
     it('starts a restart under the restriction the config sets by then, never the one the first start read', async () => {
       const kit = new CliHarness(RESTRICTED);
       const tightened = () => kit.files.write(CONFIG_PATH, formatConfig({ ...RESTRICTED, open: { restriction: { sandbox: 'read-only', sessions: {} } } }));

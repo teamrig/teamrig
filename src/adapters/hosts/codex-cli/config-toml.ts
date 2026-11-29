@@ -91,6 +91,27 @@ function walk(lines: readonly string[], header: (line: number, table: string) =>
   });
 }
 
+/** A table header or a key line of a TOML file: its whole dotted path, and a key's text after `=`. */
+export interface TomlEntry {
+  readonly path: string;
+  /** The text after `=` on the key's line; undefined for a table header. */
+  readonly value: string | undefined;
+}
+
+/**
+ * Every table header and key line of `text`, in file order, each path whole and unquoted: `[a."b"]` then `c = 1`
+ * gives `a.b` and `a.b.c`. Lines inside a multi-line string are skipped; an array of tables reads as `[[array]]`.
+ */
+export function tomlEntries(text: string): readonly TomlEntry[] {
+  const entries: TomlEntry[] = [];
+  walk(
+    text.split(/\r?\n/u),
+    (_line, table) => entries.push({ path: table, value: undefined }),
+    ({ path, value }) => entries.push({ path, value }),
+  );
+  return entries;
+}
+
 function scan(lines: readonly string[], table: string, key: string): Found {
   const found: Found = { header: undefined, rootDotted: undefined, firstHeader: undefined, key: undefined, inline: undefined };
   const target = `${table}.${key}`;

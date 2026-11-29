@@ -148,6 +148,7 @@ export {
   type ReplyCall,
   type ReplyEntry,
   type RoutingOverride,
+  type ProjectLoosening,
   type RunningProgram,
   type ScheduledCarryEntry,
   type ScheduledJob,

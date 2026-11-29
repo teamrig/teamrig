@@ -132,6 +132,22 @@ export interface StartRestrictions {
   readonly network?: boolean;
 }
 
+/**
+ * The host's config files a project folder may hold that can loosen a restricted start past what `launchArgs` pins,
+ * and the reader telling why one does. A project's files sit in the session's own workspace, so a session could plant
+ * one for the next start there.
+ */
+export interface ProjectLoosening {
+  /**
+   * The files the host may load for a session started in `project`, the person's home folder being `userHome`: each
+   * one teamrig reads before a restricted start. The person's own config file is not one: it is theirs, not the
+   * workspace's.
+   */
+  files(project: string, userHome: string): readonly string[];
+  /** Why the file's text loosens a restricted start that `launchArgs` cannot pin, or undefined when it does not. */
+  problem(text: string): string | undefined;
+}
+
 export interface SessionLauncher {
   /**
    * The host program's name as people know it, such as `Claude Code`: what a commit stamp names. The core sees no
@@ -153,6 +169,11 @@ export interface SessionLauncher {
    * refused: a launcher built before restrictions existed never drops one silently.
    */
   readonly restrictions?: StartRestrictions;
+  /**
+   * The project config files that can loosen a restricted start past `launchArgs`: teamrig refuses a start under any
+   * restriction while one of them reads so. Left out, the host reads no such file.
+   */
+  readonly projectLoosening?: ProjectLoosening;
   /** The variables the host tells a run about its session by, the ones its declaration names. */
   readonly variables: SessionVariables;
   /** The variables the host sets for a session, by what a new session or a queued step may inherit of them. */
