@@ -22,6 +22,8 @@ const READINGS_IMPORTS: ReadonlySet<string> = new Set(['shellRouteOf', 'shellRol
 /** Readers whose verdict is the same in every reading, by the path under src/ with `/` separators, with why. */
 const EXEMPT: Readonly<Record<string, string>> = {
   'budget/line.ts': "reads a tool use's command off a transcript line or a call to count a turn's work for the budget and the loop nudge; it allows or refuses no call",
+  'conformance/host/sandbox-writer.ts':
+    "a host contract: it reads a fixture call's command only to assert the bridge hands it over unchanged; it allows or refuses no call",
   'hooks/cd-compound.ts':
     "refuses only, never allows: a line it lets go meets Claude Code's own prompt, a refused one its rerun form, so no reading lets a line run unchecked",
   'hooks/pass-record-guard.ts':
