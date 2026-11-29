@@ -1,3 +1,4 @@
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { ENV, KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import { bindByEnv } from '../../hooks/bind.ts';
 import { bootstrapLineOf, writerLineOf, writerRefusal, type WriterCaller, type WriterLineOf, type WriterTake } from '../../hooks/sandbox-writer.ts';
@@ -169,6 +170,23 @@ export async function sandboxWriterReplyOf(runtime: CliRuntime, guard: GuardLoad
   return rewriteTo(kept, line, session);
 }
 
+/**
+ * Why a bootstrap may not tie `folder` to a new team (security D1), or undefined: it takes only a git top-level or an
+ * empty folder, and never the user home, a folder above it or a drive root, each of which would tie every untied
+ * folder below it.
+ */
+async function unfitFolderOf(runtime: CliRuntime, folder: string): Promise<string | undefined> {
+  const full = resolve(folder);
+  const toHome = relative(full, resolve(runtime.userHome));
+  if (dirname(full) === full || toHome === '' || (!isAbsolute(toHome) && !toHome.startsWith('..'))) {
+    return `${full} is the user home, a folder above it or a drive root; create a team only in its project's folder`;
+  }
+  if ((await runtime.probe.kind(join(full, '.git'))) !== 'none' || (await runtime.files.list(full)).length === 0) {
+    return undefined;
+  }
+  return `${full} is neither a git repository's top folder nor an empty folder; create a team only in its project's folder`;
+}
+
 /** The refusal of a bootstrap that made no team: what its run printed, so the model reads why. */
 function unmadeReply(line: WriterTake, run: Omit<WriterResult, 'at'>): HookReply {
   const printed = [...run.stdout, ...run.stderr].join('\n');
@@ -180,8 +198,9 @@ function unmadeReply(line: WriterTake, run: Omit<WriterResult, 'at'>): HookReply
  * for any teamrig line but the bootstrap, `team create` of a new top-level team on this folder. The bootstrap runs
  * once per call id, outside the sandbox; when it made the team, the hook binds this tab to the new team's lead, the
  * only binding the writer ever makes, keeps the run's result for that lead and rewrites the call to read it. A team
- * that already exists is refused before anything runs, so no tab binds itself to a team someone else made; a run that
- * made none (a dry run, a refusal) is refused with what it printed, and binds nothing.
+ * that already exists is refused before anything runs, and the run's `--new` refuses one made meanwhile, so no tab binds
+ * itself to a team someone else made; the team is tied to the folder checked, which must be a git top folder or empty
+ * (D1). A run that made none (a dry run, a refusal) is refused with what it printed, and binds nothing.
  */
 export async function sandboxBootstrapReplyOf(runtime: CliRuntime, event: HookEvent, deps: SandboxWriterDeps): Promise<HookReply | undefined> {
   const call = writerCallOf(runtime, event);
@@ -205,7 +224,14 @@ export async function sandboxBootstrapReplyOf(runtime: CliRuntime, event: HookEv
   if (before.load.status !== 'missing') {
     return (await keptBootstrap(runtime, before, kept, line, tab)) ?? refuse(writerRefusal(`team ${line.team} already exists; a tab bound to no team may only create a new one`).reason);
   }
-  const run = await runWith(runtime, event, runtime.env, line.argv, deps);
+  // The folder the guard set found tied to no team is the one the team is tied to (D1), never the host's project
+  // folder team create would take by default; --new makes a team another process made meanwhile a refusal (D4).
+  const folder = event.cwd ?? runtime.cwd;
+  const unfit = await unfitFolderOf(runtime, folder);
+  if (unfit !== undefined) {
+    return refuse(writerRefusal(unfit).reason);
+  }
+  const run = await runWith(runtime, event, runtime.env, [...line.argv, '--new', '--project', folder], deps);
   const made = await openKit(runtime, line.team);
   if (run.code !== EXIT.ok || made.load.status !== 'loaded') {
     return unmadeReply(line, run);
