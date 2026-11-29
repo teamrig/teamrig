@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isRecord, recordField, stringField, type JsonRecord } from '../lib/guards.ts';
+import { profileFor, readProfiles } from '../ship/repos.ts';
 
 const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 const workflow = read('.github/workflows/release.yml');
@@ -28,8 +29,18 @@ function readRecord(path: string): JsonRecord {
 }
 
 describe('release.yml', () => {
-  it('runs on each push to main, hourly and by hand', () => {
-    assert.match(workflow, /^on:\n(?: {2}#.*\n)*? {2}push:\n {4}branches: \[main\]\n {2}schedule:\n {4}- cron: '13 \* \* \* \*'\n {2}workflow_dispatch:\n {4}inputs:\n {6}main-as-is:\n(?: {8}.+\n)+\n/m);
+  it('runs on each push to main, hourly, when ci ends on the release branch and by hand', () => {
+    const release = profileFor(readProfiles(), 'teamrig/teamrig').release;
+    assert.ok(release !== null, 'repos.json names the release branch of teamrig/teamrig');
+    assert.match(
+      workflow,
+      new RegExp(
+        `^on:\\n(?: {2}#.*\\n)*? {2}push:\\n {4}branches: \\[main\\]\\n {2}schedule:\\n {4}- cron: '13 \\* \\* \\* \\*'\\n` +
+          ` {2}workflow_run:\\n {4}workflows: \\[ci\\]\\n {4}types: \\[completed\\]\\n {4}branches: \\[${release.head}\\]\\n` +
+          ` {2}workflow_dispatch:\\n {4}inputs:\\n {6}main-as-is:\\n(?: {8}.+\\n)+\\n`,
+        'm',
+      ),
+    );
   });
 
   it('moves the release pull request only when the slot gate opens, so a push to main never restarts its ci', () => {
