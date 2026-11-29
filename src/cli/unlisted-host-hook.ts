@@ -1,5 +1,5 @@
 import { KIT_NAME } from '../core/home.ts';
-import { GUARD_HOOKS } from './guard-runner.ts';
+import { GUARD_HOOKS, GUARD_SET_HOOK } from './guard-runner.ts';
 import { readHookInput, writeReply } from './commands/hook-input.ts';
 import type { UnlistedHostError } from './host-choice.ts';
 import { EXIT, type CliRuntime, type ProcessExit } from './runtime.ts';
@@ -18,8 +18,8 @@ export function unlistedHostNotice(error: Pick<UnlistedHostError, 'hostId' | 'li
 /**
  * The answer a hook run gives when its line names a host the team does not list (T5735). The hooks file is per user and
  * outlives `setup hooks`' own check, so a team made after the install, or a second team on the machine, still runs
- * them. A guard keeps its refusal (undefined here): a guard that cannot run must block, never let a call through
- * (guard-runner.ts). Any other hook ends cleanly instead of failing: `hook session-start` says once, in the host's own
+ * them. A guard, and a guard set, keeps its refusal (undefined here): a guard that cannot run must block, never let a
+ * call through (guard-runner.ts). Any other hook ends cleanly instead of failing: `hook session-start` says once, in the host's own
  * reply, which line to add, and the rest write nothing, so the host shows one clear line, not every hook failed.
  */
 export async function answerUnlistedHost(
@@ -28,7 +28,8 @@ export async function answerUnlistedHost(
   runtime: Pick<CliRuntime, 'readStdin' | 'out' | 'env' | 'platform' | 'hostEvent'>,
 ): Promise<ProcessExit | undefined> {
   const [group, name] = command.split(' ');
-  if (group !== 'hook' || name === undefined || GUARD_HOOKS.has(name)) {
+  // A guard set (`hook guards <name> ...`) is a guard too: answered here, it would let every guard it runs pass (T6028).
+  if (group !== 'hook' || name === undefined || name === GUARD_SET_HOOK || GUARD_HOOKS.has(name)) {
     return undefined;
   }
   if (command !== GREETING_HOOK) {

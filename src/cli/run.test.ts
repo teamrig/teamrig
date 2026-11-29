@@ -1247,6 +1247,12 @@ describe('runCli: which team', () => {
       assert.match(guard.stdout[0] ?? '', /^REFUSED --host other is not one of the team's hosts \(claude-code\)/);
     });
 
+    it('keeps a guard set refused too, as the Codex CLI runs its guards, so none of them lets a call through (T6028)', async () => {
+      const set = await new CliHarness(CURRENT_TEAM).run(['hook', 'guards', 'push-guard', 'exec-guard', '--host', 'other', '--team', 'app'], { ...options, stdin: sessionStart });
+      assert.equal(set.code, EXIT.refused);
+      assert.match(set.stdout[0] ?? '', /^REFUSED --host other is not one of the team's hosts \(claude-code\)/);
+    });
+
     it('runs the hooks as before once the team lists the host, as a second team listing it does', async () => {
       const listed = await new CliHarness({ ...CURRENT_TEAM, hosts: ['claude-code', 'other'] }).run(['hook', 'stop', '--host', 'other', '--team', 'app'], { ...options, stdin: sessionStart });
       assert.doesNotMatch(listed.stdout.join('\n'), /does not list other|REFUSED/);

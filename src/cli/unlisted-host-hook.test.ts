@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { replyText } from '../testing/host.ts';
 import { quietWorld } from '../testing/quiet-world.ts';
-import { GUARD_HOOKS } from './guard-runner.ts';
+import { GUARD_HOOKS, GUARD_SET_HOOK } from './guard-runner.ts';
 import { UnlistedHostError } from './host-choice.ts';
 import { EXIT, type CliRuntime } from './runtime.ts';
 import { answerUnlistedHost, unlistedHostNotice } from './unlisted-host-hook.ts';
@@ -63,6 +63,12 @@ describe('answerUnlistedHost (T5735)', () => {
       assert.equal(await answerUnlistedHost(`hook ${guard}`, run.error, run.runtime), undefined, guard);
       assert.deepEqual(run.stdout, [], guard);
     }
+  });
+
+  it('leaves a guard set to its refusal, so no guard it runs lets a call through (T6028)', async () => {
+    const run = unlistedRun();
+    assert.equal(await answerUnlistedHost(`hook ${GUARD_SET_HOOK}`, run.error, run.runtime), undefined);
+    assert.deepEqual(run.stdout, []);
   });
 
   it('leaves a command that is no hook to its refusal', async () => {
