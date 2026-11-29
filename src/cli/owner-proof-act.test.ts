@@ -14,7 +14,7 @@ import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testin
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { challengeCode } from '../owner-proof/challenge.ts';
-import { proveOwnerAct, proveRefusalText, shownActLines, teamProofState, type OwnerAct, type OwnerProofRuntime } from './owner-proof-act.ts';
+import { ownerProofReader, proveOwnerAct, proveRefusalText, shownActLines, teamProofState, type OwnerAct, type OwnerProofRuntime } from './owner-proof-act.ts';
 
 const KIT = '/kit';
 const PATHS = teamPaths(KIT, 'app', undefined);
@@ -123,6 +123,25 @@ describe('proveOwnerAct', () => {
     r.world.gesture = 'decline';
     const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, config), ACT);
     assert.deepEqual(outcome, { kind: 'refused', refusal: { kind: 'declined' } });
+  });
+});
+
+describe('ownerProofReader (T5900)', () => {
+  it('reads nothing until asked, then the host id the proof signed and its nonce spent by the act, without spending more', async () => {
+    const r = rig();
+    const reader = ownerProofReader(r.runtime, PATHS, testConfig());
+    assert.equal(r.files.get(hostIdFile(KIT)), undefined);
+    assert.deepEqual(await reader.nonceOf('f'.repeat(64)), { kind: 'unknown' });
+    const config = configOf([await pinOf(r.adapter)]);
+    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, config), ACT);
+    if (outcome.kind !== 'proved') throw new Error(JSON.stringify(outcome));
+    const { challenge, actId } = outcome.record;
+    assert.equal(await reader.hostId(), challenge.hostId);
+    const before = r.files.get(PATHS.ownerProofNonces);
+    const state = await reader.nonceOf(challenge.nonce);
+    assert.equal(state.kind, 'used');
+    if (state.kind === 'used') assert.equal(state.spentBy, actId);
+    assert.equal(r.files.get(PATHS.ownerProofNonces), before);
   });
 });
 

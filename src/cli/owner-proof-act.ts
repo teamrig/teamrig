@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { KitConfig } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { readHostId } from '../core/host-id.ts';
+import type { OwnerApprovalPorts } from '../merge/owner-approval.ts';
 import { NonceLedger } from '../owner-proof/nonce-store.ts';
 import { proveAct, type ProveOutcome, type ProveRefusal, type ShownAct } from '../owner-proof/prove.ts';
 import { proofState, type ProofState } from '../owner-proof/state.ts';
@@ -42,6 +43,17 @@ export function ownerProofLedger(runtime: FileLockRuntime, paths: Pick<TeamPaths
     path: paths.ownerProofNonces,
     graceMs: NONCE_GRACE_MS,
   });
+}
+
+/**
+ * What a recorded owner proof is checked against at merge: this machine's host id and each nonce's state in the team's
+ * ledger, read without spending it. Neither is read until the check asks, so a merge with the proof off reads neither.
+ */
+export function ownerProofReader(runtime: FileLockRuntime, paths: TeamPaths, config: Pick<KitConfig, 'lock'>): Pick<OwnerApprovalPorts, 'hostId' | 'nonceOf'> {
+  return {
+    hostId: () => ownerProofHostId(runtime, paths),
+    nonceOf: (nonce) => ownerProofLedger(runtime, paths, config).read(nonce),
+  };
 }
 
 /**
