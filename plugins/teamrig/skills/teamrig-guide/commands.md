@@ -1341,6 +1341,12 @@ call's exit code. In a sandbox that cannot write the team's files, the guard hoo
 them (`add`, `set`, `inbox add` and the like) itself, as your session, and turns your call into
 `teamrig result <id>`, so you read the run's output as if your own call had printed it. You never need to type it.
 
+A lead's session may also set up its team this way: `team create` of a sub-team under its own team (`--parent`
+names its own team, and `--project` is not taken), `hire` (no `--approved-by` or `--burst`: under `hiring.policy`
+owner the owner approves the hire outside the sandbox) and `retire`. In a tab that is no session of any team yet,
+the only line taken is `teamrig team create <new team>`, with no `--parent`, `--project`, `--session` or `--team`;
+once the new team is made, the tab becomes its lead. A team that already exists, or a dry run, binds nothing.
+
 Refusals: a word that is not a tool-call id (letters, digits, `_` and `-`); a result that never ran, ran for another
 session, or is over 24 hours old (`REFUSED no result <id> for <session>`).
 
