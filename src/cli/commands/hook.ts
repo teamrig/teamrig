@@ -15,8 +15,6 @@ import { ModelNoticeStore } from '../../hooks/model-notices.ts';
 import { sentMessageOf } from '../../hooks/cold-send.ts';
 import { failedSendLine, failedSendOf } from '../../hooks/failed-send.ts';
 import { deliveredSendOf } from '../../hooks/route-reminder.ts';
-import { passRecordGuardReply } from '../../hooks/pass-record-guard.ts';
-import { writesAFile } from '../../hooks/delivery-write-guard.ts';
 import { JsonlHintLog } from '../../hooks/hint-log.ts';
 import { showsLiveTasks } from '../../hooks/live-tasks.ts';
 import { requirementsNoteOnce } from '../../hooks/requirements-note.ts';
@@ -77,10 +75,10 @@ import { promptSecretBlock } from './hook-prompt-secret.ts';
 import { guardLoadOf, hookTeam } from './hook-guard-load.ts';
 import {
   dbWriteGuardReplyOf,
-  deliveryWriteGuardReplyOf,
   execGuardReplyOf,
   installGuardReplyOf,
   packageGuardReplyOf,
+  passRecordGuardReplyOf,
   pushGuardReplyOf,
   secretGuardReplyOf,
   serviceRoleGuardReplyOf,
@@ -185,9 +183,7 @@ export async function passRecordGuard(args: ParsedArgs, runtime: CliRuntime): Pr
   if (event === undefined || (await hookTeam(event.cwd, runtime)).kind === 'none') {
     return EXIT.ok;
   }
-  const passRecord = passRecordGuardReply(event);
-  const reply = passRecord === undefined && writesAFile(event) ? deliveryWriteGuardReplyOf(await guardLoadOf(event.cwd, runtime), event) : passRecord;
-  writeReply(runtime, 'tool-start', reply);
+  writeReply(runtime, 'tool-start', await passRecordGuardReplyOf(event, () => guardLoadOf(event.cwd, runtime)));
   return EXIT.ok;
 }
 

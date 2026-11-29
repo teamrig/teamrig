@@ -8,7 +8,7 @@ import { KIT_INSTALL_ENTRIES, resolveKitHome } from '../../core/home.ts';
 import { checkClient, clientRootOf } from '../../exec/client-integrity.ts';
 import { ClientInstalls, ShellPathSearch } from '../../exec/client-launch.ts';
 import { dbWriteGuardOf, dbWriteGuardReply } from '../../hooks/db-write-guard.ts';
-import { deliveryWriteGuardReply, deliveryWritePlacesOf } from '../../hooks/delivery-write-guard.ts';
+import { deliveryWriteGuardReply, deliveryWritePlacesOf, writesAFile } from '../../hooks/delivery-write-guard.ts';
 import { execGuardReply, type TabIdentity } from '../../hooks/exec-guard.ts';
 import { githubReposOf } from '../../hooks/gh-write-refusals.ts';
 import { remoteReposOf } from '../../hooks/gh-writes.ts';
@@ -231,6 +231,16 @@ export function deliveryWriteGuardReplyOf(guard: GuardLoad | undefined, event: H
   }
   const delivery = guard.load?.status === 'loaded' ? guard.load.config.delivery : { queue: {} };
   return deliveryWriteGuardReply(event, deliveryWritePlacesOf(delivery, guard.kit.paths));
+}
+
+/**
+ * The pass record guard's reply, as `hook pass-record-guard` and its member of `hook guards` both give it: a refusal
+ * of a session's own write of a tree's pass record, else of a file tool's write of the delivery queue's own files
+ * (T4265). Only a file tool's call opens the team config.
+ */
+export async function passRecordGuardReplyOf(event: HookEvent, guard: () => Promise<GuardLoad | undefined>): Promise<HookReply | undefined> {
+  const passRecord = passRecordGuardReply(event);
+  return passRecord === undefined && writesAFile(event) ? deliveryWriteGuardReplyOf(await guard(), event) : passRecord;
 }
 
 /**
