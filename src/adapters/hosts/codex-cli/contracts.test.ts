@@ -1,11 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { bind, CONTRACTS, LAUNCHER_CONTRACT, PERMISSION_MODE_CONTRACT, USAGE_CONTRACT, type LauncherWorld, type PermissionModeWorld, type UsageWorld } from '../../../conformance/index.ts';
+import { bind, CONTRACTS, LAUNCHER_CONTRACT, PERMISSION_MODE_CONTRACT, SANDBOX_WRITER_CONTRACT, USAGE_CONTRACT, type LauncherWorld, type PermissionModeWorld, type SandboxWriterWorld, type UsageWorld } from '../../../conformance/index.ts';
 import type { HostDeclaration } from '../../../plugin-api/index.ts';
 import { describeContracts, suiteOf, type ContractsOf } from '../../../testing/contracts.ts';
 import { SUPPORTED } from '../../../testing/manifests.ts';
 import { declaration } from './declaration.ts';
 import { hookBridge } from './hook-bridge.ts';
+import { codexReply } from './reply.ts';
 import { sessionLauncher } from './session-launcher.ts';
 import { AGENT_MARK } from './session-variables.ts';
 import { SOURCE_BUILT_HOOK_INPUTS } from './testing/hook-inputs.ts';
@@ -45,6 +46,25 @@ const permissionModeWorld: PermissionModeWorld = {
   withoutMode: () => JSON.stringify(SOURCE_BUILT_HOOK_INPUTS.sessionEnd.input),
 };
 
+/** The `PreToolUse` answer Codex reads from a reply: its `hookSpecificOutput`, after Codex's own filter. */
+function preToolAnswer(reply: string): Readonly<Record<string, unknown>> {
+  const { stdout } = codexReply('PreToolUse', reply);
+  const parsed: unknown = stdout === '' ? {} : JSON.parse(stdout);
+  const answer = typeof parsed === 'object' && parsed !== null && 'hookSpecificOutput' in parsed ? parsed.hookSpecificOutput : undefined;
+  return typeof answer === 'object' && answer !== null ? Object.fromEntries(Object.entries(answer)) : {};
+}
+
+/** Codex CLI's shell call as its source builds one, and its reading of a reply: `updatedInput` on an allow runs, a deny refuses. */
+const sandboxWriterWorld: SandboxWriterWorld = {
+  shellStart: (command, id) => JSON.stringify({ ...SOURCE_BUILT_HOOK_INPUTS.preToolUseShell.input, tool_input: { command }, tool_use_id: id }),
+  ranInput: (reply) => {
+    const answer = preToolAnswer(reply);
+    const input = answer['updatedInput'];
+    return answer['permissionDecision'] === 'allow' && typeof input === 'object' && input !== null && !Array.isArray(input) ? Object.fromEntries(Object.entries(input)) : undefined;
+  },
+  refused: (reply) => preToolAnswer(reply)['permissionDecision'] === 'deny',
+};
+
 /** What Codex CLI tells of a run: its session's id under its mark, and nothing else (`sessions.identity` is partial). */
 const ONLY_THE_ID = "Codex CLI tells only the session's id, by its mark: no start folder, start word, kind or forced effort";
 
@@ -66,6 +86,7 @@ const BOUND = [
     },
   }),
   bind({ contract: PERMISSION_MODE_CONTRACT, make: () => ({ port: hookBridge(toolCallShape('win32')), world: permissionModeWorld }) }),
+  bind({ contract: SANDBOX_WRITER_CONTRACT, make: () => ({ port: hookBridge(toolCallShape('win32')), world: sandboxWriterWorld }) }),
 ];
 
 describeContracts({ side: 'host', declaration, bound: BOUND });
@@ -79,12 +100,12 @@ function claiming(...features: readonly (keyof HostDeclaration['manifest'])[]): 
 describe('Codex CLI as it ships', () => {
   const suite = suiteOf({ side: 'host', declaration, bound: BOUND }, { os: 'windows', kit: CONTRACTS });
 
-  it('runs the usage cases, the launcher cases of what it tells and the permission-mode cases, with nothing its bindings break (T5559, T5082)', () => {
+  it('runs the usage cases, the launcher cases of what it tells, the permission-mode and the sandbox-writer cases, with nothing its bindings break (T5559, T5082)', () => {
     assert.deepEqual(suite.problems, []);
     const [usage, launcher] = suite.groups;
     assert.deepEqual(
       suite.groups.map((group) => group.port),
-      ['usage', 'launcher', 'permission-mode'],
+      ['usage', 'launcher', 'permission-mode', 'sandbox-writer'],
     );
     assert.ok(usage !== undefined && usage.cases.length > 0);
     assert.deepEqual(

@@ -83,6 +83,7 @@ export const declaration: HostDeclaration = {
     'hooks.output-redact': NOT_YET('PreToolUse overwrite redact-exec wrapper'),
     'hooks.prompt-secret': PROMPT_SECRET,
     'hooks.tool-failure': UNPROVED,
+    'hooks.sandbox-writer': NO_HOST_SUPPORT('new tool input in its PreToolUse reply'),
     'permissions.deny-lines': {
       kind: 'partial',
       missing: 'pattern wildcards in read_file() and command(), subfolder globbing, ~ expansion in read_file(), and prefix allow rules',

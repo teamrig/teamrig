@@ -11,4 +11,5 @@ export const HOOKS_FEATURES = {
   'hooks.output-redact': { doc: 'redacting a secret in tool output', byDefault: 'on' },
   'hooks.prompt-secret': { doc: 'stopping a secret pasted in a prompt', byDefault: 'on' },
   'hooks.tool-failure': { doc: 'the status at a tool call end and the missing-command hint', byDefault: 'on' },
+  'hooks.sandbox-writer': { doc: "a sandboxed model's teamrig line run outside the sandbox, as its session (the sandbox writer)", byDefault: 'on' },
 } as const satisfies HostGroup<'hooks'>;

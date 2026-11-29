@@ -6,6 +6,7 @@
 import { LAUNCHER_CONTRACT } from './host/launcher.ts';
 import { PERMISSION_MODE_CONTRACT } from './host/permission-mode.ts';
 import { PERMISSIONS_CONTRACT } from './host/permissions.ts';
+import { SANDBOX_WRITER_CONTRACT } from './host/sandbox-writer.ts';
 import { MODELS_CONTRACT } from './host/models.ts';
 import { STEPS_CONTRACT } from './host/steps.ts';
 import { PLUGIN_CONTRACT } from './host/plugin.ts';
@@ -29,6 +30,7 @@ export { nothingStatusLine, STATUS_LINE_CONTRACT, yesStatusLine, type StatusLine
 export { nothingPermissions, PERMISSIONS_CONTRACT, yesPermissions, type PermissionsCase, type PermissionsSubject, type PermissionsWorld, type WorldRules } from './host/permissions.ts';
 export { nothingPlugin, PLUGIN_CONTRACT, yesPlugin, type PluginCase, type PluginSubject, type PluginWorld, type WorldInstall, type WorldMarketplace } from './host/plugin.ts';
 export { PERMISSION_MODE_CONTRACT, nothingPermissionMode, yesPermissionMode, type PermissionModeCase, type PermissionModePort, type PermissionModeSubject, type PermissionModeWorld, type WorldModeInput } from './host/permission-mode.ts';
+export { SANDBOX_WRITER_CONTRACT, nothingSandboxWriter, yesSandboxWriter, type SandboxWriterCase, type SandboxWriterPort, type SandboxWriterSubject, type SandboxWriterWorld } from './host/sandbox-writer.ts';
 export { MODELS_CONTRACT, nothingModels, yesModels, type ModelsCase, type ModelsSubject, type ModelsWorld } from './host/models.ts';
 export { STEPS_CONTRACT, nothingSteps, yesSteps, type StepsCase, type StepsSubject, type StepsWorld } from './host/steps.ts';
 export { TRACKER_CONTRACT, type TrackerCase, type TrackerPort, type TrackerSubject, type TrackerWorld, type WorldIssue } from './connector/tracker.ts';
@@ -55,4 +57,5 @@ export const CONTRACTS: readonly KitEntry[] = [
   entryOf(TRACKER_CONTRACT),
   entryOf(PERMISSION_MODE_CONTRACT),
   entryOf(TRACKER_READS_CONTRACT),
+  entryOf(SANDBOX_WRITER_CONTRACT),
 ];

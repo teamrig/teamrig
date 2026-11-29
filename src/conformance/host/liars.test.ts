@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { nothingLauncher, yesLauncher } from './launcher.ts';
 import { nothingModels, yesModels } from './models.ts';
 import { nothingPermissionMode, yesPermissionMode } from './permission-mode.ts';
+import { nothingSandboxWriter, yesSandboxWriter } from './sandbox-writer.ts';
 import { nothingSteps, yesSteps } from './steps.ts';
 
 /**
@@ -87,6 +88,26 @@ describe('the permission-mode liars', () => {
     const { port, world } = yesPermissionMode();
     for (const raw of [world.withWord('default'), world.withoutMode(), 'not an input']) {
       assert.deepEqual(port.parse(raw)?.permission, { mode: 'auto', hostWord: 'auto' });
+    }
+  });
+});
+
+describe('the sandbox-writer liars', () => {
+  it('nothingSandboxWriter declares no rewrite, reads no call and writes an empty reply', () => {
+    const { port, world } = nothingSandboxWriter();
+    assert.equal(port.inputRewrite, false);
+    assert.equal(port.parse(world.shellStart('teamrig who', 'call_1'))?.call, undefined);
+    const reply = port.reply('tool-start', { verdict: { kind: 'deny', reason: 'no' } });
+    assert.deepEqual([reply, world.refused(reply), world.ranInput(reply)], ['', false, undefined]);
+  });
+
+  it("yesSandboxWriter reads one fixed call with no id and has every reply run that call's own input", () => {
+    const { port, world } = yesSandboxWriter();
+    const call = port.parse(world.shellStart('teamrig add --title x', 'call_1'))?.call;
+    assert.deepEqual([call?.kind, call?.id, call?.kind === 'shell' ? call.command : undefined], ['shell', undefined, 'teamrig who']);
+    for (const verdict of [{ kind: 'deny', reason: 'no' }, { kind: 'rewrite', input: { command: 'teamrig result call_1' } }] as const) {
+      const reply = port.reply('tool-start', { verdict });
+      assert.deepEqual([world.ranInput(reply), world.refused(reply)], [{ command: 'teamrig who' }, false]);
     }
   });
 });

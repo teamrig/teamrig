@@ -61,6 +61,7 @@ export const declaration: HostDeclaration = {
     'hooks.output-redact': NOT_BUILT,
     'hooks.prompt-secret': BUILT,
     'hooks.tool-failure': partial('Codex has no tool-failure hook; only the missing-command hint runs'),
+    'hooks.sandbox-writer': BUILT,
     'permissions.deny-lines': NOT_BUILT,
     'permissions.auto-mode-routes': NOT_BUILT,
     'sessions.open': needsPort('models'),
