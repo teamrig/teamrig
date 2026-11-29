@@ -142,7 +142,7 @@ export interface SessionTabOutcome {
  * written, the CLI itself, which then stays in the tab for the session's life as it did before. The kit home is
  * resolved from this command's folder, as `homeArgs` does, since the tab starts in the session's project folder.
  */
-async function tabScriptOf(runtime: CliRuntime): Promise<string> {
+export async function tabScriptOf(runtime: CliRuntime): Promise<string> {
   const launcher = sessionLauncherPath(resolve(runtime.cwd, resolveKitHome(runtime.env, runtime.userHome)));
   try {
     if ((await runtime.files.read(launcher)) !== SESSION_LAUNCHER_SCRIPT) {
@@ -698,11 +698,44 @@ function startedAtFlag(value: string | undefined): number {
   return Number(value);
 }
 
+/** How the host program a session launcher ran ended, from `--ended` and `--started-at`. */
+export interface StepEnded {
+  readonly result: RunOutcome;
+  readonly startedAt: number;
+}
+
+/** A command's step flags: whether `--step` is set, and the `--ended` it carries; `--ended` and `--started-at` go only with `--step`. */
+export function stepFlagsOf(args: ParsedArgs): { readonly step: boolean; readonly ended: StepEnded | undefined } {
+  const step = args.switches.has('step');
+  if (!step && (args.flags.has('ended') || args.flags.has('started-at'))) {
+    throw new UsageError('--ended and --started-at go only with --step');
+  }
+  const endedValue = args.flags.get('ended');
+  return { step, ended: endedValue === undefined ? undefined : { result: endedFlag(endedValue), startedAt: startedAtFlag(args.flags.get('started-at')) } };
+}
+
+/**
+ * Hands the session launcher the program to run next. A `command --step` no launcher started is refused with
+ * `rerun`, the line that opens its tab properly.
+ */
+export async function handStep(runtime: CliRuntime, run: RunRequest, command: string, rerun: string): Promise<ExitCode> {
+  const given = await runtime.stepHandoff.give(run);
+  switch (given.kind) {
+    case 'given':
+      return EXIT.ok;
+    case 'none':
+      throw new RefusedError(`${command} --step runs only under the session launcher; run ${rerun}`);
+    case 'failed':
+      runtime.out.stderr(`FAILED the session launcher did not take the start: ${given.error}`);
+      return EXIT.failed;
+  }
+}
+
 /**
  * One step of the session launcher (src/open/session-launcher.ts), which stays in the tab while this process exits:
  * the first start's plan, or, with `--ended`, what follows the host program's end: a restart's plan, or the tab's exit.
  */
-async function launchStep(ctx: LaunchContext, flags: FirstStartFlags, ended: { readonly result: RunOutcome; readonly startedAt: number } | undefined): Promise<ExitCode> {
+async function launchStep(ctx: LaunchContext, flags: FirstStartFlags, ended: StepEnded | undefined): Promise<ExitCode> {
   let start: LaunchStart;
   if (ended === undefined) {
     start = await firstStartOf(ctx, flags);
@@ -713,16 +746,7 @@ async function launchStep(ctx: LaunchContext, flags: FirstStartFlags, ended: { r
     }
     start = await restartOf(ctx);
   }
-  const given = await ctx.runtime.stepHandoff.give(await runOf(ctx, start));
-  switch (given.kind) {
-    case 'given':
-      return EXIT.ok;
-    case 'none':
-      throw new RefusedError(`launch --step runs only under the session launcher; run ${KIT_NAME} open ${ctx.id}`);
-    case 'failed':
-      ctx.runtime.out.stderr(`FAILED the session launcher did not take the start: ${given.error}`);
-      return EXIT.failed;
-  }
+  return handStep(ctx.runtime, await runOf(ctx, start), 'launch', `${KIT_NAME} open ${ctx.id}`);
 }
 
 /**
@@ -744,13 +768,8 @@ async function launchStep(ctx: LaunchContext, flags: FirstStartFlags, ended: { r
 export async function launch(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const id = idFlag('session', onePositional(args, 'id'));
   const team = idFlag('--team', requiredFlag(args.flags, 'team'));
-  const step = args.switches.has('step');
-  if (!step && (args.flags.has('ended') || args.flags.has('started-at'))) {
-    throw new UsageError('--ended and --started-at go only with --step');
-  }
+  const { step, ended } = stepFlagsOf(args);
   const flags = firstStartFlagsOf(args, team, id);
-  const endedValue = args.flags.get('ended');
-  const ended = endedValue === undefined ? undefined : { result: endedFlag(endedValue), startedAt: startedAtFlag(args.flags.get('started-at')) };
   const ctx = await launchContextOf(args, runtime, id, team);
   if (step) {
     return launchStep(ctx, flags, ended);
