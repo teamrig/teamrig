@@ -5043,7 +5043,8 @@ asks the owner's gesture and makes the key in the system's key store; its public
 `owner.proof.pins` and `owner.proof.adapter` names the adapter, the old config kept as a backup. Without `--yes` it
 prints what it would do and asks no gesture. The gesture runs outside the config lock, as the owner may take long;
 the config is read again under the lock, so a key pinned meanwhile refuses this one. It is refused when a key is
-pinned already (replacing a pinned key is not supported yet), when the adapter cannot make a key on this system, when
+pinned already (replacing a pinned key is not supported yet), when a key was ever enrolled though the pins were
+emptied since (that would be an unsigned replacement), when the adapter cannot make a key on this system, when
 the owner declines the gesture, on a config of another layout, as `config set` refuses one, and, as `owner note` is,
 from an agent's tool call and under `$CLAUDECODE`.
 

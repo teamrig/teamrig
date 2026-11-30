@@ -543,8 +543,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       their acts (owner.proof): the adapter (windows-hello, touch-id, polkit, security-key) makes the key
       named --key (default teamrig-owner) and its public key is pinned in owner.proof.pins with
       owner.proof.adapter, the old config kept; without --yes it shows what it would do and asks nothing;
-      refused when a key is pinned already, the adapter cannot make a key on this system, the gesture is
-      declined, and with --yes where Claude Code sets $CLAUDECODE
+      refused when a key is pinned already or was ever enrolled, the adapter cannot make a key on this
+      system, the gesture is declined, and with --yes where Claude Code sets $CLAUDECODE
   restore                      what a restore would do now with each Claude Code session this machine
       recorded: RESTORE (how it comes back, at which effort), CLOSED (kept, reopened only on ask), HUNG
       (still running but mid-turn with its transcript unwritten 3 h, ended and reopened only on ask),
