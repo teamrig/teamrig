@@ -11,7 +11,7 @@ import { asksFor, NeedsYouSent, offersFocus, type AskingTab } from '../../tabs/n
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { runsHostSession } from '../session-process.ts';
+import { hostSessionRunOf } from '../session-process.ts';
 import { teamRegister } from '../team-register.ts';
 import { readHookInput, readModRequest, type HookOrigin } from './hook-input.ts';
 import { wakeScopeOf, type WakeScope } from './hook-wake.ts';
@@ -84,7 +84,7 @@ async function liveAsks(runtime: CliRuntime, scope: Found, own: string | null): 
   const tabs = await new TabNeedStore(runtime.files, scope.kit.paths).readAll();
   const members = new Set(scope.roster.ids);
   const asks = asksFor(tabs, own, scope.config.needsYou.kinds).filter((need) => members.has(need.session));
-  const live = await Promise.all(asks.map(async (need) => need.pid === null || (await runsHostSession(runtime, need.pid))));
+  const live = await Promise.all(asks.map(async (need) => need.pid === null || (await hostSessionRunOf(runtime, need.pid)) !== 'other'));
   return asks.filter((_, index) => live[index] === true);
 }
 

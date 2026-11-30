@@ -25,7 +25,7 @@ import { hostsOf } from '../issue-hosts.ts';
 import { openTeamKit, requireConfig, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { CONNECTOR_OFF } from '../connector-off.ts';
-import { runsHostSession } from '../session-process.ts';
+import { hostSessionRunOf } from '../session-process.ts';
 import { githubOffBy } from './issue-sync-auto.ts';
 import { issueSync } from './issue-sync.ts';
 import { githubState, openGithubState } from '../github-state.ts';
@@ -209,7 +209,7 @@ async function beat(runtime: CliRuntime, kit: Kit, config: KitConfig): Promise<b
 async function anySessionRuns(runtime: CliRuntime, kit: Kit, config: KitConfig): Promise<boolean> {
   const records = await new SessionRecordStore(runtime.files, kit.paths).readEach(config.sessions);
   for (const record of records.values()) {
-    if (record !== undefined && (await runsHostSession(runtime, record.claudePid))) {
+    if (record !== undefined && (await hostSessionRunOf(runtime, record.claudePid)) !== 'other') {
       return true;
     }
   }

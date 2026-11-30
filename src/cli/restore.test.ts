@@ -192,6 +192,16 @@ describe('teamrig restore check', () => {
     assert.deepEqual(result, { code: EXIT.ok, stdout: ['No Claude Code sessions to restore.'], stderr: [] });
     assert.deepEqual(processes.started, []);
   });
+
+  it('reopens no live tab the system would not describe, as on a host at full CPU (T3496)', async () => {
+    const kit = await restoreKit([entry(LIVE, 3, { pid: LIVE_PID })]);
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const options = machine(kit, processes);
+    options.sessionProcesses.failLookups(1);
+    const result = await kit.run(['restore', 'check'], options);
+    assert.deepEqual(result, { code: EXIT.ok, stdout: ['No Claude Code sessions to restore.'], stderr: [] });
+    assert.deepEqual(processes.started, []);
+  });
 });
 
 describe('teamrig restore run', () => {
@@ -206,6 +216,17 @@ describe('teamrig restore run', () => {
     assert.deepEqual(options.sessionProcesses.ends, [{ pid: LIVE_PID, how: 'force' }]);
     assert.equal(processes.started.length, 3);
     assert.match(await logOf(kit), new RegExp(`run: ended hung ${LIVE} \\(ended\\)\n`));
+  });
+
+  it('with k ends no hung tab the system would not describe, as on a host at full CPU (T3496)', async () => {
+    const kit = await restoreKit();
+    kit.clock.advance(HUNG_AFTER_MS);
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const options = machine(kit, processes, 'kill');
+    options.sessionProcesses.failLookups(Number.MAX_SAFE_INTEGER);
+    await kit.run(['restore', 'run'], options);
+    assert.deepEqual(options.sessionProcesses.ends, []);
+    assert.match(await logOf(kit), new RegExp(`run: failed ${LIVE} \\(could not end its hung process: the system would not describe process ${LIVE_PID}, so it is not ended\\)\n`));
   });
 
   it('reopens a launched team session through launch and any other through restore resume, each at its last effort', async () => {

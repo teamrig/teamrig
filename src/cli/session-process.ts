@@ -1,4 +1,4 @@
-import { lookUpSessionProcess, runsSession, sessionProcessOf, type SessionLookup } from '../open/session-processes.ts';
+import { lookUpSessionProcess, runsSession, sessionProcessOf, sessionRunOf, type SessionLookup, type SessionRun } from '../open/session-processes.ts';
 import { sessionProcessCheckOf } from './host.ts';
 import type { CliRuntime } from './runtime.ts';
 
@@ -11,6 +11,15 @@ export type SessionProcessRuntime = Pick<CliRuntime, 'host' | 'shippedHosts' | '
  */
 export function runsHostSession(runtime: SessionProcessRuntime, pid: number | undefined): Promise<boolean> {
   return runsSession(runtime.sessionProcesses, pid, sessionProcessCheckOf(runtime));
+}
+
+/**
+ * What `pid` runs now (`sessionRunOf`): a session in the program of a host teamrig ships with or of the running host,
+ * another program or none, or unknown when the system would not describe it. A caller that only keeps or refuses
+ * something on a live session reads `unknown` as live (T3496).
+ */
+export function hostSessionRunOf(runtime: SessionProcessRuntime, pid: number | undefined): Promise<SessionRun> {
+  return sessionRunOf(runtime.sessionProcesses, pid, sessionProcessCheckOf(runtime));
 }
 
 /**

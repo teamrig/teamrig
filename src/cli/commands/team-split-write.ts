@@ -11,7 +11,7 @@ import { childRegisterOf, parentEventsOf, splitProblems } from '../../setup/spli
 import { splitTasksOf, trimmedParentOf, type SplitPlan, type SplitRewrite, type SplitTasks } from '../../setup/team-split.ts';
 import { checkedNextConfig, configFileJson, configLockOf, renameDepsOf, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { runsHostSession } from '../session-process.ts';
+import { hostSessionRunOf } from '../session-process.ts';
 import { teamRegister } from '../team-register.ts';
 
 /**
@@ -33,7 +33,7 @@ export async function liveSessionsOf(runtime: CliRuntime, paths: TeamPaths, ids:
   const records = await new SessionRecordStore(runtime.files, paths).readEach(ids);
   const live: LiveSession[] = [];
   for (const [id, record] of records) {
-    if (record !== undefined && (await runsHostSession(runtime, record.claudePid))) {
+    if (record !== undefined && (await hostSessionRunOf(runtime, record.claudePid)) !== 'other') {
       live.push({ id, pid: record.claudePid });
     }
   }

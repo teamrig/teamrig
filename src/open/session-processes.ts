@@ -97,15 +97,32 @@ export function listingFailureOf(program: string, result: ProgramResult, timeout
 export type SessionProcessCheck = (process: ProcessInfo) => boolean;
 
 /**
- * Whether `pid` still runs a session's host program, which `isSessionProcess` tells: a pid the system gave another
- * program since does not count.
+ * What a recorded pid runs now: `session` while it still runs a session's host program, `other` when nothing runs as it
+ * or the system gave it another program since, and `unknown` when a process runs as it but the system would not
+ * describe it (a lookup that failed or ran past its time limit, as on a host at full CPU). Each caller takes the side
+ * of `unknown` that does no harm: a restore never reopens such a tab, nor ends its process (T3496).
  */
-export async function runsSession(processes: Pick<SessionProcesses, 'alive' | 'describe'>, pid: number | undefined, isSessionProcess: SessionProcessCheck): Promise<boolean> {
+export type SessionRun = 'session' | 'other' | 'unknown';
+
+/** What `pid` runs now (`SessionRun`), its host program told by `isSessionProcess`. */
+export async function sessionRunOf(processes: Pick<SessionProcesses, 'alive' | 'describe'>, pid: number | undefined, isSessionProcess: SessionProcessCheck): Promise<SessionRun> {
   if (pid === undefined || !processes.alive(pid)) {
-    return false;
+    return 'other';
   }
   const info = await processes.describe(pid);
-  return info !== undefined && isSessionProcess(info);
+  if (info === undefined) {
+    // It was alive a moment ago: the lookup failed, or it ended in between; only a second look tells which.
+    return processes.alive(pid) ? 'unknown' : 'other';
+  }
+  return isSessionProcess(info) ? 'session' : 'other';
+}
+
+/**
+ * Whether `pid` surely still runs a session's host program (`sessionRunOf`): a pid the system gave another program
+ * since does not count, nor one the system would not describe.
+ */
+export async function runsSession(processes: Pick<SessionProcesses, 'alive' | 'describe'>, pid: number | undefined, isSessionProcess: SessionProcessCheck): Promise<boolean> {
+  return (await sessionRunOf(processes, pid, isSessionProcess)) === 'session';
 }
 
 /** How far up from a hook its session's host program may be: a hook run through a shell has the shell between. */

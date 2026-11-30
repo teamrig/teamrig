@@ -24,7 +24,7 @@ import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../arg
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
 import { cacheBinOf, childEnvOf, launcherOf, transcriptsFolderOf, transcriptsOf } from '../host.ts';
-import { runsHostSession } from '../session-process.ts';
+import { hostSessionRunOf } from '../session-process.ts';
 import { loadTree, type TreeTeam } from '../tree.ts';
 import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, stepFlagsOf, tabScriptOf, TERMINAL_LABELS, terminalFlag } from './open.ts';
 
@@ -177,12 +177,16 @@ function roomWaitMsOf(teams: ReadonlyMap<string, TreeTeam>): number {
 
 /**
  * Ends a hung session's Claude Code at once. Its pid is checked to still run Claude Code first, so a pid the system
- * gave another program since is never ended (`gone`).
+ * gave another program since is never ended (`gone`), nor one the system would not describe (`failed`).
  */
 async function endSession(runtime: CliRuntime, entry: RestoreEntry): Promise<EndOutcome> {
   const { pid } = entry;
-  if (pid === undefined || !(await runsHostSession(runtime, pid))) {
+  const run = await hostSessionRunOf(runtime, pid);
+  if (pid === undefined || run === 'other') {
     return { kind: 'gone' };
+  }
+  if (run === 'unknown') {
+    return { kind: 'failed', error: `the system would not describe process ${pid}, so it is not ended` };
   }
   return runtime.sessionProcesses.end(pid, 'force');
 }
@@ -209,7 +213,7 @@ async function restoreDepsOf(runtime: CliRuntime, terminal: TerminalChoice | und
     projectsDir,
     platform: runtime.platform,
     roomWaitMs: roomWaitMsOf(teams),
-    stillRunning: (entry) => runsHostSession(runtime, entry.pid),
+    stillRunning: async (entry) => (await hostSessionRunOf(runtime, entry.pid)) !== 'other',
     transcriptOf: (entry) => finder.find(entry),
     modifiedAt: (path) => runtime.files.modifiedAt(path),
     end: (entry) => endSession(runtime, entry),

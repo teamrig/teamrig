@@ -22,6 +22,7 @@ import {
   parseWindowsProcesses,
   runsSession,
   sessionProcessOf,
+  sessionRunOf,
   type LineageLookup,
   type ListedProcess,
   type ProcessInfo,
@@ -42,6 +43,26 @@ describe('runsSession', () => {
   it('knows no program itself: a process no host calls its own runs no session', async () => {
     const processes = new FakeSessionProcesses().add({ pid: 41, parentPid: 1, name: 'claude.exe', commandLine: '' });
     assert.equal(await runsSession(processes, 41, () => false), false);
+  });
+
+  it('is not sure of a live pid the system would not describe (T3496)', async () => {
+    const processes = new FakeSessionProcesses().add({ pid: 41, parentPid: 1, name: 'agent-desk', commandLine: '' }).failLookups(1);
+    assert.equal(await runsSession(processes, 41, () => true), false);
+  });
+});
+
+describe('sessionRunOf', () => {
+  const isDesk = (info: ProcessInfo): boolean => info.name === 'agent-desk';
+
+  it('tells a session, another program and none apart', async () => {
+    const processes = new FakeSessionProcesses().add({ pid: 41, parentPid: 1, name: 'agent-desk', commandLine: '' }).add({ pid: 42, parentPid: 1, name: 'notepad.exe', commandLine: '' });
+    assert.deepEqual(await Promise.all([41, 42, 43, undefined].map((pid) => sessionRunOf(processes, pid, isDesk))), ['session', 'other', 'other', 'other']);
+  });
+
+  it('names a live pid the system would not describe unknown, never other (T3496)', async () => {
+    const processes = new FakeSessionProcesses().add({ pid: 41, parentPid: 1, name: 'agent-desk', commandLine: '' }).failLookups(1);
+    assert.equal(await sessionRunOf(processes, 41, isDesk), 'unknown');
+    assert.equal(await sessionRunOf(processes, 41, isDesk), 'session');
   });
 });
 
