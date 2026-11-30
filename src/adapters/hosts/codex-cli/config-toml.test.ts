@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { tomlEntries, withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, type TomlEdit } from './config-toml.ts';
+import { tomlEntries, tomlUnreadLines, withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, type TomlEdit } from './config-toml.ts';
 
 function off(text: string): TomlEdit {
   return withBooleanKey(text, 'features', 'unified_exec_tty', false);
@@ -213,5 +213,16 @@ describe("a TOML file's entries", () => {
       { path: 's', value: '"""' },
       { path: 'z', value: '2' },
     ]);
+  });
+});
+
+describe("a TOML file's unread lines", () => {
+  it("numbers the lines that are no header, key, blank, comment or multi-line string's inside", () => {
+    const text = ['# note', '', 'roots = [', '  "/a",', ']', '["a]b"]', 's = """', 'not = a key', '"""', '[ok]', 'k = 1'].join('\n');
+    assert.deepEqual(tomlUnreadLines(text), [4, 5, 6]);
+  });
+
+  it('finds none in a file it reads whole', () => {
+    assert.deepEqual(tomlUnreadLines(['top = 1', '[a]', 'b = 2', '  # indented note', ''].join('\r\n')), []);
   });
 });
