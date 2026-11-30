@@ -1,4 +1,4 @@
-import { refusalAmong, type Refusal } from '../hooks/refusal-of.ts';
+import { callRefusalOf, type CallRefusal } from '../hooks/call-refusal.ts';
 import type { ParsedArgs } from './args.ts';
 import type { CliRuntime, ProcessExit } from './runtime.ts';
 
@@ -6,7 +6,7 @@ import type { CliRuntime, ProcessExit } from './runtime.ts';
 export type CommandRun = (args: ParsedArgs, runtime: CliRuntime) => Promise<ProcessExit>;
 
 /** What tells the security reviewer of a hook's refusal, given the payload the hook read; it never writes stdout. */
-export type RefusalReporter = (runtime: CliRuntime, input: string, refusal: Refusal) => Promise<void>;
+export type RefusalReporter = (runtime: CliRuntime, input: string, refusal: CallRefusal) => Promise<void>;
 
 /**
  * The longest a refusal's report may add to a hook's run. Claude Code takes a hook's answer when its process ends,
@@ -29,7 +29,7 @@ async function withinDeadline(work: Promise<void>, ms: number): Promise<void> {
 }
 
 /** Loaded only once a hook refused, so a hook that passes, as nearly every call does, never loads the team's inbox code. */
-async function reportByTeam(runtime: CliRuntime, input: string, refusal: Refusal): Promise<void> {
+async function reportByTeam(runtime: CliRuntime, input: string, refusal: CallRefusal): Promise<void> {
   const { reportRefusal } = await import('./hook-refusal-report.ts');
   await reportRefusal(runtime, input, refusal);
 }
@@ -40,9 +40,11 @@ export function isHookCommand(command: string): boolean {
 }
 
 /**
- * Runs a hook command and, once it printed a refusal of a tool call (refusalOf), reports it through `report`. The hook
- * reads its stdin through a copy kept for the report, and its stdout reaches Claude Code unchanged as it prints it. A
- * report that fails, throws or outlasts `deadlineMs` is dropped: the hook's answer and exit code stand either way.
+ * Runs a hook command and, once it replied with a refusal of a tool call (callRefusalOf), reports the first one
+ * through `report`. The hook's replies reach this through `runtime.replied` (writeReply, hook-reply.ts), in the
+ * core's terms, so no host's output format is read; the listener given replaces any outer one, so a hook run inside
+ * another is reported once. The hook reads its stdin through a copy kept for the report. A report that fails, throws
+ * or outlasts `deadlineMs` is dropped: the hook's answer and exit code stand either way.
  */
 export async function runHook(
   command: CommandRun,
@@ -53,19 +55,15 @@ export async function runHook(
 ): Promise<ProcessExit> {
   let input: Promise<string> | undefined;
   const readStdin = (): Promise<string> => (input ??= runtime.readStdin());
-  const printed: string[] = [];
-  const out = {
-    stdout: (line: string): void => {
-      printed.push(line);
-      runtime.out.stdout(line);
-    },
-    stderr: (line: string): void => runtime.out.stderr(line),
+  let refusal: CallRefusal | undefined;
+  const replied: NonNullable<CliRuntime['replied']> = (on, reply) => {
+    refusal ??= callRefusalOf(on, reply);
   };
-  const code = await command(args, { ...runtime, readStdin, out });
-  const refusal = refusalAmong(printed);
-  if (refusal !== undefined) {
+  const code = await command(args, { ...runtime, readStdin, replied });
+  const found = refusal;
+  if (found !== undefined) {
     await withinDeadline(
-      readStdin().then((text) => report(runtime, text, refusal)),
+      readStdin().then((text) => report(runtime, text, found)),
       deadlineMs,
     );
   }

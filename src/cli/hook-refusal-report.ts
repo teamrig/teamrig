@@ -1,13 +1,13 @@
 import { roleHolderOf } from '../config/roster.ts';
 import type { PromptsConfig } from '../config/types.ts';
-import { isRecord, stringField } from '../core/guards.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { callShownOf, refusalLine, type RefusalFacts } from '../hooks/refusal-line.ts';
-import type { Refusal } from '../hooks/refusal-of.ts';
+import type { CallRefusal } from '../hooks/call-refusal.ts';
 import { JsonlEventLog } from '../register/store.ts';
-import { parseJson, sessionScopeOf, teamScopeOf, type SessionScope } from './commands/hook-input.ts';
+import { sessionScopeOf, teamScopeOf, type SessionScope } from './commands/hook-input.ts';
 import { postToHolder, sessionNameOn } from './holder-team.ts';
+import { hooksOf } from './host.ts';
 import type { CliRuntime } from './runtime.ts';
 
 /** Whether the team sends its hook refusals to the security reviewer: only while asks are refused, when no person reads them. */
@@ -27,14 +27,13 @@ async function tasksInProgress(runtime: CliRuntime, scope: SessionScope): Promis
  * to judge safe or a false flag. It posts nothing outside a team, without a loaded config, while asks are on, with
  * `prompts.refusalTriage: off`, with no reviewer, or for the reviewer's own call, which it already read. The command
  * and the reason are masked as a hook log masks them, so the inbox never refuses them as a secret. It never writes to
- * stdout: the hook's answer is all Claude Code may read there.
+ * stdout: the hook's answer is all the host may read there. The input is read by the host's bridge, the event
+ * `--host-event` named included; one it cannot read (the input gate's refusal) still goes, from the folder the
+ * hook runs in, with no session, tool or call named.
  */
-export async function reportRefusal(runtime: CliRuntime, input: string, refusal: Refusal): Promise<void> {
-  const payload = parseJson(input);
-  if (!isRecord(payload)) {
-    return;
-  }
-  const team = await teamScopeOf(runtime, payload);
+export async function reportRefusal(runtime: CliRuntime, input: string, refusal: CallRefusal): Promise<void> {
+  const event = hooksOf(runtime).parse(input, runtime.hostEvent);
+  const team = await teamScopeOf(runtime, event?.cwd);
   if (team === undefined || !refusalTriageOn(team.config.prompts)) {
     return;
   }
@@ -43,7 +42,7 @@ export async function reportRefusal(runtime: CliRuntime, input: string, refusal:
   if (reviewer === undefined) {
     return;
   }
-  const scope = await sessionScopeOf(runtime, team, payload);
+  const scope = await sessionScopeOf(runtime, team, event?.session);
   if (scope !== undefined && reviewer.team === name && reviewer.id === scope.id) {
     return;
   }
@@ -53,8 +52,8 @@ export async function reportRefusal(runtime: CliRuntime, input: string, refusal:
     refusal,
     session: scope === undefined ? undefined : named(scope.id),
     tasks: tasks.map(named),
-    tool: stringField(payload, 'tool_name'),
-    call: callShownOf(payload),
+    tool: event?.call?.name,
+    call: event?.call === undefined ? undefined : callShownOf(event.call),
     lead: named(team.config.roles.lead),
   };
   const scanner = new SecretScanner(team.config.register.secretPatterns);

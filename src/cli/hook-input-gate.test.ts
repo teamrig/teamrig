@@ -14,26 +14,39 @@ interface Noted {
   readonly checked: string[];
   /** Each input the bridge's `parse` read. */
   readonly parsed: string[];
+  /**
+   * Each input `parse` read before the hook's answer was written: a guard reads its input before it answers, while
+   * the refusal's report to the security reviewer (hook-refusal-report.ts) reads it only after.
+   */
+  readonly parsedBeforeReply: string[];
 }
 
 /** The shipped host, its hook bridge naming `reason` for every input it is asked to check, and noting what it reads. */
 function hostNaming(reason: string | undefined): Noted {
   const checked: string[] = [];
   const parsed: string[] = [];
+  const parsedBeforeReply: string[] = [];
+  let replied = false;
   const shipped = testHooks();
   const hooks: HookBridge = {
     parse: (raw, hostEvent) => {
       parsed.push(raw);
+      if (!replied) {
+        parsedBeforeReply.push(raw);
+      }
       return shipped.parse(raw, hostEvent);
     },
     unreadable: (raw) => {
       checked.push(raw);
       return reason;
     },
-    reply: (on, reply) => shipped.reply(on, reply),
+    reply: (on, reply) => {
+      replied = true;
+      return shipped.reply(on, reply);
+    },
     titleSwitch: shipped.titleSwitch,
   };
-  return { host: (given) => ({ ...SHIPPED_HOST(given), hooks }), checked, parsed };
+  return { host: (given) => ({ ...SHIPPED_HOST(given), hooks }), checked, parsed, parsedBeforeReply };
 }
 
 const SHELL = JSON.stringify({
@@ -46,13 +59,13 @@ const SHELL = JSON.stringify({
 
 describe('runCli: a guard hook refuses an input its host named the event of but cannot read (T5574)', () => {
   it("refuses the call with the bridge's reason, naming the guard, before the guard runs", async () => {
-    const { host, parsed } = hostNaming(REASON);
+    const { host, parsedBeforeReply } = hostNaming(REASON);
     const result = await new CliHarness().run(['hook', 'push-guard', '--host-event', 'PreToolUse'], { stdin: SHELL, host });
     assert.equal(result.code, EXIT.ok);
     const out = result.stdout.join('\n');
     assert.match(out, /deny/u);
     assert.match(out, /push-guard refused this call: the PreToolUse hook input holds no toolCall, so it cannot check it/u);
-    assert.deepEqual(parsed, [], 'the guard never ran');
+    assert.deepEqual(parsedBeforeReply, [], 'the guard never ran: nothing read the input before the refusal was out');
   });
 
   it('runs the guard on the same input when the bridge reads it', async () => {

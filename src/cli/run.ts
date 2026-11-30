@@ -1599,8 +1599,11 @@ export async function runCli(given: readonly string[], runtime: CliRuntime): Pro
         return gated === undefined ? EXIT.ok : await loaded(given, gated);
       };
       // A hook's refusal, the input gate's included, also goes to the security reviewer while asks are refused
-      // (hook-run.ts); every other command runs as it is.
-      const command: Command = isHookCommand(args.command) ? (given, hookRun) => runHook(gatedRun, given, hookRun) : gatedRun;
+      // (hook-run.ts), its report reading the input as the hook did, for the event --host-event names; every other
+      // command runs as it is.
+      const command: Command = isHookCommand(args.command)
+        ? (given, hookRun) => runHook(gatedRun, given, hostEvent === undefined ? hookRun : { ...hookRun, hostEvent })
+        : gatedRun;
       return await command(args, hookRuntime);
     };
     // A dry run is no act: it promises to write nothing, the act log included; so is a settings writer's preview, its

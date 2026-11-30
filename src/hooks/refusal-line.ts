@@ -1,37 +1,66 @@
-import { recordField, stringField, type JsonRecord } from '../core/guards.ts';
 import type { SecretScanner } from '../core/secrets.ts';
+import type { ToolCall } from '../ports/host/index.ts';
+import type { CallRefusal, RefusalEvent } from './call-refusal.ts';
 import { maskCommand } from './log-mask.ts';
 import { ASK_REFUSED_NOTE } from './permission.ts';
 import { LOGGED_COMMAND_CHARS } from './prompt-refuse.ts';
-import type { Refusal } from './refusal-of.ts';
 
 /** How many characters of a guard's reason the security reviewer's line keeps. */
 export const REFUSAL_REASON_CHARS = 300;
 
-/** The tool_input fields that name what a refused call acts on, the first one present taken. */
-const CALL_FIELDS: readonly string[] = ['command', 'file_path', 'path', 'pattern', 'url'];
+/** Where a refused call stood when its hook refused it, as the reviewer's line says it. */
+const EVENT_WORDS: Readonly<Record<RefusalEvent, string>> = {
+  'tool-start': 'before it ran',
+  'permission-prompt': 'at its permission prompt',
+};
 
 /** What the security reviewer's line says of one refusal; names as the reviewer's team writes them. */
 export interface RefusalFacts {
-  readonly refusal: Refusal;
+  readonly refusal: CallRefusal;
   /** The refused session, or undefined for a tab that is no session of the team. */
   readonly session: string | undefined;
   /** The session's tasks in progress. */
   readonly tasks: readonly string[];
   readonly tool: string | undefined;
-  /** The command, or the path or pattern, the refused call acts on. */
+  /** What the refused call acts on (callShownOf): its command, path, files, URL or the like. */
   readonly call: string | undefined;
   /** Who a false flag goes to: the refused session's lead. */
   readonly lead: string;
 }
 
-/** The command of a refused call, else the path, pattern or URL it acts on; undefined when it names none. */
-export function callShownOf(payload: JsonRecord): string | undefined {
-  const input = recordField(payload, 'tool_input');
-  if (input === undefined) {
-    return undefined;
+function given(text: string | undefined): string | undefined {
+  return text === undefined || text.trim() === '' ? undefined : text;
+}
+
+/**
+ * What a refused call acts on, by its kind: a shell call's command, the path a read or a search takes (else the
+ * search's glob), the files an edit writes, a page's URL, a skill, a helper's type or a message's receiver;
+ * undefined when it names none. A message's text and a question stay out: the reviewer judges the call, not its words.
+ */
+export function callShownOf(call: ToolCall): string | undefined {
+  switch (call.kind) {
+    case 'shell':
+      return given(call.command);
+    case 'read':
+      return given(call.path);
+    case 'search':
+      return given(call.path) ?? given(call.glob);
+    case 'edit':
+      return given(call.files.flatMap((file) => given(file.path) ?? []).join(', '));
+    case 'web':
+      return given(call.url);
+    case 'skill':
+      return given(call.skill);
+    case 'helper':
+      return given(call.type);
+    case 'message':
+      return given(call.to);
+    case 'ask':
+    case 'schedule':
+    case 'task-input':
+    case 'other':
+      return undefined;
   }
-  return CALL_FIELDS.map((field) => stringField(input, field)).find((value) => value !== undefined && value.trim() !== '');
 }
 
 function oneLine(text: string): string {
@@ -59,7 +88,7 @@ export function refusalLine(facts: RefusalFacts, scanner: SecretScanner): string
   const call = facts.call === undefined ? undefined : shown(facts.call, LOGGED_COMMAND_CHARS, scanner);
   const reason = shown(facts.refusal.reason, REFUSAL_REASON_CHARS, scanner);
   return (
-    `Hook refusal to triage: ${who} (${tasks}) had a ${tool} call refused at ${facts.refusal.event}` +
+    `Hook refusal to triage: ${who} (${tasks}) had a ${tool} call refused ${EVENT_WORDS[facts.refusal.event]}` +
     `${call === undefined ? '' : `: ${call}`}. Reason: ${reason === '' ? 'none given' : reason}. ` +
     `Judge it safe or a false flag; for a false flag, raise with ${facts.lead} whether the guard rule or the session guideline changes.`
   );

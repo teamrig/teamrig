@@ -1,16 +1,34 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import type { HostSource } from '../composition/host-ports.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { ENV } from '../core/home.ts';
 import { APP, bash, CLAUDE_SESSION, CliHarness, decisionOf, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import type { HookBridge } from '../ports/host/index.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
+import { SHIPPED_HOST, testHooks } from '../testing/host.ts';
 import { EXIT } from './runtime.ts';
 
 /** Asks refused, with bravo the team's security reviewer. */
 const TRIAGED: JsonRecord = { ...TEAM, roles: { lead: 'lead', securityReviewer: 'bravo' }, prompts: { hookAsks: 'refuse' } };
 const AS_ALPHA = { env: { [ENV.session]: 'alpha' } };
 const FORCE_PUSH = bash('git push --force origin main');
+
+/**
+ * The shipped host with a bridge like one whose input names no event: it reads an input only for the event a hook's
+ * `--host-event` names. With `readable` false it reads none, and says so to the input gate.
+ */
+function hostReading(readable: boolean): HostSource {
+  const shipped = testHooks();
+  const hooks: HookBridge = {
+    parse: (raw, hostEvent) => (readable && hostEvent !== undefined ? shipped.parse(raw, hostEvent) : undefined),
+    unreadable: () => (readable ? undefined : 'no call'),
+    reply: (on, reply) => shipped.reply(on, reply),
+    titleSwitch: shipped.titleSwitch,
+  };
+  return (given) => ({ ...SHIPPED_HOST(given), hooks });
+}
 
 function inboxOf(kit: CliHarness, id: string): string {
   return kit.files.get(join(TEAM_HOME, 'state', 'inbox', `${id}.md`)) ?? '';
@@ -40,7 +58,7 @@ describe('runCli: a hook refusal goes to the security reviewer', () => {
     assert.equal(result.stdout.length, 1);
     const lines = refusalLines(kit, 'bravo');
     assert.equal(lines.length, 1);
-    assert.match(lines[0] ?? '', /teamrig: Hook refusal to triage: alpha \(T1\) had a Bash call refused at PreToolUse: git push --force origin main\. Reason: \S/);
+    assert.match(lines[0] ?? '', /teamrig: Hook refusal to triage: alpha \(T1\) had a Bash call refused before it ran: git push --force origin main\. Reason: \S/);
     assert.match(lines[0] ?? '', /raise with lead whether the guard rule or the session guideline changes\.$/);
     assert.equal(refusalLines(kit, 'alpha').length, 0);
   });
@@ -50,7 +68,7 @@ describe('runCli: a hook refusal goes to the security reviewer', () => {
     const request = JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: CLAUDE_SESSION, cwd: APP, tool_name: 'Bash', tool_input: { command: 'make deploy' } });
     const result = await kit.run(['hook', 'prompt-refuse'], { ...AS_ALPHA, stdin: request });
     assert.equal(result.stdout.length, 1);
-    assert.match(refusalLines(kit, 'bravo')[0] ?? '', /alpha \(T1\) had a Bash call refused at PermissionRequest: make deploy\. Reason: Claude Code would ask a person/);
+    assert.match(refusalLines(kit, 'bravo')[0] ?? '', /alpha \(T1\) had a Bash call refused at its permission prompt: make deploy\. Reason: Claude Code would ask a person/);
   });
 
   it('posts nothing for a call the hook passes', async () => {
@@ -83,6 +101,20 @@ describe('runCli: a hook refusal goes to the security reviewer', () => {
     const kit = new CliHarness(TRIAGED);
     await kit.run(['hook', 'push-guard'], { stdin: FORCE_PUSH });
     assert.match(refusalLines(kit, 'bravo')[0] ?? '', /a tab with no team session \(no task in progress\) had a Bash call/);
+  });
+
+  it('reads the input for the event --host-event names, as the hook did', async () => {
+    const kit = await working();
+    const result = await kit.run(['hook', 'push-guard', '--host-event', 'PreToolUse'], { ...AS_ALPHA, stdin: FORCE_PUSH, host: hostReading(true) });
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(refusalLines(kit, 'bravo')[0] ?? '', /alpha \(T1\) had a Bash call refused before it ran: git push --force origin main\./);
+  });
+
+  it("posts the input gate's refusal of an input the host cannot read, naming no call", async () => {
+    const kit = await working();
+    const result = await kit.run(['hook', 'push-guard', '--host-event', 'PreToolUse'], { ...AS_ALPHA, stdin: '{}', host: hostReading(false) });
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(refusalLines(kit, 'bravo')[0] ?? '', /had a tool call refused before it ran\. Reason: teamrig: push-guard refused this call: no call/);
   });
 
   it('keeps the refusal when the line cannot be posted', async () => {
