@@ -221,6 +221,33 @@ describe('syncTrackers', () => {
     assert.deepEqual(await reporterLinesOf('preview'), ['REPORTER acme/eng: a-1 (Ari) let in 1 issue(s)']);
   });
 
+  it('says a place that left the scope keeps its open tasks, preview and write alike, and touches none of them (T5300)', async () => {
+    const fake = new FakeIssueHost().lists(engIssue(1), engIssue(2));
+    let targets: readonly string[] = [ENG];
+    const load: ConnectorLoader = (id) =>
+      loadConnector(id, () => Promise.resolve({ default: { declaration: connectorDeclarationData({ id }), configure: () => () => ({ tracker: trackerOnly(fake), targets, refs: ENG_REFS }) } }));
+    const { run } = importer(load);
+    await syncTrackers(run('yes'), () => undefined);
+    const tasks = async (): Promise<string[]> => [...(await run('yes').register.snapshot()).state.tasks.values()].map((task) => `${task.ref ?? ''} ${task.status}`).sort();
+    const before = await tasks();
+    assert.deepEqual(before, ['jira:ENG-1 open', 'jira:ENG-2 open']);
+
+    const left = `LEFT SCOPE ${ENG}: connectors.jira no longer names it, so nothing of it is read; its 2 open task(s) stay as they are`;
+    targets = ['acme/ops'];
+    fake.lists();
+    for (const kind of ['preview', 'yes', 'auto'] as const) {
+      const lines: string[] = [];
+      await syncTrackers(run(kind), (line) => lines.push(line));
+      assert.equal(lines.filter((line) => line === left).length, 1, `${kind}:\n${lines.join('\n')}`);
+      assert.match(lines.at(-1) ?? '', kind === 'preview' ? /^PREVIEW / : /^WROTE 0 /, 'the line comes before the summary');
+    }
+    targets = [];
+    const none: string[] = [];
+    await syncTrackers(run('yes'), (line) => none.push(line));
+    assert.deepEqual(none, ['OFF connectors.jira names no place to read; nothing of it was read or written', left]);
+    assert.deepEqual(await tasks(), before, 'no task of the place was closed or changed');
+  });
+
   it('lets an error it does not know end the run', async () => {
     const load: ConnectorLoader = () => Promise.reject(new Error('disk gone'));
     await assert.rejects(syncTrackers(runWith(load), () => undefined), /disk gone/);

@@ -13,6 +13,8 @@ import { importedTasks, linkedRefs, planSync } from '../../sync/plan.ts';
 import { formatReportersFile, insideReporters, parseReportersFile, reporterLines } from '../../sync/reporters.ts';
 import { ACTIVE_STATUSES } from '../../register/model.ts';
 import type { HostIssue } from '../../issues/issue.ts';
+import type { IssueTarget } from '../../issues/host.ts';
+import type { Task } from '../../register/fold.ts';
 import { plainLine } from '../../core/printable.ts';
 import { applySteps, type ImportWriter } from '../../sync/sync.ts';
 import { connectorOffBy, CONNECTOR_OFF } from '../connector-off.ts';
@@ -124,8 +126,10 @@ export async function syncTrackers(run: TrackerSyncRun, say: (line: string) => v
       continue;
     }
     const { ports } = built;
+    const leftScope = leftScopeLines(id, ports.targets, [...(await run.register.snapshot()).state.tasks.values()], ports.refs.parseRef);
     if (ports.targets.length === 0) {
       say(`OFF connectors.${id} names no place to read; nothing of it was read or written`);
+      leftScope.forEach(say);
       continue;
     }
     const tracker: ImportTracker = { source: id, name: ports.tracker.name, refOf: ports.refs.refOf, pageOf: ports.refs.pageOf };
@@ -152,6 +156,7 @@ export async function syncTrackers(run: TrackerSyncRun, say: (line: string) => v
       await run.reporters.write(id, reporters);
     }
     written += wrote;
+    leftScope.forEach(say);
     say(
       write
         ? `WROTE ${wrote} change(s) to the task list as ${id}; ${ports.tracker.name} was only read`
@@ -161,7 +166,27 @@ export async function syncTrackers(run: TrackerSyncRun, say: (line: string) => v
   return { ends, written, added, failures, scopeHolds };
 }
 
-/** A connector's ports, or why they could not be built: a key of its section refused, or an adapter that gave no tracker. */
+/**
+ * One line per place that still holds open tasks imported from connector `id` but that its section no longer names
+ * (`targets`), preview and write alike. The import is inbound only, so it reads nothing of such a place and touches
+ * none of its tasks: they are neither closed nor held, and come back into the import when the place is named again.
+ * Sorted by place, so the lines read the same each run.
+ */
+export function leftScopeLines(id: ImportSource, targets: readonly string[], tasks: readonly Task[], parseRef: (ref: string) => IssueTarget | undefined): string[] {
+  const named = new Set(targets);
+  const open = new Map<string, number>();
+  for (const task of importedTasks(tasks, id).values()) {
+    const at = task.ref === null || !ACTIVE_STATUSES.includes(task.status) ? undefined : parseRef(task.ref);
+    if (at !== undefined && !named.has(at.repo)) {
+      open.set(at.repo, (open.get(at.repo) ?? 0) + 1);
+    }
+  }
+  return [...open]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([place, count]) => `LEFT SCOPE ${place}: connectors.${id} no longer names it, so nothing of it is read; its ${count} open task(s) stay as they are`);
+}
+
+/** A connector's ports, or why they could not be built:a key of its section refused, or an adapter that gave no tracker. */
 type BuiltPorts = { readonly kind: 'built'; readonly ports: TrackerPorts } | { readonly kind: 'broken'; readonly end: 'refused' | 'failed'; readonly reason: string };
 
 /**

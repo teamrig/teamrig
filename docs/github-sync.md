@@ -225,6 +225,10 @@ held place's tasks still change and close. `teamrig issue sync` shows what would
 --yes` takes the scope, after which automatic runs add again. A scope the same or narrower passes on its own. So a
 team upgrading, or widening `sync.scope`, runs `--yes` once. When a tracker's list stopped before its end, at its read
 limit, the `REPO`, `HELD` and lead's lines say `at least` the count of adds: an issue it never read may be one more.
+A place taken out of a tracker's section (on Jira, a project dropped from `connectors.jira.projects`) is read no
+more, and a `LEFT SCOPE` line counts its open tasks, which stay as they are: the import closes or holds none of them,
+and naming the place again brings them back in. That is the one way to read nothing of a project; a trust rule's
+`import` key is refused.
 
 ### Signing in to Jira
 
