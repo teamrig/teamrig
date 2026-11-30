@@ -858,11 +858,11 @@ How the owner proves an act is their own: teamrig asks for a challenge signed by
 | --- | --- | --- | --- |
 | `adapter` | one of `"windows-hello"`, `"touch-id"`, `"polkit"`, `"security-key"`, `"none"` | `"none"` | The gesture that signs: windows-hello (Windows Hello), touch-id (a Secure Enclave key behind Touch ID), polkit (a root-owned key behind a polkit prompt), security-key (a FIDO2 key through OpenSSH), or none, where no act asks for a proof. |
 | `ttlSeconds` | integer (30 to 600) | `300` | How long a challenge stays signable, in seconds. |
-| `pins` | array (at most 8 items) of [object](#ownerproofpins) | `[]` | The owner's enrolled public keys, one per device they sign from; a proof by any other key is refused. A key id pinned twice is refused. |
+| `pins` | array (at most 8 items) of [object](#ownerproofpins) | `[]` | The owner's enrolled public keys, one per device they sign from; a proof by any other key is refused. A key id pinned twice is refused. teamrig records the first key it reads here, so emptying the list afterwards turns the proof down (every owner act refused) rather than off. |
 
 ## `owner.proof.pins[]`
 
-The owner's enrolled public keys, one per device they sign from; a proof by any other key is refused. A key id pinned twice is refused.
+The owner's enrolled public keys, one per device they sign from; a proof by any other key is refused. A key id pinned twice is refused. teamrig records the first key it reads here, so emptying the list afterwards turns the proof down (every owner act refused) rather than off.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |

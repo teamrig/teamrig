@@ -2041,7 +2041,7 @@
               "default": 300
             },
             "pins": {
-              "description": "The owner's enrolled public keys, one per device they sign from; a proof by any other key is refused. A key id pinned twice is refused.",
+              "description": "The owner's enrolled public keys, one per device they sign from; a proof by any other key is refused. A key id pinned twice is refused. teamrig records the first key it reads here, so emptying the list afterwards turns the proof down (every owner act refused) rather than off.",
               "type": "array",
               "maxItems": 8,
               "default": [],
