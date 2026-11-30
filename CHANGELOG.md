@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.517.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.516.1...teamrig-v0.517.0) (2026-11-30)
+
+
+### Features
+
+* **check:** check flags a team with no security reviewer or delivery owner, or one it cannot reach (T5477) ([40ec497](https://github.com/teamrig/teamrig/commit/40ec497d0941fee18a7730694ecfb8b13221db91))
+* **config:** config set of an owner-gated key asks the owner's own proof (T5900) ([11e7010](https://github.com/teamrig/teamrig/commit/11e70109e092457dc29afb601f79a6142c68f846))
+* **hire:** hire --role security|delivery fills the job from a brief and holds the role (T5477) ([aa7fffa](https://github.com/teamrig/teamrig/commit/aa7fffa3d00f7d152cfc08227f88572a8055cead))
+
+
+### Bug Fixes
+
+* **restore:** a restored tab outside any team resumes through the session launcher, so the CLI no longer stays resident for its life (T5759) ([b92f34e](https://github.com/teamrig/teamrig/commit/b92f34e38dccefcc5cecbfb495570b92bd9bcb91))
+
 ## [0.516.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.516.0...teamrig-v0.516.1) (2026-11-30)
 
 
