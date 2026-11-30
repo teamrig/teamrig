@@ -1349,7 +1349,8 @@ them (`add`, `set`, `inbox add` and the like) itself, as your session, and turns
 A lead's session may also set up its team this way: `team create` of a sub-team under its own team (`--parent`
 names its own team, and `--project` is not taken), `hire` (no `--approved-by` or `--burst`: under `hiring.policy`
 owner the owner approves the hire outside the sandbox) and `retire`, and `open` of one session of its own team or a
-team right under it (`--terminal` and `--resume` only, no `--project` or `--prompt`). None of them starts a session
+team right under it (`--terminal` and `--resume` only, no `--project` or `--prompt`), and `rules write` of its own
+team's `rules.md` (`--text` and `--yes` only; the next daily meeting lists the change). None of them starts a session
 looser than the lead's own sandbox, approval and network, read by a fixed order (sandbox `read-only` before
 `workspace-write` before `none`; approval `untrusted` before `on-request` and `on-failure` before `never`):
 

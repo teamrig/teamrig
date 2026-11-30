@@ -155,6 +155,19 @@ describe('writerLineOf', () => {
     assert.match(refusal(writerLineOf('teamrig hire ui --scope a --reason b --burst --yes', 'bash', LEAD, [])), /hire takes no --burst/);
   });
 
+  it("takes rules write from a team's lead alone, with its text and --yes only (W2c, T6077)", () => {
+    assert.deepEqual(writerLineOf('teamrig rules write --text "- one rule" --yes', 'bash', LEAD, []), {
+      kind: 'take',
+      command: 'rules write',
+      program: 'teamrig',
+      argv: ['rules', 'write', '--text', '- one rule', '--yes'],
+    });
+    const refusal = (line: WriterLine): string => (line.kind === 'refuse' ? line.reason : `not refused: ${line.kind}`);
+    assert.match(refusal(bash('teamrig rules write --text "- one rule" --yes')), /rules write runs through the writer for a team's lead only/);
+    assert.equal(kindOf(writerLineOf('teamrig rules write --text a --team beta --yes', 'bash', LEAD, [])), 'refuse', "another team's rules");
+    assert.equal(kindOf(writerLineOf('teamrig rules keep a.md:1 --rule 1 --wins local --yes', 'bash', LEAD, [])), 'refuse', 'the other rules commands stay off');
+  });
+
   it('says why and what to run instead', () => {
     const line = bash('teamrig add --title a; ls');
     assert.equal(line.kind, 'refuse');

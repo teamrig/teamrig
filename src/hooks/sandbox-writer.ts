@@ -60,6 +60,15 @@ export function openTargetOf(tail: readonly string[]): string | undefined {
   return extra === undefined ? target : undefined;
 }
 
+/**
+ * `rules write` through the writer (W2c, security T6013): only a team's lead runs it. The CLI writes only its caller's
+ * own team's rules.md, refuses a size past a session start's and a secret, and logs the text before and after outside
+ * the sandbox for the next daily meeting.
+ */
+function rulesWriteRule(_tail: readonly string[], caller: WriterCaller): string | undefined {
+  return caller.lead ? undefined : `rules write runs through the writer for a team's lead only; ask your lead to change the team rules`;
+}
+
 /** What `hire` may carry through the writer. */
 const HIRE_COMMAND = { flags: ['session', 'scope', 'reason', 'name', 'model', 'effort', 'review'], switches: ['yes'] } as const;
 
@@ -117,6 +126,7 @@ export const WRITER_COMMANDS: Readonly<Record<string, WriterCommand>> = {
   /** `retire` refuses a role holder and any caller but a lead over the session (src/hiring/retire.ts, D3). */
   retire: { flags: ['session', 'to', 'no-handover', 'reason'], switches: ['yes'] },
   open: { ...OPEN_COMMAND, rule: openRule },
+  'rules write': { flags: ['session', 'text'], switches: ['yes'], rule: rulesWriteRule },
 };
 
 /** The flags every command reads for its caller (src/cli/args.ts COMMON_FLAGS): through the writer, only the caller's own. */
