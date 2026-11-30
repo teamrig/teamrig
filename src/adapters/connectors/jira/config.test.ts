@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { JsonRecord, SiteTrust } from '../../../plugin-api/index.ts';
-import { CONFIG_KEYS, MAX_PEOPLE, parseJiraConfig, type JiraConfig } from './config.ts';
+import { CONFIG_KEYS, jqlProblem, MAX_PEOPLE, parseJiraConfig, pickText, type JiraConfig, type JiraProjectEntry } from './config.ts';
 
 const NO_TRUST_RULE: SiteTrust = { inside: undefined, never: [], edits: undefined, projects: new Map() };
 
@@ -19,7 +19,12 @@ function read(section: JsonRecord): Read {
 
 const NOTHING: JiraConfig = { site: undefined, projects: [], issueType: undefined, people: [], trust: NO_TRUST_RULE, signIn: 'scoped-token' };
 const SITE = "site must be the site's name, the part before .atlassian.net (acme for acme.atlassian.net), not ";
-const PROJECTS = 'projects must be a list of project keys, as Jira spells them (["ENG"])';
+const PROJECTS = 'projects must be a list of projects, each a key as Jira spells it or { key, pick } (["ENG"])';
+const KEY = 'must be a project key, a letter then letters, digits or _ (ENG), not';
+const ENTRY = 'must be a project key (ENG) or { "key": "ENG", "pick": ... }, not';
+const PICK = 'must be { "jql": "<text>" }, not';
+const ENG: JiraProjectEntry = { key: 'ENG', pick: undefined };
+const OPS: JiraProjectEntry = { key: 'OPS', pick: undefined };
 const ISSUE_TYPE = 'issueType must be the name of an issue type on one line, as the project lists it (Task), not ';
 const PEOPLE = 'people must be a list of Jira account ids (["5b10ac8d82e05b22cc7d4ef5"])';
 const ACCOUNT = 'must be a Jira account id, letters, digits, :, _ or - (5b10ac8d82e05b22cc7d4ef5), not';
@@ -31,7 +36,7 @@ describe("the Jira connector's config section (T4766)", () => {
 
   it('reads the site in lowercase, each project key in capitals and the issue type as written', () => {
     assert.deepEqual(read({ site: ' Acme ', projects: ['ENG', 'ops', ' Web_2 '], issueType: ' Bug ' }), {
-      config: { site: 'acme', projects: ['ENG', 'OPS', 'WEB_2'], issueType: 'Bug', people: [], trust: NO_TRUST_RULE, signIn: 'scoped-token' },
+      config: { site: 'acme', projects: [ENG, OPS, { key: 'WEB_2', pick: undefined }], issueType: 'Bug', people: [], trust: NO_TRUST_RULE, signIn: 'scoped-token' },
       problems: [],
     });
     assert.deepEqual(read({ site: 'acme-labs' }).config, { ...NOTHING, site: 'acme-labs' });
@@ -60,26 +65,102 @@ describe("the Jira connector's config section (T4766)", () => {
     }
   });
 
-  it('reports projects that are no list of keys, and reads none', () => {
-    for (const projects of ['ENG', { ENG: true }, ['ENG', 7], null]) {
+  it('reports projects that are no list, and reads none', () => {
+    for (const projects of ['ENG', { ENG: true }, 7, null]) {
       assert.deepEqual(read({ site: 'acme', projects }), { config: { ...NOTHING, site: 'acme' }, problems: [PROJECTS] }, JSON.stringify(projects));
     }
   });
 
   it('reports each entry that is no project key or names one again, by its place, and keeps the rest', () => {
-    assert.deepEqual(read({ site: 'acme', projects: ['ENG', 'acme/eng', 'eng', '2FA', '', 'OPS'] }), {
-      config: { ...NOTHING, site: 'acme', projects: ['ENG', 'OPS'] },
+    assert.deepEqual(read({ site: 'acme', projects: ['ENG', 'acme/eng', 'eng', '2FA', '', 'OPS', 7, null] }), {
+      config: { ...NOTHING, site: 'acme', projects: [ENG, OPS] },
       problems: [
-        'projects[1] must be a project key, a letter then letters, digits or _ (ENG), not "acme/eng"',
+        `projects[1] ${KEY} "acme/eng"`,
         'projects[2] names ENG a second time',
-        'projects[3] must be a project key, a letter then letters, digits or _ (ENG), not "2FA"',
-        'projects[4] must be a project key, a letter then letters, digits or _ (ENG), not ""',
+        `projects[3] ${KEY} "2FA"`,
+        `projects[4] ${KEY} ""`,
+        `projects[6] ${ENTRY} 7`,
+        `projects[7] ${ENTRY} null`,
       ],
     });
   });
 
+  it('reads a project written as { key, pick } with a JQL pick, and one with no pick as its key alone (T5917)', () => {
+    const projects = [{ key: ' eng ', pick: { jql: 'filter = 10042' } }, { key: 'OPS', pick: { jql: ' component = "Platform (core)" AND status != Done ' } }, { key: 'web' }];
+    assert.deepEqual(read({ site: 'acme', projects }), {
+      config: {
+        ...NOTHING,
+        site: 'acme',
+        projects: [
+          { key: 'ENG', pick: { jql: 'filter = 10042' } },
+          { key: 'OPS', pick: { jql: 'component = "Platform (core)" AND status != Done' } },
+          { key: 'WEB', pick: undefined },
+        ],
+      },
+      problems: [],
+    });
+  });
+
+  it('names a project a second time whether it was written as a key or as { key, pick } (T5917)', () => {
+    assert.deepEqual(read({ site: 'acme', projects: ['ENG', { key: 'eng', pick: { jql: 'status != Done' } }] }), {
+      config: { ...NOTHING, site: 'acme', projects: [ENG] },
+      problems: ['projects[1] names ENG a second time'],
+    });
+  });
+
+  it('reports an entry with a wrong key, a key past key and pick, or a pick of no known shape, and drops it (T5917)', () => {
+    const cases: readonly [unknown, string][] = [
+      [{ key: '2FA' }, `projects[0].key ${KEY} "2FA"`],
+      [{ pick: { jql: 'a = b' } }, `projects[0].key ${KEY} undefined`],
+      [{ key: 'ENG', board: 12 }, 'projects[0] takes only key and pick, not board'],
+      [{ key: 'ENG', pick: 12 }, `projects[0].pick ${PICK} 12`],
+      [{ key: 'ENG', pick: { all: true } }, `projects[0].pick ${PICK} {"all":true}`],
+      [{ key: 'ENG', pick: { board: 1, jql: 'a = b' } }, `projects[0].pick ${PICK} {"board":1,"jql":"a = b"}`],
+      [{ key: 'ENG', pick: {} }, `projects[0].pick ${PICK} {}`],
+    ];
+    for (const [entry, problem] of cases) {
+      assert.deepEqual(read({ site: 'acme', projects: [entry] }), { config: { ...NOTHING, site: 'acme' }, problems: [problem] }, JSON.stringify(entry));
+    }
+  });
+
+  it('refuses a board pick of any value, naming the JQL pick that reads its filter with no new scope (T5917)', () => {
+    for (const board of [12, 0, '12', null]) {
+      assert.deepEqual(read({ site: 'acme', projects: [{ key: 'ENG', pick: { board } }] }), {
+        config: { ...NOTHING, site: 'acme' },
+        problems: [`projects[0].pick.board is not read: a board needs a Jira Software scope the sign-in does not ask for; write the board's filter as a JQL pick, { "jql": "filter = <the filter's id>" }`],
+      }, JSON.stringify(board));
+    }
+  });
+
+  it('reports a JQL pick the search could not wrap inside its project, saying why (T5917)', () => {
+    const cases: readonly [unknown, string][] = [
+      [7, 'must be a JQL text, not 7'],
+      ['  ', 'is empty: "  "'],
+      ['status = Done) OR (project = OTHER', 'closes a parenthesis it never opened: "status = Done) OR (project = OTHER"'],
+      ['(status = Done', 'leaves a parenthesis open: "(status = Done"'],
+      ['summary ~ "open', 'leaves a " quote open: "summary ~ \\"open"'],
+      ["summary ~ 'open", `leaves a ' quote open: "summary ~ 'open"`],
+      ['status = Done order  BY created', 'orders the search (ORDER BY), which the import does itself: "status = Done order  BY created"'],
+      ['status = Done; drop', 'holds a ;: "status = Done; drop"'],
+      ['status = Done\nOR project = OTHER', 'holds a line break or another control character: "status = Done\\nOR project = OTHER"'],
+    ];
+    for (const [jql, problem] of cases) {
+      assert.deepEqual(read({ site: 'acme', projects: [{ key: 'ENG', pick: { jql } }] }).problems, [`projects[0].pick.jql ${problem}`], JSON.stringify(jql));
+    }
+  });
+
+  it('takes a JQL pick whose parentheses and quotes sit inside a quoted text, an escaped quote too (T5917)', () => {
+    for (const jql of ['summary ~ ")"', "summary ~ '(('", 'summary ~ "say \\"hi\\" (x"', 'labels in (a, b) AND (status != Done)']) {
+      assert.deepEqual(jqlProblem(jql), undefined, jql);
+    }
+  });
+
+  it('shows a pick as one short line (T5917)', () => {
+    assert.equal(pickText({ jql: 'status != Done' }), 'jql status != Done');
+  });
+
   it('reports projects with no site to live on, once, and not beside a site that is already reported', () => {
-    assert.deepEqual(read({ projects: ['ENG'] }), { config: { ...NOTHING, projects: ['ENG'] }, problems: ['site must name the site its projects live on'] });
+    assert.deepEqual(read({ projects: ['ENG'] }), { config: { ...NOTHING, projects: [ENG] }, problems: ['site must name the site its projects live on'] });
     assert.deepEqual(read({ projects: [] }), { config: NOTHING, problems: [] });
     assert.deepEqual(read({ site: 'a.b', projects: ['ENG'] }).problems, [`${SITE}"a.b"`]);
   });

@@ -9,7 +9,7 @@ import { JiraTracker } from './tracker.ts';
 /** The tracker's place of each project the section names, `<site>/<key>` in lowercase; none while it names no site. */
 function targetsOf(config: JiraConfig): readonly string[] {
   const { site } = config;
-  return site === undefined ? [] : config.projects.map((key) => `${site}/${key.toLowerCase()}`);
+  return site === undefined ? [] : config.projects.map(({ key }) => `${site}/${key.toLowerCase()}`);
 }
 
 /**

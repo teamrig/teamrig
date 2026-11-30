@@ -1,4 +1,4 @@
-import { isStringArray, parseTrustRule, type ConfigReport, type JsonRecord, type SiteTrust, type TrustSyntax } from '../../../plugin-api/index.ts';
+import { isRecord, isStringArray, parseTrustRule, type ConfigReport, type JsonRecord, type SiteTrust, type TrustSyntax } from '../../../plugin-api/index.ts';
 import { isSite, projectKey } from './site.ts';
 
 /**
@@ -9,8 +9,8 @@ import { isSite, projectKey } from './site.ts';
 export interface JiraConfig {
   /** The site's name, the part before `.atlassian.net`, in lowercase; undefined while the section names none. */
   readonly site: string | undefined;
-  /** The keys of the site's projects the team works in, as Jira spells them, each once. */
-  readonly projects: readonly string[];
+  /** The site's projects the team works in, each key as Jira spells it and once, beside its own import pick if any. */
+  readonly projects: readonly JiraProjectEntry[];
   /** The name of the type a new issue opens as; undefined for the connector's own pick (issue-type.ts). */
   readonly issueType: string | undefined;
   /**
@@ -28,6 +28,26 @@ export interface JiraConfig {
 }
 
 /**
+ * Which of a project's issues the import takes in place of the scope's assigned and labels (T5087): those of a JQL
+ * text, which the search wraps as `project = "<key>" AND (<text>)`. A board pick is refused, since reading a board
+ * needs a Jira Software scope the sign-in does not ask for; `filter = <id>` reads the board's own filter instead.
+ */
+export interface JiraPick {
+  readonly jql: string;
+}
+
+/** One project the section names: its key, and the pick that widens its import; undefined keeps the narrow default. */
+export interface JiraProjectEntry {
+  readonly key: string;
+  readonly pick: JiraPick | undefined;
+}
+
+/** A pick as one short line, the text a scope mark keeps and a preview shows: `jql <text>`. */
+export function pickText(pick: JiraPick): string {
+  return `jql ${pick.jql}`;
+}
+
+/**
  * The ways a user may sign a site in. A scoped API token reads only what it was granted, so it is the default; a
  * classic token acts as the whole account and is warned of wherever it is used.
  */
@@ -42,7 +62,7 @@ function isSignInMethod(value: unknown): value is JiraSignInMethod {
 /** The section's keys, each beside the line the declaration says of it. */
 export const CONFIG_KEYS = {
   site: "the Jira Cloud site's name, the part before .atlassian.net",
-  projects: "the keys of the site's projects the team works in, as Jira spells them (ENG)",
+  projects: 'the projects the team works in: a key as Jira spells it (ENG), or { key, pick } whose pick, { jql: <text> }, the import takes in place of assigned and labels',
   issueType: "the issue type a new issue opens as; without it a Task, or the project's first type that is no sub-task",
   people: "the account ids whose issues the import takes beside the signed-in account's own (sync.scope.assigned team)",
   trust: 'whose issues become tasks as written: inside, never and edits for the site, and projects for one project',
@@ -80,26 +100,136 @@ function siteOf(value: unknown, report: ConfigReport): string | undefined {
   return undefined;
 }
 
-function projectsOf(value: unknown, report: ConfigReport): readonly string[] {
+/**
+ * Why a JQL pick cannot be wrapped as `project = "<key>" AND (<text>)`, or undefined when it can. Its quotes and
+ * parentheses must balance, so nothing in it closes the wrapping's parenthesis and reaches another project; it may
+ * not order the search, which the import does itself, nor hold a `;` or any control character, a line break too.
+ */
+export function jqlProblem(text: string): string | undefined {
+  if (text.trim() === '') {
+    return 'is empty';
+  }
+  if (/[\u0000-\u001f\u007f]/.test(text)) {
+    return 'holds a line break or another control character';
+  }
+  if (text.includes(';')) {
+    return 'holds a ;';
+  }
+  if (/\border\s+by\b/i.test(text)) {
+    return 'orders the search (ORDER BY), which the import does itself';
+  }
+  let quote: string | undefined;
+  let depth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text.charAt(index);
+    if (quote !== undefined) {
+      if (char === '\\') {
+        index += 1;
+      } else if (char === quote) {
+        quote = undefined;
+      }
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === '(') {
+      depth += 1;
+    } else if (char === ')') {
+      depth -= 1;
+      if (depth < 0) {
+        return 'closes a parenthesis it never opened';
+      }
+    }
+  }
+  if (quote !== undefined) {
+    return `leaves a ${quote} quote open`;
+  }
+  return depth === 0 ? undefined : 'leaves a parenthesis open';
+}
+
+const PICK_SHAPE = 'must be { "jql": "<text>" }';
+
+/** Why a board pick is refused, and the JQL pick that reads the same issues with no new scope. */
+const BOARD_REFUSED = 'is not read: a board needs a Jira Software scope the sign-in does not ask for; write the board\'s filter as a JQL pick, { "jql": "filter = <the filter\'s id>" }';
+
+function pickOf(value: unknown, where: string, report: ConfigReport): JiraPick | undefined {
+  if (!isRecord(value) || Object.keys(value).length !== 1) {
+    report(where, `${PICK_SHAPE}, not ${shown(value)}`);
+    return undefined;
+  }
+  const { board, jql } = value;
+  if (board !== undefined) {
+    report(`${where}.board`, BOARD_REFUSED);
+    return undefined;
+  }
+  if (jql === undefined) {
+    report(where, `${PICK_SHAPE}, not ${shown(value)}`);
+    return undefined;
+  }
+  if (typeof jql !== 'string') {
+    report(`${where}.jql`, `must be a JQL text, not ${shown(jql)}`);
+    return undefined;
+  }
+  const problem = jqlProblem(jql);
+  if (problem !== undefined) {
+    report(`${where}.jql`, `${problem}: ${shown(jql)}`);
+    return undefined;
+  }
+  return { jql: jql.trim() };
+}
+
+const KEY_SHAPE = 'must be a project key, a letter then letters, digits or _ (ENG), not';
+
+/** One entry of the list: a key alone, or `{ key, pick }`; undefined, reported, when either part is wrong. */
+function projectOf(entry: unknown, where: string, report: ConfigReport): JiraProjectEntry | undefined {
+  if (typeof entry === 'string') {
+    const key = projectKey(entry.trim());
+    if (key === undefined) {
+      report(where, `${KEY_SHAPE} ${shown(entry)}`);
+    }
+    return key === undefined ? undefined : { key, pick: undefined };
+  }
+  if (!isRecord(entry)) {
+    report(where, `must be a project key (ENG) or { "key": "ENG", "pick": ... }, not ${shown(entry)}`);
+    return undefined;
+  }
+  const extra = Object.keys(entry).filter((name) => name !== 'key' && name !== 'pick');
+  if (extra.length > 0) {
+    report(where, `takes only key and pick, not ${extra.join(', ')}`);
+    return undefined;
+  }
+  const written = entry['key'];
+  const key = typeof written === 'string' ? projectKey(written.trim()) : undefined;
+  if (key === undefined) {
+    report(`${where}.key`, `${KEY_SHAPE} ${shown(written)}`);
+    return undefined;
+  }
+  if (entry['pick'] === undefined) {
+    return { key, pick: undefined };
+  }
+  const pick = pickOf(entry['pick'], `${where}.pick`, report);
+  return pick === undefined ? undefined : { key, pick };
+}
+
+function projectsOf(value: unknown, report: ConfigReport): readonly JiraProjectEntry[] {
   if (value === undefined) {
     return [];
   }
-  if (!isStringArray(value)) {
-    report('projects', 'must be a list of project keys, as Jira spells them (["ENG"])');
+  if (!Array.isArray(value)) {
+    report('projects', 'must be a list of projects, each a key as Jira spells it or { key, pick } (["ENG"])');
     return [];
   }
-  const keys: string[] = [];
-  value.forEach((entry, index) => {
-    const key = projectKey(entry.trim());
-    if (key === undefined) {
-      report(`projects[${index}]`, `must be a project key, a letter then letters, digits or _ (ENG), not ${shown(entry)}`);
-    } else if (keys.includes(key)) {
-      report(`projects[${index}]`, `names ${key} a second time`);
+  const projects: JiraProjectEntry[] = [];
+  value.forEach((entry: unknown, index) => {
+    const project = projectOf(entry, `projects[${index}]`, report);
+    if (project === undefined) {
+      return;
+    }
+    if (projects.some(({ key }) => key === project.key)) {
+      report(`projects[${index}]`, `names ${project.key} a second time`);
     } else {
-      keys.push(key);
+      projects.push(project);
     }
   });
-  return keys;
+  return projects;
 }
 
 function issueTypeOf(value: unknown, report: ConfigReport): string | undefined {
