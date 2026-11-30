@@ -10113,7 +10113,9 @@ at its `start`, or `missed` past it with no `meeting start`, as the team config'
 sent under the meetings lock, so one tab sends it; a tab that looks late sends only the latest stage due. With
 `osToast` on, its OS notification starts hidden: a toast from Windows PowerShell on Windows, a banner from `osascript`
 on macOS, `notify-send` on Linux. Its title reads "teamrig meeting M3 in 10 min", "... now" or "... missed", and its
-line names the session met, the topic, the length and `teamrig meeting start M3`. The meeting's words reach the
+line names the session met, the topic, the length and `teamrig meeting start M3`; while other meetings are on in the
+tree, it names them instead and offers remind (`teamrig meeting move M3 --in <minutes>`) or switch (`teamrig meeting
+start M3 --switch`). The meeting's words reach the
 notification as a variable or a run argument, never inside a script. A missed meeting with `leadInbox` on also posts
 the lead one inbox line (a refused line is told on stderr). A moved meeting sends its stages again. A notification
 starts nothing: the owner starts the meeting. Stdin: `{"session_id", "cwd"}`.

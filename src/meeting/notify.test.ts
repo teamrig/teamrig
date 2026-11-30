@@ -58,6 +58,15 @@ describe('noticeOf', () => {
     });
     assert.equal(MISSED_STAY_MS, TOAST_MAX_MS);
   });
+
+  it('names the meetings still on and offers remind or switch instead of a plain start', () => {
+    const onNow = ['M1 (the plan)', 'the daily meeting of team web'];
+    const stillOn = 'M1 (the plan) and the daily meeting of team web still on: remind, teamrig meeting move M3 --in <minutes>; switch, teamrig meeting start M3 --switch';
+    assert.equal(noticeOf(MEETING, 'start', MEETING.at, onNow).text, `web: ${MEETING.about} (20 min). ${stillOn}`);
+    assert.equal(noticeOf(MEETING, 'before', MEETING.at - MS_PER_MINUTE, onNow).text, `web: ${MEETING.about} (20 min). ${stillOn}`);
+    assert.equal(noticeOf(MEETING, 'missed', MEETING.at + 5 * MS_PER_MINUTE, onNow).text, `web: ${MEETING.about} (20 min) has not started; ${stillOn}`);
+    assert.equal(noticeOf(MEETING, 'start', MEETING.at, []).text, NOTICE.text);
+  });
 });
 
 describe('noticeRequest', () => {

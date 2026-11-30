@@ -126,6 +126,18 @@ describe('runCli: hook meeting-due', () => {
     assert.equal(processes.hidden.length, 2);
   });
 
+  it('names the meetings still on in its notice and offers remind or switch instead of a plain start', async () => {
+    const kit = await booked();
+    kit.clock.advance(TO_SLOT - 20 * MS_PER_MINUTE);
+    const daily = await kit.run(['meeting', 'start', '--session', 'lead']);
+    assert.equal(daily.code, EXIT.ok, daily.stdout.join('\n'));
+    kit.clock.advance(20 * MS_PER_MINUTE);
+    const processes = new FakeProcesses();
+    const text = `${LINE}. the daily meeting of team app still on: remind, teamrig meeting move M1 --in <minutes>; switch, ${START} --switch`;
+    assert.deepEqual(answerOf(await due(kit, processes)), fired([{ ...NOTICE, text }], AT + 5 * MS_PER_MINUTE));
+    assert.equal(processes.hidden[0]?.env['TEAMRIG_NOTICE_TEXT'], text);
+  });
+
   it('sends nothing when the team turned meeting notices off', async () => {
     const kit = await booked({ enabled: false });
     kit.clock.advance(TO_SLOT);

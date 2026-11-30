@@ -39,23 +39,37 @@ function whoOf(meeting: ScheduledMeeting): string {
   return meeting.with.length === 0 ? meeting.session : `${meeting.session} with ${meeting.with.join(', ')}`;
 }
 
-/** The notice of `meeting` at `stage`, worded as of `now` (a `before` notice counts the minutes left, rounded up). */
-export function noticeOf(meeting: ScheduledMeeting, stage: NoticeStage, now: number): MeetingNotice {
+/**
+ * The words after a notice's line while other meetings are on (T4299): the owner meets one at a time, so the notice
+ * names them and offers the two ways on, remind (move this one N minutes out) or switch (end them, start this one).
+ */
+function stillOnOf(meeting: ScheduledMeeting, start: string, onNow: readonly string[]): string {
+  return `${onNow.join(' and ')} still on: remind, ${KIT_NAME} meeting move ${meeting.id} --in <minutes>; switch, ${start} --switch`;
+}
+
+/**
+ * The notice of `meeting` at `stage`, worded as of `now` (a `before` notice counts the minutes left, rounded up).
+ * `onNow` names the other meetings live now in the tree; when there are any, the notice offers remind or switch instead
+ * of a plain start.
+ */
+export function noticeOf(meeting: ScheduledMeeting, stage: NoticeStage, now: number, onNow: readonly string[] = []): MeetingNotice {
   const start = `${KIT_NAME} meeting start ${meeting.id}`;
   const line = `${whoOf(meeting)}: ${meeting.about} (${meeting.minutes} min)`;
+  const busy = onNow.length > 0;
+  const startText = busy ? `${line}. ${stillOnOf(meeting, start, onNow)}` : `${line}. Start: ${start}`;
   switch (stage) {
     case 'before': {
       const minutes = Math.max(1, Math.ceil((meeting.at - now) / MS_PER_MINUTE));
-      return { id: meeting.id, stage, title: `${KIT_NAME} meeting ${meeting.id} in ${minutes} min`, text: `${line}. Start: ${start}`, stayMs: null };
+      return { id: meeting.id, stage, title: `${KIT_NAME} meeting ${meeting.id} in ${minutes} min`, text: startText, stayMs: null };
     }
     case 'start':
-      return { id: meeting.id, stage, title: `${KIT_NAME} meeting ${meeting.id} now`, text: `${line}. Start: ${start}`, stayMs: null };
+      return { id: meeting.id, stage, title: `${KIT_NAME} meeting ${meeting.id} now`, text: startText, stayMs: null };
     case 'missed':
       return {
         id: meeting.id,
         stage,
         title: `${KIT_NAME} meeting ${meeting.id} missed`,
-        text: `${line} has not started. Start: ${start}, or move or drop it`,
+        text: busy ? `${line} has not started; ${stillOnOf(meeting, start, onNow)}` : `${line} has not started. Start: ${start}, or move or drop it`,
         stayMs: MISSED_STAY_MS,
       };
   }

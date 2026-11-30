@@ -1646,7 +1646,9 @@ Each goes to the channels the block keeps on: the OS notification (`osToast`: a 
 `notify-send` on Linux) naming the session met, the topic, the length and the start command; the same as a toast in
 the tab that sent it (`tabToast`), a missed alert's staying a minute, the longest Claude Code shows a toast; and for a
 missed meeting one inbox line to the
-team's lead (`leadInbox`). A notice starts nothing: the owner runs `teamrig meeting start M3` from any tab, which opens
+team's lead (`leadInbox`). While another meeting is on anywhere in the tree (a booked one started, or a team's daily
+meeting), the notice names it and offers the two ways on in place of the plain start: remind, `teamrig meeting move M3
+--in <minutes>`, or switch, `teamrig meeting start M3 --switch`, since the owner meets one at a time. A notice starts nothing: the owner runs `teamrig meeting start M3` from any tab, which opens
 it in the session met's tab. While no tab of the team is open, nothing is sent; a moved meeting sends its stages again.
 On Windows the toast runs in a hidden Windows PowerShell given a console of its own that never shows: without one,
 as before 0.342.0, Windows PowerShell exits at once having run nothing, so no toast showed.
