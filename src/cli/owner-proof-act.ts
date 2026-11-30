@@ -56,7 +56,7 @@ export function ownerProofLedger(runtime: FileLockRuntime, paths: Pick<TeamPaths
  * What a recorded owner proof is checked against at merge: this machine's host id and each nonce's state in the team's
  * ledger, read without spending it. Neither is read until the check asks, so a merge with the proof off reads neither.
  */
-export function ownerProofReader(runtime: FileLockRuntime, paths: TeamPaths, config: Pick<KitConfig, 'lock'>): Pick<OwnerApprovalPorts, 'hostId' | 'nonceOf'> {
+export function ownerProofReader(runtime: FileLockRuntime, paths: TeamPaths, config: Pick<KitConfig, 'lock'>): OwnerApprovalPorts {
   return {
     hostId: () => ownerProofHostId(runtime, paths),
     nonceOf: (nonce) => ownerProofLedger(runtime, paths, config).read(nonce),

@@ -32,7 +32,7 @@ import { gatedVerdict, type GatedSetup, type GatedTask, type GatedVerdict } from
 import { ORIGIN, type Checkout, type MergeGit } from './git.ts';
 import { LOCKFILE } from './manifest.ts';
 import type { MergeLog, MergeRecord } from './merge-log.ts';
-import { ownerApprovalVerdict, type ApprovedTask, type OwnerApprovalPorts, type OwnerApprovalSetup } from './owner-approval.ts';
+import { ownerApprovalVerdict, rebasedCarry, type ApprovedTask, type OwnerApprovalPorts, type OwnerApprovalSetup } from './owner-approval.ts';
 import { readPendingMerge, removePendingMerge, writePendingMerge, type PendingMerge } from './pending-merges.ts';
 import { checkExitCode, runReviewCheck } from './review-check.ts';
 import { reviewGateVerdict, taskOfBranch, type GatedChange, type ReviewClearance, type ReviewGatePorts, type ReviewGateSetup } from './review-gate-step.ts';
@@ -126,7 +126,7 @@ export interface MergePorts {
   /** The register's task by id, for the review gate, the self-merge gates and the priority its steps record; undefined when it has none. */
   taskOf(id: string): Promise<MergedTask | undefined>;
   /** This host's id and the nonce ledger, which the owner-approval check reads a recorded proof against. */
-  readonly ownerProof: Pick<OwnerApprovalPorts, 'hostId' | 'nonceOf'>;
+  readonly ownerProof: OwnerApprovalPorts;
   readonly clock: Clock;
   readonly sleep: Sleep;
   readonly lock: Pick<HostLock, 'acquire' | 'release'>;
@@ -361,8 +361,8 @@ async function ownerApprovalRefusal(setup: MergeSetup, ports: MergePorts, plan: 
   if (task === undefined) {
     return undefined;
   }
-  const approvalPorts: OwnerApprovalPorts = { ...ports.ownerProof, workCommits: (from, to) => ports.git.workCommits(plan.top, from, to) };
-  const verdict = await ownerApprovalVerdict(setup.ownerApproval, approvalPorts, task, base, head);
+  const carry = rebasedCarry((from, to) => ports.git.workCommits(plan.top, from, to), base, head);
+  const verdict = await ownerApprovalVerdict(setup.ownerApproval, ports.ownerProof, task, carry);
   switch (verdict.kind) {
     case 'clear':
       return undefined;

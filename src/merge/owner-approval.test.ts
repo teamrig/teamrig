@@ -8,7 +8,7 @@ import { ownerProofRecord } from '../owner-proof/record-bytes.ts';
 import type { ProofState } from '../owner-proof/state.ts';
 import { actDigest, type NonceState } from '../owner-proof/verify.ts';
 import type { ApprovalDecision } from '../register/fold.ts';
-import { ownerApprovalVerdict, type ApprovedTask, type OwnerApprovalPorts, type OwnerApprovalSetup } from './owner-approval.ts';
+import { ownerApprovalVerdict, rebasedCarry, type ApprovedTask, type OwnerApprovalPorts, type OwnerApprovalSetup, type OwnerApprovalVerdict } from './owner-approval.ts';
 import type { WorkCommit } from './work-commits.ts';
 
 const APPROVED = 'a'.repeat(40);
@@ -63,16 +63,19 @@ interface World {
   readonly asked: string[];
 }
 
-/** Ports over a world where the approved commit's one work commit is rebased onto BASE as HEAD. */
 function portsOf(world: World): OwnerApprovalPorts {
   return {
-    workCommits: (from, to) => world.work.get(`${from}..${to}`),
     hostId: () => Promise.resolve('host-1'),
     nonceOf: (nonce) => {
       world.asked.push(nonce);
       return Promise.resolve(world.nonce);
     },
   };
+}
+
+/** The verdict under merge's carry rule over the world's work ranges, as merge asks for `base..head`. */
+function verdictOf(given: OwnerApprovalSetup, world: World, task: ApprovedTask, base: string, head: string): Promise<OwnerApprovalVerdict> {
+  return ownerApprovalVerdict(given, portsOf(world), task, rebasedCarry((from, to) => world.work.get(`${from}..${to}`), base, head));
 }
 
 function worldOf(nonce: NonceState = spent()): World {
@@ -87,40 +90,40 @@ function worldOf(nonce: NonceState = spent()): World {
 describe('ownerApprovalVerdict', () => {
   it('clears every task while the proof is off, without reading the ledger', async () => {
     const world = worldOf();
-    const verdict = await ownerApprovalVerdict({ ...setup, state: { kind: 'off' } }, portsOf(world), taskOf({ approvals: { asked: ['owner'], decided: null } }), BASE, HEAD);
+    const verdict = await verdictOf({ ...setup, state: { kind: 'off' } }, world, taskOf({ approvals: { asked: ['owner'], decided: null } }), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'clear' });
     assert.deepEqual(world.asked, []);
   });
 
   it('clears a task that never asked for the owner approval', async () => {
-    const verdict = await ownerApprovalVerdict(setup, portsOf(worldOf()), taskOf({ approvals: { asked: ['lead'], decided: null } }), BASE, HEAD);
+    const verdict = await verdictOf(setup, worldOf(), taskOf({ approvals: { asked: ['lead'], decided: null } }), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'clear' });
   });
 
   it('refuses a task that still waits on approval:owner', async () => {
-    const verdict = await ownerApprovalVerdict(setup, portsOf(worldOf()), taskOf({ waits: [{ kind: 'approval', who: 'owner' }] }), BASE, HEAD);
+    const verdict = await verdictOf(setup, worldOf(), taskOf({ waits: [{ kind: 'approval', who: 'owner' }] }), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'refused', reason: 'T12 still waits on approval:owner' });
   });
 
   it('refuses while the proof is turned down, naming why', async () => {
-    const verdict = await ownerApprovalVerdict({ ...setup, state: { kind: 'turned-down', why: 'adapter-none' } }, portsOf(worldOf()), taskOf(), BASE, HEAD);
+    const verdict = await verdictOf({ ...setup, state: { kind: 'turned-down', why: 'adapter-none' } }, worldOf(), taskOf(), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'refused', reason: 'T12 waited on approval:owner and the owner proof is turned down: owner.proof.adapter is none now' });
   });
 
   it('refuses a task whose owner approval was cleared with no Decided (a set --waits none)', async () => {
-    const verdict = await ownerApprovalVerdict(setup, portsOf(worldOf()), taskOf({ approvals: { asked: ['owner'], decided: null } }), BASE, HEAD);
+    const verdict = await verdictOf(setup, worldOf(), taskOf({ approvals: { asked: ['owner'], decided: null } }), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'refused', reason: 'T12 waited on approval:owner, but no Decided cleared it' });
   });
 
   it("refuses when the latest approval's Decided cleared only another's approval", async () => {
     const task = taskOf({ approvals: { asked: ['owner', 'lead'], decided: decidedOf(challengeOf(), { cleared: ['lead'] }) } });
-    const verdict = await ownerApprovalVerdict(setup, portsOf(worldOf()), task, BASE, HEAD);
+    const verdict = await verdictOf(setup, worldOf(), task, BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'refused', reason: 'T12 waited on approval:owner, but no Decided cleared it' });
   });
 
   it('refuses an unsigned Decided, such as a leader\'s update --decided', async () => {
     const { ownerProof: _dropped, ...unsigned } = decidedOf();
-    const verdict = await ownerApprovalVerdict(setup, portsOf(worldOf()), taskOf({ approvals: { asked: ['owner'], decided: unsigned } }), BASE, HEAD);
+    const verdict = await verdictOf(setup, worldOf(), taskOf({ approvals: { asked: ['owner'], decided: unsigned } }), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'refused', reason: 'T12 waited on approval:owner, but the Decided that cleared it holds no owner proof' });
   });
 
@@ -128,27 +131,27 @@ describe('ownerApprovalVerdict', () => {
     const declined = decidedOf(challengeOf({ act: ['owner', 'decide', 'alpha/T12', '--decline'] }), { answer: { kind: 'decline' } });
     const { answer: _dropped, ...unanswered } = decidedOf();
     for (const decided of [declined, unanswered]) {
-      const verdict = await ownerApprovalVerdict(setup, portsOf(worldOf()), taskOf({ approvals: { asked: ['owner'], decided } }), BASE, HEAD);
+      const verdict = await verdictOf(setup, worldOf(), taskOf({ approvals: { asked: ['owner'], decided } }), BASE, HEAD);
       assert.deepEqual(verdict, { kind: 'refused', reason: 'T12 waited on approval:owner, but the Decided that cleared it holds no owner approve' });
     }
   });
 
   it('refuses a proof that names no commit', async () => {
     const challenge = challengeOf({ commit: null });
-    const verdict = await ownerApprovalVerdict(setup, portsOf(worldOf(spent(challenge))), taskOf({ approvals: { asked: ['owner'], decided: decidedOf(challenge) } }), BASE, HEAD);
+    const verdict = await verdictOf(setup, worldOf(spent(challenge)), taskOf({ approvals: { asked: ['owner'], decided: decidedOf(challenge) } }), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'refused', reason: "T12 waited on approval:owner, but the owner's proof names no commit" });
   });
 
   it('proves the approved commit itself, reading no work', async () => {
     const world = worldOf();
     world.work.clear();
-    const verdict = await ownerApprovalVerdict(setup, portsOf(world), taskOf(), BASE, APPROVED);
+    const verdict = await verdictOf(setup, world, taskOf(), BASE, APPROVED);
     assert.deepEqual(verdict, { kind: 'proved', keyId: 'key-1' });
     assert.deepEqual(world.asked, ['d'.repeat(64)]);
   });
 
   it('proves a head that carries the approved work patch for patch onto a newer base', async () => {
-    const verdict = await ownerApprovalVerdict(setup, portsOf(worldOf()), taskOf(), BASE, HEAD);
+    const verdict = await verdictOf(setup, worldOf(), taskOf(), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'proved', keyId: 'key-1' });
   });
 
@@ -156,24 +159,37 @@ describe('ownerApprovalVerdict', () => {
     const world = worldOf();
     world.work.set(`${BASE}..${APPROVED}`, [commit('1'.repeat(40), 'parent'), commit(APPROVED, 'p1')]);
     world.work.set(`${APPROVED}..${BASE}`, [commit('2'.repeat(40), 'parent')]);
-    const verdict = await ownerApprovalVerdict(setup, portsOf(world), taskOf(), BASE, HEAD);
+    const verdict = await verdictOf(setup, world, taskOf(), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'proved', keyId: 'key-1' });
   });
 
   it('refuses a head that changed the approved work, naming the change', async () => {
     const world = worldOf();
     world.work.set(`${BASE}..${HEAD}`, [commit(HEAD, 'p1'), commit('f'.repeat(40), 'p2')]);
-    const verdict = await ownerApprovalVerdict(setup, portsOf(world), taskOf(), BASE, HEAD);
+    const verdict = await verdictOf(setup, world, taskOf(), BASE, HEAD);
     assert.deepEqual(verdict, {
       kind: 'refused',
       reason: `T12 waited on approval:owner: eeeeeeeee is not the approved aaaaaaaaa rebased (added fffffffff "subject p2"); the new work needs the owner's approval again`,
     });
   });
 
+  it('asks the carry rule it is given about the approved commit, and refuses with its reason', async () => {
+    const world = worldOf();
+    const askedAbout: string[] = [];
+    const carry = (approved: string): string => {
+      askedAbout.push(approved);
+      return 'the range names other work';
+    };
+    const verdict = await ownerApprovalVerdict(setup, portsOf(world), taskOf(), carry);
+    assert.deepEqual(verdict, { kind: 'refused', reason: "T12 waited on approval:owner: the range names other work; the new work needs the owner's approval again" });
+    assert.deepEqual(askedAbout, [APPROVED]);
+    assert.deepEqual(world.asked, []);
+  });
+
   it('refuses when git cannot read a range', async () => {
     const world = worldOf();
     world.work.delete(`${BASE}..${HEAD}`);
-    const verdict = await ownerApprovalVerdict(setup, portsOf(world), taskOf(), BASE, HEAD);
+    const verdict = await verdictOf(setup, world, taskOf(), BASE, HEAD);
     assert.deepEqual(verdict, {
       kind: 'refused',
       reason: "T12 waited on approval:owner: git could not read the work of the approved aaaaaaaaa or of eeeeeeeee over bbbbbbbbb; the new work needs the owner's approval again",
@@ -183,7 +199,7 @@ describe('ownerApprovalVerdict', () => {
   it('refuses an approved commit with no work of its own over the base', async () => {
     const world = worldOf();
     world.work.set(`${BASE}..${APPROVED}`, []);
-    const verdict = await ownerApprovalVerdict(setup, portsOf(world), taskOf(), BASE, HEAD);
+    const verdict = await verdictOf(setup, world, taskOf(), BASE, HEAD);
     assert.deepEqual(verdict, {
       kind: 'refused',
       reason: "T12 waited on approval:owner: the approved aaaaaaaaa carries no work of its own over bbbbbbbbb; the new work needs the owner's approval again",
@@ -192,13 +208,13 @@ describe('ownerApprovalVerdict', () => {
 
   it('refuses a proof signed for another task, rebuilt from the register', async () => {
     const challenge = challengeOf({ act: ['owner', 'decide', 'alpha/T99', '--approve'] });
-    const verdict = await ownerApprovalVerdict(setup, portsOf(worldOf(spent(challenge))), taskOf({ approvals: { asked: ['owner'], decided: decidedOf(challenge) } }), BASE, HEAD);
+    const verdict = await verdictOf(setup, worldOf(spent(challenge)), taskOf({ approvals: { asked: ['owner'], decided: decidedOf(challenge) } }), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'refused', reason: "T12 waited on approval:owner, but the owner's proof does not hold (other-act)" });
   });
 
   it('refuses a proof signed on another host', async () => {
     const challenge = challengeOf({ hostId: 'host-2' });
-    const verdict = await ownerApprovalVerdict(setup, portsOf(worldOf(spent(challenge))), taskOf({ approvals: { asked: ['owner'], decided: decidedOf(challenge) } }), BASE, HEAD);
+    const verdict = await verdictOf(setup, worldOf(spent(challenge)), taskOf({ approvals: { asked: ['owner'], decided: decidedOf(challenge) } }), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'refused', reason: "T12 waited on approval:owner, but the owner's proof does not hold (other-act)" });
   });
 
@@ -209,7 +225,7 @@ describe('ownerApprovalVerdict', () => {
       [{ kind: 'used', actDigest: actDigest(challengeOf()), spentBy: '00000000-0000-4000-8000-000000000008' }, 'nonce-spent-by-other'],
     ];
     for (const [nonce, reason] of cases) {
-      const verdict = await ownerApprovalVerdict(setup, portsOf(worldOf(nonce)), taskOf(), BASE, HEAD);
+      const verdict = await verdictOf(setup, worldOf(nonce), taskOf(), BASE, HEAD);
       assert.deepEqual(verdict, { kind: 'refused', reason: `T12 waited on approval:owner, but the owner's proof does not hold (${reason})` });
     }
   });
@@ -217,13 +233,13 @@ describe('ownerApprovalVerdict', () => {
   it('refuses a proof signed by a key no longer pinned', async () => {
     const other = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString();
     const state: ProofState = { kind: 'on', adapter: 'windows-hello', pins: [{ keyId: 'key-2', algorithm: 'ed25519', publicKeyPem: other }] };
-    const verdict = await ownerApprovalVerdict({ ...setup, state }, portsOf(worldOf()), taskOf(), BASE, HEAD);
+    const verdict = await verdictOf({ ...setup, state }, worldOf(), taskOf(), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'refused', reason: "T12 waited on approval:owner, but the owner's proof does not hold (unknown-key)" });
   });
 
   it('refuses a signature over other bytes', async () => {
     const forged = { ...decidedOf(), ownerProof: { actId: ACT_ID, challenge: challengeOf(), signature: Buffer.from('x'.repeat(64)).toString('base64') } };
-    const verdict = await ownerApprovalVerdict(setup, portsOf(worldOf()), taskOf({ approvals: { asked: ['owner'], decided: forged } }), BASE, HEAD);
+    const verdict = await verdictOf(setup, worldOf(), taskOf({ approvals: { asked: ['owner'], decided: forged } }), BASE, HEAD);
     assert.deepEqual(verdict, { kind: 'refused', reason: "T12 waited on approval:owner, but the owner's proof does not hold (bad-signature)" });
   });
 });
