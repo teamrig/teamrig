@@ -61,7 +61,7 @@ export async function deploy(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const watching = await watchStarters(runtime, say);
   try {
     const { stop } = watching;
-    const setup = { team, delivery, places, zone, inTeam: (path: string) => teamPlace(kit.paths, path), focus: config.focus, ownerApproval: { team: kit.paths.team, owner: config.register.ownerSource, state: await teamProofState(runtime, config) } };
+    const setup = { team, delivery, places, zone, inTeam: (path: string) => teamPlace(kit.paths, path), focus: config.focus, ownerApproval: { team: kit.paths.team, owner: config.register.ownerSource, state: await teamProofState(runtime, kit.paths, config) } };
     const ports = {
       git: runtime.mergeGit,
       hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop), delivery.passEnv),

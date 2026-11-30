@@ -83,6 +83,14 @@ describe('deployApprovalVerdict', () => {
     assert.deepEqual(await world.verdict(), { kind: 'refused', reason: 'owner approval of T9 does not hold for base..target123: T9 still waits on approval:owner' });
   });
 
+  it('refuses an approved task while emptied pins turn the proof down, never weighing it as off (T6042)', async () => {
+    const world = mergedAsIs('c1', APPROVED).pulls(commit('c1', 'feat(x): first (T9)'), commit(APPROVED, 'feat(x): second (T9)'));
+    assert.deepEqual(await world.verdict({ ...setup, state: { kind: 'turned-down', why: 'no-pins' } }), {
+      kind: 'refused',
+      reason: 'owner approval of T9 does not hold for base..target123: T9 waited on approval:owner and the owner proof is turned down: owner.proof.pins holds no key now',
+    });
+  });
+
   it("proves a task whose commits are the approved commit's own, merged as they were", async () => {
     const world = mergedAsIs('c1', APPROVED).pulls(commit('c1', 'feat(x): first (T9)'), commit(APPROVED, 'feat(x): second (T9)'), commit('r1', 'chore(main): release 1.2.0'));
     assert.deepEqual(await world.verdict(), { kind: 'clear', proved: [{ task: 'T9', keyId: 'key-1' }], unweighed: 1 });
