@@ -1,15 +1,19 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { win32 } from 'node:path';
+import type { PinnedStart } from '../../../plugin-api/index.ts';
 import { projectConfigProblem, projectLoosening } from './project-config.ts';
 
 /** A project config file's and a project hooks file's place under a folder, in win32's separators. */
 const CONFIG = win32.join('.codex', 'config.toml');
 const HOOKS = win32.join('.codex', 'hooks.json');
 
+/** A start pinning every part, so a project config may hold each key that yields to a pin. */
+const WIDEST: PinnedStart = { sandbox: 'workspace-write', approval: 'never', network: false };
+
 /** The part of a refusal before its list or fix, naming what it found. */
-function found(text: string): string | undefined {
-  return projectConfigProblem(text)?.split(/,| \(/u)[0];
+function found(text: string, pinned: PinnedStart = WIDEST): string | undefined {
+  return projectConfigProblem(text, pinned)?.split(/,| \(/u)[0];
 }
 
 describe("Codex CLI's project config.toml: only the keys a restricted start allows", () => {
@@ -45,7 +49,7 @@ describe("Codex CLI's project config.toml: only the keys a restricted start allo
   });
 
   it('says where to fix it and lists what may stay', () => {
-    const problem = projectConfigProblem('some_new_key = true\n') ?? '';
+    const problem = projectConfigProblem('some_new_key = true\n', WIDEST) ?? '';
     assert.match(problem, /\(only sandbox_mode, approval_policy, model, model_reasoning_effort, sandbox_workspace_write\.writable_roots, /u);
     assert.match(problem, /remove it from the project's \.codex\/config\.toml, or open the session without open\.restriction$/u);
   });
@@ -58,7 +62,7 @@ describe("Codex CLI's project config.toml: only the keys a restricted start allo
     assert.equal(found([`model = '${QUOTED}'`, ...table, `model_reasoning_effort = '${QUOTED}'`, ''].join('\n')), `it holds ${QUOTED}`);
     assert.equal(found(['model = """', 'x', '"""', ''].join('\n')), `it holds ${QUOTED}`);
     assert.equal(found([`# ${LITERAL}`, ...table, `# ${LITERAL}`, ''].join('\n')), `it holds ${LITERAL}`);
-    assert.match(projectConfigProblem(`# ${QUOTED}\n`) ?? '', /remove it from the project's \.codex\/config\.toml, or open the session without open\.restriction$/u);
+    assert.match(projectConfigProblem(`# ${QUOTED}\n`, WIDEST) ?? '', /remove it from the project's \.codex\/config\.toml, or open the session without open\.restriction$/u);
   });
 
   it('passes a file holding only allowed keys, comments and blank lines', () => {
@@ -76,8 +80,36 @@ describe("Codex CLI's project config.toml: only the keys a restricted start allo
       'exclude_slash_tmp = false',
       '',
     ].join('\n');
-    assert.equal(projectConfigProblem(pinned), undefined);
-    assert.equal(projectConfigProblem(''), undefined);
+    assert.equal(projectConfigProblem(pinned, WIDEST), undefined);
+    assert.equal(projectConfigProblem('', WIDEST), undefined);
+  });
+
+  describe('a key of a part the start leaves to the config (T6085 F4)', () => {
+    const UNSET: PinnedStart = { sandbox: undefined, approval: undefined, network: undefined };
+
+    it('refuses sandbox_mode when the start pins no sandbox, an approval alone or a network alone', () => {
+      const wide = 'sandbox_mode = "danger-full-access"\n';
+      assert.equal(found(wide, { ...UNSET, approval: 'never' }), 'it sets sandbox_mode');
+      assert.equal(found(wide, { ...UNSET, network: false }), 'it sets sandbox_mode');
+    });
+
+    it('refuses approval_policy when the start pins no approval', () => {
+      assert.equal(found('approval_policy = "never"\n', { ...UNSET, sandbox: 'read-only' }), 'it sets approval_policy');
+    });
+
+    it('refuses the [sandbox_workspace_write] table and its keys under any sandbox but workspace-write', () => {
+      const table = ['[sandbox_workspace_write]', 'writable_roots = ["/"]', ''].join('\n');
+      for (const sandbox of ['read-only', 'none', undefined] as const) {
+        const pinned = { ...UNSET, sandbox, approval: 'never' };
+        assert.equal(found(table, pinned), 'it sets the table [sandbox_workspace_write]', String(sandbox));
+        assert.equal(found('sandbox_workspace_write.network_access = true\n', pinned), 'it sets sandbox_workspace_write.network_access', String(sandbox));
+      }
+    });
+
+    it('lists only the keys this start lets stay, and passes the model keys under any start', () => {
+      assert.match(projectConfigProblem('approval_policy = "never"\n', { ...UNSET, sandbox: 'read-only' }) ?? '', /\(only sandbox_mode, model, model_reasoning_effort\): /u);
+      assert.equal(projectConfigProblem('model = "gpt-5"\nmodel_reasoning_effort = "high"\n', { ...UNSET, approval: 'never' }), undefined);
+    });
   });
 });
 
@@ -107,8 +139,10 @@ describe("Codex CLI's project files", () => {
 
   it('refuses a hooks.json whatever it holds, an empty one too, and reads a config.toml for its keys (T6085 F1)', () => {
     const { problem } = projectLoosening({}, 'linux');
-    assert.match(problem('/work/.codex/hooks.json', '') ?? '', /^it is a project hooks file, whose commands Codex runs outside the start's sandbox: remove the project's \.codex\/hooks\.json/u);
-    assert.equal(problem('/work/.codex/config.toml', 'model = "x"\n'), undefined);
-    assert.equal(problem('/work/.codex/config.toml', '[mcp_servers.x]\n'), projectConfigProblem('[mcp_servers.x]\n'));
+    assert.match(problem('/work/.codex/hooks.json', '', WIDEST) ?? '', /^it is a project hooks file, whose commands Codex runs outside the start's sandbox: remove the project's \.codex\/hooks\.json/u);
+    assert.equal(problem('/work/.codex/config.toml', 'model = "x"\n', WIDEST), undefined);
+    assert.equal(problem('/work/.codex/config.toml', '[mcp_servers.x]\n', WIDEST), projectConfigProblem('[mcp_servers.x]\n', WIDEST));
+    const approvalOnly: PinnedStart = { sandbox: undefined, approval: 'never', network: undefined };
+    assert.equal(problem('/work/.codex/config.toml', 'sandbox_mode = "danger-full-access"\n', approvalOnly), projectConfigProblem('sandbox_mode = "danger-full-access"\n', approvalOnly));
   });
 });

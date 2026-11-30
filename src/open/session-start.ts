@@ -71,7 +71,7 @@ export async function looseningFileOf(
   if (loosening === undefined || (sandbox === undefined && approval === undefined && network === undefined)) return undefined;
   for (const file of loosening.files(where.project, where.userHome)) {
     const text = await read(file);
-    const problem = text === undefined ? undefined : loosening.problem(file, text);
+    const problem = text === undefined ? undefined : loosening.problem(file, text, { sandbox, approval, network });
     if (problem !== undefined) return { file, problem };
   }
   return undefined;

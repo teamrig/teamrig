@@ -145,11 +145,16 @@ export interface ProjectLoosening {
    */
   files(project: string, userHome: string): readonly string[];
   /**
-   * Why `file`, one of `files` that is there, loosens a restricted start that `launchArgs` cannot pin, its text being
-   * `text`; undefined when it does not. A kind of file the host loads whatever it holds answers a problem on sight.
+   * Why `file`, one of `files` that is there, loosens a start under `pinned` that `launchArgs` cannot pin, its text
+   * being `text`; undefined when it does not. A key is pinned only where the start sets the part it belongs to, so a
+   * key of a part the start leaves to the host's config loosens it. A kind of file the host loads whatever it holds
+   * answers a problem on sight.
    */
-  problem(file: string, text: string): string | undefined;
+  problem(file: string, text: string, pinned: PinnedStart): string | undefined;
 }
+
+/** The parts of a start that `launchArgs` pins over the host's config: each one undefined is left to that config. */
+export type PinnedStart = Pick<SessionStart, 'sandbox' | 'approval' | 'network'>;
 
 export interface SessionLauncher {
   /**

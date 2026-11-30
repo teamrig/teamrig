@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { looseningFileOf, restrictionIssueOf, sessionStartOf, unpassedRestriction } from './session-start.ts';
-import type { ProjectLoosening, StartRestrictions } from '../ports/host/index.ts';
+import type { RestrictionConfig } from '../config/types.ts';
+import type { PinnedStart, ProjectLoosening, StartRestrictions } from '../ports/host/index.ts';
 
 describe('restrictionIssueOf', () => {
   const issue = (path: string) => ({ path, message: 'is wrong' });
@@ -112,6 +113,14 @@ describe('looseningFileOf', () => {
   it("hands the reader each file's path, so a file that is there refuses whatever it holds, an empty one too", async () => {
     const { read } = reader({ '/work/.host/hooks': '' });
     assert.deepEqual(await looseningFileOf({ sandbox: 'read-only' }, LOOSENING, WHERE, read), { file: '/work/.host/hooks', problem: 'it is a hooks file' });
+  });
+
+  it('hands the reader only what the start pins, each part it leaves unset as undefined (T6085 F4)', async () => {
+    const pinned: PinnedStart[] = [];
+    const seeing: ProjectLoosening = { files: () => ['/work/.host/config'], problem: (_file, _text, start) => (pinned.push(start), undefined) };
+    const team: RestrictionConfig = { approval: 'never', sessions: { alpha: { sandbox: 'none' } } };
+    await looseningFileOf(team, seeing, WHERE, () => Promise.resolve(''));
+    assert.deepEqual(pinned, [{ sandbox: undefined, approval: 'never', network: undefined }]);
   });
 
   it('reads each file for a network alone, and answers undefined when none loosens it', async () => {
