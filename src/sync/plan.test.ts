@@ -130,7 +130,7 @@ describe('planSync', () => {
 
   it('leaves an issue a team task links to that task, not to an import of it the team dropped', () => {
     const duplicate = imported('T9', 7, { status: 'dropped', statusAt: '2030-01-01T00:00:00.000Z' });
-    const plan = planSync([issue(7, { updatedAt: '2030-01-02T00:00:00Z', title: 'Renamed' })], new Map([['gh:acme/web#7', duplicate]]), RULES, new Set(['gh:acme/web#7']));
+    const plan = planSync([issue(7, { updatedAt: '2030-01-02T00:00:00Z', title: 'Renamed' })], new Map([['gh:acme/web#7', duplicate]]), RULES, GITHUB_TRACKER, new Set(['gh:acme/web#7']));
     assert.deepEqual(plan, { steps: [], inserted: 0, changed: 0, unchanged: 1, leftOut: [] });
   });
 
