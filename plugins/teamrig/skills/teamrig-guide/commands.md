@@ -1559,10 +1559,10 @@ Flags:
   a `NOTE`; a repository with none prints nothing; nothing is ever cleared, and the labels stay. An issue's fields
   and type come only from the task speaking for it, as for the labels: two active team tasks on it write neither,
   with a `NOTE`.
-- `--fields` (with `--push`): previews that field push even while `[github.fields.push]` is off, planned as if
-  it were on, every `FIELD` and `TYPE` write listed past the run's share, after a `PREVIEW fields:` line; it never
-  sends. Read it before turning the key on, since with `github.statusPush` on the automatic sync sends the fields
-  at once. Refused with `--yes`, and without `--push`.
+- `--fields` (with `--push`): previews that field push even while its `push` key under the fields setting above is
+  off, planned as if it were on, every `FIELD` and `TYPE` write listed past the run's share, after a
+  `PREVIEW fields:` line; it never sends. Read it before turning the key on, since with the status push on the
+  hooks' sync sends the fields at once. Refused with `--yes`, and without `--push`.
 
 Example:
 
