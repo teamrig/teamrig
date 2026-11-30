@@ -19,6 +19,7 @@ import { SPOTLIGHT_LOG, spotlightHolderPath, spotlightLine, startSpotlight, type
 import { MEETING_LAPSE_MS, MeetingStore, phaseOf, startingKindOf, stoppedAt, type Meeting, type MeetingPhase } from '../../meeting/state.ts';
 import { MergeLog } from '../../merge/merge-log.ts';
 import { pendingSteps } from '../../steps/pending.ts';
+import { RulesChangeLog, rulesChangeLines, type TeamRulesChanges } from '../../rules/changes.ts';
 import { goalScores, type BoardTeam, type GoalScore } from '../../register/goal-board.ts';
 import { windowOpensAfter } from '../../register/snapshot.ts';
 import type { Goal } from '../../register/goals.ts';
@@ -192,6 +193,19 @@ async function mergeDigestOf(runtime: CliRuntime, mk: MeetingKit, since: number,
   };
 }
 
+/**
+ * Each team's rules change log, the lead's team's first, then each team under it (T6077): a lead that rewrote its
+ * team's rules.md with `rules write`, from a sandbox too, shows at the owner's meeting.
+ */
+async function rulesChangesOf(runtime: CliRuntime, { own, teams }: RollUp): Promise<TeamRulesChanges[]> {
+  const readOf = async (rolled: RolledTeam, team: string | undefined): Promise<TeamRulesChanges> => {
+    const log = new RulesChangeLog(runtime.files, rolled.paths.rulesChanges);
+    return { team, path: log.path, log: await log.read() };
+  };
+  const below = teams.filter((rolled) => rolled.team !== own.team);
+  return Promise.all([readOf(own, undefined), ...below.map((rolled) => readOf(rolled, rolled.team))]);
+}
+
 /** The range of the stats the agenda opens with: the last week, as `stats` reads by default. */
 export const AGENDA_STATS_RANGE: StatsRange = '7d';
 
@@ -249,6 +263,7 @@ async function printAgenda(args: ParsedArgs, runtime: CliRuntime, mk: MeetingKit
   const scheduled = await new MeetingSchedule(runtime.files, mk.kit.paths.meetings).read();
   agendaMeetingLines(scheduled.meetings, mk.zone, mk.now).forEach((line) => runtime.out.stdout(line));
   mergeDigestLines(await mergeDigestOf(runtime, mk, since, rolled)).forEach((line) => runtime.out.stdout(line));
+  rulesChangeLines(await rulesChangesOf(runtime, rolled), since, mk.zone).forEach((line) => runtime.out.stdout(line));
   await read({ ...args, flags: new Map([['session', mk.lead]]) }, runtime);
   runtime.out.stdout(await weekLineOf(runtime, mk.kit, mk.config, mk.roster));
   const resets = resetSummaryLine(mk.config.budget.resets, mk.now, mk.zone, KIT_NAME);

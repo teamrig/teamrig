@@ -49,6 +49,8 @@ Then it prints the agenda:
 - `MERGES`: under `pushGuard.pushToProtected: gated`, the branches merged with no approval since the last
   meeting, check-clean ones first: news to read, while security samples the check-clean ones weekly; yours first,
   then each team's under you (`web/front`), a team with more than 5 as one count line;
+- `RULES`: each `rules.md` change a lead made with `rules write` since the last meeting, yours first, with the
+  lines removed and added: tell the human each one, as a lead in a sandbox writes rules this way;
 - your unread inbox lines, marked read;
 - the week's use, and under it what of the planned week fits the weekly limit.
 

@@ -6,6 +6,7 @@ import { SPOTLIGHT_VARS } from '../meeting/spotlight.ts';
 import { MEETING_LAPSE_MS, MeetingStore } from '../meeting/state.ts';
 import { MergeLog, type SelfMerge } from '../merge/merge-log.ts';
 import { layoutPaths } from '../register/layout.ts';
+import { RulesChangeLog } from '../rules/changes.ts';
 import { TEST_CARD, TEST_GATE, TEST_OWNER_CARD_FLAGS } from '../testing/card.ts';
 import { APP, CliHarness, EVENTS_PATH, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
@@ -543,5 +544,27 @@ describe('runCli: the daily meeting', () => {
       '  Tue 01-08 09:00 UTC web/front app t3-web bbbbbbbb..hhhhhhhh: 1 files, 6 lines, checks unit',
     ]);
     assert.equal(stdout.filter((line) => line.includes(' t2-shared ')).length, 1, stdout.join('\n'));
+  });
+
+  // T6077: a lead's rules write, its own team's or a team's under it, shows at the owner's meeting.
+  it("lists each team's rules.md changes since the meeting before, the lead's team's first, and none when there are none", async () => {
+    const kit = await treeHarness();
+    const none = await kit.run(['meeting', 'agenda', '--session', 'lead']);
+    assert.ok(!none.stdout.some((line) => line.startsWith('RULES ')), none.stdout.join('\n'));
+    const rootLog = new RulesChangeLog(kit.files, join(TEAM_HOME, 'state', 'rules-changes.jsonl'));
+    await rootLog.append({ at: '2030-01-01T09:00:00.000Z', session: 'lead', before: '', after: '- too old to list' });
+    await rootLog.append({ at: '2030-01-08T09:00:00.000Z', session: 'lead', before: '- keep\n- old', after: '- keep\n- new' });
+    await new RulesChangeLog(kit.files, join(teamHomeOf('web'), 'state', 'rules-changes.jsonl')).append({ at: '2030-01-08T10:00:00.000Z', session: 'front', before: '', after: '- web rule' });
+    const { stdout } = await kit.run(['meeting', 'agenda', '--session', 'lead']);
+    const rules = stdout.findIndex((line) => line.startsWith('RULES '));
+    assert.deepEqual(stdout.slice(rules, rules + 6), [
+      'RULES 2 team rules change(s) since Mon 01-07 10:00 UTC, each one undone by writing its old text back',
+      '  Tue 01-08 09:00 UTC lead: 12 -> 12 characters, 1 line(s) removed, 1 added',
+      '    - - old',
+      '    + - new',
+      '  Tue 01-08 10:00 UTC web/front: 0 -> 10 characters, 0 line(s) removed, 1 added',
+      '    + - web rule',
+    ]);
+    assert.ok(!stdout.some((line) => line.includes('too old to list')), stdout.join('\n'));
   });
 });

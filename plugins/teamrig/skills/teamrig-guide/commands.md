@@ -4338,6 +4338,9 @@ as an inbox line. So no session is told the meeting started, and none is woken. 
   one or a missed one is moved;
 - `MERGES`: under `pushGuard.pushToProtected: gated`, the branches merged with no approval since then (from
   `merges.jsonl` in `delivery.dir`), check-clean ones first, marked `CHECK-CLEAN` for security's weekly sample;
+- `RULES`: each `rules.md` change `rules write` made since then, the root team's first, then each team's under it
+  (`web/front`), with the lines it removed and added (8 at most; the whole text before and after stays in the
+  team's `state/rules-changes.jsonl`), so writing the old text back undoes one;
 - the lead's unread inbox lines, marked read;
 - the week's use, then the resets in stock (the `start` line, when [budget.resets] lists grants) and, under it, the
   planned week's fit to the weekly limit, as `plan` gives it.
