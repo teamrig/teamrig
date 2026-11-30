@@ -76,6 +76,7 @@ describe('teamPaths', () => {
     assert.equal(paths.stepBackupsLock, join(TEAM_HOME, 'state', 'step-backups.lock'));
     assert.equal(paths.ownerProofNonces, join(TEAM_HOME, 'state', 'owner-proof-nonces.json'));
     assert.equal(paths.ownerProofNoncesLock, join(TEAM_HOME, 'state', 'owner-proof-nonces.lock'));
+    assert.equal(paths.ownerProofEnrolment, join(TEAM_HOME, 'state', 'owner-proof-enrolment.json'));
     assert.equal(paths.skills, HOST_SKILLS);
     assert.equal(paths.refresh, join(TEAM_HOME, 'state', 'refresh'));
     assert.equal(paths.seen, join(TEAM_HOME, 'state', 'seen'));

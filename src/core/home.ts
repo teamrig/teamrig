@@ -127,6 +127,8 @@ export interface TeamPaths {
   /** The ledger of the owner-proof nonces the team issued and spent (owner-proof/nonce-store.ts), so a proof is one use. */
   readonly ownerProofNonces: string;
   readonly ownerProofNoncesLock: string;
+  /** The record that the owner once enrolled a key (owner-proof/enrolment.ts), so a config that lost its pins turns the proof down, not off. */
+  readonly ownerProofEnrolment: string;
   /** The skills folder the skills lint and `--skill` checks read: the host's own, unless the config moves it. */
   readonly skills: string;
   /** Each session's context-refresh state, one small file per session. */
@@ -329,6 +331,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     stepBackupsLock: join(state, 'step-backups.lock'),
     ownerProofNonces: join(state, 'owner-proof-nonces.json'),
     ownerProofNoncesLock: join(state, 'owner-proof-nonces.lock'),
+    ownerProofEnrolment: join(state, 'owner-proof-enrolment.json'),
     skills: inHome(overrides.skills) ?? hostSkills ?? join(home, 'skills'),
     refresh: join(state, 'refresh'),
     seen: join(state, 'seen'),

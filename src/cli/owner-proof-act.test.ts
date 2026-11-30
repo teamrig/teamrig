@@ -66,17 +66,27 @@ describe('teamProofState', () => {
       asked.push(id);
       return NO_OWNER_PROOF;
     };
-    const runtime = { ownerProof };
-    assert.deepEqual(await teamProofState(runtime, testConfig()), { kind: 'off' });
+    const r = rig(ownerProof);
+    assert.deepEqual(await teamProofState(r.runtime, PATHS, testConfig()), { kind: 'off' });
     assert.deepEqual(asked, []);
+    assert.equal(r.files.get(PATHS.ownerProofEnrolment), undefined, 'no enrolment is recorded with no pin');
   });
 
   it('is on with a pin and a ready adapter, and turned down when the adapter is not ready', async () => {
     const r = rig();
     const pin = await pinOf(r.adapter);
-    assert.deepEqual(await teamProofState(r.runtime, configOf([pin])), { kind: 'on', adapter: 'windows-hello', pins: [pin] });
+    assert.deepEqual(await teamProofState(r.runtime, PATHS, configOf([pin])), { kind: 'on', adapter: 'windows-hello', pins: [pin] });
     const unproved = rig(unprovedOwnerProof);
-    assert.deepEqual(await teamProofState(unproved.runtime, configOf([pin])), { kind: 'turned-down', why: 'adapter-unavailable' });
+    assert.deepEqual(await teamProofState(unproved.runtime, PATHS, configOf([pin])), { kind: 'turned-down', why: 'adapter-unavailable' });
+  });
+
+  it('turns the proof down, never off, once a config write empties the pins of an enrolled key (security T5908 G1)', async () => {
+    const r = rig();
+    const pin = await pinOf(r.adapter);
+    await teamProofState(r.runtime, PATHS, configOf([pin]));
+    assert.ok(r.files.get(PATHS.ownerProofEnrolment) !== undefined, 'the first read with a pin records the enrolment');
+    assert.deepEqual(await teamProofState(r.runtime, PATHS, configOf([])), { kind: 'turned-down', why: 'no-pins' });
+    assert.deepEqual(await teamProofState(r.runtime, PATHS, configOf([], 'none')), { kind: 'turned-down', why: 'no-pins' });
   });
 });
 
@@ -93,7 +103,7 @@ describe('proveOwnerAct', () => {
   it("prints the act and the signed challenge's code on stderr before the prompt, stdout left to the command (T4758 C6)", async () => {
     const r = rig();
     const config = configOf([await pinOf(r.adapter)]);
-    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, config), ACT);
+    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, PATHS, config), ACT);
     if (outcome.kind !== 'proved') throw new Error(JSON.stringify(outcome));
     assert.deepEqual(r.stderr, shownActLines({ act: ACT.act, commit: null, code: challengeCode(outcome.record.challenge) }, 300));
     assert.deepEqual(r.stdout, []);
@@ -102,7 +112,7 @@ describe('proveOwnerAct', () => {
   it("signs the act with this machine's host id, spends its nonce in the team's ledger and names a UUID act id", async () => {
     const r = rig();
     const config = configOf([await pinOf(r.adapter)]);
-    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, config), ACT);
+    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, PATHS, config), ACT);
     assert.equal(outcome.kind, 'proved', JSON.stringify(outcome));
     if (outcome.kind !== 'proved') return;
     const { record } = outcome;
@@ -121,7 +131,7 @@ describe('proveOwnerAct', () => {
     const r = rig();
     const config = configOf([await pinOf(r.adapter)]);
     r.world.gesture = 'decline';
-    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, config), ACT);
+    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, PATHS, config), ACT);
     assert.deepEqual(outcome, { kind: 'refused', refusal: { kind: 'declined' } });
   });
 });
@@ -133,7 +143,7 @@ describe('ownerProofReader (T5900)', () => {
     assert.equal(r.files.get(hostIdFile(KIT)), undefined);
     assert.deepEqual(await reader.nonceOf('f'.repeat(64)), { kind: 'unknown' });
     const config = configOf([await pinOf(r.adapter)]);
-    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, config), ACT);
+    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, PATHS, config), ACT);
     if (outcome.kind !== 'proved') throw new Error(JSON.stringify(outcome));
     const { challenge, actId } = outcome.record;
     assert.equal(await reader.hostId(), challenge.hostId);

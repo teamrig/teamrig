@@ -57,7 +57,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           gated: config.pushGuard.pushToProtected === 'gated' ? { tree, roles: config.roles, commits: config.commits } : undefined,
           tasksFolder: kit.paths.tasks,
           focus: config.focus,
-          ownerApproval: { team: kit.paths.team, owner: config.register.ownerSource, state: await teamProofState(runtime, config) },
+          ownerApproval: { team: kit.paths.team, owner: config.register.ownerSource, state: await teamProofState(runtime, kit.paths, config) },
         },
         {
           git: runtime.mergeGit,

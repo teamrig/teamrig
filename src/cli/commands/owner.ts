@@ -230,7 +230,7 @@ function untilOf(text: string, times: TypedTimes): string {
 async function decideProof(runtime: CliRuntime, target: OwnerTarget, answer: OwnerAnswer, read: string | undefined): Promise<OwnerProofRecord | undefined> {
   const { paths } = target.kit;
   const { config } = target.team;
-  const state = await teamProofState(runtime, config);
+  const state = await teamProofState(runtime, paths, config);
   if (state.kind === 'on' && read === undefined) {
     throw new RefusedError(`${KIT_NAME} owner decide needs --read <cardDigest> while the owner proof is on: the proof signs the card that was read`);
   }
