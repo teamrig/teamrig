@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.518.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.517.0...teamrig-v0.518.0) (2026-11-30)
+
+
+### Features
+
+* **github:** every issue form opens with a required TL;DR (T3249) ([9c33068](https://github.com/teamrig/teamrig/commit/9c3306846095b7eed6af2bb868e48d34c72290a0))
+* **issues:** issue sync --push --fields previews the field push before it is turned on (T6109) ([b9f3987](https://github.com/teamrig/teamrig/commit/b9f3987daebcfed2a8ce751a1ffb70237d41686f))
+* **sync:** a place that left a tracker's scope gets a LEFT SCOPE line, its open tasks untouched (T5300) ([f725fa8](https://github.com/teamrig/teamrig/commit/f725fa8000b18f4843ba0a8b8dfc2bb8b23d42d2))
+* **ui:** teamrig ui runs teamrig-pane 0.88.0's released UI, pinned by its sha256 (T6099) ([18fb790](https://github.com/teamrig/teamrig/commit/18fb7904660229e93d547a668ad1e9de81b94537))
+
+
+### Bug Fixes
+
+* **antigravity:** set thread main in transcript reader and align budget declarations ([a1be1af](https://github.com/teamrig/teamrig/commit/a1be1afa56a99f5aec1d3b85e6038c84340dbf6c))
+* **hooks:** a gh write with no teamrig command says a person does it on GitHub, not the lead on the saved key (T5297) ([8c009d6](https://github.com/teamrig/teamrig/commit/8c009d65c813cf63db0590f1ac9eac88a9b58959))
+* **jira:** the trust rule's import key is refused for good, naming the connector's projects as the one way (T5300) ([b161a37](https://github.com/teamrig/teamrig/commit/b161a37e7bc4e500ad1ed9bc4acac6269f0c144d))
+
 ## [0.517.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.516.1...teamrig-v0.517.0) (2026-11-30)
 
 
