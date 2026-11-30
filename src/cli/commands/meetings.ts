@@ -25,6 +25,7 @@ import {
   type MeetingStatus,
   type ScheduledMeeting,
 } from '../../meeting/schedule.ts';
+import { liveMeetingsOf, liveRefusal, type LiveMeeting, type LiveWays, type TeamMeetings } from '../../meeting/live.ts';
 import { meetingRows } from '../../meeting/rows.ts';
 import { SPOTLIGHT_LOG, spotlightHolderPath, spotlightLine, startSpotlight, type SpotlightPlace } from '../../meeting/spotlight.ts';
 import { SpotlitStore, spotlitUntil } from '../../meeting/spotlit.ts';
@@ -260,10 +261,15 @@ async function tasksOf(runtime: CliRuntime, text: string | undefined): Promise<s
   return ids;
 }
 
+/** Whether the caller may change a meeting with `session`: the lead, the session met, or a lead above who booked it. */
+function canChange(mk: MeetingsKit, session: string): boolean {
+  return mk.caller === mk.roster.holderOf('lead') || mk.caller === session || mk.leadAbove;
+}
+
 /** The lead and the session met change a meeting; anyone else is refused, told who may `what`. */
 function mayChange(mk: MeetingsKit, session: string, what: string): void {
   const lead = mk.roster.holderOf('lead');
-  if (mk.caller !== lead && mk.caller !== session && !mk.leadAbove) {
+  if (!canChange(mk, session)) {
     throw new RefusedError(`only the lead${lead === undefined ? '' : ` (${mk.roster.nameOf(lead) ?? lead})`} or ${session}, the session met, may ${what}`);
   }
 }
@@ -488,15 +494,24 @@ async function deliver(runtime: CliRuntime, mk: MeetingsKit, meeting: ScheduledM
 export async function meetingStartScheduled(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const mk = await meetingsKit(args, runtime, 'write');
   const id = onePositional(args, 'meeting id');
-  const started = await mk.lock.run(async () => {
-    const meeting = meetingOf(await mk.schedule.read(), id);
+  const others = await otherTeamsMeetingsOf(runtime, mk);
+  const { started, ended } = await mk.lock.run(async () => {
+    const read = await mk.schedule.read();
+    const meeting = meetingOf(read, id);
     if (meeting.status !== 'scheduled') {
       throw new RefusedError(`${id} is ${meeting.status}: meeting start takes a scheduled meeting`);
     }
+    const ways: LiveWays = {
+      starting: `${id} (${meeting.about.trim().replace(/[.\s]+$/, '')})`,
+      remind: `${KIT_NAME} meeting move ${id} --in <minutes>`,
+      switchTo: `${KIT_NAME} meeting start ${id} --switch`,
+    };
+    const cleared = await clearToStart(args, runtime, mk, { read, others, ways, id });
     const changed: ScheduledMeeting = { ...meeting, status: 'started', by: mk.caller, changedAt: mk.now };
     await mk.schedule.write(changed, mk.now);
-    return changed;
+    return { started: changed, ended: cleared };
   });
+  await endedForStart(runtime, mk, ended);
   await announce(runtime, mk, started);
   return EXIT.ok;
 }
@@ -504,7 +519,8 @@ export async function meetingStartScheduled(args: ParsedArgs, runtime: CliRuntim
 /**
  * `meeting start --about`: a meeting with the owner now, on the spot, in the tab of the session met: the caller's own,
  * else `--meets`'s, a worker's as well as a lead's (T2985). It is booked and started at once, so it lists, holds
- * messages, marks the status line and ends as a booked one does. Refused while that session is in a meeting already.
+ * messages, marks the status line and ends as a booked one does. Refused while any meeting is on in the tree, as a
+ * scheduled start is (clearToStart).
  */
 export async function meetingStartNow(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
@@ -513,18 +529,83 @@ export async function meetingStartNow(args: ParsedArgs, runtime: CliRuntime): Pr
   const { mk, session } = meets === undefined ? { mk: own, session: own.caller } : await meetsOf(runtime, own, 'write', meets);
   mayChange(mk, session, `start a meeting with ${session}`);
   const fields = await bookingOf(args, runtime, mk, session, mk.now);
-  const started = await mk.lock.run(async () => {
+  const others = await otherTeamsMeetingsOf(runtime, mk);
+  const { started, ended } = await mk.lock.run(async () => {
     const read = await mk.schedule.read();
-    const on = meetingInTabOf(read.meetings, session, mk.now);
-    if (on !== undefined) {
-      throw new RefusedError(`${session} is in meeting ${on.id} already: ${KIT_NAME} meeting end ${on.id} ends it first`);
-    }
-    const meeting: ScheduledMeeting = { id: nextMeetingId(read), session, ...fields, status: 'started', notifiedAt: null, by: mk.caller, changedAt: mk.now, note: null };
+    const id = nextMeetingId(read);
+    const ways: LiveWays = {
+      starting: `a meeting with ${session} (${fields.about.replace(/[.\s]+$/, '')})`,
+      remind: `book it for later, ${KIT_NAME} meeting schedule --meets ${meets ?? session} --at <time> --about "<what>"`,
+      switchTo: `${KIT_NAME} meeting start --about "<what>"${meets === undefined ? '' : ` --meets ${meets}`} --switch`,
+    };
+    const cleared = await clearToStart(args, runtime, mk, { read, others, ways, id });
+    const meeting: ScheduledMeeting = { id, session, ...fields, status: 'started', notifiedAt: null, by: mk.caller, changedAt: mk.now, note: null };
     await mk.schedule.write(meeting, mk.now);
-    return meeting;
+    return { started: meeting, ended: cleared };
   });
+  await endedForStart(runtime, mk, ended);
   await announce(runtime, mk, started);
   return EXIT.ok;
+}
+
+/**
+ * The meetings of every other team in `mk.team`'s tree (T4299): the owner meets one at a time, the tree over. Read
+ * without their locks, as a start only reads them; a team whose config did not load is left out, as loadTree does.
+ */
+async function otherTeamsMeetingsOf(runtime: CliRuntime, mk: MeetingsKit): Promise<TeamMeetings[]> {
+  const { tree, teams } = await loadTree(runtime);
+  const others: TeamMeetings[] = [];
+  for (const [team, { kit }] of teams) {
+    if (team !== mk.team && tree.sameTree(team, mk.team)) {
+      const booked = (await new MeetingSchedule(runtime.files, kit.paths.meetings).read()).meetings;
+      others.push({ team, booked, daily: await new MeetingStore(runtime.files, kit.paths.meeting).read() });
+    }
+  }
+  return others;
+}
+
+/** What clearToStart reads: the team's schedule under its lock, the other teams' meetings, the refusal's ways and the id starting. */
+interface StartClearing {
+  readonly read: MeetingsRead;
+  readonly others: readonly TeamMeetings[];
+  readonly ways: LiveWays;
+  readonly id: string;
+}
+
+/**
+ * Clears the way for meeting `id` to start, under the meetings lock (T4299): with no meeting live in the tree, nothing
+ * to do. Else refused, naming both and the two ways on, unless `--switch` asks to end the live ones and each is a
+ * booked meeting of this team the caller may change: those are done, noted as ended for this start, and returned.
+ * The daily meeting and another team's are ended by their own team, so a switch over one is refused too.
+ */
+async function clearToStart(args: ParsedArgs, runtime: CliRuntime, mk: MeetingsKit, clearing: StartClearing): Promise<ScheduledMeeting[]> {
+  const daily = await new MeetingStore(runtime.files, mk.kit.paths.meeting).read();
+  const live = liveMeetingsOf([{ team: mk.team, booked: clearing.read.meetings, daily }, ...clearing.others], mk.now);
+  if (live.length === 0) {
+    return [];
+  }
+  const switchable = (each: LiveMeeting): boolean => each.kind === 'booked' && each.team === mk.team && canChange(mk, each.meeting.session);
+  if (!args.switches.has('switch') || !live.every(switchable)) {
+    throw new RefusedError(liveRefusal(live, mk.team, clearing.ways, switchable));
+  }
+  const ended: ScheduledMeeting[] = [];
+  for (const each of live) {
+    if (each.kind === 'booked') {
+      const done: ScheduledMeeting = { ...each.meeting, status: 'done', note: `ended to start ${clearing.id}`, by: mk.caller, changedAt: mk.now };
+      await mk.schedule.write(done, mk.now);
+      ended.push(done);
+    }
+  }
+  return ended;
+}
+
+/** The meetings a `--switch` ended: each spotlight lifted, printed, and those it met told, as `meeting end` does. */
+async function endedForStart(runtime: CliRuntime, mk: MeetingsKit, ended: readonly ScheduledMeeting[]): Promise<void> {
+  for (const meeting of ended) {
+    await liftSpotlight(runtime, mk, meeting.id);
+    runtime.out.stdout(`ENDED ${meetingLine(meeting, mk.zone, mk.now)}`);
+    await tell(runtime, mk, meeting, `Meeting ${meeting.id} with the owner (${mk.zone.weekdayMinute(new Date(meeting.at))}) ended: ${meeting.note ?? ''}`);
+  }
 }
 
 /**

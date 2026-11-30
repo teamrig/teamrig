@@ -191,13 +191,15 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       JSON, for the task pane
   meeting move <id> --at <time>|--in <minutes> [--note "<why>"]   a new time for a scheduled meeting, or
       one N minutes from now; those it meets are told
-  meeting start <id>   the owner starts a scheduled meeting, from any session: the session met gets its
-      opening prompt (the topic, tasks, brief and those joining), its running tab brought to the front
-      and woken once idle or a closed one opened, and those joining are told by one inbox line; started
-      in the session met's own tab, the prompt prints there instead
+  meeting start <id> [--switch]   the owner starts a scheduled meeting, from any session: the session met
+      gets its opening prompt (the topic, tasks, brief and those joining), its running tab brought to the
+      front and woken once idle or a closed one opened, and those joining are told by one inbox line;
+      started in the session met's own tab, the prompt prints there instead. Refused while another
+      meeting is on in the tree, naming both: remind with meeting move <id> --in <minutes>, or --switch
+      ends the team's live booked one first (a daily meeting or another team's ends in its own team)
   meeting start --about "<one line>" [--meets <id|name|team/id>] [--minutes <n>] [--with a,b] [--tasks T1,T2]
-      [--brief <path>]   the owner's meeting on the spot with any session, a worker too: the caller's own,
-      else --meets's; booked and started at once (M3), refused while that session is in one already.
+      [--brief <path>] [--switch]   the owner's meeting on the spot with any session, a worker too: the
+      caller's own, else --meets's; booked and started at once (M3), refused while another is on, as above.
       While a meeting is on, its tab is in meeting mode: messages to its session are held but CRITICAL
       ones, the question picker asks in plain text and its status line leads with Meeting: <its title>
   meeting end <id> [--note "<what came of it>"] | meeting drop <id> --note "<why>"   the meeting was

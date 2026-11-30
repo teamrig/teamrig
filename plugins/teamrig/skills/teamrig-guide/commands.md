@@ -4352,12 +4352,19 @@ met's window dims until the meeting ends, or 15 minutes past its booked length
 lapse 4 hours after the start), the context refresh of the session met and of those joining waits (no handover ask,
 no restart), unless a context reaches `refresh.compactCeilingTokens`.
 
+The owner meets one session at a time (T4299): `meeting start M3` is refused while another meeting is on anywhere in
+the tree of teams, a booked or on-the-spot one, or the lead's daily meeting, and the refusal names both. It offers the
+two ways on: remind (`meeting move M3 --in <minutes>`, as the notice is sent again then) or switch (`--switch`), which
+ends the caller's team's live booked meetings the caller may change (each `done` with the note `ended to start M3`,
+its spotlight lifted, those it met told) and starts M3. A daily meeting, or one in another team, is never ended by
+`--switch`: the refusal names its own `meeting end` to run first.
+
 Flags:
 
 With `--about`, `meeting start --about "<what>"` is the owner's meeting on the spot, unplanned, with any session, a
 worker as well as a lead (T2985): the caller's own, as when the owner asks the session in its tab for a meeting now,
 else the one `--meets` names (the lead or that session runs it). It is booked and started at once under the next id,
-so it lists, notifies and ends as a booked one does; it is refused while that session is in a meeting already.
+so it lists, notifies and ends as a booked one does; it is refused while another meeting is on in the tree, as above.
 Started in the session met's own tab, the opening prompt prints there (`MEETING in this tab: ...`) and no line is
 posted to it; else it goes to its tab as above. While any booked or on-the-spot meeting is on, its session's tab is
 in meeting mode, as the lead's is in the daily one: messages to it are held but a `CRITICAL` one (the cold-send
@@ -4373,6 +4380,7 @@ focus where it was. A session that is not the lead and runs `meeting start` with
 - `--with a,b`: with `--about`, the sessions joining, as in `meeting schedule`.
 - `--tasks T1,T2`: with `--about`, the tasks it is about, as in `meeting schedule`.
 - `--brief <path>`: with `--about`, the brief the session met reads first, as in `meeting schedule`.
+- `--switch`: with an id or `--about`, end the team's live booked meeting first, then start this one.
 
 Example:
 
