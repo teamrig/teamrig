@@ -167,6 +167,16 @@ repositories are read on. A `LEFT OUT` line names, by number only, the open issu
 that no one accepted yet (at most 20, then how many more); their text is never printed. `teamrig issue sync --repo
 acme/web` reads one repository only.
 
+A repository renamed or moved to another owner keeps its issue numbers, and GitHub answers its old name with the new
+one. When the sync would add an issue whose number a task holds under a repository not in `github.repos`, it reads
+that name once a run; when it is now the listed repository, the issue matches that task and adds none:
+
+```text
+MOVED acme/old is now acme/web: its issues match the 12 task(s) holding refs under acme/old; teamrig refs apply points them at acme/web
+```
+
+A read that fails fails that repository, so no issue the sync could not tell apart is added.
+
 The same run first imports any other tracker your team config has a `connectors` section for: today Jira's projects
 (`connectors.jira`), each with its own `ACCESS`, `REPO` and `PREVIEW` lines and tasks of source `jira`. A Jira section
 that is wrong or cannot be read gets its own `REFUSED` or `FAILED` line, and GitHub is read on; `--repo` reads GitHub
