@@ -4772,7 +4772,10 @@ under it: `open`, a refresh restart, the idle pass's reopen and a restore all pa
 read-only and approval never`). A start on an AI CLI that cannot pass a part set there is refused with `<program>
 cannot start a session under sandbox read-only, which open.restriction sets for <id>`: change the key, or open the
 session on an AI CLI that passes it. The key is the person's: it is owner-gated under permissions, so a session cannot
-loosen what its own next start runs under.
+loosen what its own next start runs under. A start is refused while the team config has a problem with `open` or any
+part of the key, never running on that part's default: `the team config's <problem>, so <id> would start with less
+restriction than open.restriction asks; fix it in the team config (teamrig config validate lists each), then open it
+again`.
 
 Under `workspace-write`, the key's network part, [open.restriction.network] (true or false), says whether the
 session's commands reach the network. An AI CLI that pins it starts with no extra write roots, its temp folders left
