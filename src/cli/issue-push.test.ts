@@ -5,7 +5,7 @@ import { isIssueQuery, isViewerRead } from '../adapters/connectors/github/gh.ts'
 import { PUSH_WRITES_PER_RUN } from '../issues/status-push.ts';
 import { CliHarness, EVENTS_PATH, TEAM } from '../testing/cli-harness.ts';
 import { FakeGh, ghIssue, ghPull } from '../testing/fake-gh.ts';
-import { planLines, SHOWN_CHANGES } from './commands/issue-push.ts';
+import { fieldsPreviewLine, planLines, SHOWN_CHANGES } from './commands/issue-push.ts';
 import { USAGE } from './run.ts';
 import { EXIT } from './runtime.ts';
 
@@ -259,6 +259,32 @@ describe('teamrig issue sync --push', () => {
     const lines = await expectRun(off, ['issue', 'sync', '--push'], quiet, EXIT.ok);
     assert.ok(!lines.some((line) => line.startsWith('FIELD')), lines.join('\n'));
     assert.ok(!quiet.ran.some((request) => request.args.some((arg) => arg.includes('issueFieldValues'))));
+  });
+
+  it('with --fields previews the field push while github.fields.push is off, and writes nothing (T6109)', async () => {
+    const off = new CliHarness({ ...GITHUB_TEAM, github: { repos: ['acme/web'], owners: { octocat: 'bravo' }, fields: { push: false } } });
+    await addHolding(off, 'Fix login', 'gh:acme/web#7');
+    const gh = issues().holdsFields('acme/web', {
+      fields: [{ __typename: 'IssueFieldSingleSelect', name: 'Priority', fullDatabaseId: '11', options: [{ name: 'P1' }, { name: 'P2' }] }],
+      types: [{ name: 'Task', isEnabled: true }],
+      issues: [{ number: 7, issueType: null, issueFieldValues: { nodes: [] } }],
+    });
+    const lines = await expectRun(off, ['issue', 'sync', '--push', '--fields'], gh, EXIT.ok);
+    assert.equal(lines[0], fieldsPreviewLine(false));
+    assert.deepEqual(
+      lines.filter((line) => /^(FIELDS|FIELD|TYPE) /u.test(line)),
+      ['FIELDS acme/web: 2 to write', 'FIELD acme/web#7 (T1): Priority P2', 'TYPE acme/web#7 (T1): Task'],
+    );
+    assert.ok(!gh.ran.some((request) => request.args.some((arg) => arg.startsWith('issue_field_values') || arg.startsWith('type=') || arg === 'POST' || arg === 'PATCH')));
+  });
+
+  it('refuses --fields with --yes, and without --push (T6109)', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const sending = await kit.run(['issue', 'sync', '--push', '--fields', '--yes'], { gh: issues(), ...AS_LEAD });
+    const alone = await kit.run(['issue', 'sync', '--fields'], { gh: issues(), ...AS_LEAD });
+    assert.deepEqual([sending.code, alone.code], [EXIT.refused, EXIT.refused]);
+    assert.match([...sending.stdout, ...sending.stderr].join('\n'), /leave out --yes/u);
+    assert.match([...alone.stdout, ...alone.stderr].join('\n'), /goes with --push/u);
   });
 
   it('says in its help how many writes a run sends', () => {

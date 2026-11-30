@@ -285,7 +285,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   ui: { effect: 'write', flags: ['session', 'team', 'mode', 'home'], load: async () => (await uiCommands()).ui },
   'page test': { effect: 'write', flags: [], load: async () => (await pageCommands()).pageTest },
   compact: { effect: 'write', flags: [], switches: ['dry-run', 'from-history'], load: async () => (await compactCommands()).compact },
-  'issue sync': { effect: 'write', flags: ['repo'], switches: ['yes', 'auto', 'push'], load: async () => (await issueSyncCommands()).issueSync },
+  'issue sync': { effect: 'write', flags: ['repo'], switches: ['yes', 'auto', 'push', 'fields'], load: async () => (await issueSyncCommands()).issueSync },
   'issue watch': { effect: 'internal', flags: [], load: async () => (await issueWatchCommands()).issueWatch },
   'issue migrate': { effect: 'write', flags: ['session', 'out'], switches: ['yes'], load: async () => (await issueMigrateCommands()).issueMigrate },
   'issue reply': {
@@ -1013,7 +1013,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       requested, a failed check, a question, a mention) wakes you, the rest are quiet inbox lines; at
       most github.followMax items (20 by default; 0 turns following off); --list prints what you follow
   unfollow <owner/name#n>   stops following an issue or pull request
-  issue sync --push [--repo <owner/name>] [--yes]   plans the other way: for each issue a task holds (ref
+  issue sync --push [--repo <owner/name>] [--yes | --fields]   plans the other way: for each issue a task holds (ref
       gh:), the writes that make it show the task's status: active tasks one label (open status:open,
       status:claimed once it has a due date or an assignee, in-progress status:in progress, waiting
       status:waiting, verifying status:in review; a goal, a task planned after its parts, and a design
@@ -1026,7 +1026,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       repository may not assign takes no write; at most 40 writes a run; without --yes it writes nothing;
       --yes sends them, a repository stopping at its first failed write; a status label the repository
       lacks is made first (MADE); after the labels, each held open issue's github.fields (priority,
-      start and target day, score) and type are set where they differ, on a repository that has them
+      start and target day, score) and type are set where they differ, on a repository that has them;
+      --fields previews that field push even with github.fields.push off, every write listed past the
+      run's share, none sent, to read before turning it on
   issue migrate <file> [--out <preview.md>] [--yes]   moves the team's tasks to issues of github.repos
       from a JSON-lines file: per task {id, decision "issue", repo, type bug|task|design, priority p1-p3,
       title, body} with its public wording, or {id, decision "local", reason}; without --yes writes

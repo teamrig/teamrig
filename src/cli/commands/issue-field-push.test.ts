@@ -32,7 +32,7 @@ const TASKS: readonly Task[] = [
 function stepOn(host: FakeIssueHost, overrides: Partial<FieldStep> = {}): FieldStep {
   return {
     host,
-    run: { config: DEFAULT_ISSUE_FIELDS, zone: JERUSALEM, scoreOf: (task) => (task.id === 'T1' ? 41.6 : undefined) },
+    run: { config: DEFAULT_ISSUE_FIELDS, zone: JERUSALEM, scoreOf: (task) => (task.id === 'T1' ? 41.6 : undefined), preview: false },
     repo: 'acme/web',
     issues: [testHostIssue(7), testHostIssue(8)],
     tasks: TASKS,
@@ -81,6 +81,16 @@ describe('pushFields (T3406)', () => {
     assert.equal(lines.at(-1), 'FAILED acme/web#7 T1: the token may not; the rest of the fields of acme/web wait for the next run');
   });
 
+  it('as the --fields preview, plans every write past its share and sends none, even with send (T6109)', async () => {
+    const host = new FakeIssueHost().hasFields(READ);
+    const lines: string[] = [];
+    const preview = stepOn(host, { send: true, writes: 1 });
+    const outcome = await pushFields({ ...preview, run: { ...preview.run, preview: true } }, (line) => lines.push(line));
+    assert.deepEqual(outcome, { planned: 4, writes: 4, sent: 0, failed: undefined });
+    assert.ok(lines.includes('FIELDS acme/web: 4 to write'), lines.join('\n'));
+    assert.deepEqual(host.calls, []);
+  });
+
   it('writes nothing and says nothing for a host with no fields or a repository with none; a failed read is a failure', async () => {
     const say = (line: string): void => assert.fail(`said ${line}`);
     const nothing = { planned: 0, writes: 0, sent: 0, failed: undefined };
@@ -97,5 +107,11 @@ describe('fieldPlanLines (T3406)', () => {
     const write = { kind: 'type', task: 'T1', target: { repo: 'acme/web', number: 7 }, type: 'Bug', was: undefined } as const;
     const lines = fieldPlanLines('acme/web', { writes: Array.from({ length: SHOWN_FIELD_WRITES + 2 }, () => write), deferred: 0, notes: [] });
     assert.deepEqual([lines[0], lines.length, lines.at(-1)], ['FIELDS acme/web: 12 to write', SHOWN_FIELD_WRITES + 2, '... and 2 more']);
+  });
+
+  it('shows every write when told to show them all, as the --fields preview is (T6109)', () => {
+    const write = { kind: 'type', task: 'T1', target: { repo: 'acme/web', number: 7 }, type: 'Bug', was: undefined } as const;
+    const lines = fieldPlanLines('acme/web', { writes: Array.from({ length: SHOWN_FIELD_WRITES + 2 }, () => write), deferred: 0, notes: [] }, Number.MAX_SAFE_INTEGER);
+    assert.deepEqual([lines.length, lines.at(-1)], [SHOWN_FIELD_WRITES + 3, 'TYPE acme/web#7 (T1): Bug']);
   });
 });

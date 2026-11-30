@@ -26,7 +26,9 @@ export const SHOWN_CHANGES = 10;
  * of the team's `github.repos` a task holds, it plans the writes that make the issue show the task's status
  * (issues/status-push.ts) against the issue as the host lists it now, and prints them. Without --yes it writes
  * nothing, the dry run to read before a push; with --yes a session on the team sends each repository's plan
- * (issues/push-apply.ts), at most PUSH_WRITES_PER_RUN writes, a repository stopping at its first failure. Exit 1
+ * (issues/push-apply.ts), at most PUSH_WRITES_PER_RUN writes, a repository stopping at its first failure. `--fields`
+ * (T6109) plans the field push even with `github.fields.push` off, every write listed past the run's share, so a team
+ * reads the whole first field push before turning it on; it never sends, so it is refused with --yes. Exit 1
  * when a repository could not be read or a write failed, else 0.
  */
 export async function issuePush(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
@@ -35,6 +37,10 @@ export async function issuePush(args: ParsedArgs, runtime: CliRuntime): Promise<
     throw new RefusedError('--auto is the hooks\' sync, which sends the push itself when github.statusPush is on: leave out --push or --auto');
   }
   const send = args.switches.has('yes');
+  const fieldsPreview = args.switches.has('fields');
+  if (fieldsPreview && send) {
+    throw new RefusedError('--fields previews the field push and writes nothing: leave out --yes, or --fields to send');
+  }
   const team = await openTeam(runtime, 'read');
   const config = team.config;
   if (send) {
@@ -55,6 +61,9 @@ export async function issuePush(args: ParsedArgs, runtime: CliRuntime): Promise<
   }
   // github.repos is GitHub's list, so every repository it names is GitHub's, which is its tracker and its code host.
   const hosts = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), config.github.stamp, config.connectors);
+  if (fieldsPreview) {
+    say(fieldsPreviewLine(config.github.fields.push));
+  }
   const totals = await pushRepos(
     {
       host: hosts.tracker,
@@ -66,12 +75,18 @@ export async function issuePush(args: ParsedArgs, runtime: CliRuntime): Promise<
       limits: SESSION_PUSH,
       ...issueAssigneesOf(config),
       told: new Set(),
-      fields: await fieldRunOf(runtime, config, team.paths, team.register),
+      fields: await fieldRunOf(runtime, config, team.paths, team.register, fieldsPreview),
     },
     say,
   );
   say(pushEndLine(send, totals, SESSION_PUSH.writesPerRun));
   return totals.failures.length > 0 ? EXIT.failed : EXIT.ok;
+}
+
+/** The line opening a `--fields` preview (T6109): whether the field push is on, and that every write is listed and none sent. */
+export function fieldsPreviewLine(pushOn: boolean): string {
+  const state = pushOn ? 'github.fields.push is on' : 'github.fields.push is off; planned as if on';
+  return `PREVIEW fields: ${state}, every write listed past the run's share, none sent`;
 }
 
 /** One push over some repositories: where it reads, what it plans against, whether it sends, and its writes. */

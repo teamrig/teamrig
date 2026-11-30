@@ -79,6 +79,9 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (args.switches.has('push')) {
     return issuePush(args, runtime);
   }
+  if (args.switches.has('fields')) {
+    throw new RefusedError('--fields previews the field push, so it goes with --push: teamrig issue sync --push --fields');
+  }
   const auto = args.switches.has('auto');
   const write = auto || args.switches.has('yes');
   if (auto && args.flags.has('repo')) {

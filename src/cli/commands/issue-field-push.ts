@@ -19,20 +19,26 @@ export interface FieldRun {
   readonly config: IssueFieldsConfig;
   readonly zone: TimeZone;
   readonly scoreOf: (task: Task) => number | undefined;
+  /**
+   * The `--fields` preview (T6109): every write is planned and listed, past the run's share and the shown rows, so a
+   * team reads the whole first push before it turns `github.fields.push` on. It never sends.
+   */
+  readonly preview: boolean;
 }
 
 /**
- * The field run of a team's push, or undefined when `github.fields.push` is off. The scores are the ranking's at this
- * read, as `teamrig list` shows them; a push run is short, so a score that moves during it is written on the next.
+ * The field run of a team's push, or undefined when `github.fields.push` is off and no preview asks for it. The scores
+ * are the ranking's at this read, as `teamrig list` shows them; a push run is short, so a score that moves during it is
+ * written on the next.
  */
-export async function fieldRunOf(runtime: CliRuntime, config: KitConfig, paths: TeamPaths, register: Register): Promise<FieldRun | undefined> {
-  if (!config.github.fields.push) {
+export async function fieldRunOf(runtime: CliRuntime, config: KitConfig, paths: TeamPaths, register: Register, preview = false): Promise<FieldRun | undefined> {
+  if (!config.github.fields.push && !preview) {
     return undefined;
   }
   const [snapshot, elsewhere] = await Promise.all([register.snapshot(), register.elsewhere()]);
   const ranking = await teamRanking(runtime, paths, config, snapshot.state.tasks.values());
   const tree = taskTreeOf({ snapshot, config, elsewhere, ranking }, runtime);
-  return { config: config.github.fields, zone: teamZone(config, runtime), scoreOf: (task) => tree.rankedOf(task)?.score };
+  return { config: config.github.fields, zone: teamZone(config, runtime), scoreOf: (task) => tree.rankedOf(task)?.score, preview };
 }
 
 /** One repository's field push: where it reads and writes, what it is planned from, its share of the run's writes. */
@@ -88,11 +94,11 @@ export async function pushFields(step: FieldStep, say: (line: string) => void): 
     config: step.run.config,
     zone: step.run.zone,
     scoreOf: step.run.scoreOf,
-    writes: step.writes,
+    writes: step.run.preview ? Number.MAX_SAFE_INTEGER : step.writes,
   });
-  fieldPlanLines(repo, plan).forEach(say);
+  fieldPlanLines(repo, plan, step.run.preview ? Number.MAX_SAFE_INTEGER : SHOWN_FIELD_WRITES).forEach(say);
   const planned = plan.writes.length;
-  if (!step.send) {
+  if (!step.send || step.run.preview) {
     return { ...NOTHING, planned, writes: planned };
   }
   const changed = new Set<number>();
@@ -110,14 +116,14 @@ export async function pushFields(step: FieldStep, say: (line: string) => void): 
   return { planned, writes: written, sent: changed.size, failed: undefined };
 }
 
-/** A repository's field plan: its counts, the writes this run sends, and what it skipped. */
-export function fieldPlanLines(repo: string, plan: FieldPlan): string[] {
+/** A repository's field plan: its counts, the first `shown` writes this run sends, and what it skipped. */
+export function fieldPlanLines(repo: string, plan: FieldPlan, shown = SHOWN_FIELD_WRITES): string[] {
   const counts = [`${plan.writes.length} to write`, ...(plan.deferred === 0 ? [] : [`${plan.deferred} left for the next run`])];
   const writes = plan.writes.map(fieldWriteLine);
-  const more = writes.length - SHOWN_FIELD_WRITES;
+  const more = writes.length - shown;
   return [
     `FIELDS ${repo}: ${counts.join(', ')}`,
-    ...(more > 0 ? [...writes.slice(0, SHOWN_FIELD_WRITES), `... and ${more} more`] : writes),
+    ...(more > 0 ? [...writes.slice(0, shown), `... and ${more} more`] : writes),
     ...plan.notes.map((note) => `NOTE ${repo}: ${note}`),
   ];
 }
