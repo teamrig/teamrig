@@ -56,13 +56,15 @@ const TYPECHECKS: readonly LocalCheck[] = [
 ];
 
 /**
- * The two count checks, each in under a second: the layer boundaries of `src` and the host and tool words in each
- * skill. Each fails when a count rose over the lower of the branch's baseline and the base's, as CI holds it (T5014).
+ * The three count checks, each in a few seconds: the layer boundaries of `src`, the host and tool words in each skill,
+ * and the host words in the code outside the host adapters. Each fails when a count rose over the lower of the
+ * branch's baseline and the base's, as CI holds it (T5014).
  */
 function countChecks(base: string): readonly LocalCheck[] {
   return [
     { name: 'boundaries', argv: ['node', 'tools/ci/boundaries-cli.ts', '--base', base] },
     { name: 'provider words', argv: ['node', 'tools/ci/provider-words-cli.ts', '--base', base] },
+    { name: 'host words', argv: ['node', 'tools/ci/host-words-cli.ts', '--base', base] },
   ];
 }
 

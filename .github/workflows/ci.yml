@@ -248,6 +248,13 @@ jobs:
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      # The AI CLI words in the code of src outside the host adapters, comments aside: a count may fall, never rise over
+      # tools/ci/host-words.json, and a file it does not list may name no host. Only a code change touches src.
+      - run: node tools/ci/host-words-cli.ts ${BASE_SHA:+--base "$BASE_SHA"}
+        if: ${{ needs.changes.outputs.kind == 'code' && !contains(matrix.part, '/') }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       # Every link, anchor and Mermaid block in the Markdown must resolve on every OS; a design change's too, as
       # docs/design/ is Markdown a reader follows.
       - run: node tools/docs/doc-check-cli.ts
