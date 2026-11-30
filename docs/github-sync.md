@@ -219,6 +219,20 @@ issue. `sync.maxOpen` (200) caps the open tasks one tracker's import holds and
 `sync.maxNewPerSync` (50) the adds of one run, across its repositories or projects; past either, a `CAPPED` line says
 how many wait for a later run. To import every open issue, as before, set `"sync": { "scope": { "all": true } }`.
 
+A Jira project whose work sits with no one assigned and no label can name its own pick in place of the people and
+labels: write it in `connectors.jira.projects` as `{ "key", "pick": { "jql": "<text>" } }` beside the plain keys.
+
+```json
+"projects": ["WEB", { "key": "ENG", "pick": { "jql": "component = Platform AND status != Done" } }, { "key": "OPS", "pick": { "jql": "filter = 10042" } }]
+```
+
+The import then reads `project = "ENG" AND (<text>)`, so a pick never reaches another project, and the `SCOPE` line
+names it. Its quotes and parentheses must balance, and it may hold no `ORDER BY`, `;` or line break; a pick that
+breaks a rule is refused by its place (`projects[1].pick.jql`) and the project is left out. To read a board, name the
+board's filter (`filter = <the filter's id>`, shown on the board's settings): a `{ "board": <id> }` pick is refused,
+since reading a board needs a Jira Software scope the sign-in does not ask for. A new or changed pick is a new
+scope, so an automatic run holds it until a person's `--yes`. `sync.scope.all` still reads the whole project.
+
 A person takes each place's scope: an automatic run (`--auto`) adds no task at a place whose scope is new or wider
 than the one last taken, says `HELD` with how many issues wait, and gives the lead one inbox line per scope; the
 held place's tasks still change and close. `teamrig issue sync` shows what would come in, and `teamrig issue sync
