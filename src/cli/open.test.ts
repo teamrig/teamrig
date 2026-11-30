@@ -1099,6 +1099,15 @@ describe('teamrig launch', () => {
         assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
         assert.deepEqual(processes.ran.map((run) => run.args), [[]]);
       });
+
+      it('reads the project files again at a restart, so a file the session put there while it ran refuses it (T6078 D6a)', async () => {
+        const kit = new CliHarness(RESTRICTED);
+        const planting = () => kit.files.write(planted, 'profile = wide\n');
+        const processes = new RestartedOnce(kit, ENDING, planting);
+        const result = await kit.run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' }, host: hostRestricting(PASSES, spelled, LOOSENING) });
+        assert.deepEqual(processes.ran.map((run) => run.args), [['--sandbox', 'workspace-write', '--approval', 'never']]);
+        assert.ok(result.stdout.some((line) => line.includes(`would load ${planted} over the restriction open.restriction sets for alpha: it widens the sandbox`)), [...result.stdout, ...result.stderr].join('\n'));
+      });
     });
 
     it('starts a restart under the restriction the config sets by then, never the one the first start read', async () => {
