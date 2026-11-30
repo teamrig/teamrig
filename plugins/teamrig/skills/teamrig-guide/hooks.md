@@ -875,10 +875,11 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   on its `-R` repository, before or after the command, and those its words name, else on `GH_REPO` or the folder's
   git remotes (gh's `{owner}/{repo}` and `:owner/:repo` in a `gh api` path too). The reason names
   the teamrig command that writes it with the team's saved key: `teamrig issue reply` for a comment, `issue close`,
-  `issue edit`, `issue label` and `issue assign`, `teamrig add --issue` or `teamrig issue open` to open an issue,
-  `teamrig pr approve` for an approving review, `teamrig pr merge` to land a pull request and `teamrig merge` to land
-  your own branch; a write no command does is one no session can do on the team's saved key, so a person does it on
-  GitHub or it gets a teamrig command of its own. A write it cannot place is refused too: an
+  `issue reopen`, `issue edit`, `issue label` and `issue assign`, `teamrig add --issue` or `teamrig issue open` to
+  open an issue, `teamrig pr approve` for an approving review, `teamrig pr merge` to land a pull request, `teamrig
+  merge` to land your own branch and `teamrig ci rerun` to run a failed check again; a write no command does is one
+  no session can do on the team's saved key, so a person does it by hand or it gets a teamrig command of its own. A
+  write it cannot place is refused too: an
   account or organization write, an alias or extension, a GraphQL mutation, a word only known when it runs (in a
   `gh api` call or as the group, a read-looking one too, since it may split into a write), a `gh api` path with a
   `.`, `..` or `%` segment, or a folder's write on a line that may change which repository the folder is (`git remote
@@ -899,25 +900,13 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   worktree's link points to (a `node_modules` junction into the main checkout); `teamrig worktree remove <path>`
   unlinks the links first, then has git remove the worktree.
 
-Each raw call teamrig has a command for, and what the guard does with it. A call whose teamrig command does only part
-of what it may mean passes, and the guard hands the model that command as a hint: `teamrig worktree add` makes only a
-new branch's worktree from the fetched default branch, so a plain `git worktree add` of a branch that exists stays.
+Each raw git call teamrig has a command for, and what the guard does with it (the raw writes on the team's
+repositories are above). A call whose teamrig command does only part of what it may mean passes, and the guard hands
+the model that command as a hint: `teamrig worktree add` makes only a new branch's worktree from the fetched default
+branch, so a plain `git worktree add` of a branch that exists stays.
 
 | Raw call | teamrig command | Guard |
 | --- | --- | --- |
-| `gh issue comment` | `teamrig issue reply` | refused on the team's repositories |
-| `gh pr comment` | `teamrig issue reply` | refused on the team's repositories |
-| `gh issue close` | `teamrig issue close` | refused on the team's repositories |
-| `gh pr close` | `teamrig issue close` | refused on the team's repositories |
-| `gh issue reopen` | `teamrig issue reopen` | refused on the team's repositories |
-| `gh pr reopen` | `teamrig issue reopen` | refused on the team's repositories |
-| `gh issue edit` | `teamrig issue edit`, `teamrig issue label`, `teamrig issue assign`, `teamrig issue close`, `teamrig issue reopen` | refused on the team's repositories |
-| `gh pr edit` | `teamrig issue edit`, `teamrig issue label`, `teamrig issue assign`, `teamrig issue close`, `teamrig issue reopen` | refused on the team's repositories |
-| `gh issue create` | `teamrig add`, `teamrig issue open` | refused on the team's repositories |
-| `gh pr create` | `teamrig merge` | refused on the team's repositories |
-| `gh pr merge` | `teamrig pr merge`, `teamrig merge` | refused on the team's repositories |
-| `gh pr review` | `teamrig pr approve`, `teamrig issue reply` | refused on the team's repositories |
-| `gh run rerun` | `teamrig ci rerun` | refused on the team's repositories |
 | `git worktree remove` | `teamrig worktree remove` | refused |
 | `git worktree add` | `teamrig worktree add` | passes, with a hint |
 

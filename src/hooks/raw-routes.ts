@@ -6,7 +6,7 @@ import { GH_WRITE_ROUTES } from './gh-routes.ts';
 
 /**
  * The raw third-party calls teamrig has a command for (T4639), in one table the exec guard reads and the guide prints
- * (hooks.md, held equal by raw-routes.test.ts). A call whose teamrig command does exactly what it meant is refused
+ * (hooks.md: the git rows as a table, the gh rows' commands in its gh write text; raw-routes.test.ts holds both). A call whose teamrig command does exactly what it meant is refused
  * naming that command; one whose command does only part of it passes, with the command named as a hint. Raw gh writes
  * are refused only on the team's repositories (gh-write-refusals.ts), as other repositories keep plain gh.
  */

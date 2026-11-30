@@ -97,13 +97,29 @@ describe('RAW_ROUTES (T4639)', () => {
     }
   });
 
-  it('is the table the guide prints under the exec guard', () => {
+  /** The guide's exec guard section, its lines as written. */
+  function guardSection(): string {
     const guide = readFileSync(new URL('../../plugins/teamrig/skills/teamrig-guide/hooks.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-    const section = guide.split('\n## Before a shell command: the exec guard\n')[1]?.split('\n## ')[0] ?? '';
-    const rows = section.split('\n').filter((line) => line.startsWith('| `'));
-    const expected = RAW_ROUTES.map(
+    return guide.split('\n## Before a shell command: the exec guard\n')[1]?.split('\n## ')[0] ?? '';
+  }
+
+  it('is, past the gh rows, the table the guide prints under the exec guard', () => {
+    const rows = guardSection()
+      .split('\n')
+      .filter((line) => line.startsWith('| `'));
+    // gh is the GitHub connector's word, which the provider-neutral guide names only where it must (tools/ci/provider-words.ts).
+    const expected = RAW_ROUTES.filter((route) => route.program !== 'gh').map(
       (route) => `| \`${route.program} ${route.call}\` | ${commandsOf(route).map((command) => `\`teamrig ${command}\``).join(', ')} | ${GUARD[route.kind]} |`,
     );
     assert.deepEqual(rows, expected);
+  });
+
+  it('names in the guide each teamrig command a gh write route names', () => {
+    const section = guardSection().replace(/\s+/gu, ' ');
+    for (const route of RAW_ROUTES.filter((each) => each.program === 'gh')) {
+      for (const command of commandsOf(route)) {
+        assert.ok(section.includes(`\`teamrig ${command}`) || section.includes(`\`${command}\``), `${route.call}: ${command}`);
+      }
+    }
   });
 });
