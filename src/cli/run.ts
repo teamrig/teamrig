@@ -1387,7 +1387,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       dependencyCheck), its afterPull hooks and command (one queued step in the ledger) and records
       the deploy; --repo defaults to the repository of this folder, else the only one with a deploy
       block. REFUSED for a main checkout off its default branch, dirty or ahead of origin, a
-      dependency change dependencyGate holds or a check that refuses, from
+      dependency change dependencyGate holds or a check that refuses, while the owner proof is not
+      off for a range with a commit of a t<n> task that waited on approval:<owner> unless the
+      owner's signed approve still verifies and the commit is that approve's own work, from
       delivery.schedule.queueCutoffUtc to midnight UTC and in the resetBlackoutHours before the
       weekly token reset; waits up to delivery.wait.maxMinutes for deploy freezes on its targets,
       its checks and the host lock (longer while its line moves); nothing pending is DONE with nothing run. A failed dependency

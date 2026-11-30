@@ -7819,6 +7819,15 @@ the checks again, then pulls fast-forward to the sha they judged and runs the de
 and the command, each killed after `delivery.queue.maxRunMinutes`, all one queued step in the ledger (kind
 `deploy`). Their lines show as they come.
 
+Owner approvals (the owner proof not off): a deploy names no task, so each commit of the range answers to the tasks
+its subject names (`(T<n>)`). Each such task the register has is weighed as `teamrig merge` weighs a branch's, once
+before the wait and again on the range read under the lock: a task that ever waited on `approval:<owner>` deploys
+only when the owner's signed approve still verifies and each of its commits in the range is that approve's own work.
+With the approved commit on origin, each must be an ancestor of it; after a rebase merge, each must carry a patch of
+the approved work over its merge base, and a merge commit never does. Else REFUSED, nothing pulled. A proved approval
+prints `owner approval of T<n>: proved by owner key <key>`; commits naming no task the register has are not weighed,
+and deploy prints how many.
+
 A range that changes `package-lock.json`, or a `package.json` field an install reads (as `dependencyGate` judges it),
 runs `dependencyInstall` in the main checkout right after the pull; with `dependencyGate`, `dependencyCheck` runs first, its `TEAMRIG_BASELINE_LOCK` a file
 holding the old HEAD's `package-lock.json`. A failed check moves the main checkout back to its old HEAD with nothing
