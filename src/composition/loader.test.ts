@@ -103,7 +103,7 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
     ]);
   });
 
-  it('builds a declaration naming steps or terms on plugin API 0.2.0, the minor that brought them, on 0.3.0 when it serves issue search, on 0.7.0 when it reopens, on 0.9.0 when it lists the changed files of a pull request, on 0.10.0 when it marks posts for the response clock, on 0.11.0 when it names its levels, on 0.13.0 when it reads a thread whole, or on 0.15.0 when it reads a repository's name now, all loading on this teamrig, and the rest still loads', async () => {
+  it('builds a declaration naming steps or terms on plugin API 0.2.0, the minor that brought them, on 0.3.0 when it serves issue search, on 0.7.0 when it reopens, on 0.9.0 when it lists the changed files of a pull request, on 0.10.0 when it marks posts for the response clock, on 0.11.0 when it names its levels, on 0.13.0 when it reads a thread whole, or on 0.15.0 when it reads the name a repository goes by now, all loading on this teamrig, and the rest still loads', async () => {
     assert.equal(apiVersionNotice('0.2.0', API_VERSION), undefined);
     const { hosts, connectors, terminals } = await readDeclarations();
     const loads = [...hosts, ...connectors, ...terminals];
