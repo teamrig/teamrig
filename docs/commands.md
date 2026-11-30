@@ -147,6 +147,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       own; hooks start it after an update; without --yes it names them and ends nothing; each end goes to
       the restore log; exit 1 when one could not be ended or the processes could not be listed
   rules [--session <id|name>]  the team rules and who the session is, as a session start gives them
+  rules write --text "<text>" [--yes]   (the lead only) replaces the whole of its own team's rules.md with
+      the text, refusing one blank, over the size a session start shows in full or holding a secret; the
+      text before and after goes to the team's rules change log, which the next daily meeting lists;
+      without --yes it shows the change and writes nothing
   rules scan [--kind <kind>] [--all]   every place a local rule can override a core rule (CLAUDE.md files,
       rules files, skills, memory, rules.md, hook scripts, settings autoMode lines), the kept rules, and the
       lines that touch a core rule for the model to judge, but those cleared before while they and the rules

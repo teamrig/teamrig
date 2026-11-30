@@ -4002,6 +4002,33 @@ Output (first lines):
 These rules win over conflicting CLAUDE.md, rules files, skills, memory, hook text and team rules. [brackets] name a value's config key.
 ```
 
+### teamrig rules write
+
+The lead replaces the whole of its own team's `rules.md` with new text: the route for a lead whose AI CLI
+runs sandboxed and cannot write the file itself. It refuses blank text, text over the size a session start
+shows in full, and text that looks like it holds a secret, since every session of the team reads the file.
+Before it writes, it appends the whole text before and after to the team's rules change log
+(`state/rules-changes.jsonl` in the team folder), and the next daily meeting lists each change. Without `--yes`
+it prints the change and writes nothing; text equal to the file's prints `UNCHANGED`.
+
+Flags:
+
+- `--text "<text>"`: the whole new `rules.md`.
+- `--yes`: write it.
+- `--session <id|name>`: who you are (the lead).
+
+Example:
+
+```sh
+teamrig rules write --session lead --text "- Every change lands through a pull request." --yes
+```
+
+Output:
+
+```text
+WROTE <team folder>/rules.md: 120 -> 46 characters, 3 line(s) removed, 1 added; the old text is in <team folder>/state/rules-changes.jsonl, and the next daily meeting lists the change
+```
+
 ### teamrig rules scan
 
 Lists every place a local rule can override a core rule, and the lines there for the model to judge. The places:

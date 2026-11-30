@@ -231,6 +231,10 @@ export interface TeamPaths {
   readonly acts: string;
   /** Taken by every write of `acts`, which archives its records older than 30 days (core/aged-log.ts). */
   readonly actsLock: string;
+  /** Each rules.md change `rules write` made, with its whole text before and after (src/rules/changes.ts), an append-only log. */
+  readonly rulesChanges: string;
+  /** Taken by every `rules write`, around its read of rules.md, its log append and its write. */
+  readonly rulesChangesLock: string;
   /** Each session's prompts and replies for the task pane (src/turn-log/), `<id>/<UTC hour>.jsonl` each. */
   readonly turnLog: string;
   /** Where each session last started: its Claude Code process and session, `<id>.json` each (src/sessions/record.ts). */
@@ -380,6 +384,8 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     promptAnswersLock: join(state, 'prompt-answers.lock'),
     acts: join(state, 'acts.jsonl'),
     actsLock: join(state, 'acts.lock'),
+    rulesChanges: join(state, 'rules-changes.jsonl'),
+    rulesChangesLock: join(state, 'rules-changes.lock'),
     turnLog: join(state, 'turn-log'),
     sessions: join(state, 'sessions'),
     tabs: join(state, 'tabs'),

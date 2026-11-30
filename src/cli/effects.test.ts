@@ -44,6 +44,7 @@ const EXPECTED = {
   'rules scan': 'read',
   'skills scorecard': 'read',
   'skills step': 'read',
+  'rules write': 'write',
   'rules keep': 'write',
   'rules forget': 'write',
   'rules clear': 'write',

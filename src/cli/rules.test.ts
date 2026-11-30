@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { CliHarness, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { formatConfig } from '../config/load.ts';
 import { KEPT_PUSH_RULE, keptPushLineOf, SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
+import { readRulesChanges } from '../rules/changes.ts';
+import { TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
 import { EXIT } from './runtime.ts';
 
 const LEAD_UNSET =
@@ -64,5 +66,73 @@ describe('teamrig rules', () => {
     const noConfig = await new CliHarness(null).run(['rules']);
     assert.equal(noConfig.code, EXIT.refused);
     assert.match(noConfig.stdout[0] ?? '', /^REFUSED no team config at .*; create it with: teamrig team create app --sessions <id,id>$/);
+  });
+});
+
+describe('teamrig rules write', () => {
+  const RULES = join(TEAM_HOME, 'rules.md');
+  const LOG = join(TEAM_HOME, 'state', 'rules-changes.jsonl');
+  const NEXT = '- Ship small.\n- Test first.\n';
+
+  it('shows the change and writes nothing without --yes', async () => {
+    const kit = new CliHarness(TEAM);
+    await kit.files.write(RULES, '- Ship small.\n');
+    const result = await kit.run(['rules', 'write', '--session', 'lead', '--text', NEXT]);
+    assert.equal(result.code, EXIT.ok);
+    assert.deepEqual(result.stdout, [`PREVIEW ${RULES}: 14 -> 28 characters, 0 line(s) removed, 1 added; nothing written (add --yes to write)`]);
+    assert.equal(await kit.files.read(RULES), '- Ship small.\n');
+    assert.equal(await kit.files.read(LOG), undefined);
+  });
+
+  it('writes the text with --yes and logs the whole text before and after, an absent file as blank', async () => {
+    const kit = new CliHarness(TEAM);
+    const first = await kit.run(['rules', 'write', '--session', 'lead', '--text', '- Ship small.\n', '--yes']);
+    assert.match(first.stdout[0] ?? '', /^WROTE .*: 0 -> 14 characters, 0 line\(s\) removed, 1 added; the old text is in .*rules-changes\.jsonl/);
+    await kit.run(['rules', 'write', '--session', 'lead', '--text', NEXT, '--yes']);
+    assert.equal(await kit.files.read(RULES), NEXT);
+    const { changes, skipped } = readRulesChanges((await kit.files.read(LOG)) ?? '');
+    assert.equal(skipped, 0);
+    assert.deepEqual(
+      changes.map(({ session, before, after }) => [session, before, after]),
+      [
+        ['lead', '', '- Ship small.\n'],
+        ['lead', '- Ship small.\n', NEXT],
+      ],
+    );
+  });
+
+  it('writes and logs nothing when the file already holds the text', async () => {
+    const kit = new CliHarness(TEAM);
+    await kit.files.write(RULES, NEXT);
+    const result = await kit.run(['rules', 'write', '--session', 'lead', '--text', NEXT, '--yes']);
+    assert.deepEqual(result.stdout, [`UNCHANGED ${RULES} already holds this text; nothing written`]);
+    assert.equal(await kit.files.read(LOG), undefined);
+  });
+
+  it('refuses a session that is not the lead, a blank text, one over the size cap and one holding a secret', async () => {
+    const kit = new CliHarness(TEAM);
+    const refusals = [
+      { argv: ['--session', 'alpha', '--text', NEXT], reason: /^REFUSED only the lead .*writes the team's rules\.md/ },
+      { argv: ['--session', 'lead', '--text', '  \n'], reason: /^REFUSED --text is blank/ },
+      { argv: ['--session', 'lead', '--text', 'x'.repeat(TEAM_RULES_MAX_CHARS + 1)], reason: /^REFUSED the text is \d+ characters, over the/ },
+      { argv: ['--session', 'lead', '--text', `- Key: ghp_${'a'.repeat(36)}`], reason: /^REFUSED the text looks like it holds a secret/ },
+    ];
+    for (const { argv, reason } of refusals) {
+      const result = await kit.run(['rules', 'write', ...argv, '--yes']);
+      assert.equal(result.code, EXIT.refused, argv.join(' '));
+      assert.match(result.stdout[0] ?? '', reason);
+    }
+    assert.equal(await kit.files.read(RULES), undefined);
+  });
+
+  it("writes only the team the caller leads: a sub-team's lead its own rules, never the team above's, and refuses a session of another team", async () => {
+    const kit = await treeHarness();
+    await kit.files.write(RULES, '- app rule.');
+    const web = await kit.run(['rules', 'write', '--session', 'lead', '--text', '- web rule.', '--yes'], { env: { TEAMRIG_TEAM: 'web' } });
+    assert.equal(web.code, EXIT.ok, web.stdout.join('\n'));
+    assert.equal(await kit.files.read(join(teamHomeOf('web'), 'rules.md')), '- web rule.');
+    assert.equal(await kit.files.read(RULES), '- app rule.');
+    const outsider = await kit.run(['rules', 'write', '--session', 'alpha', '--text', '- mine.', '--yes'], { env: { TEAMRIG_TEAM: 'web' } });
+    assert.equal(outsider.code, EXIT.refused);
   });
 });

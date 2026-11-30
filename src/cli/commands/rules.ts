@@ -1,11 +1,15 @@
 import { Roster } from '../../config/roster.ts';
 import { ENV, KIT_NAME } from '../../core/home.ts';
+import { SecretScanner } from '../../core/secrets.ts';
 import { sessionStartContext } from '../../hooks/session-start.ts';
 import { JsonlRenameLog } from '../../names/log.ts';
-import { noPositionals, type ParsedArgs } from '../args.ts';
-import { sessionRef } from '../inputs.ts';
-import { findTeam, openKit, requireConfig, rulesClockOf, sessionIdOf } from '../kit.ts';
-import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { RulesChangeLog, rulesDiff } from '../../rules/changes.ts';
+import { TEAM_RULES_MAX_CHARS } from '../../rules/pack.ts';
+import { noPositionals, requiredFlag, type ParsedArgs } from '../args.ts';
+import { fileLockOf } from '../file-locks.ts';
+import { callerOf, sessionRef } from '../inputs.ts';
+import { findTeam, leadOnly, openKit, openTeamKit, requireConfig, rosterOf, rulesClockOf, sessionIdOf } from '../kit.ts';
+import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { keptRulesAboveOf, readTeamRules } from '../team-rules.ts';
 import { loadTree } from '../tree.ts';
 
@@ -50,4 +54,51 @@ export async function rules(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   });
   runtime.out.stdout(context);
   return EXIT.ok;
+}
+
+/**
+ * `rules write --text "<the whole new rules.md>" [--yes]`: the lead replaces its own team's rules.md (T6077), the one
+ * route a lead in a sandboxed AI CLI has to it, through the sandbox writer. Only the team's own lead writes it, never a
+ * team above's or a sibling's; the text must fit what a session start shows in full (TEAM_RULES_MAX_CHARS) and hold no
+ * secret, as every session of the team reads it. Under the change log's lock it appends the whole text before and
+ * after to the log, which the next daily meeting lists, then writes the file; without --yes it shows the change and
+ * writes nothing.
+ */
+export async function write(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  noPositionals(args);
+  const text = requiredFlag(args.flags, 'text');
+  const caller = callerOf(args.flags, runtime.env);
+  const kit = await openTeamKit(runtime);
+  const config = requireConfig(kit, runtime, 'write');
+  const by = leadOnly(await rosterOf(runtime, kit, config), caller, "writes the team's rules.md");
+  const size = text.trim().length;
+  if (size === 0) {
+    throw new RefusedError(`--text is blank: rules write replaces the whole of ${kit.paths.teamRules}, so give its new text`);
+  }
+  if (size > TEAM_RULES_MAX_CHARS) {
+    throw new RefusedError(`the text is ${size} characters, over the ${TEAM_RULES_MAX_CHARS} a session start shows in full; shorten it`);
+  }
+  const secret = new SecretScanner(config.register.secretPatterns).find(text);
+  if (secret !== undefined) {
+    throw new RefusedError(`the text looks like it holds a secret (${secret.description}); every session of the team reads rules.md`);
+  }
+  const log = new RulesChangeLog(runtime.files, kit.paths.rulesChanges);
+  return fileLockOf(runtime, kit.paths.rulesChangesLock, config.lock).run(async () => {
+    const before = (await runtime.files.read(kit.paths.teamRules)) ?? '';
+    if (before === text) {
+      runtime.out.stdout(`UNCHANGED ${kit.paths.teamRules} already holds this text; nothing written`);
+      return EXIT.ok;
+    }
+    const { removed, added } = rulesDiff(before, text);
+    const change = `${kit.paths.teamRules}: ${before.length} -> ${text.length} characters, ${removed.length} line(s) removed, ${added.length} added`;
+    if (!args.switches.has('yes')) {
+      runtime.out.stdout(`PREVIEW ${change}; nothing written (add --yes to write)`);
+      return EXIT.ok;
+    }
+    // The log first: a change on file but missing from the log would never reach the meeting.
+    await log.append({ at: new Date(runtime.clock.now()).toISOString(), session: by, before, after: text });
+    await runtime.files.write(kit.paths.teamRules, text);
+    runtime.out.stdout(`WROTE ${change}; the old text is in ${log.path}, and the next daily meeting lists the change`);
+    return EXIT.ok;
+  });
 }

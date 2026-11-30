@@ -114,6 +114,8 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   promptAnswersLock: machine(),
   acts: team(),
   actsLock: machine(),
+  rulesChanges: team(),
+  rulesChangesLock: machine(),
   turnLog: machine(true),
   sessions: machine(true),
   tabs: machine(true),
