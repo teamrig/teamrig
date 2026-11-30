@@ -5,6 +5,7 @@ import type { KitConfig } from '../../config/types.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { sessionDisplay } from '../../core/ids.ts';
 import { hasUnprintable } from '../../core/printable.ts';
+import { MS_PER_MINUTE } from '../../core/time.ts';
 import type { FileLock } from '../../core/lock.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import type { TimeZone } from '../../core/zone.ts';
@@ -210,15 +211,30 @@ function noteOf(text: string | undefined, secrets: SecretScanner): string | null
   return text === undefined ? null : lineOf('--note', text, secrets);
 }
 
-function minutesOf(text: string | undefined): number {
-  if (text === undefined) {
-    return DEFAULT_MEETING_MINUTES;
-  }
+/** A whole number of minutes from 1 to MEETING_MINUTES_MAX, as `flag` is typed. */
+function wholeMinutesOf(flag: string, text: string): number {
   const minutes = Number(text);
   if (!/^\d+$/.test(text.trim()) || minutes < 1 || minutes > MEETING_MINUTES_MAX) {
-    throw new UsageError(`--minutes "${text}" is not a whole number of minutes from 1 to ${MEETING_MINUTES_MAX}`);
+    throw new UsageError(`${flag} "${text}" is not a whole number of minutes from 1 to ${MEETING_MINUTES_MAX}`);
   }
   return minutes;
+}
+
+function minutesOf(text: string | undefined): number {
+  return text === undefined ? DEFAULT_MEETING_MINUTES : wholeMinutesOf('--minutes', text);
+}
+
+/**
+ * The new time `meeting move` takes: `--at <time>`, or `--in <minutes>` from now, the owner's "remind me in N minutes"
+ * for a meeting held back by a live one (T4299); exactly one of the two.
+ */
+function movedAt(args: ParsedArgs, mk: MeetingsKit): number {
+  const at = args.flags.get('at');
+  const within = args.flags.get('in');
+  if ((at === undefined) === (within === undefined)) {
+    throw new UsageError('meeting move takes --at <time> or --in <minutes>, one of the two');
+  }
+  return at === undefined ? mk.now + wholeMinutesOf('--in', within ?? '') * MS_PER_MINUTE : futureAt(at, mk);
 }
 
 /** A start time ahead of now, on the team's clock unless marked. */
@@ -360,10 +376,10 @@ async function change(args: ParsedArgs, mk: MeetingsKit, verb: string, from: rea
   });
 }
 
-/** `meeting move <id> --at`: a new time for a scheduled meeting, whose notification fires again at it. */
+/** `meeting move <id> --at|--in`: a new time for a scheduled meeting, whose notification fires again at it. */
 export async function meetingMove(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const mk = await meetingsKit(args, runtime, 'write');
-  const at = futureAt(requiredFlag(args.flags, 'at'), mk);
+  const at = movedAt(args, mk);
   const note = noteOf(args.flags.get('note'), new SecretScanner(mk.config.register.secretPatterns));
   const moved = await change(args, mk, 'move', ['scheduled'], (meeting) => ({ ...meeting, at, notifiedAt: null, note: note ?? meeting.note }));
   runtime.out.stdout(`MOVED ${meetingLine(moved, mk.zone, mk.now)}`);

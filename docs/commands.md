@@ -189,8 +189,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   meeting list [--all] [--json]   the scheduled and started meetings by time, one line each, a scheduled
       one past its slot shown as missed; --all: those done or dropped in the last week too; --json: as
       JSON, for the task pane
-  meeting move <id> --at <time> [--note "<why>"]   a new time for a scheduled meeting; those it meets
-      are told
+  meeting move <id> --at <time>|--in <minutes> [--note "<why>"]   a new time for a scheduled meeting, or
+      one N minutes from now; those it meets are told
   meeting start <id>   the owner starts a scheduled meeting, from any session: the session met gets its
       opening prompt (the topic, tasks, brief and those joining), its running tab brought to the front
       and woken once idle or a closed one opened, and those joining are told by one inbox line; started

@@ -207,6 +207,27 @@ describe('runCli: meeting move, end and drop', () => {
     assert.ok(lines.some((line) => line.endsWith('Meeting M1 with the owner moved: Tue 01-08 16:00 UTC (30 min) with alpha: the release plan (the owner is out at two)')), lines.join('\n'));
   });
 
+  // T4299: the owner's "remind me in N minutes" for a meeting a live one holds back.
+  it('moves a scheduled meeting to N minutes from now with --in, and takes one of --at and --in only', async () => {
+    const kit = await team();
+    await booked(kit, '--session', 'lead');
+    const moved = await kit.run(['meeting', 'move', 'M1', '--in', '15', '--session', 'lead']);
+    assert.equal(moved.code, EXIT.ok, said(moved));
+    assert.equal(moved.stdout[0], 'MOVED M1 scheduled, Tue 01-08 10:15 UTC, 30 min, alpha | the release plan');
+    assert.equal((await stored(kit, 'M1'))?.at, kit.clock.now() + 15 * MS_PER_MINUTE);
+    const refused: readonly (readonly [readonly string[], RegExp])[] = [
+      [['--in', '15', '--at', '2030-01-08 16:00'], /meeting move takes --at <time> or --in <minutes>, one of the two/],
+      [[], /meeting move takes --at <time> or --in <minutes>, one of the two/],
+      [['--in', '0'], /--in "0" is not a whole number of minutes from 1 to 480/],
+      [['--in', 'soon'], /--in "soon" is not a whole number of minutes from 1 to 480/],
+    ];
+    for (const [flags, reason] of refused) {
+      const run = await kit.run(['meeting', 'move', 'M1', ...flags, '--session', 'lead']);
+      assert.equal(run.code, EXIT.usage, said(run));
+      assert.match(said(run), reason);
+    }
+  });
+
   it('ends a meeting with what came of it, tells those it met (T2775), and refuses to move or end it again', async () => {
     const kit = await team();
     await booked(kit, '--session', 'lead');

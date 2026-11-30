@@ -4594,6 +4594,8 @@ done or dropped is refused.
 Flags:
 
 - `--at <time>`: the new start, ahead of now, as `meeting schedule` takes it.
+- `--in <minutes>`: the new start that many minutes from now (1 to 480), in place of `--at`: "remind me in N
+  minutes" for a meeting held back by one that is still on.
 - `--note "<why>"`: one line, kept on the meeting and added to the line those it meets get.
 - `--session <area>`: who you are: the lead or the session met.
 
@@ -4601,6 +4603,7 @@ Example:
 
 ```sh
 teamrig meeting move M3 --at "2026-10-15 16:00" --note "the owner is out at two" --session lead
+teamrig meeting move M3 --in 15 --session lead
 ```
 
 Output:
