@@ -48,6 +48,8 @@ A rule the issue does not state is one the taker will not know.
 
 These headings, in this order. Leave one out only when it has nothing to say, never vague:
 
+- **TL;DR**: always first, never left out: what the issue is about in one or two short sentences of plain words,
+  so a reader skimming the list knows it without reading on.
 - **Why**: the problem or goal in two or three sentences, and who it is for.
 - **Scope** and **Out of scope**: what is in, and what is not, named, so it is not built.
 - **Deliverables**: each file or change with its exact path and format (file type, size, naming, where it is linked
@@ -96,7 +98,8 @@ maintainers mark it agreed. It replaces a discussion forum, so the talk stays be
   status push and `issue migrate` do so from that setting), else to no one. teamrig makes the label
   where a repository lacks it (`teamrig issue label <owner/name#n> --add design`), and its status push shows no
   status on a design issue.
-- **Sections**, in place of section 3's: **Question** (what to decide, in one or two sentences), **Context** (what
+- **Sections**, in place of section 3's: **TL;DR** first (what the talk is about, in plain words), **Question**
+  (what to decide, in one or two sentences), **Context** (what
   exists today, by path, and why it needs a decision now), **Options** (each with what it costs and what it gives
   up), **Proposal** (the opener's pick, if any), **Early steps** (what is cheap to do now and would cost far more
   once a later, more mature architecture is built: a port, a config key in place of a constant, data in place of a
