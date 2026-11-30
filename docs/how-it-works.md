@@ -233,7 +233,8 @@ cards of `meeting`, `decisions` and `meet --cards`, `issue similar`) read it fro
 by the hash whether the body changed, and the task pane shows such a task without its description. Tasks done or dropped over 8 days ago, in no week plan from the current
 one on, leave the snapshot: `show`, `list --status done` and the plan of a past week still read them from the
 archive, and a task that left cannot be changed. `compact --dry-run` prints what it would archive and write, and writes nothing; a real run first
-reads the new files back and holds every task against the whole history, and writes nothing on any difference.
+reads the new files back and holds every task against the whole history, and writes nothing on any difference,
+then copies each file it replaces into the team's `backups/compact-<UTC time>/` and writes nothing if a copy fails.
 `compact --from-history` folds the new snapshot from the archive alone, not the old snapshot: the repair for a
 snapshot that lost fields an older teamrig did not read.
 A write that leaves the log over 512 KiB archives it the same way, the first time too, and says so in a NOTE line,

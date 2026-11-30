@@ -5916,6 +5916,11 @@ and `state/archive/prompt-answers-YYYYMMDD.jsonl` (the run's UTC day), never del
 same once their oldest record is over 8 days old, so a run by hand is rarely needed. Only the oldest lines move, up to
 the first record of the last 7 days.
 
+Before a run replaces a file (the log, the snapshot, a segment a stopped run left, a hook log it trims), it copies
+it into the team's `backups/compact-<UTC time>/` (`-1`, `-2` when a run that second took the name), reads the copy
+back, and prints `BACKUP N file(s) as they were before this run: <folder>`. A copy that fails refuses the run with
+nothing written: `FAILED the copy of <file> could not be kept, so nothing was written: <reason>`.
+
 Flags:
 
 - `--dry-run`: print what it would archive and write, and write nothing.
