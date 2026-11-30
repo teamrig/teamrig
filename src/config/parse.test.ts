@@ -42,7 +42,7 @@ describe('parseConfig', () => {
     assert.deepEqual(config.leadBoundary, { enabled: true, ownPaths: [], searchNudgeAt: 3 });
     assert.deepEqual(config.turnLog, { enabled: true, keepHours: 24 });
     assert.deepEqual(config.needsYou, { enabled: true, kinds: ['permission', 'question', 'elicitation', 'decision'], osToast: false });
-    assert.deepEqual(config.meetingNotices, { enabled: true, beforeMinutes: 10, atStart: true, missedAfterMinutes: 5, osToast: true, tabToast: true, leadInbox: true });
+    assert.deepEqual(config.meetingNotices, { enabled: true, beforeMinutes: 5, atStart: true, missedAfterMinutes: 5, osToast: true, tabToast: true, leadInbox: true });
     assert.deepEqual(config.tests, { maxFailureChars: 4000 });
     assert.deepEqual(config.steps, { backupDays: 7 });
     assert.deepEqual(config.github, { repos: [], owners: {}, areaOwners: {}, areaPaths: {}, sessions: {}, closedDays: 14, probeSeconds: 60, statusPush: false, acceptLabel: 'teamrig', designAssignees: [], similarThreshold: 0.35, activity: true, followMax: 20, stamp: true, fields: DEFAULT_ISSUE_FIELDS });
@@ -462,7 +462,7 @@ describe('parseConfig', () => {
     assert.deepEqual(parseConfig({ ...ROSTER, meetingNotices: set }).config.meetingNotices, set);
     const { config, issues } = parseConfig({ ...ROSTER, meetingNotices: { beforeMinutes: -1, missedAfterMinutes: 121 } });
     assert.deepEqual(paths(issues), ['meetingNotices.beforeMinutes', 'meetingNotices.missedAfterMinutes']);
-    assert.equal(config.meetingNotices.beforeMinutes, 10);
+    assert.equal(config.meetingNotices.beforeMinutes, 5);
     assert.equal(config.meetingNotices.missedAfterMinutes, 5);
     assert.deepEqual(paths(parseConfig({ ...ROSTER, meetingNotices: { osToast: 'yes' } }).issues), ['meetingNotices.osToast']);
   });

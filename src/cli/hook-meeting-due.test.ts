@@ -22,7 +22,7 @@ const TO_SLOT = 4 * HOUR;
 const LINE = 'alpha: the release plan (30 min)';
 const START = 'teamrig meeting start M1';
 const NOTICE = { id: 'M1', stage: 'start', title: 'teamrig meeting M1 now', text: `${LINE}. Start: ${START}`, stayMs: null };
-const BEFORE = { id: 'M1', stage: 'before', title: 'teamrig meeting M1 in 10 min', text: `${LINE}. Start: ${START}`, stayMs: null };
+const BEFORE = { id: 'M1', stage: 'before', title: 'teamrig meeting M1 in 5 min', text: `${LINE}. Start: ${START}`, stayMs: null };
 const MISSED = {
   id: 'M1',
   stage: 'missed',
@@ -62,17 +62,17 @@ describe('runCli: hook meeting-due', () => {
   it('fires nothing before its first notice, and names the file to watch and when to ask again', async () => {
     const kit = await booked();
     const processes = new FakeProcesses();
-    assert.deepEqual(answerOf(await due(kit, processes)), fired([], AT - 10 * MS_PER_MINUTE));
+    assert.deepEqual(answerOf(await due(kit, processes)), fired([], AT - 5 * MS_PER_MINUTE));
     assert.equal(processes.hidden.length, 0);
   });
 
-  it('tells of the meeting ten minutes before its slot, then asks again at the slot', async () => {
+  it('tells of the meeting five minutes before its slot, then asks again at the slot', async () => {
     const kit = await booked();
-    kit.clock.advance(TO_SLOT - 10 * MS_PER_MINUTE);
+    kit.clock.advance(TO_SLOT - 5 * MS_PER_MINUTE);
     const processes = new FakeProcesses();
     assert.deepEqual(answerOf(await due(kit, processes)), fired([BEFORE], AT));
     assert.equal(processes.hidden[0]?.env['TEAMRIG_NOTICE_TITLE'], BEFORE.title);
-    assert.equal((await stored(kit))?.notifiedAt, AT - 10 * MS_PER_MINUTE);
+    assert.equal((await stored(kit))?.notifiedAt, AT - 5 * MS_PER_MINUTE);
   });
 
   it('at its time marks it notified and starts its OS notification, once for every tab of the team', async () => {
@@ -120,7 +120,7 @@ describe('runCli: hook meeting-due', () => {
     answerOf(await due(kit, processes));
     const moved = await kit.run(['meeting', 'move', 'M1', '--at', '2030-01-08 16:00', '--session', 'lead']);
     assert.equal(moved.code, EXIT.ok, moved.stdout.join('\n'));
-    assert.deepEqual(answerOf(await due(kit, processes)), fired([], AT + 2 * HOUR - 10 * MS_PER_MINUTE));
+    assert.deepEqual(answerOf(await due(kit, processes)), fired([], AT + 2 * HOUR - 5 * MS_PER_MINUTE));
     kit.clock.advance(2 * HOUR);
     assert.deepEqual(answerOf(await due(kit, processes)), fired([NOTICE], AT + 2 * HOUR + 5 * MS_PER_MINUTE));
     assert.equal(processes.hidden.length, 2);

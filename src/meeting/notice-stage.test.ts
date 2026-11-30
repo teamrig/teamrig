@@ -33,16 +33,16 @@ function config(overrides: Partial<MeetingNoticesConfig> = {}): MeetingNoticesCo
 }
 
 describe('dueStage', () => {
-  it('is before from ten minutes ahead, start at the slot and missed five minutes in, by default', () => {
-    assert.equal(dueStage(meeting(), AT - 10 * MIN - 1, config()), undefined);
-    assert.equal(dueStage(meeting(), AT - 10 * MIN, config()), 'before');
+  it('is before from five minutes ahead, start at the slot and missed five minutes in, by default', () => {
+    assert.equal(dueStage(meeting(), AT - 5 * MIN - 1, config()), undefined);
+    assert.equal(dueStage(meeting(), AT - 5 * MIN, config()), 'before');
     assert.equal(dueStage(meeting(), AT, config()), 'start');
     assert.equal(dueStage(meeting(), AT + 5 * MIN, config()), 'missed');
   });
 
   it('sends each stage once: a notice at or after its time holds it', () => {
-    assert.equal(dueStage(meeting({ notifiedAt: AT - 10 * MIN }), AT - MIN, config()), undefined);
-    assert.equal(dueStage(meeting({ notifiedAt: AT - 10 * MIN }), AT, config()), 'start');
+    assert.equal(dueStage(meeting({ notifiedAt: AT - 5 * MIN }), AT - MIN, config()), undefined);
+    assert.equal(dueStage(meeting({ notifiedAt: AT - 5 * MIN }), AT, config()), 'start');
     assert.equal(dueStage(meeting({ notifiedAt: AT }), AT + 4 * MIN, config()), undefined);
     assert.equal(dueStage(meeting({ notifiedAt: AT }), AT + 5 * MIN, config()), 'missed');
     assert.equal(dueStage(meeting({ notifiedAt: AT + 5 * MIN }), AT + 20 * MIN, config()), undefined);
@@ -75,10 +75,10 @@ describe('dueStage', () => {
 
 describe('nextStageAt', () => {
   it('names the earliest stage still ahead of any meeting, none when nothing is', () => {
-    const meetings = [meeting({ id: 'M1', at: AT + 60 * MIN }), meeting({ id: 'M2', at: AT, notifiedAt: AT - 10 * MIN })];
+    const meetings = [meeting({ id: 'M1', at: AT + 60 * MIN }), meeting({ id: 'M2', at: AT, notifiedAt: AT - 5 * MIN })];
     assert.equal(nextStageAt(meetings, AT - MIN, config()), AT);
     assert.equal(nextStageAt(meetings, AT, config()), AT + 5 * MIN);
-    assert.equal(nextStageAt(meetings, AT + 5 * MIN, config()), AT + 50 * MIN);
+    assert.equal(nextStageAt(meetings, AT + 5 * MIN, config()), AT + 55 * MIN);
     assert.equal(nextStageAt([meeting({ status: 'done' })], AT - MS_PER_HOUR, config()), null);
     assert.equal(nextStageAt([meeting()], AT - MS_PER_HOUR, config({ enabled: false })), null);
   });

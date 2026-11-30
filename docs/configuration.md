@@ -877,7 +877,7 @@ What a booked meeting (teamrig meeting schedule) tells the person, and when: a n
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `enabled` | boolean | `true` | Off: no meeting notice of any kind. |
-| `beforeMinutes` | integer (0 to 120) | `10` | The early notice, in minutes before the slot; 0: none. |
+| `beforeMinutes` | integer (0 to 120) | `5` | The early notice, in minutes before the slot; 0: none. |
 | `atStart` | boolean | `true` | The notice at the slot's time. |
 | `missedAfterMinutes` | integer (0 to 120) | `5` | The missed alert, in minutes past the slot's time with no meeting start; 0: none. |
 | `osToast` | boolean | `true` | The operating system's notification: a toast on Windows, a banner on macOS, notify-send on Linux. |

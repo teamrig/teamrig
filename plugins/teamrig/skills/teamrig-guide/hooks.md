@@ -1638,7 +1638,7 @@ A meeting the owner booked with one session (`teamrig meeting schedule`) needs s
 interactive tab, every 30 s whether or not a turn runs, the mod runs
 [`teamrig hook meeting-due`](commands.md#teamrig-hook-meeting-due) once the team's meetings file
 (`<team>/state/meetings.jsonl`) changed, the next notice's time came or 10 minutes passed. A meeting tells of itself
-in three stages, each once, set by the team config's `meetingNotices` block: `beforeMinutes` before its slot ("teamrig meeting M3 in 10 min", default 10), at its slot ("teamrig meeting M3
+in three stages, each once, set by the team config's `meetingNotices` block: `beforeMinutes` before its slot ("teamrig meeting M3 in 5 min", default 5), at its slot ("teamrig meeting M3
 now", `atStart`), and `missedAfterMinutes` past its slot with no `meeting start` ("teamrig meeting M3 missed", default
 5, raised up to 12 hours late, so a tab opened later that day still raises it). The CLI marks each stage sent under
 the meetings lock, so one tab of the team sends it, and a tab that first looks late sends only the latest stage due.
