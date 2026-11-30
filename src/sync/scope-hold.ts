@@ -11,6 +11,11 @@ export interface ScopeMark {
   readonly assigned: AssignedScope;
   readonly labels: readonly string[];
   readonly people: readonly string[];
+  /**
+   * The place's own pick (ScopeRequest.pick), which replaces the labels and people, so they are empty beside it.
+   * Optional so a file written before picks reads as a place with none.
+   */
+  readonly pick?: string;
 }
 
 /** What the import remembers of one place: the scope a person last took, and the wider one the lead was last told of. */
@@ -32,12 +37,16 @@ export function scopeMark(request: ScopeRequest): ScopeMark {
   if (all) {
     return { all, assigned, labels: [], people: [] };
   }
+  if (request.pick !== undefined) {
+    return { all, assigned, labels: [], people: [], pick: request.pick };
+  }
   return { all, assigned, labels: normal(labels), people: assigned === 'team' ? normal(request.people) : [] };
 }
 
 /**
- * Whether `now` takes in an issue `before` could not: a place never taken, every issue after a scope, assignees
- * counted after labels alone, or a label or person `before` lacked. A scope that only narrows takes nothing new.
+ * Whether `now` takes in an issue `before` could not: a place never taken, every issue after a scope, a pick other
+ * than `before`'s (a new, changed or dropped pick reads issues the old scope left out), assignees counted after
+ * labels alone, or a label or person `before` lacked. A scope that only narrows takes nothing new.
  */
 export function widens(before: ScopeMark | undefined, now: ScopeMark): boolean {
   if (before === undefined) {
@@ -46,7 +55,7 @@ export function widens(before: ScopeMark | undefined, now: ScopeMark): boolean {
   if (before.all) {
     return false;
   }
-  if (now.all) {
+  if (now.all || now.pick !== before.pick) {
     return true;
   }
   if (now.assigned === 'team' && before.assigned === 'none') {
@@ -122,11 +131,11 @@ function markOf(value: unknown): ScopeMark | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const { all, assigned, labels, people } = { all: value['all'], assigned: value['assigned'], labels: value['labels'], people: value['people'] };
-  if (typeof all !== 'boolean' || !isAssignedScope(assigned) || !isStrings(labels) || !isStrings(people)) {
+  const { all, assigned, labels, people, pick } = { all: value['all'], assigned: value['assigned'], labels: value['labels'], people: value['people'], pick: value['pick'] };
+  if (typeof all !== 'boolean' || !isAssignedScope(assigned) || !isStrings(labels) || !isStrings(people) || (pick !== undefined && typeof pick !== 'string')) {
     return undefined;
   }
-  return { all, assigned, labels, people };
+  return pick === undefined ? { all, assigned, labels, people } : { all, assigned, labels, people, pick };
 }
 
 /**

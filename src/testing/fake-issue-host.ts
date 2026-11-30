@@ -61,6 +61,7 @@ export class FakeIssueHost implements IssueHost {
   private labelReadFailure: string | undefined;
   private listed: readonly HostIssue[] = [];
   private listCut = false;
+  private listPick: string | undefined;
   /** The scope request of each list, in order, undefined for a list asked with none. */
   readonly listRequests: (ScopeRequest | undefined)[] = [];
   private readonly labels = new Set<string>();
@@ -380,9 +381,16 @@ export class FakeIssueHost implements IssueHost {
     return this;
   }
 
+  /** From now on, a list says it read the place by its own pick `pick` (HostList.pick); undefined, by the scope. */
+  picksLists(pick: string | undefined): this {
+    this.listPick = pick;
+    return this;
+  }
+
   list(repo: string, _closedSince: string, request?: ScopeRequest): Promise<HostList> {
     this.listRequests.push(request);
-    return Promise.resolve({ kind: 'listed', issues: this.listed.filter((issue) => issue.repo === repo), notes: [], cut: this.listCut });
+    const issues = this.listed.filter((issue) => issue.repo === repo);
+    return Promise.resolve({ kind: 'listed', issues, notes: [], cut: this.listCut, ...(this.listPick === undefined ? {} : { pick: this.listPick }) });
   }
 
   /** From now on, a pull request read of `repo` gives the open ones of `pulls`, and those changed at or after its time. */

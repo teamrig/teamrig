@@ -58,7 +58,7 @@ export function scopePlace(run: PlaceScopeRun, issues: readonly HostIssue[], pla
     issues: scoped.issues,
     plan: gate.plan,
     place: gate.place,
-    scopeLines: [...narrowLines(run.target, run.request.scope, run.taken), ...scopeLines(run.target, scoped.outside, gate.held > 0 ? { ...capped, held: 0 } : capped)],
+    scopeLines: [...narrowLines(run.target, run.request.scope, run.taken, run.request.pick), ...scopeLines(run.target, scoped.outside, gate.held > 0 ? { ...capped, held: 0 } : capped)],
     heldLines: waiting > 0 ? [`HELD ${run.target}: ${addCountText(waiting, run.cut)} issue(s) of a new or wider import scope wait for ${KIT_NAME} issue sync --yes`] : [],
     scopeHolds: gate.tell ? [heldScopeLine(run.source, run.target, waiting, run.sync.maxNewPerSync, run.cut)] : [],
   };
@@ -89,17 +89,18 @@ export function heldAt(target: string, active: readonly Task[], parseRef: (ref: 
 
 /**
  * The line a place gets until a person takes its scope with `--yes`: the import reads only the scope's issues, not
- * every open one, and the key that reads them all. A place whose scope is already `all` gets none.
+ * every open one, and the key that reads them all. A place with its own `pick` (ScopeRequest.pick) reads that pick's
+ * issues instead of the people's and labels'. A place whose scope is already `all` gets none.
  */
-export function narrowLines(target: string, scope: ImportScope, taken: PlaceScope | undefined): string[] {
+export function narrowLines(target: string, scope: ImportScope, taken: PlaceScope | undefined, pick?: string): string[] {
   if (scope.all || taken?.taken !== undefined) {
     return [];
   }
-  const parts = [
-    ...(scope.assigned === 'team' ? ["the team's people's issues"] : []),
-    ...(scope.labels.length > 0 ? [`those labelled ${scope.labels.join(', ')}`] : []),
-    'the issues its tasks hold',
-  ];
+  const chosen =
+    pick === undefined
+      ? [...(scope.assigned === 'team' ? ["the team's people's issues"] : []), ...(scope.labels.length > 0 ? [`those labelled ${scope.labels.join(', ')}`] : [])]
+      : [`the issues of its pick (${pick})`];
+  const parts = [...chosen, 'the issues its tasks hold'];
   const reads = parts.length === 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1) ?? ''}`;
   return [`SCOPE ${target}: the import reads only ${reads}; "sync": { "scope": { "all": true } } in the team config reads every open issue`];
 }

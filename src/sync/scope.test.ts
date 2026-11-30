@@ -68,6 +68,11 @@ describe('inScope', () => {
   it('takes every issue with all', () => {
     assert.equal(inScope(issue(6), request({ scope: { ...DEFAULT_SCOPE, all: true } })), true);
   });
+
+  it('takes an unassigned, unlabelled issue a place pick listed (T5917)', () => {
+    assert.equal(inScope(issue(7), request({ pick: 'jql status != Done' })), true);
+    assert.equal(inScope(issue(7), request()), false, 'with no pick the same issue is out of scope');
+  });
 });
 
 describe('scopeIssues', () => {

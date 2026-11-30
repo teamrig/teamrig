@@ -77,6 +77,16 @@ describe('scopePlace (T5128)', () => {
     assert.deepEqual(scoped.scopeHolds, []);
     assert.deepEqual(scoped.scopeLines, ['SCOPE acme/web: 1 issue(s) outside the import scope dropped; sync.scope widens it'], 'a taken scope is not told as narrowed again');
   });
+
+  it('keeps every issue a place pick listed, and holds a changed pick on an automatic run (T5917)', () => {
+    const picked: ScopeRequest = { ...REQUEST, pick: 'jql status != Done' };
+    const scoped = scopePlace({ ...RUN, kind: 'auto', request: picked, taken: { taken: scopeMark(REQUEST), told: undefined } }, ISSUES, plan);
+    assert.deepEqual(scoped.issues.map((issue) => issue.number), [1, 2, 3, 9]);
+    assert.equal(addsOf(scoped.plan), 0);
+    assert.deepEqual(scoped.heldLines, ['HELD acme/web: 4 issue(s) of a new or wider import scope wait for teamrig issue sync --yes']);
+    const again = scopePlace({ ...RUN, kind: 'auto', request: picked, taken: { taken: scopeMark(picked), told: undefined } }, ISSUES, plan);
+    assert.equal(addsOf(again.plan), 4, 'the same pick a person took adds on an automatic run');
+  });
 });
 
 describe('the narrowed-scope line (T5128)', () => {
@@ -92,6 +102,12 @@ describe('the narrowed-scope line (T5128)', () => {
       'SCOPE acme/web: the import reads only those labelled ops, teamrig and the issues its tasks hold; "sync": { "scope": { "all": true } } in the team config reads every open issue',
     ]);
     assert.match(narrowLines('acme/web', { all: false, assigned: 'none', labels: [] }, undefined)[0] ?? '', /reads only the issues its tasks hold;/);
+  });
+
+  it('names a place pick in place of the people and labels it replaces (T5917)', () => {
+    assert.deepEqual(narrowLines('acme/web', REQUEST.scope, undefined, 'jql status != Done'), [
+      'SCOPE acme/web: the import reads only the issues of its pick (jql status != Done) and the issues its tasks hold; "sync": { "scope": { "all": true } } in the team config reads every open issue',
+    ]);
   });
 
   it('says nothing once a person took the scope, or when the scope is every issue', () => {

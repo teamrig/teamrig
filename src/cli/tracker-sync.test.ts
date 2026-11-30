@@ -202,6 +202,26 @@ describe('syncTrackers', () => {
     assert.ok(cut.includes(`REPO ${ENG}: at least 1 to add, 0 to change, 0 unchanged`), cut.join('\n'));
   });
 
+  it('adds an unassigned, unlabelled issue a place pick listed once --yes takes the pick, and holds a changed pick again (T5917)', async () => {
+    const fake = new FakeIssueHost().lists(testHostIssue(1, { repo: ENG })).picksLists('jql status != Done');
+    const { run } = importer(servingTracker(trackerOnly(fake)));
+    const held = `HELD ${ENG}: 1 issue(s) of a new or wider import scope wait for teamrig issue sync --yes`;
+
+    const firstLines: string[] = [];
+    const first = await syncTrackers(run('auto'), (line) => firstLines.push(line));
+    assert.deepEqual(first.added, []);
+    assert.ok(firstLines.includes(held), firstLines.join('\n'));
+
+    const taken = await syncTrackers(run('yes'), () => undefined);
+    assert.deepEqual(taken.added.map((task) => task.ref), ['jira:ENG-1'], 'the pick, not the default scope, decided');
+
+    fake.lists(testHostIssue(1, { repo: ENG }), testHostIssue(2, { repo: ENG })).picksLists('jql status = Done');
+    const changedLines: string[] = [];
+    const changed = await syncTrackers(run('auto'), (line) => changedLines.push(line));
+    assert.deepEqual(changed.added, []);
+    assert.ok(changedLines.includes(held), changedLines.join('\n'));
+  });
+
   it('marks an inside reporter NEW until a --yes takes it, which a preview or an automatic run never does (T5012)', async () => {
     const inside = { trusted: true, why: 'the reporter matches inside (accountType atlassian)' } as const;
     const fake = new FakeIssueHost().lists(testHostIssue(1, { repo: ENG, labels: ['teamrig'], author: 'a-1', authorName: 'Ari', ruled: inside }));

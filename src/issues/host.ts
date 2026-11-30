@@ -128,6 +128,13 @@ export type HostList =
        */
       readonly cut?: boolean;
       /**
+       * The place's own pick the tracker read the list by, as a person reads it (say `jql status != Done`), when its config
+       * names one for the place: the pick replaces the scope's people and labels there, so every issue the list
+       * gives is in scope, and a new or changed pick waits for a person's `--yes` like a wider scope (T5917). Left
+       * out, the scope's people and labels decide.
+       */
+      readonly pick?: string;
+      /**
        * The accounts the tracker counted as the team's people for a scoped list, as its issues name assignees (its
        * connector's `people` key and the signed-in account): the core's scope check counts them beside the request's.
        */

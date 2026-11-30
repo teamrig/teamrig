@@ -37,6 +37,8 @@ export interface ScopeRequest {
   readonly scope: ImportScope;
   readonly people: readonly string[];
   readonly held: readonly number[];
+  /** The place's own pick the tracker read the list by (HostList.pick): every issue it listed is then in scope. */
+  readonly pick?: string;
 }
 
 /** The caps on what one tracker's import adds: the open tasks it holds at most, and the most one run adds. */
@@ -52,9 +54,12 @@ function lower(values: readonly string[]): ReadonlySet<string> {
   return new Set(values.map((value) => value.toLowerCase()));
 }
 
-/** Whether `issue` is in `request`'s scope: a held one always is. */
+/**
+ * Whether `issue` is in `request`'s scope: a held one always is, and so is every one a place's pick listed, since
+ * the pick, not the people and labels, chose them (the core's place check still drops another place's).
+ */
 export function inScope(issue: HostIssue, request: ScopeRequest): boolean {
-  if (request.scope.all || request.held.includes(issue.number)) {
+  if (request.scope.all || request.pick !== undefined || request.held.includes(issue.number)) {
     return true;
   }
   const labels = lower(request.scope.labels);

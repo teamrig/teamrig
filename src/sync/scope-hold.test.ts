@@ -16,6 +16,27 @@ describe('scopeMark', () => {
     assert.deepEqual(scopeMark(request({ assigned: 'none' }, ['a'])).people, []);
     assert.deepEqual(scopeMark(request({ all: true }, ['a'])), { all: true, assigned: 'team', labels: [], people: [] });
   });
+
+  it('keeps a place pick in place of the labels and people it replaces (T5917)', () => {
+    assert.deepEqual(scopeMark({ ...request({}, ['a']), pick: 'jql status != Done' }), { all: false, assigned: 'team', labels: [], people: [], pick: 'jql status != Done' });
+  });
+});
+
+describe('widens with a place pick (T5917)', () => {
+  const PICK: ScopeMark = { all: false, assigned: 'team', labels: [], people: [], pick: 'jql status != Done' };
+
+  it('holds a new pick, a changed pick and a dropped pick, which each read issues the old scope left out', () => {
+    assert.equal(widens(TEAM, PICK), true);
+    assert.equal(widens(PICK, { ...PICK, pick: 'jql status = Done' }), true);
+    assert.equal(widens(PICK, TEAM), true);
+  });
+
+  it('lets the same pick through, and a pick after a scope that read every issue', () => {
+    assert.equal(widens(PICK, { ...PICK }), false);
+    assert.equal(widens({ all: true, assigned: 'team', labels: [], people: [] }, PICK), false);
+    assert.equal(sameMark(PICK, { ...PICK }), true);
+    assert.equal(sameMark(PICK, { ...PICK, pick: 'jql status = Done' }), false);
+  });
 });
 
 describe('widens', () => {
@@ -119,8 +140,17 @@ describe('the scope file', () => {
     const places = new Map([
       ['acme/eng', { taken: TEAM, told: undefined }],
       ['acme/ops', { taken: undefined, told: { ...TEAM, labels: ['ops'] } }],
+      ['acme/web', { taken: { ...TEAM, labels: [], people: [], pick: 'jql component = Web' }, told: undefined }],
     ]);
     assert.deepEqual(parseScopeFile(formatScopeFile(places)), places);
+  });
+
+  it('reads a mark written before picks as one with no pick, and drops a mark whose pick is no text (T5917)', () => {
+    const old = parseScopeFile('{"format":1,"places":{"acme/eng":{"taken":{"all":false,"assigned":"team","labels":["teamrig"],"people":["a-me"]}}}}');
+    assert.deepEqual(old.get('acme/eng'), { taken: TEAM, told: undefined });
+    assert.equal(Object.hasOwn(old.get('acme/eng')?.taken ?? {}, 'pick'), false);
+    const broken = parseScopeFile('{"format":1,"places":{"acme/eng":{"taken":{"all":false,"assigned":"team","labels":[],"people":[],"pick":12}}}}');
+    assert.deepEqual(broken.get('acme/eng'), { taken: undefined, told: undefined });
   });
 
   it('reads a broken file, or one of another format, as no place, so each waits for a person again', () => {
