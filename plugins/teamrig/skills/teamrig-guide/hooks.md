@@ -876,7 +876,8 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   git remotes (gh's `{owner}/{repo}` and `:owner/:repo` in a `gh api` path too). The reason names
   the teamrig command that writes it with the team's saved key: `teamrig issue reply` for a comment, `issue close`,
   `issue edit`, `issue label` and `issue assign`, `teamrig add --issue` to open an issue, and `teamrig merge` for a
-  pull request; a write no command does goes to the session's lead. A write it cannot place is refused too: an
+  pull request; a write no command does is one no session can do on the team's saved key, so a person does it on
+  GitHub or it gets a teamrig command of its own. A write it cannot place is refused too: an
   account or organization write, an alias or extension, a GraphQL mutation, a word only known when it runs (in a
   `gh api` call or as the group, a read-looking one too, since it may split into a write), a `gh api` path with a
   `.`, `..` or `%` segment, or a folder's write on a line that may change which repository the folder is (`git remote
