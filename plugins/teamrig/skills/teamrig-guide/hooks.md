@@ -959,14 +959,14 @@ one account.
 ## Before a file write: the delivery guard
 
 The delivery queue runs and learns from its own files: the parked and detached runs under `<delivery dir>/detached/`,
-the ledger (`<delivery dir>/ledger.jsonl`), the host lock with its line and the files named after it, and the
-pipeline freezes beside it. Only the teamrig CLI writes them. The same hook, `hook pass-record-guard`, refuses a
-Write, Edit, MultiEdit or NotebookEdit call whose file is one of them, a relative path read from the call's folder and
-any spelling of the path (slashes, `.` and `..`, case). The reason: "teamrig delivery guard: this Write writes
-<path>, a file of the delivery queue. Only the teamrig CLI writes the queue's files (its parked and detached runs,
-the host lock and its line, the ledger, the pipeline freezes): the queue runs and learns from what they say. Use the
-commands that keep them (`teamrig queue`, `teamrig withdraw`, `teamrig pipeline`), and read a file with the Read
-tool. Do not retry this or route around it: a file that looks wrong goes to the lead." The hand-written `ledger.md`
+the ledger (`<delivery dir>/ledger.jsonl`), the dispatcher's line samples (`<delivery dir>/line-samples.jsonl` and
+its rolled file), the host lock with its line and the files named after it, and the pipeline freezes beside it. Only
+the teamrig CLI writes them. The same hook, `hook pass-record-guard`, refuses a Write, Edit, MultiEdit or NotebookEdit
+call whose file is one of them, a relative path read from the call's folder and any spelling of the path (slashes, `.`
+and `..`, case). The reason: "teamrig delivery guard: this Write writes <path>, a file of the delivery queue. Only the
+teamrig CLI writes the queue's files (its parked and detached runs, the host lock and its line, the ledger, the line
+samples, the pipeline freezes): the queue runs and learns from what they say. Use the commands that keep them
+(`teamrig queue`, `teamrig withdraw`, `teamrig pipeline`), and read a file with a read tool. Do not retry this or route around it: a file that looks wrong goes to the lead." The hand-written `ledger.md`
 stays open, as do the Read and Grep tools. It reads only file tools' calls, so a shell call opens no team config.
 
 As the guard reads only the call, the queue checks again where it runs: before a parked step waits for its turn,

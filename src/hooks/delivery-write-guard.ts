@@ -89,7 +89,7 @@ export function deliveryWriteReach(event: HookEvent, places: DeliveryWritePlaces
 export function deliveryWriteReason(reach: string): string {
   return (
     `teamrig delivery guard: ${reach}. Only the teamrig CLI writes the queue's files (its parked and detached runs, ` +
-    "the host lock and its line, the ledger, the pipeline freezes): the queue runs and learns from what they say. Use " +
+    "the host lock and its line, the ledger, the line samples, the pipeline freezes): the queue runs and learns from what they say. Use " +
     'the commands that keep them (`teamrig queue`, `teamrig withdraw`, `teamrig pipeline`), and read a file with a ' +
     'read tool. Do not retry this or route around it: a file that looks wrong goes to the lead.'
   );

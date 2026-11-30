@@ -7251,9 +7251,12 @@ whoever started the dispatcher (a session's `--detach`, or a start or idle pass)
 the session variables of its host (Claude Code's, and any other host's teamrig ships) never reach a step: it keeps
 its own parker's session id, project folder and the mark that an agent runs it, which are parked with it, and goes
 without a messaging socket or token. No credential variable is parked, whatever a host names. The dispatcher ends
-once nothing is
-parked or running, and its
-own lines go to `<delivery dir>/detached/dispatcher.log`. Steps left parked with no dispatcher running, as after a
+once nothing is parked or running, and its own lines go to `<delivery dir>/detached/dispatcher.log`. While it runs,
+it samples the host lock's line once a minute into `<delivery dir>/line-samples.jsonl`: what ran against the team's
+`maxHeavyParallel` and `maxSmallParallel` caps, how many steps waited and on what cause, and the step at the front.
+The ledger sums a step's wait only when it starts; the samples say why the line waited while capacity looked free. The
+file rolls to `line-samples.1.jsonl` once its first sample is a day old, so about two days are kept. A failed sample
+is told once in the dispatcher's log and never holds a step. Steps left parked with no dispatcher running, as after a
 reboot, get a new one from the next `teamrig start` of any session of the team or the next idle pass. The hidden run
 outlives the shell, so it watches no shell; it waits for memory and the lock like any step, and its output and the
 queue's own lines go to
@@ -9479,8 +9482,8 @@ each reason.
 
 Before a Write, Edit, MultiEdit, NotebookEdit, Bash or PowerShell call, refuses one that would write a tree's pass
 record: a file tool naming a path in a `local-ci` folder, or a shell line naming `local-ci` as a word of its own. It
-also refuses a file tool's write of the delivery queue's own files (the parked and detached runs, the ledger, the host
-lock and its line, the pipeline freezes). The Read and Grep tools stay open. See
+also refuses a file tool's write of the delivery queue's own files (the parked and detached runs, the ledger, the line
+samples, the host lock and its line, the pipeline freezes). The Read and Grep tools stay open. See
 [Hooks and permissions](hooks.md#before-a-write-or-a-shell-command-the-pass-record-guard) and
 [the delivery guard](hooks.md#before-a-file-write-the-delivery-guard).
 
