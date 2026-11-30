@@ -63,6 +63,9 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
   and `src/composition` each fail `npm run check`. Keep the tool's name in the adapter; the rest says the port.
 - `tools/ci/provider-words.json` counts provider words per file the same way; `node tools/ci/provider-words-cli.ts
   --write` records a fall and refuses a rise.
+- `tools/ci/host-words.json` counts each host's product word (the first word of its declared name) in the code of
+  `src` outside `src/adapters/hosts`: a new host's word counts from the day it ships, so the core asks a port and only
+  the adapter names the host.
 - The dist smoke loads every adapter through the built loader (`tools/ci/adapter-smoke.ts`): an import the bundle
   cannot follow fails only there or live, so run the full check, not the specs alone.
 - A row claimed `supported` with a proof that was never run on the real tool is a false claim users plan on; a port
