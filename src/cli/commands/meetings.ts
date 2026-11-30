@@ -45,6 +45,7 @@ import { ownRegister } from './register.ts';
 import { sessionProjectOf } from './setup.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { loadTree } from '../tree.ts';
+import { otherTeamsMeetingsOf } from '../tree-meetings.ts';
 
 /**
  * `meeting schedule|list|move|start <id>|start --about|end <id>|drop` (T1358): the owner's meetings with one session,
@@ -494,7 +495,7 @@ async function deliver(runtime: CliRuntime, mk: MeetingsKit, meeting: ScheduledM
 export async function meetingStartScheduled(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const mk = await meetingsKit(args, runtime, 'write');
   const id = onePositional(args, 'meeting id');
-  const others = await otherTeamsMeetingsOf(runtime, mk);
+  const others = await otherTeamsMeetingsOf(runtime, mk.team);
   const { started, ended } = await mk.lock.run(async () => {
     const read = await mk.schedule.read();
     const meeting = meetingOf(read, id);
@@ -529,7 +530,7 @@ export async function meetingStartNow(args: ParsedArgs, runtime: CliRuntime): Pr
   const { mk, session } = meets === undefined ? { mk: own, session: own.caller } : await meetsOf(runtime, own, 'write', meets);
   mayChange(mk, session, `start a meeting with ${session}`);
   const fields = await bookingOf(args, runtime, mk, session, mk.now);
-  const others = await otherTeamsMeetingsOf(runtime, mk);
+  const others = await otherTeamsMeetingsOf(runtime, mk.team);
   const { started, ended } = await mk.lock.run(async () => {
     const read = await mk.schedule.read();
     const id = nextMeetingId(read);
@@ -546,22 +547,6 @@ export async function meetingStartNow(args: ParsedArgs, runtime: CliRuntime): Pr
   await endedForStart(runtime, mk, ended);
   await announce(runtime, mk, started);
   return EXIT.ok;
-}
-
-/**
- * The meetings of every other team in `mk.team`'s tree (T4299): the owner meets one at a time, the tree over. Read
- * without their locks, as a start only reads them; a team whose config did not load is left out, as loadTree does.
- */
-async function otherTeamsMeetingsOf(runtime: CliRuntime, mk: MeetingsKit): Promise<TeamMeetings[]> {
-  const { tree, teams } = await loadTree(runtime);
-  const others: TeamMeetings[] = [];
-  for (const [team, { kit }] of teams) {
-    if (team !== mk.team && tree.sameTree(team, mk.team)) {
-      const booked = (await new MeetingSchedule(runtime.files, kit.paths.meetings).read()).meetings;
-      others.push({ team, booked, daily: await new MeetingStore(runtime.files, kit.paths.meeting).read() });
-    }
-  }
-  return others;
 }
 
 /** What clearToStart reads: the team's schedule under its lock, the other teams' meetings, the refusal's ways and what is starting. */
@@ -607,7 +592,7 @@ async function clearToStart(args: ParsedArgs, runtime: CliRuntime, mk: MeetingsK
  */
 export async function clearForDailyStart(args: ParsedArgs, runtime: CliRuntime): Promise<void> {
   const mk = await meetingsKit(args, runtime, 'write');
-  const others = await otherTeamsMeetingsOf(runtime, mk);
+  const others = await otherTeamsMeetingsOf(runtime, mk.team);
   const ways: LiveWays = {
     starting: 'the daily meeting',
     remind: `start it once that one ends, ${KIT_NAME} meeting start`,
