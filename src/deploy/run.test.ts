@@ -18,7 +18,10 @@ import { FakeMergeGit, MAIN_CHECKOUT, WORKTREE } from '../testing/fake-merge-git
 import { heldBy } from '../testing/held-lock.ts';
 import { lineRequests } from '../testing/line-tickets.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { deployRepo, type DeployEnd, type DeployRequest, type DeploySetup } from './run.ts';
+import type { ApprovedTask } from '../merge/owner-approval.ts';
+import type { WorkCommit } from '../merge/work-commits.ts';
+import { signedApproval } from '../testing/signed-approval.ts';
+import { deployRepo, type DeployEnd, type DeployRequest, type PullDeploySetup } from './run.ts';
 
 const PLACES: DeliveryPlaces = {
   ledger: '/team/deploys/ledger.jsonl',
@@ -51,6 +54,16 @@ interface Options {
   readonly freezes?: string;
   /** The host lock waits for host memory, as the CLI's does. */
   readonly memoryGated?: true;
+  /** The team's owner proof is on, its one pin the key that signed {@link SIGNED}. */
+  readonly ownerProof?: true;
+}
+
+/** The owner's proved approval of T9 at c2, the range's last commit. */
+const SIGNED = signedApproval({ team: 'app', task: 'T9', commit: 'c2', hostId: 'host-1', keyId: 'key-1' });
+const APPROVED_T9: ApprovedTask = { id: 'T9', waits: [], approvals: { asked: ['owner'], decided: SIGNED.decided } };
+
+function work(sha: string, subject: string): WorkCommit {
+  return { sha, subject, merge: false, patch: `patch-${sha}` };
 }
 
 class World {
@@ -64,7 +77,9 @@ class World {
   readonly asked: unknown[] = [];
   /** The host's memory, which each queued step's watch reads. */
   readonly memory = new FakeHostMemory();
-  readonly setup: DeploySetup;
+  readonly setup: PullDeploySetup;
+  /** The register's tasks, which the owner-approval check reads. */
+  readonly tasks = new Map<string, ApprovedTask>();
 
   constructor(options: Options = {}) {
     this.files = new MemoryFiles(options.freezes === undefined ? {} : { [PLACES.freezes]: options.freezes });
@@ -92,7 +107,7 @@ class World {
       branches: DEFAULT_BRANCHES,
       repos: options.repos ?? { pipeline: PIPELINE },
     };
-    this.setup = { team: 'app', delivery, places: PLACES, zone: TimeZone.UTC, inTeam: (path) => (path.startsWith('/') ? path : `/repo/${path}`), focus: DEFAULT_FOCUS };
+    this.setup = { team: 'app', delivery, places: PLACES, zone: TimeZone.UTC, inTeam: (path) => (path.startsWith('/') ? path : `/repo/${path}`), focus: DEFAULT_FOCUS, ownerApproval: { team: 'app', owner: 'owner', state: options.ownerProof === true ? { kind: 'on', adapter: 'windows-hello', pins: [SIGNED.pin] } : { kind: 'off' } } };
     this.pushed('c1', 'c2');
   }
 
@@ -120,6 +135,8 @@ class World {
       nextReset: async () => undefined,
       newId: () => 'step-1',
       say: (text) => this.said.push(text),
+      taskOf: (id) => Promise.resolve(this.tasks.get(id)),
+      ownerProof: { hostId: () => Promise.resolve('host-1'), nonceOf: () => Promise.resolve(SIGNED.nonce) },
     }, request);
   }
 
@@ -531,5 +548,51 @@ describe('deployRepo of a range that changes the dependencies', () => {
     for (const world of [noInstall, noCheck, unreadable]) {
       assert.deepEqual([world.hooks.ran.length, world.files.get(PLACES.hostLock), world.pulled()], [0, undefined, false]);
     }
+  });
+});
+
+describe('deployRepo owner approval', () => {
+  it('weighs nothing while the owner proof is off, saying nothing of it', async () => {
+    const world = new World();
+    world.git.work.set('base..c2', [work('c1', 'feat(x): gated (T9)'), work('c2', 'feat(x): more (T9)')]);
+    world.tasks.set('T9', { id: 'T9', waits: [], approvals: { asked: ['owner'], decided: null } });
+    assert.deepEqual(await world.run(), { kind: 'done', summary: 'c1..c2 deployed' });
+    assert.ok(!world.said.some((line) => line.includes('owner approval')));
+  });
+
+  it('refuses before the wait a range whose task the owner never cleared, asking no check and pulling nothing', async () => {
+    const world = new World({ ownerProof: true });
+    world.git.work.set('base..c2', [work('c1', 'feat(x): gated (T9)')]);
+    world.tasks.set('T9', { id: 'T9', waits: [], approvals: { asked: ['owner'], decided: null } });
+    refused(await world.run(), 'owner approval of T9 does not hold for base..c2: T9 waited on approval:owner, but no Decided cleared it');
+    assert.deepEqual([world.hooks.ran.length, world.records().length, world.pulled(), world.lockFree()], [0, 0, false, true]);
+  });
+
+  it('deploys a range the owner approved, saying the key that proved it and the commits no approval weighed', async () => {
+    const world = new World({ ownerProof: true });
+    world.git.ancestry.add('c1>c2');
+    world.git.work.set('base..c2', [work('r1', 'chore(main): release 1.2.0'), work('c1', 'feat(x): first (T9)'), work('c2', 'feat(x): second (T9)')]);
+    world.tasks.set('T9', APPROVED_T9);
+    assert.deepEqual(await world.run(), { kind: 'done', summary: 'c1..c2 deployed' });
+    assert.ok(world.said.includes('owner approval of T9: proved by owner key key-1'));
+    assert.ok(world.said.includes('1 pulled commit names no task the register has: no owner approval weighed it'));
+    assert.ok(world.pulled());
+  });
+
+  it('weighs again the range read under the lock, refusing work pushed after the approval and freeing the lock', async () => {
+    const world = new World({ ownerProof: true });
+    world.git.ancestry.add('c1>c2');
+    world.git.work.set('base..c2', [work('c1', 'feat(x): first (T9)'), work('c2', 'feat(x): second (T9)')]);
+    world.git.work.set('base..c3', [work('c1', 'feat(x): first (T9)'), work('c2', 'feat(x): second (T9)'), work('c3', 'feat(x): after the approval (T9)')]);
+    world.tasks.set('T9', APPROVED_T9);
+    const pushedOnTop = async (): Promise<void> => {
+      world.pushed('c1', 'c2', 'c3');
+      world.git.ancestry.add('c2>c3');
+    };
+    world.hooks.answer(FLOW.command, { during: pushedOnTop }, {});
+    const end = await world.run();
+    assert.equal(end.kind, 'refused');
+    assert.match(end.kind === 'refused' ? end.reason : '', /^owner approval of T9 does not hold for base\.\.c3: T9 waited on approval:owner: .*c3.* is not in the approved c2; the new work needs the owner's approval again$/);
+    assert.deepEqual([world.records().length, world.pulled(), world.lockFree()], [0, false, true]);
   });
 });

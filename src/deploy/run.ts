@@ -19,7 +19,9 @@ import type { SecretScanner } from '../core/secrets.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { runDependencyCheck } from '../merge/dependencies.ts';
 import { LOCKFILE } from '../merge/manifest.ts';
+import type { OwnerApprovalSetup } from '../merge/owner-approval.ts';
 import { askChecks, shownLine } from './checks.ts';
+import { deployApprovalVerdict, type DeployApprovalGit, type DeployApprovalPorts, type DeployApprovalVerdict } from './owner-approval.ts';
 import { hookEndText, hookExitCode, succeeded, type HookEnd, type HookRunner } from './hooks.ts';
 import { deployRepos, plural, readPending, short, type DependencyStep, type DeployGit, type DeployRepo, type Pending, type PendingRead } from './pending.ts';
 
@@ -86,7 +88,16 @@ export interface DeployPorts {
   say(text: string): void;
 }
 
-export type DeployEnd = { readonly kind: 'done'; readonly summary: string } | { readonly kind: 'failed'; readonly reason: string } | { readonly kind: 'refused'; readonly reason: string };
+/** A deploy that pulls: it also weighs the owner's approval of each task the pulled range's commits name (T6041). */
+export interface PullDeploySetup extends DeploySetup {
+  readonly ownerApproval: OwnerApprovalSetup;
+}
+
+export interface PullDeployPorts extends DeployPorts, Omit<DeployApprovalPorts, 'git'> {
+  readonly git: DeployGit & DeployApprovalGit;
+}
+
+export type DeployEnd ={ readonly kind: 'done'; readonly summary: string } | { readonly kind: 'failed'; readonly reason: string } | { readonly kind: 'refused'; readonly reason: string };
 
 /** What the readiness check saw under the lock, which the deploy goes on: the pending range and a check's tag. */
 interface LockedView {
@@ -364,8 +375,28 @@ function dependencyEnd(repo: DeployRepo, pending: Pending, run: Extract<DeployRu
   }
 }
 
-/** Deploys what was pushed to a repository's default branch (see the module comment). */
-export async function deployRepo(setup: DeploySetup, ports: DeployPorts, request: DeployRequest): Promise<DeployEnd> {
+/** The owner-approval verdict on the range `pending` would pull into the repository's main checkout. */
+function approvalOf(setup: PullDeploySetup, ports: PullDeployPorts, repo: DeployRepo, pending: Pending): Promise<DeployApprovalVerdict> {
+  return deployApprovalVerdict(setup.ownerApproval, ports, { main: repo.main, head: pending.head, target: pending.target });
+}
+
+/** Says the key that proved each task's owner approval, and how many pulled commits no approval weighed. */
+function sayApproval(ports: Pick<DeployPorts, 'say'>, verdict: Extract<DeployApprovalVerdict, { kind: 'clear' }>): void {
+  for (const { task, keyId } of verdict.proved) {
+    ports.say(`owner approval of ${task}: proved by owner key ${keyId}`);
+  }
+  const { unweighed } = verdict;
+  if (unweighed > 0) {
+    ports.say(`${plural(unweighed, 'pulled commit')} ${unweighed === 1 ? 'names' : 'name'} no task the register has: no owner approval weighed ${unweighed === 1 ? 'it' : 'them'}`);
+  }
+}
+
+/**
+ * Deploys what was pushed to a repository's default branch (see the module comment). The owner approval of the tasks
+ * the range names is weighed before the wait, so a refused range never waits for the lock, and again on the range read
+ * under the lock, the one pulled.
+ */
+export async function deployRepo(setup: PullDeploySetup, ports: PullDeployPorts, request: DeployRequest): Promise<DeployEnd> {
   const chosen = chosenRepo(setup, ports, request);
   if (chosen.kind === 'refused') {
     return chosen;
@@ -378,6 +409,10 @@ export async function deployRepo(setup: DeploySetup, ports: DeployPorts, request
   }
   if (early.kind !== 'pending') {
     return early;
+  }
+  const first = await approvalOf(setup, ports, repo, early.pending);
+  if (first.kind === 'refused') {
+    return first;
   }
   ports.say(`${plural(early.pending.commits.length, 'commit')} pending in ${repo.name} (${early.pending.range})`);
   const view: LockedView = { read: undefined, tag: undefined, range: early.pending };
@@ -404,6 +439,13 @@ export async function deployRepo(setup: DeploySetup, ports: DeployPorts, request
       return latest;
     }
     const { pending } = latest;
+    const approval = await approvalOf(setup, ports, repo, pending);
+    if (approval.kind === 'refused') {
+      return approval;
+    }
+    if (approval.kind === 'clear') {
+      sayApproval(ports, approval);
+    }
     const { tag } = view;
     const startedAt = new Date(ports.clock.now()).toISOString();
     ports.say(`clear; pulling ${plural(pending.commits.length, 'commit')} (${pending.range}) into ${repo.main}`);

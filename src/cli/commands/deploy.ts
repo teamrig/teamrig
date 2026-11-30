@@ -2,11 +2,13 @@ import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { deliveryPlaces, teamPlace } from '../../delivery/places.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { redeployTargets } from '../../deploy/deploy.ts';
+import { JsonlEventLog } from '../../register/store.ts';
 import { deployRepo, type DeployRequest } from '../../deploy/run.ts';
 import { requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { hostLockOf, logLineOf, nextResetFrom, teamAdmissionOf } from '../delivery-ports.ts';
 import { callerOf, commandWordsOf, listOf } from '../inputs.ts';
 import { findTeam, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone } from '../kit.ts';
+import { ownerProofReader, teamProofState } from '../owner-proof-act.ts';
 import { refuseUnderParentLock } from '../parent-lock.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
@@ -37,7 +39,8 @@ function redeployPartsOf(args: ParsedArgs): RedeployParts | undefined {
  * hooks then its command, one queued step in the ledger, and records the deploy. With `--targets <a,b> --what "<why>"
  * -- <command>` it pulls nothing and runs that command instead, a deploy of those targets (src/deploy/deploy.ts). Refused
  * for a main checkout it must not pull into, from `delivery.schedule.queueCutoffUtc` to midnight UTC, in the
- * `resetBlackoutHours` before the weekly token reset and when a check refuses; it waits up to
+ * `resetBlackoutHours` before the weekly token reset, when a check refuses and, while the owner proof is not off, when
+ * the owner approval of a task the pulled range names does not hold (src/deploy/owner-approval.ts); it waits up to
  * `delivery.wait.maxMinutes` for deploy freezes on its targets, its checks and the host lock. Once the shell that
  * started it ends, it stops waiting, or kills the hook it runs (exit 129) and frees the lock. Exit 0 deployed or nothing
  * pending, 1 failed or stopped, 2 refused.
@@ -58,7 +61,7 @@ export async function deploy(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const watching = await watchStarters(runtime, say);
   try {
     const { stop } = watching;
-    const setup = { team, delivery, places, zone, inTeam: (path: string) => teamPlace(kit.paths, path), focus: config.focus };
+    const setup = { team, delivery, places, zone, inTeam: (path: string) => teamPlace(kit.paths, path), focus: config.focus, ownerApproval: { team: kit.paths.team, owner: config.register.ownerSource, state: await teamProofState(runtime, config) } };
     const ports = {
       git: runtime.mergeGit,
       hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop), delivery.passEnv),
@@ -74,6 +77,8 @@ export async function deploy(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
       nextReset: nextResetFrom(runtime, budget, snapshotDirOf(budget, kit.paths)),
       newId: () => runtime.newId(),
       say,
+      taskOf: async (id: string) => (await new JsonlEventLog(runtime.files, kit.paths.events).read()).state.tasks.get(id),
+      ownerProof: ownerProofReader(runtime, kit.paths, config),
     };
     const request: DeployRequest = { session, repo: args.flags.get('repo'), dir: runtime.cwd };
     const end = await unlessStopped(stop, redeploy === undefined ? deployRepo(setup, ports, request) : redeployTargets(setup, ports, { ...request, ...redeploy }));
