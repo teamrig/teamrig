@@ -1480,7 +1480,7 @@ On its own: with `github.repos` listed and `github.probeSeconds` above 0 (60 by 
 owner while sessions work; a run by hand still works at any time.
 
 A repository renamed or moved keeps its issue numbers: when the sync would add an issue whose number a task holds under
-a repository the team does not list, it asks GitHub whether that name is now the listed one, and if so the issue
+a repository the team does not list, it asks the tracker whether that name is now the listed one, and if so the issue
 matches that task (a `MOVED` line; `teamrig refs apply` points the refs at the new name). A task done or dropped
 that the import added gives way to an open task linking the same issue.
 
