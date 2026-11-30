@@ -23,6 +23,7 @@ import { processStoreWriters } from '../core/store-program.ts';
 import { NODE_STORE_FOLDERS } from '../plugin-store/node-folders.ts';
 import { nodeKitTree } from '../kit/kit-tree.ts';
 import { nodeLauncherFiles } from '../kit/launcher.ts';
+import { shippedChats } from '../composition/chat-ports.ts';
 import { CREDENTIAL_TIMEOUT_MS, systemCredentialKeeper, systemCredentials } from '../core/credentials.ts';
 import { nodeProgramRunner, type ProgramRunner } from '../core/program-runner.ts';
 import { folderPrivacyOnUse, servePortsOnUse } from './on-use-ports.ts';
@@ -261,6 +262,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     packageRegistry: httpPackageRegistry(),
     exec: deferred.exec,
     webhook: deferred.webhook,
+    chats: shippedChats(),
     ownerProof: deferred.ownerProof,
     cmdShimLine,
     guardLimit: entry.guardLimit,

@@ -9,6 +9,7 @@ import type { NeedKind } from '../../tabs/need-kind.ts';
 import { TabNeedStore } from '../../tabs/need.ts';
 import { asksFor, NeedsYouSent, offersFocus, type AskingTab } from '../../tabs/needs-you.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
+import { flushChatOutbox, raiseChatNotice } from '../chat-raise.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hostSessionRunOf } from '../session-process.ts';
@@ -108,9 +109,14 @@ function tabOf(scope: Found, session: string): string {
   return sessionDisplay(scope.kit.paths.team, scope.roster.nameOf(session) ?? session);
 }
 
+/** A register task id a chat notice may carry: the team's own `T<n>`, never a path to another register's. */
+const OWN_TASK = /^T\d{1,9}$/;
+
 /**
- * The OS notification of each team ask not told of yet, when `needsYou.osToast` is on: marked under the lock first, so
- * one tab of the team sends each. A busy lock leaves them to the next look of any tab.
+ * The OS notification of each team ask not told of yet, when `needsYou.osToast` is on, and a chat notice of it beside
+ * (#2806): marked under the lock first, so one tab of the team sends each. A busy lock leaves them to the next look
+ * of any tab. The chat notice is the host's alert job's (D1) and carries the tab and the ask's kind alone, never the
+ * ask's own words: those are the asking session's, and a worker reaches the user through its leader.
  */
 async function notifyNew(runtime: CliRuntime, scope: Found): Promise<void> {
   const all = await liveAsks(runtime, scope, null);
@@ -125,7 +131,12 @@ async function notifyNew(runtime: CliRuntime, scope: Found): Promise<void> {
     throw error;
   }
   for (const need of fresh) {
-    await showNotice(runtime.processes, runtime.platform, { title: `${tabOf(scope, need.session)} needs you`, text: need.text }, runtime.env, runtime.cwd);
+    const tab = tabOf(scope, need.session);
+    if (scope.config.needsYou.osToast) {
+      await showNotice(runtime.processes, runtime.platform, { title: `${tab} needs you`, text: need.text }, runtime.env, runtime.cwd);
+    }
+    const task = need.task !== null && OWN_TASK.test(need.task) ? { task: need.task } : {};
+    await raiseChatNotice(runtime, scope.kit.paths, scope.config, { kind: 'alerts' }, { kind: 'decision', ...task, fields: { question: `${tab} needs you (${need.kind})` } });
   }
 }
 
@@ -146,8 +157,14 @@ export async function needsYou(args: ParsedArgs, runtime: CliRuntime): Promise<E
   if (!scope.config.needsYou.enabled) {
     return answer(runtime, { kind: 'off', why: 'needsYou.enabled is false', watch: watchOf(scope), recheckAt: null });
   }
-  if (scope.config.needsYou.osToast) {
+  // Declarations alone, not the adapters: a team whose connectors are a tracker and a code host loads no chat code.
+  const chats = (await runtime.chats.ids(scope.config)).length > 0;
+  if (scope.config.needsYou.osToast || chats) {
     await notifyNew(runtime, scope);
+  }
+  if (chats) {
+    // This hook ticks in every tab, so it is where a digest held past its window goes out (#2806).
+    await flushChatOutbox(runtime, scope.kit.paths, scope.config);
   }
   const asks = await liveAsks(runtime, scope, scope.id);
   const focus = await focusGateOf(runtime, scope, asks);

@@ -22,9 +22,10 @@ import { pullNewsText } from '../../sync/pull-news.ts';
 import { ourLogins } from '../../sync/trust.ts';
 import { capAlerts, overCapLine, overCapPageText, securityLine, securityPageText, unpagedIssues, unpagedLine } from '../../sync/security-alert.ts';
 import { errorMessage } from '../../core/guards.ts';
-import { GITHUB_REPOS_HOST } from '../../issues/host.ts';
+import { GITHUB_REPOS_HOST as SYNC_HOST } from '../../issues/host.ts';
 import { connectorOffBy } from '../connector-off.ts';
 import { olderOffSwitchesOf } from '../../composition/connector-switches.ts';
+import { raiseChatPage } from '../chat-raise.ts';
 import { sendOwnerPage } from '../login-page.ts';
 import { postLine } from '../../inbox/inbox.ts';
 import { GITHUB_ACTOR } from '../../register/policy.ts';
@@ -48,7 +49,7 @@ import { duplicateLine } from '../../sync/duplicates.ts';
  * undefined while it is on: a switch its declaration names as older, or the one every connector has (connector-off.ts).
  */
 export function githubOffBy(env: Env): string | undefined {
-  return connectorOffBy(env, GITHUB_REPOS_HOST, olderOffSwitchesOf(GITHUB_REPOS_HOST));
+  return connectorOffBy(env, SYNC_HOST, olderOffSwitchesOf(SYNC_HOST));
 }
 
 /** The lock around the sync state file, held while a finishing sync records its end. */
@@ -162,6 +163,8 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
 async function securityPage(runtime: CliRuntime, team: string, what: string, text: (clock: string) => string): Promise<{ readonly line: string; readonly why: string | undefined }> {
   try {
     const sent = await sendOwnerPage(runtime, team, (zone) => text(zone.clock(new Date(runtime.clock.now()))));
+    // Beside the webhook page (#2806): ids alone, the issue's words stay in the webhook page and the lead's inbox.
+    await raiseChatPage(runtime, team, { source: SYNC_HOST, failure: 'security-issue' });
     if (sent.status === 'ok') {
       return { line: `PAGED the owner for ${what} through ${sent.source.team}'s alerts.${sent.source.key}`, why: undefined };
     }

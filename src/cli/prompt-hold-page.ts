@@ -5,6 +5,7 @@ import type { SessionProcesses } from '../open/session-processes.ts';
 import { TabNeedStore } from '../tabs/need.ts';
 import type { AskingTab } from '../tabs/needs-you.ts';
 import { heldPrompts, PromptHoldsPaged, promptHoldText } from '../tabs/prompt-hold.ts';
+import { raiseChatPage } from './chat-raise.ts';
 import type { Kit } from './kit.ts';
 import { sendOwnerPage } from './login-page.ts';
 import type { CliRuntime } from './runtime.ts';
@@ -34,6 +35,9 @@ export async function pagePromptHolds(runtime: CliRuntime, kit: Kit, scanner: Pi
     if (page.status === 'problem') {
       failed.push(need);
       problems.push(`the page of ${where}'s permission prompt hold failed (${page.problem}); the next idle pass tries again`);
+    } else {
+      // Beside the webhook page, once per hold (#2806); a failed webhook page is tried again, so its chat page waits for it.
+      await raiseChatPage(runtime, team, { source: 'teamrig', failure: 'prompt-held' });
     }
   }
   await store.keep(held, failed);
