@@ -17,6 +17,11 @@ export function enrolmentText(pins: readonly PinnedKey[], at: number): string {
   return `${JSON.stringify({ v: ENROLMENT_RECORD_VERSION, firstSeen: new Date(at).toISOString(), keys })}\n`;
 }
 
+/** Whether the enrolment record is there, reading only: any text in it, a damaged one too, counts (fail closed). */
+export async function enrolmentOnRecord(files: Pick<Files, 'read'>, path: string): Promise<boolean> {
+  return (await files.read(path)) !== undefined;
+}
+
 /**
  * Whether the team's owner ever enrolled a key (T4758 C4 b, security T5908 G1), keeping the answer past a config that
  * lost its pins: a write that empties `owner.proof.pins`, or a parser that dropped a bad PEM, then turns the proof
@@ -27,7 +32,7 @@ export function enrolmentText(pins: readonly PinnedKey[], at: number): string {
  * off for good; the off-account copy of the pin history (C4 b's remote half) is what catches a removal by anyone else.
  */
 export async function enrolmentRecorded(deps: EnrolmentDeps, pins: readonly PinnedKey[]): Promise<boolean> {
-  if ((await deps.files.read(deps.path)) !== undefined) return true;
+  if (await enrolmentOnRecord(deps.files, deps.path)) return true;
   if (pins.length === 0) return false;
   await deps.files.createExclusive(deps.path, enrolmentText(pins, deps.now()));
   return true;

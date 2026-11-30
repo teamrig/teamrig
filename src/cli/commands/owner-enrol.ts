@@ -2,6 +2,7 @@ import { settingAt, withSetting } from '../../config/setting-edit.ts';
 import type { KitConfig } from '../../config/types.ts';
 import type { JsonRecord } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
+import { enrolmentOnRecord } from '../../owner-proof/enrolment.ts';
 import type { PinnedKey } from '../../owner-proof/pin.ts';
 import { isOwnerProofAdapterId, OWNER_PROOF_ADAPTERS, type OwnerProofAdapterId } from '../../owner-proof/port.ts';
 import { refuseUnlessPerson } from '../agent-run.ts';
@@ -48,6 +49,16 @@ function refuseIfPinned(pins: readonly unknown[]): void {
   }
 }
 
+/**
+ * Refuses an enrol once a key was ever enrolled, even with the pins emptied since: the proof is then turned down
+ * (security T5908 G1), and a fresh key in its place would be a rotation the old key never signed (T4758 C4).
+ */
+async function refuseIfEnrolled(runtime: Pick<CliRuntime, 'files'>, path: string): Promise<void> {
+  if (await enrolmentOnRecord(runtime.files, path)) {
+    throw new RefusedError(`an owner key was enrolled for this team before, so the owner proof is turned down, not unset; ${KIT_NAME} owner enrol makes the first key only, and replacing an enrolled key is not supported yet`);
+  }
+}
+
 /** The pins the file as written holds, or none when it names no list. */
 function pinsInFile(file: JsonRecord): readonly unknown[] {
   const pins = settingAt(file, 'owner.proof.pins');
@@ -68,7 +79,7 @@ export function enrolPreviewLine(keyId: string, adapter: OwnerProofAdapterId): s
  * `owner enrol --adapter <id> [--key <name>] [--yes]`: the owner's one gesture makes the key that signs their acts
  * (T4758 C9), and its public key is pinned in the team config with the adapter that holds it. Without --yes it shows
  * what it would do, asking no gesture. Refused with --yes in any run but the person's own (refuseUnlessPerson), on a
- * config that cannot be rewritten (rewritableConfig), when a key is pinned already, when the adapter cannot make a key
+ * config that cannot be rewritten (rewritableConfig), when a key is pinned already or was ever enrolled, when the adapter cannot make a key
  * on this system, and when the owner declines the gesture. The gesture runs outside the config lock, as the owner may
  * take long; the file is read again under it, so a key pinned meanwhile refuses this one.
  */
@@ -88,6 +99,7 @@ export async function ownerEnrol(args: ParsedArgs, runtime: CliRuntime): Promise
   const config: KitConfig = requireConfig(kit, runtime, 'read');
   const load = rewritableConfig(kit);
   refuseIfPinned(config.owner.proof.pins);
+  await refuseIfEnrolled(runtime, kit.paths.ownerProofEnrolment);
   const adapter = runtime.ownerProof(adapterId);
   if (!(await adapter.available())) {
     throw new RefusedError(`the ${adapterId} owner proof adapter cannot make a key on this system`);
@@ -108,6 +120,7 @@ export async function ownerEnrol(args: ParsedArgs, runtime: CliRuntime): Promise
     // Read under the lock, so a change written meanwhile is kept, and a key pinned meanwhile refuses this one.
     const file = await configFileJson(runtime, load.path);
     refuseIfPinned(pinsInFile(file));
+    await refuseIfEnrolled(runtime, kit.paths.ownerProofEnrolment);
     const pinned = { keyId: key.keyId, algorithm: key.algorithm, publicKeyPem: key.publicKeyPem };
     const next = withSetting(withSetting(file, 'owner.proof.adapter', adapterId), 'owner.proof.pins', [pinned]);
     checkedNextConfig(next, runtime.userHome);

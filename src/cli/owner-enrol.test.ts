@@ -4,7 +4,8 @@ import { CONFIG_MIGRATIONS, type ConfigFormat } from '../config/migrate.ts';
 import { CONFIG_VERSION } from '../config/types.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { NO_OWNER_PROOF } from '../owner-proof/port.ts';
-import { CliHarness, CONFIG_PATH, TEAM, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { teamPaths } from '../core/home.ts';
+import { CliHarness, CONFIG_PATH, KIT, TEAM, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
 import { NO_SESSION_HOST } from '../testing/host.ts';
 import { ok } from '../testing/hired-team.ts';
@@ -37,6 +38,9 @@ function assertRefused(result: CliResult, reason: RegExp): void {
 }
 
 const ENROL = ['owner', 'enrol', '--adapter', 'windows-hello'];
+
+/** Where the harness team keeps its enrolment record. */
+const ENROLMENT_PATH = teamPaths(KIT, 'app', undefined).ownerProofEnrolment;
 
 describe('teamrig owner enrol (T6015)', () => {
   it("pins the key one gesture made, with its adapter, keeping every other key and the old file", async () => {
@@ -103,6 +107,35 @@ describe('teamrig owner enrol (T6015)', () => {
     const before = kit.files.get(CONFIG_PATH);
     assertRefused(await kit.run([...ENROL, '--key', 'second', '--yes'], options), /^REFUSED owner\.proof\.pins holds a key already; teamrig owner enrol makes the first key only/);
     assert.deepEqual(world.prompts, []);
+    assert.equal(kit.files.get(CONFIG_PATH), before);
+  });
+
+  it('refuses once a key was ever enrolled, though the pins were emptied since, before any gesture (T6042)', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = rig(world);
+    await kit.files.write(ENROLMENT_PATH, '{"v":1}\n');
+    const before = kit.files.get(CONFIG_PATH);
+    assertRefused(
+      await kit.run([...ENROL, '--yes'], options),
+      /^REFUSED an owner key was enrolled for this team before, so the owner proof is turned down, not unset; teamrig owner enrol makes the first key only/,
+    );
+    assert.deepEqual(world.prompts, []);
+    assert.equal(kit.files.get(CONFIG_PATH), before);
+  });
+
+  it('refuses an enrolment recorded while the gesture waited, writing no pin', async () => {
+    const world = ownerProofWorld();
+    const { kit } = rig(world);
+    const adapter = fakeOwnerProof(world);
+    const racing = {
+      ...adapter,
+      enrol: async (keyId: string) => {
+        await kit.files.write(ENROLMENT_PATH, '{"v":1}\n');
+        return adapter.enrol(keyId);
+      },
+    };
+    const before = kit.files.get(CONFIG_PATH);
+    assertRefused(await kit.run([...ENROL, '--yes'], { ownerProof: () => racing }), /^REFUSED an owner key was enrolled for this team before/);
     assert.equal(kit.files.get(CONFIG_PATH), before);
   });
 
