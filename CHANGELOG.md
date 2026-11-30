@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.519.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.518.0...teamrig-v0.519.0) (2026-11-30)
+
+
+### Features
+
+* **codex:** the TOML reader names the lines it cannot read (T6012) ([b2fab8f](https://github.com/teamrig/teamrig/commit/b2fab8fd99c6cac21cf1181718659f7085bf2cf0))
+* **compact:** teamrig compact copies the files it replaces to the team's backups first and refuses if a copy fails (T6072) ([849998e](https://github.com/teamrig/teamrig/commit/849998e5fe6fcc4e1f4367ad3ea189b09d462978))
+* **config:** open.restriction sets the sandbox and approval every start passes (T6012) ([41a996c](https://github.com/teamrig/teamrig/commit/41a996c1da26031f44d9702ed00cedffb68740ad))
+* **config:** open.restriction.network pins whether a session's commands reach the network (T6012) ([9836781](https://github.com/teamrig/teamrig/commit/98367810231ff0629bd444fbf9047a1b8161258e))
+* **deploy:** refuse a deploy whose pulled range carries work the owner's approval does not cover (T6041) ([109a905](https://github.com/teamrig/teamrig/commit/109a90554b9a26b790093cd0ded66384f985676c))
+* **deploy:** weigh the owner approval of each task a pulled range's commits name (T6041) ([6e5097d](https://github.com/teamrig/teamrig/commit/6e5097df0103732509ab9fc47cc629c021c9361b))
+* **github:** the issue host reads the name a repository goes by now ([#1496](https://github.com/teamrig/teamrig/issues/1496)) ([7c78a6d](https://github.com/teamrig/teamrig/commit/7c78a6d965c1140a89878903f1a9ca7d52eaeba9))
+* **hooks:** a fixed order says when a start is looser than the sandboxed caller (T6012) ([ea3fe46](https://github.com/teamrig/teamrig/commit/ea3fe467506d70ee1f28789bf83fd6ba169b2f00))
+* **hooks:** a hire through the sandbox writer adds no session that starts looser than its caller (T6012) ([0f6aaff](https://github.com/teamrig/teamrig/commit/0f6aaff5346272d9b662de4b90834407debba741))
+* **hooks:** a lead opens a session through the sandbox writer only when it starts no looser than the lead (T6012) ([11c7891](https://github.com/teamrig/teamrig/commit/11c7891ddd420d2d5846bc4103928e93a1569f73))
+* **hooks:** team create through the sandbox writer gives the new team its caller's restriction (T6012) ([d75e66a](https://github.com/teamrig/teamrig/commit/d75e66a24b6db54d7806f8d4cf5acedd26ab2fc0))
+* **hooks:** the sandbox writer holds a session's pinned network no looser than its caller's (T6012) ([3d53b70](https://github.com/teamrig/teamrig/commit/3d53b70fe430fd1b8b952cf1c73e0c664f802c5b))
+* **jira:** a project in connectors.jira.projects may name its own JQL pick (T5917) ([1565e85](https://github.com/teamrig/teamrig/commit/1565e856eee29c5f8cbfe85999acdfcff34ed1c7)), closes [#2672](https://github.com/teamrig/teamrig/issues/2672)
+* **jira:** a scoped list searches a project by its JQL pick in place of assigned and labels (T5917) ([5cf092f](https://github.com/teamrig/teamrig/commit/5cf092f34bca60753163d86f4067302a928f84fc)), closes [#2672](https://github.com/teamrig/teamrig/issues/2672)
+* **open:** a workspace-write Codex start pins its network, write roots and temp folders (T6012) ([cb4aa17](https://github.com/teamrig/teamrig/commit/cb4aa17525ae96208b6f309feccd77b67ffca89c))
+* **open:** refuse a restricted start while a project config file would loosen it past the pinned flags (T6012) ([0e99017](https://github.com/teamrig/teamrig/commit/0e9901789c629c3395298405919a9123bc141b98))
+* **owner-proof:** teamrig uses Windows Hello for the owner proof on Windows (T5967) ([00d41ea](https://github.com/teamrig/teamrig/commit/00d41ea5b68256bc48a745a8e596567b2c41ed01))
+* **owner:** teamrig owner enrol makes and pins the owner's proof key in one gesture (T6015) ([24debd7](https://github.com/teamrig/teamrig/commit/24debd772b2ecbfb2c02659ff387e34ac4a914b8))
+* **register:** a compact backup keeps a dated copy of each state file before it is replaced (T6072) ([cb1def0](https://github.com/teamrig/teamrig/commit/cb1def04c600da68062b7b7686e23a7f993e9961))
+* **setup:** team create --network on|off writes open.restriction.network (T6012) ([bc3acf0](https://github.com/teamrig/teamrig/commit/bc3acf0ac76114b2f444ba738dc6d59c466a536b))
+* **setup:** team create --sandbox and --approval write the new team's open.restriction (T6012) ([92dc526](https://github.com/teamrig/teamrig/commit/92dc5263b0e7aba9dfa8ea1bad5b823ff1ffacbe))
+* **sync:** a place's own pick decides its import scope, and a new or changed pick waits for --yes (T5917) ([ae7bef7](https://github.com/teamrig/teamrig/commit/ae7bef77342ae70033117724bd576ba44e21f151)), closes [#2672](https://github.com/teamrig/teamrig/issues/2672)
+
+
+### Bug Fixes
+
+* **config:** config set of a gated key reads the recorded enrolment, so emptied pins turn it down (T6042) ([bee0b2c](https://github.com/teamrig/teamrig/commit/bee0b2c0dda7cd95ea844f09c92106dcb572f232))
+* **deploy:** deploy reads the recorded owner enrolment, so emptied pins turn its approval check down (T6041) ([9f76504](https://github.com/teamrig/teamrig/commit/9f76504606c7569b5609493c9698eb8b02f11b01))
+* **github:** a done or dropped import gives way to a team task linking the same issue ([#1496](https://github.com/teamrig/teamrig/issues/1496)) ([66e2eef](https://github.com/teamrig/teamrig/commit/66e2eef4007d59465ed5a804e1cb1c96ff9b8dab))
+* **issues:** the sync matches a renamed or moved repository's issues to the tasks under its old name ([#1496](https://github.com/teamrig/teamrig/issues/1496)) ([52af065](https://github.com/teamrig/teamrig/commit/52af0657f3614272e0d481954507d5a86a7dc842))
+* **open:** a project config sets a sandbox or approval key only where the start pins it (T6012) ([5dfd0bc](https://github.com/teamrig/teamrig/commit/5dfd0bc8d609732f9b2d6c5f692bac1ffa10af03))
+* **open:** a restricted Codex start allows only listed project config keys and no project hooks file (T6012) ([ce28ba4](https://github.com/teamrig/teamrig/commit/ce28ba477e117e8ad83faf663c2c644ac4195b78))
+* **open:** a restricted Codex start refuses a project config holding a multi-line string quote (T6012) ([d772ce5](https://github.com/teamrig/teamrig/commit/d772ce5a9db84ba1776f10bcf29f21c690e3a57c))
+* **open:** a start refuses a network set under any sandbox but workspace-write (T6012) ([f440bf0](https://github.com/teamrig/teamrig/commit/f440bf04f9304294cac15f58e96f0a6c0b6c04fa))
+* **open:** a start refuses while open.restriction has a config problem, never running on its default (T6012) ([52c149d](https://github.com/teamrig/teamrig/commit/52c149d0c5f94f584e4c2bfff13ea5979091b62c))
+* **owner-proof:** an emptied owner.proof.pins turns the proof down, never off (T6042) ([6f23b85](https://github.com/teamrig/teamrig/commit/6f23b858de175a80427af8ac82594587bcc5e1b7))
+* **owner-proof:** the Windows Hello adapter accepts only a drive-letter Windows folder (T5967) ([746bd3d](https://github.com/teamrig/teamrig/commit/746bd3da506f93badc22f2599bff79c95341676f))
+* **owner:** owner enrol refuses once a key was ever enrolled, though the pins were emptied since (T6015) ([53f4699](https://github.com/teamrig/teamrig/commit/53f4699604ed625e613fe0b4447200ffa8381c50))
+* **ship:** a merge GitHub says is already in progress is waited on, never called again (T3011) ([a25bd6a](https://github.com/teamrig/teamrig/commit/a25bd6a884cd498d1e52e348d58e88199647d7a4))
+
 ## [0.518.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.517.0...teamrig-v0.518.0) (2026-11-30)
 
 
