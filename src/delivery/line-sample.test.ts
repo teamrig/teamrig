@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostLockInfo, HostShare, LockState, LockWaiter, TicketRequest } from './host-lock.ts';
 import { isLineSample, LINE_SAMPLE_FORMAT, lineSampleOf, UNKNOWN_CAUSE, type LineSampleCaps } from './line-sample.ts';
+import { fieldPaths } from '../testing/field-paths.ts';
 import type { StepKind } from './process-request.ts';
 import type { WaitCause } from './wait-cause.ts';
 
@@ -115,6 +116,39 @@ describe('lineSampleOf', () => {
 
     assert.deepEqual(sample.front, { id: 'w1', session: 'tr-b', purpose: 'wait w1', ship: false });
     assert.equal(isLineSample(sample), true);
+  });
+});
+
+describe('the line sample format', () => {
+  /** The fields each format writes: a field added at any depth is a new format (CONTRIBUTING, Stored files). */
+  const WRITTEN: Readonly<Record<typeof LINE_SAMPLE_FORMAT, readonly string[]>> = {
+    1: [
+      'at',
+      'caps.heavy',
+      'caps.small',
+      'causes.*',
+      'front.exclusive',
+      'front.heavy',
+      'front.id',
+      'front.purpose',
+      'front.reason',
+      'front.session',
+      'front.ship',
+      'front.since',
+      'running.heavy',
+      'running.lock',
+      'running.ship',
+      'running.small',
+      'v',
+      'waiting',
+    ],
+  };
+
+  it('writes exactly the fields of its format', () => {
+    const line = [waiterOf('w1', 'heavyCap', requestOf('ship', true, true)), waiterOf('w2', 'memory')];
+    const sample = lineSampleOf({ state: { kind: 'held', info: infoOf('lock') }, shares: [shareOf('h1', requestOf('test', true))], line }, CAPS, NOW);
+
+    assert.deepEqual(fieldPaths(JSON.parse(JSON.stringify(sample)), new Set(['causes'])), WRITTEN[LINE_SAMPLE_FORMAT]);
   });
 });
 
