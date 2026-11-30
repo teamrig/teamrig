@@ -75,6 +75,14 @@ describe('unpassedRestriction', () => {
     assert.deepEqual(unpassedRestriction({ network: true }, undefined), ['network on']);
     assert.deepEqual(unpassedRestriction({ sandbox: 'workspace-write', network: true }, { ...CODEX_LIKE, network: true }), []);
   });
+
+  it('names a network set under any sandbox but workspace-write to a launcher that pins it, as nothing pins it there (T6085 F4)', () => {
+    const PINS: StartRestrictions = { ...CODEX_LIKE, network: true };
+    assert.deepEqual(unpassedRestriction({ network: false }, PINS), ['network off without sandbox workspace-write']);
+    assert.deepEqual(unpassedRestriction({ approval: 'never', network: true }, PINS), ['network on without sandbox workspace-write']);
+    assert.deepEqual(unpassedRestriction({ sandbox: 'read-only', network: false }, PINS), ['network off without sandbox workspace-write']);
+    assert.deepEqual(unpassedRestriction({ sandbox: 'workspace-write', network: false }, PINS), []);
+  });
 });
 
 describe('looseningFileOf', () => {

@@ -21,15 +21,23 @@ export function sessionStartOf(
 /**
  * The parts of `restriction` a host whose launcher passes `passes` cannot pass, in words (`sandbox read-only`), empty
  * when it passes them all. A start with one left is refused: run on the host's own config, the session could run
- * looser than its team asked (T6012).
+ * looser than its team asked (T6012). The network is one only a workspace-write sandbox has, so a network set under
+ * any other sandbox, or none, is pinned by nothing and left too (security verdict T6085 F4).
  */
 export function unpassedRestriction(restriction: LaunchRestriction, passes: StartRestrictions | undefined): readonly string[] {
   const { sandbox, approval, network } = restriction;
   return [
     ...(sandbox === undefined || passes?.sandboxes.includes(sandbox) === true ? [] : [`sandbox ${sandbox}`]),
     ...(approval === undefined || passes?.approvals.includes(approval) === true ? [] : [`approval ${approval}`]),
-    ...(network === undefined || passes?.network === true ? [] : [`network ${network ? 'on' : 'off'}`]),
+    ...(network === undefined ? [] : unpassedNetwork(network, sandbox, passes)),
   ];
+}
+
+/** A set network in words when the start cannot pass it: the launcher pins none, or the sandbox is not workspace-write. */
+function unpassedNetwork(network: boolean, sandbox: LaunchRestriction['sandbox'], passes: StartRestrictions | undefined): readonly string[] {
+  const words = `network ${network ? 'on' : 'off'}`;
+  if (passes?.network !== true) return [words];
+  return sandbox === 'workspace-write' ? [] : [`${words} without sandbox workspace-write`];
 }
 
 /**

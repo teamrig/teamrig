@@ -263,6 +263,17 @@ describe('teamrig team create', () => {
       assert.equal(await kit.files.read(SHOP_CONFIG), undefined);
     });
 
+    it('refuses --network without --sandbox workspace-write even on a host that pins it, and writes nothing (T6085 F4)', async () => {
+      const kit = new CliHarness(null, null);
+      const host = hostRestricting({ sandboxes: ['read-only', 'workspace-write'], approvals: ['never'], network: true }, spelled);
+      const result = await kit.run([...CREATE, '--approval', 'never', '--network', 'off'], { probe: FOLDERS, host });
+      assert.deepEqual([result.code, result.stdout], [
+        EXIT.refused,
+        ["REFUSED this AI CLI cannot start a session under network off without sandbox workspace-write, so the team's sessions could not open; leave the flag out to keep the AI CLI's own config"],
+      ]);
+      assert.equal(await kit.files.read(SHOP_CONFIG), undefined);
+    });
+
     it('refuses a restriction the host cannot pass, and writes nothing', async () => {
       const kit = new CliHarness(null, null);
       const host = hostRestricting({ sandboxes: ['read-only', 'workspace-write', 'none'], approvals: ['on-request'] }, spelled);
