@@ -201,6 +201,20 @@ describe("config set of an owner-gated key with the owner's proof (T5900 S4)", (
     assert.equal(await kit.files.read(CONFIG_PATH), before);
   });
 
+  it('refuses a gated key as turned down, never read-only as if off, once a recorded enrolment lost its pins (T6042)', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const seen = await kit.run(['config', 'set', 'budget.targetPct', '90'], options);
+    assert.equal(seen.code, EXIT.ok, 'the read that sees the pin records the enrolment');
+    await kit.files.write(CONFIG_PATH, JSON.stringify({ ...CURRENT_TEAM, budget: { targetPct: 95 }, owner: { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [] } } }));
+    const before = await kit.files.read(CONFIG_PATH);
+    const emptied = await kit.run(['config', 'set', 'budget.targetPct', '90', '--yes'], options);
+    assert.equal(emptied.code, EXIT.refused);
+    assert.match(emptied.stdout[0] ?? '', /the owner proof is turned down: a key was enrolled but owner\.proof\.pins holds none now; budget\.targetPct is unchanged$/);
+    assert.deepEqual(world.prompts, []);
+    assert.equal(await kit.files.read(CONFIG_PATH), before);
+  });
+
   it('keeps a gated structure read-only, and an unchanged value asks no gesture', async () => {
     const world = ownerProofWorld();
     const { kit, options } = await provedTeam(world);
