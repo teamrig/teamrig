@@ -52,6 +52,8 @@ const PLACES: DeliveryPlaces = {
   reviewHolds: '/team/deploys/review-holds',
   gateHolds: '/team/deploys/gate-holds',
   merges: '/team/deploys/merges.jsonl',
+  lineSamples: '/team/deploys/line-samples.jsonl',
+  lineSamplesRolled: '/team/deploys/line-samples.1.jsonl',
 };
 const REQUEST: MergeRequest = { session: 'api', dir: WORKTREE, keepRemote: false, keepLocal: false };
 const NO_REVIEW: ReviewGateSetup = { reviewPaths: [], tree: new LeadTree(testConfig()), roles: {} };

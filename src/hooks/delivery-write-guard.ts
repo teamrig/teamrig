@@ -2,6 +2,7 @@ import { posix, win32 } from 'node:path';
 import type { DeliveryConfig } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { LEDGER_FILE } from '../delivery/ledger.ts';
+import { LINE_SAMPLES_FILE, LINE_SAMPLES_ROLLED_FILE } from '../delivery/line-samples.ts';
 import { deliveryDirOf, DETACHED_DIR, hostLockOf } from '../delivery/places.ts';
 import { PIPELINE_FREEZES_FILE, PIPELINE_FREEZES_LOCK_FILE } from '../delivery/pipeline-freezes.ts';
 import type { EditCall, HookEvent, HookReply } from '../ports/host/index.ts';
@@ -11,7 +12,9 @@ import { refusal } from './permission.ts';
  * The delivery write guard (T4265): the queue runs what its own files say (a parked step is a command line, the
  * detached run records, the host lock and its line, the ledger it learns memory needs from), so only the teamrig CLI
  * writes them. The guard refuses a session's file tool writing one: anything in the detached folder (the parked steps
- * with it), the ledger, the host lock and the files beside it named after it, and the pipeline freezes. It reads only
+ * with it), the ledger, the host lock and the files beside it named after it, and the pipeline freezes; and the
+ * dispatcher's line samples (T4266), which the queue never runs but whose reads judge it, so a hand edit would skew the
+ * evidence. It reads only
  * the call, so a shell line or a script still reaches them; the queue checks a parked step's words again before it
  * runs (queue-step-guards.ts). The hand-written ledger.md stays open.
  */
@@ -38,7 +41,13 @@ export function deliveryWritePlacesOf(delivery: Pick<DeliveryConfig, 'dir'> & { 
   const lockDir = win32.dirname(hostLock);
   return {
     folders: [placeOf(win32.join(dir, DETACHED_DIR))],
-    files: [win32.join(dir, LEDGER_FILE), win32.join(lockDir, PIPELINE_FREEZES_FILE), win32.join(lockDir, PIPELINE_FREEZES_LOCK_FILE)].map(placeOf),
+    files: [
+      win32.join(dir, LEDGER_FILE),
+      win32.join(dir, LINE_SAMPLES_FILE),
+      win32.join(dir, LINE_SAMPLES_ROLLED_FILE),
+      win32.join(lockDir, PIPELINE_FREEZES_FILE),
+      win32.join(lockDir, PIPELINE_FREEZES_LOCK_FILE),
+    ].map(placeOf),
     stems: [placeOf(hostLock)],
   };
 }

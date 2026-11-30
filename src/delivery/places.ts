@@ -4,6 +4,7 @@ import type { DeliveryConfig } from '../config/types.ts';
 import { CLAIMS_LOCK_FILE, CLAIMS_MD_FILE } from './freeze-store.ts';
 import { CLAIMS_FILE } from './freezes.ts';
 import { LEDGER_FILE, LEDGER_MD_FILE } from './ledger.ts';
+import { LINE_SAMPLES_FILE, LINE_SAMPLES_ROLLED_FILE } from './line-samples.ts';
 import { PIPELINE_FREEZES_FILE, PIPELINE_FREEZES_LOCK_FILE } from './pipeline-freezes.ts';
 
 /** The host lock's file name in the kit home, where every team on the host shares it. */
@@ -36,6 +37,9 @@ export interface DeliveryPlaces {
   readonly gateHolds: string;
   /** What `teamrig merge` merged under `pushToProtected: gated` (`MergeLog`). */
   readonly merges: string;
+  /** The dispatcher's samples of the host lock's line (`LineSamples`, T4266), and the day's before them. */
+  readonly lineSamples: string;
+  readonly lineSamplesRolled: string;
 }
 
 /** A configured path as a place: a relative one is in the team's folder. */
@@ -85,5 +89,7 @@ export function deliveryPlaces(config: DeliveryConfig, paths: TeamPaths): Delive
     reviewHolds: join(dir, REVIEW_HOLDS_DIR),
     gateHolds: join(dir, GATE_HOLDS_DIR),
     merges: join(dir, MERGES_FILE),
+    lineSamples: join(dir, LINE_SAMPLES_FILE),
+    lineSamplesRolled: join(dir, LINE_SAMPLES_ROLLED_FILE),
   };
 }

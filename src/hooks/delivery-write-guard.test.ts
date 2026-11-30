@@ -12,11 +12,13 @@ const write = (file_path: string, cwd?: string) => call('Write', { file_path, co
 const edited = (path: string | undefined) => ({ path, texts: [], change: undefined });
 
 describe('isDeliveryPlace', () => {
-  it("holds the queue's own files: the detached and parked runs, the ledger, the host lock and its siblings, the freezes", () => {
+  it("holds the queue's own files: the detached and parked runs, the ledger, the line samples, the host lock and its siblings, the freezes", () => {
     for (const path of [
       'C:/kit/teams/app/state/deploys/detached/20261118-051705-28192.json',
       'C:/kit/teams/app/state/deploys/detached/parked/20261118-051705-28192.json',
       'C:/kit/teams/app/state/deploys/ledger.jsonl',
+      'C:/kit/teams/app/state/deploys/line-samples.jsonl',
+      'C:/kit/teams/app/state/deploys/line-samples.1.jsonl',
       'C:/kit/host.lock',
       'C:/kit/host.lock.line',
       'C:/kit/pipeline-freezes.json',
