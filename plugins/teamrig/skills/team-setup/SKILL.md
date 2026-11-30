@@ -29,9 +29,17 @@ Team pricing, with this tab as the lead:
 - research: gather competitors' plans and prices
 - analysis: model three price points against last year's sales
 - writeup: draft the recommendation, with the numbers behind it
+- security: reviews privileged commands and hand steps (roles.securityReviewer)
+- delivery: owns the delivery flow and fleet health (roles.deliveryOwner)
 First I back up your Claude setup and show what slimming it would save; you choose what changes.
-Create it and open the three sessions?
+Create it and open the five sessions?
 ```
+
+- Every team proposes a security reviewer and a delivery owner: without them `teamrig check` flags ROLE-MISSING. A
+  sub-team whose parent holds a role proposes using the parent's instead (`teamrig config set roles.<key>
+  <parent>/<id> --yes` after create). The user may drop either; then say `check` will keep flagging it.
+- After create, give each role to its session with `teamrig config set roles.securityReviewer <id> --yes` and
+  `roles.deliveryOwner`, or hire it later with `teamrig hire <id> --role security|delivery --yes`.
 
 If the user changes something, show the new plan and ask once more. Run nothing before a yes.
 
