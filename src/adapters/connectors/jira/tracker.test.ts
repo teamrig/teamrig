@@ -5,6 +5,7 @@ import { connectorDeps } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials } from '../../../testing/fake-credentials.ts';
 import { FakeHttp } from '../../../testing/fake-http.ts';
 import { JiraClient } from './client.ts';
+import type { JiraProjectEntry } from './config.ts';
 import { NOT_BUILT } from './declaration.ts';
 import { CLASSIC_RUN_WARNING, CLASSIC_SAVE_WARNING } from './sign-in.ts';
 import { accessLine, BULK_KEYS, COMMENT_PAGE, JiraTracker, LISTED_MISSING, LISTED_TYPES, MAX_PAGES, PAGE_SIZE } from './tracker.ts';
@@ -40,6 +41,8 @@ interface KitOptions {
   readonly people?: readonly string[];
   /** The team's trust rule; left out, the Jira defaults alone. */
   readonly trust?: SiteTrust;
+  /** The projects the team's config names, each with its pick. */
+  readonly projects?: readonly JiraProjectEntry[];
   /** The status the guard's unsigned read of ENG gets: 404 (closed) unless set, `failed` for no answer. */
   readonly guard?: number | 'failed';
 }
@@ -55,7 +58,7 @@ function kit(options: KitOptions = {}): Kit {
   }
   const credentials = options.saved === false ? new FakeCredentials() : new FakeCredentials().saves(CREDENTIAL, 'someone@example.com:the-token');
   const client = new JiraClient(http, credentials, connectorDeps().scanner, () => Promise.resolve(), () => 0, 'classic-token');
-  const config = { site: options.site, issueType: options.issueType, people: options.people ?? [], ...(options.trust === undefined ? {} : { trust: options.trust }) };
+  const config = { site: options.site, issueType: options.issueType, people: options.people ?? [], projects: options.projects ?? [], ...(options.trust === undefined ? {} : { trust: options.trust }) };
   return { tracker: new JiraTracker(client, options.stamp ?? false, config), http };
 }
 
@@ -455,6 +458,42 @@ describe('listing a Jira project in an import scope (T5013)', () => {
       http.answers('GET', MYSELF, 200, '{"accountId":"me"}').answers('POST', SEARCH, 200, page([])).answers('POST', BULK, status, body);
       assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: [], held: [1] }), failed(reason), `${status} ${body}`);
     }
+  });
+
+  const OPS_JQL = 'component = "Platform (core)" AND status != Done';
+
+  it("searches a project by its JQL pick in place of the scope's people and labels, reads the held ones it left out, and names the pick (T5917)", async () => {
+    const { tracker, http } = kit({ projects: [{ key: 'ENG', pick: { jql: OPS_JQL } }] });
+    http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')])).answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-5')] }));
+    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: ['p-asked'], held: [1, 5] }), {
+      kind: 'listed',
+      issues: [hostIssue(1), hostIssue(5)],
+      notes: [],
+      cut: false,
+      pick: `jql ${OPS_JQL}`,
+    });
+    assert.deepEqual(sent(http), [
+      ['POST', '/search/jql', { jql: `${BASE} AND (${OPS_JQL})`, fields: LIST_FIELDS, maxResults: PAGE_SIZE }],
+      ['POST', '/issue/bulkfetch', { issueIdsOrKeys: ['ENG-5'], fields: LIST_FIELDS }],
+    ]);
+  });
+
+  it("keeps the scope's search for a project with no pick, and the whole project for a scope of all, beside another project's pick (T5917)", async () => {
+    const other = kit({ projects: [{ key: 'ENG', pick: undefined }, { key: 'OPS', pick: { jql: OPS_JQL } }] });
+    other.http.answers('GET', MYSELF, 200, '{"accountId":"me"}').answers('POST', SEARCH, 200, page([]));
+    assert.deepEqual(await other.tracker.list(REPO, '2026-11-10', { scope: TEAM, people: [], held: [] }), { kind: 'listed', issues: [], notes: [], cut: false, people: ['me'] });
+    assert.deepEqual(sent(other.http).at(-1), ['POST', '/search/jql', { jql: `${BASE} AND (assignee in (currentUser()) OR labels in ("teamrig"))`, fields: LIST_FIELDS, maxResults: PAGE_SIZE }]);
+
+    const all = kit({ projects: [{ key: 'ENG', pick: { jql: OPS_JQL } }] });
+    all.http.answers('POST', SEARCH, 200, page([]));
+    assert.deepEqual(await all.tracker.list(REPO, '2026-11-10', { scope: { ...TEAM, all: true }, people: [], held: [] }), { kind: 'listed', issues: [], notes: [], cut: false });
+    assert.deepEqual(sent(all.http), [['POST', '/search/jql', { jql: BASE, fields: LIST_FIELDS, maxResults: PAGE_SIZE }]]);
+  });
+
+  it('gives nothing when the search by a pick fails (T5917)', async () => {
+    const badSearch = kit({ projects: [{ key: 'ENG', pick: { jql: OPS_JQL } }] });
+    badSearch.http.answers('POST', SEARCH, 500);
+    assert.deepEqual(await badSearch.tracker.list(REPO, '2026-11-10', { scope: TEAM, people: [], held: [1] }), failed('Jira answered 500'));
   });
 });
 

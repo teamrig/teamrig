@@ -43,7 +43,7 @@ import {
 } from '../../../plugin-api/index.ts';
 import { adfText, textAdf, type AdfDoc } from './adf.ts';
 import type { JiraAnswer, JiraClient } from './client.ts';
-import type { JiraConfig, JiraSignInMethod } from './config.ts';
+import { pickText, type JiraConfig, type JiraPick, type JiraSignInMethod } from './config.ts';
 import { NOT_BUILT } from './declaration.ts';
 import { openableNames, openingType } from './issue-type.ts';
 import { stateReasonOf } from './resolution.ts';
@@ -127,6 +127,9 @@ interface Searched {
   /** True when the search stopped at MAX_PAGES with more to read (HostList.cut). */
   readonly cut: boolean;
 }
+
+/** A list that was read. */
+type Listed = Extract<HostList, { readonly kind: 'listed' }>;
 
 function failed(reason: string): Failed {
   return { kind: 'failed', reason };
@@ -339,13 +342,21 @@ export class JiraTracker implements Tracker {
   /** The public-project guard's read of each project by `site/key`, one a run (trust.ts). */
   private readonly exposures = new Map<string, Promise<Exposure>>();
 
-  constructor(client: JiraClient, stamp: boolean, config: Partial<Pick<JiraConfig, 'site' | 'issueType' | 'people' | 'trust'>> = {}) {
+  /** Each project's own import pick by key (`connectors.jira.projects`); a project with none keeps the scope's. */
+  private readonly picks = new Map<string, JiraPick>();
+
+  constructor(client: JiraClient, stamp: boolean, config: Partial<Pick<JiraConfig, 'site' | 'projects' | 'issueType' | 'people' | 'trust'>> = {}) {
     this.client = client;
     this.stamp = stamp;
     this.issueType = config.issueType;
     this.site = config.site;
     this.people = config.people ?? [];
     this.trust = config.trust ?? NO_TRUST_RULE;
+    for (const { key, pick } of config.projects ?? []) {
+      if (pick !== undefined) {
+        this.picks.set(key, pick);
+      }
+    }
   }
 
   /**
@@ -453,8 +464,18 @@ export class JiraTracker implements Tracker {
     return { ...issue, ruled: await judgeIssue(this.client, rule, project, issueKey(project, issue.number), reporterOf(value)) };
   }
 
-  /** The scoped half of `list`: one search of the scope's issues, the held ones it left out read by key. */
+  /**
+   * The scoped half of `list`: one search of the scope's issues, the held ones it left out read by key. A project
+   * whose config names a pick is searched by the pick in place of the scope's people and labels (T5917), wrapped in
+   * the project's own clause so it can never reach another project (config.ts jqlProblem).
+   */
   private async scopedList(repo: string, project: JiraProject, rule: ResolvedTrust, jql: string, closedFrom: string, request: ScopeRequest): Promise<HostList> {
+    const pick = this.picks.get(project.key);
+    if (pick !== undefined) {
+      const searched = await this.searchPages(repo, project, rule, `${jql} AND (${pick.jql})`, closedFrom);
+      const listed = await this.withHeld(repo, project, rule, searched, request);
+      return listed.kind === 'failed' ? listed : { ...listed, pick: pickText(pick) };
+    }
     const viewer = await this.viewerOn(project.site);
     if (viewer.kind === 'failed') {
       return viewer;
@@ -465,6 +486,12 @@ export class JiraTracker implements Tracker {
       return clause;
     }
     const searched = clause.kind === 'none' ? { kind: 'searched', issues: [], notes: [], cut: false } as const : await this.searchPages(repo, project, rule, `${jql} AND (${clause.jql})`, closedFrom);
+    const listed = await this.withHeld(repo, project, rule, searched, request);
+    return listed.kind === 'failed' ? listed : { ...listed, people };
+  }
+
+  /** `searched` with the request's held issues it left out, read by key; failed when either read failed. */
+  private async withHeld(repo: string, project: JiraProject, rule: ResolvedTrust, searched: Searched | Failed, request: ScopeRequest): Promise<Listed | Failed> {
     if (searched.kind === 'failed') {
       return searched;
     }
@@ -473,7 +500,7 @@ export class JiraTracker implements Tracker {
     if (held.kind === 'failed') {
       return held;
     }
-    return { kind: 'listed', issues: [...searched.issues, ...held.issues], notes: [...searched.notes, ...held.notes], cut: searched.cut, people };
+    return { kind: 'listed', issues: [...searched.issues, ...held.issues], notes: [...searched.notes, ...held.notes], cut: searched.cut };
   }
 
   /** The pages of one search of `jql`: the issues read, the closed ones cut to `closedFrom`, and what the list says of its read. */

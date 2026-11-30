@@ -92,6 +92,16 @@ describe('the Jira adapter', () => {
     assert.equal((await trackerOf(ports).reach(REPO, 'read')).kind, 'reached');
   });
 
+  it("reads its section of the team config: a project's JQL pick reaches the tracker's search and its list (T5917)", async () => {
+    const http = tenant(new FakeHttp());
+    const credentials = new FakeCredentials().saves('teamrig-jira-acme', 'someone@example.com:the-token');
+    const ports = portsOf(adapter, connectorDeps({ http, credentials, stamp: false }), { site: 'acme', projects: [{ key: 'ENG', pick: { jql: 'status != Done' } }] });
+    http.answers('GET', `${SITE_API}/project/ENG`, 404).answers('POST', `${API}/search/jql`, 200, '{"issues":[]}');
+    const listed = await trackerOf(ports).list(REPO, '2026-11-10', { scope: { all: false, assigned: 'team', labels: [] }, people: [], held: [] });
+    assert.deepEqual(listed, { kind: 'listed', issues: [], notes: [], cut: false, pick: 'jql status != Done' });
+    assert.match(JSON.stringify(onlyBody(http)), /AND \(status != Done\)"/);
+  });
+
   it("reads its section of the team config: the issue type it names reaches the tracker (T4766)", async () => {
     const http = tenant(new FakeHttp());
     const credentials = new FakeCredentials().saves('teamrig-jira-acme', 'someone@example.com:the-token');
