@@ -97,6 +97,11 @@ export class AgedLogFile implements LogFile {
     this.policy = policy;
   }
 
+  /** The file the log's writes append to, which an archive run rewrites. */
+  get livePath(): string {
+    return this.paths.live;
+  }
+
   read(): Promise<string | undefined> {
     return this.deps.files.read(this.paths.live);
   }
