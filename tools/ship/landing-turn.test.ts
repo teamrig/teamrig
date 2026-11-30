@@ -46,10 +46,10 @@ function fakeLine(start = 1_000_000): FakeLine {
 const alive = (pids: ReadonlySet<number>) => (pid: number): boolean => pids.has(pid);
 
 /** A merge whose checks passed when it started. */
-const ready = (pid: number, startedAt: number, beatAt: number): Ticket => ({ pid, startedAt, beatAt, readyAt: startedAt });
+const ready = (pid: number, startedAt: number, beatAt: number): Ticket => ({ pid, startedAt, beatAt, readyAt: startedAt, headAt: null });
 
 /** A merge still waiting on its checks. */
-const inChecks = (pid: number, startedAt: number, beatAt: number): Ticket => ({ pid, startedAt, beatAt, readyAt: null });
+const inChecks = (pid: number, startedAt: number, beatAt: number): Ticket => ({ pid, startedAt, beatAt, readyAt: null, headAt: null });
 
 test('a merge takes its place in line when it starts, not ready, and leaves it as it ends', () => {
   const line = fakeLine();
@@ -132,16 +132,53 @@ test('names the older merges again only when they change', async () => {
   assert.match(said[1] ?? '', /1 older merge\(s\).*pid 5/);
 });
 
-test('gives up after its time out and lands anyway, saying so', async () => {
+test('lands anyway once an older merge has been on one head past the time out, saying so', async () => {
   const line = fakeLine();
   const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, clock: line.clock }, TIMES);
-  // The older merge keeps beating and never lands.
-  for (let ms = 0; ms <= TIMES.timeoutMs; ms += TIMES.pollMs) line.clock.at(ms, () => line.tickets.set(5, ready(5, 999_000, 1_000_000 + ms)));
-  line.tickets.set(5, ready(5, 999_000, 1_000_000));
+  // The older merge keeps beating on the head it began proving at 999_000 and never lands.
+  for (let ms = 0; ms <= TIMES.timeoutMs; ms += TIMES.pollMs) line.clock.at(ms, () => line.tickets.set(5, { ...ready(5, 999_000, 1_000_000 + ms), headAt: 999_000 }));
+  line.tickets.set(5, { ...ready(5, 999_000, 1_000_000), headAt: 999_000 });
   const said: string[] = [];
   await turn.wait(text => said.push(text));
-  assert.equal(line.clock.slept.length, TIMES.timeoutMs / TIMES.pollMs);
-  assert.match(said.at(-1) ?? '', /^waited 1 min for older merges \(pid 5 started .*\): landing anyway$/);
+  assert.equal(line.clock.slept.length, TIMES.timeoutMs / TIMES.pollMs - 1, 'until its head proof is a time out old, not this wait');
+  assert.equal(said.at(-1), 'older merges past 1 min on one head (pid 5 on one head for 1 min): landing anyway');
+});
+
+test('an older merge stuck on one head when the wait starts holds nothing', async () => {
+  const line = fakeLine();
+  line.tickets.set(5, { ...ready(5, 900_000, 1_000_000), headAt: 1_000_000 - TIMES.timeoutMs });
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, clock: line.clock }, TIMES);
+  const said: string[] = [];
+  await turn.wait(text => said.push(text));
+  assert.deepEqual(line.clock.slept, []);
+  assert.deepEqual(said, ['older merges past 1 min on one head (pid 5 on one head for 1 min): landing anyway']);
+});
+
+test("an older merge's catch-up holds a newer green merge past the time out, until it lands (T5056)", async () => {
+  const line = fakeLine();
+  // Ready, then main moved: it catches up at 30 s and again at 80 s, each a fresh proof, and lands at 110 s.
+  line.tickets.set(5, { ...ready(5, 999_000, 1_000_000), headAt: 999_000 });
+  for (let ms = 0; ms < 110_000; ms += TIMES.pollMs) {
+    const headAt = ms < 30_000 ? 999_000 : ms < 80_000 ? 1_030_000 : 1_080_000;
+    line.clock.at(ms, () => line.tickets.set(5, { ...ready(5, 999_000, 1_000_000 + ms), headAt }));
+  }
+  line.clock.at(110_000, () => line.tickets.delete(5));
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, clock: line.clock }, TIMES);
+  const said: string[] = [];
+  await turn.wait(text => said.push(text));
+  assert.equal(line.clock.slept.length, 110, 'it waited past its own time out of 60 s');
+  assert.equal(said.at(-1), 'older merges landed or ended: going on after 110 s');
+});
+
+test('proving marks a new head on the ticket, its ready time kept', async () => {
+  const line = fakeLine();
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7])), clock: line.clock }, TIMES);
+  turn.proving();
+  assert.equal(line.tickets.get(7)?.headAt, 1_000_000);
+  await turn.wait(() => undefined);
+  await line.clock.sleep(5000);
+  turn.proving();
+  assert.deepEqual(line.tickets.get(7), { pid: 7, startedAt: 1_000_000, beatAt: 1_005_000, readyAt: 1_000_000, headAt: 1_005_000 });
 });
 
 test('a store that cannot write or remove never stops the merge', async () => {
@@ -210,6 +247,8 @@ test('parseTicket reads a written ticket, one written before readyAt as not read
   assert.deepEqual(parseTicket('{"pid":5,"startedAt":1,"beatAt":2,"readyAt":null}'), inChecks(5, 1, 2));
   assert.deepEqual(parseTicket('{"pid":5,"startedAt":1,"beatAt":2}'), inChecks(5, 1, 2));
   assert.equal(parseTicket('{"pid":5,"startedAt":1,"beatAt":2,"readyAt":"1"}'), null);
+  assert.deepEqual(parseTicket('{"pid":5,"startedAt":1,"beatAt":2,"readyAt":1,"headAt":3}'), { ...ready(5, 1, 2), headAt: 3 });
+  assert.equal(parseTicket('{"pid":5,"startedAt":1,"beatAt":2,"readyAt":1,"headAt":"3"}'), null);
   assert.equal(parseTicket('{"pid":5,"startedAt":1'), null);
   assert.equal(parseTicket('{"pid":"5","startedAt":1,"beatAt":2}'), null);
   assert.equal(parseTicket('[1,2]'), null);

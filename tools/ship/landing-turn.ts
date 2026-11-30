@@ -16,7 +16,12 @@ import { isRecord } from './json.ts';
  * A ticket is live while its process runs and its heartbeat is fresh: Windows hands an ended process's id to a new
  * one within seconds under load (T990), so a running id alone could hold every newer merge back. A process that
  * ended without removing its ticket frees the turn at once, one whose id was reused at most `staleMs` after its
- * last beat. A wait gives up after `timeoutMs` and lands as before, saying so.
+ * last beat.
+ *
+ * An older ready merge holds the turn while its proof of its current head is younger than `timeoutMs`, so a catch-up
+ * started a CI run ago still holds it and one stuck on a head does not. The time out once ran from the newer merge's
+ * own wait: a green merge waited 20 min behind an older one's catch-up CI, landed anyway just before it, and moved
+ * main past it for one more CI run each time (T5056, #2243 on 11-22, #2764 on 11-29).
  */
 
 /** One merge's place in line. */
@@ -28,6 +33,8 @@ export interface Ticket {
   readonly beatAt: number;
   /** When its checks first passed, in ms since the epoch; null while it waits on them, and in a ticket written before readyAt. */
   readonly readyAt: number | null;
+  /** When it began proving its current head, in ms since the epoch; null before its first proof, and in a ticket written before headAt. */
+  readonly headAt: number | null;
 }
 
 /** Where the repo's tickets are kept, one per process. */
@@ -56,17 +63,23 @@ export interface TurnTimes {
   readonly pollMs: number;
   /** How long a ticket stays live past its last beat. */
   readonly staleMs: number;
-  /** How long a merge waits for older ones at most before it lands anyway. */
+  /** How long an older ready merge's proof of one head holds newer merges at most; past it they land anyway. */
   readonly timeoutMs: number;
 }
 
-/** A beat each 30 s keeps a ticket live; a catch-up's build blocks the beat for minutes, so 10 min of silence are allowed. */
-export const TURN_TIMES: TurnTimes = { pollMs: 30_000, staleMs: 10 * 60_000, timeoutMs: 20 * 60_000 };
+/**
+ * A beat each 30 s keeps a ticket live; a catch-up's build blocks the beat for minutes, so 10 min of silence are
+ * allowed. One head's proof holds 30 min: a catch-up's CI wait ran 16 to 17 min on 11-29 (waits of 960 s and 993 s).
+ */
+export const TURN_TIMES: TurnTimes = { pollMs: 30_000, staleMs: 10 * 60_000, timeoutMs: 30 * 60_000 };
 
 export interface LandingTurn {
+  /** Marks this merge as proving a new head now: its first, or a catch-up's. */
+  proving(): void;
   /**
-   * Marks this merge ready, its checks passed, then waits while an older ready merge of the repo is live, at most
-   * `timeoutMs`; says what it waited on. It stays ready through its catch-ups, so newer merges wait on them.
+   * Marks this merge ready, its checks passed, then waits while an older ready merge of the repo is live and its
+   * proof of its current head is younger than `timeoutMs`; says what it waited on. It stays ready through its
+   * catch-ups, so newer merges wait on them.
    */
   wait(log: (line: string) => void): Promise<void>;
   /** Marks this merge live now. */
@@ -94,7 +107,8 @@ export function landingTurn(deps: TurnDeps, times: TurnTimes = TURN_TIMES): Land
     }
   };
   let readyAt: number | null = null;
-  const beat = (): void => tried(() => store.write({ pid, startedAt, beatAt: clock.now(), readyAt }));
+  let headAt: number | null = null;
+  const beat = (): void => tried(() => store.write({ pid, startedAt, beatAt: clock.now(), readyAt, headAt }));
   beat();
   const own = { pid, startedAt };
 
@@ -109,8 +123,15 @@ export function landingTurn(deps: TurnDeps, times: TurnTimes = TURN_TIMES): Land
     });
   };
 
+  /** When `ticket` began proving its current head: a ticket written before headAt counts from its ready time. */
+  const headOf = (ticket: Ticket): number => ticket.headAt ?? ticket.readyAt ?? ticket.startedAt;
+
   return {
     beat,
+    proving: () => {
+      headAt = clock.now();
+      beat();
+    },
     end: () => tried(() => store.remove(pid)),
     wait: async log => {
       const since = clock.now();
@@ -119,16 +140,16 @@ export function landingTurn(deps: TurnDeps, times: TurnTimes = TURN_TIMES): Land
       for (;;) {
         beat();
         const older = ahead();
-        if (older.length === 0) {
-          if (said !== '') log(`older merges landed or ended: going on after ${Math.round((clock.now() - since) / 1000)} s`);
+        const now = clock.now();
+        const holding = older.filter(ticket => now - headOf(ticket) < times.timeoutMs);
+        if (holding.length === 0) {
+          const stuck = older.map(ticket => `pid ${ticket.pid} on one head for ${Math.round((now - headOf(ticket)) / 60_000)} min`).join(', ');
+          if (stuck !== '') log(`older merges past ${times.timeoutMs / 60_000} min on one head (${stuck}): landing anyway`);
+          else if (said !== '') log(`older merges landed or ended: going on after ${Math.round((now - since) / 1000)} s`);
           return;
         }
-        if (clock.now() - since >= times.timeoutMs) {
-          log(`waited ${times.timeoutMs / 60_000} min for older merges (${said}): landing anyway`);
-          return;
-        }
-        const names = older.map(ticket => `pid ${ticket.pid} started ${clockOf(ticket.startedAt)} UTC`).join(', ');
-        if (names !== said) log(`checks passed; waiting for ${older.length} older merge(s) of this repo to land first: ${names}`);
+        const names = holding.map(ticket => `pid ${ticket.pid} started ${clockOf(ticket.startedAt)} UTC`).join(', ');
+        if (names !== said) log(`checks passed; waiting for ${holding.length} older merge(s) of this repo to land first: ${names}`);
         said = names;
         await clock.sleep(times.pollMs);
       }
@@ -145,10 +166,11 @@ export function parseTicket(text: string): Ticket | null {
     return null;
   }
   if (!isRecord(body)) return null;
-  const { pid, startedAt, beatAt, readyAt = null } = body;
+  const { pid, startedAt, beatAt, readyAt = null, headAt = null } = body;
   if (typeof pid !== 'number' || typeof startedAt !== 'number' || typeof beatAt !== 'number') return null;
   if (readyAt !== null && typeof readyAt !== 'number') return null;
-  return { pid, startedAt, beatAt, readyAt };
+  if (headAt !== null && typeof headAt !== 'number') return null;
+  return { pid, startedAt, beatAt, readyAt, headAt };
 }
 
 /** Tickets as `<pid>.json` files in `dir`, each written whole by a rename, so a reader never sees half of one. */

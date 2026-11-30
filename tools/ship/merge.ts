@@ -580,6 +580,7 @@ function inTurn(proof: Proof, turn: LandingTurn): Proof {
   return {
     before: sha => proof.before(sha),
     prove: async (sha, log) => {
+      turn.proving();
       const failed = await proof.prove(sha, log);
       if (failed === null) await turn.wait(log);
       return failed;
@@ -845,8 +846,8 @@ function catchUpChangeHead(args: MergeArgs, deps: MergeDeps, move: MainMove): Ca
  * How long, from its start, a `ship.ts merge` goes on catching up a head main keeps moving past (T5134). No count of
  * moves stops it: each catch-up goes on only clean and with the same patches (catch-up.ts refuses any other), so a
  * move costs a CI run, never the approval, and a busy evening moved main past healthy merges more than any fixed count
- * allowed (T5027, T4916 refused at 3 on 11-22). Three hours holds a line of older merges, each waiting at most
- * TURN_TIMES.timeoutMs for its own turn plus its CI run; only a main that never stops moving reaches it.
+ * allowed (T5027, T4916 refused at 3 on 11-22). Three hours holds a line of older merges, each holding the turn at
+ * most TURN_TIMES.timeoutMs per head it proves; only a main that never stops moving reaches it.
  */
 export const MERGE_MOVING_MS = 3 * 60 * 60_000;
 

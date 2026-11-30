@@ -914,6 +914,9 @@ function runFixture(fixture: RunFixture = {}): {
     },
     // The turn's wait goes into the git calls, so a spec sees where it falls among main's reads.
     turn: {
+      proving: () => {
+        gitCalls.push('turn proving');
+      },
       wait: () => {
         gitCalls.push('turn wait');
         return Promise.resolve();
@@ -1458,6 +1461,7 @@ test('on the ci gate a head whose checks passed waits its turn behind older merg
   const waited = merged.gitCalls.indexOf('turn wait');
   assert.ok(merged.gitCalls.slice(0, waited).includes(MAIN_READ), 'after the check that the head is not behind main');
   assert.ok(merged.gitCalls.slice(waited).includes(MAIN_READ), 'before main is read again for a move during the wait');
+  assert.deepEqual(merged.gitCalls.filter(call => call.startsWith('turn ')), ['turn proving', 'turn wait'], 'its proof of the head is marked as it starts (T5056)');
 
   const failed = runFixture({ rounds: [[['gates', 'completed', 'failure'], ['test', 'completed', 'success']]] });
   assert.equal(await runMerge(ARGS, failed.deps), 1);
