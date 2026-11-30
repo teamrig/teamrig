@@ -7,7 +7,7 @@ import type { CatchUp } from './catch-up.ts';
 import type { Gh, RequiredChecks } from './github.ts';
 import type { Credential } from './keychain.ts';
 import type { GateDeps } from './local-gate.ts';
-import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, MERGE_MOVING_MS, ciProof,mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, parseArgs, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
+import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, MERGE_MOVING_MS, MERGE_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, parseArgs, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
 import type { PullTask } from './pull-task.ts';
 import { parseProfiles } from './repos.ts';
 import type { Supersede } from './superseded.ts';
@@ -143,9 +143,9 @@ const request = (overrides: Partial<MergeRequest> = {}): MergeRequest => ({
 const POLLING = { timeoutMs: 10 * MINUTE, intervalMs: MINUTE };
 const CHECKS: RequiredChecks = { names: ['gates', 'test'], summary: null, flaky: [], conditional: [], checkMinutes: 30 };
 
-/** mergeThroughPull on the `ci` gate: checks gates and test on GitHub. */
-const mergeOnCi = (gh: Gh, main: MainBranch, log: (line: string) => void, lacks: string | null = null, supersede: Supersede = () => undefined): Promise<MergeResult> =>
-  mergeThroughPull(request({ lacks }), gh, main, ciProof(gh, REPO, HEAD, CHECKS, fakeWaiter(), POLLING), log, supersede);
+/** mergeThroughPull on the `ci` gate: checks gates and test on GitHub, then GitHub's merge call; `settler` is the clock a merge in progress is waited on with. */
+const mergeOnCi = (gh: Gh, main: MainBranch, log: (line: string) => void, lacks: string | null = null, supersede: Supersede = () => undefined, settler: Waiter = fakeWaiter()): Promise<MergeResult> =>
+  mergeThroughPull(request({ lacks }), gh, main, ciProof(gh, REPO, HEAD, CHECKS, fakeWaiter(), POLLING), log, supersede, directLanding(gh, main, { waiter: settler, polling: MERGE_SETTLE }));
 
 const green: readonly JobState[] = [
   ['gates', 'completed', 'success'],
@@ -234,7 +234,8 @@ test('supersedes nothing for a pull request at another head, or for the release 
   const moved = await mergeOnCi(fakeGitHub({ rounds: [green], openPullSha: 'other99' }).gh, fakeMain(), () => undefined, null, supersede);
   assert.equal(moved.kind, 'refused');
   const { gh } = fakeGitHub({ rounds: [green], openPullSha: SHA });
-  const release = await mergeThroughPull(request({ opens: false }), gh, fakeMain(), ciProof(gh, REPO, HEAD, CHECKS, fakeWaiter(), POLLING), () => undefined, supersede);
+  const main = fakeMain();
+  const release = await mergeThroughPull(request({ opens: false }), gh, main, ciProof(gh, REPO, HEAD, CHECKS, fakeWaiter(), POLLING), () => undefined, supersede, directLanding(gh, main, { waiter: fakeWaiter(), polling: MERGE_SETTLE }));
   assert.equal(release.kind, 'merged');
   assert.equal(supersede.mock.callCount(), 0);
 });
@@ -252,8 +253,10 @@ test('opens no pull request whose body lacks a section the repo asks for, but me
 });
 
 /** mergeThroughPull on the `ci` gate for `overrides` of the request. */
-const mergeRequestOnCi = (gh: Gh, overrides: Partial<MergeRequest>, log: (line: string) => void): Promise<MergeResult> =>
-  mergeThroughPull(request(overrides), gh, fakeMain(), ciProof(gh, REPO, HEAD, CHECKS, fakeWaiter(), POLLING), log, () => undefined);
+const mergeRequestOnCi = (gh: Gh, overrides: Partial<MergeRequest>, log: (line: string) => void): Promise<MergeResult> => {
+  const main = fakeMain();
+  return mergeThroughPull(request(overrides), gh, main, ciProof(gh, REPO, HEAD, CHECKS, fakeWaiter(), POLLING), log, () => undefined, directLanding(gh, main, { waiter: fakeWaiter(), polling: MERGE_SETTLE }));
+};
 
 test('opens no pull request for a task that links no issue, but merges one already open with a warning (T4796)', async () => {
   const unlinked = 'T1 links no GitHub issue, so its pull request would close none';
@@ -479,6 +482,40 @@ test('a second call failing because the first landed late is merged; a main that
 
   const elsewhere = await mergeOnCi(fakeGitHub({ rounds: [green], merges: [BAD_GATEWAY, baseModified] }).gh, fakeMain({ tips: [BASE, BASE, MOVED], mergedTree: 'tree-other' }), () => undefined);
   assert.deepEqual(elsewhere.kind === 'moved' ? [elsewhere.tip, elsewhere.reason] : elsewhere, [MOVED, STALE]);
+});
+
+const IN_PROGRESS = new Error('gh api repos/Owner/repo/pulls/3/merge: HTTP 405: Merge already in progress');
+const SETTLE_STEP = MERGE_SETTLE.intervalMs;
+
+test('a second call GitHub answers with a merge in progress reads main until the first lands, never calling a third time (T3011)', async () => {
+  const { gh, writes } = fakeGitHub({ rounds: [green], merges: [BAD_GATEWAY, IN_PROGRESS] });
+  // Reads: before opening, before merging, after the 502, then one after each settle sleep.
+  const main = fakeMain({ tips: [BASE, BASE, BASE, BASE, LANDED] });
+  const settler = fakeWaiter();
+  const log: string[] = [];
+  const result = await mergeOnCi(gh, main, line => log.push(line), null, () => undefined, settler);
+  assert.deepEqual(result.kind === 'merged' ? [result.pull.number, result.sha] : result, [3, LANDED]);
+  assert.equal(mergeWrites(writes), 2);
+  assert.deepEqual(settler.slept, [SETTLE_STEP, SETTLE_STEP]);
+  assert.ok(log.includes('GitHub says a merge of #3 is already in progress: reading main every 15 s until it lands, never calling again'), log.join('\n'));
+});
+
+test('a first call GitHub answers with a merge in progress is waited on, not refused or called again (T3011)', async () => {
+  const { gh, writes } = fakeGitHub({ rounds: [green], merge: IN_PROGRESS });
+  const settler = fakeWaiter();
+  const result = await mergeOnCi(gh, fakeMain({ tips: [BASE, BASE, LANDED] }), () => undefined, null, () => undefined, settler);
+  assert.deepEqual(result.kind === 'merged' ? result.sha : result, LANDED);
+  assert.equal(mergeWrites(writes), 1);
+  assert.deepEqual(settler.slept, [SETTLE_STEP]);
+});
+
+test('a merge in progress that never lands refuses once the settle time is out, naming the pull request to check (T3011)', async () => {
+  const { gh, writes } = fakeGitHub({ rounds: [green], merge: IN_PROGRESS });
+  const settler = fakeWaiter();
+  const result = await mergeOnCi(gh, fakeMain(), () => undefined, null, () => undefined, settler);
+  assert.equal(result.kind === 'refused' ? result.reason : result, `GitHub refused the merge: ${IN_PROGRESS.message}; GitHub did not land it within 180 s, so check #3 on GitHub before shipping again`);
+  assert.equal(mergeWrites(writes), 1);
+  assert.equal(settler.slept.reduce((sum, ms) => sum + ms, 0), MERGE_SETTLE.timeoutMs);
 });
 
 test('two merge calls with no answer and main never holding the checked tree refuse, naming both and what to check (T2709)', async () => {

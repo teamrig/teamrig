@@ -295,6 +295,21 @@ const REPO_RULE = /required status check|protected branch|branch protection|repo
 /** GitHub's 405 when main moved between the last read and the merge call. */
 const BASE_MODIFIED = /base branch was modified/i;
 
+/** GitHub's 405 while an earlier call's merge of the same pull request is still landing (T3011). */
+const MERGE_IN_PROGRESS = /merge already in progress/i;
+
+/** How a merge GitHub says is already in progress is waited on: the clock, and how long and how often main is read. */
+export interface Settle {
+  waiter: Waiter;
+  polling: Polling;
+}
+
+/**
+ * A merge GitHub took but has not landed yet lands within seconds as a rule; three minutes covers a slow GitHub
+ * without holding the ship slot long, and a read every 15 s costs one git fetch each.
+ */
+export const MERGE_SETTLE: Polling = { timeoutMs: 3 * 60_000, intervalMs: 15_000 };
+
 /** A gh failure carrying GitHub's own refusal; any other (a 5xx, a timeout, a reset) leaves the merge unknown. */
 const REFUSAL = /\bHTTP 4\d\d\b/;
 
@@ -326,21 +341,35 @@ function landedTip(main: MainBranch, sha: string, checkedTip: string, log: (line
  * Rebase-merges the pull request pinned to the checked head. A call with no answer from GitHub may still have
  * merged (T2709: a 502 while main took the rebase and the pull request stayed open), so main is read: its new tip
  * holding the checked tree is the merge. Otherwise the call goes once more, still pinned, and main is read again
- * whatever it answers, since a late landing of the first call makes the second fail.
+ * whatever it answers, since a late landing of the first call makes the second fail. A call GitHub answers with a
+ * merge already in progress (T3011) is never repeated: main is read until it holds the checked tree, up to
+ * `settle.polling.timeoutMs`.
  */
-function mergeOrLanded(gh: Gh, main: MainBranch, request: MergeRequest, pull: number, checkedTip: string, log: (line: string) => void): MergeOutcome {
+async function mergeOrLanded(gh: Gh, main: MainBranch, request: MergeRequest, pull: number, checkedTip: string, settle: Settle, log: (line: string) => void): Promise<MergeOutcome> {
   const landed = (failure: string): MergeOutcome | null => {
     const tip = landedTip(main, request.sha, checkedTip, log);
     if (tip === null) return null;
     log(`the merge call failed (${failure}), but ${request.base} moved to ${tip.slice(0, 7)} holding the checked tree: #${pull} merged; GitHub may show it open until its head is deleted`);
     return { merged: true, sha: tip };
   };
-  const first = callMerge(gh, request.repo, pull, request.sha);
+  const settled = async (call: MergeCall): Promise<MergeCall> => {
+    if (call.merged !== false || !MERGE_IN_PROGRESS.test(call.message)) return call;
+    const { waiter, polling } = settle;
+    log(`GitHub says a merge of #${pull} is already in progress: reading ${request.base} every ${polling.intervalMs / 1000} s until it lands, never calling again`);
+    const deadline = waiter.now() + polling.timeoutMs;
+    for (let now = waiter.now(); now < deadline; now = waiter.now()) {
+      await waiter.sleep(Math.min(polling.intervalMs, deadline - now));
+      const tip = landed(call.message);
+      if (tip !== null) return tip;
+    }
+    return { merged: false, message: `${call.message}; GitHub did not land it within ${polling.timeoutMs / 1000} s, so check #${pull} on GitHub before shipping again` };
+  };
+  const first = await settled(callMerge(gh, request.repo, pull, request.sha));
   if (first.merged !== 'unknown') return first;
   const late = landed(first.message);
   if (late !== null) return late;
   log(`the merge call failed (${first.message}) and ${request.base} does not hold the checked tree: trying once more`);
-  const second = callMerge(gh, request.repo, pull, request.sha);
+  const second = await settled(callMerge(gh, request.repo, pull, request.sha));
   if (second.merged === true) return second;
   const later = landed(second.message);
   if (later !== null) return later;
@@ -360,14 +389,14 @@ export interface Landing {
  * GitHub's merge call from here, pinned to the checked head: main read once more after the proof, as it may have
  * moved while the checks ran, then the merge, then the tree main holds compared with the checked one.
  */
-export function directLanding(gh: Gh, main: MainBranch): Landing {
+export function directLanding(gh: Gh, main: MainBranch, settle: Settle): Landing {
   return {
     behind: request => behindMain(main, request),
     land: async (pull, request, log) => {
       const checkedTip = main.tip();
       const moved = behindMain(main, request, checkedTip);
       if (moved !== null) return { kind: 'moved', pull, ...moved };
-      const merged = mergeOrLanded(gh, main, request, pull.number, checkedTip, log);
+      const merged = await mergeOrLanded(gh, main, request, pull.number, checkedTip, settle, log);
       if (!merged.merged) {
         // Read main only for this answer: it names main's move, and the head is then simply behind it.
         const raced = BASE_MODIFIED.test(merged.message) ? behindMain(main, request) : null;
@@ -395,7 +424,7 @@ export async function mergeThroughPull(
   proof: Proof,
   log: (line: string) => void,
   supersede: Supersede,
-  landing: Landing = directLanding(gh, main),
+  landing: Landing,
 ): Promise<MergeResult> {
   const { repo, head, base, sha } = request;
   const stale = landing.behind(request);
@@ -973,7 +1002,7 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
     proof.proof,
     deps.out,
     supersedeFrom(gh, repo, profile.main, pullCommitsOf(git, profile.main, profile.regenerated), deps.out),
-    queued ? queueLanding(gh, main, deps.waiter, polling) : directLanding(gh, main),
+    queued ? queueLanding(gh, main, deps.waiter, polling) : directLanding(gh, main, { waiter: deps.waiter, polling: MERGE_SETTLE }),
   );
   if (result.kind === 'moved') {
     // A move is caught up or shipped again: local work (rebase, build, specs) that takes the share back first.
