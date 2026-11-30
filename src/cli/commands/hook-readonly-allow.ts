@@ -10,7 +10,8 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import { pathsIfKnown, secretFilesOf } from '../host.ts';
 import { openKit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { readHookInput, sessionTeam, writeReply } from './hook-input.ts';
+import { readHookInput, sessionTeam } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 
 /** The read-only check a hook runs on a call: the team's read-only rules and its secret guard. */
 export interface ReadonlyCheck {

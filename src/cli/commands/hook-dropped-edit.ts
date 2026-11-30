@@ -6,7 +6,8 @@ import type { HookEvent } from '../../ports/host/index.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { transcriptsOf } from '../host.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { readHookInput, sessionTeam, writeReply } from './hook-input.ts';
+import { readHookInput, sessionTeam } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 
 /**
  * How much of a helper's own transcript a SubagentStop reads: past the largest seen (15 MB), so a

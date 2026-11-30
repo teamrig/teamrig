@@ -12,7 +12,8 @@ import { openKit, rosterOf, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { meterTabMidTurn } from './hook-budget.ts';
 import { loadTree } from '../tree.ts';
-import { readHookInput, sessionTeam, teamSessionOf, turnLeadPathsOf, writeReply } from './hook-input.ts';
+import { readHookInput, sessionTeam, teamSessionOf, turnLeadPathsOf } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 
 /** The tool the hook fires for, from the event's call; undefined for an event with no call or a call with no id. */
 function currentToolOf(event: HookEvent): ToolUse | undefined {

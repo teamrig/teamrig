@@ -6,7 +6,8 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import { secretFilesOf } from '../host.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { guardLoadOf } from './hook-guard-load.ts';
-import { readHookInput, writeReply } from './hook-input.ts';
+import { readHookInput } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 import { fileRotations } from './secret-rotation.ts';
 
 /**

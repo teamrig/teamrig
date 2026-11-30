@@ -1,7 +1,8 @@
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { askedLinesOf } from './hook-asked-lines.ts';
-import { readHookInput, writeReply } from './hook-input.ts';
+import { readHookInput } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 import { trackRestore } from './hook-restore-track.ts';
 import { recordTabNeed } from './hook-tab-need.ts';
 import { tabStatusTitleOf } from './hook-tab-status.ts';

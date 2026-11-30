@@ -12,7 +12,8 @@ import { hookLogOf } from '../hook-logs.ts';
 import { hostNameIfKnown, permissionsIfKept } from '../host.ts';
 import { openKit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { envSession, readHookInput, sessionTeam, writeReply } from './hook-input.ts';
+import { envSession, readHookInput, sessionTeam } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 import { readonlyCheckOf } from './hook-readonly-allow.ts';
 import { callRouteOf } from './hook-route-context.ts';
 

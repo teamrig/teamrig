@@ -16,6 +16,7 @@ import type { Env } from '../core/home.ts';
 import type { HttpClient } from '../core/http.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
 import type { ExecPorts } from '../exec/ports.ts';
+import type { HookEventName, HookReply } from '../ports/host/index.ts';
 import type { Clock, Sleep } from '../core/lock.ts';
 import type { PathProbe } from '../core/path-probe.ts';
 import type { StoreFolders } from '../plugin-store/store.ts';
@@ -178,6 +179,11 @@ export interface CliRuntime {
   readonly lockDeadline?: number | undefined;
   /** The event a hook's `--host-event` named, for a host whose hook input names none; runCli sets it for a `hook` command. */
   readonly hostEvent?: string | undefined;
+  /**
+   * Told of each reply a hook writes, after the host got its text; runHook (hook-run.ts) sets it for a `hook` command
+   * to learn of a refusal without reading the host's output format.
+   */
+  readonly replied?: ((on: HookEventName, reply: HookReply) => void) | undefined;
   /** cmd.exe's whole command line, which the `teamrig.cmd` shim passes, for the arguments cmd cut at a line break (cmd-shim.ts). */
   readonly cmdShimLine?: string | undefined;
   /** All of stdin, for hooks, which Claude Code feeds one JSON object. */

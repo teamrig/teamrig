@@ -11,7 +11,8 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import { openKit, rosterOf, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
-import { readHookInput, sessionTeam, teamSessionOf, writeReply } from './hook-input.ts';
+import { readHookInput, sessionTeam, teamSessionOf } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 
 /**
  * Whether the owner's daily meeting is open now (src/meeting/state.ts). An unreadable meeting file reads as closed:

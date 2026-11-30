@@ -11,7 +11,8 @@ import { readContextEstimate } from '../../refresh/usage.ts';
 import { contextSourceIfTold, identityOf, transcriptsFolderIfKnown, transcriptsIfKept } from '../host.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { hookScopeOf, readHookInput, readModRequest, writeReply, type HookOrigin, type SessionScope } from './hook-input.ts';
+import { hookScopeOf, readHookInput, readModRequest, type HookOrigin, type SessionScope } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 
 /**
  * What `hook refresh-mid` answers the plugin's mod, one JSON line: the ask to add after the tool's result, or

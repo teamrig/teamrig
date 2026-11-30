@@ -1,6 +1,7 @@
 import { KIT_NAME } from '../core/home.ts';
 import { GUARD_HOOKS, GUARD_SET_HOOK } from './guard-runner.ts';
-import { readHookInput, writeReply } from './commands/hook-input.ts';
+import { readHookInput } from './commands/hook-input.ts';
+import { writeReply } from './hook-reply.ts';
 import type { UnlistedHostError } from './host-choice.ts';
 import { EXIT, type CliRuntime, type ProcessExit } from './runtime.ts';
 

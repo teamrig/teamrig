@@ -9,7 +9,8 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import { hooksIfRun, launcherIfTold, transcriptsIfKept } from '../host.ts';
 import { openKit, rosterOf } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { readHookInput, sessionTeam, writeReply } from './hook-input.ts';
+import { readHookInput, sessionTeam } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 import { pickerRefusal } from './hook-picker-guard.ts';
 import { recordTabNeed } from './hook-tab-need.ts';
 

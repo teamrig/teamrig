@@ -8,7 +8,7 @@ import { ENV } from '../../core/home.ts';
 import { resolveTeam, type TeamResolution } from '../../core/team.ts';
 import { OwnPaths, tasksSearched, TeamFolders, type LeadPaths, type SubTeamPlace } from '../../hooks/lead-boundary.ts';
 import { indexMarks } from '../../inbox/marks.ts';
-import type { HookEvent, HookEventName, HookReply } from '../../ports/host/index.ts';
+import type { HookEvent } from '../../ports/host/index.ts';
 import { JsonlEventLog } from '../../register/store.ts';
 import { hooksOf, identityOf, pathsIfKnown } from '../host.ts';
 import { openKit, rosterOf, teamFolders, type Kit } from '../kit.ts';
@@ -50,14 +50,6 @@ export async function readModRequest(runtime: Pick<CliRuntime, 'readStdin' | 'ho
   const fields = parseJson(raw);
   const event = hooksOf(runtime).parse(raw, runtime.hostEvent);
   return isRecord(fields) && event !== undefined ? { event, fields } : undefined;
-}
-
-/** Prints what the host reads for a hook's `reply` to the event `on`; nothing when the hook has nothing to say. */
-export function writeReply(runtime: Pick<CliRuntime, 'out' | 'host' | 'env' | 'platform'>, on: HookEventName, reply: HookReply | undefined): void {
-  const text = reply === undefined ? '' : hooksOf(runtime).reply(on, reply);
-  if (text !== '') {
-    runtime.out.stdout(text);
-  }
 }
 
 /** Where a hook's call comes from, as its event names it: the folder it runs in and the host's session it runs for. */

@@ -1,22 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { replyText } from '../../testing/host.ts';
 import { quietWorld } from '../../testing/quiet-world.ts';
 import type { CliRuntime } from '../runtime.ts';
-import { readHookInput, readModRequest, writeReply } from './hook-input.ts';
+import { readHookInput, readModRequest } from './hook-input.ts';
 
 interface HookRun {
   readonly runtime: Pick<CliRuntime, 'readStdin' | 'out' | 'host' | 'env' | 'platform'>;
-  /** What the hook printed, a line per entry. */
-  readonly stdout: readonly string[];
 }
 
 /** A hook's run in the quiet world, on the shipped host, with `stdin` on its standard input. */
 function hookRun(stdin: string = ''): HookRun {
   const world = quietWorld('dev', stdin);
-  const stdout: string[] = [];
-  const out = { stdout: (line: string): void => void stdout.push(line), stderr: (): void => undefined };
-  return { runtime: { readStdin: world.readStdin, out, host: world.host, env: {}, platform: world.platform }, stdout };
+  const out = { stdout: (): void => undefined, stderr: (): void => undefined };
+  return { runtime: { readStdin: world.readStdin, out, host: world.host, env: {}, platform: world.platform } };
 }
 
 const SESSION = '0a1b2c3d-0000-4000-8000-0123456789ab';
@@ -50,22 +46,5 @@ describe('readModRequest', () => {
     for (const stdin of ['not json', '', '[1]', '"text"', 'null']) {
       assert.equal(await readModRequest(hookRun(stdin).runtime), undefined, stdin);
     }
-  });
-});
-
-describe('writeReply', () => {
-  it('prints a reply once, worded as the host reads it', () => {
-    const run = hookRun();
-    const reply = { verdict: { kind: 'deny', reason: 'Why.' } } as const;
-    writeReply(run.runtime, 'tool-start', reply);
-    assert.deepEqual(run.stdout, [replyText('tool-start', reply)]);
-    assert.notEqual(run.stdout[0], '');
-  });
-
-  it('prints nothing when the hook has nothing to say', () => {
-    const run = hookRun();
-    writeReply(run.runtime, 'tool-start', undefined);
-    writeReply(run.runtime, 'tool-start', {});
-    assert.deepEqual(run.stdout, []);
   });
 });

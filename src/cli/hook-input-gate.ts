@@ -1,5 +1,6 @@
 import { KIT_NAME } from '../core/home.ts';
 import { GUARD_HOOKS } from './guard-runner.ts';
+import { writeReply } from './hook-reply.ts';
 import { hooksOf } from './host.ts';
 import type { CliRuntime } from './runtime.ts';
 
@@ -27,11 +28,8 @@ export async function guardInputGate(command: string, runtime: CliRuntime & { re
   if (reason === undefined) {
     return { ...runtime, readStdin: () => Promise.resolve(raw) };
   }
-  const text = hooks.reply('tool-start', {
+  writeReply(runtime, 'tool-start', {
     verdict: { kind: 'deny', reason: `${KIT_NAME}: ${command.slice(HOOK_PREFIX.length)} refused this call: ${reason}, so it cannot check it` },
   });
-  if (text !== '') {
-    runtime.out.stdout(text);
-  }
   return undefined;
 }

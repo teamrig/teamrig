@@ -28,7 +28,8 @@ import { DEFAULT_HOST } from '../../composition/adapters.ts';
 import { hostIdOf, identityOf, transcriptsIfKept } from '../host.ts';
 import { loginPageLogLine, loginPageOf, sendLoginPage, type LoginPage } from '../login-page.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { readHookInput, writeReply } from './hook-input.ts';
+import { readHookInput } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 import { startOldKitSweep } from './kit-sweep.ts';
 
 /**

@@ -7,7 +7,8 @@ import { hookLogOf } from '../hook-logs.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { guardLoadOf, type GuardLoad } from './hook-guard-load.ts';
 import { bashGuardAnswersOf } from './hook-guard-outputs.ts';
-import { envSession, readHookInput, writeReply } from './hook-input.ts';
+import { envSession, readHookInput } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 import { roleAllowReplyOf } from './hook-role-allow.ts';
 import { callRouteOf } from './hook-route-context.ts';
 

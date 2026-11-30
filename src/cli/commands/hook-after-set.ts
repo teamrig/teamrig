@@ -3,7 +3,8 @@ import { combinedReply } from '../../hooks/guard-set.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import type { ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { readHookInput, writeReply } from './hook-input.ts';
+import { readHookInput } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 import { membersNamed } from './hook-set-names.ts';
 
 /**

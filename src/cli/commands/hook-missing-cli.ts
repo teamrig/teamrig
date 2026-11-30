@@ -4,7 +4,8 @@ import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { stepsIfKnown } from '../host.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { readHookInput, writeReply } from './hook-input.ts';
+import { readHookInput } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 
 /**
  * PostToolUse and PostToolUseFailure on Bash and PowerShell: after a call whose shell did not find the bare

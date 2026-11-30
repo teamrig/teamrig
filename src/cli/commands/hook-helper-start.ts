@@ -8,7 +8,8 @@ import { openKit, rulesClockOf, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { keptRulesAboveOf, readTeamRules } from '../team-rules.ts';
 import { loadTree } from '../tree.ts';
-import { envSession, readHookInput, sessionTeam, startSessionOf, writeReply } from './hook-input.ts';
+import { envSession, readHookInput, sessionTeam, startSessionOf } from './hook-input.ts';
+import { writeReply } from '../hook-reply.ts';
 
 /**
  * A helper's start context, read-only: the rename log, the rules.md of its team and of each team above
