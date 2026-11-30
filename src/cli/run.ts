@@ -912,7 +912,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       program that started it is gone or reads its stdout no more. It writes nothing, but with
       --publish: it then also writes tasks, sessions, config, plan and steps, team-wide, to the
       team's state/documents folder with an index.json of their revisions and every session's inbox
-      revision, rewritten at least every 30 s; tasks with the last 7 days' finished ones unless
+      revision, rewritten at least every 30 s; tasks with the last 8 days' finished ones unless
       --finished-within says otherwise. It holds state/publisher.lock while it runs: a second one
       ends with an ENDED line and exit 0. --publish refuses --documents, --team, --owner,
       --conversation, --task and --range

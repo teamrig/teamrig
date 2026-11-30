@@ -26,6 +26,7 @@ import {
 } from '../../interface/index.ts';
 import { DOCUMENT_CONNECTORS } from '../../composition/document-connectors.ts';
 import type { Roster } from '../../config/roster.ts';
+import { RETAIN_DAYS } from '../../register/compaction.ts';
 import { layoutPaths } from '../../register/layout.ts';
 import { TASK_ID } from '../../register/model.ts';
 import type { StatsRange } from '../../register/stats.ts';
@@ -380,8 +381,12 @@ export async function sourcesOf(request: ReadRequest, runtime: CliRuntime): Prom
  */
 export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps'] as const satisfies readonly DocumentName[];
 
-/** How many days back the published `tasks` serves done and dropped tasks, when `--finished-within` names no other. */
-export const PUBLISHED_FINISHED_WITHIN_DAYS = 7;
+/**
+ * How many days back the published `tasks` serves done and dropped tasks, when `--finished-within` names no other:
+ * compaction's RETAIN_DAYS, so a tab reading the published copy holds every finished task the working set still has,
+ * as a tab asking `read tasks --finished-within` of the same days does (T5999).
+ */
+export const PUBLISHED_FINISHED_WITHIN_DAYS = RETAIN_DAYS;
 
 /** What `events --publish` builds from: the published documents' sources, and each session's inbox for its stamps. */
 export interface PublishedSources {

@@ -9,6 +9,7 @@ import { HiringLog } from '../../hiring/log.ts';
 import { inboxLineOf } from '../../inbox/inbox.ts';
 import { lineHash } from '../../inbox/line-hash.ts';
 import { formatTeamWeek, TEAM_WEEK_IN_STATE } from '../../budget/team-week-summary.ts';
+import { RETAIN_DAYS } from '../../register/compaction.ts';
 import { EVENT_VERSION } from '../../register/events.ts';
 import { layoutPaths } from '../../register/layout.ts';
 import { GITHUB_ACTOR } from '../../register/policy.ts';
@@ -22,6 +23,7 @@ import { normalisePath } from '../../testing/memory-files.ts';
 import { answersOf, problemsOf, rowsOf, served } from '../../testing/read-answers.ts';
 import { teamConfigOf, teamHomeOf, teamInboxOf, treeHarness } from '../../testing/team-tree.ts';
 import { WatchedFiles } from '../../testing/watched-files.ts';
+import { USAGE } from '../run.ts';
 import { EXIT } from '../runtime.ts';
 import { PUBLISHED_DOCUMENTS, PUBLISHED_FINISHED_WITHIN_DAYS, publishedSourcesOf, revisionOf } from './read.ts';
 
@@ -1017,7 +1019,7 @@ describe('teamrig read: what could not be read', () => {
 });
 
 describe('publishedSourcesOf', () => {
-  it("serves the team-wide documents at the revisions read answers, tasks with the last week's finished ones", async () => {
+  it("serves the team-wide documents at the revisions read answers, tasks with the finished ones of the days it publishes", async () => {
     const kit = new CliHarness();
     const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime());
 
@@ -1029,6 +1031,26 @@ describe('publishedSourcesOf', () => {
     const sessions = published.documents.get('sessions');
     assert.ok(sessions !== undefined);
     assert.equal(revisionOf(await sessions.parts()), served(await kit.run(READ_SESSIONS))['revision']);
+  });
+
+  it('serves finished tasks as far back as compaction keeps them in the working set', async () => {
+    const kit = new CliHarness();
+    await add(kit, 'Old drop', 'alpha');
+    const dropped = await kit.run(['set', 'T1', '--status', 'dropped', '--note', 'no longer wanted', '--session', 'alpha']);
+    assert.equal(dropped.code, EXIT.ok, dropped.stderr.join('\n'));
+    kit.clock.advance(RETAIN_DAYS * 24 * HOUR_MS);
+    const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime());
+
+    const tasks = published.documents.get('tasks');
+    assert.ok(tasks !== undefined);
+    const kept = served(await kit.run([...READ_TASKS, '--finished-within', String(RETAIN_DAYS)]));
+    const shorter = served(await kit.run([...READ_TASKS, '--finished-within', String(RETAIN_DAYS - 1)]));
+    assert.deepEqual([titlesOf(kept), titlesOf(shorter)], [['Old drop'], []]);
+    assert.equal(revisionOf(await tasks.parts()), kept['revision']);
+  });
+
+  it('names the days it publishes in the help', () => {
+    assert.ok(USAGE.includes(`tasks with the last ${PUBLISHED_FINISHED_WITHIN_DAYS} days' finished ones`));
   });
 
   it('keeps the --finished-within a publisher was given', async () => {
