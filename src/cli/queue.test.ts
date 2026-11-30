@@ -5,6 +5,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { FIRST_IN_LINE_POLL_MS } from '../delivery/host-lock.ts';
 import { parseQueuedStep, type QueuedStepRecord, type RefusalOutcome, type RefusalRecord } from '../delivery/ledger.ts';
 import { lineFrontPath, LineFrontStore } from '../delivery/line-front-store.ts';
+import { isLineSample } from '../delivery/line-sample.ts';
+import { LINE_SAMPLE_EVERY_MS } from './commands/queue-dispatch.ts';
 import { isRecord } from '../core/guards.ts';
 import { recordPass } from '../delivery/push-pass.ts';
 import { parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
@@ -1097,6 +1099,18 @@ describe('teamrig queue --detach (T2227)', () => {
     const [hidden] = processes.hidden;
     assert.deepEqual([processes.hidden.length, hidden?.command, hidden?.args, hidden?.log, hidden?.env['GH_TOKEN']], [1, '/usr/bin/node', DISPATCHER, join(DETACHED_DIR, 'dispatcher.log'), 'secret-token'], 'the dispatcher gets them in memory');
     assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(LEDGER), await alphaLines(kit)], [[], undefined, undefined, []], 'the caller waits for nothing and runs nothing');
+  });
+
+  it("runs the parked step under --dispatch, sampling the host lock's line into the team's delivery folder (T4266)", async () => {
+    const { kit, steps } = harness();
+    assert.equal((await kit.run(DETACH_BUILD, { steps, processes: new FakeProcesses(), env: { TEAMRIG_SESSION: 'alpha' } })).code, 0);
+    assert.equal((await kit.run(['queue', '--dispatch'], { steps })).code, 0);
+    const lines = (kit.files.get(join(TEAM_HOME, 'state', 'deploys', 'line-samples.jsonl')) ?? '').split('\n').filter((line) => line !== '');
+    const samples = lines.map((line): unknown => JSON.parse(line)).filter(isLineSample);
+    assert.deepEqual([steps.ran.length, samples.length > 0, samples.length], [1, true, lines.length], 'the step ran, and every stored line is a sample');
+    // The step's own waits move the fake clock, so the run can span minutes: the contract is the pace, not a count.
+    const gaps = samples.slice(1).map((sample, index) => Date.parse(sample.at) - Date.parse(samples[index]?.at ?? sample.at));
+    assert.ok(gaps.every((gap) => gap >= LINE_SAMPLE_EVERY_MS), `samples sit at least a minute apart, got gaps ${gaps.join(', ')} ms`);
   });
 
   it("parks the session variables a host lets a step keep and every host's mark of an agent's run, and no credential a host names", async () => {

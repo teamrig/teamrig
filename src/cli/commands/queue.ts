@@ -23,6 +23,7 @@ import { errorMessage } from '../../core/guards.ts';
 import { heldBackCredentials, parkedEnvOf, withoutCredentials } from '../../core/child-env.ts';
 import { PARKED_FORMAT } from '../../delivery/parked.ts';
 import { DISPATCH_SWITCH, dispatch, parkStep } from './queue-dispatch.ts';
+import { teamLineSampler } from './queue-line-sampler.ts';
 import { stepGuardRefusal } from './queue-step-guards.ts';
 import { ENV, type Env } from '../../core/home.ts';
 import { SecretScanner } from '../../core/secrets.ts';
@@ -457,7 +458,7 @@ async function dispatchParked(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   }
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
-  return dispatch(runtime, detachedDirOf(config.delivery, kit.paths), queue);
+  return dispatch(runtime, detachedDirOf(config.delivery, kit.paths), queue, teamLineSampler(runtime, kit, config));
 }
 
 /**

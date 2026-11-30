@@ -10,7 +10,7 @@ import { hostNaming } from '../../testing/host.ts';
 import { MemoryFiles } from '../../testing/memory-files.ts';
 import type { ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { DISPATCH_POLL_MS, DISPATCHER_LOG, DISPATCHER_RECORD, dispatch, ensureDispatcher, parkStep, type StepRun } from './queue-dispatch.ts';
+import { DISPATCH_POLL_MS, DISPATCHER_LOG, DISPATCHER_RECORD, dispatch, ensureDispatcher, LINE_SAMPLE_EVERY_MS, parkStep, type LineSampler, type StepRun } from './queue-dispatch.ts';
 
 const DETACHED = resolve('/', 'deploys', 'detached');
 const PARKED = parkedDirOf(DETACHED);
@@ -178,6 +178,55 @@ describe('queue --dispatch (T4093)', () => {
     await runDispatcher(kit, recording(seen, gate));
     assert.deepEqual(seen.map(({ id }) => id), [BUILD.id, TEST.id]);
     assert.ok(kit.clock.now() - start >= DISPATCH_POLL_MS);
+  });
+});
+
+describe('the dispatcher samples the host lock line (T4266)', () => {
+  /** A dispatcher whose step runs until the dispatcher has slept `polls` times, with `sample` given in. */
+  async function sampledRun(polls: number, samplerOf: (kit: CliHarness) => LineSampler): Promise<{ kit: CliHarness; lines: string[] }> {
+    const kit = new CliHarness();
+    const sample = samplerOf(kit);
+    await park(kit.files, PARKED, BUILD);
+    let slept = 0;
+    let release: () => void = () => undefined;
+    const done = new Promise<void>((resolveGate) => {
+      release = resolveGate;
+    });
+    const sleep = async (ms: number): Promise<void> => {
+      kit.clock.advance(ms);
+      slept += 1;
+      if (slept === polls) {
+        release();
+      }
+    };
+    const lines: string[] = [];
+    const runtime = kit.runtime({ sleep }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
+    assert.equal(await dispatch(runtime, DETACHED, recording([], () => done), sample), EXIT.ok);
+    return { kit, lines };
+  }
+
+  it('samples at its first look and then once a minute, not at every poll', async () => {
+    const at: number[] = [];
+    let start = 0;
+    await sampledRun((LINE_SAMPLE_EVERY_MS * 2 + DISPATCH_POLL_MS * 5) / DISPATCH_POLL_MS, (kit) => {
+      start = kit.clock.now();
+      return async () => {
+        at.push(kit.clock.now() - start);
+      };
+    });
+    assert.deepEqual(at, [0, LINE_SAMPLE_EVERY_MS, LINE_SAMPLE_EVERY_MS * 2], 'at the start, after one minute and after two');
+  });
+
+  it("tells only the first failed sample in the dispatcher's log, and still runs the step", async () => {
+    let tries = 0;
+    const { kit, lines } = await sampledRun((LINE_SAMPLE_EVERY_MS * 2 + DISPATCH_POLL_MS) / DISPATCH_POLL_MS, () => async () => {
+      tries += 1;
+      throw new Error('disk full');
+    });
+    assert.equal(tries, 3);
+    assert.deepEqual(lines.filter((line) => line.startsWith('line sample')), ['line sample failed, told once: disk full']);
+    assert.equal(kit.files.get(BUILD.log), 'ran build\n');
+    assert.equal(lines.at(-1), 'dispatcher ends: nothing parked or running');
   });
 });
 
