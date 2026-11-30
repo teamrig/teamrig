@@ -1,6 +1,6 @@
 import { lineFrontPath, LineFrontStore } from '../../delivery/line-front-store.ts';
 import { ACTIVE_STATUSES, TASK_ID } from '../../register/model.ts';
-import { JsonlEventLog } from '../../register/store.ts';
+import { registerTaskOf } from '../register-task.ts';
 import { UsageError, type ParsedArgs } from '../args.ts';
 import { callerOf } from '../inputs.ts';
 import { leadOnly, openTeamKit, requireConfig, rosterOf } from '../kit.ts';
@@ -31,7 +31,7 @@ export async function pipelineFront(args: ParsedArgs, runtime: CliRuntime): Prom
     runtime.out.stdout(was === undefined ? 'OFF none: no task was at the front of the host line' : `OFF ${was.task}: its queued steps wait in the line's usual order again`);
     return EXIT.ok;
   }
-  const found = (await new JsonlEventLog(runtime.files, kit.paths.events).read()).state.tasks.get(task);
+  const found = await registerTaskOf(runtime.files, kit.paths.events)(task);
   if (found === undefined) {
     throw new RefusedError(`the register has no ${task}`);
   }

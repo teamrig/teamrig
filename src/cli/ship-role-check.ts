@@ -8,7 +8,7 @@ import type { Sleep } from '../core/lock.ts';
 import { FALLBACK_BRANCH, ORIGIN, pathInCheckout, type GitRead, type MergeGit } from '../merge/git.ts';
 import { taskBranchOf } from '../permissions/route-git.ts';
 import type { ShipRun } from '../permissions/ship-role-call.ts';
-import { JsonlEventLog } from '../register/store.ts';
+import { registerTaskOf } from './register-task.ts';
 import { isOlder, MIN_GIT, parseVersion, versionText } from '../requirements/requirements.ts';
 import { moduleSpecifiersOf } from './module-specifiers.ts';
 import { branchPatternRefusal } from '../worktree/branch-name.ts';
@@ -495,7 +495,7 @@ function catchUpRead(git: MergeGit, kit: Kit, config: KitConfig, tool: string, s
 
 /** The owner of task `task` in the team's register. */
 async function ownerOf(runtime: CliRuntime, kit: Kit, task: string): Promise<string | undefined> {
-  return (await new JsonlEventLog(runtime.files, kit.paths.events).read()).state.tasks.get(task)?.owner;
+  return (await registerTaskOf(runtime.files, kit.paths.events)(task))?.owner;
 }
 
 /**

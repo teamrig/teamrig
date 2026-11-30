@@ -2,7 +2,7 @@ import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { deliveryPlaces, teamPlace } from '../../delivery/places.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { redeployTargets } from '../../deploy/deploy.ts';
-import { JsonlEventLog } from '../../register/store.ts';
+import { registerTaskOf } from '../register-task.ts';
 import { deployRepo, type DeployRequest } from '../../deploy/run.ts';
 import { requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { hostLockOf, logLineOf, nextResetFrom, teamAdmissionOf } from '../delivery-ports.ts';
@@ -77,7 +77,7 @@ export async function deploy(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
       nextReset: nextResetFrom(runtime, budget, snapshotDirOf(budget, kit.paths)),
       newId: () => runtime.newId(),
       say,
-      taskOf: async (id: string) => (await new JsonlEventLog(runtime.files, kit.paths.events).read()).state.tasks.get(id),
+      taskOf: registerTaskOf(runtime.files, kit.paths.events),
       ownerProof: ownerProofReader(runtime, kit.paths, config),
     };
     const request: DeployRequest = { session, repo: args.flags.get('repo'), dir: runtime.cwd };

@@ -6,7 +6,7 @@ import { ownClientOf, type KitContext } from '../../permissions/route-kit.ts';
 import type { LandingContext } from '../../permissions/route-pr.ts';
 import { shellRouteOf, type RouteContext, type SanctionedRoute } from '../../permissions/sanctioned.ts';
 import type { HookEvent } from '../../ports/host/index.ts';
-import { JsonlEventLog } from '../../register/store.ts';
+import { registerTaskOf } from '../register-task.ts';
 import type { CommandTable } from '../../slash/plan.ts';
 import { rosterOf, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -62,7 +62,7 @@ export function routeContextOf(runtime: CliRuntime, kit: Kit, config: KitConfig,
       home: runtime.userHome,
       git: runtime.git,
       caller: async () => teamSessionOf(runtime, kit, await rosterOf(runtime, kit, config), event.session ?? null),
-      ownerOf: async (task) => (await new JsonlEventLog(runtime.files, kit.paths.events).read()).state.tasks.get(task)?.owner,
+      ownerOf: async (task) => (await registerTaskOf(runtime.files, kit.paths.events)(task))?.owner,
       protectedBranches: config.pushGuard.protectedBranches,
       branches: config.delivery.branches,
       hasRef: (dir, ref) => runtime.mergeGit.sha(dir, ref) !== undefined,

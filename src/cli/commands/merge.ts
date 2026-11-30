@@ -7,7 +7,7 @@ import { GateHolds } from '../../merge/gate-holds.ts';
 import { mergeBranch } from '../../merge/merge.ts';
 import { MergeLog } from '../../merge/merge-log.ts';
 import { ReviewHolds } from '../../merge/review-holds.ts';
-import { JsonlEventLog } from '../../register/store.ts';
+import { registerTaskOf } from '../register-task.ts';
 import type { ParsedArgs } from '../args.ts';
 import { hostLockOf, logLineOf, nextResetFrom, teamAdmissionOf } from '../delivery-ports.ts';
 import { callerOf } from '../inputs.ts';
@@ -71,7 +71,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           gateHolds: new GateHolds(runtime.files, places.gateHolds),
           merges: new MergeLog(runtime.files, places.merges),
           commitLog: runtime.commitLog,
-          taskOf: async (id) => (await new JsonlEventLog(runtime.files, kit.paths.events).read()).state.tasks.get(id),
+          taskOf: registerTaskOf(runtime.files, kit.paths.events),
           ownerProof: ownerProofReader(runtime, kit.paths, config),
           clock: runtime.clock,
           sleep: stoppableSleep(runtime.sleep, stop),
