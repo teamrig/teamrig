@@ -43,10 +43,12 @@ describe('antigravityTranscriptReader', () => {
     assert.equal(user.fromTool, false);
     assert.equal(user.text, 'Run echo tool_probe');
     assert.equal(user.at, Date.parse('2026-11-24T05:49:01Z'));
+    assert.equal(user.thread, 'main');
 
     const reply = antigravityTranscriptReader.entry(TOOL_REPLY_LINE);
     assert.equal(reply?.kind, 'reply');
     if (reply?.kind !== 'reply') return;
+    assert.equal(reply.thread, 'main');
     assert.equal(reply.model, 'gemini-4-neon-high');
     assert.deepEqual(reply.usage, { input: 9552, cacheWrite5m: 0, cacheWrite1h: 0, cacheWriteUnsplit: 0, cacheRead: 0, output: 85 });
     assert.deepEqual(reply.calls, [{ id: '1:0', name: 'run_command', input: { CommandLine: 'echo tool_probe' } }]);
@@ -56,6 +58,7 @@ describe('antigravityTranscriptReader', () => {
     const generic = antigravityTranscriptReader.entry(GENERIC_LINE);
     assert.equal(generic?.kind, 'input');
     if (generic?.kind !== 'input') return;
+    assert.equal(generic.thread, 'main');
     assert.equal(generic.fromTool, true);
     assert.equal(generic.text, 'tool_probe');
   });

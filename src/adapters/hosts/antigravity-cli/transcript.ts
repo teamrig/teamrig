@@ -120,7 +120,7 @@ function entryOf(record: JsonRecord): TranscriptEntry {
     id,
     parent: undefined,
     session: undefined,
-    thread: undefined,
+    thread: 'main' as const,
     meta: false,
     job: undefined,
   };

@@ -1,5 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { loadHost } from '../composition/loader.ts';
+import { isUnsupported } from '../plugin-api/index.ts';
+import { hostDeps } from '../testing/adapter-deps.ts';
 import { TRANSCRIPT_TAIL_BYTES } from '../names/title.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
@@ -81,6 +84,17 @@ describe('a context source', () => {
   it('gives the context its meter reads from the reply, in the size and in the estimate', () => {
     assert.equal(contextTokensOf(stubbed, [PROMPT, MAIN].join('\n'), false), 50);
     assert.equal(contextEstimateOf(stubbed, MAIN, false), 50 + Math.ceil(Buffer.byteLength(MAIN, 'utf8') / ESTIMATE_BYTES_PER_TOKEN));
+  });
+
+  it('reads context tokens from an antigravity-cli PLANNER_RESPONSE line', async () => {
+    const loaded = await loadHost('antigravity-cli');
+    assert.equal(loaded.kind, 'loaded');
+    if (loaded.kind !== 'loaded') return;
+    const { transcripts, usage } = loaded.value.create(hostDeps());
+    assert.equal(isUnsupported(transcripts) || isUnsupported(usage), false);
+    if (isUnsupported(transcripts) || isUnsupported(usage)) return;
+    const agyReply = JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: 3, input_tokens: 2238, cache_read_tokens: 7495, output_tokens: 17 });
+    assert.equal(contextTokensOf({ reader: transcripts, usage }, agyReply, false), 9733);
   });
 });
 
