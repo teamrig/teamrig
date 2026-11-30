@@ -7,7 +7,7 @@
 import type { UiPin } from './released.ts';
 
 export const RELEASED_UI: UiPin | undefined = {
-  version: '0.87.0',
-  url: 'https://github.com/teamrig/teamrig-pane/releases/download/teamrig-pane-v0.87.0/teamrig-ui.json',
-  sha256: 'c3641929d6d1703a23c2cfb2c6b70421874f0075d54b5bd5b1ef1e79b26e5b5d',
+  version: '0.88.0',
+  url: 'https://github.com/teamrig/teamrig-pane/releases/download/teamrig-pane-v0.88.0/teamrig-ui.json',
+  sha256: 'c06d68f28529530529b2d3b3b983fb7ace367f97e64b268f4c1dea5b892ba16e',
 };
