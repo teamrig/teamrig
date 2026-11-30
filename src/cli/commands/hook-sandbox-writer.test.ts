@@ -373,8 +373,8 @@ describe('the sandbox writer: open (T6012 W2, E3)', () => {
       const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
       const result = await writer(kit, 'teamrig open alpha', { hookArgs, processes, platform: 'win32', shippedHosts, probe: new FakePathProbe({ folders: [APP] }) });
       assert.equal(decisionOf(result), 'allow', reasonOf(result));
-      // On Windows the tab starts through the keep-focus launcher, which carries the tab's line in its env.
-      return processes.ran[0]?.env?.['TEAMRIG_KEEP_FOCUS_ARGS'] ?? '';
+      // On Windows the tab starts through the keep-focus launcher, run with no window, which carries the tab's line in its env.
+      return processes.ranHidden[0]?.env['TEAMRIG_KEEP_FOCUS_ARGS'] ?? '';
     }
     assert.match(await tabLine(['--host', 'antigravity-cli']), / launch alpha .*--host antigravity-cli /);
     assert.doesNotMatch(await tabLine([]), /--host antigravity-cli/);
