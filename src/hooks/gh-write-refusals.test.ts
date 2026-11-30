@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { COMMAND_EFFECTS } from '../cli/run.ts';
 import { runsOf } from '../package-guard/programs.ts';
 import { testConfig } from '../testing/config.ts';
+import { ASK_LEAD } from './gh-routes.ts';
 import { ghWriteRefusals, githubReposOf, ISSUE_COMMANDS, type GhWriteEnv } from './gh-write-refusals.ts';
 
 /** A team whose one GitHub repository is acme/web, run from its checkout C:/w. */
@@ -61,7 +62,7 @@ describe('ghWriteRefusals: a write on a team repository (T4819)', () => {
   });
 
   it('sends a write no teamrig command does to the lead', () => {
-    assert.ok(refusal('gh release create v1').endsWith('no teamrig command does this write yet: ask your lead, who has it done with the team\'s saved key.'));
+    assert.ok(refusal('gh release create v1').endsWith(`${ASK_LEAD}.`));
   });
 
   it('leaves every read to the read check (gh-read-refusals.ts), and lets every call pass on a team with no GitHub repository', () => {

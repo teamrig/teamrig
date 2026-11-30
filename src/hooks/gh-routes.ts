@@ -17,8 +17,12 @@ const OPEN_ISSUE = '`teamrig add ... --issue "<title>" --issue-body "<text>"` op
 const MERGE = '`teamrig merge`, run in the branch\'s folder, lands a branch (a repository\'s own merge command, such as its pull request flow, runs in its place)';
 const RERUN = '`teamrig ci rerun <owner/name> --run <id>` starts the failed jobs of one CI run again (T5063)';
 
-/** What a session does when no teamrig command does the write. */
-export const ASK_LEAD = 'no teamrig command does this write yet: ask your lead, who has it done with the team\'s saved key';
+/**
+ * What a session does when no teamrig command does the write. No session can do it on the team's saved key either,
+ * the lead included (T5297): a person does it on GitHub, or the write gets a teamrig command of its own.
+ */
+export const ASK_LEAD =
+  'no teamrig command does this write yet, so no session can do it on the team\'s saved key: ask your lead, who has a person do it on GitHub or adds a teamrig command for it';
 
 /** The teamrig command for each `gh <group> <command>` write; every other write asks the lead. */
 export const GH_WRITE_ROUTES: ReadonlyMap<string, string> = new Map([

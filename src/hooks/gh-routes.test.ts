@@ -71,6 +71,13 @@ describe('ghRouteOf (T4819)', () => {
     }
   });
 
+  it('sends a write with no command to a person on GitHub, never to a lead route that does not exist (T5297)', () => {
+    const route = routeOf('workflow run release.yml');
+    assert.match(route, /no session can do it on the team's saved key/u);
+    assert.match(route, /has a person do it on GitHub/u);
+    assert.doesNotMatch(route, /who has it done with the team's saved key/u);
+  });
+
   it('names only teamrig commands the CLI has', () => {
     const named = [...GH_WRITE_ROUTES.values()].flatMap((route) => [...route.matchAll(/`teamrig ([a-z-]+(?: [a-z-]+)?)/gu)].map((match) => match[1] ?? ''));
     assert.ok(named.length > 0);
