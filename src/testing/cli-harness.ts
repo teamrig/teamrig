@@ -88,6 +88,10 @@ export const CLAUDE_SESSION = '0123abcd-0000-4000-8000-00000000000a';
 export const CLI_PID = 4242;
 /** A team in the current config format, as `team create` writes it: an older one has a pending step. */
 export const TEAM: JsonRecord = { configVersion: CONFIG_VERSION, sessions: ['lead', 'alpha', 'bravo'], roles: { lead: 'lead' } };
+/** {@link TEAM}'s roles with alpha its security reviewer and bravo its delivery owner. */
+export const OVERSEEN_ROLES: JsonRecord = { lead: 'lead', securityReviewer: 'alpha', deliveryOwner: 'bravo' };
+/** {@link TEAM} holding both oversight roles ({@link OVERSEEN_ROLES}), so `check` raises no ROLE-MISSING (T5477). */
+export const OVERSEEN_TEAM: JsonRecord = { ...TEAM, roles: OVERSEEN_ROLES };
 /** {@link TEAM} with the context refresh's automatic restart on (`refresh.autoRestart`, on for the lead only by default). */
 export const AUTO_RESTART_TEAM: JsonRecord = { ...TEAM, refresh: { autoRestart: true } };
 const longestList = (limit: { readonly maxItems: number; readonly maxLength: number }, letter: string) =>

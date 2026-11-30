@@ -13,7 +13,7 @@ import { quietWorld } from '../testing/quiet-world.ts';
 import { configChangedMeanwhile, hired } from '../testing/config-race.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { ASK_REFUSED_NOTE } from '../hooks/permission.ts';
-import { APP, bash, CLAUDE_SESSION, CliHarness, CONFIG_PATH, contextOf, decisionOf, EVENTS_PATH, KIT, POINTER, reasonOf, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { APP, bash, CLAUDE_SESSION, CliHarness, CONFIG_PATH, contextOf, decisionOf, EVENTS_PATH, KIT, OVERSEEN_TEAM, POINTER, reasonOf, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { HOOKS_ONLY_HOST, hostTelling, NO_PATHS_HOST, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import type { HostSource } from '../composition/host-ports.ts';
 import { codexUserHooks } from '../adapters/hosts/codex-cli/user-hooks.ts';
@@ -389,7 +389,7 @@ describe('runCli: the task register', () => {
   });
 
   it('checks the week plan and the skills, and skips the week checks before any plan', async () => {
-    const kit = new CliHarness();
+    const kit = new CliHarness(OVERSEEN_TEAM);
     await kit.holdSecretDeny();
     await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p2', '--due', '2030-01-10', '--class', 'Improvements', '--session', 'alpha']);
     // Owned by a session on the team, so its flag stays under SKILLS; an ownerless skill's go to the lead (context-check.test.ts).
@@ -416,7 +416,7 @@ describe('runCli: the task register', () => {
     ]);
     assert.match(short.stdout[3] ?? '', /^SKILLS [1-9]\d* flag\(s\) in /);
     assert.match(short.stdout[4] ?? '', /^ {2}SKILL \S+ \(.*\) alpha alpha-demo$/);
-    const empty = new CliHarness();
+    const empty = new CliHarness(OVERSEEN_TEAM);
     await empty.holdSecretDeny();
     const nothing = await empty.run(['check', '--session', 'alpha']);
     assert.deepEqual(nothing.stdout[0], 'CHECK 0 flag(s), no week plan tagged yet, so the week checks are skipped');

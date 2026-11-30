@@ -9,7 +9,7 @@ import { readEvents } from '../register/snapshot.ts';
 import { TEST_OWNER_CARD, TEST_OWNER_CARD_FLAGS } from '../testing/card.ts';
 import { bash, CONFIG_PATH, EVENTS_PATH, reasonOf } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
-import { SUB_TEAMS, teamConfigOf, teamEventsOf, teamHomeOf, teamInboxOf, treeHarness } from '../testing/team-tree.ts';
+import { overseenTreeHarness, SUB_TEAMS, teamConfigOf, teamEventsOf, teamHomeOf, teamInboxOf, treeHarness } from '../testing/team-tree.ts';
 import type { CliHarness } from '../testing/cli-harness.ts';
 import { teamDataOf } from '../testing/team-data.ts';
 import { WakeAsks, type WakeAsk } from '../wake/asks.ts';
@@ -157,7 +157,7 @@ describe('teamrig add --team', () => {
  * order, so the tree's one numbering (T1139) makes them app/T1, web/T2 and ui/T3.
  */
 async function seeded(): Promise<CliHarness> {
-  const kit = await treeHarness();
+  const kit = await overseenTreeHarness();
   const runs: readonly [readonly string[], Record<string, string>][] = [
     [['add', '--title', 'Root task', '--description', 'what and why', '--priority', 'p1', '--owner', 'alpha', '--week', '2030-01-07', '--due', '2030-01-07', '--session', 'lead'], {}],
     [['add', '--team', 'web', '--title', 'Ship login', '--description', 'what and why', '--priority', 'p2', '--week', '2030-01-07', '--session', 'lead'], {}],

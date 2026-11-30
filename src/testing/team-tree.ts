@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
-import { CliHarness, KIT, TEAM } from './cli-harness.ts';
+import { CliHarness, KIT, OVERSEEN_ROLES, TEAM } from './cli-harness.ts';
 
 /** A team's folder under the harness's kit home. */
 export function teamHomeOf(team: string): string {
@@ -43,6 +43,18 @@ export async function treeHarness(root: JsonRecord = {}): Promise<CliHarness> {
   const kit = new CliHarness({ ...TEAM, team: { id: 'app' }, ...root });
   for (const [team, config] of Object.entries(SUB_TEAMS)) {
     await kit.files.write(teamConfigOf(team), formatConfig(config));
+  }
+  return kit;
+}
+
+/**
+ * {@link treeHarness} with every team overseen, so `check` raises no ROLE-MISSING (T5477): app holds both roles
+ * ({@link OVERSEEN_ROLES}), and each sub-team leaves them to app's holders.
+ */
+export async function overseenTreeHarness(): Promise<CliHarness> {
+  const kit = await treeHarness({ roles: OVERSEEN_ROLES });
+  for (const [team, config] of Object.entries(SUB_TEAMS)) {
+    await kit.files.write(teamConfigOf(team), formatConfig({ ...config, roles: { lead: 'lead', securityReviewer: 'app/alpha', deliveryOwner: 'app/bravo' } }));
   }
   return kit;
 }
