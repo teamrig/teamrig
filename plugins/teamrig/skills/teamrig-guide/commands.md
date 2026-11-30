@@ -4775,12 +4775,12 @@ session on an AI CLI that passes it. The key is the person's: it is owner-gated 
 loosen what its own next start runs under.
 
 Under `workspace-write`, the key's network part, [open.restriction.network] (true or false), says whether the
-session's commands reach the network. Codex CLI then starts with no extra write roots, its temp folders left out, and
-the network off unless the key says true, whatever a `config.toml` widened. A start under the key is refused while
-a project file the AI CLI would load could loosen it past those flags: for Codex CLI, a `.codex/config.toml` in the
-project or any folder above it that sets `default_permissions` or a `[permissions.*]` profile (`Codex CLI would load
-<file> over the restriction open.restriction sets for <id>: it sets permissions..., a permissions profile the
-start's flags do not pin, ...`). Remove the profile from that file, or open the session without the key.
+session's commands reach the network. An AI CLI that pins it starts with no extra write roots, its temp folders left
+out, and the network off unless the key says true, whatever its own config file widened. A start under the key is
+refused while a project config file the AI CLI would load, in the project or a folder above it, could loosen it past
+those flags, such as one that sets a permissions profile (`<AI CLI> would load <file> over the restriction
+open.restriction sets for <id>: it sets <setting>, a permissions profile the start's flags do not pin, ...`). Remove
+the setting from that file, or open the session without the key.
 
 It refuses any session, the lead too, that already runs in a Claude Code, as [teamrig sessions](#teamrig-sessions)
 tells it (its recorded process still runs Claude Code, started before the record and bound to no other session
