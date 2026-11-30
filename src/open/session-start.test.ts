@@ -1,7 +1,22 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { looseningFileOf, sessionStartOf, unpassedRestriction } from './session-start.ts';
+import { looseningFileOf, restrictionIssueOf, sessionStartOf, unpassedRestriction } from './session-start.ts';
 import type { ProjectLoosening, StartRestrictions } from '../ports/host/index.ts';
+
+describe('restrictionIssueOf', () => {
+  const issue = (path: string) => ({ path, message: 'is wrong' });
+
+  it('finds the first issue in open.restriction or the open section it hangs on (T6085 F2)', () => {
+    for (const path of ['open', 'open.restriction', 'open.restriction.sandbox', 'open.restriction.sessions.alpha.network']) {
+      assert.deepEqual(restrictionIssueOf([issue('launch.alpha.model'), issue(path), issue('open')]), issue(path), path);
+    }
+  });
+
+  it('finds none in issues elsewhere, a sibling key with the same start included', () => {
+    assert.equal(restrictionIssueOf([issue('open.teamWindow'), issue('open.restrictions'), issue(''), issue('launch')]), undefined);
+    assert.equal(restrictionIssueOf([]), undefined);
+  });
+});
 
 const REST = { name: 'app-alpha', resume: undefined, settingsFile: undefined, prompt: 'Go on' };
 

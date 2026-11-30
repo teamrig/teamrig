@@ -1109,6 +1109,26 @@ describe('teamrig launch', () => {
       assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
       assert.deepEqual(processes.ran.map((run) => run.args), [['--sandbox', 'workspace-write', '--approval', 'never'], ['--sandbox', 'read-only']]);
     });
+
+    it('refuses a start and runs nothing while open.restriction has a problem, never starting on its default (T6085 F2)', async () => {
+      for (const open of [{ restriction: { sandbox: 'wide-open' } }, { restriction: 'read-only' }, { restriction: { sessions: { alpha: { network: 'yes' } } } }, 'x']) {
+        const processes = new FakeProcesses();
+        const result = await new CliHarness({ ...TEAM, open }).run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' }, host: hostRestricting(PASSES, spelled) });
+        assert.equal(result.code, EXIT.refused, JSON.stringify(open));
+        assert.match(result.stdout.at(-1) ?? '', /^REFUSED the team config's open(?:\.restriction\S*)?: .*, so alpha would start with less restriction than open\.restriction asks; fix it in the team config/u);
+        assert.deepEqual(processes.ran, [], JSON.stringify(open));
+      }
+    });
+
+    it('refuses a restart while the config it reads by then has a problem in open.restriction', async () => {
+      const kit = new CliHarness(RESTRICTED);
+      const broken = () => kit.files.write(CONFIG_PATH, formatConfig({ ...RESTRICTED, open: { restriction: { sandbox: 'wide-open', sessions: {} } } }));
+      const processes = new RestartedOnce(kit, ENDING, broken);
+      const result = await kit.run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' }, host: hostRestricting(PASSES, spelled) });
+      assert.equal(result.code, EXIT.refused, [...result.stdout, ...result.stderr].join('\n'));
+      assert.match(result.stdout.at(-1) ?? '', /^REFUSED the team config's open\.restriction\.sandbox: /u);
+      assert.deepEqual(processes.ran.map((run) => run.args), [['--sandbox', 'workspace-write', '--approval', 'never']]);
+    });
   });
 
   it('refuses a session not on the team or a missing project; reads a bad line as a usage error', async () => {

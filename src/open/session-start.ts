@@ -1,4 +1,5 @@
 import { isDefaultModel } from '../config/launch.ts';
+import type { ConfigIssue } from '../config/reader.ts';
 import type { LaunchConfig, LaunchRestriction } from '../config/types.ts';
 import type { ProjectLoosening, SessionStart, StartRestrictions } from '../ports/host/index.ts';
 
@@ -29,6 +30,15 @@ export function unpassedRestriction(restriction: LaunchRestriction, passes: Star
     ...(approval === undefined || passes?.approvals.includes(approval) === true ? [] : [`approval ${approval}`]),
     ...(network === undefined || passes?.network === true ? [] : [`network ${network ? 'on' : 'off'}`]),
   ];
+}
+
+/**
+ * The first of a config load's issues that sits in `open.restriction`, or in the `open` section it hangs on: a part
+ * that fails its check loads on its default, no restriction, so a start must refuse while one is there, never run
+ * looser than the team asked for a typo (security verdict T6085 F2). An issue elsewhere in the config leaves it whole.
+ */
+export function restrictionIssueOf(issues: readonly ConfigIssue[]): ConfigIssue | undefined {
+  return issues.find(({ path }) => path === 'open' || path === 'open.restriction' || path.startsWith('open.restriction.'));
 }
 
 /** A project config file that loosens a restricted start, and why. */
