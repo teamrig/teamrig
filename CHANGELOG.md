@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.516.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.516.0...teamrig-v0.516.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **read:** events --publish serves finished tasks over RETAIN_DAYS (8), not 7 (T5999) ([02fc3ef](https://github.com/teamrig/teamrig/commit/02fc3ef87a66c2c11080814fc3723a15d62a15e8))
+
 ## [0.516.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.515.0...teamrig-v0.516.0) (2026-11-29)
 
 
