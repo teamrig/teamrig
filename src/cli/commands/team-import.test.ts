@@ -2,10 +2,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { loadConfig } from '../../config/load.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import { sha256Of } from '../../setup/backup.ts';
 import { BUNDLE_MANIFEST, bundleFilePath } from '../../team-move/bundle-format.ts';
-import type { CliHarness, CliResult } from '../../testing/cli-harness.ts';
+import { type CliHarness, type CliResult, USER_HOME } from '../../testing/cli-harness.ts';
 import { teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { EXIT, type SelfLocation } from '../runtime.ts';
 import { configSchemaPathOf } from './config.ts';
@@ -17,9 +18,9 @@ const SCHEMA_TEXT = await readFile(new URL('../../../plugins/teamrig/config.sche
 /** Resolved as the command resolves its folder, so on Windows it carries the drive the command adds. */
 const BUNDLE = resolve('/', 'bundle');
 
-/** Team `shop`'s config text, a root team or one under `parent`. */
-function shopConfig(parent?: string): string {
-  const team = parent === undefined ? { id: 'shop' } : { id: 'shop', parent };
+/** Team `shop`'s config text, a root team or one under `parent`, with `project` as its team.project when given. */
+function shopConfig(parent?: string, project?: string): string {
+  const team = { id: 'shop', ...(parent === undefined ? {} : { parent }), ...(project === undefined ? {} : { project }) };
   return `${JSON.stringify({ configVersion: 1, team, sessions: ['lead'], roles: { lead: 'lead', deliveryOwner: 'lead' } })}\n`;
 }
 
@@ -33,6 +34,7 @@ interface Bundled {
 interface BundleShape {
   readonly onDisk?: string;
   readonly parent?: string;
+  readonly project?: string;
   readonly tokens?: readonly string[];
   readonly extra?: readonly Bundled[];
 }
@@ -45,7 +47,7 @@ function onDiskOf(path: string): string {
 async function withBundle(shape: BundleShape = {}): Promise<CliHarness> {
   const kit = await treeHarness();
   await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
-  const files: Bundled[] = [{ path: 'config.json', text: shopConfig(shape.parent), onDisk: shape.onDisk }, ...(shape.extra ?? [])];
+  const files: Bundled[] = [{ path: 'config.json', text: shopConfig(shape.parent, shape.project), onDisk: shape.onDisk }, ...(shape.extra ?? [])];
   const manifest = {
     v: 1,
     teamrig: '1.2.3',
@@ -168,6 +170,18 @@ describe('teamrig team import', () => {
     assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'notes', 'board.md')), 'the board\n');
     assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'config.json')), shopConfig());
     assert.match((await kit.files.read(join(teamHomeOf('shop'), 'state', 'imported.json'))) ?? '', new RegExp(`"manifestSha256": "${sha}"`));
+  });
+
+  it('carries a ~ path key as written, with no token, and the new home reads it from its own folder', async () => {
+    const kit = await withBundle({ project: '~/code/shop' });
+    const dry = await importOf(kit);
+    assert.equal(dry.code, EXIT.ok, printed(dry));
+    assert.deepEqual([...startingWith(dry, 'TOKEN '), ...startingWith(dry, 'REFUSED')], [], printed(dry));
+    const result = await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'config.json')), shopConfig(undefined, '~/code/shop'));
+    const load = await loadConfig(kit.files, join(teamHomeOf('shop'), 'config.json'), USER_HOME);
+    assert.equal(load.status === 'loaded' ? load.config.team?.project : load.status, `${USER_HOME}/code/shop`);
   });
 
   it('refuses --yes without --manifest-sha, and a pin that is no sha256, as usage errors writing nothing', async () => {
