@@ -1,10 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { Roster } from '../config/roster.ts';
 import { TeamTree, teamNodeOf, type TeamNode } from '../config/tree.ts';
 import type { RolesConfig } from '../config/types.ts';
 import type { JsonRecord } from '../core/guards.ts';
-import { CliHarness, TEAM } from '../testing/cli-harness.ts';
+import { CliHarness, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { testConfig } from '../testing/config.ts';
 import { oversightRoleWarnings } from './oversight-role-check.ts';
 import { EXIT } from './runtime.ts';
@@ -84,6 +85,16 @@ describe('check: ROLE-MISSING (T5477)', () => {
     assert.equal(lines.length, 2, lines.join('\n'));
     assert.match(lines[0] ?? '', /^from the oversight role check of team app \(roles\): ROLE-MISSING team app has no delivery owner \(roles\.deliveryOwner\)/);
     assert.match(lines[1] ?? '', /ROLE-MISSING team app has no security reviewer \(roles\.securityReviewer\)/);
+  });
+
+  it("shows the lead's start the same warnings, and posts them to the lead's inbox", async () => {
+    const kit = new CliHarness(TEAM);
+    await kit.holdSecretDeny();
+    const start = await kit.run(['start', '--all'], { env: { TEAMRIG_SESSION: 'lead' } });
+    assert.equal(start.code, EXIT.ok, start.stderr.join('\n'));
+    assert.equal(start.stdout.filter((line) => line.includes('ROLE-MISSING team app')).length, 2, start.stdout.join('\n'));
+    const inbox = (await kit.files.read(join(TEAM_HOME, 'state', 'inbox', 'lead.md'))) ?? '';
+    assert.match(inbox, /the oversight role check of team app \(roles\) raised a warning no session owns, so it is yours as lead: ROLE-MISSING team app has no security reviewer/);
   });
 
   it('shows nothing once the team holds both roles', async () => {
