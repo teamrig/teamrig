@@ -567,7 +567,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       requested, a failed check, a question, a mention) wakes you, the rest are quiet inbox lines; at
       most github.followMax items (20 by default; 0 turns following off); --list prints what you follow
   unfollow <owner/name#n>   stops following an issue or pull request
-  issue sync --push [--repo <owner/name>] [--yes]   plans the other way: for each issue a task holds (ref
+  issue sync --push [--repo <owner/name>] [--yes | --fields]   plans the other way: for each issue a task holds (ref
       gh:), the writes that make it show the task's status: active tasks one label (open status:open,
       status:claimed once it has a due date or an assignee, in-progress status:in progress, waiting
       status:waiting, verifying status:in review; a goal, a task planned after its parts, and a design
@@ -580,7 +580,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       repository may not assign takes no write; at most 40 writes a run; without --yes it writes nothing;
       --yes sends them, a repository stopping at its first failed write; a status label the repository
       lacks is made first (MADE); after the labels, each held open issue's github.fields (priority,
-      start and target day, score) and type are set where they differ, on a repository that has them
+      start and target day, score) and type are set where they differ, on a repository that has them;
+      --fields previews that field push even with github.fields.push off, every write listed past the
+      run's share, none sent, to read before turning it on
   issue migrate <file> [--out <preview.md>] [--yes]   moves the team's tasks to issues of github.repos
       from a JSON-lines file: per task {id, decision "issue", repo, type bug|task|design, priority p1-p3,
       title, body} with its public wording, or {id, decision "local", reason}; without --yes writes
