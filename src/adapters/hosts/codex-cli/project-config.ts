@@ -37,10 +37,21 @@ function allowed(entry: TomlEntry): boolean {
 const FIX = `remove it from the project's ${CONFIG_FOLDER}/${CONFIG_FILE}, or open the session without open.restriction`;
 
 /**
+ * A multi-line string's quotes. Inside a comment or a one-line string they open nothing for Codex but would for a
+ * line reader, which then skips the lines after them, a table among them (security verdict T6085 F3). No allowed key
+ * needs one, so a file holding either is refused whole, before the reader runs.
+ */
+const MULTI_LINE_QUOTES = ['"""', "'''"] as const;
+
+/**
  * Why a Codex project config may loosen a restricted start past its pinned keys, or undefined when it holds only keys
  * the start allows. A line the reader cannot read is refused too, as it may set a key it does not see.
  */
 export function projectConfigProblem(text: string): string | undefined {
+  const quotes = MULTI_LINE_QUOTES.find((quote) => text.includes(quote));
+  if (quotes !== undefined) {
+    return `it holds ${quotes}, which may open a multi-line string that hides a key from teamrig's reader, and no key a restricted start allows needs one: ${FIX}`;
+  }
   const [unread] = tomlUnreadLines(text);
   if (unread !== undefined) {
     return `its line ${unread} is one teamrig cannot read, so it may set a key a restricted start does not allow: write each key on a line of its own in the project's ${CONFIG_FOLDER}/${CONFIG_FILE}, or open the session without open.restriction`;

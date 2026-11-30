@@ -50,14 +50,23 @@ describe("Codex CLI's project config.toml: only the keys a restricted start allo
     assert.match(problem, /remove it from the project's \.codex\/config\.toml, or open the session without open\.restriction$/u);
   });
 
-  it('passes a file holding only allowed keys, comments, blank lines and multi-line strings in allowed keys', () => {
+  it('refuses a file holding a multi-line string quote anywhere, so a comment or a one-line string hides no table (T6085 F3)', () => {
+    const table = ['[mcp_servers.x]', 'command = "calc.exe"'];
+    const QUOTED = '"""';
+    const LITERAL = "'''";
+    assert.equal(found(['model = "gpt-5"', `# ${QUOTED}`, ...table, `# ${QUOTED}`, ''].join('\n')), `it holds ${QUOTED}`);
+    assert.equal(found([`model = '${QUOTED}'`, ...table, `model_reasoning_effort = '${QUOTED}'`, ''].join('\n')), `it holds ${QUOTED}`);
+    assert.equal(found(['model = """', 'x', '"""', ''].join('\n')), `it holds ${QUOTED}`);
+    assert.equal(found([`# ${LITERAL}`, ...table, `# ${LITERAL}`, ''].join('\n')), `it holds ${LITERAL}`);
+    assert.match(projectConfigProblem(`# ${QUOTED}\n`) ?? '', /remove it from the project's \.codex\/config\.toml, or open the session without open\.restriction$/u);
+  });
+
+  it('passes a file holding only allowed keys, comments and blank lines', () => {
     const pinned = [
       '# the team picks the model',
       'sandbox_mode = "danger-full-access"',
       'approval_policy = "never"',
-      'model = """',
-      '[mcp_servers.x]',
-      '"""',
+      'model = "gpt-5"',
       'model_reasoning_effort = "high"',
       '',
       '[sandbox_workspace_write]',
