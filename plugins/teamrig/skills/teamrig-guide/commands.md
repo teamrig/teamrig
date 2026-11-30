@@ -4338,7 +4338,9 @@ stays the root team's own.
 The day's first `meeting start` opens the owner's daily meeting. One started after it the same day, on the team's
 clock, is an extra meeting: it holds messages and prints the agenda as the daily one does, its start line says so
 (`MEETING started Thu 10-15 15:00 IDT, an extra meeting after the day's daily one: ...`) and the lead's status line
-reads `Meeting: extra`. The next day's first start opens the daily meeting again.
+reads `Meeting: extra`. The next day's first start opens the daily meeting again. It is refused while another meeting
+is on in the tree, a booked one or another team's daily one, as a booked start is (below): `--switch` ends the team's
+live booked meetings first (each noted `ended to start the daily meeting`).
 
 
 With a meeting id, `meeting start M3` starts a scheduled meeting instead, one booked with `meeting schedule`: any
@@ -4380,7 +4382,7 @@ focus where it was. A session that is not the lead and runs `meeting start` with
 - `--with a,b`: with `--about`, the sessions joining, as in `meeting schedule`.
 - `--tasks T1,T2`: with `--about`, the tasks it is about, as in `meeting schedule`.
 - `--brief <path>`: with `--about`, the brief the session met reads first, as in `meeting schedule`.
-- `--switch`: with an id or `--about`, end the team's live booked meeting first, then start this one.
+- `--switch`: end the team's live booked meeting first, then start this one (the daily meeting too).
 
 Example:
 

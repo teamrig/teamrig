@@ -506,7 +506,7 @@ export async function meetingStartScheduled(args: ParsedArgs, runtime: CliRuntim
       remind: `${KIT_NAME} meeting move ${id} --in <minutes>`,
       switchTo: `${KIT_NAME} meeting start ${id} --switch`,
     };
-    const cleared = await clearToStart(args, runtime, mk, { read, others, ways, id });
+    const cleared = await clearToStart(args, runtime, mk, { read, others, ways, startingName: id });
     const changed: ScheduledMeeting = { ...meeting, status: 'started', by: mk.caller, changedAt: mk.now };
     await mk.schedule.write(changed, mk.now);
     return { started: changed, ended: cleared };
@@ -538,7 +538,7 @@ export async function meetingStartNow(args: ParsedArgs, runtime: CliRuntime): Pr
       remind: `book it for later, ${KIT_NAME} meeting schedule --meets ${meets ?? session} --at <time> --about "<what>"`,
       switchTo: `${KIT_NAME} meeting start --about "<what>"${meets === undefined ? '' : ` --meets ${meets}`} --switch`,
     };
-    const cleared = await clearToStart(args, runtime, mk, { read, others, ways, id });
+    const cleared = await clearToStart(args, runtime, mk, { read, others, ways, startingName: id });
     const meeting: ScheduledMeeting = { id, session, ...fields, status: 'started', notifiedAt: null, by: mk.caller, changedAt: mk.now, note: null };
     await mk.schedule.write(meeting, mk.now);
     return { started: meeting, ended: cleared };
@@ -564,12 +564,13 @@ async function otherTeamsMeetingsOf(runtime: CliRuntime, mk: MeetingsKit): Promi
   return others;
 }
 
-/** What clearToStart reads: the team's schedule under its lock, the other teams' meetings, the refusal's ways and the id starting. */
+/** What clearToStart reads: the team's schedule under its lock, the other teams' meetings, the refusal's ways and what is starting. */
 interface StartClearing {
   readonly read: MeetingsRead;
   readonly others: readonly TeamMeetings[];
   readonly ways: LiveWays;
-  readonly id: string;
+  /** The meeting starting, as the note of each one a switch ends names it: `M4`, or the daily meeting. */
+  readonly startingName: string;
 }
 
 /**
@@ -591,12 +592,29 @@ async function clearToStart(args: ParsedArgs, runtime: CliRuntime, mk: MeetingsK
   const ended: ScheduledMeeting[] = [];
   for (const each of live) {
     if (each.kind === 'booked') {
-      const done: ScheduledMeeting = { ...each.meeting, status: 'done', note: `ended to start ${clearing.id}`, by: mk.caller, changedAt: mk.now };
+      const done: ScheduledMeeting = { ...each.meeting, status: 'done', note: `ended to start ${clearing.startingName}`, by: mk.caller, changedAt: mk.now };
       await mk.schedule.write(done, mk.now);
       ended.push(done);
     }
   }
   return ended;
+}
+
+/**
+ * Clears the way for the lead's daily meeting to start (T4299), as a booked start is cleared: refused while a booked
+ * meeting, or another team's daily one, is on in the tree; `--switch` ends the team's live booked ones first. The
+ * team's own daily meeting open already is the caller's to report (meeting start prints it again).
+ */
+export async function clearForDailyStart(args: ParsedArgs, runtime: CliRuntime): Promise<void> {
+  const mk = await meetingsKit(args, runtime, 'write');
+  const others = await otherTeamsMeetingsOf(runtime, mk);
+  const ways: LiveWays = {
+    starting: 'the daily meeting',
+    remind: `start it once that one ends, ${KIT_NAME} meeting start`,
+    switchTo: `${KIT_NAME} meeting start --switch`,
+  };
+  const ended = await mk.lock.run(async () => clearToStart(args, runtime, mk, { read: await mk.schedule.read(), others, ways, startingName: 'the daily meeting' }));
+  await endedForStart(runtime, mk, ended);
 }
 
 /** The meetings a `--switch` ended: each spotlight lifted, printed, and those it met told, as `meeting end` does. */

@@ -37,7 +37,7 @@ import { loadTree, type KitTree } from '../tree.ts';
 import { weekLineOf } from './budget.ts';
 import { inboxDepsOf, read } from './inbox.ts';
 import { decidedByOf, decisionAgendaOf } from './meeting-registers.ts';
-import { agendaMeetingLines, meetingEndScheduled, meetingStartNow, meetingStartScheduled, ownMeetingIdOf } from './meetings.ts';
+import { agendaMeetingLines, clearForDailyStart, meetingEndScheduled, meetingStartNow, meetingStartScheduled, ownMeetingIdOf } from './meetings.ts';
 import { taskTreeOf, weekFitOf } from './register.ts';
 import { foldStats, statsTopLines } from './stats.ts';
 
@@ -280,6 +280,7 @@ export async function meetingStart(args: ParsedArgs, runtime: CliRuntime): Promi
     await printAgenda(args, runtime, mk, phase);
     return EXIT.ok;
   }
+  await clearForDailyStart(args, runtime);
   const before = stoppedAt(phase);
   const meeting: Meeting = {
     startedAt: new Date(mk.now).toISOString(),

@@ -5,6 +5,7 @@ import { MS_PER_MINUTE } from '../core/time.ts';
 import { formatConfig } from '../config/load.ts';
 import { MeetingSchedule, readMeetings, type ScheduledMeeting } from '../meeting/schedule.ts';
 import { SPOTLIGHT_VARS } from '../meeting/spotlight.ts';
+import { MeetingStore } from '../meeting/state.ts';
 import { SpotlitStore, type SpotlitMeeting } from '../meeting/spotlit.ts';
 import { FOCUS_EXIT, FOCUS_TITLE_VAR } from '../adapters/terminals/windows-terminal/scripts.ts';
 import { decodePrompt } from '../open/prompt.ts';
@@ -513,8 +514,11 @@ describe('runCli: meeting start --about, a meeting on the spot (T2985)', () => {
 
   it("ends the lead's daily meeting first, then the lead's own one", async () => {
     const kit = await team();
-    assert.equal((await kit.run(['meeting', 'start', '--about', 'the hiring plan', '--session', 'lead'])).code, EXIT.ok);
-    assert.equal((await kit.run(['meeting', 'start', '--session', 'lead'])).code, EXIT.ok);
+    // Both on at once is a state from before T4299, when a start did not wait: written as it was left.
+    const now = kit.clock.now();
+    const own: ScheduledMeeting = { id: 'M1', at: now, minutes: 30, session: 'lead', with: [], tasks: [], about: 'the hiring plan', brief: null, status: 'started', notifiedAt: null, by: 'lead', changedAt: now, note: null };
+    await new MeetingSchedule(kit.files, MEETINGS_PATH).write(own, now);
+    await new MeetingStore(kit.files, join(TEAM_HOME, 'state', 'meeting.json')).write({ startedAt: new Date(now).toISOString(), by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily' });
     assert.equal((await kit.run(['meeting', 'end', '--session', 'lead'])).code, EXIT.ok);
     assert.equal((await stored(kit, 'M1'))?.status, 'started', 'the daily meeting ended first');
     assert.equal((await kit.run(['meeting', 'end', '--session', 'lead'])).code, EXIT.ok);
@@ -592,6 +596,38 @@ describe('runCli: meeting start over a live meeting (T4299)', () => {
     await webSchedule.write({ ...startedIn('web', 'M1', 'a quick look'), status: 'done' }, kit.clock.now());
     const started = await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], { probe: new FakePathProbe({ folders: [APP] }) });
     assert.equal(started.code, EXIT.ok, said(started));
+  });
+
+  it('refuses the daily meeting over a live booked one, naming both, and --switch ends the booked one first', async () => {
+    const kit = await team();
+    await booked(kit, '--session', 'lead');
+    const options = await alphaRuns(kit);
+    assert.equal((await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], options)).code, EXIT.ok);
+
+    const refused = await kit.run(['meeting', 'start', '--session', 'lead']);
+    assert.equal(refused.code, EXIT.refused);
+    assert.match(
+      said(refused),
+      /the daily meeting would start over M1 \(the release plan\), still on: the owner meets one at a time\. Remind: start it once that one ends, teamrig meeting start; switch: teamrig meeting start --switch ends M1 \(the release plan\) and starts it/,
+    );
+    assert.doesNotMatch((await kit.run(['meeting', 'agenda', '--session', 'lead'])).stdout[0] ?? '', /open since/, 'a refused start opens no daily meeting');
+
+    const switched = await kit.run(['meeting', 'start', '--switch', '--session', 'lead']);
+    assert.equal(switched.code, EXIT.ok, said(switched));
+    assert.match(switched.stdout[0] ?? '', /^ENDED M1 done, /);
+    assert.ok(switched.stdout.some((line) => line.startsWith('MEETING started ')), said(switched));
+    assert.equal((await stored(kit, 'M1'))?.note, 'ended to start the daily meeting');
+  });
+
+  it("refuses the daily meeting over another team's live meeting in the tree, which a switch does not end", async () => {
+    const kit = await treeHarness();
+    const webSchedule = new MeetingSchedule(kit.files, join(teamHomeOf('web'), 'state', 'meetings.jsonl'));
+    await webSchedule.write(startedIn('web', 'M1', 'a quick look'), kit.clock.now());
+
+    const refused = await kit.run(['meeting', 'start', '--switch', '--session', 'lead']);
+    assert.equal(refused.code, EXIT.refused);
+    assert.match(said(refused), /the daily meeting would start over web\/M1 \(a quick look\), still on: .*switch: end web\/M1 \(a quick look\) first \(team web ends it: teamrig meeting end M1\)$/m);
+    assert.equal(readMeetings((await kit.files.read(join(teamHomeOf('web'), 'state', 'meetings.jsonl'))) ?? '').meetings[0]?.status, 'started', 'a refused switch ends nothing');
   });
 });
 
