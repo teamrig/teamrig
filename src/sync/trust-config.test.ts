@@ -87,10 +87,10 @@ describe('parseTrustRule', () => {
     assert.deepEqual(notObject.rule.inside, []);
   });
 
-  it('refuses a project import until the rule reads it, never a silent no-op, and names a project key it does not know', () => {
+  it('refuses a project import for good, never a silent no-op, and names a project key it does not know (T5300)', () => {
     const { rule, problems } = read({ projects: { OPS: { import: false, projects: {} } } });
     assert.deepEqual(problems, [
-      "trust.projects.OPS.import: is not read yet: to read nothing of a project, leave it out of the connector's projects",
+      "trust.projects.OPS.import: is not read: to read nothing of a project, leave it out of the connector's projects; its open tasks stay as they are",
       'trust.projects.OPS.projects: is no key of a trust rule (inside, never, edits)',
     ]);
     assert.deepEqual(rule.projects.get('OPS'), { inside: undefined, never: [], edits: undefined });
