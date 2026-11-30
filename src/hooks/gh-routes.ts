@@ -13,8 +13,12 @@ const REOPEN = '`teamrig issue reopen <owner/name#n> [--comment <text>]` reopens
 const LABEL = '`teamrig issue label <owner/name#n> --add|--remove <label,...>` sets its labels';
 const ASSIGN = '`teamrig issue assign <owner/name#n> --add|--remove <login,...>` sets its assignees';
 const EDIT = `\`teamrig issue edit <owner/name#n> --body-file <file>\` replaces its body; ${LABEL}; ${ASSIGN}; ${CLOSE}; ${REOPEN}`;
-const OPEN_ISSUE = '`teamrig add ... --issue "<title>" --issue-body "<text>"` opens an issue with its task';
+const OPEN_ISSUE =
+  '`teamrig add ... --issue "<title>" --issue-body "<text>"` opens an issue with its task; `teamrig issue open --repo <owner/name> --title <text> --body-file <file>` opens one with no task';
 const MERGE = '`teamrig merge`, run in the branch\'s folder, lands a branch (a repository\'s own merge command, such as its pull request flow, runs in its place)';
+const PR_HEAD = 'at the head your leader approved, from the session holding its task';
+const MERGE_PR = `\`teamrig pr merge <owner/name#n> --head <40-hex sha>\` lands one pull request ${PR_HEAD}; ${MERGE}`;
+const REVIEW = `\`teamrig pr approve <owner/name#n> --head <40-hex sha>\` approves one pull request ${PR_HEAD}; for a review comment or a request for changes, ${REPLY}`;
 const RERUN = '`teamrig ci rerun <owner/name> --run <id>` starts the failed jobs of one CI run again (T5063)';
 
 /**
@@ -36,7 +40,8 @@ export const GH_WRITE_ROUTES: ReadonlyMap<string, string> = new Map([
   ['pr edit', EDIT],
   ['issue create', OPEN_ISSUE],
   ['pr create', MERGE],
-  ['pr merge', MERGE],
+  ['pr merge', MERGE_PR],
+  ['pr review', REVIEW],
   ['run rerun', RERUN],
 ]);
 
@@ -47,7 +52,9 @@ const API_ROUTES: readonly (readonly [RegExp, string])[] = [
   [/^repos\/[^/]+\/[^/]+\/issues\/\d+\/assignees$/u, ASSIGN],
   [/^repos\/[^/]+\/[^/]+\/(?:issues|pulls)\/\d+$/u, EDIT],
   [/^repos\/[^/]+\/[^/]+\/issues$/u, OPEN_ISSUE],
-  [/^repos\/[^/]+\/[^/]+\/pulls(?:\/\d+\/merge)?$/u, MERGE],
+  [/^repos\/[^/]+\/[^/]+\/pulls$/u, MERGE],
+  [/^repos\/[^/]+\/[^/]+\/pulls\/\d+\/merge$/u, MERGE_PR],
+  [/^repos\/[^/]+\/[^/]+\/pulls\/\d+\/reviews(?:\/\d+(?:\/events)?)?$/u, REVIEW],
   [/^repos\/[^/]+\/[^/]+\/actions\/(?:runs|jobs)\/\d+\/rerun(?:-failed-jobs)?$/u, RERUN],
 ];
 
