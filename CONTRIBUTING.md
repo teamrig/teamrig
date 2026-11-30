@@ -366,14 +366,15 @@ matrix.
 ## Issues
 [Issues and pull requests](docs/issues-and-pull-requests.md) is the short way in, for people and their AI tools.
 Each issue becomes a task teamrig tracks, so an issue carries the task's fields. Open one through a form: a blank issue
-is turned off.
+is turned off. Every form opens with a **TL;DR**: what the issue is about, in one or two short sentences of plain
+words, so a reader skimming the list knows it without reading on.
 
 | Form | Its type label | Sections (all required unless marked) |
 | --- | --- | --- |
-| Bug report | `bug` | What happened, What was expected, Steps, Version (`teamrig --version`), OS |
-| Task | `task` | What, Why, Done when, Risks |
-| Feature request | `feature` | Problem, Proposal, Alternatives (optional), Risks |
-| Design | `design` | Question, Context, Options, Proposal (optional), Risks; talk, not work, until agreed ([Design issues](#design-issues)) |
+| Bug report | `bug` | TL;DR, What happened, What was expected, Steps, Version (`teamrig --version`), OS |
+| Task | `task` | TL;DR, What, Why, Done when, Risks |
+| Feature request | `feature` | TL;DR, Problem, Proposal, Alternatives (optional), Risks |
+| Design | `design` | TL;DR, Question, Context, Options, Proposal (optional), Risks; talk, not work, until agreed ([Design issues](#design-issues)) |
 
 - **Title**: `<area>: <a plain sentence>`, such as `budget: the week line counts a retired session`.
 - **Labels** are listed in `.github/labels.json`. The form sets the type. Maintainers and the GitHub watcher set

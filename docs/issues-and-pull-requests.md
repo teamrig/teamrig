@@ -39,6 +39,7 @@ A security problem never goes in an issue: report it privately, as [SECURITY.md]
 
 Open the **Bug report** form. It asks for:
 
+- **TL;DR**: what the fault is, in one or two short sentences of plain words. Every form opens with one.
 - **What happened**: the command you ran and its real output, cut to the lines that matter.
 - **What was expected.**
 - **Steps**: from a plain Claude Code with only teamrig installed, so a maintainer can see it too.
