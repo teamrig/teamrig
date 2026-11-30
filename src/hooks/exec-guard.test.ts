@@ -361,6 +361,33 @@ describe('execGuardReply', () => {
     assert.equal(quiet.checks(), 0);
   });
 
+  it('refuses a raw git worktree remove naming teamrig worktree remove, without reading the tab or checking a client (T4639)', async () => {
+    const quiet = env();
+    for (const payload of [bash('git -C C:/w worktree remove --force C:/w2'), powershell('git worktree remove C:/w2')]) {
+      const found = await verdict(payload, quiet);
+      assert.equal(found?.decision, 'deny');
+      assert.match(found?.reason ?? '', /^teamrig exec guard: `git worktree remove` has a teamrig command that does it safely; run it instead: `teamrig worktree remove <path>`/);
+    }
+    assert.equal(quiet.reads(), 0);
+    assert.equal(quiet.checks(), 0);
+  });
+
+  it('lets a raw git worktree add through with teamrig worktree add as a hint, and no verdict (T4639)', async () => {
+    const line = bash('git worktree add -b feat/x C:/w2 origin/main');
+    const reply = await execGuardReply(hookEventOf(line), env());
+    assert.equal(reply?.verdict, undefined);
+    assert.match(reply?.context ?? '', /^teamrig: for `git worktree add`, `teamrig worktree add <branch> \| --task <T id>`/);
+    assert.equal(verdictOf(await execGuardOutput(line, env()))?.decision, undefined);
+  });
+
+  it('gives a refused line no hint (T4639)', async () => {
+    const reply = await execGuardReply(hookEventOf(bash('git worktree add -b feat/x C:/w2 && git worktree remove C:/w3')), env());
+    const refused = reply?.verdict?.kind === 'deny' ? reply.verdict.reason : '';
+    assert.match(refused, /`git worktree remove`/);
+    assert.doesNotMatch(refused, /teamrig worktree add/);
+    assert.equal(reply?.context, undefined);
+  });
+
   it('knows every teamrig exec command the CLI has, so a call through an unknown program reads as one', () => {
     const commands = Object.keys(COMMAND_EFFECTS).filter((name) => name.startsWith('exec ')).map((name) => name.slice('exec '.length));
     assert.deepEqual([...EXEC_COMMANDS].sort(), commands.sort());

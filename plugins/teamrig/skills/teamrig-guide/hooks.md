@@ -17,7 +17,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `PreToolUse` on `Bash`, `PowerShell`, `Read`, `Grep`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook secret-guard` | Refuses a call that would print a secret file, a secret variable, the whole environment, a Kubernetes secret's data or a dump command's output into the conversation, or whose command line or written text holds a secret ([the secret guard](#before-a-shell-command-or-a-read-the-secret-guard)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook db-write-guard` | Refuses a line that writes to a database by hand (a built-in SQL client, a database program or Node client module the team names, a data script the team names run with its apply flag), naming the counts or preview to show the owner first, unless `dbWriteGuard.writes` is `allow` ([the db-write guard](#before-a-shell-command-the-db-write-guard)) |
 | `PostToolUse` on `Bash`, `PowerShell`, `Read` and `Grep` | `hook secret-redact` | Replaces each secret a call's result holds before Claude and the transcript see it, and tells the session which kinds it held and the task it filed to rotate each ([the secret redactor](#after-a-tool-call-the-secret-redactor)) |
-| `PreToolUse` on `Bash` and `PowerShell` | `hook exec-guard` | Refuses a privileged command's review run as another session or the owner, any `exec` call through a client that is no install of the plugin, or one changed after its build, every `owner note` or `owner next`, which act as the owner, a settings writer's `--yes` write, which changes a permission, every `hook` command, which takes its tab from its stdin, a bound tab's `start` or `inbox read` as another session, a line that changes `$CLAUDECODE`, a shell fed its commands from a pipe, a raw `gh` write on one of the team's repositories, and a raw read on one of their owners ([the exec guard](#before-a-shell-command-the-exec-guard)) |
+| `PreToolUse` on `Bash` and `PowerShell` | `hook exec-guard` | Refuses a privileged command's review run as another session or the owner, any `exec` call through a client that is no install of the plugin, or one changed after its build, every `owner note` or `owner next`, which act as the owner, a settings writer's `--yes` write, which changes a permission, every `hook` command, which takes its tab from its stdin, a bound tab's `start` or `inbox read` as another session, a line that changes `$CLAUDECODE`, a shell fed its commands from a pipe, a raw `gh` write on one of the team's repositories, a raw read on one of their owners, and a raw `git worktree remove`, and names `teamrig worktree add` beside a raw `git worktree add` ([the exec guard](#before-a-shell-command-the-exec-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook pass-record-guard` | Refuses a session's own write of a tree's pass record, the proof that lets a push or a merge skip the checks the tree passed ([the pass-record guard](#before-a-write-or-a-shell-command-the-pass-record-guard)), and a file tool's write of the delivery queue's own files ([the delivery guard](#before-a-file-write-the-delivery-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook install-guard` | Refuses a session's own write of teamrig's install in the kit home or a host's hook files, which every guard runs from ([the install guard](#before-a-write-or-a-shell-command-the-install-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook service-role-guard` | Refuses a session's `teamrig roles grant` or `revoke` (the owner runs it from their own terminal), and refuses a session's own write of `serviceRoles` in the team config ([the service-role guard](#before-a-write-or-a-shell-command-the-service-role-guard)) |
@@ -895,6 +895,31 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   route refuses itself passes (the tool's own login, settings, aliases and extensions, `--hostname`), as does a
   folder's read through a program only known when it runs (`$TOOL api user`), since `run`, `status` and `api` are
   words of other programs too. While the team config does not load, or names no team repository, reads pass.
+- **a raw git call teamrig does safely**: `git worktree remove`, in any repository, as it empties the folder a
+  worktree's link points to (a `node_modules` junction into the main checkout); `teamrig worktree remove <path>`
+  unlinks the links first, then has git remove the worktree.
+
+Each raw call teamrig has a command for, and what the guard does with it. A call whose teamrig command does only part
+of what it may mean passes, and the guard hands the model that command as a hint: `teamrig worktree add` makes only a
+new branch's worktree from the fetched default branch, so a plain `git worktree add` of a branch that exists stays.
+
+| Raw call | teamrig command | Guard |
+| --- | --- | --- |
+| `gh issue comment` | `teamrig issue reply` | refused on the team's repositories |
+| `gh pr comment` | `teamrig issue reply` | refused on the team's repositories |
+| `gh issue close` | `teamrig issue close` | refused on the team's repositories |
+| `gh pr close` | `teamrig issue close` | refused on the team's repositories |
+| `gh issue reopen` | `teamrig issue reopen` | refused on the team's repositories |
+| `gh pr reopen` | `teamrig issue reopen` | refused on the team's repositories |
+| `gh issue edit` | `teamrig issue edit`, `teamrig issue label`, `teamrig issue assign`, `teamrig issue close`, `teamrig issue reopen` | refused on the team's repositories |
+| `gh pr edit` | `teamrig issue edit`, `teamrig issue label`, `teamrig issue assign`, `teamrig issue close`, `teamrig issue reopen` | refused on the team's repositories |
+| `gh issue create` | `teamrig add`, `teamrig issue open` | refused on the team's repositories |
+| `gh pr create` | `teamrig merge` | refused on the team's repositories |
+| `gh pr merge` | `teamrig pr merge`, `teamrig merge` | refused on the team's repositories |
+| `gh pr review` | `teamrig pr approve`, `teamrig issue reply` | refused on the team's repositories |
+| `gh run rerun` | `teamrig ci rerun` | refused on the team's repositories |
+| `git worktree remove` | `teamrig worktree remove` | refused |
+| `git worktree add` | `teamrig worktree add` | passes, with a hint |
 
 It always refuses and never asks; no config key turns it off. The guard reads only the call, so it cannot see:
 
