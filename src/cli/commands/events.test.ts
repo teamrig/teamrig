@@ -479,7 +479,7 @@ describe('teamrig events', () => {
       for (const document of PUBLISHED_DOCUMENTS) {
         const read = await readOf(kit, document);
         assert.deepEqual(documents.get(document), read, document);
-        revisions.push({ document, revision: read['revision'] });
+        revisions.push({ document, revision: read['revision'], at: new Date(kit.clock.now()).toISOString() });
       }
       const inbox = [];
       for (const session of SESSIONS) {
@@ -572,6 +572,42 @@ describe('teamrig events', () => {
       assert.deepEqual(new Set(tasks.slice(tasksGap)).size, 1, 'one build for the one change');
       assert.deepEqual(new Set(plan.slice(0, planGap)).size, 1, 'plan stays as built until its gap passed');
       assert.notEqual(plan[planGap], plan[0], 'plan is built again once its gap passed');
+    });
+
+    it('builds plan again once the clock passes its validUntil with no file moved, and marks it in the index (T5976)', async () => {
+      const kit = new CliHarness();
+      const added = await kit.run(['add', '--session', 'lead', '--title', 'Ship the gate', '--description', 'what and why', '--owner', 'alpha', '--priority', 'p2', '--due', '2030-01-30']);
+      assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+      const starters = new FakeStarterWatch();
+      const files = new WatchedFiles(kit.files);
+      const plans: JsonRecord[] = [];
+      const entries: JsonRecord[] = [];
+      const record = async (): Promise<void> => {
+        plans.push(await jsonAt(kit, join(PUBLISHED, 'plan.json')));
+        const listed = (await jsonAt(kit, INDEX))['documents'];
+        assert.ok(Array.isArray(listed));
+        const entry: unknown = listed.find((candidate: unknown) => isRecord(candidate) && candidate['document'] === 'plan');
+        assert.ok(isRecord(entry), 'no plan in the index');
+        entries.push(entry);
+      };
+      const { sleep } = waits(starters, [
+        async () => {
+          await record();
+          const until = Date.parse(String(plans[0]?.['validUntil']));
+          assert.ok(until > kit.clock.now(), String(plans[0]?.['validUntil']));
+          kit.clock.advance(Math.max(until - kit.clock.now() + 1, PLAN_GAP_MS));
+        },
+        record,
+      ]);
+      framesOf(await kit.run(PUBLISH, { starters, sleep, files }));
+      const [before, after] = plans;
+      assert.equal(after?.['revision'], before?.['revision'], 'no file moved');
+      assert.notEqual(after?.['validUntil'], before?.['validUntil'], 'the plan was built again past its validUntil');
+      assert.equal(after?.['at'], new Date(kit.clock.now()).toISOString());
+      assert.deepEqual(entries[1], { document: 'plan', revision: before?.['revision'], at: after?.['at'] }, 'the index marks the build');
+      assert.notEqual(entries[1]?.['at'], entries[0]?.['at']);
+      const rebuilt = files.written().filter((path) => path.endsWith('.json') && !path.endsWith(PUBLISHED_INDEX));
+      assert.equal(rebuilt.length, PUBLISHED_DOCUMENTS.length + 1, `only plan is built again: ${rebuilt.join(', ')}`);
     });
 
     it('builds nothing while nothing changes, and writes its index again at each heartbeat', async () => {

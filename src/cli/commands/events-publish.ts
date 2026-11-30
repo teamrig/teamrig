@@ -37,9 +37,26 @@ export interface PublishedIndex {
   /** When this index was written, ISO: a tab takes the publisher for gone once it is {@link PUBLISHER_STALE_MS} old. */
   readonly at: string;
   readonly publisher: { readonly pid: number; readonly version: string };
-  /** Each published document at the revision its file holds. */
-  readonly documents: readonly DocumentRevision[];
+  /** Each published document at the revision its file holds, and when that file was built. */
+  readonly documents: readonly PublishedDocument[];
   readonly inbox: readonly InboxRevision[];
+}
+
+/**
+ * One published document in the index. `at` (interface 1.16, T5976) moves at every build, also one the clock made
+ * with no revision moved (a document past its `validUntil`), so a reader holding the revision reads the file again
+ * once `at` moves.
+ */
+export interface PublishedDocument extends DocumentRevision {
+  readonly at: string;
+}
+
+/** What one build of a document left: its revision, when it was built, and when its body goes stale by the clock. */
+interface Build {
+  readonly revision: string;
+  readonly builtAt: number;
+  /** The body's `validUntil` in ms; null for a body that serves none, which only a file move makes stale. */
+  readonly validUntil: number | null;
 }
 
 /** What a look found of the published documents and the inboxes: the revisions their stamps hash to now. */
@@ -54,14 +71,16 @@ export type PublisherRuntime = Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'p
  * The one `events --publish` of a team (T5655): it builds each team-wide document once a change moves it and writes
  * it to the published folder, where every tab reads it, instead of each tab starting a `read` of its own. It holds
  * the publisher's lock while it runs and refreshes it with each index write; a second publisher finds the lock held
- * and ends. A document is built again only once a look saw its revision move and its gap has passed since it was
- * last built; the index is written after the documents it names, so it never names a revision no file holds.
+ * and ends. A document is built again only once its gap has passed since it was last built and either a look saw its
+ * revision move or the clock passed the `validUntil` its last build served (T5976: a revision covers files, never the
+ * clock, so a plan past it stayed stale until an unrelated file moved). The index is written after the documents it
+ * names, so it never names a revision no file holds.
  */
 export class Publisher {
   private readonly runtime: PublisherRuntime;
   private readonly sources: PublishedSources;
   private readonly hold: LockHold;
-  private readonly published = new Map<DocumentName, { revision: string; builtAt: number }>();
+  private readonly published = new Map<DocumentName, Build>();
   private seen: PublishLook = { documents: [], inbox: [] };
   private inbox: readonly InboxRevision[] = [];
   private indexAt: number | undefined;
@@ -85,7 +104,8 @@ export class Publisher {
   }
 
   /**
-   * Builds each document whose revision moved and whose gap passed, then writes the index when anything was built,
+   * Builds each document whose revision moved or whose `validUntil` passed, once its gap passed, then writes the
+   * index when anything was built,
    * an inbox moved, or the heartbeat is due. False once the lock is no longer this publisher's: another took it
    * over as stale, and this one must end.
    */
@@ -96,7 +116,7 @@ export class Publisher {
       const held = this.published.get(document);
       const gap = document === 'plan' ? PLAN_GAP_MS : PUBLISH_GAP_MS;
       // A document whose files could not be stamped keeps its last copy: building it would fail on the same files.
-      if (revision === null || held?.revision === revision || (held !== undefined && now - held.builtAt < gap)) {
+      if (revision === null || (held !== undefined && (!isDue(held, revision, now) || now - held.builtAt < gap))) {
         continue;
       }
       await this.build(document, now);
@@ -135,7 +155,7 @@ export class Publisher {
     const answer = await source.build();
     const body = answerOf(document, revision, [...this.sources.warnings, ...answer.problems], answer.body);
     await this.runtime.files.write(join(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}\n`);
-    this.published.set(document, { revision, builtAt: now });
+    this.published.set(document, { revision, builtAt: now, validUntil: validUntilOf(answer.body) });
   }
 
   private async writeIndex(now: number): Promise<void> {
@@ -143,12 +163,24 @@ export class Publisher {
       interface: INTERFACE_VERSION,
       at: new Date(now).toISOString(),
       publisher: { pid: this.runtime.pid, version: KIT_VERSION },
-      documents: [...this.published].map(([document, { revision }]) => ({ document, revision })),
+      documents: [...this.published].map(([document, { revision, builtAt }]) => ({ document, revision, at: new Date(builtAt).toISOString() })),
       inbox: this.inbox,
     };
     await this.runtime.files.write(join(this.sources.paths.published, PUBLISHED_INDEX), `${JSON.stringify(index)}\n`);
     this.indexAt = now;
   }
+}
+
+/** Whether a built document is due again at `now`: its files moved, or the clock passed what its body served. */
+function isDue(held: Build, revision: string, now: number): boolean {
+  return held.revision !== revision || (held.validUntil !== null && now >= held.validUntil);
+}
+
+/** The `validUntil` a document's body serves, in ms; null when it serves none or no instant. */
+function validUntilOf(body: object): number | null {
+  const until = isRecord(body) ? body['validUntil'] : undefined;
+  const at = typeof until === 'string' ? Date.parse(until) : Number.NaN;
+  return Number.isNaN(at) ? null : at;
 }
 
 function sameInbox(one: readonly InboxRevision[], other: readonly InboxRevision[]): boolean {

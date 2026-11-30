@@ -3502,13 +3502,15 @@ and writes each one, team-wide, to the team's `state/documents/<document>.json`,
 `--finished-within <days>` names). Beside them it writes `index.json`:
 
 - `interface`, `at` (when it was written, a UTC instant) and `publisher` (`pid` and teamrig `version`).
-- `documents`: each published document with the `revision` its file holds; the index is written after the files,
-  so it never names a revision no file holds.
+- `documents`: each published document with the `revision` its file holds and `at`, when that file was built (a UTC
+  instant, since interface 1.16); the index is written after the files, so it never names a revision no file holds.
+  Read a document's file again once its `revision` or its `at` moved: a document past its `validUntil` is built
+  again with the same revision, since the clock is no part of one.
 - `inbox`: each session with its inbox's `revision`. Only the revision is published: read your inbox with `teamrig
   read inbox --json` once yours moved.
 
-A document is built again only once its revision moved, at most once every 5 seconds (`plan`, the costliest, once a
-minute). The index is written again at least every 30 seconds while nothing changes: an index older than 75 seconds
+A document is built again only once its revision moved or the clock passed its `validUntil`, at most once every 5
+seconds (`plan`, the costliest, once a minute). The index is written again at least every 30 seconds while nothing changes: an index older than 75 seconds
 means the publisher is gone, so read for yourself until a new one runs.
 
 One publisher serves a team: it holds `state/publisher.lock` while it runs, and a second one ends at once with exit
