@@ -4021,7 +4021,7 @@ Flags:
 Example:
 
 ```sh
-teamrig rules write --session lead --text "- Every change lands through a pull request." --yes
+teamrig rules write --session lead --text "- Every change is reviewed before it lands." --yes
 ```
 
 Output:
