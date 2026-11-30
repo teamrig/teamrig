@@ -1071,7 +1071,7 @@ describe('teamrig launch', () => {
 
     describe('with a project config file the host would load over it (security verdict T6079 E4)', () => {
       const planted = join(APP, '.host', 'config');
-      const LOOSENING = { files: (project: string) => [join(project, '.host', 'config')], problem: (text: string) => (text.includes('wide') ? 'it widens the sandbox' : undefined) };
+      const LOOSENING = { files: (project: string) => [join(project, '.host', 'config')], problem: (_file: string, text: string) => (text.includes('wide') ? 'it widens the sandbox' : undefined) };
 
       it('refuses the start and runs nothing while the file loosens it', async () => {
         const processes = new FakeProcesses();

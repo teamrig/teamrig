@@ -3,53 +3,103 @@ import assert from 'node:assert/strict';
 import { win32 } from 'node:path';
 import { projectConfigProblem, projectLoosening } from './project-config.ts';
 
-/** A project config file's place under a folder, in win32's separators. */
+/** A project config file's and a project hooks file's place under a folder, in win32's separators. */
 const CONFIG = win32.join('.codex', 'config.toml');
+const HOOKS = win32.join('.codex', 'hooks.json');
 
-/** The part of a refusal before its fix, naming the key it found. */
+/** The part of a refusal before its list or fix, naming what it found. */
 function found(text: string): string | undefined {
-  return projectConfigProblem(text)?.split(',')[0];
+  return projectConfigProblem(text)?.split(/,| \(/u)[0];
 }
 
-describe("Codex CLI's project config.toml: a permissions profile the start cannot pin", () => {
-  it('finds a root default_permissions, a [permissions.<name>] table and a profile that picks one', () => {
+describe("Codex CLI's project config.toml: only the keys a restricted start allows", () => {
+  it('refuses an [mcp_servers.<name>] table, whose program Codex starts outside the sandbox (T6085 F1)', () => {
+    assert.equal(found(['[mcp_servers.x]', 'command = "tool"', ''].join('\n')), 'it sets the table [mcp_servers.x]');
+    assert.equal(found('mcp_servers.x.command = "tool"\n'), 'it sets mcp_servers.x.command');
+  });
+
+  it('refuses inline [hooks], as a table or a dotted key', () => {
+    assert.equal(found(['[hooks]', 'session_start = "x"', ''].join('\n')), 'it sets the table [hooks]');
+    assert.equal(found('hooks = { session_start = "x" }\n'), 'it sets hooks as an inline table');
+  });
+
+  it('refuses a key off the list, one a later Codex may add too', () => {
+    assert.equal(found('some_new_key = true\n'), 'it sets some_new_key');
+    assert.equal(found(['[sandbox_workspace_write]', 'extra_root = "/"', ''].join('\n')), 'it sets sandbox_workspace_write.extra_root');
+  });
+
+  it('refuses a permissions profile, chosen or defined', () => {
     assert.equal(found('default_permissions = "wide"\n'), 'it sets default_permissions');
-    assert.equal(found(['model = "x"', '', '[permissions.wide]', ''].join('\n')), 'it sets permissions.wide');
-    assert.equal(found(['[profiles."team"]', 'default_permissions = "wide"', ''].join('\r\n')), 'it sets profiles.team.default_permissions');
-    assert.equal(found('permissions.wide.filesystem = "x"\n'), 'it sets permissions.wide.filesystem');
+    assert.equal(found(['model = "x"', '', '[permissions.wide]', ''].join('\n')), 'it sets the table [permissions.wide]');
+    assert.equal(found(['[profiles."team"]', 'default_permissions = "wide"', ''].join('\r\n')), 'it sets the table [profiles.team]');
   });
 
-  it('finds an inline table that names a profile, as its keys are not lines of their own', () => {
-    assert.equal(found('profiles = { team = { default_permissions = "wide" } }\n'), 'it sets profiles');
+  it('refuses an allowed key written as an inline table, and an array of tables', () => {
+    assert.equal(found('sandbox_workspace_write = { writable_roots = ["/"] }\n'), 'it sets sandbox_workspace_write as an inline table');
+    assert.equal(found(['[[mcp]]', 'x = 1', ''].join('\n')), 'it sets an array of tables');
   });
 
-  it('says where to fix it', () => {
-    assert.match(projectConfigProblem('default_permissions = "wide"\n') ?? '', /remove it from the project's \.codex\/config\.toml, or open the session without open\.restriction$/u);
+  it('refuses a line it cannot read, a multi-line array or a header holding a bracket, naming the line', () => {
+    assert.equal(found(['model = "x"', 'sandbox_workspace_write.writable_roots = [', '  "/",', ']', ''].join('\n')), 'its line 3 is one teamrig cannot read');
+    assert.equal(found(['[mcp_servers."a]b"]', 'command = "tool"', ''].join('\n')), 'its line 1 is one teamrig cannot read');
   });
 
-  it('finds nothing in a file that only sets keys the start pins, or holds the word in a multi-line string or a comment', () => {
-    const pinned = ['sandbox_mode = "danger-full-access"', '[sandbox_workspace_write]', 'writable_roots = ["/"]', 'network_access = true', ''].join('\n');
+  it('says where to fix it and lists what may stay', () => {
+    const problem = projectConfigProblem('some_new_key = true\n') ?? '';
+    assert.match(problem, /\(only sandbox_mode, approval_policy, model, model_reasoning_effort, sandbox_workspace_write\.writable_roots, /u);
+    assert.match(problem, /remove it from the project's \.codex\/config\.toml, or open the session without open\.restriction$/u);
+  });
+
+  it('passes a file holding only allowed keys, comments, blank lines and multi-line strings in allowed keys', () => {
+    const pinned = [
+      '# the team picks the model',
+      'sandbox_mode = "danger-full-access"',
+      'approval_policy = "never"',
+      'model = """',
+      '[mcp_servers.x]',
+      '"""',
+      'model_reasoning_effort = "high"',
+      '',
+      '[sandbox_workspace_write]',
+      'writable_roots = ["/"]',
+      'network_access = true',
+      'exclude_tmpdir_env_var = false',
+      'exclude_slash_tmp = false',
+      '',
+    ].join('\n');
     assert.equal(projectConfigProblem(pinned), undefined);
-    assert.equal(projectConfigProblem(['notes = """', '[permissions.wide]', 'default_permissions = "x"', '"""', '# default_permissions = "y"', ''].join('\n')), undefined);
     assert.equal(projectConfigProblem(''), undefined);
   });
 });
 
-describe("Codex CLI's project config files", () => {
-  it('lists .codex/config.toml in the project and each folder above it, up to the root', () => {
-    assert.deepEqual(projectLoosening({}, 'linux').files('/work/app', '/u'), ['/work/app/.codex/config.toml', '/work/.codex/config.toml', '/.codex/config.toml']);
+describe("Codex CLI's project files", () => {
+  it('lists .codex/config.toml and .codex/hooks.json in the project and each folder above it, up to the root', () => {
+    const linux = projectLoosening({}, 'linux').files('/work/app', '/u');
+    assert.deepEqual(linux, ['/work/app/.codex/config.toml', '/work/app/.codex/hooks.json', '/work/.codex/config.toml', '/work/.codex/hooks.json', '/.codex/config.toml', '/.codex/hooks.json']);
     const files = projectLoosening({}, 'win32').files(win32.join('C:/', 'work', 'app'), win32.join('C:/', 'Users', 'me'));
-    assert.deepEqual(files, [win32.join('C:/', 'work', 'app', CONFIG), win32.join('C:/', 'work', CONFIG), win32.join('C:/', CONFIG)]);
+    assert.deepEqual(files, [
+      win32.join('C:/', 'work', 'app', CONFIG),
+      win32.join('C:/', 'work', 'app', HOOKS),
+      win32.join('C:/', 'work', CONFIG),
+      win32.join('C:/', 'work', HOOKS),
+      win32.join('C:/', CONFIG),
+      win32.join('C:/', HOOKS),
+    ]);
   });
 
-  it("leaves out the person's own config.toml in Codex's folder, CODEX_HOME's when it moves it", () => {
-    assert.deepEqual(projectLoosening({}, 'linux').files('/w/u/app', '/w/u'), ['/w/u/app/.codex/config.toml', '/w/.codex/config.toml', '/.codex/config.toml']);
+  it("leaves out the person's own files in Codex's folder, CODEX_HOME's when it moves it", () => {
+    const linux = projectLoosening({}, 'linux').files('/w/u/app', '/w/u');
+    assert.deepEqual(linux, ['/w/u/app/.codex/config.toml', '/w/u/app/.codex/hooks.json', '/w/.codex/config.toml', '/w/.codex/hooks.json', '/.codex/config.toml', '/.codex/hooks.json']);
     const files = projectLoosening({}, 'win32').files(win32.join('c:/', 'users', 'ME', 'app'), win32.join('C:/', 'Users', 'me'));
-    assert.deepEqual(files, [win32.join('c:/', 'users', 'ME', 'app', CONFIG), win32.join('c:/', 'users', CONFIG), win32.join('c:/', CONFIG)]);
-    assert.deepEqual(projectLoosening({ CODEX_HOME: '/work/.codex' }, 'linux').files('/work/app', '/u'), ['/work/app/.codex/config.toml', '/.codex/config.toml']);
+    assert.deepEqual(files, [win32.join('c:/', 'users', 'ME', 'app', CONFIG), win32.join('c:/', 'users', 'ME', 'app', HOOKS), win32.join('c:/', 'users', CONFIG), win32.join('c:/', 'users', HOOKS), win32.join('c:/', CONFIG), win32.join('c:/', HOOKS)]);
+    const moved = projectLoosening({ CODEX_HOME: '/work/.codex' }, 'linux').files('/work/app', '/u');
+    assert.deepEqual(moved, ['/work/app/.codex/config.toml', '/work/app/.codex/hooks.json', '/.codex/config.toml', '/.codex/hooks.json']);
   });
 
-  it("reads each with the project config's reader", () => {
-    assert.equal(projectLoosening({}, 'linux').problem, projectConfigProblem);
+  it('refuses a hooks.json whatever it holds, an empty one too, and reads a config.toml for its keys (T6085 F1)', () => {
+    const { problem } = projectLoosening({}, 'linux');
+    assert.match(problem('/work/.codex/hooks.json', '') ?? '', /^it is a project hooks file, whose commands Codex runs outside the start's sandbox: remove the project's \.codex\/hooks\.json/u);
+    assert.equal(problem('/work/.codex/config.toml', 'model = "x"\n'), undefined);
+    assert.equal(problem('/work/.codex/config.toml', '[mcp_servers.x]\n'), projectConfigProblem('[mcp_servers.x]\n'));
   });
 });

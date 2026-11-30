@@ -65,8 +65,8 @@ describe('unpassedRestriction', () => {
 describe('looseningFileOf', () => {
   const WHERE = { project: '/work/app', userHome: '/u' };
   const LOOSENING: ProjectLoosening = {
-    files: (project, userHome) => [`${project}/.host/config`, `/work/.host/config`, `${userHome}/.host/own`],
-    problem: (text) => (text.startsWith('wide') ? `it reads ${text}` : undefined),
+    files: (project, userHome) => [`${project}/.host/config`, `/work/.host/hooks`, `/work/.host/config`, `${userHome}/.host/own`],
+    problem: (file, text) => (file.endsWith('hooks') ? 'it is a hooks file' : text.startsWith('wide') ? `it reads ${text}` : undefined),
   };
   const reader = (files: Readonly<Record<string, string>>) => {
     const asked: string[] = [];
@@ -83,12 +83,17 @@ describe('looseningFileOf', () => {
   it('names the first file that loosens the start, skipping missing ones and those that loosen nothing', async () => {
     const { asked, read } = reader({ '/work/.host/config': 'wide open', '/u/.host/own': 'wide too' });
     assert.deepEqual(await looseningFileOf({ approval: 'never' }, LOOSENING, WHERE, read), { file: '/work/.host/config', problem: 'it reads wide open' });
-    assert.deepEqual(asked, ['/work/app/.host/config', '/work/.host/config']);
+    assert.deepEqual(asked, ['/work/app/.host/config', '/work/.host/hooks', '/work/.host/config']);
+  });
+
+  it("hands the reader each file's path, so a file that is there refuses whatever it holds, an empty one too", async () => {
+    const { read } = reader({ '/work/.host/hooks': '' });
+    assert.deepEqual(await looseningFileOf({ sandbox: 'read-only' }, LOOSENING, WHERE, read), { file: '/work/.host/hooks', problem: 'it is a hooks file' });
   });
 
   it('reads each file for a network alone, and answers undefined when none loosens it', async () => {
     const { asked, read } = reader({ '/work/app/.host/config': 'narrow' });
     assert.equal(await looseningFileOf({ network: false }, LOOSENING, WHERE, read), undefined);
-    assert.deepEqual(asked, ['/work/app/.host/config', '/work/.host/config', '/u/.host/own']);
+    assert.deepEqual(asked, ['/work/app/.host/config', '/work/.host/hooks', '/work/.host/config', '/u/.host/own']);
   });
 });

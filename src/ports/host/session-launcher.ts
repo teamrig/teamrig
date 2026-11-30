@@ -144,8 +144,11 @@ export interface ProjectLoosening {
    * workspace's.
    */
   files(project: string, userHome: string): readonly string[];
-  /** Why the file's text loosens a restricted start that `launchArgs` cannot pin, or undefined when it does not. */
-  problem(text: string): string | undefined;
+  /**
+   * Why `file`, one of `files` that is there, loosens a restricted start that `launchArgs` cannot pin, its text being
+   * `text`; undefined when it does not. A kind of file the host loads whatever it holds answers a problem on sight.
+   */
+  problem(file: string, text: string): string | undefined;
 }
 
 export interface SessionLauncher {
