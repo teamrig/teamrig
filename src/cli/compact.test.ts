@@ -67,6 +67,8 @@ const NO_AGED = [
 const SHOWN_PATH = join(TEAM_HOME, 'state', 'inbox-shown.jsonl');
 const HINTS_PATH = join(TEAM_HOME, 'state', 'bind-hints.jsonl');
 const ANSWERS_PATH = join(TEAM_HOME, 'state', 'prompt-answers.jsonl');
+/** The folder the harness clock's first compact keeps its copies in. */
+const BACKUP = join(TEAM_HOME, 'backups', 'compact-20300108T100000Z');
 
 describe('teamrig compact', () => {
   it('prints what it would write on a dry run, and writes nothing', async () => {
@@ -81,7 +83,10 @@ describe('teamrig compact', () => {
     const kit = await twoTasks();
     const log = kit.files.get(EVENTS_PATH);
     const done = await kit.run(['compact'], AS_ALPHA);
-    assert.deepEqual([done.code, done.stdout, done.stderr], [EXIT.ok, [...PLAN, ...NO_AGED, 'DONE the tail is archived as archive/events-000001.jsonl; reads start from the new snapshot'], []]);
+    assert.deepEqual(
+      [done.code, done.stdout, done.stderr],
+      [EXIT.ok, [...PLAN, ...NO_AGED, `BACKUP 1 file(s) as they were before this run: ${BACKUP}`, 'DONE the tail is archived as archive/events-000001.jsonl; reads start from the new snapshot'], []],
+    );
     assert.equal(kit.files.get(PATHS.segment(1)), log);
     assert.deepEqual(ids((await kit.run(['list'], AS_ALPHA)).stdout), ['T2']);
     const after = contents(kit);
@@ -154,6 +159,29 @@ describe('teamrig compact', () => {
     assert.deepEqual([plain.code, plain.stderr], [EXIT.ok, []]);
   });
 
+  it('keeps the tail and snapshot it replaces in a dated backups folder, and --from-history does too (T6072)', async () => {
+    const kit = await twoTasks();
+    assert.equal((await kit.run(['compact'], AS_ALPHA)).code, EXIT.ok);
+    assert.equal((await kit.run(['add', '--title', 'Next plan', '--description', 'what and why', '--priority', 'p2'], AS_ALPHA)).code, EXIT.ok);
+    const [tail, snapshot] = [kit.files.get(EVENTS_PATH), kit.files.get(PATHS.snapshot)];
+    kit.clock.advance(60_000);
+    const done = await kit.run(['compact', '--from-history'], AS_ALPHA);
+    const folder = join(TEAM_HOME, 'backups', 'compact-20300108T100100Z');
+    assert.deepEqual([done.code, done.stdout.at(-2)], [EXIT.ok, `BACKUP 2 file(s) as they were before this run: ${folder}`]);
+    assert.deepEqual([kit.files.get(join(folder, 'events.jsonl')), kit.files.get(join(folder, 'snapshot.jsonl'))], [tail, snapshot]);
+    assert.notEqual(kit.files.get(PATHS.snapshot), snapshot, 'the run replaced the snapshot it kept');
+  });
+
+  it('refuses, with nothing written, when the copy of a file it would replace fails (T6072)', async () => {
+    const kit = await twoTasks();
+    const files = new FaultyFiles(kit.files).fail('createExclusive', join(BACKUP, 'events.jsonl'), systemError('ENOSPC'));
+    const before = contents(kit);
+    const refused = await kit.run(['compact'], { ...AS_ALPHA, files });
+    assert.equal(refused.code, EXIT.failed);
+    assert.deepEqual(refused.stderr, [`FAILED the copy of ${EVENTS_PATH} could not be kept, so nothing was written: Error: ENOSPC: simulated`]);
+    assert.deepEqual(contents(kit), before);
+  });
+
   it('names the retain days its help gives', () => {
     assert.ok(USAGE.includes(`finished tasks over ${RETAIN_DAYS} days old leave the working set`));
     assert.ok(USAGE.includes(`records over ${HOOK_LOG_AGE.keepDays} days old to the archive`));
@@ -183,7 +211,15 @@ describe('teamrig compact', () => {
     assert.deepEqual(contents(kit), before);
 
     const done = await kit.run(['compact'], AS_ALPHA);
-    assert.deepEqual([done.code, done.stdout.slice(-4)], [EXIT.ok, [...aged, 'DONE the hook records over 7 days old are archived; the register had nothing to rotate']]);
+    assert.deepEqual(
+      [done.code, done.stdout.slice(-5)],
+      [EXIT.ok, [...aged, `BACKUP 3 file(s) as they were before this run: ${BACKUP}-1`, 'DONE the hook records over 7 days old are archived; the register had nothing to rotate']],
+    );
+    assert.deepEqual(
+      ['inbox-shown.jsonl', 'bind-hints.jsonl', 'prompt-answers.jsonl'].map((name) => kit.files.get(join(`${BACKUP}-1`, name))),
+      [shownOld + shownNew, hintOld, answerOld],
+      'each hook log is kept as it was before the run trimmed it, beside the earlier run of that second',
+    );
     assert.deepEqual(
       [kit.files.get(SHOWN_PATH), kit.files.get(join(TEAM_HOME, 'state', 'archive', 'inbox-shown-20300108.jsonl'))],
       [shownNew, shownOld],
