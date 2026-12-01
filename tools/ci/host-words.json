@@ -116,7 +116,6 @@
     "src/setup/team-create.ts": 1,
     "src/skills/scorecard.ts": 2,
     "src/statusline/launcher.ts": 2,
-    "src/tabs/status.ts": 1,
     "src/turn-log/entry.ts": 5,
     "src/update/runner.ts": 4,
     "src/update/sources.ts": 2,

@@ -6,7 +6,7 @@ import { readRunningKinds } from '../../refresh/running.ts';
 import type { TitleHold } from '../../setup/tab-status-note.ts';
 import { helpersRun, readyWaitsOnHelpers, tabChangeOf, tabTitle, topicOf, type TranscriptTail } from '../../tabs/status.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { hooksIfRun, launcherIfTold, transcriptsIfKept } from '../host.ts';
+import { hooksIfRun, hostNameOf, transcriptsIfKept } from '../host.ts';
 import { openKit, rosterOf } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readHookInput, sessionTeam } from './hook-input.ts';
@@ -14,12 +14,12 @@ import { writeReply } from '../hook-reply.ts';
 import { pickerRefusal } from './hook-picker-guard.ts';
 import { recordTabNeed } from './hook-tab-need.ts';
 
-type HostOfRun = Pick<CliRuntime, 'host' | 'env' | 'platform'>;
+type HostOfRun = Pick<CliRuntime, 'host' | 'env' | 'platform' | 'shippedHosts'>;
 
 /**
  * Who holds the run's tab title, as its host's hook port tells: the hooks when the host's title switch is on or it
- * names none (it writes no title of its own), else the host until that switch is set. Named by the host's program
- * where its launcher tells one.
+ * names none (it writes no title of its own), else the host until that switch is set. Named as its adapter's
+ * declaration names it (`hostNameOf`), its launcher built or not.
  */
 export function titleHoldOf(runtime: HostOfRun): TitleHold {
   const hooks = hooksIfRun(runtime);
@@ -30,7 +30,7 @@ export function titleHoldOf(runtime: HostOfRun): TitleHold {
   if (titleSwitch === undefined || titleSwitch.on(runtime.env)) {
     return { kind: 'hooks' };
   }
-  return { kind: 'host', hostName: launcherIfTold(runtime)?.programName ?? 'the host', variable: titleSwitch.variable, value: titleSwitch.value };
+  return { kind: 'host', hostName: hostNameOf(runtime), variable: titleSwitch.variable, value: titleSwitch.value };
 }
 
 /** Whether the host leaves the tab title to hooks: otherwise it writes its own over the circle. */
@@ -73,7 +73,7 @@ export async function tabTitleOf(runtime: CliRuntime, event: HookEvent, own: Tea
   }
   const reader = transcriptsIfKept(runtime);
   const tail = reader !== undefined && event.title === undefined ? await transcriptTailOf(runtime, event.transcript) : undefined;
-  return tabTitle(state, tabDisplayOf(own, topicOf(reader, event, tail)));
+  return tabTitle(state, tabDisplayOf(own, topicOf(reader, event, tail, hostNameOf(runtime))));
 }
 
 /**

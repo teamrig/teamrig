@@ -7,7 +7,6 @@ import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import {
   asksDecision,
   DECISION_MARKER,
-  FALLBACK_TOPIC,
   firstPromptOf,
   helpersRun,
   readyWaitsOnHelpers,
@@ -21,6 +20,8 @@ import {
 } from './status.ts';
 
 const reader = shippedTranscripts();
+/** The host's name, the topic when nothing better names the session. */
+const HOST = 'Codex CLI';
 
 /** The hook event the shipped host's bridge reads from the host's event `name` with these payload `fields`. */
 function event(name: string, fields: JsonRecord = {}): HookEvent {
@@ -189,30 +190,30 @@ describe('topicOf', () => {
   const titled = entries({ type: 'ai-title', aiTitle: 'Fixing the build' }, { type: 'custom-title', customTitle: 'scout' });
 
   it("takes the event's session title first", () => {
-    assert.equal(topicOf(reader, hookEventOf({ session_title: ' ranger ' }), { text: titled, whole: true }), 'ranger');
+    assert.equal(topicOf(reader, hookEventOf({ session_title: ' ranger ' }), { text: titled, whole: true }, HOST), 'ranger');
   });
 
-  it("takes the user's title before Claude Code's in the transcript", () => {
-    assert.equal(topicOf(reader, hookEventOf({}), { text: titled, whole: true }), 'scout');
-    assert.equal(topicOf(reader, hookEventOf({}), { text: entries({ type: 'ai-title', aiTitle: 'Fixing the build' }), whole: false }), 'Fixing the build');
+  it("takes the user's title before the host's in the transcript", () => {
+    assert.equal(topicOf(reader, hookEventOf({}), { text: titled, whole: true }, HOST), 'scout');
+    assert.equal(topicOf(reader, hookEventOf({}), { text: entries({ type: 'ai-title', aiTitle: 'Fixing the build' }), whole: false }, HOST), 'Fixing the build');
   });
 
   it('skips the transcript on a host that keeps none it can read', () => {
-    assert.equal(topicOf(undefined, hookEventOf({ prompt: 'third ask' }), { text: `${titled}${entries(typed('first ask'))}`, whole: true }), 'third ask');
-    assert.equal(topicOf(undefined, hookEventOf({ session_title: 'ranger' }), { text: titled, whole: true }), 'ranger');
+    assert.equal(topicOf(undefined, hookEventOf({ prompt: 'third ask' }), { text: `${titled}${entries(typed('first ask'))}`, whole: true }, HOST), 'third ask');
+    assert.equal(topicOf(undefined, hookEventOf({ session_title: 'ranger' }), { text: titled, whole: true }, HOST), 'ranger');
   });
 
   it("takes the first prompt from a whole transcript only, else this event's prompt", () => {
     const prompts = entries(typed('first ask'), typed('second ask'));
-    assert.equal(topicOf(reader, hookEventOf({ prompt: 'third ask' }), { text: prompts, whole: true }), 'first ask');
-    assert.equal(topicOf(reader, hookEventOf({ prompt: 'third ask' }), { text: prompts, whole: false }), 'third ask');
-    assert.equal(topicOf(reader, hookEventOf({ prompt: '/compact' }), undefined), FALLBACK_TOPIC);
+    assert.equal(topicOf(reader, hookEventOf({ prompt: 'third ask' }), { text: prompts, whole: true }, HOST), 'first ask');
+    assert.equal(topicOf(reader, hookEventOf({ prompt: 'third ask' }), { text: prompts, whole: false }, HOST), 'third ask');
+    assert.equal(topicOf(reader, hookEventOf({ prompt: '/compact' }), undefined, HOST), HOST);
   });
 
   it("falls back to the folder's name, by either separator, then to the fallback", () => {
-    assert.equal(topicOf(reader, hookEventOf({ cwd: 'D:\\work\\app' }), undefined), 'app');
-    assert.equal(topicOf(reader, hookEventOf({ cwd: '/srv/work/app/' }), undefined), 'app');
-    assert.equal(topicOf(reader, hookEventOf({ cwd: '/' }), undefined), FALLBACK_TOPIC);
-    assert.equal(topicOf(reader, hookEventOf({ session_title: '\u0007 ' }), undefined), FALLBACK_TOPIC);
+    assert.equal(topicOf(reader, hookEventOf({ cwd: 'D:\\work\\app' }), undefined, HOST), 'app');
+    assert.equal(topicOf(reader, hookEventOf({ cwd: '/srv/work/app/' }), undefined, HOST), 'app');
+    assert.equal(topicOf(reader, hookEventOf({ cwd: '/' }), undefined, HOST), HOST);
+    assert.equal(topicOf(reader, hookEventOf({ session_title: '\u0007 ' }), undefined, HOST), HOST);
   });
 });
