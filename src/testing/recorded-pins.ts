@@ -3,6 +3,8 @@ import { join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transcriptLineOf } from '../budget/line.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
+import { KIT_NAME } from '../core/home.ts';
+import { KIT_VERSION } from '../core/version.ts';
 import { CLIENT_MANIFEST, clientFileHash, clientManifestText, clientRootOf } from '../exec/client-integrity.ts';
 import { APP, CliHarness, KIT, TEAM, USER_HOME, type RunOptions } from './cli-harness.ts';
 import { FolderNames, withStrings } from './folder-names.ts';
@@ -115,7 +117,8 @@ function structured(line: string): unknown {
  */
 export async function recordedPins(host: RecordedHost): Promise<Readonly<Record<string, string>>> {
   const names = new FolderNames({ cwd: APP, temp: resolve('/', 'tmp'), home: USER_HOME }, { '{{kit}}': KIT });
-  const named = (text: string): string => names.named(text);
+  // The running version is named by its placeholder too, so a release leaves the pins as they are.
+  const named = (text: string): string => names.named(text).replaceAll(`${KIT_NAME} ${KIT_VERSION}`, `${KIT_NAME} {{version}}`);
   const recording = loadRecording(host, names);
   const hooks = pluginHooks();
   const kit = new CliHarness({ ...TEAM, tabStatus: { enabled: true } });
