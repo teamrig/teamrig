@@ -8,7 +8,7 @@ import { DEFAULT_SECRET_PATHS } from '../secret-guard/paths.ts';
 import { secretRulesOf } from '../secret-guard/rules.ts';
 import { codexUserHooks } from '../adapters/hosts/codex-cli/user-hooks.ts';
 import { bareHost } from '../testing/bare-host.ts';
-import { HOOKS_ONLY_HOST, hostNaming, hostReadingLines, hostRunning, hostStarting, NO_PATHS_HOST, SHIPPED_HOST, SHIPPED_REPO_GLOBS, shippedHost, UNKNOWN_PLACES_HOST } from '../testing/host.ts';
+import { HOOKS_ONLY_HOST, hostCalled, hostNaming, hostReadingLines, hostRunning, hostStarting, NO_PATHS_HOST, SHIPPED_HOST, SHIPPED_REPO_GLOBS, shippedHost, UNKNOWN_PLACES_HOST } from '../testing/host.ts';
 import { quietWorld } from '../testing/quiet-world.ts';
 import { shippedModels } from '../testing/shipped-models.ts';
 import { shippedSteps } from '../testing/shipped-steps.ts';
@@ -702,25 +702,30 @@ describe('stepsOf', () => {
 describe('hostNameOf', () => {
   it('gives the name of the host the run is in', () => {
     const world = quietWorld();
-    assert.equal(hostNameOf(world), 'Claude Code');
+    assert.equal(hostNameOf({ ...world, env: {}, platform: 'linux' }), 'Claude Code');
   });
 
   it('gives the declared name of a shipped host whose launcher is not built, never another host’s (T6154)', () => {
     const shippedHosts = { ...quietWorld().shippedHosts, 'antigravity-cli': shippedHost(bare, [], 'Antigravity CLI') };
-    assert.equal(hostNameOf({ host: bare, shippedHosts }), 'Antigravity CLI');
+    assert.equal(hostNameOf({ host: bare, shippedHosts, env: {}, platform: 'linux' }), 'Antigravity CLI');
   });
 
   it('says the unnamed host’s word when no shipped adapter is the run’s host, never refusing', () => {
-    assert.equal(hostNameOf({ host: bare, shippedHosts: {} }), UNNAMED_HOST);
+    assert.equal(hostNameOf({ host: bare, shippedHosts: {}, env: {}, platform: 'linux' }), UNNAMED_HOST);
   });
 });
 
 describe('hostNameIfKnown', () => {
   it('gives the declared name of the run’s host, its launcher built or not, or undefined when no shipped adapter is it', () => {
     const world = quietWorld();
-    assert.equal(hostNameIfKnown(world), 'Claude Code');
-    assert.equal(hostNameIfKnown({ host: bare, shippedHosts: { 'antigravity-cli': shippedHost(bare, [], 'Antigravity CLI') } }), 'Antigravity CLI');
-    assert.equal(hostNameIfKnown({ host: bare, shippedHosts: {} }), undefined);
+    assert.equal(hostNameIfKnown({ ...world, env: {}, platform: 'linux' }), 'Claude Code');
+    assert.equal(hostNameIfKnown({ host: bare, shippedHosts: { 'antigravity-cli': shippedHost(bare, [], 'Antigravity CLI') }, env: {}, platform: 'linux' }), 'Antigravity CLI');
+    assert.equal(hostNameIfKnown({ host: bare, shippedHosts: {}, env: {}, platform: 'linux' }), undefined);
+  });
+
+  it('names a host no shipped adapter is by its own launcher, never by the default host it falls back to (T6154)', () => {
+    const world = quietWorld();
+    assert.equal(hostNameIfKnown({ ...world, host: hostCalled('Codex CLI', 'codex'), env: {}, platform: 'linux' }), 'Codex CLI');
   });
 });
 

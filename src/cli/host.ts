@@ -613,11 +613,17 @@ export const UNNAMED_HOST = 'the AI CLI';
 /**
  * The run's host's name as people know it, from its adapter's declaration (`ShippedHost.name`), its launcher built or
  * not: a host whose sessions teamrig cannot start yet, such as Antigravity, is still the one a person works in, and a
- * text naming another host there is wrong (T6154). Undefined only when no shipped adapter is the run's host
- * (`hostIdOf`), for a caller that goes on without it, such as the status line, which never fails.
+ * text naming another host there is wrong (T6154). A host no shipped adapter is (a team's own host) is named by its
+ * session launcher, never by the default host's declaration, which `hostIdOf` falls back to. Undefined when neither
+ * names it, for a caller that goes on without it, such as the status line, which never fails.
  */
-export function hostNameIfKnown(runtime: Pick<CliRuntime, 'host' | 'shippedHosts'>): string | undefined {
-  return runtime.shippedHosts[hostIdOf(runtime)]?.name;
+export function hostNameIfKnown(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' | 'platform'>): string | undefined {
+  const shipped = Object.values(runtime.shippedHosts).find((one) => one.ports === runtime.host);
+  if (shipped !== undefined) {
+    return shipped.name;
+  }
+  const { launcher } = hostOf(runtime);
+  return isUnsupported(launcher) ? undefined : launcher.programName;
 }
 
 /**
@@ -631,9 +637,10 @@ export function wakesThroughProgram(runtime: Pick<CliRuntime, 'host' | 'env' | '
 
 /**
  * The run's host's name as people know it (`hostNameIfKnown`), for a text that names it: `UNNAMED_HOST` when no
- * shipped adapter is the run's host. It never refuses: a word in a text is no reason to stop a command.
+ * shipped adapter or session launcher names the run's host. It never refuses: a word in a text is no reason to stop a
+ * command.
  */
-export function hostNameOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts'>): string {
+export function hostNameOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' | 'platform'>): string {
   return hostNameIfKnown(runtime) ?? UNNAMED_HOST;
 }
 

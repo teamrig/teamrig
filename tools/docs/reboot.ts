@@ -90,7 +90,7 @@ export const COUNTDOWN = singleSpaced(countdownLine(COUNTDOWN_SECONDS, CLOSED_TA
 
 /** What the restore's tab prints, in time order: its list, its note, its countdown, then each tab it opens. */
 export const PRINTED: readonly Printed[] = [
-  { y: 86, from: 0.8, words: `Claude Code sessions the last shutdown interrupted (${SESSIONS.length}):`, look: 'plain' },
+  { y: 86, from: 0.8, words: `Sessions the last shutdown interrupted (${SESSIONS.length}):`, look: 'plain' },
   ...SESSIONS.map((session, i): Printed => ({
     y: 110 + i * 22,
     from: 1.6 + i * 0.15,
