@@ -982,7 +982,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   doctor                       names, rename log, inboxes, rules.md, context size and the tree of teams that need a fix;
       also a variable that overrides every model or effort choice, and a launch with a model but no effort,
       and a page webhook that gives no https URL; then INSTALL: each install step, probed live, with the fix for
-      one missing (printed even where no team is found)
+      one missing (printed even where no team is found); then SETUP: whether the team setup flow finished
+      (every session opened once, the budget on, local rules judged, the task UI installed), with each fix
   ui [--session <id|name>] [--team <team>] [--mode <terminal|window|both>] [--home <dir>]   starts the dedicated
       UI for every team, following the session last typed in, or pinned to the team --team or --session names;
       --home reads that kit home, which a window or split this opens is handed;

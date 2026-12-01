@@ -5781,6 +5781,11 @@ INSTALL 4 step(s): 4 ok, 0 missing, 0 unknown
   OK git (git on PATH): git is on PATH
   OK cli (the teamrig command on PATH): /opt/teamrig/bin/teamrig
   OK team (a team whose config loads): team shop, config /home/you/.teamrig/teams/shop/config.json
+SETUP 4 step(s): 4 ok, 0 missing, 0 unknown
+  OK sessions-opened (every team session opened once): every session of the team has opened
+  OK budget (the daily budget on): the budget is on
+  OK rules-settled (local rules judged against the core rules): no local rule line left to judge
+  OK task-ui (the task UI installed): task UI 0.5.0 installed
 ```
 
 After the findings comes the `INSTALL` section: each install step every host shares, in install order, probed live as
@@ -5789,6 +5794,15 @@ still run). `cli` is ok for the kit's own launcher in `<kit home>/bin` or the ru
 no `teamrig` is on PATH, or when the one on PATH belongs to another install than the one running, as after an update
 in a session that started before it: start a new session. With no team found, doctor prints the `STATUS` line
 (`no team yet`) and the `INSTALL` section, and exits 0.
+
+For a team whose config loads, the `SETUP` section follows: whether the team setup flow
+([team-setup](../team-setup/SKILL.md)) was finished, each a live look under the same time limit. `sessions-opened`:
+every session of the team (retired ones left out) has opened a tab once; fix `teamrig open <id>` for each.
+`budget`: the daily budget is on; fix `teamrig budget setup --session <lead> --over ask-lead`, then the same line with
+`--yes`. `rules-settled`: the team's local rules were judged against the core rules; once a scan recorded a verdict or
+a conflict, a line added later is the next scan's and not a step left undone; fix: the lead runs `teamrig rules scan`.
+`task-ui`: the released task UI of this version is installed (ok when the version ships none); fix `teamrig ui`. A
+missing setup step counts as a problem on the `STATUS` line, so a session opens naming the first one with its fix.
 
 The first line, `STATUS`, is the same line a session opens with ([teamrig hook session-start](#teamrig-hook-session-start)):
 the running version, the AI CLI, the team and which session this tab is, then `all checks pass` or how many problems
