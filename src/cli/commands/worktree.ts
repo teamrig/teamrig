@@ -2,10 +2,7 @@ import { join, resolve } from 'node:path';
 import { gitKeys } from '../../composition/git-keys.ts';
 import { wireCredentialHelper } from '../../worktree/credential-helper.ts';
 import { LeadTree } from '../../config/lead-tree.ts';
-import type { DeliveryRepoConfig, KitConfig } from '../../config/types.ts';
-import { teamPlace } from '../../delivery/places.ts';
 import { samePath } from '../../core/paths.ts';
-import { resolveTeam } from '../../core/team.ts';
 import { classOf } from '../../register/focus.ts';
 import { itemTypeOf } from '../../register/item-types.ts';
 import { JsonlEventLog } from '../../register/store.ts';
@@ -17,8 +14,9 @@ import { credentialFreeHooks } from '../../deploy/hooks.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { hostNameOf, identityOf } from '../host.ts';
 import { taskIdOf } from '../inputs.ts';
-import { openKit, requireConfig, rosterOf, teamFolders, type Kit } from '../kit.ts';
+import { rosterOf } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { repoAt, reposOf, teamAt, type TeamAt } from '../team-repos.ts';
 import { worktreeFolderOf } from '../worktree-folder.ts';
 import { tabSessionOf } from './tab-session.ts';
 
@@ -116,32 +114,12 @@ async function branchToAdd(args: ParsedArgs, runtime: CliRuntime, team: TeamAt |
   return named.branch;
 }
 
-function addPlace(repo: string | undefined, runtime: CliRuntime, team: TeamAt | undefined): AddPlace {
-  const repos = reposOf(team);
-  if (repo !== undefined) {
-    if (team === undefined) {
-      throw new RefusedError(`--repo names a repository in a team's delivery.repos, and ${runtime.cwd} is in no team: run it in the repository instead`);
-    }
-    const listed = repos.find((entry) => entry.name === repo);
-    if (listed === undefined) {
-      const names = repos.map((entry) => entry.name);
-      throw new RefusedError(`team ${team.name} has no delivery.repos.${repo}${names.length === 0 ? '' : `: it lists ${names.join(', ')}`}`);
-    }
-    return placeOf(runtime, listed.mainDir, listed.config);
-  }
-  const [main] = runtime.worktrees.git.worktrees(runtime.cwd) ?? [];
-  if (main === undefined) {
-    throw new RefusedError(`${runtime.cwd} is in no git repository: run it in one, or give --repo <name>`);
-  }
-  return placeOf(runtime, main.path, repos.find((entry) => samePath(entry.mainDir, main.path, runtime.platform))?.config);
-}
-
 /**
  * A repository's place by its main checkout, with its delivery.repos entry's folder and setup; without one, the folder
  * the host makes its own worktrees in and no setup. Refused where neither names a folder, before any change.
  */
-function placeOf(runtime: CliRuntime, mainCheckout: string, config: DeliveryRepoConfig | undefined): AddPlace {
-  const mainDir = resolve(mainCheckout);
+function addPlace(repo: string | undefined, runtime: CliRuntime, team: TeamAt | undefined): AddPlace {
+  const { mainDir, config } = repoAt(repo, runtime, team);
   const folder = worktreeFolderOf(runtime, mainDir, config?.worktreeFolder);
   if (folder === undefined) {
     throw new RefusedError(`no worktree folder is set for ${mainDir} and the host names none: set worktreeFolder in its delivery.repos entry`);
@@ -244,26 +222,3 @@ function worktreeFolders(runtime: CliRuntime, team: TeamAt | undefined): Worktre
   });
 }
 
-/** The team's delivery.repos entries, each with its main checkout resolved; none outside a team. */
-function reposOf(team: TeamAt | undefined): { readonly name: string; readonly config: DeliveryRepoConfig; readonly mainDir: string }[] {
-  return team === undefined ? [] : Object.entries(team.config.delivery.repos).map(([name, config]) => ({ name, config, mainDir: teamPlace(team.kit.paths, config.mainCheckout) }));
-}
-
-interface TeamAt {
-  readonly name: string;
-  readonly kit: Kit;
-  readonly config: KitConfig;
-}
-
-/** The team the folder the command runs in belongs to, with its kit and config; undefined outside a team. */
-async function teamAt(runtime: CliRuntime): Promise<TeamAt | undefined> {
-  const found = await resolveTeam(runtime.files, runtime.env, teamFolders(runtime, [runtime.cwd]));
-  if (found.kind === 'none') {
-    return undefined;
-  }
-  if (found.kind === 'broken') {
-    throw new RefusedError(`${found.from} ${found.problem}`);
-  }
-  const kit = await openKit(runtime, found.team);
-  return { name: found.team, kit, config: requireConfig(kit, runtime, 'read') };
-}
