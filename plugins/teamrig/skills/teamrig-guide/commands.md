@@ -6280,14 +6280,11 @@ records the rules it wrote in `synced-allow-rules.json` in the kit's home, and t
 longer syncs them; it never touches a rule you wrote, `deny` or `ask`. A record that does not parse is refused before
 anything is written. `automode uninstall` leaves these rules, as every team on the machine shares them.
 
-On a host with no auto mode setting, install writes only the allow rules, in that host's own form. On Codex CLI
-(`--host codex-cli`) they are `prefix_rule(pattern = ["teamrig", "list"], decision = "allow")` lines in
-`rules/teamrig.rules` under `$CODEX_HOME` (else `~/.codex`), a file teamrig keeps for itself beside your
-`default.rules`, which it never edits. Codex takes the strictest decision across its rules files, so a `forbidden` or
-`prompt` rule of yours still wins over teamrig's. One line Codex cannot read makes it drop every rule you have, so
-teamrig writes only lines it formats itself and refuses a `teamrig.rules` holding a line it did not write, without
-changing it: move your own rules to another file in that folder and run install again. `automode uninstall` there has
-no lines to take out.
+On a host with no auto mode setting, install writes only the allow rules, in the host's own rule form and in a rules
+file teamrig keeps for itself beside yours, which it never edits; a stricter rule of yours still wins. Where one
+unreadable line would make the host drop every rule, teamrig writes only lines it formats itself and refuses its file
+when it holds a line teamrig did not write, without changing it: move your own rules to another file and run install
+again; without `--yes`, install names the file. `automode uninstall` there has no lines to take out.
 
 Run it again after a config change or a teamrig upgrade: it rewrites only lines that differ. Without `--yes` it shows the change and writes nothing; with `--yes` it first keeps
 the old settings file in the kit's `backups` folder. It changes your settings, not a team's, so it takes no
