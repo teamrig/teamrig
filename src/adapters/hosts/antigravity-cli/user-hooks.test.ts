@@ -23,6 +23,12 @@ describe('antigravityUserHooks', () => {
     assert.deepEqual(antigravityUserHooks('win32').configLines, []);
   });
 
+  it('asks for the files the team\'s other hosts read at session start, having no setting to name them (T6158)', () => {
+    const hooks = antigravityUserHooks('linux');
+    assert.equal(hooks.instructionsAtStart, true);
+    assert.equal(hooks.instructionLines, undefined);
+  });
+
   it('inserts the teamrig group with --host antigravity-cli --host-event, preserves other groups, and uses sh vs cmd quoting', () => {
     const posixAns = antigravityUserHooks('linux').merge(
       { custom: { Stop: [{ type: 'command', command: 'echo mine', timeout: 5 }] } },

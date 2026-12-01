@@ -80,5 +80,7 @@ export function antigravityUserHooks(platform: HostDeps['platform']): HostUserHo
     merge: (current, source, pluginRoot) => merged(current, source, pluginRoot, shell),
     afterWrite: [],
     configLines: [],
+    // agy reads only GEMINI.md and AGENTS.md in a folder, with no setting naming other files (T6158).
+    instructionsAtStart: true,
   };
 }

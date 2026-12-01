@@ -123,6 +123,13 @@ export interface HostUserHooks {
    * the hooks. Left out, or empty, for a host that reads them natively or has no such setting.
    */
   instructionLines?(names: readonly string[]): readonly HostConfigLines[];
+  /**
+   * Set for a host that reads only its own instruction files and has no setting naming others (no `instructionLines`
+   * can tell it): its session-start hook then shows the session the files the team's other hosts read in the session's
+   * folder, so one rules file a project keeps still reaches it (T6158). Left out for a host that reads them itself,
+   * natively, by an import its own file holds, or by `instructionLines`.
+   */
+  readonly instructionsAtStart?: true;
 }
 
 /** A handler from teamrig's hooks file that a host cannot run. */
