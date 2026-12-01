@@ -8,6 +8,7 @@ import { APP, CLAUDE_SESSION, CliHarness, findingLines, noticeOf, notesOf, TEAM,
 import { EXIT } from './runtime.ts';
 
 const GIT_MISSING = 'git is not installed or not on PATH, and teamrig needs it: install it from git-scm.com, then restart Claude Code.';
+const OLD_GIT = 'git 2.20.0 is older than teamrig needs (2.36.0 or later): install a newer git from git-scm.com, then restart Claude Code.';
 const OLD_CLAUDE = 'Claude Code 2.1.130 is older than teamrig needs (2.1.139 or later): run claude update, then restart Claude Code.';
 const OTHER_SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
@@ -23,36 +24,46 @@ function start(session: string = CLAUDE_SESSION, model?: string): string {
 describe('the SessionStart hook tells the user what teamrig lacks', () => {
   it('shows each problem once per Claude Code session, and again for a new session', async () => {
     const kit = new CliHarness(TEAM);
-    const requirements = lacking({ kind: 'git-missing' }, { kind: 'claude-code-old', running: '2.1.130' });
+    const requirements = lacking({ kind: 'git-old', running: '2.20.0' }, { kind: 'claude-code-old', running: '2.1.130' });
     const run = (stdin: string): Promise<CliResult> => kit.run(['hook', 'session-start'], { stdin, env: { TEAMRIG_SESSION: 'lead' }, requirements });
-    assert.equal(notesOf(await run(start())), `${GIT_MISSING}\n${OLD_CLAUDE}`);
+    assert.equal(notesOf(await run(start())), `${OLD_GIT}\n${OLD_CLAUDE}`);
     assert.equal(notesOf(await run(start())), undefined);
-    assert.equal(notesOf(await run(start(OTHER_SESSION))), `${GIT_MISSING}\n${OLD_CLAUDE}`);
+    assert.equal(notesOf(await run(start(OTHER_SESSION))), `${OLD_GIT}\n${OLD_CLAUDE}`);
   });
 
   it("moves an ended session's notice record older than a week to the archive when it records a new one (T336)", async () => {
     const kit = new CliHarness(TEAM);
     const hints = join(TEAM_HOME, 'state', 'bind-hints.jsonl');
-    const old = `${JSON.stringify({ v: 1, claudeSession: OTHER_SESSION, reason: 'git-missing', at: '2029-12-20T10:00:00.000Z' })}\n`;
+    const old = `${JSON.stringify({ v: 1, claudeSession: OTHER_SESSION, reason: 'git-old', at: '2029-12-20T10:00:00.000Z' })}\n`;
     await kit.files.write(hints, old);
-    const result = await kit.run(['hook', 'session-start'], { stdin: start(), env: { TEAMRIG_SESSION: 'lead' }, requirements: lacking({ kind: 'git-missing' }) });
-    assert.equal(notesOf(result), GIT_MISSING);
+    const result = await kit.run(['hook', 'session-start'], { stdin: start(), env: { TEAMRIG_SESSION: 'lead' }, requirements: lacking({ kind: 'git-old', running: '2.20.0' }) });
+    assert.equal(notesOf(result), OLD_GIT);
     assert.equal(await kit.files.read(join(TEAM_HOME, 'state', 'archive', 'bind-hints-20300108.jsonl')), old);
     assert.equal((await kit.files.read(hints))?.includes(OTHER_SESSION), false);
   });
 
   it('shows it every time when the payload names no session', async () => {
     const kit = new CliHarness(TEAM);
-    const run = (): Promise<CliResult> => kit.run(['hook', 'session-start'], { stdin: JSON.stringify({ cwd: APP }), env: { TEAMRIG_SESSION: 'lead' }, requirements: lacking({ kind: 'git-missing' }) });
-    assert.equal(notesOf(await run()), GIT_MISSING);
-    assert.equal(notesOf(await run()), GIT_MISSING);
+    const run = (): Promise<CliResult> => kit.run(['hook', 'session-start'], { stdin: JSON.stringify({ cwd: APP }), env: { TEAMRIG_SESSION: 'lead' }, requirements: lacking({ kind: 'git-old', running: '2.20.0' }) });
+    assert.equal(notesOf(await run()), OLD_GIT);
+    assert.equal(notesOf(await run()), OLD_GIT);
   });
 
   it('shows it under the model notice', async () => {
-    const result = await new CliHarness(TEAM).run(['hook', 'session-start'], { stdin: start(CLAUDE_SESSION, 'claude-sonnet-5'), env: { TEAMRIG_SESSION: 'lead' }, requirements: lacking({ kind: 'git-missing' }) });
+    const result = await new CliHarness(TEAM).run(['hook', 'session-start'], { stdin: start(CLAUDE_SESSION, 'claude-sonnet-5'), env: { TEAMRIG_SESSION: 'lead' }, requirements: lacking({ kind: 'git-old', running: '2.20.0' }) });
     const notice = notesOf(result) ?? '';
     assert.ok(notice.startsWith('MODEL app-lead runs model claude-sonnet-5'), notice);
-    assert.ok(notice.endsWith(`\n${GIT_MISSING}`), notice);
+    assert.ok(notice.endsWith(`\n${OLD_GIT}`), notice);
+  });
+
+  it('leaves out of an opening start what its status line names, and keeps it where no status line shows (T6213)', async () => {
+    const kit = new CliHarness(TEAM);
+    const requirements = lacking({ kind: 'git-missing' }, { kind: 'claude-code-old', running: '2.1.130' });
+    const opened = await kit.run(['hook', 'session-start'], { stdin: start(), env: { TEAMRIG_SESSION: 'lead' }, requirements });
+    assert.match(noticeOf(opened) ?? '', /no git on PATH/);
+    assert.equal(notesOf(opened), OLD_CLAUDE);
+    const compacted = await kit.run(['hook', 'session-start'], { stdin: JSON.stringify({ cwd: APP, source: 'compact' }), env: { TEAMRIG_SESSION: 'lead' }, requirements });
+    assert.equal(notesOf(compacted), `${GIT_MISSING}\n${OLD_CLAUDE}`);
   });
 
   it('says nothing when nothing is missing', async () => {
