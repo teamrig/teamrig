@@ -18,7 +18,7 @@ Docs land in the same pull request as the change they describe. What each kind o
 | A check flag | the guide's flag tables | `tools/docs/check-flags-doc.test.ts` |
 | A picture | its drawing in `tools/docs/`, then `npm run docs:images` | `npm run check` |
 | A field in a stored file | its format number (CONTRIBUTING, Stored files) | the store's `fieldPaths` spec |
-| How we build or ship | `CONTRIBUTING.md`, `CLAUDE.md` and these skills; after `CLAUDE.md`, `npm run docs:agents` redraws `AGENTS.md` | `tools/docs/contributor-kit.test.ts`, `tools/docs/agents-file.test.ts` |
+| How we build or ship | `CONTRIBUTING.md`, `CLAUDE.md` and these skills, then `npm run docs:agents` to redraw the agents file from the rules | `tools/docs/contributor-kit.test.ts`, `tools/docs/agents-file.test.ts` |
 
 Then `npm run docs:check` (relative links, anchors and Mermaid diagram types) and `npm run check`.
 
