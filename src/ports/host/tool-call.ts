@@ -29,6 +29,12 @@ interface ToolCallBase {
    * the answer's shape; unset where the host is not known to take a replacement for this call's answer.
    */
   readonly replaceable?: JsonRecord | undefined;
+  /**
+   * The answer as the host hands it to hooks, where the host takes it from the model whole when a hook blocks after the
+   * call (the block's reason in its place): a host that takes no replacement can still keep a secret from the model
+   * this way (T5569). Unset where a block after the call leaves the answer in place, and where `replaceable` is set.
+   */
+  readonly withheldOnBlock?: unknown;
 }
 
 /** A command line handed to a shell. */

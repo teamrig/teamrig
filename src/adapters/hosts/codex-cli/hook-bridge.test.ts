@@ -69,6 +69,8 @@ describe("Codex CLI's hook input", () => {
     const end = parse(SOURCE_BUILT_HOOK_INPUTS.postToolUseShell.input);
     assert.equal(end?.call?.response, ' M src/app.ts\n');
     assert.equal(end?.call?.replaceable, undefined);
+    assert.equal(end?.call?.withheldOnBlock, ' M src/app.ts\n');
+    assert.equal(start?.call?.withheldOnBlock, undefined);
   });
 
   it('reads the helper a hook came from, and none on the main thread', () => {
