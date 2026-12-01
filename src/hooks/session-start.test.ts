@@ -6,7 +6,7 @@ import { CONTEXT_MAX_CHARS, renderCorePack, TEAM_RULES_FLOOR_CHARS, TEAM_RULES_M
 import { testConfig } from '../testing/config.ts';
 import { RULES_CLOCK } from '../testing/zone.ts';
 import { renameOf } from '../testing/rename.ts';
-import { sessionStartContext, sessionStartReply, type CuttableNote, type SessionStartInput } from './session-start.ts';
+import { opensSession, sessionStartContext, sessionStartReply, type CuttableNote, type SessionStartInput } from './session-start.ts';
 
 const PATH = '/kit/teams/app/config.json';
 const COMMAND = 'teamrig';
@@ -295,6 +295,20 @@ describe('sessionStartContext: long notes within the context cap (T1376)', () =>
     assert.ok(text.length <= CONTEXT_MAX_CHARS, String(text.length));
     assert.ok(text.includes('\nLIVE pointer.\nTitle note.\nMODEL line.\nVERIFY pointer.\nWORKTREE line.'), text.slice(-400));
     assert.ok(text.includes(`${ROOT_HEADING}${parent.text}\n\nYour team`), 'the parent team rules in full, then a line on its own file');
+  });
+});
+
+describe('opensSession', () => {
+  it('holds for a start the human opened, and for a host that tells no kind', () => {
+    for (const start of ['new', 'resumed', undefined] as const) {
+      assert.equal(opensSession(start), true, String(start));
+    }
+  });
+
+  it('leaves out a forked, cleared or compacted session, whose window already showed the line', () => {
+    for (const start of ['forked', 'cleared', 'compacted'] as const) {
+      assert.equal(opensSession(start), false, start);
+    }
   });
 });
 

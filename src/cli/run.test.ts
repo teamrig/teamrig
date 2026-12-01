@@ -13,7 +13,8 @@ import { quietWorld } from '../testing/quiet-world.ts';
 import { configChangedMeanwhile, hired } from '../testing/config-race.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { ASK_REFUSED_NOTE } from '../hooks/permission.ts';
-import { APP, bash, CLAUDE_SESSION, CliHarness, CONFIG_PATH, contextOf, decisionOf, EVENTS_PATH, KIT, OVERSEEN_TEAM, POINTER, reasonOf, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { APP, bash, CLAUDE_SESSION, CliHarness, CONFIG_PATH, contextOf, decisionOf, EVENTS_PATH, KIT, noticeOf, OVERSEEN_TEAM, POINTER, reasonOf, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { probeOf } from '../testing/fake-checkout.ts';
 import { HOOKS_ONLY_HOST, hostTelling, NO_PATHS_HOST, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import type { HostSource } from '../composition/host-ports.ts';
 import { isUnsupported } from '../ports/host/index.ts';
@@ -1247,6 +1248,41 @@ describe('runCli: hook session-start', () => {
   });
 });
 
+describe('runCli: hook session-start shows the human the status line (T6213)', () => {
+  /** Installed as doctor-install.test.ts has it: the CLI's shim on PATH, so every install probe passes. */
+  const SHIM = '/opt/teamrig/bin/teamrig';
+  const INSTALLED: RunOptions = { env: { PATH: '/usr/bin:/opt/teamrig/bin' }, probe: probeOf(SHIM) };
+  const ACTIVE = `teamrig ${KIT_VERSION} active · Claude Code`;
+
+  it("opens a team session with doctor's summary: the team, the seat and all checks passing", async () => {
+    const kit = new CliHarness(TEAM);
+    const result = await kit.run(['hook', 'session-start'], { ...INSTALLED, env: { ...INSTALLED.env, TEAMRIG_SESSION: 'app-alpha' }, stdin: JSON.stringify({ cwd: APP, source: 'startup' }) });
+    assert.equal(noticeOf(result), `${ACTIVE} · team app · you are app-alpha · all checks pass`);
+    const doctor = await kit.run(['doctor'], { ...INSTALLED, env: { ...INSTALLED.env, TEAMRIG_SESSION: 'app-alpha' } });
+    assert.equal(doctor.stdout[0], `STATUS ${noticeOf(result) ?? ''}`);
+  });
+
+  it('names a missing install step with its fix', async () => {
+    const result = await new CliHarness(TEAM).run(['hook', 'session-start'], { env: { PATH: '/usr/bin', TEAMRIG_SESSION: 'app-alpha' }, stdin: JSON.stringify({ cwd: APP }) });
+    assert.match(noticeOf(result) ?? '', /· 1 problem\(s\): no teamrig on PATH; fix: start a new session/);
+  });
+
+  it('shows none after a compaction, whose window already showed it', async () => {
+    const result = await new CliHarness(TEAM).run(['hook', 'session-start'], { ...INSTALLED, env: { ...INSTALLED.env, TEAMRIG_SESSION: 'app-alpha' }, stdin: JSON.stringify({ cwd: APP, source: 'compact' }) });
+    assert.equal(noticeOf(result), undefined);
+  });
+
+  it('tells a project with no team how to start one, with no rules for the model', async () => {
+    const result = await new CliHarness(TEAM, null).run(['hook', 'session-start'], { ...INSTALLED, stdin: JSON.stringify({ cwd: APP }) });
+    assert.deepEqual(result.stdout, [JSON.stringify({ systemMessage: `${ACTIVE} · no team yet: ask "Set up a team to ..." · all checks pass` })]);
+  });
+
+  it('names a broken pointer with doctor as its fix', async () => {
+    const result = await new CliHarness(TEAM, '{"team": 7}').run(['hook', 'session-start'], INSTALLED);
+    assert.match(noticeOf(result) ?? '', /^teamrig .* active · Claude Code · 1 problem\(s\): this project's team pointer cannot be read: .*; fix: teamrig doctor$/);
+  });
+});
+
 describe('runCli: which team', () => {
   const VALID = { code: EXIT.ok, stdout: [`VALID ${CONFIG_PATH}`], stderr: [] };
   const SILENT = { code: EXIT.ok, stdout: [], stderr: [] };
@@ -1355,11 +1391,13 @@ describe('runCli: which team', () => {
     assert.deepEqual([result.code, result.stdout], [EXIT.refused, [`REFUSED ${POINTER} is not JSON; expected {"team": "<id>"}`]]);
   });
 
-  it('keeps every hook silent outside every team project', async () => {
+  it('keeps every hook silent outside every team project, but the status line at a session open (T6213)', async () => {
     const kit = new CliHarness(TEAM, null);
     assert.deepEqual(await kit.run(['hook', 'push-guard'], { stdin: bash('git push --force origin main') }), SILENT);
     assert.deepEqual(await kit.run(['hook', 'inbox-reminder'], { stdin: JSON.stringify({ session_id: CLAUDE_SESSION }) }), SILENT);
-    assert.deepEqual(await kit.run(['hook', 'session-start'], { stdin: JSON.stringify({ cwd: APP }) }), SILENT);
+    const start = await kit.run(['hook', 'session-start'], { stdin: JSON.stringify({ cwd: APP }) });
+    assert.match(noticeOf(start) ?? '', /^teamrig .* active · .* · no team yet: ask "Set up a team to \.\.\."/);
+    assert.deepEqual(await kit.run(['hook', 'session-start'], { stdin: JSON.stringify({ cwd: APP, source: 'compact' }) }), SILENT);
   });
 
   it("finds a hook's team from the payload's folder, not where the hook process started", async () => {

@@ -18,8 +18,11 @@ import { cliLauncherFolder } from '../../restore/cli-launcher.ts';
 import { readWideAllow } from '../allow-scope.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, transcriptsFolderIfKnown } from '../host.ts';
-import { CORE_STEPS, type CoreStepDeps, type TeamLook } from '../../install/core-steps.ts';
-import { checkInstall, installLines, PROBE_TIMEOUT_MS } from '../../install/steps.ts';
+import type { TeamLook } from '../../install/core-steps.ts';
+import { installLines } from '../../install/steps.ts';
+import { statusLines, type StatusReport, type StatusSeat } from '../../status/report.ts';
+import { readStatus, seatOf } from '../status.ts';
+import { envSession } from './hook-input.ts';
 import { findTeam, openKit, projectFolder, requireConfig, teamZone, type Kit } from '../kit.ts';
 import { readLeadStart } from '../lead-start.ts';
 import { pageCheckOf, type PageCheck } from '../login-page.ts';
@@ -123,11 +126,25 @@ function teamLookOf(look: KitLook): TeamLook {
   return look.kind === 'none' ? { kind: 'none', why: look.refusal.message } : { kind: 'found', team: look.team, load: look.kit.load };
 }
 
-/** The install steps every host shares (install/core-steps.ts), each probed under `PROBE_TIMEOUT_MS`, as lines. */
-async function installCheckLines(runtime: CliRuntime, team: TeamLook): Promise<string[]> {
-  const kitBin = cliLauncherFolder(resolveKitHome(runtime.env, runtime.userHome));
-  const deps: CoreStepDeps = { env: runtime.env, platform: runtime.platform, probe: runtime.probe, requirements: runtime.requirements, script: runtime.self.script, kitBin, team };
-  return installLines(await checkInstall(CORE_STEPS, deps, { timeoutMs: PROBE_TIMEOUT_MS, sleep: runtime.idleSleep }));
+/**
+ * The status report doctor opens with (status/report.ts): the line a session opens with, from the same report. A tab's
+ * seat is told by `$TEAMRIG_SESSION`; a plain terminal names none, so its seat is unknown, not a problem.
+ */
+async function doctorStatus(runtime: CliRuntime, look: KitLook): Promise<StatusReport> {
+  if (look.kind === 'none') {
+    return readStatus(runtime, { kind: 'none' }, teamLookOf(look));
+  }
+  const { kit } = look;
+  const session = envSession(runtime);
+  const seat: StatusSeat = kit.load.status !== 'loaded' || session === undefined ? { kind: 'unknown' } : seatOfNamed(kit.load.config, kit, session);
+  return readStatus(runtime, { kind: 'team', team: look.team, seat }, teamLookOf(look));
+}
+
+/** The seat `$TEAMRIG_SESSION` names: its session when the roster knows the name, else unbound. */
+function seatOfNamed(config: KitConfig, kit: Kit, name: string): StatusSeat {
+  const roster = new Roster(config, kit.paths.team, []);
+  const found = roster.lookup(name);
+  return seatOf(roster, config, found.ok ? found.id : undefined);
 }
 
 /**
@@ -146,16 +163,20 @@ async function installCheckLines(runtime: CliRuntime, team: TeamLook): Promise<s
  * alerts name that resolves to no https URL (src/cli/login-page.ts; resolved, never posted or printed); and the kit home's
  * bin folder missing from the user's PATH (src/restore/user-path.ts; read, never written). After the findings, an
  * INSTALL section: each install step every host shares, probed live, with the fix for one missing
- * (src/install/core-steps.ts); with no team found it prints that section, then refuses as a team command does. It reads only and exits 0
+ * (src/install/core-steps.ts). First of all, a STATUS line, the one a session opens with (status/report.ts, T6213), and
+ * a line per problem with its fix; with no team found it prints STATUS and INSTALL only, and exits 0. It reads only and exits 0
  * like `check`: a finding is advice, and each line says the fix. `check` prints the context, allow and deny findings too.
  */
 export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
   const look = await lookForKit(runtime);
-  const install = await installCheckLines(runtime, teamLookOf(look));
+  const status = await doctorStatus(runtime, look);
+  statusLines(status, KIT_NAME).forEach((line) => runtime.out.stdout(line));
+  const install = installLines(status.install);
   if (look.kind === 'none') {
+    // No team yet is a state to report, not a fault: the STATUS line says how to start one (T6213).
     install.forEach((line) => runtime.out.stdout(line));
-    throw look.refusal;
+    return EXIT.ok;
   }
   const { kit } = look;
   const config = requireConfig(kit, runtime, 'read');

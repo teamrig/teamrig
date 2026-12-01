@@ -411,6 +411,14 @@ export function contextOf(result: CliResult): string {
   return String(output.additionalContext);
 }
 
+/** The line a hook shows the human (`systemMessage`) in its one output line; undefined when it shows none. */
+export function noticeOf(result: CliResult): string | undefined {
+  assert.equal(result.stdout.length, 1);
+  const parsed: unknown = JSON.parse(result.stdout[0] ?? '');
+  assert.ok(isRecord(parsed));
+  return stringField(parsed, 'systemMessage');
+}
+
 /** The prompt hook's one JSON line, printed when it titles the tab: the title, and its context when it has one. */
 export function titledPromptOf(result: CliResult): { readonly title: string | undefined; readonly context: string | undefined } {
   assert.equal(result.stdout.length, 1);

@@ -6,7 +6,7 @@ import { formatAddress } from '../core/address.ts';
 import { ENV, KIT_NAME } from '../core/home.ts';
 import { isReservedName, RESERVED_RULE } from '../core/ids.ts';
 import type { Rename } from '../names/rename.ts';
-import type { HookReply } from '../ports/host/index.ts';
+import type { HookReply, StartKind } from '../ports/host/index.ts';
 import { CONTEXT_MAX_CHARS, renderCorePack, renderLeadRules, teamRulesPart, type KeptRule, type RulesClock, type TeamRules } from '../rules/pack.ts';
 
 /**
@@ -238,6 +238,17 @@ export function sessionStartContext(input: SessionStartInput): string {
   const core = renderCorePack(load.config, command, input.platform, input.clock, input.keptRulesAbove);
   const rules = isLeadSession(roster, input.session) ? `${core}\n\n${renderLeadRules(load.config, command)}` : core;
   return fitContext(rules, notes, input.teamRules, command);
+}
+
+/**
+ * The starts the human opened, which show the status line (status/report.ts, T6213): a fork, a /clear or a
+ * compaction keeps a window where it was already seen.
+ */
+const OPENED_STARTS: ReadonlySet<StartKind> = new Set<StartKind>(['new', 'resumed']);
+
+/** Whether a start shows the status line: one the human opened, or one whose host tells no kind, so none is missed. */
+export function opensSession(start: StartKind | undefined): boolean {
+  return start === undefined || OPENED_STARTS.has(start);
 }
 
 /**

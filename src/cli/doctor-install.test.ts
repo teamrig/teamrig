@@ -25,7 +25,8 @@ describe('teamrig doctor: the install check (T5075)', () => {
     const kit = new CliHarness(TEAM);
     const result = await kit.run(['doctor'], INSTALLED);
     assert.equal(result.code, EXIT.ok);
-    assert.match(result.stdout[0] ?? '', /^DOCTOR /);
+    assert.match(result.stdout[0] ?? '', /^STATUS teamrig .* active · .* · team app · all checks pass$/);
+    assert.match(result.stdout[1] ?? '', /^DOCTOR /);
     assert.deepEqual(installOf(result), [
       'INSTALL 4 step(s): 4 ok, 0 missing, 0 unknown',
       `  OK node (${NODE}): ${NODE} runs teamrig`,
@@ -58,13 +59,20 @@ describe('teamrig doctor: the install check (T5075)', () => {
     ]);
   });
 
-  it('with no team found, prints the install check with the create line as the fix, then refuses as before', async () => {
+  it('with no team found, says so with how to start one, prints the install check, and exits 0 (T6213)', async () => {
     const kit = new CliHarness(TEAM, null);
     const result = await kit.run(['doctor'], INSTALLED);
-    assert.equal(result.code, EXIT.refused);
+    assert.equal(result.code, EXIT.ok);
+    assert.match(result.stdout[0] ?? '', /^STATUS teamrig .* active · .* · no team yet: ask "Set up a team to \.\.\." · all checks pass$/);
     const lines = installOf(result);
     assert.equal(lines[0], 'INSTALL 4 step(s): 3 ok, 1 missing, 0 unknown');
     assert.match(lines[4] ?? '', /^ {2}MISSING team \(a team whose config loads\): no team found from here; fix: no team here: create one with teamrig team create <team> --sessions <id,id>, /);
-    assert.match(lines[5] ?? '', /^REFUSED no team here: /);
+    assert.equal(lines.length, 5);
+  });
+
+  it('opens with each problem and its fix, the same the session-start line counts', async () => {
+    const result = await new CliHarness(TEAM).run(['doctor'], { env: { PATH: '/usr/bin' } });
+    assert.match(result.stdout[0] ?? '', /^STATUS .* · 1 problem\(s\): no teamrig on PATH; fix: /);
+    assert.match(result.stdout[1] ?? '', /^ {2}PROBLEM no teamrig on PATH; fix: /);
   });
 });

@@ -202,6 +202,10 @@ describe('the reply Codex CLI reads', () => {
     assert.deepEqual(replyOf('compact-end', { notice: 'compacted' }), { systemMessage: 'compacted' });
   });
 
+  it('shows the human the status line at a session open with no context for the model (T6213)', () => {
+    assert.deepEqual(replyOf('session-start', { notice: 'teamrig: not set up here' }), { systemMessage: 'teamrig: not set up here' });
+  });
+
   it('writes nothing at a session end, for an event Codex lacks, or for fields Codex has no place for', () => {
     assert.equal(bridge.reply('session-end', { notice: 'bye', verdict: BLOCK }), '');
     assert.equal(bridge.reply('tool-failed', { notice: 'failed' }), '');
