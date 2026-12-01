@@ -199,7 +199,7 @@ describe('teamrig restore check', () => {
     const options = machine(kit, processes);
     options.sessionProcesses.failLookups(1);
     const result = await kit.run(['restore', 'check'], options);
-    assert.deepEqual(result, { code: EXIT.ok, stdout: ['No Claude Code sessions to restore.'], stderr: [] });
+    assert.deepEqual(result, { code: EXIT.ok, stdout: ['No AI CLI sessions to restore.'], stderr: [] });
     assert.deepEqual(processes.started, []);
   });
 });
