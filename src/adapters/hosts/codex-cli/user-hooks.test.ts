@@ -59,6 +59,32 @@ function folderHandler(folder: string, script: string, name: string): JsonRecord
 const PERSONS_HANDLER = { type: 'command', command: 'echo started', timeout: 5 };
 const SHIPPED = source({ SessionStart: ['session-start', 'tab-status'], Stop: ['stop'] });
 
+describe('codexUserHooks.instructionLines (T5577)', () => {
+  const linesOf = (names: readonly string[]) => port.instructionLines?.(names) ?? [];
+
+  it("names the other hosts' files in Codex's fallback list of config.toml, leaving out the ones Codex reads itself", () => {
+    const [line, ...rest] = linesOf(['CLAUDE.md', 'AGENTS.md', 'CLAUDE.local.md', 'AGENTS.override.md']);
+    assert.ok(line);
+    assert.deepEqual(rest, []);
+    assert.equal(line.file('/srv/ada'), '/srv/ada/.codex/config.toml');
+    assert.match(line.setting, /^project_doc_fallback_filenames holds CLAUDE\.md, CLAUDE\.local\.md \(.*trust/u);
+    assert.deepEqual(line.merge('model = "m"\n[features]\n'), { ok: true, text: 'model = "m"\nproject_doc_fallback_filenames = ["CLAUDE.md", "CLAUDE.local.md"]\n\n[features]\n' });
+  });
+
+  it('asks for nothing when every name is one Codex reads itself, or there is none', () => {
+    assert.deepEqual(linesOf(['AGENTS.md']), []);
+    assert.deepEqual(linesOf([]), []);
+  });
+
+  it('words a list it cannot edit as a Codex config problem', () => {
+    const [line] = linesOf(['CLAUDE.md']);
+    assert.ok(line);
+    const answer = line.merge('project_doc_fallback_filenames = [\n  "NOTES.md",\n]\n');
+    assert.equal(answer.ok, false);
+    assert.match(answer.ok ? '' : answer.problem, /^the Codex config is not one teamrig can add the team's rules files to: /u);
+  });
+});
+
 describe('codexUserHooks.merge', () => {
   it("puts teamrig's handlers into an empty file, running the kit launcher, and counts each as inserted", () => {
     const plan = planOf({}, SHIPPED);

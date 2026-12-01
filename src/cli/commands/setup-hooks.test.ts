@@ -235,6 +235,35 @@ describe('teamrig setup hooks --host codex', () => {
       assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
       assert.match(result.stdout[0] ?? '', /^WROTE \/srv\/codex\/hooks\.json: /u);
     });
+
+    it("tells Codex to read the instruction files of the team's other hosts in the same config.toml plan as the tty setting (T5577)", async () => {
+      const kit = await kitWithPlugin();
+      await team(kit, ['claude-code', 'codex-cli']);
+      await kit.files.write(CODEX_CONFIG, 'model = "m"\n');
+      const preview = await kit.run(['setup', 'hooks', '--host', 'codex'], await both());
+      assert.equal(preview.code, EXIT.ok, preview.stdout.join('\n'));
+      const configLines = preview.stdout.filter((line) => line.includes('/srv/codex/config.toml'));
+      assert.equal(configLines.length, 1, preview.stdout.join('\n'));
+      assert.match(configLines[0] ?? '', /^PREVIEW nothing written \(add --yes to write\) \/srv\/codex\/config\.toml: sets \[features\] unified_exec_tty = false.*; project_doc_fallback_filenames holds CLAUDE\.md, CLAUDE\.local\.md \(/u);
+      assert.equal(kit.files.get(CODEX_CONFIG), 'model = "m"\n');
+
+      const result = await kit.run(['setup', 'hooks', '--host', 'codex', '--yes'], await both());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      const written = kit.files.get(CODEX_CONFIG) ?? '';
+      assert.match(written, /^project_doc_fallback_filenames = \["CLAUDE\.md", "CLAUDE\.local\.md"\]$/mu);
+      assert.match(written, /^\[features\]\nunified_exec_tty = false$/mu);
+      assert.match(written, /^model = "m"$/mu);
+
+      const again = await kit.run(['setup', 'hooks', '--host', 'codex'], await both());
+      assert.ok(again.stdout.some((line) => line.startsWith('UNCHANGED /srv/codex/config.toml: ')), again.stdout.join('\n'));
+    });
+
+    it('adds no instruction setting when the team runs Codex alone', async () => {
+      const kit = await kitWithPlugin();
+      await team(kit, ['codex-cli']);
+      await kit.run(['setup', 'hooks', '--host', 'codex', '--yes'], await both());
+      assert.doesNotMatch(kit.files.get(CODEX_CONFIG) ?? '', /project_doc_fallback_filenames/u);
+    });
   });
 
   it('needs --host', async () => {

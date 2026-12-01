@@ -24,7 +24,7 @@ import {
   type JsonRecord,
   type UserHooksAnswer,
 } from '../../../plugin-api/index.ts';
-import { withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet } from './config-toml.ts';
+import { withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, withStringsInRootList } from './config-toml.ts';
 import { codexHomeOf } from './codex-home.ts';
 import { codexHooksFile, type SkippedHandler } from './hooks-file.ts';
 
@@ -223,6 +223,14 @@ const PROFILES = 'profiles';
  */
 const PROFILE_FILE_END = `.${CONFIG_FILE}`;
 
+/**
+ * The instruction files Codex reads in a folder on its own (`codex-rs/core/src/agents_md.rs`, tag rust-v0.171.0):
+ * the local override, then AGENTS.md. `project_doc_fallback_filenames` names more, tried after these; Codex reads the
+ * first of them a folder holds, and none in a project the person has not trusted.
+ */
+const OWN_INSTRUCTIONS: readonly string[] = ['AGENTS.override.md', 'AGENTS.md'];
+const FALLBACK_NAMES = 'project_doc_fallback_filenames';
+
 function isProfileFile(name: string): boolean {
   return name.length > PROFILE_FILE_END.length && name.endsWith(PROFILE_FILE_END);
 }
@@ -262,6 +270,20 @@ export function codexUserHooks(env: HostDeps['env'], platform: HostDeps['platfor
     merge: (current, source, _pluginRoot, launcher) => {
       if (launcher === undefined) return { ok: false, problem: "teamrig's Codex hooks run from the kit launcher, and this run names none" };
       return readable('merge into', () => merged(current, source, launcher));
+    },
+    instructionLines: (names) => {
+      const others = names.filter((name) => !OWN_INSTRUCTIONS.includes(name));
+      if (others.length === 0) return [];
+      return [
+        {
+          file: (userHome) => path.join(codexHome(userHome), CONFIG_FILE),
+          setting: `${FALLBACK_NAMES} holds ${others.join(', ')} (Codex reads them only in a project you trust in it, and per folder only the first it finds, AGENTS.md first)`,
+          merge: (current) => {
+            const edit = withStringsInRootList(current, FALLBACK_NAMES, others);
+            return edit.ok ? edit : { ok: false, problem: `the Codex config is not one teamrig can add the team's rules files to: ${edit.problem}` };
+          },
+        },
+      ];
     },
     kitLauncher: { remove: (current, launcher) => readable('take its handlers out of', () => removed(current, launcher)) },
     afterWrite: AFTER_WRITE,

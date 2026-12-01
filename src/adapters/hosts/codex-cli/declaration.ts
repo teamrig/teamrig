@@ -44,7 +44,7 @@ export const declaration: HostDeclaration = {
   steps: ['host.hooks-file', 'host.skills-folder'],
   manifest: {
     'rules.session-start': provedOnWindows('rules.session-start'),
-    'rules.instruction-files': NOT_BUILT,
+    'rules.instruction-files': partial("setup hooks has Codex read the team's other rules files (CLAUDE.md) after AGENTS.md, only in a trusted project and only the first a folder holds; no paths port yet"),
     'rules.rules-folder': NOT_BUILT,
     'rules.memory': NOT_BUILT,
     'rules.start-size': partial('the AGENTS.md 32 KiB cap and the skill-listing limit are not modelled'),
