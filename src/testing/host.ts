@@ -46,12 +46,18 @@ async function declaredRepoGlobs(): Promise<readonly string[]> {
 
 /**
  * A shipped-host entry for `ports`, as `loadShippedHosts` gives one: the session variables it declares are its session
- * launcher's when that launcher is built, else none, and its repository globs `repoGlobs`. For a spec that ships a
- * fake host beside the real ones.
+ * launcher's when that launcher is built, else none, and its repository globs `repoGlobs`. Its name is `name`, else
+ * its launcher's program name, else `Some CLI`. For a spec that ships a fake host beside the real ones.
  */
-export function shippedHost(ports: HostSource, repoGlobs: readonly string[] = []): ShippedHost {
+export function shippedHost(ports: HostSource, repoGlobs: readonly string[] = [], name?: string): ShippedHost {
   const { launcher } = ports({ env: {}, platform: 'linux' });
-  return { ports, sessionVariables: isUnsupported(launcher) ? { marks: [], identity: [] } : launcher.variables, repoGlobs };
+  const told = !isUnsupported(launcher);
+  return {
+    name: name ?? (told ? launcher.programName : 'Some CLI'),
+    ports,
+    sessionVariables: told ? launcher.variables : { marks: [], identity: [] },
+    repoGlobs,
+  };
 }
 
 /**

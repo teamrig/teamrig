@@ -36,7 +36,7 @@ const codex: HostSource | undefined = shipped.find((source) => {
 
 function options(over: RunOptions = {}): RunOptions {
   assert.ok(codex, 'no shipped host keeps a hooks file of the person');
-  return { shippedHosts: { 'codex-cli': { ports: codex, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] } }, env: { CODEX_HOME, TEAMRIG_HOME: KIT_HOME }, ...over };
+  return { shippedHosts: { 'codex-cli': { name: 'Some CLI', ports: codex, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] } }, env: { CODEX_HOME, TEAMRIG_HOME: KIT_HOME }, ...over };
 }
 
 async function kitWithPlugin(): Promise<CliHarness> {
@@ -331,7 +331,7 @@ describe('teamrig setup hooks --host antigravity-cli', () => {
     assert.ok(agySource, 'antigravity-cli keeps a user hooks file');
     return {
       userHome: '/srv/ada',
-      shippedHosts: { 'antigravity-cli': { ports: agySource, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] } },
+      shippedHosts: { 'antigravity-cli': { name: 'Some CLI', ports: agySource, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] } },
       ...over,
     };
   }

@@ -606,13 +606,17 @@ export function stepsIfKnown(runtime: Pick<CliRuntime, 'host' | 'env' | 'platfor
   return isUnsupported(steps) ? undefined : steps;
 }
 
+/** What a text says for the host when no shipped adapter names it: never a host's own name. */
+export const UNNAMED_HOST = 'the AI CLI';
+
 /**
- * The run's host's name as people know it, or undefined on a host with no launcher: for a caller that goes on
- * without it, such as the status line, which never fails.
+ * The run's host's name as people know it, from its adapter's declaration (`ShippedHost.name`), its launcher built or
+ * not: a host whose sessions teamrig cannot start yet, such as Antigravity, is still the one a person works in, and a
+ * text naming another host there is wrong (T6154). Undefined only when no shipped adapter is the run's host
+ * (`hostIdOf`), for a caller that goes on without it, such as the status line, which never fails.
  */
-export function hostNameIfKnown(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): string | undefined {
-  const { launcher } = hostOf(runtime);
-  return isUnsupported(launcher) ? undefined : launcher.programName;
+export function hostNameIfKnown(runtime: Pick<CliRuntime, 'host' | 'shippedHosts'>): string | undefined {
+  return runtime.shippedHosts[hostIdOf(runtime)]?.name;
 }
 
 /**
@@ -624,11 +628,10 @@ export function wakesThroughProgram(runtime: Pick<CliRuntime, 'host' | 'env' | '
   return !isUnsupported(launcher) && !isUnsupported(launcher.wake);
 }
 
-/** The run's host's name as people know it, from its launcher. A host with no launcher refuses with its own reason. */
-export function hostNameOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): string {
-  const { launcher } = hostOf(runtime);
-  if (isUnsupported(launcher)) {
-    throw new RefusedError(launcher.notice);
-  }
-  return launcher.programName;
+/**
+ * The run's host's name as people know it (`hostNameIfKnown`), for a text that names it: `UNNAMED_HOST` when no
+ * shipped adapter is the run's host. It never refuses: a word in a text is no reason to stop a command.
+ */
+export function hostNameOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts'>): string {
+  return hostNameIfKnown(runtime) ?? UNNAMED_HOST;
 }

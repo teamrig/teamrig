@@ -1243,8 +1243,8 @@ describe('runCli: which team', () => {
     // The default host tells no project folder, so only a run in the named host finds the team from APP's pointer.
     const emptyVariables = { marks: [], identity: [] };
     const shippedHosts = {
-      'claude-code': { ports: hostTelling({ projectDir: APP }), sessionVariables: emptyVariables, repoGlobs: [] },
-      other: { ports: SHIPPED_HOST, sessionVariables: emptyVariables, repoGlobs: [] },
+      'claude-code': { name: 'Some CLI', ports: hostTelling({ projectDir: APP }), sessionVariables: emptyVariables, repoGlobs: [] },
+      other: { name: 'Some CLI', ports: SHIPPED_HOST, sessionVariables: emptyVariables, repoGlobs: [] },
     };
     const options: RunOptions = { cwd: ELSEWHERE, host: NO_SESSION_HOST, shippedHosts };
     assert.deepEqual(await kit.run(['config', 'validate', '--host', 'claude-code'], options), VALID);
@@ -1259,8 +1259,8 @@ describe('runCli: which team', () => {
   describe('a hook line naming a host the team does not list, as a team made after the install has (T5735)', () => {
     const emptyVariables = { marks: [], identity: [] };
     const shippedHosts = {
-      'claude-code': { ports: hostTelling({ projectDir: APP }), sessionVariables: emptyVariables, repoGlobs: [] },
-      other: { ports: SHIPPED_HOST, sessionVariables: emptyVariables, repoGlobs: [] },
+      'claude-code': { name: 'Some CLI', ports: hostTelling({ projectDir: APP }), sessionVariables: emptyVariables, repoGlobs: [] },
+      other: { name: 'Some CLI', ports: SHIPPED_HOST, sessionVariables: emptyVariables, repoGlobs: [] },
     };
     const options: RunOptions = { cwd: ELSEWHERE, host: NO_SESSION_HOST, shippedHosts };
     const sessionStart = JSON.stringify({ hook_event_name: 'SessionStart', session_id: CLAUDE_SESSION, source: 'startup' });

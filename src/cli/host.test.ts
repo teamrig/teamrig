@@ -21,6 +21,7 @@ import {
   hostHomeOf,
   hostNameIfKnown,
   hostNameOf,
+  UNNAMED_HOST,
   hostOf,
   identityOf,
   launcherIfTold,
@@ -362,7 +363,7 @@ describe('secretFilesOf', () => {
       seen.push(given);
       return BARE;
     };
-    secretFilesOf({ host: watching, shippedHosts: { watching: { ports: watching, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] } }, env: { RUN: 'one' }, platform: 'darwin' });
+    secretFilesOf({ host: watching, shippedHosts: { watching: { name: 'Some CLI', ports: watching, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] } }, env: { RUN: 'one' }, platform: 'darwin' });
     assert.deepEqual(seen, [
       { env: { RUN: 'one' }, platform: 'darwin' },
       { env: { RUN: 'one' }, platform: 'darwin' },
@@ -560,7 +561,7 @@ describe('childEnvOf', () => {
   });
 
   it("parks the marks a shipped host declares while its session launcher is not built, and keeps its declared names from a child (T5188)", () => {
-    const unbuilt = { ports: bare, sessionVariables: { marks: ['UNBUILT_AGENT'], identity: ['UNBUILT_SESSION'] }, repoGlobs: [] };
+    const unbuilt = { name: 'Some CLI', ports: bare, sessionVariables: { marks: ['UNBUILT_AGENT'], identity: ['UNBUILT_SESSION'] }, repoGlobs: [] };
     const { session, parked } = childEnvOf({ host: bare, shippedHosts: { unbuilt }, env: {}, platform: 'linux' });
     assert.deepEqual([session, parked], [['UNBUILT_AGENT', 'UNBUILT_SESSION'], ['UNBUILT_AGENT']]);
   });
@@ -700,18 +701,24 @@ describe('stepsOf', () => {
 describe('hostNameOf', () => {
   it('gives the name of the host the run is in', () => {
     const world = quietWorld();
-    assert.equal(hostNameOf({ host: world.host, env: {}, platform: world.platform }), 'Claude Code');
+    assert.equal(hostNameOf(world), 'Claude Code');
   });
 
-  it('refuses with the reason of a host that does not say who it is', () => {
-    assert.throws(() => hostNameOf({ host: bare, env: {}, platform: 'linux' }), (error) => error instanceof RefusedError && error.message === 'no session of the host is told');
+  it('gives the declared name of a shipped host whose launcher is not built, never another host’s (T6154)', () => {
+    const shippedHosts = { ...quietWorld().shippedHosts, 'antigravity-cli': shippedHost(bare, [], 'Antigravity CLI') };
+    assert.equal(hostNameOf({ host: bare, shippedHosts }), 'Antigravity CLI');
+  });
+
+  it('says the unnamed host’s word when no shipped adapter is the run’s host, never refusing', () => {
+    assert.equal(hostNameOf({ host: bare, shippedHosts: {} }), UNNAMED_HOST);
   });
 });
 
 describe('hostNameIfKnown', () => {
-  it('gives the name of the host the run is in, or undefined on one that does not say who it is', () => {
+  it('gives the declared name of the run’s host, its launcher built or not, or undefined when no shipped adapter is it', () => {
     const world = quietWorld();
-    assert.equal(hostNameIfKnown({ host: world.host, env: {}, platform: world.platform }), 'Claude Code');
-    assert.equal(hostNameIfKnown({ host: bare, env: {}, platform: 'linux' }), undefined);
+    assert.equal(hostNameIfKnown(world), 'Claude Code');
+    assert.equal(hostNameIfKnown({ host: bare, shippedHosts: { 'antigravity-cli': shippedHost(bare, [], 'Antigravity CLI') } }), 'Antigravity CLI');
+    assert.equal(hostNameIfKnown({ host: bare, shippedHosts: {} }), undefined);
   });
 });

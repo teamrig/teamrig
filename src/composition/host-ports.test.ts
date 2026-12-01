@@ -159,6 +159,21 @@ describe('loadShippedHosts', () => {
     }
   });
 
+  it('gives each shipped host the name its declaration names, its launcher built or not (T6154)', async () => {
+    const importer: ModuleImporter = (specifier) => {
+      const id = specifier.split('/').at(-2) ?? '';
+      return Promise.resolve({ default: { declaration: hostDeclarationData({ id, name: `Standin ${id}` }), create: () => everyPortUnsupported() } });
+    };
+    const shipped = await loadShippedHosts(run, importer);
+    assert.deepEqual(Object.values(shipped).map((host) => host.name), Object.keys(HOST_ADAPTERS).map((id) => `Standin ${id}`));
+    const real = await loadShippedHosts(run);
+    for (const id of Object.keys(HOST_ADAPTERS)) {
+      const load = await loadHost(id);
+      assert.ok(load.kind !== 'refused', `the shipped host adapter ${id} did not load`);
+      assert.equal(real[id]?.name, load.value.declaration.name, id);
+    }
+  });
+
   it('gives no shipped host a built port whose every row its manifest says unsupported (T5559)', async () => {
     for (const id of Object.keys(HOST_ADAPTERS)) {
       const load = await loadHost(id);

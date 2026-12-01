@@ -55,9 +55,13 @@ async function sourceOf(id: string, run: ProgramRunner, importer: ModuleImporter
  * One host adapter teamrig ships with: the way to build its ports, and the session variables and repository globs its
  * declaration names. Both are the declaration's own, not a port's: a host whose launcher is not built yet still sets
  * its marks in what its agent runs, and a run that counted only built launchers would take that agent's run for the
- * person's; a host whose folders are not known yet still reads its instruction files in a repository (T3448).
+ * person's; a host whose folders are not known yet still reads its instruction files in a repository (T3448). Its
+ * name is the declaration's too: a text naming the host a person works in reads it even on a host whose launcher is
+ * not built, so the name lives beside the ports, never in one (T6154).
  */
 export interface ShippedHost {
+  /** The tool's name as a person reads it (`AdapterDeclaration.name`). */
+  readonly name: string;
   readonly ports: HostSource;
   readonly sessionVariables: SessionVariables;
   readonly repoGlobs: readonly string[];
@@ -86,8 +90,8 @@ export async function loadShippedHosts(run: ProgramRunner, importer: ModuleImpor
   const entries = await Promise.all(
     Object.keys(HOST_ADAPTERS).map(async (id) => {
       const adapter = await adapterOf(id, importer);
-      const { sessionVariables, repoGlobs } = adapter.declaration;
-      return [id, { ports: sourceFrom(adapter, id, run), sessionVariables, repoGlobs }] as const;
+      const { name, sessionVariables, repoGlobs } = adapter.declaration;
+      return [id, { name, ports: sourceFrom(adapter, id, run), sessionVariables, repoGlobs }] as const;
     }),
   );
   return Object.fromEntries(entries);

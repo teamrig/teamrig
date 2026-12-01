@@ -41,7 +41,7 @@ describe('runBy', () => {
   });
 
   it("counts the marks a shipped host declares while its session launcher is not built yet, so its agent never reads as the person (T5188)", () => {
-    const unbuilt: ShippedHost = { ports: bare, sessionVariables: { marks: ['UNBUILT_AGENT'], identity: [] }, repoGlobs: [] };
+    const unbuilt: ShippedHost = { name: 'Some CLI', ports: bare, sessionVariables: { marks: ['UNBUILT_AGENT'], identity: [] }, repoGlobs: [] };
     for (const host of [SHIPPED_HOST, bare]) {
       assert.deepEqual(by(host, { UNBUILT_AGENT: '1' }, { 'claude-code': shippedHost(SHIPPED_HOST), unbuilt }), { kind: 'agent', mark: 'UNBUILT_AGENT' });
     }
