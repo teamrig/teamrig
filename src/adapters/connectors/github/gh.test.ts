@@ -686,6 +686,16 @@ describe("the repository's label file: its read, and the create of a label it na
       labelFileReadArgs('acme/..'),
       args.map((arg, at) => (at === 3 ? 'repos/acme/web/contents/.github/labels.jsonx' : arg)),
       args.map((arg, at) => (at === 3 ? 'repos/acme/web/contents/.github/workflows/ci.yml' : arg)),
+      // Near paths and regex metacharacters: the file is compared word for word, never read as a pattern.
+      ...[
+        'repos/acme/web/contents/.githubxlabels.json',
+        'repos/acme/web/contents/.github/labels.json/x',
+        'repos/acme/web/contents/.github/labels.json?ref=dev',
+        'repos/acme/web/contents/.github/labels.json|.*',
+        'repos/acme/web/contents/.*',
+        'repos/acme/web/x/contents/.github/labels.json',
+        'repos/acme/web/contents/x/.github/labels.json',
+      ].map((path) => args.map((arg, at) => (at === 3 ? path : arg))),
       args.map((arg, at) => (at === 2 ? 'Accept: application/json' : arg)),
       [...args, '-X', 'PUT'],
       [...args, '-f', 'content=x'],

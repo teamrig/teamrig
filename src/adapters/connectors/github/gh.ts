@@ -698,12 +698,16 @@ export function labelFileReadArgs(repo: string): string[] {
   return ['api', '-H', RAW_ACCEPT, `repos/${repo}/contents/${LABEL_FILE}`];
 }
 
-/** `repos/<owner>/<name>/contents/.github/labels.json`, the path of a repository's label file. */
-const LABEL_FILE_PATH = new RegExp(`^repos/([^/]+/[^/]+)/contents/${LABEL_FILE.replace(/[.]/g, '\\.')}$`, 'u');
+/**
+ * `repos/<owner>/<name>/contents/<path>`: a repository's file path. The file is compared to LABEL_FILE as a plain
+ * string, never built into the pattern, so no character of LABEL_FILE can widen what the pattern takes.
+ */
+const CONTENTS_PATH = /^repos\/([^/]+\/[^/]+)\/contents\/(.+)$/u;
 
 /** The repository whose label file the command line reads, or undefined when it is not labelFileReadArgs's line. */
 export function labelFileRepoOf(args: readonly string[]): string | undefined {
-  const repo = LABEL_FILE_PATH.exec(args[3] ?? '')?.[1];
+  const match = CONTENTS_PATH.exec(args[3] ?? '');
+  const repo = match?.[2] === LABEL_FILE ? match[1] : undefined;
   return args.length === 4 && args[0] === 'api' && args[1] === '-H' && args[2] === RAW_ACCEPT && repo !== undefined && REPO_NAME.test(repo) ? repo : undefined;
 }
 
