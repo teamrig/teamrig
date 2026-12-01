@@ -15,7 +15,7 @@ import { removalRefusal } from '../../worktree/owner.ts';
 import { carryOut, clearLeftover, describeLeftover, describePlan, planRemoval, type RemovalPlan, type WorktreeFolder } from '../../worktree/remove.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
-import { identityOf } from '../host.ts';
+import { hostNameOf, identityOf } from '../host.ts';
 import { taskIdOf } from '../inputs.ts';
 import { openKit, requireConfig, rosterOf, teamFolders, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -209,7 +209,7 @@ export async function remove(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
 /**
  * Why the caller may not carry out `plan`, or undefined when it may: in a team, a session removes its own worktrees,
  * those of the sessions it leads, and a merged one on a detached HEAD (owner.ts). Nothing is checked outside a team,
- * nor for the person at a terminal outside Claude Code who names no session; a Claude Code tab bound to no session must
+ * nor for the person at a terminal outside the AI CLI who names no session; a tab of the AI CLI bound to no session must
  * name one.
  */
 async function callerRefusal(args: ParsedArgs, runtime: CliRuntime, team: TeamAt | undefined, { onBranch, mergedInto }: RemovalPlan): Promise<string | undefined> {
@@ -219,8 +219,8 @@ async function callerRefusal(args: ParsedArgs, runtime: CliRuntime, team: TeamAt
   const { kit, config } = team;
   const caller = await tabSessionOf(args, runtime, kit, await rosterOf(runtime, kit, config), 'removes worktrees only as itself');
   if (caller === undefined) {
-    const inClaudeCode = identityOf(runtime).sessionId !== undefined;
-    return inClaudeCode ? `this Claude Code tab is bound to no session of team ${team.name}: give --session <id|name>` : undefined;
+    const inHostTab = identityOf(runtime).sessionId !== undefined;
+    return inHostTab ? `this ${hostNameOf(runtime)} tab is bound to no session of team ${team.name}: give --session <id|name>` : undefined;
   }
   const { state } = await new JsonlEventLog(runtime.files, kit.paths.events).read();
   return removalRefusal({ caller, branch: onBranch, mergedInto, ownerOf: (task) => state.tasks.get(task)?.owner, tree: new LeadTree(config) });

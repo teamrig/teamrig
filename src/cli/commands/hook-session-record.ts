@@ -2,7 +2,7 @@ import { errorMessage } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
 import { SessionRecordStore, type SessionRecord } from '../../sessions/record.ts';
-import { hostIdOf } from '../host.ts';
+import { hostIdOf, hostNameOf, recordHostNameOf } from '../host.ts';
 import type { Kit } from '../kit.ts';
 import { isLiveRunOwn, liveRunOf, type LiveRun } from '../live-run.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -39,7 +39,7 @@ export async function recordSessionStart(
     const live = await liveRunOf(runtime, kit.paths, ids, id, claudePid);
     if (live !== undefined) {
       // Its own tree, a fork of its conversation or the background job it handed it to is no second one.
-      return { failure: undefined, duplicate: (await isLiveRunOwn(runtime, live, claudePid)) ? undefined : duplicateText(id, claudePid, live) };
+      return { failure: undefined, duplicate: (await isLiveRunOwn(runtime, live, claudePid)) ? undefined : duplicateText(id, claudePid, live, { live: recordHostNameOf(runtime, live.record), own: hostNameOf(runtime) }) };
     }
     const host = hostIdOf(runtime);
     const record: SessionRecord = {
@@ -53,14 +53,14 @@ export async function recordSessionStart(
     await new SessionRecordStore(runtime.files, kit.paths).write(id, record);
     return RECORDED;
   } catch (error) {
-    return { failure: `${KIT_NAME} could not record the Claude Code process of session ${id} (${errorMessage(error)}).`, duplicate: undefined };
+    return { failure: `${KIT_NAME} could not record the ${hostNameOf(runtime)} process of session ${id} (${errorMessage(error)}).`, duplicate: undefined };
   }
 }
 
-/** The line that stops Claude Code `claudePid`, a second one of session `id`, which runs in `live`. */
-function duplicateText(id: string, claudePid: number, live: LiveRun): string {
+/** The line that stops process `claudePid` of the `hosts.own` host, a second one of session `id`, which runs in `live`, a process of `hosts.live`. */
+function duplicateText(id: string, claudePid: number, live: LiveRun, hosts: { live: string; own: string }): string {
   return (
-    `STOP: session ${id} already runs in Claude Code process ${live.claudePid}, so this Claude Code (process ${claudePid}) is a second one, ` +
+    `STOP: session ${id} already runs in ${hosts.live} process ${live.claudePid}, so this ${hosts.own} (process ${claudePid}) is a second one, ` +
     `which would work beside it on the same tasks; ${KIT_NAME} kept the session's record on the first. Do no work here: tell the user to use that tab and close this one.`
   );
 }

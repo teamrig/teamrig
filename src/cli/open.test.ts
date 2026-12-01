@@ -11,7 +11,8 @@ import { SESSION_LAUNCHER_SCRIPT, sessionLauncherPath } from '../open/session-la
 import type { SessionStart } from '../ports/host/index.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
-import { hostCalled, hostNaming, hostRestricting, hostRunning, hostStarting, NO_MARK_HOST, NO_SESSION_HOST, SHIPPED_HOST, shippedHost, TEST_PROGRAM } from '../testing/host.ts';
+import { DEFAULT_HOST } from '../composition/adapters.ts';
+import { hostCalled, hostNaming, hostReadingLines, hostRestricting, hostRunning, hostStarting, NO_MARK_HOST, NO_SESSION_HOST, SHIPPED_HOST, shippedHost, TEST_PROGRAM } from '../testing/host.ts';
 import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import type { RestartRequest } from '../refresh/state.ts';
@@ -458,6 +459,16 @@ describe('teamrig open', () => {
     const lead = await kit.run(['open', 'lead'], { probe: FOLDERS, processes, platform: 'win32', ...claudeRuns(6800) });
     assert.deepEqual([lead.code, lead.stdout[0]?.startsWith('REFUSED app-lead (session lead) already runs in Claude Code process 6800')], [EXIT.refused, true]);
     assert.deepEqual(processes.started, []);
+  });
+
+  it("names the host the running session's record names, not the host open runs in (T6154)", async () => {
+    const kit = new CliHarness(TEAM);
+    const record = { claudePid: 6900, hostSession: 'c0', at: '2030-01-08T09:00:00.000Z', host: 'codex-cli' };
+    await new SessionRecordStore(kit.files, { sessions: join(TEAM_HOME, 'state', 'sessions') }).write('alpha', record);
+    const shippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST), 'codex-cli': shippedHost(hostReadingLines({}), [], 'Codex CLI') };
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const refused = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32', shippedHosts, ...claudeRuns(6900) });
+    assert.deepEqual([refused.code, refused.stdout], [EXIT.refused, [liveLine(6900).replace('in Claude Code process', 'in Codex CLI process')]]);
   });
 });
 

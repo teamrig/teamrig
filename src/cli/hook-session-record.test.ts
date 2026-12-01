@@ -94,6 +94,14 @@ describe('the SessionStart hook records where the session started', () => {
     assert.match(contextOf(result), /You are the `alpha` session/);
     assert.match(noticeOf(result) ?? '', /^teamrig could not record the Claude Code process of session alpha \(.*EACCES.*\)\.$/);
   });
+
+  it('names the host the session starts in when the record cannot be written (T6154)', async () => {
+    const kit = new CliHarness(TEAM);
+    const files = new FaultyFiles(kit.files).fail('write', join(SESSIONS, 'alpha.json'), systemError('EACCES'));
+    const shippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST, [], 'Other CLI') };
+    const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), sessionProcesses: UNDER_CLAUDE(), files, shippedHosts });
+    assert.match(noticeOf(result) ?? '', /^teamrig could not record the Other CLI process of session alpha \(.*EACCES.*\)\.$/);
+  });
 });
 
 describe('the SessionStart hook of a session that runs in another Claude Code', () => {
@@ -124,6 +132,14 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
     assert.ok(contextOf(result).includes(STOP));
     assert.equal(noticeOf(result), STOP);
     assert.deepEqual(await store.read('alpha'), LIVE);
+  });
+
+  it("names the live run's host by its record and this run's host by its own, in a team mixing AI CLIs (T6154)", async () => {
+    const kit = new CliHarness(TEAM);
+    await new SessionRecordStore(kit.files, { sessions: SESSIONS }).write('alpha', { ...LIVE, host: 'codex-cli' });
+    const shippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST, [], 'Other CLI'), 'codex-cli': shippedHost(hostReadingLines({}), [], 'Codex CLI') };
+    const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), shippedHosts, ...host(true) });
+    assert.match(noticeOf(result) ?? '', /^STOP: session alpha already runs in Codex CLI process 6800, so this Other CLI \(process 6900\) is a second one, /);
   });
 
   it('keeps the live record silently for a Claude Code that session started, such as a claude -p', async () => {

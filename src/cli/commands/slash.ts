@@ -112,7 +112,7 @@ export function slashCommand(deps: SlashDeps): (args: ParsedArgs, runtime: CliRu
       runtime,
       `${KIT_NAME} hook slash-command`,
       (mark) =>
-        `${KIT_NAME} hook slash-command answers /${KIT_NAME} typed in a tab and runs only from the ${KIT_NAME} mod; ${mark} is set, so Claude Code started this run (a tool call, a script it runs or a hook). Type /${KIT_NAME} <command> in the tab instead.`,
+        `${KIT_NAME} hook slash-command answers /${KIT_NAME} typed in a tab and runs only from the ${KIT_NAME} mod; ${mark} is set, so ${hostNameOf(runtime)} started this run (a tool call, a script it runs or a hook). Type /${KIT_NAME} <command> in the tab instead.`,
     );
     const request = await readModRequest(runtime);
     const input = slashInputOf(request?.fields);
@@ -127,7 +127,7 @@ export function slashCommand(deps: SlashDeps): (args: ParsedArgs, runtime: CliRu
       return EXIT.ok;
     }
     if (plan.kind === 'internal') {
-      runtime.out.stderr(deps.help.usageError(`${KIT_NAME} ${plan.command} is run by Claude Code or by ${KIT_NAME} itself, never from /${KIT_NAME}`, plan.command));
+      runtime.out.stderr(deps.help.usageError(`${KIT_NAME} ${plan.command} is run by ${hostNameOf(runtime)} or by ${KIT_NAME} itself, never from /${KIT_NAME}`, plan.command));
       return EXIT.usage;
     }
     if (plan.effect === 'write' && (input.origin === undefined || !PERSON_ORIGINS.has(input.origin))) {

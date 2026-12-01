@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { ASK_EXIT } from '../mod/slash-hand.ts';
 import { APP, CLAUDE_SESSION, CliHarness, TEAM, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
-import { NO_MARK_HOST, NO_SESSION_HOST } from '../testing/host.ts';
+import { DEFAULT_HOST } from '../composition/adapters.ts';
+import { NO_MARK_HOST, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import { OTHER_STEPS, shippedSteps, steplessHost } from '../testing/shipped-steps.ts';
 import { slashRule } from './commands/slash.ts';
 import { COMMAND_HELP, COMMAND_TABLE } from './run.ts';
@@ -264,6 +265,14 @@ describe('/teamrig with a line it does not run', () => {
     const result = await slash(new CliHarness(), 'hook stop', ALPHA_TAB);
     assert.equal(result.code, EXIT.usage);
     assert.ok(result.stderr[0]?.startsWith('teamrig hook stop is run by Claude Code or by teamrig itself, never from /teamrig\n\n'));
+  });
+
+  it('names the host its adapter declares in both refusals, never Claude Code (T6154)', async () => {
+    const shippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST, [], 'Other CLI') };
+    const internal = await slash(new CliHarness(), 'hook stop', { ...ALPHA_TAB, shippedHosts });
+    assert.ok(internal.stderr[0]?.startsWith('teamrig hook stop is run by Other CLI or by teamrig itself, never from /teamrig\n\n'));
+    const agent = await slash(new CliHarness(), 'list', { env: { TEAMRIG_SESSION: 'alpha', CLAUDECODE: '1' }, shippedHosts }, { origin: 'composer', agreed: 'teamrig list' });
+    assert.match(agent.stdout.join('\n'), /CLAUDECODE is set, so Other CLI started this run \(/);
   });
 
   it('refuses itself, so a line never runs /teamrig again', async () => {

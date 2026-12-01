@@ -32,7 +32,7 @@ import { urgentFirstPrompt, type WakeAsk } from '../../wake/asks.ts';
 import { WakePrompts } from '../../wake/prompts.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
-import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf } from '../host.ts';
+import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, recordHostNameOf } from '../host.ts';
 import { findTeam, issueText, loadedConfig, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
 import { liveRunOf, liveRunText } from '../live-run.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -349,7 +349,7 @@ async function reopenOf(runtime: CliRuntime, config: KitConfig, closed: CloseRec
 async function refuseLiveRun(runtime: CliRuntime, kit: Kit, roster: Roster, id: string, name: string): Promise<void> {
   const live = await liveRunOf(runtime, kit.paths, roster.ids, id);
   if (live !== undefined) {
-    throw new RefusedError(liveRunText(name, id, live));
+    throw new RefusedError(liveRunText(name, id, live, recordHostNameOf(runtime, live.record)));
   }
 }
 
