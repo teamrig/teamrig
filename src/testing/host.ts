@@ -102,6 +102,18 @@ export const NO_ROUTES_HOST: HostSource = (given) => {
   return isUnsupported(permissions) ? ports : { ...ports, permissions: { ...permissions, routes: undefined } };
 };
 
+/**
+ * The shipped host whose own allow rules sit where teamrig never rewrites them, as the Codex CLI's do, so a trim has no
+ * grammar to read them by, and whose folders teamrig does not know: every other port the shipped one. For a spec of
+ * `permissions trim` on such a host.
+ */
+export const NO_ALLOW_GRAMMAR_HOST: HostSource = (given) => {
+  const ports = SHIPPED_HOST(given);
+  const { permissions } = ports;
+  const paths = unsupported('no folder of the host is known');
+  return isUnsupported(permissions) ? { ...ports, paths } : { ...ports, paths, permissions: { ...permissions, allowGrammar: undefined } };
+};
+
 /** The setting a {@link PINS_HOST} keeps its program pins in: each program's name to its files. */
 export const FAKE_PINS_SETTING = 'pins';
 

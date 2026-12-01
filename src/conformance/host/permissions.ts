@@ -23,6 +23,11 @@ export interface PermissionsWorld {
   readonly routes: (lines?: readonly string[]) => JsonRecord;
   /** The trusted routes the settings hold, the host's own items among them; undefined when they hold no list. */
   readonly routesOf: (settings: JsonRecord) => readonly string[] | undefined;
+  /**
+   * Two of the person's own allow rules in the host's shape, one that approves a whole tool or every command and one
+   * that approves a single command; undefined on a host whose own allow rules sit where teamrig never rewrites them.
+   */
+  readonly allowRules: { readonly wide: string; readonly exact: string } | undefined;
 }
 
 export type PermissionsSubject = Subject<HostPermissions, PermissionsWorld>;
@@ -108,6 +113,28 @@ const CASES: readonly PermissionsCase[] = [
       const bypass = port.read(world.settings({ ...FIRST, bypass: true })).bypass;
       assert.ok(bypass !== undefined && bypass.trim() !== '', `the bypass reads ${JSON.stringify(bypass)}`);
       assert.equal(port.read(world.settings(FIRST)).bypass, undefined);
+    },
+  },
+  {
+    id: 'permissions.allow-grammar',
+    title: "reads the person's allow rules as a trim does: a wide rule wide, an exact one not, and the exact one kept as it reads",
+    features: ['permissions.deny-lines'],
+    run: ({ port, world }) => {
+      const rules = world.allowRules;
+      const grammar = port.allowGrammar;
+      if (rules === undefined) {
+        assert.equal(grammar, undefined, 'the port reads allow rules the host keeps where teamrig never rewrites them');
+        return;
+      }
+      assert.ok(grammar !== undefined, "the port has no grammar for the person's allow rules");
+      assert.equal(grammar.wide(rules.wide), true, 'a wide rule reads as exact');
+      assert.equal(grammar.wide(rules.exact), false, 'an exact rule reads as wide');
+      assert.equal(grammar.normal(grammar.normal(rules.exact)), grammar.normal(rules.exact), 'reading a rule twice changes it');
+      for (const rule of [rules.wide, rules.exact]) {
+        const named = grammar.toolClass(rule);
+        assert.notEqual(named.trim(), '', 'a rule has no class');
+        assert.ok(!named.includes('(') && !named.includes(' '), `the class ${JSON.stringify(named)} carries the rule's text`);
+      }
     },
   },
   {
@@ -209,6 +236,7 @@ const WORLD: PermissionsWorld = {
   allowOf: (settings) => listOf(settings, 'allow'),
   routes: (lines) => (lines === undefined ? {} : { routes: [...lines] }),
   routesOf: (settings) => listOf(settings, 'routes'),
+  allowRules: { wide: 'Tool', exact: 'Tool(x)' },
 };
 
 const NAMES = { allowSetting: 'allow', denySetting: 'deny' } as const;

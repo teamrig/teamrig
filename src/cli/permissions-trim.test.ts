@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import type { PointerGit, PointerInGit } from '../setup/pointer-ignore.ts';
 import { CliHarness, APP, USER_HOME, type RunOptions } from '../testing/cli-harness.ts';
-import { NO_PATHS_HOST } from '../testing/host.ts';
+import { NO_ALLOW_GRAMMAR_HOST, NO_PATHS_HOST, SHIPPED_HOST_NAME } from '../testing/host.ts';
 import { EXIT } from './runtime.ts';
 
 /** A value a rule can hold; no output may carry it. Joined, so no source line holds a URL the secret redactor catches. */
@@ -49,6 +49,17 @@ describe('teamrig permissions trim', () => {
     assert.equal(result.code, EXIT.refused);
     assert.match([...result.stdout, ...result.stderr].join('\n'), /REFUSED no folder of the host is known/);
     assert.equal(kit.files.get(USER), before);
+  });
+
+  it('on a host that keeps no allow rule teamrig trims, says so and succeeds, even where its folders are unknown, and writes nothing', async () => {
+    const kit = await withSettings();
+    const before = [USER, SHARED, LOCAL, TREE].map((path) => kit.files.get(path));
+    const result = await kit.run(['permissions', 'trim', '--yes'], { ...OPTIONS, host: NO_ALLOW_GRAMMAR_HOST });
+    assert.deepEqual([result.code, result.stdout], [EXIT.ok, [`UNCHANGED ${SHIPPED_HOST_NAME} keeps no allow rule teamrig trims`]]);
+    assert.deepEqual(
+      [USER, SHARED, LOCAL, TREE].map((path) => kit.files.get(path)),
+      before,
+    );
   });
 
   it('previews the wide and credential rules off the keep-list in each file by class, and writes nothing without --yes', async () => {

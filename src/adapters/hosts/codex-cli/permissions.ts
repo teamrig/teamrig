@@ -12,7 +12,6 @@ import {
   type PermissionsReading,
 } from '../../../plugin-api/index.ts';
 import { CODEX_CONFIG_FILE, CODEX_PROJECT_FOLDER, codexHomeOf, isCodexProfileFile } from './codex-home.ts';
-import { claudeAllowGrammar } from '../claude-code/allow-grammar.ts';
 import { tomlEntries } from './config-toml.ts';
 
 /**
@@ -305,7 +304,11 @@ export const codexPermissions = (env: HostDeps['env'], platform: HostDeps['platf
   writeAllow,
   /** A prefix rule matches the command's words with any arguments after them, so one rule covers the prefix. */
   prefixAllowRules: (prefix) => [prefix],
-  allowGrammar: claudeAllowGrammar,
+  /**
+   * The person's own approvals sit in `default.rules`, which teamrig never rewrites, and `teamrig.rules` holds only the
+   * rules it synced itself, so a trim has nothing of theirs to read.
+   */
+  allowGrammar: undefined,
   /** Codex CLI has no setting of routes its automatic approval reads. */
   routes: undefined,
   programPins: programPins(platform),

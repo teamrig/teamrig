@@ -91,6 +91,8 @@ const permissionsWorld: PermissionsWorld = {
   },
   routes: () => ({ allow: [], deny: [] }),
   routesOf: () => undefined,
+  /** The person's own approvals sit in `default.rules`, which teamrig never rewrites. */
+  allowRules: undefined,
 };
 
 /** Why a route case is left out: `permissions.auto-mode-routes` is unsupported on Codex CLI. */

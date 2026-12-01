@@ -108,6 +108,7 @@ const permissionsWorld: PermissionsWorld = {
   allowOf: (settings) => listIn(recordField(settings, 'permissions'), 'allow'),
   routes: (lines) => (lines === undefined ? { theme: 'dark' } : { theme: 'dark', autoMode: { environment: [...lines] } }),
   routesOf: (settings) => listIn(recordField(settings, 'autoMode'), 'environment'),
+  allowRules: { wide: 'Bash(git push:*)', exact: 'Bash(git status)' },
 };
 
 /** Two models of different families, and one of a family Claude Code does not name. */

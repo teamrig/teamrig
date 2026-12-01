@@ -77,6 +77,7 @@ const permissionsWorld: PermissionsWorld = {
   },
   routes: () => ({ theme: 'dark' }),
   routesOf: () => undefined,
+  allowRules: { wide: 'command(*)', exact: 'command(git status)' },
 };
 
 describe('antigravityPermissions conformance', () => {
