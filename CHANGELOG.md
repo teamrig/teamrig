@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.523.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.522.0...teamrig-v0.523.0) (2026-12-01)
+
+
+### Features
+
+* **hooks:** a session opens with doctor's one-line status, in every AI CLI (T6213) ([3e67fd2](https://github.com/teamrig/teamrig/commit/3e67fd2e918b418ec2431d46b488d1b32c9390fa))
+* **status:** a status report with its problems, one-line summary and doctor lines (T6213) ([18565af](https://github.com/teamrig/teamrig/commit/18565af82d78673f5c368b5e827a4e530c2bb49e))
+
 ## [0.522.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.521.0...teamrig-v0.522.0) (2026-12-01)
 
 
