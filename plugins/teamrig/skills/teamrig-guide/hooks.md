@@ -696,6 +696,12 @@ naming the kinds, never a value:
 teamrig: this result held a secret (GitHub token); it was redacted before you saw it. Treat it as leaked: security rotates it in T42. Do not print it again.
 ```
 
+A host that takes no replaced result, but drops a result a hook blocks after the call, gets the whole result withheld
+instead (its block after the call sends the model the block's reason in place of the result). The model gets
+the same kinds and rotation task, never a value, with "it was withheld whole before you saw it" and a hint to run the
+step again so its output leaves the secret out; the host's own session file may still keep the raw output. The parity
+page marks this host's row partial.
+
 Each kind found gets a priority 1 task to rotate it, filed by the session for the team's `roles.securityReviewer`,
 else its lead, who gets an inbox line ("Rotate the GitHub token a Bash result showed web on 2026-10-29"). A reviewer
 in a team above (`app/security`) gets the task in that team's register as the session's ask, and the line names it

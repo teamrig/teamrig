@@ -58,7 +58,8 @@ export const declaration: HostDeclaration = {
     'hooks.readonly-allow': partial('a read-only line skips the prompt only when asks are refused'),
     'hooks.ask-refuse': NOT_BUILT,
     'hooks.permission-refuse': BUILT,
-    'hooks.output-redact': NOT_BUILT,
+    // Codex takes no replaced answer, so a result holding a secret is withheld whole by a PostToolUse block (T5569).
+    'hooks.output-redact': partial('a result holding a secret is withheld whole, not redacted, and the session file may keep the raw output'),
     'hooks.prompt-secret': BUILT,
     'hooks.tool-failure': partial('Codex has no tool-failure hook; only the missing-command hint runs'),
     'hooks.sandbox-writer': BUILT,

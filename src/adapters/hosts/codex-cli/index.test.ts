@@ -39,7 +39,7 @@ describe('the Codex CLI adapter', () => {
       'os.windows-hooks',
       'os.linux',
     ]);
-    assert.deepEqual(claimed('partial'), ['rules.instruction-files', 'rules.start-size', 'context.compact-hold', 'context.refresh', 'hooks.exec-review', 'hooks.readonly-allow', 'hooks.tool-failure', 'sessions.identity', 'sessions.process', 'tabs.memory', 'skills.plugin']);
+    assert.deepEqual(claimed('partial'), ['rules.instruction-files', 'rules.start-size', 'context.compact-hold', 'context.refresh', 'hooks.exec-review', 'hooks.readonly-allow', 'hooks.output-redact', 'hooks.tool-failure', 'sessions.identity', 'sessions.process', 'tabs.memory', 'skills.plugin']);
     assert.deepEqual(
       featuresOf('host').flatMap((row) => {
         const support = declaration.manifest[row.id];

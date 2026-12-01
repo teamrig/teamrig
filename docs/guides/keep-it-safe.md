@@ -220,6 +220,8 @@ example.com`), never the value. A secret variable's URL value goes only when it 
 secret-named parameter or a token-shaped path segment; a connection string without them stays.
 A value that is exactly one placeholder (`%s`, `$NAME`, `${NAME}`, `<token>`) or empty stays, as does a relative script path
 (`./dist/cli/x-token.js`); anything added to a placeholder (`%sabc`, `$X-abc`) is still a value.
+On Codex CLI, which takes no replaced result, a result holding a secret is withheld whole instead, the same line in
+its place.
 `secretGuard.redact: false` turns it off
 ([what it does not cover](../../plugins/teamrig/skills/teamrig-guide/hooks.md#after-a-tool-call-the-secret-redactor)).
 
