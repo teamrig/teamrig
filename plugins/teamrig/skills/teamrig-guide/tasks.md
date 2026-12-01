@@ -16,6 +16,9 @@ A task is `open` when added. Only its owner sets its status, with `teamrig set <
 | `done` | finished and verified | `--note`, `--evidence` (unless the task already has some), `--skill <name>` or `--skill none`, and `--followups T<id>,...` or `--followups none` [register.requireEvidenceOnDone, register.requireSkillOnDone, register.requireFollowupsOn]; a bug's review, `--cause` to `--missed-log` [register.review]; `--watch "<what a sighting shows>"` (with evidence) when tests or a dry run proved it and a live sighting is still to come |
 | `dropped` | will not be done | `--note` saying why and who decided; `--followups` may name the tasks the work moved to |
 
+A bug closes `done` only once a test that failed on the old code covers it and its original repro, rerun on the
+installed version, no longer shows it: the [close-bug skill](../close-bug/SKILL.md) has the steps.
+
 `open`, `in-progress`, `verifying` and `waiting` are the active statuses: `list` shows them by default and `check`
 reads only them, less the quiet tasks that park (commands.md, teamrig list). Set `verifying` when the work is merged or deployed but its proof does not exist yet, then `done`
 with that proof as evidence once it does, or `in-progress` again when the proof fails. When tests or a dry run

@@ -10,6 +10,7 @@
     ".claude/skills/dev-ship-release": 6,
     ".claude/skills/dev-update-docs": 3,
     "plugins/teamrig/skills/approvals": 0,
+    "plugins/teamrig/skills/close-bug": 0,
     "plugins/teamrig/skills/daily-meeting": 0,
     "plugins/teamrig/skills/hand-step": 1,
     "plugins/teamrig/skills/hire": 1,

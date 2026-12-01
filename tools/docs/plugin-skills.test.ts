@@ -90,6 +90,31 @@ describe('the security skill', () => {
   });
 });
 
+describe('the close-bug skill', () => {
+  const skill = read(`${SKILLS}/close-bug/SKILL.md`);
+  const steps = [...skill.matchAll(/^\d\. \*\*(.+?)\*\*/gmu)].map((match) => match[1]);
+
+  it('runs the repro first, a test seen failing on the old code, the rerun on the installed version, and done last', () => {
+    assert.deepEqual(steps, [
+      'Write the repro down before the fix.',
+      'A regression test that fails on the old code.',
+      'Ship it, then set it verifying.',
+      'Rerun the original repro on the installed version.',
+      'Only then set it done.',
+    ]);
+  });
+
+  it('proves the old code fails without touching the work in progress, and reopens a bug whose repro still shows', () => {
+    assert.ok(skill.includes('`git show <base>:<path>`'));
+    assert.ok(skill.includes('never stash, reset or check out over your own\n   work'));
+    assert.ok(skill.includes('**The repro still shows after the fix**'));
+  });
+
+  it('is linked from where the guide says what done needs', () => {
+    assert.ok(read(`${SKILLS}/teamrig-guide/tasks.md`).includes('[close-bug skill](../close-bug/SKILL.md)'));
+  });
+});
+
 describe('the write-issue skill', () => {
   const skill = read(`${SKILLS}/write-issue/SKILL.md`);
 
