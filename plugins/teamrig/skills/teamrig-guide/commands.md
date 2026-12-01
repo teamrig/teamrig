@@ -5774,6 +5774,7 @@ teamrig doctor
 Output:
 
 ```text
+STATUS teamrig 0.5.0 active · Claude Code · team shop · you are the lead · all checks pass
 DOCTOR clean, team shop
 INSTALL 4 step(s): 4 ok, 0 missing, 0 unknown
   OK node (Node.js 22.18.0 or later): Node.js 22.18.0 or later runs teamrig
@@ -5786,8 +5787,13 @@ After the findings comes the `INSTALL` section: each install step every host sha
 `OK`, `MISSING` (with `fix:` and what to do) or `UNKNOWN` (the probe failed or ran past 2 seconds; the other steps
 still run). `cli` is ok for the kit's own launcher in `<kit home>/bin` or the running plugin's shim; it is missing when
 no `teamrig` is on PATH, or when the one on PATH belongs to another install than the one running, as after an update
-in a session that started before it: start a new session. With no team found, doctor
-prints the section, its `team` step naming the create line, and then refuses as any team command does.
+in a session that started before it: start a new session. With no team found, doctor prints the `STATUS` line
+(`no team yet`) and the `INSTALL` section, and exits 0.
+
+The first line, `STATUS`, is the same line a session opens with ([teamrig hook session-start](#teamrig-hook-session-start)):
+the running version, the AI CLI, the team and which session this tab is, then `all checks pass` or how many problems
+there are, the first with its fix. Each problem follows as a `PROBLEM <detail>; fix: <line>` line: a missing install
+step, a team pointer that cannot be read, or a tab that is no session of its team.
 
 With findings, the header is `DOCTOR N finding(s)`, then one `WARN <kind> <detail and fix>` line each. Kinds: `requirement` (git,
 Claude Code or Node.js, [the check](requirements.md#the-requirements-check)), `name-gone`,
@@ -9341,6 +9347,8 @@ session starts, resumes, is cleared or is compacted. A compaction inside a helpe
 It also records where the session started, in `<team>/state/sessions/<id>.json`: its tab's Claude Code session, that
 session's transcript (the payload's `transcript_path`, in whatever folder the tab runs) and its process (the hook's
 parent), overwritten at each start; a record it could not write is a line shown to the user.
+At a start the user opened or resumed, it also shows the user [teamrig doctor](#teamrig-doctor)'s `STATUS` line,
+in a team project or not, so every session says whether teamrig runs and what to fix.
 
 Flags: none.
 

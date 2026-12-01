@@ -36,7 +36,9 @@ else over HTTPS. The plugin brings its own `teamrig` command, which every tab's 
 session start, terminals you open yourself find it too.
 
 Open Claude Code in your project (in a tab already open, type `/reload-plugins` first), ask for a team, and tell your
-lead what you want done. No config files to write. The first session start lists the secret deny lines your Claude
+lead what you want done. No config files to write. Each session you open or resume starts with one teamrig line,
+such as `teamrig 0.5.0 active · Claude Code · team web · you are the lead · all checks pass`; when something is
+wrong it names the first problem and its fix, and `teamrig doctor` prints every one. The first session start lists the secret deny lines your Claude
 settings lack, for you to paste: teamrig never writes your permissions.
 
 - **Your tasks in view:** install [teamrig-pane](https://github.com/teamrig/teamrig-pane) and run `/teamrig-pane`
