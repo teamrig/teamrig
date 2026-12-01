@@ -792,6 +792,16 @@ describe('runCli: context refresh', () => {
     assert.match(JSON.stringify(stopJson(await stop(800_000))), /"reason":"teamrig: your context is 800k \(refresh at 800k\)/);
   });
 
+  it('shows no window line it could not record as told, and tells it at the next turn end that records it (#1543)', async () => {
+    const kit = new CliHarness({ ...TEAM, refresh: { tabTitle: false, sessionContextTokens: { alpha: 900_000 } } });
+    await kit.files.write(TRANSCRIPT, transcript(100_000));
+    const files = new FaultyFiles(kit.files).fail('write', STATE('alpha'), systemError('EACCES'));
+    assert.deepEqual(await kit.run(['hook', 'stop'], { ...AS_ALPHA, stdin: stopPayload(), files }), SILENT, 'a line shown unrecorded would repeat at every turn end');
+    assert.deepEqual(stopJson(await kit.run(['hook', 'stop'], { ...AS_ALPHA, stdin: stopPayload() })), {
+      systemMessage: 'teamrig: refresh.sessionContextTokens.alpha (900k) is past 80% of the 200k context window counted while none is reported, so alpha refreshes at 160k',
+    });
+  });
+
   it("asks a session with its own limit under its window's cap at that limit, telling nothing (#1543)", async () => {
     const kit = new CliHarness({ ...TEAM, refresh: { tabTitle: false, sessionContextTokens: { alpha: 150_000 } } });
     const stop = async (session: string, tokens: number): Promise<CliResult> => {
