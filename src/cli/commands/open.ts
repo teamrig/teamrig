@@ -32,7 +32,7 @@ import { urgentFirstPrompt, type WakeAsk } from '../../wake/asks.ts';
 import { WakePrompts } from '../../wake/prompts.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
-import { cacheBinOf, childEnvOf, launcherOf, launchHostOf } from '../host.ts';
+import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf } from '../host.ts';
 import { findTeam, issueText, loadedConfig, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
 import { liveRunOf, liveRunText } from '../live-run.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -290,7 +290,7 @@ export async function openSession(caller: CliRuntime, kit: Kit, config: KitConfi
   const resume = fresh ? undefined : await resumeOf(runtime, kit.paths, config, { id, project, from, reopen, asked, projectGiven: request.projectGiven === true });
   // Claude Code finds a session to resume only in the folder it ran in (T1408); a new one starts in the project.
   const folder = resume === undefined ? project : (closedIn?.folder ?? project);
-  const own = request.prompt ?? (handover === undefined ? firstPromptOf(team, id, from, resume, reopen) : refreshPrompt(team, id, handover));
+  const own = request.prompt ?? (handover === undefined ? firstPromptOf(team, id, hostNameOf(runtime), { from, resume, reopen }) : refreshPrompt(team, id, handover));
   const prompt = checkedPrompt(urgentFirstPrompt(request.urgent ?? [], own, teamZone(config, runtime), PROMPT_MAX));
   const what = `open ${name} (session ${id})`;
   // The lead opens whatever the room: it is the session that decides which others run. Its tab is held all the same.
@@ -316,7 +316,7 @@ export async function openSession(caller: CliRuntime, kit: Kit, config: KitConfi
   // teamrig's own first prompt has a resumed session read its list; a --prompt one may not, so its wake check decides.
   const unnoted = resume !== undefined && request.prompt === undefined ? await noteResumedTab(runtime, kit, config, id, resume) : undefined;
   const wakeNote = unnoted === undefined ? '' : `; its wake state was not written, so its tab may wake once more for work it reads now: ${unnoted}`;
-  return { kind: 'opened', line: `OPENED ${name} (session ${id}) in a new ${TERMINAL_LABELS[outcome.terminal]} in ${folder}, on ${describeLaunch(launchOf(config, id, launchHostOf(runtime).leadDefault))}${startNoteOf(resume, reopen)}${wakeNote}` };
+  return { kind: 'opened', line: `OPENED ${name} (session ${id}) in a new ${TERMINAL_LABELS[outcome.terminal]} in ${folder}, on ${describeLaunch(launchOf(config, id, launchHostOf(runtime).leadDefault))}${startNoteOf(hostNameOf(runtime), resume, reopen)}${wakeNote}` };
 }
 
 /** A closed session's reopen while its refresh is ready: fresh, so its start takes the handover (T2354). */
@@ -396,24 +396,32 @@ async function resumeOf(runtime: CliRuntime, paths: TeamPaths, config: KitConfig
   return verdict.hostSession;
 }
 
-/** What the OPENED line adds: the Claude Code session the tab resumes, or why a closed session opens fresh. */
-function startNoteOf(resume: string | undefined, reopen: ResumeVerdict | undefined): string {
+/** What the OPENED line adds: the session of `host` (the AI CLI's name) the tab resumes, or why a closed session opens fresh. */
+function startNoteOf(host: string, resume: string | undefined, reopen: ResumeVerdict | undefined): string {
   if (resume !== undefined) {
-    return `, resuming Claude Code session ${resume}`;
+    return `, resuming ${host} session ${resume}`;
   }
   return reopen?.kind === 'fresh' ? `, fresh (${reopen.detail})` : '';
 }
 
+/** How the session starts: its retire record when rehired, the host session it resumes, a closed one's reopen verdict. */
+interface StartOf {
+  readonly from: RetireRecord | undefined;
+  readonly resume: string | undefined;
+  readonly reopen: ResumeVerdict | undefined;
+}
+
 /**
  * The first prompt unless --prompt gives one: a reopened or resumed session's moved tasks, a closed one opened fresh
- * the default, a rehired one's handover first.
+ * the default, a rehired one's handover first. A resumed one hears `host`, the AI CLI it resumes in, by name.
  */
-function firstPromptOf(team: string, id: string, from: RetireRecord | undefined, resume: string | undefined, reopen: ResumeVerdict | undefined): string {
+function firstPromptOf(team: string, id: string, host: string, start: StartOf): string {
+  const { from, resume, reopen } = start;
   if (reopen !== undefined) {
-    return resume === undefined ? defaultPrompt(team, id) : reopenPrompt(team, id);
+    return resume === undefined ? defaultPrompt(team, id) : reopenPrompt(team, id, host);
   }
   if (resume !== undefined) {
-    return from === undefined ? recoverPrompt(team, id) : resumePrompt(team, id);
+    return from === undefined ? recoverPrompt(team, id, host) : resumePrompt(team, id, host);
   }
   return from?.handover === undefined ? defaultPrompt(team, id) : rehirePrompt(team, id, from.handover);
 }

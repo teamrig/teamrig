@@ -8,6 +8,7 @@ import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import { inboxLineOf } from '../inbox/inbox.ts';
 import { lineHash } from '../inbox/line-hash.ts';
+import { SHIPPED_HOST_NAME } from '../testing/host.ts';
 import { decodePrompt, defaultPrompt, refreshPrompt, reopenPrompt } from '../open/prompt.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { homeCloseOf, SessionLog, type CloseRecord } from '../sessions/log.ts';
@@ -93,7 +94,7 @@ describe('opening a session teamrig closed', () => {
     const { result, argv } = await open(alpha);
     assert.ok(ok(result).stdout[0]?.endsWith(`, resuming Claude Code session ${CLAUDE_SESSION}`), result.stdout[0]);
     assert.equal(resumedOf(argv), CLAUDE_SESSION);
-    assert.equal(promptOf(argv), reopenPrompt('app', 'alpha'));
+    assert.equal(promptOf(argv), reopenPrompt('app', 'alpha', SHIPPED_HOST_NAME));
     const at = new Date(alpha.kit.clock.now()).toISOString();
     assert.deepEqual(await logOf(alpha), [CLOSED, { kind: 'reopen', session: 'alpha', at, resumed: CLAUDE_SESSION }]);
 
@@ -189,7 +190,7 @@ describe('opening a session teamrig closed', () => {
     await refreshStoreOf(alpha).setState('alpha', { phase: 'refreshed', task: null, at: new Date(alpha.kit.clock.now()).toISOString() });
     const { argv } = await open(alpha);
     assert.equal(resumedOf(argv), CLAUDE_SESSION);
-    assert.equal(promptOf(argv), reopenPrompt('app', 'alpha'));
+    assert.equal(promptOf(argv), reopenPrompt('app', 'alpha', SHIPPED_HOST_NAME));
   });
 
   it('logs no reopen when no terminal opens', async () => {
@@ -270,7 +271,7 @@ describe('teamrig idle-open', () => {
     assert.match(line, /^REOPENED app-alpha \(session alpha\) for work handed to it since its close: T1: OPENED app-alpha \(session alpha\) in a new Windows Terminal tab in /);
     assert.ok(line.endsWith(`, resuming Claude Code session ${CLAUDE_SESSION}`), line);
     assert.equal(resumedOf(argv), CLAUDE_SESSION);
-    assert.equal(promptOf(argv), reopenPrompt('app', 'alpha'));
+    assert.equal(promptOf(argv), reopenPrompt('app', 'alpha', SHIPPED_HOST_NAME));
     assert.deepEqual(await logOf(alpha), [CLOSED, { kind: 'reopen', session: 'alpha', at: new Date(alpha.kit.clock.now()).toISOString(), resumed: CLAUDE_SESSION }]);
     assert.deepEqual(actsOf(alpha), [{ v: 1, kind: 'act', mode: 'on', act: 'reopen', id: 'alpha', outcome: 'done', line, before: CHARGE }]);
   });
@@ -377,7 +378,7 @@ describe('teamrig idle-open', () => {
     const [heading, quoted, ...rest] = (promptOf(argv) ?? '').split('\n');
     assert.equal(heading, 'Urgent lines were posted for you while you were closed; act on each first:');
     assert.match(quoted ?? '', /^- \d\d:\d\d \S+ lead: Answer the review on T1\.$/);
-    assert.deepEqual(rest, [reopenPrompt('app', 'alpha')]);
+    assert.deepEqual(rest, [reopenPrompt('app', 'alpha', SHIPPED_HOST_NAME)]);
     assert.deepEqual(await asks.read('alpha'), [], 'taken, so its wake check does not wake it on them again');
   });
 

@@ -60,6 +60,9 @@ export function shippedHost(ports: HostSource, repoGlobs: readonly string[] = []
   };
 }
 
+/** The name the quiet world's one shipped host goes by (src/testing/quiet-host.ts), for a spec of a text naming it. */
+export const SHIPPED_HOST_NAME: string = shippedHost(SHIPPED_HOST).name;
+
 /**
  * A bare host (`bareHost`) whose hooks still run: the shipped host's hook bridge and tool calls, and no other port.
  * For a spec of what a hook does on a host lacking the rest, such as a transcript or a usage meter: on a wholly

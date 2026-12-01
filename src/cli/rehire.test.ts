@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { projectTranscriptPath } from '../budget/discover.ts';
+import { SHIPPED_HOST_NAME } from '../testing/host.ts';
 import { decodePrompt, recoverPrompt, rehirePrompt, resumePrompt } from '../open/prompt.ts';
 import { APP, CLAUDE_SESSION, USER_HOME, type CliHarness, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
@@ -71,7 +72,7 @@ describe('a rehire', () => {
     const { result, argv } = await open(kit, ['helper', '--resume'], { transcripts });
     assert.ok(ok(result).stdout[0]?.endsWith(`, resuming Claude Code session ${CLAUDE_SESSION}`), result.stdout[0]);
     assert.deepEqual(argv.slice(argv.indexOf('--resume'), argv.indexOf('--resume') + 2), ['--resume', CLAUDE_SESSION]);
-    assert.equal(promptOf(argv), resumePrompt('app', 'helper'));
+    assert.equal(promptOf(argv), resumePrompt('app', 'helper', SHIPPED_HOST_NAME));
   });
 
   it('opens fresh on its handover when its last session is too big, too idle, gone or not on record', async () => {
@@ -149,7 +150,7 @@ describe('open --resume of a session that ended outside teamrig', () => {
     const { result, argv } = await open(kit, ['alpha', '--resume'], { transcripts });
     assert.ok(ok(result).stdout[0]?.endsWith(`, resuming Claude Code session ${CLAUDE_SESSION}`), result.stdout[0]);
     assert.deepEqual(argv.slice(argv.indexOf('--resume'), argv.indexOf('--resume') + 2), ['--resume', CLAUDE_SESSION]);
-    assert.equal(promptOf(argv), recoverPrompt('app', 'alpha'));
+    assert.equal(promptOf(argv), recoverPrompt('app', 'alpha', SHIPPED_HOST_NAME));
   });
 
   it('refuses, with why and the fresh open, past the resume limits or with no session on record', async () => {

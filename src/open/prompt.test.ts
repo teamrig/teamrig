@@ -4,8 +4,8 @@ import { decodePrompt, defaultPrompt, encodePrompt, meetAsk, meetPrompt, PROMPT_
 
 describe('recoverPrompt', () => {
   it('tells a session resumed after its tab ended outside teamrig that its tasks may have moved', () => {
-    const recovered = recoverPrompt('shop', 'api');
-    assert.match(recovered, /^You are the api session of team shop, resumed in your last Claude Code session after its tab ended\. Your tasks may have moved since: run `teamrig inbox read` and `teamrig list --session api`/);
+    const recovered = recoverPrompt('shop', 'api', 'Codex CLI');
+    assert.match(recovered, /^You are the api session of team shop, resumed in your last Codex CLI session after its tab ended\. Your tasks may have moved since: run `teamrig inbox read` and `teamrig list --session api`/);
     assert.equal(promptProblem(recovered), undefined);
   });
 });
@@ -65,8 +65,8 @@ describe('rehirePrompt and resumePrompt', () => {
       fresh,
       'You are the api session of team shop, hired back after a retire. Read the handover your last run left, /cfg/handover/api.md, first, then run `teamrig inbox read` and `teamrig list --session api`, and start your first open task.',
     );
-    const resumed = resumePrompt('shop', 'api');
-    assert.match(resumed, /^You are the api session of team shop, hired back after a retire and resumed in your last Claude Code session\. Your tasks may have moved since: run `teamrig inbox read`/);
+    const resumed = resumePrompt('shop', 'api', 'Codex CLI');
+    assert.match(resumed, /^You are the api session of team shop, hired back after a retire and resumed in your last Codex CLI session\. Your tasks may have moved since: run `teamrig inbox read`/);
     assert.equal(promptProblem(fresh), undefined);
     assert.equal(promptProblem(resumed), undefined);
   });
@@ -83,8 +83,8 @@ describe('meetAsk and meetPrompt', () => {
 
 describe('reopenPrompt', () => {
   it('tells a closed session, resumed, that its tasks may have moved', () => {
-    const reopened = reopenPrompt('shop', 'api');
-    assert.match(reopened, /^You are the api session of team shop, closed while idle to free the host and resumed in your last Claude Code session\. Your tasks may have moved since: run `teamrig inbox read` and `teamrig list --session api`/);
+    const reopened = reopenPrompt('shop', 'api', 'Codex CLI');
+    assert.match(reopened, /^You are the api session of team shop, closed while idle to free the host and resumed in your last Codex CLI session\. Your tasks may have moved since: run `teamrig inbox read` and `teamrig list --session api`/);
     assert.equal(promptProblem(reopened), undefined);
   });
 });
