@@ -82,10 +82,11 @@ export const GIT_STEP: InstallStep<CoreStepDeps> = {
     ),
 };
 
-
 /**
  * Whether the node or git step shows `problem` as missing or unknown, so the status line already names it and the
- * session start's requirements note need not say it again (T6213).
+ * session start's requirements note need not say it again (T6213). Every other kind, a host's own version among them,
+ * stays in the note; the default keeps this core file free of host names, and the spec checks each kind against the
+ * steps' own probes.
  */
 export function shownByInstallSteps(problem: RequirementProblem): boolean {
   switch (problem.kind) {
@@ -94,11 +95,11 @@ export function shownByInstallSteps(problem: RequirementProblem): boolean {
       return true;
     case 'check-failed':
       return problem.requirement === 'git' || problem.requirement === 'Node.js';
-    case 'git-old':
-    case 'claude-code-old':
+    default:
       return false;
   }
 }
+
 /** The path helpers of the platform the paths come from. */
 function pathsOf(platform: NodeJS.Platform): typeof posix {
   return platform === 'win32' ? win32 : posix;
