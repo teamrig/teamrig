@@ -237,6 +237,11 @@ describe('GIT_WORKTREES', () => {
       ]);
       assert.equal(git.commitsOffBase(repo.dir, 'no-such-base'), undefined);
       assert.equal(git.baseLog(repo.dir, 'no-such-base'), undefined);
+      repo.git('cherry-pick', tip('feat'));
+      const patches = git.patchIds(repo.dir, [tip('feat'), tip('main'), tip('main~1')]);
+      assert.equal(patches?.size, 3, 'a patch for each named commit, not its history');
+      assert.equal(patches.get(tip('feat')), patches.get(tip('main')), 'a cherry-pick keeps the patch');
+      assert.notEqual(patches.get(tip('main~1')), patches.get(tip('main')));
     } finally {
       repo.remove();
     }

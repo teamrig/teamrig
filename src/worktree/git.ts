@@ -1,4 +1,5 @@
 import { outcome, runGit, type GitOutcome, type GitRun } from '../core/git-run.ts';
+import { WORK_LOG_OPTIONS, workCommitsOfLog } from '../merge/git.ts';
 
 export type { GitOutcome };
 
@@ -75,6 +76,11 @@ export interface WorktreeGit {
   commitsOffBase(dir: string, base: string): readonly LoggedCommit[] | undefined;
   /** Every commit of `base`, merges too, newest first in topological order: each before the commits it is built on. */
   baseLog(dir: string, base: string): readonly LoggedCommit[] | undefined;
+  /**
+   * The patch id (merge/work-commits.ts `patchIdOf`) of each of the commits `ids` that changes anything, by id: a merge
+   * commit, or one whose diff is empty, is not in the map. Ids as git printed them, never a ref.
+   */
+  patchIds(dir: string, ids: readonly string[]): ReadonlyMap<string, string> | undefined;
   /** `git fetch` of `branch` from `remote`, run in `dir`, so `<remote>/<branch>` is the remote's newest. */
   fetch(dir: string, remote: string, branch: string): GitOutcome;
   /** `git worktree add` of the new branch `branch` at `path`, from `base` and with no upstream, run in `mainDir`. */
@@ -93,6 +99,8 @@ const LOG_TIMEOUT_MS = 60_000;
 const UNIT = '\x1f';
 /** One commit per line: its id, its parents' ids (space-separated), its subject. */
 const LOG_FORMAT = '--format=%H%x1f%P%x1f%s';
+/** How many commit ids one `patchIds` read names, so its command line stays far below the 32K characters Windows allows. */
+const PATCH_BATCH = 200;
 /** One branch per line: its tip, then its full ref name. */
 const BRANCH_FORMAT = '--format=%(objectname)%1f%(refname)';
 
@@ -293,6 +301,22 @@ export function worktreeGit(run: GitRunner): WorktreeGit {
     baseLog(dir, base) {
       const text = logQuery(dir, ['log', '--topo-order', LOG_FORMAT, base]);
       return text === undefined ? undefined : parseLog(text);
+    },
+    patchIds(dir, ids) {
+      const patches = new Map<string, string>();
+      for (let at = 0; at < ids.length; at += PATCH_BATCH) {
+        // --no-walk: each named commit alone, not its history. A user's diff.relative would cut the diff, as in merge/git.ts.
+        const text = logQuery(dir, ['-c', 'diff.relative=false', 'log', '--no-walk=unsorted', ...WORK_LOG_OPTIONS, '--end-of-options', ...ids.slice(at, at + PATCH_BATCH)]);
+        if (text === undefined) {
+          return undefined;
+        }
+        for (const commit of workCommitsOfLog(text)) {
+          if (!commit.merge) {
+            patches.set(commit.sha, commit.patch);
+          }
+        }
+      }
+      return patches;
     },
     // The remote and branch come from origin/HEAD, never from the caller's words, so neither starts with `-`.
     fetch: (dir, remote, branch) => outcome(run(dir, ['fetch', '--quiet', remote, branch], ADD_TIMEOUT_MS), 'git fetch'),

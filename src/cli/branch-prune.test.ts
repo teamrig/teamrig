@@ -31,6 +31,7 @@ function repository(answers: FakeGitAnswers = {}): { git: FakeWorktreeGit; ports
       { id: 'm2', parents: ['m1'], subject: 'second' },
       { id: 'm1', parents: [], subject: 'first' },
     ],
+    patches: { x1: 'px', m3: 'px' },
     ...answers,
   });
   return { git, ports: { git, files: new FakeWorktreeFiles() } };
@@ -63,7 +64,15 @@ describe('runCli: branch prune (T4636)', () => {
     const result = await new CliHarness(null, null).run(['branch', 'prune', '--yes', '--base', 'main'], { worktrees: ports });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.deepEqual(git.steps, [`branch -D t1-merged in ${MAIN}`]);
-    assert.match(result.stdout.at(-1) ?? '', /^OK main: 1 branch\(es\) deleted, 0 of them saved first; kept 3: .*1 on the base by subject, with no team archive/);
+    assert.match(result.stdout.at(-1) ?? '', /^OK main: 1 branch\(es\) deleted, 0 of them saved first; kept 3: .*1 on the base by patch, with no team archive/);
+  });
+
+  it('keeps a branch on the base by subject but not by patch, saving and deleting nothing of it', async () => {
+    const { git, ports } = repository({ patches: { x1: 'px', m3: 'p-other' } });
+    const result = await new CliHarness().run(['branch', 'prune', '--yes'], { worktrees: ports });
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.deepEqual(git.steps, [`branch -D t1-merged in ${MAIN}`]);
+    assert.match(result.stdout.at(-1) ?? '', /^OK origin\/main: 1 branch\(es\) deleted, 0 of them saved first; kept 3: .*1 on the base by subject but not by patch/);
   });
 
   it('acts on the repository --repo names in delivery.repos, from any folder', async () => {

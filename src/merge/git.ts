@@ -132,7 +132,7 @@ const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
  * no user setting changes what is hashed. A merge commit prints no diff; NUL never appears in one, since git prints a
  * file holding it as binary, which `--binary` encodes.
  */
-const WORK_LOG_OPTIONS = ['--reverse', '-p', '--binary', '--full-index', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature', '--format=%x00%H %P%x00%s'];
+export const WORK_LOG_OPTIONS = ['--reverse', '-p', '--binary', '--full-index', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature', '--format=%x00%H %P%x00%s'];
 
 /** The work commits of a `git log` read with {@link WORK_LOG_OPTIONS}. */
 export function workCommitsOfLog(log: string): readonly WorkCommit[] {

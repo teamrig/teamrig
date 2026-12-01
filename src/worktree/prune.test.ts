@@ -23,7 +23,12 @@ const OFF_BASE = [
   commit('r1', [], 'a root of its own'),
   commit('w1', ['m1'], 'fix(y): y'),
   commit('w2', ['w1', 'm3'], 'Merge main into w'),
+  commit('s1', ['m2'], 'fix(y): y'),
+  commit('e1', ['m3'], 'feat(x): land x'),
 ];
+
+/** The patch of each commit that changes anything: x1 and w1 match their twins on the base, s1 does not, e1 is empty. */
+const PATCHES = { x1: 'px', m4: 'px', w1: 'py', m3: 'py', s1: 'p-other', m2: 'pz' };
 
 /** A repository where each branch shows one way prune decides. */
 const WORLD: FakeGitAnswers = {
@@ -37,6 +42,8 @@ const WORLD: FakeGitAnswers = {
     { name: 'checked', tip: 'c1' },
     { name: 'orphan', tip: 'r1' },
     { name: 'merged-main-in', tip: 'w2' },
+    { name: 'subject-only', tip: 's1' },
+    { name: 'empty-commit', tip: 'e1' },
   ],
   worktrees: [
     { path: MAIN, branch: 'main', locked: undefined },
@@ -45,6 +52,7 @@ const WORLD: FakeGitAnswers = {
   ],
   offBase: OFF_BASE,
   baseLog: BASE_LOG,
+  patches: PATCHES,
 };
 
 const REQUEST: PruneRequest = { mainDir: MAIN, base: undefined, branchArchive: ARCHIVE };
@@ -58,11 +66,12 @@ function readyPlan(answers: FakeGitAnswers, request: PruneRequest): PrunePlan {
 }
 
 describe('planPrune', () => {
-  it('deletes a branch with no commit off the base, bundles one landed by subject, keeps the rest with why (T4636)', () => {
+  it('deletes a branch with no commit off the base, bundles one landed by subject and patch, keeps the rest with why (T4636)', () => {
     const plan = readyPlan(WORLD, REQUEST);
     assert.equal(plan.base, 'origin/main', 'the base origin/HEAD names');
     assert.deepEqual(plan.deletions, [
       { name: 'by-subject', base: 'origin/main', bundle: join(ARCHIVE, bundleName('by-subject', 'x1')) },
+      { name: 'empty-commit', base: 'origin/main', bundle: join(ARCHIVE, bundleName('empty-commit', 'e1')) },
       { name: 'merged', base: 'origin/main' },
       { name: 'merged-main-in', base: 'origin/main', bundle: join(ARCHIVE, bundleName('merged-main-in', 'w2')) },
     ]);
@@ -71,8 +80,30 @@ describe('planPrune', () => {
       { name: 'main', why: 'base' },
       { name: 'orphan', why: 'no-shared-history' },
       { name: 'subject-before-fork', why: 'unlanded' },
+      { name: 'subject-only', why: 'subject-only' },
       { name: 'unlanded', why: 'unlanded' },
     ]);
+  });
+
+  it('keeps a branch on the base by subject alone, whose patch no base commit of that subject carries (the lead, 12-01)', () => {
+    const plan = readyPlan(WORLD, REQUEST);
+    assert.ok(!plan.deletions.some((branch) => branch.name === 'subject-only'));
+    assert.deepEqual(
+      plan.kept.find((branch) => branch.name === 'subject-only'),
+      { name: 'subject-only', why: 'subject-only' },
+    );
+  });
+
+  it('reads the patches once, of the commits matched by subject and their twins on the base alone', () => {
+    const git = new FakeWorktreeGit(WORLD);
+    assert.equal(planPrune(git, REQUEST).kind, 'ready');
+    assert.deepEqual(git.patchReads, [['x1', 'm4', 'e1', 'w1', 'm3', 's1']]);
+  });
+
+  it('reads no patch when no branch matches by subject', () => {
+    const git = new FakeWorktreeGit({ ...WORLD, localBranches: [{ name: 'merged', tip: 'm2' }], patches: undefined });
+    assert.equal(planPrune(git, REQUEST).kind, 'ready');
+    assert.deepEqual(git.patchReads, []);
   });
 
   it('keeps a branch landed by subject alone when there is no archive to save it in', () => {
@@ -83,7 +114,7 @@ describe('planPrune', () => {
     );
     assert.deepEqual(
       plan.kept.filter((branch) => branch.why === 'no-archive').map((branch) => branch.name),
-      ['by-subject', 'merged-main-in'],
+      ['by-subject', 'empty-commit', 'merged-main-in'],
     );
   });
 
@@ -103,6 +134,7 @@ describe('planPrune', () => {
     for (const missing of ['localBranches', 'worktrees', 'offBase', 'baseLog'] as const) {
       assert.match(git({ ...WORLD, [missing]: undefined }), /git cannot list/, missing);
     }
+    assert.match(git({ ...WORLD, patches: undefined }), /git cannot read the patches/);
   });
 });
 
@@ -111,11 +143,12 @@ describe('pruneSummary and describePrune', () => {
     const plan = readyPlan(WORLD, REQUEST);
     assert.equal(
       pruneSummary(plan, false),
-      'origin/main: 3 branch(es) to delete, 2 of them saved first; kept 5: 1 the base itself, 1 checked out in a worktree, 2 with a commit whose subject is not on the base, 1 sharing no history with the base',
+      'origin/main: 4 branch(es) to delete, 3 of them saved first; kept 6: 1 the base itself, 1 checked out in a worktree, 2 with a commit whose subject is not on the base, 1 on the base by subject but not by patch, 1 sharing no history with the base',
     );
-    assert.match(pruneSummary(plan, true), /^origin\/main: 3 branch\(es\) deleted,/);
+    assert.match(pruneSummary(plan, true), /^origin\/main: 4 branch\(es\) deleted,/);
     assert.deepEqual(describePrune(plan), [
       `would save by-subject to ${join(ARCHIVE, bundleName('by-subject', 'x1'))}, then delete it`,
+      `would save empty-commit to ${join(ARCHIVE, bundleName('empty-commit', 'e1'))}, then delete it`,
       'would delete merged',
       `would save merged-main-in to ${join(ARCHIVE, bundleName('merged-main-in', 'w2'))}, then delete it`,
     ]);

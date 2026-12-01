@@ -8,15 +8,18 @@ import type { LocalBranch, LoggedCommit, WorktreeGit } from './git.ts';
  * every branch at once (the local branches, the commits they hold that the base does not, the base's own history),
  * since a `git cherry` per branch takes about a second each and a long-lived repository holds hundreds of branches.
  *
- * A branch with no commit off the base (merged, or never committed to) goes as it is. A branch whose every commit has a
- * subject the base gained after the branch parted from it, as a rebase merge leaves it, is saved as a git bundle first
- * (worktree/branch-delete.ts), since a subject proves less than a patch; without a folder to save it in it is kept.
- * Kept always: the base's own branch, a branch checked out in any worktree, a branch with a commit whose subject the
- * base lacks, and one git cannot place on the base's history.
+ * A branch with no commit off the base (merged, or never committed to) goes as it is. A branch whose every commit
+ * carries the patch of a base commit with its subject, one the base gained after the branch parted from it, as a rebase
+ * merge leaves it, is saved as a git bundle first (worktree/branch-delete.ts) as a backstop, then deleted; without a
+ * folder to save it in it is kept. A subject alone proves nothing (the lead, 12-01): generic ones such as
+ * `build: rebuild the plugin dist` recur, so a branch on the base by subject but not by patch is kept. The patches are
+ * read only for those branches and for the base commits sharing their subjects, so a patch the base took under a new
+ * subject keeps its branch, which errs toward keeping. Kept always: the base's own branch, a branch checked out in any
+ * worktree, a branch with a commit whose subject the base lacks, and one git cannot place on the base's history.
  */
 
 /** Why a branch is kept, in the order a summary counts them. */
-const KEEP_ORDER = ['base', 'checked-out', 'unlanded', 'no-archive', 'no-shared-history'] as const;
+const KEEP_ORDER = ['base', 'checked-out', 'unlanded', 'subject-only', 'no-archive', 'no-shared-history'] as const;
 export type KeepReason = (typeof KEEP_ORDER)[number];
 
 export interface KeptBranch {
@@ -78,22 +81,42 @@ function ownHistory(tip: string, offBase: ReadonlyMap<string, LoggedCommit>): Ow
   return { own, forks: [...forks] };
 }
 
-/** The base's history read for subjects: where each commit sits (0 the newest), and the newest place each subject of a non-merge sits. */
+/** A base commit that is no merge, and where it sits in the base's history (0 the newest). */
+interface PlacedCommit {
+  readonly id: string;
+  readonly place: number;
+}
+
+/** The base's history read for subjects: where each commit sits, and the non-merge commits of each subject. */
 interface BaseIndex {
   readonly place: ReadonlyMap<string, number>;
-  readonly newestSubject: ReadonlyMap<string, number>;
+  readonly bySubject: ReadonlyMap<string, readonly PlacedCommit[]>;
 }
 
 function baseIndex(log: readonly LoggedCommit[]): BaseIndex {
   const place = new Map<string, number>();
-  const newestSubject = new Map<string, number>();
+  const bySubject = new Map<string, PlacedCommit[]>();
   log.forEach((commit, index) => {
     place.set(commit.id, index);
-    if (commit.parents.length <= 1 && !newestSubject.has(commit.subject)) {
-      newestSubject.set(commit.subject, index);
+    if (commit.parents.length <= 1) {
+      const same = bySubject.get(commit.subject) ?? [];
+      same.push({ id: commit.id, place: index });
+      bySubject.set(commit.subject, same);
     }
   });
-  return { place, newestSubject };
+  return { place, bySubject };
+}
+
+/** One commit of a branch, no merge, and the base commits with its subject that the base gained after the branch parted. */
+interface SubjectTwins {
+  readonly id: string;
+  readonly twins: readonly string[];
+}
+
+/** A branch whose every commit has a subject the base gained after it parted: it goes only once each commit's patch is on the base too. */
+interface SubjectMatch {
+  readonly branch: LocalBranch;
+  readonly commits: readonly SubjectTwins[];
 }
 
 /** The place of the oldest of `forks` in the base's history; undefined when there is none (a branch with a root of its own) or one is not there. */
@@ -110,12 +133,12 @@ function oldestPlace(forks: readonly string[], index: BaseIndex): number | undef
 }
 
 /**
- * What happens to one branch that is neither the base nor checked out: deleted as is, saved first, or kept. The base
- * commits searched for a subject are those listed before the oldest fork, newest first in topological order: every
- * commit built on it, so every commit that can have landed the branch's work (and, where the base merged a side line,
- * a few beside it, which only lets one more branch go to a bundle).
+ * What happens to one branch that is neither the base nor checked out: deleted as is, kept, or matched by subject for
+ * its patches to settle. The base commits searched for a subject are those listed before the oldest fork, newest first
+ * in topological order: every commit built on it, so every commit that can have landed the branch's work (and, where
+ * the base merged a side line, a few beside it, whose patch must still match).
  */
-function decide(branch: LocalBranch, request: PruneRequest, base: string, offBase: ReadonlyMap<string, LoggedCommit>, index: BaseIndex): PlannedBranch | KeepReason {
+function decide(branch: LocalBranch, base: string, offBase: ReadonlyMap<string, LoggedCommit>, index: BaseIndex): PlannedBranch | KeepReason | SubjectMatch {
   const { own, forks } = ownHistory(branch.tip, offBase);
   if (own.length === 0) {
     return { name: branch.name, base };
@@ -124,19 +147,42 @@ function decide(branch: LocalBranch, request: PruneRequest, base: string, offBas
   if (oldestFork === undefined) {
     return 'no-shared-history';
   }
-  /** Whether the base gained a commit with this subject after the branch parted from it. */
-  const landedAfterFork = (subject: string): boolean => {
-    const newest = index.newestSubject.get(subject);
-    return newest !== undefined && newest < oldestFork;
-  };
+  const commits: SubjectTwins[] = [];
   // A merge commit brings in other commits, each judged on its own; its own subject says nothing.
-  if (!own.every((commit) => commit.parents.length > 1 || landedAfterFork(commit.subject))) {
-    return 'unlanded';
+  for (const commit of own.filter((one) => one.parents.length <= 1)) {
+    const twins = (index.bySubject.get(commit.subject) ?? []).filter((twin) => twin.place < oldestFork).map((twin) => twin.id);
+    if (twins.length === 0) {
+      return 'unlanded';
+    }
+    commits.push({ id: commit.id, twins });
+  }
+  return { branch, commits };
+}
+
+/**
+ * Whether each commit of `match` carries the patch of a base commit with its subject; one whose diff is empty, so with
+ * no patch, changes nothing and counts as landed.
+ */
+function landedByPatch(match: SubjectMatch, patches: ReadonlyMap<string, string>): boolean {
+  return match.commits.every(({ id, twins }) => {
+    const patch = patches.get(id);
+    return patch === undefined || twins.some((twin) => patches.get(twin) === patch);
+  });
+}
+
+function isSubjectMatch(outcome: PlannedBranch | KeepReason | SubjectMatch): outcome is SubjectMatch {
+  return typeof outcome !== 'string' && 'commits' in outcome;
+}
+
+/** What happens to a branch matched by subject, once its patches are read: saved first and deleted, or kept. */
+function settle(match: SubjectMatch, request: PruneRequest, base: string, patches: ReadonlyMap<string, string>): PlannedBranch | KeepReason {
+  if (!landedByPatch(match, patches)) {
+    return 'subject-only';
   }
   if (request.branchArchive === undefined) {
     return 'no-archive';
   }
-  return { name: branch.name, base, bundle: join(request.branchArchive, bundleName(branch.name, branch.tip)) };
+  return { name: match.branch.name, base, bundle: join(request.branchArchive, bundleName(match.branch.name, match.branch.tip)) };
 }
 
 /** Which local branches go and which stay, read before anything changes; refused when git cannot answer. */
@@ -158,10 +204,22 @@ export function planPrune(git: WorktreeGit, request: PruneRequest): PruneDecisio
   const checkedOut = new Set(worktrees.flatMap((entry) => (entry.branch === undefined ? [] : [entry.branch])));
   const commits = new Map(offBase.map((commit) => [commit.id, commit]));
   const index = baseIndex(baseLog);
+  const decided = [...branches]
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .map((branch): { readonly branch: LocalBranch; readonly first: PlannedBranch | KeepReason | SubjectMatch } => ({
+      branch,
+      first: base === branch.name || base.endsWith(`/${branch.name}`) ? 'base' : checkedOut.has(branch.name) ? 'checked-out' : decide(branch, base, commits, index),
+    }));
+  // One read of the patches every subject match needs: its own commits' and their twins' on the base.
+  const patchIds = new Set(decided.flatMap(({ first }) => (isSubjectMatch(first) ? first.commits.flatMap(({ id, twins }) => [id, ...twins]) : [])));
+  const patches = patchIds.size === 0 ? new Map<string, string>() : git.patchIds(request.mainDir, [...patchIds]);
+  if (patches === undefined) {
+    return { kind: 'refused', reason: `git cannot read the patches of the branches of ${request.mainDir} on ${base} by subject` };
+  }
   const deletions: PlannedBranch[] = [];
   const kept: KeptBranch[] = [];
-  for (const branch of [...branches].sort((left, right) => left.name.localeCompare(right.name))) {
-    const outcome = base === branch.name || base.endsWith(`/${branch.name}`) ? 'base' : checkedOut.has(branch.name) ? 'checked-out' : decide(branch, request, base, commits, index);
+  for (const { branch, first } of decided) {
+    const outcome = isSubjectMatch(first) ? settle(first, request, base, patches) : first;
     if (typeof outcome === 'string') {
       kept.push({ name: branch.name, why: outcome });
     } else {
@@ -175,7 +233,8 @@ const KEPT_TEXT: Readonly<Record<KeepReason, string>> = {
   base: 'the base itself',
   'checked-out': 'checked out in a worktree',
   unlanded: 'with a commit whose subject is not on the base',
-  'no-archive': 'on the base by subject, with no team archive to save them in first',
+  'subject-only': 'on the base by subject but not by patch',
+  'no-archive': 'on the base by patch, with no team archive to save them in first',
   'no-shared-history': 'sharing no history with the base',
 };
 
