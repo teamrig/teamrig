@@ -1271,6 +1271,20 @@ describe('runCli: hook session-start shows the human the status line (T6213)', (
     assert.match(noticeOf(result) ?? '', /· 1 problem\(s\): no teamrig on PATH; fix: start a new session/);
   });
 
+
+  it('names a missing git once, in the status line, and keeps a requirement no install step checks as its own note', async () => {
+    const kit = new CliHarness(SET_UP_TEAM);
+    await kit.openedOnce(['lead', 'bravo']);
+    const requirements = { problems: async () => [{ kind: 'git-missing' as const }, { kind: 'claude-code-old' as const, running: '1.0.0' }] };
+    const start = { ...INSTALLED, env: { ...INSTALLED.env, TEAMRIG_SESSION: 'app-alpha' }, requirements };
+    const opened = noticeOf(await kit.run(['hook', 'session-start'], { ...start, stdin: JSON.stringify({ cwd: APP, session_id: 'tab-1', source: 'startup' }) })) ?? '';
+    assert.match(opened, /· 1 problem\(s\): no git on PATH; fix: install git/);
+    assert.match(opened, /\nClaude Code 1\.0\.0 is older than teamrig needs/);
+    assert.doesNotMatch(opened, /git is not installed or not on PATH/);
+    // A cleared window shows no status line, so its note names the missing git again.
+    const resumed = noticeOf(await kit.run(['hook', 'session-start'], { ...start, stdin: JSON.stringify({ cwd: APP, session_id: 'tab-2', source: 'clear' }) })) ?? '';
+    assert.match(resumed, /git is not installed or not on PATH/);
+  });
   it('shows none after a compaction, whose window already showed it', async () => {
     const result = await new CliHarness(TEAM).run(['hook', 'session-start'], { ...INSTALLED, env: { ...INSTALLED.env, TEAMRIG_SESSION: 'app-alpha' }, stdin: JSON.stringify({ cwd: APP, source: 'compact' }) });
     assert.equal(noticeOf(result), undefined);

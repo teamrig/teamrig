@@ -6,7 +6,7 @@ import { KIT_VERSION } from '../core/version.ts';
 import type { RequirementProblem, RequirementsCheck } from '../requirements/requirements.ts';
 import { testConfig } from '../testing/config.ts';
 import { FakePathProbe } from '../testing/fake-processes.ts';
-import { CLI_STEP, CORE_STEPS, GIT_STEP, NODE_STEP, TEAM_STEP, type CoreStepDeps, type TeamLook } from './core-steps.ts';
+import { CLI_STEP, CORE_STEPS, GIT_STEP, NODE_STEP, shownByInstallSteps, TEAM_STEP, type CoreStepDeps, type TeamLook } from './core-steps.ts';
 
 function requirements(problems: readonly RequirementProblem[]): RequirementsCheck {
   return { problems: async () => problems };
@@ -80,6 +80,25 @@ describe('GIT_STEP', () => {
   });
 });
 
+
+describe('shownByInstallSteps', () => {
+  const PROBLEMS: readonly RequirementProblem[] = [
+    { kind: 'git-missing' },
+    { kind: 'git-old', running: '2.20.0' },
+    { kind: 'claude-code-old', running: '1.0.0' },
+    { kind: 'node-old', running: '20.0.0' },
+    { kind: 'check-failed', requirement: 'git', reason: 'timed out' },
+    { kind: 'check-failed', requirement: 'Node.js', reason: 'timed out' },
+    { kind: 'check-failed', requirement: 'Claude Code', reason: 'timed out' },
+  ];
+
+  it('holds exactly the problems the node or git step reads as missing or unknown', async () => {
+    for (const problem of PROBLEMS) {
+      const states = await Promise.all([NODE_STEP, GIT_STEP].map((step) => step.probe(deps({ requirements: requirements([problem]) }))));
+      assert.equal(shownByInstallSteps(problem), states.some((state) => state.kind !== 'ok'), problem.kind);
+    }
+  });
+});
 describe('CLI_STEP', () => {
   it('finds this install’s .cmd shim on Windows, the folder in any case', async () => {
     assert.deepEqual(await CLI_STEP.probe(deps({ script: 'C:\\Plugin\\dist\\cli\\main.js' })), { kind: 'ok', detail: 'C:\\plugin\\bin\\teamrig.cmd' });

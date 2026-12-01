@@ -82,6 +82,23 @@ export const GIT_STEP: InstallStep<CoreStepDeps> = {
     ),
 };
 
+
+/**
+ * Whether the node or git step shows `problem` as missing or unknown, so the status line already names it and the
+ * session start's requirements note need not say it again (T6213).
+ */
+export function shownByInstallSteps(problem: RequirementProblem): boolean {
+  switch (problem.kind) {
+    case 'git-missing':
+    case 'node-old':
+      return true;
+    case 'check-failed':
+      return problem.requirement === 'git' || problem.requirement === 'Node.js';
+    case 'git-old':
+    case 'claude-code-old':
+      return false;
+  }
+}
 /** The path helpers of the platform the paths come from. */
 function pathsOf(platform: NodeJS.Platform): typeof posix {
   return platform === 'win32' ? win32 : posix;
