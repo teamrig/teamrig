@@ -11,7 +11,6 @@ import { APP, CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME, USER_HOME, type CliRe
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { promptLine, transcript } from '../testing/transcript-lines.ts';
 import { titleHoldOf } from './commands/hook-tab-status.ts';
-import { UNNAMED_HOST } from './host.ts';
 import { EXIT } from './runtime.ts';
 
 const AT = '2030-01-08T09:50:00.000Z';
@@ -61,11 +60,11 @@ describe('titleHoldOf', () => {
     assert.deepEqual(titleHoldOf(runOn(host, { OTHER_TITLE_OFF: 'yes' })), { kind: 'hooks' });
   });
 
-  it("names the host as its adapter's declaration does, never another host (T5079)", () => {
+  it("names the host as its adapter's declaration does, an unshipped one by its launcher, never another host (T5079)", () => {
     const host = hostTitledBy(testTitleSwitch('OTHER_TITLE_OFF'));
     assert.deepEqual(titleHoldOf(runOn(host, {}, 'Antigravity CLI')), { kind: 'host', hostName: 'Antigravity CLI', variable: 'OTHER_TITLE_OFF', value: 'yes' });
     const unshipped = { host, env: {}, platform: 'linux' as const, shippedHosts: {} };
-    assert.deepEqual(titleHoldOf(unshipped), { kind: 'host', hostName: UNNAMED_HOST, variable: 'OTHER_TITLE_OFF', value: 'yes' });
+    assert.deepEqual(titleHoldOf(unshipped), { kind: 'host', hostName: TEST_PROGRAM, variable: 'OTHER_TITLE_OFF', value: 'yes' });
   });
 
   it('leaves the title to hooks on a host that writes none of its own, and to no one on a host that calls no hook', () => {
