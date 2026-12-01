@@ -41,8 +41,11 @@ const commentAt = (line: string): number => line.search(/(?:^|\s)#/);
 const SHAPE = /^((?: {2})*)(- )?(?:([A-Za-z_][\w-]*):(?: (.*))?|(.+))$/;
 /** A block scalar's header (`|`, `>-`, `|+`): the deeper lines below it are its text. */
 const BLOCK_SCALAR = /^[|>][-+]?$/;
-/** The keys whose value may be a block scalar: a step's script, and CodeQL's config, neither read as workflow keys. */
-const TEXT_KEYS: ReadonlySet<string> = new Set(['run', 'config']);
+/**
+ * The keys whose value may be a block scalar: a step's script, CodeQL's config, and a condition's expression (a long
+ * `if: >-`), none read as workflow keys.
+ */
+const TEXT_KEYS: ReadonlySet<string> = new Set(['run', 'config', 'if']);
 /** Printable ASCII only: no tab, lone carriage return or Unicode line break can split a line where YAML would. */
 const PRINTABLE = /^[\x20-\x7e]*$/;
 
@@ -74,25 +77,43 @@ function valueFault(value: string): string | undefined {
   if (value === '') return undefined;
   if (value.startsWith('"')) return /^"[^"]*"$/.test(value) ? undefined : 'a double-quoted value that does not end on its line';
   if (value.startsWith("'")) return /^'(?:[^']|'')*'$/.test(value) ? undefined : 'a single-quoted value that does not end on its line';
-  if (value.startsWith('[')) return /^\[[^[\]]*\]$/.test(value) ? undefined : 'a flow list that nests or does not end on its line';
+  if (value.startsWith('[')) return /^\[[^[\]{}]*\]$/.test(value) ? undefined : 'a flow list that nests or does not end on its line';
+  // An empty flow map holds no key, so `permissions: {}` (no permission at all) reads as it is written.
+  if (/^[{}]/.test(value)) return value === '{}' ? undefined : 'a flow map';
   if (/^(?:[&*!%@`?:,#|>]|-(?: |$))/.test(value)) return 'an anchor, alias, tag, block scalar or other YAML marker';
   if (/:(?: |$)/.test(value)) return 'a `: ` inside a plain value';
   return undefined;
 }
 
-/** Why one uncommented line, outside a block scalar's text, is outside the shape; undefined when it is in it. */
-function structureFault(source: string, kept: string, room: number): string | undefined {
+/** One `key: value` of a flat flow map: a plain key, and a quoted or plain value holding no flow or YAML marker. */
+const FLOW_ENTRY = String.raw`[A-Za-z_][\w-]*: (?:'[^']*'|"[^"]*"|[^\s{}[\],'":#&*!|>%@\x60?-][^{}[\],'":#]*?)`;
+/** A flow map on one line whose every entry is a FLOW_ENTRY: no nesting, so no key hides inside it. */
+const FLAT_FLOW_MAP = new RegExp(`^\\{ ?${FLOW_ENTRY}(?:, ${FLOW_ENTRY})* ?\\}$`);
+
+/**
+ * Why one uncommented line, outside a block scalar's text, is outside the shape; undefined when it is in it. A plain
+ * value may hold `{` and `}` past its first character (a shell's `${VAR:+..}`): YAML reads a flow map only where a
+ * value starts with `{`. The one flow map read is a flat one as an item of a matrix's `exclude:`, which can only drop a
+ * combination, never add a runner or a step (a matrix `include:` stays refused where a runner reads the matrix).
+ */
+function structureFault(source: string, kept: string, room: number, parent: string | undefined): string | undefined {
   const comment = commentAt(source);
   if (comment !== -1 && /['"]/.test(source.slice(0, comment))) return 'a quote before a ` #`, which may sit inside a quoted value';
   if (kept.includes('\\')) return 'a backslash, which may be a YAML escape';
-  if (/[{}]/.test(kept.replace(/\$\{\{.*?\}\}/g, ''))) return 'a flow map';
   const parts = SHAPE.exec(kept);
   const [, indent = '', dash, key, value, item] = parts ?? [];
   if (parts === null || (key === undefined && dash === undefined)) return 'not a plain key or a list item at a two-space indent';
   if (indent.length > room) return `an indent past ${room}`;
   const scalar = (value ?? item ?? '').trim();
-  if (BLOCK_SCALAR.test(scalar)) return key !== undefined && TEXT_KEYS.has(key) ? undefined : 'a block scalar outside run: and config:';
+  if (BLOCK_SCALAR.test(scalar)) return key !== undefined && TEXT_KEYS.has(key) ? undefined : 'a block scalar outside run:, config: and if:';
+  if (item !== undefined && parent === 'exclude' && FLAT_FLOW_MAP.test(scalar)) return undefined;
   return valueFault(scalar);
+}
+
+/** A key that opens a block, and the indent of its content's parent line. */
+interface Opener {
+  readonly indent: number;
+  readonly key: string;
 }
 
 /**
@@ -104,14 +125,22 @@ function structureFault(source: string, kept: string, room: number): string | un
 function shapeFaults(text: string): readonly string[] {
   const faults: string[] = [];
   let room = 0;
+  const openers: Opener[] = [];
   for (const [at, { source, kept, body }] of readLines(text).entries()) {
+    if (!body && kept !== '') {
+      while ((openers.at(-1)?.indent ?? -1) >= indentOf(kept)) openers.pop();
+    }
     const fault = !PRINTABLE.test(source)
       ? 'a character outside printable ASCII'
       : body || kept === ''
         ? undefined
-        : structureFault(source, kept, room);
+        : structureFault(source, kept, room, openers.at(-1)?.key);
     if (fault !== undefined) faults.push(`${at + 1}: ${fault}: ${source.trim()}`);
-    if (!body && kept !== '') room = contentIndentOf(kept) + (kept.endsWith(':') ? 2 : 0);
+    if (!body && kept !== '') {
+      room = contentIndentOf(kept) + (kept.endsWith(':') ? 2 : 0);
+      const opens = /^\s*(?:- )?([A-Za-z_][\w-]*):$/.exec(kept)?.[1];
+      if (opens !== undefined) openers.push({ indent: contentIndentOf(kept), key: opens });
+    }
   }
   return faults;
 }
@@ -420,11 +449,46 @@ describe('every workflow', () => {
       ['jobs:\n  a:\n    runs-on: [ubuntu-latest,\n      self-hosted]\n', 'a flow list'],
       ['jobs:\n  a:\n    name: a: b\n', 'a `: ` inside'],
       ['jobs:\n  a:\n    ? runs-on\n', 'not a plain key'],
+      ['jobs:\n  a:\n    runs-on: [ubuntu-latest, {label: self-hosted}]\n', 'a flow list'],
+      ['jobs:\n  a:\n    steps:\n      - {uses: evil/action@v1}\n', 'a flow map'],
+      ['jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - { os: self-hosted }\n', 'a flow map'],
+      ['jobs:\n  a:\n    strategy:\n      matrix:\n        exclude:\n          - { os: { nested: x } }\n', 'a flow map'],
+      ['jobs:\n  a:\n    strategy:\n      matrix:\n        exclude:\n          - { os: *runner }\n', 'a flow map'],
+      ['jobs:\n  a:\n    strategy:\n      matrix:\n        exclude:\n          - { os: x, "uses": y }\n', 'a flow map'],
+      ['jobs:\n  a:\n    strategy:\n      matrix:\n        exclude:\n        - { os: x }\n', 'a flow map'],
+      ['jobs:\n  a:\n    strategy:\n      matrix:\n        exclude: { os: x }\n', 'a flow map'],
+      ['permissions: { contents: write }\n', 'a flow map'],
+      ['permissions: {}x\n', 'a flow map'],
+      ['jobs:\n  a:\n    runs-on: >-\n      self-hosted\n', 'a block scalar outside'],
     ];
     for (const [text, why] of risky) {
       const faults = shapeFaults(text);
       assert.ok(faults.some((fault) => fault.includes(why)), `${JSON.stringify(text)}: ${faults.join(' | ')}`);
     }
+  });
+
+  it("reads `{` past a plain value's start as text, and a flat flow map only as an item of a matrix's exclude:", () => {
+    const ok = [
+      'permissions: {}',
+      'jobs:',
+      '  a:',
+      '    if: >-',
+      '      github.event.workflow_run.conclusion == success',
+      '      && github.event.workflow_run.head_repository.full_name == github.repository',
+      '    runs-on: ubuntu-latest',
+      '    strategy:',
+      '      matrix:',
+      '        part: [all, checks]',
+      '        exclude:',
+      "          - { os: ubuntu-latest, part: '1/2' }",
+      '          - {os: macos-latest, part: checks}',
+      '        node: [22]',
+      '    steps:',
+      '      - run: node tools/ci/boundaries-cli.ts ${BASE_SHA:+--base "$BASE_SHA"}',
+      '        env:',
+      '          A: x${Y}z',
+    ].join('\n');
+    assert.deepEqual(shapeFaults(ok), []);
   });
 
   it('reads a block scalar as text, never as keys, from its header to the first line not deeper than its key', () => {
