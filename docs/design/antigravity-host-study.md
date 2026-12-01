@@ -80,8 +80,11 @@ Four cautions:
 - **Sign-in.** `agy` has no login or status command. Its first interactive launch opens the browser for the Google
   sign-in and asks for a colour scheme, a rendering mode and trust in the folder. The token stays in the OS keyring
   until `/logout`, and a one-shot `-p` run uses it. So a person opens `agy` once before any session runs unattended.
-- **Updates.** `agy` updates itself unless `AGY_CLI_DISABLE_AUTO_UPDATE` is set, and its installer serves only the
-  newest build: a team can neither pin an older build nor go back to one.
+- **Updates.** `agy` fetches the newest build in the background at every launch and runs it at the next one. Setting
+  `AGY_CLI_DISABLE_AUTO_UPDATE=1` does not stop it: on Windows, 1.5.20's first launch updated itself to 1.5.21 with
+  the variable set for both the process and the user. Its installer serves only the newest build, so a team can
+  neither pin an older build nor go back to one; a team that must run a known build checks the binary's hash before
+  each launch.
 - **The sandbox.** With the terminal sandbox on (`--sandbox`, and `auto` mode needs it), a command the model runs may
   not reach the team's folder outside the project, so `teamrig` may fail to write there until it is granted.
 - **A converted plugin.** `agy plugin import claude` converts an installed Claude Code plugin, but what it makes of
@@ -257,8 +260,8 @@ The layer-2 design keeps each rule in core and takes its numbers from the host's
   `NO_TOOL_CALL` *(third party)*) and an `error` text; a one-shot run's JSON gives a `status` and an `error` text;
   `quota` gives the reset to wait for; the status-line input names `error` and `authenticating` states. The error
   texts themselves are unread, and `max_steps_exceeded` is a kind Claude Code does not have.
-- **Host version.** `agy` updates itself unless `AGY_CLI_DISABLE_AUTO_UPDATE` is set, and only its newest build is
-  served, so a build that changes a hook's shape cannot be rolled back. The status-line input names the running
+- **Host version.** `agy` updates itself at every launch, `AGY_CLI_DISABLE_AUTO_UPDATE` or not, and only its newest
+  build is served, so a build that changes a hook's shape cannot be rolled back. The status-line input names the running
   `version`: the adapter records the version its proofs ran on, and the fired-guard check (blocker 1) runs again
   when it changes.
 
