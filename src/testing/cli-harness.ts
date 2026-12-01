@@ -10,7 +10,8 @@ import { CONFIG_VERSION } from '../config/types.ts';
 import type { FileBytes } from '../core/file-bytes.ts';
 import type { Files } from '../core/files.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
-import { resolveKitHome, type Env } from '../core/home.ts';
+import { KIT_NAME, resolveKitHome, type Env } from '../core/home.ts';
+import { KIT_VERSION } from '../core/version.ts';
 import { cliLauncherFolder } from '../restore/cli-launcher.ts';
 import type { PathProbe } from '../core/path-probe.ts';
 import type { FolderListing } from '../core/folder-walk.ts';
@@ -132,10 +133,15 @@ export interface CliResult {
   readonly stderr: readonly string[];
 }
 
-/** What `doctor` printed before its install check (the `INSTALL ` header on), for specs of its findings alone. */
+/**
+ * What `doctor` printed from its findings header (`DOCTOR `) to its install check (`INSTALL `), for specs of its
+ * findings alone: the status lines before it have their own specs.
+ */
 export function findingLines(stdout: readonly string[]): readonly string[] {
-  const install = stdout.findIndex((line) => line.startsWith('INSTALL '));
-  return install === -1 ? stdout : stdout.slice(0, install);
+  const header = stdout.findIndex((line) => line.startsWith('DOCTOR '));
+  const from = header === -1 ? stdout : stdout.slice(header);
+  const install = from.findIndex((line) => line.startsWith('INSTALL '));
+  return install === -1 ? from : from.slice(0, install);
 }
 
 export interface RunOptions {
@@ -417,6 +423,23 @@ export function noticeOf(result: CliResult): string | undefined {
   const parsed: unknown = JSON.parse(result.stdout[0] ?? '');
   assert.ok(isRecord(parsed));
   return stringField(parsed, 'systemMessage');
+}
+
+/** How the status line every opened start shows begins (status/report.ts, T6213). */
+const STATUS_LEAD = `${KIT_NAME} ${KIT_VERSION} active · `;
+
+/**
+ * The session-start notice past its status line, for specs of the other notes it carries: undefined when the start
+ * shows only the status line, or nothing.
+ */
+export function notesOf(result: CliResult): string | undefined {
+  const notice = noticeOf(result);
+  if (notice === undefined) {
+    return undefined;
+  }
+  const lines = notice.split('\n');
+  const notes = lines[0]?.startsWith(STATUS_LEAD) === true ? lines.slice(1) : lines;
+  return notes.length === 0 ? undefined : notes.join('\n');
 }
 
 /** The prompt hook's one JSON line, printed when it titles the tab: the title, and its context when it has one. */

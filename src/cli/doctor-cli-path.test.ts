@@ -26,7 +26,7 @@ describe('teamrig doctor: teamrig on the user PATH (T5095)', () => {
 
   it('names the switch as the fix when cliOnPath.enabled is off', async () => {
     const { stdout } = await (await teamWith(false)).run(['doctor'], { restore: { ...quietRestore(), userPath: new FakeUserPath() } });
-    assert.match(stdout[1] ?? '', /^WARN cli-path .*: cliOnPath\.enabled is false, so no session start adds it: set it to true/);
+    assert.match(findingLines(stdout)[1] ?? '', /^WARN cli-path .*: cliOnPath\.enabled is false, so no session start adds it: set it to true/);
   });
 
   it('stays clean when the folder is on the PATH', async () => {

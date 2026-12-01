@@ -25,7 +25,7 @@ describe('teamrig doctor: what overrides a model or effort choice', () => {
     await kit.files.write(LOCAL_SETTINGS, JSON.stringify({ env: { CLAUDE_CODE_EFFORT_LEVEL: 'medium' } }));
     const result = await kit.run(['doctor'], { env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' } });
     assert.equal(result.code, EXIT.ok);
-    assert.deepEqual(kinds(result.stdout), ['DOCTOR 5', 'WARN effort-env', 'WARN effort-env', 'WARN model-env', 'WARN settings-json', 'WARN launch-effort']);
+    assert.deepEqual(kinds(findingLines(result.stdout)), ['DOCTOR 5', 'WARN effort-env', 'WARN effort-env', 'WARN model-env', 'WARN settings-json', 'WARN launch-effort']);
     const text = result.stdout.join('\n');
     assert.match(text, /CLAUDE_CODE_EFFORT_LEVEL=low is set in the environment doctor runs in: /);
     assert.ok(text.includes(`CLAUDE_CODE_EFFORT_LEVEL=medium is set in the env block of ${LOCAL_SETTINGS}: `));
@@ -41,7 +41,7 @@ describe('teamrig doctor: what overrides a model or effort choice', () => {
     await kit.files.write(PROJECT_SETTINGS, '{ not json');
     const result = await kit.run(['doctor'], { env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' }, host: NO_PATHS_HOST });
     assert.equal(result.code, EXIT.ok);
-    assert.deepEqual(kinds(result.stdout), ['DOCTOR 2', 'WARN effort-env', 'WARN launch-effort']);
+    assert.deepEqual(kinds(findingLines(result.stdout)), ['DOCTOR 2', 'WARN effort-env', 'WARN launch-effort']);
   });
 
   it('stays clean with the variables unset, valid settings and every named model given an effort', async () => {
@@ -62,9 +62,9 @@ describe('teamrig doctor: the project folders the config names', () => {
     const kit = new CliHarness(config);
     await kit.holdSecretDeny();
     const result = await kit.run(['doctor'], { probe });
-    assert.deepEqual(kinds(result.stdout), ['DOCTOR 2', 'WARN project-missing', 'WARN project-missing']);
-    assert.ok(result.stdout[1]?.startsWith(`WARN project-missing team.project names ${shared}, which is missing on this machine`), result.stdout[1]);
-    assert.ok(result.stdout[2]?.startsWith(`WARN project-missing launch.bravo.project names ${notes}, which is a file on this machine`), result.stdout[2]);
+    assert.deepEqual(kinds(findingLines(result.stdout)), ['DOCTOR 2', 'WARN project-missing', 'WARN project-missing']);
+    assert.ok(findingLines(result.stdout)[1]?.startsWith(`WARN project-missing team.project names ${shared}, which is missing on this machine`), findingLines(result.stdout)[1]);
+    assert.ok(findingLines(result.stdout)[2]?.startsWith(`WARN project-missing launch.bravo.project names ${notes}, which is a file on this machine`), findingLines(result.stdout)[2]);
   });
 
   it('stays clean when every one is a folder', async () => {
@@ -84,9 +84,9 @@ describe('teamrig doctor: the lists a session holds in its context', () => {
     const kit = new CliHarness(TEAM);
     await kit.holdSecretDeny();
     const result = await kit.run(['doctor'], { transcripts });
-    assert.deepEqual(kinds(result.stdout), ['DOCTOR 1', 'WARN context-lists']);
-    assert.ok(result.stdout[1]?.includes(`(${session}): `));
-    assert.ok(result.stdout[1]?.includes('[contextFiles.maxSessionListsChars]: skills 20, '));
+    assert.deepEqual(kinds(findingLines(result.stdout)), ['DOCTOR 1', 'WARN context-lists']);
+    assert.ok(findingLines(result.stdout)[1]?.includes(`(${session}): `));
+    assert.ok(findingLines(result.stdout)[1]?.includes('[contextFiles.maxSessionListsChars]: skills 20, '));
   });
 
   it('stays clean with the lists under their budget', async () => {
@@ -109,9 +109,9 @@ describe("teamrig doctor: the user's PowerShell history", () => {
     const kit = new CliHarness(TEAM);
     await kit.holdSecretDeny();
     const result = await kit.run(['doctor'], { platform: 'win32', env, probe });
-    assert.deepEqual(kinds(result.stdout), ['DOCTOR 1', 'WARN shell-history']);
-    assert.ok(result.stdout[1]?.includes(`in its console in ${history}, `), result.stdout[1]);
-    assert.ok(result.stdout[1]?.includes('(none of the usual profile paths exists)'), result.stdout[1]);
+    assert.deepEqual(kinds(findingLines(result.stdout)), ['DOCTOR 1', 'WARN shell-history']);
+    assert.ok(findingLines(result.stdout)[1]?.includes(`in its console in ${history}, `), findingLines(result.stdout)[1]);
+    assert.ok(findingLines(result.stdout)[1]?.includes('(none of the usual profile paths exists)'), findingLines(result.stdout)[1]);
   });
 
   it("stays clean with a history handler in the profile under OneDrive's Documents, or no history file", async () => {

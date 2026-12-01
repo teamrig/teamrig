@@ -121,8 +121,8 @@ describe('runCli: doctor', () => {
       findingLines(result.stdout).map((line) => line.split(' ').slice(0, 2).join(' ')),
       ['DOCTOR 3', 'WARN rename-log', 'WARN inbox-orphan', 'WARN rules-long'],
     );
-    assert.equal(result.stdout[0], 'DOCTOR 3 finding(s), team app');
-    assert.match(result.stdout[2] ?? '', /scout is a name of alpha, whose inbox is keyed by its id/);
+    assert.equal(findingLines(result.stdout)[0], 'DOCTOR 3 finding(s), team app');
+    assert.match(findingLines(result.stdout)[2] ?? '', /scout is a name of alpha, whose inbox is keyed by its id/);
   });
 
   it('refuses without a team config, and takes no arguments', async () => {

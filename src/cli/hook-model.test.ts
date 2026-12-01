@@ -6,7 +6,7 @@ import { isRecord } from '../core/guards.ts';
 import { unsupported } from '../ports/host/index.ts';
 import { HOOKS_ONLY_HOST, SHIPPED_HOST } from '../testing/host.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
-import { APP, CLAUDE_SESSION, CliHarness, contextOf, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CliHarness, notesOf, contextOf, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 
 const OPUS = 'claude-opus-5-5';
 const FABLE = 'claude-fable-5';
@@ -17,12 +17,6 @@ function start(model?: string): string {
 }
 
 /** The line the hook shows the user, if any. */
-function noticeOf(result: CliResult): string | undefined {
-  const parsed: unknown = JSON.parse(result.stdout[0] ?? '');
-  assert.ok(isRecord(parsed));
-  const notice = parsed['systemMessage'];
-  return typeof notice === 'string' ? notice : undefined;
-}
 
 async function sessionStart(session: string, stdin: string, env: Readonly<Record<string, string>> = {}, kit = new CliHarness(TEAM)): Promise<CliResult> {
   return kit.run(['hook', 'session-start'], { stdin, env: { TEAMRIG_SESSION: session, ...env } });
@@ -31,19 +25,19 @@ async function sessionStart(session: string, stdin: string, env: Readonly<Record
 describe('the SessionStart hook checks the model and effort', () => {
   it('tells the lead, and the user, when it runs on another model than opus', async () => {
     const result = await sessionStart('lead', start('claude-sonnet-5'));
-    assert.equal(noticeOf(result), LEAD_ON_SONNET);
+    assert.equal(notesOf(result), LEAD_ON_SONNET);
     assert.ok(contextOf(result).includes(`\n${LEAD_ON_SONNET}`));
   });
 
   it('leaves the effort to the Stop hook: $CLAUDE_EFFORT at a start can be the value of the session whose shell started it', async () => {
     const result = await sessionStart('lead', start(OPUS), { CLAUDE_EFFORT: 'high' });
-    assert.equal(noticeOf(result), undefined);
+    assert.equal(notesOf(result), undefined);
   });
 
   it('checks another session against its own launch entry, and by name', async () => {
     const kit = new CliHarness({ ...TEAM, launch: { alpha: { model: 'sonnet' } } });
     const result = await sessionStart('app-alpha', start('claude-haiku-5-5'), {}, kit);
-    assert.equal(noticeOf(result), 'MODEL app-alpha runs model claude-haiku-5-5; the team config asks for model sonnet at the default effort: type /model sonnet');
+    assert.equal(notesOf(result), 'MODEL app-alpha runs model claude-haiku-5-5; the team config asks for model sonnet at the default effort: type /model sonnet');
   });
 
   it('stays silent when it matches, nothing is configured, the model is not given or the session is unknown', async () => {
@@ -55,7 +49,7 @@ describe('the SessionStart hook checks the model and effort', () => {
     ] as const) {
       const result = await sessionStart(session, stdin);
       assert.equal(result.stdout.length, 1);
-      assert.equal(noticeOf(result), undefined, `${session} ${stdin}`);
+      assert.equal(notesOf(result), undefined, `${session} ${stdin}`);
     }
   });
 });
@@ -85,9 +79,9 @@ async function stopAs(kit: CliHarness, session: string, stdin: string, files?: F
 describe('the Stop hook checks the effort and the model that answers', () => {
   it('tells the user once per Claude Code session when the lead runs at another effort, refresh on or off', async () => {
     for (const kit of [new CliHarness(), new CliHarness({ ...TEAM, refresh: { enabled: false } })]) {
-      assert.equal(noticeOf(await stopAs(kit, 'lead', stopPayload('high'))), LEAD_AT_HIGH);
+      assert.equal(notesOf(await stopAs(kit, 'lead', stopPayload('high'))), LEAD_AT_HIGH);
       assert.deepEqual((await stopAs(kit, 'lead', stopPayload('high'))).stdout, [], 'once');
-      assert.equal(noticeOf(await stopAs(kit, 'lead', stopPayload('high', '0123abcd-0000-4000-8000-00000000000b'))), LEAD_AT_HIGH, 'again after a /clear');
+      assert.equal(notesOf(await stopAs(kit, 'lead', stopPayload('high', '0123abcd-0000-4000-8000-00000000000b'))), LEAD_AT_HIGH, 'again after a /clear');
       assert.deepEqual((await stopAs(kit, 'lead', stopPayload('xhigh'))).stdout, []);
       assert.deepEqual((await stopAs(kit, 'alpha', stopPayload('low'))).stdout, [], 'alpha has no launch entry');
     }
@@ -96,9 +90,9 @@ describe('the Stop hook checks the effort and the model that answers', () => {
   it('tells the user once when Claude Code switched any session to another model', async () => {
     const kit = new CliHarness();
     await kit.files.write(TRANSCRIPT, switchedTranscript());
-    assert.equal(noticeOf(await stopAs(kit, 'alpha', stopPayload())), ALPHA_SWITCHED);
+    assert.equal(notesOf(await stopAs(kit, 'alpha', stopPayload())), ALPHA_SWITCHED);
     assert.deepEqual((await stopAs(kit, 'alpha', stopPayload())).stdout, [], 'once');
-    assert.equal(noticeOf(await stopAs(kit, 'lead', stopPayload('high'))), `${LEAD_AT_HIGH}
+    assert.equal(notesOf(await stopAs(kit, 'lead', stopPayload('high'))), `${LEAD_AT_HIGH}
 ${ALPHA_SWITCHED.replace('app-alpha', 'app-lead').replace('claude-fable-5-1 to', 'opus to')}`);
   });
 
@@ -108,8 +102,8 @@ ${ALPHA_SWITCHED.replace('app-alpha', 'app-lead').replace('claude-fable-5-1 to',
     await kit.files.write(TRANSCRIPT, switchedTranscript());
     const stop = async (session: string, stdin: string): Promise<CliResult> => kit.run(['hook', 'stop'], { stdin, env: { TEAMRIG_SESSION: session }, host: noTranscripts });
     assert.deepEqual((await stop('alpha', stopPayload())).stdout, []);
-    assert.equal(noticeOf(await stop('lead', stopPayload('high'))), LEAD_AT_HIGH);
-    assert.equal(noticeOf(await stopAs(kit, 'alpha', stopPayload())), ALPHA_SWITCHED, 'the shipped host reads the switch');
+    assert.equal(notesOf(await stop('lead', stopPayload('high'))), LEAD_AT_HIGH);
+    assert.equal(notesOf(await stopAs(kit, 'alpha', stopPayload())), ALPHA_SWITCHED, 'the shipped host reads the switch');
   });
 
   it('tells nothing on a host that knows no models: a line would name no step to take', async () => {
@@ -119,7 +113,7 @@ ${ALPHA_SWITCHED.replace('app-alpha', 'app-lead').replace('claude-fable-5-1 to',
     assert.deepEqual((await stop('alpha', stopPayload())).stdout, []);
     assert.deepEqual((await stop('lead', stopPayload('high'))).stdout, []);
     const started = await kit.run(['hook', 'session-start'], { stdin: start('claude-sonnet-5'), env: { TEAMRIG_SESSION: 'lead' }, host: HOOKS_ONLY_HOST });
-    assert.equal(noticeOf(started), undefined, 'nor the model at a start');
+    assert.equal(notesOf(started), undefined, 'nor the model at a start');
   });
 
   it('shows nothing it cannot record, and nothing for an unknown session', async () => {
@@ -128,6 +122,6 @@ ${ALPHA_SWITCHED.replace('app-alpha', 'app-lead').replace('claude-fable-5-1 to',
     assert.deepEqual(await stopAs(kit, 'lead', stopPayload('high'), files), { code: 0, stdout: [], stderr: [] });
     assert.deepEqual((await stopAs(kit, 'zulu', stopPayload('high'))).stdout, []);
     assert.deepEqual((await kit.run(['hook', 'stop'], { stdin: JSON.stringify({ cwd: APP, effort: { level: 'high' } }), env: { TEAMRIG_SESSION: 'lead' } })).stdout, [], 'no Claude Code session id');
-    assert.equal(noticeOf(await stopAs(kit, 'lead', stopPayload('high'))), LEAD_AT_HIGH);
+    assert.equal(notesOf(await stopAs(kit, 'lead', stopPayload('high'))), LEAD_AT_HIGH);
   });
 });

@@ -9,7 +9,7 @@ import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { hostReadingLines, NO_PATHS_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
-import { APP, CLAUDE_SESSION, CliHarness, contextOf, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CliHarness, notesOf, contextOf, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 
 const SESSIONS = join(TEAM_HOME, 'state', 'sessions');
 const CONFIG_DIR_RECORD = join(TEAM_HOME, 'state', 'usage', 'claude-config-dir.json');
@@ -30,13 +30,6 @@ function worktreeTranscript(session: string): string {
   return join('/', 'claude', 'projects', 'w-fix', `${session}.jsonl`);
 }
 
-/** The line the SessionStart hook shows the user, if any. */
-function noticeOf(result: CliResult): string | undefined {
-  const parsed: unknown = JSON.parse(result.stdout[0] ?? '');
-  assert.ok(isRecord(parsed));
-  const notice = parsed['systemMessage'];
-  return typeof notice === 'string' ? notice : undefined;
-}
 
 describe('the SessionStart hook records where the session started', () => {
   it('records its Claude Code process, session and transcript, and a /clear in that process records the new session', async () => {
@@ -92,7 +85,7 @@ describe('the SessionStart hook records where the session started', () => {
     const files = new FaultyFiles(kit.files).fail('write', join(SESSIONS, 'alpha.json'), systemError('EACCES'));
     const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), sessionProcesses: UNDER_CLAUDE(), files });
     assert.match(contextOf(result), /You are the `alpha` session/);
-    assert.match(noticeOf(result) ?? '', /^teamrig could not record the Claude Code process of session alpha \(.*EACCES.*\)\.$/);
+    assert.match(notesOf(result) ?? '', /^teamrig could not record the Claude Code process of session alpha \(.*EACCES.*\)\.$/);
   });
 
   it('names the host the session starts in when the record cannot be written (T6154)', async () => {
@@ -100,7 +93,7 @@ describe('the SessionStart hook records where the session started', () => {
     const files = new FaultyFiles(kit.files).fail('write', join(SESSIONS, 'alpha.json'), systemError('EACCES'));
     const shippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST, [], 'Other CLI') };
     const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), sessionProcesses: UNDER_CLAUDE(), files, shippedHosts });
-    assert.match(noticeOf(result) ?? '', /^teamrig could not record the Other CLI process of session alpha \(.*EACCES.*\)\.$/);
+    assert.match(notesOf(result) ?? '', /^teamrig could not record the Other CLI process of session alpha \(.*EACCES.*\)\.$/);
   });
 });
 
@@ -130,7 +123,7 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
     await store.write('alpha', LIVE);
     const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), ...host(true) });
     assert.ok(contextOf(result).includes(STOP));
-    assert.equal(noticeOf(result), STOP);
+    assert.equal(notesOf(result), STOP);
     assert.deepEqual(await store.read('alpha'), LIVE);
   });
 
@@ -139,7 +132,7 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
     await new SessionRecordStore(kit.files, { sessions: SESSIONS }).write('alpha', { ...LIVE, host: 'codex-cli' });
     const shippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST, [], 'Other CLI'), 'codex-cli': shippedHost(hostReadingLines({}), [], 'Codex CLI') };
     const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), shippedHosts, ...host(true) });
-    assert.match(noticeOf(result) ?? '', /^STOP: session alpha already runs in Codex CLI process 6800, so this Other CLI \(process 6900\) is a second one, /);
+    assert.match(notesOf(result) ?? '', /^STOP: session alpha already runs in Codex CLI process 6800, so this Other CLI \(process 6900\) is a second one, /);
   });
 
   it('keeps the live record silently for a Claude Code that session started, such as a claude -p', async () => {
@@ -148,7 +141,7 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
     await store.write('alpha', LIVE);
     const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), ...host(true, 6800) });
     assert.ok(!contextOf(result).includes('STOP:'));
-    assert.equal(noticeOf(result), undefined);
+    assert.equal(notesOf(result), undefined);
     assert.deepEqual(await store.read('alpha'), LIVE);
   });
 
@@ -160,10 +153,10 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
     await store.write('alpha', LIVE);
     const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...host(true, 1, FORK) });
     assert.ok(!contextOf(result).includes('STOP:'));
-    assert.equal(noticeOf(result), undefined);
+    assert.equal(notesOf(result), undefined);
     assert.deepEqual(await store.read('alpha'), LIVE);
     const byId = FORK.replace(worktreeTranscript('c0'), 'c0');
-    assert.equal(noticeOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...host(true, 1, byId) })), undefined);
+    assert.equal(notesOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...host(true, 1, byId) })), undefined);
   });
 
   it('stops a fork of another session, and a start that only names --fork-session', async () => {
@@ -171,9 +164,9 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
     const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
     await store.write('alpha', LIVE);
     const other = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...host(true, 1, FORK.replace('c0.jsonl', 'zz.jsonl')) });
-    assert.equal(noticeOf(other), STOP);
+    assert.equal(notesOf(other), STOP);
     const plain = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), ...host(true, 1, '/x/claude --fork-session') });
-    assert.equal(noticeOf(plain), STOP);
+    assert.equal(notesOf(plain), STOP);
   });
 
   it("takes a fork the running host spells by its own flag as the same session, and stops it under a host that reads none", async () => {
@@ -182,9 +175,9 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
     const kit = new CliHarness(TEAM);
     await new SessionRecordStore(kit.files, { sessions: SESSIONS }).write('alpha', LIVE);
     const own = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), host: ownHost, ...host(true, 1, BRANCH) });
-    assert.equal(noticeOf(own), undefined);
+    assert.equal(notesOf(own), undefined);
     const shipped = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...host(true, 1, BRANCH) });
-    assert.equal(noticeOf(shipped), STOP);
+    assert.equal(notesOf(shipped), STOP);
   });
 
   describe('a background job', () => {
@@ -215,7 +208,7 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
       const kit = new CliHarness(TEAM);
       const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
       const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...(await beside(kit, [TURN, HANDED(JOB)], HOST_LINE(JOB))) });
-      assert.equal(noticeOf(result), undefined);
+      assert.equal(notesOf(result), undefined);
       assert.ok(!contextOf(result).includes('STOP:'));
       assert.deepEqual(await store.read('alpha'), { ...LIVE, transcript: TAB_TRANSCRIPT });
     });
@@ -224,33 +217,33 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
       const kit = new CliHarness(TEAM);
       const hostLine = 'claude bg-pty-host --bg-pty-host /tmp/cc-daemon-1000/3c2b/pty/0123abcd.sock 77 25';
       const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...(await beside(kit, [TURN, HANDED(JOB)], hostLine, `/x/claude --session-id=${JOB}`)) });
-      assert.equal(noticeOf(result), undefined);
+      assert.equal(notesOf(result), undefined);
     });
 
     it('stops a background job of another session, and one the tab took its conversation back from', async () => {
       const kit = new CliHarness(TEAM);
       const other = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...(await beside(kit, [TURN, HANDED('0123abcd-0000-4000-8000-0000000000c1')], HOST_LINE(JOB))) });
-      assert.equal(noticeOf(other), STOP);
+      assert.equal(notesOf(other), STOP);
       const back = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...(await beside(kit, [TURN, HANDED(JOB), TURN], HOST_LINE(JOB))) });
-      assert.equal(noticeOf(back), STOP);
+      assert.equal(notesOf(back), STOP);
       const never = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...(await beside(kit, [TURN], HOST_LINE(JOB))) });
-      assert.equal(noticeOf(never), STOP);
+      assert.equal(notesOf(never), STOP);
     });
 
     it('stops a second Claude Code that runs as the handed-off session but under no background host', async () => {
       const kit = new CliHarness(TEAM);
       const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), ...(await beside(kit, [TURN, HANDED(JOB)], undefined, `/x/claude --session-id ${JOB}`)) });
-      assert.equal(noticeOf(result), STOP);
+      assert.equal(notesOf(result), STOP);
     });
 
     it('stops it when the record names no transcript, or the host cannot list its processes', async () => {
       const kit = new CliHarness(TEAM);
       const untracked = await beside(kit, [TURN, HANDED(JOB)], HOST_LINE(JOB));
       await new SessionRecordStore(kit.files, { sessions: SESSIONS }).write('alpha', LIVE);
-      assert.equal(noticeOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...untracked })), STOP);
+      assert.equal(notesOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...untracked })), STOP);
       const unlisted = await beside(kit, [TURN, HANDED(JOB)], HOST_LINE(JOB));
       unlisted.sessionProcesses.hideLineage();
-      assert.equal(noticeOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...unlisted })), STOP);
+      assert.equal(notesOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), ...unlisted })), STOP);
     });
   });
 
@@ -259,7 +252,7 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
     const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
     await store.write('alpha', LIVE);
     const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), ...host(false) });
-    assert.equal(noticeOf(result), undefined);
+    assert.equal(notesOf(result), undefined);
     assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLAUDE_SESSION, at: '2030-01-08T10:00:00.000Z' });
   });
 });
