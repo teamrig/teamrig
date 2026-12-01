@@ -772,13 +772,13 @@ describe('runRestart while the tab holds its ask (a helper still runs)', () => {
 describe('runRestart with shells under its Claude Code', () => {
   /** A background command's shell, as Claude Code starts it: ending Claude Code's tree would end it. */
   const SHELL: ProcessInfo = { pid: 4200, parentPid: CLAUDE.pid, name: 'bash.exe', commandLine: 'bash -c "source snapshot.sh && npm run nightly"' };
-  const UNLISTED = { kind: 'failed', why: 'teamrig could not list what its Claude Code (4100) runs' };
+  const UNLISTED = { kind: 'failed', why: 'teamrig could not list what its AI CLI (4100) runs' };
 
   it('ends nothing while Claude Code runs a background shell, in its own tab or not, and says why', async () => {
     for (const supervised of [true, false]) {
       const world = await new World({ running: [TAB_SHELL, CLAUDE, SHELL] }).arm({ supervised });
       const result = await runRestart(world.deps, PLAN);
-      assert.deepEqual(result, { kind: 'failed', why: 'ending its Claude Code would also end the background shells it runs (pid 4200)' });
+      assert.deepEqual(result, { kind: 'failed', why: 'ending its AI CLI would also end the background shells it runs (pid 4200)' });
       assert.equal(world.clock.now() - START, DELAY_MS + CLAIM_WAIT_MS + SHELL_RECHECK_MS, 'it looked twice');
       assert.deepEqual(world.processes.ends, []);
       assert.deepEqual(world.opened, [], 'no new tab either');

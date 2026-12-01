@@ -32,14 +32,14 @@ import { inboxDepsOf } from './commands/inbox.ts';
 import { readIdlePassState } from './idle-pass-check.ts';
 import type { WokenMark } from './idle-pass-log.ts';
 import { measureTranscript, type LastSession } from './commands/rehire.ts';
-import { hostNameOf, hostProgramsOf, sessionProcessCheckOf, transcriptsFolderIfKnown, transcriptsIfKept } from './host.ts';
+import { hostProgramsOf, recordHostNameOf, sessionProcessCheckOf, transcriptsFolderIfKnown, transcriptsIfKept } from './host.ts';
 import { teamZone, type Kit } from './kit.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
 import { teamRegister } from './team-register.ts';
 
 const MINUTE_MS = 60_000;
 
-/** A running session that may be closed: its Claude Code, what that holds and committed, how long it has been quiet. */
+/** A running session that may be closed: its AI CLI's process, what that holds and committed, how long it has been quiet. */
 export interface Closable {
   readonly record: SessionRecord;
   readonly claude: ProcessInfo;
@@ -51,10 +51,10 @@ export interface Closable {
   readonly folder: string;
 }
 
-/** `quiet <n> min, its Claude Code holds <MB> MB[, <MB> MB committed]`, as close and the idle pass print it. */
+/** `quiet <n> min, its AI CLI holds <MB> MB[, <MB> MB committed]`, as close and the idle pass print it. */
 export function closableText(closable: Closable): string {
   const committed = closable.committedMb === undefined ? '' : `, ${closable.committedMb} MB committed`;
-  return `quiet ${closable.idleMinutes} min, its Claude Code holds ${closable.heldMb} MB${committed}`;
+  return `quiet ${closable.idleMinutes} min, its AI CLI holds ${closable.heldMb} MB${committed}`;
 }
 
 /**
@@ -341,7 +341,7 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
       return { kind: 'wake', ids, why: `${label} ${work}; its wake at ${zone.clock(new Date(woken.at))} posted no line, so the idle pass wakes it again rather than close it` };
     }
   }
-  const resume = resumeVerdict({ host: hostNameOf(runtime), hostSession: record.hostSession, changedAt: last.changedAt, tokens: last.tokens }, config.hiring, now);
+  const resume = resumeVerdict({ host: recordHostNameOf(runtime, record), hostSession: record.hostSession, changedAt: last.changedAt, tokens: last.tokens }, config.hiring, now);
   // A ready refresh reopens fresh on its handover (open.ts, T2354), so the size of the old context no longer matters.
   if (resume.kind === 'fresh' && !facts.readyHandovers.has(id)) {
     return keep(`could not be resumed once closed (${resume.detail}); retire it with its handover instead`);

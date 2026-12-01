@@ -151,14 +151,14 @@ describe('teamrig close', () => {
     const preview = await close(alpha, ['alpha', '--session', 'lead']);
     assert.equal(preview.code, 0, preview.stderr.join('\n'));
     assert.deepEqual(preview.stdout, [
-      `CLOSE app-alpha (session alpha): quiet 75 min, its Claude Code holds 1300 MB; teamrig open app-alpha resumes Claude Code session ${CLAUDE_SESSION}. Run again with --yes to close it`,
+      `CLOSE app-alpha (session alpha): quiet 75 min, its AI CLI holds 1300 MB; teamrig open app-alpha resumes Claude Code session ${CLAUDE_SESSION}. Run again with --yes to close it`,
     ]);
     assert.deepEqual(alpha.processes.ends, [], 'the preview ends nothing');
     assert.equal(alpha.kit.files.get(LOG), undefined);
 
     const closed = await close(alpha, ['alpha', '--yes', '--session', 'lead']);
     assert.equal(closed.code, 0, closed.stderr.join('\n'));
-    assert.deepEqual(closed.stdout, ['CLOSED app-alpha (session alpha): quiet 75 min, its Claude Code holds 1300 MB, now free; teamrig open app-alpha resumes it']);
+    assert.deepEqual(closed.stdout, ['CLOSED app-alpha (session alpha): quiet 75 min, its AI CLI holds 1300 MB, now free; teamrig open app-alpha resumes it']);
     assert.deepEqual(alpha.processes.ends, [{ pid: TAB.pid, how: 'ask' }], 'it ends the tab, which ends its Claude Code');
     assert.equal(alpha.processes.alive(CLAUDE.pid), false);
     assert.deepEqual((await new SessionLog(alpha.kit.files, LOG).read()).records, [
@@ -231,7 +231,7 @@ describe('teamrig close', () => {
     const own = resolve('/', 'work', 'alpha');
     const preview = await close(await runningAlpha(75, reply(40_000), undefined, TEAM, own), ['alpha', '--session', 'lead']);
     assert.equal(preview.code, 0, preview.stdout.join('\n'));
-    assert.match(preview.stdout[0] ?? '', /^CLOSE app-alpha \(session alpha\): quiet 75 min, its Claude Code holds 1300 MB; /);
+    assert.match(preview.stdout[0] ?? '', /^CLOSE app-alpha \(session alpha\): quiet 75 min, its AI CLI holds 1300 MB; /);
   });
 
   it('closes only for the lead, and never the lead itself or a session that does not run', async () => {
@@ -324,7 +324,7 @@ describe('teamrig close', () => {
     await leadTabLoading(alpha);
     const preview = await close(alpha, ['alpha', '--session', 'lead']);
     assert.deepEqual(preview.stdout, [
-      'CLOSE app-alpha (session alpha): quiet 75 min, its Claude Code holds 1300 MB, its work held: the team has 2 tabs open, over its cap of 1 ' +
+      'CLOSE app-alpha (session alpha): quiet 75 min, its AI CLI holds 1300 MB, its work held: the team has 2 tabs open, over its cap of 1 ' +
         `(open.headroom.maxTabs); teamrig open app-alpha resumes Claude Code session ${CLAUDE_SESSION}. Run again with --yes to close it`,
     ]);
 
@@ -448,7 +448,7 @@ describe('teamrig idle-close', () => {
     const charged = { ...alpha, options: { ...alpha.options, memory: new FakeHostMemory().lists(ROWS, CHARGE) } };
     const closed = await idleClose(charged);
     assert.equal(closed.code, 0, closed.stderr.join('\n'));
-    const line = 'CLOSED app-alpha (session alpha): quiet 75 min, its Claude Code holds 1300 MB, now free';
+    const line = 'CLOSED app-alpha (session alpha): quiet 75 min, its AI CLI holds 1300 MB, now free';
     assert.deepEqual(closed.stdout, [line]);
     assert.deepEqual(alpha.processes.ends, [{ pid: TAB.pid, how: 'ask' }]);
     assert.deepEqual((await new SessionLog(alpha.kit.files, LOG).read()).records, [
@@ -470,7 +470,7 @@ describe('teamrig idle-close', () => {
     const alpha = await runningAlpha();
     const closed = await idleClose(alpha);
     assert.equal(closed.code, 0, closed.stderr.join('\n'));
-    assert.match(closed.stdout.join('\n'), /^CLOSED app-alpha \(session alpha\): quiet 75 min, its Claude Code holds 1300 MB, now free$/);
+    assert.match(closed.stdout.join('\n'), /^CLOSED app-alpha \(session alpha\): quiet 75 min, its AI CLI holds 1300 MB, now free$/);
     assert.equal(await alpha.kit.files.read(LEAD_INBOX), undefined);
     assert.deepEqual(await new WakeAsks(alpha.kit.files, ASKS).read('lead'), []);
     assert.deepEqual(
@@ -614,7 +614,7 @@ describe('work it can start never keeps a quiet session for good (T1247, #1354)'
     const alpha = await quietWithWork({ at: NOW - 61 * MINUTE_MS, ids: ['T1'], posted: true });
     const closed = await idleClose(alpha);
     assert.equal(closed.code, 0, closed.stderr.join('\n'));
-    assert.deepEqual(closed.stdout, ['CLOSED app-alpha (session alpha): quiet 75 min, its Claude Code holds 1300 MB, now free']);
+    assert.deepEqual(closed.stdout, ['CLOSED app-alpha (session alpha): quiet 75 min, its AI CLI holds 1300 MB, now free']);
     assert.deepEqual(alpha.processes.ends, [{ pid: TAB.pid, how: 'ask' }]);
   });
 
@@ -653,7 +653,7 @@ describe('work it can start never keeps a quiet session for good (T1247, #1354)'
     await alpha.kit.files.write(runRecordPathOf(DETACHED, id), formatRunRecord(run));
     alpha.processes.add({ pid: 5150, parentPid: 1, name: 'node.exe', commandLine: 'node teamrig queue' });
     const closed = await idleClose(alpha);
-    assert.deepEqual(closed.stdout, ['CLOSED app-alpha (session alpha): quiet 75 min, its Claude Code holds 1300 MB, now free'], closed.stderr.join('\n'));
+    assert.deepEqual(closed.stdout, ['CLOSED app-alpha (session alpha): quiet 75 min, its AI CLI holds 1300 MB, now free'], closed.stderr.join('\n'));
 
     const dead = await quietWithWork();
     await dead.kit.files.write(runRecordPathOf(DETACHED, id), formatRunRecord(run));

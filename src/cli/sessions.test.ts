@@ -49,15 +49,15 @@ const COMMITTED_ROWS = [
 ];
 
 describe('teamrig sessions', () => {
-  it('prints where each session runs and the memory its Claude Code holds and committed, then the host', async () => {
+  it('prints where each session runs and the memory its AI CLI holds and committed, then the host', async () => {
     const kit = await recordedTeam();
     const memory = new FakeHostMemory().lists(COMMITTED_ROWS, { usedMb: 85_300, limitMb: 100_700 });
     memory.free = 21_400;
     const result = await kit.run(['sessions'], { memory });
     assert.equal(result.code, 0, result.stderr.join('\n'));
     assert.deepEqual(result.stdout, [
-      'lead app-lead: running in Claude Code 6900, 850 MB, 1900 MB committed',
-      'alpha app-alpha: closed: the Claude Code it last started in has ended',
+      'lead app-lead: running in AI CLI process 6900, 850 MB, 1900 MB committed',
+      'alpha app-alpha: closed: the AI CLI process it last started in has ended',
       'bravo app-bravo: no start recorded',
       '1 running hold 850 MB, 1900 MB committed; 1 closed; 1 with no start recorded',
       'host: 21400 MB free; commit 85300 of 100700 MB (85%)',
@@ -66,7 +66,7 @@ describe('teamrig sessions', () => {
 
   it('leaves out what is committed where the host does not say', async () => {
     const result = await (await recordedTeam()).run(['sessions'], { memory: new FakeHostMemory().lists(ROWS) });
-    assert.deepEqual(result.stdout.slice(0, 1), ['lead app-lead: running in Claude Code 6900, 850 MB']);
+    assert.deepEqual(result.stdout.slice(0, 1), ['lead app-lead: running in AI CLI process 6900, 850 MB']);
     assert.equal(result.stdout[3], '1 running hold 850 MB; 1 closed; 1 with no start recorded');
   });
 
@@ -155,7 +155,7 @@ describe('teamrig sessions --pass', () => {
     assertOk(result);
     assert.deepEqual(result.stdout, [
       'KEEP app-lead (session lead) holds the lead role: teamrig never closes it',
-      'CLOSE app-alpha (session alpha): quiet 75 min, its Claude Code holds 1300 MB, 1800 MB committed',
+      'CLOSE app-alpha (session alpha): quiet 75 min, its AI CLI holds 1300 MB, 1800 MB committed',
       'AWAY app-bravo (session bravo): not running, and teamrig did not close it',
       'PASS 3 session(s): 1 to close, 0 to wake, 0 to reopen, 0 to reopen later, 1 kept open, 0 closed, 1 away; nothing changed',
     ]);
@@ -169,7 +169,7 @@ describe('teamrig sessions --pass', () => {
     assertOk(result);
     assert.deepEqual(result.stdout.slice(0, 2), [
       'AWAY app-lead (session lead): not running, and teamrig did not close it',
-      'CLOSE app-alpha (session alpha): quiet 75 min, its Claude Code holds 1300 MB, 1800 MB committed',
+      'CLOSE app-alpha (session alpha): quiet 75 min, its AI CLI holds 1300 MB, 1800 MB committed',
     ]);
     const all = await leaderTeam({ ...CHILD_LEAD, open: { idle: { leaders: 'all' } } });
     assert.equal((await all.kit.run(['sessions', '--pass'], all.options)).stdout[1], 'KEEP app-alpha (session alpha) holds the lead role: teamrig never closes it');
@@ -178,7 +178,7 @@ describe('teamrig sessions --pass', () => {
   it('closes a quiet sub-lead, and keeps a leader open while a session it leads runs (T3387)', async () => {
     const subLead: JsonRecord = { ...TEAM, roles: { lead: 'bravo' }, leads: { alpha: ['lead'] } };
     const quiet = await leaderTeam(subLead);
-    assert.equal((await quiet.kit.run(['sessions', '--pass'], quiet.options)).stdout[1], 'CLOSE app-alpha (session alpha): quiet 75 min, its Claude Code holds 1300 MB, 1800 MB committed');
+    assert.equal((await quiet.kit.run(['sessions', '--pass'], quiet.options)).stdout[1], 'CLOSE app-alpha (session alpha): quiet 75 min, its AI CLI holds 1300 MB, 1800 MB committed');
     for (const config of [subLead, CHILD_LEAD]) {
       const led = await runningTeam(config);
       const result = await led.kit.run(['sessions', '--pass'], led.options);
@@ -229,7 +229,7 @@ describe('teamrig sessions --pass', () => {
     const team = await runningTeam({ ...TEAM, launch: { alpha: { project: own } } }, own);
     const result = await team.kit.run(['sessions', '--pass'], team.options);
     assertOk(result);
-    assert.equal(result.stdout[1], 'CLOSE app-alpha (session alpha): quiet 75 min, its Claude Code holds 1300 MB, 1800 MB committed');
+    assert.equal(result.stdout[1], 'CLOSE app-alpha (session alpha): quiet 75 min, its AI CLI holds 1300 MB, 1800 MB committed');
   });
 
   it('keeps open a running session whose launch.<id>.project is no folder, and goes on for the rest', async () => {
@@ -371,7 +371,7 @@ describe('teamrig sessions --pass', () => {
     const unreadable = { ...team.options, files: new FaultyFiles(team.kit.files).fail('read', ALPHA_USAGE, systemError('EACCES', 'EACCES: permission denied')) };
     const idle = await team.kit.run(['sessions', '--pass'], unreadable);
     assertOk(idle);
-    assert.equal(idle.stdout[1], 'CLOSE app-alpha (session alpha): quiet 75 min, its Claude Code holds 1300 MB, 1800 MB committed');
+    assert.equal(idle.stdout[1], 'CLOSE app-alpha (session alpha): quiet 75 min, its AI CLI holds 1300 MB, 1800 MB committed');
     await hand(team.kit, 'alpha', 'p2');
     assert.match((await team.kit.run(['sessions', '--pass'], unreadable)).stderr.join('\n'), /EACCES/, 'p2 work weighs only while the budget does not rest it');
 

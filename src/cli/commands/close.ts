@@ -1,6 +1,7 @@
 import { KIT_NAME } from '../../core/home.ts';
 import { onePositional, type ParsedArgs } from '../args.ts';
 import { closeSession } from '../close-session.ts';
+import { recordHostNameOf } from '../host.ts';
 import { closableText, idleFactsOf, idleVerdictOf } from '../idle-check.ts';
 import { restCapOf } from '../idle-pass.ts';
 import { callerOf } from '../inputs.ts';
@@ -45,7 +46,7 @@ export async function close(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const held = heldByCap === undefined ? '' : `, its work held: ${heldByCap}`;
   const what = `${name} (session ${id}): ${closableText(closable)}${held}`;
   if (!args.switches.has('yes')) {
-    runtime.out.stdout(`CLOSE ${what}; ${KIT_NAME} open ${name} resumes Claude Code session ${closable.record.hostSession}. Run again with --yes to close it`);
+    runtime.out.stdout(`CLOSE ${what}; ${KIT_NAME} open ${name} resumes ${recordHostNameOf(runtime, closable.record)} session ${closable.record.hostSession}. Run again with --yes to close it`);
     return EXIT.ok;
   }
   const problem = await closeSession(runtime, kit.paths, { id, by, closable });

@@ -3583,8 +3583,8 @@ teamrig sessions --pass
 Output:
 
 ```text
-lead shop-lead: running in Claude Code 6900, 850 MB, 1900 MB committed
-api shop-api: closed: the Claude Code it last started in has ended
+lead shop-lead: running in AI CLI process 6900, 850 MB, 1900 MB committed
+api shop-api: closed: the AI CLI process it last started in has ended
 web shop-site: no start recorded
 1 running hold 850 MB, 1900 MB committed; 1 closed; 1 with no start recorded
 host: 21400 MB free; commit 85300 of 100700 MB (85%)
@@ -3643,7 +3643,7 @@ teamrig close api --yes --session lead
 Output:
 
 ```text
-CLOSED shop-api (session api): quiet 75 min, its Claude Code holds 1300 MB, now free; teamrig open shop-api resumes it
+CLOSED shop-api (session api): quiet 75 min, its AI CLI holds 1300 MB, now free; teamrig open shop-api resumes it
 ```
 
 ### teamrig cleanup launchers
@@ -5673,7 +5673,7 @@ teamrig idle-close web --team shop --project /home/you/shop
 Output:
 
 ```text
-CLOSED shop-web (session web): quiet 75 min, its Claude Code holds 1300 MB, now free
+CLOSED shop-web (session web): quiet 75 min, its AI CLI holds 1300 MB, now free
 ```
 
 A lead it could not tell leaves the close done, with `; lead not told: <why>` at the end of the `CLOSED` line. It

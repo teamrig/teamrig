@@ -13,9 +13,9 @@ import { sessionFoldersOf } from './setup.ts';
 function placeLine(roster: Roster, place: SessionPlace): string {
   const where =
     place.state === 'running'
-      ? `running in Claude Code ${place.claudePid}, ${place.treeMb} MB${committedText(place.committedMb)}`
+      ? `running in AI CLI process ${place.claudePid}, ${place.treeMb} MB${committedText(place.committedMb)}`
       : place.state === 'closed'
-        ? 'closed: the Claude Code it last started in has ended'
+        ? 'closed: the AI CLI process it last started in has ended'
         : 'no start recorded';
   return `${place.id} ${roster.nameOf(place.id) ?? place.id}: ${where}`;
 }

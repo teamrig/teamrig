@@ -21,6 +21,7 @@ import {
   hostHomeOf,
   hostNameIfKnown,
   hostNameOf,
+  recordHostNameOf,
   UNNAMED_HOST,
   hostOf,
   identityOf,
@@ -720,5 +721,14 @@ describe('hostNameIfKnown', () => {
     assert.equal(hostNameIfKnown(world), 'Claude Code');
     assert.equal(hostNameIfKnown({ host: bare, shippedHosts: { 'antigravity-cli': shippedHost(bare, [], 'Antigravity CLI') } }), 'Antigravity CLI');
     assert.equal(hostNameIfKnown({ host: bare, shippedHosts: {} }), undefined);
+  });
+});
+
+describe('recordHostNameOf', () => {
+  it("names the host a session's record says it runs in, the default host when it says none, never the run's own", () => {
+    const shippedHosts = { 'claude-code': shippedHost(SHIPPED_HOST, [], 'Claude Code'), 'codex-cli': shippedHost(SHIPPED_HOST, [], 'Codex CLI') };
+    assert.equal(recordHostNameOf({ shippedHosts }, { host: 'codex-cli' }), 'Codex CLI');
+    assert.equal(recordHostNameOf({ shippedHosts }, {}), 'Claude Code');
+    assert.equal(recordHostNameOf({ shippedHosts }, { host: 'gone-cli' }), UNNAMED_HOST);
   });
 });

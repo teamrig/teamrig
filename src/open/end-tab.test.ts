@@ -57,11 +57,11 @@ describe('ending a tab', () => {
   it('counts a command shell still there on a second look as work an end would cut off', async () => {
     const shell = { pid: 8200, parentPid: CLAUDE.pid, name: 'bash.exe', commandLine: 'bash -c npm test' };
     const busy = enderOf(new FakeSessionProcesses().add(CLAUDE).add(shell));
-    assert.equal(await workCutOffBy(busy, CLAUDE), `ending its Claude Code would also end the background shells it runs (pid ${shell.pid})`);
+    assert.equal(await workCutOffBy(busy, CLAUDE), `ending its AI CLI would also end the background shells it runs (pid ${shell.pid})`);
     assert.deepEqual(busy.clock.sleeps, [SHELL_RECHECK_MS]);
     const mcp = { pid: 8300, parentPid: CLAUDE.pid, name: 'cmd.exe', commandLine: 'cmd /c npx server' };
     assert.equal(await workCutOffBy(enderOf(new FakeSessionProcesses().add(CLAUDE).add(mcp)), CLAUDE), undefined, 'an MCP server under cmd ends with the session anyway');
     const hidden = enderOf(new FakeSessionProcesses().add(CLAUDE).hideChildren());
-    assert.equal(await workCutOffBy(hidden, CLAUDE), `teamrig could not list what its Claude Code (${CLAUDE.pid}) runs`);
+    assert.equal(await workCutOffBy(hidden, CLAUDE), `teamrig could not list what its AI CLI (${CLAUDE.pid}) runs`);
   });
 });

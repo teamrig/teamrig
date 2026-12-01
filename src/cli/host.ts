@@ -25,6 +25,7 @@ import {
 } from '../ports/host/index.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import type { HostSource } from '../composition/host-ports.ts';
+import type { SessionRecord } from '../sessions/record.ts';
 import type { LaunchHost } from '../config/launch.ts';
 import { isEffortLevel, type LaunchConfig } from '../config/types.ts';
 import type { ContextSource } from '../refresh/usage.ts';
@@ -634,4 +635,13 @@ export function wakesThroughProgram(runtime: Pick<CliRuntime, 'host' | 'env' | '
  */
 export function hostNameOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts'>): string {
   return hostNameIfKnown(runtime) ?? UNNAMED_HOST;
+}
+
+/**
+ * The name of the host a recorded session runs in, by its record's adapter id (absent: the default host), for a text
+ * about that session: in a team mixing AI CLIs it need not be the run's own host. `UNNAMED_HOST` when no shipped
+ * adapter has that id.
+ */
+export function recordHostNameOf(runtime: Pick<CliRuntime, 'shippedHosts'>, record: Pick<SessionRecord, 'host'>): string {
+  return runtime.shippedHosts[record.host ?? DEFAULT_HOST]?.name ?? UNNAMED_HOST;
 }

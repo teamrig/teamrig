@@ -45,8 +45,8 @@ describe('byReopenOrder', () => {
 describe('passLineOf', () => {
   it('names each step with its session and why', () => {
     const lines: readonly [PassStep, string][] = [
-      [{ kind: 'close', id: 'alpha', closable: CLOSABLE, project: APP }, 'CLOSE api (session alpha): quiet 75 min, its Claude Code holds 1300 MB'],
-      [{ kind: 'close', id: 'alpha', closable: { ...CLOSABLE, committedMb: 2100 }, project: APP }, 'CLOSE api (session alpha): quiet 75 min, its Claude Code holds 1300 MB, 2100 MB committed'],
+      [{ kind: 'close', id: 'alpha', closable: CLOSABLE, project: APP }, 'CLOSE api (session alpha): quiet 75 min, its AI CLI holds 1300 MB'],
+      [{ kind: 'close', id: 'alpha', closable: { ...CLOSABLE, committedMb: 2100 }, project: APP }, 'CLOSE api (session alpha): quiet 75 min, its AI CLI holds 1300 MB, 2100 MB committed'],
       [{ kind: 'keep', id: 'alpha', why: 'api (session alpha) is in a turn' }, 'KEEP api (session alpha) is in a turn'],
       [{ kind: 'reopen', id: 'alpha', reopening: HANDED, project: APP }, 'REOPEN api (session alpha): work handed to it since its close: T5, T7'],
       [{ kind: 'reopen', id: 'bravo', reopening: DAY_START, project: APP }, "REOPEN app-bravo (session bravo): the day's start at 06:00 UTC, with work it can start: T2"],
