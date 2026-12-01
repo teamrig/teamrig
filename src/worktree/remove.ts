@@ -462,7 +462,7 @@ export function describeLeftover(plan: LeftoverPlan): string[] {
 }
 
 /** Why Windows most often keeps a folder it was asked to delete. */
-const HELD_BY_A_PROGRAM = 'a program with its working folder inside it (often a Claude Code tab started there) keeps Windows from deleting it';
+const HELD_BY_A_PROGRAM = 'a program with its working folder inside it (often an AI CLI tab started there) keeps Windows from deleting it';
 
 /** Why an empty folder of a leftover could not be removed, and what to do. */
 function folderFailure(folder: string, error: unknown): string {

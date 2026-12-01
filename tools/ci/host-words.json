@@ -16,7 +16,7 @@
     "src/cli/commands/hook.ts": 3,
     "src/cli/commands/issue-watch.ts": 1,
     "src/cli/commands/page.ts": 1,
-    "src/cli/commands/restore.ts": 5,
+    "src/cli/commands/restore.ts": 4,
     "src/cli/commands/rule-conflicts.ts": 3,
     "src/cli/commands/sessions.ts": 1,
     "src/cli/commands/setup-backup.ts": 5,
@@ -81,8 +81,6 @@
     "src/restore/entry.ts": 2,
     "src/restore/launcher.ts": 2,
     "src/restore/login.ts": 1,
-    "src/restore/plan.ts": 1,
-    "src/restore/run.ts": 5,
     "src/restore/shortcut.ts": 2,
     "src/rules/pack.ts": 2,
     "src/rules/places.ts": 5,
@@ -109,7 +107,6 @@
     "src/statusline/launcher.ts": 2,
     "src/turn-log/entry.ts": 5,
     "src/update/runner.ts": 4,
-    "src/update/sources.ts": 2,
-    "src/worktree/remove.ts": 1
+    "src/update/sources.ts": 2
   }
 }

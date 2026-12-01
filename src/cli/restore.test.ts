@@ -189,7 +189,7 @@ describe('teamrig restore check', () => {
     const kit = await restoreKit([entry(LIVE, 3, { pid: LIVE_PID })]);
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
     const result = await kit.run(['restore', 'check'], machine(kit, processes));
-    assert.deepEqual(result, { code: EXIT.ok, stdout: ['No Claude Code sessions to restore.'], stderr: [] });
+    assert.deepEqual(result, { code: EXIT.ok, stdout: ['No AI CLI sessions to restore.'], stderr: [] });
     assert.deepEqual(processes.started, []);
   });
 
@@ -349,7 +349,7 @@ describe('teamrig restore run', () => {
     const kit = await restoreKit();
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
     const result = await kit.run(['restore', 'run', '--since', '2030-01-08T09:00:00Z'], machine(kit, processes));
-    assert.deepEqual(result.stdout, ['No Claude Code sessions to restore.']);
+    assert.deepEqual(result.stdout, ['No AI CLI sessions to restore.']);
     assert.deepEqual(processes.started, []);
     assert.equal((await kit.run(['restore', 'run', '--since', 'soon'], machine(kit, processes))).code, EXIT.usage);
   });

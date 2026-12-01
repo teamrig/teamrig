@@ -218,7 +218,7 @@ describe('previewRestore', () => {
   it('says so when nothing is recorded', async () => {
     const { deps, printed } = await world('go', undefined, []);
     await previewRestore(deps);
-    assert.deepEqual(printed, ['No Claude Code session is recorded.']);
+    assert.deepEqual(printed, ['No AI CLI session is recorded.']);
   });
 });
 
@@ -437,7 +437,7 @@ describe('runRestore', () => {
       reopened.map(({ hostSession }) => hostSession),
       [CLOSED],
     );
-    assert.equal(printed[0], 'Claude Code sessions closed outside a shutdown in the last 48 h (1):');
+    assert.equal(printed[0], 'Sessions closed outside a shutdown in the last 48 h (1):');
   });
 
   it('leaves closed a tab teamrig closed, even when nothing else is to restore (#767)', async () => {
@@ -446,7 +446,7 @@ describe('runRestore', () => {
     assert.deepEqual(await runRestore(idleClosed, LOGON), { opened: 0, failed: 0 });
     assert.deepEqual(reopened, []);
     assert.deepEqual(countdown.offered, []);
-    assert.ok(!printed.some((line) => line.startsWith('Claude Code sessions closed outside a shutdown')), printed.join('\n'));
+    assert.ok(!printed.some((line) => line.startsWith('Sessions closed outside a shutdown')), printed.join('\n'));
   });
 
   // 10-31: tabs frozen mid-turn with Claude Code still running were kept as `still running` and never offered.
@@ -482,7 +482,7 @@ describe('runRestore', () => {
     assert.equal(printed[0], HUNG_HEADING);
     assert.deepEqual(ended, [HUNG]);
     assert.deepEqual(reopened, []);
-    assert.ok(printed.includes('FAILED to end hung Claude a0000000: access denied'), printed.join('\n'));
+    assert.ok(printed.includes('FAILED to end hung session a0000000: access denied'), printed.join('\n'));
     assert.equal((await registry.read(HUNG))?.restoreAttempts, 0);
   });
 
@@ -490,7 +490,7 @@ describe('runRestore', () => {
     const writing = await world('kill', undefined, [HUNG_ENTRY], HUNG_TRANSCRIPT);
     const fresh: RestoreDeps = { ...writing.deps, modifiedAt: async () => writing.clock.now() - 60_000 };
     assert.deepEqual(await runRestore(fresh, LOGON), { opened: 0, failed: 0 });
-    assert.deepEqual(writing.printed, ['No Claude Code sessions to restore.']);
+    assert.deepEqual(writing.printed, ['No AI CLI sessions to restore.']);
     const idle = await world('kill', undefined, [HUNG_ENTRY], { [`/t/${HUNG}.jsonl`]: `${turn('high')}\n${JSON.stringify({ type: 'system', subtype: 'turn_duration' })}\n` });
     assert.deepEqual(await runRestore(idle.deps, LOGON), { opened: 0, failed: 0 });
     assert.deepEqual(idle.ended, []);
@@ -500,7 +500,7 @@ describe('runRestore', () => {
     const { deps, countdown, printed } = await world('go', undefined, [LIVE_ENTRY]);
     assert.deepEqual(await runRestore(deps, LOGON), { opened: 0, failed: 0 });
     assert.deepEqual(countdown.counted, []);
-    assert.deepEqual(printed, ['No Claude Code sessions to restore.']);
+    assert.deepEqual(printed, ['No AI CLI sessions to restore.']);
   });
 
   it('logs when the reopening starts and ends, so a run that stopped short shows (T1439)', async () => {

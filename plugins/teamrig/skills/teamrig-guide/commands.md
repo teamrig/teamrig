@@ -5200,7 +5200,7 @@ teamrig restore run
 Output:
 
 ```text
-Claude Code sessions the last shutdown interrupted (2):
+Sessions the last shutdown interrupted (2):
   shop-lead   [killed without exiting; continue: lead]   /home/you/shop
   shop-web   [killed without exiting; continue: mid-turn]   /home/you/shop
 Sessions marked "continue" resume with a message to re-check the state and carry on (mid-turn, an API error, work live at the shutdown, or the lead); the others reopen idle, with no prompt.

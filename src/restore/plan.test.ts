@@ -318,7 +318,7 @@ describe('continuePrompt', () => {
   it('says the computer restarted only after a shutdown, else that the Claude Code was killed or its tab closed (T1745)', () => {
     assert.match(continuePrompt(REBOOT, NOTHING, undefined), /^The computer restarted/);
     const killed = continuePrompt({ cause: 'killed', apiError: undefined }, NOTHING, undefined);
-    assert.match(killed, /^This session's Claude Code ended without exiting \(a power loss, a crash or a forced close of its window\)/);
+    assert.match(killed, /^This session's AI CLI ended without exiting \(a power loss, a crash or a forced close of its window\)/);
     assert.doesNotMatch(killed, /computer restarted/);
     const closed = continuePrompt({ cause: 'closed', apiError: undefined }, NOTHING, undefined);
     assert.match(closed, /^This session's tab was closed while it still had work/);

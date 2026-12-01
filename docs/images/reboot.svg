@@ -91,7 +91,7 @@ text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helveti
 <text x="427" y="32" class="mono muted">data</text>
 </g>
 </g>
-<g class="a9"><text x="24" y="86" class="mono">Claude Code sessions the last shutdown interrupted (4):</text></g>
+<g class="a9"><text x="24" y="86" class="mono">Sessions the last shutdown interrupted (4):</text></g>
 <g class="a10"><text x="40" y="110" class="mono">shop-lead [killed without exiting; continue: lead] D:\code\shop</text></g>
 <g class="a11"><text x="40" y="132" class="mono">shop-api [killed without exiting; continue: mid-turn] D:\code\shop-api</text></g>
 <g class="a12"><text x="40" y="154" class="mono">shop-web [closed by the shutdown; idle] D:\code\shop-web</text></g>

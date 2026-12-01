@@ -262,7 +262,7 @@ function endedInShutdown(endedAt: number, shutdown: ShutdownWindow | undefined):
 
 const CAUSE_WORDS: Readonly<Record<EndCause, string>> = {
   shutdown: 'The computer restarted (an update or a shutdown) and this session was restored automatically.',
-  killed: "This session's Claude Code ended without exiting (a power loss, a crash or a forced close of its window) and was reopened by teamrig restore.",
+  killed: "This session's AI CLI ended without exiting (a power loss, a crash or a forced close of its window) and was reopened by teamrig restore.",
   closed: "This session's tab was closed while it still had work and was reopened by teamrig restore.",
 };
 

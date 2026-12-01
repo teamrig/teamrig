@@ -486,7 +486,7 @@ describe('carryOut puts back every link it unlinked when the removal stops', () 
       assert.equal(
         message,
         "git worktree remove /w/t4 stopped partway: error: failed to delete '/w/t4': Permission denied. git no longer lists it, and /w/t4 is left on disk: " +
-          'a program with its working folder inside it (often a Claude Code tab started there) keeps Windows from deleting it. ' +
+          'a program with its working folder inside it (often an AI CLI tab started there) keeps Windows from deleting it. ' +
           'Close that program or move it out, then run teamrig worktree remove /w/t4 again to clear what is left',
       );
       assert.deepEqual(files.linked, [], 'a link put back would leave a folder holding only it');
@@ -658,7 +658,7 @@ describe('the leftover of a removal git stopped partway (T1051)', () => {
       assert.equal(
         await failure(cleared(plan, files)),
         `cannot remove ${HUSK}: EBUSY: resource busy or locked, rmdir '${HUSK}'; most often a program with its working folder inside it ` +
-          '(often a Claude Code tab started there) keeps Windows from deleting it: close that program or move it out, then run this again',
+          '(often an AI CLI tab started there) keeps Windows from deleting it: close that program or move it out, then run this again',
       );
       assert.deepEqual(files.removedFolders, [resolve(WEB), resolve(PACKAGES)]);
       assert.deepEqual(files.linked, []);

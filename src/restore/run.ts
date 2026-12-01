@@ -187,7 +187,7 @@ async function itemOf(deps: RestoreDeps, facts: JudgeFacts, judged: Judged): Pro
   const text = (transcript === undefined ? undefined : await deps.readTail(transcript, CARRY_TAIL_BYTES)) ?? '';
   const lost = lostWorkOf(deps.reader, text, Buffer.byteLength(text, 'utf8') >= CARRY_TAIL_BYTES, diedAt(entry, facts.shutdown?.start));
   const team = teamSessionOf(entry, deps.teams);
-  const label = team?.name ?? customTitleOf(deps.reader, text) ?? `Claude ${entry.hostSession.slice(0, 8)}`;
+  const label = team?.name ?? customTitleOf(deps.reader, text) ?? `session ${entry.hostSession.slice(0, 8)}`;
   const resumeFolder = transcript === undefined ? undefined : resumeFolderOf(transcript, text, entry.projectDir, deps.projectsDir, deps.platform);
   return { ...judged, transcript, resumeFolder, label, team, lost, effort: reopenEffortOf(deps.reader, team, text), ...chooseMode(entry, lost, team?.isLead === true) };
 }
@@ -278,7 +278,7 @@ function printItems(deps: RestoreDeps, verdict: string, items: readonly RestoreI
 export async function previewRestore(deps: RestoreDeps): Promise<void> {
   const { entries, facts, plan } = await planOf(deps, deps.clock.now());
   if (entries.length === 0) {
-    deps.print('No Claude Code session is recorded.');
+    deps.print('No AI CLI session is recorded.');
     return;
   }
   const items = await itemsOf(deps, facts, plan.restore);
@@ -348,7 +348,7 @@ export async function runRestore(deps: RestoreDeps, since: number): Promise<Rest
   const { facts, plan } = await planOf(deps, since);
   await prune(deps, plan.discard);
   if (plan.restore.length === 0 && plan.closed.length === 0 && plan.hung.length === 0) {
-    deps.print('No Claude Code sessions to restore.');
+    deps.print('No AI CLI sessions to restore.');
     await deps.log('run: nothing to restore');
     return { opened: 0, failed: 0 };
   }
@@ -358,9 +358,9 @@ export async function runRestore(deps: RestoreDeps, since: number): Promise<Rest
   const first = restored.length > 0 ? restored : closed;
   const extra = restored.length > 0 ? closed : [];
   if (restored.length > 0) {
-    printGroup(deps, `Claude Code sessions the last shutdown interrupted (${restored.length}):`, restored);
+    printGroup(deps, `Sessions the last shutdown interrupted (${restored.length}):`, restored);
   } else if (closed.length > 0) {
-    printGroup(deps, `Claude Code sessions closed outside a shutdown in the last ${KEEP_HOURS} h (${closed.length}):`, closed);
+    printGroup(deps, `Sessions closed outside a shutdown in the last ${KEEP_HOURS} h (${closed.length}):`, closed);
   }
   if (extra.length > 0) {
     printGroup(deps, `Closed outside a shutdown in the last ${KEEP_HOURS} h (${extra.length}), reopened only with [a]:`, extra);

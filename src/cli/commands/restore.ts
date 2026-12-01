@@ -242,7 +242,7 @@ export async function restoreCheck(args: ParsedArgs, runtime: CliRuntime): Promi
   const terminal = terminalFlag(args.flags.get('terminal'));
   const { since, count } = await checkRestore(await restoreDepsOf(homeRuntime, terminal));
   if (count === 0) {
-    runtime.out.stdout('No Claude Code sessions to restore.');
+    runtime.out.stdout('No AI CLI sessions to restore.');
     return EXIT.ok;
   }
   const argv = [
