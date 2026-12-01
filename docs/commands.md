@@ -847,10 +847,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       prints the steps
   branch prune [--repo <name>] [--base <ref>] [--yes]   deletes the local branches whose work is on --base
       (default the branch origin/HEAD names) in the repository --repo names, else the one it runs in:
-      a branch with no commit off the base as it is; one whose every commit's subject the base gained
-      after the branch parted from it (a rebase merge changed a patch) saved as a git bundle in the
-      state archive first, kept outside a team. Always kept: the base, a branch checked out in any
-      worktree, one with a commit whose subject the base lacks, one sharing no history with it. A dry
+      a branch with no commit off the base as it is; one whose every commit the base gained after the
+      branch parted from it under the same subject and patch (a rebase merge) saved as a git bundle in
+      the state archive first, kept outside a team. Always kept: the base, a branch checked out in any
+      worktree, one with a commit whose subject the base lacks, one on the base by subject but not by
+      patch, one sharing no history with it. A dry
       run by default: lists each delete and the counts; --yes deletes them. REFUSED when git cannot
       list the branches and history; FAILED when a delete failed, the rest carried out
   queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--small] [--exclusive] [--pre-push] [--detach] -- <command ...>   runs one queued step

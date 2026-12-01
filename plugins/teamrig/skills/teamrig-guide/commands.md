@@ -7072,15 +7072,18 @@ to link again by hand.
 
 Deletes the local branches whose work is already on the base, so merged and dead branches do not pile up in a
 repository. It reads the branches, the worktrees and the history in three git calls, as of the last fetch, so fetch
-first. A branch with no commit off the base is deleted as it is. A branch whose every own commit has a subject that a
-commit of the base gained after the branch parted from it (a rebase merge that changed a patch leaves it so) is first
-saved as a git bundle in the team's state archive (`archive/branches/<branch>-<tip>.bundle`), which
-`git fetch <bundle> <branch>:<branch>` brings back; outside a team, with no archive, it is kept.
+first. A branch with no commit off the base is deleted as it is. A branch whose every own commit has a twin that the
+base gained after the branch parted from it, with the same subject and the same patch (a rebase merge leaves it so),
+is first saved as a git bundle in the team's state archive (`archive/branches/<branch>-<tip>.bundle`), which
+`git fetch <bundle> <branch>:<branch>` brings back; outside a team, with no archive, it is kept. A subject alone
+proves nothing, since generic ones such as `build: rebuild the plugin dist` recur: a branch on the base by subject but
+not by patch is kept.
 
 Always kept: the base itself, a branch checked out in any worktree, a branch with a commit whose subject the base
-lacks, and one sharing no history with the base. Without `--yes` it is a dry run: it lists each delete and the counts
-and changes nothing. It refuses (exit 2) when git cannot list the branches, worktrees and history; a delete that fails
-ends `FAILED` (exit 1), naming each branch git kept, the rest carried out.
+lacks, one on the base by subject but not by patch, and one sharing no history with the base. Without `--yes` it is a
+dry run: it lists each delete and the counts and changes nothing. It refuses (exit 2) when git cannot list the
+branches, worktrees and history; a delete that fails ends `FAILED` (exit 1), naming each branch git kept, the rest
+carried out.
 
 Flags:
 
@@ -7099,7 +7102,7 @@ Output:
 ```text
 deleted t1-merged
 saved t2-landed to /home/you/.teamrig/teams/app/state/archive/branches/t2-landed-4f2a9c1.bundle, then deleted it
-OK origin/main: 2 branch(es) deleted, 1 of them saved first; kept 2: 1 the base itself, 1 with a commit whose subject is not on the base
+OK origin/main: 2 branch(es) deleted, 1 of them saved first; kept 3: 1 the base itself, 1 with a commit whose subject is not on the base, 1 on the base by subject but not by patch
 ```
 
 ### teamrig queue
