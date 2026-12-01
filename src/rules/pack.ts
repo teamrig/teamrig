@@ -45,10 +45,15 @@ export const LEAD_RULES_MAX_CHARS = 1_900;
  */
 export const TEAM_RULES_FLOOR_CHARS = 1_000;
 
-/** A team's rules.md as a session reads it at start. */
+/** A team's rules.md as a session reads it at start, or a project's instruction file its host cannot read. */
 export interface TeamRules {
   /** The team above the session's whose file this is; undefined for the session's own team's. */
   readonly ancestor: string | undefined;
+  /**
+   * Set for a project's instruction file the team's other hosts read and the session's host cannot (T6158): its plain
+   * name, such as `CLAUDE.md`. It comes after the team rules files, so they keep the room first.
+   */
+  readonly project?: string;
   readonly path: string;
   readonly text: string;
 }
@@ -477,6 +482,9 @@ function weekSplitLine(budget: BudgetConfig): string {
  * lead stands over theirs (rule 1).
  */
 function rulesTitleOf(rules: TeamRules): string {
+  if (rules.project !== undefined) {
+    return `Rules from this project's ${rules.project} (the team's other AI CLIs read it; yours does not)`;
+  }
   return rules.ancestor === undefined ? "Your team's rules" : `Team ${rules.ancestor}'s rules (a team above yours; they win over a lower team's)`;
 }
 

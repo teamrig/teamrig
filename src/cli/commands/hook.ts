@@ -53,6 +53,7 @@ import { contextSourceIfTold, hostHomeIfKnown, hostNameOf, leadLaunchFrom, model
 import { openKit, renameDepsOf, rosterOf, rulesClockOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hostSessionLookup } from '../session-process.ts';
+import { projectRulesOf } from '../project-rules.ts';
 import { keptRulesAboveOf, readTeamRules } from '../team-rules.ts';
 import { loadTree } from '../tree.ts';
 import { bindAfterClear, bindHintOnce, bindNamedTab, bindTab, inboxLinesFor, readTitle, type TitleRead } from './hook-bind.ts';
@@ -559,7 +560,8 @@ async function teamPartsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, sta
     recordNote: recorded?.failure,
     envBindNote,
     duplicateNote: recorded?.duplicate,
-    teamRules: await readTeamRules(runtime, kit, kitTree),
+    // A project's rules file the session's host cannot read comes after the teams' own, which keep the room first (T6158).
+    teamRules: [...(await readTeamRules(runtime, kit, kitTree)), ...(await projectRulesOf(runtime, config.hosts, start.cwd))],
     keptRulesAbove: keptRulesAboveOf(kit, kitTree),
     renames,
     titleNote,

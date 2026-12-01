@@ -16,6 +16,8 @@ import { ASK_REFUSED_NOTE } from '../hooks/permission.ts';
 import { APP, bash, CLAUDE_SESSION, CliHarness, CONFIG_PATH, contextOf, decisionOf, EVENTS_PATH, KIT, OVERSEEN_TEAM, POINTER, reasonOf, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { HOOKS_ONLY_HOST, hostTelling, NO_PATHS_HOST, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import type { HostSource } from '../composition/host-ports.ts';
+import { isUnsupported } from '../ports/host/index.ts';
+import { antigravityUserHooks } from '../adapters/hosts/antigravity-cli/user-hooks.ts';
 import { codexUserHooks } from '../adapters/hosts/codex-cli/user-hooks.ts';
 import { cutLineMessage } from './cmd-shim.ts';
 import { FULL_HELP_POINTER } from './help.ts';
@@ -1196,6 +1198,36 @@ describe('runCli: hook session-start', () => {
     const result = await kit.run(['hook', 'session-start'], { env: { TEAMRIG_TEAM: 'ui', TEAMRIG_SESSION: 'pixel' }, stdin: JSON.stringify({ cwd: APP }) });
     const above = (team: string) => `# Team ${team}'s rules (a team above yours; they win over a lower team's)\n- ${team} rule.`;
     assert.ok(contextOf(result).endsWith([above('app'), above('web'), "# Your team's rules\n- ui rule."].join('\n\n')));
+  });
+
+  it("shows a session whose AI CLI reads only its own files the project's file the team's other AI CLI reads, after the team's rules (T6158)", async () => {
+    // A host reading only AGENTS.md in a folder, with no setting naming others, as Antigravity CLI is.
+    const startHost: HostSource = (given) => {
+      const shipped = SHIPPED_HOST(given);
+      const { paths } = shipped;
+      if (isUnsupported(paths)) throw new Error('the shipped host has a paths port');
+      return {
+        ...shipped,
+        paths: { ...paths, folderInstructions: (folder) => [join(folder, 'AGENTS.md')] },
+        userHooks: antigravityUserHooks(given.platform),
+      };
+    };
+    const shippedHosts = { 'claude-code': shippedHost(SHIPPED_HOST), 'antigravity-cli': shippedHost(startHost) };
+    const kit = new CliHarness({ ...TEAM, hosts: ['antigravity-cli', 'claude-code'] });
+    await kit.files.write(join(KIT, 'teams', 'app', 'rules.md'), 'Ship small.');
+    await kit.files.write(join(APP, 'CLAUDE.md'), '- Project rule.');
+    await kit.files.write(join(APP, 'AGENTS.md'), '- Read by the host itself.');
+    const result = await kit.run(['hook', 'session-start'], {
+      env: { TEAMRIG_SESSION: 'app-alpha' },
+      stdin: JSON.stringify({ cwd: APP }),
+      host: startHost,
+      shippedHosts,
+    });
+    assert.equal(result.stdout.length, 1, JSON.stringify(result));
+    const text = contextOf(result);
+    const project = "# Rules from this project's CLAUDE.md (the team's other AI CLIs read it; yours does not)\n- Project rule.";
+    assert.ok(text.endsWith(`# Your team's rules\nShip small.\n\n${project}`), text);
+    assert.doesNotMatch(text, /Read by the host itself/);
   });
 
   it("gives a child team's session the kept local rules of a team above it, tagged with that team", async () => {

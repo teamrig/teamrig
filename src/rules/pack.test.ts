@@ -642,4 +642,15 @@ describe('teamRulesPart', () => {
       `\n\nYour team's rules are in rules.md (2000 characters; this start has room for ${1_000 - HEADING.length}): read them now.`,
     );
   });
+
+  it("titles a project's rules file the session's AI CLI cannot read after the team's own, sharing their room (T6158)", () => {
+    const project: TeamRules = { ancestor: undefined, project: 'CLAUDE.md', path: 'app/CLAUDE.md', text: '- Ship small.' };
+    const title = "Rules from this project's CLAUDE.md (the team's other AI CLIs read it; yours does not)";
+    assert.equal(teamRulesPart([own('- Own rule.'), project], 100, COMMAND), `${HEADING}- Own rule.\n\n# ${title}\n- Ship small.`);
+    const long = { ...project, text: 'x'.repeat(TEAM_RULES_MAX_CHARS + 1) };
+    assert.equal(
+      teamRulesPart([long], 100, COMMAND),
+      `\n\n${title} are in app/CLAUDE.md (${TEAM_RULES_MAX_CHARS + 1} characters; this start has room for ${TEAM_RULES_MAX_CHARS}): read them now.`,
+    );
+  });
 });
