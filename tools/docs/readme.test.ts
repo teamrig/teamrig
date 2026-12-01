@@ -52,10 +52,12 @@ describe('README.md', () => {
     );
   });
 
-  it('shows its pictures in order: hero, your terminal, your meeting, growth, the plan, a task, a skill, a reboot', () => {
+  it('shows its pictures in order: hero, your terminal, your meeting, growth, the plan, a task, teamwork, savings, guards, a skill, a reboot', () => {
     assert.deepEqual(
       targets('image'),
-      ['hero', 'terminal-view', 'lead-meeting', 'growth', 'plan', 'task-flow', 'skill', 'reboot'].map((name) => `docs/images/${name}.svg`),
+      ['hero', 'terminal-view', 'lead-meeting', 'growth', 'plan', 'task-flow', 'teamwork', 'savings', 'guards', 'skill', 'reboot'].map(
+        (name) => `docs/images/${name}.svg`,
+      ),
     );
   });
 

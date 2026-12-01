@@ -134,6 +134,8 @@ exists. GitHub issues can feed the same list.
 
 Agents hand off work and share one memory: every decision kept with why it was made, what caused it, what it touched and what came of it. No more blind spots, no more "no idea why that happened."
 
+![Agents hand off work through one shared memory, and one decision traced back to its cause and result.](docs/images/teamwork.svg)
+
 <details>
 <summary>How agents collaborate</summary>
 
@@ -148,6 +150,8 @@ same memory instead of starting cold.
 
 Proper management and scheduling cut the waste, so your usage goes into work, not noise.
 
+![The same subscription spent by agents alone, with work done twice, idle loops and noise, and with teamrig, almost all work.](docs/images/savings.svg)
+
 <details>
 <summary>Where the savings come from</summary>
 
@@ -160,6 +164,8 @@ against the plan, so the team ships more from the same subscription.
 ## Safe by default
 
 Guards stop force-pushes, leaked secrets and unvetted packages, and risky steps get a security review first.
+
+![Four guards: a force-push, a secret in a commit and an unvetted package are stopped; a risky command is approved after review.](docs/images/guards.svg)
 
 <details>
 <summary>What the guards cover</summary>
