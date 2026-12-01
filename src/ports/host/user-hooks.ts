@@ -115,6 +115,14 @@ export interface HostUserHooks {
    * main config; none when left out, so an adapter written before this field stays as it was.
    */
   readonly configFileSets?: readonly HostConfigFileSet[];
+  /**
+   * The settings that make the host read, in each folder, the instruction files the team's other hosts read there
+   * (`names`, plain file names, in the team's order), after its own: so one rules file a project
+   * keeps reaches every host the team runs (T5577). The core gives the names, from each other host's paths port; the
+   * adapter only says how its host is told, and leaves out the names it reads already. Written by `setup hooks` with
+   * the hooks. Left out, or empty, for a host that reads them natively or has no such setting.
+   */
+  instructionLines?(names: readonly string[]): readonly HostConfigLines[];
 }
 
 /** A handler from teamrig's hooks file that a host cannot run. */

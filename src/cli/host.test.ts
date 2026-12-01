@@ -41,6 +41,7 @@ import {
   sessionVariablesOf,
   stepsIfKnown,
   stepsOf,
+  teamInstructionNamesOf,
   transcriptsFolderOf,
   transcriptsIfKept,
   transcriptsOf,
@@ -294,6 +295,31 @@ describe('repoGlobsOf', () => {
     };
     assert.deepEqual(repoGlobsOf({ shippedHosts }), [...SHIPPED_REPO_GLOBS, 'AGENT.md']);
     assert.deepEqual(repoGlobsOf({ shippedHosts: {} }), []);
+  });
+});
+
+describe('teamInstructionNamesOf', () => {
+  const project = join('/', 'work', 'app');
+  /** A host reading AGENTS.md, CLAUDE.md as the shipped host does, a file below a folder, and one joined with `\`. */
+  const AGENTS_HOST: HostSource = (given) => {
+    const shippedPaths = SHIPPED_HOST(given).paths;
+    if (isUnsupported(shippedPaths)) throw new Error(shippedPaths.notice);
+    return {
+      ...SHIPPED_HOST(given),
+      paths: { ...shippedPaths, folderInstructions: (folder) => [join(folder, 'AGENTS.md'), join(folder, 'CLAUDE.md'), join(folder, '.agents', 'RULES.md'), `${folder}\\GEMINI.md`] },
+    };
+  };
+  const shippedHosts = { shipped: shippedHost(SHIPPED_HOST), agents: shippedHost(AGENTS_HOST), 'no-paths': shippedHost(NO_PATHS_HOST) };
+  const runtime = { shippedHosts, env: {}, platform: 'linux' as const, cwd: project };
+
+  it("gives the plain names the listed hosts read in a folder, in the team's order, each once, leaving out the asking host and files below a folder (T5577)", () => {
+    assert.deepEqual(teamInstructionNamesOf(runtime, ['agents', 'shipped', 'no-paths'], 'other'), ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'CLAUDE.local.md']);
+    assert.deepEqual(teamInstructionNamesOf(runtime, ['shipped', 'agents'], 'agents'), ['CLAUDE.md', 'CLAUDE.local.md']);
+  });
+
+  it('reads every shipped host when the team lists none, and gives nothing for a host unknown or whose folders are not known', () => {
+    assert.deepEqual(teamInstructionNamesOf(runtime, undefined, 'shipped'), ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']);
+    assert.deepEqual(teamInstructionNamesOf(runtime, ['no-paths', 'missing'], undefined), []);
   });
 });
 

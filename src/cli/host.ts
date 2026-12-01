@@ -363,6 +363,37 @@ export function listedUserHooksOf(runtime: Pick<CliRuntime, 'shippedHosts' | 'en
   });
 }
 
+/**
+ * The instruction files the hosts `ids` lists (a team's `hosts`, every shipped host when undefined) read in a folder,
+ * as plain file names, each once, in the hosts' order and then each host's own, leaving out the host `except` (the
+ * one whose setup asks): what that host is told to read too, so one rules file reaches every host of the team (T5577).
+ * A file a host reads below a folder of its own (`<folder>/<its folder>/<name>`) is no plain name and stays out,
+ * as is every file of a host whose paths port is not built. It never refuses.
+ */
+export function teamInstructionNamesOf(runtime: Pick<CliRuntime, 'shippedHosts' | 'env' | 'platform' | 'cwd'>, ids: readonly string[] | undefined, except: string | undefined): readonly string[] {
+  const seen = { env: runtime.env, platform: runtime.platform };
+  const shipped = new Map(Object.entries(runtime.shippedHosts));
+  const names = (ids ?? [...shipped.keys()]).filter((id) => id !== except).flatMap((id) => {
+    const paths = shipped.get(id)?.ports(seen).paths;
+    if (paths === undefined || isUnsupported(paths)) return [];
+    return paths.folderInstructions(runtime.cwd).flatMap((file) => plainNameIn(runtime.cwd, file));
+  });
+  return [...new Set(names)];
+}
+
+/**
+ * The name of `file` when it sits right in `folder`, compared part by part: an adapter may join with either separator
+ * (some join with the machine's own, whatever the run's platform), so a path module picked by that platform cannot tell.
+ */
+function plainNameIn(folder: string, file: string): readonly string[] {
+  const parts = (text: string): readonly string[] => text.split(/[\\/]+/u).filter((part) => part !== '');
+  const inFolder = parts(folder);
+  const ofFile = parts(file);
+  const name = ofFile.at(-1);
+  const sameFolder = ofFile.length === inFolder.length + 1 && inFolder.every((part, index) => part === ofFile[index]);
+  return sameFolder && name !== undefined && name !== '..' && name !== '.' ? [name] : [];
+}
+
 /** A hooks file of the person's whose host's lines run the kit launcher, with how teamrig's lines come out of it. */
 export interface KitLauncherHooks {
   readonly port: HostUserHooks;
