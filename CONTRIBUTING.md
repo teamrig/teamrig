@@ -479,6 +479,8 @@ as how teamrig works today.
   merged, is rebased by hand and reviewed again.
 - **A flaky test leg**: the merge re-runs a test leg listed `flaky` in `tools/ship/repos.json` once when only it
   failed, and reads the checks once more after a GitHub server error or timeout; a second failure stops the merge.
+  A leg that passed only on its re-run is named in the merge log and in a comment on the pull request: a flake to
+  fix, not to re-run for good.
 - **A leg a docs run leaves out**: a check listed `conditional` in `tools/ship/repos.json` (teamrig's windows and
   macOS test legs) is one the run makes only for some changes; once `every check passed` passed without it, the
   merge stops waiting for it, and one that does show must pass.
