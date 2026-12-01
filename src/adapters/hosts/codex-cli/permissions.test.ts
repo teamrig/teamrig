@@ -161,3 +161,45 @@ describe('codexPermissions rules', () => {
     }
   });
 });
+
+describe('codexPermissions bypass files (T6163)', () => {
+  function bypassFilesOf(env: Record<string, string>, platform: NodeJS.Platform) {
+    const files = codexPermissions(env, platform).bypassFiles;
+    assert.ok(files !== undefined, 'Codex CLI keeps its prompts setting in config.toml, apart from its rules file');
+    return files;
+  }
+  const files = bypassFilesOf({}, 'linux');
+
+  it("words approval_policy never as prompts off, with sandbox_mode danger-full-access beside it, in either quote and with a comment", () => {
+    assert.equal(files.read('approval_policy = "never"\n'), 'approval_policy is never');
+    assert.equal(files.read("approval_policy = 'never' # trusted box\r\nmodel = \"o3\"\r\n"), 'approval_policy is never');
+    assert.equal(files.read('sandbox_mode = "danger-full-access"\napproval_policy = "never"\n'), 'approval_policy is never and sandbox_mode is danger-full-access');
+  });
+
+  it('reads no bypass where Codex still asks, or where the key is not a root key Codex reads', () => {
+    for (const text of [
+      '',
+      'approval_policy = "on-request"\n',
+      'sandbox_mode = "danger-full-access"\n',
+      '# approval_policy = "never"\n',
+      '[profiles.yolo]\napproval_policy = "never"\n',
+      'profiles.yolo.approval_policy = "never"\n',
+      'notes = """\napproval_policy = "never"\n"""\n',
+      'approval_policy = "never-ish"\n',
+      'approval_policy = never\n',
+    ]) {
+      assert.equal(files.read(text), undefined, text);
+    }
+  });
+
+  it("looks in Codex's own folder for config.toml and each named profile, and in the project's .codex for config.toml", () => {
+    const [own, project] = files.places;
+    assert.ok(own !== undefined && project !== undefined && files.places.length === 2);
+    assert.equal(own.folder('/srv/people/ada', '/work/app'), '/srv/people/ada/.codex');
+    assert.equal(bypassFilesOf({ CODEX_HOME: '/opt/codex' }, 'linux').places[0]?.folder('/srv/people/ada', '/work/app'), '/opt/codex');
+    assert.equal(bypassFilesOf({}, 'win32').places[1]?.folder('E:\\people\\ada', 'E:\\work\\app'), 'E:\\work\\app\\.codex');
+    assert.deepEqual(['config.toml', 'yolo.config.toml', '.config.toml', 'hooks.json', 'config.toml.bak'].map((name) => own.holds(name)), [true, true, false, false, false]);
+    assert.equal(project.folder('/srv/people/ada', '/work/app'), '/work/app/.codex');
+    assert.deepEqual(['config.toml', 'yolo.config.toml'].map((name) => project.holds(name)), [true, false]);
+  });
+});

@@ -91,4 +91,6 @@ export const antigravityPermissions = (paths: Pick<HostPaths, 'userSettings'>): 
   routes: undefined,
   /** It syncs no prefix allow rule (above), so no rule of teamrig's can approve another file of its name. */
   programPins: undefined,
+  /** `toolPermission` in the same settings file turns its prompts off (`read`'s `bypass`). */
+  bypassFiles: undefined,
 });

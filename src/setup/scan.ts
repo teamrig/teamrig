@@ -126,7 +126,7 @@ export async function scanSetup(ports: SetupScanPorts, at: SetupScanInput): Prom
     overrides: rules.candidates.filter((candidate) => !at.cleared(candidate)),
     recorded: rules.recorded.length,
     settings: [
-      ...(await scanSettings(ports.permissions, ports.files, at.paths.userSettings(at.userHome), at.settings, at.keep, at.secrets, usage.hooks)),
+      ...(await scanSettings(ports.permissions, ports.files, { userSettings: at.paths.userSettings(at.userHome), userHome: at.userHome, project: at.project }, at.settings, at.keep, at.secrets, usage.hooks)),
       ...(ports.plugin === undefined ? [] : await scanPluginHooks(ports.files, ports.plugin, at, usage.hooks, at.secrets)),
     ],
     usage,

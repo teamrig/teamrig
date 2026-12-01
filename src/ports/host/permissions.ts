@@ -68,6 +68,25 @@ export interface HostProgramPins {
   write(settings: JsonRecord, program: string, files: readonly string[]): PermissionsAnswer<JsonRecord>;
 }
 
+/** A folder whose files may turn the host's prompts off, and which of its file names those are. */
+export interface HostBypassPlace {
+  /** The folder, for the person whose home folder is `userHome`, in the project `project`. */
+  folder(userHome: string, project: string): string;
+  /** Whether a file of this name in the folder is one the host reads such settings from. */
+  holds(name: string): boolean;
+}
+
+/**
+ * The files apart from the rules file whose settings can turn the host's prompts off, read only to say so: on a host
+ * whose rules file never holds that setting, as Codex CLI keeps it in its config.
+ */
+export interface HostBypassFiles {
+  /** Each folder to look in, under the person's home and in the project. */
+  readonly places: readonly HostBypassPlace[];
+  /** The setting in this file's text that lets every tool call run without asking, worded for a person; undefined when none does. */
+  read(text: string): string | undefined;
+}
+
 /**
  * The host's permission rules: the allow and deny lists a settings file holds, the deny lines that keep a session off
  * the well-known credential homes, and, where the host has them, its trusted routes.
@@ -96,4 +115,6 @@ export interface HostPermissions {
    * same name run by its path is never approved by them.
    */
   readonly programPins: HostProgramPins | undefined;
+  /** The other files that can turn prompts off; undefined on a host whose rules file holds that setting (`read`'s `bypass`). */
+  readonly bypassFiles: HostBypassFiles | undefined;
 }

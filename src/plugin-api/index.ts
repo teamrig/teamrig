@@ -122,6 +122,8 @@ export {
   type HookVerdict,
   type HostModels,
   type HostPaths,
+  type HostBypassFiles,
+  type HostBypassPlace,
   type HostPermissions,
   type HostProgramPins,
   type HostTrustedRoutes,

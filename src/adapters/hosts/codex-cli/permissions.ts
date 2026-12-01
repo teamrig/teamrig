@@ -1,6 +1,18 @@
 import { posix, win32 } from 'node:path';
-import { isRecord, isStringArray, type HostDeps, type HostPermissions, type HostProgramPins, type JsonRecord, type PermissionsAnswer, type PermissionsDocument, type PermissionsReading } from '../../../plugin-api/index.ts';
-import { codexHomeOf } from './codex-home.ts';
+import {
+  isRecord,
+  isStringArray,
+  type HostBypassFiles,
+  type HostDeps,
+  type HostPermissions,
+  type HostProgramPins,
+  type JsonRecord,
+  type PermissionsAnswer,
+  type PermissionsDocument,
+  type PermissionsReading,
+} from '../../../plugin-api/index.ts';
+import { CODEX_CONFIG_FILE, CODEX_PROJECT_FOLDER, codexHomeOf, isCodexProfileFile } from './codex-home.ts';
+import { tomlEntries } from './config-toml.ts';
 
 /**
  * Codex CLI's command approvals: Starlark `prefix_rule` lines in `*.rules` files under `<CODEX_HOME>/rules/`, every
@@ -190,7 +202,7 @@ function read(settings: JsonRecord): PermissionsReading {
   return {
     allow: isStringArray(allow) ? { ok: true, value: allow } : { ok: false, problem: `${ALLOW_KEY} is not a list of texts` },
     deny: listIn(settings, DENY_KEY),
-    // Codex's bypass is `approval_policy` and `sandbox_mode` in config.toml, which this file never holds (T6163).
+    // Codex's bypass is `approval_policy` in config.toml, which this file never holds: `bypassFiles` reads it.
     bypass: undefined,
   };
 }
@@ -237,6 +249,51 @@ function programPins(platform: NodeJS.Platform): HostProgramPins {
   };
 }
 
+/**
+ * The root keys of Codex's config that turn its prompts off: `approval_policy = "never"` runs every tool call without
+ * asking (the hooks call it permission mode `bypassPermissions`, docs/design/codex-host-study.md); `sandbox_mode =
+ * "danger-full-access"` beside it also runs them outside the sandbox. Full access alone still asks, so it is no bypass.
+ * Codex 0.171 never reads a legacy `[profiles.<name>]` table's keys, so only root keys count.
+ */
+const APPROVAL_KEY = 'approval_policy';
+const NEVER_ASK = 'never';
+const SANDBOX_KEY = 'sandbox_mode';
+const FULL_ACCESS = 'danger-full-access';
+
+/** A TOML string value as written after `=`, with an optional trailing comment; undefined for any other value. */
+function stringValue(value: string): string | undefined {
+  const quoted = /^(?:"([^"\\\n]*)"|'([^'\n]*)')\s*(?:#.*)?$/u.exec(value.trim());
+  return quoted === null ? undefined : (quoted[1] ?? quoted[2]);
+}
+
+/** The root key's string value, the first that sets it, as Codex refuses a file setting a key twice. */
+function rootString(text: string, key: string): string | undefined {
+  const entry = tomlEntries(text).find((one) => one.path === key && one.value !== undefined);
+  return entry?.value === undefined ? undefined : stringValue(entry.value);
+}
+
+function configBypass(text: string): string | undefined {
+  if (rootString(text, APPROVAL_KEY) !== NEVER_ASK) return undefined;
+  const never = `${APPROVAL_KEY} is ${NEVER_ASK}`;
+  return rootString(text, SANDBOX_KEY) === FULL_ACCESS ? `${never} and ${SANDBOX_KEY} is ${FULL_ACCESS}` : never;
+}
+
+/**
+ * Codex's config files: `config.toml` and each `<name>.config.toml` profile in its own folder, and the project's
+ * `.codex/config.toml`, which Codex loads in a project the person trusts.
+ */
+function bypassFiles(env: HostDeps['env'], platform: HostDeps['platform']): HostBypassFiles {
+  const path = platform === 'win32' ? win32 : posix;
+  const home = codexHomeOf(env, platform);
+  return {
+    places: [
+      { folder: (userHome) => home(userHome), holds: (name) => name === CODEX_CONFIG_FILE || isCodexProfileFile(name) },
+      { folder: (_userHome, project) => path.join(project, CODEX_PROJECT_FOLDER), holds: (name) => name === CODEX_CONFIG_FILE },
+    ],
+    read: configBypass,
+  };
+}
+
 /** The permissions port of the Codex CLI adapter, over teamrig's own `rules/teamrig.rules` in Codex's home. */
 export const codexPermissions = (env: HostDeps['env'], platform: HostDeps['platform']): HostPermissions => ({
   document: rulesDocument(env, platform),
@@ -250,4 +307,5 @@ export const codexPermissions = (env: HostDeps['env'], platform: HostDeps['platf
   /** Codex CLI has no setting of routes its automatic approval reads. */
   routes: undefined,
   programPins: programPins(platform),
+  bypassFiles: bypassFiles(env, platform),
 });

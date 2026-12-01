@@ -237,6 +237,7 @@ export function nothingPermissions(): PermissionsSubject {
       prefixAllowRules: () => [],
       routes: { routesSetting: ROUTES_SETTING, installRoutes: unchanged, uninstallRoutes: unchanged },
       programPins: undefined,
+      bypassFiles: undefined,
     },
   };
 }
@@ -255,6 +256,7 @@ export function yesPermissions(): PermissionsSubject {
       prefixAllowRules: () => ['rule'],
       routes: { routesSetting: ROUTES_SETTING, installRoutes: emptied, uninstallRoutes: emptied },
       programPins: undefined,
+      bypassFiles: undefined,
     },
   };
 }
