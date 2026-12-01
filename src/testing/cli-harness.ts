@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Sleep } from '../core/lock.ts';
+import type { UiPin } from '../ui/released.ts';
 import { join, resolve } from 'node:path';
 import { runCli } from '../cli/run.ts';
 import type { CliRuntime, Output, ProcessExit, SelfLocation } from '../cli/runtime.ts';
@@ -13,6 +14,7 @@ import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
 import { KIT_NAME, resolveKitHome, type Env } from '../core/home.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { cliLauncherFolder } from '../restore/cli-launcher.ts';
+import { SessionRecordStore } from '../sessions/record.ts';
 import type { PathProbe } from '../core/path-probe.ts';
 import type { FolderListing } from '../core/folder-walk.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
@@ -95,6 +97,8 @@ export const OVERSEEN_ROLES: JsonRecord = { lead: 'lead', securityReviewer: 'alp
 export const OVERSEEN_TEAM: JsonRecord = { ...TEAM, roles: OVERSEEN_ROLES };
 /** {@link TEAM} with the context refresh's automatic restart on (`refresh.autoRestart`, on for the lead only by default). */
 export const AUTO_RESTART_TEAM: JsonRecord = { ...TEAM, refresh: { autoRestart: true } };
+/** {@link TEAM} with the setup flow's budget step done (`budget.enabled`), so a spec's setup checks can all pass (T6213). */
+export const SET_UP_TEAM: JsonRecord = { ...TEAM, budget: { enabled: true } };
 const longestList = (limit: { readonly maxItems: number; readonly maxLength: number }, letter: string) =>
   Array.from({ length: limit.maxItems }, () => letter.repeat(limit.maxLength));
 /**
@@ -189,6 +193,8 @@ export interface RunOptions {
   readonly sleep?: Sleep;
   /** The wait a time limit races against (`CliRuntime.idleSleep`); default the quiet host's, which never ends. */
   readonly idleSleep?: Sleep;
+  /** The released task UI the setup check holds the kit home to (`CliRuntime.releasedUi`); default none. */
+  readonly releasedUi?: UiPin;
   /** The shell `teamrig test` runs in; default one that prints nothing and exits 0. */
   readonly shell?: ShellRunner;
   /** The GitHub CLI `issue sync` reads through; default one that sees no repository. */
@@ -291,6 +297,14 @@ export class CliHarness {
     await this.files.write(USER_SETTINGS, formatConfig(HELD_DENY));
   }
 
+  /** Writes a session record for each of `ids`, as each one's first tab start does: the setup check counts them opened (T6213). */
+  async openedOnce(ids: readonly string[]): Promise<void> {
+    const store = new SessionRecordStore(this.files, { sessions: join(TEAM_HOME, 'state', 'sessions') });
+    for (const id of ids) {
+      await store.write(id, { hostSession: `${id}-tab`, claudePid: 4100, at: new Date(this.clock.now()).toISOString() });
+    }
+  }
+
   async run(argv: readonly string[], options: RunOptions = {}): Promise<CliResult> {
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -319,6 +333,7 @@ export class CliHarness {
       sleep: options.sleep ?? this.clock.sleep,
       ...quietWorld(options.branch, options.stdin),
       ...(options.idleSleep === undefined ? {} : { idleSleep: options.idleSleep }),
+      ...(options.releasedUi === undefined ? {} : { releasedUi: options.releasedUi }),
       ...(options.git === undefined ? {} : { git: options.git }),
       ...(options.pointerGit === undefined ? {} : { pointerGit: options.pointerGit }),
       ...(options.commitLog === undefined ? {} : { commitLog: options.commitLog }),

@@ -13,10 +13,10 @@ const OK: readonly StepResult[] = [
 const NO_CLI: StepResult = { id: 'cli', title: 'the teamrig command on PATH', state: { kind: 'missing', detail: 'no teamrig on PATH', fix: 'start a new session' } };
 const NO_GIT: StepResult = { id: 'git', title: 'git on PATH', state: { kind: 'missing', detail: 'no git on PATH', fix: 'install git' } };
 const NO_TEAM_STEP: StepResult = { id: 'team', title: 'a team whose config loads', state: { kind: 'missing', detail: 'no team found from here', fix: 'teamrig team create' } };
-const LEAD: StatusTeam = { kind: 'team', team: 'web', seat: { kind: 'bound', session: 'lead', lead: true } };
+const LEAD: StatusTeam = { kind: 'team', team: 'web', seat: { kind: 'bound', id: 'lead', session: 'lead', lead: true } };
 
-function report(team: StatusTeam, install: readonly StepResult[] = OK): StatusReport {
-  return { version: '0.5.0', host: 'Codex CLI', team, install };
+function report(team: StatusTeam, install: readonly StepResult[] = OK, setup: readonly StepResult[] = []): StatusReport {
+  return { version: '0.5.0', host: 'Codex CLI', team, install, setup };
 }
 
 describe('statusSummary (T6213)', () => {
@@ -25,7 +25,7 @@ describe('statusSummary (T6213)', () => {
   });
 
   it("names a member's session", () => {
-    const member: StatusTeam = { kind: 'team', team: 'web', seat: { kind: 'bound', session: 'api', lead: false } };
+    const member: StatusTeam = { kind: 'team', team: 'web', seat: { kind: 'bound', id: 'api', session: 'api', lead: false } };
     assert.equal(statusSummary(report(member), 'teamrig'), 'teamrig 0.5.0 active · Codex CLI · team web · you are api · all checks pass');
   });
 
@@ -75,5 +75,29 @@ describe('statusProblems', () => {
   it('counts the team step for a team whose config does not load', () => {
     const broken: StepResult = { id: 'team', title: 'a team whose config loads', state: { kind: 'missing', detail: 'no config at /x', fix: 'teamrig team create web' } };
     assert.deepEqual(statusProblems(report({ kind: 'team', team: 'web', seat: { kind: 'unknown' } }, [broken]), 'teamrig'), [{ detail: 'no config at /x', fix: 'teamrig team create web' }]);
+  });
+});
+
+describe('the setup flow in the report (T6213 slice 2)', () => {
+  const BUDGET_OFF: StepResult = { id: 'budget', title: 'the daily budget on', state: { kind: 'missing', detail: 'the daily budget is off', fix: 'teamrig budget setup' } };
+  const UI_UNKNOWN: StepResult = { id: 'task-ui', title: 'the task UI installed', state: { kind: 'unknown', why: 'the probe ran past 2000 ms' } };
+
+  it('names a setup step left undone, after the install problems', () => {
+    assert.deepEqual(statusProblems(report(LEAD, [NO_GIT, CLI_OK], [BUDGET_OFF]), 'teamrig'), [
+      { detail: 'no git on PATH', fix: 'install git' },
+      { detail: 'the daily budget is off', fix: 'teamrig budget setup' },
+    ]);
+  });
+
+  it('puts an unbound tab before the setup steps', () => {
+    const unbound: StatusTeam = { kind: 'team', team: 'web', seat: { kind: 'unbound' } };
+    assert.deepEqual(
+      statusProblems(report(unbound, OK, [BUDGET_OFF]), 'teamrig').map((problem) => problem.detail),
+      ['this tab is no session of team web', 'the daily budget is off'],
+    );
+  });
+
+  it('never says all checks pass when a setup probe could not tell', () => {
+    assert.equal(statusSummary(report(LEAD, OK, [UI_UNKNOWN]), 'teamrig'), 'teamrig 0.5.0 active · Codex CLI · team web · you are the lead · 1 check(s) could not tell: teamrig doctor');
   });
 });

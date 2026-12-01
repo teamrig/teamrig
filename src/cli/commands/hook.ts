@@ -1074,7 +1074,7 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
     // A team whose sessions all stopped has no watch; the first to start brings it back, before any turn ends.
     await ensureWatch(runtime, kit, kit.load.config).catch(() => undefined);
   }
-  const status = opens ? await statusNoticeOf(runtime, { kind: 'team', team: found.team, seat: startSeatOf(kit, parts) }, { kind: 'found', team: found.team, load: kit.load }) : undefined;
+  const status = opens ? await statusNoticeOf(runtime, { kind: 'team', team: found.team, seat: startSeatOf(kit, parts) }, { kind: 'found', team: found.team, load: kit.load }, kit) : undefined;
   writeReply(runtime, 'session-start', sessionStartReply(context, [status, parts.duplicateNote, parts.modelNote, parts.recordNote, parts.envBindNote, requirementsNote]));
   return EXIT.ok;
 }
@@ -1083,8 +1083,8 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
 const NO_TEAM_HERE = 'no team found from here';
 
 /** The status line a session opens with (status/report.ts): the summary `teamrig doctor` prints first, from the same report. */
-async function statusNoticeOf(runtime: CliRuntime, team: StatusTeam, look: TeamLook): Promise<string> {
-  return statusSummary(await readStatus(runtime, team, look), KIT_NAME);
+async function statusNoticeOf(runtime: CliRuntime, team: StatusTeam, look: TeamLook, kit?: Kit): Promise<string> {
+  return statusSummary(await readStatus(runtime, team, look, kit), KIT_NAME);
 }
 
 /** This tab's seat as the start found it: unknown where the config does not load, whose install step names that instead. */

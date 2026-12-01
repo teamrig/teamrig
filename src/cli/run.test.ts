@@ -13,7 +13,7 @@ import { quietWorld } from '../testing/quiet-world.ts';
 import { configChangedMeanwhile, hired } from '../testing/config-race.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { ASK_REFUSED_NOTE } from '../hooks/permission.ts';
-import { APP, bash, CLAUDE_SESSION, CliHarness, CONFIG_PATH, contextOf, decisionOf, EVENTS_PATH, KIT, noticeOf, OVERSEEN_TEAM, POINTER, reasonOf, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { APP, bash, CLAUDE_SESSION, CliHarness, CONFIG_PATH, contextOf, decisionOf, EVENTS_PATH, KIT, noticeOf, OVERSEEN_TEAM, POINTER, SET_UP_TEAM, reasonOf, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { probeOf } from '../testing/fake-checkout.ts';
 import { HOOKS_ONLY_HOST, hostTelling, NO_PATHS_HOST, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import type { HostSource } from '../composition/host-ports.ts';
@@ -1255,7 +1255,9 @@ describe('runCli: hook session-start shows the human the status line (T6213)', (
   const ACTIVE = `teamrig ${KIT_VERSION} active · Claude Code`;
 
   it("opens a team session with doctor's summary: the team, the seat and all checks passing", async () => {
-    const kit = new CliHarness(TEAM);
+    const kit = new CliHarness(SET_UP_TEAM);
+    // alpha has no record yet: the tab opening now counts as opened, as at its first start.
+    await kit.openedOnce(['lead', 'bravo']);
     const result = await kit.run(['hook', 'session-start'], { ...INSTALLED, env: { ...INSTALLED.env, TEAMRIG_SESSION: 'app-alpha' }, stdin: JSON.stringify({ cwd: APP, source: 'startup' }) });
     assert.equal(noticeOf(result), `${ACTIVE} · team app · you are app-alpha · all checks pass`);
     const doctor = await kit.run(['doctor'], { ...INSTALLED, env: { ...INSTALLED.env, TEAMRIG_SESSION: 'app-alpha' } });
@@ -1263,7 +1265,9 @@ describe('runCli: hook session-start shows the human the status line (T6213)', (
   });
 
   it('names a missing install step with its fix', async () => {
-    const result = await new CliHarness(TEAM).run(['hook', 'session-start'], { env: { PATH: '/usr/bin', TEAMRIG_SESSION: 'app-alpha' }, stdin: JSON.stringify({ cwd: APP }) });
+    const kit = new CliHarness(SET_UP_TEAM);
+    await kit.openedOnce(['lead', 'bravo']);
+    const result = await kit.run(['hook', 'session-start'], { env: { PATH: '/usr/bin', TEAMRIG_SESSION: 'app-alpha' }, stdin: JSON.stringify({ cwd: APP }) });
     assert.match(noticeOf(result) ?? '', /· 1 problem\(s\): no teamrig on PATH; fix: start a new session/);
   });
 

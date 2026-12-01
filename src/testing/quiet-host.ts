@@ -31,6 +31,7 @@ export type HostWorld = Pick<
   | 'kitTree'
   | 'installMark'
   | 'idleSleep'
+  | 'releasedUi'
   | 'folderSignals'
 >;
 
@@ -71,6 +72,8 @@ export function quietHost(stdin: string): HostWorld {
     },
     installMark: NO_INSTALL_MARK,
     idleSleep: () => new Promise<void>(() => undefined),
+    // No released task UI, so the setup check never asks a spec to install one it cannot.
+    releasedUi: undefined,
     // No folder can be watched, so `teamrig events` looks every second and a spec's change shows at the next wait.
     folderSignals: new FakeFolderSignals(() => false),
   };

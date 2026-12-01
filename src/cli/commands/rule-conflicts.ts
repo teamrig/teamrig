@@ -153,6 +153,11 @@ async function scanView(runtime: CliRuntime, kit: Kit, config: KitConfig, kind: 
   return { kind, all, project, found, kinds, cleared, open, hashes, verdicts };
 }
 
+/** How many lines `rules scan` would list to judge now: the setup check's count of rules never judged (T6213). */
+export async function openRuleLines(runtime: CliRuntime, kit: Kit, config: KitConfig): Promise<number> {
+  return (await scanView(runtime, kit, config, undefined, false)).open.length;
+}
+
 /** True when the scan lists too many lines to judge in one read, so it gives only the counts. */
 function isCapped(view: ScanView): boolean {
   return view.kind === undefined && view.open.length > SCAN_LIST_MAX;

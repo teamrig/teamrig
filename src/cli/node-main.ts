@@ -15,6 +15,7 @@ import { nodeHostMemory } from '../delivery/memory.ts';
 import { launchingShellsOf, nodeEvery, starterWatch } from '../delivery/starter-watch.ts';
 import { nodeStepRunner } from '../delivery/steps.ts';
 import { idleSleep, realSleep, systemClock } from '../core/lock.ts';
+import { RELEASED_UI } from '../ui/pin.ts';
 import { NODE_PATH_PROBE } from '../core/path-probe.ts';
 import { NODE_FOLDER_LISTING } from '../core/folder-walk.ts';
 import { storeWriter } from '../core/store-program.ts';
@@ -123,6 +124,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     sleep: realSleep,
     idleSleep,
+    releasedUi: RELEASED_UI,
     git: GIT_CLI,
     pointerGit: GIT_POINTER,
     commitLog: GIT_COMMIT_LOG,

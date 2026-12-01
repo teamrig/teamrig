@@ -18,6 +18,7 @@ import type { ChatWebhook } from '../core/webhook.ts';
 import type { ExecPorts } from '../exec/ports.ts';
 import type { HookEventName, HookReply } from '../ports/host/index.ts';
 import type { Clock, Sleep } from '../core/lock.ts';
+import type { UiPin } from '../ui/released.ts';
 import type { PathProbe } from '../core/path-probe.ts';
 import type { StoreFolders } from '../plugin-store/store.ts';
 import type { CredentialStore } from '../core/credentials.ts';
@@ -78,6 +79,8 @@ export interface CliRuntime {
   readonly sleep: Sleep;
   /** A wait that never holds the process open (`idleSleep`, core/lock.ts): the limit `doctor` races each install probe against. */
   readonly idleSleep: Sleep;
+  /** The task UI this teamrig's release pins (`RELEASED_UI`, ui/pin.ts), which a spec swaps for one it can install. */
+  readonly releasedUi: UiPin | undefined;
   readonly git: RepoState;
   /** Whether git tracks or ignores a team pointer, for `team create`. */
   readonly pointerGit: PointerGit;
