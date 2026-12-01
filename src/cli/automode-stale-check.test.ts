@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { CliHarness, TEAM, TEAM_HOME, USER_HOME } from '../testing/cli-harness.ts';
-import { NO_PATHS_HOST } from '../testing/host.ts';
+import { NO_PATHS_HOST, NO_ROUTES_HOST } from '../testing/host.ts';
 import { EXIT } from './runtime.ts';
 
 const SETTINGS = join(USER_HOME, '.claude', 'settings.json');
@@ -73,5 +73,12 @@ describe('check AUTOMODE-STALE (T5338)', () => {
     const kit = await installed(withRepos(['me/app']));
     await kit.files.write(join(TEAM_HOME, 'config.json'), formatConfig(withRepos(['org/app'])));
     assert.deepEqual(await staleRows(kit, NO_PATHS_HOST), []);
+  });
+
+  it('is quiet on a host with no trusted routes setting, even over out-of-date lines (T6144)', async () => {
+    const kit = await installed(withRepos(['me/app']));
+    await kit.files.write(join(TEAM_HOME, 'config.json'), formatConfig(withRepos(['org/app'])));
+    assert.equal((await staleRows(kit)).length, 1);
+    assert.deepEqual(await staleRows(kit, NO_ROUTES_HOST), []);
   });
 });
