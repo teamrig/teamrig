@@ -5930,7 +5930,7 @@ exits 1, starting no second UI here. It runs only the released UI this teamrig p
 `ui/<version>-<sha256>` under the kit home, refusing one whose sha256 is not the pinned one, and each start holds every
 installed file to the pin again, refusing a folder changed since; remove that folder to fetch it again. The released UI
 gets only PATH, HOME, USERPROFILE, SYSTEMROOT, TERM, COLORTERM, LANG, LANGUAGE, TEAMRIG_HOME, TEAMRIG_TEAM,
-TEAMRIG_SESSION and the `LC_*` variables of yours. This teamrig pins teamrig-pane 0.88.0's UI. No config key names
+TEAMRIG_SESSION and the `LC_*` variables of yours. This teamrig pins teamrig-pane 0.89.0's UI. No config key names
 another script: to run a UI build of your own, run `npm run ui:dev` in a teamrig-pane checkout. A `ui.path` left in
 the team config is reported until deleted. As it starts a program, `/teamrig ui` runs only when you type it in the
 tab, never from a session's line.
@@ -5959,7 +5959,7 @@ Output: none of its own while the UI runs, and exit 0 when you quit it. The refu
 fetch the released UI:
 
 ```text
-REFUSED the UI 0.88.0 could not be fetched: <why>
+REFUSED the UI 0.89.0 could not be fetched: <why>
 ```
 
 Every 15 s it also looks whether it should still run. Once `kit install` or `kit use` made a newer teamrig the
