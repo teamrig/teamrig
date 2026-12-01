@@ -38,6 +38,7 @@ the rules that apply on every turn, and the project skills in `.claude/skills/` 
 | Skill | Use it for |
 | --- | --- |
 | [`dev-add-adapter`](.claude/skills/dev-add-adapter/SKILL.md) | a new connector, AI CLI host or terminal, or a port or choice on one: behind the interface, the user decides |
+| [`dev-every-ai-cli`](.claude/skills/dev-every-ai-cli/SKILL.md) | every fix or feature: per AI CLI needed, covered or n/a, built once behind the host port, tested per host |
 | [`dev-add-command`](.claude/skills/dev-add-command/SKILL.md) | a new CLI command, or a flag on one |
 | [`dev-add-config-key`](.claude/skills/dev-add-config-key/SKILL.md) | a new key in the team config |
 | [`dev-update-docs`](.claude/skills/dev-update-docs/SKILL.md) | the docs a change must update, and the checks that hold them to the code |
@@ -121,6 +122,10 @@ build a feature or a fix, weigh it in the bigger scope:
 
 - **Every AI CLI teamrig hosts**: Claude Code, Codex CLI, Antigravity and the next one. Name the behaviour in
   host-neutral words, and put what differs per host behind its adapter, never in a host's own terms in core code.
+  Every bug fix and feature says per host whether it is `needed`, already `covered` or `n/a`, with the reason, on its
+  task and in its pull request; it is built once behind the host port, tested per host, and a host that cannot do it
+  yet gets its own linked task. The steps are the
+  [`dev-every-ai-cli`](.claude/skills/dev-every-ai-cli/SKILL.md) skill.
 - **Every OS**: Windows, macOS and Linux, and each one's shells, paths and line endings.
 - **Every tracker and connector**: GitHub, Jira and the next one; what one provider needs ships with its connector.
 - **Every team shape**: one team, a tree of teams, sub-leads.

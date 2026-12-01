@@ -38,7 +38,7 @@ const quotedPaths = (doc: DocFile): string[] =>
 
 describe('the contributor kit', () => {
   it('reads the project skills from .claude/skills', () => {
-    assert.deepEqual(folders, ['dev-add-adapter', 'dev-add-command', 'dev-add-config-key', 'dev-design-issue', 'dev-github-intake', 'dev-ship-change', 'dev-ship-release', 'dev-update-docs']);
+    assert.deepEqual(folders, ['dev-add-adapter', 'dev-add-command', 'dev-add-config-key', 'dev-design-issue', 'dev-every-ai-cli', 'dev-github-intake', 'dev-ship-change', 'dev-ship-release', 'dev-update-docs']);
   });
 
   for (const skill of skills) {
@@ -102,6 +102,15 @@ describe('the contributor kit', () => {
       '.github/pull_request_template.md',
     ];
     assert.deepEqual(entries.filter((path) => !read(path).includes(guide)), []);
+  });
+
+  it('asks every fix or feature for each AI CLI verdict in the rules, CONTRIBUTING.md and the skills that start a change', () => {
+    const asked = ['CLAUDE.md', 'CONTRIBUTING.md', ...['dev-ship-change', 'dev-add-command', 'dev-add-config-key', 'dev-github-intake'].map((name) => `${SKILLS}/${name}/SKILL.md`)];
+    assert.deepEqual(asked.filter((path) => !read(path).includes('dev-every-ai-cli')), []);
+    const steps = read(`${SKILLS}/dev-every-ai-cli/SKILL.md`).replace(/\s+/g, ' ');
+    for (const rule of ['`needed`', '`covered`', '`n/a`', 'Build it once, behind the host port', '`src/conformance/host`', 'its own task', 'close-bug']) {
+      assert.ok(steps.includes(rule), `dev-every-ai-cli says ${rule}`);
+    }
   });
 
   it("keeps the intake skill's host rules: an outside diff is read before any checkout, and some never run here", () => {

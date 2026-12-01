@@ -9,7 +9,8 @@ A config key is how a need that differs per team stays generic (CONTRIBUTING.md,
 default that suits a team that never set it, so every user gets the feature without one team's values. A key in
 place of a constant is the cheap early step
 [What a change is held to](../../../CONTRIBUTING.md#what-a-change-is-held-to) asks for; a key no one needs to set is
-not one. Name its risks in the pull request: a default that changes how a team that never set it behaves is a break
+not one. A key that changes what a host does says how each AI CLI reads it (`dev-every-ai-cli`). Name its risks in
+the pull request: a default that changes how a team that never set it behaves is a break
 for that team.
 
 1. `src/config/types.ts`: the field on its block's interface, `readonly`.

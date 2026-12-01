@@ -48,7 +48,8 @@ page you point them to.
    answer the author only once every verdict is in.
 3. Best fix first: weigh the owners' verdicts and judge the paths no area holds yourself. If a better fix exists,
    or an open task of ours does the same, propose it to its author (what and why) before taking it; else say
-   in one line why theirs is best.
+   in one line why theirs is best. Weigh it on every AI CLI (`dev-every-ai-cli`): a fix for one host that another
+   needs too, or breaks, is asked for there, or its gap gets a linked task.
 4. Read its full diff before any checkout: fetch its head (`git fetch origin pull/<n>/head:pr-<n>`) and read
    `git diff origin/main...pr-<n>`. Its code runs on this host (its specs, `npm run check`, the local gate at push)
    only once you have read that diff and taken it into your branch, as it runs with your GitHub token, your Claude

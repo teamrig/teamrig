@@ -12,7 +12,7 @@ own on top of it.
 1. Before you build, settle the change's reach (CONTRIBUTING.md, Where a change lives): `plugin` by default, so a
    team's value is a config key with a default and a how-to is a plugin skill; `contributors` for what every sender
    of a change meets; `dev-only (<why>)` only for the maintainers' own tooling; `team` for one team. Write it in the
-   task's description.
+   task's description, with each AI CLI's verdict, `needed`, `covered` or `n/a` (`dev-every-ai-cli`).
 2. Work on a branch cut from the newest main: `git fetch origin && git switch -c <branch> origin/main`, named
    `<type>/<id>-<slug>` such as `feat/t12-parse-input` (CONTRIBUTING.md, Branches and releases). A worktree works
    too: `teamrig worktree add --task <id>` names the branch and runs the setup, or `git worktree add -b <branch>

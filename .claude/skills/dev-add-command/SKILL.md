@@ -6,7 +6,8 @@ description: Add a teamrig CLI command, or a flag to one, with its help text, gu
 # Add a command
 
 A command is for all users (CONTRIBUTING.md, Where a change lives): build it for any team, with what differs per team
-read from the team config, never one team's names or paths. A command is an entry in `COMMANDS` in `src/cli/run.ts`. Three docs are held to the CLI by specs, so a command or
+read from the team config, never one team's names or paths, and on every AI CLI (`dev-every-ai-cli`): what it asks of
+the host goes through the host port. A command is an entry in `COMMANDS` in `src/cli/run.ts`. Three docs are held to the CLI by specs, so a command or
 flag missing from any of them fails `npm test`. Hold it to
 [What a change is held to](../../../CONTRIBUTING.md#what-a-change-is-held-to): reuse the helpers its group's file
 already has, keep the handler to one job behind the ports the fakes in `src/testing/` stand in for, and name its
