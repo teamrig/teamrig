@@ -194,4 +194,6 @@ export const hostPermissions = (paths: Pick<HostPaths, 'userSettings'>): HostPer
   writeAllow,
   prefixAllowRules,
   routes: { routesSetting: `${AUTO_MODE_KEY}.${ENVIRONMENT_KEY}`, installRoutes, uninstallRoutes },
+  /** Its Bash and PowerShell rules match the command line as typed, so `/work/teamrig list` never matches `teamrig list *`. */
+  programPins: undefined,
 });

@@ -57,12 +57,77 @@ describe('codexPermissions document', () => {
       'prefix_rule(pattern = [], decision = "allow")',
       'prefix_rule(pattern = ["git", 1], decision = "allow")',
       'prefix_rule(pattern = ["git"], decision = "allow", justification = "token-abc")',
-      'host_executable(name = "git", paths = ["/usr/bin/git"])',
+      'host_executable(name = "git", paths = ["/usr/bin/git",])',
+      "host_executable(name = 'git', paths = [\"/usr/bin/git\"])",
+      'host_executable(name = "git", paths = ["usr/bin/git"])',
+      'host_executable(name = "git", paths = ["/usr/bin/hg"])',
+      'host_executable(name = "a/b", paths = ["/usr/bin/b"])',
+      'host_executable(name = "git", paths = [])',
+      'host_executable(name="git", paths = ["/usr/bin/git"])',
     ];
     for (const line of foreign) {
       const answer = document.parse(`# header\n${line}\n`);
-      assert.deepEqual(answer, { ok: false, problem: 'line 2 is not a prefix_rule line teamrig writes' }, line);
+      assert.deepEqual(answer, { ok: false, problem: 'line 2 is not a prefix_rule or host_executable line teamrig writes' }, line);
     }
+  });
+});
+
+describe('codexPermissions program pins', () => {
+  const pins = permissions.programPins;
+  const windows = codexPermissions({}, 'win32');
+
+  it('prints a host_executable line per pinned program, after the header and before the rules', () => {
+    const text = document.format({ programs: { teamrig: ['/kit/bin/teamrig'] }, allow: ['teamrig list'], deny: [] });
+    assert.deepEqual(text.split('\n').slice(1), ['host_executable(name = "teamrig", paths = ["/kit/bin/teamrig"])', 'prefix_rule(pattern = ["teamrig", "list"], decision = "allow")', '']);
+  });
+
+  it('reads back every pinned record it writes, on linux and on Windows', () => {
+    const linux: JsonRecord = { programs: { teamrig: ['/kit/bin/teamrig', '/opt/kit/teamrig'] }, allow: ['teamrig list'], deny: ['printenv'] };
+    assert.deepEqual(valueOf(document.parse(document.format(linux))), linux);
+    const win: JsonRecord = { programs: { teamrig: ['C:\\k\\bin\\teamrig.cmd', 'C:\\k\\bin\\teamrig', '\\\\share\\k\\TEAMRIG.EXE'] }, allow: ['teamrig list'], deny: [] };
+    assert.deepEqual(valueOf(windows.document.parse(windows.document.format(win))), win);
+  });
+
+  it('refuses a second pin of one program, since Codex keeps only the last', () => {
+    const line = 'host_executable(name = "teamrig", paths = ["/kit/bin/teamrig"])';
+    assert.deepEqual(document.parse(`${line}\n${line}\n`), { ok: false, problem: 'line 2 pins a program an earlier line pins' });
+  });
+
+  it('refuses on linux a Windows path, and on Windows a relative one', () => {
+    const winLine = 'host_executable(name = "teamrig", paths = ["C:\\\\k\\\\bin\\\\teamrig.cmd"])';
+    assert.equal(windows.document.parse(winLine).ok, true);
+    assert.equal(document.parse(winLine).ok, false);
+    assert.equal(windows.document.parse('host_executable(name = "teamrig", paths = ["bin\\\\teamrig.cmd"])').ok, false);
+  });
+
+  it('reads the pinned files of a program, none when it has no pin', () => {
+    assert.ok(pins !== undefined);
+    assert.deepEqual(pins.read({ programs: { teamrig: ['/kit/bin/teamrig'] } }, 'teamrig'), ['/kit/bin/teamrig']);
+    assert.deepEqual(pins.read({ programs: { teamrig: ['/kit/bin/teamrig'] } }, 'git'), []);
+    assert.deepEqual(pins.read({ allow: [] }, 'teamrig'), []);
+  });
+
+  it('writes a pin in place of the old one, every other setting and pin as it was', () => {
+    assert.ok(pins !== undefined);
+    const settings: JsonRecord = { programs: { teamrig: ['/old/teamrig'], git: ['/usr/bin/git'] }, allow: ['teamrig list'], deny: ['printenv'] };
+    assert.deepEqual(valueOf(pins.write(settings, 'teamrig', ['/new/teamrig'])), { programs: { teamrig: ['/new/teamrig'], git: ['/usr/bin/git'] }, allow: ['teamrig list'], deny: ['printenv'] });
+  });
+
+  it('refuses to write a pin Codex would not load: relative, misnamed, empty, or a name with a separator', () => {
+    assert.ok(pins !== undefined);
+    for (const [program, files] of [
+      ['teamrig', ['bin/teamrig']],
+      ['teamrig', ['/kit/bin/other']],
+      ['teamrig', []],
+      ['a/teamrig', ['/kit/a/teamrig']],
+    ] as const) {
+      assert.equal(pins.write({}, program, files).ok, false, `${program} ${files.join(',')}`);
+    }
+  });
+
+  it('keeps the pins when the allow list changes', () => {
+    const settings: JsonRecord = { programs: { teamrig: ['/kit/bin/teamrig'] }, allow: [], deny: [] };
+    assert.deepEqual(valueOf(permissions.writeAllow(settings, ['teamrig list'])), { programs: { teamrig: ['/kit/bin/teamrig'] }, allow: ['teamrig list'], deny: [] });
   });
 });
 

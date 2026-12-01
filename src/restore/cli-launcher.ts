@@ -89,3 +89,8 @@ export function cliShims(kitHome: string, platform: NodeJS.Platform): Launcher[]
   const shims: Launcher[] = [{ path: shShimPath(kitHome), text: SH_SHIM_SCRIPT, create: true }];
   return platform === 'win32' ? [...shims, { path: cmdShimPath(kitHome), text: CMD_SHIM_SCRIPT, create: true }] : shims;
 }
+
+/** The files a shell runs for a bare `teamrig` on `platform`: the shims' paths, which a host's program pin names. */
+export function cliShimPaths(kitHome: string, platform: NodeJS.Platform): readonly string[] {
+  return cliShims(kitHome, platform).map((shim) => shim.path);
+}

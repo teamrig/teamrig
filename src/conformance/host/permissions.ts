@@ -236,6 +236,7 @@ export function nothingPermissions(): PermissionsSubject {
       writeAllow: (settings) => ({ ok: true, value: settings }),
       prefixAllowRules: () => [],
       routes: { routesSetting: ROUTES_SETTING, installRoutes: unchanged, uninstallRoutes: unchanged },
+      programPins: undefined,
     },
   };
 }
@@ -253,6 +254,7 @@ export function yesPermissions(): PermissionsSubject {
       writeAllow: () => ({ ok: true, value: {} }),
       prefixAllowRules: () => ['rule'],
       routes: { routesSetting: ROUTES_SETTING, installRoutes: emptied, uninstallRoutes: emptied },
+      programPins: undefined,
     },
   };
 }

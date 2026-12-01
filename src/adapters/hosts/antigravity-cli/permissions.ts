@@ -89,4 +89,6 @@ export const antigravityPermissions = (paths: Pick<HostPaths, 'userSettings'>): 
   prefixAllowRules: () => [],
   /** Antigravity CLI has no setting of routes its automatic approval reads. */
   routes: undefined,
+  /** It syncs no prefix allow rule (above), so no rule of teamrig's can approve another file of its name. */
+  programPins: undefined,
 });

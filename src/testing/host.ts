@@ -1,9 +1,11 @@
+import { isAbsolute } from 'node:path';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { loadHostPorts, type HostSource, type ShippedHost } from '../composition/host-ports.ts';
 import { loadHost } from '../composition/loader.ts';
-import type { JsonRecord } from '../core/guards.ts';
+import { isRecord, isStringArray, type JsonRecord } from '../core/guards.ts';
 import {
   isUnsupported,
+  type HostProgramPins,
   unsupported,
   type ChildEnvironment,
   type DatedRateLimits,
@@ -98,6 +100,37 @@ export const NO_ROUTES_HOST: HostSource = (given) => {
   const ports = SHIPPED_HOST(given);
   const { permissions } = ports;
   return isUnsupported(permissions) ? ports : { ...ports, permissions: { ...permissions, routes: undefined } };
+};
+
+/** The setting a {@link PINS_HOST} keeps its program pins in: each program's name to its files. */
+export const FAKE_PINS_SETTING = 'pins';
+
+function fakePinsIn(settings: JsonRecord): JsonRecord {
+  const pins = settings[FAKE_PINS_SETTING];
+  return isRecord(pins) ? pins : {};
+}
+
+/** Program pins kept as a list per program in one JSON setting, refusing a file that is not absolute, as a host would. */
+export const FAKE_PROGRAM_PINS: HostProgramPins = {
+  pinsSetting: FAKE_PINS_SETTING,
+  read: (settings, program) => {
+    const files = fakePinsIn(settings)[program];
+    return isStringArray(files) ? files : [];
+  },
+  write: (settings, program, files) =>
+    files.length > 0 && files.every((file) => isAbsolute(file))
+      ? { ok: true, value: { ...settings, [FAKE_PINS_SETTING]: { ...fakePinsIn(settings), [program]: [...files] } } }
+      : { ok: false, problem: `a pin of ${program} names no file or a relative one` },
+};
+
+/**
+ * The shipped host with no trusted routes whose allow rules match a program run by its path by its name alone, as the
+ * Codex CLI's do, so it pins the program ({@link FAKE_PROGRAM_PINS}). For a spec of `automode install` on such a host.
+ */
+export const PINS_HOST: HostSource = (given) => {
+  const ports = SHIPPED_HOST(given);
+  const { permissions } = ports;
+  return isUnsupported(permissions) ? ports : { ...ports, permissions: { ...permissions, routes: undefined, programPins: FAKE_PROGRAM_PINS } };
 };
 
 /**

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { COMMAND_TABLE } from '../cli/run.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import type { HostPermissions } from '../ports/host/index.ts';
+import { FAKE_PINS_SETTING, FAKE_PROGRAM_PINS } from '../testing/host.ts';
 import { shippedPermissions } from '../testing/shipped-permissions.ts';
-import { ALLOW_COMMANDS, allowRulesOf, allowRulesProbe, keepListOf, planAllowSync, ROUTE_COMMANDS, SYNC_EXCLUDED } from './allow-sync.ts';
+import { ALLOW_COMMANDS, allowRulesOf, allowRulesProbe, keepListOf, planAllowSync, planProgramPin, ROUTE_COMMANDS, SYNC_EXCLUDED } from './allow-sync.ts';
 import { KIT_SHAPES } from './route-kit.ts';
 import { READ_ROUTE_COMMANDS } from './route-read.ts';
 
@@ -191,6 +192,36 @@ describe('planAllowSync', () => {
   it("passes on the host's problem when it cannot write the allow setting", () => {
     const unwritten: HostPermissions = { ...PERMISSIONS, writeAllow: () => ({ ok: false, problem: 'rules are read only' }) };
     assert.deepEqual(planAllowSync(unwritten, settings([]), []), { ok: false, problem: 'rules are read only' });
+  });
+});
+
+describe('planProgramPin', () => {
+  const PINNING: HostPermissions = { ...PERMISSIONS, programPins: FAKE_PROGRAM_PINS };
+  const LAUNCHERS = ['/kit/bin/teamrig', '/kit/bin/teamrig.cmd'];
+
+  it('changes nothing on a host that pins no program', () => {
+    assert.deepEqual(planProgramPin({ programPins: undefined }, settings([]), LAUNCHERS), { ok: true, value: { settings: undefined, removed: [], added: [] } });
+  });
+
+  it("pins teamrig to the launchers on a first sync, every other setting as it was, and a second sync changes nothing", () => {
+    const first = planProgramPin(PINNING, settings([]), LAUNCHERS);
+    assert.ok(first.ok && first.value.settings !== undefined);
+    assert.deepEqual([first.value.removed, first.value.added], [[], LAUNCHERS]);
+    assert.deepEqual(first.value.settings, { ...settings([]), [FAKE_PINS_SETTING]: { teamrig: LAUNCHERS } });
+    assert.deepEqual(planProgramPin(PINNING, first.value.settings, LAUNCHERS), { ok: true, value: { settings: undefined, removed: [], added: [] } });
+  });
+
+  it("replaces a moved install's old launchers, and never pins a file in the workspace", () => {
+    const old = { ...settings([]), [FAKE_PINS_SETTING]: { teamrig: ['/old/bin/teamrig'], git: ['/usr/bin/git'] } };
+    const plan = planProgramPin(PINNING, old, LAUNCHERS);
+    assert.ok(plan.ok);
+    assert.deepEqual([plan.value.removed, plan.value.added], [['/old/bin/teamrig'], LAUNCHERS]);
+    assert.deepEqual(plan.value.settings?.[FAKE_PINS_SETTING], { teamrig: LAUNCHERS, git: ['/usr/bin/git'] });
+    assert.ok(!FAKE_PROGRAM_PINS.read(plan.value.settings ?? {}, 'teamrig').includes('/work/teamrig.cmd'));
+  });
+
+  it("passes on the host's problem with a pin it would not load", () => {
+    assert.deepEqual(planProgramPin(PINNING, settings([]), ['bin/teamrig']), { ok: false, problem: 'a pin of teamrig names no file or a relative one' });
   });
 });
 

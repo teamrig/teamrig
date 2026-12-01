@@ -1,7 +1,9 @@
 import { autoModeFactsOf, kitLines, kitTag, type AutoModeFacts } from '../../automode/lines.ts';
 import type { JsonRecord } from '../../core/guards.ts';
+import { resolveKitHome } from '../../core/home.ts';
 import { homeRelative } from '../../core/paths.ts';
-import { planAllowSync } from '../../permissions/allow-sync.ts';
+import { planAllowSync, planProgramPin } from '../../permissions/allow-sync.ts';
+import { cliShimPaths } from '../../restore/cli-launcher.ts';
 import { readAllowRecord, sameRecord, withOwned, writeAllowRecord } from '../allow-record.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import type { PermissionsDocument } from '../../ports/host/index.ts';
@@ -17,7 +19,8 @@ import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
  * teamrig's own allow rules in the host's allow setting (src/permissions/allow-sync.ts): it adds the missing ones and
  * takes out the ones it wrote that are no longer synced, as its record in the kit's home names them
  * (src/cli/allow-record.ts), never a rule the person wrote. Uninstall leaves those rules, as every team on the machine
- * shares them. They change the person's own host settings, so they take no `--session`; the lines come from the
+ * shares them. On a host that pins a program to its files, install also pins `teamrig` to the kit home's launchers, so
+ * the synced rules approve only those (`planProgramPin`). They change the person's own host settings, so they take no `--session`; the lines come from the
  * team's config and the rules from teamrig, so a config change or a teamrig upgrade is picked up by running install
  * again. Without --yes they only show the change; with it, the old settings file is kept in the kit's backups folder
  * first. A host that keeps no permission rule refuses both; on a host with no trusted routes setting, install syncs
@@ -29,14 +32,18 @@ export async function install(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   noPositionals(args);
   const permissions = permissionsOf(runtime);
   const facts = await factsOf(runtime);
-  const { routes } = permissions;
+  const { routes, programPins } = permissions;
+  const launchers = cliShimPaths(resolveKitHome(runtime.env, runtime.userHome), runtime.platform);
   const plan: Planner = (settings, owned) => {
     const routed = routes === undefined ? undefined : checked(routes.installRoutes(settings, kitTag(facts.team), kitLines(facts)));
     const allow = checked(planAllowSync(permissions, routed?.settings ?? settings, owned));
+    const allowed = allow.settings ?? routed?.settings;
+    const pinned = checked(planProgramPin(permissions, allowed ?? settings, launchers));
     return {
-      settings: allow.settings ?? routed?.settings,
+      settings: pinned.settings ?? allowed,
       changes: [
         ...(routes === undefined || routed === undefined ? [] : [{ setting: routes.routesSetting, removed: routed.removed, added: routed.added }]),
+        ...(programPins === undefined ? [] : [{ setting: programPins.pinsSetting, removed: pinned.removed, added: pinned.added }]),
         { setting: permissions.allowSetting, removed: allow.removed, added: allow.added },
       ],
       owned: allow.owned,

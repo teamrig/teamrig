@@ -6,8 +6,9 @@ import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { homeRelative } from '../core/paths.ts';
 import { ALLOW_COMMANDS, allowRulesOf } from '../permissions/allow-sync.ts';
+import { cliShimPaths } from '../restore/cli-launcher.ts';
 import { CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME } from '../testing/cli-harness.ts';
-import { NO_PATHS_HOST, NO_ROUTES_HOST, SESSIONS_ONLY_HOST } from '../testing/host.ts';
+import { FAKE_PINS_SETTING, NO_PATHS_HOST, NO_ROUTES_HOST, PINS_HOST, SESSIONS_ONLY_HOST } from '../testing/host.ts';
 import { shippedPermissions } from '../testing/shipped-permissions.ts';
 import { EXIT } from './runtime.ts';
 
@@ -207,6 +208,32 @@ describe('teamrig automode install', () => {
     assert.deepEqual(recordIn(kit), { [SETTINGS]: RULES });
     const again = await kit.run(['automode', 'install', '--yes'], { host: NO_ROUTES_HOST });
     assert.deepEqual(again.stdout, [`UNCHANGED ${SETTINGS}: teamrig's allow rules are already there`]);
+  });
+
+  it('on a host that pins programs pins teamrig to the kit launchers of the platform, and a second run finds nothing to change', async () => {
+    for (const platform of ['win32', 'linux'] as const) {
+      const launchers = cliShimPaths(KIT, platform);
+      const kit = await withSettings(formatConfig({ theme: 'dark' }));
+      const result = await kit.run(['automode', 'install', '--yes'], { host: PINS_HOST, platform });
+      const addPins = launchers.map((file) => `  ADD ${SETTINGS} ${FAKE_PINS_SETTING}: ${file}`);
+      assert.deepEqual([result.code, result.stdout], [EXIT.ok, [`WROTE the changes below; the old settings file is at ${BACKUP}`, ...addPins, ...ADD_RULES]], platform);
+      assert.deepEqual(settingsIn(kit), { theme: 'dark', permissions: { allow: RULES }, [FAKE_PINS_SETTING]: { teamrig: launchers } }, platform);
+      const again = await kit.run(['automode', 'install', '--yes'], { host: PINS_HOST, platform });
+      assert.deepEqual(again.stdout, [`UNCHANGED ${SETTINGS}: teamrig's allow rules are already there`], platform);
+    }
+  });
+
+  it('on a host that pins programs moves the pin off an old install, keeping the allow rules', async () => {
+    const launchers = cliShimPaths(KIT, 'linux');
+    const kit = await withSettings(formatConfig({ permissions: { allow: RULES }, [FAKE_PINS_SETTING]: { teamrig: ['/old/bin/teamrig'] } }));
+    await kit.files.write(RECORD, JSON.stringify({ [SETTINGS]: RULES }));
+    const result = await kit.run(['automode', 'install', '--yes'], { host: PINS_HOST, platform: 'linux' });
+    assert.deepEqual(result.stdout, [
+      `WROTE the changes below; the old settings file is at ${BACKUP}`,
+      `  REMOVE ${SETTINGS} ${FAKE_PINS_SETTING}: /old/bin/teamrig`,
+      ...launchers.map((file) => `  ADD ${SETTINGS} ${FAKE_PINS_SETTING}: ${file}`),
+    ]);
+    assert.deepEqual(settingsIn(kit), { permissions: { allow: RULES }, [FAKE_PINS_SETTING]: { teamrig: launchers } });
   });
 
   it('refuses on a host that keeps no permission rule, install and uninstall alike, writing nothing', async () => {
