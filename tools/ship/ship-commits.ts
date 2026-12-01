@@ -92,9 +92,27 @@ export function weighDist(files: readonly FileChange[]): DistWeight {
   return { ...weight, large: weight.lines > DEFAULT_COMMITS.maxLines || weight.files > DEFAULT_COMMITS.maxFiles };
 }
 
+/** A trailer line naming Claude as a co-author, whatever the model; git reads a trailer's key in any case. */
+const CLAUDE_CO_AUTHOR = /^co-authored-by:[ \t]*claude\b/imu;
+
+/**
+ * The paragraphs of a ship commit's message, each one `-m`: the subject, the body, the extra lines, then TRAILER. A
+ * body whose last paragraph already names Claude as a co-author (the attribution a session is asked to end a body
+ * with, often with more trailers after it) gets only the stamp, added to that paragraph: a second co-author paragraph
+ * after it would land the co-author twice and become the commit's trailer block alone, leaving the body's other
+ * trailers out of it (T2181). The extra lines then go before that paragraph, so it stays the last one.
+ */
+export function messageOf(subject: string, body: string, extra: readonly string[] = []): string[] {
+  const split = body.lastIndexOf('\n\n');
+  const prose = split === -1 ? '' : body.slice(0, split);
+  const trailers = split === -1 ? body : body.slice(split + 2);
+  if (!CLAUDE_CO_AUTHOR.test(trailers)) return [subject, body, ...extra, TRAILER];
+  return [subject, ...(prose === '' ? [] : [prose]), ...extra, `${trailers.trimEnd()}\n${stampTrailer()}`];
+}
+
 function commit(deps: ShipDeps, files: readonly string[], subject: string, body: string, extra: readonly string[] = []): void {
   deps.run('git', ['add', '--', ...files]);
-  deps.run('git', ['commit', '-q', '-s', '-m', subject, '-m', body, ...extra.flatMap((line) => ['-m', line]), '-m', TRAILER]);
+  deps.run('git', ['commit', '-q', '-s', ...messageOf(subject, body, extra).flatMap((paragraph) => ['-m', paragraph])]);
 }
 
 /**
