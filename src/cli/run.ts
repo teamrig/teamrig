@@ -82,6 +82,7 @@ const filesCommands = () => import('./commands/files.ts');
 const resultCommand = () => import('./commands/result.ts');
 const uiCommands = () => import('./commands/ui.ts');
 const worktreeCommands = () => import('./commands/worktree.ts');
+const branchCommands = () => import('./commands/branch.ts');
 const refreshCommands = () => import('./commands/refresh.ts');
 const setupCommands = () => import('./commands/setup.ts');
 const teamSplitCommand = () => import('./commands/team-split.ts');
@@ -368,6 +369,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'stamp commit': { effect: 'write', flags: [], load: async () => (await stampCommands()).commit },
   'worktree add': { effect: 'write', flags: ['repo', 'task', 'type'], load: async () => (await worktreeCommands()).add },
   'worktree remove': { effect: 'write', flags: ['base', 'session'], switches: ['delete-branch', 'dry-run'], load: async () => (await worktreeCommands()).remove },
+  'branch prune': { effect: 'write', flags: ['repo', 'base'], switches: ['yes'], load: async () => (await branchCommands()).prune },
   test: { effect: 'write', flags: ['session'], rest: true, load: async () => (await testCommand()).test },
   'redact-exec': { effect: 'write', flags: ['session', 'shell', 'encoded-command'], rest: true, load: async () => (await redactExecCommand()).redactExec },
   gh: { effect: 'write', flags: [], rest: true, load: async () => (await ghCommand()).gh },
@@ -1294,6 +1296,14 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       partway, as a rerun no longer knows the branch; in a team, one on --base by subject alone (a
       rebase merge changed a patch) is saved as a git bundle in the state archive first; --dry-run:
       prints the steps
+  branch prune [--repo <name>] [--base <ref>] [--yes]   deletes the local branches whose work is on --base
+      (default the branch origin/HEAD names) in the repository --repo names, else the one it runs in:
+      a branch with no commit off the base as it is; one whose every commit's subject the base gained
+      after the branch parted from it (a rebase merge changed a patch) saved as a git bundle in the
+      state archive first, kept outside a team. Always kept: the base, a branch checked out in any
+      worktree, one with a commit whose subject the base lacks, one sharing no history with it. A dry
+      run by default: lists each delete and the counts; --yes deletes them. REFUSED when git cannot
+      list the branches and history; FAILED when a delete failed, the rest carried out
   queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--small] [--exclusive] [--pre-push] [--detach] -- <command ...>   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
       below-normal CPU priority (nice 10 on POSIX), which every process it starts inherits, so your

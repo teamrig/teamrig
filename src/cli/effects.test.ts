@@ -178,6 +178,7 @@ const EXPECTED = {
   'secrets pushed': 'read',
   'worktree add': 'write',
   'worktree remove': 'write',
+  'branch prune': 'write',
   test: 'write',
   'redact-exec': 'write',
   gh: 'write',
