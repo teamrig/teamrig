@@ -2,13 +2,17 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { ChatSource } from '../composition/chat-ports.ts';
+import type { KitConfig } from '../config/types.ts';
 import type { JsonRecord } from '../core/guards.ts';
+import type { TeamPaths } from '../core/home.ts';
 import { TabNeedStore } from '../tabs/need.ts';
 import { TEST_OWNER_CARD_FLAGS, TEST_CARD } from '../testing/card.ts';
 import { APP, CliHarness, TEAM, TEAM_HOME, type RunOptions } from '../testing/cli-harness.ts';
 import { FakeChat } from '../testing/fake-chat.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
-import { EXIT } from './runtime.ts';
+import { flushChatOutbox, leadSender, raiseChatNotice, raiseChatPage } from './chat-raise.ts';
+import { openKit } from './kit.ts';
+import { EXIT, type CliRuntime } from './runtime.ts';
 
 /** #2806 deliverable 8: each outbound event sends one notice of its kind to each connector its kind names, and to no other. */
 const ALPHA_TAB = '0123abcd-0000-4000-8000-0000000000a1';
@@ -109,12 +113,78 @@ describe('chat notices beside the local ones (#2806)', () => {
 
   it("tells the lead once when a connector refuses a notice, and the local notice is untouched", async () => {
     const kit = teamWith();
-    const a = new FakeChat().answersNext({ kind: 'refused', reason: 'chat not found' });
+    const a = new FakeChat().answersNext({ kind: 'refused', reason: 'chat not found', marks: false });
     const added = await kit.run(['add', '--title', 'Restore the queue', '--description', 'why', '--priority', 'blocker', '--owner', 'bravo', '--session', 'lead'], { chats: chatsOf({ a }) });
     assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
     assert.deepEqual(a.sent, []);
     const inbox = (await kit.files.read(LEAD_INBOX)) ?? '';
     assert.match(inbox, /chat connector a did not take N1 \(refused: chat not found\); it is not sent again/);
     assert.ok((await kit.files.read(join(TEAM_HOME, 'state', 'inbox', 'bravo.md')))?.includes('T1'), 'the owner still has its line');
+  });
+});
+
+/** The team's config and paths as a command opens them. */
+async function opened(runtime: CliRuntime): Promise<{ readonly paths: TeamPaths; readonly config: KitConfig }> {
+  const kit = await openKit(runtime, 'app');
+  assert.equal(kit.load.status, 'loaded');
+  return { paths: kit.paths, config: kit.load.status === 'loaded' ? kit.load.config : assert.fail() };
+}
+
+describe('raiseChatNotice and the outbox flush (#2806)', () => {
+  it('pages through the connector the page kind names, and is off for a team with no connector', async () => {
+    const kit = teamWith();
+    const a = new FakeChat();
+    const result = await raiseChatPage(kit.runtime({ chats: chatsOf({ a }) }), 'app', { source: 'claude', failure: 'login-expired' });
+    assert.equal(result.kind, 'queued');
+    assert.equal((a.texts()[0] ?? '').split('\n')[1], 'Outside failure: claude · failing login-expired');
+    const bare = new CliHarness(TEAM);
+    assert.deepEqual(await raiseChatPage(bare.runtime({ chats: chatsOf({ a }) }), 'app', { source: 'claude', failure: 'x' }), { kind: 'off' });
+  });
+
+  it('tells the lead why a connector did not start, only when a notice could not go', async () => {
+    const kit = teamWith({});
+    const a = new FakeChat().startsWith({ kind: 'credential-missing', name: 'teamrig-chat-a-token' });
+    const chats: ChatSource = { ids: async () => ['a', 'b'], ports: async () => ({ ports: { a }, problems: ['chat connector b not started: its adapter builds no chat port'] }) };
+    const runtime = kit.runtime({ chats });
+    const { paths, config } = await opened(runtime);
+    const result = await raiseChatNotice(runtime, paths, config, leadSender(config, () => undefined), { kind: 'blocker', task: 'T1', fields: { title: 'CI red' } });
+    assert.deepEqual(result, { kind: 'unrouted' });
+    const inbox = (await kit.files.read(LEAD_INBOX)) ?? '';
+    assert.ok(inbox.includes('its credential teamrig-chat-a-token is not saved yet'), inbox);
+    assert.ok(inbox.includes('its adapter builds no chat port'), inbox);
+  });
+
+  it('returns an error and tells the lead when the connectors cannot be built, never throwing', async () => {
+    const kit = teamWith();
+    const chats: ChatSource = { ids: async () => ['a'], ports: () => Promise.reject(new Error('the adapter table is broken')) };
+    const runtime = kit.runtime({ chats });
+    const { paths, config } = await opened(runtime);
+    assert.deepEqual(await raiseChatNotice(runtime, paths, config, { kind: 'alerts' }, { kind: 'page', fields: { source: 'x', failure: 'y' } }), { kind: 'error', reason: 'the adapter table is broken' });
+    assert.ok(((await kit.files.read(LEAD_INBOX)) ?? '').includes('chat notice not sent: the adapter table is broken'));
+    assert.equal(await flushChatOutbox(runtime, paths, config), 0);
+  });
+
+  it('sends a digest held past its window at the next flush, and flushes nothing while the outbox is empty', async () => {
+    const kit = teamWith();
+    const b = new FakeChat();
+    const runtime = kit.runtime({ chats: chatsOf({ b }) });
+    const { paths, config } = await opened(runtime);
+    assert.equal(await flushChatOutbox(runtime, paths, config), 0);
+    const sender = leadSender(config, (id) => `${id}-name`);
+    assert.deepEqual(sender, { kind: 'lead', session: 'lead-name', sessionId: 'lead' });
+    await raiseChatNotice(runtime, paths, config, sender, { kind: 'decision', fields: { question: 'Ship it?' } });
+    await raiseChatNotice(runtime, paths, config, sender, { kind: 'decision', fields: { question: 'Ship the other?' } });
+    assert.equal(b.sent.length, 1);
+    kit.clock.advance(config.chat.caps.digestMinutes * 60_000);
+    assert.equal(await flushChatOutbox(runtime, paths, config), 1);
+    assert.ok((b.texts()[1] ?? '').includes('Ship the other?'));
+    await kit.files.write(join(TEAM_HOME, 'state', 'chat', 'outbox.json'), 'not json');
+    assert.equal(await flushChatOutbox(runtime, paths, config), 0);
+    const none = kit.runtime({ chats: chatsOf({}) });
+    await raiseChatNotice(runtime, paths, config, sender, { kind: 'decision', fields: { question: 'One more?' } });
+    assert.equal(await flushChatOutbox(none, paths, config), 0);
+    const bare = new CliHarness(TEAM).runtime();
+    const team = await opened(bare);
+    assert.equal(await flushChatOutbox(bare, team.paths, team.config), 0);
   });
 });

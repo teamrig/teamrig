@@ -4,7 +4,7 @@ import { defineChatConnector, type ConnectorDeclaration } from '../plugin-api/in
 import { connectorDeps } from '../testing/adapter-deps.ts';
 import { FakeChat } from '../testing/fake-chat.ts';
 import { chatDeclarationData } from '../testing/manifests.ts';
-import { chatPortsOf, NO_CHATS } from './chat-ports.ts';
+import { chatPortsOf, NO_CHATS, shippedChats } from './chat-ports.ts';
 import { importModule, type ModuleImporter } from './loader.ts';
 
 /** #2473: the table's `local` connector stands in for a chat app, so the loader's own checks run on it. */
@@ -19,7 +19,12 @@ const chatAdapter = defineChatConnector({
   },
   create: () => fake,
 });
-const importer: ModuleImporter = (specifier) => (specifier.includes('/connectors/local/') ? Promise.resolve({ default: chatAdapter }) : importModule(specifier));
+const importer: ModuleImporter = (specifier) => {
+  if (specifier.includes('/connectors/local/')) {
+    return Promise.resolve(specifier.endsWith('declaration.ts') ? { declaration: chatAdapter.declaration } : { default: chatAdapter });
+  }
+  return importModule(specifier);
+};
 
 describe('chatPortsOf (#2473)', () => {
   it("builds each chat connector section's port and leaves a tracker's section alone", async () => {
@@ -42,5 +47,13 @@ describe('chatPortsOf (#2473)', () => {
   it('NO_CHATS names none and builds none', async () => {
     assert.deepEqual(await NO_CHATS.ids({ connectors: { local: {} } }), []);
     assert.deepEqual(await NO_CHATS.ports({ connectors: { local: {} } }, connectorDeps()), { ports: {}, problems: [] });
+  });
+
+  it('shippedChats names the chat connectors from their declarations and builds only those', async () => {
+    const source = shippedChats(importer);
+    const config = { connectors: { local: {}, jira: {} } };
+    assert.deepEqual(await source.ids(config), ['local']);
+    const built = await source.ports(config, connectorDeps());
+    assert.deepEqual(Object.keys(built.ports), ['local']);
   });
 });
