@@ -244,8 +244,9 @@ A deny line in Claude Code's `permissions.deny` refuses a call whatever a hook o
 an allow hook would approve reading a secret. `teamrig doctor` and `check` flag the secret deny lines (`.env`,
 `secrets.yaml`, `~/.npmrc`, `~/.ssh/id_*`, cloud and registry credentials, gh's and Claude Code's logins,
 `*.pem`, `*.key`, `env`, `printenv`, a
-Kubernetes secret) that no settings file holds (`deny-missing`) and print them as a list to paste into your user
-settings; teamrig never writes permissions itself
+Kubernetes secret) that no file a session reads deny rules from holds (`deny-missing`), on each AI CLI where it keeps
+them (Codex CLI: every `.rules` file of its rules folder), and print what to add to your own file in that AI CLI's form;
+teamrig never writes permissions itself
 ([doctor](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-doctor)).
 
 Your own terminal keeps what you type too: PowerShell saves each line typed in its console to its history file, a
