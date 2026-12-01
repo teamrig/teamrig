@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.521.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.520.0...teamrig-v0.521.0) (2026-12-01)
+
+
+### Features
+
+* **cli:** teamrig branch prune deletes the local branches whose work is on the base (T4636) ([d069a23](https://github.com/teamrig/teamrig/commit/d069a230d6284b6ef51f835b28cdee1946306851))
+* **codex-cli:** the permissions port syncs teamrig's allow rules into rules/teamrig.rules (T6144) ([e60026f](https://github.com/teamrig/teamrig/commit/e60026fdaef2c67f26cdbddf8460a70851a1d88d))
+* **codex:** setup hooks has Codex CLI read the team's other rules files, CLAUDE.md among them (T5577) ([de4abd5](https://github.com/teamrig/teamrig/commit/de4abd5724323b5f7074c43c77070849b9096b49))
+* **codex:** the TOML writer keeps a root string list holding given strings (T5577) ([e15d7d8](https://github.com/teamrig/teamrig/commit/e15d7d80abfc32c9613faec0e965d949609f2975))
+* **config:** a meeting's early notice comes 5 minutes before its slot, not 10 (T4299) ([031e3c3](https://github.com/teamrig/teamrig/commit/031e3c34cf5eb82f69c171497ee8806617807bb8))
+* **config:** prompts.refusalTriage, whether hook refusals go to the security reviewer (T2971) ([b9bb31b](https://github.com/teamrig/teamrig/commit/b9bb31b90c29d8469bfa446a51a919568e16ac26))
+* **delivery:** a line sample of the host lock and its rolling file (T4266) ([1276893](https://github.com/teamrig/teamrig/commit/1276893fc8255bff1c40244ed9772e9ee7535177))
+* **delivery:** place the host line samples and hold them in the delivery write guard (T4266) ([efb9a53](https://github.com/teamrig/teamrig/commit/efb9a5319b43b856f26b7d667d225f7afaf9d348))
+* **hooks:** a host's tool call says when a block after it withholds the whole answer (T5569) ([f7c3790](https://github.com/teamrig/teamrig/commit/f7c379030ef597e3af1c049eb9479efc69775da4))
+* **hooks:** post each refusal of a tool call to the security reviewer while asks are refused (T2971) ([24b1d09](https://github.com/teamrig/teamrig/commit/24b1d09826de2a09bd520711fe737d617b2c23f9))
+* **hooks:** read a tool call's refusal from a hook's output, and the reviewer's line for it (T2971) ([07553d2](https://github.com/teamrig/teamrig/commit/07553d2d50e18c9590d00e192d45cce77d6bd1c5))
+* **hooks:** secret-redact blocks a result holding a secret where the host withholds it on a block (T5569) ([b0b040b](https://github.com/teamrig/teamrig/commit/b0b040bbca13a6fbfdaaefc5587bc9cf1b185ce5))
+* **hooks:** session start shows a project's rules file the session's AI CLI cannot read (T6158) ([86b2a20](https://github.com/teamrig/teamrig/commit/86b2a201935adf8326cb84bc5c27929cfdc16bfe))
+* **hooks:** the exec guard refuses a raw git worktree remove and hints teamrig worktree add (T4639) ([849ac20](https://github.com/teamrig/teamrig/commit/849ac20976ac9036cb57cb490eea84853fe50da2))
+* **hosts:** a host's user hooks can ask for the team's other rules files at start (T6158) ([5cd7a90](https://github.com/teamrig/teamrig/commit/5cd7a906a8a8239cc1f1d0aa7d2f586fd0f6230f))
+* **host:** the host's name comes from its adapter's declaration, its launcher built or not (T6154) ([d781146](https://github.com/teamrig/teamrig/commit/d781146c6a681ae9ef631883d8a88613bef364ae))
+* **meeting:** a meeting start waits while another meeting is on in the tree; --switch ends it (T4299) ([280235c](https://github.com/teamrig/teamrig/commit/280235c802f521324478a8670557df62f30537e3))
+* **meeting:** a meeting's notice names the meetings still on, with remind and switch (T4299) ([94b454e](https://github.com/teamrig/teamrig/commit/94b454e54a3c1a69bbd8239de0a81fa9118ff720))
+* **meeting:** meeting move --in &lt;minutes&gt; moves a meeting to N minutes from now (T4299) ([d8aa988](https://github.com/teamrig/teamrig/commit/d8aa988756d105e3dae89d0371c349d197b967d7))
+* **meeting:** the daily meeting start waits while another meeting is on in the tree (T4299) ([5725610](https://github.com/teamrig/teamrig/commit/5725610a46fa3f8c9e02d7db3bc608a018f04552))
+* **permissions:** a permissions document type and a JSON settings document for hosts (T6144) ([d901a9b](https://github.com/teamrig/teamrig/commit/d901a9ba0a8226659c07aa590c0adff1e591470a))
+* **permissions:** a permissions.allow-sync feature holds the synced allow rules apart from the routes (T6144) ([b49230d](https://github.com/teamrig/teamrig/commit/b49230dc73f7a16cf517e1e41b194f9eb4770f75))
+* **queue:** the dispatcher samples the host lock's line once a minute (T4266) ([8d06e2b](https://github.com/teamrig/teamrig/commit/8d06e2baf3529ff38a4ac85961bf806ec3b68919))
+* **setup:** the host port takes the instruction file names the team's other hosts read (T5577) ([460ca6e](https://github.com/teamrig/teamrig/commit/460ca6ef038042d41ab5a2d42ef15f143f7191d2))
+* **worktree:** plan and apply a prune of the local branches whose work is on the base (T4636) ([15288ae](https://github.com/teamrig/teamrig/commit/15288aeac863ce5f057409f196b5f51241d6d441))
+
+
+### Bug Fixes
+
+* **automode:** trusted routes are optional; install syncs the allow rules on a host without them (T6144) ([45f7d1a](https://github.com/teamrig/teamrig/commit/45f7d1a698c5ee29977d207e81e0019daecf4e5e))
+* **git:** every kit git run sets core.fsmonitor=false over the repository's config (T6144) ([d702ffc](https://github.com/teamrig/teamrig/commit/d702ffc17d8dbe0b10afd8efd9b8a88e7e4f8dad))
+* **hire:** the resume verdict and the rehire lines name the host the session ran in, never Claude Code (T6154) ([ea0cf50](https://github.com/teamrig/teamrig/commit/ea0cf5061ad563ba693450211907c62b94cb4b2e))
+* **hooks:** a guard's posted answer counts even when its thread fails after it ([#829](https://github.com/teamrig/teamrig/issues/829)) ([47a3c9e](https://github.com/teamrig/teamrig/commit/47a3c9ea65080af0cf556f572a70f91105cb2343))
+* **hooks:** a hook's process ends once its answer is out, so a dropped refusal report cannot hold it (T2971) ([a4b921a](https://github.com/teamrig/teamrig/commit/a4b921a1ad874a1398040940a9bc5c2ac0319f20))
+* **hooks:** a refusal's report is dropped past 2.5 s, so the hook answers inside its timeout (T2971) ([5fb717f](https://github.com/teamrig/teamrig/commit/5fb717fe158a94522760b8ddf5ceec2ca561726c))
+* **hooks:** a refused gh review or pull request merge names teamrig pr approve and pr merge (T4639) ([341085f](https://github.com/teamrig/teamrig/commit/341085ff757d2df85bfb12651dafd282eae9af9d))
+* **hooks:** the guide tables only the raw git routes, and names each gh route's command in its gh write text (T4639) ([b35cd72](https://github.com/teamrig/teamrig/commit/b35cd72dba9c0871f68739ad510f08d23d125164))
+* **hooks:** the prompt secret block names the host the person types in, never Claude (T6154, T5812) ([f2f868e](https://github.com/teamrig/teamrig/commit/f2f868e46c9583d69d04a124e84249ebbf25ad4c))
+* **hooks:** the tab bind and title rename notes name the session's own host, never Claude Code (T6154) ([88c7cff](https://github.com/teamrig/teamrig/commit/88c7cff3448ced1522a0750e6df9428c69c79584))
+* **host:** a host no shipped adapter is keeps its launcher's name, never the default host's (T6154) ([fa456e6](https://github.com/teamrig/teamrig/commit/fa456e65672e8fae5a9ed48af0304be00a1766ef))
+* **inbox:** a compaction has the prompt hook show its unread lines again (T4228) ([519e103](https://github.com/teamrig/teamrig/commit/519e10374565bfeddb41be37b43b1e67c1eb608e))
+* **open:** a pid the system would not describe runs a session unknown, and restore never reopens or ends it (T3496) ([12794db](https://github.com/teamrig/teamrig/commit/12794db0bdc7a0dc10338c3dfc84ffd795f8408b))
+* **open:** a resumed session's first prompt and the OPENED line name the host it resumes in, never Claude Code (T6154) ([fff062f](https://github.com/teamrig/teamrig/commit/fff062fc0396a4a93531087a18625c15eb119590))
+* **permissions:** on Codex CLI install pins teamrig to the kit launchers, so its allow rules approve no other file of that name (T6144) ([2bd7395](https://github.com/teamrig/teamrig/commit/2bd73957af0610b2b0ea5ec05e581c28868170b0))
+* **restore:** restore and worktree remove speak of AI CLI sessions, never Claude Code (T6154) ([7702c37](https://github.com/teamrig/teamrig/commit/7702c376f6b05df98f9fd34d5166305e1f19a860))
+* **sessions:** close, sessions and the idle pass name a session's own host, or its AI CLI process, never Claude Code (T6154) ([d7e8461](https://github.com/teamrig/teamrig/commit/d7e8461a4d5a8514f1f16e2d1d9b23f706773ced))
+* **sessions:** the second-run refusals, the record failure, /teamrig and worktree remove name the host, never Claude Code (T6154) ([a0c036a](https://github.com/teamrig/teamrig/commit/a0c036a168f8f3a820dd773fc611eb62f9cde3e5))
+* **tabs:** the tab title falls back to the host's name and names the host that holds it, never Claude Code (T6154, T5079) ([ff7d0ed](https://github.com/teamrig/teamrig/commit/ff7d0ed0b2121a68476acfaa9c4f621e449da7f6))
+* **worktree:** branch prune keeps a branch on the base by subject but not by patch (T4636) ([6a22596](https://github.com/teamrig/teamrig/commit/6a2259698c97959adc8a3d3c9bb64563895f0a03))
+
 ## [0.520.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.519.0...teamrig-v0.520.0) (2026-12-01)
 
 
