@@ -1,10 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { JsonRecord, PermissionsAnswer, TrustedRoutesPlan } from '../../../plugin-api/index.ts';
+import type { HostTrustedRoutes, JsonRecord, PermissionsAnswer, TrustedRoutesPlan } from '../../../plugin-api/index.ts';
 import { hostPaths } from './paths.ts';
 import { DEFAULTS_ITEM, hostPermissions as permissionsOver, secretDenyLines } from './permissions.ts';
 
 const hostPermissions = permissionsOver(hostPaths({}, 'linux'));
+
+function routesOf(): HostTrustedRoutes {
+  const { routes } = hostPermissions;
+  if (routes === undefined) throw new Error('Claude Code has no trusted routes');
+  return routes;
+}
+
+const routes = routesOf();
 
 const TAG = '[teamrig alpha] ';
 const LINES = [`${TAG}one`, `${TAG}two`];
@@ -28,14 +36,14 @@ function withList(environment: readonly string[], others: JsonRecord = {}): Json
   return { theme: 'dark', autoMode: { ...others, environment } };
 }
 
-const install = (settings: JsonRecord): PermissionsAnswer<TrustedRoutesPlan> => hostPermissions.installRoutes(settings, TAG, LINES);
-const uninstall = (settings: JsonRecord): PermissionsAnswer<TrustedRoutesPlan> => hostPermissions.uninstallRoutes(settings, TAG);
+const install = (settings: JsonRecord): PermissionsAnswer<TrustedRoutesPlan> => routes.installRoutes(settings, TAG, LINES);
+const uninstall = (settings: JsonRecord): PermissionsAnswer<TrustedRoutesPlan> => routes.uninstallRoutes(settings, TAG);
 
 describe('the Claude Code permissions port: settings names', () => {
   it('names the settings as a person finds them in Claude Code', () => {
     assert.equal(hostPermissions.allowSetting, 'permissions.allow');
     assert.equal(hostPermissions.denySetting, 'permissions.deny');
-    assert.equal(hostPermissions.routesSetting, 'autoMode.environment');
+    assert.equal(routes.routesSetting, 'autoMode.environment');
   });
 });
 

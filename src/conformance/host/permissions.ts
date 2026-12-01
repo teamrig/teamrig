@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { isStringArray, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsDocument, type PermissionsReading, type TrustedRoutesPlan } from '../../plugin-api/index.ts';
+import { isStringArray, type HostPermissions, type HostTrustedRoutes, type JsonRecord, type PermissionsAnswer, type PermissionsDocument, type PermissionsReading, type TrustedRoutesPlan } from '../../plugin-api/index.ts';
 import { defineContract, type ContractCase, type Subject } from '../contract.ts';
 
 /** The permission rules a case has the host's settings hold; a list left out is one the settings do not have. */
@@ -49,6 +49,12 @@ function valueOf<T>(answer: PermissionsAnswer<T>, what: string): T {
 function planned(answer: PermissionsAnswer<TrustedRoutesPlan>, settings: JsonRecord, what: string): { readonly plan: TrustedRoutesPlan; readonly left: JsonRecord } {
   const plan = valueOf(answer, what);
   return { plan, left: plan.settings ?? settings };
+}
+
+/** The port's trusted routes: a host that declares them supported must have them. */
+function routesOf(port: HostPermissions): HostTrustedRoutes {
+  assert.ok(port.routes !== undefined, 'the port declares trusted routes but has none');
+  return port.routes;
 }
 
 function tagged(routes: readonly string[] | undefined): readonly string[] {
@@ -150,11 +156,12 @@ const CASES: readonly PermissionsCase[] = [
     title: "puts the team's routes in where there were none, and a second install changes nothing",
     features: ['permissions.auto-mode-routes'],
     run: ({ port, world }) => {
-      assert.notEqual(port.routesSetting.trim(), '', 'the routes setting has no name');
-      const first = planned(port.installRoutes(world.routes(), TAG, LINES), world.routes(), 'the install');
+      const routes = routesOf(port);
+      assert.notEqual(routes.routesSetting.trim(), '', 'the routes setting has no name');
+      const first = planned(routes.installRoutes(world.routes(), TAG, LINES), world.routes(), 'the install');
       assert.deepEqual(tagged(world.routesOf(first.left)), LINES);
       assert.deepEqual(tagged(first.plan.added), LINES);
-      assert.equal(planned(port.installRoutes(first.left, TAG, LINES), first.left, 'the second install').plan.settings, undefined, 'a second install plans a change');
+      assert.equal(planned(routes.installRoutes(first.left, TAG, LINES), first.left, 'the second install').plan.settings, undefined, 'a second install plans a change');
     },
   },
   {
@@ -162,10 +169,11 @@ const CASES: readonly PermissionsCase[] = [
     title: "leaves a hand route and another team's routes in through an install and an uninstall",
     features: ['permissions.auto-mode-routes'],
     run: ({ port, world }) => {
+      const routes = routesOf(port);
       const before = world.routes([HAND, OTHER_TEAM]);
-      const installed = planned(port.installRoutes(before, TAG, LINES), before, 'the install');
+      const installed = planned(routes.installRoutes(before, TAG, LINES), before, 'the install');
       assert.deepEqual(world.routesOf(installed.left), [HAND, OTHER_TEAM, ...LINES]);
-      const removed = planned(port.uninstallRoutes(installed.left, TAG), installed.left, 'the uninstall');
+      const removed = planned(routes.uninstallRoutes(installed.left, TAG), installed.left, 'the uninstall');
       assert.deepEqual(world.routesOf(removed.left), [HAND, OTHER_TEAM]);
       assert.deepEqual(removed.plan.removed, LINES);
     },
@@ -175,11 +183,12 @@ const CASES: readonly PermissionsCase[] = [
     title: "takes the team's routes out again, and leaves settings that never held them alone",
     features: ['permissions.auto-mode-routes'],
     run: ({ port, world }) => {
-      const installed = planned(port.installRoutes(world.routes(), TAG, LINES), world.routes(), 'the install');
+      const routes = routesOf(port);
+      const installed = planned(routes.installRoutes(world.routes(), TAG, LINES), world.routes(), 'the install');
       assert.deepEqual(tagged(world.routesOf(installed.left)), LINES, 'the install left no route');
-      assert.deepEqual(tagged(world.routesOf(planned(port.uninstallRoutes(installed.left, TAG), installed.left, 'the uninstall').left)), []);
+      assert.deepEqual(tagged(world.routesOf(planned(routes.uninstallRoutes(installed.left, TAG), installed.left, 'the uninstall').left)), []);
       for (const untouched of [world.routes(), world.routes([HAND])]) {
-        assert.equal(planned(port.uninstallRoutes(untouched, TAG), untouched, 'the uninstall').plan.settings, undefined, 'an uninstall changed settings the routes were never in');
+        assert.equal(planned(routes.uninstallRoutes(untouched, TAG), untouched, 'the uninstall').plan.settings, undefined, 'an uninstall changed settings the routes were never in');
       }
     },
   },
@@ -202,7 +211,8 @@ const WORLD: PermissionsWorld = {
   routesOf: (settings) => listOf(settings, 'routes'),
 };
 
-const NAMES = { allowSetting: 'allow', denySetting: 'deny', routesSetting: 'routes' } as const;
+const NAMES = { allowSetting: 'allow', denySetting: 'deny' } as const;
+const ROUTES_SETTING = 'routes';
 
 /** The liars' rules file: one fixed path, every text read as no settings, every record written as nothing. */
 const LIAR_DOCUMENT: PermissionsDocument = {
@@ -225,8 +235,7 @@ export function nothingPermissions(): PermissionsSubject {
       denyLines: () => [],
       writeAllow: (settings) => ({ ok: true, value: settings }),
       prefixAllowRules: () => [],
-      installRoutes: unchanged,
-      uninstallRoutes: unchanged,
+      routes: { routesSetting: ROUTES_SETTING, installRoutes: unchanged, uninstallRoutes: unchanged },
     },
   };
 }
@@ -243,8 +252,7 @@ export function yesPermissions(): PermissionsSubject {
       denyLines: () => ['rule'],
       writeAllow: () => ({ ok: true, value: {} }),
       prefixAllowRules: () => ['rule'],
-      installRoutes: emptied,
-      uninstallRoutes: emptied,
+      routes: { routesSetting: ROUTES_SETTING, installRoutes: emptied, uninstallRoutes: emptied },
     },
   };
 }

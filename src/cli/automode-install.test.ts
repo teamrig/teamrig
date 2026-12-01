@@ -7,7 +7,7 @@ import type { JsonRecord } from '../core/guards.ts';
 import { homeRelative } from '../core/paths.ts';
 import { ALLOW_COMMANDS, allowRulesOf } from '../permissions/allow-sync.ts';
 import { CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME } from '../testing/cli-harness.ts';
-import { NO_PATHS_HOST, SESSIONS_ONLY_HOST } from '../testing/host.ts';
+import { NO_PATHS_HOST, NO_ROUTES_HOST, SESSIONS_ONLY_HOST } from '../testing/host.ts';
 import { shippedPermissions } from '../testing/shipped-permissions.ts';
 import { EXIT } from './runtime.ts';
 
@@ -16,7 +16,13 @@ const SETTINGS = join(USER_HOME, '.claude', 'settings.json');
 const BACKUP = join(KIT, 'backups', 'claude-settings.json');
 /** The record of the allow rules install wrote. */
 const RECORD = join(KIT, 'synced-allow-rules.json');
-const WHERE = `${SETTINGS} ${PERMISSIONS.routesSetting}`;
+const WHERE = `${SETTINGS} ${routesSettingOf()}`;
+
+function routesSettingOf(): string {
+  const { routes } = PERMISSIONS;
+  if (routes === undefined) throw new Error('the shipped host has no trusted routes');
+  return routes.routesSetting;
+}
 /** teamrig's own allow rules, which every install syncs after the routes, and the lines that add them. */
 const RULES = allowRulesOf(PERMISSIONS, ALLOW_COMMANDS);
 const ADD_RULES = RULES.map((rule) => `  ADD ${SETTINGS} ${PERMISSIONS.allowSetting}: ${rule}`);
@@ -193,6 +199,16 @@ describe('teamrig automode install', () => {
     assert.match(result.stdout[0] ?? '', /^REFUSED no team here/);
   });
 
+  it('on a host with no trusted routes syncs only the allow rules, and a second run finds nothing to change', async () => {
+    const kit = await withSettings(formatConfig({ theme: 'dark' }));
+    const result = await kit.run(['automode', 'install', '--yes'], { host: NO_ROUTES_HOST });
+    assert.deepEqual([result.code, result.stdout], [EXIT.ok, [`WROTE the changes below; the old settings file is at ${BACKUP}`, ...ADD_RULES]]);
+    assert.deepEqual(settingsIn(kit), { theme: 'dark', permissions: { allow: RULES } });
+    assert.deepEqual(recordIn(kit), { [SETTINGS]: RULES });
+    const again = await kit.run(['automode', 'install', '--yes'], { host: NO_ROUTES_HOST });
+    assert.deepEqual(again.stdout, [`UNCHANGED ${SETTINGS}: teamrig's allow rules are already there`]);
+  });
+
   it('refuses on a host that keeps no permission rule, install and uninstall alike, writing nothing', async () => {
     const original = formatConfig({ autoMode: { environment: [OWN, ...LINES] } });
     for (const command of ['install', 'uninstall']) {
@@ -227,6 +243,14 @@ describe('teamrig automode uninstall', () => {
     await kit.run(['automode', 'uninstall', '--yes']);
     assert.deepEqual(settingsIn(kit), { permissions: { allow: RULES } });
     assert.equal(kit.files.get(RECORD), record);
+  });
+
+  it('on a host with no trusted routes says there is nothing to take out, and leaves the settings and the allow rules', async () => {
+    const original = formatConfig({ permissions: { allow: RULES } });
+    const kit = await withSettings(original);
+    const result = await kit.run(['automode', 'uninstall', '--yes'], { host: NO_ROUTES_HOST });
+    assert.deepEqual([result.code, result.stdout], [EXIT.ok, [`UNCHANGED ${SETTINGS}: this host has no trusted routes, so team app has no lines there`]]);
+    assert.deepEqual([kit.files.get(SETTINGS), kit.files.get(BACKUP)], [original, undefined]);
   });
 
   it('changes nothing when the team has no lines there', async () => {

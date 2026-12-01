@@ -91,6 +91,16 @@ export const NO_PATHS_HOST: HostSource = (given) => {
 };
 
 /**
+ * The shipped host whose permission rules have no trusted routes setting, as the Antigravity CLI's do: every other
+ * port, and every other part of its permission rules, the shipped one. For a spec of `automode` on such a host.
+ */
+export const NO_ROUTES_HOST: HostSource = (given) => {
+  const ports = SHIPPED_HOST(given);
+  const { permissions } = ports;
+  return isUnsupported(permissions) ? ports : { ...ports, permissions: { ...permissions, routes: undefined } };
+};
+
+/**
  * The shipped host, its paths answering undefined for every place a host may not have (`unknownPlacesPaths`), as the
  * Antigravity CLI's do: for a spec of what a run does without one, every other port the shipped one.
  */

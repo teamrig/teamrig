@@ -189,11 +189,9 @@ export const hostPermissions = (paths: Pick<HostPaths, 'userSettings'>): HostPer
   document: jsonSettingsDocument((userHome) => paths.userSettings(userHome), BACKUP_NAME),
   allowSetting: `${PERMISSIONS_KEY}.${ALLOW_KEY}`,
   denySetting: `${PERMISSIONS_KEY}.${DENY_KEY}`,
-  routesSetting: `${AUTO_MODE_KEY}.${ENVIRONMENT_KEY}`,
   read,
   denyLines: secretDenyLines,
   writeAllow,
   prefixAllowRules,
-  installRoutes,
-  uninstallRoutes,
+  routes: { routesSetting: `${AUTO_MODE_KEY}.${ENVIRONMENT_KEY}`, installRoutes, uninstallRoutes },
 });

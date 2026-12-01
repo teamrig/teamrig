@@ -123,6 +123,7 @@ export {
   type HostModels,
   type HostPaths,
   type HostPermissions,
+  type HostTrustedRoutes,
   type HostPlugin,
   type HostPluginSkills,
   type HostSteps,

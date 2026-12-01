@@ -20,7 +20,8 @@ import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
  * shares them. They change the person's own host settings, so they take no `--session`; the lines come from the
  * team's config and the rules from teamrig, so a config change or a teamrig upgrade is picked up by running install
  * again. Without --yes they only show the change; with it, the old settings file is kept in the kit's backups folder
- * first. A host that keeps no permission rule refuses both.
+ * first. A host that keeps no permission rule refuses both; on a host with no trusted routes setting, install syncs
+ * only the allow rules and uninstall has nothing to take out.
  */
 
 /** `automode install [--yes]`. */
@@ -28,19 +29,21 @@ export async function install(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   noPositionals(args);
   const permissions = permissionsOf(runtime);
   const facts = await factsOf(runtime);
+  const { routes } = permissions;
   const plan: Planner = (settings, owned) => {
-    const routes = checked(permissions.installRoutes(settings, kitTag(facts.team), kitLines(facts)));
-    const allow = checked(planAllowSync(permissions, routes.settings ?? settings, owned));
+    const routed = routes === undefined ? undefined : checked(routes.installRoutes(settings, kitTag(facts.team), kitLines(facts)));
+    const allow = checked(planAllowSync(permissions, routed?.settings ?? settings, owned));
     return {
-      settings: allow.settings ?? routes.settings,
+      settings: allow.settings ?? routed?.settings,
       changes: [
-        { setting: permissions.routesSetting, removed: routes.removed, added: routes.added },
+        ...(routes === undefined || routed === undefined ? [] : [{ setting: routes.routesSetting, removed: routed.removed, added: routed.added }]),
         { setting: permissions.allowSetting, removed: allow.removed, added: allow.added },
       ],
       owned: allow.owned,
     };
   };
-  return apply(args, runtime, permissions.document, plan, `team ${facts.team}'s lines and teamrig's allow rules are already there`);
+  const unchanged = routes === undefined ? "teamrig's allow rules are already there" : `team ${facts.team}'s lines and teamrig's allow rules are already there`;
+  return apply(args, runtime, permissions.document, plan, unchanged);
 }
 
 /** `automode uninstall [--yes]`. */
@@ -48,9 +51,15 @@ export async function uninstall(args: ParsedArgs, runtime: CliRuntime): Promise<
   noPositionals(args);
   const permissions = permissionsOf(runtime);
   const { team } = await factsOf(runtime);
+  const { routes } = permissions;
+  if (routes === undefined) {
+    // Nothing of a team's is written on such a host: install synced only the allow rules, which every team shares.
+    runtime.out.stdout(`UNCHANGED ${permissions.document.path(runtime.userHome)}: this host has no trusted routes, so team ${team} has no lines there`);
+    return EXIT.ok;
+  }
   const plan: Planner = (settings) => {
-    const routes = checked(permissions.uninstallRoutes(settings, kitTag(team)));
-    return { settings: routes.settings, changes: [{ setting: permissions.routesSetting, removed: routes.removed, added: routes.added }], owned: undefined };
+    const removal = checked(routes.uninstallRoutes(settings, kitTag(team)));
+    return { settings: removal.settings, changes: [{ setting: routes.routesSetting, removed: removal.removed, added: removal.added }], owned: undefined };
   };
   return apply(args, runtime, permissions.document, plan, `team ${team} has no lines there`);
 }
@@ -61,7 +70,7 @@ async function factsOf(runtime: CliRuntime): Promise<AutoModeFacts> {
   return autoModeFactsOf(kit.paths.team, homeRelative(kit.paths.home, runtime.userHome), config);
 }
 
-/** What a change does to one setting, named as the host names it (`HostPermissions.routesSetting`, `allowSetting`). */
+/** What a change does to one setting, named as the host names it (`HostTrustedRoutes.routesSetting`, `HostPermissions.allowSetting`). */
 interface SettingChange {
   readonly setting: string;
   readonly removed: readonly string[];
