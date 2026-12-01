@@ -28,7 +28,7 @@
     "src/cli/live-run.ts": 7,
     "src/cli/login-page.ts": 1,
     "src/cli/restart-stalled-check.ts": 2,
-    "src/cli/run.ts": 44,
+    "src/cli/run.ts": 32,
     "src/cli/ship-approval.ts": 1,
     "src/cli/unowned.ts": 1,
     "src/cli/user-settings.ts": 1,

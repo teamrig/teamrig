@@ -3599,7 +3599,7 @@ PASS 3 session(s): 0 to close, 0 to wake, 1 to reopen, 0 to reopen later, 1 kept
 
 ### teamrig close
 
-Ends an idle session's Claude Code and its tab to free the host, and logs it in `state/session-log.jsonl`, so
+Ends an idle session's AI CLI and its tab to free the host, and logs it in `state/session-log.jsonl`, so
 [teamrig open](#teamrig-open) goes on in that Claude Code session later (`teamrig close <id|name>`; the lead only).
 It refuses the lead of the tree's root team (every team's lead with [open.idle.leaders] `all`), the delivery owner and a
 session listed in `open.idle.keepOpen`, one in the owner's open booked
@@ -5084,7 +5084,7 @@ PREVIEW owner enrol: windows-hello makes the key teamrig-owner after the owner's
 
 ### teamrig launch
 
-What a tab started by `open` runs: it sets the session's variables and starts Claude Code under the session's
+What a tab started by `open` runs: it sets the session's variables and starts its AI CLI under the session's
 name, model and effort. You do not run it yourself; `open` writes it. When the automatic context refresh ends
 Claude Code for a fresh start, launch starts it again in the same tab, fresh, with a prompt to read its handover
 first. Claude Code starts without the credential variables (see [teamrig queue](#teamrig-queue)) but its own login
