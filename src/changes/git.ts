@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { GIT_HARDENING_ARGS } from '../core/git-run.ts';
 import type { ChangeGit, GitCommit, Release, ResolvedPoint } from './source.ts';
 
 /** A version as releases write it: `1.2.3`, maybe with a pre-release part (`1.2.3-rc.1`). */
@@ -111,7 +112,7 @@ const TIMEOUT_MS = 60_000;
 /** One git run's stdout; a failure (no repository, an unknown commit, no git on PATH) rejects with git's own words. */
 function runGit(dir: string, args: readonly string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('git', args, { cwd: dir, windowsHide: true, encoding: 'utf8', timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER }, (error, stdout, stderr) => {
+    execFile('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, encoding: 'utf8', timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER }, (error, stdout, stderr) => {
       if (error === null) {
         resolve(stdout);
         return;

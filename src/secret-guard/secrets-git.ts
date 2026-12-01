@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { QUERY_TIMEOUT_MS } from '../core/git-run.ts';
+import { GIT_HARDENING_ARGS, QUERY_TIMEOUT_MS } from '../core/git-run.ts';
 import { COMMIT_FORMAT, PATCH_FLAGS, commitsOf, patchAdds, tagOf, type CommitAdds, type PatchAdds, type TagMessage } from './git-adds.ts';
 import { rangeArgs, type PushRange } from './push-range.ts';
 import { STAGED } from './commit-scan.ts';
@@ -84,7 +84,7 @@ function tagChain(run: GitRun, dir: string, sha: string, timeout: number): TagMe
 export function gitSecrets(env: NodeJS.ProcessEnv, timeouts: GitTimeouts = GUARD_TIMEOUTS): SecretsGit {
   const { queryMs, patchMs } = timeouts;
   const run: GitRun = (dir, args, timeout, maxBuffer = MAX_OUTPUT) => {
-    const result = spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: dir, windowsHide: true, env, encoding: 'utf8', timeout, maxBuffer });
+    const result = spawnSync('git', [...GIT_HARDENING_ARGS, '-c', 'core.quotePath=false', ...args], { cwd: dir, windowsHide: true, env, encoding: 'utf8', timeout, maxBuffer });
     return result.status === 0 ? result.stdout : undefined;
   };
   return {

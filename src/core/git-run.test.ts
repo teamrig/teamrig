@@ -2,8 +2,44 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { gitEnvironment, outcome, query, queryLine, runGit, unansweredOf } from './git-run.ts';
+import { gitEnvironment, outcome, query, queryBytes, queryLine, runGit, unansweredOf } from './git-run.ts';
+
+describe('git hardening (T6144)', () => {
+  /** A repo whose own config names an fsmonitor program that leaves a marker file outside it when git starts it. */
+  function repoWithFsmonitor(): { readonly repo: TempRepo; readonly marker: string } {
+    const repo = new TempRepo('git-run-fsmonitor').init();
+    repo.write('a.txt', 'a\n');
+    repo.git('add', 'a.txt');
+    repo.git('commit', '-q', '-m', 'first');
+    const marker = join(repo.outside, 'fsmonitor-ran');
+    repo.git('config', 'core.fsmonitor', `echo ran > "${marker.replaceAll('\\', '/')}"`);
+    return { repo, marker };
+  }
+
+  it("is what a plain git lacks: the repository's fsmonitor program runs on an index refresh", () => {
+    const { repo, marker } = repoWithFsmonitor();
+    try {
+      spawnSync('git', ['status', '--porcelain'], { cwd: repo.dir, env: repo.env, encoding: 'utf8', timeout: 30_000 });
+      assert.equal(existsSync(marker), true, 'the control run started the fsmonitor program');
+    } finally {
+      repo.remove();
+    }
+  });
+
+  it("keeps runGit, query and queryBytes from starting the repository's fsmonitor program", () => {
+    const { repo, marker } = repoWithFsmonitor();
+    try {
+      assert.equal(runGit(repo.dir, ['status', '--porcelain']).status, 0);
+      assert.notEqual(query(repo.dir, ['diff', '--stat']), undefined);
+      assert.notEqual(queryBytes(repo.dir, ['status', '--porcelain'], '', 1024 * 1024), undefined);
+      assert.equal(existsSync(marker), false, 'no fsmonitor program ran');
+    } finally {
+      repo.remove();
+    }
+  });
+});
 
 describe('gitEnvironment', () => {
   it('drops the variables that point git at another repository, in any case, and keeps the rest', () => {

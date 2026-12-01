@@ -26,6 +26,14 @@ const REPOSITORY_VARIABLES = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FIL
 const NO_PROMPTS: Readonly<Record<string, string>> = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' };
 const PROMPT_VARIABLES = new Set(Object.keys(NO_PROMPTS));
 
+/**
+ * Config every kit git run sets ahead of its own words, over what the repository it runs in says. `core.fsmonitor`
+ * names a program git starts on each index refresh (`git status`, `git diff`); the folder a command names can be a
+ * repository someone else made, and an AI CLI may run an allowed teamrig command outside its sandbox (T6144), so no
+ * repository's config may start a program there.
+ */
+export const GIT_HARDENING_ARGS = ['-c', 'core.fsmonitor=false'] as const;
+
 /** The process environment without the variables that redirect git, and with git's prompts off. */
 export function gitEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const kept = Object.entries(env).filter(([name]) => !REPOSITORY_VARIABLES.has(name.toUpperCase()) && !PROMPT_VARIABLES.has(name.toUpperCase()));
@@ -74,7 +82,7 @@ export function unansweredOf(end: GitEnd): string | undefined {
 
 /** One git run with `timeout` as its limit, stretched by `$TEAMRIG_TIME_SCALE` (time-limit.ts). */
 export function runGit(dir: string, args: readonly string[], timeout: number = QUERY_TIMEOUT_MS): GitRun {
-  const result = spawnSync('git', args, { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), encoding: 'utf8', timeout: scaledLimitMs(timeout), maxBuffer: 16 * 1024 * 1024 });
+  const result = spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), encoding: 'utf8', timeout: scaledLimitMs(timeout), maxBuffer: 16 * 1024 * 1024 });
   const unanswered = unansweredOf(result);
   return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '', ...(unanswered === undefined ? {} : { unanswered }) };
 }
@@ -84,7 +92,7 @@ export function runGit(dir: string, args: readonly string[], timeout: number = Q
  * `git cat-file --batch` (T4035); undefined unless git exits 0.
  */
 export function queryBytes(dir: string, args: readonly string[], input: string, maxBuffer: number): Buffer | undefined {
-  const result = spawnSync('git', args, { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), input, timeout: scaledLimitMs(QUERY_TIMEOUT_MS), maxBuffer });
+  const result = spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), input, timeout: scaledLimitMs(QUERY_TIMEOUT_MS), maxBuffer });
   return unansweredOf(result) === undefined && result.status === 0 ? result.stdout : undefined;
 }
 
