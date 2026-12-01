@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.520.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.519.0...teamrig-v0.520.0) (2026-12-01)
+
+
+### Features
+
+* **ci:** a host-word check counts the AI CLI words in the core's code (T6153) ([ff629e7](https://github.com/teamrig/teamrig/commit/ff629e7c0df126ac99c43da0dde11421846df221))
+
 ## [0.519.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.518.0...teamrig-v0.519.0) (2026-11-30)
 
 
