@@ -39,5 +39,7 @@ is built ([How it behaves for everyone](../../../CONTRIBUTING.md#how-it-behaves-
 - `covered` because a host "probably" does it is a false claim users plan on; name the file or the run that shows it.
 - A change in `plugins/teamrig/hooks` reaches every host that loads teamrig's hooks, each through its own adapter's
   hook file: check each host's hook wiring, not only the one in this session.
+- Some AI CLIs read `AGENTS.md`, not `CLAUDE.md`, and only one loads `.claude/skills`: a rule for contributors goes in
+  `CLAUDE.md`, and `npm run docs:agents` draws `AGENTS.md` from it, each skill linked to its file.
 
 Last verified: 2026-12-01

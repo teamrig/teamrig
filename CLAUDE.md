@@ -1,7 +1,8 @@
 # Working on teamrig
 
 The rules below apply on every turn. [CONTRIBUTING.md](CONTRIBUTING.md) is the methodology they come from, and the
-project skills in `.claude/skills/` hold the steps of each repeated job.
+project skills in `.claude/skills/` hold the steps of each repeated job. `AGENTS.md` is drawn from this file for AI
+CLIs that read only it (`npm run docs:agents`): edit this file, never that one.
 
 - **Generic first**: teamrig is its own main user, so weigh every solution before you build it. One any team using
   teamrig would need ships in the plugin for every user (a command or flag, a config key with a default, a hook, a
