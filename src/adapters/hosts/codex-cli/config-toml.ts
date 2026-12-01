@@ -258,6 +258,92 @@ export function withBooleanKeyWhereSet(text: string, table: string, key: string,
   return { ok: true, text: undefined };
 }
 
+/** A one-line list of strings as read, and the text after its `]`: a trailing comment, kept on a rewrite. */
+interface StringList {
+  readonly items: readonly string[];
+  readonly after: string;
+}
+
+/**
+ * The strings of a one-line TOML list of plain strings (`["a", 'b']`), undefined for any other value: a list that goes
+ * on past its line, holds another kind of value, or a basic string with an escape, which this reader does not decode.
+ */
+function stringList(value: string): StringList | undefined {
+  if (!value.startsWith('[')) return undefined;
+  const items: string[] = [];
+  let at = 1;
+  let expectItem = true;
+  while (at < value.length) {
+    const char = value.charAt(at);
+    if (char === ' ' || char === '\t') {
+      at += 1;
+    } else if (char === ']') {
+      const after = value.slice(at + 1);
+      return /^\s*(?:#.*)?$/u.test(after) ? { items, after } : undefined;
+    } else if (char === ',' && !expectItem) {
+      expectItem = true;
+      at += 1;
+    } else if ((char === '"' || char === "'") && expectItem) {
+      const end = value.indexOf(char, at + 1);
+      const item = end === -1 ? undefined : value.slice(at + 1, end);
+      if (item === undefined || (char === '"' && item.includes('\\'))) return undefined;
+      items.push(item);
+      expectItem = false;
+      at = end + 1;
+    } else {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * `text` with each of `values` in the root list `key`, after the strings it already holds, which stay first and in
+ * their order; the key is added as a root line before the first table when the file lacks it. A list this reader
+ * cannot read on its line (one spanning lines, or holding other values) is refused, never rewritten.
+ */
+export function withStringsInRootList(text: string, key: string, values: readonly string[]): TomlEdit {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/u);
+  const seen: { found?: KeyLine; firstHeader?: number } = {};
+  walk(
+    lines,
+    (line) => {
+      seen.firstHeader ??= line;
+    },
+    (entry) => {
+      if (entry.table === '' && entry.path === key) seen.found ??= entry;
+    },
+  );
+  const { found, firstHeader } = seen;
+  const wanted = [...new Set(values)];
+  if (found !== undefined) {
+    const list = stringList(found.value.trimEnd());
+    if (list === undefined) {
+      return { ok: false, problem: `it sets ${key} in a way teamrig cannot edit line by line: write it as a one-line list of strings, or add ${wanted.join(', ')} to it by hand` };
+    }
+    const missing = wanted.filter((value) => !list.items.includes(value));
+    if (missing.length === 0) return { ok: true, text: undefined };
+    const edited = [...lines];
+    edited[found.line] = `${found.indent}${found.written} = ${tomlList([...list.items, ...missing])}${list.after}`;
+    return { ok: true, text: edited.join(eol) };
+  }
+  if (wanted.length === 0) return { ok: true, text: undefined };
+  const line = `${key} = ${tomlList(wanted)}`;
+  const edited = [...lines];
+  if (firstHeader !== undefined) {
+    edited.splice(firstHeader, 0, line, '');
+    return { ok: true, text: edited.join(eol) };
+  }
+  if (edited.at(-1) === '') edited.pop();
+  return { ok: true, text: [...edited, line, ''].join(eol) };
+}
+
+/** A list of plain strings as TOML writes it: each a basic string, which JSON's quoting matches for these. */
+function tomlList(items: readonly string[]): string {
+  return `[${items.map((item) => JSON.stringify(item)).join(', ')}]`;
+}
+
 /** `text` with `table.key` set to `value`, every other line kept. */
 export function withBooleanKey(text: string, table: string, key: string, value: boolean): TomlEdit {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';

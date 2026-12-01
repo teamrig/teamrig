@@ -1,6 +1,46 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { tomlEntries, tomlUnreadLines, withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, type TomlEdit } from './config-toml.ts';
+import { tomlEntries, tomlUnreadLines, withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, withStringsInRootList, type TomlEdit } from './config-toml.ts';
+
+describe("Codex CLI's config.toml: strings added to a root list", () => {
+  const KEY = 'project_doc_fallback_filenames';
+  const add = (text: string, values: readonly string[] = ['CLAUDE.md', 'GEMINI.md']): TomlEdit => withStringsInRootList(text, KEY, values);
+
+  it('writes the list into an empty file, and after the root keys of one without tables', () => {
+    assert.deepEqual(add(''), { ok: true, text: `${KEY} = ["CLAUDE.md", "GEMINI.md"]\n` });
+    assert.deepEqual(add('model = "m"\n'), { ok: true, text: `model = "m"\n${KEY} = ["CLAUDE.md", "GEMINI.md"]\n` });
+  });
+
+  it('puts a new list before the first table, so Codex reads it as a root key, every other line kept', () => {
+    const text = ['model = "m"', '[features]', 'unified_exec_tty = false', '[projects."/p"]', 'trust_level = "trusted"', ''].join('\r\n');
+    const expected = ['model = "m"', `${KEY} = ["CLAUDE.md"]`, '', '[features]', 'unified_exec_tty = false', '[projects."/p"]', 'trust_level = "trusted"', ''].join('\r\n');
+    assert.deepEqual(add(text, ['CLAUDE.md']), { ok: true, text: expected });
+  });
+
+  it("adds only the missing names after the person's own, keeping their order and a trailing comment", () => {
+    assert.deepEqual(add(`${KEY} = ['NOTES.md', "CLAUDE.md"] # mine\n`), { ok: true, text: `${KEY} = ["NOTES.md", "CLAUDE.md", "GEMINI.md"] # mine\n` });
+  });
+
+  it('changes nothing when every name is already in the list, nor for no names', () => {
+    assert.deepEqual(add(`${KEY} = ["GEMINI.md", "CLAUDE.md"]\n`), { ok: true, text: undefined });
+    assert.deepEqual(add('', []), { ok: true, text: undefined });
+  });
+
+  it("reads neither a table's same-named key nor one inside a multi-line string as the root list", () => {
+    const text = ['note = """', `${KEY} = ["x"]`, '"""', '[profiles.p]', `${KEY} = ["y"]`].join('\n');
+    const answer = add(text, ['CLAUDE.md']);
+    assert.ok(answer.ok);
+    assert.equal(answer.text, ['note = """', `${KEY} = ["x"]`, '"""', `${KEY} = ["CLAUDE.md"]`, '', '[profiles.p]', `${KEY} = ["y"]`].join('\n'));
+  });
+
+  it('refuses a list it cannot read on its line, writing nothing', () => {
+    for (const value of ['[', '"CLAUDE.md"', '["a", 1]', '["a\\u0041"]', '["a" "b"]', '["a"] x']) {
+      const answer = add(`${KEY} = ${value}\n`);
+      assert.equal(answer.ok, false, value);
+      assert.match(answer.ok ? '' : answer.problem, /cannot edit line by line.*add CLAUDE\.md, GEMINI\.md to it by hand/u);
+    }
+  });
+});
 
 function off(text: string): TomlEdit {
   return withBooleanKey(text, 'features', 'unified_exec_tty', false);
