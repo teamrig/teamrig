@@ -70,10 +70,13 @@ export async function checkInstall<D>(steps: readonly InstallStep<D>[], deps: D,
   return Promise.all(steps.map(async (step) => ({ id: step.id, title: step.title, state: await probeOne(step, deps, limit) })));
 }
 
-/** The results as lines for a person: a header with the counts, then one line per step with its detail and any fix. */
-export function installLines(results: readonly StepResult[]): string[] {
+/**
+ * The results as lines for a person: a header, `section` (INSTALL, SETUP) with the counts, then one line per step with
+ * its detail and any fix.
+ */
+export function stepLines(section: string, results: readonly StepResult[]): string[] {
   const count = (kind: StepState['kind']): number => results.filter((result) => result.state.kind === kind).length;
-  const header = `INSTALL ${results.length} step(s): ${count('ok')} ok, ${count('missing')} missing, ${count('unknown')} unknown`;
+  const header = `${section} ${results.length} step(s): ${count('ok')} ok, ${count('missing')} missing, ${count('unknown')} unknown`;
   return [header, ...results.map(resultLine)];
 }
 

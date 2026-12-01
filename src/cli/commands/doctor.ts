@@ -19,7 +19,7 @@ import { readWideAllow } from '../allow-scope.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, transcriptsFolderIfKnown } from '../host.ts';
 import type { TeamLook } from '../../install/core-steps.ts';
-import { installLines } from '../../install/steps.ts';
+import { stepLines } from '../../install/steps.ts';
 import { statusLines, type StatusReport, type StatusSeat } from '../../status/report.ts';
 import { readStatus, seatOf } from '../status.ts';
 import { envSession } from './hook-input.ts';
@@ -172,7 +172,7 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const look = await lookForKit(runtime);
   const status = await doctorStatus(runtime, look);
   statusLines(status, KIT_NAME).forEach((line) => runtime.out.stdout(line));
-  const install = installLines(status.install);
+  const install = stepLines('INSTALL', status.install);
   if (look.kind === 'none') {
     // No team yet is a state to report, not a fault: the STATUS line says how to start one (T6213).
     install.forEach((line) => runtime.out.stdout(line));

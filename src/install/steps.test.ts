@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Sleep } from '../core/lock.ts';
-import { checkInstall, INSTALL_CHECK_BASELINE, installLines, type InstallStep, type ProbeLimit, type StepResult } from './steps.ts';
+import { checkInstall, INSTALL_CHECK_BASELINE, stepLines, type InstallStep, type ProbeLimit, type StepResult } from './steps.ts';
 
 /** A wait that never ends, so no probe in these specs runs past its limit. */
 const neverEnds: Sleep = () => new Promise<void>(() => undefined);
@@ -48,14 +48,14 @@ describe('checkInstall', () => {
   });
 });
 
-describe('installLines', () => {
-  it('gives the counts, then one line per step with its detail and fix', () => {
+describe('stepLines', () => {
+  it('gives the section and counts, then one line per step with its detail and fix', () => {
     const results: StepResult[] = [
       { id: 'node', title: 'Node.js', state: { kind: 'ok', detail: 'Node.js 24 runs teamrig' } },
       { id: 'git', title: 'git on PATH', state: { kind: 'missing', detail: 'no git on PATH', fix: 'install git' } },
       { id: 'team', title: 'a team', state: { kind: 'unknown', why: 'the probe ran past 50 ms' } },
     ];
-    assert.deepEqual(installLines(results), [
+    assert.deepEqual(stepLines('INSTALL', results), [
       'INSTALL 3 step(s): 1 ok, 1 missing, 1 unknown',
       '  OK node (Node.js): Node.js 24 runs teamrig',
       '  MISSING git (git on PATH): no git on PATH; fix: install git',
