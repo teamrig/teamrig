@@ -94,7 +94,10 @@ The injected context holds:
 5. **The team's own `rules.md`**, when it exists. In a sub-team, the `rules.md` of each team above comes first, the
    root's first, headed `Team <id>'s rules (a team above yours; they win over a lower team's)`. The files share one
    budget of 2,254 characters, in that order: one that does not fit comes as a pointer to it, with the room that was
-   left, and `teamrig doctor` names it. Where one of them, a CLAUDE.md, a rules file, a skill, memory or a hook's
+   left, and `teamrig doctor` names it. A session whose AI CLI reads only its own rules files, with no setting
+   naming others, also gets, last within that budget, each rules file in its folder that the team's other AI CLIs read
+   (such as `CLAUDE.md`), headed `Rules from this project's <name> (the team's other AI CLIs read it; yours does
+   not)`. Where one of them, a CLAUDE.md, a rules file, a skill, memory or a hook's
    text conflicts with the core rules, the core rules win, except the local rules the team kept (`teamrig rules
    keep`), which the core rules list under `Kept local rules`: in a sub-team, those of each team above first, root
    first, tagged `(team <id>)`. `teamrig rules scan` lists the lines to settle.
