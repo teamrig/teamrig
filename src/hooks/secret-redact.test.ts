@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import type { ConfigLoad } from '../config/load.ts';
 import { testConfig } from '../testing/config.ts';
 import { hookEventOf } from '../testing/host.ts';
-import { redactableResultOf, redactedLine, rotationText, rotatorOf } from './secret-redact.ts';
+import type { HookEvent } from '../ports/host/index.ts';
+import { redactableResultOf, redactedLine, rotationText, rotatorOf, withheldLine, withheldResultOf } from './secret-redact.ts';
 
 const join = (...parts: string[]): string => parts.join('');
 const TOKEN = join('gh', 'p_', 'a1'.repeat(18));
@@ -28,6 +29,30 @@ describe('redactableResultOf', () => {
     assert.equal(redactableResultOf(hookEventOf({ tool_name: 'Bash', tool_response: JSON.stringify(bashResult(TOKEN)) })), undefined);
     assert.equal(redactableResultOf(hookEventOf({ tool_name: 'Bash' })), undefined);
     assert.equal(redactableResultOf(hookEventOf({ tool_response: bashResult(TOKEN) })), undefined);
+  });
+});
+
+describe('withheldResultOf', () => {
+  /** A shell call's end whose host drops a blocked answer whole and takes no replacement, `answer` as it hands it on. */
+  const withheldEvent = (answer: unknown): HookEvent => ({
+    ...hookEventOf({ tool_name: 'Bash' }),
+    call: { kind: 'other', name: 'Bash', input: {}, response: answer, withheldOnBlock: answer },
+  });
+
+  it('gives an answer a block withholds, a text one wrapped as its output', () => {
+    assert.deepEqual(withheldResultOf(withheldEvent(TOKEN)), { tool: 'Bash', response: { output: TOKEN } });
+    assert.deepEqual(withheldResultOf(withheldEvent(bashResult(TOKEN))), { tool: 'Bash', response: bashResult(TOKEN) });
+    assert.deepEqual(withheldResultOf(withheldEvent([TOKEN])), { tool: 'Bash', response: { output: [TOKEN] } });
+  });
+
+  it('leaves a replaceable answer to redactableResultOf, and an answer a block leaves in place alone', () => {
+    const replaceable = hookEventOf({ tool_name: 'Bash', tool_response: bashResult(TOKEN) });
+    assert.notEqual(redactableResultOf(replaceable), undefined);
+    const both: HookEvent = { ...replaceable, call: { kind: 'other', name: 'Bash', input: {}, replaceable: bashResult(TOKEN), withheldOnBlock: bashResult(TOKEN) } };
+    assert.equal(withheldResultOf(both), undefined);
+    assert.equal(withheldResultOf(replaceable), undefined);
+    assert.equal(withheldResultOf(hookEventOf({ tool_name: 'WebFetch', tool_response: { result: TOKEN } })), undefined);
+    assert.equal(withheldResultOf(hookEventOf({ tool_response: bashResult(TOKEN) })), undefined);
   });
 });
 
@@ -64,5 +89,14 @@ describe('redactedLine', () => {
     assert.match(whole, /\(GitHub token, secret variable value\)/);
     assert.match(whole, /Treat it as leaked: bravo rotates it in T7\. Do not print it again\.$/);
     assert.match(redactedLine({ classes: ['GitHub token'], cut: true },'bravo rotates it in T7.'), /past the scan's cap and was not checked\.$/);
+  });
+});
+
+describe('withheldLine', () => {
+  it('says the whole result was withheld, names each kind and its rotation, never a value, and how to see the rest', () => {
+    assert.equal(
+      withheldLine({ classes: ['GitHub token', 'value of a secret variable'] }, 'bravo rotates it in T7.'),
+      'teamrig: this result held a secret (GitHub token, value of a secret variable); it was withheld whole before you saw it. Treat it as leaked: bravo rotates it in T7. Do not print it again. To see the rest of the result, run the step again so that its output leaves the secret out.',
+    );
   });
 });

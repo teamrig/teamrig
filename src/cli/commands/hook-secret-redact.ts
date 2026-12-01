@@ -1,5 +1,5 @@
 import { secretGuardOf, secretPatternsOf } from '../../hooks/secret-guard.ts';
-import { redactableResultOf, redactedLine, redactorOf, rotationText, rotatorOf } from '../../hooks/secret-redact.ts';
+import { redactableResultOf, redactedLine, redactorOf, rotationText, rotatorOf, withheldLine, withheldResultOf } from '../../hooks/secret-redact.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
@@ -13,9 +13,10 @@ import { fileRotations } from './secret-rotation.ts';
 /**
  * PostToolUse on Bash, PowerShell, Read and Grep (T1369 R7): replaces each secret the tool's result holds before the
  * model and the transcript see it, by the write-time shapes, the team's own patterns and the value of a secret variable.
- * A helper's calls are redacted too. Each kind found gets a rotation task (R8, see `fileRotations`), named in the line
- * for the model. A broken config keeps the defaults; outside a team's projects, or with `secretGuard.redact` off, it
- * prints nothing.
+ * A helper's calls are redacted too. Where the host takes no replaced answer but drops a blocked one whole, a result
+ * holding a secret is blocked instead, the line for the model in its place (T5569). Each kind found gets a rotation
+ * task (R8, see `fileRotations`), named in the line for the model. A broken config keeps the defaults; outside a
+ * team's projects, or with `secretGuard.redact` off, it prints nothing.
  */
 export async function secretRedact(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
@@ -31,7 +32,8 @@ export async function secretRedactReplyOf(runtime: CliRuntime, event: HookEvent)
     return undefined;
   }
   const config = secretGuardOf(guard.load);
-  const result = redactableResultOf(event);
+  const replaced = redactableResultOf(event);
+  const result = replaced ?? withheldResultOf(event);
   if (!config.redact || result === undefined) {
     return undefined;
   }
@@ -41,5 +43,8 @@ export async function secretRedactReplyOf(runtime: CliRuntime, event: HookEvent)
     return undefined;
   }
   const rotations = await fileRotations(runtime, event, { tool: result.tool, kinds: redaction.classes, accounts: redaction.accounts });
-  return { toolOutput: redaction.response, context: redactedLine(redaction, rotationText(rotatorOf(guard.load), rotations)) };
+  const rotation = rotationText(rotatorOf(guard.load), rotations);
+  return replaced === undefined
+    ? { verdict: { kind: 'block', reason: withheldLine(redaction, rotation) } }
+    : { toolOutput: redaction.response, context: redactedLine(redaction, rotation) };
 }

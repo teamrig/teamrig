@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { loadShippedHosts } from '../composition/host-ports.ts';
 import { formatConfig } from '../config/load.ts';
+import { isRecord } from '../core/guards.ts';
+import { hostDeps } from '../testing/adapter-deps.ts';
 import { readEvents } from '../register/snapshot.ts';
 import { APP, CLAUDE_SESSION, CliHarness, contextOf, EVENTS_PATH, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { holdFileLock } from '../testing/held-file-lock.ts';
@@ -175,5 +178,57 @@ describe('teamrig hook secret-redact: rotation tasks', () => {
     assert.equal(kit.files.get(INCIDENTS), undefined);
     const again = lineOf(await kit.run(['hook', 'secret-redact'], { stdin: ran(TOKEN), ...AS_ALPHA }));
     assert.equal(again, leakLine('ask bravo to rotate it with a register task (filing one failed: T1 already tracks this (open, owner bravo)).'));
+  });
+});
+
+/** The shipped host adapters, Codex CLI's among them, loaded once as setup-hooks.test.ts loads them. */
+const shipped = await loadShippedHosts(hostDeps().run);
+
+describe('teamrig hook secret-redact: a host that takes no replaced answer (T5569)', () => {
+  const LISTED = { ...REVIEWED, hosts: ['claude-code', 'codex-cli'] };
+
+  /** The PostToolUse payload of a shell call in the project folder, as Codex CLI hands it on: its answer a plain text. */
+  function ranOnCodex(output: string): string {
+    return JSON.stringify({
+      session_id: '0198c1d2-7a41-7c30-9f5e-3b6a2d4e8f10',
+      cwd: APP,
+      transcript_path: TRANSCRIPT,
+      hook_event_name: 'PostToolUse',
+      permission_mode: 'default',
+      tool_name: 'Bash',
+      tool_input: { command: 'run it' },
+      tool_use_id: 'call_shell_1',
+      tool_response: output,
+    });
+  }
+
+  it('blocks a result holding a secret, so the host withholds it whole, files the rotation and names it', async () => {
+    const kit = new CliHarness(LISTED);
+    const result = await kit.run(['hook', 'secret-redact', '--host', 'codex-cli'], { stdin: ranOnCodex(`token ${TOKEN}\n`), shippedHosts: shipped, ...AS_ALPHA });
+    assert.equal(result.code, EXIT.ok);
+    assert.ok(!result.stdout.join('\n').includes(TOKEN), 'the reply holds the token');
+    assert.deepEqual(JSON.parse(result.stdout[0] ?? ''), {
+      decision: 'block',
+      reason:
+        'teamrig: this result held a secret (GitHub token); it was withheld whole before you saw it. Treat it as leaked: bravo rotates it in T1. Do not print it again. To see the rest of the result, run the step again so that its output leaves the secret out.',
+    });
+    assert.deepEqual(createdIn(kit.files.get(EVENTS_PATH)).map(([id, owner]) => [id, owner]), [['T1', 'bravo']]);
+    assert.ok(!(kit.files.get(INCIDENTS) ?? '').includes(TOKEN), 'the incident log holds the token');
+  });
+
+  it('leaves a result with no secret alone', async () => {
+    const kit = new CliHarness(LISTED);
+    const result = await kit.run(['hook', 'secret-redact', '--host', 'codex-cli'], { stdin: ranOnCodex(' M src/app.ts\n'), shippedHosts: shipped, ...AS_ALPHA });
+    assert.deepEqual([result.code, result.stdout], [EXIT.ok, []]);
+  });
+
+  it("blocks it inside a hook after set too, beside the other members' lines", async () => {
+    const kit = new CliHarness(LISTED);
+    const result = await kit.run(['hook', 'after', 'secret-redact', 'loop-nudge', '--host', 'codex-cli'], { stdin: ranOnCodex(TOKEN), shippedHosts: shipped, ...AS_ALPHA });
+    const reply: unknown = JSON.parse(result.stdout[0] ?? '');
+    assert.ok(isRecord(reply));
+    assert.equal(reply['decision'], 'block');
+    assert.match(String(reply['reason']), /withheld whole before you saw it/u);
+    assert.ok(!(result.stdout[0] ?? '').includes(TOKEN), 'the reply holds the token');
   });
 });
