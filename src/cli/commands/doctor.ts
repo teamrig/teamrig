@@ -4,7 +4,7 @@ import type { ContextFilesConfig, KitConfig } from '../../config/types.ts';
 import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import type { PathProbe } from '../../core/path-probe.ts';
 import { readContextFiles } from '../../doctor/context-files.ts';
-import { readSettingsDeny } from '../../doctor/deny-lines.ts';
+import { readDenyRules } from '../../doctor/deny-lines.ts';
 import { doctorFindings, formatFinding, type CliPathState, type ConfiguredProject, type ContextInput, type HandoverSize, type PageProblem, type SecretDeny, type SessionLaunch } from '../../doctor/doctor.ts';
 import { readSessionLists } from '../../doctor/session-lists.ts';
 import { readSettingsEnv, sessionSettingsFiles } from '../../doctor/settings-env.ts';
@@ -72,18 +72,22 @@ function sessionSettingsOf(runtime: CliRuntime, project: string): string[] {
 }
 
 /**
- * The `permissions.deny` lines of the settings files a session in `project` reads (`sessionSettingsFiles`), and the
- * person's own file, where the missing secret deny lines go. `doctor` and `check` read it, and both go on where the
- * host's folders are not known: it is undefined there, with no file to read or to name.
+ * The deny rules of every file a session in `project` reads them from, where the host's permissions port says they are,
+ * and the person's own file a missing secret deny line goes into. `doctor` and `check` read it, and both go on where
+ * the host keeps no permission rule: it is undefined there, with no file to read or to name.
  */
 export async function readSecretDeny(runtime: CliRuntime, project: string): Promise<SecretDeny | undefined> {
-  const host = pathsIfKnown(runtime);
   const permissions = permissionsIfKept(runtime);
-  if (host === undefined || permissions === undefined) {
+  if (permissions === undefined) {
     return undefined;
   }
-  const paths = sessionSettingsFiles({ paths: host, userHome: runtime.userHome }, project);
-  return { files: await readSettingsDeny(permissions, runtime.files, paths), lines: permissions.denyLines(runtime.platform), pasteInto: host.userSettings(runtime.userHome) };
+  const rules = permissions.denyRules;
+  return {
+    files: await readDenyRules(rules, runtime.files, runtime.userHome, project),
+    lines: permissions.denyLines(runtime.platform),
+    addTo: rules.addTo(runtime.userHome),
+    howToAdd: (file, lines) => rules.howToAdd(file, lines),
+  };
 }
 
 /** The doctor's view of a page check: only a page webhook that gives no URL is a finding. */

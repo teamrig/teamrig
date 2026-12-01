@@ -54,7 +54,7 @@ function findingWarning(finding: UnownedFinding): UnownedWarning {
     case 'allow-wide':
       return { key: 'permissions allow-wide', source: 'the permissions check [permissions.keepAllow]', text };
     case 'deny-missing':
-      return { key: 'permissions deny-missing', source: "the secret deny check of the Claude Code settings' permissions.deny", text };
+      return { key: 'permissions deny-missing', source: "the secret deny check of the AI CLI's deny rules", text };
     default:
       return { key: `context ${finding.budget}`, source: `the context check [contextFiles.${finding.budget}]`, text };
   }

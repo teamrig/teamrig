@@ -133,14 +133,14 @@ export interface DenyFinding extends Finding {
 }
 
 /**
- * The deny lines of the settings files a session in the project reads, the secret deny lines this machine's platform
- * needs (the host's deny lines), and the user's file, where the missing ones go; no line on a host that keeps no
- * permission rule.
+ * The deny rules of the files a session in the project reads, the secret deny lines this machine's platform needs (the
+ * host's deny lines), the person's own file a missing line goes into, and the host's words for adding lines there.
  */
 export interface SecretDeny {
   readonly files: readonly SettingsDeny[];
   readonly lines: readonly string[];
-  readonly pasteInto: string;
+  readonly addTo: string;
+  howToAdd(file: string, lines: readonly string[]): string;
 }
 
 /** A context finding and the budget it runs over: at most one stands per budget, so the budget names it while it stands. */
@@ -221,7 +221,7 @@ export interface DoctorInput {
   readonly wideAllow: WideAllow;
   /** The `env` blocks of the Claude Code settings files the team's sessions read (`readSettingsEnv`). */
   readonly settingsEnv: readonly SettingsEnv[];
-  /** The deny lines of the same settings files (`readSettingsDeny`); undefined on a host whose settings files are not known. */
+  /** The deny rules of every file a session reads them from (`readDenyRules`); undefined on a host that keeps no permission rule. */
   readonly settingsDeny: SecretDeny | undefined;
   /** Each session on the team and the model and effort it starts on. */
   readonly launches: readonly SessionLaunch[];
@@ -547,27 +547,27 @@ export function allowFindings(wide: WideAllow): AllowFinding[] {
 }
 
 /**
- * One finding while a secret deny line is in no settings file a session reads, with the missing lines as a JSON list to
- * paste; `check` shows it the lead too. A file that is not a JSON object counts as holding none, and is named. None
- * where the host's settings files are not known (`deny` undefined): there is no file to read, or to name for the paste.
+ * One finding while a secret deny line is in no file a session reads deny rules from, with the host's words for adding
+ * the missing lines; `check` shows it the lead too. A file the AI CLI could not read counts as holding none, and is
+ * named with its problem. None on a host that keeps no permission rule (`deny` undefined): there is no file to read.
  */
 export function denyFindings(deny: SecretDeny | undefined): DenyFinding[] {
   if (deny === undefined) {
     return [];
   }
-  const { files, lines, pasteInto } = deny;
+  const { files, lines, addTo, howToAdd } = deny;
   const missing = missingDenyLines(files, lines);
   if (missing.length === 0) {
     return [];
   }
   const read = files.flatMap((settings) => (settings.kind === 'deny' ? [settings.path] : []));
-  const unreadable = files.flatMap((settings) => (settings.kind === 'unreadable' ? [settings.path] : []));
-  const where = read.length === 0 ? 'no settings file exists' : `read: ${read.join(', ')}`;
-  const skipped = unreadable.length === 0 ? '' : `; ${unreadable.join(', ')} ${plural(unreadable.length, 'is', 'are')} not a JSON object, so its deny lines went unread`;
+  const unreadable = files.flatMap((settings) => (settings.kind === 'unreadable' ? [`${settings.path} (${settings.problem})`] : []));
+  const where = read.length === 0 ? 'no such file exists' : `read: ${read.join(', ')}`;
+  const skipped = unreadable.length === 0 ? '' : `; unread: ${unreadable.join(', ')}`;
   const detail =
-    `${missing.length} of ${lines.length} secret deny line(s) are in no settings file a session reads (${where}${skipped}), ` +
-    "so a hook's allow or auto mode can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: " +
-    `paste these into the permissions.deny list of ${pasteInto} yourself: ${JSON.stringify(missing)}`;
+    `${missing.length} of ${lines.length} secret deny line(s) are in no file a session reads deny rules from (${where}${skipped}), ` +
+    "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: " +
+    howToAdd(addTo, missing);
   return [{ kind: 'deny-missing', detail }];
 }
 
