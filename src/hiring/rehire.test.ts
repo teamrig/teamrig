@@ -6,10 +6,11 @@ import { resumeVerdict, type ResumeFacts } from './rehire.ts';
 const NOW = Date.parse('2030-01-15T10:00:00Z');
 const DAY_MS = 86_400_000;
 const CLAUDE = '0123abcd-0000-4000-8000-00000000000a';
-const LAST = `its last Claude Code session ${CLAUDE}`;
+const HOST = 'Codex CLI';
+const LAST = `its last ${HOST} session ${CLAUDE}`;
 
 function facts(overrides: Partial<ResumeFacts> = {}): ResumeFacts {
-  return { hostSession: CLAUDE, changedAt: NOW - 2 * DAY_MS, tokens: 120_000, ...overrides };
+  return { host: HOST, hostSession: CLAUDE, changedAt: NOW - 2 * DAY_MS, tokens: 120_000, ...overrides };
 }
 
 describe('resumeVerdict', () => {
@@ -20,7 +21,7 @@ describe('resumeVerdict', () => {
   });
 
   it('starts fresh with no session on record, its transcript gone or its context unread', () => {
-    assert.deepEqual(resumeVerdict(facts({ hostSession: undefined }), DEFAULT_HIRING, NOW), { kind: 'fresh', detail: 'no Claude Code session of it is on record' });
+    assert.deepEqual(resumeVerdict(facts({ hostSession: undefined }), DEFAULT_HIRING, NOW), { kind: 'fresh', detail: 'no Codex CLI session of it is on record' });
     assert.deepEqual(resumeVerdict(facts({ changedAt: undefined }), DEFAULT_HIRING, NOW), { kind: 'fresh', detail: `${LAST} has no transcript in this project folder` });
     assert.deepEqual(resumeVerdict(facts({ tokens: undefined }), DEFAULT_HIRING, NOW), { kind: 'fresh', detail: `the context of ${LAST} could not be read` });
   });

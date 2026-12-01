@@ -32,7 +32,7 @@ import { inboxDepsOf } from './commands/inbox.ts';
 import { readIdlePassState } from './idle-pass-check.ts';
 import type { WokenMark } from './idle-pass-log.ts';
 import { measureTranscript, type LastSession } from './commands/rehire.ts';
-import { hostProgramsOf, sessionProcessCheckOf, transcriptsFolderIfKnown, transcriptsIfKept } from './host.ts';
+import { hostNameOf, hostProgramsOf, sessionProcessCheckOf, transcriptsFolderIfKnown, transcriptsIfKept } from './host.ts';
 import { teamZone, type Kit } from './kit.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
 import { teamRegister } from './team-register.ts';
@@ -341,7 +341,7 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
       return { kind: 'wake', ids, why: `${label} ${work}; its wake at ${zone.clock(new Date(woken.at))} posted no line, so the idle pass wakes it again rather than close it` };
     }
   }
-  const resume = resumeVerdict({ hostSession: record.hostSession, changedAt: last.changedAt, tokens: last.tokens }, config.hiring, now);
+  const resume = resumeVerdict({ host: hostNameOf(runtime), hostSession: record.hostSession, changedAt: last.changedAt, tokens: last.tokens }, config.hiring, now);
   // A ready refresh reopens fresh on its handover (open.ts, T2354), so the size of the old context no longer matters.
   if (resume.kind === 'fresh' && !facts.readyHandovers.has(id)) {
     return keep(`could not be resumed once closed (${resume.detail}); retire it with its handover instead`);

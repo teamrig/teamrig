@@ -16,7 +16,7 @@ import { noRoomText } from '../../sessions/headroom.ts';
 import { homeCloseOf, SessionLog } from '../../sessions/log.ts';
 import { onePositional, requiredFlag, UsageError, type Flags, type ParsedArgs } from '../args.ts';
 import { readBursts } from '../burst-reading.ts';
-import { launchHostOf, leadLaunchOf } from '../host.ts';
+import { hostNameOf, launchHostOf, leadLaunchOf } from '../host.ts';
 import { headroomOf } from '../headroom.ts';
 import { callerOf } from '../inputs.ts';
 import { checkedNextConfig, configFileJson, configLockOf, findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
@@ -31,7 +31,7 @@ import { sessionProjectOf } from './setup.ts';
  * --yes it only shows the hire; with it, the old config is kept in the backups folder, the hire is
  * logged in the hire log, then the session and its launch are written to the config. A hire gets no fixed daily
  * budget: its part of the team's follows its share and queued work, like any session's.
- * A retired id is hired back: it shows the retire and its handover, and whether its last Claude Code session
+ * A retired id is hired back: it shows the retire and its handover, and whether its last host session
  * can be resumed (`open --resume`) or it opens fresh on that handover. With --burst it is a hire for the burst in
  * force, within the burst's hires and on the lead's model and effort (src/hiring/burst-hire.ts).
  * With no room on the host for one more session (`open.headroom`) it is hired home (T1364): a home close in the session
@@ -110,16 +110,17 @@ async function refuseNameClash(runtime: CliRuntime, team: string, id: string, ne
   }
 }
 
-/** A hire of a retired id: the retire it comes back from and whether its last Claude Code session resumes. */
+/** A hire of a retired id: the retire it comes back from, the AI CLI it resumes in by name, and whether its last session there resumes. */
 interface Rehire {
   readonly from: RetireRecord;
+  readonly host: string;
   readonly verdict: ResumeVerdict;
 }
 
-/** A rehire's lines: the retire it comes back from (its day on the team's clock), its handover, and whether its last Claude Code session resumes. */
-function rehireLines({ from, verdict }: Rehire, zone: TimeZone): string[] {
+/** A rehire's lines: the retire it comes back from (its day on the team's clock), its handover, and whether its last host session resumes. */
+function rehireLines({ from, host, verdict }: Rehire, zone: TimeZone): string[] {
   const left = from.handover === undefined ? `it left no handover${from.noHandover === undefined ? '' : `: ${from.noHandover}`}` : `its handover: ${from.handover}`;
-  const resume = verdict.kind === 'resume' ? `its last Claude Code session can be resumed: ${verdict.detail}` : `it opens fresh (not resumed: ${verdict.detail})`;
+  const resume = verdict.kind === 'resume' ? `its last ${host} session can be resumed: ${verdict.detail}` : `it opens fresh (not resumed: ${verdict.detail})`;
   return [`REHIRE ${from.session} retired ${zone.day(new Date(from.at))} (${from.reason}); ${left}`, `  ${resume}`];
 }
 
@@ -130,7 +131,7 @@ function openStepOf(id: string, rehire: Rehire | undefined): string {
     return `open it: ${fresh}`;
   }
   if (rehire.verdict.kind === 'resume') {
-    return `resume its last Claude Code session: ${fresh} --resume, or ${freshOpenOf(rehire.from)}: ${fresh}`;
+    return `resume its last ${rehire.host} session: ${fresh} --resume, or ${freshOpenOf(rehire.from)}: ${fresh}`;
   }
   return `${freshOpenOf(rehire.from)}: ${fresh}`;
 }
@@ -225,7 +226,7 @@ export async function hire(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
     const from = retiredSessions(records).find((record) => record.session === request.id);
     // Measured before anything is written, so the preview shows it too.
     const rehire: Rehire | undefined =
-      from === undefined ? undefined : { from, verdict: await resumeVerdictOf(runtime, kit.paths, config.hiring, request.id, await sessionProjectOf(runtime, config, request.id, undefined, found.from)) };
+      from === undefined ? undefined : { from, host: hostNameOf(runtime), verdict: await resumeVerdictOf(runtime, kit.paths, config.hiring, request.id, await sessionProjectOf(runtime, config, request.id, undefined, found.from)) };
     const rehireText = rehire === undefined ? [] : rehireLines(rehire, teamZone(config, runtime));
     if (skipped > 0) {
       runtime.out.stdout(`NOTE ${skipped} damaged or newer line(s) in ${log.path} were skipped, so a burst's hires may count too few`);
