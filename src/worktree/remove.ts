@@ -1,5 +1,6 @@
 import { dirname, join, relative, sep } from 'node:path';
 import { errorCode, errorMessage } from '../core/guards.ts';
+import { branchLine, bundleName, deleteLandedBranch, type PlannedBranch } from './branch-delete.ts';
 import type { WorktreeFiles } from './files.ts';
 import type { WorktreeEntry, WorktreeGit } from './git.ts';
 
@@ -67,15 +68,6 @@ export interface PlannedLink {
   readonly target: string;
   /** The entries in its target before the removal; undefined when the target is missing. */
   readonly targetEntries: number | undefined;
-}
-
-/** A branch to delete once the worktree is gone. */
-export interface PlannedBranch {
-  readonly name: string;
-  /** The branch that holds every commit of it, by patch, or by subject when `bundle` is set. */
-  readonly base: string;
-  /** The file the branch is bundled to before its delete; set only when a commit of it is on `base` by subject alone. */
-  readonly bundle?: string;
 }
 
 export interface RemovalPlan {
@@ -252,11 +244,6 @@ function planBranch(git: WorktreeGit, request: RemovalRequest, top: string, bran
     return `git cannot read the commit ${branch} points at, so it cannot be saved before its delete: run without --delete-branch to keep it`;
   }
   return { name: branch, base, bundle: join(request.branchArchive, bundleName(branch, tip)) };
-}
-
-/** The bundle file a branch is saved to: its name made safe for a file name on every system, then its tip, so two saves never clash. */
-function bundleName(branch: string, tip: string): string {
-  return `${branch.replaceAll(/[^A-Za-z0-9._-]/g, '-')}-${tip.slice(0, 7)}.bundle`;
 }
 
 /** The default branch that holds every commit of the detached HEAD at `top`; undefined when it holds not all, or git cannot tell. */
@@ -443,15 +430,6 @@ export function describePlan(plan: RemovalPlan): string[] {
   ];
 }
 
-/** The line telling a branch's delete, or with `would ` its dry run. */
-function branchLine(branch: PlannedBranch, would: '' | 'would '): string {
-  if (branch.bundle === undefined) {
-    return `${would}${would === '' ? 'deleted' : 'delete'} branch ${branch.name}: every commit of it is on ${branch.base}`;
-  }
-  const save = would === '' ? `saved branch ${branch.name} to ${branch.bundle}, then deleted it` : `would save branch ${branch.name} to ${branch.bundle}, then delete it`;
-  return `${save}: each of its commits is on ${branch.base} by subject (a rebase merge changed its patch)`;
-}
-
 /** What a dry run on a leftover would do, one line per step. */
 export function describeLeftover(plan: LeftoverPlan): string[] {
   const under = plan.folders.length - 1;
@@ -581,23 +559,11 @@ async function deletePlannedBranch(plan: RemovalPlan, ports: WorktreePorts, tell
   if (branch === undefined) {
     return undefined;
   }
-  if (branch.bundle !== undefined) {
-    try {
-      await ports.files.makeFolder(dirname(branch.bundle));
-    } catch (error) {
-      return `cannot make ${dirname(branch.bundle)} to save ${branch.name} in: ${errorMessage(error)}; the branch is kept`;
-    }
-    const saved = ports.git.bundle(plan.mainDir, branch.name, branch.base, branch.bundle);
-    if (!saved.ok) {
-      return `cannot save ${branch.name} to ${branch.bundle}: ${saved.reason}; the branch is kept`;
-    }
+  const failure = await deleteLandedBranch(ports, plan.mainDir, branch);
+  if (failure === undefined) {
+    tell(branchLine(branch, ''));
   }
-  const deleted = ports.git.deleteBranch(plan.mainDir, branch.name);
-  if (!deleted.ok) {
-    return `git branch -D ${branch.name}: ${deleted.reason}`;
-  }
-  tell(branchLine(branch, ''));
-  return undefined;
+  return failure;
 }
 
 /**
