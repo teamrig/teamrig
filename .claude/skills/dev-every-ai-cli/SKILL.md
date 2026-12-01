@@ -27,8 +27,7 @@ is built ([How it behaves for everyone](../../../CONTRIBUTING.md#how-it-behaves-
 4. **A host that cannot do it yet gets its own task**, linked to the fix (`teamrig add ... --after <fix>`, or a linked
    issue for an outside contributor), and its row stays `partial` or `unsupported` with that notice until it lands.
 5. **A bug closes only once it is fixed on every host it was `needed` on**: a regression test that failed on the old
-   code covers it, and its original repro, rerun on the installed fix on each of those hosts, no longer shows (the
-   plugin's `close-bug` skill).
+   code covers it, and its original repro, rerun on the installed fix on each of those hosts, no longer shows.
 
 ## Traps
 
