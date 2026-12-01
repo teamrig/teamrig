@@ -9,9 +9,10 @@ export type CommandRun = (args: ParsedArgs, runtime: CliRuntime) => Promise<Proc
 export type RefusalReporter = (runtime: CliRuntime, input: string, refusal: CallRefusal) => Promise<void>;
 
 /**
- * The longest a refusal's report may add to a hook's run. Claude Code takes a hook's answer when its process ends,
- * and a refusing hook past its timeout in hooks.json (15 s) is a non-blocking error, so the refused call would run:
- * past this the report is dropped and the hook returns, well inside that timeout on a slow host too.
+ * The longest a refusal's report may add to a hook's run. The AI CLI takes a hook's answer when its process ends, and
+ * a refusing hook past its timeout (15 s in Claude Code's hooks.json) is, on Claude Code, a non-blocking error, so the
+ * refused call would run: past this the report is dropped and the hook returns, well inside that timeout on a slow host
+ * too.
  */
 export const REPORT_DEADLINE_MS = 2_500;
 
@@ -34,7 +35,7 @@ async function reportByTeam(runtime: CliRuntime, input: string, refusal: CallRef
   await reportRefusal(runtime, input, refusal);
 }
 
-/** Whether a command is one of the hooks Claude Code runs (`hook <name>`). */
+/** Whether a command is one of the hooks an AI CLI runs (`hook <name>`). */
 export function isHookCommand(command: string): boolean {
   return command.startsWith('hook ');
 }
