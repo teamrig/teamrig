@@ -32,6 +32,7 @@ describe('the Codex CLI adapter', () => {
       'hooks.permission-refuse',
       'hooks.prompt-secret',
       'hooks.sandbox-writer',
+      'permissions.allow-sync',
       'helpers.start-rules',
       'plugin.hooks-file',
       'budget.usage',
@@ -39,7 +40,7 @@ describe('the Codex CLI adapter', () => {
       'os.windows-hooks',
       'os.linux',
     ]);
-    assert.deepEqual(claimed('partial'), ['rules.instruction-files', 'rules.start-size', 'context.compact-hold', 'context.refresh', 'hooks.exec-review', 'hooks.readonly-allow', 'hooks.output-redact', 'hooks.tool-failure', 'sessions.identity', 'sessions.process', 'tabs.memory', 'skills.plugin']);
+    assert.deepEqual(claimed('partial'), ['rules.instruction-files', 'rules.start-size', 'context.compact-hold', 'context.refresh', 'hooks.exec-review', 'hooks.readonly-allow', 'hooks.output-redact', 'hooks.tool-failure', 'permissions.deny-lines', 'sessions.identity', 'sessions.process', 'tabs.memory', 'skills.plugin']);
     assert.deepEqual(
       featuresOf('host').flatMap((row) => {
         const support = declaration.manifest[row.id];
@@ -55,7 +56,7 @@ describe('the Codex CLI adapter', () => {
     );
   });
 
-  it("enters through defineHost with that declaration, and names every host port unsupported but its hooks, tools, usage meter, secret files, session launcher, the person's hooks file and skills folder", () => {
+  it("enters through defineHost with that declaration, and names every host port unsupported but its hooks, tools, usage meter, secret files, permission rules, session launcher, the person's hooks file and skills folder", () => {
     assert.equal(adapter.declaration, declaration);
     assert.deepEqual(hostAdapterProblems(adapter), []);
     const ports = adapter.create(hostDeps());
@@ -64,7 +65,7 @@ describe('the Codex CLI adapter', () => {
       Object.entries(ports)
         .filter(([, port]) => !isUnsupported(port))
         .map(([name]) => name),
-      ['hooks', 'toolCall', 'usage', 'secrets', 'launcher', 'userHooks', 'pluginSkills'],
+      ['hooks', 'toolCall', 'usage', 'secrets', 'permissions', 'launcher', 'userHooks', 'pluginSkills'],
     );
   });
 

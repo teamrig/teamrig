@@ -1,11 +1,25 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { bind, CONTRACTS, LAUNCHER_CONTRACT, PERMISSION_MODE_CONTRACT, SANDBOX_WRITER_CONTRACT, USAGE_CONTRACT, type LauncherWorld, type PermissionModeWorld, type SandboxWriterWorld, type UsageWorld } from '../../../conformance/index.ts';
-import type { HostDeclaration } from '../../../plugin-api/index.ts';
+import {
+  bind,
+  CONTRACTS,
+  LAUNCHER_CONTRACT,
+  PERMISSION_MODE_CONTRACT,
+  PERMISSIONS_CONTRACT,
+  SANDBOX_WRITER_CONTRACT,
+  USAGE_CONTRACT,
+  type LauncherWorld,
+  type PermissionModeWorld,
+  type PermissionsWorld,
+  type SandboxWriterWorld,
+  type UsageWorld,
+} from '../../../conformance/index.ts';
+import { isStringArray, type HostDeclaration } from '../../../plugin-api/index.ts';
 import { describeContracts, suiteOf, type ContractsOf } from '../../../testing/contracts.ts';
 import { SUPPORTED } from '../../../testing/manifests.ts';
 import { declaration } from './declaration.ts';
 import { hookBridge } from './hook-bridge.ts';
+import { codexPermissions } from './permissions.ts';
 import { codexReply } from './reply.ts';
 import { sessionLauncher } from './session-launcher.ts';
 import { AGENT_MARK } from './session-variables.ts';
@@ -65,6 +79,23 @@ const sandboxWriterWorld: SandboxWriterWorld = {
   refused: (reply) => preToolAnswer(reply)['permissionDecision'] === 'deny',
 };
 
+/**
+ * teamrig's rules file on Codex CLI, as its document parses it: the allow and forbidden rules as lists. It holds no
+ * bypass (that is config.toml) and no routes (Codex has no such setting).
+ */
+const permissionsWorld: PermissionsWorld = {
+  settings: ({ allow, deny }) => ({ allow: [...(allow ?? [])], deny: [...(deny ?? [])] }),
+  allowOf: (settings) => {
+    const allow = settings['allow'];
+    return isStringArray(allow) ? allow : undefined;
+  },
+  routes: () => ({ allow: [], deny: [] }),
+  routesOf: () => undefined,
+};
+
+/** Why a route case is left out: `permissions.auto-mode-routes` is unsupported on Codex CLI. */
+const NO_ROUTES = 'Codex CLI has no setting of routes its automatic approval reads';
+
 /** What Codex CLI tells of a run: its session's id under its mark, and nothing else (`sessions.identity` is partial). */
 const ONLY_THE_ID = "Codex CLI tells only the session's id, by its mark: no start folder, start word, kind or forced effort";
 
@@ -87,6 +118,16 @@ const BOUND = [
   }),
   bind({ contract: PERMISSION_MODE_CONTRACT, make: () => ({ port: hookBridge(toolCallShape('win32')), world: permissionModeWorld }) }),
   bind({ contract: SANDBOX_WRITER_CONTRACT, make: () => ({ port: hookBridge(toolCallShape('win32')), world: sandboxWriterWorld }) }),
+  bind({
+    contract: PERMISSIONS_CONTRACT,
+    make: () => ({ port: codexPermissions({}, 'linux'), world: permissionsWorld }),
+    without: {
+      'permissions.names-bypass': "Codex CLI's bypass is approval_policy and sandbox_mode in config.toml, which teamrig's rules file never holds (T6163)",
+      'permissions.installs-routes': NO_ROUTES,
+      'permissions.keeps-other-routes': NO_ROUTES,
+      'permissions.uninstall-leaves-none': NO_ROUTES,
+    },
+  }),
 ];
 
 describeContracts({ side: 'host', declaration, bound: BOUND });
@@ -100,12 +141,12 @@ function claiming(...features: readonly (keyof HostDeclaration['manifest'])[]): 
 describe('Codex CLI as it ships', () => {
   const suite = suiteOf({ side: 'host', declaration, bound: BOUND }, { os: 'windows', kit: CONTRACTS });
 
-  it('runs the usage cases, the launcher cases of what it tells, the permission-mode and the sandbox-writer cases, with nothing its bindings break (T5559, T5082)', () => {
+  it('runs the usage cases, the launcher cases of what it tells, the permission-mode, the sandbox-writer and the permissions cases but routes, with nothing its bindings break (T5559, T5082, T6144)', () => {
     assert.deepEqual(suite.problems, []);
     const [usage, launcher] = suite.groups;
     assert.deepEqual(
       suite.groups.map((group) => group.port),
-      ['usage', 'launcher', 'permission-mode', 'sandbox-writer'],
+      ['usage', 'launcher', 'permission-mode', 'sandbox-writer', 'permissions'],
     );
     assert.ok(usage !== undefined && usage.cases.length > 0);
     assert.deepEqual(

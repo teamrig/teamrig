@@ -5,6 +5,7 @@ import { sessionLauncher } from './session-launcher.ts';
 import { codexSecretFiles } from './secret-files.ts';
 import { toolCallShape } from './tool-call.ts';
 import { usageMeter } from './usage.ts';
+import { codexPermissions } from './permissions.ts';
 import { codexPluginSkills } from './plugin-skills.ts';
 import { codexUserHooks } from './user-hooks.ts';
 
@@ -29,7 +30,7 @@ export default defineHost({
       statusLine: NOT_BUILT,
       paths: NOT_BUILT,
       secrets: { secretFiles: () => codexSecretFiles(deps.env, deps.platform) },
-      permissions: NOT_BUILT,
+      permissions: codexPermissions(deps.env, deps.platform),
       plugin: NOT_BUILT,
       launcher: sessionLauncher(deps.env, deps.platform),
       models: NOT_BUILT,
