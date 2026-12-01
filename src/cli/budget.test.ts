@@ -22,7 +22,8 @@ import { formatMeeting, type Meeting } from '../meeting/state.ts';
 import { APP, CliHarness, EVENTS_PATH, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { bareHost } from '../testing/bare-host.ts';
-import { NO_PATHS_HOST } from '../testing/host.ts';
+import { NO_PATHS_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
+import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { shippedStatusSource } from '../testing/shipped-status-line.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
@@ -1277,6 +1278,16 @@ describe('teamrig statusline', () => {
     assert.notEqual(kit.files.get(join(LIVE, SNAPSHOT)), undefined);
     const bad = await kit.run(['statusline', '--pass'], { stdin: 'not json' });
     assert.deepEqual([bad.code, bad.stdout], [EXIT.ok, ['not json']]);
+  });
+
+  it('names the shipped host the run is in on a bad input, its launcher built or not (T6154)', async () => {
+    const kit = new CliHarness(LIMITED);
+    const shippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST, [], 'Other CLI') };
+    assert.deepEqual(await kit.run(['statusline'], { stdin: 'not json', shippedHosts }), {
+      code: EXIT.ok,
+      stdout: ['Other CLI'],
+      stderr: ["teamrig statusline: the status input is not Other CLI's status JSON with a session id; nothing saved"],
+    });
   });
 
   it('never fails the status bar: a bad input or a failed write is told on stderr', async () => {
