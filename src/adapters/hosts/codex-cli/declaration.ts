@@ -63,7 +63,8 @@ export const declaration: HostDeclaration = {
     'hooks.prompt-secret': BUILT,
     'hooks.tool-failure': partial('Codex has no tool-failure hook; only the missing-command hint runs'),
     'hooks.sandbox-writer': BUILT,
-    'permissions.deny-lines': partial('command prefixes only: a read of a credential file has no Codex rule, and the bypass reading is in config.toml (T6163)'),
+    // The bypass sits in config.toml, not the rules file; the port's bypassFiles reads it for setup scan (T6163).
+    'permissions.deny-lines': partial('command prefixes only: a read of a credential file has no Codex rule'),
     'permissions.allow-sync': BUILT,
     'permissions.auto-mode-routes': { kind: 'unsupported', notice: 'Codex CLI has no setting of routes its automatic approval reads' },
     'sessions.open': needsPort('models'),

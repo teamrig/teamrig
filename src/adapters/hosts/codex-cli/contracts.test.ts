@@ -122,7 +122,7 @@ const BOUND = [
     contract: PERMISSIONS_CONTRACT,
     make: () => ({ port: codexPermissions({}, 'linux'), world: permissionsWorld }),
     without: {
-      'permissions.names-bypass': "Codex CLI's bypass is approval_policy and sandbox_mode in config.toml, which teamrig's rules file never holds (T6163)",
+      'permissions.names-bypass': "Codex CLI's bypass is approval_policy in config.toml, which teamrig's rules file never holds; the port's bypassFiles reads it instead (T6163)",
       'permissions.installs-routes': NO_ROUTES,
       'permissions.keeps-other-routes': NO_ROUTES,
       'permissions.uninstall-leaves-none': NO_ROUTES,
