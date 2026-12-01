@@ -1,4 +1,5 @@
 import { isRecord, isStringArray, jsonSettingsDocument, type HostPaths, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsReading, type TrustedRoutesPlan } from '../../../plugin-api/index.ts';
+import { claudeAllowGrammar } from './allow-grammar.ts';
 
 /**
  * Claude Code's permission rules: `permissions.allow` and `permissions.deny` in a settings file, the deny lines that
@@ -193,6 +194,7 @@ export const hostPermissions = (paths: Pick<HostPaths, 'userSettings'>): HostPer
   denyLines: secretDenyLines,
   writeAllow,
   prefixAllowRules,
+  allowGrammar: claudeAllowGrammar,
   routes: { routesSetting: `${AUTO_MODE_KEY}.${ENVIRONMENT_KEY}`, installRoutes, uninstallRoutes },
   /** Its Bash and PowerShell rules match the command line as typed, so `/work/teamrig list` never matches `teamrig list *`. */
   programPins: undefined,

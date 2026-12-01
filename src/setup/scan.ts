@@ -59,7 +59,8 @@ export interface SetupScanInput extends SessionContextLocations {
   readonly settings: readonly SettingsFile[];
   /** The settings files a session started in the project reads, in the order the host reads them (`sessionSettingsFiles`). */
   readonly sessionSettings: readonly string[];
-  readonly keep: KeepList;
+  /** The team's keep-list in the host's allow grammar; undefined on a host with none, where no allow rule is counted. */
+  readonly keep: KeepList | undefined;
   readonly secrets: SecretScanner;
   /** The conflicts the team recorded with `rules keep`; none before a team exists. */
   readonly conflicts: readonly RuleConflict[];

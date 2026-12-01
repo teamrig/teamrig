@@ -6,14 +6,15 @@ import { isRecord } from '../core/guards.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import type { HostPermissions } from '../ports/host/index.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { shippedPermissions } from '../testing/shipped-permissions.ts';
+import { shippedAllowGrammar, shippedPermissions } from '../testing/shipped-permissions.ts';
 import { KeepList } from './allow-rules.ts';
 import type { SettingsFile } from './settings-scope.ts';
 import { applyTrim, backupStamp, MANIFEST, ownerStateDir, planFile, planScope, rewritesOf, wideAllowOf, type FilePlan, type ReadPlan } from './trim.ts';
 
 /** A value a rule can hold; no plan outside a file's own text may carry it. Joined, so no source line holds a URL the secret redactor catches. */
 const HELD_VALUE = ['postgres://user:', 'hunter22', '@db.example.net'].join('');
-const KEEP = new KeepList(['Bash(kubectl get *)', 'WebSearch']);
+const GRAMMAR = shippedAllowGrammar();
+const KEEP = new KeepList(GRAMMAR, ['Bash(kubectl get *)', 'WebSearch']);
 const SECRETS = new SecretScanner();
 const USER: SettingsFile = { path: join('/home', 'me', '.claude', 'settings.json'), kind: 'user' };
 const SHARED: SettingsFile = { path: join('/repo', '.claude', 'settings.json'), kind: 'shared' };
@@ -99,6 +100,11 @@ describe('planFile', () => {
     assert.deepEqual(shared.trim.removed, [['Bash credential', 1], ['Bash wide', 1], ['Read wide', 1]]);
     assert.equal(shared.next, undefined);
     assert.equal(readPlan(planFile(PERMISSIONS, LOCAL, settings(['WebSearch', 'Bash(kubectl get)']), KEEP, 'all', SECRETS)).next, undefined);
+  });
+
+  it('reads the file but neither counts nor removes a rule with no keep-list, on a host with no allow grammar', () => {
+    const plan = readPlan(planFile(PERMISSIONS, LOCAL, settings(ALLOW), undefined, 'all', SECRETS));
+    assert.deepEqual([plan.trim.after, plan.trim.removed, plan.trim.keptOther, plan.next], [ALLOW, [], [], undefined]);
   });
 });
 

@@ -96,7 +96,7 @@ export async function scanSettings(
   files: Files,
   places: SettingsScanPlaces,
   scope: readonly SettingsFile[],
-  keep: KeepList,
+  keep: KeepList | undefined,
   secrets: SecretScanner,
   hooks: HookOutputs,
 ): Promise<SettingsFinding[]> {

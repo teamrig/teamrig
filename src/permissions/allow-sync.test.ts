@@ -228,11 +228,16 @@ describe('planProgramPin', () => {
 describe('keepListOf', () => {
   it("keeps the team's own rules and every synced rule, never another teamrig command's", () => {
     const keep = keepListOf(PERMISSIONS, ['WebSearch']);
+    assert.ok(keep !== undefined, 'the shipped host has an allow grammar');
     for (const rule of ['WebSearch', 'Bash(teamrig show *)', 'PowerShell(teamrig show:*)']) {
       assert.ok(keep.keeps(rule), `${rule} is not kept`);
     }
     for (const rule of ['Bash(teamrig add *)', 'Bash(teamrig budget lift *)', 'Read']) {
       assert.ok(!keep.keeps(rule), `${rule} is kept`);
     }
+  });
+
+  it('is undefined on a host with no allow grammar', () => {
+    assert.equal(keepListOf({ ...PERMISSIONS, allowGrammar: undefined }, ['WebSearch']), undefined);
   });
 });

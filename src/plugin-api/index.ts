@@ -124,6 +124,7 @@ export {
   type HostPaths,
   type HostBypassFiles,
   type HostBypassPlace,
+  type HostAllowGrammar,
   type HostPermissions,
   type HostProgramPins,
   type HostTrustedRoutes,

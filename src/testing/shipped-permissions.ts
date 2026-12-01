@@ -1,4 +1,4 @@
-import { isUnsupported, type HostPermissions } from '../ports/host/index.ts';
+import { isUnsupported, type HostAllowGrammar, type HostPermissions } from '../ports/host/index.ts';
 import { quietWorld } from './quiet-world.ts';
 
 /**
@@ -11,4 +11,13 @@ export function shippedPermissions(): HostPermissions {
     throw new Error(`the shipped host keeps no permission rule: ${permissions.notice}`);
   }
   return permissions;
+}
+
+/** The shipped host's allow-rule grammar, which a trim reads; a host with none fails the spec. */
+export function shippedAllowGrammar(): HostAllowGrammar {
+  const grammar = shippedPermissions().allowGrammar;
+  if (grammar === undefined) {
+    throw new Error('the shipped host has no allow-rule grammar');
+  }
+  return grammar;
 }

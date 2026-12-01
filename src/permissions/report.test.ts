@@ -6,12 +6,13 @@ import { KeepList } from './allow-rules.ts';
 import { planLine, totalLine, wideAllowText, writeLine } from './report.ts';
 import type { SettingsFile } from './settings-scope.ts';
 import { planFile, rewritesOf, type FilePlan, type WideHolding } from './trim.ts';
-import { shippedPermissions } from '../testing/shipped-permissions.ts';
+import { shippedAllowGrammar, shippedPermissions } from '../testing/shipped-permissions.ts';
 
 const PERMISSIONS = shippedPermissions();
 /** A value a rule can hold; no line may carry it. Joined, so no source line holds a URL the secret redactor catches. */
 const HELD_VALUE = ['postgres://user:', 'hunter22', '@db.example.net'].join('');
-const KEEP = new KeepList(['Bash(kubectl get *)', 'WebSearch']);
+const GRAMMAR = shippedAllowGrammar();
+const KEEP = new KeepList(GRAMMAR, ['Bash(kubectl get *)', 'WebSearch']);
 const SECRETS = new SecretScanner();
 const SHARED: SettingsFile = { path: join('/repo', '.claude', 'settings.json'), kind: 'shared' };
 const LOCAL: SettingsFile = { path: join('/repo', '.claude', 'settings.local.json'), kind: 'local' };

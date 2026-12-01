@@ -32,12 +32,20 @@ export type FilePlan =
 /** The plan a read plan carries; the narrowing the report and the apply step share. */
 export type ReadPlan = Extract<FilePlan, { kind: 'read' }>;
 
-/** The plan for one file's text (undefined: no file). A parse error's message is never kept: it can quote the file. */
+/** What a trim leaves of an allow list on a host with no allow grammar: every rule, none counted. */
+function untrimmed(allow: readonly string[]): AllowTrim {
+  return { after: allow, listed: [], keptOther: [], removed: [] };
+}
+
+/**
+ * The plan for one file's text (undefined: no file). A parse error's message is never kept: it can quote the file.
+ * With no keep-list (a host with no allow grammar) the file is still read, for its other findings, and nothing trimmed.
+ */
 export function planFile(
   permissions: HostPermissions,
   file: SettingsFile,
   text: string | undefined,
-  keep: KeepList,
+  keep: KeepList | undefined,
   mode: TrimMode,
   secrets: SecretFinder,
 ): FilePlan {
@@ -53,7 +61,7 @@ export function planFile(
   if (!allow.ok) {
     return { file, kind: 'unreadable', why: allow.problem };
   }
-  const trim = planAllowTrim(allow.value, keep, mode, secrets);
+  const trim = keep === undefined ? untrimmed(allow.value) : planAllowTrim(allow.value, keep, mode, secrets);
   const rewrites = trim.after.length < allow.value.length && file.kind !== 'shared';
   const written = rewrites ? permissions.writeAllow(json, trim.after) : undefined;
   if (written !== undefined && !written.ok) {
@@ -68,7 +76,7 @@ export async function planScope(
   permissions: HostPermissions,
   files: Files,
   scope: readonly SettingsFile[],
-  keep: KeepList,
+  keep: KeepList | undefined,
   mode: TrimMode,
   secrets: SecretFinder,
 ): Promise<FilePlan[]> {

@@ -8,6 +8,7 @@ import {
   type PermissionsAnswer,
   type PermissionsReading,
 } from '../../../plugin-api/index.ts';
+import { claudeAllowGrammar } from '../claude-code/allow-grammar.ts';
 
 /**
  * Antigravity CLI's permission rules: `permissions.allow` and `permissions.deny` in `settings.json`, using
@@ -87,6 +88,7 @@ export const antigravityPermissions = (paths: Pick<HostPaths, 'userSettings'>): 
   writeAllow,
   /** `agy 1.5.14` did not match trailing `*` (`command(echo *)`) in `allow` or `deny`, so prefix allow sync is empty. */
   prefixAllowRules: () => [],
+  allowGrammar: claudeAllowGrammar,
   /** Antigravity CLI has no setting of routes its automatic approval reads. */
   routes: undefined,
   /** It syncs no prefix allow rule (above), so no rule of teamrig's can approve another file of its name. */

@@ -2,7 +2,7 @@ import { REGISTER_COMMANDS } from '../automode/lines.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { KIT_NAME } from '../core/home.ts';
 import type { HostPermissions, PermissionsAnswer } from '../ports/host/index.ts';
-import { KeepList, normalRule } from './allow-rules.ts';
+import { KeepList } from './allow-rules.ts';
 import { READ_ROUTE_COMMANDS } from './route-read.ts';
 
 /**
@@ -116,8 +116,10 @@ function standingOf(permissions: HostPermissions, settings: JsonRecord, owned: r
     return allow;
   }
   const wanted = allowRulesOf(permissions, commands);
-  const present = new Set(allow.value.map(normalRule));
-  const missing = wanted.filter((rule) => !present.has(normalRule(rule)));
+  /** Two spellings of one rule read the same, so a rule the person wrote another way is not added again. */
+  const normal = (rule: string): string => permissions.allowGrammar?.normal(rule) ?? rule;
+  const present = new Set(allow.value.map(normal));
+  const missing = wanted.filter((rule) => !present.has(normal(rule)));
   const held = owned.filter((rule) => allow.value.includes(rule));
   const stale = held.filter((rule) => !wanted.includes(rule));
   const kept = held.filter((rule) => wanted.includes(rule));
@@ -152,8 +154,9 @@ export function planProgramPin(permissions: Pick<HostPermissions, 'programPins'>
 
 /**
  * The team's keep-list with the synced rules on it, so `permissions trim` never takes out a rule install puts back,
- * and the doctor never counts one as wide.
+ * and the doctor never counts one as wide; undefined on a host with no allow grammar, whose rules a trim never reads.
  */
-export function keepListOf(permissions: Pick<HostPermissions, 'prefixAllowRules'>, keepAllow: readonly string[]): KeepList {
-  return new KeepList([...keepAllow, ...allowRulesOf(permissions, ALLOW_COMMANDS)]);
+export function keepListOf(permissions: Pick<HostPermissions, 'prefixAllowRules' | 'allowGrammar'>, keepAllow: readonly string[]): KeepList | undefined {
+  const grammar = permissions.allowGrammar;
+  return grammar === undefined ? undefined : new KeepList(grammar, [...keepAllow, ...allowRulesOf(permissions, ALLOW_COMMANDS)]);
 }
