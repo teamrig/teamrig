@@ -49,7 +49,7 @@ import { RefreshStore } from '../../refresh/store.ts';
 import { readContextTokens } from '../../refresh/usage.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { hookLogOf } from '../hook-logs.ts';
-import { contextSourceIfTold, hostHomeIfKnown, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from '../host.ts';
+import { contextSourceIfTold, hostHomeIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from '../host.ts';
 import { openKit, renameDepsOf, rosterOf, rulesClockOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hostSessionLookup } from '../session-process.ts';
@@ -354,8 +354,8 @@ export async function inboxReminder(args: ParsedArgs, runtime: CliRuntime): Prom
   const title = await readTitle(runtime, event);
   const own = { team: kit.paths.team, roster: await rosterOf(runtime, kit, config) };
   const binding = await bindTab(runtime, kit, own, hostSession, title);
-  const bound = boundPromptNote(binding.outcome, own, KIT_NAME);
-  const renamed = promptNote(await titleOutcome(runtime, kit, config, hostSession, title), KIT_NAME);
+  const bound = boundPromptNote(binding.outcome, own, KIT_NAME, hostNameOf(runtime));
+  const renamed = promptNote(await titleOutcome(runtime, kit, config, hostSession, title), KIT_NAME, hostNameOf(runtime));
   const hint = await bindHintOnce(runtime, kit, binding, hostSession);
   // Found like a rename: `$TEAMRIG_SESSION` first, so a session is shown its lines before its first `inbox read`.
   const session = await teamSessionOf(runtime, kit, own.roster, hostSession);
@@ -536,7 +536,7 @@ async function teamPartsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, sta
   const title = await readTitle(runtime, start);
   const hostSession = start.session;
   const bound = hostSession === undefined ? undefined : await startBindNoteOf(runtime, kit, config, start.source, hostSession, title);
-  const renamed = sessionStartNote(await titleOutcome(runtime, kit, config, hostSession, title));
+  const renamed = sessionStartNote(await titleOutcome(runtime, kit, config, hostSession, title), hostNameOf(runtime));
   const titleNote = bound === undefined || renamed === undefined ? (bound ?? renamed) : `${bound} ${renamed}`;
   const { renames } = await new JsonlRenameLog(runtime.files, kit.paths.renames).read();
   const roster = new Roster(config, kit.paths.team, renames);
@@ -583,7 +583,7 @@ async function startBindNoteOf(runtime: CliRuntime, kit: Kit, config: KitConfig,
   const roster = await rosterOf(runtime, kit, config);
   const { outcome } = await bindTab(runtime, kit, { team: kit.paths.team, roster }, hostSession, title);
   if (source !== 'clear' || outcome.kind === 'kept' || outcome.kind === 'bound') {
-    return boundStartNote(outcome);
+    return boundStartNote(outcome, hostNameOf(runtime));
   }
   return bindAfterClear(runtime, kit, roster, hostSession);
 }

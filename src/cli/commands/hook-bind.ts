@@ -9,7 +9,7 @@ import { injectFor } from '../../inbox/inject.ts';
 import type { RefreshState } from '../../refresh/state.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { hookLogOf } from '../hook-logs.ts';
-import { transcriptsIfKept } from '../host.ts';
+import { hostNameOf, transcriptsIfKept } from '../host.ts';
 import type { Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { hostSessionAbove } from '../session-process.ts';
@@ -87,9 +87,9 @@ export async function bindAfterClear(runtime: CliRuntime, kit: Kit, roster: Rost
       return refreshedIn(states, pid, now);
     };
     const bound = await bindByProcess({ marks: inboxDepsOf(runtime, kit.paths).marks, refreshedHere }, hostSession, now);
-    return bound === undefined ? undefined : processBoundNote(bound.id);
+    return bound === undefined ? undefined : processBoundNote(bound.id, hostNameOf(runtime));
   } catch (error) {
-    return `${KIT_NAME} could not bind this tab by its Claude Code process (${errorMessage(error)}).`;
+    return `${KIT_NAME} could not bind this tab by its ${hostNameOf(runtime)} process (${errorMessage(error)}).`;
   }
 }
 

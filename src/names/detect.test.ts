@@ -14,6 +14,8 @@ import type { RenameDeps } from './record.ts';
 const PATH = join('/', 'state', 'renames.jsonl');
 const CONFIG = { sessions: ['lead', 'alpha', 'bravo'], names: {}, roles: { lead: 'lead' } };
 const BEFORE: TeamRoster = { team: 'app', roster: new Roster(CONFIG, 'app') };
+/** A host name no text hard-codes, so a note that names Claude Code whatever the host fails. */
+const HOST = 'Other CLI';
 
 function setup(text?: string): { deps: RenameDeps; mutex: InlineMutex } {
   const mutex = new InlineMutex();
@@ -87,23 +89,23 @@ describe('title notes', () => {
 
   it('tells a starting session what happened to its title', () => {
     assert.equal(
-      sessionStartNote(recorded),
-      'This session was renamed in Claude Code, so its team name is now `scout` (was `app-alpha`); the old name still finds it.',
+      sessionStartNote(recorded, HOST),
+      'This session was renamed in Other CLI, so its team name is now `scout` (was `app-alpha`); the old name still finds it.',
     );
     assert.equal(
-      sessionStartNote({ kind: 'refused', title: 'scout', reason: 'scout is already the name of bravo' }),
-      'This session\'s Claude Code title "scout" is not its team name: scout is already the name of bravo.',
+      sessionStartNote({ kind: 'refused', title: 'scout', reason: 'scout is already the name of bravo' }, HOST),
+      'This session\'s Other CLI title "scout" is not its team name: scout is already the name of bravo.',
     );
     assert.equal(
-      sessionStartNote({ kind: 'failed', error: 'lock busy' }),
-      "This session's Claude Code title could not be checked against its team name (lock busy); the next prompt tries again.",
+      sessionStartNote({ kind: 'failed', error: 'lock busy' }, HOST),
+      "This session's Other CLI title could not be checked against its team name (lock busy); the next prompt tries again.",
     );
-    assert.deepEqual(quiet.map(sessionStartNote), [undefined, undefined]);
+    assert.deepEqual(quiet.map((outcome) => sessionStartNote(outcome, HOST)), [undefined, undefined]);
   });
 
   it('speaks on a prompt only when it recorded a rename', () => {
-    assert.equal(promptNote(recorded, 'teamrig'), "teamrig: this session's team name is now `scout` (was `app-alpha`), from its Claude Code title; the old name still finds it.");
+    assert.equal(promptNote(recorded, 'teamrig', HOST), "teamrig: this session's team name is now `scout` (was `app-alpha`), from its Other CLI title; the old name still finds it.");
     const silent: TitleOutcome[] = [...quiet, { kind: 'refused', title: 'x', reason: 'y' }, { kind: 'failed', error: 'z' }];
-    assert.deepEqual(silent.map((outcome) => promptNote(outcome, 'teamrig')), [undefined, undefined, undefined, undefined]);
+    assert.deepEqual(silent.map((outcome) => promptNote(outcome, 'teamrig', HOST)), [undefined, undefined, undefined, undefined]);
   });
 });

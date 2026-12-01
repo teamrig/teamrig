@@ -32,6 +32,8 @@ const MARKS = 'state/inbox-marks.jsonl';
 const TAB = '0a1b2c3d-1111-2222-3333-444455556666';
 const OTHER_TAB = '9f8e7d6c-1111-2222-3333-444455556666';
 const NOW = new Date('2030-01-08T10:00:00Z');
+/** A host name no text hard-codes, so a note that names Claude Code whatever the host fails. */
+const HOST = 'Other CLI';
 const CONFIG = { sessions: ['lead', 'alpha', 'bravo'], names: { lead: 'captain' }, roles: { lead: 'lead' } };
 const OWN: TeamRoster = { team: 'app', roster: new Roster(CONFIG, 'app', [renameOf('bravo', 'app-bravo', 'scout')]) };
 const WEB: TeamRoster = { team: 'web', roster: new Roster({ sessions: ['lead', 'docs'], names: {}, roles: { lead: 'lead' } }, 'web') };
@@ -181,7 +183,7 @@ describe('bindByProcess', () => {
     const mark: InboxMark = { ...readMark('alpha', 4, 'fourth', TAB) };
     assert.deepEqual(bound, { id: 'alpha', mark });
     assert.equal(await files.read(MARKS), `${markLine(readMark('alpha', 4, 'fourth', OTHER_TAB))}${markLine(mark)}`);
-    assert.match(processBoundNote('alpha'), /^This tab was bound to the `alpha` session: \/clear kept the Claude Code process/);
+    assert.match(processBoundNote('alpha', HOST), /^This tab was bound to the `alpha` session: \/clear kept the Other CLI process/);
   });
 
   it('binds nothing when no session or two refreshed in the process', async () => {
@@ -271,12 +273,12 @@ describe('the notes and the hint', () => {
 
   it('names the session a tab was bound to', () => {
     assert.equal(
-      boundPromptNote(bound, OWN, 'teamrig'),
-      'teamrig: this tab is now the `alpha` session of team app (name `app-alpha`), from its Claude Code title; nothing was marked read.',
+      boundPromptNote(bound, OWN, 'teamrig', HOST),
+      'teamrig: this tab is now the `alpha` session of team app (name `app-alpha`), from its Other CLI title; nothing was marked read.',
     );
-    assert.equal(boundStartNote(bound), 'This tab was bound to the `alpha` session from its Claude Code title; nothing was marked read.');
-    assert.equal(boundPromptNote({ kind: 'kept' }, OWN, 'teamrig'), undefined);
-    assert.equal(boundStartNote({ kind: 'untitled' }), undefined);
+    assert.equal(boundStartNote(bound, HOST), 'This tab was bound to the `alpha` session from its Other CLI title; nothing was marked read.');
+    assert.equal(boundPromptNote({ kind: 'kept' }, OWN, 'teamrig', HOST), undefined);
+    assert.equal(boundStartNote({ kind: 'untitled' }, HOST), undefined);
   });
 
   it('says once per reason how to bind a tab that is not bound', () => {
