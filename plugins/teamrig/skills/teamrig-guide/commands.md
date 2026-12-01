@@ -6367,6 +6367,10 @@ every rule off it goes. A `.claude/settings.json` its repository tracks is only 
 in its repo. One git ignores or never added is the person's own and is trimmed like a local file; where git
 cannot tell (no repository, no answer), it counts as committed. Its `--yes` changes a permission, the owner's to make, so it is refused where an agent runs it (an agent's tool call, a `!` line, a script it runs or a hook: `$CLAUDECODE` is set there), and the [exec guard](hooks.md#before-a-shell-command-the-exec-guard) refuses a tool call that runs it; its preview stays open. The owner types `/teamrig permissions trim --yes` in a tab, or runs it in their own terminal.
 
+Each AI CLI's adapter says how its rules read (which are wide, which spellings are the same rule). An AI CLI that
+keeps the person's own allow rules where teamrig never rewrites them has nothing to trim: the command prints
+`UNCHANGED <AI CLI> keeps no allow rule teamrig trims` and exits 0.
+
 It never prints a rule, since a rule can hold a value such as a password: each file shows its counts before and
 after, and the rules it removes or keeps off the list as counts by class (the tool, `mcp`, `other` or
 `unreadable`, each `credential`, `wide` or `exact`; a rule that holds a credential counts as `credential`, whatever
