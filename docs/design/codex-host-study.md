@@ -55,9 +55,11 @@ metered, and no line wakes a session: each session reads its own inbox.
 3. Give each Codex session its name: start it as `TEAMRIG_SESSION=<name> codex` (in PowerShell, set
    `$env:TEAMRIG_SESSION` first). Codex puts its own thread id in every shell it runs, as `CODEX_THREAD_ID`
    (`protocol/src/shell_environment.rs`), but teamrig does not read it yet.
-4. Let Codex read the same rules files as Claude Code: in `~/.codex/config.toml` set
-   `project_doc_fallback_filenames = ["CLAUDE.md"]`, and trust the project in Codex, which skips `AGENTS.md` and its
-   fallbacks in an untrusted one.
+4. Let Codex read the same rules files as Claude Code: trust the project in Codex, which skips `AGENTS.md` and its
+   fallbacks in an untrusted one. Step 7's `setup hooks` adds the rules files of the team's other hosts (Claude Code's
+   `CLAUDE.md` and `CLAUDE.local.md`) to `project_doc_fallback_filenames` in `~/.codex/config.toml` (T5577); without
+   it, set `project_doc_fallback_filenames = ["CLAUDE.md"]` there by hand. Codex reads only the first such file a
+   folder holds, `AGENTS.md` before any fallback, so a folder with both gets only its `AGENTS.md`.
 5. Make teamrig's skills visible: copy or link the folders under `plugins/teamrig/skills/` into `~/.agents/skills/`.
 6. Start each work block with `teamrig start --session <name>`, and read the inbox with `teamrig inbox read --session
    <name>`: no hook shows the lines.
@@ -99,7 +101,7 @@ named.
 | teamrig feature | Claude Code | Codex 0.170.0 | On Codex |
 | --- | --- | --- | --- |
 | Team rules, identity and live tasks at start | SessionStart `additionalContext` | SessionStart `additionalContext`, spilled to a file past about 2,500 tokens (`protocol/src/hooks.rs`) | with change: `additionalContextLimit: 0` on the handler |
-| Every-turn rules files (`CLAUDE.md`) | read natively, nested ones on file access | `AGENTS.md` root to the working folder, `project_doc_fallback_filenames`, 32 KiB cap, read once per run, skipped in an untrusted project (`core/src/agents_md.rs`) | with change: fallback name `CLAUDE.md`; nested files below the working folder are not read |
+| Every-turn rules files (`CLAUDE.md`) | read natively, nested ones on file access | `AGENTS.md` root to the working folder, `project_doc_fallback_filenames`, 32 KiB cap, read once per run, skipped in an untrusted project (`core/src/agents_md.rs`) | built in part: `setup hooks` adds the fallback names `CLAUDE.md`, `CLAUDE.local.md` (T5577); a folder's `AGENTS.md` wins over them, and nested files below the working folder are not read |
 | `.claude/rules/*.md` | read natively | none | nearest: fold into `AGENTS.md` |
 | Auto memory | a file per fact and an index | model-made memories, not files teamrig can read | nearest: team facts stay in teamrig's notes and skills |
 | Inbox lines, digest and budget line at each prompt | UserPromptSubmit `additionalContext` | the same | works |

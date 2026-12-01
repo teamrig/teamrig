@@ -6596,7 +6596,11 @@ dist/cli/main.js`), and a hooks file with a key the host refuses is refused too;
 `SKIPPED` line per teamrig handler the host has no event or field for, and `NOTE` lines on what to do next; when the
 file already holds the same handlers, one `UNCHANGED` line. Where the host's hooks need a setting in a config file
 beside them, one more line per file does the same for that setting: every other line of the file stays, the old file
-is kept in `backups`, and a file whose setting teamrig cannot change safely is refused with nothing written. It never
+is kept in `backups`, and a file whose setting teamrig cannot change safely is refused with nothing written. Where the
+host can be told to read more rules files in a folder, the same line also adds those the team's other hosts read
+(the team's `hosts`, every shipped host when no team config loads), so one rules file a project keeps reaches every
+host the team runs; the parity page's `rules.instruction-files` row says each host's setting and its limits. The
+settings of one file are written as one change. It never
 trusts a handler for you: where the host runs a new or changed hook only once you trust it, a `NOTE` line says how,
 after every write; a teamrig update writes nothing, so the trust holds. Its `--yes` changes a permission, the owner's
 to make, so it is refused where an agent runs it; the preview stays open.
