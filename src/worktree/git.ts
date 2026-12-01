@@ -17,8 +17,22 @@ export interface WorktreeEntry {
   readonly locked: string | undefined;
 }
 
+/** A local branch and the commit it points at. */
+export interface LocalBranch {
+  readonly name: string;
+  readonly tip: string;
+}
+
+/** One commit as `git log` lists it. */
+export interface LoggedCommit {
+  readonly id: string;
+  /** Its parents' ids: none for a root commit, two or more for a merge. */
+  readonly parents: readonly string[];
+  readonly subject: string;
+}
+
 /**
- * What `teamrig worktree add` and `remove` ask of git. Each query reads as undefined when git cannot answer it (no git
+ * What `teamrig worktree add`, `worktree remove` and `branch prune` ask of git. Each query reads as undefined when git cannot answer it (no git
  * on PATH, no repository, an unknown ref), so the caller refuses instead of guessing.
  */
 export interface WorktreeGit {
@@ -55,6 +69,12 @@ export interface WorktreeGit {
   deleteBranch(mainDir: string, branch: string): GitOutcome;
   /** Whether the repository `dir` belongs to has a local branch `branch`. */
   hasBranch(dir: string, branch: string): boolean | undefined;
+  /** Every local branch of the repository `dir` belongs to. */
+  localBranches(dir: string): readonly LocalBranch[] | undefined;
+  /** Every commit some local branch holds and `base` does not, merges too: one read for all branches. */
+  commitsOffBase(dir: string, base: string): readonly LoggedCommit[] | undefined;
+  /** Every commit of `base`, merges too, newest first in topological order: each before the commits it is built on. */
+  baseLog(dir: string, base: string): readonly LoggedCommit[] | undefined;
   /** `git fetch` of `branch` from `remote`, run in `dir`, so `<remote>/<branch>` is the remote's newest. */
   fetch(dir: string, remote: string, branch: string): GitOutcome;
   /** `git worktree add` of the new branch `branch` at `path`, from `base` and with no upstream, run in `mainDir`. */
@@ -66,6 +86,46 @@ export interface WorktreeGit {
 }
 
 const BRANCH_REF = 'refs/heads/';
+
+/** Long enough for git to list the history of a large repository. */
+const LOG_TIMEOUT_MS = 60_000;
+/** The separator between the fields of one line of {@link LOG_FORMAT} or {@link BRANCH_FORMAT}: no id, ref name or subject holds it. */
+const UNIT = '\x1f';
+/** One commit per line: its id, its parents' ids (space-separated), its subject. */
+const LOG_FORMAT = '--format=%H%x1f%P%x1f%s';
+/** One branch per line: its tip, then its full ref name. */
+const BRANCH_FORMAT = '--format=%(objectname)%1f%(refname)';
+
+/** Non-empty lines, whatever the line ends. */
+function lines(text: string): string[] {
+  return text.replaceAll('\r\n', '\n').split('\n').filter((line) => line !== '');
+}
+
+/** The output of `git log` in {@link LOG_FORMAT}; undefined when a line is not one it prints. */
+export function parseLog(text: string): LoggedCommit[] | undefined {
+  const commits: LoggedCommit[] = [];
+  for (const line of lines(text)) {
+    const [id, parents, ...subject] = line.split(UNIT);
+    if (id === undefined || id === '' || parents === undefined) {
+      return undefined;
+    }
+    commits.push({ id, parents: parents.split(' ').filter((parent) => parent !== ''), subject: subject.join(UNIT) });
+  }
+  return commits;
+}
+
+/** The output of `git for-each-ref` in {@link BRANCH_FORMAT} over `refs/heads`; undefined when a line is not one it prints. */
+export function parseBranches(text: string): LocalBranch[] | undefined {
+  const branches: LocalBranch[] = [];
+  for (const line of lines(text)) {
+    const [tip, ref] = line.split(UNIT);
+    if (tip === undefined || tip === '' || ref?.startsWith(BRANCH_REF) !== true) {
+      return undefined;
+    }
+    branches.push({ name: ref.slice(BRANCH_REF.length), tip });
+  }
+  return branches;
+}
 
 /** NUL-separated fields, without the empty one after the last NUL. */
 function fields(text: string): string[] {
@@ -135,6 +195,11 @@ export function worktreeGit(run: GitRunner): WorktreeGit {
   /** A query's stdout when git exits 0, else undefined. */
   const query = (dir: string, args: readonly string[]): string | undefined => {
     const result = ask(dir, args);
+    return result.status === 0 ? result.stdout : undefined;
+  };
+  /** A query over a repository's whole history, given the time that takes; its stdout when git exits 0, else undefined. */
+  const logQuery = (dir: string, args: readonly string[]): string | undefined => {
+    const result = ask(dir, args, LOG_TIMEOUT_MS);
     return result.status === 0 ? result.stdout : undefined;
   };
   /** A one-line query, trimmed; an empty answer reads as unknown too. */
@@ -215,6 +280,19 @@ export function worktreeGit(run: GitRunner): WorktreeGit {
       // Exit 0: the ref exists; 1: it does not; anything else: git could not tell.
       const status = ask(dir, ['show-ref', '--verify', '--quiet', `${BRANCH_REF}${branch}`]).status;
       return status === 0 ? true : status === 1 ? false : undefined;
+    },
+    localBranches(dir) {
+      const text = query(dir, ['for-each-ref', BRANCH_FORMAT, BRANCH_REF]);
+      return text === undefined ? undefined : parseBranches(text);
+    },
+    // The caller refuses a base that starts with `-`, which git would read as an option.
+    commitsOffBase(dir, base) {
+      const text = logQuery(dir, ['log', LOG_FORMAT, '--branches', '--not', base]);
+      return text === undefined ? undefined : parseLog(text);
+    },
+    baseLog(dir, base) {
+      const text = logQuery(dir, ['log', '--topo-order', LOG_FORMAT, base]);
+      return text === undefined ? undefined : parseLog(text);
     },
     // The remote and branch come from origin/HEAD, never from the caller's words, so neither starts with `-`.
     fetch: (dir, remote, branch) => outcome(run(dir, ['fetch', '--quiet', remote, branch], ADD_TIMEOUT_MS), 'git fetch'),

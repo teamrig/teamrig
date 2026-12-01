@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import { runGit, type GitRun } from '../core/git-run.ts';
-import { parseStatus, parseWorktreeList, worktreeGit, type GitRunner } from './git.ts';
+import { parseBranches, parseLog, parseStatus, parseWorktreeList, worktreeGit, type GitRunner } from './git.ts';
 
 /**
  * The git CLI with room for each real git query here, far past its 10 s: under the full gate on a loaded host a query
@@ -48,6 +48,38 @@ describe('parseStatus', () => {
   it('reads every changed path, a rename once', () => {
     assert.deepEqual(parseStatus('?? new.txt\0 M src/a.ts\0R  b-new.ts\0b-old.ts\0 C c-copy.ts\0c.ts\0D  gone.ts\0'), ['new.txt', 'src/a.ts', 'b-new.ts', 'c-copy.ts', 'gone.ts']);
     assert.deepEqual(parseStatus(''), []);
+  });
+});
+
+describe('parseLog', () => {
+  it('reads each commit with its parents and subject: a root, a merge, a subject holding the separator (T4636)', () => {
+    const text = ['aaa\x1f\x1ffirst', 'bbb\x1faaa\x1ffeat(x): add x', 'ccc\x1fbbb aaa\x1fMerge a\x1fb', ''].join('\r\n');
+    assert.deepEqual(parseLog(text), [
+      { id: 'aaa', parents: [], subject: 'first' },
+      { id: 'bbb', parents: ['aaa'], subject: 'feat(x): add x' },
+      { id: 'ccc', parents: ['bbb', 'aaa'], subject: 'Merge a\x1fb' },
+    ]);
+    assert.deepEqual(parseLog(''), []);
+  });
+
+  it('reads a line it does not print as unknown', () => {
+    assert.equal(parseLog('aaa\n'), undefined);
+    assert.equal(parseLog('\x1faaa\x1fs\n'), undefined);
+  });
+});
+
+describe('parseBranches', () => {
+  it('reads each local branch with its tip, a name with a slash too (T4636)', () => {
+    assert.deepEqual(parseBranches('aaa\x1frefs/heads/main\r\nbbb\x1frefs/heads/fix/t4-x\n'), [
+      { name: 'main', tip: 'aaa' },
+      { name: 'fix/t4-x', tip: 'bbb' },
+    ]);
+  });
+
+  it('reads a ref outside refs/heads or a line with no tip as unknown', () => {
+    assert.equal(parseBranches('aaa\x1frefs/remotes/origin/main\n'), undefined);
+    assert.equal(parseBranches('\x1frefs/heads/main\n'), undefined);
+    assert.equal(parseBranches('aaa\n'), undefined);
   });
 });
 
@@ -179,6 +211,37 @@ describe('GIT_WORKTREES', () => {
     }
   });
 
+  it('lists the local branches, the commits they hold off the base, and the base history newest first, in one read each (T4636)', () => {
+    const { repo, worktree } = repoWithWorktree('wt-prune-reads');
+    try {
+      repo.git('branch', 'gone');
+      writeFileSync(join(worktree, 'b.txt'), 'b\n');
+      repo.git('-C', worktree, 'add', '-A');
+      repo.git('-C', worktree, 'commit', '-q', '-m', 'feat(b): add b');
+      repo.write('c.txt', 'c\n');
+      repo.git('add', '-A');
+      repo.git('commit', '-q', '-m', 'c on main');
+      const tip = (ref: string): string => repo.git('rev-parse', ref).trim();
+      assert.deepEqual(
+        [...(git.localBranches(repo.dir) ?? [])].sort((left, right) => left.name.localeCompare(right.name)),
+        [
+          { name: 'feat', tip: tip('feat') },
+          { name: 'gone', tip: tip('gone') },
+          { name: 'main', tip: tip('main') },
+        ],
+      );
+      assert.deepEqual(git.commitsOffBase(repo.dir, 'main'), [{ id: tip('feat'), parents: [tip('gone')], subject: 'feat(b): add b' }]);
+      assert.deepEqual(git.baseLog(repo.dir, 'main'), [
+        { id: tip('main'), parents: [tip('gone')], subject: 'c on main' },
+        { id: tip('gone'), parents: [], subject: 'first' },
+      ]);
+      assert.equal(git.commitsOffBase(repo.dir, 'no-such-base'), undefined);
+      assert.equal(git.baseLog(repo.dir, 'no-such-base'), undefined);
+    } finally {
+      repo.remove();
+    }
+  });
+
   it("counts the commits of a worktree's detached HEAD not on a base, as it counts a branch's (T1856)", () => {
     const { repo, worktree } = repoWithWorktree('wt-head-merged');
     try {
@@ -280,6 +343,7 @@ describe('GIT_WORKTREES', () => {
     assert.equal(git.tracked(missing, ['a.txt']), undefined);
     assert.equal(git.defaultBase(missing), undefined);
     assert.equal(git.hasBranch(missing, 'main'), undefined);
+    assert.equal(git.localBranches(missing), undefined);
     const failed = git.removeWorktree(missing, join(missing, 'wt'));
     assert.equal(failed.ok, false);
   });
