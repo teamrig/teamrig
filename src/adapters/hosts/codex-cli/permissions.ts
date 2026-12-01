@@ -3,6 +3,7 @@ import {
   isRecord,
   isStringArray,
   type HostBypassFiles,
+  type HostDenyRules,
   type HostDeps,
   type HostPermissions,
   type HostProgramPins,
@@ -13,6 +14,7 @@ import {
 } from '../../../plugin-api/index.ts';
 import { CODEX_CONFIG_FILE, CODEX_PROJECT_FOLDER, codexHomeOf, isCodexProfileFile } from './codex-home.ts';
 import { tomlEntries } from './config-toml.ts';
+import { forbiddenPrefixRules } from './rules-deny.ts';
 
 /**
  * Codex CLI's command approvals: Starlark `prefix_rule` lines in `*.rules` files under `<CODEX_HOME>/rules/`, every
@@ -37,6 +39,12 @@ const ALLOW_DECISION = 'allow';
 const FORBIDDEN_DECISION = 'forbidden';
 const RULES_FOLDER = 'rules';
 const RULES_FILE = 'teamrig.rules';
+/** The person's own file for deny lines doctor finds missing; teamrig never writes it. */
+const DENY_RULES_FILE = 'deny.rules';
+/** Codex loads every file of this extension in the rules folder. */
+const RULES_EXTENSION = '.rules';
+/** Starlark runs statements joined by this on one line, so a paste of several rules stays one line. */
+const STATEMENT_SEPARATOR = '; ';
 const WORD_SEPARATOR = ' ';
 /** The record's pins: each program's name to the files it may be. */
 const PINS_KEY = 'programs';
@@ -237,6 +245,27 @@ function rulesDocument(env: HostDeps['env'], platform: HostDeps['platform']): Pe
   };
 }
 
+/**
+ * Where Codex reads a session's deny rules: every `.rules` file in its rules folder, the person's own and teamrig's,
+ * each read for its `forbidden` prefix rules in any spelling (rules-deny.ts). A missing line goes into `deny.rules`,
+ * which teamrig never writes, as rule lines joined into one line.
+ */
+function denyRules(env: HostDeps['env'], platform: HostDeps['platform']): HostDenyRules {
+  const path = platform === 'win32' ? win32 : posix;
+  const folder = (userHome: string): string => path.join(codexHomeOf(env, platform)(userHome), RULES_FOLDER);
+  return {
+    places: (userHome) => {
+      const rules = folder(userHome);
+      return [{ kind: 'folder', folder: rules, pathOf: (name) => (name.endsWith(RULES_EXTENSION) ? path.join(rules, name) : undefined) }];
+    },
+    read: forbiddenPrefixRules,
+    addTo: (userHome) => path.join(folder(userHome), DENY_RULES_FILE),
+    howToAdd: (file, lines) =>
+      `add this line to ${file} yourself (Codex CLI loads every ${RULES_EXTENSION} file beside it, and one it cannot read makes it drop them all): ` +
+      lines.map((rule) => ruleLine(rule, FORBIDDEN_DECISION)).join(STATEMENT_SEPARATOR),
+  };
+}
+
 /** The `host_executable` pins, refusing one Codex would not load on this platform. */
 function programPins(platform: NodeJS.Platform): HostProgramPins {
   return {
@@ -301,6 +330,7 @@ export const codexPermissions = (env: HostDeps['env'], platform: HostDeps['platf
   denySetting: `prefix_rule decision "${FORBIDDEN_DECISION}"`,
   read,
   denyLines,
+  denyRules: denyRules(env, platform),
   writeAllow,
   /** A prefix rule matches the command's words with any arguments after them, so one rule covers the prefix. */
   prefixAllowRules: (prefix) => [prefix],

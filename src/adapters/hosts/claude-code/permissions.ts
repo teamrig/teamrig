@@ -1,4 +1,4 @@
-import { isRecord, isStringArray, jsonSettingsDocument, type HostPaths, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsReading, type TrustedRoutesPlan } from '../../../plugin-api/index.ts';
+import { isRecord, isStringArray, jsonSettingsDenyRules, jsonSettingsDocument, type HostPaths, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsReading, type TrustedRoutesPlan } from '../../../plugin-api/index.ts';
 import { claudeAllowGrammar } from './allow-grammar.ts';
 
 /**
@@ -186,12 +186,13 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
 const BACKUP_NAME = 'claude-settings';
 
 /** The permissions port of the Claude Code adapter, over the person's own settings file where `paths` puts it. */
-export const hostPermissions = (paths: Pick<HostPaths, 'userSettings'>): HostPermissions => ({
+export const hostPermissions = (paths: Pick<HostPaths, 'userSettings' | 'folderSettings'>): HostPermissions => ({
   document: jsonSettingsDocument((userHome) => paths.userSettings(userHome), BACKUP_NAME),
   allowSetting: `${PERMISSIONS_KEY}.${ALLOW_KEY}`,
   denySetting: `${PERMISSIONS_KEY}.${DENY_KEY}`,
   read,
   denyLines: secretDenyLines,
+  denyRules: jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`),
   writeAllow,
   prefixAllowRules,
   allowGrammar: claudeAllowGrammar,

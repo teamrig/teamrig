@@ -162,6 +162,39 @@ describe('codexPermissions rules', () => {
   });
 });
 
+describe('codexPermissions deny rules (T6173)', () => {
+  const { denyRules } = permissions;
+
+  it('reads every .rules file of the rules folder in Codex home, CODEX_HOME first, and passes over other names', () => {
+    const [place, ...rest] = denyRules.places('/people/one', '/work/app');
+    assert.deepEqual(rest, []);
+    assert.ok(place?.kind === 'folder');
+    assert.equal(place.folder, '/people/one/.codex/rules');
+    assert.equal(place.pathOf('default.rules'), '/people/one/.codex/rules/default.rules');
+    assert.equal(place.pathOf('notes.txt'), undefined);
+    const [windows] = codexPermissions({ CODEX_HOME: 'D:\\codex' }, 'win32').denyRules.places('E:\\people\\ada', 'E:\\work\\app');
+    assert.ok(windows?.kind === 'folder');
+    assert.equal(windows.folder, 'D:\\codex\\rules');
+  });
+
+  it("adds a missing line to the person's own deny.rules, never teamrig's file, as forbidden rules joined into one line", () => {
+    const file = denyRules.addTo('/people/one');
+    assert.equal(file, '/people/one/.codex/rules/deny.rules');
+    assert.notEqual(file, document.path('/people/one'));
+    const how = denyRules.howToAdd(file, ['printenv', 'Get-ChildItem env:']);
+    assert.ok(
+      how.endsWith('prefix_rule(pattern = ["printenv"], decision = "forbidden"); prefix_rule(pattern = ["Get-ChildItem", "env:"], decision = "forbidden")'),
+      how,
+    );
+    assert.ok(how.startsWith(`add this line to ${file} yourself`), how);
+  });
+
+  it("reads the forbidden rules of teamrig's own file back", () => {
+    const lines = permissions.denyLines('win32');
+    assert.deepEqual(valueOf(denyRules.read(document.format({ allow: ['teamrig list'], deny: [...lines] }))), lines);
+  });
+});
+
 describe('codexPermissions bypass files (T6163)', () => {
   function bypassFilesOf(env: Record<string, string>, platform: NodeJS.Platform) {
     const files = codexPermissions(env, platform).bypassFiles;

@@ -47,8 +47,8 @@ export {
 export { isUnsupported, unsupported, type Unsupported } from './unsupported.ts';
 export { OBSERVED_FROM, UNKNOWN_WHY, hostCannotTell, knownFrom, type Known, type ObservedFrom, type UnknownWhy } from './known.ts';
 export { PERMISSION_MODES, effectiveOf, observedPermission, type EffectiveConfig, type MappedPermissionMode, type ObservedPermission, type PermissionMode } from './permission-mode.ts';
-export type { HostAllowGrammar, HostBypassFiles, HostBypassPlace, HostPermissions, HostProgramPins, HostTrustedRoutes, PermissionsAnswer, PermissionsDocument, PermissionsReading, TrustedRoutesPlan } from './permissions.ts';
-export { NOT_A_JSON_OBJECT, formatJsonObject, jsonSettingsDocument, parseJsonObject } from './json-document.ts';
+export type { HostAllowGrammar, HostBypassFiles, HostBypassPlace, HostDenyRules, HostPermissions, HostRulesPlace, HostProgramPins, HostTrustedRoutes, PermissionsAnswer, PermissionsDocument, PermissionsReading, TrustedRoutesPlan } from './permissions.ts';
+export { NOT_A_JSON_OBJECT, formatJsonObject, jsonSettingsDenyRules, jsonSettingsDocument, parseJsonObject } from './json-document.ts';
 export type { ChannelAnswer, ChannelPlan, HostPlugin, InstallReach, MarketplaceRef, MarketplaceSource, PluginInstall } from './plugin.ts';
 export type { HostModels, RoutingOverride } from './models.ts';
 export type { HostPluginSkills, HostSkillsMarker } from './plugin-skills.ts';
