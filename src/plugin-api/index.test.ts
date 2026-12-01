@@ -92,6 +92,7 @@ describe('the plugin API surface', () => {
       'isToolKind',
       'isUnsupported',
       'issuePage',
+      'jsonSettingsDocument',
       'judgeTrust',
       'knownFrom',
       'labelRefusal',

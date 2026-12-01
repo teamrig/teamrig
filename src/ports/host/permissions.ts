@@ -13,6 +13,24 @@ export interface PermissionsReading {
   readonly bypass: string | undefined;
 }
 
+/**
+ * The file a person's own permission rules live in, and how its text reads as the record the port's other calls take.
+ * The core reads, backs up and writes the file; the document only says where it is and how its text turns into that
+ * record and back, so a host whose rules are not JSON settings still goes through the same readers.
+ */
+export interface PermissionsDocument {
+  /** The person's own rules file under this home. */
+  path(userHome: string): string;
+  /** The name its backups are stored under, kept stable: earlier backups are found by it. */
+  readonly backupName: string;
+  /** The extension its backups carry, with the dot, so a backup opens as the file it copies. */
+  readonly backupExtension: string;
+  /** The text as the record, or a problem that never quotes the text: it can hold a credential. */
+  parse(text: string): PermissionsAnswer<JsonRecord>;
+  /** The record as the host writes the file; `parse` reads it back as the same record. */
+  format(record: JsonRecord): string;
+}
+
 /** A change to the trusted routes, or none when the settings already read this way. */
 export interface TrustedRoutesPlan {
   /** The settings to write; undefined when nothing changes. */
