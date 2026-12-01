@@ -81,10 +81,14 @@ export const HOOKS_ONLY_HOST: HostSource = (given) => {
 export const SESSIONS_ONLY_HOST: HostSource = (given) => ({ ...bareHost(), launcher: SHIPPED_HOST(given).launcher });
 
 /**
- * The shipped host, telling none of its folders: every other port is the shipped one. For a spec of what a run does
- * with no place of the host known, while its hooks, transcript and usage are still read.
+ * The shipped host, telling none of its folders: every other port is the shipped one, but the permissions port, whose
+ * rules file is one of those folders. For a spec of what a run does with no place of the host known, while its hooks,
+ * transcript and usage are still read.
  */
-export const NO_PATHS_HOST: HostSource = (given) => ({ ...SHIPPED_HOST(given), paths: unsupported('no folder of the host is known') });
+export const NO_PATHS_HOST: HostSource = (given) => {
+  const unknown = unsupported('no folder of the host is known');
+  return { ...SHIPPED_HOST(given), paths: unknown, permissions: unknown };
+};
 
 /**
  * The shipped host, its paths answering undefined for every place a host may not have (`unknownPlacesPaths`), as the

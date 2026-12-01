@@ -1,6 +1,5 @@
 import type { Files } from '../core/files.ts';
 import type { HostPermissions } from '../ports/host/index.ts';
-import { jsonObjectOf } from './settings-env.ts';
 
 /**
  * The deny lines that keep a session's tools off the well-known credential homes come from the host
@@ -22,11 +21,11 @@ async function readOne(permissions: HostPermissions, files: Files, path: string)
   if (text === undefined) {
     return undefined;
   }
-  const settings = jsonObjectOf(text);
-  if (settings === undefined) {
+  const settings = permissions.document.parse(text);
+  if (!settings.ok) {
     return { kind: 'unreadable', path };
   }
-  return { kind: 'deny', path, deny: permissions.read(settings).deny };
+  return { kind: 'deny', path, deny: permissions.read(settings.value).deny };
 }
 
 /** The deny lines of each settings file that exists, in the order given. A missing file is left out; it only reads. */

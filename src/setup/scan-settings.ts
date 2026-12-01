@@ -3,7 +3,6 @@ import { clipEnd } from '../core/clip.ts';
 import type { Files } from '../core/files.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import type { SecretScanner } from '../core/secrets.ts';
-import { jsonObjectOf } from '../doctor/settings-env.ts';
 import { hookCommandLine, hookCommandsOf } from '../doctor/settings-hooks.ts';
 import { countOf, formatCounts, type KeepList } from '../permissions/allow-rules.ts';
 import type { SettingsFile } from '../permissions/settings-scope.ts';
@@ -81,7 +80,8 @@ export async function scanSettings(
     if (plan.kind !== 'read') {
       continue;
     }
-    const settings = jsonObjectOf(plan.text) ?? {};
+    const parsed = permissions.document.parse(plan.text);
+    const settings = parsed.ok ? parsed.value : {};
     const reading = permissions.read(settings);
     denies ||= reading.deny.length > 0;
     const file = plan.file.projectFile ?? plan.file.path;

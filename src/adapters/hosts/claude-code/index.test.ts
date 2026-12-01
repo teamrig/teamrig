@@ -7,7 +7,6 @@ import { declaration } from './declaration.ts';
 import { hostModels } from './models.ts';
 import { hostSteps } from './steps.ts';
 import adapter from './index.ts';
-import { hostPermissions } from './permissions.ts';
 import { hostPlugin } from './plugin.ts';
 import { statusLine } from './status-line.ts';
 import { transcriptReader } from './transcript.ts';
@@ -55,11 +54,18 @@ describe('the Claude Code adapter', () => {
     assert.equal(ports.statusLine, statusLine);
     assert.equal(isUnsupported(ports.paths), false);
     assert.equal(isUnsupported(ports.secrets), false);
-    assert.equal(ports.permissions, hostPermissions);
+    assert.equal(isUnsupported(ports.permissions), false);
     assert.equal(ports.plugin, hostPlugin);
     assert.equal(isUnsupported(ports.launcher), false);
     assert.equal(ports.models, hostModels);
     assert.equal(ports.steps, hostSteps);
+  });
+
+  it('keeps permission rules in the settings file its paths name, backed up under the old name', () => {
+    const { permissions, paths } = adapter.create(hostDeps({ env: { CLAUDE_CONFIG_DIR: join('/', 'cfg') } }));
+    const home = join('/', 'people', 'sam');
+    assert.equal(!isUnsupported(permissions) && permissions.document.path(home), !isUnsupported(paths) && paths.userSettings(home));
+    assert.equal(!isUnsupported(permissions) && permissions.document.backupName, 'claude-settings');
   });
 
   it('tells who a run is from the environment it was built with', () => {

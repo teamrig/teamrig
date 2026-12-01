@@ -4,8 +4,10 @@ import { homeRelative } from '../../core/paths.ts';
 import { planAllowSync } from '../../permissions/allow-sync.ts';
 import { readAllowRecord, sameRecord, withOwned, writeAllowRecord } from '../allow-record.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { checked, readUserSettings, settingsTargetOf, writeUserSettings } from '../user-settings.ts';
+import type { PermissionsDocument } from '../../ports/host/index.ts';
+import { checked } from '../user-settings.ts';
 import { permissionsOf } from '../host.ts';
+import { permissionsTargetOf, readPermissionsFile, writePermissionsFile } from '../permissions-file.ts';
 import { openTeamKit, requireConfig } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 
@@ -38,7 +40,7 @@ export async function install(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
       owned: allow.owned,
     };
   };
-  return apply(args, runtime, plan, `team ${facts.team}'s lines and teamrig's allow rules are already there`);
+  return apply(args, runtime, permissions.document, plan, `team ${facts.team}'s lines and teamrig's allow rules are already there`);
 }
 
 /** `automode uninstall [--yes]`. */
@@ -50,7 +52,7 @@ export async function uninstall(args: ParsedArgs, runtime: CliRuntime): Promise<
     const routes = checked(permissions.uninstallRoutes(settings, kitTag(team)));
     return { settings: routes.settings, changes: [{ setting: permissions.routesSetting, removed: routes.removed, added: routes.added }], owned: undefined };
   };
-  return apply(args, runtime, plan, `team ${team} has no lines there`);
+  return apply(args, runtime, permissions.document, plan, `team ${team} has no lines there`);
 }
 
 async function factsOf(runtime: CliRuntime): Promise<AutoModeFacts> {
@@ -91,9 +93,9 @@ function stepsOf(path: string, changes: readonly SettingChange[]): string[] {
  * first naming every rule the write may leave there (owned and added), then naming only what is left, so a write
  * stopped between the two never leaves a synced rule the record does not name, which would read as the person's own.
  */
-async function apply(args: ParsedArgs, runtime: CliRuntime, plan: Planner, unchanged: string): Promise<ExitCode> {
-  const target = settingsTargetOf(runtime);
-  const settings = await readUserSettings(runtime, target.settingsPath);
+async function apply(args: ParsedArgs, runtime: CliRuntime, document: PermissionsDocument, plan: Planner, unchanged: string): Promise<ExitCode> {
+  const target = permissionsTargetOf(runtime, document);
+  const settings = await readPermissionsFile(runtime, document, target.settingsPath);
   const record = await readAllowRecord(runtime.files, target.allowRecordPath);
   const owned = record.get(target.settingsPath) ?? [];
   const { settings: next, changes, owned: after } = plan(settings.json, owned);
@@ -116,7 +118,7 @@ async function apply(args: ParsedArgs, runtime: CliRuntime, plan: Planner, uncha
   if (!sameRecord(record, during)) {
     await writeAllowRecord(runtime.files, target.allowRecordPath, during);
   }
-  const backup = await writeUserSettings(runtime, target, settings, next);
+  const backup = await writePermissionsFile(runtime, document, target, settings, next);
   if (!sameRecord(during, recordAfter)) {
     await writeAllowRecord(runtime.files, target.allowRecordPath, recordAfter);
   }

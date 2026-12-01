@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { PERMISSIONS_CONTRACT, type PermissionsWorld } from '../../../conformance/index.ts';
 import { isRecord, isStringArray, type JsonRecord } from '../../../plugin-api/index.ts';
 import { declaration } from './declaration.ts';
-import { antigravityPermissions } from './permissions.ts';
+import { hostPaths } from './paths.ts';
+import { antigravityPermissions as permissionsOver } from './permissions.ts';
+
+const antigravityPermissions = permissionsOver(hostPaths('linux'));
 
 describe('antigravityPermissions', () => {
   it('names permissions.allow, permissions.deny, and no routes setting', () => {

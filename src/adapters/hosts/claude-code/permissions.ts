@@ -1,4 +1,4 @@
-import { isRecord, isStringArray, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsReading, type TrustedRoutesPlan } from '../../../plugin-api/index.ts';
+import { isRecord, isStringArray, jsonSettingsDocument, type HostPaths, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsReading, type TrustedRoutesPlan } from '../../../plugin-api/index.ts';
 
 /**
  * Claude Code's permission rules: `permissions.allow` and `permissions.deny` in a settings file, the deny lines that
@@ -181,8 +181,12 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((item, index) => item === right[index]);
 }
 
-/** The permissions port of the Claude Code adapter. */
-export const hostPermissions: HostPermissions = {
+/** The name earlier backups of the person's settings were stored under; changing it would lose sight of them. */
+const BACKUP_NAME = 'claude-settings';
+
+/** The permissions port of the Claude Code adapter, over the person's own settings file where `paths` puts it. */
+export const hostPermissions = (paths: Pick<HostPaths, 'userSettings'>): HostPermissions => ({
+  document: jsonSettingsDocument((userHome) => paths.userSettings(userHome), BACKUP_NAME),
   allowSetting: `${PERMISSIONS_KEY}.${ALLOW_KEY}`,
   denySetting: `${PERMISSIONS_KEY}.${DENY_KEY}`,
   routesSetting: `${AUTO_MODE_KEY}.${ENVIRONMENT_KEY}`,
@@ -192,4 +196,4 @@ export const hostPermissions: HostPermissions = {
   prefixAllowRules,
   installRoutes,
   uninstallRoutes,
-};
+});

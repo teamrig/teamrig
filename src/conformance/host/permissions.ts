@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { isStringArray, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsReading, type TrustedRoutesPlan } from '../../plugin-api/index.ts';
+import { isStringArray, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsDocument, type PermissionsReading, type TrustedRoutesPlan } from '../../plugin-api/index.ts';
 import { defineContract, type ContractCase, type Subject } from '../contract.ts';
 
 /** The permission rules a case has the host's settings hold; a list left out is one the settings do not have. */
@@ -59,7 +59,30 @@ function rulesOf(reading: PermissionsReading): { readonly allow: readonly string
   return { allow: reading.allow.ok ? reading.allow.value : undefined, deny: reading.deny };
 }
 
+/** Text no host's rules file holds; the word in it stands for a credential a problem must never quote. */
+const SECRET_WORD = 'hunter2-not-a-rule';
+const FOREIGN_TEXT = `${SECRET_WORD} ((( [`;
+
 const CASES: readonly PermissionsCase[] = [
+  {
+    id: 'permissions.document-round-trip',
+    title: 'reads back the rules file it writes, refuses text that is not one without quoting it, and puts the file under the home',
+    features: ['permissions.deny-lines'],
+    run: ({ port, world }) => {
+      const { document } = port;
+      for (const rules of [FIRST, SECOND]) {
+        const text = document.format(world.settings(rules));
+        assert.deepEqual(rulesOf(port.read(valueOf(document.parse(text), 'the read of a written file'))), { allow: rules.allow, deny: rules.deny });
+      }
+      const foreign = document.parse(FOREIGN_TEXT);
+      assert.equal(foreign.ok, false, 'text that is no rules file was read as one');
+      assert.ok(!foreign.ok && !foreign.problem.includes(SECRET_WORD), 'the problem quotes the text');
+      const [one, two] = ['/people/one', '/people/two'].map((home) => document.path(home));
+      assert.ok(one !== undefined && two !== undefined && one !== two, 'two homes share a rules file');
+      assert.notEqual(document.backupName.trim(), '', 'the backups have no name');
+      assert.ok(document.backupExtension.startsWith('.'), `the backup extension reads ${JSON.stringify(document.backupExtension)}`);
+    },
+  },
   {
     id: 'permissions.reads-rules',
     title: 'reads the allow and deny rules the settings hold, and none from settings without them',
@@ -181,6 +204,15 @@ const WORLD: PermissionsWorld = {
 
 const NAMES = { allowSetting: 'allow', denySetting: 'deny', routesSetting: 'routes' } as const;
 
+/** The liars' rules file: one fixed path, every text read as no settings, every record written as nothing. */
+const LIAR_DOCUMENT: PermissionsDocument = {
+  path: () => '/rules',
+  backupName: 'rules',
+  backupExtension: '.rules',
+  parse: () => ({ ok: true, value: {} }),
+  format: () => '',
+};
+
 /** A liar that claims the port and does nothing: no rule is read, no deny line named, and no change goes in. */
 export function nothingPermissions(): PermissionsSubject {
   const unchanged = (): PermissionsAnswer<TrustedRoutesPlan> => ({ ok: true, value: { settings: undefined, removed: [], added: [] } });
@@ -188,6 +220,7 @@ export function nothingPermissions(): PermissionsSubject {
     world: WORLD,
     port: {
       ...NAMES,
+      document: LIAR_DOCUMENT,
       read: () => ({ allow: { ok: true, value: [] }, deny: [], bypass: undefined }),
       denyLines: () => [],
       writeAllow: (settings) => ({ ok: true, value: settings }),
@@ -205,6 +238,7 @@ export function yesPermissions(): PermissionsSubject {
     world: WORLD,
     port: {
       ...NAMES,
+      document: LIAR_DOCUMENT,
       read: () => ({ allow: { ok: true, value: ['rule'] }, deny: ['rule'], bypass: 'bypass' }),
       denyLines: () => ['rule'],
       writeAllow: () => ({ ok: true, value: {} }),

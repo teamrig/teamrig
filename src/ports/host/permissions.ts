@@ -47,6 +47,8 @@ export interface TrustedRoutesPlan {
  * The core reads and writes the settings files; this port only reads their content and says how it changes.
  */
 export interface HostPermissions {
+  /** The person's own rules file the core reads and writes through this port. */
+  readonly document: PermissionsDocument;
   /** The settings names, as a person would look them up in the host's settings. */
   readonly allowSetting: string;
   readonly denySetting: string;

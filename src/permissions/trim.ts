@@ -2,8 +2,7 @@ import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import type { Files } from '../core/files.ts';
 import type { Env } from '../core/home.ts';
-import { jsonObjectOf } from '../doctor/settings-env.ts';
-import type { HostPermissions } from '../ports/host/index.ts';
+import { formatJsonObject, type HostPermissions } from '../ports/host/index.ts';
 import { countOf, mergeCounts, planAllowTrim, type AllowTrim, type ClassCounts, type KeepList, type SecretFinder, type TrimMode } from './allow-rules.ts';
 import type { SettingsFile } from './settings-scope.ts';
 
@@ -45,10 +44,11 @@ export function planFile(
   if (text === undefined) {
     return { file, kind: 'absent' };
   }
-  const json = jsonObjectOf(text);
-  if (json === undefined) {
-    return { file, kind: 'unreadable', why: 'not a JSON object' };
+  const parsed = permissions.document.parse(text);
+  if (!parsed.ok) {
+    return { file, kind: 'unreadable', why: parsed.problem };
   }
+  const json = parsed.value;
   const allow = permissions.read(json).allow;
   if (!allow.ok) {
     return { file, kind: 'unreadable', why: allow.problem };
@@ -59,7 +59,7 @@ export function planFile(
   if (written !== undefined && !written.ok) {
     return { file, kind: 'unreadable', why: written.problem };
   }
-  const next = written === undefined ? undefined : settingsText(written.value);
+  const next = written === undefined ? undefined : permissions.document.format(written.value);
   return { file, kind: 'read', text, total: allow.value.length, trim, next };
 }
 
@@ -95,11 +95,6 @@ export function wideAllowOf(plans: readonly FilePlan[]): WideAllow {
     return { files: these.length, counts: mergeCounts(these.map((plan) => plan.trim.removed)) };
   };
   return { local: of(false), committed: of(true) };
-}
-
-/** Settings as the host writes them: two-space JSON and a final line break. */
-function settingsText(json: Readonly<Record<string, unknown>>): string {
-  return `${JSON.stringify(json, null, 2)}\n`;
 }
 
 /** A plan a trim rewrites the file of. */
@@ -142,8 +137,8 @@ function sha256(text: string): string {
 
 /** The allow list of a file as written, or undefined when it cannot be read as one. */
 function allowOf(permissions: HostPermissions, text: string | undefined): readonly string[] | undefined {
-  const json = text === undefined ? undefined : jsonObjectOf(text);
-  const allow = json === undefined ? undefined : permissions.read(json).allow;
+  const json = text === undefined ? undefined : permissions.document.parse(text);
+  const allow = json?.ok === true ? permissions.read(json.value).allow : undefined;
   return allow?.ok === true ? allow.value : undefined;
 }
 
@@ -165,7 +160,7 @@ export async function applyTrim(permissions: HostPermissions, files: Files, plan
     createdAt: new Date(now).toISOString(),
     files: steps.map(({ plan, name }) => ({ path: plan.file.path, backup: name, sha256: sha256(plan.text), rules: plan.total })),
   };
-  await claim(files, join(backupDir, MANIFEST), settingsText(manifest));
+  await claim(files, join(backupDir, MANIFEST), formatJsonObject(manifest));
   const written: TrimWrite[] = [];
   for (const { plan, name } of steps) {
     written.push({ plan, backup: join(backupDir, name), result: await rewrite(permissions, files, plan) });

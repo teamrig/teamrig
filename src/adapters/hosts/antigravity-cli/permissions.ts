@@ -1,6 +1,8 @@
 import {
   isRecord,
   isStringArray,
+  jsonSettingsDocument,
+  type HostPaths,
   type HostPermissions,
   type JsonRecord,
   type PermissionsAnswer,
@@ -78,8 +80,12 @@ function noRoutes(): PermissionsAnswer<TrustedRoutesPlan> {
   return { ok: false, problem: NO_ROUTES };
 }
 
-/** The permissions port of the Antigravity CLI adapter. */
-export const antigravityPermissions: HostPermissions = {
+/** The name the person's settings are backed up under before a change, apart from other hosts' backups. */
+const BACKUP_NAME = 'antigravity-settings';
+
+/** The permissions port of the Antigravity CLI adapter, over the person's own settings file where `paths` puts it. */
+export const antigravityPermissions = (paths: Pick<HostPaths, 'userSettings'>): HostPermissions => ({
+  document: jsonSettingsDocument((userHome) => paths.userSettings(userHome), BACKUP_NAME),
   allowSetting: `${PERMISSIONS_KEY}.${ALLOW_KEY}`,
   denySetting: `${PERMISSIONS_KEY}.${DENY_KEY}`,
   routesSetting: 'none (Antigravity CLI has no routes setting)',
@@ -90,4 +96,4 @@ export const antigravityPermissions: HostPermissions = {
   prefixAllowRules: () => [],
   installRoutes: () => noRoutes(),
   uninstallRoutes: () => noRoutes(),
-};
+});

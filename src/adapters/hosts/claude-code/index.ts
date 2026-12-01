@@ -27,15 +27,16 @@ export default defineHost({
   declaration,
   create: (deps) => {
     const toolCall = toolCallShape(deps.platform);
+    const paths = hostPaths(deps.env, deps.platform);
     return {
       hooks: hookBridge(toolCall),
       toolCall,
       transcripts: transcriptReader,
       usage: usageMeter,
       statusLine,
-      paths: hostPaths(deps.env, deps.platform),
+      paths,
       secrets: hostSecrets(deps.env, deps.platform),
-      permissions: hostPermissions,
+      permissions: hostPermissions(paths),
       plugin: hostPlugin,
       launcher: sessionLauncher(deps.env),
       models: hostModels,

@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { JsonRecord, PermissionsAnswer, TrustedRoutesPlan } from '../../../plugin-api/index.ts';
-import { DEFAULTS_ITEM, hostPermissions, secretDenyLines } from './permissions.ts';
+import { hostPaths } from './paths.ts';
+import { DEFAULTS_ITEM, hostPermissions as permissionsOver, secretDenyLines } from './permissions.ts';
+
+const hostPermissions = permissionsOver(hostPaths({}, 'linux'));
 
 const TAG = '[teamrig alpha] ';
 const LINES = [`${TAG}one`, `${TAG}two`];

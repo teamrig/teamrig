@@ -2,8 +2,7 @@ import { autoModeFactsOf, kitLines, kitTag } from '../automode/lines.ts';
 import type { KitConfig } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { homeRelative } from '../core/paths.ts';
-import { jsonObjectOf } from '../doctor/settings-env.ts';
-import { pathsIfKnown, permissionsIfKept } from './host.ts';
+import { permissionsIfKept } from './host.ts';
 import type { CliRuntime } from './runtime.ts';
 import type { UnownedWarning } from './unowned.ts';
 
@@ -18,18 +17,17 @@ import type { UnownedWarning } from './unowned.ts';
  * not know, or a settings file it cannot read, raises nothing.
  */
 export async function autoModeStaleWarnings(runtime: CliRuntime, paths: Pick<TeamPaths, 'team' | 'home'>, config: KitConfig): Promise<UnownedWarning[]> {
-  const host = pathsIfKnown(runtime);
   const permissions = permissionsIfKept(runtime);
-  if (host === undefined || permissions === undefined) {
+  if (permissions === undefined) {
     return [];
   }
-  const path = host.userSettings(runtime.userHome);
+  const path = permissions.document.path(runtime.userHome);
   const text = await runtime.files.read(path);
-  const settings = text === undefined ? undefined : jsonObjectOf(text);
-  if (settings === undefined) {
+  const settings = text === undefined ? undefined : permissions.document.parse(text);
+  if (settings === undefined || !settings.ok) {
     return [];
   }
-  const installed = permissions.uninstallRoutes(settings, kitTag(paths.team));
+  const installed = permissions.uninstallRoutes(settings.value, kitTag(paths.team));
   if (!installed.ok || installed.value.removed.length === 0) {
     return [];
   }

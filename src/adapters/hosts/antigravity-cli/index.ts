@@ -17,15 +17,16 @@ export default defineHost({
   declaration,
   create: (deps) => {
     const toolCall = toolCallShape(deps.platform);
+    const paths = hostPaths(deps.platform);
     return {
       hooks: hookBridge(toolCall),
       toolCall,
       transcripts: antigravityTranscriptReader,
       usage: antigravityUsageMeter,
       statusLine,
-      paths: hostPaths(deps.platform),
+      paths,
       secrets: { secretFiles: () => [] },
-      permissions: antigravityPermissions,
+      permissions: antigravityPermissions(paths),
       plugin: unsupported('Antigravity CLI plugin store port is not built yet'),
       launcher: unsupported('Antigravity CLI session launcher port is not built yet'),
       models: unsupported('Antigravity CLI models port is not built yet'),
