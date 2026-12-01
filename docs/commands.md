@@ -682,8 +682,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       task planned after or waiting on another, both mirrored in one repository, is marked blocked by
       it on GitHub, and a part of one whole becomes its sub-issue; without --yes it reads the links
       GitHub has and shows what it would add, writing nothing; adds only, never removes or moves a
-      link a person set; stops a repository at its first failure, and a rerun adds only what is still
-      missing
+      link a person set; skips and names a link GitHub refuses as a loop of links and adds the rest;
+      any other failure stops a repository, and a rerun adds only what is still missing
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
       and the team's spend by class against focus.allocation;

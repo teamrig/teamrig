@@ -19,6 +19,7 @@ import type {
   IssueSearch,
   IssueTarget,
   LabelSpec,
+  LinkEnd,
   PostMarks,
   RepoRenames,
   ThreadReads,
@@ -145,7 +146,7 @@ export class StaleGuardTracker implements Tracker {
   }
 
   /** Runs `write` once the thread checks fresh, then moves its mark by `effect` when the tracker took it. */
-  private async guarded(target: IssueTarget, write: () => Promise<HostEnd>, effect: (mark: ThreadMark) => ThreadMark): Promise<HostEnd> {
+  private async guarded<End extends LinkEnd>(target: IssueTarget, write: () => Promise<End>, effect: (mark: ThreadMark) => ThreadMark): Promise<End | HostEnd> {
     const checked = await this.checked(target);
     if ('reason' in checked) {
       return { kind: 'failed', reason: checked.reason };
@@ -188,11 +189,11 @@ export class StaleGuardTracker implements Tracker {
   }
 
   /** A link is no field of the mark, so it moves nothing; it still needs the thread fresh. */
-  addSubIssue(parent: IssueTarget, childId: number): Promise<HostEnd> {
+  addSubIssue(parent: IssueTarget, childId: number): Promise<LinkEnd> {
     return this.guarded(parent, () => this.inner.addSubIssue(parent, childId), (mark) => mark);
   }
 
-  addBlockedBy(target: IssueTarget, blockerId: number): Promise<HostEnd> {
+  addBlockedBy(target: IssueTarget, blockerId: number): Promise<LinkEnd> {
     return this.guarded(target, () => this.inner.addBlockedBy(target, blockerId), (mark) => mark);
   }
 

@@ -941,6 +941,14 @@ describe('GitHubIssueHost links', () => {
     });
   });
 
+  it('refuses a blocker GitHub turns down as a cycle, apart from a failure, so the caller may add the next link (T6160)', async () => {
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7), ghIssue('acme/web', 9, { blockedBy: [{ repo: 'acme/web', number: 7 }] })]);
+    assert.deepEqual(await hostWith(gh).addBlockedBy(TARGET, 1009), {
+      kind: 'refused',
+      reason: 'GitHub refuses it as a cycle: the issues are already linked the other way round, directly or through others',
+    });
+  });
+
   it('reads and writes no link, and runs no gh, when the store holds the key but cannot read it', async () => {
     const gh = new FakeGh();
     const host = hostWith(gh, new FakeCredentials().failsOn('teamrig-gh-acme', 'the keyring is locked'));

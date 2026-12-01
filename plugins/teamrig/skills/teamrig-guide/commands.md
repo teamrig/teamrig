@@ -2282,8 +2282,10 @@ Puts the task tree on the issues of `github.repos`. A task planned after another
 both mirrored in one repository (their `ref`s are `gh:owner/name#n`), becomes blocked by it on GitHub; a part of
 exactly one whole (a task planned after its parts) becomes its sub-issue too. Without `--yes` it reads the links
 GitHub has and shows what it would add, writing nothing. It only adds: a link a person set, or a part under another
-parent, stays as it is, and an edge to another repository is left for a person (the `LEFT` line counts them). It
-stops a repository at its first failed link; a rerun reads again and adds only what is still missing. The task list
+parent, stays as it is, and an edge to another repository is left for a person (the `LEFT` line counts them). A link
+GitHub refuses on its own, because it would close a loop of links (the issues are already linked the other way round,
+directly or through others), is printed `SKIPPED` and the rest are added; a `SKIPPED <repo>` line counts them. Any
+other failed link stops the repository; a rerun reads again and adds only what is still missing. The task list
 is only read. Exit 1 when a repository could not be read or a link not added, 2 when refused, else 0.
 
 Flags:

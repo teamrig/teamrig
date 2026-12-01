@@ -1192,7 +1192,8 @@ export class FakeGh implements GhRunner {
   /**
    * A link write as GitHub's REST API answers it: the issue the id names, in any repository held, goes under the
    * issue of the path as its sub-issue, or onto its blockers, so a later links read sees it; LINK_REFUSED for an id
-   * it does not hold, a sub-issue that has a parent already, or a link it has already.
+   * it does not hold, a sub-issue that has a parent already, or a link it has already; LINK_CYCLE for a blocker
+   * already blocked, directly or through others, by the issue of the path.
    */
   private link(args: readonly string[]): GhResult {
     const match = LINK_WRITE.exec(args[1] ?? '');
@@ -1207,9 +1208,28 @@ export class FakeGh implements GhRunner {
     if (match?.[3] === 'sub_issues') {
       return other.issue['parent'] !== null ? LINK_REFUSED : this.change(otherAt, (issue) => ({ ...issue, parent: issueNode(at) }));
     }
+    if (this.blockedThrough(otherAt, at, new Set())) {
+      return LINK_CYCLE;
+    }
     return this.change(at, (issue) => {
       const blockers = nodesOf(issue['blockedBy']);
       return blockers.some((node) => issueNodeIs(node, otherAt)) ? undefined : { ...issue, blockedBy: { nodes: [...blockers, issueNode(otherAt)] } };
+    });
+  }
+
+  /** Whether the held issue `at` is blocked by `by`, directly or through the blockers of its blockers. */
+  private blockedThrough(at: IssueAt, by: IssueAt, seen: Set<string>): boolean {
+    const key = `${at.repo}#${at.number}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    const issue = (this.issues.get(at.repo) ?? []).find((item) => item['number'] === at.number);
+    const blockers = issue === undefined ? [] : nodesOf(issue['blockedBy']);
+    return blockers.some((node) => {
+      const repository = recordField(node, 'repository');
+      const next = { repo: typeof repository?.['nameWithOwner'] === 'string' ? repository['nameWithOwner'] : '', number: Number(node['number']) };
+      return issueNodeIs(node, by) || this.blockedThrough(next, by, seen);
     });
   }
 
@@ -1232,6 +1252,13 @@ export class FakeGh implements GhRunner {
 
 /** GitHub's answer to a link write it refuses: an id it does not hold, a second parent, a link it has already. */
 const LINK_REFUSED: GhResult = { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Validation Failed (HTTP 422)\n' };
+
+/** GitHub's answer to a blocker that would close a loop of blockers, as gh prints it. */
+const LINK_CYCLE: GhResult = {
+  end: { kind: 'exited', code: 1 },
+  stdout: '',
+  stderr: 'gh: This dependency would create a cycle where the target is already blocked by the source (HTTP 422)\n',
+};
 
 function issueNodeIs(node: JsonRecord, at: IssueAt): boolean {
   const repository = recordField(node, 'repository');

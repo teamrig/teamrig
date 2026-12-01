@@ -1,4 +1,4 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
@@ -70,7 +70,7 @@ export class FakeIssueHost implements IssueHost {
   private readonly labelFiles = new Map<string, HostLabelFile>();
   /** The repositories whose label file was read, in order. */
   readonly labelFileReads: string[] = [];
-  private linkEnd: HostEnd = { kind: 'done' };
+  private linkEnd: LinkEnd = { kind: 'done' };
   private readonly linked = new Map<string, HostLinks>();
   private idRead: HostIssueId | undefined;
   private readonly unassignable = new Set<string>();
@@ -651,12 +651,12 @@ export class FakeIssueHost implements IssueHost {
     return Promise.resolve(this.linked.get(repo) ?? { kind: 'listed', issues: [], notes: [] });
   }
 
-  addSubIssue(parent: IssueTarget, childId: number): Promise<HostEnd> {
+  addSubIssue(parent: IssueTarget, childId: number): Promise<LinkEnd> {
     this.calls.push({ kind: 'sub-issue', parent, childId });
     return Promise.resolve(this.linkEnd);
   }
 
-  addBlockedBy(target: IssueTarget, blockerId: number): Promise<HostEnd> {
+  addBlockedBy(target: IssueTarget, blockerId: number): Promise<LinkEnd> {
     this.calls.push({ kind: 'blocked-by', target, blockerId });
     return Promise.resolve(this.linkEnd);
   }

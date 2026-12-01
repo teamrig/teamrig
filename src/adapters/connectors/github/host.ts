@@ -52,6 +52,7 @@ import {
   type IssueTarget,
   type IssueThread,
   type LabelSpec,
+  type LinkEnd,
   type PostMarks,
   type PullMark,
   type PullStand,
@@ -688,12 +689,12 @@ export class GitHubIssueHost implements IssueHost {
     return access instanceof NoAccessError ? { kind: 'failed', reason: access.message } : listLinks(this.gh, access, repo);
   }
 
-  addSubIssue(parent: IssueTarget, childId: number): Promise<HostEnd> {
-    return this.write(parent, { args: subIssueAddArgs(parent, childId) }, 'add a sub-issue to');
+  addSubIssue(parent: IssueTarget, childId: number): Promise<LinkEnd> {
+    return this.linkWrite(parent, { args: subIssueAddArgs(parent, childId) }, 'add a sub-issue to');
   }
 
-  addBlockedBy(target: IssueTarget, blockerId: number): Promise<HostEnd> {
-    return this.write(target, { args: blockedByAddArgs(target, blockerId) }, 'add a blocker to');
+  addBlockedBy(target: IssueTarget, blockerId: number): Promise<LinkEnd> {
+    return this.linkWrite(target, { args: blockedByAddArgs(target, blockerId) }, 'add a blocker to');
   }
 
   assign(target: IssueTarget, logins: readonly string[]): Promise<HostEnd> {
@@ -870,6 +871,27 @@ export class GitHubIssueHost implements IssueHost {
 
   /** One write; `missing`, when given, says what a Not Found means for it in place of the issue not being there. */
   private async write(target: IssueTarget, call: GhCall, what: string, missing?: string): Promise<HostEnd> {
+    const run = await this.runWrite(target, call, what);
+    if (run.kind !== 'exited') {
+      return run;
+    }
+    const notThere = missing !== undefined && ghFailureKind(run.code, run.stderr) === 'not-visible';
+    return { kind: 'failed', reason: notThere ? missing : this.scanner.redact(writeFailureText(target, what, run.code, run.stderr, run.access)) };
+  }
+
+  /** One link added: refused when GitHub turns down that link alone as a cycle, so the run may add the next one (T6160). */
+  private async linkWrite(target: IssueTarget, call: GhCall, what: string): Promise<LinkEnd> {
+    const run = await this.runWrite(target, call, what);
+    if (run.kind !== 'exited') {
+      return run;
+    }
+    return LINK_CYCLE.test(run.stderr)
+      ? { kind: 'refused', reason: 'GitHub refuses it as a cycle: the issues are already linked the other way round, directly or through others' }
+      : { kind: 'failed', reason: this.scanner.redact(writeFailureText(target, what, run.code, run.stderr, run.access)) };
+  }
+
+  /** One write's gh run: done, failed before or while gh ran, or exited non-zero with what it printed, for the caller to read. */
+  private async runWrite(target: IssueTarget, call: GhCall, what: string): Promise<WriteRun> {
     const access = await this.tokens.accessFor(target.repo);
     if (access instanceof NoAccessError) {
       return { kind: 'failed', reason: access.message };
@@ -883,13 +905,18 @@ export class GitHubIssueHost implements IssueHost {
     if (result.end.kind === 'signal') {
       return { kind: 'failed', reason: `gh was stopped (${result.end.signal}) on its way to ${what} ${targetText(target)}: look on GitHub before a rerun` };
     }
-    if (result.end.code !== 0) {
-      const notThere = missing !== undefined && ghFailureKind(result.end.code, result.stderr) === 'not-visible';
-      return { kind: 'failed', reason: notThere ? missing : this.scanner.redact(writeFailureText(target, what, result.end.code, result.stderr, access)) };
-    }
-    return { kind: 'done' };
+    return result.end.code === 0 ? { kind: 'done' } : { kind: 'exited', code: result.end.code, stderr: result.stderr, access };
   }
 }
+
+/** A write's gh run as `runWrite` ends it: as a write ends, or exited non-zero with its stderr and the access it ran with. */
+type WriteRun = HostEnd | { readonly kind: 'exited'; readonly code: number; readonly stderr: string; readonly access: RepoAccess };
+
+/**
+ * GitHub's answer (HTTP 422) to a blocked-by or sub-issue link that would close a loop, as gh prints it: "this
+ * dependency would create a cycle where the target is already blocked by the source".
+ */
+const LINK_CYCLE = /would create a cycle/iu;
 
 /** What a reader of the sync should know about one list: it may be cut short, or gh printed items it could not read. */
 function listNotes(state: IssueState, list: Extract<IssueList, { kind: 'listed' }>): string[] {

@@ -62,6 +62,12 @@ export type HostReach =
 /** How one write to a host ended: done, or one plain line saying why not. */
 export type HostEnd = { readonly kind: 'done' } | { readonly kind: 'failed'; readonly reason: string };
 
+/**
+ * How adding one link between issues ended: as any write, or refused, with one plain line saying why: the tracker
+ * turned down that one link (it would close a loop of links), so the next link may still be added (T6160).
+ */
+export type LinkEnd = HostEnd | { readonly kind: 'refused'; readonly reason: string };
+
 /** The host's own id of one issue, which a link to it names; missing when the host has no such issue. */
 export type HostIssueId = { readonly kind: 'found'; readonly id: number } | { readonly kind: 'missing' } | { readonly kind: 'failed'; readonly reason: string };
 
@@ -301,9 +307,9 @@ export interface IssueLinks {
   /** Every issue of `repo` with its host id, its parent and its blockers. */
   links(repo: string): Promise<HostLinks>;
   /** Puts the issue whose host id is `childId` under `parent` as its sub-issue. */
-  addSubIssue(parent: IssueTarget, childId: number): Promise<HostEnd>;
+  addSubIssue(parent: IssueTarget, childId: number): Promise<LinkEnd>;
   /** Marks `target` blocked by the issue whose host id is `blockerId`. */
-  addBlockedBy(target: IssueTarget, blockerId: number): Promise<HostEnd>;
+  addBlockedBy(target: IssueTarget, blockerId: number): Promise<LinkEnd>;
 }
 
 /** A tracker's cheap look for a change, so a list is read only when something moved. */

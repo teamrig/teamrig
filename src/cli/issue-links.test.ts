@@ -87,6 +87,23 @@ describe('teamrig issue links', () => {
     assert.equal(gh.ran.filter((request) => isLinkAdd(request.args)).length, 1);
   });
 
+  it('skips and names a link GitHub refuses as a cycle, adds the rest, and exits 1 (T6160)', async () => {
+    const kit = await treeKit();
+    const gh = new FakeGh().holds('acme/web', [
+      ghIssue('acme/web', 9),
+      ghIssue('acme/web', 10, { blockedBy: [{ repo: 'acme/web', number: 9 }] }),
+      ghIssue('acme/web', 11, { state: 'CLOSED' }),
+      ghIssue('acme/web', 12),
+    ]);
+    const result = await kit.run(['issue', 'links', '--yes'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.failed);
+    const out = result.stdout.join('\n');
+    assert.ok(result.stdout.includes('SKIPPED BLOCKED-BY #9 by #10: GitHub refuses it as a cycle: the issues are already linked the other way round, directly or through others'), out);
+    assert.ok(result.stdout.includes('SKIPPED acme/web: 1 link(s) GitHub refuses; fix the task order or the links on GitHub, then rerun'), out);
+    assert.deepEqual(result.stdout.slice(-1), ['WROTE 3 link(s) on GitHub; the task list was only read']);
+    assert.ok(!result.stdout.some((line) => line.startsWith('FAILED')), out);
+  });
+
   it('fails a repository GitHub does not show, and refuses one not in github.repos, running no gh', async () => {
     const failed = await (await treeKit()).run(['issue', 'links'], { ...AS_LEAD, gh: new FakeGh() });
     assert.equal(failed.code, EXIT.failed);

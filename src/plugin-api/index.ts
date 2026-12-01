@@ -275,6 +275,7 @@ export {
   type HostLabelFile,
   type HostLinks,
   type HostList,
+  type LinkEnd,
   type HostRerun,
   type HostSearch,
   type HostLanding,
