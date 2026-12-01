@@ -6,7 +6,7 @@ sessions; one leads and hands out tasks, every task has one owner, and each sess
 (`teamrig list --session web`) and is told of new inbox notes. Claude runs the `teamrig` [commands](commands.md) for
 you; you need a terminal, Claude Code 2.1.139 or later and Node.js 22.18 or later.
 
-To install, see [Get started](../README.md#get-started); to set a team up yourself, see
+To install, see [Install](guides/start-here.md#install); to set a team up yourself, see
 [Set up a team by hand](setup-by-hand.md).
 
 > The Status column says whether each part works today, is being built (with its task id) or is planned.
