@@ -73,6 +73,7 @@ export const declaration: HostDeclaration = {
     'hooks.tool-failure': provedOnWindows('hooks.tool-failure', SCAN),
     'hooks.sandbox-writer': { kind: 'unsupported', notice: "the sandbox writer does not read Claude Code's /sandbox yet" },
     'permissions.deny-lines': SUPPORTED,
+    'permissions.allow-sync': SUPPORTED,
     'permissions.auto-mode-routes': provedOnWindows('permissions.auto-mode-routes', SCAN),
     'sessions.open': provedOnWindows('sessions.open', SCAN),
     'sessions.resume': provedOnWindows('sessions.resume', SCAN),

@@ -61,7 +61,8 @@ The AI CLIs a session runs in.
 
 | Feature | What it does | Claude Code | Codex CLI | Antigravity CLI |
 | --- | --- | --- | --- | --- |
-| `permissions.deny-lines` | the permission deny lines, their doctor checks and trim | supported, built, not proven live | unsupported: not built for Codex CLI yet | partial (missing: pattern wildcards in read_file() and command(), subfolder globbing, ~ expansion in read_file(), and prefix allow rules), proved on [windows](proofs/antigravity-cli.md#permissionsdeny-lines); unproved on linux, macos |
+| `permissions.deny-lines` | the permission deny lines, their doctor checks and trim | supported, built, not proven live | unsupported: not built for Codex CLI yet | partial (missing: pattern wildcards in read_file() and command(), subfolder globbing, and ~ expansion in read_file()), proved on [windows](proofs/antigravity-cli.md#permissionsdeny-lines); unproved on linux, macos |
+| `permissions.allow-sync` | teamrig's own allow rules that automode install syncs into the permission rules | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: agy 1.5.14 does not match a trailing * in command(), so no rule approves a command prefix with any arguments |
 | `permissions.auto-mode-routes` | the push and deploy routes granted to auto mode | supported, proved on [windows](proofs/claude-code.md#permissionsauto-mode-routes); unproved on linux, macos | unsupported: not built for Codex CLI yet | unsupported: Antigravity has no Claude Code auto-mode routes |
 
 ### sessions

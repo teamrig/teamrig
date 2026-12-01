@@ -120,9 +120,13 @@ export const declaration: HostDeclaration = {
     'hooks.sandbox-writer': NO_HOST_SUPPORT('new tool input in its PreToolUse reply'),
     'permissions.deny-lines': {
       kind: 'partial',
-      missing: 'pattern wildcards in read_file() and command(), subfolder globbing, ~ expansion in read_file(), and prefix allow rules',
+      missing: 'pattern wildcards in read_file() and command(), subfolder globbing, and ~ expansion in read_file()',
       notice: 'agy 1.5.14 blocks root/full-path read_file(<file>) and exact command(<cmd>); bare command(*) matches in allow, but path/pattern wildcards (*, **), ~, and trailing-* rules do not fire on 1.5.14',
       proofs: [WIN_PERM_PROOF],
+    },
+    'permissions.allow-sync': {
+      kind: 'unsupported',
+      notice: 'agy 1.5.14 does not match a trailing * in command(), so no rule approves a command prefix with any arguments',
     },
     'permissions.auto-mode-routes': NO_HOST_SUPPORT('Claude Code auto-mode routes'),
     'sessions.open': NO_HOST_SUPPORT('terminal tab launching'),

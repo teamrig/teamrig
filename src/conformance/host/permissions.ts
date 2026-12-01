@@ -138,7 +138,7 @@ const CASES: readonly PermissionsCase[] = [
   {
     id: 'permissions.words-prefix-allow',
     title: 'words its own allow rules for a command prefix, a different set for each prefix, and reads them back once written',
-    features: ['permissions.auto-mode-routes'],
+    features: ['permissions.allow-sync'],
     run: ({ port, world }) => {
       const first = port.prefixAllowRules('kit list');
       const second = port.prefixAllowRules('kit show');
