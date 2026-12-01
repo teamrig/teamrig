@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="214" viewBox="0 0 960 214" role="img" aria-label="Safe by default: Force-push to main: Stopped. Pushes to your main branch wait for your approval. Secret in a commit: Stopped. Keys and tokens are caught before they are committed. Unvetted package: Stopped. A version too new or with an advisory is not installed. Risky command: Approved. The security reviewer checks it first, then it runs.">
+<title>Safe by default: Force-push to main: Stopped. Pushes to your main branch wait for your approval. Secret in a commit: Stopped. Keys and tokens are caught before they are committed. Unvetted package: Stopped. A version too new or with an advisory is not installed. Risky command: Approved. The security reviewer checks it first, then it runs.</title>
+<style>
+:root{--fg:#1f2328;--muted:#59636e;--line:#d1d9e0;--tile:#f6f8fa;--bg:#ffffff;--purple:#8250df;--tint:#f0eafb;--amber:#9a6700;--green:#1a7f37}
+@media (prefers-color-scheme:dark){:root{--fg:#e6edf3;--muted:#9198a1;--line:#3d444d;--tile:#151b23;--bg:#0d1117;--purple:#a371f7;--tint:#221e36;--amber:#d29922;--green:#3fb950}}
+text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif;fill:var(--fg)}
+.cardtitle{font-size:17px;font-weight:700}.sub{font-size:14.5px;fill:var(--muted)}.verdict{font-size:16px;font-weight:700}
+.card{fill:var(--tile);stroke:var(--line)}.chip{fill-opacity:.14}
+.mark{fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.chip.stopped{fill:var(--amber)}.chip.approved{fill:var(--green)}
+.mark.stopped{stroke:var(--amber)}.mark.approved{stroke:var(--green)}
+text.stopped{fill:var(--amber)}text.approved{fill:var(--green)}
+@keyframes a0{0%,4.478%{opacity:0}6.716%,91.791%{opacity:1}94.030%,100%{opacity:0}}
+.a0{opacity:1;animation:a0 13.4s linear infinite}
+@keyframes a1{0%,25.373%{opacity:0;transform:scale(.2)}27.015%{opacity:1;transform:scale(1.15)}28.358%,91.791%{opacity:1;transform:scale(1)}94.030%,100%{opacity:0;transform:scale(1)}}
+.a1{transform-box:fill-box;transform-origin:center;opacity:1;animation:a1 13.4s linear infinite}
+@keyframes a2{0%,8.955%{opacity:0}11.194%,91.791%{opacity:1}94.030%,100%{opacity:0}}
+.a2{opacity:1;animation:a2 13.4s linear infinite}
+@keyframes a3{0%,29.851%{opacity:0;transform:scale(.2)}31.493%{opacity:1;transform:scale(1.15)}32.836%,91.791%{opacity:1;transform:scale(1)}94.030%,100%{opacity:0;transform:scale(1)}}
+.a3{transform-box:fill-box;transform-origin:center;opacity:1;animation:a3 13.4s linear infinite}
+@keyframes a4{0%,13.433%{opacity:0}15.672%,91.791%{opacity:1}94.030%,100%{opacity:0}}
+.a4{opacity:1;animation:a4 13.4s linear infinite}
+@keyframes a5{0%,34.328%{opacity:0;transform:scale(.2)}35.970%{opacity:1;transform:scale(1.15)}37.313%,91.791%{opacity:1;transform:scale(1)}94.030%,100%{opacity:0;transform:scale(1)}}
+.a5{transform-box:fill-box;transform-origin:center;opacity:1;animation:a5 13.4s linear infinite}
+@keyframes a6{0%,17.910%{opacity:0}20.149%,91.791%{opacity:1}94.030%,100%{opacity:0}}
+.a6{opacity:1;animation:a6 13.4s linear infinite}
+@keyframes a7{0%,38.806%{opacity:0;transform:scale(.2)}40.448%{opacity:1;transform:scale(1.15)}41.791%,91.791%{opacity:1;transform:scale(1)}94.030%,100%{opacity:0;transform:scale(1)}}
+.a7{transform-box:fill-box;transform-origin:center;opacity:1;animation:a7 13.4s linear infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<g data-card="0" class="a0">
+<rect x="0.5" y="0.5" width="221" height="213" rx="14" class="card"/>
+<text x="20" y="104" class="cardtitle">Force-push to main</text>
+<text x="20" y="134" class="sub">Pushes to your main</text>
+<text x="20" y="155" class="sub">branch wait for your</text>
+<text x="20" y="176" class="sub">approval.</text>
+</g>
+<g data-verdict="stopped" class="a1">
+<rect x="20" y="20" width="44" height="44" rx="12" class="chip stopped"/>
+<circle cx="42" cy="42" r="11" class="mark stopped"/><path d="M34.5 49.5l15 -15" class="mark stopped"/>
+<text x="78" y="48" class="verdict stopped">Stopped</text>
+</g>
+<g data-card="1" class="a2">
+<rect x="246.5" y="0.5" width="221" height="213" rx="14" class="card"/>
+<text x="266" y="104" class="cardtitle">Secret in a commit</text>
+<text x="266" y="134" class="sub">Keys and tokens are</text>
+<text x="266" y="155" class="sub">caught before they</text>
+<text x="266" y="176" class="sub">are committed.</text>
+</g>
+<g data-verdict="stopped" class="a3">
+<rect x="266" y="20" width="44" height="44" rx="12" class="chip stopped"/>
+<circle cx="288" cy="42" r="11" class="mark stopped"/><path d="M280.5 49.5l15 -15" class="mark stopped"/>
+<text x="324" y="48" class="verdict stopped">Stopped</text>
+</g>
+<g data-card="2" class="a4">
+<rect x="492.5" y="0.5" width="221" height="213" rx="14" class="card"/>
+<text x="512" y="104" class="cardtitle">Unvetted package</text>
+<text x="512" y="134" class="sub">A version too new or</text>
+<text x="512" y="155" class="sub">with an advisory is</text>
+<text x="512" y="176" class="sub">not installed.</text>
+</g>
+<g data-verdict="stopped" class="a5">
+<rect x="512" y="20" width="44" height="44" rx="12" class="chip stopped"/>
+<circle cx="534" cy="42" r="11" class="mark stopped"/><path d="M526.5 49.5l15 -15" class="mark stopped"/>
+<text x="570" y="48" class="verdict stopped">Stopped</text>
+</g>
+<g data-card="3" class="a6">
+<rect x="738.5" y="0.5" width="221" height="213" rx="14" class="card"/>
+<text x="758" y="104" class="cardtitle">Risky command</text>
+<text x="758" y="134" class="sub">The security reviewer</text>
+<text x="758" y="155" class="sub">checks it first, then</text>
+<text x="758" y="176" class="sub">it runs.</text>
+</g>
+<g data-verdict="approved" class="a7">
+<rect x="758" y="20" width="44" height="44" rx="12" class="chip approved"/>
+<circle cx="780" cy="42" r="11" class="mark approved"/><path d="m774.5 42.5 3.8 3.8 7.2 -7.6" class="mark approved"/>
+<text x="816" y="48" class="verdict approved">Approved</text>
+</g>
+</svg>
