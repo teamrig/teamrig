@@ -2,7 +2,7 @@ import type { Files } from '../core/files.ts';
 import { isRecord, stringField } from '../core/guards.ts';
 import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 import type { TimeZone } from '../core/zone.ts';
-import type { EntryKind, ReplyCall, ToolOutcome, TranscriptEntry, TranscriptReader, UnreadLine } from '../ports/host/index.ts';
+import type { EntryKind, ReplyCall, StartKind, ToolOutcome, TranscriptEntry, TranscriptReader, UnreadLine } from '../ports/host/index.ts';
 import { ownerTurnsOf, type OwnerTurn } from './owner-turns.ts';
 import { REFRESH_FORMAT } from './state.ts';
 
@@ -303,9 +303,9 @@ export function formatCarriedJobs(jobs: CarriedJobs): string {
 /** How the fresh session started: in the old session's process (a /clear) or in a new one. */
 export type CarryStart = 'same-process' | 'new-process';
 
-/** A /clear starts the fresh session in the process it cleared; every other fresh start is a new process. */
-export function carryStartOf(source: string | undefined): CarryStart {
-  return source === 'clear' ? 'same-process' : 'new-process';
+/** A clear starts the fresh session in the process it cleared; every other fresh start is a new process. */
+export function carryStartOf(start: StartKind | undefined): CarryStart {
+  return start === 'cleared' ? 'same-process' : 'new-process';
 }
 
 /**

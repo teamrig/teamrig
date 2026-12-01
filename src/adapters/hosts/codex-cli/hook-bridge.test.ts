@@ -82,12 +82,21 @@ describe("Codex CLI's hook input", () => {
     assert.equal(parse(SOURCE_BUILT_HOOK_INPUTS.preToolUseShell.input)?.helper, undefined);
   });
 
-  it('reads the prompt, last reply, stop flag, source and trigger', () => {
+  it('names each start word as teamrig does, and no start for a word it has no name for', () => {
+    const words = ['startup', 'resume', 'clear', 'compact', 'fork', 'restart'];
+    assert.deepEqual(
+      words.map((source) => parse({ hook_event_name: 'SessionStart', source })?.start),
+      ['new', 'resumed', 'cleared', 'compacted', 'forked', undefined],
+    );
+    assert.equal(parse({ hook_event_name: 'SessionStart' })?.start, undefined);
+  });
+
+  it('reads the prompt, last reply, stop flag, start and trigger', () => {
     assert.equal(parse(SOURCE_BUILT_HOOK_INPUTS.userPromptSubmit.input)?.prompt, 'What is next on my list?');
     assert.equal(parse(SOURCE_BUILT_HOOK_INPUTS.subagentStop.input)?.lastReply, 'Two files read; nothing to change.');
     assert.equal(parse(SOURCE_BUILT_HOOK_INPUTS.stop.input)?.lastReply, undefined);
     assert.equal(parse({ hook_event_name: 'Stop', stop_hook_active: true })?.stopActive, true);
-    assert.equal(parse(SOURCE_BUILT_HOOK_INPUTS.sessionStart.input)?.source, 'startup');
+    assert.equal(parse(SOURCE_BUILT_HOOK_INPUTS.sessionStart.input)?.start, 'new');
     assert.equal(parse(SOURCE_BUILT_HOOK_INPUTS.preCompact.input)?.trigger, 'auto');
     assert.equal(parse(SOURCE_BUILT_HOOK_INPUTS.sessionStartWithNoTranscript.input)?.transcript, undefined);
   });

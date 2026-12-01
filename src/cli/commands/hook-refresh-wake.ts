@@ -21,7 +21,7 @@ export async function refreshWake(args: ParsedArgs, runtime: CliRuntime): Promis
   noPositionals(args);
   const { event } = await readHookInput(runtime);
   const hostSession = event?.session;
-  if (event === undefined || event.source !== 'clear' || hostSession === undefined) {
+  if (event === undefined || event.start !== 'cleared' || hostSession === undefined) {
     return EXIT.ok;
   }
   const found = await sessionTeam(event.cwd, runtime);

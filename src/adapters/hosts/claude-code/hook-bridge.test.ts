@@ -27,7 +27,7 @@ const BARE: HookEvent = {
   hostPrompt: false,
   lastReply: undefined,
   stopActive: false,
-  source: undefined,
+  start: undefined,
   reason: undefined,
   trigger: undefined,
   model: undefined,
@@ -53,6 +53,14 @@ describe("Claude Code's hook input", () => {
     assert.equal(bridge.parse('[1, 2]'), undefined);
     assert.equal(bridge.parse('"text"'), undefined);
     assert.equal(bridge.parse('null'), undefined);
+  });
+
+  it('names each start word as teamrig does, and no start for a word it has no name for', () => {
+    const words = ['startup', 'resume', 'clear', 'compact', 'fork'];
+    assert.deepEqual(
+      words.map((source) => parse({ hook_event_name: 'SessionStart', source })?.start),
+      ['new', 'resumed', 'cleared', 'compacted', undefined],
+    );
   });
 
   it('has every field unset for an empty object', () => {
@@ -149,7 +157,7 @@ describe("Claude Code's hook input", () => {
 
   it('reads a prompt, a start and a compaction', () => {
     assert.deepEqual(parse({ hook_event_name: 'UserPromptSubmit', prompt: 'go on' }), { ...BARE, name: 'prompt', hostName: 'UserPromptSubmit', prompt: 'go on' });
-    assert.deepEqual(parse({ hook_event_name: 'SessionStart', source: 'clear', model: 'some-model' }), { ...BARE, name: 'session-start', hostName: 'SessionStart', source: 'clear', model: 'some-model' });
+    assert.deepEqual(parse({ hook_event_name: 'SessionStart', source: 'clear', model: 'some-model' }), { ...BARE, name: 'session-start', hostName: 'SessionStart', start: 'cleared', model: 'some-model' });
     assert.deepEqual(parse({ hook_event_name: 'PreCompact', trigger: 'auto' }), { ...BARE, name: 'compact-start', hostName: 'PreCompact', trigger: 'auto' });
   });
 
@@ -392,7 +400,7 @@ describe('the recorded session read as hook events', () => {
   it('reads out of each event what that event tells, and nothing it does not', () => {
     const told = Object.fromEntries(Object.keys(NAMES).map((fired) => [fired, [...new Set(read(fired).map(({ event }) => toldBy(event)))]]));
     assert.deepEqual(told, {
-      SessionStart: ['source', 'model source'],
+      SessionStart: ['start', 'model start'],
       UserPromptSubmit: ['permission prompt'],
       PreToolUse: ['call effort permission'],
       PostToolUse: ['call effort permission'],
@@ -408,7 +416,7 @@ describe('the recorded session read as hook events', () => {
 
   it('reads the values the session recorded', () => {
     const of = <T>(fired: string, pick: (event: HookEvent) => T): readonly T[] => read(fired).map(({ event }) => pick(event));
-    assert.deepEqual(of('SessionStart', ({ source }) => source), ['startup', 'resume', 'resume', 'compact']);
+    assert.deepEqual(of('SessionStart', ({ start }) => start), ['new', 'resumed', 'resumed', 'compacted']);
     assert.deepEqual(of('SessionStart', ({ model }) => model), [undefined, undefined, undefined, 'claude-haiku-5-5']);
     assert.deepEqual(of('SessionEnd', ({ reason }) => reason), ['other', 'other', 'other']);
     assert.deepEqual(of('PreCompact', ({ trigger }) => trigger), ['manual']);

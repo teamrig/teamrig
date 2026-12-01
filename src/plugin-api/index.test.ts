@@ -37,6 +37,7 @@ describe('the plugin API surface', () => {
       'REVIEW_READS_MAX',
       'SEARCH_PAGE',
       'SHELL_DIALECTS',
+      'START_KINDS',
       'TERMINAL_FEATURES',
       'TERMINAL_REQUESTS',
       'TOOL_KINDS',

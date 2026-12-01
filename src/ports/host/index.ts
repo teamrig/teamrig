@@ -19,7 +19,7 @@ import type { Unsupported } from './unsupported.ts';
 import type { UsageMeter } from './usage-meter.ts';
 import type { HostUserHooks } from './user-hooks.ts';
 
-export { HOOK_EVENTS, isHookEventName, refusalOf, type HookBridge, type HookEvent, type HookEventName, type HookHelper, type HookRefusal, type HookReply, type HookVerdict, type TitleSwitch } from './hook-bridge.ts';
+export { HOOK_EVENTS, START_KINDS, isHookEventName, refusalOf, type HookBridge, type HookEvent, type HookEventName, type HookHelper, type HookRefusal, type HookReply, type HookVerdict, type StartKind, type TitleSwitch } from './hook-bridge.ts';
 export {
   SHELL_DIALECTS,
   TOOL_KINDS,

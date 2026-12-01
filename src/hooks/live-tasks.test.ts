@@ -4,7 +4,7 @@ import type { Task } from '../register/fold.ts';
 import { TaskTree, type TreeRanking } from '../register/tree.ts';
 import { testRanking } from '../testing/ranking.ts';
 import { testTask } from '../testing/task.ts';
-import { blockStartLines, COMPACT_SOURCE, LIVE_TASK_ROWS, LIVE_TITLE_CHARS, LIVE_WAITING_ROWS, liveTasksForms, liveTasksNote, showsLiveTasks } from './live-tasks.ts';
+import { blockStartLines, LIVE_TASK_ROWS, LIVE_TITLE_CHARS, LIVE_WAITING_ROWS, liveTasksForms, liveTasksNote, showsLiveTasks } from './live-tasks.ts';
 import { TimeZone } from '../core/zone.ts';
 import type { CuttableNote } from './session-start.ts';
 
@@ -21,11 +21,10 @@ function noteOf(tasks: readonly Task[], ranking?: TreeRanking): string {
 
 describe('showsLiveTasks', () => {
   it('shows the block at the fresh start of a refresh and after a compaction, at no other start', () => {
-    assert.equal(COMPACT_SOURCE, 'compact');
-    assert.equal(showsLiveTasks('clear', true), true);
-    assert.equal(showsLiveTasks('startup', true), true);
-    assert.equal(showsLiveTasks('compact', false), true);
-    for (const source of ['clear', 'startup', 'resume', undefined]) {
+    assert.equal(showsLiveTasks('cleared', true), true);
+    assert.equal(showsLiveTasks('new', true), true);
+    assert.equal(showsLiveTasks('compacted', false), true);
+    for (const source of ['cleared', 'new', 'resumed', undefined] as const) {
       assert.equal(showsLiveTasks(source, false), false, String(source));
     }
   });

@@ -1,7 +1,7 @@
 import type { KitConfig } from '../../config/types.ts';
 import type { TeamPaths } from '../../core/home.ts';
 import { SecretScanner } from '../../core/secrets.ts';
-import type { HookEvent } from '../../ports/host/index.ts';
+import type { HookEvent, StartKind } from '../../ports/host/index.ts';
 import type { PromptOrigin } from '../../refresh/state.ts';
 import { LastTypedStore } from '../../sessions/last-typed.ts';
 import { cappedText, type TurnLogEntry, type TurnLogKind } from '../../turn-log/entry.ts';
@@ -28,8 +28,8 @@ interface Said {
   readonly from?: 'teamrig';
 }
 
-/** What a session start's `source` logs: a /clear or a compaction, which wipe what the tab showed. */
-const WIPES: Readonly<Record<string, string>> = { clear: 'context cleared (/clear)', compact: 'context compacted' };
+/** What a session start logs: a clear or a compaction, which wipe what the tab showed. */
+const WIPES: Readonly<Partial<Record<StartKind, string>>> = { cleared: 'context cleared (/clear)', compacted: 'context compacted' };
 
 function entryOf(runtime: CliRuntime, scope: TurnLogScope, said: Said): TurnLogEntry {
   const { text, cut } = cappedText(new SecretScanner(scope.config.register.secretPatterns).redact(said.text));
@@ -159,12 +159,12 @@ export async function logReply(runtime: CliRuntime, scope: TurnLogScope, { sessi
  * SessionStart: marks a /clear or a compaction, which wipe what the tab showed, and removes every session's
  * hours past `turnLog.keepHours` (folder listings only).
  */
-export async function logStart(runtime: CliRuntime, scope: TurnLogScope, { session, source }: Pick<HookEvent, 'session' | 'source'>): Promise<void> {
+export async function logStart(runtime: CliRuntime, scope: TurnLogScope, { session, start }: Pick<HookEvent, 'session' | 'start'>): Promise<void> {
   if (!scope.config.turnLog.enabled) {
     return;
   }
   const log = logOf(runtime, scope);
-  const wipe = source === undefined ? undefined : WIPES[source];
+  const wipe = start === undefined ? undefined : WIPES[start];
   if (session !== undefined && wipe !== undefined) {
     await log.append(scope.id, entryOf(runtime, scope, { kind: 'clear', claude: session, text: wipe }));
   }

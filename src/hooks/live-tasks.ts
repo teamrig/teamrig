@@ -1,5 +1,6 @@
 import { showStored } from '../core/time.ts';
 import { BLOCK_START_WORDS } from '../core/work-block.ts';
+import type { StartKind } from '../ports/host/index.ts';
 import type { Task } from '../register/fold.ts';
 import { ACTIVE_STATUSES, priorityText, type TaskStatus } from '../register/model.ts';
 import type { TaskTree, WaitingOnYou } from '../register/tree.ts';
@@ -26,15 +27,12 @@ const LIVE_NOTE_CHARS = 60;
 /** Work in hand first, then what waits, then what is not started: the rows a fresh start takes over lead. */
 const LIVE_ORDER: readonly TaskStatus[] = ['in-progress', 'verifying', 'waiting', 'open'];
 
-/** Claude Code's SessionStart source after a compaction (proven on 2.1.302, T444). */
-export const COMPACT_SOURCE = 'compact';
-
 /**
  * Whether a start shows the block: the fresh start a refresh handover was written for (`refreshed`), and a start after
  * a compaction. Any other start keeps its context (resume) or begins a work block whose `start` lists the tasks.
  */
-export function showsLiveTasks(source: string | undefined, refreshed: boolean): boolean {
-  return refreshed || source === COMPACT_SOURCE;
+export function showsLiveTasks(start: StartKind | undefined, refreshed: boolean): boolean {
+  return refreshed || start === 'compacted';
 }
 
 /** Work in hand first (LIVE_ORDER), then plan order on effective dues. */

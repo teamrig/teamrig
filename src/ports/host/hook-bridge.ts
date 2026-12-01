@@ -30,6 +30,15 @@ export function isHookEventName(value: unknown): value is HookEventName {
   return HOOK_EVENTS.some((name) => name === value);
 }
 
+/**
+ * Why a session started, under teamrig's own names, so no host's word reaches the core: `new` a fresh session,
+ * `resumed` one reopened from its transcript, `cleared` one whose context the human wiped, `compacted` one the host
+ * restarted on a summary of its context, `forked` a new session branched from another's transcript.
+ */
+export const START_KINDS = ['new', 'resumed', 'cleared', 'compacted', 'forked'] as const;
+
+export type StartKind = (typeof START_KINDS)[number];
+
 /** The helper agent a hook event came from. */
 export interface HookHelper {
   readonly id: string | undefined;
@@ -68,8 +77,8 @@ export interface HookEvent {
   readonly lastReply: string | undefined;
   /** Whether this stop follows one a hook already blocked: a second block could loop for ever. */
   readonly stopActive: boolean;
-  /** Why the session started: new, resumed, cleared or compacted, in the host's word. */
-  readonly source: string | undefined;
+  /** Why the session started, on `session-start`; undefined when the host told none or a word teamrig does not know. */
+  readonly start: StartKind | undefined;
   /** Why the session ended, in the host's word, on `session-end`. */
   readonly reason: string | undefined;
   /** What started a compaction, in the host's word. */

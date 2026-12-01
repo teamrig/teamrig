@@ -1,6 +1,7 @@
 import type { RefreshConfig } from '../config/types.ts';
 import { sessionDisplay } from '../core/ids.ts';
 import { lineHash } from '../inbox/line-hash.ts';
+import type { StartKind } from '../ports/host/index.ts';
 import type { RefreshState, StandingAsk } from './state.ts';
 
 /**
@@ -734,10 +735,10 @@ export function decideReady(
   };
 }
 
-/** Starts that drop the old context; a `compact`, `resume` or `fork` start keeps it, so the handover waits. */
-const FRESH_SOURCES: ReadonlySet<string> = new Set(['clear', 'startup']);
+/** Starts that drop the old context; a compacted, resumed or forked start keeps it, so the handover waits. */
+const FRESH_STARTS: ReadonlySet<StartKind> = new Set<StartKind>(['cleared', 'new']);
 /** Starts after which the context is small again, so the task count starts over: a compaction too. */
-const SMALL_SOURCES: ReadonlySet<string> = new Set([...FRESH_SOURCES, 'compact']);
+const SMALL_STARTS: ReadonlySet<StartKind> = new Set<StartKind>([...FRESH_STARTS, 'compacted']);
 
 export type StartDecision =
   | { readonly kind: 'none' }
@@ -749,8 +750,8 @@ export type StartDecision =
  * A start that leaves the context small: the task count starts over, a fresh start (a /clear, a new process) waits for
  * its baseline to be measured again and a compaction drops it. The same state when nothing changes.
  */
-function smallAgain(state: Extract<RefreshState, { readonly phase: 'boundary' | 'idle' | 'refreshed' }>, source: string): RefreshState {
-  const fresh = FRESH_SOURCES.has(source);
+function smallAgain(state: Extract<RefreshState, { readonly phase: 'boundary' | 'idle' | 'refreshed' }>, start: StartKind): RefreshState {
+  const fresh = FRESH_STARTS.has(start);
   const baselineSame = fresh ? state.baseline === null : state.baseline === undefined;
   const countSame = state.phase === 'refreshed' || state.finished === 0;
   if (baselineSame && countSame) {
@@ -771,19 +772,19 @@ function smallAgain(state: Extract<RefreshState, { readonly phase: 'boundary' | 
  */
 export function decideStart(
   state: RefreshState | undefined,
-  source: string | undefined,
+  start: StartKind | undefined,
   settings: Pick<RefreshSettings, 'enabled'>,
   handoverPath: string,
   now: string,
 ): StartDecision {
-  if (!settings.enabled || state === undefined || source === undefined) {
+  if (!settings.enabled || state === undefined || start === undefined) {
     return { kind: 'none' };
   }
-  if ((state.phase === 'boundary' || state.phase === 'idle' || state.phase === 'refreshed') && SMALL_SOURCES.has(source)) {
-    const reset = smallAgain(state, source);
+  if ((state.phase === 'boundary' || state.phase === 'idle' || state.phase === 'refreshed') && SMALL_STARTS.has(start)) {
+    const reset = smallAgain(state, start);
     return reset === state ? { kind: 'none' } : { kind: 'reset', state: reset };
   }
-  if (state.phase === 'ready' && FRESH_SOURCES.has(source)) {
+  if (state.phase === 'ready' && FRESH_STARTS.has(start)) {
     const after = state.task === null ? 'mid-task' : `after ${state.task}`;
     return {
       kind: 'inject',
@@ -793,7 +794,7 @@ export function decideStart(
       state: { phase: 'refreshed', task: state.task, at: now, baseline: null },
     };
   }
-  if ((state.phase === 'asked' || state.phase === 'ready') && state.tokens !== null && SMALL_SOURCES.has(source)) {
+  if ((state.phase === 'asked' || state.phase === 'ready') && state.tokens !== null && SMALL_STARTS.has(start)) {
     return { kind: 'reset', state: { ...state, tokens: null } };
   }
   return { kind: 'none' };

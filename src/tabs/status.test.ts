@@ -17,6 +17,7 @@ import {
   titleText,
   topicOf,
   type TabChange,
+  type TabEvent,
 } from './status.ts';
 
 const reader = shippedTranscripts();
@@ -105,6 +106,11 @@ describe('tabChangeOf', () => {
     for (const [given, change] of cases) {
       assert.equal(tabChangeOf(given), change, `${given.hostName} ${JSON.stringify(given)}`);
     }
+  });
+
+  it('shows a forked session as ready, since a fork opens on an empty prompt', () => {
+    const forked: TabEvent = { name: 'session-start', start: 'forked', prompt: undefined, call: undefined, lastReply: undefined, trigger: undefined };
+    assert.equal(tabChangeOf(forked), 'ready');
   });
 
   it('shows a slash command as ready, since most run with no turn to end', () => {

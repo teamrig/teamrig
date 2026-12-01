@@ -93,7 +93,7 @@ function rotationEventOf(runtime: CliRuntime): HookEvent {
     hostPrompt: false,
     lastReply: undefined,
     stopActive: false,
-    source: undefined,
+    start: undefined,
     reason: undefined,
     trigger: undefined,
     model: undefined,

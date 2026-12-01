@@ -238,8 +238,8 @@ describe('toldScratchpadOf', () => {
 
 describe('carryStartOf', () => {
   it('starts in the same process after a /clear, and in a new one after any other fresh start', () => {
-    assert.equal(carryStartOf('clear'), 'same-process');
-    for (const source of ['startup', 'resume', undefined]) {
+    assert.equal(carryStartOf('cleared'), 'same-process');
+    for (const source of ['new', 'resumed', undefined] as const) {
       assert.equal(carryStartOf(source), 'new-process', String(source));
     }
   });

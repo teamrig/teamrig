@@ -1,5 +1,5 @@
 import { aiTitleOf, customTitleOf } from '../names/title.ts';
-import type { EntryKind, HookEvent, InputEntry, TranscriptReader } from '../ports/host/index.ts';
+import type { EntryKind, HookEvent, InputEntry, StartKind, TranscriptReader } from '../ports/host/index.ts';
 import type { BackgroundKind } from '../refresh/running.ts';
 import type { TabState } from './state.ts';
 
@@ -38,8 +38,8 @@ const HELPER_KINDS: ReadonlySet<BackgroundKind> = new Set(['helper', 'workflow']
 /** The one kind of transcript entry a first prompt can be. */
 const KINDS: readonly EntryKind[] = ['input'];
 
-/** The SessionStart sources that open a session on an empty prompt; a compaction's start falls mid-turn. */
-const OPENING_SOURCES: ReadonlySet<string> = new Set(['startup', 'resume', 'clear']);
+/** The starts that open a session on an empty prompt; a compaction's start falls mid-turn. */
+const OPENING_STARTS: ReadonlySet<StartKind> = new Set<StartKind>(['new', 'resumed', 'cleared', 'forked']);
 
 /** A prompt that is a slash command: most run in the tab without a turn, so no Stop would end a working state. */
 const SLASH_COMMAND = /^\/[A-Za-z][\w:.-]*(\s|$)/;
@@ -60,13 +60,13 @@ const FENCE = /^ {0,3}(```|~~~)/;
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/g;
 
 /** What the tab's state reads of a hook event. */
-export type TabEvent = Pick<HookEvent, 'name' | 'source' | 'prompt' | 'call' | 'lastReply' | 'trigger'>;
+export type TabEvent = Pick<HookEvent, 'name' | 'start' | 'prompt' | 'call' | 'lastReply' | 'trigger'>;
 
 /** What a hook event does to the tab, from its name and the fields that event carries. */
 export function tabChangeOf(event: TabEvent): TabChange {
   switch (event.name) {
     case 'session-start':
-      return OPENING_SOURCES.has(event.source ?? '') ? 'ready' : undefined;
+      return event.start !== undefined && OPENING_STARTS.has(event.start) ? 'ready' : undefined;
     case 'prompt':
       return SLASH_COMMAND.test(event.prompt ?? '') ? 'ready' : 'working';
     case 'tool-start':

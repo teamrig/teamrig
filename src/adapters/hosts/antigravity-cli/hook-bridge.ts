@@ -85,7 +85,7 @@ function eventOf(payload: JsonRecord, shape: ToolCallShape, hostName: string | u
     // counts as active and a second block cannot loop. `continuationActive` comes from Antigravity 2.0's docs. Both
     // unproven until a live agy run; a wrong reading here costs one missed block, never a loop.
     stopActive: payload['continuationActive'] === true || payload['fullyIdle'] === false,
-    source: undefined,
+    start: undefined,
     reason: stringField(payload, 'terminationReason'),
     trigger: undefined,
     model: stringField(payload, 'modelName'),

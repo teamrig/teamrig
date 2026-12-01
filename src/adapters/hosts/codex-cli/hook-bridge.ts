@@ -14,6 +14,7 @@ import {
   type JsonRecord,
   type MappedPermissionMode,
   type ObservedPermission,
+  type StartKind,
   type ToolCall,
   type ToolCallShape,
 } from '../../../plugin-api/index.ts';
@@ -40,6 +41,21 @@ const HOST_NAMES: Readonly<Partial<Record<HookEventName, SharedHookEvent>>> = {
 /** teamrig's name for a Codex event; undefined for one teamrig has no name for. */
 function eventNameOf(hostName: string | undefined): HookEventName | undefined {
   return HOOK_EVENTS.find((name) => HOST_NAMES[name] !== undefined && HOST_NAMES[name] === hostName);
+}
+
+/** teamrig's name for each `source` word of Codex's SessionStart input (`hook-input.ts` holds the schema's list). */
+const START_KINDS_BY_WORD: ReadonlyMap<string, StartKind> = new Map<string, StartKind>([
+  ['startup', 'new'],
+  ['resume', 'resumed'],
+  ['clear', 'cleared'],
+  ['compact', 'compacted'],
+  ['fork', 'forked'],
+]);
+
+/** Why the session started; undefined for no `source` or a word Codex may add later. */
+function startOf(payload: JsonRecord): StartKind | undefined {
+  const word = stringField(payload, 'source');
+  return word === undefined ? undefined : START_KINDS_BY_WORD.get(word);
 }
 
 /**
@@ -123,7 +139,7 @@ function eventOf(payload: JsonRecord, shape: ToolCallShape): HookEvent {
     hostPrompt: false,
     lastReply: stringField(payload, 'last_assistant_message'),
     stopActive: payload['stop_hook_active'] === true,
-    source: stringField(payload, 'source'),
+    start: startOf(payload),
     reason: stringField(payload, 'reason'),
     trigger: stringField(payload, 'trigger'),
     model: stringField(payload, 'model'),

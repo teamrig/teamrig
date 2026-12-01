@@ -34,13 +34,13 @@ import { startOldKitSweep } from './kit-sweep.ts';
 
 /**
  * What a hook event reports to the tracker; undefined for one the tracker skips. A session start that follows a
- * compaction (`source: compact`) is skipped: it comes mid-turn in the same process, and must not mark a working
+ * compaction (`start: compacted`) is skipped: it comes mid-turn in the same process, and must not mark a working
  * session ready.
  */
-export function trackEventOf(event: Pick<HookEvent, 'name' | 'source' | 'helper' | 'error' | 'reason'>): TrackEvent | undefined {
+export function trackEventOf(event: Pick<HookEvent, 'name' | 'start' | 'helper' | 'error' | 'reason'>): TrackEvent | undefined {
   switch (event.name) {
     case 'session-start':
-      return event.source === 'compact' ? undefined : { kind: 'start' };
+      return event.start === 'compacted' ? undefined : { kind: 'start' };
     case 'prompt':
       return { kind: 'working' };
     case 'tool-end':
