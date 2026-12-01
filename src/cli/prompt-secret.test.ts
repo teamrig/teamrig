@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { isRecord, recordField, stringField } from '../core/guards.ts';
 import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
-import { NO_PATHS_HOST } from '../testing/host.ts';
+import { NO_PATHS_HOST, shippedHost } from '../testing/host.ts';
 import { EXIT } from './runtime.ts';
 
 const HISTORY = join(USER_HOME, '.claude', 'history.jsonl');
@@ -97,10 +97,18 @@ describe('hook inbox-reminder: a prompt that holds a secret', () => {
     assert.deepEqual(await kit.files.list(PENDING), []);
   });
 
+  it('names the host the person types in, never Claude, on a shipped host whose launcher is not built (T5812)', async () => {
+    const kit = new CliHarness(TEAM);
+    const shippedHosts = { 'antigravity-cli': shippedHost(NO_PATHS_HOST, [], 'Antigravity CLI') };
+    const reason = blockReason(await kit.run(['hook', 'inbox-reminder'], { stdin: prompt(`push with ${TOKEN}`), env: ALPHA, host: NO_PATHS_HOST, shippedHosts }));
+    assert.match(reason, /stopped this prompt before Antigravity CLI read it/);
+    assert.doesNotMatch(reason, /Claude/);
+  });
+
   it('is stopped when its clean cannot be recorded, saying an earlier prompt may stay in the history', async () => {
     const kit = new CliHarness(TEAM);
     const files = new FaultyFiles(kit.files).fail('append', CLEAN_LOG, systemError('EPERM'));
-    assert.match(blockReason(await kit.run(['hook', 'inbox-reminder'], { stdin: prompt(`push with ${TOKEN}`), env: ALPHA, files })), /may stay in history\.jsonl\.$/);
+    assert.match(blockReason(await kit.run(['hook', 'inbox-reminder'], { stdin: prompt(`push with ${TOKEN}`), env: ALPHA, files })), /may stay in that history\.$/);
   });
 });
 

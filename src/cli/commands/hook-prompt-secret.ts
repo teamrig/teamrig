@@ -2,7 +2,7 @@ import { promptSecretReason, type HistoryOutcome } from '../../hooks/prompt-secr
 import type { HookReply } from '../../ports/host/index.ts';
 import { HistoryPending } from '../../secret-guard/history-pending.ts';
 import { PromptSecrets } from '../../secret-guard/prompt-secrets.ts';
-import { hostHomeIfKnown } from '../host.ts';
+import { hostHomeIfKnown, hostNameOf } from '../host.ts';
 import type { CliRuntime } from '../runtime.ts';
 
 /** Where a session's prompts are checked: the kit home holding the pending cleans, and the team's own secret patterns. */
@@ -35,5 +35,5 @@ export async function promptSecretBlock(runtime: CliRuntime, scope: PromptSecret
           (): HistoryOutcome => ({ kind: 'failed' }),
         );
   // The block also keeps the prompt out of the transcript.
-  return { verdict: { kind: 'block', reason: promptSecretReason(found, outcome), hidePrompt: true } };
+  return { verdict: { kind: 'block', reason: promptSecretReason(found, outcome, hostNameOf(runtime)), hidePrompt: true } };
 }

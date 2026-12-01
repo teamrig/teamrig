@@ -64,7 +64,6 @@
     "src/hooks/hint-log.ts": 2,
     "src/hooks/model-notices.ts": 13,
     "src/hooks/prompt-refuse.ts": 1,
-    "src/hooks/prompt-secret.ts": 4,
     "src/hooks/route-allow.ts": 1,
     "src/hooks/service-role-allow.ts": 1,
     "src/hooks/worktree-note.ts": 1,
