@@ -25,11 +25,10 @@ import {
   type UserHooksAnswer,
 } from '../../../plugin-api/index.ts';
 import { withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, withStringsInRootList } from './config-toml.ts';
-import { codexHomeOf } from './codex-home.ts';
+import { CODEX_CONFIG_FILE as CONFIG_FILE, CODEX_PROFILE_FILE_END, codexHomeOf, isCodexProfileFile } from './codex-home.ts';
 import { codexHooksFile, type SkippedHandler } from './hooks-file.ts';
 
 const HOOKS_FILE = 'hooks.json';
-const CONFIG_FILE = 'config.toml';
 
 /** The top-level keys Codex reads in a hooks file; it refuses a file holding any other. */
 const FILE_KEYS: readonly string[] = ['description', 'hooks'];
@@ -217,23 +216,12 @@ const NO_TTY = { table: 'features', key: 'unified_exec_tty' } as const;
 const PROFILES = 'profiles';
 
 /**
- * Codex 0.171's named profiles: `$CODEX_HOME/<name>.config.toml`, picked by `--profile <name>` and layered over
- * config.toml, so one turning the key on beats the root's off (T5361 results.md, case C). The key is turned off where
- * a profile sets it; a profile that sets nothing keeps the root's off, so none is added.
- */
-const PROFILE_FILE_END = `.${CONFIG_FILE}`;
-
-/**
  * The instruction files Codex reads in a folder on its own (`codex-rs/core/src/agents_md.rs`, tag rust-v0.171.0):
  * the local override, then AGENTS.md. `project_doc_fallback_filenames` names more, tried after these; Codex reads the
  * first of them a folder holds, and none in a project the person has not trusted.
  */
 const OWN_INSTRUCTIONS: readonly string[] = ['AGENTS.override.md', 'AGENTS.md'];
 const FALLBACK_NAMES = 'project_doc_fallback_filenames';
-
-function isProfileFile(name: string): boolean {
-  return name.length > PROFILE_FILE_END.length && name.endsWith(PROFILE_FILE_END);
-}
 
 /** The Codex CLI port of the person's hooks file. */
 export function codexUserHooks(env: HostDeps['env'], platform: HostDeps['platform']): HostUserHooks {
@@ -257,8 +245,9 @@ export function codexUserHooks(env: HostDeps['env'], platform: HostDeps['platfor
     configFileSets: [
       {
         folder: codexHome,
-        holds: isProfileFile,
-        suffix: PROFILE_FILE_END,
+        // A profile that sets nothing keeps the root's off, so the key is turned off only where a profile sets it.
+        holds: isCodexProfileFile,
+        suffix: CODEX_PROFILE_FILE_END,
         setting: `[${NO_TTY.table}] ${NO_TTY.key} = false where the profile sets it`,
         merge: (current) => {
           const edit = withBooleanKeyWhereSet(current, NO_TTY.table, NO_TTY.key, false);
