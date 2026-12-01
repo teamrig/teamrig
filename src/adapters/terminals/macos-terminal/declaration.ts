@@ -10,7 +10,7 @@ const NO_STATE: Support = { kind: 'unsupported', notice: 'Terminal cannot tell w
  * handed no title, so teamrig has nothing to find it by again.
  */
 export const declaration: TerminalDeclaration = {
-  apiVersion: '0.1.0',
+  apiVersion: '1.0.0',
   id: 'macos-terminal',
   name: 'macOS Terminal',
   manifest: {

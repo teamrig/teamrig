@@ -33,7 +33,7 @@ function partial(missing: string): Support {
 }
 
 export const declaration: HostDeclaration = {
-  apiVersion: '0.2.0',
+  apiVersion: '1.0.0',
   id: 'codex-cli',
   name: 'Codex CLI',
   sessionVariables: SESSION_VARIABLES,

@@ -10,7 +10,7 @@ const NO_STATE: Support = { kind: 'unsupported', notice: 'Konsole cannot tell wh
  * so teamrig has nothing to find it by again.
  */
 export const declaration: TerminalDeclaration = {
-  apiVersion: '0.1.0',
+  apiVersion: '1.0.0',
   id: 'konsole',
   name: 'Konsole',
   manifest: {

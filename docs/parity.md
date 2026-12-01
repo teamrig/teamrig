@@ -14,9 +14,9 @@ A cell reads:
 
 The AI CLIs a session runs in.
 
-- Claude Code (`claude-code`), built on plugin API 0.2.0
-- Codex CLI (`codex-cli`), built on plugin API 0.2.0
-- Antigravity CLI (`antigravity-cli`), built on plugin API 0.2.0
+- Claude Code (`claude-code`), built on plugin API 1.0.0
+- Codex CLI (`codex-cli`), built on plugin API 1.0.0
+- Antigravity CLI (`antigravity-cli`), built on plugin API 1.0.0
 
 ### rules
 
@@ -151,9 +151,9 @@ The AI CLIs a session runs in.
 
 The outside tools holding a team's issues (the `tracker` rows) or its code and pull requests (the `codehost` rows).
 
-- GitHub (`github`), built on plugin API 0.16.0
-- Jira (`jira`), built on plugin API 0.11.0
-- Local (`local`), built on plugin API 0.1.0
+- GitHub (`github`), built on plugin API 1.0.0
+- Jira (`jira`), built on plugin API 1.0.0
+- Local (`local`), built on plugin API 1.0.0
 
 ### tracker
 
@@ -200,13 +200,13 @@ The outside tools holding a team's issues (the `tracker` rows) or its code and p
 
 The programs whose panes the sessions run in.
 
-- tmux (`tmux`), built on plugin API 0.1.0
-- Windows Terminal (`windows-terminal`), built on plugin API 0.1.0
-- macOS Terminal (`macos-terminal`), built on plugin API 0.1.0
-- GNOME Terminal (`gnome-terminal`), built on plugin API 0.1.0
-- Konsole (`konsole`), built on plugin API 0.1.0
-- x-terminal-emulator (`x-terminal-emulator`), built on plugin API 0.1.0
-- headless (`headless`), built on plugin API 0.1.0
+- tmux (`tmux`), built on plugin API 1.0.0
+- Windows Terminal (`windows-terminal`), built on plugin API 1.0.0
+- macOS Terminal (`macos-terminal`), built on plugin API 1.0.0
+- GNOME Terminal (`gnome-terminal`), built on plugin API 1.0.0
+- Konsole (`konsole`), built on plugin API 1.0.0
+- x-terminal-emulator (`x-terminal-emulator`), built on plugin API 1.0.0
+- headless (`headless`), built on plugin API 1.0.0
 
 ### pane
 

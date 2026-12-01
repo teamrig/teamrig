@@ -8,9 +8,10 @@
  * `clocks`; 0.11.0: a connector's `levelNames`; 0.12.0: a hook bridge's `inputRewrite` and the `rewrite` verdict;
  * 0.13.0: a tracker's `threadReads`; 0.14.0: a session launcher's `restrictions`; 0.15.0: a tracker's `renames`;
  * 0.16.0: a tracker's link add may end `refused`, one link turned down while the rest may go),
- * which a teamrig of the same major but an older minor leaves unread.
+ * which a teamrig of the same major but an older minor leaves unread. 1.0.0 broke: a hook event's `start`, teamrig's
+ * own kind of start, replaced the host's raw `source` word, which an adapter built for 0.x would still set.
  */
-export const API_VERSION = '0.16.0';
+export const API_VERSION = '1.0.0';
 
 const SEMVER = /^(\d+)\.\d+\.\d+$/;
 

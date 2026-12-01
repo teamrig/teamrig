@@ -46,7 +46,7 @@ const NOT_YET = (what: string): Support => ({ kind: 'unsupported', notice: `${wh
 const NO_HOST_SUPPORT = (what: string): Support => ({ kind: 'unsupported', notice: `Antigravity has no ${what}` });
 
 export const declaration: HostDeclaration = {
-  apiVersion: '0.2.0',
+  apiVersion: '1.0.0',
   id: 'antigravity-cli',
   name: 'Antigravity CLI',
   steps: ['host.hooks-file'],

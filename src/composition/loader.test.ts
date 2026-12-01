@@ -103,8 +103,9 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
     ]);
   });
 
-  it('builds a declaration naming steps or terms on plugin API 0.2.0, the minor that brought them, on 0.3.0 when it serves issue search, on 0.7.0 when it reopens, on 0.9.0 when it lists the changed files of a pull request, on 0.10.0 when it marks posts for the response clock, on 0.11.0 when it names its levels, on 0.13.0 when it reads a thread whole, on 0.15.0 when it reads the name a repository goes by now, or on 0.16.0 when a link add may end refused, all loading on this teamrig, and the rest still loads', async () => {
-    assert.equal(apiVersionNotice('0.2.0', API_VERSION), undefined);
+  it('builds every shipped declaration on plugin API 1.0.0, the major whose hook events name their start, all loading on this teamrig, while one built for 0.x is refused', async () => {
+    assert.equal(apiVersionNotice('1.0.0', API_VERSION), undefined);
+    assert.notEqual(apiVersionNotice('0.16.0', API_VERSION), undefined);
     const { hosts, connectors, terminals } = await readDeclarations();
     const loads = [...hosts, ...connectors, ...terminals];
     assert.deepEqual(
@@ -113,11 +114,11 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
     );
     const newer = loads.flatMap((load) => (load.kind === 'loaded' && (load.value.terms !== undefined || load.value.steps !== undefined) ? [[load.id, load.value.apiVersion]] : []));
     assert.deepEqual(newer, [
-      ['claude-code', '0.2.0'],
-      ['codex-cli', '0.2.0'],
-      ['antigravity-cli', '0.2.0'],
-      ['github', '0.16.0'],
-      ['jira', '0.11.0'],
+      ['claude-code', '1.0.0'],
+      ['codex-cli', '1.0.0'],
+      ['antigravity-cli', '1.0.0'],
+      ['github', '1.0.0'],
+      ['jira', '1.0.0'],
     ]);
   });
 });
@@ -204,7 +205,7 @@ describe('an adapter the loader refuses', () => {
     assert.deepEqual(noticesOf(await loadHost('claude-code', hostEntry({ apiVersion: built }))), [
       `it is built for plugin API ${built} and this teamrig has ${API_VERSION}: their major versions differ`,
     ]);
-    assert.equal((await loadHost('claude-code', hostEntry({ apiVersion: '0.9.4' }))).kind, 'loaded');
+    assert.equal((await loadHost('claude-code', hostEntry({ apiVersion: '1.9.4' }))).kind, 'loaded');
   });
 
   it('is told of its id and its version at once', async () => {
@@ -217,7 +218,7 @@ describe('reading the steps each adapter serves', () => {
   /** The table's host declarations, Claude Code's listing `steps`, and its step texts module when given. */
   function hostsServing(steps: readonly string[], texts?: unknown): ModuleImporter {
     return serving({
-      [`${CLAUDE_CODE}/declaration.ts`]: { declaration: hostDeclarationData({ id: 'claude-code', apiVersion: '0.2.0', steps }) },
+      [`${CLAUDE_CODE}/declaration.ts`]: { declaration: hostDeclarationData({ id: 'claude-code', apiVersion: '1.0.0', steps }) },
       '../adapters/hosts/codex-cli/declaration.ts': { declaration: hostDeclarationData({ id: 'codex-cli' }) },
       ...(texts === undefined ? {} : { [`${CLAUDE_CODE}/step-texts.ts`]: { stepTexts: texts } }),
     }).importer;

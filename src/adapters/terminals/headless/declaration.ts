@@ -22,7 +22,7 @@ const NO_STATE: Support = { kind: 'unsupported', notice: 'a headless session can
  * under `conhost --headless`, elsewhere a detached tmux session named after its title.
  */
 export const declaration: TerminalDeclaration = {
-  apiVersion: '0.1.0',
+  apiVersion: '1.0.0',
   id: 'headless',
   name: 'headless',
   manifest: {

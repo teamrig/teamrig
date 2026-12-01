@@ -65,13 +65,13 @@ describe('renderParity', () => {
   });
 
   it('gives each adapter of a side a column, in the order given, under its name', () => {
-    const text = page({ connectors: [connector(), connector({ id: 'other-tool', name: 'Other Tool', apiVersion: '0.1.1', manifest: manifestOf('connector', UNSUPPORTED) })] });
+    const text = page({ connectors: [connector(), connector({ id: 'other-tool', name: 'Other Tool', apiVersion: '1.0.1', manifest: manifestOf('connector', UNSUPPORTED) })] });
     assert.ok(text.includes('\n| Feature | What it does | Some Tool | Other Tool |\n| --- | --- | --- | --- |\n'));
-    assert.ok(text.includes('\n- Some Tool (`some-tool`), built on plugin API 0.1.0\n- Other Tool (`other-tool`), built on plugin API 0.1.1\n'));
+    assert.ok(text.includes('\n- Some Tool (`some-tool`), built on plugin API 1.0.0\n- Other Tool (`other-tool`), built on plugin API 1.0.1\n'));
     assert.match(rowOf(text, 'tracker.watch') ?? '', / \| supported, built, not proven live \| unsupported: the tool has no such thing \|$/);
     assert.ok(text.includes('\n| Feature | What it does | Some CLI |\n| --- | --- | --- |\n'));
     assert.ok(text.includes('\n| Feature | What it does | Some Terminal |\n| --- | --- | --- |\n'));
-    assert.ok(text.includes('\n- Some Terminal (`some-terminal`), built on plugin API 0.1.0\n'));
+    assert.ok(text.includes('\n- Some Terminal (`some-terminal`), built on plugin API 1.0.0\n'));
   });
 
   it('draws a row for every feature of the registry, under its group, hosts, then connectors, then terminals', () => {
