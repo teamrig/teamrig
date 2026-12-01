@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.522.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.521.0...teamrig-v0.522.0) (2026-12-01)
+
+
+### Features
+
+* **permissions:** each AI CLI reads its allow rules in its own shape, and trim answers on one with none to read (T6164) ([35d76d1](https://github.com/teamrig/teamrig/commit/35d76d1aa8ef4afc884d5f4031d4ef8f7ed1092e))
+* **setup:** setup scan names a Codex config that turns prompts off (T6163) ([dd98f5f](https://github.com/teamrig/teamrig/commit/dd98f5f28c9471505fa7534a7b59a54f6e756985))
+* **ui:** teamrig ui runs teamrig-pane 0.89.0's released UI, pinned by its sha256 (T6177) ([23b3ee2](https://github.com/teamrig/teamrig/commit/23b3ee254c1c814184dd169df1bcfb91e734ec94))
+
+
+### Bug Fixes
+
+* **issues:** issue links skips a link GitHub refuses as a cycle and adds the rest (T6160) ([328f91a](https://github.com/teamrig/teamrig/commit/328f91a56da364ec0feeb424f520980e0081d160)), closes [#2833](https://github.com/teamrig/teamrig/issues/2833)
+* **ship:** an older merge holds the landing turn per head it proves, not for the newer merge's own 20 min (T5056) ([8da43a3](https://github.com/teamrig/teamrig/commit/8da43a30b7663b8b444ee2cbb6d06158f6a5e711)), closes [#2775](https://github.com/teamrig/teamrig/issues/2775)
+
 ## [0.521.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.520.0...teamrig-v0.521.0) (2026-12-01)
 
 
