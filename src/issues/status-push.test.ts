@@ -12,6 +12,8 @@ import {
   isGoal,
   issueGoal,
   issuePushPlan,
+  NO_OPEN_PULLS,
+  openPullsOf,
   planIssue,
   planPush,
   PUSH_WRITES_PER_HOUR,
@@ -68,6 +70,16 @@ describe('issueGoal (T2682)', () => {
     assert.deepEqual(issueGoal(task({ status: 'done' }), FREE), { open: false, reason: 'completed' });
     assert.deepEqual(issueGoal(task({ status: 'dropped', after: ['T2'] }), FREE), { open: false, reason: 'not-planned' });
   });
+
+  it('shows an open or in-progress task in review while an open pull request closes its issue (T3171)', () => {
+    const CLOSING = { assigned: false, design: false, closingPull: true };
+    assert.deepEqual(issueGoal(task({ status: 'in-progress' }), CLOSING), { open: true, label: 'status:in review', claim: true });
+    assert.deepEqual(issueGoal(task({ status: 'open' }), CLOSING), { open: true, label: 'status:in review', claim: false });
+    assert.deepEqual(issueGoal(task({ status: 'waiting' }), CLOSING), { open: true, label: 'status:waiting', claim: true });
+    assert.deepEqual(issueGoal(task({ status: 'in-progress', after: ['T2'] }), CLOSING), { open: true, label: undefined, claim: true });
+    assert.deepEqual(issueGoal(task({ status: 'in-progress' }), { ...CLOSING, design: true }), { open: true, label: undefined, claim: false });
+    assert.deepEqual(issueGoal(task({ status: 'done' }), CLOSING), { open: false, reason: 'completed' });
+  });
 });
 
 describe('scheduled and isGoal (T3021)', () => {
@@ -116,7 +128,7 @@ describe('planPush (T2682)', () => {
   it('plans a status label under the name the tracker holds it by, so one it renames is not added again on every run (T4754)', () => {
     const hyphens = (label: string): string => label.replace(/\s+/gu, '-');
     const tasks = [holding('T1', 7, { status: 'in-progress' })];
-    const planned = (labels: string[]): ReturnType<typeof planPush> => planPush(REPO, [testHostIssue(7, { labels })], tasks, SESSION_PUSH, undefined, new Set(), hyphens);
+    const planned = (labels: string[]): ReturnType<typeof planPush> => planPush(REPO, [testHostIssue(7, { labels })], tasks, SESSION_PUSH, undefined, NO_OPEN_PULLS, hyphens);
     const held = planned(['status:in-progress']);
     assert.deepEqual([held.changes, held.unchanged], [[], 1]);
     assert.deepEqual(
@@ -205,10 +217,24 @@ describe('planPush (T2682)', () => {
   });
 
   it('names an active task on an open pull request apart from the unlisted ones; one on a closed pull request stays unlisted (#1451)', () => {
-    const plan = planPush(REPO, [], [holding('T1', 9), holding('T2', 10, { status: 'in-progress' })], SESSION_PUSH, undefined, new Set([9]));
+    const plan = planPush(REPO, [], [holding('T1', 9), holding('T2', 10, { status: 'in-progress' })], SESSION_PUSH, undefined, openPullsOf([{ number: 9, closes: [] }]));
     assert.deepEqual(plan.openPulls, [{ target: { repo: REPO, number: 9 }, task: 'T1', status: 'open' }]);
     assert.deepEqual(plan.unlisted, [{ target: { repo: REPO, number: 10 }, task: 'T2', status: 'in-progress' }]);
     assert.deepEqual([plan.changes, plan.unchanged], [[], 0]);
+  });
+
+  it('shows in review the issue an open pull request closes while its task is open or in progress, never a waiting one (T3171)', () => {
+    const issues = [testHostIssue(7, { labels: ['status:in progress'] }), testHostIssue(8, { labels: ['status:claimed'] }), testHostIssue(9, { labels: ['status:waiting'] }), testHostIssue(10, { labels: ['status:in progress'] })];
+    const tasks = [holding('T1', 7, { status: 'in-progress' }), holding('T2', 8, { status: 'open', due: '2030-01-09' }), holding('T3', 9, { status: 'waiting' }), holding('T4', 10, { status: 'in-progress' })];
+    const plan = planPush(REPO, issues, tasks, SESSION_PUSH, undefined, openPullsOf([{ number: 20, closes: [7, 8, 9] }]));
+    assert.deepEqual(
+      plan.changes.map((change) => [change.task, change.add, change.remove]),
+      [
+        ['T1', ['status:in review'], ['status:in progress']],
+        ['T2', ['status:in review'], ['status:claimed']],
+      ],
+    );
+    assert.equal(plan.unchanged, 2, 'the waiting task, and the one no pull request closes, keep their labels');
   });
 
   it('counts a closed task whose issue the list left out as unchanged: the list holds every open issue', () => {

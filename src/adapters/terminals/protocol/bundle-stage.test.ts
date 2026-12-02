@@ -82,10 +82,13 @@ describe('bundleStage', () => {
     assert.deepEqual(new Uint8Array(await readFile(keptManifestPath(join(dir, 'hosts'), BUNDLE.sha256))), MANIFEST);
   });
 
-  it('opens every folder and file to this user only', { skip: !POSIX }, async () => {
-    const folder = await bundleStage(await freshDir(), 'p1')(BUNDLE);
-    assert.deepEqual(await kinds(folder), FRESH);
-  });
+  // Modes are POSIX only: Windows reports a read-only bit, and a copy's privacy there is the profile's access list.
+  if (POSIX) {
+    it('opens every folder and file to this user only', async () => {
+      const folder = await bundleStage(await freshDir(), 'p1')(BUNDLE);
+      assert.deepEqual(await kinds(folder), FRESH);
+    });
+  }
 
   it('gives a copy that holds exactly the bundle again', async () => {
     const stage = bundleStage(await freshDir(), 'p1');
@@ -113,28 +116,47 @@ describe('bundleStage', () => {
     }
   });
 
-  it('makes a fresh copy when a file or a folder of it is now a link, even to the same bytes', { skip: !POSIX }, async () => {
-    await restaged(async (folder) => {
-      const outside = await freshDir();
-      await rename(join(folder, 'dist', 'host.mjs'), join(outside, 'host.mjs'));
-      await symlink(join(outside, 'host.mjs'), join(folder, 'dist', 'host.mjs'));
+  // A file link needs a privilege Windows grants only in developer mode, so that case runs on POSIX alone.
+  if (POSIX) {
+    it('makes a fresh copy when a file of it is now a link, even to the same bytes', async () => {
+      await restaged(async (folder) => {
+        const outside = await freshDir();
+        await rename(join(folder, 'dist', 'host.mjs'), join(outside, 'host.mjs'));
+        await symlink(join(outside, 'host.mjs'), join(folder, 'dist', 'host.mjs'));
+      });
     });
+  }
+
+  // 'junction' is the folder link any Windows user may make; POSIX ignores the type and makes a symbolic link.
+  it('makes a fresh copy when a folder of it, or the copy itself, is now a link, even to the same bytes', async () => {
     await restaged(async (folder) => {
       const outside = await freshDir();
       await rename(join(folder, 'dist', 'lib'), join(outside, 'lib'));
-      await symlink(join(outside, 'lib'), join(folder, 'dist', 'lib'));
+      await symlink(join(outside, 'lib'), join(folder, 'dist', 'lib'), 'junction');
     });
     await restaged(async (folder) => {
       const outside = await freshDir();
       await rename(folder, join(outside, 'copy'));
-      await symlink(join(outside, 'copy'), folder);
+      await symlink(join(outside, 'copy'), folder, 'junction');
     });
   });
 
-  it('makes a fresh copy when others may open it', { skip: !POSIX }, async () => {
-    await restaged((folder) => chmod(join(folder, 'dist'), 0o755));
-    await restaged((folder) => chmod(join(folder, 'dist', 'host.mjs'), 0o777));
-  });
+  if (POSIX) {
+    it('makes a fresh copy when others may open it', async () => {
+      await restaged((folder) => chmod(join(folder, 'dist'), 0o755));
+      await restaged((folder) => chmod(join(folder, 'dist', 'host.mjs'), 0o777));
+    });
+  } else {
+    it('keeps the copy on Windows whatever mode bits it reports, its privacy being the profile access list', async () => {
+      const stage = bundleStage(await freshDir(), 'p1');
+      const folder = await stage(BUNDLE);
+      await chmod(join(folder, 'dist', 'host.mjs'), 0o444);
+      const before = (await lstat(folder)).ino;
+      assert.equal(await stage(BUNDLE), folder);
+      assert.equal((await lstat(folder)).ino, before);
+      await chmod(join(folder, 'dist', 'host.mjs'), 0o666);
+    });
+  }
 
   it('gives one whole copy to stages that run at once, where none or a spoiled one was', async () => {
     for (let round = 0; round < 20; round += 1) {

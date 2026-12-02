@@ -1310,7 +1310,8 @@ says nothing.
 A task that waits on a decision, an approval, a peer's task or a time should not idle its session while other work
 is there. So `teamrig set` to `waiting` (with `--ask` too) records a one-time ask for the task's owner, and at that
 session's next turn end `hook stop` takes it: while the task still waits and the session owns a task it can start,
-it sends the session back once:
+it sends the session back once, and no session twice within an hour of its last push, whose time
+`state/keep-working-pushes/<id>.json` keeps:
 
 ```text
 T1 waits (decision owner), and you own work that does not come after it: T2 "Fix the login" (p1). Work it now in plan order (`teamrig list --session web`); leave a task that is the same change as T1, and say so in one line. If you already work one and wait on a background step, end the turn again.

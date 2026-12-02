@@ -82,12 +82,15 @@ export async function sendReply(host, write, reads, task, logins, say) {
         return false;
     };
     if (task !== undefined) {
-        if (planIssue(target, task, reads.issue).kind === 'closed-active') {
+        // A reply naming its pull request makes that pull request close the issue (linkPull), so the issue shows in review
+        // as the repository push shows it (T3171). Without --pr the reply reads no pull request, and the next push adds it.
+        const issue = { ...reads.issue, closingPull: reads.pull !== undefined };
+        if (planIssue(target, task, issue).kind === 'closed-active') {
             return failed(`${shown} is closed while ${task.id} is ${task.status}: reopen it, or end the task, before replying`);
         }
         // Assigned as the repository push assigns (T4581): a login the repository may not take is passed over. The status
         // label is planned under the tracker's name for it, as the repository push plans it.
-        const planned = await planAssigned(host, target.repo, (who) => issuePushPlan(target, task, reads.issue, who, (label) => host.labelName(label)), pushAssignees(logins, VIEWER_UNREAD), () => viewerOf(host, target.repo, say), say);
+        const planned = await planAssigned(host, target.repo, (who) => issuePushPlan(target, task, issue, who, (label) => host.labelName(label)), pushAssignees(logins, VIEWER_UNREAD), () => viewerOf(host, target.repo, say), say);
         if (planned.kind === 'failed') {
             return failed(planned.reason);
         }

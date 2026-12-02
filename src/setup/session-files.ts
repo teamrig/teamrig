@@ -23,6 +23,7 @@ export function sessionFilesOf(paths: TeamPaths, id: string): string[] {
     // SessionAskStore, src/core/session-asks.ts
     join(paths.lastTaskAsks, `${id}.json`),
     join(paths.keepWorkingAsks, `${id}.json`),
+    join(paths.keepWorkingPushes, `${id}.json`),
     // WakeStore and its lock, src/wake/store.ts, and WakePrompts, src/wake/prompts.ts
     ...['json', 'lock', 'prompt.json'].map((suffix) => join(paths.wake, `${id}.${suffix}`)),
     // WakeAsks, src/wake/asks.ts, and TurnLog, src/turn-log/store.ts: a folder each

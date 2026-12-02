@@ -103,6 +103,7 @@ describe('teamPaths', () => {
     assert.equal(paths.configLock, join(TEAM_HOME, 'state', 'hires.lock'));
     assert.equal(paths.lastTaskAsks, join(TEAM_HOME, 'state', 'last-task-asks'));
     assert.equal(paths.keepWorkingAsks, join(TEAM_HOME, 'state', 'keep-working-asks'));
+    assert.equal(paths.keepWorkingPushes, join(TEAM_HOME, 'state', 'keep-working-pushes'));
     assert.equal(paths.logs, join(TEAM_HOME, 'state', 'logs'));
     assert.equal(paths.wake, join(TEAM_HOME, 'state', 'wake'));
     assert.equal(paths.wakeLog, join(TEAM_HOME, 'state', 'wakes.jsonl'));

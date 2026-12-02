@@ -84,6 +84,44 @@ describe('antigravityUserHooks', () => {
     assert.deepEqual(second.value.counts, { inserted: 0, unchanged: 0, changed: 1, removed: 1 });
   });
 
+  it("keeps the person's enabled: false on the teamrig group through an update, and says the guards are off (T5642)", () => {
+    const port = antigravityUserHooks('linux');
+    const first = port.merge({}, SOURCE, '/opt/teamrig');
+    assert.equal(first.ok, true);
+    const group = first.value.file?.['teamrig'];
+    assert.ok(isRecord(group));
+    assert.equal('enabled' in group, false);
+    const off = { ...first.value.file, teamrig: { ...group, enabled: false } };
+
+    const moved = port.merge(off, SOURCE, '/opt/teamrig-next');
+    assert.equal(moved.ok, true);
+    assert.deepEqual(moved.value.counts, { inserted: 2, unchanged: 0, changed: 0, removed: 2 });
+    const movedGroup = moved.value.file?.['teamrig'];
+    assert.ok(isRecord(movedGroup));
+    assert.equal(movedGroup['enabled'], false);
+    assert.match(moved.value.skipped[0] ?? '', /^every handler: the teamrig group is off \("enabled": false/u);
+
+    const same = port.merge(off, SOURCE, '/opt/teamrig');
+    assert.equal(same.ok, true);
+    assert.equal(same.value.file, undefined);
+    assert.match(same.value.skipped[0] ?? '', /group is off/u);
+  });
+
+  it('turns no group back on and tells no off line when the person left enabled true or unset', () => {
+    const port = antigravityUserHooks('linux');
+    const on = port.merge({ teamrig: { enabled: true } }, SOURCE, '/opt/teamrig');
+    assert.equal(on.ok, true);
+    const group = on.value.file?.['teamrig'];
+    assert.ok(isRecord(group));
+    assert.equal('enabled' in group, false);
+    assert.equal(on.value.skipped.some((line) => line.includes('group is off')), false);
+  });
+
+  it('notes after a write that the Antigravity App and IDE read the same hooks file', () => {
+    const [note] = antigravityUserHooks('win32').afterWrite;
+    assert.match(note ?? '', /App and IDE read this hooks file too/u);
+  });
+
   it('refuses an invalid pluginRoot, formats skipped matchers, and tolerates malformed entries or duplicate commands', () => {
     const port = antigravityUserHooks('win32');
     const badRoot = port.merge({}, SOURCE, 'relative/root');

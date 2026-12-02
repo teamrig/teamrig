@@ -127,6 +127,8 @@ export async function issueSync(args, runtime) {
     const watcher = githubWatcher(config);
     const routing = { ours, self: undefined, rules, watcher, secrets: new SecretScanner(config.register.secretPatterns) };
     const pulls = new Map();
+    // Each repository's open pull requests as read here, so the status push plans its in-review labels without a second read.
+    const openPulls = new Map();
     const pullNews = [];
     const security = new Map();
     let written = 0;
@@ -236,6 +238,7 @@ export async function issueSync(args, runtime) {
             continue;
         }
         pulls.set(repo, watch.after);
+        openPulls.set(repo, watch.open);
         pullNews.push(...watch.events);
         // One owner lookup, so the answer clocks and the pull request tasks route to the same people.
         const taskOwners = new Map(tasks.map((task) => [task.id, task.owner]));
@@ -318,6 +321,7 @@ export async function issueSync(args, runtime) {
         const pushed = await pushRepos({
             host,
             pulls: codeHost,
+            openPulls,
             repos: config.github.repos.filter((repo) => !unread.has(repo)),
             since,
             tasks: async () => (await register.snapshot()).state.tasks.values(),

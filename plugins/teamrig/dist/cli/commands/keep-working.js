@@ -24,7 +24,7 @@ export async function markKeepWorkingAsk(runtime, paths, written) {
 /**
  * The Stop hook's block reason for the session from its due ask; undefined without one, in the budget's quiet hours
  * or while its budget holds or a short day pauses it (the day-start wake brings it back to its work), or with nothing
- * it can start. The ask is
+ * it can start, or within the hour after the session's last push, whose time it records (T2538). The ask is
  * removed before the reason is returned, so it blocks one stop only. Most stops read one missing file; the budget
  * and the register are read only when an ask is due.
  */
@@ -44,6 +44,26 @@ export async function keepWorkingReasonOf(runtime, scope) {
     const { tasks } = snapshot.state;
     // As a start reads them (cli/commands/register.ts), so the push names only work a start would not hold.
     const spentClasses = config.focus.wip.mode === 'off' ? new Set() : await readSpentClasses(runtime, kit.paths, config, tasks.values(), now);
-    const work = keepWorkingOf({ tasks, elsewhere, session: id, ask, now, zone, rest, parking: parkRulesOf(config), focus: config.focus, ownerSource: config.register.ownerSource, spentClasses });
-    return work === undefined ? undefined : keepWorkingReason(id, work, zone, id === config.roles.lead && config.leadBoundary.enabled);
+    const pushes = new SessionAskStore(runtime.files, kit.paths.keepWorkingPushes);
+    const lastPush = await pushes.get(id);
+    const lastPushAt = lastPush === undefined ? undefined : Date.parse(lastPush.at);
+    const work = keepWorkingOf({
+        tasks,
+        elsewhere,
+        session: id,
+        ask,
+        now,
+        zone,
+        rest,
+        parking: parkRulesOf(config),
+        focus: config.focus,
+        ownerSource: config.register.ownerSource,
+        spentClasses,
+        lastPushAt: lastPushAt === undefined || Number.isNaN(lastPushAt) ? undefined : lastPushAt,
+    });
+    if (work === undefined) {
+        return undefined;
+    }
+    await pushes.set(id, { task: work.waiting.id, at: new Date(now).toISOString() });
+    return keepWorkingReason(id, work, zone, id === config.roles.lead && config.leadBoundary.enabled);
 }

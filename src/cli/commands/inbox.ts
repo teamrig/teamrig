@@ -16,6 +16,7 @@ import { formatRead, formatStatus, inboxLineOf, inboxStatus, lineOnClock, postLi
 import { lineHash } from '../../inbox/line-hash.ts';
 import { boundElsewhereOf, RECEIVER_TABS, tabsOf, type InboxMark } from '../../inbox/marks.ts';
 import { reachOf } from '../../inbox/reach.ts';
+import { asksNothing } from '../../inbox/asks-nothing.ts';
 import { actorsOf, blockerNamedIn } from '../../inbox/blocker-named.ts';
 import { routeReminderOf } from '../../inbox/route.ts';
 import { InboxDir, JsonlMarkLog } from '../../inbox/store.ts';
@@ -539,6 +540,26 @@ async function blockerWakeOf(
     : { when: undefined, note: `NOTE ${work}, but the line posts with no wake: ${refusal}`, woken: [] };
 }
 
+/**
+ * The note for a `--wake now` line that asks nothing of its receiver ({@link asksNothing}, T2538) and names no
+ * unfinished blocker, which posts with no wake: such a line wakes a tab for a turn that does no work. Undefined when
+ * the line keeps its wake: it asks something, names a blocker, or the registers that would tell cannot be read.
+ */
+async function noAskNoteOf(reads: SenderTreeReads, team: string, text: string): Promise<string | undefined> {
+  if (!asksNothing(text)) {
+    return undefined;
+  }
+  const loaded = await reads.treeRegisters();
+  if (loaded === undefined) {
+    return undefined;
+  }
+  const registers = loaded.map(({ team: holder, snapshot }) => ({ team: holder, tasks: snapshot.state.tasks }));
+  if (blockerNamedIn(text, registers, team) !== undefined) {
+    return undefined;
+  }
+  return `NOTE the line says "No reply needed" and asks nothing of its receiver, so it posts with no wake; add an Ask: to wake it`;
+}
+
 const TO_FORMS ='a session id or name, <team>/<id>, all, leads, group:<leader>, team:<team>, tree:leads, task:T<n>, or a comma-separated list of them';
 
 /**
@@ -555,7 +576,9 @@ const TO_FORMS ='a session id or name, <team>/<id>, all, leads, group:<leader>, 
  * team only by a team lead (a team below its own, any team's lead, a role holder its config names), else nothing is
  * posted. A line with neither flag that names an unfinished blocker wakes as `--wake now` where that gate lets it, and
  * posts with no wake where it does not (T4414, T4329; a p0 named alone wakes no one); a line to many sessions wakes
- * only those of them who act on that blocker now, its owner and the owners of what it waits on (T4431).
+ * only those of them who act on that blocker now, its owner and the owners of what it waits on (T4431). A `--wake now`
+ * line that says "No reply needed" and asks nothing else of its receiver posts with no wake and a note (T2538), unless
+ * it names an unfinished blocker.
  */
 export async function add(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
@@ -582,10 +605,12 @@ export async function add(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   const kit = await openKit(runtime, team);
   const config = requireConfig(kit, runtime, 'write');
   const now = runtime.clock.now();
-  const asked = wakeWhenOf(wake, wakeBy, now, teamZone(config, runtime));
+  const requested = wakeWhenOf(wake, wakeBy, now, teamZone(config, runtime));
   const roster = await rosterOf(runtime, kit, config);
   const own: SenderTeam = { from: { team, id: sessionIdOf(roster, caller) }, paths: kit.paths, config, roster };
   const reads = new SenderTreeReads(runtime, team);
+  const noAsk = requested?.kind === 'now' ? await noAskNoteOf(reads, team, text) : undefined;
+  const asked = noAsk === undefined ? requested : undefined;
   const recipients = await recipientsOf(runtime, own, items, to, reads);
   const group = items.some((item) => item.kind !== 'session');
   const refusalOf: WakeRefusalOf = async (asked, woken, asGroup) =>
@@ -601,7 +626,12 @@ export async function add(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
       throw new RefusedError(refusal);
     }
   }
-  const { when, note, woken } = asked === undefined ? await blockerWakeOf(reads, team, text, recipients, group, refusalOf) : { when: asked, note: undefined, woken: recipients };
+  const { when, note, woken } =
+    noAsk !== undefined
+      ? { when: undefined, note: noAsk, woken: [] }
+      : asked === undefined
+        ? await blockerWakeOf(reads, team, text, recipients, group, refusalOf)
+        : { when: asked, note: undefined, woken: recipients };
   const secrets = new SecretScanner([
     ...config.register.secretPatterns,
     ...recipients.filter((recipient) => recipient.crossing).flatMap((recipient) => recipient.config.register.secretPatterns),

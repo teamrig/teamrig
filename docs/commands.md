@@ -415,7 +415,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       with neither flag that names an unfinished blocker by id wakes as --wake now, or posts with
       no wake where that gate refuses it, and a NOTE says which; one naming p0 work does not; to
       many receivers it wakes only the blocker's owner and the owners of work it waits on, the rest
-      read it at their prompt
+      read it at their prompt; a --wake now line that says "No reply needed" and asks nothing else
+      (no Ask:, no order to the receiver) posts with no wake and a NOTE, unless it names a blocker
       --wake-by <time>: wakes each receiver at that time instead, only if it has not seen the line by
       then and its tab is idle; the same gate
       --from host:<job>: a line from a host scheduled job, which runs as no session: no --session,
@@ -587,8 +588,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   issue sync --push [--repo <owner/name>] [--yes | --fields]   plans the other way: for each issue a task holds (ref
       gh:), the writes that make it show the task's status: active tasks one label (open status:open,
       status:claimed once it has a due date or an assignee, in-progress status:in progress, waiting
-      status:waiting, verifying status:in review; a goal, a task planned after its parts, and a design
-      issue, labelled design, none), any
+      status:waiting, verifying status:in review, as is an open or in-progress one whose issue an open
+      pull request closes; a goal, a task planned after its parts, and a design issue, labelled design,
+      none), any
       other status: label taken off; done closes it as completed, dropped as not planned; never
       reopens an issue a person closed, and names it; an open issue of a scheduled task (started or
       with a due date), not a design issue, no one is assigned to is assigned to the login

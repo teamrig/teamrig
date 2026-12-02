@@ -57,14 +57,23 @@ describe('readBundleFile', () => {
     assert.deepEqual(await readBundleFile(root, 'dist', 100), { kind: 'refused', why: 'is not a regular file' });
   });
 
-  it('refuses a file reached by a link, at itself or at a folder on the way', { skip: process.platform === 'win32' }, async () => {
+  // 'junction' is the folder link any Windows user may make; POSIX ignores the type and makes a symbolic link.
+  it('refuses a file reached by a link at a folder on the way', async () => {
     const root = await freshDir();
     const outside = await freshDir();
     await writeFile(join(outside, 'host'), 'abc');
-    await symlink(join(outside, 'host'), join(root, 'host'));
-    await symlink(outside, join(root, 'dist'));
-    for (const path of ['host', 'dist/host']) {
-      assert.deepEqual(await readBundleFile(root, path, 100), { kind: 'refused', why: 'is reached by a link' }, path);
-    }
+    await symlink(outside, join(root, 'dist'), 'junction');
+    assert.deepEqual(await readBundleFile(root, 'dist/host', 100), { kind: 'refused', why: 'is reached by a link' });
   });
+
+  // A file link needs a privilege Windows grants only in developer mode, so that case runs on POSIX alone.
+  if (process.platform !== 'win32') {
+    it('refuses a file that is itself a link', async () => {
+      const root = await freshDir();
+      const outside = await freshDir();
+      await writeFile(join(outside, 'host'), 'abc');
+      await symlink(join(outside, 'host'), join(root, 'host'));
+      assert.deepEqual(await readBundleFile(root, 'host', 100), { kind: 'refused', why: 'is reached by a link' });
+    });
+  }
 });

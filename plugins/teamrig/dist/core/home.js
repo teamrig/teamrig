@@ -143,6 +143,7 @@ export function teamPaths(kitHome, team, hostSkills, overrides = {}) {
         configLock: join(state, 'hires.lock'),
         lastTaskAsks: join(state, 'last-task-asks'),
         keepWorkingAsks: join(state, 'keep-working-asks'),
+        keepWorkingPushes: join(state, 'keep-working-pushes'),
         warn: join(state, 'usage', 'warn'),
         logs: join(state, 'logs'),
         hookless: join(state, 'hookless.json'),

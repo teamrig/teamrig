@@ -10,6 +10,22 @@ import { antigravityHooksFile } from "./hooks-file.js";
 import { hostPaths } from "./paths.js";
 const GROUP_NAME = 'teamrig';
 const HOOKS_FILE = 'hooks.json';
+/** A group's own switch: agy runs none of the group's handlers when it is false, as the person sets it in /hooks. */
+const ENABLED_KEY = 'enabled';
+/** Told on every merge while the person keeps the group off, so the guards being off is never silent. */
+const GROUP_OFF = `every handler: the ${GROUP_NAME} group is off ("${ENABLED_KEY}": false, as set in /hooks) and is kept so, ` +
+    `so none of teamrig's guards run in Antigravity until it is set back to true`;
+/**
+ * agy's App and IDE read the same `~/.gemini/config/hooks.json` as the CLI (agy's hooks.md), so teamrig's handlers
+ * run in their agent sessions too.
+ */
+const AFTER_WRITE = [
+    "Antigravity's App and IDE read this hooks file too, so teamrig's hooks also run in their agent sessions; start a new Antigravity session to load them",
+];
+/** The person's own `enabled: false` on teamrig's group, kept through a merge; empty when the group is on. */
+function personSwitch(existing) {
+    return isRecord(existing) && existing[ENABLED_KEY] === false ? { [ENABLED_KEY]: false } : {};
+}
 function collectHandlers(group) {
     const found = new Map();
     if (!isRecord(group))
@@ -50,15 +66,17 @@ function merged(current, source, pluginRoot, shell) {
     if (!built.ok) {
         return { ok: false, problem: `teamrig's hooks file cannot be written for Antigravity: ${built.reason}` };
     }
-    const nextGroup = built.file[GROUP_NAME] ?? {};
+    const kept = personSwitch(existing);
+    const nextGroup = { ...kept, ...built.file[GROUP_NAME] };
     const counts = userHooksCounts(collectHandlers(existing), collectHandlers(nextGroup));
     const same = counts.inserted + counts.changed + counts.removed === 0;
+    const off = ENABLED_KEY in kept ? [GROUP_OFF] : [];
     return {
         ok: true,
         value: {
             file: same ? undefined : { ...current, [GROUP_NAME]: nextGroup },
             counts,
-            skipped: built.skipped.map(skippedUserHookLine),
+            skipped: [...off, ...built.skipped.map(skippedUserHookLine)],
         },
     };
 }
@@ -71,7 +89,7 @@ export function antigravityUserHooks(platform) {
         host: 'antigravity-cli',
         file: (userHome) => path.join(paths.home(userHome), HOOKS_FILE),
         merge: (current, source, pluginRoot) => merged(current, source, pluginRoot, shell),
-        afterWrite: [],
+        afterWrite: AFTER_WRITE,
         configLines: [],
         // agy reads only GEMINI.md and AGENTS.md in a folder, with no setting naming other files (T6158).
         instructionsAtStart: true,

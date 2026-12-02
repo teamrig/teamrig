@@ -3,7 +3,7 @@ import { closedSince } from "../../sync/sync.js";
 import { GITHUB_REPOS_HOST, targetText } from "../../issues/host.js";
 import { applyPush } from "../../issues/push-apply.js";
 import { planAssigned, viewerOf } from "../../issues/push-assignees.js";
-import { changeLine, changeWrites, planPush, pushAssignees, SESSION_PUSH, VIEWER_UNREAD } from "../../issues/status-push.js";
+import { changeLine, changeWrites, NO_OPEN_PULLS, openPullsOf, planPush, pushAssignees, SESSION_PUSH, VIEWER_UNREAD, } from "../../issues/status-push.js";
 import { issueAssigneesOf } from "../../composition/issue-assignees.js";
 import { RegisterPolicy } from "../../register/policy.js";
 import { noPositionals } from "../args.js";
@@ -127,14 +127,15 @@ export async function pushRepos(run, say) {
             viewers.set(reach.scope, reading);
             return reading;
         };
+        const openPulls = await readOpenPulls(run, repo, say);
         // Each status label is planned under the name the tracker holds it by, as the list above gave the issues' labels.
-        const planFor = (who, openPulls) => planPush(repo, read.issues, tasks, limits, who, openPulls, (label) => run.host.labelName(label));
+        const planFor = (who) => planPush(repo, read.issues, tasks, limits, who, openPulls, (label) => run.host.labelName(label));
         const assigned = await planAssigned(run.host, repo, planFor, pushAssignees(run.logins, VIEWER_UNREAD, run.design), readViewer, say);
         if (assigned.kind === 'failed') {
             failures.push({ repo, reason: assigned.reason });
             continue;
         }
-        const plan = assigned.plan.unlisted.length === 0 ? assigned.plan : planFor(assigned.who, await openPullsOf(run.pulls, repo, say));
+        const { plan } = assigned;
         planLines(plan, read.cut === true).forEach(say);
         const planned = plan.changes.reduce((sum, change) => sum + changeWrites(change), 0);
         left -= planned;
@@ -169,16 +170,22 @@ export function pushEndLine(send, totals, writesPerRun) {
         : `PREVIEW nothing was written; a push would send ${totals.writes} write(s) now, at most ${writesPerRun} a run, and plan the rest again on the next`;
 }
 /**
- * The numbers of `repo`'s open pull requests, read only when an active task holds a number the issue list left out,
- * since the list holds issues alone (#1451). A read that fails is said, and leaves every such number unlisted.
+ * `repo`'s open pull requests: the run's own read when the caller gave one, else one read now. Their numbers tell a
+ * number the issue list left out from a pull request's, since the list holds issues alone (#1451), and the issues they
+ * close show in review (T3171), so every plan needs them. A read that fails is said, and leaves every such number
+ * unlisted and each issue at its task's own status.
  */
-async function openPullsOf(host, repo, say) {
-    const read = await host.pulls(repo, undefined);
-    if (read.kind === 'failed') {
-        say(`NOTE ${repo}: its pull requests could not be read (${read.reason}), so a number below may be one`);
-        return new Set();
+async function readOpenPulls(run, repo, say) {
+    const given = run.openPulls?.get(repo);
+    if (given !== undefined) {
+        return openPullsOf(given);
     }
-    return new Set(read.open.map((pull) => pull.number));
+    const read = await run.pulls.pulls(repo, undefined);
+    if (read.kind === 'failed') {
+        say(`NOTE ${repo}: its pull requests could not be read (${read.reason}), so a number below may be one, and no issue shows in review for one`);
+        return NO_OPEN_PULLS;
+    }
+    return openPullsOf(read.open);
 }
 /**
  * A repository's plan: its counts, the changes this run sends, then each issue the push leaves as it is and why. With

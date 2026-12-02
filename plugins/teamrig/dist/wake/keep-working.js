@@ -5,12 +5,31 @@ import { startableTasks } from "./day-start.js";
 import { taskListText } from "./decide.js";
 import { isExemptFromRest, restExemptionOf } from "./exempt.js";
 /**
+ * A session whose task goes waiting keeps working its other tasks. `set` to waiting records a keep-working ask
+ * for the task's owner (a `SessionAsk` in `paths.keepWorkingAsks`); the session's next stop takes it and, while the
+ * task still waits and the session owns work it can start, blocks once to send it to that work, never in the budget's
+ * quiet hours or while its budget holds it or a short day pauses it (`wakeRestOf`; the day-start wake brings it back
+ * to its work). Work it can start
+ * is its own task it can go on with besides the waiting one (`startableTasks`), so a task not started yet that comes
+ * after the waiting one, directly or through another unfinished task, stays untouched, and so does one the WIP rule
+ * would hold at its start (`wipHold`): a push to work the rule holds behind ranked work, or behind a class's spent
+ * share of the week, leaves the session either breaking that order or looping on the hook (T2822). With nothing it
+ * can start, the turn ends as it would. A session pushed once is not pushed again within {@link KEEP_WORKING_GAP_MS}
+ * of that push (T2538, T2217 F4): a second push that hour mostly met a session already on that work, and woke a short
+ * turn that only ended again.
+ */
+/** The least time between two keep-working pushes to one session. */
+export const KEEP_WORKING_GAP_MS = 60 * 60_000;
+/**
  * What the ask sends the session to; undefined in quiet hours or while its budget holds or a short day pauses it,
- * once the task stopped waiting or changed hands, or with nothing it can start. A hold that yields still sends it to
- * the work another session waits on, and to that alone (`restExemptionOf`, T4948).
+ * once the task stopped waiting or changed hands, within the hour after its last push, or with nothing it can start.
+ * A hold that yields still sends it to the work another session waits on, and to that alone (`restExemptionOf`, T4948).
  */
 export function keepWorkingOf(input) {
-    const { tasks, elsewhere, session, ask, now, zone, rest, parking, focus, ownerSource, spentClasses } = input;
+    const { tasks, elsewhere, session, ask, now, zone, rest, parking, focus, ownerSource, spentClasses, lastPushAt } = input;
+    if (lastPushAt !== undefined && now - lastPushAt < KEEP_WORKING_GAP_MS) {
+        return undefined;
+    }
     const waiting = tasks.get(ask.task);
     const exemption = rest.held ? restExemptionOf(rest, Number.POSITIVE_INFINITY, tasks, elsewhere) : undefined;
     if (rest.quiet || (rest.held && exemption === undefined) || waiting?.owner !== session || waiting.status !== 'waiting') {

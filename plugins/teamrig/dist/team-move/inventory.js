@@ -76,6 +76,7 @@ export const TEAM_FILES = {
     configLock: machine(),
     lastTaskAsks: machine(true),
     keepWorkingAsks: machine(true),
+    keepWorkingPushes: machine(true),
     warn: machine(true),
     logs: machine(true),
     hookless: machine(),

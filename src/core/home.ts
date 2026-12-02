@@ -196,6 +196,8 @@ export interface TeamPaths {
   readonly lastTaskAsks: string;
   /** Each session's due ask to keep working while a task of it waits (wake/keep-working.ts), `<id>.json` each. */
   readonly keepWorkingAsks: string;
+  /** Each session's last keep-working push, the task and when (wake/keep-working.ts, T2538), `<id>.json` each. */
+  readonly keepWorkingPushes: string;
   /** What the budget warning already showed each session, `<id>.json` each. */
   readonly warn: string;
   /** The full output of each `teamrig test` run, `test-<session>-<n>.log` each. */
@@ -368,6 +370,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     configLock: join(state, 'hires.lock'),
     lastTaskAsks: join(state, 'last-task-asks'),
     keepWorkingAsks: join(state, 'keep-working-asks'),
+    keepWorkingPushes: join(state, 'keep-working-pushes'),
     warn: join(state, 'usage', 'warn'),
     logs: join(state, 'logs'),
     hookless: join(state, 'hookless.json'),

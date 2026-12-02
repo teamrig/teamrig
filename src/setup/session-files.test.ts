@@ -20,7 +20,7 @@ describe('sessionFilesOf', () => {
     const alpha = sessionFilesOf(PATHS, 'alpha');
     const both = [...alpha, ...sessionFilesOf(PATHS, 'alphabet')];
     assert.equal(new Set(both).size, both.length);
-    assert.equal(new Set(alpha).size, 18);
+    assert.equal(new Set(alpha).size, 19);
   });
 
   it('holds the file the inbox store writes a session its lines in', async () => {

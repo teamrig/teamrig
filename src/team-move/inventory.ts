@@ -98,6 +98,7 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   configLock: machine(),
   lastTaskAsks: machine(true),
   keepWorkingAsks: machine(true),
+  keepWorkingPushes: machine(true),
   warn: machine(true),
   logs: machine(true),
   hookless: machine(),
