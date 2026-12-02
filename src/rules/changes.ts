@@ -4,6 +4,7 @@ import type { Files } from '../core/files.ts';
 import { stringField } from '../core/guards.ts';
 import { ID_PATTERN } from '../core/ids.ts';
 import { appendJsonlLines, parseJsonl, toJsonlLine, type JsonlRecord } from '../core/jsonl.ts';
+import { printable } from '../core/printable.ts';
 import type { TimeZone } from '../core/zone.ts';
 
 /**
@@ -125,7 +126,8 @@ function changeLines(change: RulesChange, entry: TeamRulesChanges, zone: TimeZon
       : [];
   return [
     `  ${zone.weekdayMinute(new Date(change.at))} ${session}: ${change.before.length} -> ${change.after.length} characters, ${removed.length} line(s) removed, ${added.length} added`,
-    ...shown.map((line) => clipEnd(line, DIFF_LINE_MAX_CHARS)),
+    // A hand edit of rules.md skips the write's check: escape what it holds so the owner sees what a model reads (T6132 N2).
+    ...shown.map((line) => clipEnd(printable(line), DIFF_LINE_MAX_CHARS)),
     ...more,
   ];
 }

@@ -78,6 +78,11 @@ describe('rulesChangeLines', () => {
     assert.equal(lines.at(-1), `    +3 more lines (0 removed, 3 added): the whole text before and after is in ${PATH}`);
   });
 
+  it('escapes a control character or bidi mark a diff line holds', () => {
+    const lines = rulesChangeLines([entryOf([{ ...CHANGE, before: '', after: '- Run \u001b[2Jit ‮evil' }])], SINCE, TimeZone.UTC);
+    assert.equal(lines.at(-1), '    + - Run \\x1b[2Jit \\u202eevil');
+  });
+
   it('keeps added lines in view when a change removes more lines than the cap', () => {
     const before = Array.from({ length: 10 }, (_, index) => `- Old ${index}.`).join('\n');
     const after = Array.from({ length: 3 }, (_, index) => `- New ${index}.`).join('\n');
