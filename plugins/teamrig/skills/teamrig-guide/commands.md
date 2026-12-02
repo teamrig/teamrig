@@ -1715,6 +1715,13 @@ failure stops the run: `FAILED` when gh failed (a stopped gh or one that printed
 the issue: look before a rerun), `REFUSED` when the register refused the ref (the issue is open: the line gives the
 `teamrig update` that sets it), then `STOPPED`. A rerun skips each task already holding its issue.
 
+One task's issue needs no row file: `teamrig issue migrate --task <id> --issue <title> --issue-body <text>` builds its
+row from the task's own kind of work (a bug stays a bug, anything else is a task) and priority, checks the wording as
+a row's, and opens it in `--issue-repo`, else `github.issueAtAdd`, else the only repository of `github.repos`, as
+`add --issue` would. It prints the same lines, without `NO ROW`, since it names no other task. `--issue`,
+`--issue-body` and `--issue-repo` without `--task`, or a row file with it, are refused (exit 64); so is a task not in
+the working set, or wording a row would be refused for (exit 2).
+
 `TEAMRIG_GITHUB=off` makes `--yes` print an `OFF` line and open nothing. Exit 1 when gh failed, 2 when the register
 refused a ref, else 0.
 
@@ -1723,6 +1730,10 @@ Flags:
 - `--session <id|name>`: the caller, a session of the team; each ref is set as its update.
 - `--out <preview.md>`: writes the Markdown preview there.
 - `--yes`: opens the issues and sets each task's ref. Without it nothing is written but the preview.
+- `--task <id>`: opens this one task's issue, with no row file.
+- `--issue <title>`: with `--task`, the issue's public title.
+- `--issue-body <text>`: with `--task`, the issue's public body.
+- `--issue-repo <owner/name>`: with `--task`, the repository of `github.repos` to open it in.
 
 Example:
 

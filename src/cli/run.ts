@@ -306,7 +306,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   compact: { effect: 'write', flags: [], switches: ['dry-run', 'from-history'], load: async () => (await compactCommands()).compact },
   'issue sync': { effect: 'write', flags: ['repo'], switches: ['yes', 'auto', 'push', 'fields'], load: async () => (await issueSyncCommands()).issueSync },
   'issue watch': { effect: 'internal', flags: [], load: async () => (await issueWatchCommands()).issueWatch },
-  'issue migrate': { effect: 'write', flags: ['session', 'out'], switches: ['yes'], load: async () => (await issueMigrateCommands()).issueMigrate },
+  'issue migrate': { effect: 'write', flags: ['session', 'out', 'task', 'issue', 'issue-body', 'issue-repo'], switches: ['yes'], load: async () => (await issueMigrateCommands()).issueMigrate },
   'issue reply': {
     effect: 'write',
     flags: ['session', 'body-file', 'status', 'pr', 'followup', 'followup-body-file', 'assign', 'note', 'evidence', 'skill', 'followups', 'waits', 'proof'],
@@ -1142,9 +1142,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       from a JSON-lines file: per task {id, decision "issue", repo, type bug|task|design, priority p1-p3,
       title, body} with its public wording, or {id, decision "local", reason}; without --yes writes
       nothing but the --out preview of every issue in full; --yes opens each issue through gh and
-      sets the task's ref to it, so issue sync adds no second task, and assigns a design issue to
-      github.designAssignees; stops at the first failure, and a rerun skips each task already
-      holding its issue
+      sets the task's ref to it, so issue sync adds no second task, then assigns and types the issue
+      as the status and field pushes would (ASSIGNED, TYPED); stops at the first failure, and a
+      rerun skips each task already holding its issue
+  issue migrate --task <id> --issue <title> --issue-body <text> [--issue-repo <owner/name>] [--out <preview.md>] [--yes]
+      the same for one task with no file: its kind of work and priority are the task's own, the
+      repository --issue-repo, else github.issueAtAdd, else the only one of github.repos
   issue reply <owner/name#n> --body-file <path> [--status <status>] [--pr <n>] [--followup <title>
       [--followup-body-file <path>]] [--assign <login,...>]   a maintainer's reply that takes the
       thread's state with its words, on an issue or pull request of the team's repositories
