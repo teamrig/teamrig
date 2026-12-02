@@ -11,7 +11,7 @@ export interface Hosts {
   readonly codeHost: CodeHost;
 }
 
-/** Loads the connector adapter of an id, or says why it is refused (composition/loader.ts). */
+/** Loads the connector of an id, or says why it is refused (composition/loader.ts). */
 export type ConnectorLoader = (id: string) => Promise<Load<ConnectorAdapter>>;
 
 /** The team's `connectors` map (config/types.ts): each connector's own section, by the connector's id. */
@@ -30,19 +30,19 @@ export function sectionOf(sections: ConnectorSections, id: string): JsonRecord {
 export type HostRuntime = Pick<CliRuntime, 'run' | 'http' | 'credentials' | 'env'>;
 
 /**
- * A host's connector adapter gave no host. The adapters ship with teamrig, so this is teamrig's own fault and never
+ * A host's connector gave no host. The adapters ship with teamrig, so this is teamrig's own fault and never
  * something the caller asked wrongly: it ends the command as a failure, not a refusal.
  */
 export class HostAdapterError extends Error {
   override readonly name = 'HostAdapterError';
 
   constructor(kind: string, reasons: readonly string[]) {
-    super(`the ${kind} connector adapter gave no host: ${reasons.join('; ')}`);
+    super(`the ${kind} connector gave no host: ${reasons.join('; ')}`);
   }
 }
 
 /**
- * The tracker and the code host of a host kind (issues/host.ts), built by the connector adapter whose id the kind
+ * The tracker and the code host of a host kind (issues/host.ts), built by the connector whose id the kind
  * is: the one place the CLI reaches a host's code, and it names none. A command asks once per run and keeps the
  * answer, so the run reads each owner's saved key once. `stamp` is the team's github.stamp: whether each text posted
  * ends with the made-with-teamrig footer. `sections` is the team's `connectors` map: the adapter reads and checks the
