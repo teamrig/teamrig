@@ -28,8 +28,9 @@ import { tokenCountOfLine } from './token-count.ts';
  * items, so it is read as a reply of no text that carries the use. A rollout is one conversation: a helper writes
  * its own rollout, and no line marks its thread.
  *
- * The shapes are read from codex-rs's source and not yet from a recorded rollout (T6245): a field Codex renames is
- * fixed here, against the recording once one is filed.
+ * The shapes are held to a rollout recorded on Codex CLI 0.171.0-alpha.13.2 (`testing/rollout-sample.jsonl`). That
+ * build also writes `event_msg item_completed` copies of each message and call: they are read as another kind, so no
+ * prompt, text or call is read twice.
  */
 
 /**
@@ -66,10 +67,11 @@ const OUTPUT_TYPES: ReadonlySet<string> = new Set(['function_call_output', 'cust
 const TURN_END_EVENTS: ReadonlySet<string> = new Set(['task_complete', 'turn_complete', 'turn_aborted']);
 
 /**
- * How the texts Codex itself puts in a `user` message start: the folder and sandbox it runs in, and the project's
- * instructions. A person's prompt is never one of them, so such a message is the host's own.
+ * How the texts Codex itself puts in a `user` message start: the folder and sandbox it runs in, the project's
+ * instructions, and the note it gives the model after the person stopped a turn. A person's prompt is never one of
+ * them, so such a message is the host's own.
  */
-const HOST_TEXT_STARTS: readonly string[] = ['<environment_context>', '<user_instructions>', '# AGENTS.md instructions'];
+const HOST_TEXT_STARTS: readonly string[] = ['<environment_context>', '<user_instructions>', '# AGENTS.md instructions', '<turn_aborted>'];
 
 const DAMAGED: UnreadLine = { kind: 'unread', reason: 'damaged' };
 const NOT_AN_OBJECT: UnreadLine = { kind: 'unread', reason: 'not-an-object' };
@@ -116,11 +118,32 @@ function parsed(text: string): unknown {
   }
 }
 
-/** Shell's output as Codex's shell tool writes it: a JSON text of `output` and `metadata.exit_code`. */
+/** The header line of `exec_command`'s text output that holds the exit code, and the line its output follows. */
+const EXIT_LINE = /^Process exited with code (-?\d+)$/m;
+const OUTPUT_MARK = '\nOutput:\n';
+
+/**
+ * `exec_command`'s output as Codex 0.171 writes it: a text of header lines (`Wall time`, `Process exited with code N`,
+ * `Original token count`), then `Output:` and the command's own output. A text with no exit line is no shell output.
+ */
+function execOutcome(call: string | undefined, text: string): ToolOutcome | undefined {
+  const exit = EXIT_LINE.exec(text);
+  const mark = text.indexOf(OUTPUT_MARK);
+  if (exit === null || mark === -1 || exit.index > mark) {
+    return undefined;
+  }
+  const exitCode = Number(exit[1]);
+  return { call, isError: exitCode !== 0, text: text.slice(mark + OUTPUT_MARK.length), data: { exit_code: exitCode } };
+}
+
+/**
+ * Shell's output: the JSON text of `output` and `metadata.exit_code` the older shell tool writes, or the header text
+ * `exec_command` writes.
+ */
 function shellOutcome(call: string | undefined, text: string): ToolOutcome | undefined {
   const value = parsed(text);
   if (!isRecord(value)) {
-    return undefined;
+    return execOutcome(call, text);
   }
   const output = stringField(value, 'output');
   const metadata = recordField(value, 'metadata');
@@ -182,14 +205,39 @@ function callReplyOf(base: Base, payload: JsonRecord): ReplyEntry {
   return { ...replyBase(base), calls: call === undefined ? [] : [call] };
 }
 
-/** A `token_count` as the use of its model call; one with no call's use (Codex writes one with only the limits) is another kind. */
+function spendsNothing(usage: CallUsage): boolean {
+  return usage.input === 0 && usage.cacheRead === 0 && usage.output === 0;
+}
+
+/**
+ * What joins the `token_count`s of one model call: the session's running total after it. Codex writes the last
+ * call's count again with the same total when a turn starts on a resumed thread, so that copy shares its key and the
+ * meter counts it once. Two sessions whose totals match in all four counts would share a key too; a recorded total is
+ * a real call's, so that takes identical runs. Undefined when the total is unreadable.
+ */
+function usageKeyOf(line: JsonRecord): string | undefined {
+  const total = recordField(recordField(recordField(line, 'payload') ?? {}, 'info') ?? {}, 'total_token_usage');
+  if (total === undefined) {
+    return undefined;
+  }
+  const counts = ['input_tokens', 'cached_input_tokens', 'output_tokens', 'reasoning_output_tokens'].map((field) => total[field]);
+  return counts.every((count) => typeof count === 'number') ? `token_count:${counts.join(':')}` : undefined;
+}
+
+/**
+ * A `token_count` as the use of its model call. One with no call's use is another kind: Codex writes one with only
+ * the limits, and after a compaction one whose last use is all zero.
+ */
 function usageReplyOf(base: Base, line: JsonRecord): ReplyEntry | undefined {
   const count = tokenCountOfLine(line);
   if (count === undefined) {
     return undefined;
   }
   const usage: CallUsage | 'unreadable' | undefined = count.kind === 'refused' ? 'unreadable' : count.call;
-  return usage === undefined ? undefined : { ...replyBase(base), id: undefined, key: undefined, usage };
+  if (usage === undefined || (usage !== 'unreadable' && spendsNothing(usage))) {
+    return undefined;
+  }
+  return { ...replyBase(base), id: undefined, key: usage === 'unreadable' ? undefined : usageKeyOf(line), usage };
 }
 
 function responseItemOf(base: Base, payload: JsonRecord): TranscriptEntry | undefined {

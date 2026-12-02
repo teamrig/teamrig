@@ -3,9 +3,9 @@
  *
  * Each one is written by hand from codex-rs's `RolloutLine` (`{timestamp, type, payload}`, `type` one of
  * `session_meta`, `response_item`, `compacted`, `turn_context`, `event_msg`) and the `ResponseItem` and `EventMsg`
- * shapes it serializes. No Codex produced them: the ids and texts are made up. A rollout recorded from a live Codex
- * replaces these once one is filed (T6245); until then a spec that passes on them shows the reader agrees with the
- * source, not with a running Codex.
+ * shapes it serializes. No Codex produced them: the ids and texts are made up, so each pins one case on its own. What
+ * a running Codex writes is pinned by `rollout-sample.jsonl` beside this file, recorded on Codex CLI 0.171.0-alpha.13.2
+ * against a scripted model server (its paths and long texts redacted; line order, types and field names exact).
  */
 
 export const AT = '2030-01-08T09:00:00.000Z';

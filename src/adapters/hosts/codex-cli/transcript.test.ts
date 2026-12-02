@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import type { InputEntry, ReplyEntry, TranscriptEntry, UnreadLine } from '../../../plugin-api/index.ts';
+import type { CallUsage, InputEntry, ReplyEntry, TranscriptEntry, UnreadLine } from '../../../plugin-api/index.ts';
 import {
   AT,
   compactedLine,
@@ -69,7 +70,7 @@ describe('Codex CLI transcript reader', () => {
     const read = reply(transcriptReader.entry(tokenCountLine(12_000, 9_000, 700)));
     assert.deepEqual(read.usage, { input: 3_000, cacheWrite5m: 0, cacheWrite1h: 0, cacheWriteUnsplit: 0, cacheRead: 9_000, output: 700 });
     assert.deepEqual(read.texts, []);
-    assert.equal(read.key, undefined);
+    assert.equal(read.key, 'token_count:12000:9000:700:0');
     assert.deepEqual(transcriptReader.entry(eventLine('token_count', { info: null, rate_limits: null })), { at: Date.parse(AT), id: undefined, parent: undefined, session: undefined, thread: undefined, meta: false, job: undefined, kind: 'other', type: 'token_count' });
   });
 
@@ -114,5 +115,96 @@ describe('Codex CLI transcript reader', () => {
 
   it('names no plan slug: Codex files no plan under a name', () => {
     assert.equal(transcriptReader.lastPlanSlug([messageLine('user', ['plan it']), functionCallLine('call_9', 'update_plan', { plan: [] })].join('\n')), undefined);
+  });
+
+  it("reads exec_command's text output as its result: the text after Output, failed on a non-zero exit", () => {
+    const header = (code: number): string => `Chunk ID: b0832e\nWall time: 0.4756 seconds\nProcess exited with code ${String(code)}\nOriginal token count: 2\nOutput:\n`;
+    assert.deepEqual(input(transcriptReader.entry(plainOutputLine('call_1', `${header(0)}probe\r\n`))).results, [{ call: 'call_1', isError: false, text: 'probe\r\n', data: { exit_code: 0 } }]);
+    assert.equal(input(transcriptReader.entry(plainOutputLine('call_1', `${header(1)}no such file`))).results[0]?.isError, true);
+    assert.deepEqual(input(transcriptReader.entry(plainOutputLine('call_1', 'Output:\nProcess exited with code 1'))).results, [{ call: 'call_1', isError: false, text: 'Output:\nProcess exited with code 1', data: undefined }]);
+  });
+
+  it('joins a token_count Codex writes again on a resumed turn to the first by their running total, and reads an all-zero one as another kind', () => {
+    const first = reply(transcriptReader.entry(tokenCountLine(12_000, 9_000, 700)));
+    assert.equal(first.key, reply(transcriptReader.entry(tokenCountLine(12_000, 9_000, 700))).key);
+    assert.notEqual(first.key, reply(transcriptReader.entry(tokenCountLine(12_001, 9_000, 700))).key);
+    assert.equal(transcriptReader.entry(tokenCountLine(0, 0, 0))?.kind, 'other');
+  });
+});
+
+describe('Codex CLI transcript reader on a recorded rollout (Codex CLI 0.171.0-alpha.13.2)', () => {
+  const lines = readFileSync(new URL('./testing/rollout-sample.jsonl', import.meta.url), 'utf8').split('\n');
+  const read = lines.flatMap((line, index) => {
+    const entry = transcriptReader.entry(line);
+    return entry === undefined ? [] : [{ line: index + 1, entry }];
+  });
+  const entries = read.flatMap(({ entry }) => (entry.kind === 'unread' ? [] : [entry]));
+  const inputs = entries.flatMap((entry) => (entry.kind === 'input' ? [entry] : []));
+  const replies = entries.flatMap((entry) => (entry.kind === 'reply' ? [entry] : []));
+
+  it('reads every line, none unread', () => {
+    assert.equal(read.length, 63);
+    assert.deepEqual(
+      read.filter(({ entry }) => entry.kind === 'unread'),
+      [],
+    );
+  });
+
+  it("reads the person's four prompts once each, and Codex's skills, context and stopped-turn notes as the host's", () => {
+    assert.deepEqual(
+      inputs.filter((entry) => !entry.meta && !entry.fromTool).map((entry) => entry.parts),
+      [['probe-shell'], ['after'], ['probe-hang'], ['probe-hang']],
+    );
+    assert.deepEqual(
+      inputs.filter((entry) => entry.meta).map((entry) => entry.parts[0]?.slice(0, 21)),
+      ['<skills_instructions>', '<environment_context>', '<turn_aborted>\nThe us'],
+    );
+  });
+
+  it("reads the shell call and its text output as the call and its result, and the model's texts once each", () => {
+    assert.deepEqual(
+      replies.flatMap((entry) => entry.calls),
+      [{ id: 'call_1', name: 'exec_command', input: { cmd: 'echo probe' } }],
+    );
+    assert.deepEqual(
+      inputs.flatMap((entry) => entry.results),
+      [{ call: 'call_1', isError: false, text: 'probe\r\n', data: { exit_code: 0 } }],
+    );
+    assert.deepEqual(
+      replies.flatMap((entry) => entry.texts),
+      ['answer 2', 'answer 1', 'answer 2', 'answer 1'],
+    );
+  });
+
+  it("counts each model call's use once by its key, adding up to the session's own running total", () => {
+    const byKey = new Map<string | undefined, CallUsage>();
+    for (const entry of replies) {
+      if (entry.usage !== undefined && entry.usage !== 'unreadable' && !byKey.has(entry.key)) {
+        byKey.set(entry.key, entry.usage);
+      }
+    }
+    assert.equal(replies.filter((entry) => entry.usage !== undefined).length, 7);
+    assert.equal(byKey.has(undefined), false);
+    const sum = (pick: (usage: CallUsage) => number): number => [...byKey.values()].reduce((total, usage) => total + pick(usage), 0);
+    // The last token_count's total_token_usage: 30000 input of which 5000 cached, 1500 output, over five calls.
+    assert.deepEqual([byKey.size, sum((usage) => usage.input), sum((usage) => usage.cacheRead), sum((usage) => usage.output)], [5, 25_000, 5_000, 1_500]);
+  });
+
+  it('reads both compactions, and the three finished turns and the stopped one as turn ends; a killed turn would leave none', () => {
+    assert.deepEqual(
+      read.filter(({ entry }) => entry.kind === 'compact').map(({ line }) => line),
+      [28, 51],
+    );
+    assert.deepEqual(
+      read.filter(({ entry }) => entry.kind === 'turn-end').map(({ line }) => line),
+      [21, 40, 57, 63],
+    );
+  });
+
+  it("reads the interface's item_completed copies and the new world_state, token_usage_record and thread_settings_applied lines as other kinds", () => {
+    const others = new Set(entries.flatMap((entry) => (entry.kind === 'other' && entry.type !== undefined ? [entry.type] : [])));
+    for (const type of ['item_completed', 'world_state', 'token_usage_record', 'thread_settings_applied', 'task_started', 'reasoning']) {
+      assert.equal(others.has(type), true, type);
+    }
   });
 });
