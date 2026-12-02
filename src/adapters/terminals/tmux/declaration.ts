@@ -14,9 +14,10 @@ const NO_STATE: Support = { kind: 'unsupported', notice: 'tmux cannot tell wheth
  * teamrig finds it by again (`select-window -t`).
  */
 export const declaration: TerminalDeclaration = {
-  apiVersion: '1.0.0',
+  apiVersion: '1.1.0',
   id: 'tmux',
   name: 'tmux',
+  place: { label: 'tmux window', inside: 'TMUX', defaultOn: [], beside: 'split' },
   manifest: {
     'pane.open': SUPPORTED,
     'pane.split': SUPPORTED,

@@ -59,11 +59,15 @@ export {
   defineTerminal,
   isTerminalAdapter,
   isTerminalDeclaration,
+  PLATFORMS,
   terminalAdapterProblems,
   terminalDeclarationProblems,
+  UNIX_DESKTOPS,
+  type Beside,
   type TerminalAdapter,
   type TerminalDeclaration,
   type TerminalDeps,
+  type TerminalPlace,
   type TerminalPorts,
 } from './terminal-adapter.ts';
 export {

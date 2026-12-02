@@ -13,9 +13,10 @@ const NO_STATE: Support = { kind: 'unsupported', notice: 'Windows Terminal canno
  * teamrig names (`-w`), and its title is the id teamrig finds it by again, through UI Automation, to bring it forward.
  */
 export const declaration: TerminalDeclaration = {
-  apiVersion: '1.0.0',
+  apiVersion: '1.1.0',
   id: 'windows-terminal',
   name: 'Windows Terminal',
+  place: { label: 'Windows Terminal tab', inside: 'WT_SESSION', platforms: ['win32'], defaultOn: ['win32'], beside: 'tab' },
   manifest: {
     'pane.open': SUPPORTED,
     'pane.split': {
