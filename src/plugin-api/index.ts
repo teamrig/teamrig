@@ -8,6 +8,7 @@ export { MAX_LEVEL_LABEL, NAMED_LEVELS, isLevelNames, type LevelName, type Level
 export { ADAPTER_ID, adapterEntry, declarationProblems, type AdapterDeclaration, type AdapterEntry, type EntryFunction } from './declaration.ts';
 export { defineHost, hostAdapterProblems, hostDeclarationProblems, isHostAdapter, isHostDeclaration, type HostAdapter, type HostDeclaration, type HostDeps } from './host.ts';
 export { HOST_PORT_FEATURES, isHostPortName, portFeatureProblems } from './port-features.ts';
+export { installRouteProblems } from './install-route.ts';
 export {
   CONNECTOR_RUN_MAX_BYTES,
   CONNECTOR_RUN_TIMEOUT_MS,

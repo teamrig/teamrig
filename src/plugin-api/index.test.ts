@@ -61,6 +61,7 @@ describe('the plugin API surface', () => {
       'hostAdapterProblems',
       'hostCannotTell',
       'hostDeclarationProblems',
+      'installRouteProblems',
       'instantField',
       'isApiVersion',
       'isClaim',

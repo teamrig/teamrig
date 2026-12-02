@@ -30,7 +30,9 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
    export is the define call, and its row in `src/composition/adapters.ts`, the one table that names adapters: a new
    adapter is a folder and a row.
 3. Every port of the side is answered. One not built yet answers `unsupported('not built for <tool> yet')`, as
-   `src/adapters/hosts/codex-cli/index.ts` does; a host's ports are in `src/ports/host`.
+   `src/adapters/hosts/codex-cli/index.ts` does; a host's ports are in `src/ports/host`. A host builds its `plugin`
+   port or its `userHooks` port, or both, else no user can install it (`installRouteProblems`, held in
+   `src/composition/host-ports.test.ts`).
 4. The manifest in `declaration.ts` says each feature id of the side (`src/features`): `supported` with its proofs,
    `partial` with what is missing and its notice, or `unsupported` with its notice. A built row starts `supported`
    with no proofs; it names a proof only once a live run on the real tool is recorded under the feature id's
