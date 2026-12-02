@@ -200,14 +200,14 @@ The outside tools holding a team's issues (the `tracker` rows) or its code and p
 
 The programs whose panes the sessions run in.
 
-- tmux (`tmux`), built on plugin API 1.0.0
-- Windows Terminal (`windows-terminal`), built on plugin API 1.0.0
-- macOS Terminal (`macos-terminal`), built on plugin API 1.0.0
-- iTerm2 (`iterm2`), built on plugin API 1.0.0
-- GNOME Terminal (`gnome-terminal`), built on plugin API 1.0.0
-- Konsole (`konsole`), built on plugin API 1.0.0
-- x-terminal-emulator (`x-terminal-emulator`), built on plugin API 1.0.0
-- headless (`headless`), built on plugin API 1.0.0
+- tmux (`tmux`), built on plugin API 1.1.0
+- Windows Terminal (`windows-terminal`), built on plugin API 1.1.0
+- macOS Terminal (`macos-terminal`), built on plugin API 1.1.0
+- iTerm2 (`iterm2`), built on plugin API 1.1.0
+- GNOME Terminal (`gnome-terminal`), built on plugin API 1.1.0
+- Konsole (`konsole`), built on plugin API 1.1.0
+- x-terminal-emulator (`x-terminal-emulator`), built on plugin API 1.1.0
+- headless (`headless`), built on plugin API 1.1.0
 
 ### pane
 
