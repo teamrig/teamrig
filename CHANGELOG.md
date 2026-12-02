@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.525.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.524.0...teamrig-v0.525.0) (2026-12-02)
+
+
+### Features
+
+* **antigravity:** setup skills puts teamrig's skills in an Antigravity plugin folder of its own (T5584) ([f07e783](https://github.com/teamrig/teamrig/commit/f07e78330063e7614709ac62a872054c2a77cf31))
+* **codex-cli:** matchers naming AskUserQuestion also match request_user_input (T5585) ([18d30eb](https://github.com/teamrig/teamrig/commit/18d30ebf08fcd69eff7ca49d60222c95b115eb92))
+* **codex-cli:** read request_user_input as an ask of a question (T5585) ([4d9ff8d](https://github.com/teamrig/teamrig/commit/4d9ff8ddfbed50064f653e5437cd535739a3c1df))
+* **codex:** a transcript reader over Codex CLI rollout lines, built from the source (T6195) ([6a28c84](https://github.com/teamrig/teamrig/commit/6a28c84e0c4754d4b6c4f822561de73fc3d8c863))
+* **codex:** Codex CLI's models and the steps its person types (T6195) ([10a30f6](https://github.com/teamrig/teamrig/commit/10a30f69c620c33005ba715d14683e347feb6706))
+* **codex:** wire Codex CLI's models and steps; sessions.open and sessions.resume partial (T6195) ([97f6dac](https://github.com/teamrig/teamrig/commit/97f6dacc88cc19010cb7f3ff043520b11ed518c2))
+* **codex:** wire the rollout reader as Codex CLI's transcripts port (T6195) ([75add78](https://github.com/teamrig/teamrig/commit/75add780f965e61da238fc9aa31523cccde6941d))
+* **hooks:** the sandbox writer runs a lead's rules write of its own team's rules (T6077) ([8908591](https://github.com/teamrig/teamrig/commit/8908591e0ddeb1d2797b693e5c6c1dd81a5e8792))
+* **meeting:** the agenda lists each team's rules.md changes since the meeting before (T6077) ([722a279](https://github.com/teamrig/teamrig/commit/722a279bd0aec327ebec794e257417eb6c4c34a7))
+* **restore:** read each session through the host it ran in (T6195) ([a4290db](https://github.com/teamrig/teamrig/commit/a4290db47edfe046ec8dc34a3e61f9897976c3e8))
+* **rules:** a rules.md change log with each change's whole text before and after (T6077) ([fca2d9e](https://github.com/teamrig/teamrig/commit/fca2d9e79bf7478f107c836c0780a947f46f9fc4))
+* **rules:** rules write replaces the lead's own team rules.md and logs the text before and after (T6077) ([431a373](https://github.com/teamrig/teamrig/commit/431a373c27c9dc0638d5f856a7e385aa32fffac3))
+* **setup:** setup skills writes the marker files a host's skills port names beside its folder (T5584) ([daeb68c](https://github.com/teamrig/teamrig/commit/daeb68c134bb12699a9370492377d7795e4f1f5c))
+* **sync:** issue sync --auto names a new issue's duplicate candidates (T3295) ([34dd077](https://github.com/teamrig/teamrig/commit/34dd077a178d4b276c794a8cfeaef97c0283d5e4))
+
+
+### Bug Fixes
+
+* **codex:** hold the rollout reader to a recorded Codex rollout (T6195) ([84e9d2f](https://github.com/teamrig/teamrig/commit/84e9d2f0389427caf35fe11564d1ecdd9958c0b9))
+* **hooks:** the sandbox writer passes a teamrig line that only prints its help or version (T6198) ([5a21507](https://github.com/teamrig/teamrig/commit/5a21507bb1b9d6e7b4b033112f723b8fc6dec4bd))
+* **hooks:** the sandbox writer takes a bare PowerShell comma list as one word (T6224) ([b446356](https://github.com/teamrig/teamrig/commit/b446356c8a0b94bfe2bcc155b36752f4feb6f560))
+* **refresh:** the fresh start lists the inbox lines read after the handover was written ([#835](https://github.com/teamrig/teamrig/issues/835)) ([1dd6672](https://github.com/teamrig/teamrig/commit/1dd66721252b11f93aa31475667a0166a4133105))
+* **rules:** a rules change's diff splits its line cap between removed and added lines (T6077) ([d65d76e](https://github.com/teamrig/teamrig/commit/d65d76ecf7f5250cada2bd8387cb9d906a9460ec))
+* **rules:** rules write measures its size cap on the text it writes, padding too (T6077) ([7da672b](https://github.com/teamrig/teamrig/commit/7da672b4b141ce423e21fc631be990e4ea46f9cf))
+* **rules:** rules write refuses a text holding a control character or bidi mark (T6077) ([84d53c1](https://github.com/teamrig/teamrig/commit/84d53c1b58fadd9f94a4ab05fe82dfd4c19a7c61))
+* **rules:** the agenda's rules diff escapes control characters and bidi marks (T6077) ([497ed0a](https://github.com/teamrig/teamrig/commit/497ed0ab2939e5d8d422b5eeb4e916bfb396d787))
+* **ship:** merge waits for GitHub to move the pull request to its pushed head (T5611) ([fa7091f](https://github.com/teamrig/teamrig/commit/fa7091f508df2e686324b4249e95766136dd028e))
+
 ## [0.524.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.523.0...teamrig-v0.524.0) (2026-12-02)
 
 
