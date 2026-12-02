@@ -1,6 +1,7 @@
 import { isDefaultModel } from '../config/launch.ts';
 import type { ConfigIssue } from '../config/reader.ts';
 import type { LaunchConfig, LaunchRestriction } from '../config/types.ts';
+import type { TeamPaths } from '../core/home.ts';
 import type { ProjectLoosening, SessionStart, StartRestrictions } from '../ports/host/index.ts';
 
 /**
@@ -16,6 +17,15 @@ export function sessionStartOf(
   const { model, effort } = settings;
   const { sandbox, approval, network } = restriction;
   return { ...rest, model: isDefaultModel(model) ? undefined : model, effort, sandbox, approval, network };
+}
+
+/**
+ * The folders outside its project a team's session edits by itself: the team's task files (`teamrig files`) and the
+ * handovers it writes before a refresh. Never the whole team folder: its config, rules and state writable would let a
+ * sandboxed session change its own restriction or its team's rules past the lead's writer (T6077, T5989).
+ */
+export function teamWriteFoldersOf(paths: Pick<TeamPaths, 'tasks' | 'handover'>): readonly string[] {
+  return [paths.tasks, paths.handover];
 }
 
 /**

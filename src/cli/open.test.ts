@@ -1053,7 +1053,9 @@ describe('teamrig launch', () => {
     assert.equal(started.code, EXIT.ok, [...started.stdout, ...started.stderr].join('\n'));
     assert.deepEqual(processes.ran.map((run) => run.args), [['run', 'as=app-alpha']]);
     const settingsFile = join(TEAM_HOME, 'state', 'launch', 'alpha.settings.json');
-    assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined }]);
+    // The team's task and handover folders, which the session edits outside its project (T5989).
+    const writeFolders = [join(TEAM_HOME, 'tasks'), join(TEAM_HOME, 'handover')];
+    assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders }]);
   });
 
   describe('under open.restriction (T6012)', () => {

@@ -507,7 +507,7 @@ describe('identityOf', () => {
 });
 
 describe('launcherOf and launcherIfTold', () => {
-  const START = { name: 'app-alpha', model: undefined, effort: 'high', resume: undefined, settingsFile: undefined, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined };
+  const START = { name: 'app-alpha', model: undefined, effort: 'high', resume: undefined, settingsFile: undefined, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders: [] };
 
   it("give the running host's own launcher: its program and the arguments it starts a session by", () => {
     const world = quietWorld();

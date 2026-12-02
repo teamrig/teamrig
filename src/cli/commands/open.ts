@@ -16,7 +16,7 @@ import type { ResumeVerdict } from '../../hiring/rehire.ts';
 import { withModes } from '../../open/host-modes.ts';
 import { findProgram, type HostProgram } from '../../open/host-program.ts';
 import type { FocusOutcome } from '../../open/focus.ts';
-import { looseningFileOf, restrictionIssueOf, sessionStartOf, unpassedRestriction } from '../../open/session-start.ts';
+import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction } from '../../open/session-start.ts';
 import { openTab, type OpenOutcome } from '../../open/open-tab.ts';
 import { decodePrompt, defaultPrompt, encodePrompt, PROMPT_MAX, promptProblem, recoverPrompt, refreshPrompt, rehirePrompt, reopenPrompt, resumePrompt } from '../../open/prompt.ts';
 import { shellCommand } from '../../open/quote.ts';
@@ -678,7 +678,13 @@ async function runOf(ctx: LaunchContext, start: LaunchStart): Promise<RunRequest
   }
   await refuseLiveRun(ctx.runtime, ctx.kit, ctx.roster, id, ctx.name);
   // The host spells its own flags: this start only says what the session is to be.
-  const session = sessionStartOf(start.settings, start.restriction, { name: ctx.name, resume: start.resuming, settingsFile: start.listing.settingsFile, prompt: start.first });
+  const session = sessionStartOf(start.settings, start.restriction, {
+    name: ctx.name,
+    resume: start.resuming,
+    settingsFile: start.listing.settingsFile,
+    prompt: start.first,
+    writeFolders: teamWriteFoldersOf(ctx.kit.paths),
+  });
   // teamrig wrote this first prompt, not the person: kept like a wake's text, so the turn log marks it teamrig's and
   // the UI does not follow it (T5388). A fresh start's tab id is unknown until Claude Code starts, so any tab matches.
   if (start.first !== undefined) {

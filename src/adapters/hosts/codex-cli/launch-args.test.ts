@@ -13,6 +13,7 @@ const NEW: SessionStart = {
   sandbox: undefined,
   approval: undefined,
   network: undefined,
+  writeFolders: [],
 };
 /** The override every start carries, so no guard is passed by a line sent into an interactive shell (T5270 C2). */
 const NO_TTY = ['-c', 'features.unified_exec_tty=false'];
