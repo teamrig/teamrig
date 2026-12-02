@@ -29,6 +29,7 @@ import { shippedStatusSource } from '../testing/shipped-status-line.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
 import { promptLine, replyLine, transcript, type FixtureTool } from '../testing/transcript-lines.ts';
 import type { RepoState } from '../push-guard/push.ts';
+import { CACHE_FIELDS_FILE, CACHED_LINE_KEPT_MS, CACHED_LINES_FOLDER, statusLineCacheDir } from '../statusline/cache.ts';
 import { EXIT } from './runtime.ts';
 
 /** The harness clock is Tuesday 2030-01-08 10:00 UTC; this week resets on Monday 2030-01-14 01:00 UTC. */
@@ -1328,6 +1329,46 @@ describe('teamrig statusline', () => {
       stderr: ['teamrig statusline: old snapshots were not pruned: EACCES: simulated'],
     });
     assert.notEqual(kit.files.get(join(LIVE, SNAPSHOT)), undefined);
+  });
+
+  describe("the launcher's line cache", () => {
+    const CACHE = statusLineCacheDir(KIT);
+    const FIELDS = join(CACHE, CACHE_FIELDS_FILE);
+    const LINES = join(CACHE, CACHED_LINES_FOLDER);
+
+    it("names the host's fields for the launcher; a host that draws no status line leaves them, as no launcher runs there", async () => {
+      const kit = new CliHarness(LIMITED);
+      ok(await kit.run(['statusline'], { stdin: status(APP) }));
+      const named = kit.files.get(FIELDS);
+      assert.match(named ?? '', /^\{"session":\["session_id"\],"fields":\[\["session_id"\],.*\["rate_limits"\]\]\}\n$/);
+      await kit.run(['statusline'], { stdin: status(APP), host: bareHost });
+      assert.equal(kit.files.get(FIELDS), named);
+    });
+
+    it('removes cached lines of sessions gone a day, and keeps a fresh one', async () => {
+      const kit = new CliHarness(LIMITED);
+      const gone = join(LINES, `${BRAVO_TAB}.json`);
+      const fresh = join(LINES, `${ALPHA_TAB}.json`);
+      await kit.files.write(gone, '{}');
+      kit.clock.advance(CACHED_LINE_KEPT_MS + MS_PER_MINUTE);
+      await kit.files.write(fresh, '{}');
+      ok(await kit.run(['statusline'], { stdin: status(APP) }));
+      assert.deepEqual([kit.files.get(gone), kit.files.get(fresh)], [undefined, '{}']);
+    });
+
+    it('tells a failed fields write or sweep on stderr and still shows the status, with the snapshot saved', async () => {
+      const kit = new CliHarness(LIMITED);
+      const files = new FaultyFiles(kit.files).fail('write', FIELDS, systemError('EACCES')).fail('write', join(LINES, '.pruned'), systemError('EACCES'));
+      assert.deepEqual(await kit.run(['statusline'], { stdin: status(APP), files }), {
+        code: EXIT.ok,
+        stdout: [SHOWN],
+        stderr: [
+          "teamrig statusline: the line cache's fields were not written: EACCES: simulated",
+          'teamrig statusline: old cached lines were not pruned: EACCES: simulated',
+        ],
+      });
+      assert.notEqual(kit.files.get(join(LIVE, SNAPSHOT)), undefined);
+    });
   });
 
   it('tells a failed week summary write on stderr and still shows the status, saves the snapshot and prunes', async () => {

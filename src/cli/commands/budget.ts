@@ -65,7 +65,9 @@ import { TASK_ID } from '../../register/model.ts';
 import { accountWeekOn, kitHomeAccountsOf, otherTeamsOnAccount, peerMarksOf } from '../account-teams.ts';
 import { UsageError, onePositional, requiredFlag, type Flags, type ParsedArgs } from '../args.ts';
 import { hostNameIfKnown, hostOf, sessionTranscriptsIfKnown, transcriptsOf, usageIfMetered, usageOf } from '../host.ts';
-import { isUnsupported } from '../../ports/host/index.ts';
+import { isUnsupported, type StatusLineCache } from '../../ports/host/index.ts';
+import { resolveKitHome } from '../../core/home.ts';
+import { publishCacheFields, pruneCachedLines } from '../../statusline/cache.ts';
 import { callerOf, type TypedTimes } from '../inputs.ts';
 import { rushLine, rushSegment } from '../../budget/rush.ts';
 import { leadOnly, openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
@@ -807,6 +809,24 @@ function rushSegmentOf(runtime: CliRuntime, team: LoadedTeam | undefined): strin
 }
 
 /**
+ * Keeps the launcher's line cache (src/statusline/cache.ts): names the host's fields in `fields.json` and sweeps old
+ * cached lines. Each failure is told on stderr and stops nothing, so the status bar never breaks.
+ */
+async function keepLineCache(runtime: CliRuntime, cache: StatusLineCache | undefined): Promise<void> {
+  const kitHome = resolveKitHome(runtime.env, runtime.userHome);
+  try {
+    await publishCacheFields(runtime.files, kitHome, cache);
+  } catch (error) {
+    runtime.out.stderr(`teamrig statusline: the line cache's fields were not written: ${errorMessage(error)}`);
+  }
+  try {
+    await pruneCachedLines(runtime.files, kitHome, runtime.clock.now());
+  } catch (error) {
+    runtime.out.stderr(`teamrig statusline: old cached lines were not pruned: ${errorMessage(error)}`);
+  }
+}
+
+/**
  * `statusline`: Claude Code's status line. It saves the status input's reading (the plan's use of the
  * week and its reset) as a snapshot for `budget`, dated by the session's previous snapshot (when the
  * session began to show it, and when it last showed another), folds it into the folder's week summary (the
@@ -818,7 +838,8 @@ function rushSegmentOf(runtime: CliRuntime, team: LoadedTeam | undefined): strin
  * went wrong goes to stderr. With --pass it prints the status input again instead of its own status, for
  * the status line after it in a pipe (`statusline install` puts it in front of one already there). The host's
  * ports read the status input: on a host that draws no status line it saves nothing and prints the host's reason,
- * still exiting 0, and on one whose meter reads no plan window the snapshot holds no reading of the week.
+ * still exiting 0, and on one whose meter reads no plan window the snapshot holds no reading of the week. It also keeps
+ * the launcher's line cache: the host's fields and an hourly sweep of old cached lines.
  */
 export async function statusline(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const [extra] = args.positionals;
@@ -834,6 +855,7 @@ export async function statusline(args: ParsedArgs, runtime: CliRuntime): Promise
     runtime.out.stderr(`teamrig statusline: ${statusLine.notice}; nothing saved`);
     return EXIT.ok;
   }
+  await keepLineCache(runtime, statusLine.cache);
   const host = hostNameIfKnown(runtime);
   const snapshot = snapshotOfStatus({ statusLine, usage: usageIfMetered(runtime) }, input, runtime.clock.now());
   if (snapshot === undefined) {
