@@ -758,7 +758,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   statusline [--pass]          Claude Code's status line (status JSON on stdin): saves the week's use
       for budget and prints the model and its effort, folder, branch, and week's use beside its
       pace line (config statusLine turns parts off); --pass: prints the status JSON again
-      instead, for the status line after it in a pipe
+      instead, for the status line after it in a pipe; the launcher install writes shows the last
+      line again, without running teamrig, for up to 20 s while the fields it is drawn from hold
   statusline install [--yes]   makes teamrig statusline Claude Code's status line, in front of the one
       already there; without --yes it shows the change and writes nothing
   statusline uninstall [--yes] takes it back out: the status line before it returns
