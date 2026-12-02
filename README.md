@@ -32,9 +32,21 @@ comes back to you only for the calls that are yours.
 
 ## Quick start
 
-Install teamrig for your AI CLI: [Install](docs/guides/start-here.md#install) takes a minute.
+Install teamrig from a terminal:
 
-Open your AI CLI in your project and ask:
+```sh
+claude plugin marketplace add teamrig/teamrig
+claude plugin install teamrig@teamrig
+```
+
+On Windows, add teamrig-pane to keep your tasks beside the conversation:
+
+```sh
+claude plugin marketplace add teamrig/teamrig-pane
+claude plugin install teamrig-pane@teamrig-pane
+```
+
+Open Claude Code in your project (in a tab already open, type `/reload-plugins` first) and ask:
 
 ```text
 Set up a team to <what you want done>.
@@ -47,6 +59,23 @@ Not sure teamrig is running? Run `teamrig doctor` in a terminal: it checks every
 for any that is missing. The first session start lists the secret deny lines your Claude settings lack, for you to
 paste: teamrig never writes your permissions.
 
+On Codex CLI or Antigravity, download
+[install-teamrig.ts](https://raw.githubusercontent.com/teamrig/teamrig/release/src/install/install-teamrig.ts) and
+run it from your home folder (`--host antigravity-cli` for Antigravity):
+
+```sh
+cd ~
+node Downloads/install-teamrig.ts --host codex --yes
+```
+
+Then open a new terminal, give your AI CLI teamrig's skills, and trust teamrig's hooks in its `/hooks`:
+
+```sh
+teamrig setup skills --host codex --yes
+```
+
+[Install](docs/guides/start-here.md#an-ai-cli-with-no-teamrig-plugin) says what each step writes.
+
 <!-- When T6213 ships, add: you see "teamrig active" when your AI CLI opens. -->
 
 **Requirements:** Node.js 22.18+ and Claude Code, Codex CLI or Antigravity
@@ -54,7 +83,8 @@ paste: teamrig never writes your permissions.
 [Documentation](docs/guides/start-here.md) · [Features](docs/features.md) · Free and open source, runs on your
 machine, no account.
 
-<!-- Until `npx teamrig install` ships (T6211), the install block links the install guide instead. -->
+<!-- Until `npx teamrig install` ships (T6211), the install block holds the Claude Code lines a clean profile proved
+on the stable release, and links the guide for the other AI CLIs. -->
 
 ## You manage. The team does the work.
 

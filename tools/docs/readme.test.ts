@@ -74,9 +74,12 @@ describe('README.md', () => {
     });
   });
 
-  it('starts a reader in a few steps: the install guide, then one ask for a team, then teamrig doctor', () => {
+  it('starts a reader in a few steps: the install lines, then one ask for a team, then teamrig doctor (T6347)', () => {
     const quick = section('## Quick start');
-    assert.ok(quick.includes('](docs/guides/start-here.md#install)'), 'links the install steps');
+    assert.match(quick, /```sh\nclaude plugin marketplace add teamrig\/teamrig\nclaude plugin install teamrig@teamrig\n```/, 'the Claude Code lines a clean profile proved');
+    assert.match(quick, /On Windows, add teamrig-pane[^\n]*\n\n```sh\nclaude plugin marketplace add teamrig\/teamrig-pane\nclaude plugin install teamrig-pane@teamrig-pane\n```/, 'teamrig-pane only on Windows');
+    assert.match(quick, /node Downloads\/install-teamrig\.ts --host codex --yes/, 'the route for an AI CLI with no teamrig plugin');
+    assert.ok(quick.includes('](docs/guides/start-here.md#an-ai-cli-with-no-teamrig-plugin)'), 'links what each install step writes');
     assert.match(quick, /```text\nSet up a team to <what you want done>\.\n```/);
     assert.match(quick, /`teamrig doctor`/);
     assert.match(quick, /<!-- Until `npx teamrig install` ships \(T6211\)/, 'marks where the one install command goes');
