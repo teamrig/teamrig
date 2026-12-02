@@ -415,6 +415,17 @@ Flags:
   `<team>/<id>` by the lead who asks the owner that team's decisions. Once an owner key is enrolled (the owner proof
   on or turned down) it is refused, from a session or a lead above alike: a session's Decided would clear an owner gate
   with no proof, so the owner answers the card with `owner decide`, signed by the owner's key.
+
+  A leader answers a task's wait on its own decision the same way (`--waits decision:<leader>`, say a session asking
+  its leader's go to re-queue a step: that ask is this wait, never a task of its own): `update <id> --decided --note
+  "<leader> decided: <decision>"`. Only that one wait goes, every other wait (an approval too) stays, and the task is
+  marked decided by that leader: its list row says `<leader> decided, by <who>`, `show` prints `decided: <leader>'s own
+  decision, ..`, check flags it READY once nothing else waits, naming the leader, and the task's owner is woken. The
+  leader waited on answers it, or a leader above the task's owner any leader's wait on it; the task's own owner never
+  answers its leader's question, and a wait on the security reviewer is refused here, since its verdict is an approval
+  the reviewer answers with `approve`. The owner proof does not hold a leader's answer: it guards the owner's alone.
+- `--answers <leader>|owner`: with `--decided`, names the decision it answers when the task waits on more than one
+  (the owner's and a leader's, or two leaders'); refused alone, and refused naming a decision the caller may not answer.
 - `--note "<text>"`: records a note with the change; with `--later` or `--decided`, the only flags with `<team>/<id>`.
 
 Example:
@@ -3196,6 +3207,9 @@ rest), and `cuts`. Since interface 1.6 each task also has:
   marked it as serving no goal.
 - `startedAt`: when it first went in progress or verifying, `null` until then; `waitsAt`: when it last asked for
   something new (its creation at the latest), what "waiting since" reads.
+- `decided`: `{ "by", "at", "note" }`, the decision recorded on the task (`update --decided`) until its owner sets
+  its next status, else `null`. Since interface 1.17 it also has `of`, the leader whose own decision wait it answered;
+  without `of` it is the owner's decision.
 
 Since interface 1.8 `tasks` also has `retired`: how many finished tasks the register's compaction left to the
 archive, which are in no row. It counts every owner's, `--owner` or not, and is `0` when none is; above 0, a count of
@@ -3311,7 +3325,8 @@ with `--task T<id>`; `--owner` does not narrow it.
     gave, under the names of `create`, each with its new value: a field left out stayed as it was, and one that is
     `null` was cleared. Beside it are `note`, `verdict` (the answer to the task's approval wait, else `null`),
     `waits` (what a put-off or a decision left it waiting on, else `null`) and `decided` (`true` when the update
-    records the owner's decision on the task's card).
+    records a decision on the task: the owner's on its card, or, with `decidedOf` (interface 1.17), the named leader's
+    answer to the task's wait on its own decision).
   - `moved`: the task went to the team `to` names; its later events are in that team's register.
 - `cuts`: each text cut for matching a secret shape, as `{ "id", "field", "shape" }`: `id` is the event, as the
   task's id, `#` and the event's place in `events` counted from 0 (`T12#3`), and `field` the text within it, such

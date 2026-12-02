@@ -326,9 +326,14 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the owner, so it leaves the agenda, and marks it decided (READY) for its owner to act on and set its next
       status (its owner or a leader above it); refused once an owner key is enrolled: the owner answers with
       owner decide
-  update <team>/<id> --note .. [--later <date>|none|--decided]   the lead at a team tree's root, who asks the
-      owner the decisions of the teams under it, notes their tasks, puts a card off or records the owner's answer,
-      named as its batch prints them: web/T12
+  update <id> --decided --note "<leader> decided: .." [--answers <leader>|owner]   a leader answers a task's
+      wait on its own decision (--waits decision:<leader>, e.g. a go to re-queue): drops that wait alone, marks
+      it decided by that leader (READY once nothing else waits) and wakes the task's owner; a leader above the
+      owner may answer a lower leader's wait. Never the task's own owner, and never a wait on the security
+      reviewer (an approval it answers with approve). --answers names the decision when more than one waits
+  update <team>/<id> --note .. [--later <date>|none|--decided [--answers <leader>|owner]]   the lead at a team
+      tree's root, who asks the owner the decisions of the teams under it, notes their tasks, puts a card off or
+      records the owner's or its own answer, named as its batch prints them: web/T12
   refs apply <file> [--yes]   points the refs of your team's tasks at notes that moved, from a JSON list of
       {team, id, oldRef, newRef} rows: a dry run names each row's fate, --yes writes each task that still
       reads oldRef as update <id> --ref would; rows of another team, moved, changed since or refused are left

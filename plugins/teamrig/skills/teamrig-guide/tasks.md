@@ -73,7 +73,9 @@ why only the owner can see the result), printed as `why asked:`; `set` refuses o
 an older one `OWNER-ORDERED`. Only an owner gate [ownerGates] or a business decision is the owner's to decide, so
 a wait on the owner's decision names it with `--gate` (one of the owner gates, or `business`), printed as `gate:`;
 `set` refuses one without it, and `check` flags an older one `UNGATED`. Any other question is the session's or its
-leader's, however many good answers it has: decide it, or wait on your leader (`--waits decision:<leader>`). A test,
+leader's, however many good answers it has: decide it, or wait on your leader (`--waits decision:<leader>`), which
+the leader answers on the task with `update <id> --decided --note "<leader> decided: .."`; a go you need from your
+leader (say, to re-queue a step) is such a wait on your own task, never a task of its own. A test,
 measure or proof of approved work (a back-test, trial, dry run, benchmark) is approved with that work, so a card
 asking the owner about one asks only with `--affects` (the approved number it changes, the money it spends or the
 data it writes), printed as `affects:`; `set` refuses one without it, and `check` flags an older one `OWNER-PROOF`.
