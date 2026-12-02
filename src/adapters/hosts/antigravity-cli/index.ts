@@ -3,6 +3,7 @@ import { declaration } from './declaration.ts';
 import { hookBridge } from './hook-bridge.ts';
 import { hostPaths } from './paths.ts';
 import { antigravityPermissions } from './permissions.ts';
+import { antigravityPluginSkills } from './plugin-skills.ts';
 import { statusLine } from './status-line.ts';
 import { toolCallShape } from './tool-call.ts';
 import { antigravityTranscriptReader } from './transcript.ts';
@@ -32,7 +33,7 @@ export default defineHost({
       models: unsupported('Antigravity CLI models port is not built yet'),
       steps: unsupported('Antigravity CLI steps port is not built yet'),
       userHooks: antigravityUserHooks(deps.platform),
-      pluginSkills: unsupported('Antigravity CLI skills folder is not proved yet'),
+      pluginSkills: antigravityPluginSkills(deps.platform),
     };
   },
 });

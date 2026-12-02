@@ -30,6 +30,7 @@ describe('the Antigravity CLI adapter', () => {
     assert.equal(ports.statusLine, statusLine);
     assert.equal(isUnsupported(ports.transcripts), false);
     assert.equal(isUnsupported(ports.usage), false);
+    assert.equal(!isUnsupported(ports.pluginSkills) && ports.pluginSkills.host, 'antigravity-cli');
   });
 
   it('sets every declared session mark in both recorded agy 1.5.8 hook and run_command environments', () => {

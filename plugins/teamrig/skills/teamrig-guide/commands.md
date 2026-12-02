@@ -6705,7 +6705,10 @@ ones and drops those the plugin no longer ships. It copies from the installed pl
 checkout (`setup skills runs from the installed plugin's dist/cli/main.js`). It prints `PREVIEW nothing written (add
 --yes to write) <folder>: inserted <n>, unchanged <n>, changed <n>, removed <n>` (counted in files); when the folder
 already holds the same files, one `UNCHANGED` line. With `--yes` a folder that held files is first moved whole into
-the kit's `backups` folder, and a `NOTE` line says to start a new session, which loads the new skills.
+the kit's `backups` folder, and a `NOTE` line says to start a new session, which loads the new skills. A host that
+reads skills only beside a file of its own (Antigravity's `plugin.json`, which makes `plugins/teamrig` one plugin)
+gets that file too: the counts end `; marker files to write: <path>` while it is missing or differs, and it is
+written in place, never moved aside.
 
 Flags:
 
