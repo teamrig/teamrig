@@ -181,6 +181,12 @@ describe('ci.yml', () => {
     assert.equal(fallback, JSON.stringify(TEST_SYSTEMS));
   });
 
+  it("reads the before head's macOS check run with a read-only token, for a push that only rebased (T6369)", () => {
+    const changes = jobs.get(CHANGES) ?? '';
+    assert.match(changes, /^ {4}permissions:\n {6}checks: read\n {6}contents: read\n/m);
+    assert.match(changes, /^ {10}GH_TOKEN: \$\{\{ github\.token \}\}$/m);
+  });
+
   it('skips steps, never a job, for a docs or design change, so the summary still fails any job that skipped', () => {
     for (const [id, job] of jobs) {
       const jobIf = /^ {4}if: (.+)$/m.exec(job)?.[1] ?? '';

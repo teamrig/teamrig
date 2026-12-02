@@ -31,9 +31,17 @@ jobs:
     # commit checks and the docs' links. The jobs skip their steps, never themselves, so each still passes and the
     # summary keeps failing any job that skipped. Never a workflow-level paths filter: the required check would
     # never report.
+    # It also leaves the macOS leg out of a pull request push that only rebased commits whose macOS leg passed
+    # (tools/ci/rebase-only.ts, T6369): the org's hosted macOS runners cannot take one job per rebase, and a job left
+    # waiting is cancelled with no step run. Merge queue groups and pushes to main always keep it.
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # checks: read reads the before head's macOS check run; a job's permissions replace the workflow's, so contents:
+    # read is restated.
+    permissions:
+      checks: read
+      contents: read
     outputs:
       kind: ${{ steps.kind.outputs.kind }}
       systems: ${{ steps.kind.outputs.systems }}
@@ -51,6 +59,7 @@ jobs:
       - id: kind
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -n "$BASE_SHA" ] && git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA" && [ -f "$RUNNER_TEMP/base/tools/ci/change-kind-cli.ts" ]; then
             node "$RUNNER_TEMP/base/tools/ci/change-kind-cli.ts" --github
