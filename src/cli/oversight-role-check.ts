@@ -1,5 +1,6 @@
 import { ANCESTOR_ROLES, roleHolderOf, type AncestorRole } from '../config/roster.ts';
 import { describeTreeProblem, type TeamTree } from '../config/tree.ts';
+import type { HiringPolicy } from '../config/types.ts';
 import { formatAddress, type SessionAddress } from '../core/address.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { OVERSIGHT_ROLES, oversightWordOf } from '../hiring/oversight.ts';
@@ -17,16 +18,33 @@ function parentHolderOf(tree: TeamTree, team: string, role: AncestorRole): Sessi
   return holder !== undefined && tree.node(holder.team)?.roles[role] === holder.id ? holder : undefined;
 }
 
-/** The text of a ROLE-MISSING warning: which role the team lacks, why it needs one, and the fixes. */
-export function roleMissingText(team: string, role: AncestorRole, parentHolder: SessionAddress | undefined): string {
+/**
+ * The hire a ROLE-MISSING warning names, as the team's `hiring.policy` takes it: under `owner` it carries the owner's
+ * yes (`--approved-by`), and under `off` no hire by command is taken at all.
+ */
+function hireFix(role: AncestorRole, policy: HiringPolicy): string {
+  const hire = `${KIT_NAME} hire <id> --role ${oversightWordOf(role)}`;
+  switch (policy) {
+    case 'off':
+      return 'hiring.policy is off, so the team takes no hire by command: the owner turns hiring on first, then hire one';
+    case 'owner':
+      return `hire one with an id not on the team, once the owner says yes (${hire} --approved-by "<who>" --yes)`;
+    case 'lead':
+    case 'automatic':
+      return `hire one with an id not on the team (${hire} --yes)`;
+  }
+}
+
+/**
+ * The text of a ROLE-MISSING warning: which role the team lacks, why it needs one, and the fix. The fix is only ever
+ * `hire --role` with an id not on the team: `config set` refuses every roster key, and no command yet gives the role to
+ * a session the team has or to a parent's holder (T6358), so the parent's holder is named without a command.
+ */
+export function roleMissingText(team: string, role: AncestorRole, parentHolder: SessionAddress | undefined, policy: HiringPolicy): string {
   const { title } = OVERSIGHT_ROLES[oversightWordOf(role)];
-  const hire = `${KIT_NAME} hire <id> --role ${oversightWordOf(role)} --yes`;
-  const own = `${KIT_NAME} config set roles.${role} <id> --yes`;
-  const fixes =
-    parentHolder === undefined
-      ? `hire one (${hire}) or name a session of the team (${own})`
-      : `name the parent's (${KIT_NAME} config set roles.${role} ${formatAddress(parentHolder)} --yes), hire one (${hire}) or name a session of the team (${own})`;
-  return `ROLE-MISSING team ${team} has no ${title} (roles.${role}), so no session takes that oversight: ${fixes}`;
+  const hire = hireFix(role, policy);
+  const fix = parentHolder === undefined ? hire : `${hire}; the parent's ${formatAddress(parentHolder)} holds it, but no command names it here yet`;
+  return `ROLE-MISSING team ${team} has no ${title} (roles.${role}), so no session takes that oversight: ${fix}`;
 }
 
 /**
@@ -37,7 +55,7 @@ export function roleMissingText(team: string, role: AncestorRole, parentHolder: 
  * tree's own `tree-role` problems say when it does not. Each key names the team and the role, so the lead is told
  * once while it stands.
  */
-export function oversightRoleWarnings(tree: TeamTree, team: string): UnownedWarning[] {
+export function oversightRoleWarnings(tree: TeamTree, team: string, policy: HiringPolicy): UnownedWarning[] {
   const node = tree.node(team);
   if (node === undefined) {
     return [];
@@ -50,7 +68,7 @@ export function oversightRoleWarnings(tree: TeamTree, team: string): UnownedWarn
   );
   const missing = ANCESTOR_ROLES.flatMap((role): UnownedWarning[] =>
     roleHolderOf(node.roles, role, team) === undefined
-      ? [{ key: `role-missing ${team} ${role}`, source, text: roleMissingText(team, role, parentHolderOf(tree, team, role)) }]
+      ? [{ key: `role-missing ${team} ${role}`, source, text: roleMissingText(team, role, parentHolderOf(tree, team, role), policy) }]
       : [],
   );
   return [...missing, ...unreachable];

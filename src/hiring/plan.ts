@@ -124,7 +124,7 @@ export function planHire(file: JsonRecord, config: KitConfig, request: HireReque
   }
   const holder = request.role === undefined ? undefined : config.roles[request.role];
   if (request.role !== undefined && holder !== undefined) {
-    return { ok: false, problem: `roles.${request.role} is held by ${holder} already: hire without --role, or free the role first (config set roles.${request.role} --unset)` };
+    return { ok: false, problem: `roles.${request.role} is held by ${holder} already: hire without --role (no command frees or moves a role yet)` };
   }
   const sessions = file['sessions'];
   if (!Array.isArray(sessions)) {

@@ -121,7 +121,7 @@ describe('planHire', () => {
     assert.deepEqual(planned(FILE).config['roles'], { lead: 'lead' }, 'a hire without a role takes none');
     assert.equal(
       problem({ ...FILE, roles: { lead: 'lead', deliveryOwner: 'alpha' } }, { role: 'deliveryOwner' }),
-      'roles.deliveryOwner is held by alpha already: hire without --role, or free the role first (config set roles.deliveryOwner --unset)',
+      'roles.deliveryOwner is held by alpha already: hire without --role (no command frees or moves a role yet)',
     );
   });
 
