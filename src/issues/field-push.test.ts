@@ -69,7 +69,7 @@ describe('planFieldPush (T3406)', () => {
   });
 
   it('types a design issue, a goal and a bug by their kind, the first type of each list the repository has', () => {
-    const tasks = [held(1), held(2, { after: ['T9'] }), held(3, { type: 'bug' }), held(4)];
+    const tasks = [held(1), held(2, { level: 'feature', after: ['T9'] }), held(3, { type: 'bug' }), held(4)];
     const read = fieldsRead([issue(1), issue(2), issue(3), issue(4)], { types: ['task', 'Bug', 'Feature', 'Design'] });
     const result = plan({ read, tasks, labelsOf: (number) => (number === 4 ? ['Design'] : []), config: { ...DEFAULT_ISSUE_FIELDS, priority: '' } });
     assert.deepEqual(
@@ -127,7 +127,7 @@ describe('planFieldPush (T3406)', () => {
 
 describe('planFieldPush with two tasks holding one issue (T5289)', () => {
   const typesOnly = { ...DEFAULT_ISSUE_FIELDS, priority: '', startDate: '', targetDate: '', score: '' };
-  const active = held(7, { id: 'T20', after: ['T9'] });
+  const active = held(7, { id: 'T20', level: 'feature', after: ['T9'] });
   const finished = held(7, { id: 'T21', status: 'done' });
 
   it('writes the issue from the active task alone, whichever order the register holds them in', () => {
@@ -155,9 +155,15 @@ describe('planFieldPush with two tasks holding one issue (T5289)', () => {
 
 describe('kindOf (T3406)', () => {
   it('reads the design label before the goal and the bug', () => {
-    assert.equal(kindOf({ after: ['T2'], type: 'bug' }, ['DESIGN']), 'design');
-    assert.equal(kindOf({ after: ['T2'], type: 'bug' }, []), 'goal');
-    assert.equal(kindOf({ after: [], type: 'bug' }, []), 'bug');
-    assert.equal(kindOf({ after: [], type: null }, ['area:cli']), 'task');
+    assert.equal(kindOf({ level: 'feature', type: 'bug' }, ['DESIGN']), 'design');
+    assert.equal(kindOf({ level: 'feature', type: 'bug' }, []), 'goal');
+    assert.equal(kindOf({ level: null, type: 'bug' }, []), 'bug');
+    assert.equal(kindOf({ level: null, type: null }, ['area:cli']), 'task');
+  });
+
+  it('types a task only planned after another by its own type, never as a goal (T3155)', () => {
+    const ordered = held(5, { after: ['T9'] });
+    assert.equal(kindOf(ordered, []), 'task');
+    assert.equal(kindOf({ ...ordered, type: 'bug' }, []), 'bug');
   });
 });

@@ -1,3 +1,4 @@
+import { isFeature } from '../register/feature.ts';
 import type { Task } from '../register/fold.ts';
 import { ACTIVE_STATUSES, GITHUB_SOURCE, type TaskStatus } from '../register/model.ts';
 import { DESIGN_LABEL } from './design-label.ts';
@@ -19,7 +20,8 @@ import { parseRef } from './ref.ts';
  * every design assignee the team names that the repository may assign (#1491), else none.
  * An open task no session has scheduled leaves its issue open to anyone (T3021): `status:open` and no assignee, so a
  * contributor sees what is free to take. A scheduled one, or one a person took, shows `status:claimed`. A goal, a
- * task planned after its parts, shows no status label: its parts' issues carry theirs (T3056).
+ * feature-level task (register/feature.ts), shows no status label: its parts' issues carry theirs (T3056). A task only
+ * planned after another is ordered, not a goal, so it shows its status like any other (T3155).
  */
 
 /** The label namespace the push owns: any label in it but the task's own is taken off. */
@@ -93,7 +95,7 @@ export function hourPushWrites(probeSeconds: number, sent: number): number {
 export type IssueGoal = { readonly open: true; readonly label: string | undefined; readonly claim: boolean } | { readonly open: false; readonly reason: CloseReason };
 
 /** The task facts that decide its issue's look. */
-export type GoalFacts = Pick<Task, 'status' | 'due' | 'after'>;
+export type GoalFacts = Pick<Task, 'status' | 'due' | 'level'>;
 
 /**
  * Whether a session has taken the task on: started, or given a due date. An open one with neither is work no session
@@ -104,11 +106,12 @@ export function scheduled(task: Pick<Task, 'status' | 'due'>): boolean {
 }
 
 /**
- * Whether the task is a goal: a whole planned after its parts, which the issue links make the parent of their issues
- * (issues/links.ts). Its parts carry the status, so its own issue shows none.
+ * Whether the task is a goal: a feature, the whole its parts make, which the issue links make the parent of their
+ * issues (issues/links.ts). Its parts carry the status, so its own issue shows none. An after edge alone is plain
+ * ordering (T3155): 133 tasks of one register used it so, and reading them as goals left 75 issues with no status label.
  */
-export function isGoal(task: Pick<Task, 'after'>): boolean {
-  return task.after.length > 0;
+export function isGoal(task: Pick<Task, 'level'>): boolean {
+  return isFeature(task);
 }
 
 /**

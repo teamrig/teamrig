@@ -54,9 +54,14 @@ describe('issueGoal (T2682)', () => {
     assert.deepEqual(issueGoal(task({ status: 'open' }), TAKEN), { open: true, label: 'status:claimed', claim: false });
   });
 
-  it('gives a goal, a task planned after its parts, no status label (T3056)', () => {
-    assert.deepEqual(issueGoal(task({ status: 'open', after: ['T2'] }), FREE), { open: true, label: undefined, claim: false });
-    assert.deepEqual(issueGoal(task({ status: 'in-progress', after: ['T2'] }), FREE), { open: true, label: undefined, claim: true });
+  it('gives a goal, a feature over its parts, no status label (T3056)', () => {
+    assert.deepEqual(issueGoal(task({ status: 'open', level: 'feature', after: ['T2'] }), FREE), { open: true, label: undefined, claim: false });
+    assert.deepEqual(issueGoal(task({ status: 'in-progress', level: 'feature', after: ['T2'] }), FREE), { open: true, label: undefined, claim: true });
+  });
+
+  it('gives a task only planned after another its status label: ordering is no goal (T3155)', () => {
+    assert.deepEqual(issueGoal(task({ status: 'open', after: ['T2'] }), FREE), { open: true, label: 'status:open', claim: false });
+    assert.deepEqual(issueGoal(task({ status: 'in-progress', after: ['T2'] }), FREE), { open: true, label: 'status:in progress', claim: true });
   });
 
   it('gives a design issue no status label and no claim, whatever its task, until the task closes (T3096)', () => {
@@ -68,7 +73,7 @@ describe('issueGoal (T2682)', () => {
 
   it('closes a done task as completed and a dropped one as not planned, goal or not', () => {
     assert.deepEqual(issueGoal(task({ status: 'done' }), FREE), { open: false, reason: 'completed' });
-    assert.deepEqual(issueGoal(task({ status: 'dropped', after: ['T2'] }), FREE), { open: false, reason: 'not-planned' });
+    assert.deepEqual(issueGoal(task({ status: 'dropped', level: 'feature', after: ['T2'] }), FREE), { open: false, reason: 'not-planned' });
   });
 
   it('shows an open or in-progress task in review while an open pull request closes its issue (T3171)', () => {
@@ -76,7 +81,7 @@ describe('issueGoal (T2682)', () => {
     assert.deepEqual(issueGoal(task({ status: 'in-progress' }), CLOSING), { open: true, label: 'status:in review', claim: true });
     assert.deepEqual(issueGoal(task({ status: 'open' }), CLOSING), { open: true, label: 'status:in review', claim: false });
     assert.deepEqual(issueGoal(task({ status: 'waiting' }), CLOSING), { open: true, label: 'status:waiting', claim: true });
-    assert.deepEqual(issueGoal(task({ status: 'in-progress', after: ['T2'] }), CLOSING), { open: true, label: undefined, claim: true });
+    assert.deepEqual(issueGoal(task({ status: 'in-progress', level: 'feature', after: ['T2'] }), CLOSING), { open: true, label: undefined, claim: true });
     assert.deepEqual(issueGoal(task({ status: 'in-progress' }), { ...CLOSING, design: true }), { open: true, label: undefined, claim: false });
     assert.deepEqual(issueGoal(task({ status: 'done' }), CLOSING), { open: false, reason: 'completed' });
   });
@@ -89,9 +94,9 @@ describe('scheduled and isGoal (T3021)', () => {
     assert.equal(scheduled({ status: 'waiting', due: null }), true);
   });
 
-  it('counts a task as a goal when it is planned after parts', () => {
-    assert.equal(isGoal({ after: [] }), false);
-    assert.equal(isGoal({ after: ['T2', 'T3'] }), true);
+  it('counts a task as a goal only at the feature level, never for an after edge alone (T3155)', () => {
+    assert.equal(isGoal({ level: null }), false);
+    assert.equal(isGoal({ level: 'feature' }), true);
   });
 });
 
@@ -557,7 +562,7 @@ describe('the assignee (T2999)', () => {
 
   it('takes every status label off a goal, and still assigns it once scheduled (T3056)', () => {
     const issues = [testHostIssue(7, { labels: ['feature', 'status:open'] }), testHostIssue(8)];
-    const tasks = [holding('T1', 7, { owner: 'bravo', after: ['T3'] }), holding('T2', 8, { owner: 'bravo', status: 'in-progress', after: ['T3'] })];
+    const tasks = [holding('T1', 7, { owner: 'bravo', level: 'feature', after: ['T3'] }), holding('T2', 8, { owner: 'bravo', status: 'in-progress', level: 'feature', after: ['T3'] })];
     const plan = planPush(REPO, issues, tasks, undefined, who);
     assert.deepEqual(plan.changes.map(changeLine), ['LABEL acme/web#7 T1 open: take off status:open', 'ASSIGN acme/web#8 T2 in-progress: assign octocat']);
   });
