@@ -195,6 +195,18 @@ function issueRow(raw: JsonRecord, id: string, gate: PostGate): Verdict<MigrateR
   return { ok: true, value: { decision: 'issue', id, repo: repo.trim().toLowerCase(), type: kind, priority: label, ...text.value } };
 }
 
+/**
+ * The issue row of one task named on the command line (`issue migrate --task`), so a single issue needs no row file:
+ * its kind of work and priority are the task's own, its wording passes the checks a row's does.
+ */
+export function taskIssueRow(task: Pick<Task, 'id' | 'type' | 'priority'>, repo: string, title: string, body: string, gate: PostGate): Verdict<IssueRow> {
+  const text = publicIssueText(task.id, title, body, gate);
+  if (!text.ok) {
+    return text;
+  }
+  return { ok: true, value: { decision: 'issue', id: task.id, repo, type: task.type === 'bug' ? 'bug' : 'task', priority: priorityLabelOf(task.priority), ...text.value } };
+}
+
 /** An issue's wording, trimmed. */
 export interface IssueWording {
   readonly title: string;

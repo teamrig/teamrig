@@ -7,7 +7,7 @@ import type { Task } from '../register/fold.ts';
 import { writtenDraft } from '../testing/fake-issue-host.ts';
 import { openPostGate, postOf } from '../testing/open-post-gate.ts';
 import { testTask } from '../testing/task.ts';
-import { MAX_TITLE, countsLine, parseMigrateRows, planMigration, previewMarkdown, rowLabels, type IssueRow, type MigrateRow, type RefJudge } from './migrate.ts';
+import { MAX_TITLE, countsLine, parseMigrateRows, planMigration, previewMarkdown, rowLabels, taskIssueRow, type IssueRow, type MigrateRow, type RefJudge } from './migrate.ts';
 import type { OffGitHubRule } from './off-github.ts';
 
 const REPO = 'acme/tool';
@@ -268,5 +268,24 @@ describe('previewMarkdown', () => {
     const empty = { creates: [], local: [], skipped: [], unrowed: [] };
     assert.equal(countsLine(empty), '0 issue(s) to open, 0 kept local, 0 skipped, 0 live task(s) with no row');
     assert.equal(previewMarkdown(empty).split('None.').length - 1, 4);
+  });
+});
+
+describe('taskIssueRow', () => {
+  it("makes one task's issue row from its own kind of work and priority, the wording trimmed (T3349)", () => {
+    assert.deepEqual(taskIssueRow(testTask({ type: 'bug', priority: 0 }), REPO, ' Retry fails ', ' Why. ', openPostGate()), {
+      ok: true,
+      value: issueRow({ type: 'bug', priority: 'p1', title: 'Retry fails', body: 'Why.' }),
+    });
+    for (const type of [null, 'task'] as const) {
+      const row = taskIssueRow(testTask({ type, priority: 3 }), REPO, 'A', 'B', openPostGate());
+      assert.ok(row.ok && row.value.type === 'task' && row.value.priority === 'p3', type ?? 'null');
+    }
+  });
+
+  it('refuses wording a row would be refused for: empty, naming a task id (T3349)', () => {
+    assert.equal(taskIssueRow(testTask(), REPO, ' ', 'Why.', openPostGate()).ok, false);
+    const named = taskIssueRow(testTask(), REPO, 'Retry fails', 'Follows T12.', openPostGate());
+    assert.ok(!named.ok && /T12/u.test(named.error), JSON.stringify(named));
   });
 });
