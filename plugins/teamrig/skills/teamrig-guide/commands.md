@@ -843,8 +843,9 @@ long it sat and its last row in the restart log (`refresh/restarts.jsonl`), with
 that stopped the restart, it is raised once a handover, and typing /clear in its tab gives it its fresh start,
 ROLE-MISSING: the team holds no security reviewer [roles.securityReviewer] or delivery owner [roles.deliveryOwner],
 its own or one on a team above it, so no session reviews privileged commands and hand steps or owns the delivery
-flow; it names the parent's holder to point at first, then `teamrig hire <id> --role security|delivery --yes`, then
-`teamrig config set roles.<key> <id> --yes`, and ROLE-UNREACHABLE: the team leaves a role to a session on a team that
+flow; it names `teamrig hire <id> --role security|delivery --yes` with an id not on the team (with `--approved-by "<who>"`
+under `hiring.policy` owner, and no hire under off), and the parent's holder
+when there is one (no command names it on the team yet), and ROLE-UNREACHABLE: the team leaves a role to a session on a team that
 is not above it, or one that does not hold that role on its own team; each is raised once a role while it stands.
 Each row names the check it came from; the
 lead fixes it, hands it on (`teamrig add --owner <session>`) or settles the check. The lead's `start` shows them
@@ -3819,7 +3820,7 @@ names are machine-wide.
 - A hire for an oversight role the team has no holder for (`--role security` or `--role delivery`) is written as
   that role's holder (`roles.securityReviewer` or `roles.deliveryOwner`), with the role's brief as its job and "the
   team has no <role>" as its reason unless `--scope` or `--reason` gives one. A role another session holds is
-  refused: free it first (`teamrig config set roles.<key> --unset`), or hire without `--role`.
+  refused: hire without `--role` (no command frees or moves a role yet).
 - A burst hire (`--burst`) is for the burst in force ([teamrig burst start](#teamrig-burst-start)), within that burst's
   `--hires`. It runs on the lead's model at no lower effort: another `--model` or a lower
   `--effort` is refused. Under `hiring.policy` `owner` the burst's approver approves it unless `--approved-by`

@@ -126,7 +126,7 @@ or take it to the lead.
 | `REFUSED <sub-lead> hands work only within its group: the heir <id> is not led by <sub-lead>; the lead (<id>) moves work between groups` | Pass an heir in your group (or yourself), or ask the lead to retire it. |
 | `REFUSED <id> is already on the team: a hired session is kept with --review <YYYY-MM-DD> --reason "<why>"` | To keep a hired session to a new review day, pass both; to hire another session, give a new id. |
 | `REFUSED only a lead over the session keeps it (the lead, or its sub-lead): the leader decides which workers the team needs` | Ask the session's leader (its sub-lead, else the lead) to keep it. |
-| `REFUSED roles.<key> is held by <id> already: hire without --role, or free the role first (config set roles.<key> --unset)` | The team has that role's holder: hire without `--role`, or, if the holder should change, free it with `teamrig config set roles.<key> --unset --yes` first. |
+| `REFUSED roles.<key> is held by <id> already: hire without --role (no command frees or moves a role yet)` | The team has that role's holder: hire without `--role`. No command frees or moves a role yet. |
 | `--role "<word>" is not one of security, delivery` (exit 2) | Pass `--role security` or `--role delivery`. |
 | `REFUSED <id> is set up with the team, not hired: it has no review day to keep` | Nothing to keep: only a hired session has a review day. |
 | `REFUSED the review day <day> has passed` (or `is not a YYYY-MM-DD date`) | Give a future day, `YYYY-MM-DD`. |
