@@ -27,7 +27,20 @@ export const ISSUE_FORMS: Readonly<Record<string, IssueForm>> = {
   bug: { label: 'bug', sections: [TLDR, required('What happened'), required('What was expected'), required('Steps'), required('Version'), required('OS')] },
   task: { label: 'task', sections: [TLDR, required('What'), required('Why'), required('Done when'), required('Risks')] },
   feature: { label: 'feature', sections: [TLDR, required('Problem'), required('Proposal'), { name: 'Alternatives', required: false }, required('Risks')] },
-  design: { label: 'design', sections: [TLDR, required('Question'), required('Context'), required('Options'), { name: 'Proposal', required: false }, required('Risks')] },
+  design: {
+    label: 'design',
+    sections: [
+      TLDR,
+      required('Question'),
+      required('Context'),
+      required('Options'),
+      { name: 'Proposal', required: false },
+      { name: 'Delivery plan', required: false },
+      required('Risks'),
+      { name: 'Pitfalls', required: false },
+      { name: 'Performance', required: false },
+    ],
+  },
 };
 
 /** The pull request template's `## ` sections, in order. */

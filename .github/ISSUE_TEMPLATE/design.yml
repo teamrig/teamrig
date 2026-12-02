@@ -42,9 +42,30 @@ body:
     validations:
       required: false
   - type: textarea
+    id: delivery
+    attributes:
+      label: Delivery plan
+      description: How the proposal is built. Milestones in order, each shipping working value early, with its deliverable, what done means and the live proof that shows it; the tasks and sub-tasks under each, their order, what each waits on and a rough size. Leave it empty when the design has nothing to build.
+    validations:
+      required: false
+  - type: textarea
     id: risks
     attributes:
       label: Risks
-      description: What could go wrong (a break for someone relying on today's behaviour, a security or data risk, a cost, a migration) and how each is softened, or "none foreseen" and why.
+      description: What could go wrong (a break for someone relying on today's behaviour, a security or data risk, a cost, a migration) for each option and each milestone, and how each is softened, or "none foreseen" and why.
     validations:
       required: true
+  - type: textarea
+    id: pitfalls
+    attributes:
+      label: Pitfalls
+      description: Traps a builder or a user falls into, each with the test or check that catches it.
+    validations:
+      required: false
+  - type: textarea
+    id: performance
+    attributes:
+      label: Performance
+      description: The expected cost in time, memory, CPU, tokens and network for each option and milestone, the limits it must stay under, and how each is measured (a check or a live reading). Leave it empty when the design runs no code.
+    validations:
+      required: false

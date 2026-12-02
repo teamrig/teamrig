@@ -410,7 +410,7 @@ words, so a reader skimming the list knows it without reading on.
 | Bug report | `bug` | TL;DR, What happened, What was expected, Steps, Version (`teamrig --version`), OS |
 | Task | `task` | TL;DR, What, Why, Done when, Risks |
 | Feature request | `feature` | TL;DR, Problem, Proposal, Alternatives (optional), Risks |
-| Design | `design` | TL;DR, Question, Context, Options, Proposal (optional), Risks; talk, not work, until agreed ([Design issues](#design-issues)) |
+| Design | `design` | TL;DR, Question, Context, Options, Proposal (optional), Delivery plan (optional), Risks, Pitfalls (optional), Performance (optional); talk, not work, until agreed ([Design issues](#design-issues)) |
 
 - **Title**: `<area>: <a plain sentence>`, such as `budget: the week line counts a retired session`.
 - **Labels** are listed in `.github/labels.json`. The form sets the type. Maintainers and the GitHub watcher set
@@ -429,6 +429,10 @@ join; agents follow [`dev-design-issue`](.claude/skills/dev-design-issue/SKILL.m
 
 - **Give your side with reasons**: a comment saying what you would do and why, what it costs and what it gives up,
   answering the earlier comments you disagree with. One comment per point, not a running log.
+- **Weigh the breakdown too**: a design proposes its delivery plan (milestones that each ship working value early,
+  with their deliverables and the tasks under them), its risks per option and milestone, its pitfalls with the check
+  that catches each, and its expected cost in time, memory, CPU, tokens and network, each where the subject has one.
+  Review the plan as closely as the pick.
 - **Nothing to take yet**: no claim, no assignee, no branch, no code and no pull request until the maintainer marks
   it agreed. teamrig shows no status label on a design issue and assigns it to no one.
 - **Agreed**: the maintainer posts a comment starting `Agreed:` that sums up the decision, updates the issue body to
