@@ -12,8 +12,9 @@ import { checkAttestation } from '../../kit/kit-attestation.ts';
 import { kitMarkedPaths, markedMutex } from '../../kit/install-mark.ts';
 import { channelReleaseOf, cloneRelease, isKitChannel, KIT_CHANNELS, listChannel, type KitChannel } from '../../kit/kit-release.ts';
 import { findProgram } from '../../open/host-program.ts';
-import { cliLauncherPath } from '../../restore/cli-launcher.ts';
+import { cliLauncherFolder, cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { cliOnPathSteps } from '../../restore/cli-on-path.ts';
+import type { UserPath } from '../../restore/user-path.ts';
 import { installRunningKit, keptAsideNote, KIT_COMMAND_LOCK, kitInstallLockPath, kitRepairNote, kitRepairOf } from '../../kit/kit-self-install.ts';
 import {
   damagedPreviewWhy,
@@ -473,17 +474,21 @@ async function hooksRemovals(runtime: CliRuntime, kitHome: string): Promise<read
 /**
  * `teamrig kit uninstall [--yes]`: takes teamrig's handlers that run this kit home's launcher out of each hooks file of
  * the person's whose host runs the kit launcher (the person's own handlers and another kit home's stay, T6321; the old
- * file is kept in the kit's backups folder first), then removes
- * the launcher, the records naming the version in use and every kept version, under the install lock. The teams, the
- * backups and the install clone stay. Without `--yes` it counts what would go and removes nothing; any hooks file it
- * cannot edit refuses the run before anything is written. Its write is a settings writer's (src/core/settings-writers.ts):
- * it changes a host's hooks, so only the person runs it.
+ * file is kept in the kit's backups folder first), then removes the launcher, its shims, the records naming the version
+ * in use and every kept version, under the install lock, and last takes the bin folder a session start put on the
+ * user's PATH (src/restore/cli-on-path.ts) back off it, only that entry. The teams, the backups and the install clone
+ * stay. Without `--yes` it counts what would go and removes nothing; any hooks file it cannot edit refuses the run
+ * before anything is written. Its write is a settings writer's (src/core/settings-writers.ts): it changes a host's
+ * hooks, so only the person runs it.
  */
 export async function kitUninstall(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
   const kitHome = kitHomeOf(runtime);
   const removals = await hooksRemovals(runtime, kitHome);
   const parts = await kitInstallParts(runtime.files, kitHome);
+  const { userPath } = runtime.restore;
+  const bin = cliLauncherFolder(kitHome);
+  const onPath = await userPath.names(bin);
   const stays = `NOTE ${join(kitHome, 'teams')}, the backups and the install clone stay; a host's teamrig plugin installs teamrig again at its next session start, so remove the plugin first`;
   if (!args.switches.has(WRITE_SWITCH)) {
     const preview = `PREVIEW nothing removed (add --${WRITE_SWITCH} to remove)`;
@@ -492,6 +497,7 @@ export async function kitUninstall(args: ParsedArgs, runtime: CliRuntime): Promi
       runtime.out.stdout(removal.file === undefined ? none : `${preview} ${removal.target}: removed ${removal.removed}`);
     }
     runtime.out.stdout(`${preview} ${kitHome}: versions ${countedList(parts.versions)}; files ${countedList(parts.files)}`);
+    if (onPath) runtime.out.stdout(`${preview} ${bin} from the user's PATH (${userPath.where})`);
     runtime.out.stdout(stays);
     return EXIT.ok;
   }
@@ -507,10 +513,25 @@ export async function kitUninstall(args: ParsedArgs, runtime: CliRuntime): Promi
     throw new RefusedError(`teamrig kit uninstall: ${KIT_LOCK_BUSY}; the hooks files above no longer run it: run this again to remove the kit home`);
   }
   runtime.out.stdout(`REMOVED ${countedList(outcome.removed)}`);
+  // The PATH goes last: a terminal opened meanwhile finds a folder with no teamrig in it, never a half-removed one.
+  const pathProblem = onPath ? await removedFromPath(userPath, bin) : undefined;
+  if (onPath && pathProblem === undefined) runtime.out.stdout(`REMOVED ${bin} from the user's PATH (${userPath.where}); terminals open already keep their PATH`);
   runtime.out.stdout(stays);
+  if (pathProblem !== undefined) {
+    runtime.out.stdout(`NOTE the user's PATH (${userPath.where}) still names ${bin}: ${pathProblem}; run it again`);
+  }
   if (outcome.failed.length > 0) {
     runtime.out.stdout(`NOTE left in place, a running process holds a file in it: ${outcome.failed.join(', ')}; run it again once that process ends`);
-    return EXIT.failed;
   }
-  return EXIT.ok;
+  return outcome.failed.length > 0 || pathProblem !== undefined ? EXIT.failed : EXIT.ok;
+}
+
+/** Takes `folder` off the user's PATH: undefined once done, else what stopped it. */
+async function removedFromPath(userPath: UserPath, folder: string): Promise<string | undefined> {
+  try {
+    await userPath.remove(folder);
+    return undefined;
+  } catch (error) {
+    return errorMessage(error);
+  }
 }
