@@ -18,7 +18,7 @@ import { renameOf } from '../testing/rename.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import { shippedPermissions } from '../testing/shipped-permissions.ts';
 
-const SECRET_DENY_LINES = shippedPermissions().denyLines('linux');
+const SECRET_DENY_LINES = shippedPermissions().denyLines('linux', '/people/sam');
 import { doctorFindings, formatFinding, UNREAD_INBOX_DAYS, type DoctorInput } from './doctor.ts';
 import type { SessionListSource } from './session-lists.ts';
 import type { SettingsEnv } from './settings-env.ts';

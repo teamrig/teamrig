@@ -10,7 +10,7 @@ const USER = join('/u/.claude', 'settings.json');
 const SHARED = join('/w/app', '.claude', 'settings.json');
 const LOCAL = join('/w/app', '.claude', 'settings.local.json');
 const PERMISSIONS = shippedPermissions();
-const LINES = PERMISSIONS.denyLines('linux');
+const LINES = PERMISSIONS.denyLines('linux', '/people/sam');
 
 describe('readSettingsDeny', () => {
   it("reads each file's deny lines through the host", async () => {

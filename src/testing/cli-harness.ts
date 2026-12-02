@@ -81,7 +81,7 @@ export const HELD_DENY: JsonRecord = { permissions: { deny: heldDenyLines() } };
 
 function heldDenyLines(): string[] {
   const permissions = shippedPermissions();
-  return [...new Set([...permissions.denyLines('linux'), ...permissions.denyLines('win32')])];
+  return [...new Set([...permissions.denyLines('linux', USER_HOME), ...permissions.denyLines('win32', USER_HOME)])];
 }
 /** The project folder the CLI runs in, tied to team `app` by its pointer. */
 export const APP = resolve('/', 'work', 'app');
