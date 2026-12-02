@@ -26,6 +26,14 @@ const MATCHED_FIELD: Readonly<Record<string, string>> = {
 /** A matcher that is one exact name or several with `|` between them, the only form this reader decides. */
 const NAME_LIST = /^[A-Za-z0-9_]+(?:\|[A-Za-z0-9_]+)*$/;
 
+/**
+ * The regular-expression matchers this reader decides, each with the names it matches: `mcp__.*` is every MCP
+ * server's tool, which Claude Code names `mcp__<server>__<tool>` (T6171).
+ */
+const KNOWN_PATTERNS: Readonly<Record<string, RegExp>> = {
+  'mcp__.*': /^mcp__.*$/u,
+};
+
 function listOf(value: unknown, what: string): readonly unknown[] {
   if (!Array.isArray(value)) {
     throw new Error(`hooks.json: ${what} is not a list`);
@@ -72,11 +80,10 @@ export function pluginHooks(): readonly WiredHook[] {
 /**
  * Whether Claude Code would run `hook` for the hook input `input`: the input is of the hook's event, and the hook has
  * no matcher, an empty one or `*`, or its matcher lists the input's tool (a tool event), `source` (SessionStart) or
- * `trigger` (a compaction event) by its exact name.
+ * `trigger` (a compaction event) by its exact name, or its matcher is a pattern `KNOWN_PATTERNS` decides.
  *
- * Throws on any other matcher, and on a matcher at an event that takes none: how Claude Code reads a matcher that is
- * a real regular expression is not known here, and a guess would replay a hook the host never runs, or skip one it
- * does.
+ * Throws on any other matcher, and on a matcher at an event that takes none: how Claude Code reads an arbitrary
+ * regular expression is not known here, and a guess would replay a hook the host never runs, or skip one it does.
  */
 export function hookMatches(hook: WiredHook, input: JsonRecord): boolean {
   const all = hook.matcher === undefined || hook.matcher === '' || hook.matcher === '*';
@@ -84,7 +91,8 @@ export function hookMatches(hook: WiredHook, input: JsonRecord): boolean {
   if (!all && field === undefined) {
     throw new Error(`hooks.json: ${hook.event} takes no matcher, and has "${hook.matcher ?? ''}"`);
   }
-  if (!all && !NAME_LIST.test(hook.matcher ?? '')) {
+  const pattern = hook.matcher !== undefined && Object.hasOwn(KNOWN_PATTERNS, hook.matcher) ? KNOWN_PATTERNS[hook.matcher] : undefined;
+  if (!all && pattern === undefined && !NAME_LIST.test(hook.matcher ?? '')) {
     throw new Error(`hooks.json: the ${hook.event} matcher "${hook.matcher ?? ''}" is no list of exact names`);
   }
   if (stringField(input, 'hook_event_name') !== hook.event) {
@@ -94,7 +102,10 @@ export function hookMatches(hook: WiredHook, input: JsonRecord): boolean {
     return true;
   }
   const value = stringField(input, field);
-  return value !== undefined && (hook.matcher ?? '').split('|').includes(value);
+  if (value === undefined) {
+    return false;
+  }
+  return pattern === undefined ? (hook.matcher ?? '').split('|').includes(value) : pattern.test(value);
 }
 
 /** Whether a wired entry is a set (`hook guards ...`, `hook after ...`): one process running each hook it names. */

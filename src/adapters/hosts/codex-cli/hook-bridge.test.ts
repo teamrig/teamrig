@@ -73,6 +73,14 @@ describe("Codex CLI's hook input", () => {
     assert.equal(start?.call?.withheldOnBlock, undefined);
   });
 
+  it("withholds an MCP tool's answer on a block like any other tool's (T6171)", () => {
+    const answer = { content: [{ type: 'text', text: 'rows: 3' }] };
+    const end = parse({ ...SOURCE_BUILT_HOOK_INPUTS.postToolUseShell.input, tool_name: 'mcp__docs__search', tool_input: { query: 'x' }, tool_response: answer });
+    assert.equal(end?.call?.name, 'mcp__docs__search');
+    assert.equal(end?.call?.replaceable, undefined);
+    assert.deepEqual(end?.call?.withheldOnBlock, answer);
+  });
+
   it('reads the helper a hook came from, and none on the main thread', () => {
     assert.deepEqual(parse(SOURCE_BUILT_HOOK_INPUTS.subagentStop.input)?.helper, {
       id: '0198c1d3-11aa-7b52-a6c4-2d3e4f5a6b7c',

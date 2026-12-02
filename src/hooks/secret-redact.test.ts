@@ -45,6 +45,12 @@ describe('withheldResultOf', () => {
     assert.deepEqual(withheldResultOf(withheldEvent([TOKEN])), { tool: 'Bash', response: { output: [TOKEN] } });
   });
 
+  it("gives an MCP tool's withheld answer, whatever the tool's name (T6171)", () => {
+    const answer = { content: [{ type: 'text', text: TOKEN }] };
+    const mcp: HookEvent = { ...hookEventOf({ tool_name: 'mcp__docs__search' }), call: { kind: 'other', name: 'mcp__docs__search', input: {}, response: answer, withheldOnBlock: answer } };
+    assert.deepEqual(withheldResultOf(mcp), { tool: 'mcp__docs__search', response: answer });
+  });
+
   it('leaves a replaceable answer to redactableResultOf, and an answer a block leaves in place alone', () => {
     const replaceable = hookEventOf({ tool_name: 'Bash', tool_response: bashResult(TOKEN) });
     assert.notEqual(redactableResultOf(replaceable), undefined);

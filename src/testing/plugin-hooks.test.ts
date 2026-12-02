@@ -142,6 +142,7 @@ describe('pluginHooks', () => {
     assert.deepEqual(after('Read'), [['secret-redact', 'loop-nudge'], ['tool-end']]);
     assert.deepEqual(after('Glob'), [['loop-nudge'], ['tool-end']]);
     assert.deepEqual(after('SendMessage'), [['failed-send', 'route-reminder'], ['tool-end']]);
+    assert.deepEqual(after('mcp__docs__search'), [['secret-redact'], ['tool-end']]);
   });
 
   it('starts at most one process per tool call and event besides tool-end and tab-status (T5553 review, T5821)', () => {

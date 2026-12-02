@@ -158,6 +158,12 @@ describe("teamrig's own hooks file, rewritten for Codex", () => {
     assert.equal(file.hooks.PostToolUse?.at(-1)?.hooks[0]?.timeout, 5);
   });
 
+  it("runs secret-redact after an MCP tool's call, its matcher kept as the pattern Codex's tool names meet (T6171)", () => {
+    const mcp = (file.hooks.PostToolUse ?? []).filter((group) => group.matcher !== undefined && new RegExp(`^(?:${group.matcher})$`, 'u').test('mcp__docs__search'));
+    assert.deepEqual(mcp.map((group) => group.matcher), ['mcp__.*']);
+    assert.ok(mcp.flatMap((group) => group.hooks).some((handler) => handler.command.includes(' hook secret-redact ')));
+  });
+
   it('turns the context limit off on the three events whose context is the team rules or the inbox, and nowhere else', () => {
     for (const [event, groups] of Object.entries(file.hooks)) {
       const expected = ['SessionStart', 'UserPromptSubmit', 'SubagentStart'].includes(event) ? 0 : undefined;

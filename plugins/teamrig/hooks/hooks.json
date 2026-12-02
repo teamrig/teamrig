@@ -83,6 +83,12 @@
         ]
       },
       {
+        "matcher": "mcp__.*",
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/cli/main.js", "hook", "secret-redact", "--host", "claude-code"], "timeout": 15 }
+        ]
+      },
+      {
         "matcher": "Glob|Edit|Write|MultiEdit|NotebookEdit|WebFetch|WebSearch",
         "hooks": [
           { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/cli/main.js", "hook", "loop-nudge", "--host", "claude-code"], "timeout": 15 }
