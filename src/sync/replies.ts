@@ -7,6 +7,7 @@
 
 import type { LeadTree } from '../config/lead-tree.ts';
 import type { ReplyTargetHours } from '../config/types.ts';
+import { KIT_NAME } from '../core/home.ts';
 import { plainLine } from '../core/printable.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { answererOf, dueAt, isLate, namedRefs, waitedHours, type Clock } from './clock.ts';
@@ -78,5 +79,5 @@ export function owedLine(rows: readonly OwedReply[], zone: TimeZone): string | u
   }
   const late = rows.filter((row) => row.late).length;
   const when = `${late > 0 ? `${late} past target; ` : ''}first due ${zone.shortMinute(new Date(first.due))}`;
-  return `REPLIES OWED ${rows.length} (${when}): ${namedRefs(rows.map((row) => row.clock), (clock) => clock.ref)}; \`teamrig replies\` lists them`;
+  return `REPLIES OWED ${rows.length} (${when}): ${namedRefs(rows.map((row) => row.clock), (clock) => clock.ref)}; \`${KIT_NAME} replies\` lists them`;
 }
