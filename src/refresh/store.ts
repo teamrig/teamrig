@@ -13,12 +13,14 @@ import {
   parseParkedRestart,
   parseRefreshRequest,
   parseRefreshState,
+  parseRefreshWindow,
   parseRestartCancel,
   parseRestartRequest,
   REFRESH_STATE_FORMAT,
   type ParkedRestart,
   type RefreshRequest,
   type RefreshState,
+  type RefreshWindow,
   type RestartCancel,
   type RestartRequest,
 } from './state.ts';
@@ -72,11 +74,38 @@ export class RefreshStore {
     return text === undefined ? undefined : parseRefreshState(text);
   }
 
-  /** Throws NewerDataError when a newer teamrig wrote the file: an older one never overwrites what it cannot read. */
+  /**
+   * Writes the session's state, keeping the window fields the file holds: a phase change says nothing of the window.
+   * Throws NewerDataError when a newer teamrig wrote the file: an older one never overwrites what it cannot read.
+   */
   async setState(id: string, state: RefreshState): Promise<void> {
     const path = this.statePath(id);
-    writableObject(path, await this.files.read(path), REFRESH_STATE_FORMAT);
-    await this.files.write(path, formatRefreshState(state));
+    const text = await this.files.read(path);
+    writableObject(path, text, REFRESH_STATE_FORMAT);
+    await this.files.write(path, formatRefreshState(state, text === undefined ? {} : parseRefreshWindow(text)));
+  }
+
+  /**
+   * What the session's state file keeps of the context window of its tab on `hostSession`: none when it has no file or
+   * the file holds none. A window another tab of the session reported is left out, so it counts as unreported here.
+   */
+  async window(id: string, hostSession: string | undefined): Promise<RefreshWindow> {
+    const text = await this.files.read(this.statePath(id));
+    const { window, windowHostSession, ...kept } = text === undefined ? {} : parseRefreshWindow(text);
+    return window === undefined || windowHostSession === undefined || windowHostSession !== hostSession ? kept : { window, windowHostSession, ...kept };
+  }
+
+  /**
+   * Writes the window fields given over the file's, keeping its state; throws NewerDataError as `setState` does. Both
+   * read, merge and write with no lock, so of two hooks writing at one moment the later drops the other's field, which
+   * heals itself at the next tick.
+   */
+  async setWindow(id: string, window: RefreshWindow): Promise<void> {
+    const path = this.statePath(id);
+    const text = await this.files.read(path);
+    writableObject(path, text, REFRESH_STATE_FORMAT);
+    const state = text === undefined ? undefined : parseRefreshState(text);
+    await this.files.write(path, formatRefreshState(state, { ...(text === undefined ? {} : parseRefreshWindow(text)), ...window }));
   }
 
   async request(id: string): Promise<RefreshRequest | undefined> {

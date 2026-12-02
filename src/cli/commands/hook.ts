@@ -1,6 +1,6 @@
 import { tmpdir } from 'node:os';
 import { launchOf } from '../../config/launch.ts';
-import { autoRestartOf, sessionRefreshOf } from '../../config/refresh.ts';
+import { autoRestartOf } from '../../config/refresh.ts';
 import { LeadTree } from '../../config/lead-tree.ts';
 import { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
@@ -37,7 +37,6 @@ import {
   decideStop,
   reaskGrowth,
   thousands,
-  type RefreshSettings,
   type StopContext,
   type StopDecision,
   type StopFacts,
@@ -49,6 +48,7 @@ import { promptOriginText, type RestartResult } from '../../refresh/restart.ts';
 import { firedBySchedule, type PromptSeen } from '../../refresh/scheduled-prompt.ts';
 import type { PromptOrigin } from '../../refresh/state.ts';
 import { RefreshStore } from '../../refresh/store.ts';
+import { sessionSettingsOf, windowWarningOf } from '../../refresh/window.ts';
 import { readContextTokens } from '../../refresh/usage.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { hookLogOf } from '../hook-logs.ts';
@@ -281,15 +281,17 @@ async function scheduledPrompt(runtime: CliRuntime, kit: Kit, id: string, seen: 
 /**
  * A prompt typed while the automatic restart waits for the session to be idle, or is held back until a wake brings it
  * work (T1383), cancels it, so the session keeps its context; one line tells the model, with the context growth
- * (`growth` tokens) that asks again. None when no restart waits, or one is already ending the session. Where the
- * prompt came from (#706) goes to the restart log: a pending restart's runner logs it from the cancel record, written
- * before the request is cleared so the runner finds it; a held-back one has no runner, so its row is written here.
+ * (`growth` tokens) that asks again, a share of the session's limit on its window. None when no restart waits, or one
+ * is already ending the session. Where the prompt came from (#706) goes to the restart log: a pending restart's runner
+ * logs it from the cancel record, written before the request is cleared so the runner finds it; a held-back one has no
+ * runner, so its row is written here.
  */
 async function cancelledRestartLine(
   runtime: CliRuntime,
   kit: Kit,
+  config: KitConfig,
   id: string,
-  refresh: Pick<RefreshSettings, 'contextTokens'>,
+  hostSession: string,
   origin: PromptOrigin,
 ): Promise<string | undefined> {
   const store = new RefreshStore(runtime.files, kit.paths);
@@ -311,7 +313,7 @@ async function cancelledRestartLine(
   if (parked === undefined && pending === undefined) {
     return undefined;
   }
-  const growth = reaskGrowth(refresh);
+  const growth = reaskGrowth(sessionSettingsOf(config, id, (await store.window(id, hostSession)).window));
   const who = origin.kind === 'person' ? 'the user typed' : promptOriginText(origin);
   return `${KIT_NAME}: ${who}, so the automatic restart is cancelled and you keep this context; a new handover is asked at your next task end, or once your context grew ${thousands(growth)} more`;
 }
@@ -379,7 +381,7 @@ export async function inboxReminder(args: ParsedArgs, runtime: CliRuntime): Prom
   // A scheduled job's prompt is no one typing: it leaves the restart armed, which waits for the turn it starts to end.
   const waits = session !== undefined && (await restartWaits(runtime, kit, session));
   const scheduled = session !== undefined && waits && (await scheduledPrompt(runtime, kit, session, { transcript: event.transcript, prompt: event.prompt }));
-  const cancelled = session === undefined || !waits || scheduled ? undefined : await cancelledRestartLine(runtime, kit, session, sessionRefreshOf(config, session), origin).catch(() => undefined);
+  const cancelled = session === undefined || !waits || scheduled ? undefined : await cancelledRestartLine(runtime, kit, config, session, hostSession, origin).catch(() => undefined);
   const budgetLine = session === undefined ? undefined : await promptBudgetLine(runtime, { kit, config, roster: own.roster, id: session }).catch(() => undefined);
   // Like the inbox lines below, reading the digest moves its cursor, so it is read late; only a leader gets one.
   const digest = session === undefined ? undefined : await leaderDigestText(runtime, kit.paths, config, session).catch(() => undefined);
@@ -871,7 +873,8 @@ async function refreshDecisionOf(runtime: CliRuntime, scope: SessionScope, event
     await store.clearParked(id);
   }
   const target = restartTargetOf(runtime, event);
-  const settings = sessionRefreshOf(config, id);
+  // The turn end is never told the window: the one the mod last reported for this tab caps the session's own limit (#1543).
+  const settings = sessionSettingsOf(config, id, (await store.window(id, event.session)).window);
   const context: StopContext = {
     stopHookActive: event.stopActive,
     settings,
@@ -912,6 +915,24 @@ async function refreshDecisionOf(runtime: CliRuntime, scope: SessionScope, event
       break;
   }
   return decision;
+}
+
+/**
+ * The line that tells the user, once per context window, that the session's own refresh limit is past what its
+ * window takes and is capped (`windowWarningOf`, #1543); recorded before it is shown, so it is never shown twice.
+ */
+async function windowWarningLinesOf(runtime: CliRuntime, scope: SessionScope, hostSession: string | undefined): Promise<readonly string[]> {
+  const { kit, config, id } = scope;
+  if (!config.refresh.enabled) {
+    return [];
+  }
+  const store = new RefreshStore(runtime.files, kit.paths);
+  const warning = windowWarningOf(config, id, await store.window(id, hostSession), KIT_NAME);
+  if (warning === undefined) {
+    return [];
+  }
+  await store.setWindow(id, { windowWarned: warning.warned });
+  return [warning.line];
 }
 
 /** The model notices for the user at this turn's end (`stopModelNotices`); none when the event names no session. */
@@ -981,6 +1002,7 @@ async function stopReplyOf(runtime: CliRuntime, event: HookEvent): Promise<HookR
     return blockReply(handStep);
   }
   const decision = await refreshDecisionOf(runtime, scope, event).catch((): StopDecision => ({ kind: 'none' }));
+  const window = await windowWarningLinesOf(runtime, scope, event.session).catch((): readonly string[] => []);
   // Before the model notices, which then read the level just written: no "runs at another effort" for a typed /effort.
   const effort = await effortWritebackOf(runtime, scope, event).catch((): EffortWritebackOutcome => ({ config: scope.config, lines: [] }));
   const notices = await modelNoticesOf(runtime, { ...scope, config: effort.config }, event).catch((): readonly string[] => []);
@@ -990,7 +1012,7 @@ async function stopReplyOf(runtime: CliRuntime, event: HookEvent): Promise<HookR
   const hookless = await checkHooklessTabs(runtime, scope.kit, scope.config).catch((): readonly string[] => []);
   const lead = await leadStopLines(runtime, scope, event.transcript).catch((): readonly string[] => []);
   const restriction = await restrictionStopLines(runtime, scope.kit.paths, event, KIT_NAME);
-  const lines = [...effort.lines, ...notices, ...restriction, ...budget, ...verify, ...lead, ...hookless];
+  const lines = [...window, ...effort.lines, ...notices, ...restriction, ...budget, ...verify, ...lead, ...hookless];
   const ask = await askBlockOf(runtime, scope, event.stopActive, decision).catch((): string | undefined => undefined);
   if (ask === undefined && decision.kind !== 'block') {
     // Only a turn that ends: a block sends the session on working, which its next tool's end records.
