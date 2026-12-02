@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.524.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.523.0...teamrig-v0.524.0) (2026-12-02)
+
+
+### Features
+
+* **status:** the status line and doctor check the team setup flow (T6213) ([22bc8ee](https://github.com/teamrig/teamrig/commit/22bc8eebaac412ab9c9cb39f86a0225c21ea6bc8))
+
+
+### Bug Fixes
+
+* **hooks:** an opening session's requirements note leaves out what its status line names (T6213) ([fcf8893](https://github.com/teamrig/teamrig/commit/fcf8893ff226a192f6559ae062090d00019b830a))
+* **hooks:** the sandbox writer runs a line on the hook's host (T6225) ([ebbc88f](https://github.com/teamrig/teamrig/commit/ebbc88fc8640ed53c80acbf766998d4a34cdb77c))
+* **install:** the install steps' requirement match names no AI CLI (T6213) ([65726b8](https://github.com/teamrig/teamrig/commit/65726b84bf39b94e846f28668bac91d1e57dcb41))
+
 ## [0.523.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.522.0...teamrig-v0.523.0) (2026-12-01)
 
 
