@@ -604,10 +604,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       person writes it
   kit uninstall [--yes]        takes teamrig's handlers out of each hooks file of yours whose host runs the
       kit launcher, only those running this kit home's (your own and another kit home's stay, the old file is
-      backed up), then removes the launcher, the current records
-      and every kept version; teams, backups and the install clone stay; without --yes it counts what would
-      go and removes nothing; a hooks file it cannot edit refuses the run first; only the person runs it;
-      a file a running process holds stays (exit 1)
+      backed up), then removes the launcher, its shims, the current records and every kept version, and last
+      takes the bin folder off your PATH; teams, backups and the install clone stay; without --yes it counts
+      what would go and removes nothing; a hooks file it cannot edit refuses the run first; only the person
+      runs it; a file a running process holds stays (exit 1)
   kit sweep [--yes]            ends the task pane watchers and UIs an older teamrig version left running,
       each with every process it started; only the version the kit home names current ends any, never its
       own; hooks start it after an update; without --yes it names them and ends nothing; each end goes to

@@ -5752,9 +5752,13 @@ under another release's name or naming more than one subject, and a failed listi
 Removes teamrig's own install from the kit home. First it takes teamrig's handlers out of each hooks file of yours
 whose host runs the kit launcher (`teamrig setup hooks` wrote them), only those whose line runs this kit home's
 launcher, keeping your own handlers, another kit home's (such as a scratch one) and the old file in the kit's backups
-folder; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH
-runs too), `current`, `current.json` and every kept version. Your teams, the backups and the install clone stay. Without
-`--yes` it counts what would go and removes nothing. A hooks file it cannot edit refuses the run before anything is
+folder; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH runs too), the
+`teamrig` and `teamrig.cmd` shims beside it, the `bin` folder once that leaves it empty, `current`, `current.json` and
+every kept version. Last it takes the `bin` folder back off your PATH (on Windows the user's `Path` in the registry,
+elsewhere the block a session start wrote in your shell start files), only that entry; terminals open already keep
+their PATH. Your teams, the backups and the install clone stay. Without `--yes` it counts what would go, names the PATH
+step, and removes nothing. A PATH it cannot change is named in a NOTE and exits 1, the rest removed; run it again. A
+hooks file it cannot edit refuses the run before anything is
 removed. It changes a host's hooks, so only the person runs it: `--yes` is refused where an agent runs it. A host's
 teamrig plugin copies teamrig back in at its next session start, so remove the plugin first. The install is read-only
 to your account (see `teamrig kit versions`), so deleting the kit home by hand is refused until this has run.
@@ -5773,7 +5777,8 @@ Output:
 
 ```text
 WROTE /srv/ada/.host/hooks.json: removed 9; the old file is at /srv/ada/.teamrig/backups/host-hooks.json
-REMOVED 4: /srv/ada/.teamrig/bin/teamrig.mjs, /srv/ada/.teamrig/current, /srv/ada/.teamrig/current.json, /srv/ada/.teamrig/versions
+REMOVED 6: /srv/ada/.teamrig/bin/teamrig.mjs, /srv/ada/.teamrig/bin/teamrig, /srv/ada/.teamrig/current, /srv/ada/.teamrig/current.json, /srv/ada/.teamrig/bin, /srv/ada/.teamrig/versions
+REMOVED /srv/ada/.teamrig/bin from the user's PATH (/srv/ada/.profile); terminals open already keep their PATH
 NOTE /srv/ada/.teamrig/teams, the backups and the install clone stay; a host's teamrig plugin installs teamrig again at its next session start, so remove the plugin first
 ```
 
