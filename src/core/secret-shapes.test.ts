@@ -54,6 +54,31 @@ describe('SecretShapes literal shapes', () => {
     }
   });
 
+  it('lets a token key take a name of words and short sizes: a parcel template id, whatever its vendor', () => {
+    for (const id of ['USPS_FlatRatePaddedEnvelope', 'FedEx_Box_10kg', 'UPS_Express_Box', 'DHLeC_SM_Flats', 'usps_SmallFlatRateBox', 'FedEx_Padded_Pak', 'Acme_FlatRateBox', 'Large_Box_10kg']) {
+      for (const text of [join('tok', 'en: "', id, '"'), join("parcel_tok", "en = '", id, "'")]) assert.deepEqual(found(text), [], text);
+    }
+  });
+
+  it('still finds a value with a part mixing letters and digits at random', () => {
+    for (const value of [join('USPS_', 'Qx7mRt9Lp4wZn2'), join('UPS_', 'a1b2c3d4e5f6a7b8c9'), join('FedEx_', 'Box_10kg_', 'k3Yq8q8q8'), join('Acme_', 'Box_', 'Zq81mK2p')]) {
+      assert.deepEqual(found(join('TOK', 'EN="', value, '"')), [{ id: 'assigned-secret', value }], value);
+    }
+  });
+
+  it('lets such a name through only under a token key, and only when short', () => {
+    const phrases = [join('ups_', 'Horse', 'Battery_', 'Staple'), join('DHL_', 'Correct_', 'Pony', 'Glue')];
+    for (const value of phrases) {
+      for (const key of [join('pass', 'word'), join('sec', 'ret'), join('api', '_key'), join('access', '_key')]) {
+        assert.deepEqual(found(join(key, ': "', value, '"')), [{ id: 'assigned-secret', value }], key);
+      }
+    }
+    const long = [join('USPS_', 'Flat_', 'Rate_', 'Padded_', 'Legal_', 'Envelope_', 'Box'), join('FedEx_', 'Extraordinarily', 'LongPaddedEnvelope', 'TemplateName')];
+    for (const value of long) {
+      assert.deepEqual(found(join('tok', 'en: "', value, '"')), [{ id: 'assigned-secret', value }], value);
+    }
+  });
+
   it("still finds a name-shaped password in a URL: only the assignment shape lets a name through", () => {
     assert.deepEqual(found(join('https://app:', 'SOME_READ_TOKEN', '@queue', '.local')), [{ id: 'url-credentials', value: 'SOME_READ_TOKEN' }]);
   });
