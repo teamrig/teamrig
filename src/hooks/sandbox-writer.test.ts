@@ -54,6 +54,13 @@ describe('writerLineOf', () => {
     }
   });
 
+  it('passes a run that only prints the version or a command help, which no list command covers (T6198)', () => {
+    for (const command of ['teamrig version', 'teamrig help', 'teamrig hire --help', 'teamrig who --help', `${KIT_PATH} -v`]) {
+      assert.deepEqual(bash(command), { kind: 'pass' }, command);
+    }
+    assert.equal(kindOf(bash('teamrig set T12 --note --help')), 'refuse', 'a --help after a flag stays the flag value the CLI may read');
+  });
+
   it('refuses a teamrig run inside a compound line, never running the teamrig part alone (C2)', () => {
     for (const command of [
       'teamrig add --title a; rm -rf x',
@@ -110,7 +117,6 @@ describe('writerLineOf', () => {
       'teamrig add --title a --issue-repo o/r',
       'teamrig inbox add --from lead --to w2 --text hi',
       'teamrig list --host codex-cli',
-      'teamrig who --help',
       'teamrig set T1 --status done -- extra',
       'teamrig set T1 --status',
     ]) {
@@ -192,6 +198,19 @@ describe('bootstrapLineOf (W2, D4)', () => {
 
   it('passes a line that runs no teamrig', () => {
     assert.deepEqual(bootstrapLineOf('git status', 'bash', []), { kind: 'pass' });
+  });
+
+  it('passes a run that only prints the version or the help, so a new user reads them before making a team (T6198)', () => {
+    for (const line of ['teamrig version', 'teamrig --version', 'teamrig -v', 'teamrig help', 'teamrig --help', 'teamrig set --help', 'teamrig inbox add -h', 'teamrig team create --help']) {
+      assert.deepEqual(bootstrapLineOf(line, 'bash', []), { kind: 'pass' }, line);
+    }
+    assert.deepEqual(bootstrapLineOf(`${KIT_PATH} version`, 'powershell', [KIT_PATH]), { kind: 'pass' }, 'its resolved path');
+  });
+
+  it('refuses a --help after a flag, which may stand as its value (liar: passes any line naming --help)', () => {
+    for (const line of ['teamrig add --title --help', 'teamrig who --session lead --help']) {
+      assert.match(refusal(bootstrapLineOf(line, 'bash', [])), /bound to no team/, line);
+    }
   });
 
   it('refuses every other command, which would bind an unbound tab (liar: binds for a command other than team create)', () => {

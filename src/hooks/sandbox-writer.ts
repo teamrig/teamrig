@@ -1,3 +1,4 @@
+import { HELP, HELP_FLAGS, VERSION } from '../cli/args.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { isStaticWord, parseShell, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from '../push-guard/tokenizer.ts';
 
@@ -337,7 +338,7 @@ interface KitRun {
 }
 
 /**
- * The teamrig run in `command`: passed when it runs none, refused unless it runs one plain command led by the kit's
+ * The teamrig run in `command`: passed when it runs none or one that only prints ({@link printsOnly}), refused unless it runs one plain command led by the kit's
  * own program (a bare `teamrig` or one of `programs`), else that run's words.
  */
 function kitRunOf(command: string, dialect: ShellDialect, programs: readonly string[]): KitRun | WriterRefuse | WriterPass {
@@ -353,12 +354,28 @@ function kitRunOf(command: string, dialect: ShellDialect, programs: readonly str
   if (program === undefined || (program !== KIT_NAME && !programs.includes(program))) {
     return writerRefusal(`${program ?? 'the program'} is not how the writer runs ${KIT_NAME}: an assignment, a wrapper or another spelling leads the line`);
   }
-  return { kind: 'run', program, argv };
+  return printsOnly(argv) ? { kind: 'pass' } : { kind: 'run', program, argv };
+}
+
+/**
+ * True when `argv` only prints the usage, the version or one command's help: `help`, `version` and their flags first,
+ * or `--help` after plain words only (`set --help`, `inbox add -h`), as src/cli/run.ts runCli and src/cli/args.ts
+ * parseArgs read them, before they read or write any file. Such a run passes: it runs in the sandbox as typed, so a
+ * tab bound to no team, or a bound one, can read the version and the help before anything else (T6198).
+ */
+function printsOnly(argv: readonly string[]): boolean {
+  const [first = ''] = argv;
+  if (HELP.has(first) || VERSION.has(first)) {
+    return true;
+  }
+  const helpAt = argv.findIndex((word) => HELP_FLAGS.has(word));
+  return helpAt > 0 && argv.slice(0, helpAt).every((word) => !word.startsWith('-'));
 }
 
 /**
  * What the writer does with a shell call's `command` in `dialect`, for `caller`. `programs` are the spellings of the
- * kit's own program besides a bare `teamrig`, such as its resolved path. A line that runs no teamrig passes; one that
+ * kit's own program besides a bare `teamrig`, such as its resolved path. A line that runs no teamrig, or one that only
+ * prints the help or the version, passes; one that
  * runs it as one plain command off {@link WRITER_COMMANDS}, within its flags, is taken; every other teamrig run is
  * refused.
  */
@@ -398,7 +415,8 @@ function positionalsOf(spec: WriterCommand, tail: readonly string[]): string[] {
 /**
  * What the writer does with a shell call from a tab bound to no team, in a folder tied to none (security D4): its one
  * bootstrap, `team create <team>` of a new top-level team on the tab's own folder, which the hook then binds the tab
- * to as that team's lead, is taken; every other teamrig run is refused, so no other command ever binds a tab.
+ * to as that team's lead, is taken; a run that only prints the help or the version passes, as it binds nothing; every
+ * other teamrig run is refused, so no other command ever binds a tab.
  */
 export function bootstrapLineOf(command: string, dialect: ShellDialect, programs: readonly string[]): WriterLineOf<BootstrapTake> {
   const run = kitRunOf(command, dialect, programs);
