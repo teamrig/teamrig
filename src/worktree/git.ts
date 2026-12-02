@@ -1,4 +1,4 @@
-import { outcome, retryUnanswered, runGit, type GitOutcome, type GitRunner } from '../core/git-run.ts';
+import { outcome, queriesBy, retryUnanswered, runGit, type GitOutcome, type GitRunner } from '../core/git-run.ts';
 import { WORK_LOG_OPTIONS, workCommitsOfLog } from '../merge/git.ts';
 
 export type { GitOutcome };
@@ -182,24 +182,12 @@ export function parseStatus(text: string): string[] {
   return paths;
 }
 
-/** The worktree port over `run`: its queries through {@link retryUnanswered}, its changing steps run once. */
+/** The worktree port over `run`: its queries through {@link queriesBy}, each asked again once when git stalled, its changing steps run once. */
 export function worktreeGit(run: GitRunner): WorktreeGit {
   const ask = retryUnanswered(run);
-  /** A query's stdout when git exits 0, else undefined. */
-  const query = (dir: string, args: readonly string[]): string | undefined => {
-    const result = ask(dir, args);
-    return result.status === 0 ? result.stdout : undefined;
-  };
+  const { query, queryLine } = queriesBy(run);
   /** A query over a repository's whole history, given the time that takes; its stdout when git exits 0, else undefined. */
-  const logQuery = (dir: string, args: readonly string[]): string | undefined => {
-    const result = ask(dir, args, LOG_TIMEOUT_MS);
-    return result.status === 0 ? result.stdout : undefined;
-  };
-  /** A one-line query, trimmed; an empty answer reads as unknown too. */
-  const queryLine = (dir: string, args: readonly string[]): string | undefined => {
-    const value = query(dir, args)?.trim();
-    return value === '' ? undefined : value;
-  };
+  const logQuery = (dir: string, args: readonly string[]): string | undefined => query(dir, args, LOG_TIMEOUT_MS);
 
   /** How many commits of `ref` (a full ref name, or `HEAD`) have no equal change on `base`; undefined when git cannot tell. */
   const refCommitsNotOn = (dir: string, ref: string, base: string): number | undefined => {

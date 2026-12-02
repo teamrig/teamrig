@@ -96,31 +96,60 @@ export type GitRunner = (dir: string, args: readonly string[], timeout?: number)
  * Only for queries: a step that changes something is never run twice.
  */
 export function retryUnanswered(run: GitRunner): GitRunner {
-  return (dir, args, timeout) => {
-    const first = run(dir, args, timeout);
-    return first.unanswered === undefined ? first : run(dir, args, timeout);
-  };
+  return (dir, args, timeout) => againIfUnanswered(() => run(dir, args, timeout));
 }
+
+/** `attempt` once more when git gave no answer of its own to the first, as {@link retryUnanswered} reads one. */
+function againIfUnanswered<T extends { readonly unanswered?: string }>(attempt: () => T): T {
+  const first = attempt();
+  return first.unanswered === undefined ? first : attempt();
+}
+
+/** The readers of git's answers to queries: each reads undefined when git says no or gives no answer of its own. */
+export interface GitQueries {
+  /** A query's stdout when git exits 0, else undefined; `timeout` as {@link runGit} takes it. */
+  query(dir: string, args: readonly string[], timeout?: number): string | undefined;
+  /** A one-line query, trimmed; an empty answer reads as unknown too. */
+  queryLine(dir: string, args: readonly string[]): string | undefined;
+}
+
+/** The query readers over `run`, each query asked again once when git stalled on it ({@link retryUnanswered}). */
+export function queriesBy(run: GitRunner): GitQueries {
+  const ask = retryUnanswered(run);
+  const query = (dir: string, args: readonly string[], timeout?: number): string | undefined => {
+    const result = ask(dir, args, timeout);
+    return result.status === 0 ? result.stdout : undefined;
+  };
+  const queryLine = (dir: string, args: readonly string[]): string | undefined => {
+    const value = query(dir, args)?.trim();
+    return value === '' ? undefined : value;
+  };
+  return { query, queryLine };
+}
+
+const GIT_QUERIES = queriesBy(runGit);
 
 /**
  * A query fed `input` on stdin whose stdout is kept as bytes, for an answer that counts its lengths in bytes, such as
- * `git cat-file --batch` (T4035); undefined unless git exits 0.
+ * `git cat-file --batch` (T4035); asked again once when git stalled on it, and undefined unless git exits 0.
  */
 export function queryBytes(dir: string, args: readonly string[], input: string, maxBuffer: number): Buffer | undefined {
-  const result = spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), input, timeout: scaledLimitMs(QUERY_TIMEOUT_MS), maxBuffer });
-  return unansweredOf(result) === undefined && result.status === 0 ? result.stdout : undefined;
+  const result = againIfUnanswered(() => {
+    const run = spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), input, timeout: scaledLimitMs(QUERY_TIMEOUT_MS), maxBuffer });
+    const unanswered = unansweredOf(run);
+    return { status: run.status, stdout: run.stdout, ...(unanswered === undefined ? {} : { unanswered }) };
+  });
+  return result.unanswered === undefined && result.status === 0 ? result.stdout : undefined;
 }
 
-/** A query's stdout when git exits 0, else undefined. */
+/** A query's stdout when git exits 0, else undefined; a query git stalled on is asked again once. */
 export function query(dir: string, args: readonly string[]): string | undefined {
-  const run = runGit(dir, args);
-  return run.status === 0 ? run.stdout : undefined;
+  return GIT_QUERIES.query(dir, args);
 }
 
-/** A one-line query, trimmed; an empty answer reads as unknown too. */
+/** A one-line query, trimmed; an empty answer reads as unknown too. A query git stalled on is asked again once. */
 export function queryLine(dir: string, args: readonly string[]): string | undefined {
-  const value = query(dir, args)?.trim();
-  return value === '' ? undefined : value;
+  return GIT_QUERIES.queryLine(dir, args);
 }
 
 /** A changing step's outcome: done on exit 0, else git's stderr, or the exit code when git said nothing. */
