@@ -35,7 +35,8 @@ teamrig restore run      # reopen the sessions the last shutdown killed
 - How they come back: `restore run` lists them and counts down 60 seconds (Enter starts at once, `i` reopens every
   one with no prompt, `q` cancels). A tab whose Claude Code still runs but froze mid-turn, its transcript unwritten
   for 3 hours, is listed apart as hung: only `k` ends its process and reopens it, as a live one may still work. A team session started by `teamrig open` comes back through `launch` as itself;
-  any other resumes as it ran. One that was mid-turn, hit an API error or had background jobs, cron jobs or a
+  any other resumes as it ran. Each resumes in the AI CLI's mode it ran in, such as Claude Code's Code Mode, whatever
+  the environment you run `restore run` from, as a session started in that mode resumes only in it. One that was mid-turn, hit an API error or had background jobs, cron jobs or a
   wake-up live at the shutdown gets a prompt to re-check the state and carry on, and so does each lead, told how its
   team's sessions came back; the others reopen idle. The prompt names why it ended: the computer restarted only when
   it ended within the shutdown, else its Claude Code was killed (a power loss, a crash) or its tab closed, and a last
