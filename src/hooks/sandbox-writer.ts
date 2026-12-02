@@ -214,10 +214,13 @@ function staticIn(word: ShellWord, dialect: ShellDialect): boolean {
   return dialect === 'bash' ? isStaticWord(word) : !word.dynamic && word.string !== true;
 }
 
-/** True when the parse is one plain command the shell reads one way, with nothing around it. */
-function plainCommand(parse: ShellParse, dialect: ShellDialect): parse is ShellParse & { readonly commands: readonly [ShellCommand] } {
+/**
+ * The words of `parse` when it is one plain command with nothing around it, else undefined. `subshells` is the one
+ * grouping it may sit in: none for a line read one way, its reading's own mark for one reading of several.
+ */
+function plainWordsOf(parse: ShellParse, dialect: ShellDialect, subshells: readonly number[]): readonly string[] | undefined {
   const [only, extra] = parse.commands;
-  return (
+  const plain =
     parse.complete &&
     !parse.skipped &&
     !parse.bindingsUnclear &&
@@ -226,12 +229,45 @@ function plainCommand(parse: ShellParse, dialect: ShellDialect): parse is ShellP
     only !== undefined &&
     extra === undefined &&
     only.nesting === 0 &&
-    only.subshells.length === 0 &&
+    only.subshells.length === subshells.length &&
+    only.subshells.every((id, at) => id === subshells[at]) &&
     only.redirections.length === 0 &&
     only.stdin === undefined &&
     only.terminator === '' &&
-    only.words.every((word) => staticIn(word, dialect))
-  );
+    only.words.every((word) => staticIn(word, dialect));
+  return plain ? only.words.map((word) => word.text) : undefined;
+}
+
+/** The items of a command's words with every comma list split: `lead,ui` and `lead ui` give the same items. */
+function commaItemsOf(words: readonly string[]): string {
+  return JSON.stringify(words.flatMap((word) => word.split(',')).filter((item) => item !== ''));
+}
+
+/**
+ * The words of the one plain command `parse` runs, or undefined. Where the shell's readings differ only in how they
+ * group a comma list, such as PowerShell's `--sessions lead,ui` (one word on 5.1's native line, two items to a cmdlet,
+ * T6224), it gives the reading that keeps each list one word, as the CLI reads a list. That is safe because the writer
+ * runs the words itself and no shell's reading of them ever runs; readings that differ in anything else are refused.
+ */
+function plainWords(parse: ShellParse, dialect: ShellDialect): readonly string[] | undefined {
+  if (parse.readings === undefined) {
+    return plainWordsOf(parse, dialect, []);
+  }
+  const lists: (readonly string[])[] = [];
+  for (const [at, reading] of parse.readings.entries()) {
+    const words = plainWordsOf(reading, dialect, [-1 - at]);
+    if (words === undefined) {
+      return undefined;
+    }
+    lists.push(words);
+  }
+  const [first] = lists;
+  if (first === undefined || lists.some((words) => commaItemsOf(words) !== commaItemsOf(first))) {
+    return undefined;
+  }
+  const fewest = Math.min(...lists.map((words) => words.length));
+  const [kept, other] = [...new Set(lists.filter((words) => words.length === fewest).map((words) => JSON.stringify(words)))];
+  return kept === undefined || other !== undefined ? undefined : lists.find((words) => JSON.stringify(words) === kept);
 }
 
 /** The refusal of a line that runs teamrig some way the writer does not take, saying `why`. */
@@ -299,10 +335,11 @@ function kitRunOf(command: string, dialect: ShellDialect, programs: readonly str
   if (!parse.commands.some(runsKit) && !(parse.readings ?? []).some((reading) => reading.commands.some(runsKit))) {
     return { kind: 'pass' };
   }
-  if (!plainCommand(parse, dialect)) {
+  const words = plainWords(parse, dialect);
+  if (words === undefined) {
     return writerRefusal('this line runs more than one plain command, or a word only the shell knows (a variable, a substitution, a glob, a redirection)');
   }
-  const [program, ...argv] = parse.commands[0].words.map((word) => word.text);
+  const [program, ...argv] = words;
   if (program === undefined || (program !== KIT_NAME && !programs.includes(program))) {
     return writerRefusal(`${program ?? 'the program'} is not how the writer runs ${KIT_NAME}: an assignment, a wrapper or another spelling leads the line`);
   }

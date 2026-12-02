@@ -36,6 +36,18 @@ describe('writerLineOf', () => {
     assert.equal(kindOf(writerLineOf('teamrig add --title "a b"', 'cmd', CALLER, [])), 'take');
   });
 
+  it('takes a bare PowerShell comma list as the one word 5.1 hands a program, as every printed Next line writes it (T6224)', () => {
+    const create = { kind: 'take', command: 'team create', program: 'teamrig', argv: ['team', 'create', 'web', '--sessions', 'lead,ui', '--parent', 'alpha'] };
+    assert.deepEqual(writerLineOf('teamrig team create web --sessions lead,ui --parent alpha', 'powershell', LEAD, []), create);
+    assert.deepEqual(writerLineOf("teamrig team create web --sessions 'lead,ui' --parent alpha", 'powershell', LEAD, []), create, 'quoted, read one way');
+  });
+
+  it('refuses a PowerShell line whose readings differ in more than how they group a comma list (T6224)', () => {
+    for (const command of ['teamrig add --title a,b`0 --session w2', 'teamrig add --title a`0b', 'teamrig add --title a,b; rm x']) {
+      assert.equal(kindOf(writerLineOf(command, 'powershell', CALLER, [])), 'refuse', command);
+    }
+  });
+
   it('passes a line that runs no teamrig, one that only names it as data among them', () => {
     for (const command of ['git status', 'grep -r teamrig src', 'echo teamrig add', 'ls ~/.teamrig', 'npm test && git log -1']) {
       assert.deepEqual(bash(command), { kind: 'pass' }, command);
