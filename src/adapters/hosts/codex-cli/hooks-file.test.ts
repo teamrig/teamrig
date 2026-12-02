@@ -112,6 +112,16 @@ describe("teamrig's own hooks file, rewritten for Codex", () => {
     ]);
   });
 
+  // Codex fires this matcher on its apply_patch file edit, so a lost or renamed group would let an edit of the
+  // installed kit past install-guard there (T5715).
+  it('keeps the file-edit PreToolUse group with install-guard under the matcher it had (T5715)', () => {
+    const edit = file.hooks.PreToolUse?.find((group) => group.matcher === 'Write|Edit|MultiEdit|NotebookEdit');
+    const hooksOf = (command: string): readonly string[] => command.split(' hook ')[1]?.split(' --host ')[0]?.split(' ') ?? [];
+    assert.deepEqual(edit?.hooks.map((handler) => hooksOf(handler.command)), [
+      ['guards', 'pass-record-guard', 'install-guard', 'service-role-guard', 'secret-guard'],
+    ]);
+  });
+
   it('runs each hook through the kit launcher, naming its entry and its event, with no plugin folder or variable left', () => {
     for (const [event, groups] of Object.entries(file.hooks)) {
       for (const handler of groups.flatMap((group) => group.hooks)) {
