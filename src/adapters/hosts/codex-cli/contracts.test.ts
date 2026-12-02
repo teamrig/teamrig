@@ -9,6 +9,7 @@ import {
   PERMISSIONS_CONTRACT,
   SANDBOX_WRITER_CONTRACT,
   STEPS_CONTRACT,
+  TRANSCRIPT_CONTRACT,
   USAGE_CONTRACT,
   type LauncherWorld,
   type ModelsWorld,
@@ -16,6 +17,7 @@ import {
   type PermissionsWorld,
   type SandboxWriterWorld,
   type StepsWorld,
+  type TranscriptWorld,
   type UsageWorld,
 } from '../../../conformance/index.ts';
 import { isStringArray, type HostDeclaration } from '../../../plugin-api/index.ts';
@@ -30,8 +32,24 @@ import { sessionLauncher } from './session-launcher.ts';
 import { AGENT_MARK } from './session-variables.ts';
 import { hostSteps } from './steps.ts';
 import { SOURCE_BUILT_HOOK_INPUTS } from './testing/hook-inputs.ts';
+import { functionCallLine, messageLine, sessionMetaLine, shellOutputLine } from './testing/rollout-lines.ts';
 import { toolCallShape } from './tool-call.ts';
+import { transcriptReader } from './transcript.ts';
 import { usageMeter } from './usage.ts';
+
+/**
+ * The rollout lines Codex CLI writes for what a transcript case names, built from its source (T6245 records them).
+ * Codex writes a reply's text and each call as lines of their own, so a reply that calls a tool is its call's line.
+ */
+const transcriptWorld: TranscriptWorld = {
+  prompt: (text) => messageLine('user', [text]),
+  reply: ({ call }) => functionCallLine(call.id, call.name, {}),
+  result: (call, text, failed) => shellOutputLine(call, text, failed ? 1 : 0),
+  title: (text) => messageLine('user', [text]),
+  unknown: () => sessionMetaLine(SESSION),
+  torn: () => messageLine('user', ['a prompt the write never finished']).slice(0, 40),
+  planned: () => messageLine('user', ['go on']),
+};
 
 /** A Codex CLI conversation id, as `CODEX_THREAD_ID` and `codex resume` carry it. */
 const SESSION = '019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b';
@@ -120,6 +138,16 @@ const ONLY_THE_ID = "Codex CLI tells only the session's id, by its mark: no star
 const BOUND = [
   bind({ contract: USAGE_CONTRACT, make: () => ({ port: usageMeter, world: usageWorld }) }),
   bind({
+    contract: TRANSCRIPT_CONTRACT,
+    make: () => ({ port: transcriptReader, world: transcriptWorld }),
+    without: {
+      'transcript.helper-prompt': "a Codex CLI helper writes a rollout of its own, and no line marks its thread: the rollout's session_meta tells it",
+      'transcript.reply-with-call': "Codex CLI writes a reply's text and each call it makes as lines of their own; the reader's spec reads each",
+      'transcript.person-title': 'Codex CLI writes no title line into a rollout',
+      'transcript.last-plan-slug': 'Codex CLI files no plan under a name: its plan tool keeps the plan in the conversation',
+    },
+  }),
+  bind({
     contract: LAUNCHER_CONTRACT,
     make: () => ({ port: (env) => sessionLauncher(env, 'linux'), world: launcherWorld }),
     without: {
@@ -195,6 +223,35 @@ describe('Codex CLI as it ships', () => {
         'launcher.names-variables cannot be left out: the manifest says sessions.identity is supported',
         'launcher.session-place cannot be left out: the manifest says sessions.identity is supported',
         'launcher.reads-background-job cannot be left out: the manifest says sessions.process is supported',
+      ],
+    );
+  });
+});
+
+describe('Codex CLI with the transcript rows claimed (T6195)', () => {
+  const claimed = suiteOf(claiming('sessions.turn-end', 'sessions.carry', 'tabs.title-status', 'budget.helper-weight'), { os: 'windows', kit: CONTRACTS });
+  const transcript = claimed.groups.find((group) => group.port === 'transcript');
+
+  it('passes every transcript case it runs', async () => {
+    assert.deepEqual(
+      transcript?.cases.map((one) => one.id),
+      ['transcript.typed-prompt', 'transcript.call-result', 'transcript.failed-result', 'transcript.only-named-kinds', 'transcript.torn-line-unread', 'transcript.blank-line-none', 'transcript.unknown-line-other'],
+    );
+    for (const one of transcript?.cases ?? []) {
+      await one.run();
+    }
+  });
+
+  it('may not claim those rows while it leaves a case of theirs out', () => {
+    assert.deepEqual(
+      claimed.problems.filter((problem) => problem.startsWith('transcript.')),
+      [
+        'transcript.helper-prompt cannot be left out: the manifest says budget.helper-weight is supported',
+        'transcript.helper-prompt cannot be left out: the manifest says tabs.title-status is supported',
+        'transcript.reply-with-call cannot be left out: the manifest says sessions.turn-end is supported',
+        'transcript.reply-with-call cannot be left out: the manifest says sessions.carry is supported',
+        'transcript.person-title cannot be left out: the manifest says tabs.title-status is supported',
+        'transcript.last-plan-slug cannot be left out: the manifest says sessions.carry is supported',
       ],
     );
   });
