@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { dispatchedEnvOf } from '../../core/child-env.ts';
 import { errorMessage, isRecord, numberField, stringField } from '../../core/guards.ts';
+import { DETACHED_COMMANDS, isDetachedCommand, type DetachedCommand } from '../../delivery/detached-runs.ts';
 import { claimParked, hasParked, park, parkedDirOf, type ParkedStep } from '../../delivery/parked.ts';
 import { parseArgs, UsageError, type ParsedArgs } from '../args.ts';
 import { childEnvOf } from '../host.ts';
@@ -30,16 +31,6 @@ export const LINE_SAMPLE_EVERY_MS = 60_000;
 
 /** How a parked step runs: its command itself, given in by the queue command so this module never imports it. */
 export type StepRun = (args: ParsedArgs, runtime: CliRuntime) => Promise<ExitCode>;
-
-/** The commands a parked step may run, each as a detached run (`<command> --detached-run <id> ...`). */
-export const DETACHED_COMMANDS = ['queue', 'merge'] as const;
-
-/** A command a parked step may run. */
-export type DetachedCommand = (typeof DETACHED_COMMANDS)[number];
-
-function isDetachedCommand(word: string | undefined): word is DetachedCommand {
-  return DETACHED_COMMANDS.some((command) => command === word);
-}
 
 /** How a parked run of one command runs: that command's flags and switches, read as the CLI reads them, and the command. */
 export interface DetachedRunner {

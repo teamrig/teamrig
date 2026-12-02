@@ -1305,7 +1305,7 @@ describe('teamrig queue --detached-run (T2227)', () => {
     });
     assert.equal((await kit.run(DETACHED_BUILD, { steps })).code, 0);
     const step = { ledger: LEDGER, start: ledgerOf(kit)[0] };
-    assert.deepEqual(seen, [{ v: 2, id: DETACHED_ID, team: 'app', session: 'alpha', what: 'build api', log: DETACHED_LOG, pid: 4242, startedAt: '2030-01-08T10:00:00.000Z', runningAt: '2030-01-08T10:00:02.000Z', step }]);
+    assert.deepEqual(seen, [{ v: 3, command: 'queue', id: DETACHED_ID, team: 'app', session: 'alpha', what: 'build api', log: DETACHED_LOG, pid: 4242, startedAt: '2030-01-08T10:00:00.000Z', runningAt: '2030-01-08T10:00:02.000Z', step }]);
     assert.equal(kit.files.get(DETACHED_RECORD), undefined);
     assert.equal((await kit.run(['start'], { env: { TEAMRIG_SESSION: 'bravo' } })).code, 0);
     assert.equal((await alphaWakes(kit)).length, 1, 'a sweep after its own end tells nothing more');

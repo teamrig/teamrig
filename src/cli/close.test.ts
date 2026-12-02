@@ -704,7 +704,7 @@ describe('work it can start never keeps a quiet session for good (T1247, #1354)'
   it('closes a session whose only startable task has a run of its own queued in the host queue: the run ends it', async () => {
     const alpha = await quietWithWork();
     const id = '20300108-093000-5150';
-    const run: DetachedRunRecord = { v: RUN_RECORD_FORMAT, id, team: 'app', session: 'alpha', what: 'T1 ship the release', log: join(DETACHED, `${id}.log`), pid: 5150, startedAt: '2030-01-08T09:30:00.000Z' };
+    const run: DetachedRunRecord = { v: RUN_RECORD_FORMAT, command: 'queue', id, team: 'app', session: 'alpha', what: 'T1 ship the release', log: join(DETACHED, `${id}.log`), pid: 5150, startedAt: '2030-01-08T09:30:00.000Z' };
     await alpha.kit.files.write(runRecordPathOf(DETACHED, id), formatRunRecord(run));
     alpha.processes.add({ pid: 5150, parentPid: 1, name: 'node.exe', commandLine: 'node teamrig queue' });
     const closed = await idleClose(alpha);

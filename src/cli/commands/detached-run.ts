@@ -1,4 +1,4 @@
-import { formatRunRecord, RUN_RECORD_FORMAT, type DetachedRunRecord, type LedgerStep } from '../../delivery/detached-runs.ts';
+import { formatRunRecord, RUN_RECORD_FORMAT, type DetachedCommand, type DetachedRunRecord, type LedgerStep } from '../../delivery/detached-runs.ts';
 import { PARKED_FORMAT } from '../../delivery/parked.ts';
 import { detachedDirOf, detachedLogOf } from '../../delivery/places.ts';
 import type { StarterWatching } from '../../delivery/starter-watch.ts';
@@ -14,7 +14,7 @@ import type { Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { postUrgentLine } from '../urgent-line.ts';
 import { inboxDepsOf } from './inbox.ts';
-import { parkStep, type DetachedCommand } from './queue-dispatch.ts';
+import { parkStep } from './queue-dispatch.ts';
 
 /** Who hears of a step besides its shell: a detached run's session, which no shell waits for; nobody otherwise. */
 export interface Reporting {
@@ -56,7 +56,7 @@ async function keepRunRecord(runtime: CliRuntime, say: Say, path: string, record
  */
 export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: KitConfig, say: Say, run: DetachedRun & { readonly record: string }): Promise<Reporting> {
   const { command, id, session, what, log, record: recordPath } = run;
-  const record: DetachedRunRecord = { v: RUN_RECORD_FORMAT, id, team: kit.paths.team, session, what, log, pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString() };
+  const record: DetachedRunRecord = { v: RUN_RECORD_FORMAT, command, id, team: kit.paths.team, session, what, log, pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString() };
   say(`detached run ${id}: pid ${runtime.pid}`);
   await keepRunRecord(runtime, say, recordPath, record);
   let running = record;

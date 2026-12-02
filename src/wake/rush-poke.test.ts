@@ -67,7 +67,7 @@ describe('decideRushPoke', () => {
 });
 
 describe('queuedTasksOf', () => {
-  const run = (id: string, session: string, what: string): DetachedRunRecord => ({ v: RUN_RECORD_FORMAT, id, team: 'app', session, what, log: `${id}.log`, pid: 4242, startedAt: '2030-01-08T19:00:00.000Z' });
+  const run = (id: string, session: string, what: string): DetachedRunRecord => ({ v: RUN_RECORD_FORMAT, command: 'queue', id, team: 'app', session, what, log: `${id}.log`, pid: 4242, startedAt: '2030-01-08T19:00:00.000Z' });
 
   it("names the task each of the session's runs is for, by its label", () => {
     const runs = [run('r1', 'alpha', 'T1 gate'), run('r2', 'alpha', 'ship T7 merge'), run('r3', 'bravo', 'T2 gate'), run('r4', 'alpha', 'nightly build')];
