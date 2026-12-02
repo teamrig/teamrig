@@ -769,6 +769,15 @@ describe("checkTasks: READY once a leader recorded the owner's decision (T1366)"
     const tasks = [testTask({ id: 'T1', status: 'waiting', waits: [{ kind: 'task', id: 'T9' }], decided, ...seen }), testTask({ id: 'T2', status: 'waiting', ...seen }), busy];
     assert.deepEqual(flagsOf(tasks), ['NO-REASON T2: set what it waits for (--waits) or its next status']);
   });
+
+  it("names the leader whose own decision a READY answers (T4325), and flags none while the owner's wait is left", () => {
+    const own = { ...decided, note: 'lead decided: re-queue', of: 'lead' };
+    const tasks = [
+      testTask({ id: 'T1', status: 'waiting', waits: [], decided: own, ...seen }),
+      testTask({ id: 'T2', status: 'waiting', waits: [{ kind: 'decision', who: 'owner' }], decided: own, ...seen }),
+    ];
+    assert.deepEqual(flagsOf(tasks), ['READY T1: lead decided, by lead: act on it (show T1 prints it), then set its next status']);
+  });
 });
 
 describe('checkTasks: OVER-PACE (T637)', () => {

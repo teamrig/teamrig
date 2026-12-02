@@ -32,10 +32,11 @@ export function laterUntil(event: UpdateEvent): string | undefined {
 
 /**
  * True for an update that records the owner's answer to a card: a Decided (T1366) or a Later (T1295). A plain note or
- * a changed field the lead wrote in the meeting is no answer, so meeting end sends it to no one (T2775).
+ * a changed field the lead wrote in the meeting is no answer, so meeting end sends it to no one (T2775). A leader's
+ * answer to a wait on its own decision (T4325) is no owner's answer either.
  */
 export function isOwnerAnswer(event: UpdateEvent): boolean {
-  return event.decided === true || laterUntil(event) !== undefined;
+  return (event.decided === true && event.decidedOf === undefined) || laterUntil(event) !== undefined;
 }
 
 /**
@@ -47,7 +48,7 @@ export function decisionText(event: UpdateEvent): string {
   const changed = Object.keys(event.changes);
   const note = event.note === null ? '' : ` ${cut(oneLine(event.note), NOTE_CHARS)}`;
   const fields = changed.length === 0 ? '' : ` (changed ${changed.join(', ')})`;
-  const decided = event.decided === true ? ' (its wait on the owner cleared: act on it, set its next status)' : '';
+  const decided = event.decided === true ? ` (its wait on ${event.decidedOf ?? 'the owner'} cleared: act on it, set its next status)` : '';
   const until = laterUntil(event);
   const later = until === undefined ? '' : ` (put off to ${until}: it waits on the owner until then)`;
   return `${event.id}:${note}${fields}${decided}${later}`;

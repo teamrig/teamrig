@@ -581,6 +581,10 @@ describe('wake text', () => {
     assert.equal(taskListText([p1({ status: 'waiting', title: 'Fix it', decided: DECIDED })]), `T1 "Fix it" (p1, waiting: lead recorded the owner's decision)`);
   });
 
+  it('says a task woke for a leader answering its own decision wait (T4325)', () => {
+    assert.equal(taskListText([p1({ status: 'waiting', title: 'Fix it', decided: { ...DECIDED, of: 'web' } })]), 'T1 "Fix it" (p1, waiting: web decided)');
+  });
+
   it('names a blocker by its level, never p-1 (T4329)', () => {
     assert.equal(taskListText([p1({ title: 'Fix it', priority: BLOCKER_PRIORITY_ID })]), 'T1 "Fix it" (blocker)');
   });

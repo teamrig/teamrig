@@ -50,7 +50,7 @@ export interface ImportChecks {
 export interface UncarriedMark {
   readonly team: string;
   readonly task: string;
-  readonly kind: 'audit' | 'owner card' | 'security verdict' | 'owner decision' | 'approval';
+  readonly kind: 'audit' | 'owner card' | 'security verdict' | 'owner decision' | 'leader decision' | 'approval';
   /** The audited file and its pin, the card's question, who gave the verdict, decision or approval and when. */
   readonly detail: string;
 }
@@ -273,7 +273,16 @@ function uncarriedOf(tasks: ReadonlyMap<string, ReadonlyMap<string, Task>>): Unc
       ...(task.securityVerdict === null
         ? []
         : [{ team, task: task.id, kind: 'security verdict' as const, detail: `by ${task.securityVerdict.by} at ${task.securityVerdict.at}` }]),
-      ...(task.decided === null ? [] : [{ team, task: task.id, kind: 'owner decision' as const, detail: `recorded by ${task.decided.by} at ${task.decided.at}` }]),
+      ...(task.decided === null
+        ? []
+        : [
+            {
+              team,
+              task: task.id,
+              kind: task.decided.of === undefined ? ('owner decision' as const) : ('leader decision' as const),
+              detail: `${task.decided.of === undefined ? '' : `${task.decided.of}'s, `}recorded by ${task.decided.by} at ${task.decided.at}`,
+            },
+          ]),
       ...(task.answer === null ? [] : [{ team, task: task.id, kind: 'approval' as const, detail: `${task.answer.verdict} by ${task.answer.by} at ${task.answer.at}` }]),
     ]),
   );

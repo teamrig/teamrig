@@ -54,6 +54,14 @@ describe('leaderHoldOf', () => {
     assert.deepEqual(leaderHoldOf(input({ leader: 'lead', ownerMarker: 'owner', tasks: tasksOf(owner) })), { kind: 'waits', task: owner, reason: { kind: 'decision', who: 'owner' } });
   });
 
+  it("still holds the lead for the owner's wait once it answered its own decision on the task (T4325)", () => {
+    const own = { by: 'lead', at: '2030-01-08T09:00:00.000Z', note: 'lead decided: go', of: 'lead' };
+    const owner = waitingOn('owner', 'decision', { decided: own });
+    assert.deepEqual(leaderHoldOf(input({ leader: 'lead', ownerMarker: 'owner', tasks: tasksOf(owner) })), { kind: 'waits', task: owner, reason: { kind: 'decision', who: 'owner' } });
+    const answered = waitingOn('web', 'decision', { decided: { ...own, of: 'web' } });
+    assert.equal(leaderHoldOf(input({ tasks: tasksOf(answered) })), undefined, "web's own answer clears its wait");
+  });
+
   it('holds a leader while a session it leads runs, a wait first', () => {
     assert.deepEqual(leaderHoldOf(input({ running: new Set(['api']) })), { kind: 'leads', session: 'api' });
     const approval = waitingOn('web');

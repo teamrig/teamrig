@@ -84,7 +84,8 @@ interface Settled {
 function settledOf(register: PanelRegister, since: number, ownerMarker: string): Settled[] {
   return register.tasks.flatMap((task) => {
     const { decided } = task;
-    if (decided === null || decided.by !== register.decidedBy || Date.parse(decided.at) < since) {
+    // A leader's answer to its own decision wait (T4325) settles no card of the owner's.
+    if (decided === null || decided.of !== undefined || decided.by !== register.decidedBy || Date.parse(decided.at) < since) {
       return [];
     }
     return [{ item: itemOf(register.team, task, decisionOf(decided.note, ownerMarker), true), at: Date.parse(decided.at) }];
