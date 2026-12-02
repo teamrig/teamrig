@@ -135,6 +135,15 @@ describe('hook restore-track', () => {
     assert.equal('host' in entry, false);
   });
 
+  it('records the host modes the session runs in, so a restore resumes it in them, and none for a plain session (T6048)', async () => {
+    const codeMode = new CliHarness();
+    await track(codeMode, payload('UserPromptSubmit'), { ...LAUNCHED, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' });
+    assert.deepEqual((await entryOf(codeMode))?.modes, { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' });
+    const plain = new CliHarness();
+    await track(plain, payload('UserPromptSubmit'));
+    assert.deepEqual((await entryOf(plain))?.modes, {}, 'ran in none, so a restore resumes it without the mode');
+  });
+
   it("leaves a session in a turn as it was at a compaction's start, which comes mid-turn", async () => {
     const kit = new CliHarness();
     await track(kit, payload('UserPromptSubmit'));

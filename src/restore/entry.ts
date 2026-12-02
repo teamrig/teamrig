@@ -3,6 +3,7 @@ import { hostSessionOf, isHostSessionId } from '../core/host-session.ts';
 import { ID_PATTERN } from '../core/ids.ts';
 import { parseObject } from '../core/jsonl.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
+import { hostModesField, type HostModes } from '../open/host-modes.ts';
 
 /**
  * A Claude Code session as the restore after a reboot sees it: where it runs and what it was doing at its
@@ -60,6 +61,12 @@ export interface RestoreEntry {
    * same to a teamrig that keeps no host (as `SessionRecord.host`). A restore reopens the session in that host (T5059).
    */
   readonly host?: string | undefined;
+  /**
+   * The host's mode variables the session ran with (src/open/host-modes.ts), so a restore resumes it in them (T6048);
+   * left out for a host that declares none and in an entry written before they were kept, which then resumes in the
+   * restoring command's environment.
+   */
+  readonly modes?: HostModes | undefined;
 }
 
 /** A turn that ended on an API error, and the retries the wake check sent since the session's last good turn. */
@@ -107,6 +114,8 @@ export interface TrackFacts {
   readonly session: string | undefined;
   /** The shipped host the hook ran for; undefined for the default host. */
   readonly host?: string | undefined;
+  /** The host's mode variables the session runs with; undefined for a host that declares none. */
+  readonly modes?: HostModes | undefined;
 }
 
 export type TrackChange = { readonly kind: 'write'; readonly entry: RestoreEntry } | { readonly kind: 'remove' } | { readonly kind: 'none' };
@@ -114,6 +123,11 @@ export type TrackChange = { readonly kind: 'write'; readonly entry: RestoreEntry
 /** The entry's `host` field, left out for none. */
 function hostOf(host: string | undefined): Pick<RestoreEntry, 'host'> {
   return host === undefined ? {} : { host };
+}
+
+/** The entry's `modes` field, left out for none. */
+function entryModes(modes: HostModes | undefined): Pick<RestoreEntry, 'modes'> {
+  return modes === undefined ? {} : { modes };
 }
 
 /** `entry` with its failed turn's state, left out when there is none. */
@@ -159,6 +173,7 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
     endedAt: undefined,
     endReason: undefined,
     ...hostOf(facts.host ?? existing?.host),
+    ...entryModes(facts.modes ?? existing?.modes),
   };
   const kept = existing?.apiError;
   switch (event.kind) {
@@ -206,6 +221,7 @@ export function entryRecord(entry: RestoreEntry): EntryFields {
     endedAt: isoOf(entry.endedAt),
     endReason: entry.endReason,
     host: entry.host,
+    modes: entry.modes,
     apiError: apiError === undefined ? undefined : { code: apiError.code, failedAt: isoOf(apiError.failedAt), retries: apiError.retries, retriedAt: isoOf(apiError.retriedAt) },
   };
 }
@@ -316,6 +332,8 @@ export function entryOfRecord(record: JsonRecord): RestoreEntry | undefined {
     endedAt,
     endReason: stringField(record, 'endReason'),
     ...hostOf(host),
+    // A damaged one costs only the modes: the restore after a reboot still needs the entry.
+    ...entryModes(hostModesField(record['modes'])),
   };
   return withApiError(entry, apiErrorOf(record['apiError']));
 }

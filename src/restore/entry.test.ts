@@ -152,6 +152,19 @@ describe('formatEntry and parseEntry', () => {
     assert.equal(parseEntry(formatEntry(hosted).replace('"codex-cli"', '"not a host!"')), undefined);
   });
 
+  it('keeps the modes the session runs in from its events, round-trips them, and reads a damaged set as none (T6048)', () => {
+    const modes = { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' };
+    const started = written(applyEvent(undefined, { kind: 'start' }, facts({ modes })));
+    assert.deepEqual(started.modes, modes);
+    assert.deepEqual(written(applyEvent(started, { kind: 'ready' }, facts({ at: T1 + TOOL_END_WRITE_MS }))).modes, modes, 'an event naming none keeps them');
+    assert.deepEqual(written(applyEvent(started, { kind: 'start' }, facts({ modes: {} }))).modes, {}, 'a start in none of them records none');
+    assert.equal('modes' in written(applyEvent(undefined, { kind: 'start' }, facts())), false, 'a host that declares none records none');
+    const moded: RestoreEntry = { ...ENTRY, modes };
+    assert.match(formatEntry(moded), /"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"/);
+    assert.deepEqual(parseEntry(formatEntry(moded)), moded);
+    assert.deepEqual(parseEntry(formatEntry(moded).replace('"1"', '7')), ENTRY, 'a damaged set costs only the modes');
+  });
+
   it('writes an entry as the very text every installed teamrig reads (T4762)', () => {
     // The file names each field itself, so this text may change only in the commit that moves the written name.
     const lines = [
