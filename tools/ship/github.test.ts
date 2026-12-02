@@ -146,7 +146,7 @@ test('reads the newest runs\' latest jobs and the commit statuses of the sha', (
     if (path === `repos/${REPO}/commits/${SHA}/status`) return JSON.stringify({ statuses: [{ context: 'ext/ci', state: 'success' }] });
     throw new Error(`unexpected ${path}`);
   });
-  assert.deepEqual(readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'ext/ci'], summary: null, flaky: [], conditional: [], checkMinutes: 30 }, NOW).map(({ state }) => state), ['passed', 'passed']);
+  assert.deepEqual(readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'ext/ci'], summary: null, flaky: [], conditional: [], checkMinutes: 30 }, NOW).outcomes.map(({ state }) => state), ['passed', 'passed']);
   assert.equal(gh.mock.callCount(), 3);
 });
 
@@ -176,10 +176,11 @@ test('reads only the runs of the merged branch, so a cancelled run of the same s
   };
   const required = { names: ['windows'], summary: null, flaky: [], conditional: [], checkMinutes: 30 };
   const before = readChecks(ghFor(false), REPO, SHA, 't2657-b', required, NOW);
-  assert.deepEqual(before.map(({ state }) => state), ['missing']);
-  assert.equal(verdictOf(before), 'waiting');
-  assert.deepEqual(readChecks(ghFor(true), REPO, SHA, 't2657-b', required, NOW).map(({ state, detail }) => `${state}: ${detail}`), ['pending: in_progress']);
-  assert.deepEqual(readChecks(ghFor(true), REPO, SHA, 't2657', required, NOW).map(({ state }) => state), ['failed'], 'the earlier branch keeps its own verdict');
+  assert.equal(before.ciStarted, false, 'no run, suite or status of the new branch yet');
+  assert.deepEqual(before.outcomes.map(({ state }) => state), ['missing']);
+  assert.equal(verdictOf(before.outcomes), 'waiting');
+  assert.deepEqual(readChecks(ghFor(true), REPO, SHA, 't2657-b', required, NOW).outcomes.map(({ state, detail }) => `${state}: ${detail}`), ['pending: in_progress']);
+  assert.deepEqual(readChecks(ghFor(true), REPO, SHA, 't2657', required, NOW).outcomes.map(({ state }) => state), ['failed'], 'the earlier branch keeps its own verdict');
 });
 
 /**
@@ -217,12 +218,14 @@ const GATES_AND_TEST = { names: ['gates', 'test'], summary: null, flaky: [], con
 
 test('a run list that shows no run of the branch reads the runs from the check suites of that branch (T6400)', () => {
   const gh = emptyRunList(SUITES, [{ name: 'gates', conclusion: 'success' }, { name: 'test', conclusion: 'success' }]);
-  assert.deepEqual(readChecks(gh, REPO, SHA, 'dev', GATES_AND_TEST, NOW).map(({ state }) => state), ['passed', 'passed']);
-  const read = gh.mock.calls.map(call => call.arguments[0][1]);
-  assert.ok(read.includes(`repos/${REPO}/actions/runs/46`), 'the run is read by the id its check runs link');
-  assert.ok(!read.includes(`repos/${REPO}/actions/runs/47`), "another branch's suite and a check run linking no run are left out");
+  const read = readChecks(gh, REPO, SHA, 'dev', GATES_AND_TEST, NOW);
+  assert.deepEqual(read.outcomes.map(({ state }) => state), ['passed', 'passed']);
+  assert.equal(read.ciStarted, true);
+  const paths = gh.mock.calls.map(call => call.arguments[0][1]);
+  assert.ok(paths.includes(`repos/${REPO}/actions/runs/46`), 'the run is read by the id its check runs link');
+  assert.ok(!paths.includes(`repos/${REPO}/actions/runs/47`), "another branch's suite and a check run linking no run are left out");
   const failing = emptyRunList(SUITES, [{ name: 'gates', conclusion: 'success' }, { name: 'test', conclusion: 'failure' }]);
-  assert.deepEqual(readChecks(failing, REPO, SHA, 'dev', GATES_AND_TEST, NOW).map(({ state }) => state), ['passed', 'failed'], 'a run read this way keeps its own verdict');
+  assert.deepEqual(readChecks(failing, REPO, SHA, 'dev', GATES_AND_TEST, NOW).outcomes.map(({ state }) => state), ['passed', 'failed'], 'a run read this way keeps its own verdict');
 });
 
 test('the check suites are not read while the run list shows a run of the branch (T6400)', () => {
@@ -239,7 +242,9 @@ test('the check suites are not read while the run list shows a run of the branch
 
 test("GitHub refusing the check suites leaves the checks as the run list gave them; a read with no answer still throws (T6400)", () => {
   const refused = emptyRunList(new Error('gh api repos/Owner/repo/commits/abc1234/check-suites?per_page=100: HTTP 403: Resource not accessible by personal access token'), []);
-  assert.deepEqual(readChecks(refused, REPO, SHA, 'dev', GATES_AND_TEST, NOW).map(({ state }) => state), ['missing', 'missing']);
+  const unknown = readChecks(refused, REPO, SHA, 'dev', GATES_AND_TEST, NOW);
+  assert.deepEqual(unknown.outcomes.map(({ state }) => state), ['missing', 'missing']);
+  assert.equal(unknown.ciStarted, true, 'a refused read says nothing about whether CI started');
   const unanswered = emptyRunList(new Error('gh api repos/Owner/repo/commits/abc1234/check-suites?per_page=100: HTTP 502: Bad Gateway'), []);
   assert.throws(() => readChecks(unanswered, REPO, SHA, 'dev', GATES_AND_TEST, NOW), /HTTP 502/);
 });
@@ -341,5 +346,5 @@ test('readChecks settles the jobs it reads at the time given (#1341)', () => {
     if (path === `repos/${REPO}/commits/${SHA}/status`) return '{"statuses":[]}';
     throw new Error(`unexpected ${path}`);
   });
-  assert.deepEqual(readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'test'], summary: null, flaky: [], conditional: [], checkMinutes: 30 }, T0).map(({ state }) => state), ['passed', 'failed']);
+  assert.deepEqual(readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'test'], summary: null, flaky: [], conditional: [], checkMinutes: 30 }, T0).outcomes.map(({ state }) => state), ['passed', 'failed']);
 });

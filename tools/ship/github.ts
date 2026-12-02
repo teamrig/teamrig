@@ -377,6 +377,15 @@ function runsFromSuites(gh: Gh, repo: string, sha: string, branch: string): { ru
 }
 
 /**
+ * The checks of a read, and whether GitHub shows any CI of the branch for the sha: false only when it surely shows
+ * none (no run listed, no check suite of the branch, no commit status).
+ */
+export interface ChecksRead {
+  outcomes: CheckOutcome[];
+  ciStarted: boolean;
+}
+
+/**
  * Every listed check of a commit on `branch`, read from the Actions jobs and the commit statuses. Only the runs of
  * that branch count: the same sha re-shipped under a new branch name (the route after a cancelled job) still carries
  * the old branch's runs, and before the new branch's run exists those were all there was, so its cancel failed the
@@ -384,12 +393,13 @@ function runsFromSuites(gh: Gh, repo: string, sha: string, branch: string): { ru
  * no run of the branch, the runs are read from the check suites (`runsFromSuites`, T6400). The jobs are settled at
  * `now` first (`settleJobs`): one listed running after its run completed, or past the time limit, is read as done.
  */
-export function readChecks(gh: Gh, repo: string, sha: string, branch: string, required: RequiredChecks, now: number): CheckOutcome[] {
+export function readChecks(gh: Gh, repo: string, sha: string, branch: string, required: RequiredChecks, now: number): ChecksRead {
   const listedRuns = parseRuns(gh(['api', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`])).filter(run => run.branch === branch);
   const fromSuites = listedRuns.length > 0 ? null : runsFromSuites(gh, repo, sha, branch);
   const runs = newestRuns(fromSuites === null ? listedRuns : fromSuites.runs);
   const listed = runs.flatMap(run => parseJobs(gh(['api', `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`]), run));
   const jobs = settleJobs(listed, runs, now, required.checkMinutes);
   const statuses = parseStatuses(gh(['api', `repos/${repo}/commits/${sha}/status`]));
-  return plannedOut(evaluate(required.names, jobs, statuses, required.summary, required.flaky), required.summary, required.conditional);
+  const outcomes = plannedOut(evaluate(required.names, jobs, statuses, required.summary, required.flaky), required.summary, required.conditional);
+  return { outcomes, ciStarted: fromSuites?.suites !== 0 || statuses.length > 0 };
 }
