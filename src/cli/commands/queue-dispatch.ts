@@ -10,6 +10,12 @@ import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
 /** The dispatcher's record in the detached folder: its pid, written only by the dispatcher that holds the folder. */
 export const DISPATCHER_RECORD = 'dispatcher.json';
 
+/**
+ * The record of a dispatcher of another teamrig waiting to take the folder over (T4642), in the detached folder: the
+ * holder reads it, stops taking parked steps and gives up the folder, so a teamrig installed since runs them.
+ */
+export const DISPATCHER_NEXT = 'dispatcher.next.json';
+
 /** The dispatcher's own log in the detached folder; each step's lines go to that step's log. */
 export const DISPATCHER_LOG = 'dispatcher.log';
 
@@ -56,6 +62,11 @@ function pacedSampler(runtime: CliRuntime, sample: LineSampler): () => Promise<v
 interface DispatcherRecord {
   readonly pid: number;
   readonly startedAt: string;
+  /**
+   * The entry script the dispatcher runs (`runtime.self.script`), which names its teamrig: the record of a teamrig
+   * from before T4642 has none, and is then never asked to hand over.
+   */
+  readonly script?: string;
 }
 
 function parseDispatcher(text: string): DispatcherRecord | undefined {
@@ -68,8 +79,16 @@ function parseDispatcher(text: string): DispatcherRecord | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const [pid, startedAt] = [numberField(value, 'pid'), stringField(value, 'startedAt')];
-  return pid === undefined || startedAt === undefined || !Number.isSafeInteger(pid) ? undefined : { pid, startedAt };
+  const [pid, startedAt, script] = [numberField(value, 'pid'), stringField(value, 'startedAt'), stringField(value, 'script')];
+  if (pid === undefined || startedAt === undefined || !Number.isSafeInteger(pid)) {
+    return undefined;
+  }
+  return script === undefined ? { pid, startedAt } : { pid, startedAt, script };
+}
+
+/** The record of the dispatcher this process runs as: its pid, its start, its script. */
+function ownRecord(runtime: CliRuntime): string {
+  return `${JSON.stringify({ pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString(), script: runtime.self.script })}\n`;
 }
 
 /**
@@ -84,20 +103,48 @@ async function dispatcherRuns(runtime: CliRuntime, record: DispatcherRecord): Pr
   return info === undefined || info.commandLine === '' || info.commandLine.includes(DISPATCH_WORDS);
 }
 
-/** Whether the dispatcher of the detached folder `dir` runs. A torn or missing record is none. */
-async function liveDispatcher(runtime: CliRuntime, dir: string): Promise<boolean> {
-  const text = await runtime.files.read(join(dir, DISPATCHER_RECORD));
+/** The live dispatcher the record `name` in the detached folder `dir` names, or undefined: a torn or missing record is none. */
+async function liveRecord(runtime: CliRuntime, dir: string, name: string): Promise<DispatcherRecord | undefined> {
+  const text = await runtime.files.read(join(dir, name));
   const record = text === undefined ? undefined : parseDispatcher(text);
-  return record !== undefined && (await dispatcherRuns(runtime, record));
+  return record !== undefined && (await dispatcherRuns(runtime, record)) ? record : undefined;
+}
+
+/** The live dispatcher holding the detached folder `dir`, or undefined. */
+async function liveDispatcher(runtime: CliRuntime, dir: string): Promise<DispatcherRecord | undefined> {
+  return await liveRecord(runtime, dir, DISPATCHER_RECORD);
+}
+
+/** Whether `record` names a dispatcher of another teamrig than this process's: a record naming no script is no other. */
+function ofAnotherTeamrig(runtime: CliRuntime, record: DispatcherRecord): boolean {
+  return record.script !== undefined && record.script !== runtime.self.script;
 }
 
 /**
- * Starts the dispatcher of the detached folder `dir` unless one runs, hidden and outliving this command. It gets this
- * command's whole environment in memory, never on disk: the credentials `delivery.passEnv` lets a step have come
- * from it. Two parkers that both start one are settled by the dispatcher's record (`holdFolder`): one runs on.
+ * Whether a dispatcher of this process's teamrig runs, or waits for the folder: a parker then starts none, while a
+ * dispatcher of another teamrig, such as the one installed before an upgrade, gets one of this teamrig to take over
+ * (T4642), so a step runs on the teamrig its parker runs.
+ */
+async function dispatcherServes(runtime: CliRuntime, dir: string): Promise<boolean> {
+  const holder = await liveDispatcher(runtime, dir);
+  if (holder === undefined) {
+    return false;
+  }
+  if (!ofAnotherTeamrig(runtime, holder)) {
+    return true;
+  }
+  const waiting = await liveRecord(runtime, dir, DISPATCHER_NEXT);
+  return waiting !== undefined && !ofAnotherTeamrig(runtime, waiting);
+}
+
+/**
+ * Starts the dispatcher of the detached folder `dir` unless one of this teamrig runs or waits for the folder, hidden
+ * and outliving this command. It gets this command's whole environment in memory, never on disk: the credentials
+ * `delivery.passEnv` lets a step have come from it. Two parkers that both start one are settled by the dispatcher's
+ * record (`holdFolder`): one runs on.
  */
 export async function ensureDispatcher(runtime: CliRuntime, dir: string): Promise<string | undefined> {
-  if (await liveDispatcher(runtime, dir)) {
+  if (await dispatcherServes(runtime, dir)) {
     return undefined;
   }
   const started = await runtime.processes.startHidden({
@@ -131,11 +178,11 @@ export async function parkStep(runtime: CliRuntime, dir: string, step: ParkedSte
 /** Takes the detached folder for this dispatcher: true when its record is now this process's. */
 async function holdFolder(runtime: CliRuntime, dir: string): Promise<boolean> {
   const path = join(dir, DISPATCHER_RECORD);
-  const record = `${JSON.stringify({ pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString() })}\n`;
+  const record = ownRecord(runtime);
   if (await runtime.files.createExclusive(path, record)) {
     return true;
   }
-  if (await liveDispatcher(runtime, dir)) {
+  if ((await liveDispatcher(runtime, dir)) !== undefined) {
     return false;
   }
   // A dead dispatcher's record: of two that find it, only the one whose removal takes it may write its own.
@@ -182,43 +229,107 @@ async function runParked(runtime: CliRuntime, step: ParkedStep, run: StepRun): P
 }
 
 /**
+ * For a dispatcher that found the folder held by a live dispatcher of another teamrig (T4642): records itself as the
+ * one waiting to take over and polls until the holder gives the folder up or ends. True once this process holds the
+ * folder; false when the holder is of this teamrig, or another dispatcher waits in its place.
+ */
+async function awaitHandOver(runtime: CliRuntime, dir: string): Promise<boolean> {
+  const holder = await liveDispatcher(runtime, dir);
+  if (holder === undefined) {
+    return await holdFolder(runtime, dir);
+  }
+  if (!ofAnotherTeamrig(runtime, holder)) {
+    return false;
+  }
+  await runtime.files.write(join(dir, DISPATCHER_NEXT), ownRecord(runtime));
+  runtime.out.stdout(`dispatcher pid ${runtime.pid} waits for dispatcher pid ${holder.pid} of ${holder.script ?? ''} to hand ${dir} over`);
+  for (;;) {
+    await runtime.sleep(DISPATCH_POLL_MS);
+    if (await holdFolder(runtime, dir)) {
+      return true;
+    }
+    const [now, waiting] = [await liveDispatcher(runtime, dir), await liveRecord(runtime, dir, DISPATCHER_NEXT)];
+    if ((now !== undefined && !ofAnotherTeamrig(runtime, now)) || (waiting !== undefined && waiting.pid !== runtime.pid)) {
+      return false;
+    }
+  }
+}
+
+/** The live dispatcher of another teamrig waiting to take the folder `dir` over, or undefined. */
+async function takerOf(runtime: CliRuntime, dir: string): Promise<DispatcherRecord | undefined> {
+  const waiting = await liveRecord(runtime, dir, DISPATCHER_NEXT);
+  return waiting !== undefined && ofAnotherTeamrig(runtime, waiting) ? waiting : undefined;
+}
+
+/** Removes the waiting record once this process took the folder, unless a later dispatcher wrote its own there. */
+async function dropOwnWait(runtime: CliRuntime, dir: string): Promise<void> {
+  const path = join(dir, DISPATCHER_NEXT);
+  const text = await runtime.files.read(path);
+  if (text !== undefined && parseDispatcher(text)?.pid === runtime.pid) {
+    await runtime.files.remove(path);
+  }
+}
+
+/**
  * `queue --dispatch`: the host's one dispatcher for the detached folder `dir` (T4093). It takes each parked step and
  * runs it in this process, at once and side by side, so every step waits for its turn here and none holds a node
  * process of its own; a step's tickets and run record carry this pid, so they live and die with the dispatcher, and
  * a sweep tells a dead dispatcher's steps as died (detached-sweep.ts). It ends once nothing is parked or running.
- * A second dispatcher finds the first's record and ends at once. Given `sample`, it samples the host lock's line once
- * a minute while it runs (T4266).
+ * A second dispatcher finds the first's record and ends at once, unless the first runs another teamrig (T4642): then
+ * it waits, and the first, seeing it wait, takes no more steps, gives up the folder and ends once its own running
+ * steps end, so a teamrig installed while the host stays busy still runs every step parked since. Given `sample`, it
+ * samples the host lock's line once a minute while it holds the folder (T4266).
  */
 export async function dispatch(runtime: CliRuntime, dir: string, run: StepRun, sample?: LineSampler): Promise<ExitCode> {
-  if (!(await holdFolder(runtime, dir))) {
+  if (!(await holdFolder(runtime, dir)) && !(await awaitHandOver(runtime, dir))) {
     runtime.out.stdout(`a dispatcher already runs for ${dir}`);
     return EXIT.ok;
   }
+  await dropOwnWait(runtime, dir);
   runtime.out.stdout(`dispatcher pid ${runtime.pid} for ${dir}`);
   const running = new Set<Promise<void>>();
   const told = new Set<string>();
   const sampled = sample === undefined ? undefined : pacedSampler(runtime, sample);
+  let handedTo: DispatcherRecord | undefined;
   for (;;) {
-    await sampled?.();
-    const claimed = await claimParked(runtime.files, parkedDirOf(dir));
-    for (const path of claimed.unreadable.filter((name) => !told.has(name))) {
-      told.add(path);
-      runtime.out.stdout(`left ${path}: it is no parked step`);
+    if (handedTo === undefined) {
+      handedTo = await takerOf(runtime, dir);
+      if (handedTo !== undefined) {
+        await runtime.files.remove(join(dir, DISPATCHER_RECORD));
+        runtime.out.stdout(`hands ${dir} to dispatcher pid ${handedTo.pid} of ${handedTo.script ?? ''}; ends once its ${running.size} running step(s) end`);
+      }
     }
+    const claimed = handedTo === undefined ? await claimAndTell(runtime, dir, told, sampled) : { steps: [] };
     for (const step of claimed.steps) {
       runtime.out.stdout(`running parked step ${step.id}: ${step.what}`);
       const done: Promise<void> = runParked(runtime, step, run).finally(() => running.delete(done));
       running.add(done);
     }
     if (claimed.steps.length === 0 && running.size === 0) {
-      // The record goes before the last look: a step parked after that look finds no dispatcher and starts one.
-      await runtime.files.remove(join(dir, DISPATCHER_RECORD));
+      // The record goes before the last look: a step parked after that look finds no dispatcher and starts one. A
+      // dispatcher that handed the folder over gave its record up already; the one there now is its taker's.
+      if (handedTo === undefined) {
+        await runtime.files.remove(join(dir, DISPATCHER_RECORD));
+      }
       if (!(await hasParked(runtime.files, parkedDirOf(dir), told)) || !(await holdFolder(runtime, dir))) {
-        runtime.out.stdout('dispatcher ends: nothing parked or running');
+        runtime.out.stdout(handedTo === undefined ? 'dispatcher ends: nothing parked or running' : 'dispatcher ends: handed the folder over');
         return EXIT.ok;
       }
+      // Its taker ended before taking the folder: this dispatcher holds it again and runs on.
+      handedTo = undefined;
       continue;
     }
     await runtime.sleep(DISPATCH_POLL_MS);
   }
+}
+
+/** Samples the line when due, then claims every parked step, naming once each file that is no parked step. */
+async function claimAndTell(runtime: CliRuntime, dir: string, told: Set<string>, sampled: (() => Promise<void>) | undefined): Promise<{ readonly steps: readonly ParkedStep[] }> {
+  await sampled?.();
+  const claimed = await claimParked(runtime.files, parkedDirOf(dir));
+  for (const path of claimed.unreadable.filter((name) => !told.has(name))) {
+    told.add(path);
+    runtime.out.stdout(`left ${path}: it is no parked step`);
+  }
+  return claimed;
 }
