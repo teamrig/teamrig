@@ -4913,10 +4913,11 @@ restriction than open.restriction asks; fix it in the team config (teamrig confi
 again`.
 
 Under `workspace-write`, the key's network part, [open.restriction.network] (true or false), says whether the
-session's commands reach the network. An AI CLI that pins it starts with no extra write roots, its temp folders left
-out, and the network off unless the key says true, whatever its own config file widened. A network set without
-`sandbox: workspace-write` is pinned by nothing, so that start is refused (`... under network off without sandbox
-workspace-write ...`), and `team create --network` without `--sandbox workspace-write` too. A start under the key is
+session's commands reach the network. An AI CLI that pins it starts with no extra write roots but the team's task
+and handover folders, its temp folders left out, and the network off unless the key says true, whatever its own
+config file widened. A network set without `sandbox: workspace-write` is pinned by nothing, so that start is refused
+(`... under network off without sandbox workspace-write ...`), and `team create --network` without `--sandbox
+workspace-write` too. A start under the key is
 refused while a project file the AI CLI would load, in the project or a folder above it, could loosen it past those
 flags: a config file holding any setting off the short list this start allows (the model and effort settings, the
 sandbox setting only when the key sets a sandbox, the approval setting only when it sets an approval, the pinned
