@@ -144,6 +144,24 @@ describe('the write-issue skill', () => {
     assert.ok(skill.includes('private vulnerability report'));
   });
 
+  it('asks a design for its delivery plan, its risks per milestone, its pitfalls and its performance, each only where the subject fits', () => {
+    const text = skill.replace(/\s+/g, ' ');
+    for (const section of ['Delivery plan', 'Risks', 'Pitfalls', 'Performance']) {
+      assert.ok(text.includes(`**${section}**`), section);
+    }
+    for (const rule of [
+      'milestones in order, each shipping working value early with its deliverable',
+      'the tasks and sub-tasks under each',
+      'for each option where they differ and for each milestone',
+      'each with the test or check that catches it',
+      'time, memory, CPU, tokens and network',
+      'leave a section out when the subject gives it nothing to say',
+      'The agreed delivery plan becomes the tracking',
+    ]) {
+      assert.ok(text.includes(rule), rule);
+    }
+  });
+
   it("names the repository's own rule on where a change lives, and every section of the body", () => {
     assert.ok(skill.includes('`CONTRIBUTING.md`'));
     for (const section of ['Why', 'Scope', 'Out of scope', 'Deliverables', 'Constraints', 'Acceptance checks', 'What the maintainer decides', 'Review and dates', 'Starting points']) {
