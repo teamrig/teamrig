@@ -28,7 +28,11 @@ const JSON_RULES = jsonSettingsDenyRules(
 /** A host whose deny rules are one `deny <rule>` per line in every `.deny` file of a folder; `!` anywhere is unreadable. */
 const RULES_FOLDER = join(HOME, 'rules');
 const FOLDER_RULES: HostDenyRules = {
-  places: () => [{ kind: 'folder', folder: RULES_FOLDER, pathOf: (name) => (name.endsWith('.deny') ? join(RULES_FOLDER, name) : undefined) }],
+  places: (_home, project) => [
+    { kind: 'folder', loads: 'always', folder: RULES_FOLDER, pathOf: (name) => (name.endsWith('.deny') ? join(RULES_FOLDER, name) : undefined) },
+    { kind: 'file', loads: 'trusted-project', path: join(project, 'project.deny') },
+  ],
+  unreadableDropsAll: true,
   read: (text) =>
     text.includes('!')
       ? { ok: false, problem: 'a rule never ends' }
@@ -44,8 +48,8 @@ describe('readDenyRules', () => {
       [LOCAL]: JSON.stringify({ permissions: { deny: ['Read(//**/.env)'] } }),
     });
     assert.deepEqual(await readDenyRules(JSON_RULES, files, HOME, PROJECT), [
-      { kind: 'deny', path: USER, deny: ['Bash(env)', 'Read(~/.npmrc)'] },
-      { kind: 'deny', path: LOCAL, deny: ['Read(//**/.env)'] },
+      { kind: 'deny', path: USER, loads: 'always', deny: ['Bash(env)', 'Read(~/.npmrc)'] },
+      { kind: 'deny', path: LOCAL, loads: 'always', deny: ['Read(//**/.env)'] },
     ]);
   });
 
@@ -55,16 +59,16 @@ describe('readDenyRules', () => {
       [SHARED]: JSON.stringify({ permissions: { deny: 'Bash(env)' } }),
     });
     assert.deepEqual(await readDenyRules(JSON_RULES, files, HOME, PROJECT), [
-      { kind: 'deny', path: USER, deny: [] },
-      { kind: 'deny', path: SHARED, deny: [] },
+      { kind: 'deny', path: USER, loads: 'always', deny: [] },
+      { kind: 'deny', path: SHARED, loads: 'always', deny: [] },
     ]);
   });
 
   it("marks a file the host cannot read unreadable with the host's problem, and skips a leading byte order mark", async () => {
     const files = new MemoryFiles({ [USER]: '{ not json', [LOCAL]: `\u{FEFF}${JSON.stringify({ permissions: { deny: ['Bash(env)'] } })}` });
     assert.deepEqual(await readDenyRules(JSON_RULES, files, HOME, PROJECT), [
-      { kind: 'unreadable', path: USER, problem: 'not a JSON object' },
-      { kind: 'deny', path: LOCAL, deny: ['Bash(env)'] },
+      { kind: 'unreadable', path: USER, loads: 'always', problem: 'not a JSON object' },
+      { kind: 'deny', path: LOCAL, loads: 'always', deny: ['Bash(env)'] },
     ]);
   });
 
@@ -74,11 +78,13 @@ describe('readDenyRules', () => {
       [join(RULES_FOLDER, 'a.deny')]: 'deny env\nallow ls',
       [join(RULES_FOLDER, 'notes.txt')]: 'deny cat',
       [join(RULES_FOLDER, 'c.deny')]: 'deny !',
+      [join(PROJECT, 'project.deny')]: 'deny cat',
     });
     assert.deepEqual(await readDenyRules(FOLDER_RULES, files, HOME, PROJECT), [
-      { kind: 'deny', path: join(RULES_FOLDER, 'a.deny'), deny: ['env'] },
-      { kind: 'deny', path: join(RULES_FOLDER, 'b.deny'), deny: ['printenv'] },
-      { kind: 'unreadable', path: join(RULES_FOLDER, 'c.deny'), problem: 'a rule never ends' },
+      { kind: 'deny', path: join(RULES_FOLDER, 'a.deny'), loads: 'always', deny: ['env'] },
+      { kind: 'deny', path: join(RULES_FOLDER, 'b.deny'), loads: 'always', deny: ['printenv'] },
+      { kind: 'unreadable', path: join(RULES_FOLDER, 'c.deny'), loads: 'always', problem: 'a rule never ends' },
+      { kind: 'deny', path: join(PROJECT, 'project.deny'), loads: 'trusted-project', deny: ['cat'] },
     ]);
     assert.deepEqual(await readDenyRules(FOLDER_RULES, new MemoryFiles({}), HOME, PROJECT), []);
   });
@@ -86,6 +92,11 @@ describe('readDenyRules', () => {
 
 describe('jsonSettingsDenyRules', () => {
   it("adds a missing line to the person's own settings, as a JSON list for the setting named", () => {
+    assert.equal(JSON_RULES.unreadableDropsAll, false, 'a settings file that is no JSON object is skipped alone');
+    assert.deepEqual(
+      JSON_RULES.places(HOME, PROJECT).map((place) => place.loads),
+      ['always', 'always', 'always'],
+    );
     assert.equal(JSON_RULES.addTo(HOME), USER);
     assert.equal(JSON_RULES.howToAdd(USER, ['Bash(env)']), `paste these into the permissions.deny list of ${USER} yourself: ["Bash(env)"]`);
   });
@@ -96,19 +107,48 @@ describe('missingDenyLines', () => {
     const [first, second, ...rest] = LINES;
     assert.ok(first !== undefined && second !== undefined);
     const read = [
-      { kind: 'deny', path: USER, deny: [` ${first} `, ...rest.slice(1)] },
-      { kind: 'unreadable', path: SHARED, problem: 'not a JSON object' },
-      { kind: 'deny', path: LOCAL, deny: ['Bash(git *)'] },
+      { kind: 'deny', path: USER, loads: 'always', deny: [` ${first} `, ...rest.slice(1)] },
+      { kind: 'unreadable', path: SHARED, loads: 'always', problem: 'not a JSON object' },
+      { kind: 'deny', path: LOCAL, loads: 'always', deny: ['Bash(git *)'] },
     ] as const;
-    assert.deepEqual(missingDenyLines(read, LINES), [second, rest[0]]);
+    assert.deepEqual(missingDenyLines(read, LINES, false), [second, rest[0]]);
   });
 
   it('misses a line held only in another form, such as the legacy prefix rule', () => {
-    const read = [{ kind: 'deny', path: USER, deny: LINES.map((line) => (line === 'PowerShell(Get-ChildItem env*)' ? 'PowerShell(Get-ChildItem env:*)' : line)) }] as const;
-    assert.deepEqual(missingDenyLines(read, LINES), ['PowerShell(Get-ChildItem env*)']);
+    const read = [
+      { kind: 'deny', path: USER, loads: 'always', deny: LINES.map((line) => (line === 'PowerShell(Get-ChildItem env*)' ? 'PowerShell(Get-ChildItem env:*)' : line)) },
+    ] as const;
+    assert.deepEqual(missingDenyLines(read, LINES, false), ['PowerShell(Get-ChildItem env*)']);
   });
 
   it('misses every line when no file is read', () => {
-    assert.deepEqual(missingDenyLines([], LINES), [...LINES]);
+    assert.deepEqual(missingDenyLines([], LINES, false), [...LINES]);
+  });
+
+  it('misses every line when one file is unreadable on a host that then drops them all, but not on one that skips it alone', () => {
+    const read = [
+      { kind: 'deny', path: USER, loads: 'always', deny: LINES },
+      { kind: 'unreadable', path: SHARED, loads: 'always', problem: 'a rule never ends' },
+    ] as const;
+    assert.deepEqual(missingDenyLines(read, LINES, true), [...LINES]);
+    assert.deepEqual(missingDenyLines(read, LINES, false), []);
+  });
+
+  it("misses every line when the unreadable file is a project's own, as the host drops them all once it trusts the project", () => {
+    const read = [
+      { kind: 'deny', path: USER, loads: 'always', deny: LINES },
+      { kind: 'unreadable', path: SHARED, loads: 'trusted-project', problem: 'a rule never ends' },
+    ] as const;
+    assert.deepEqual(missingDenyLines(read, LINES, true), [...LINES]);
+  });
+
+  it("counts no line held only in a project's own file, which loads only once the person trusts the project", () => {
+    const [first, ...rest] = LINES;
+    assert.ok(first !== undefined);
+    const read = [
+      { kind: 'deny', path: USER, loads: 'always', deny: rest },
+      { kind: 'deny', path: SHARED, loads: 'trusted-project', deny: [first] },
+    ] as const;
+    assert.deepEqual(missingDenyLines(read, LINES, false), [first]);
   });
 });

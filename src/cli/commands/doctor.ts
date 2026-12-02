@@ -85,6 +85,7 @@ export async function readSecretDeny(runtime: CliRuntime, project: string): Prom
   return {
     files: await readDenyRules(rules, runtime.files, runtime.userHome, project),
     lines: permissions.denyLines(runtime.platform),
+    unreadableDropsAll: rules.unreadableDropsAll,
     addTo: rules.addTo(runtime.userHome),
     howToAdd: (file, lines) => rules.howToAdd(file, lines),
   };

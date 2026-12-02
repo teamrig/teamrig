@@ -177,6 +177,10 @@ describe('codexPermissions deny rules (T6173)', () => {
     assert.equal(windows.folder, 'D:\\codex\\rules');
   });
 
+  it('says one rules file Codex cannot read drops every rule, as its parse error leaves an empty policy', () => {
+    assert.equal(denyRules.unreadableDropsAll, true);
+  });
+
   it("adds a missing line to the person's own deny.rules, never teamrig's file, as forbidden rules joined into one line", () => {
     const file = denyRules.addTo('/people/one');
     assert.equal(file, '/people/one/.codex/rules/deny.rules');

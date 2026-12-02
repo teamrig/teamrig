@@ -10,30 +10,38 @@ import type { HostDenyRules, HostRulesPlace } from '../ports/host/permissions.ts
 
 /**
  * A file a session reads deny rules from, as `readDenyRules` finds it: `deny` holds its deny rules (empty when it has
- * none), `unreadable` is a file the AI CLI could not read either, with the host's problem, never its text.
+ * none), `unreadable` is a file the AI CLI could not read either, with the host's problem, never its text. `loads` is
+ * its place's (`HostRulesPlace`).
  */
-export type SettingsDeny =
-  | { readonly kind: 'deny'; readonly path: string; readonly deny: readonly string[] }
-  | { readonly kind: 'unreadable'; readonly path: string; readonly problem: string };
+export type SettingsDeny = { readonly path: string; readonly loads: HostRulesPlace['loads'] } & (
+  | { readonly kind: 'deny'; readonly deny: readonly string[] }
+  | { readonly kind: 'unreadable'; readonly problem: string }
+);
 
-async function readOne(rules: HostDenyRules, files: Files, path: string): Promise<SettingsDeny | undefined> {
+/** A file of a place, as the host names it, with when the host loads it. */
+interface RulesFile {
+  readonly path: string;
+  readonly loads: HostRulesPlace['loads'];
+}
+
+async function readOne(rules: HostDenyRules, files: Files, { path, loads }: RulesFile): Promise<SettingsDeny | undefined> {
   const text = await files.read(path);
   if (text === undefined) {
     return undefined;
   }
   const read = rules.read(text);
-  return read.ok ? { kind: 'deny', path, deny: read.value } : { kind: 'unreadable', path, problem: read.problem };
+  return read.ok ? { kind: 'deny', path, loads, deny: read.value } : { kind: 'unreadable', path, loads, problem: read.problem };
 }
 
 /** The files of one place: the file itself, or each file of the folder the host loads, by name order. */
-async function pathsOf(place: HostRulesPlace, files: Files): Promise<string[]> {
+async function filesOf(place: HostRulesPlace, files: Files): Promise<RulesFile[]> {
   if (place.kind === 'file') {
-    return [place.path];
+    return [{ path: place.path, loads: place.loads }];
   }
   const names = [...(await files.list(place.folder))].sort();
   return names.flatMap((name) => {
     const path = place.pathOf(name);
-    return path === undefined ? [] : [path];
+    return path === undefined ? [] : [{ path, loads: place.loads }];
   });
 }
 
@@ -42,16 +50,21 @@ async function pathsOf(place: HostRulesPlace, files: Files): Promise<string[]> {
  * file or folder is left out; it only reads.
  */
 export async function readDenyRules(rules: HostDenyRules, files: Files, userHome: string, project: string): Promise<SettingsDeny[]> {
-  const paths = (await Promise.all(rules.places(userHome, project).map((place) => pathsOf(place, files)))).flat();
-  const read = await Promise.all(paths.map((path) => readOne(rules, files, path)));
+  const found = (await Promise.all(rules.places(userHome, project).map((place) => filesOf(place, files)))).flat();
+  const read = await Promise.all(found.map((file) => readOne(rules, files, file)));
   return read.filter((settings): settings is SettingsDeny => settings !== undefined);
 }
 
 /**
- * The secret deny `lines` (the host's lines for the platform) no readable file holds, word for word (spaces at either
- * end aside), in their order. A deny rule in any file a session reads applies to it, so the files count as one list.
+ * The secret deny `lines` (the host's lines for the platform) no readable file the host always loads holds, word for
+ * word (spaces at either end aside), in their order. A deny rule in any file a session reads applies to it, so the
+ * files count as one list; a `trusted-project` file may not load, so its rules count for none. On a host where one
+ * unreadable file drops them all (`unreadableDropsAll`), a single unreadable file leaves every line missing.
  */
-export function missingDenyLines(read: readonly SettingsDeny[], lines: readonly string[]): string[] {
-  const held = new Set(read.flatMap((settings) => (settings.kind === 'deny' ? settings.deny.map((rule) => rule.trim()) : [])));
+export function missingDenyLines(read: readonly SettingsDeny[], lines: readonly string[], unreadableDropsAll: boolean): string[] {
+  if (unreadableDropsAll && read.some((settings) => settings.kind === 'unreadable')) {
+    return [...lines];
+  }
+  const held = new Set(read.flatMap((settings) => (settings.kind === 'deny' && settings.loads === 'always' ? settings.deny.map((rule) => rule.trim()) : [])));
   return lines.filter((line) => !held.has(line));
 }

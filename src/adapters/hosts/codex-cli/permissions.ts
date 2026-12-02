@@ -256,8 +256,11 @@ function denyRules(env: HostDeps['env'], platform: HostDeps['platform']): HostDe
   return {
     places: (userHome) => {
       const rules = folder(userHome);
-      return [{ kind: 'folder', folder: rules, pathOf: (name) => (name.endsWith(RULES_EXTENSION) ? path.join(rules, name) : undefined) }];
+      return [{ kind: 'folder', loads: 'always', folder: rules, pathOf: (name) => (name.endsWith(RULES_EXTENSION) ? path.join(rules, name) : undefined) }];
     },
+    // A parse error ends the load before the policy is built, and Codex then runs on an empty one (rust-v0.171.0
+    // core/src/exec_policy.rs `load_exec_policy_with_warning`); a read error fails the load outright.
+    unreadableDropsAll: true,
     read: forbiddenPrefixRules,
     addTo: (userHome) => path.join(folder(userHome), DENY_RULES_FILE),
     howToAdd: (file, lines) =>

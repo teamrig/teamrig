@@ -46,8 +46,9 @@ function input(overrides: Partial<DoctorInput> & { readonly names?: Record<strin
     routingOverrides: shippedModels().routingOverrides,
     settingsEnv: [],
     settingsDeny: {
-      files: [{ kind: 'deny', path: '/u/.claude/settings.json', deny: SECRET_DENY_LINES }],
+      files: [{ kind: 'deny', path: '/u/.claude/settings.json', loads: 'always', deny: SECRET_DENY_LINES }],
       lines: SECRET_DENY_LINES,
+      unreadableDropsAll: false,
       addTo: '/u/.claude/settings.json',
       howToAdd: (file, lines) => `add ${lines.join(', ')} to ${file}`,
     },
@@ -396,13 +397,19 @@ describe('doctorFindings of the secret deny lines', () => {
   const why =
     "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions:";
   const OWN = '/u/own.rules';
-  const deny = (files: SecretDeny['files']): SecretDeny => ({ files, lines: SECRET_DENY_LINES, addTo: OWN, howToAdd: (file, missing) => `add ${missing.join(' | ')} to ${file}` });
+  const deny = (files: SecretDeny['files'], unreadableDropsAll = false): SecretDeny => ({
+    files,
+    lines: SECRET_DENY_LINES,
+    unreadableDropsAll,
+    addTo: OWN,
+    howToAdd: (file, missing) => `add ${missing.join(' | ')} to ${file}`,
+  });
 
   it("flags the lines no file holds, in the host's words for adding them to the person's own file", () => {
     const held = SECRET_DENY_LINES.filter((line) => line !== 'Bash(env)' && line !== 'Read(//**/*.key)');
     const files = [
-      { kind: 'deny', path: USER, deny: held.slice(0, 5) },
-      { kind: 'deny', path: LOCAL, deny: held.slice(5) },
+      { kind: 'deny', path: USER, loads: 'always', deny: held.slice(0, 5) },
+      { kind: 'deny', path: LOCAL, loads: 'always', deny: held.slice(5) },
     ] as const;
     assert.deepEqual(lines(input({ settingsDeny: deny(files) })), [
       `WARN deny-missing 2 of ${SECRET_DENY_LINES.length} secret deny line(s) are in no file a session reads deny rules from (read: ${USER}, ${LOCAL}), ${why} add Bash(env) | Read(//**/*.key) to ${OWN}`,
@@ -415,9 +422,24 @@ describe('doctorFindings of the secret deny lines', () => {
     assert.deepEqual(lines(input({ settingsDeny: deny([]) })), [
       `WARN deny-missing ${count} of ${count} secret deny line(s) are in no file a session reads deny rules from (no such file exists), ${why} ${all}`,
     ]);
-    const files = [{ kind: 'unreadable', path: USER, problem: 'not a JSON object' }, { kind: 'deny', path: LOCAL, deny: [] }] as const;
+    const files = [
+      { kind: 'unreadable', path: USER, loads: 'always', problem: 'not a JSON object' },
+      { kind: 'deny', path: LOCAL, loads: 'always', deny: [] },
+    ] as const;
     assert.deepEqual(lines(input({ settingsDeny: deny(files) })), [
       `WARN deny-missing ${count} of ${count} secret deny line(s) are in no file a session reads deny rules from (read: ${LOCAL}; unread: ${USER} (not a JSON object)), ${why} ${all}`,
+    ]);
+  });
+
+  it('lists every line when one file is unreadable on a host that then drops every file, though another holds them all', () => {
+    const all = `add ${SECRET_DENY_LINES.join(' | ')} to ${OWN}`;
+    const count = SECRET_DENY_LINES.length;
+    const files = [
+      { kind: 'deny', path: USER, loads: 'always', deny: SECRET_DENY_LINES },
+      { kind: 'unreadable', path: LOCAL, loads: 'always', problem: 'a rule never ends' },
+    ] as const;
+    assert.deepEqual(lines(input({ settingsDeny: deny(files, true) })), [
+      `WARN deny-missing ${count} of ${count} secret deny line(s) are in no file a session reads deny rules from (read: ${USER}; unread: ${LOCAL} (a rule never ends)), ${why} ${all}`,
     ]);
   });
 
@@ -427,8 +449,8 @@ describe('doctorFindings of the secret deny lines', () => {
 
   it('is quiet once the files hold every line between them', () => {
     const files = [
-      { kind: 'deny', path: USER, deny: SECRET_DENY_LINES.slice(0, 3) },
-      { kind: 'deny', path: LOCAL, deny: SECRET_DENY_LINES.slice(3) },
+      { kind: 'deny', path: USER, loads: 'always', deny: SECRET_DENY_LINES.slice(0, 3) },
+      { kind: 'deny', path: LOCAL, loads: 'always', deny: SECRET_DENY_LINES.slice(3) },
     ] as const;
     assert.deepEqual(lines(input({ settingsDeny: deny(files) })), []);
   });

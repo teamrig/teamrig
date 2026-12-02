@@ -162,7 +162,9 @@ const CASES: readonly PermissionsCase[] = [
         const text = port.document.format(world.settings({ deny: lines }));
         assert.deepEqual(valueOf(port.denyRules.read(text), 'the deny rules read'), lines, `${platform}: doctor reads back the deny lines teamrig's own file holds`);
       }
-      assert.ok(port.denyRules.places('/people/one', '/work/app').length > 0, 'no place holds deny rules');
+      const places = port.denyRules.places('/people/one', '/work/app');
+      assert.ok(places.length > 0, 'no place holds deny rules');
+      assert.ok(places.some((place) => place.loads === 'always'), 'no place always loads, so no deny line can count as held');
       assert.notEqual(port.denyRules.addTo('/people/one').trim(), '', 'no file takes a missing deny line');
     },
   },
@@ -258,7 +260,8 @@ const LIAR_DOCUMENT: PermissionsDocument = {
 /** The liars' deny rules: one rules file, read the same whatever its text says. */
 function liarDenyRules(lines: readonly string[]): HostDenyRules {
   return {
-    places: (userHome) => [{ kind: 'file', path: `${userHome}/rules` }],
+    places: (userHome) => [{ kind: 'file', loads: 'always', path: `${userHome}/rules` }],
+    unreadableDropsAll: false,
     read: () => ({ ok: true, value: lines }),
     addTo: (userHome) => `${userHome}/rules`,
     howToAdd: (file) => `add them to ${file}`,

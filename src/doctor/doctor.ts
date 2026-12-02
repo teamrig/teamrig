@@ -139,6 +139,8 @@ export interface DenyFinding extends Finding {
 export interface SecretDeny {
   readonly files: readonly SettingsDeny[];
   readonly lines: readonly string[];
+  /** The host's `HostDenyRules.unreadableDropsAll`: one unreadable file drops every file's rules. */
+  readonly unreadableDropsAll: boolean;
   readonly addTo: string;
   howToAdd(file: string, lines: readonly string[]): string;
 }
@@ -555,8 +557,8 @@ export function denyFindings(deny: SecretDeny | undefined): DenyFinding[] {
   if (deny === undefined) {
     return [];
   }
-  const { files, lines, addTo, howToAdd } = deny;
-  const missing = missingDenyLines(files, lines);
+  const { files, lines, unreadableDropsAll, addTo, howToAdd } = deny;
+  const missing = missingDenyLines(files, lines, unreadableDropsAll);
   if (missing.length === 0) {
     return [];
   }
