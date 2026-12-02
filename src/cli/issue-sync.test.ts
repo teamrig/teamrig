@@ -396,7 +396,7 @@ describe('teamrig issue sync', () => {
       const closed = await expectRun(kit, ['issue', 'sync', '--push', '--repo', 'acme/web'], twoIssues(), EXIT.ok);
       assert.ok(closed.some((line) => line.startsWith('UNLISTED acme/web#21 T3 open')), closed.join('\n'));
       const unread = await expectRun(kit, ['issue', 'sync', '--push', '--repo', 'acme/web'], twoIssues().failsPulls('acme/web', { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'HTTP 502: Bad gateway\n' }), EXIT.ok);
-      assert.ok(unread.some((line) => /^NOTE acme\/web: its pull requests could not be read \(.*HTTP 502.*\), so a number below may be one$/.test(line)), unread.join('\n'));
+      assert.ok(unread.some((line) => /^NOTE acme\/web: its pull requests could not be read \(.*HTTP 502.*\), so a number below may be one, and no issue shows in review for one$/.test(line)), unread.join('\n'));
       assert.ok(unread.some((line) => line.startsWith('UNLISTED acme/web#21 T3 open')), unread.join('\n'));
     });
   });

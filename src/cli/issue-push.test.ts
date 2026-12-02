@@ -123,7 +123,7 @@ describe('teamrig issue sync --push', () => {
     ]);
   });
 
-  it('reads the pull requests only when an active task holds a number the issue list left out, and names an open one as a pull request (#1451)', async () => {
+  it('reads the open pull requests and names a number the issue list left out that is one as a pull request (#1451)', async () => {
     const kit = new CliHarness(GITHUB_TEAM);
     await addHolding(kit, 'Land the login fix', 'gh:acme/web#11');
     await addHolding(kit, 'Land the old change', 'gh:acme/web#12');
@@ -136,15 +136,17 @@ describe('teamrig issue sync --push', () => {
     ]);
 
     const unread = await expectRun(kit, ['issue', 'sync', '--push', '--repo', 'acme/web'], issues().failsPulls('acme/web', { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'HTTP 502: Bad gateway\n' }), EXIT.ok);
-    assert.match(unread[0] ?? '', /^NOTE acme\/web: its pull requests could not be read \(.*\), so a number below may be one$/);
+    assert.match(unread[0] ?? '', /^NOTE acme\/web: its pull requests could not be read \(.*\), so a number below may be one, and no issue shows in review for one$/);
     assert.equal(unread[1], 'PUSH acme/web: 0 to change, 0 unchanged, 2 not listed');
 
     const none = issues();
     await expectRun(new CliHarness(GITHUB_TEAM), ['issue', 'sync', '--push', '--repo', 'acme/web'], none, EXIT.ok);
-    assert.ok(
-      none.ran.every((request) => isViewerRead(request.args) || (isIssueQuery(request.args) && !request.args.join(' ').includes('pullRequests'))),
-      'no task held a number the list left out, so no pull request read',
-    );
+    // Read on every push, once: the issues an open pull request closes show in review (T3171). One read sends the
+    // open-pull query and the changed-pull query, each once.
+    const pullQueries = none.ran.filter((request) => isIssueQuery(request.args) && request.args.join(' ').includes('pullRequests('));
+    assert.equal(pullQueries.filter((request) => request.args.join(' ').includes('states: [OPEN]')).length, 1);
+    assert.equal(pullQueries.length, 2);
+    assert.ok(none.ran.every((request) => isViewerRead(request.args) || isIssueQuery(request.args)));
   });
 
   it('plans only the repository --repo names', async () => {

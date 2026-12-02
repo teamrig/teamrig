@@ -4,7 +4,22 @@ import { closedSince } from '../../sync/sync.ts';
 import { GITHUB_REPOS_HOST, targetText, type PullRequests, type Tracker } from '../../issues/host.ts';
 import { applyPush } from '../../issues/push-apply.ts';
 import { planAssigned, viewerOf } from '../../issues/push-assignees.ts';
-import { changeLine, changeWrites, planPush, pushAssignees, SESSION_PUSH, VIEWER_UNREAD, type PushAssignees, type PushLimits, type PushPlan, type SessionLogins } from '../../issues/status-push.ts';
+import type { HostPull } from '../../issues/pull.ts';
+import {
+  changeLine,
+  changeWrites,
+  NO_OPEN_PULLS,
+  openPullsOf,
+  planPush,
+  pushAssignees,
+  SESSION_PUSH,
+  VIEWER_UNREAD,
+  type OpenPulls,
+  type PushAssignees,
+  type PushLimits,
+  type PushPlan,
+  type SessionLogins,
+} from '../../issues/status-push.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
 import type { Task } from '../../register/fold.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
@@ -93,8 +108,13 @@ export function fieldsPreviewLine(pushOn: boolean): string {
 export interface PushRun {
   /** The tracker whose issues the push reads and writes. */
   readonly host: Tracker;
-  /** The code host whose open pull requests tell a number the issue list left out from a pull request's (openPullsOf). */
+  /**
+   * The code host whose open pull requests tell a number the issue list left out from a pull request's, and which
+   * issues one closes (readOpenPulls).
+   */
   readonly pulls: PullRequests;
+  /** Each repository's open pull requests as the caller already read them this run, so the push does not read them again. */
+  readonly openPulls?: ReadonlyMap<string, readonly HostPull[]>;
   readonly repos: readonly string[];
   /** The oldest close the host lists, as closedSince gives it. */
   readonly since: string;
@@ -168,14 +188,15 @@ export async function pushRepos(run: PushRun, say: (line: string) => void): Prom
       viewers.set(reach.scope, reading);
       return reading;
     };
+    const openPulls = await readOpenPulls(run, repo, say);
     // Each status label is planned under the name the tracker holds it by, as the list above gave the issues' labels.
-    const planFor = (who: PushAssignees, openPulls?: ReadonlySet<number>): PushPlan => planPush(repo, read.issues, tasks, limits, who, openPulls, (label) => run.host.labelName(label));
+    const planFor = (who: PushAssignees): PushPlan => planPush(repo, read.issues, tasks, limits, who, openPulls, (label) => run.host.labelName(label));
     const assigned = await planAssigned(run.host, repo, planFor, pushAssignees(run.logins, VIEWER_UNREAD, run.design), readViewer, say);
     if (assigned.kind === 'failed') {
       failures.push({ repo, reason: assigned.reason });
       continue;
     }
-    const plan = assigned.plan.unlisted.length === 0 ? assigned.plan : planFor(assigned.who, await openPullsOf(run.pulls, repo, say));
+    const { plan } = assigned;
     planLines(plan, read.cut === true).forEach(say);
     const planned = plan.changes.reduce((sum, change) => sum + changeWrites(change), 0);
     left -= planned;
@@ -211,16 +232,22 @@ export function pushEndLine(send: boolean, totals: PushTotals, writesPerRun: num
 }
 
 /**
- * The numbers of `repo`'s open pull requests, read only when an active task holds a number the issue list left out,
- * since the list holds issues alone (#1451). A read that fails is said, and leaves every such number unlisted.
+ * `repo`'s open pull requests: the run's own read when the caller gave one, else one read now. Their numbers tell a
+ * number the issue list left out from a pull request's, since the list holds issues alone (#1451), and the issues they
+ * close show in review (T3171), so every plan needs them. A read that fails is said, and leaves every such number
+ * unlisted and each issue at its task's own status.
  */
-async function openPullsOf(host: PullRequests, repo: string, say: (line: string) => void): Promise<ReadonlySet<number>> {
-  const read = await host.pulls(repo, undefined);
-  if (read.kind === 'failed') {
-    say(`NOTE ${repo}: its pull requests could not be read (${read.reason}), so a number below may be one`);
-    return new Set();
+async function readOpenPulls(run: PushRun, repo: string, say: (line: string) => void): Promise<OpenPulls> {
+  const given = run.openPulls?.get(repo);
+  if (given !== undefined) {
+    return openPullsOf(given);
   }
-  return new Set(read.open.map((pull) => pull.number));
+  const read = await run.pulls.pulls(repo, undefined);
+  if (read.kind === 'failed') {
+    say(`NOTE ${repo}: its pull requests could not be read (${read.reason}), so a number below may be one, and no issue shows in review for one`);
+    return NO_OPEN_PULLS;
+  }
+  return openPullsOf(read.open);
 }
 
 /**

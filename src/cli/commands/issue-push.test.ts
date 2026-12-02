@@ -74,12 +74,41 @@ describe('pushRepos (T4619)', () => {
     const code = new FakeIssueHost().failsPulls('HTTP 502');
     const lines: string[] = [];
     await pushRepos(runOn(tracker, code), (line) => lines.push(line));
-    assert.ok(lines.includes('NOTE acme/web: its pull requests could not be read (HTTP 502), so a number below may be one'), lines.join('\n'));
+    assert.ok(lines.includes('NOTE acme/web: its pull requests could not be read (HTTP 502), so a number below may be one, and no issue shows in review for one'), lines.join('\n'));
     assert.ok(
       lines.some((line) => line.includes('1 not listed')),
       lines.join('\n'),
     );
     assert.deepEqual(tracker.pullReads, []);
+  });
+});
+
+describe('pushRepos on an issue an open pull request closes (T3171)', () => {
+  /** A pull request closing #9, the issue the run's in-progress task holds. */
+  const closing: HostPull = { ...openPull(20), closes: [9] };
+
+  it('labels it in review, reading the open pull requests once', async () => {
+    const tracker = new FakeIssueHost().lists(testHostIssue(9, { labels: ['status:in progress'], assignees: [FAKE_VIEWER] }));
+    const code = new FakeIssueHost().holdsPulls(REPO, [closing]);
+    const lines: string[] = [];
+    await pushRepos(runOn(tracker, code), (line) => lines.push(line));
+    assert.ok(
+      lines.includes('LABEL acme/web#9 T9 in-progress: add status:in review, take off status:in progress'),
+      lines.join('\n'),
+    );
+    assert.deepEqual(code.pullReads, [{ repo: REPO, since: undefined }]);
+  });
+
+  it('plans against the open pull requests the run already read, reading none again', async () => {
+    const tracker = new FakeIssueHost().lists(testHostIssue(9, { labels: ['status:in progress'], assignees: [FAKE_VIEWER] }));
+    const code = new FakeIssueHost();
+    const lines: string[] = [];
+    await pushRepos({ ...runOn(tracker, code), openPulls: new Map([[REPO, [closing]]]) }, (line) => lines.push(line));
+    assert.ok(
+      lines.some((line) => line.includes('add status:in review')),
+      lines.join('\n'),
+    );
+    assert.deepEqual(code.pullReads, []);
   });
 });
 

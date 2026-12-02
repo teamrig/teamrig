@@ -101,12 +101,23 @@ describe('issue reply (T3169)', () => {
   it('assigns each login not yet on the issue, as the host spells it, and adds no closing line a pull request already has', async () => {
     const host = new FakeIssueHost()
       .spells('MonaLisa')
-      .holdsThread(922, { labels: ['status:claimed'], assignees: ['octocat'] })
+      .holdsThread(922, { labels: ['status:in review'], assignees: ['octocat'] })
       .holdsThread(7, { pull: true, body: 'Fixes: acme/web#922', labels: [] });
-    const { lines, ok } = await reply(host, { target: TARGET, body: 'Yours, thanks.', pull: 7, assign: ['monalisa', 'octocat'] }, 'open');
+    const { lines, ok } = await reply(host, { target: TARGET, body: 'Yours, thanks.', pull: 7, assign: ['monalisa', 'octocat'] });
     assert.ok(ok, lines.join('\n'));
     assert.deepEqual(host.calls.map((call) => call.kind), ['assign', 'comment']);
     assert.ok(host.calls[0]?.kind === 'assign' && host.calls[0].logins.join() === 'MonaLisa');
+  });
+
+  it('shows an open task in review once --pr names the pull request closing its issue, as the repository push does (T3171)', async () => {
+    const host = new FakeIssueHost().hasLabels('status:in review').holdsThread(922, { labels: ['status:claimed'], assignees: ['octocat'] }).holdsThread(7, { pull: true, body: 'Fixes #922', labels: [] });
+    const { lines, ok } = await reply(host, { target: TARGET, body: 'Fixed by #7.', pull: 7, assign: [] }, 'open');
+    assert.ok(ok, lines.join('\n'));
+    assert.ok(lines.includes('SET acme/web#922 T5 open: add status:in review, take off status:claimed'), lines.join('\n'));
+    const bare = new FakeIssueHost().holdsThread(922, { labels: ['status:claimed'], assignees: ['octocat'] });
+    const without = await reply(bare, { target: TARGET, body: 'On it.', assign: [] }, 'open');
+    assert.ok(without.ok, without.lines.join('\n'));
+    assert.deepEqual(bare.calls.map((call) => call.kind), ['comment'], 'without --pr no pull request is read, so the status stays');
   });
 
   it('refuses a reply on a closed issue whose task is still active, posting nothing', async () => {

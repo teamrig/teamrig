@@ -3,6 +3,7 @@ import { ACTIVE_STATUSES, GITHUB_SOURCE, type TaskStatus } from '../register/mod
 import { DESIGN_LABEL } from './design-label.ts';
 import { targetText, type CloseReason, type IssueTarget, type LabelNaming, type LabelSpec } from './host.ts';
 import type { HostIssue } from './issue.ts';
+import type { HostPull } from './pull.ts';
 import { parseRef } from './ref.ts';
 
 /**
@@ -111,17 +112,23 @@ export function isGoal(task: Pick<Task, 'after'>): boolean {
 }
 
 /**
- * What the issue shows besides its task: whether it has an assignee (someone took it), and whether it is a design issue
- * (talk only, design-label.ts).
+ * What the issue shows besides its task: whether it has an assignee (someone took it), whether it is a design issue
+ * (talk only, design-label.ts), and whether an open pull request closes it (T3171).
  */
 export interface IssueFacts {
   readonly assigned: boolean;
   readonly design: boolean;
+  readonly closingPull?: boolean;
 }
+
+/** The task statuses an open pull request closing the issue shows as in review: the work is up for review, not yet ended. */
+const REVIEWED_BY_PULL: ReadonlySet<TaskStatus> = new Set<TaskStatus>(['open', 'in-progress']);
 
 /**
  * The issue a task calls for. A design issue shows no status label and no session claims it: it is talk, not work
- * to take, until it is agreed (T3096); the push assigns it to the design assignees instead (designAssigneesOf).
+ * to take, until it is agreed (T3096); the push assigns it to the design assignees instead (designAssigneesOf). An
+ * open or in-progress task whose issue an open pull request closes shows in review (T3171): the register moves to verifying only once the change lands, while readers of the issue
+ * see the fix waiting on its review now. A waiting task keeps waiting: what it waits on is the truer word.
  */
 export function issueGoal(task: GoalFacts, issue: IssueFacts): IssueGoal {
   switch (task.status) {
@@ -136,6 +143,9 @@ export function issueGoal(task: GoalFacts, issue: IssueFacts): IssueGoal {
       const claim = scheduled(task);
       if (isGoal(task)) {
         return { open: true, label: undefined, claim };
+      }
+      if (issue.closingPull === true && REVIEWED_BY_PULL.has(task.status)) {
+        return { open: true, label: STATUS_LABELS.verifying, claim };
       }
       if (task.status === 'open') {
         return { open: true, label: claim || issue.assigned ? STATUS_LABELS.claimed : STATUS_LABELS.open, claim };
@@ -339,8 +349,9 @@ export const SESSION_PUSH: PushLimits = { writesPerRun: PUSH_WRITES_PER_RUN, clo
  * is assigned (assigneeOf), and an open design issue with none to the design assignees (designAssigneesOf); without,
  * the plan assigns nobody. While `who`'s viewer is unread, the plan says where it
  * would count (wantsViewer), for the caller to read it and plan again. A login `who` refuses is never planned, so it takes none
- * of the run's writes and the changes behind it go out (T4581). A number the list left out that is in `openPulls`, the
- * repository's open pull requests, is named as one, not as an issue gone from the list. A status label is planned
+ * of the run's writes and the changes behind it go out (T4581). A number the list left out that is one of `openPulls`,
+ * the repository's open pull requests, is named as one, not as an issue gone from the list; an issue one of them closes
+ * shows in review while its task is open or in progress (issueGoal, T3171). A status label is planned
  * under the name the tracker holds it by (`labelName`, the tracker's Labels.labelName), as the list gives it back
  * under that name: planned by its own name, a label the tracker renames would be added again on every run.
  */
@@ -350,7 +361,7 @@ export function planPush(
   tasks: Iterable<Task>,
   limits: PushLimits = SESSION_PUSH,
   who?: PushAssignees,
-  openPulls: ReadonlySet<number> = new Set(),
+  openPulls: OpenPulls = NO_OPEN_PULLS,
   labelName: LabelNaming = (label) => label,
 ): PushPlan {
   const listed = new Map(issues.filter((issue) => issue.repo === repo).map((issue) => [issue.number, issue]));
@@ -368,13 +379,13 @@ export function planPush(
       // The list holds every open issue, so one it left out is closed (or gone): as a closed task wants it. An open
       // pull request is never on it: the push writes only issues, so it leaves that one as it is.
       if (issueGoal(task, { assigned: false, design: false }).open) {
-        (openPulls.has(target.number) ? pulls : unlisted).push({ target, task: task.id, status: task.status });
+        (openPulls.numbers.has(target.number) ? pulls : unlisted).push({ target, task: task.id, status: task.status });
       } else {
         unchanged += 1;
       }
       continue;
     }
-    const plan = planIssue(target, task, issue, who, labelName);
+    const plan = planIssue(target, task, { ...issue, closingPull: openPulls.closing.has(target.number) }, who, labelName);
     if (plan.kind === 'closed-active') {
       closedActive.push({ target, task: task.id, status: task.status, stateReason: issue.stateReason });
     } else if (plan.kind === 'kept-open') {
@@ -417,8 +428,28 @@ function closeLeft(repo: string, issue: IssueNow, who: PushAssignees | undefined
   return issue.assignees.length > 0 && outside.length === issue.assignees.length ? { kind: 'taken', assignees: outside } : undefined;
 }
 
-/** What one issue's push reads of it now: its state, labels and assignees. */
-export type IssueNow = Pick<HostIssue, 'state' | 'labels' | 'assignees'>;
+/**
+ * What one issue's push reads of it now: its state, labels and assignees, and whether an open pull request closes it
+ * (IssueFacts.closingPull), left out when it was not read.
+ */
+export type IssueNow = Pick<HostIssue, 'state' | 'labels' | 'assignees'> & { readonly closingPull?: boolean };
+
+/**
+ * A repository's open pull requests as the push reads them: their numbers, which the issue list never holds (#1451),
+ * and the issues they close once merged (T3171).
+ */
+export interface OpenPulls {
+  readonly numbers: ReadonlySet<number>;
+  readonly closing: ReadonlySet<number>;
+}
+
+/** No open pull request read. */
+export const NO_OPEN_PULLS: OpenPulls = { numbers: new Set(), closing: new Set() };
+
+/** The open pull requests of `pulls`: each one's number, and every issue any of them closes. */
+export function openPullsOf(pulls: readonly Pick<HostPull, 'number' | 'closes'>[]): OpenPulls {
+  return { numbers: new Set(pulls.map((pull) => pull.number)), closing: new Set(pulls.flatMap((pull) => pull.closes)) };
+}
 
 /**
  * One issue's push: the change that makes it show its task's status, unchanged when it already does, closed-active
@@ -440,7 +471,7 @@ export type IssuePlan =
  */
 export function planIssue(target: IssueTarget, task: Task, issue: IssueNow, who?: PushAssignees, labelName: LabelNaming = (label) => label): IssuePlan {
   const design = issue.labels.includes(DESIGN_LABEL);
-  const goal = heldGoal(issueGoal(task, { assigned: issue.assignees.length > 0, design }), labelName);
+  const goal = heldGoal(issueGoal(task, { assigned: issue.assignees.length > 0, design, closingPull: issue.closingPull === true }), labelName);
   if (issue.state === 'closed' && goal.open) {
     return { kind: 'closed-active' };
   }
