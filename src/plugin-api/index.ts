@@ -189,6 +189,7 @@ export {
   type RateLimits,
   type RateWindow,
   type TokenWeights,
+  type ToolAnswer,
   type ToolCall,
   type ToolCallShape,
   type ToolKind,

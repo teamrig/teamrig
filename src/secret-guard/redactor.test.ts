@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { isRecord } from '../core/guards.ts';
 import { SecretShapes } from '../core/secret-shapes.ts';
 import { EnvAssignments } from './env-assignments.ts';
 import { DEFAULT_SECRET_ENV_NAMES, SecretNames } from './names.ts';
@@ -92,6 +93,25 @@ describe('ToolOutputRedactor', () => {
     assert.equal(capped.redact({ stdout: 'short' }).cut, false);
   });
 
+  it("replaces a secret in an MCP tool's list of content blocks and keeps the list's shape", () => {
+    const response = [{ type: 'text', text: join('token ', TOKEN) }, { type: 'image', data: 'aGk=', mimeType: 'image/png' }];
+    const { response: redacted, classes } = redactor.redact(response);
+    assert.deepEqual(redacted, [{ type: 'text', text: join('token ', GITHUB) }, { type: 'image', data: 'aGk=', mimeType: 'image/png' }]);
+    assert.deepEqual(classes, ['GitHub token']);
+  });
+
+  it('replaces a secret in an answer given as text, such as JSON text, and gives back text', () => {
+    const { response, classes } = redactor.redact(JSON.stringify({ token: TOKEN, ok: true }));
+    assert.equal(response, JSON.stringify({ token: GITHUB, ok: true }));
+    assert.deepEqual(classes, ['GitHub token']);
+  });
+
+  it('gives back the same list or text when nothing was found', () => {
+    const list = [{ type: 'text', text: 'ok' }];
+    assert.equal(redactor.redact(list).response, list);
+    assert.equal(redactor.redact('ok').response, 'ok');
+  });
+
   it('keeps the first description a value was found with', () => {
     const first: SecretFinder = { hitsIn: (text) => (text.includes(PASSWORD) ? [{ id: 'one', description: 'first kind', value: PASSWORD }] : []) };
     const second: SecretFinder = { hitsIn: (text) => (text.includes(PASSWORD) ? [{ id: 'two', description: 'second kind', value: PASSWORD }] : []) };
@@ -105,7 +125,7 @@ describe('ToolOutputRedactor: placeholders after a secret-looking name', () => {
   const tokenName = 'X_API_' + 'TOKEN';
   const untouched = (text: string): { classes: readonly string[]; stdout: unknown } => {
     const { response, classes } = redactor.redact({ stdout: text });
-    return { classes, stdout: response['stdout'] };
+    return { classes, stdout: isRecord(response) ? response['stdout'] : undefined };
   };
   // Built at run time so the repository's own scans see no secret here.
   const GHP = join('gh', 'p_', 'Zq8Lm2Nx5Rt7Vw1Yb4Cd6Fg9Hj3Kp0Sa8De');

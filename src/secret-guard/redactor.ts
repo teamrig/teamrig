@@ -1,5 +1,6 @@
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import type { SecretShapeHit } from '../core/secret-shapes.ts';
+import type { ToolAnswer } from '../ports/host/index.ts';
 
 /** Finds the secrets a text holds: R11's `SecretShapes`, the output-only `EnvAssignments`. */
 export interface SecretFinder {
@@ -8,8 +9,8 @@ export interface SecretFinder {
 
 /** A tool's result with its secrets replaced: the kinds found, never the values. */
 export interface Redaction {
-  /** The result with every key and non-string value kept; the same object when nothing was found. */
-  readonly response: JsonRecord;
+  /** The result in its own shape, every key, item and non-string value kept; the same value when nothing was found. */
+  readonly response: ToolAnswer;
   /** The description of each kind of secret found, once each, in the order found; empty when none. */
   readonly classes: readonly string[];
   /**
@@ -43,12 +44,12 @@ export class ToolOutputRedactor {
     this.cap = cap;
   }
 
-  redact(response: JsonRecord): Redaction {
+  redact(response: ToolAnswer): Redaction {
     const { found, accounts, cut } = this.scan(stringsOf(response));
     if (found.size === 0) return { response, classes: [], accounts, cut };
     const longestFirst = [...found].sort(([a], [b]) => b.length - a.length);
     const replace = (text: string): string => longestFirst.reduce((out, [value, description]) => out.split(value).join(`[redacted ${description}]`), text);
-    return { response: mapRecord(response, replace), classes: [...new Set(found.values())], accounts, cut };
+    return { response: mapAnswer(response, replace), classes: [...new Set(found.values())], accounts, cut };
   }
 
   /** Each secret value in `texts` with its description, the first one found kept, and each kept kind's accounts; scanned up to the cap. */
@@ -91,6 +92,13 @@ function stringsOf(value: unknown): string[] {
   if (typeof value === 'string') return [value];
   if (isList(value)) return value.flatMap(stringsOf);
   return isRecord(value) ? Object.values(value).flatMap(stringsOf) : [];
+}
+
+/** The answer in its own shape, each string in it changed. */
+function mapAnswer(answer: ToolAnswer, change: (text: string) => string): ToolAnswer {
+  if (typeof answer === 'string') return change(answer);
+  if (isList(answer)) return answer.map((item) => mapStrings(item, change));
+  return mapRecord(answer, change);
 }
 
 function mapRecord(record: JsonRecord, change: (text: string) => string): JsonRecord {
