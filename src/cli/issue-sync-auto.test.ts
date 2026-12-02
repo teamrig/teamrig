@@ -611,7 +611,7 @@ describe('teamrig issue sync --auto with github.statusPush (T2876)', () => {
 
 describe('teamrig issue sync --auto, duplicate candidates of a new issue (T3295)', () => {
   it("names each new issue's candidates or none in its output, and tells the watcher only those with candidates", async () => {
-    const kit = new CliHarness({ ...TEAM, github: { repos: ['acme/web'], owners: { octocat: 'bravo' }, watcher: 'alpha' } });
+    const kit = await takenKit({ ...TEAM, github: { repos: ['acme/web'], owners: { octocat: 'bravo' }, watcher: 'alpha' } });
     const first = ghIssue('acme/web', 7, { title: 'Login fails with an expired token', body: 'The login page loops when the session token expired.', assignees: ['octocat'] });
     kit.clock.advance(15 * MINUTE);
     const lone = await kit.run(['issue', 'sync', '--auto'], { gh: new FakeGh().holds('acme/web', [first]) });
