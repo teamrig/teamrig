@@ -177,7 +177,7 @@ describe('redeployTargets', () => {
     await world.run();
     assert.deepEqual(world.memory.watches, [{ root: 4242, intervalMs: DEFAULT_QUEUE.memorySampleSeconds * 1_000, stopped: true }]);
     const start = { type: 'heavy', id: 'step-1', session: 'sec', what: 'deploy api,live of pipeline', kind: 'deploy', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: world.memory.free, startedAt: '2030-01-08T10:00:00.000Z', endedAt: null, exitCode: null };
-    assert.deepEqual(world.records().slice(0, 2), [start, { ...start, endedAt: '2030-01-08T10:01:30.000Z', exitCode: 0, peakTreeMb: 1800, lowFreeMb: 5200, startFreeMb: 7600 }]);
+    assert.deepEqual(world.records().slice(0, 2), [start, { ...start, endedAt: '2030-01-08T10:01:30.000Z', exitCode: 0, peakTreeMb: 1800, ownPeak: true, lowFreeMb: 5200, startFreeMb: 7600 }]);
   });
 
   it('refuses targets its repository does not deploy, or none, before any check or lock', async () => {

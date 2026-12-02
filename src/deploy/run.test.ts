@@ -224,7 +224,7 @@ describe('deployRepo', () => {
     await world.run();
     assert.deepEqual(world.memory.watches, [{ root: 4242, intervalMs: DEFAULT_QUEUE.memorySampleSeconds * 1_000, stopped: true }]);
     const start = { type: 'heavy', id: 'step-1', session: 'po', what: 'deploy pipeline c1..c2', kind: 'deploy', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: world.memory.free, startedAt: '2030-01-08T10:00:00.000Z', endedAt: null, exitCode: null };
-    assert.deepEqual(world.records().slice(0, 2), [start, { ...start, endedAt: '2030-01-08T10:02:00.000Z', exitCode: 0, peakTreeMb: 2400, lowFreeMb: 5100, startFreeMb: 7700 }]);
+    assert.deepEqual(world.records().slice(0, 2), [start, { ...start, endedAt: '2030-01-08T10:02:00.000Z', exitCode: 0, peakTreeMb: 2400, ownPeak: true, lowFreeMb: 5100, startFreeMb: 7700 }]);
   });
 
   it('is done with nothing run when the main checkout is at origin', async () => {

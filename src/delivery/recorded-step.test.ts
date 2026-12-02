@@ -84,7 +84,7 @@ describe('runRecorded', () => {
     await runRecorded(ports, SAMPLED, queued);
     assert.deepEqual(memory.watches, [{ root: FakeSteps.PID, intervalMs: 15_000, stopped: true }]);
     const start = { ...START, queuedAt: '2030-01-08T09:58:00.000Z' };
-    assert.deepEqual(records(files), [start, { ...start, endedAt: '2030-01-08T10:01:00.000Z', exitCode: 0, peakTreeMb: 2400, lowFreeMb: 6100, startFreeMb: 7400 }]);
+    assert.deepEqual(records(files), [start, { ...start, endedAt: '2030-01-08T10:01:00.000Z', exitCode: 0, peakTreeMb: 2400, ownPeak: true, lowFreeMb: 6100, startFreeMb: 7400 }]);
   });
 
   it('stops the watch of a step that could not start, and records what it measured', async () => {
@@ -151,7 +151,7 @@ describe('recordQueuedStep', () => {
     const { files, memory, ports } = world(new FakeHostMemory(1500).measures({ peakTreeMb: 3100 }));
     await recordQueuedStep(ports, SAMPLED, { session: 'po', kind: 'deploy', what: 'deploy app' }, async () => 'killed', () => 129);
     assert.deepEqual(memory.watches, [{ root: 4242, intervalMs: 15_000, stopped: true }]);
-    assert.deepEqual(records(files)[1], { ...START, what: 'deploy app', kind: 'deploy', endedAt: '2030-01-08T10:00:00.000Z', exitCode: 129, peakTreeMb: 3100, endFreeMb: 1500 });
+    assert.deepEqual(records(files)[1], { ...START, what: 'deploy app', kind: 'deploy', endedAt: '2030-01-08T10:00:00.000Z', exitCode: 129, peakTreeMb: 3100, ownPeak: true, endFreeMb: 1500 });
   });
 
   it("records the kind, the task the step works for and the task's priority on its start and end records (T2209)", async () => {

@@ -14,7 +14,7 @@ let runs = 0;
 /** An ended run of `what` by alpha, a build, the day before, with `fields`. */
 function ran(what: string, fields: RunFields): QueuedStepRecord {
   runs += 1;
-  return { type: 'heavy', id: `run-${runs}`, session: 'alpha', what, kind: 'build', startedAt: '2030-01-07T10:00:00.000Z', endedAt: '2030-01-07T10:05:00.000Z', exitCode: 0, ...fields };
+  return { type: 'heavy', id: `run-${runs}`, session: 'alpha', what, kind: 'build', startedAt: '2030-01-07T10:00:00.000Z', endedAt: '2030-01-07T10:05:00.000Z', exitCode: 0, ...(fields.peakTreeMb === undefined ? {} : { ownPeak: true }), ...fields };
 }
 
 /** An ended run whose host went from `startFreeMb` to at least `lowFreeMb` free while its tree held `peakTreeMb`. */
@@ -73,6 +73,15 @@ describe('learnedNeedOf', () => {
   it('takes the median of what the host lost while its runs ran when that passes their peak', () => {
     const records = [dropped('T7 build', 1000, 12_000, 9000), dropped('T7 build', 1000, 12_000, 2000), dropped('T7 build', 1000, 12_000, 8800)];
     assert.deepEqual(learnedNeedOf(records, ASK), { reserveMb: 3200, medianMinutes: 5, runs: 3, from: 'label' }, 'drops 3000, 10000 and 3200: one spike does not pin it');
+  });
+
+  it('reads no peak an older teamrig wrote without ownPeak, since it summed every step beside it, while its host drop still counts (T4291)', () => {
+    const unmarked = (peakTreeMb: number, startFreeMb: number, lowFreeMb: number): QueuedStepRecord => {
+      runs += 1;
+      return { type: 'heavy', id: `run-${runs}`, session: 'alpha', what: 'T7 build', kind: 'build', startedAt: '2030-01-07T10:00:00.000Z', endedAt: '2030-01-07T10:05:00.000Z', exitCode: 0, peakTreeMb, startFreeMb, lowFreeMb };
+    };
+    assert.equal(learnedNeedOf([unmarked(8637, 12_000, 11_000), dropped('T7 build', 200, 12_000, 11_900)], ASK)?.reserveMb, 550, 'the median of drops 1000 and 100, above the marked 200 MB peak with a quarter more; the unmarked 8637 is not read');
+    assert.equal(learnedNeedOf([unmarked(8637, 12_000, 12_000)], ASK), undefined, 'an unmarked peak alone measures nothing');
   });
 
   it('rounds up the mean of the two middle drops of an even count, and counts a rise in free memory as no drop', () => {

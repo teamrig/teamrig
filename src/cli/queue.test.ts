@@ -111,7 +111,7 @@ type RanAlso = Partial<Pick<QueuedStepRecord, 'kind' | 'startFreeMb' | 'lowFreeM
 
 /** An ended run of `what` by `session` the day before, whose process tree held `peakTreeMb` at most, with `also`. */
 function ranBefore(session: string, what: string, peakTreeMb: number, also: RanAlso = {}): string {
-  return JSON.stringify({ type: 'heavy', id: `${session}-${peakTreeMb}`, session, what, ...also, cwd: APP, startedAt: '2030-01-07T10:00:00.000Z', endedAt: '2030-01-07T10:05:00.000Z', exitCode: 0, peakTreeMb });
+  return JSON.stringify({ type: 'heavy', id: `${session}-${peakTreeMb}`, session, what, ...also, cwd: APP, startedAt: '2030-01-07T10:00:00.000Z', endedAt: '2030-01-07T10:05:00.000Z', exitCode: 0, peakTreeMb, ownPeak: true });
 }
 
 describe('teamrig queue', () => {
@@ -371,7 +371,7 @@ describe('teamrig queue', () => {
     assert.equal((await kit.run(BUILD, { steps, memory, sessionProcesses: otherRuns() })).code, 0);
     assert.deepEqual(memory.watches, [{ root: FakeSteps.PID, intervalMs: 15_000, stopped: true }], "the step's own process's tree, not the dispatcher's (T4291), every 15 s");
     const start = { type: 'heavy', id: 'id-2', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { lock: 3 * MINUTE + 2_000 }, queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:03:02.000Z', endedAt: null, exitCode: null };
-    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:08:02.000Z', exitCode: 0, peakTreeMb: 1900, lowFreeMb: 6400 }]);
+    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:08:02.000Z', exitCode: 0, peakTreeMb: 1900, ownPeak: true, lowFreeMb: 6400 }]);
   });
 
   it('watches no memory when the config samples it every 0 seconds', async () => {

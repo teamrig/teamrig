@@ -962,7 +962,7 @@ describe('merge under the lock, when the push does not go through', () => {
     const start = { type: 'heavy', id: 'step-1', session: 'api', what: 'merge app: push feat to main', kind: 'merge', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: world.memory.free, startedAt: '2030-01-08T10:00:00.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(world.records(PLACES.ledger), [
       start,
-      { ...start, endedAt: '2030-01-08T10:00:00.000Z', exitCode: 129, peakTreeMb: 2400, lowFreeMb: 900, startFreeMb: 7000, endFreeMb: world.memory.free },
+      { ...start, endedAt: '2030-01-08T10:00:00.000Z', exitCode: 129, peakTreeMb: 2400, ownPeak: true, lowFreeMb: 900, startFreeMb: 7000, endFreeMb: world.memory.free },
     ]);
   });
 

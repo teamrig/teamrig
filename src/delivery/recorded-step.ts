@@ -127,7 +127,7 @@ export async function recordQueuedStep<T>(ports: StepRecordPorts, setup: StepRec
   return recordWatched(ports, setup, mark, () => ports.pid, work, exitOf);
 }
 
-/** Records a queued step as `recordQueuedStep` does, its memory watched from `root`. */
+/** Records a queued step as `recordQueuedStep` does, its memory watched from `root`; its end record marks the peak as its own (`ownPeak`). */
 async function recordWatched<T>(ports: StepRecordPorts, setup: StepRecordSetup, mark: StepMark, root: WatchRoot, work: () => Promise<T>, exitOf: (result: T) => number): Promise<T> {
   const ledger = setup.places.ledger;
   const sampleMs = setup.delivery.queue.memorySampleSeconds * 1_000;
@@ -158,7 +158,8 @@ async function recordWatched<T>(ports: StepRecordPorts, setup: StepRecordSetup, 
     const peaks: MemoryPeaks = (await watching?.stop()) ?? {};
     const kill = watching !== undefined && killed(exitCode) ? await atKill(ports.memory) : {};
     const endedAt = new Date(ports.clock.now()).toISOString();
-    await appendRecord(ports.files, ledger, { ...start, endedAt, exitCode, ...peaks, ...kill });
+    const own = peaks.peakTreeMb === undefined ? {} : { ownPeak: true as const };
+    await appendRecord(ports.files, ledger, { ...start, endedAt, exitCode, ...peaks, ...own, ...kill });
   }
 }
 
