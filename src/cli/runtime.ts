@@ -133,7 +133,7 @@ export interface CliRuntime {
   readonly starters: StarterWatch;
   /** Tells when anything in a folder changes, so `teamrig events` looks at its files only then (T5758). */
   readonly folderSignals: FolderSignals;
-  /** Runs the command-line tool of a connector adapter, such as `gh`, each run held to the two connector limits of time and output (plugin-api/connector.ts). */
+  /** Runs the command-line tool of a connector, such as `gh`, each run held to the two connector limits of time and output (plugin-api/connector.ts). */
   readonly run: ProgramRunner;
   /** How `teamrig conformance terminal` stages and runs the pinned terminal program it checks: the protocol's limits. */
   readonly terminalPrograms: TerminalPrograms;
@@ -141,7 +141,7 @@ export interface CliRuntime {
   readonly credentials: CredentialStore;
   /** The writes to those secrets and the person's terminal, for `teamrig key` alone. */
   readonly keys: KeyPorts;
-  /** The API of an outside tool a connector adapter reaches with no command line (plugin-api/connector.ts): https only. */
+  /** The API of an outside tool a connector reaches with no command line (plugin-api/connector.ts): https only. */
   readonly http: HttpClient;
   /** Whether a folder or a program is there. */
   readonly probe: PathProbe;

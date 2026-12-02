@@ -10,7 +10,7 @@
  *
  * Adapters go in `src/changes/sources/<id>.ts`, each with `<id>.test.ts` on fixture files, its deps built by
  * `changeDepsOf` (src/testing/fake-change-git.ts) over MemoryFiles and FakeChangeGit. A source that reads a code host
- * ships with that host's connector adapter (src/adapters/connectors), never in this core port.
+ * ships with that host's connector (src/adapters/connectors), never in this core port.
  */
 import type { Files } from '../core/files.ts';
 
