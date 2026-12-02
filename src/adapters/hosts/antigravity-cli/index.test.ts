@@ -4,7 +4,9 @@ import { API_VERSION, apiVersionNotice, hostAdapterProblems, hostDeclarationProb
 import { hostDeps } from '../../../testing/adapter-deps.ts';
 import { declaration } from './declaration.ts';
 import adapter from './index.ts';
+import { hostModels } from './models.ts';
 import { statusLine } from './status-line.ts';
+import { hostSteps } from './steps.ts';
 
 describe('the Antigravity CLI adapter', () => {
   it('declares a valid host for the plugin API of this teamrig', () => {
@@ -31,6 +33,22 @@ describe('the Antigravity CLI adapter', () => {
     assert.equal(isUnsupported(ports.transcripts), false);
     assert.equal(isUnsupported(ports.usage), false);
     assert.equal(!isUnsupported(ports.pluginSkills) && ports.pluginSkills.host, 'antigravity-cli');
+  });
+
+  it('wires its models and the steps its person types, and keeps the session launcher unsupported (T6243)', () => {
+    const ports = adapter.create(hostDeps());
+    assert.equal(ports.models, hostModels);
+    assert.equal(ports.steps, hostSteps);
+    assert.equal(isUnsupported(ports.launcher), true);
+  });
+
+  it('calls opening and resuming a session partial, served by its models and steps, until the launcher port is built (T6243)', () => {
+    const missing = 'no launcher port yet, so teamrig does not open or reopen an Antigravity CLI session itself';
+    for (const row of ['sessions.open', 'sessions.resume'] as const) {
+      const support = declaration.manifest[row];
+      assert.equal(support.kind, 'partial', row);
+      assert.equal(support.kind === 'partial' ? support.missing : undefined, missing, row);
+    }
   });
 
   it('sets every declared session mark in both recorded agy 1.5.8 hook and run_command environments', () => {
