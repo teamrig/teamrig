@@ -192,16 +192,23 @@ function triggersOf(text: string): readonly string[] | undefined {
  * repository.
  */
 const MAIN_ONLY_EVENTS: ReadonlySet<string> = new Set(['push', 'schedule', 'workflow_dispatch']);
+/**
+ * The events that run main's copy of a workflow on an outside author's trigger, with secrets and a write token in
+ * reach: pull_request_target on a pull request, workflow_run on the end of a run a pull request started. Each is held
+ * to its own rules below (security's T6176 S1-S3), which keep it from checking out or running the pull request's code,
+ * so it counts as no pull request run.
+ */
+const MAIN_COPY_EVENTS: ReadonlySet<string> = new Set(['pull_request_target', 'workflow_run']);
 const runsPullRequestCode = (text: string): boolean =>
-  triggersOf(text)?.some((name) => !MAIN_ONLY_EVENTS.has(name)) ?? true;
+  triggersOf(text)?.some((name) => !MAIN_ONLY_EVENTS.has(name) && !MAIN_COPY_EVENTS.has(name)) ?? true;
 
 /**
  * The events a workflow may start on, each reviewed. Any other fails, so none is let in by being left off a list:
- * pull_request_target, issue_comment and workflow_run run with secrets and a write token on an outside author's
- * trigger, pull_request_review and its comments run the pull request's code like pull_request, and workflow_call runs
- * a file under its caller's event, out of reach of the trigger reader.
+ * issue_comment runs with secrets and a write token on an outside author's trigger with no rule here to hold it,
+ * pull_request_review and its comments run the pull request's code like pull_request, and workflow_call runs a file
+ * under its caller's event, out of reach of the trigger reader.
  */
-const REVIEWED_EVENTS: ReadonlySet<string> = new Set([...MAIN_ONLY_EVENTS, 'pull_request', 'merge_group']);
+const REVIEWED_EVENTS: ReadonlySet<string> = new Set([...MAIN_ONLY_EVENTS, ...MAIN_COPY_EVENTS, 'pull_request', 'merge_group']);
 
 /** The events a workflow starts on that are not reviewed, or one line saying its triggers cannot be read. */
 function unreviewedEvents(text: string): readonly string[] {
@@ -389,6 +396,367 @@ const setupNodeCaching = (text: string): readonly string[] =>
     .filter((step) => /\buses:\s*actions\/setup-node@/i.test(step) && !/^\s*package-manager-cache:\s*false$/m.test(step))
     .map((step) => step.trim().split('\n')[0] ?? '');
 
+/** Whether a workflow starts on `event`; one whose triggers cannot be read counts as starting on every event. */
+const startsOn = (text: string, event: string): boolean => triggersOf(text)?.includes(event) ?? true;
+
+/**
+ * The text of each `run:` step as `<line>: <text>`, its inline value or each line of its block scalar, read as written
+ * (a `#` in a script is text, not a comment).
+ */
+function runTexts(text: string): readonly string[] {
+  const texts: string[] = [];
+  let inRun = false;
+  for (const [at, { source, kept, body }] of readLines(text).entries()) {
+    if (body) {
+      if (inRun && source.trim() !== '') texts.push(`${at + 1}: ${source.trim()}`);
+      continue;
+    }
+    inRun = /^\s*(?:- )?run:/i.test(kept);
+    if (inRun && !BLOCK_SCALAR.test(scalarOf(kept))) texts.push(`${at + 1}: ${source.replace(/^\s*(?:- )?run:/i, '').trim()}`);
+  }
+  return texts;
+}
+
+/** The run lines holding an expression: a value goes in by env alone, so no event text is spliced into a script. */
+const runExpressions = (text: string): readonly string[] => runTexts(text).filter((line) => line.includes('${{'));
+
+/** Each list item of a workflow with its deeper lines (a step with its `with:` and `env:`), comments cut. */
+function itemsOf(text: string): readonly (readonly string[])[] {
+  const items: string[][] = [];
+  let open: { readonly indent: number; readonly lines: string[] } | undefined;
+  for (const line of structuralLines(text)) {
+    if (line.trim() === '') continue;
+    if (open !== undefined && indentOf(line) > open.indent) {
+      open.lines.push(line);
+      continue;
+    }
+    const dash = /^(\s*)- /.exec(line)?.[1];
+    open = dash === undefined ? undefined : { indent: dash.length, lines: [line] };
+    if (open !== undefined) items.push(open.lines);
+  }
+  return items;
+}
+
+/** The owner/repo/path a step's `uses:` names, lower-cased, or '' for a step that names none. */
+const actionOf = (step: readonly string[]): string =>
+  (step.map((line) => /^\s*(?:- )?uses:\s*['"]?([^@'"\s]+)/i.exec(line)?.[1]).find((action) => action !== undefined) ?? '').toLowerCase();
+
+/** The value of a step's `<key>:` input lines, for each key `keys` matches. */
+const inputsOf = (step: readonly string[], keys: RegExp): readonly string[] =>
+  step.flatMap((line) => {
+    const parts = /^\s*([\w-]+):(.*)$/.exec(line);
+    return parts?.[1] !== undefined && keys.test(parts[1]) ? [`${parts[1]}:${parts[2] ?? ''}`] : [];
+  });
+
+/** A permission entry that grants a write: `<scope>: write` or `write-all`. */
+const grantsWrite = (entry: string): boolean => /^[\w-]+:\s*write$/.test(entry) || /(?:^|:\s*)write-all$/.test(entry);
+/** A permission entry that grants no write: `{}`, `read-all` or `<scope>: read|none`. */
+const readOnly = (entry: string): boolean => entry === '{}' || entry === 'read-all' || /^[\w-]+:\s*(?:read|none)$/.test(entry);
+
+/** The entries of the `permissions:` key `opener` matches in `lines`: its inline value, or its block's lines. */
+function permissionsUnder(lines: readonly string[], opener: RegExp): readonly string[] | undefined {
+  const line = lines.find((candidate) => opener.test(candidate));
+  if (line === undefined) return undefined;
+  const inline = line.replace(/^\s*permissions:/i, '').trim();
+  if (inline !== '') return [inline];
+  return (blockUnder(lines, opener) ?? []).map((entry) => entry.trim());
+}
+
+/** A workflow's top-level permissions, or undefined with none (the repository's default token, which may write). */
+const topPermissions = (text: string): readonly string[] | undefined => permissionsUnder(structuralLines(text), /^permissions:/i);
+
+/** One job of a workflow, its id lower-cased as GitHub reads a context's key. */
+interface Job {
+  readonly id: string;
+  /** The job's lines, comments cut and a block scalar's text ''. */
+  readonly lines: readonly string[];
+  /** Its `if:` as written, a block scalar's lines joined; '' for none. */
+  readonly condition: string;
+  /** The ids its `needs:` names, lower-cased. */
+  readonly needs: readonly string[];
+}
+
+/** A job's `if:`, inline or a block scalar's lines joined by a space, from its lines as read. */
+function conditionOf(lines: readonly WorkflowLine[]): string {
+  const at = lines.findIndex(({ kept }) => /^ {4}if:/i.test(kept));
+  const head = lines[at];
+  if (head === undefined) return '';
+  const value = head.kept.replace(/^ {4}if:/i, '').trim();
+  if (!BLOCK_SCALAR.test(value)) return value;
+  const text: string[] = [];
+  for (const { source, body } of lines.slice(at + 1)) {
+    if (!body) break;
+    text.push(source.trim());
+  }
+  return text.join(' ').trim();
+}
+
+/** The ids a job's `needs:` names: a word, a flow list or a block list. */
+function needsOf(lines: readonly string[]): readonly string[] {
+  const line = lines.find((candidate) => /^ {4}needs:/i.test(candidate));
+  if (line === undefined) return [];
+  const inline = line.replace(/^ {4}needs:/i, '').trim();
+  const flow = /^\[(.*)\]$/.exec(inline)?.[1];
+  const names =
+    inline === ''
+      ? (blockUnder(lines, /^ {4}needs:$/i) ?? []).map((item) => unquoted(item.replace(/^\s*- /, '')))
+      : flow === undefined
+        ? [unquoted(inline)]
+        : listOf(flow);
+  return names.map((name) => name.toLowerCase());
+}
+
+/** The jobs of a workflow, read from its two-space ids under `jobs:` (the shape rule puts every job key at 4). */
+function jobsOf(text: string): readonly Job[] {
+  const read = readLines(text);
+  const kept = read.map(({ kept: line }) => line);
+  const start = kept.indexOf('jobs:');
+  if (start === -1) return [];
+  const jobs: Job[] = [];
+  for (let at = start + 1; at < kept.length; at += 1) {
+    const line = kept[at] ?? '';
+    if (line.trim() !== '' && indentOf(line) === 0) break;
+    const id = /^ {2}([A-Za-z_][\w-]*):$/.exec(line)?.[1];
+    if (id === undefined) continue;
+    const { end } = jobRange(kept, at);
+    const lines = kept.slice(at, end);
+    jobs.push({ id: id.toLowerCase(), lines, condition: conditionOf(read.slice(at, end)), needs: needsOf(lines) });
+  }
+  return jobs;
+}
+
+/** Whether a condition holds, cannot hold, or depends on what this spec does not read (undefined). */
+type Truth = boolean | undefined;
+
+/** One operand of a condition: its text (a context path or a literal; '' for anything else) and its truth. */
+interface Operand {
+  readonly text: string;
+  readonly truth: Truth;
+}
+
+const UNKNOWN: Operand = { text: '', truth: undefined };
+
+/** The tokens of a GitHub expression, or undefined at a character outside its grammar. */
+function tokensOf(expression: string): readonly string[] | undefined {
+  const token = /\s*('(?:[^']|'')*'|&&|\|\||==|!=|<=|>=|[()!<>,]|[A-Za-z_][\w.\-[\]*]*|\d+(?:\.\d+)?)/y;
+  const tokens: string[] = [];
+  while (expression.slice(token.lastIndex).trim() !== '') {
+    const match = token.exec(expression);
+    if (match?.[1] === undefined) return undefined;
+    tokens.push(match[1]);
+  }
+  return tokens;
+}
+
+/**
+ * The value a context path holds on a workflow_run that a fork's pull request started, lower-cased as GitHub compares
+ * strings, or undefined when it may hold anything: a dispatch input is empty, and a job that never runs on such a run
+ * was skipped, its outputs empty.
+ */
+function valueOnForkRun(path: string, gated: ReadonlySet<string>): string | undefined {
+  const name = path.toLowerCase();
+  if (name === 'github.event_name') return 'workflow_run';
+  if (/^(?:github\.event\.)?inputs\./.test(name)) return '';
+  const need = /^needs\.([\w-]+)\.(result|outputs\.[\w-]+)$/.exec(name);
+  if (need?.[1] !== undefined && gated.has(need[1])) return need[2] === 'result' ? 'skipped' : '';
+  return undefined;
+}
+
+/** A string literal's text, its `''` read as `'`, lower-cased; undefined for anything but a string literal. */
+const literalOf = (text: string): string | undefined => /^'((?:[^']|'')*)'$/.exec(text)?.[1]?.replace(/''/g, "'").toLowerCase();
+
+/**
+ * Whether `name == other` holds on a fork's workflow_run: a fork cannot set the triggering run's head repository to
+ * this one (security's T6176), and the paths valueOnForkRun reads compare to a literal.
+ */
+function equalOnForkRun(name: string, other: string, gated: ReadonlySet<string>): Truth {
+  if (name.toLowerCase() === 'github.event.workflow_run.head_repository.full_name') {
+    return other.toLowerCase() === 'github.repository' ? false : undefined;
+  }
+  const literal = literalOf(other);
+  const value = valueOnForkRun(name, gated);
+  return literal === undefined || value === undefined ? undefined : value === literal;
+}
+
+/** The truth of an operand read on its own, as GitHub casts a value to a boolean. */
+function truthOf(text: string, gated: ReadonlySet<string>): Truth {
+  const literal = literalOf(text);
+  if (literal !== undefined) return literal !== '';
+  if (/^\d/.test(text)) return Number(text) !== 0;
+  if (text === 'true' || text === 'false' || text === 'null') return text === 'true';
+  const value = valueOnForkRun(text, gated);
+  return value === undefined ? undefined : value !== '';
+}
+
+const both = (left: Truth, right: Truth): Truth =>
+  left === false || right === false ? false : left === true && right === true ? true : undefined;
+const either = (left: Truth, right: Truth): Truth =>
+  left === true || right === true ? true : left === false && right === false ? false : undefined;
+
+/**
+ * Whether a job's `if:` holds on a workflow_run a fork's pull request started, read with &&, ||, !, parentheses and
+ * ==/!= over the paths valueOnForkRun and equalOnForkRun know; any other part is undefined, and so is a condition
+ * outside that grammar or with text beside its `${{ }}` (which GitHub reads as a string, always true).
+ */
+function forkRunTruth(condition: string, gated: ReadonlySet<string>): Truth {
+  const wrapped = /^\$\{\{([\s\S]*)\}\}$/.exec(condition.trim())?.[1] ?? condition;
+  if (wrapped.includes('${{') || wrapped.includes('}}')) return undefined;
+  const tokens = tokensOf(wrapped);
+  if (tokens === undefined || tokens.length === 0) return undefined;
+  let at = 0;
+  let failed = false;
+  const peek = (): string | undefined => tokens[at];
+  const expect = (token: string): void => {
+    if (peek() === token) at += 1;
+    else failed = true;
+  };
+  const primary = (): Operand => {
+    const token = peek();
+    if (token === undefined) {
+      failed = true;
+      return UNKNOWN;
+    }
+    at += 1;
+    if (token === '(') {
+      const inner = or();
+      expect(')');
+      return { text: '', truth: inner.truth };
+    }
+    if (token === '!') {
+      const operand = primary();
+      return { text: '', truth: operand.truth === undefined ? undefined : !operand.truth };
+    }
+    if (/^[A-Za-z_]/.test(token) && peek() === '(') {
+      at += 1;
+      if (peek() !== ')') {
+        or();
+        while (peek() === ',') {
+          at += 1;
+          or();
+        }
+      }
+      expect(')');
+      return UNKNOWN;
+    }
+    if (/^['\w]/.test(token)) return { text: token, truth: truthOf(token, gated) };
+    failed = true;
+    return UNKNOWN;
+  };
+  const comparison = (): Operand => {
+    const left = primary();
+    const op = peek();
+    if (op !== '==' && op !== '!=' && op !== '<' && op !== '>' && op !== '<=' && op !== '>=') return left;
+    at += 1;
+    const right = primary();
+    if ((op !== '==' && op !== '!=') || left.text === '' || right.text === '') return UNKNOWN;
+    const equal = equalOnForkRun(left.text, right.text, gated) ?? equalOnForkRun(right.text, left.text, gated);
+    return { text: '', truth: equal === undefined ? undefined : equal === (op === '==') };
+  };
+  const and = (): Operand => {
+    let truth = comparison().truth;
+    while (peek() === '&&') {
+      at += 1;
+      truth = both(truth, comparison().truth);
+    }
+    return { text: '', truth };
+  };
+  const or = (): Operand => {
+    let truth = and().truth;
+    while (peek() === '||') {
+      at += 1;
+      truth = either(truth, and().truth);
+    }
+    return { text: '', truth };
+  };
+  const result = or();
+  return failed || at !== tokens.length ? undefined : result.truth;
+}
+
+/** A status function, which runs a job whose needed jobs were skipped. */
+const STATUS_CHECK = /\b(?:always|failure|cancelled)\s*\(/i;
+
+/**
+ * The jobs that never run on a workflow_run a fork's pull request started (S3): a job whose `if:` cannot hold on one,
+ * or one that needs such a job and calls no status function, so GitHub skips it with that job.
+ */
+function forkGatedJobs(jobs: readonly Job[]): ReadonlySet<string> {
+  const gated = new Set<string>();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const job of jobs) {
+      if (gated.has(job.id)) continue;
+      const skippedWithNeed = !STATUS_CHECK.test(job.condition) && job.needs.some((need) => gated.has(need));
+      if (skippedWithNeed || (job.condition !== '' && forkRunTruth(job.condition, gated) === false)) {
+        gated.add(job.id);
+        grew = true;
+      }
+    }
+  }
+  return gated;
+}
+
+/** What a job holds that a fork must never reach: a secret, an environment, a write permission (its own or the top's). */
+function powersOf(job: Job, top: readonly string[] | undefined): readonly string[] {
+  const own = permissionsUnder(job.lines, /^ {4}permissions:/i);
+  const writes = own === undefined ? top === undefined || top.some(grantsWrite) : own.some(grantsWrite);
+  return [
+    ...(job.lines.some((line) => /\bsecrets\b/.test(line)) ? ['a secret'] : []),
+    ...(job.lines.some((line) => /^ {4}environment:/i.test(line)) ? ['an environment'] : []),
+    ...(writes ? ['a write permission'] : []),
+  ];
+}
+
+/**
+ * S1: a pull_request_target workflow runs main's copy with a token that may write, on a pull request anyone opens, so
+ * it runs no action at all (no checkout of the pull request, no third-party code), names no secret, splices no
+ * expression into a run line, reads only by default, and its jobs write only contents and pull requests.
+ */
+function pullRequestTargetFaults(text: string): readonly string[] {
+  if (!startsOn(text, 'pull_request_target')) return [];
+  const lines = structuralLines(text);
+  const top = topPermissions(text);
+  return [
+    ...lines.filter((line) => /^\s*(?:- )?uses:/i.test(line)).map((line) => `an action: ${line.trim()}`),
+    ...lines.filter((line) => /\bsecrets\b/.test(line)).map((line) => `a secret: ${line.trim()}`),
+    ...runExpressions(text).map((line) => `an expression in a run line: ${line}`),
+    ...(top === undefined ? ['no top-level permissions'] : top.filter((entry) => !readOnly(entry)).map((entry) => `top-level ${entry}`)),
+    ...jobsOf(text).flatMap((job) =>
+      (permissionsUnder(job.lines, /^ {4}permissions:/i) ?? [])
+        .filter((entry) => grantsWrite(entry) && !/^(?:contents|pull-requests):\s*write$/.test(entry))
+        .map((entry) => `${job.id}: ${entry}`),
+    ),
+  ];
+}
+
+/**
+ * S2 and S3: a workflow_run workflow runs main's copy after a run a fork's pull request may have started, so it checks
+ * out nothing the event names, downloads no other run's artifacts, splices no expression into a run line, and each job
+ * holding a secret, an environment or a write permission never runs on a fork's run (forkGatedJobs).
+ */
+function workflowRunFaults(text: string): readonly string[] {
+  if (!startsOn(text, 'workflow_run')) return [];
+  const steps = itemsOf(text);
+  const jobs = jobsOf(text);
+  const gated = forkGatedJobs(jobs);
+  const top = topPermissions(text);
+  return [
+    ...steps
+      .filter((step) => actionOf(step) === 'actions/checkout')
+      .flatMap((step) => inputsOf(step, /^(?:ref|repository)$/i).filter((input) => /github\.(?:event|head_ref)/i.test(input)))
+      .map((input) => `a checkout of the event's ${input.trim()}`),
+    ...steps
+      .filter((step) => actionOf(step) === 'actions/download-artifact')
+      .flatMap((step) => inputsOf(step, /^(?:run-id|github-token)$/i))
+      .map((input) => `another run's artifacts: ${input.trim()}`),
+    ...runExpressions(text).map((line) => `an expression in a run line: ${line}`),
+    ...jobs.flatMap((job) => {
+      const powers = gated.has(job.id) ? [] : powersOf(job, top);
+      return powers.length === 0 ? [] : [`${job.id}: ${powers.join(', ')} on a fork's run`];
+    }),
+  ];
+}
+
 /** A 40-hex commit for the fixtures below. */
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 
@@ -501,9 +869,9 @@ describe('every workflow', () => {
       assert.deepEqual(unreviewedEvents(text), [], `${name}: ${REVIEWED}`);
     }
     assert.deepEqual(unreviewedEvents('on:\n  push:\n  pull_request:\n  merge_group:\n  schedule:\n    - cron: x\n  workflow_dispatch:\n'), []);
-    assert.deepEqual(unreviewedEvents('on:\n  workflow_run:\n    workflows: [ci]'), ['workflow_run']);
+    // Main-copy events are reviewed: each is held to its own rules ("a workflow that runs main's copy" below).
+    assert.deepEqual(unreviewedEvents('on:\n  workflow_run:\n    workflows: [ci]\n  pull_request_target:\n'), []);
     assert.deepEqual(unreviewedEvents('on: [push, workflow_call]\n'), ['workflow_call']);
-    assert.deepEqual(unreviewedEvents('on: pull_request_target\n'), ['pull_request_target']);
     assert.deepEqual(unreviewedEvents('on:\n  pull_request_review:\n  pull_request_review_comment:\n  issue_comment:\n'), [
       'pull_request_review',
       'pull_request_review_comment',
@@ -582,10 +950,11 @@ describe("a workflow that runs a pull request's code", () => {
       assert.equal(runsPullRequestCode(unreadable), true, unreadable);
     }
     assert.equal(runsPullRequestCode('on:\n  merge_group:\n'), true);
-    for (const event of ['pull_request_review', 'pull_request_review_comment', 'issue_comment', 'workflow_run']) {
+    for (const event of ['pull_request_review', 'pull_request_review_comment', 'issue_comment']) {
       assert.equal(runsPullRequestCode(`on:\n  push:\n  ${event}:\n`), true, event);
     }
     assert.equal(runsPullRequestCode('on:\n  push:\n  schedule:\n    - cron: x\n  workflow_dispatch:\n'), false);
+    assert.equal(runsPullRequestCode('on:\n  workflow_run:\n    workflows: [ci]\n  pull_request_target:\n'), false);
   });
 
   it('runs every job on a GitHub-hosted runner, named by an allowed label', () => {
@@ -794,6 +1163,204 @@ describe("a workflow that runs a pull request's code", () => {
       '          package-manager-cache: false',
     ].join('\n');
     assert.deepEqual(setupNodeCaching(steps), ['- uses: actions/setup-node@0123']);
+  });
+});
+
+describe("a workflow that runs main's copy on an outside author's trigger", () => {
+  /** The line number of `line` in `lines`, as the run-line faults name it. */
+  const lineOf = (lines: readonly string[], line: string): number => lines.indexOf(line) + 1;
+
+  it('is found from its triggers: auto-merge.yml on pull_request_target, release.yml and release-merge.yml on workflow_run', () => {
+    assert.deepEqual([...workflows.keys()].filter((name) => startsOn(workflows.get(name) ?? '', 'pull_request_target')), ['auto-merge.yml']);
+    assert.deepEqual(
+      [...workflows.keys()].filter((name) => startsOn(workflows.get(name) ?? '', 'workflow_run')).sort(),
+      ['release-merge.yml', 'release.yml'],
+    );
+    assert.equal(startsOn('name: x\n', 'workflow_run'), true, 'triggers that cannot be read count as every event');
+  });
+
+  it('on pull_request_target runs no action, names no secret, splices no expression into a script and writes only contents and pull requests', () => {
+    for (const [name, text] of workflows) {
+      assert.deepEqual(pullRequestTargetFaults(text), [], `${name}: ${REVIEWED}`);
+    }
+    const clean = [
+      'on:',
+      '  pull_request_target:',
+      '    types: [opened]',
+      'permissions:',
+      '  contents: read',
+      'jobs:',
+      '  merge:',
+      '    runs-on: ubuntu-latest',
+      '    permissions:',
+      '      contents: write',
+      '      pull-requests: write',
+      '    steps:',
+      '      - run: gh pr merge --auto "$URL"',
+      '        env:',
+      '          URL: ${{ github.event.pull_request.html_url }}',
+      '          GH_TOKEN: ${{ github.token }}',
+    ];
+    assert.deepEqual(pullRequestTargetFaults(clean.join('\n')), []);
+    const risky = [
+      'on: pull_request_target',
+      'permissions: write-all',
+      'jobs:',
+      '  a:',
+      '    runs-on: ubuntu-latest',
+      '    permissions:',
+      '      actions: write',
+      '      contents: write',
+      '    steps:',
+      `      - uses: actions/checkout@${SHA} # v5.0.0`,
+      '      - run: echo ${{ github.event.pull_request.title }}',
+      '      - run: |',
+      '          echo ok',
+      '          echo "${{ github.head_ref }}"',
+      '        env:',
+      '          T: ${{ secrets.T }}',
+    ];
+    assert.deepEqual(pullRequestTargetFaults(risky.join('\n')), [
+      `an action: - uses: actions/checkout@${SHA}`,
+      'a secret: T: ${{ secrets.T }}',
+      `an expression in a run line: ${lineOf(risky, '      - run: echo ${{ github.event.pull_request.title }}')}: echo \${{ github.event.pull_request.title }}`,
+      `an expression in a run line: ${lineOf(risky, '          echo "${{ github.head_ref }}"')}: echo "\${{ github.head_ref }}"`,
+      'top-level write-all',
+      'a: actions: write',
+    ]);
+    assert.deepEqual(pullRequestTargetFaults('on: pull_request_target\njobs:\n  a:\n    runs-on: ubuntu-latest\n'), ['no top-level permissions']);
+    assert.deepEqual(pullRequestTargetFaults('on: pull_request\npermissions: write-all\n'), [], 'another event is not held here');
+  });
+
+  it("on workflow_run checks out and downloads nothing the event names, and runs no job with a power on a fork's run", () => {
+    for (const [name, text] of workflows) {
+      assert.deepEqual(workflowRunFaults(text), [], `${name}: ${REVIEWED}`);
+    }
+    const clean = [
+      'on:',
+      '  workflow_run:',
+      '    workflows: [ci]',
+      '    types: [completed]',
+      '  workflow_dispatch:',
+      'permissions:',
+      '  contents: read',
+      'jobs:',
+      '  gate:',
+      '    if: >-',
+      "      github.event_name != 'workflow_run' ||",
+      '      github.event.workflow_run.head_repository.full_name == github.repository',
+      '    runs-on: ubuntu-latest',
+      '    permissions:',
+      '      contents: write',
+      '    outputs:',
+      '      go: ${{ steps.check.outputs.go }}',
+      '    steps:',
+      `      - uses: actions/checkout@${SHA} # v5.0.0`,
+      '      - id: check',
+      '        run: echo "go=$GO" >> "$GITHUB_OUTPUT"',
+      '        env:',
+      '          GO: ${{ secrets.GO }}',
+      '  publish:',
+      '    needs: gate',
+      "    if: needs.gate.outputs.go == 'true'",
+      '    runs-on: ubuntu-latest',
+      '    environment: release',
+      '  after:',
+      '    needs: [publish]',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - run: echo "$T"',
+      '        env:',
+      '          T: ${{ secrets.T }}',
+      '  report:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - run: echo "$CONCLUSION"',
+      '        env:',
+      '          CONCLUSION: ${{ github.event.workflow_run.conclusion }}',
+    ];
+    assert.deepEqual(workflowRunFaults(clean.join('\n')), []);
+    const risky = [
+      'on:',
+      '  workflow_run:',
+      '    workflows: [ci]',
+      'permissions:',
+      '  contents: read',
+      'jobs:',
+      '  build:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      `      - uses: actions/checkout@${SHA} # v5.0.0`,
+      '        with:',
+      '          ref: ${{ github.event.workflow_run.head_sha }}',
+      '          repository: ${{ github.event.workflow_run.head_repository.full_name }}',
+      `      - uses: actions/download-artifact@${SHA} # v5.0.0`,
+      '        with:',
+      '          run-id: ${{ github.event.workflow_run.id }}',
+      '          github-token: ${{ github.token }}',
+      '      - run: echo ${{ github.event.workflow_run.head_branch }}',
+      '      - run: |',
+      '          echo ok',
+      '          echo "${{ github.event.workflow_run.display_title }}"',
+      '  secret:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - run: echo "$T"',
+      '        env:',
+      '          T: ${{ secrets.T }}',
+      '  deploy:',
+      '    runs-on: ubuntu-latest',
+      '    environment: release',
+      '  write:',
+      '    runs-on: ubuntu-latest',
+      '    permissions:',
+      '      contents: write',
+      '  gate:',
+      '    if: github.event.workflow_run.head_repository.full_name == github.repository',
+      '    runs-on: ubuntu-latest',
+      '  always:',
+      '    needs: gate',
+      '    if: always()',
+      '    permissions:',
+      '      contents: write',
+      '  beside:',
+      "    if: ${{ github.event_name == 'workflow_dispatch' }} x",
+      '    environment: release',
+      '  unknown:',
+      "    if: github.event_name == 'workflow_dispatch' || vars.X == 'y'",
+      '    environment: release',
+    ];
+    assert.deepEqual(workflowRunFaults(risky.join('\n')), [
+      "a checkout of the event's ref: ${{ github.event.workflow_run.head_sha }}",
+      "a checkout of the event's repository: ${{ github.event.workflow_run.head_repository.full_name }}",
+      "another run's artifacts: run-id: ${{ github.event.workflow_run.id }}",
+      "another run's artifacts: github-token: ${{ github.token }}",
+      `an expression in a run line: ${lineOf(risky, '      - run: echo ${{ github.event.workflow_run.head_branch }}')}: echo \${{ github.event.workflow_run.head_branch }}`,
+      `an expression in a run line: ${lineOf(risky, '          echo "${{ github.event.workflow_run.display_title }}"')}: echo "\${{ github.event.workflow_run.display_title }}"`,
+      "secret: a secret on a fork's run",
+      "deploy: an environment on a fork's run",
+      "write: a write permission on a fork's run",
+      "always: a write permission on a fork's run",
+      "beside: an environment on a fork's run",
+      "unknown: an environment on a fork's run",
+    ]);
+    assert.deepEqual(workflowRunFaults('on:\n  workflow_run:\n    workflows: [ci]\njobs:\n  a:\n    runs-on: ubuntu-latest\n'), [
+      "a: a write permission on a fork's run",
+    ], 'no top-level permissions leaves the default token, which may write');
+  });
+
+  it("reads a job's condition as it holds on a fork's workflow_run", () => {
+    const none = new Set<string>();
+    assert.equal(forkRunTruth('github.event.workflow_run.head_repository.full_name == github.repository', none), false);
+    assert.equal(forkRunTruth('${{ github.repository == github.event.workflow_run.head_repository.full_name }}', none), false);
+    assert.equal(forkRunTruth("github.event_name == 'workflow_run'", none), true);
+    assert.equal(forkRunTruth("!(github.event_name == 'workflow_run')", none), false);
+    assert.equal(forkRunTruth("inputs.tag != '' && success()", none), false);
+    assert.equal(forkRunTruth("needs.a.result == 'success'", new Set(['a'])), false);
+    assert.equal(forkRunTruth("needs.a.result == 'success'", none), undefined);
+    for (const unread of ["github.actor == 'me'", 'a ==', "'it''s' ==", '${{ true }} x', 'true # x', '']) {
+      assert.equal(forkRunTruth(unread, none), undefined, unread);
+    }
   });
 });
 
