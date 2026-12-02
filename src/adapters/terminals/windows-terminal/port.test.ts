@@ -128,22 +128,9 @@ describe('the Windows Terminal port', () => {
     }
   });
 
-  it('splits the active pane of the most recent window, titled, in its folder, the command after --', async () => {
+  it("serves no split and starts nothing: wt.exe would split the most recent window, not the caller's (T5870)", async () => {
     const processes = opened(new FakeProcesses());
-    assert.deepEqual(await windowsTerminalPort(terminalDeps({ processes })).split(SPLIT), { kind: 'split' });
-    assert.deepEqual(processes.started, [
-      { command: 'wt.exe', args: ['-w', '0', 'split-pane', '--vertical', '--title', TITLE, '-d', PANE.folder, '--', ...PANE.argv], cwd: PANE.folder, mode: 'exit' },
-    ]);
-    assert.deepEqual(processes.ran, []);
-  });
-
-  it('refuses a split whose text Windows Terminal would misread, and answers failed when it is not installed', async () => {
-    const processes = opened(new FakeProcesses());
-    assert.deepEqual(await windowsTerminalPort(terminalDeps({ processes })).split({ ...SPLIT, argv: ['a;b'] }), {
-      kind: 'failed',
-      why: 'Windows Terminal would misread "a;b" (it holds ; " % or a control character)',
-    });
-    assert.deepEqual(processes.started, []);
-    assert.deepEqual(await windowsTerminalPort(terminalDeps()).split(SPLIT), { kind: 'failed', why: 'Windows Terminal is not installed' });
+    assert.deepEqual(await windowsTerminalPort(terminalDeps({ processes })).split(SPLIT), { kind: 'unserved' });
+    assert.deepEqual([processes.started, processes.ran, processes.ranHidden], [[], [], []]);
   });
 });

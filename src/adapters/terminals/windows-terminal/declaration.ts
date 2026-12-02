@@ -19,10 +19,8 @@ export const declaration: TerminalDeclaration = {
   manifest: {
     'pane.open': SUPPORTED,
     'pane.split': {
-      kind: 'partial',
-      missing: 'the focus kept where it was',
-      notice: "Windows Terminal moves the focus to the pane it splits off, in the person's own window",
-      proofs: [],
+      kind: 'unsupported',
+      notice: "Windows Terminal splits the most recent window's pane, which need not be the person's own",
     },
     'pane.window': SUPPORTED,
     'pane.focus': SUPPORTED,
