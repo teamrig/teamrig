@@ -25,6 +25,7 @@ import {
 } from '../ports/host/index.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import type { HostSource } from '../composition/host-ports.ts';
+import { modesOf, type HostModes } from '../open/host-modes.ts';
 import type { SessionRecord } from '../sessions/record.ts';
 import type { LaunchHost } from '../config/launch.ts';
 import { isEffortLevel, type LaunchConfig } from '../config/types.ts';
@@ -216,6 +217,23 @@ export function launcherOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'
 export function launcherIfTold(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): SessionLauncher | undefined {
   const { launcher } = hostOf(runtime);
   return isUnsupported(launcher) ? undefined : launcher;
+}
+
+/**
+ * The mode variables of the running host (`childEnv.modes`, src/open/host-modes.ts): none on a host that declares
+ * none or tells nothing of its sessions, as a hook that records them must never refuse.
+ */
+export function modeVariablesOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): readonly string[] {
+  return launcherIfTold(runtime)?.childEnv.modes ?? [];
+}
+
+/**
+ * The modes this run's host session runs with, as a hook records them for a resume (T6048); undefined on a host that
+ * declares none, so its records stay as they were. Empty is a record too: the session ran in none of them.
+ */
+export function recordedModesOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): HostModes | undefined {
+  const names = modeVariablesOf(runtime);
+  return names.length === 0 ? undefined : modesOf(runtime.env, names, runtime.platform);
 }
 
 /**
