@@ -417,6 +417,33 @@ export function directLanding(gh: Gh, main: MainBranch, settle: Settle): Landing
   };
 }
 
+/**
+ * GitHub moves a pull request's head to a push within seconds as a rule, yet once kept the old head after a merge's
+ * own catch-up push had landed (T5611); two minutes, read every 10 s, covers the lag without holding the ship slot long.
+ */
+export const PULL_HEAD_SETTLE: Polling = { timeoutMs: 2 * 60_000, intervalMs: 10_000 };
+
+/**
+ * The open pull request once its head is the pushed `request.sha`, read again until `settle.polling.timeoutMs`; else
+ * the refusal. The branch on origin is already at the sha (the merge checks it before), so a head that stays behind
+ * is GitHub's lag, not a missing push: the refusal names that and the fix.
+ */
+async function pullAtHead(gh: Gh, request: MergeRequest, pull: PullRequest, settle: Settle, log: (line: string) => void): Promise<PullRequest | string> {
+  const { repo, head, base, sha } = request;
+  const { waiter, polling } = settle;
+  log(`pull request #${pull.number} is at ${pull.headSha.slice(0, 7)}, not the pushed ${head} ${sha.slice(0, 7)}: reading it every ${polling.intervalMs / 1000} s until GitHub moves it`);
+  let seen = pull.headSha;
+  const deadline = waiter.now() + polling.timeoutMs;
+  for (let now = waiter.now(); now < deadline; now = waiter.now()) {
+    await waiter.sleep(Math.min(polling.intervalMs, deadline - now));
+    const again = findOpenPull(gh, repo, head, base);
+    if (again === null) return `pull request #${pull.number} from ${head} is no longer open: open it again, then run merge again`;
+    if (again.headSha === sha) return again;
+    seen = again.headSha;
+  }
+  return `the pull request head ${seen.slice(0, 7)} is still not the pushed ${head} ${sha.slice(0, 7)} after ${polling.timeoutMs / 1000} s: GitHub did not move #${pull.number} to the branch's head; close and reopen #${pull.number} on GitHub, or push ${head} again, then run merge again`;
+}
+
 export async function mergeThroughPull(
   request: MergeRequest,
   gh: Gh,
@@ -425,6 +452,7 @@ export async function mergeThroughPull(
   log: (line: string) => void,
   supersede: Supersede,
   landing: Landing,
+  headSettle: Settle,
 ): Promise<MergeResult> {
   const { repo, head, base, sha } = request;
   const stale = landing.behind(request);
@@ -441,15 +469,16 @@ export async function mergeThroughPull(
   if (found !== null && request.lacks !== null) log(`warning: pull request #${pull.number} lacks ${request.lacks}, which this repo's template asks for: add it to its text`);
   if (found !== null && request.unlinked !== null) log(`warning: pull request #${pull.number}: ${request.unlinked}`);
   if (found !== null && request.reachRefused !== null) log(`warning: pull request #${pull.number}: ${request.reachRefused}`);
-  if (pull.headSha !== sha) return { kind: 'refused', pull, reason: `the pull request head ${pull.headSha.slice(0, 7)} is not ${head} ${sha.slice(0, 7)}: push ${head} first` };
-  labelPull(gh, repo, pull.number, request.labels, log);
+  const atHead = pull.headSha === sha ? pull : await pullAtHead(gh, request, pull, headSettle, log);
+  if (typeof atHead === 'string') return { kind: 'refused', pull, reason: atHead };
+  labelPull(gh, repo, atHead.number, request.labels, log);
   // Before the checks, which may run long: the earlier pushes' pull requests stop asking for review now (T4780). The
   // release pull request has no earlier pushes: its tool rewrites one head.
-  if (request.opens) supersede(pull);
+  if (request.opens) supersede(atHead);
 
   const failed = await proof.prove(sha, log);
-  if (failed !== null) return { kind: 'refused', pull, reason: failed };
-  return landing.land(pull, request, log);
+  if (failed !== null) return { kind: 'refused', pull: atHead, reason: failed };
+  return landing.land(atHead, request, log);
 }
 
 /** git's refusal of a fetch whose remote ref another fetch of the same repo (another worktree) moved under it. */
@@ -1004,6 +1033,7 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
     deps.out,
     supersedeFrom(gh, repo, profile.main, pullCommitsOf(git, profile.main, profile.regenerated), deps.out),
     queued ? queueLanding(gh, main, deps.waiter, polling) : directLanding(gh, main, { waiter: deps.waiter, polling: MERGE_SETTLE }),
+    { waiter: deps.waiter, polling: PULL_HEAD_SETTLE },
   );
   if (result.kind === 'moved') {
     // A move is caught up or shipped again: local work (rebase, build, specs) that takes the share back first.

@@ -7,7 +7,7 @@ import type { CatchUp } from './catch-up.ts';
 import type { Gh, RequiredChecks } from './github.ts';
 import type { Credential } from './keychain.ts';
 import type { GateDeps } from './local-gate.ts';
-import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, MERGE_MOVING_MS, MERGE_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, parseArgs, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
+import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, parseArgs, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
 import type { PullTask } from './pull-task.ts';
 import { parseProfiles } from './repos.ts';
 import type { Supersede } from './superseded.ts';
@@ -81,21 +81,27 @@ const RERUN_PATH = `repos/${REPO}/actions/runs/1/rerun-failed-jobs`;
 /**
  * GitHub with one workflow run whose jobs move through `rounds`, one round per read of the jobs. A re-run of the run
  * makes its next attempt, or throws `rerun` when given. Each merge call answers the next of `merges` (the last
- * repeats) when given, else `merge`.
+ * repeats) when given, else `merge`. Each read of the open pull requests answers at the next of `openPullShas` (the
+ * last repeats, null for none open) when given, else at `openPullSha`.
  */
-function fakeGitHub(options: { rounds: readonly (readonly JobState[])[]; startedAt?: string; runStatus?: string; openPullSha?: string | null; openedSha?: string; merge?: string | Error; merges?: readonly (string | Error)[]; rerun?: Error; branch?: string; heads?: readonly PushedHead[]; repoLabels?: readonly string[] }): FakeGitHub {
+function fakeGitHub(options: { rounds: readonly (readonly JobState[])[]; startedAt?: string; runStatus?: string; openPullSha?: string | null; openPullShas?: readonly (string | null)[]; openedSha?: string; merge?: string | Error; merges?: readonly (string | Error)[]; rerun?: Error; branch?: string; heads?: readonly PushedHead[]; repoLabels?: readonly string[] }): FakeGitHub {
   const writes: string[][] = [];
   let round = 0;
   let attempt = 1;
   let mergeCalls = 0;
   let opened = 0;
+  let openReads = 0;
+  const openSha = (): string | null | undefined => (options.openPullShas === undefined ? options.openPullSha : options.openPullShas[Math.min(openReads++, options.openPullShas.length - 1)]);
   const openedHead = (): PushedHead | undefined => options.heads?.[Math.min(opened++, options.heads.length - 1)];
   const branchOf = (path: string): string | undefined => options.heads?.find(head => path.includes(`head_sha=${head.sha}`))?.branch;
   const pull = (sha: string): string => JSON.stringify({ number: 3, html_url: `https://github.com/${REPO}/pull/3`, head: { ref: 'dev', sha }, base: { ref: 'main' } });
   const gh = mock.fn<Gh>(args => {
     const path = args[1] ?? '';
     if (args.includes('-X')) writes.push([...args]);
-    if (path.startsWith(`repos/${REPO}/pulls?state=open`)) return options.openPullSha === null || options.openPullSha === undefined ? '[]' : `[${pull(options.openPullSha)}]`;
+    if (path.startsWith(`repos/${REPO}/pulls?state=open`)) {
+      const open = openSha();
+      return open === null || open === undefined ? '[]' : `[${pull(open)}]`;
+    }
     if (path === `repos/${REPO}/pulls`) return pull(openedHead()?.sha ?? options.openedSha ?? SHA);
     if (path === `repos/${REPO}/pulls/3/merge`) {
       const answer = options.merges === undefined ? options.merge : options.merges[Math.min(mergeCalls, options.merges.length - 1)];
@@ -143,9 +149,12 @@ const request = (overrides: Partial<MergeRequest> = {}): MergeRequest => ({
 const POLLING = { timeoutMs: 10 * MINUTE, intervalMs: MINUTE };
 const CHECKS: RequiredChecks = { names: ['gates', 'test'], summary: null, flaky: [], conditional: [], checkMinutes: 30 };
 
-/** mergeThroughPull on the `ci` gate: checks gates and test on GitHub, then GitHub's merge call; `settler` is the clock a merge in progress is waited on with. */
-const mergeOnCi = (gh: Gh, main: MainBranch, log: (line: string) => void, lacks: string | null = null, supersede: Supersede = () => undefined, settler: Waiter = fakeWaiter()): Promise<MergeResult> =>
-  mergeThroughPull(request({ lacks }), gh, main, ciProof(gh, REPO, HEAD, CHECKS, fakeWaiter(), POLLING), log, supersede, directLanding(gh, main, { waiter: settler, polling: MERGE_SETTLE }));
+/**
+ * mergeThroughPull on the `ci` gate: checks gates and test on GitHub, then GitHub's merge call; `settler` is the clock a
+ * merge in progress is waited on with, `headWaiter` the one a pull request head behind the push is read again on.
+ */
+const mergeOnCi = (gh: Gh, main: MainBranch, log: (line: string) => void, lacks: string | null = null, supersede: Supersede = () => undefined, settler: Waiter = fakeWaiter(), headWaiter: Waiter = fakeWaiter()): Promise<MergeResult> =>
+  mergeThroughPull(request({ lacks }), gh, main, ciProof(gh, REPO, HEAD, CHECKS, fakeWaiter(), POLLING), log, supersede, directLanding(gh, main, { waiter: settler, polling: MERGE_SETTLE }), { waiter: headWaiter, polling: PULL_HEAD_SETTLE });
 
 const green: readonly JobState[] = [
   ['gates', 'completed', 'success'],
@@ -235,7 +244,7 @@ test('supersedes nothing for a pull request at another head, or for the release 
   assert.equal(moved.kind, 'refused');
   const { gh } = fakeGitHub({ rounds: [green], openPullSha: SHA });
   const main = fakeMain();
-  const release = await mergeThroughPull(request({ opens: false }), gh, main, ciProof(gh, REPO, HEAD, CHECKS, fakeWaiter(), POLLING), () => undefined, supersede, directLanding(gh, main, { waiter: fakeWaiter(), polling: MERGE_SETTLE }));
+  const release = await mergeThroughPull(request({ opens: false }), gh, main, ciProof(gh, REPO, HEAD, CHECKS, fakeWaiter(), POLLING), () => undefined, supersede, directLanding(gh, main, { waiter: fakeWaiter(), polling: MERGE_SETTLE }), { waiter: fakeWaiter(), polling: PULL_HEAD_SETTLE });
   assert.equal(release.kind, 'merged');
   assert.equal(supersede.mock.callCount(), 0);
 });
@@ -255,7 +264,7 @@ test('opens no pull request whose body lacks a section the repo asks for, but me
 /** mergeThroughPull on the `ci` gate for `overrides` of the request. */
 const mergeRequestOnCi = (gh: Gh, overrides: Partial<MergeRequest>, log: (line: string) => void): Promise<MergeResult> => {
   const main = fakeMain();
-  return mergeThroughPull(request(overrides), gh, main, ciProof(gh, REPO, HEAD, CHECKS, fakeWaiter(), POLLING), log, () => undefined, directLanding(gh, main, { waiter: fakeWaiter(), polling: MERGE_SETTLE }));
+  return mergeThroughPull(request(overrides), gh, main, ciProof(gh, REPO, HEAD, CHECKS, fakeWaiter(), POLLING), log, () => undefined, directLanding(gh, main, { waiter: fakeWaiter(), polling: MERGE_SETTLE }), { waiter: fakeWaiter(), polling: PULL_HEAD_SETTLE });
 };
 
 test('opens no pull request for a task that links no issue, but merges one already open with a warning (T4796)', async () => {
@@ -307,10 +316,33 @@ test('names each ## section a note lacks of those the repo asks for', () => {
 
 test('refuses when the pull request head is not the sha that was pushed, before reading any check', async () => {
   const { gh, writes } = fakeGitHub({ rounds: [green], openPullSha: 'fff0000older' });
-  const result = await mergeOnCi(gh, fakeMain(), () => undefined);
-  assert.deepEqual(result.kind === 'refused' ? result.reason : result, 'the pull request head fff0000 is not dev abc1234: push dev first');
+  const waiter = fakeWaiter();
+  const result = await mergeOnCi(gh, fakeMain(), () => undefined, null, () => undefined, fakeWaiter(), waiter);
+  const reason = 'the pull request head fff0000 is still not the pushed dev abc1234 after 120 s: GitHub did not move #3 to the branch\'s head; close and reopen #3 on GitHub, or push dev again, then run merge again';
+  assert.deepEqual(result.kind === 'refused' ? result.reason : result, reason);
+  assert.deepEqual(waiter.slept, Array.from({ length: 12 }, () => 10_000), 'read every 10 s for two minutes');
   assert.equal(writes.length, 0);
   assert.ok(!gh.mock.calls.some(call => (call.arguments[0][1] ?? '').includes('actions')));
+});
+
+test('waits for GitHub to move the pull request to the pushed head after a catch-up push, then merges it (T5611)', async () => {
+  const { gh, writes } = fakeGitHub({ rounds: [green], openPullShas: ['fff0000older', 'fff0000older', SHA] });
+  const waiter = fakeWaiter();
+  const log: string[] = [];
+  const result = await mergeOnCi(gh, fakeMain(), line => log.push(line), null, () => undefined, fakeWaiter(), waiter);
+  assert.equal(result.kind, 'merged');
+  assert.deepEqual(waiter.slept, [10_000, 10_000]);
+  assert.deepEqual(log.slice(0, 2), [`found pull request #3 https://github.com/${REPO}/pull/3`, 'pull request #3 is at fff0000, not the pushed dev abc1234: reading it every 10 s until GitHub moves it']);
+  assert.deepEqual(writes.map(write => write[1]), [`repos/${REPO}/pulls/3/merge`]);
+});
+
+test('refuses at once when the pull request closes while its head is waited on (T5611)', async () => {
+  const { gh, writes } = fakeGitHub({ rounds: [green], openPullShas: ['fff0000older', null] });
+  const waiter = fakeWaiter();
+  const result = await mergeOnCi(gh, fakeMain(), () => undefined, null, () => undefined, fakeWaiter(), waiter);
+  assert.deepEqual(result.kind === 'refused' ? result.reason : result, 'pull request #3 from dev is no longer open: open it again, then run merge again');
+  assert.deepEqual(waiter.slept, [10_000]);
+  assert.equal(writes.length, 0);
 });
 
 test('never merges on a failed or timed-out check, and says which', async () => {
