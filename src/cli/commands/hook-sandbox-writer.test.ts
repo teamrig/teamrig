@@ -247,6 +247,16 @@ describe('the sandbox writer: team create (T6012 W2)', () => {
     assert.match(JSON.stringify([stored['stdout'], stored['stderr']]), /cannot start a session under/);
     assert.equal(await kit.files.read(WEB_CONFIG), undefined);
   });
+
+  it("checks the new team's restriction on the hook line's host, not the team's first host (T6225)", async () => {
+    const kit = new CliHarness({ ...TEAM, hosts: ['claude-code', 'antigravity-cli'] });
+    const shippedHosts = { 'claude-code': shippedHost(UNPASSING_HOST), 'antigravity-cli': shippedHost(SANDBOXED_HOST) };
+    const result = await writer(kit, SUB_TEAM, { ...options, hookArgs: ['--host', 'antigravity-cli'], shippedHosts });
+    assert.equal(decisionOf(result), 'allow', reasonOf(result));
+    const stored: unknown = JSON.parse((await kit.files.read(join(TEAM_HOME, 'state', 'results', 'lead', `${CALL}.json`))) ?? '{}');
+    assert.ok(isRecord(stored) && stored['code'] === 0, JSON.stringify(stored));
+    assert.deepEqual(await openOf(kit, WEB_CONFIG), { restriction: { sandbox: 'workspace-write', approval: 'never', network: false } });
+  });
 });
 
 describe('the sandbox writer: hire and retire (T6012 W2, D2, D3)', () => {
