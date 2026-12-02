@@ -1,19 +1,22 @@
-import { describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { FakeGit } from '../lib/fake-git.ts';
-import { GitError } from '../lib/git.ts';
+import { GitError, createGit } from '../lib/git.ts';
 import { isRecord } from '../lib/guards.ts';
+import { TempRepo } from '../lib/temp-repo.ts';
 import type { RunGh } from './every-check.ts';
 import type { GithubEvent } from './github-range.ts';
-import { MACOS_LEG, checkPassed, isPureRebase, macosCall, pullPushOf, type PullPush } from './rebase-only.ts';
+import { MACOS_LEG, checkPassed, commitDiffArgs, isPureRebase, macosCall, pullPushOf, rebaseNeutral, type PullPush } from './rebase-only.ts';
 
 const BEFORE = 'b'.repeat(40);
 const AFTER = 'a'.repeat(40);
 const BASE = 'c'.repeat(40);
 const OLD_FORK = '1'.repeat(40);
 const NEW_FORK = '2'.repeat(40);
+const OLD_COMMIT = 'f'.repeat(40);
+const NEW_COMMIT = 'd'.repeat(40);
 const PUSH: PullPush = { repo: 'acme/web', before: BEFORE, after: AFTER, base: BASE };
 
 function syncEvent(overrides: Record<string, unknown> = {}): GithubEvent {
@@ -34,11 +37,27 @@ function syncEvent(overrides: Record<string, unknown> = {}): GithubEvent {
 const FETCH = `fetch --quiet --no-tags origin ${BEFORE}`;
 const OLD_BASE = `merge-base ${BASE} ${BEFORE}`;
 const NEW_BASE = `merge-base ${BASE} ${AFTER}`;
-const NEW_OWN = `cherry ${BEFORE} ${AFTER} ${NEW_FORK}`;
-const OLD_OWN = `cherry ${AFTER} ${BEFORE} ${OLD_FORK}`;
 
-function rebaseGit(newOwn: string, oldOwn: string): FakeGit {
-  return new FakeGit({ [FETCH]: '', [OLD_BASE]: `${OLD_FORK}\n`, [NEW_BASE]: `${NEW_FORK}\n`, [NEW_OWN]: newOwn, [OLD_OWN]: oldOwn });
+/** A git whose before and after heads each hold one commit of their own, with these diffs. */
+function rebaseGit(oldDiff: string, newDiff: string): FakeGit {
+  return new FakeGit({
+    [FETCH]: '',
+    [OLD_BASE]: `${OLD_FORK}\n`,
+    [NEW_BASE]: `${NEW_FORK}\n`,
+    [`rev-list --merges ${OLD_FORK}..${BEFORE}`]: '',
+    [`rev-list --merges ${NEW_FORK}..${AFTER}`]: '',
+    [`rev-list --reverse ${OLD_FORK}..${BEFORE}`]: `${OLD_COMMIT}\n`,
+    [`rev-list --reverse ${NEW_FORK}..${AFTER}`]: `${NEW_COMMIT}\n`,
+    [commitDiffArgs(OLD_COMMIT).join(' ')]: oldDiff,
+    [commitDiffArgs(NEW_COMMIT).join(' ')]: newDiff,
+  });
+}
+
+const DIFF = 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-1\n+2\n';
+
+/** A check run as GitHub lists it; `slug` names the app that made it. */
+function checkRun(conclusion: string | null, name: string = MACOS_LEG, slug = 'github-actions'): Record<string, unknown> {
+  return { name, conclusion, app: { slug } };
 }
 
 /** A gh that answers the check-runs read of `sha` with `runs`, and fails any other call. */
@@ -82,25 +101,108 @@ describe('pullPushOf', () => {
   });
 });
 
-describe('isPureRebase', () => {
-  it('is true when every commit on each side has a patch-equal one on the other and the fork moved', async () => {
-    const git = rebaseGit(`- ${'d'.repeat(40)}\n- ${'e'.repeat(40)}\n`, `- ${'f'.repeat(40)}\n- ${'9'.repeat(40)}\n`);
-    assert.equal(await isPureRebase(git, PUSH), true);
-    assert.deepEqual(git.calls.map((call) => call.join(' ')), [FETCH, OLD_BASE, NEW_BASE, NEW_OWN, OLD_OWN]);
+describe('rebaseNeutral', () => {
+  it('drops the index lines and hunk line numbers, and keeps whitespace, context and the hunk heading', () => {
+    const diff = 'diff --git a/a.ts b/a.ts\nindex 1111111..2222222 100644\n@@ -10,3 +12,4 @@ function f() {\n-a \n+a\n';
+    assert.equal(rebaseNeutral(diff), 'diff --git a/a.ts b/a.ts\n@@ function f() {\n-a \n+a\n');
+  });
+});
+
+describe('isPureRebase, on a real repository', () => {
+  let repo: TempRepo;
+  let fork: string;
+
+  /** Commits every change in the work tree; returns the new commit's sha. */
+  function commit(message: string): string {
+    repo.git('add', '-A');
+    repo.git('commit', '-q', '-m', message);
+    return repo.git('rev-parse', 'HEAD').trim();
+  }
+
+  /** The push from `before` to `after` onto main's tip now, the repository being its own origin. */
+  function push(before: string, after: string): PullPush {
+    return { repo: 'acme/web', before, after, base: repo.git('rev-parse', 'main').trim() };
+  }
+
+  /** The branch's one commit, `content` in src/a.ts, made on top of main's tip. */
+  function change(branch: string, content: string): string {
+    repo.git('checkout', '-q', '-B', branch, 'main');
+    repo.write('src/a.ts', content);
+    return commit(`${branch}: a`);
+  }
+
+  /** Moves main on by a commit to another file, as a pull request's base moves. */
+  function moveMain(): void {
+    repo.git('checkout', '-q', 'main');
+    repo.write('src/other.ts', 'export const n = 1;\n');
+    commit('main moves');
+  }
+
+  beforeEach(() => {
+    repo = new TempRepo('rebase-only').init();
+    repo.write('src/a.ts', "export const a = '1';\n");
+    fork = commit('first');
+    repo.git('branch', '-M', 'main');
+    repo.git('remote', 'add', 'origin', repo.dir);
+  });
+  afterEach(() => repo.remove());
+
+  it('is true for the same commit replayed onto a base that moved', async () => {
+    const before = change('old', "export const a = '2';\n");
+    moveMain();
+    const after = change('new', "export const a = '2';\n");
+    assert.equal(await isPureRebase(createGit(repo.dir, repo.env), push(before, after)), true);
   });
 
-  it('is false when the push changed a patch, added a commit or dropped one', async () => {
-    assert.equal(await isPureRebase(rebaseGit(`- ${'d'.repeat(40)}\n+ ${'e'.repeat(40)}\n`, `- ${'f'.repeat(40)}\n`), PUSH), false, 'a changed or added commit');
-    assert.equal(await isPureRebase(rebaseGit(`- ${'d'.repeat(40)}\n`, `- ${'f'.repeat(40)}\n+ ${'9'.repeat(40)}\n`), PUSH), false, 'a dropped commit');
+  it('is false for a rebase that also added a space inside a string, which patch ids ignore', async () => {
+    const before = change('old', "export const a = '2';\n");
+    moveMain();
+    const after = change('new', "export const a = '2 ';\n");
+    assert.equal(await isPureRebase(createGit(repo.dir, repo.env), push(before, after)), false);
+  });
+
+  it("is false for a rebase plus a merge commit carrying code that is in no commit's diff", async () => {
+    // A merge's diff-tree prints no diff, so it pairs with an empty commit: only the merge check catches it.
+    change('old', "export const a = '2';\n");
+    repo.git('commit', '-q', '--allow-empty', '-m', 'old: empty');
+    const before = repo.git('rev-parse', 'HEAD').trim();
+    moveMain();
+    const rebased = change('new', "export const a = '2';\n");
+    repo.write('src/a.ts', "export const a = '2';\nexport const extra = 1;\n");
+    repo.git('add', '-A');
+    const tree = repo.git('write-tree').trim();
+    const merge = repo.git('commit-tree', tree, '-p', rebased, '-p', fork, '-m', 'merge').trim();
+    assert.equal(await isPureRebase(createGit(repo.dir, repo.env), push(before, merge)), false);
+  });
+
+  it('is false for the same commits pushed again on the same base', async () => {
+    const before = change('old', "export const a = '2';\n");
+    assert.equal(await isPureRebase(createGit(repo.dir, repo.env), push(before, before)), false);
+  });
+});
+
+describe('isPureRebase', () => {
+  it('reads each side once and compares the one commit of each', async () => {
+    const git = rebaseGit(`index 1111111..2222222 100644\n${DIFF}`, `index 3333333..4444444 100644\n${DIFF}`);
+    assert.equal(await isPureRebase(git, PUSH), true);
+  });
+
+  it('is false when the push dropped or added a commit', async () => {
+    const git = new FakeGit({
+      [FETCH]: '',
+      [OLD_BASE]: `${OLD_FORK}\n`,
+      [NEW_BASE]: `${NEW_FORK}\n`,
+      [`rev-list --merges ${OLD_FORK}..${BEFORE}`]: '',
+      [`rev-list --merges ${NEW_FORK}..${AFTER}`]: '',
+      [`rev-list --reverse ${OLD_FORK}..${BEFORE}`]: `${OLD_COMMIT}\n`,
+      [`rev-list --reverse ${NEW_FORK}..${AFTER}`]: `${NEW_COMMIT}\n${'e'.repeat(40)}\n`,
+    });
+    assert.equal(await isPureRebase(git, PUSH), false);
   });
 
   it('is false when the fork did not move: the same commits pushed again prove nothing new', async () => {
     const git = new FakeGit({ [FETCH]: '', [OLD_BASE]: `${OLD_FORK}\n`, [NEW_BASE]: `${OLD_FORK}\n` });
     assert.equal(await isPureRebase(git, PUSH), false);
-  });
-
-  it('is false when either side has no commits of its own', async () => {
-    assert.equal(await isPureRebase(rebaseGit('', `- ${'f'.repeat(40)}\n`), PUSH), false);
   });
 
   it('is false when git cannot fetch or read the before head, never guessing a skip', async () => {
@@ -110,12 +212,17 @@ describe('isPureRebase', () => {
 });
 
 describe('checkPassed', () => {
-  it('is true only when the named check run concluded with success', async () => {
-    assert.equal(await checkPassed(checksGh(BEFORE, [{ name: MACOS_LEG, conclusion: 'success' }]), 'acme/web', BEFORE, MACOS_LEG), true);
-    assert.equal(await checkPassed(checksGh(BEFORE, [{ name: MACOS_LEG, conclusion: 'cancelled' }]), 'acme/web', BEFORE, MACOS_LEG), false);
-    assert.equal(await checkPassed(checksGh(BEFORE, [{ name: MACOS_LEG, conclusion: null }]), 'acme/web', BEFORE, MACOS_LEG), false);
-    assert.equal(await checkPassed(checksGh(BEFORE, [{ name: 'test (ubuntu-latest, node 22)', conclusion: 'success' }]), 'acme/web', BEFORE, MACOS_LEG), false);
+  it('is true only when the named GitHub Actions check run concluded with success', async () => {
+    assert.equal(await checkPassed(checksGh(BEFORE, [checkRun('success')]), 'acme/web', BEFORE, MACOS_LEG), true);
+    assert.equal(await checkPassed(checksGh(BEFORE, [checkRun('cancelled')]), 'acme/web', BEFORE, MACOS_LEG), false);
+    assert.equal(await checkPassed(checksGh(BEFORE, [checkRun(null)]), 'acme/web', BEFORE, MACOS_LEG), false);
+    assert.equal(await checkPassed(checksGh(BEFORE, [checkRun('success', 'test (ubuntu-latest, node 22)')]), 'acme/web', BEFORE, MACOS_LEG), false);
     assert.equal(await checkPassed(checksGh(BEFORE, []), 'acme/web', BEFORE, MACOS_LEG), false);
+  });
+
+  it('is false for a run of the same name that another app made', async () => {
+    assert.equal(await checkPassed(checksGh(BEFORE, [checkRun('success', MACOS_LEG, 'other-app')]), 'acme/web', BEFORE, MACOS_LEG), false);
+    assert.equal(await checkPassed(checksGh(BEFORE, [{ name: MACOS_LEG, conclusion: 'success' }]), 'acme/web', BEFORE, MACOS_LEG), false);
   });
 
   it('is false when the read fails or answers in a shape GitHub never sends', async () => {
@@ -129,22 +236,22 @@ describe('checkPassed', () => {
 });
 
 describe('macosCall', () => {
-  const pure = (): FakeGit => rebaseGit(`- ${'d'.repeat(40)}\n`, `- ${'f'.repeat(40)}\n`);
+  const pure = (): FakeGit => rebaseGit(DIFF, DIFF);
 
   it('leaves macOS out of a pure rebase of a head whose macOS leg passed', async () => {
-    const call = await macosCall(syncEvent(), pure(), checksGh(BEFORE, [{ name: MACOS_LEG, conclusion: 'success' }]));
+    const call = await macosCall(syncEvent(), pure(), checksGh(BEFORE, [checkRun('success')]));
     assert.equal(call.skip, true);
     assert.match(call.why, /rebases bbbbbbb, whose test \(macos-latest, node 22\) passed/);
   });
 
   it("keeps macOS on a pure rebase of a head whose macOS leg failed, was cancelled or never ran", async () => {
-    const call = await macosCall(syncEvent(), pure(), checksGh(BEFORE, [{ name: MACOS_LEG, conclusion: 'failure' }]));
+    const call = await macosCall(syncEvent(), pure(), checksGh(BEFORE, [checkRun('failure')]));
     assert.deepEqual(call, { skip: false, why: `${MACOS_LEG} did not pass on bbbbbbb` });
   });
 
-  it('keeps macOS, with no GitHub read, when the push changed a patch', async () => {
+  it('keeps macOS, with no GitHub read, when the push changed a diff', async () => {
     const gh = checksGh(BEFORE, []);
-    const call = await macosCall(syncEvent(), rebaseGit(`+ ${'d'.repeat(40)}\n`, `- ${'f'.repeat(40)}\n`), gh);
+    const call = await macosCall(syncEvent(), rebaseGit(DIFF, DIFF.replace('+2', '+3')), gh);
     assert.deepEqual(call, { skip: false, why: 'aaaaaaa is not a pure rebase of bbbbbbb' });
     assert.deepEqual(gh.calls, []);
   });

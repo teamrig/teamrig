@@ -40,15 +40,35 @@ export function pullPushOf(event: GithubEvent): PullPush | null {
   return { repo, before, after, base };
 }
 
-/** The lines of `git cherry` whose commit has no patch-equal commit on the other side (marked `+`). */
-function unmatched(listing: string): string[] {
-  return listing.split('\n').filter((line) => line.startsWith('+'));
+/** The diff of one commit against its parent, binary content included, so two commits' changes compare as text. */
+export function commitDiffArgs(sha: string): string[] {
+  return ['diff-tree', '--no-commit-id', '-p', '--binary', '--no-color', '--no-ext-diff', '--no-renames', sha];
 }
 
 /**
- * Whether `after` holds the same patches as `before`, on a base that moved: each of after's own commits has a
- * patch-equal commit among before's and each of before's among after's (`git cherry`, by patch id), and the two fork
- * from the base at different commits. Equal forks with equal patches is a push of the same commits again, not a
+ * A commit's diff with only what a rebase alone changes taken out: the `index` lines (the whole files' blob ids, which
+ * move with any other change to the file) and the line numbers of each hunk header. Whitespace, context lines, modes
+ * and binary content stay, so any other difference shows. `git patch-id` is not used: it ignores whitespace.
+ */
+export function rebaseNeutral(diff: string): string {
+  return diff
+    .split('\n')
+    .filter((line) => !line.startsWith('index '))
+    .map((line) => line.replace(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/, '@@'))
+    .join('\n');
+}
+
+/** The commits of `fork..head`, oldest first; null when the range holds a merge, whose own content no diff shows. */
+async function ownCommits(git: Git, fork: string, head: string): Promise<string[] | null> {
+  const range = `${fork}..${head}`;
+  if ((await git.text(['rev-list', '--merges', range])).trim() !== '') return null;
+  return (await git.text(['rev-list', '--reverse', range])).split('\n').filter((sha) => sha !== '');
+}
+
+/**
+ * Whether `after` holds the same changes as `before`, on a base that moved: the two fork from the base at different
+ * commits, neither side's own range holds a merge, and their own commits pair up in order with diffs equal byte for
+ * byte but for what a rebase alone changes (rebaseNeutral). Equal forks is a push of the same commits again, not a
  * rebase: nothing new to prove, so it gains no skip either.
  */
 export async function isPureRebase(git: Git, push: PullPush): Promise<boolean> {
@@ -58,16 +78,25 @@ export async function isPureRebase(git: Git, push: PullPush): Promise<boolean> {
     const oldFork = (await git.text(['merge-base', push.base, push.before])).trim();
     const newFork = (await git.text(['merge-base', push.base, push.after])).trim();
     if (oldFork === newFork) return false;
-    const newOwn = await git.text(['cherry', push.before, push.after, newFork]);
-    const oldOwn = await git.text(['cherry', push.after, push.before, oldFork]);
-    if (newOwn.trim() === '' || oldOwn.trim() === '') return false;
-    return unmatched(newOwn).length === 0 && unmatched(oldOwn).length === 0;
+    const oldOwn = await ownCommits(git, oldFork, push.before);
+    const newOwn = await ownCommits(git, newFork, push.after);
+    if (oldOwn === null || newOwn === null || oldOwn.length === 0 || oldOwn.length !== newOwn.length) return false;
+    for (const [index, oldSha] of oldOwn.entries()) {
+      const newSha = newOwn[index];
+      if (newSha === undefined) return false;
+      const [oldDiff, newDiff] = await Promise.all([git.text(commitDiffArgs(oldSha)), git.text(commitDiffArgs(newSha))]);
+      if (rebaseNeutral(oldDiff) !== rebaseNeutral(newDiff)) return false;
+    }
+    return true;
   } catch {
     return false;
   }
 }
 
-/** Whether the check run named `name` on `sha` concluded with success, at its newest attempt. */
+/** The app whose check runs are the workflow's own jobs; any other app's run of the same name proves nothing. */
+const ACTIONS_APP = 'github-actions';
+
+/** Whether the GitHub Actions check run named `name` on `sha` concluded with success, at its newest attempt. */
 export async function checkPassed(gh: RunGh, repo: string, sha: string, name: string): Promise<boolean> {
   const path = `repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&filter=latest&per_page=100`;
   let payload: unknown;
@@ -77,7 +106,13 @@ export async function checkPassed(gh: RunGh, repo: string, sha: string, name: st
     return false;
   }
   const runs = isRecord(payload) && Array.isArray(payload['check_runs']) ? payload['check_runs'] : [];
-  return runs.some((run: unknown) => isRecord(run) && stringField(run, 'name') === name && stringField(run, 'conclusion') === 'success');
+  return runs.some(
+    (run: unknown) =>
+      isRecord(run) &&
+      stringField(run, 'name') === name &&
+      stringField(run, 'conclusion') === 'success' &&
+      stringField(recordField(run, 'app') ?? {}, 'slug') === ACTIONS_APP,
+  );
 }
 
 /** What the run decided about the macOS leg, and why, for its log. */
