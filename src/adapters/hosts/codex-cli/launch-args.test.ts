@@ -108,6 +108,36 @@ describe("Codex CLI's launch arguments", () => {
     ]);
   });
 
+  describe("the start's write folders (T5989)", () => {
+    const TASKS = '/kit/teams/app/tasks';
+    const HANDOVER = '/kit/teams/app/handover';
+    const FOLDERS = [TASKS, HANDOVER];
+    const ADDED = ['--add-dir', TASKS, '--add-dir', HANDOVER];
+
+    it('adds each as a write root under workspace-write, after the pins that drop every other root', () => {
+      assert.deepEqual(launchArgs({ ...NEW, sandbox: 'workspace-write', writeFolders: FOLDERS }), [...NO_TTY, '--sandbox', 'workspace-write', ...pinned(false), ...ADDED]);
+    });
+
+    it("adds each when the sandbox is left to the person's config, a resume too", () => {
+      assert.deepEqual(launchArgs({ ...NEW, resume: 't', writeFolders: FOLDERS, prompt: 'go' }), ['resume', 't', ...NO_TTY, ...ADDED, '--', 'go']);
+    });
+
+    it('adds none under read-only, which writes nowhere, or full access, which writes there already', () => {
+      for (const sandbox of ['read-only', 'none'] as const) {
+        const args = launchArgs({ ...NEW, sandbox, writeFolders: FOLDERS });
+        assert.ok(!args.includes('--add-dir'), JSON.stringify(args));
+      }
+    });
+
+    it('adds none for a start that needs none', () => {
+      assert.deepEqual(launchArgs({ ...NEW, sandbox: 'workspace-write' }), [...NO_TTY, '--sandbox', 'workspace-write', ...pinned(false)]);
+    });
+
+    it('refuses a folder starting with "-" rather than pass it where Codex reads a flag', () => {
+      assert.throws(() => launchArgs({ ...NEW, writeFolders: ['--dangerously-bypass-approvals-and-sandbox'] }), CodexLaunchRefusedError);
+    });
+  });
+
   it('declares every sandbox and the approval words its flag takes, granular not among them', () => {
     assert.deepEqual(RESTRICTIONS.sandboxes, ['read-only', 'workspace-write', 'none']);
     assert.deepEqual(RESTRICTIONS.approvals, ['untrusted', 'on-request', 'on-failure', 'never']);

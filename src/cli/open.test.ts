@@ -1035,7 +1035,9 @@ describe('teamrig launch', () => {
       [`Starting Codex CLI as app-alpha (session alpha of team app) in ${APP}, on the default model and effort, resuming Codex CLI session ${CODEX_THREAD}`],
       [],
     ]);
-    assert.deepEqual(processes.ran.map((run) => [run.command, run.args]), [[codex, ['resume', CODEX_THREAD, '-c', 'features.unified_exec_tty=false', '--', 'Go on']]]);
+    // The team's task and handover folders are write roots of the person's own sandbox (T5989).
+    const added = ['--add-dir', join(TEAM_HOME, 'tasks'), '--add-dir', join(TEAM_HOME, 'handover')];
+    assert.deepEqual(processes.ran.map((run) => [run.command, run.args]), [[codex, ['resume', CODEX_THREAD, '-c', 'features.unified_exec_tty=false', ...added, '--', 'Go on']]]);
   });
 
   it('starts with the arguments the running host spells, telling it what the session is to be and no flag of its own', async () => {
@@ -1085,7 +1087,7 @@ describe('teamrig launch', () => {
       const argv = [...LAUNCH, '--host', 'codex-cli', '--no-prompt'];
       const result = await new CliHarness({ ...RESTRICTED, hosts: ['claude-code', 'codex-cli'] }).run(argv, { probe: new FakePathProbe({ folders: [APP], files: [codex] }), processes, env: { PATH: '/usr/local/bin' }, shippedHosts });
       assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
-      assert.deepEqual(processes.ran.map((run) => run.args), [['-c', 'features.unified_exec_tty=false', '--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.writable_roots=[]', '-c', 'sandbox_workspace_write.network_access=false', '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true', '--ask-for-approval', 'never']]);
+      assert.deepEqual(processes.ran.map((run) => run.args), [['-c', 'features.unified_exec_tty=false', '--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.writable_roots=[]', '-c', 'sandbox_workspace_write.network_access=false', '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true', '--add-dir', join(TEAM_HOME, 'tasks'), '--add-dir', join(TEAM_HOME, 'handover'), '--ask-for-approval', 'never']]);
     });
 
     it('refuses a start on a host that cannot pass a part it sets, and runs nothing, so the session never runs looser', async () => {
