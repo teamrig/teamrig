@@ -5,13 +5,16 @@ import { formatSnapshot } from '../budget/snapshot.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import type { CommitStat } from '../push-guard/commit-size.ts';
 import { passRecordPath } from '../push-guard/pass-record.ts';
+import { parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
 import { APP, CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
 import { FakeMergeGit, MAIN_CHECKOUT, WORKTREE } from '../testing/fake-merge-git.ts';
+import { FakeProcesses } from '../testing/fake-processes.ts';
 import { FakeStarterWatch } from '../testing/fake-starter-watch.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
 import { heldBy, otherRuns } from '../testing/held-lock.ts';
 import { ROOMY_FREE_MB } from '../testing/quiet-delivery.ts';
+import { WakeAsks } from '../wake/asks.ts';
 import { EXIT } from './runtime.ts';
 
 const LEDGER = join(TEAM_HOME, 'state', 'deploys', 'ledger.jsonl');
@@ -305,5 +308,111 @@ describe('teamrig merge under pushToProtected gated (T858)', () => {
     assert.match(result.stdout.at(-1) ?? '', /^REFUSED gate hold G\w+ keeps t1-feat \(base\.\.rebased\) off the default branch: pass: .* --waits approval:lead /);
     assert.match(kit.files.get(join(DEPLOYS, 'gate-holds', 'app~t1-feat.json')) ?? '', /"task":\s*"T1",\s*"session":\s*"alpha",\s*"reviewer":\s*"lead"/);
     assert.deepEqual([steps.ran, kit.files.get(join(DEPLOYS, 'merges.jsonl'))], [[], undefined]);
+  });
+});
+
+describe('teamrig merge --detach (T5419)', () => {
+  /** The id `--detach` gives a run started at the harness clock's 10:00:00 UTC by the CLI's pid. */
+  const DETACHED_ID = '20300108-100000-4242';
+  const DETACHED_DIR = join(TEAM_HOME, 'state', 'deploys', 'detached');
+  const DETACHED_LOG = join(DETACHED_DIR, `${DETACHED_ID}.log`);
+  const DETACHED_RECORD = join(DETACHED_DIR, `${DETACHED_ID}.run.json`);
+  const DETACHED_MERGE = ['merge', '--detached-run', DETACHED_ID, '--session', 'alpha'];
+  const ALPHA_INBOX = join(TEAM_HOME, 'state', 'inbox', 'alpha.md');
+  const ASKS = join(TEAM_HOME, 'state', 'wake-asks');
+
+  /** The merge `id` parks for the dispatcher, read back as the dispatcher would. */
+  function parkedOf(kit: CliHarness, id: string): ParkedStep | undefined {
+    const text = kit.files.get(join(parkedDirOf(DETACHED_DIR), `${id}${PARKED_SUFFIX}`));
+    return text === undefined ? undefined : parseParked(text);
+  }
+
+  /** The texts of the lines in alpha's inbox, without their stamps and senders. */
+  async function alphaLines(kit: CliHarness): Promise<string[]> {
+    return ((await kit.files.read(ALPHA_INBOX)) ?? '').split('\n').flatMap((line) => {
+      const text = /^- .+? alpha: (.*)$/.exec(line)?.[1];
+      return text === undefined ? [] : [text];
+    });
+  }
+
+  /** The texts of the wake asks waiting for alpha, each with its sender. */
+  async function alphaWakes(kit: CliHarness): Promise<string[]> {
+    return (await new WakeAsks(kit.files, ASKS).read('alpha')).flatMap(({ ask }) => (ask === undefined ? [] : [`${ask.from}: ${ask.text}`]));
+  }
+
+  it('parks the merge of the branch checked out here as a merge --detached-run with its switches, starts the dispatcher and prints QUEUED at once', async () => {
+    const { kit, git, steps } = world();
+    const processes = new FakeProcesses();
+    const result = await kit.run([...MERGE_RUN, '--keep-remote', '--detach'], { ...IN_WORKTREE, mergeGit: git, steps, processes });
+    assert.deepEqual(result, {
+      code: 0,
+      stdout: [`QUEUED ${DETACHED_ID}: merge feat runs detached; log ${DETACHED_LOG}; alpha's inbox gets a line when it starts and when it ends`],
+      stderr: [],
+    });
+    const parked = parkedOf(kit, DETACHED_ID);
+    assert.deepEqual([parked?.argv, parked?.cwd, parked?.session, parked?.team], [[...DETACHED_MERGE, '--keep-remote'], WORKTREE, 'alpha', 'app']);
+    assert.equal(processes.hidden.length, 1, 'one dispatcher runs it');
+    assert.deepEqual([steps.ran, git.log, kit.files.get(LOCK), kit.files.get(LEDGER), await alphaLines(kit)], [[], [], undefined, undefined, []], 'the caller waits for nothing and merges nothing');
+  });
+
+  it('prints the usage for --detached-run beside --detach, parking nothing', async () => {
+    const { kit, git, steps } = world();
+    const processes = new FakeProcesses();
+    const result = await kit.run([...MERGE_RUN, '--detach', '--detached-run', DETACHED_ID], { ...IN_WORKTREE, mergeGit: git, steps, processes });
+    assert.equal(result.code, EXIT.usage);
+    assert.match(result.stderr.join('\n'), /--detached-run is set by --detach: give only --detach/);
+    assert.deepEqual([processes.hidden, parkedOf(kit, DETACHED_ID)], [[], undefined]);
+  });
+
+  it('prints the usage for --detach in a folder with no branch checked out, parking nothing', async () => {
+    const { kit, git, steps } = world();
+    git.checkouts.set(WORKTREE, { top: WORKTREE, branch: undefined, mainCheckout: MAIN_CHECKOUT, linked: true });
+    const processes = new FakeProcesses();
+    const result = await kit.run([...MERGE_RUN, '--detach'], { ...IN_WORKTREE, mergeGit: git, steps, processes });
+    assert.equal(result.code, EXIT.usage);
+    assert.match(result.stderr.join('\n'), /--detach merges the branch checked out here, and this folder has none/);
+    assert.deepEqual([processes.hidden, parkedOf(kit, DETACHED_ID)], [[], undefined]);
+  });
+
+  it('refuses --detach under a live queued step as a plain merge is refused, parking nothing', async () => {
+    const { kit, git, steps } = world();
+    await kit.files.write(LOCK, heldBy());
+    const processes = new FakeProcesses();
+    const env = { ...IN_WORKTREE.env, TEAMRIG_HOST_LOCK: 'other' };
+    const result = await kit.run([...MERGE_RUN, '--detach'], { ...IN_WORKTREE, env, mergeGit: git, steps, processes, sessionProcesses: otherRuns() });
+    assert.equal(result.code, EXIT.refused);
+    assert.match(result.stdout.at(-1) ?? '', /^REFUSED teamrig merge takes the whole host lock itself/);
+    assert.deepEqual([processes.hidden, parkedOf(kit, DETACHED_ID)], [[], undefined]);
+  });
+
+  it('runs the parked merge with no shell to watch, keeping its record, telling its session when it gets its turn and, waking it, how it ended', async () => {
+    const { kit, git, steps } = world();
+    assert.equal((await kit.run([...MERGE_RUN, '--detach'], { ...IN_WORKTREE, mergeGit: git, steps, processes: new FakeProcesses() })).code, 0);
+    const parked = parkedOf(kit, DETACHED_ID);
+    const seen: unknown[] = [];
+    steps.whileRunning(async (request) => {
+      seen.push(JSON.parse(kit.files.get(DETACHED_RECORD) ?? 'null'));
+      git.pushed('main', git.heads.get(request.cwd) ?? '');
+    });
+    const result = await kit.run(parked?.argv ?? [], { cwd: parked?.cwd ?? '', env: IN_WORKTREE.env, mergeGit: git, steps });
+    const done = 'DONE pushed rebased to main; cloud-api deploy on push';
+    assert.deepEqual([result.code, result.stdout.at(-1)], [EXIT.ok, done], result.stdout.join('\n'));
+    assert.deepEqual(seen, [{ v: 3, command: 'merge', id: DETACHED_ID, team: 'app', session: 'alpha', what: 'merge feat', log: DETACHED_LOG, pid: 4242, startedAt: '2030-01-08T10:00:00.000Z', runningAt: '2030-01-08T10:00:02.000Z' }]);
+    const ended = `merge ${DETACHED_ID} ended: merge feat: ${done}; log ${DETACHED_LOG}`;
+    assert.deepEqual(await alphaLines(kit), [`merge ${DETACHED_ID} started: merge feat; log ${DETACHED_LOG}`, ended]);
+    assert.deepEqual(await alphaWakes(kit), [`alpha: ${ended}`], 'only the end wakes it');
+    assert.equal(kit.files.get(DETACHED_RECORD), undefined, 'its record ends with it');
+  });
+
+  it('tells its session, waking it, when the merge is refused after its wait, with no start line', async () => {
+    const { kit, git, steps } = world({ ...DEPLOYING, delivery: { ...DEPLOYING.delivery, queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
+    await kit.files.write(LOCK, heldBy());
+    const result = await kit.run(DETACHED_MERGE, { ...IN_WORKTREE, mergeGit: git, steps, sessionProcesses: otherRuns() });
+    const last = result.stdout.at(-1) ?? '';
+    assert.equal(result.code, EXIT.refused, result.stdout.join('\n'));
+    assert.match(last, /^REFUSED /);
+    const ended = `merge ${DETACHED_ID} ended: merge feat: ${last}; log ${DETACHED_LOG}`;
+    assert.deepEqual([await alphaLines(kit), await alphaWakes(kit), steps.ran], [[ended], [`alpha: ${ended}`], []]);
+    assert.equal(kit.files.get(DETACHED_RECORD), undefined, 'a refused run ends its record too');
   });
 });

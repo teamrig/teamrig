@@ -1,5 +1,6 @@
 import { formatRunRecord, RUN_RECORD_FORMAT, type DetachedCommand, type DetachedRunRecord, type LedgerStep } from '../../delivery/detached-runs.ts';
 import { PARKED_FORMAT } from '../../delivery/parked.ts';
+import type { HostLock } from '../../delivery/host-lock.ts';
 import { detachedDirOf, detachedLogOf } from '../../delivery/places.ts';
 import type { StarterWatching } from '../../delivery/starter-watch.ts';
 import type { KitConfig } from '../../config/types.ts';
@@ -90,6 +91,28 @@ export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: K
         say(`its end line was not posted to ${session}'s inbox: ${problem}`);
       }
     },
+  };
+}
+
+/** The host lock as a command that takes it itself (`teamrig merge`) uses it. */
+export type TurnLock = Pick<HostLock, 'acquire' | 'release'>;
+
+/**
+ * `lock`, telling `reporting` the run started the first time it takes the lock: a command that waits in the lock's line
+ * inside its own flow (`teamrig merge`) starts when it gets its turn, as a queued step does.
+ */
+export function startedOnTurn(lock: TurnLock, reporting: Reporting): TurnLock {
+  let told = false;
+  return {
+    acquire: async (...asked) => {
+      const taking = await lock.acquire(...asked);
+      if (taking.kind === 'taken' && !told) {
+        told = true;
+        await reporting.started();
+      }
+      return taking;
+    },
+    release: (held) => lock.release(held),
   };
 }
 

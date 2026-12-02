@@ -66,7 +66,7 @@ function mergeRecording(seen: string[]): StepRun {
 function runnersOf(run: StepRun, merge: StepRun = mergeRecording([])): DetachedRunners {
   return {
     queue: { flags: QUEUE_FLAGS, switches: QUEUE_SWITCHES, run },
-    merge: { flags: [...MERGE_FLAGS, 'detached-run'], switches: MERGE_SWITCHES, run: merge },
+    merge: { flags: MERGE_FLAGS, switches: MERGE_SWITCHES, run: merge },
   };
 }
 
