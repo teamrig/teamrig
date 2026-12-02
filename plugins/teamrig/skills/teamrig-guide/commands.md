@@ -7317,7 +7317,8 @@ short: ...`.
 
 The MB held for a step is its need, learned from its latest 20 ended runs under the same session and `--what` in the
 ledger, a commit id and a `re-run` word in the label set aside (7 to 40 hex characters with a digit and a letter, so a re-run at a new
-commit matches its earlier runs): the most their process tree held, plus a quarter (from 3 runs on, one run that held
+commit matches its earlier runs): the most their process tree held (only a peak marked `ownPeak`; an older teamrig's
+peak summed every step run beside it), plus a quarter (from 3 runs on, one run that held
 more than twice the next highest is set aside, so a single heavier run does not pin the need), or the median of what the host's free memory fell by while
 they ran (`startFreeMb` less `lowFreeMb`), whichever is more. With no such run, it learns from its session's runs of
 the same `--kind` and size (`--small` or not), never for kind `other`, which spans ships, checks and installs. A run
@@ -7366,7 +7367,7 @@ register priority as it queued (`priority`, 1 for `p1`; left out when the regist
 wait (`queuedAt`), the host's free memory then (`queueFreeMb`), the ms its wait took by cause (`waits`: `lock`,
 `line`, `draining`, `memory`, `commit`, `freeze`, `check`, `session`, `heavyCap`, `cpu`, `shipSlot`, each one that took time) and, sampled every
 `delivery.queue.memorySampleSeconds` (15; 0 samples nothing), the host's free memory as it started (`startFreeMb`),
-the most memory its process tree held at once (`peakTreeMb`) and the least free memory the host had (`lowFreeMb`),
+the most memory its own process tree held at once (`peakTreeMb`, with `ownPeak: true`) and the least free memory the host had (`lowFreeMb`),
 `shared: true` for a small step, and the tree it ran on, read as it started: its folder (`cwd`) and, in a git
 repository, the top level (`gitTop`), HEAD's commit (`head`, left out before the first commit) and whether anything
 was uncommitted or untracked (`dirty`). A step killed at its limit or as its shell ended also records the host's free
