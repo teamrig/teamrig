@@ -28,7 +28,9 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
    (`defineTerminal`) and `src/adapters/terminals/tmux/`.
 2. The folder `src/adapters/{connectors,hosts,terminals}/<id>/` with `declaration.ts` and an `index.ts` whose default
    export is the define call, and its row in `src/composition/adapters.ts`, the one table that names adapters: a new
-   adapter is a folder and a row.
+   adapter is a folder and a row. A terminal's declaration also says its `place` (`TerminalPlace`): the `label` a
+   pane it opens reads as, the variable it sets `inside` its panes, the `platforms` it runs on, the platforms it is
+   the own terminal of (`defaultOn`, where `auto` tries it) and how it shows a pane `beside` the run's own.
 3. Every port of the side is answered. One not built yet answers `unsupported('not built for <tool> yet')`, as
    `src/adapters/hosts/codex-cli/index.ts` does; a host's ports are in `src/ports/host`. A host builds its `plugin`
    port or its `userHooks` port, or both, else no user can install it (`installRouteProblems`, held in
