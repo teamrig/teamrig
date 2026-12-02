@@ -115,13 +115,29 @@ export interface TeamRulesChanges {
 function changeLines(change: RulesChange, entry: TeamRulesChanges, zone: TimeZone): string[] {
   const session = entry.team === undefined ? change.session : formatAddress({ team: entry.team, id: change.session });
   const { removed, added } = rulesDiff(change.before, change.after);
-  const shown = [...removed.map((line) => `    - ${line}`), ...added.map((line) => `    + ${line}`)];
-  const more = shown.length > RULES_DIFF_MAX_LINES ? [`    +${shown.length - RULES_DIFF_MAX_LINES} more lines: the whole text before and after is in ${entry.path}`] : [];
+  const { removedShown, addedShown } = diffShares(removed.length, added.length);
+  const hiddenRemoved = removed.length - removedShown;
+  const hiddenAdded = added.length - addedShown;
+  const shown = [...removed.slice(0, removedShown).map((line) => `    - ${line}`), ...added.slice(0, addedShown).map((line) => `    + ${line}`)];
+  const more =
+    hiddenRemoved + hiddenAdded > 0
+      ? [`    +${hiddenRemoved + hiddenAdded} more lines (${hiddenRemoved} removed, ${hiddenAdded} added): the whole text before and after is in ${entry.path}`]
+      : [];
   return [
     `  ${zone.weekdayMinute(new Date(change.at))} ${session}: ${change.before.length} -> ${change.after.length} characters, ${removed.length} line(s) removed, ${added.length} added`,
-    ...shown.slice(0, RULES_DIFF_MAX_LINES).map((line) => clipEnd(line, DIFF_LINE_MAX_CHARS)),
+    ...shown.map((line) => clipEnd(line, DIFF_LINE_MAX_CHARS)),
     ...more,
   ];
+}
+
+/**
+ * How many removed and added lines a diff shows: each side gets half the cap and a side's unused share goes to the
+ * other, so a long removal never hides every added line (security T6132 C2: an added line is what the owner must see).
+ */
+export function diffShares(removed: number, added: number): { readonly removedShown: number; readonly addedShown: number } {
+  const half = Math.floor(RULES_DIFF_MAX_LINES / 2);
+  const removedShown = Math.min(removed, Math.max(half, RULES_DIFF_MAX_LINES - added));
+  return { removedShown, addedShown: Math.min(added, RULES_DIFF_MAX_LINES - removedShown) };
 }
 
 /**

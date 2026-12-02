@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TimeZone } from '../core/zone.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { readRulesChanges, RULES_DIFF_MAX_LINES, rulesChangeLines, RulesChangeLog, rulesDiff, type RulesChange, type TeamRulesChanges } from './changes.ts';
+import { diffShares, readRulesChanges, RULES_DIFF_MAX_LINES, rulesChangeLines, RulesChangeLog, rulesDiff, type RulesChange, type TeamRulesChanges } from './changes.ts';
 
 const PATH = '/team/state/rules-changes.jsonl';
 const SINCE = Date.parse('2030-01-07T10:00:00Z');
@@ -75,6 +75,38 @@ describe('rulesChangeLines', () => {
     const after = Array.from({ length: RULES_DIFF_MAX_LINES + 3 }, (_, index) => `- Rule ${index}.`).join('\n');
     const lines = rulesChangeLines([entryOf([{ ...CHANGE, before: '', after }])], SINCE, TimeZone.UTC);
     assert.equal(lines.length, 2 + RULES_DIFF_MAX_LINES + 1);
-    assert.equal(lines.at(-1), `    +3 more lines: the whole text before and after is in ${PATH}`);
+    assert.equal(lines.at(-1), `    +3 more lines (0 removed, 3 added): the whole text before and after is in ${PATH}`);
+  });
+
+  it('keeps added lines in view when a change removes more lines than the cap', () => {
+    const before = Array.from({ length: 10 }, (_, index) => `- Old ${index}.`).join('\n');
+    const after = Array.from({ length: 3 }, (_, index) => `- New ${index}.`).join('\n');
+    const lines = rulesChangeLines([entryOf([{ ...CHANGE, before, after }])], SINCE, TimeZone.UTC);
+    assert.deepEqual(lines.slice(2), [
+      '    - - Old 0.',
+      '    - - Old 1.',
+      '    - - Old 2.',
+      '    - - Old 3.',
+      '    - - Old 4.',
+      '    + - New 0.',
+      '    + - New 1.',
+      '    + - New 2.',
+      `    +5 more lines (5 removed, 0 added): the whole text before and after is in ${PATH}`,
+    ]);
+  });
+});
+
+describe('diffShares', () => {
+  it('splits the cap in half when both sides overflow it', () => {
+    assert.deepEqual(diffShares(20, 20), { removedShown: 4, addedShown: 4 });
+  });
+
+  it("gives a short side's unused share to the other", () => {
+    assert.deepEqual(diffShares(1, 20), { removedShown: 1, addedShown: 7 });
+    assert.deepEqual(diffShares(20, 1), { removedShown: 7, addedShown: 1 });
+  });
+
+  it('shows every line of a diff within the cap', () => {
+    assert.deepEqual(diffShares(3, 2), { removedShown: 3, addedShown: 2 });
   });
 });
