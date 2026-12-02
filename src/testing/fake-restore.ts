@@ -164,6 +164,17 @@ export class FakeUserPath implements UserPath {
       this.folders.push(folder);
     }
   }
+
+  async names(folder: string): Promise<boolean> {
+    return this.folders.includes(folder);
+  }
+
+  async remove(folder: string): Promise<void> {
+    if (this.failWith !== undefined) {
+      throw new Error(this.failWith);
+    }
+    this.folders.splice(0, this.folders.length, ...this.folders.filter((held) => held !== folder));
+  }
 }
 
 /** A marker that records each file it marks a program, in order. */
