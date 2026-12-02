@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { basename, isAbsolute, join, posix, relative } from 'node:path';
 import { reviewPathMatcher } from './review-paths.ts';
 import { programName, type ProgramLaunch } from './launchers.ts';
@@ -112,9 +112,10 @@ export function isDevicePath(path: string): boolean {
 
 /**
  * Reads up to `maxBytes` (at most {@link MAX_SCRIPT_BYTES}) of a script file a command names, or undefined when it is
- * not a regular file. It never blocks: a device or UNC path is skipped (`isDevicePath`), the path is stat'ed before it
- * is opened, so a FIFO, socket or device is never opened, and the file is opened non-blocking where the platform has
- * that, then checked again to be the same regular file.
+ * not a regular file. It never blocks: a device or UNC path is skipped (`isDevicePath`), and any other path is opened
+ * non-blocking where the platform has that (so opening a FIFO with no writer returns at once) and without taking a
+ * controlling terminal. What is read is decided on the open file itself (`fstat`), never on an earlier look at the
+ * path, so a file swapped between a check and the open cannot change it: anything but a regular file is not read.
  */
 export function readScriptFile(path: string, maxBytes: number = MAX_SCRIPT_BYTES): string | undefined {
   if (maxBytes <= 0 || isDevicePath(path)) {
@@ -122,13 +123,9 @@ export function readScriptFile(path: string, maxBytes: number = MAX_SCRIPT_BYTES
   }
   let fd: number | undefined;
   try {
-    const before = statSync(path);
-    if (!before.isFile()) {
-      return undefined;
-    }
     fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOCTTY ?? 0));
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.ino !== before.ino || stat.dev !== before.dev) {
+    if (!stat.isFile()) {
       return undefined;
     }
     const buffer = Buffer.alloc(Math.min(stat.size, MAX_SCRIPT_BYTES, maxBytes));
