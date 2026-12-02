@@ -51,10 +51,11 @@ describe('release merge CLI', () => {
     assert.equal(readFileSync(output, 'utf8'), '');
   });
 
-  it('refuses with exit 1 when GitHub cannot be read, writing pass=false and the reason to the summary', () => {
+  it('refuses with exit 1 when GitHub cannot be read, writing pass=false, held=false and the reason to the summary', () => {
     const run = repo.run(CLI, ['gate'], gateEnv());
     assert.equal(run.status, 1, run.stderr);
-    assert.equal(readFileSync(output, 'utf8'), 'pass=false\n');
+    // held=false keeps release-slot.yml from starting: a refusal is not the release clock's wait (T6178).
+    assert.equal(readFileSync(output, 'utf8'), 'pass=false\nheld=false\n');
     assert.match(readFileSync(summary, 'utf8'), /^Release merge gate refused: the gate could not finish: /);
   });
 
