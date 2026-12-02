@@ -593,7 +593,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       goes down) and changes no hooks file; without --yes it shows the release and writes nothing; only the
       person writes it
   kit uninstall [--yes]        takes teamrig's handlers out of each hooks file of yours whose host runs the
-      kit launcher (your own stay, the old file is backed up), then removes the launcher, the current records
+      kit launcher, only those running this kit home's (your own and another kit home's stay, the old file is
+      backed up), then removes the launcher, the current records
       and every kept version; teams, backups and the install clone stay; without --yes it counts what would
       go and removes nothing; a hooks file it cannot edit refuses the run first; only the person runs it;
       a file a running process holds stays (exit 1)

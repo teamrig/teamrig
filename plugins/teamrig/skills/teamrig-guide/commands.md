@@ -5659,8 +5659,9 @@ under another release's name or naming more than one subject, and a failed listi
 ### teamrig kit uninstall
 
 Removes teamrig's own install from the kit home. First it takes teamrig's handlers out of each hooks file of yours
-whose host runs the kit launcher (`teamrig setup hooks` wrote them), keeping your own handlers and the old file in the
-kit's backups folder; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH
+whose host runs the kit launcher (`teamrig setup hooks` wrote them), only those whose line runs this kit home's
+launcher, keeping your own handlers, another kit home's (such as a scratch one) and the old file in the kit's backups
+folder; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH
 runs too), `current`, `current.json` and every kept version. Your teams, the backups and the install clone stay. Without
 `--yes` it counts what would go and removes nothing. A hooks file it cannot edit refuses the run before anything is
 removed. It changes a host's hooks, so only the person runs it: `--yes` is refused where an agent runs it. A host's
