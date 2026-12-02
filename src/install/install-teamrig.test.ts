@@ -108,22 +108,39 @@ describe('installTeamrig', () => {
     assert.ok(!report.lines.some((line) => /on your PATH|export PATH=|Environment Variables/u.test(line)), report.lines.join('\n'));
   });
 
-  it("installs the clone into the kit home, then connects each named host through the install's own setup hooks, writing only with --yes", () => {
+  it("installs the clone into the kit home, then connects each named host through the install's own setup hooks and setup skills, writing only with --yes", () => {
     const preview = fakeRunner();
     const previewed = installTeamrig(input({ hosts: ['one', 'two'] }), preview.run);
     assert.deepEqual(preview.calls.slice(4).map(words), [
       `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA}`,
       `/usr/bin/node ${CLI} setup hooks --host one`,
+      `/usr/bin/node ${CLI} setup skills --host one`,
       `/usr/bin/node ${CLI} setup hooks --host two`,
+      `/usr/bin/node ${CLI} setup skills --host two`,
     ]);
     assert.equal(previewed.lines.at(-1), 'Nothing was written to the kit home or the hosts yet: run it again with --yes to write them.');
-    const written = fakeRunner();
+    const written = fakeRunner([{ when: (call) => call.args.includes('skills'), give: { code: 0, out: 'WROTE skills' } }]);
     const report = installTeamrig(input({ hosts: ['one'], write: true }), written.run);
     assert.deepEqual(written.calls.slice(4).map(words), [
       `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA} --yes`,
       `/usr/bin/node ${CLI} setup hooks --host one --yes`,
+      `/usr/bin/node ${CLI} setup skills --host one --yes`,
     ]);
+    assert.ok(report.lines.includes('WROTE skills'));
     assert.match(report.lines.at(-1) ?? '', /trust teamrig's hooks/);
+  });
+
+  it("gives a host no skills when its hooks fail, and names the skills step when it fails", () => {
+    const hooksFail = fakeRunner([{ when: (call) => call.args.includes('hooks'), give: { code: 2, out: 'REFUSED no hooks file' } }]);
+    const noHooks = installTeamrig(input({ hosts: ['one'], write: true }), hooksFail.run);
+    assert.equal(noHooks.ok, false);
+    assert.equal(noHooks.lines.at(-1), 'FAILED setup hooks --host one (exit 2):\nREFUSED no hooks file');
+    assert.equal(hooksFail.calls.some((call) => call.args.includes('skills')), false);
+    const skillsFail = fakeRunner([{ when: (call) => call.args.includes('skills'), give: { code: 2, out: 'REFUSED no skills folder' } }]);
+    const noSkills = installTeamrig(input({ hosts: ['one', 'two'], write: true }), skillsFail.run);
+    assert.equal(noSkills.ok, false);
+    assert.equal(noSkills.lines.at(-1), 'FAILED setup skills --host one (exit 2):\nREFUSED no skills folder');
+    assert.equal(skillsFail.calls.some((call) => call.args.includes('two')), false);
   });
 
   it('connects no host when the kit install fails, as their lines would run a kit home without this teamrig', () => {
