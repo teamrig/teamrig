@@ -132,7 +132,8 @@ The injected context holds:
      T21 open, Roadmap, score 23.33, p2, owner api, due 10-17, after T18 | Send the receipt from the api · needs your T18
    ```
 
-   The `START` line, a `MEETINGS` line on a day with a meeting and the week line are what `teamrig start` prints
+   The `START` line, a `MEETINGS` line on a day with a meeting, a `REPLIES OWED` line while the session owes a reply
+   on the team's trackers and the week line are what `teamrig start` prints
    first, so the note is the session's work-block start: it runs `teamrig start` at its next work block, which adds
    only the check flags and the rest of the list, and `teamrig budget --misses` counts the note as that block's
    start. A note that could not read the register has no `START` line; one with little room keeps it and drops task

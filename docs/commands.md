@@ -172,8 +172,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       serving it, the step's neutral line and the adapters that would serve it
   start [--session <id|name>] [--all]   the start of a work block in one call: the team's time, how far
       the checkout is behind origin's main as last fetched (only when it is), today's scheduled meetings
-      it is in (the lead: all), the unread inbox lines (marked read), the session's tasks, the other
-      sessions' tasks waiting on it, the check flags it acts on (the lead: all) and the week's use
+      it is in (the lead: all), the replies it owes (only when it owes any), the unread inbox lines
+      (marked read), the session's tasks, the other sessions' tasks waiting on it, the check flags it acts on (the lead: all) and the week's use
       (not measured on a host whose transcripts it cannot read); --all: the tasks and flags in full,
       and every task waiting on it
   meeting start | meeting agenda | meeting end [--session <id|name>]   the lead's daily meeting with

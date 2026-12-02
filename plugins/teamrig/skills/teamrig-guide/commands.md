@@ -4297,7 +4297,10 @@ Output:
 ### teamrig start
 
 Prints what you read at the start of a work block, in one call: the time on the team's clock, today's scheduled
-meetings you are met in or join and any missed ones (`MEETINGS`, every one for the lead, only when there are some), your unread inbox lines (marked read,
+meetings you are met in or join and any missed ones (`MEETINGS`, every one for the lead, only when there are some),
+the replies you owe on the team's trackers in one line (`REPLIES OWED`, its count, how many passed their target, when
+the first falls due and the first three refs, only when you owe any; [`teamrig replies`](#teamrig-replies) lists
+them), your unread inbox lines (marked read,
 as `inbox read` does, which also ties this Claude Code session to your area), your task list, the `check` flags you
 act on and the week's use. Between the list and the flags, `WAITING ON YOU` lists the active tasks of other
 sessions that need one of your unfinished tasks or wait on your decision or approval not yet answered (at most 5,

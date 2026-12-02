@@ -20,6 +20,7 @@ import { inboxDepsOf, read } from './inbox.ts';
 import { startMeetingLine } from './meetings.ts';
 import { checkReport, list, waitingReport } from './register.ts';
 import { fileLockOf } from '../file-locks.ts';
+import { repliesOwedLineOf } from '../replies-state.ts';
 import { sweepDeadDetachedRuns } from '../detached-sweep.ts';
 import { sweepOldStepBackups } from '../step-backup-sweep.ts';
 import { pendingSteps, startStepLines } from '../../steps/pending.ts';
@@ -31,7 +32,8 @@ export const MAX_UNOWNED_NOTICES = 5;
  * `start [--session <id|name>] [--all]`: what a session reads at the start of a work block, in one call: the time on
  * the team's clock, how far its checkout is behind origin's default branch as last fetched (`BEHIND`, only when it
  * lacks commits, T1006), today's and the missed scheduled meetings it is met in or joins (`MEETINGS`, every one for the
- * lead, only when there are some), its unread inbox lines (marked read, which also ties this tab to it, as `inbox read`), its task list (`list
+ * lead, only when there are some), the replies it owes on the team's trackers (`REPLIES OWED`, one line, only when it
+ * owes any, T5797), its unread inbox lines (marked read, which also ties this tab to it, as `inbox read`), its task list (`list
  * --session`), the other sessions' tasks waiting on it (`WAITING ON YOU`, only when some do), the check flags it
  * acts on (the lead's: every flag, as `check`; any other session's: those of the tasks and skills it owns, a sub-lead's
  * also those of its group's tasks) and the
@@ -62,6 +64,10 @@ export async function start(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const meetings = startMeetingLine((await new MeetingSchedule(runtime.files, kit.paths.meetings).read()).meetings, zone, now, id, id === tree.lead);
   if (meetings !== undefined) {
     runtime.out.stdout(meetings);
+  }
+  const replies = await repliesOwedLineOf(runtime.files, kit.paths, config.replies.targetHours, id, now, zone);
+  if (replies !== undefined) {
+    runtime.out.stdout(replies);
   }
   // Before the inbox read, so a death it tells this session of is in this start's lines.
   (await sweepDeadDetachedRuns(runtime, kit, config)).problems.forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
