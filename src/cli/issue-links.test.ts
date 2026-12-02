@@ -12,19 +12,21 @@ const AS_LEAD = { env: { TEAMRIG_SESSION: 'lead' } };
 const READ_LOGIN = 'ACCESS acme: read with the token saved as teamrig-gh-acme';
 const WRITE_LOGIN = 'ACCESS acme: writes with the token saved as teamrig-gh-acme';
 
-/** A whole (#9) planned after two parts (#10, #11) and a task of another repository, as the register holds them. */
+/** A feature (#9) made of two parts (#10, #11) and a task of another repository, as the register holds them. */
 async function treeKit(): Promise<CliHarness> {
   const kit = new CliHarness(GITHUB_TEAM);
   const adds = [
     ['--title', 'Part one', '--ref', 'gh:acme/web#10'],
     ['--title', 'Part two', '--ref', 'gh:acme/web#11'],
     ['--title', 'Elsewhere', '--ref', 'gh:acme/api#3'],
-    ['--title', 'The whole', '--ref', 'gh:acme/web#9', '--after', 'T1,T2,T3'],
+    ['--title', 'The whole', '--ref', 'gh:acme/web#9'],
   ];
   for (const fields of adds) {
     const added = await kit.run(['add', ...fields, '--description', 'what and why', '--priority', 'p1'], AS_LEAD);
     assert.equal(added.code, EXIT.ok, added.stdout.join('\n'));
   }
+  const tied = await kit.run(['update', 'T4', '--level', 'feature', '--after', 'T1,T2,T3'], AS_LEAD);
+  assert.equal(tied.code, EXIT.ok, tied.stdout.join('\n'));
   return kit;
 }
 
@@ -76,6 +78,28 @@ describe('teamrig issue links', () => {
       'LEFT acme/web: 1 edge(s) to another repository are left for a person',
       'WROTE 0 link(s) on GitHub; the task list was only read',
     ]);
+  });
+
+  it('takes a sub-issue off a task only planned after it, before it adds anything, and a rerun finds nothing left (T3155)', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    for (const fields of [['--title', 'First step', '--ref', 'gh:acme/web#10'], ['--title', 'Second step', '--ref', 'gh:acme/web#12', '--after', 'T1']]) {
+      assert.equal((await kit.run(['add', ...fields, '--description', 'what and why', '--priority', 'p1'], AS_LEAD)).code, EXIT.ok);
+    }
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 10, { parent: { repo: 'acme/web', number: 12 } }), ghIssue('acme/web', 12)]);
+    const preview = await kit.run(['issue', 'links'], { ...AS_LEAD, gh });
+    assert.deepEqual(preview.stdout.slice(1, 4), [
+      'REPO acme/web: 1 issue(s) to change, 1 link(s) to add, 1 sub-issue(s) of a task only planned after them to take off, 0 already there',
+      'TAKE-OFF #10 from under #12: only planned after it, not its part',
+      'BLOCKED-BY #12 by #10',
+    ]);
+    const wrote = await kit.run(['issue', 'links', '--yes'], { ...AS_LEAD, gh });
+    assert.equal(wrote.code, EXIT.ok, wrote.stdout.join('\n'));
+    assert.deepEqual(gh.ran.filter((request) => !isIssueQuery(request.args)).map((request) => request.args), [
+      ['api', 'repos/acme/web/issues/12/sub_issue', '-X', 'DELETE', '-F', 'sub_issue_id=1010'],
+      ['api', 'repos/acme/web/issues/12/dependencies/blocked_by', '-X', 'POST', '-F', 'issue_id=1010'],
+    ]);
+    const again = await kit.run(['issue', 'links'], { ...AS_LEAD, gh });
+    assert.equal(again.stdout[1], 'REPO acme/web: 0 issue(s) to change, 0 link(s) to add, 1 already there');
   });
 
   it('stops a repository at its first failed link, and exits 1', async () => {
