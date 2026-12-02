@@ -13,7 +13,7 @@ delegates, teams that own their work end to end, and as many sub-teams as the jo
 You set the direction. The team plans the week, ranks what matters, reviews its own risky steps, ships, and
 comes back to you only for the calls that are yours.
 
-**Built for swarms.** There is no fixed limit: run as many agents as your machine can hold. Users already run 70 to 90+ as one cohesive team, every team and sub-team led, every task owned, nothing done twice.
+**Built for swarms.** There is no fixed limit: run as many agents as your machine can hold. Early users already run 30 to 90+ agents at once as one cohesive team: every team and sub-team led, every task owned, no agent conflicts.
 
 ## Quick start
 
