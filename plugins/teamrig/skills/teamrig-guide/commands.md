@@ -2587,9 +2587,8 @@ teamrig replies --session web
 Output:
 
 ```text
-REPLIES OWED 2 by web, first due first:
-  gh:acme/shop#9 (bug, web) "Checkout fails on Safari" by a-user: waited 25 h, LATE, was due 12-01 14:00
-  gh:acme/shop#4 (feature, web, assigned from lead) "Dark mode" by b-user: waited 3 h, due 12-05 11:00
+REPLIES OWED 1 by web, first due first:
+  gh:acme/shop#4 (feature, web, assigned from lead) "Dark mode" by b-user: waited 25 h, LATE, was due 12-01 14:00
 ```
 
 With none owed it prints one line, `NO REPLIES OWED by web: no thread waits on an answer of ours`.
