@@ -16,6 +16,8 @@ const AS_LEAD = { env: { TEAMRIG_SESSION: 'lead' } };
 const ROWS = join(APP, 'rows.jsonl');
 const PREVIEW = join(APP, 'preview.md');
 const NO_TOKEN = 'ACCESS acme: opens issues with the token saved as teamrig-gh-acme';
+/** Why a task whose ref keeps it local is skipped, whoever runs the migration (T3349). */
+const KEPT_LOCAL = 'it gets no public issue: its ref keeps it local; clear that ref first (update --ref none) once it may be public';
 
 function issueRow(id: string, repo: string, title: string, overrides: JsonRecord = {}): string {
   return JSON.stringify({ id, decision: 'issue', repo, type: 'task', priority: 'p2', title, body: `Why ${title}.`, ...overrides });
@@ -139,7 +141,7 @@ describe('teamrig issue migrate', () => {
     assert.equal(kept.code, EXIT.ok, kept.stdout.join('\n'));
     const result = await kit.run(['issue', 'migrate', 'rows.jsonl', '--yes'], { env: { TEAMRIG_SESSION: 'bravo' }, gh: new FakeGh() });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
-    assert.deepEqual(result.stdout.slice(0, 2), ['SKIPPED T1: only the owner (alpha) or the lead (lead) changes T1', '1 issue(s) to open, 1 kept local, 1 skipped, 0 live task(s) with no row']);
+    assert.deepEqual(result.stdout.slice(0, 2), [`SKIPPED T1: ${KEPT_LOCAL}`, '1 issue(s) to open, 1 kept local, 1 skipped, 0 live task(s) with no row']);
     assert.equal(tasksOf(kit).get('T1')?.ref, 'local: security hole, private');
     assert.equal(tasksOf(kit).get('T2')?.ref, 'gh:acme/api#1');
   });
@@ -156,7 +158,7 @@ describe('teamrig issue migrate', () => {
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(result.stdout.slice(0, 3), [
       'REPLACES T1: its ref issue later: the lead opens no issues; bravo opens it gives way to its issue',
-      'SKIPPED T2: only the owner (alpha) or the lead (lead) changes T2',
+      `SKIPPED T2: ${KEPT_LOCAL}`,
       '1 issue(s) to open, 0 kept local, 1 skipped, 0 live task(s) with no row',
     ]);
     assert.equal(tasksOf(kit).get('T1')?.ref, 'gh:acme/web#1');

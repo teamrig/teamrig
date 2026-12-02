@@ -3,7 +3,9 @@ import type { SecretScanner } from '../core/secrets.ts';
 import type { IssueDraft } from '../issues/host.ts';
 import { ISSUE_LATER_REF_PREFIX, isIssueRef, LOCAL_REF_PREFIX } from '../register/model.ts';
 import type { Verdict } from '../register/policy.ts';
-import { issueLabels, priorityLabelOf, publicIssueText, type RowType } from './migrate.ts';
+import type { ItemType } from '../register/events.ts';
+import { issueLabels, priorityLabelOf, publicIssueText } from './migrate.ts';
+import { offGitHubReason, type OffGitHubRule } from './off-github.ts';
 
 /**
  * What `teamrig add` does about the new task's GitHub issue (T3132): open one with the public wording given, record
@@ -26,8 +28,13 @@ export interface AddIssueAsk {
   readonly later: string | undefined;
   /** `--ref`: the task's own ref. */
   readonly ref: string | undefined;
-  readonly type: RowType | undefined;
+  /** `--type`: the task's item type, which also picks its issue's label. */
+  readonly type: ItemType | undefined;
   readonly priority: number;
+  /** The task's owner, as a session id. */
+  readonly owner: string;
+  /** `--critical`. */
+  readonly critical: boolean;
 }
 
 /**
@@ -42,8 +49,11 @@ export type AddIssuePlan =
 /** The name a refusal gives the task, which has no id before it is written. */
 const NEW_TASK = 'the new task';
 
-/** The plan for an add's issue under the team's GitHub settings, or why the add is refused. */
-export function addIssuePlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos' | 'issueAtAdd'>, scanner: SecretScanner): Verdict<AddIssuePlan> {
+/**
+ * The plan for an add's issue under the team's GitHub settings, or why the add is refused: a task that must stay off
+ * GitHub (off-github.ts) takes `--local`, never `--issue`.
+ */
+export function addIssuePlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos' | 'issueAtAdd'>, scanner: SecretScanner, offRule: OffGitHubRule): Verdict<AddIssuePlan> {
   const asksIssue = ask.title !== undefined || ask.body !== undefined || ask.repo !== undefined;
   if (ask.local !== undefined && ask.later !== undefined) {
     return { ok: false, error: '--local keeps the task off GitHub and --issue-later opens its issue later; give one' };
@@ -55,7 +65,7 @@ export function addIssuePlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos
     return reasonPlan(LATER, ask.later, asksIssue, ask.ref);
   }
   if (asksIssue) {
-    return openPlan(ask, github, scanner);
+    return openPlan(ask, github, scanner, offRule);
   }
   if (github.issueAtAdd !== undefined && !isIssueRef(ask.ref)) {
     return {
@@ -103,12 +113,16 @@ function reasonPlan(reasonFlag: ReasonFlag, reason: string, asksIssue: boolean, 
   return { ok: true, value: { kind, ref: `${prefix}${shown}` } };
 }
 
-function openPlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos' | 'issueAtAdd'>, scanner: SecretScanner): Verdict<AddIssuePlan> {
+function openPlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos' | 'issueAtAdd'>, scanner: SecretScanner, offRule: OffGitHubRule): Verdict<AddIssuePlan> {
   if (ask.title === undefined || ask.body === undefined) {
     return { ok: false, error: '--issue and --issue-body come together: the issue\'s public title and body' };
   }
   if (ask.ref !== undefined) {
     return { ok: false, error: '--issue points the task\'s ref at its new issue; give --issue or --ref, not both' };
+  }
+  const off = offGitHubReason({ owner: ask.owner, type: ask.type ?? null, critical: ask.critical, ref: null }, offRule);
+  if (off !== undefined) {
+    return { ok: false, error: `${NEW_TASK} gets no public issue: ${off}; add it with --local <reason>` };
   }
   const repo = repoOf(ask.repo, github);
   if (!repo.ok) {

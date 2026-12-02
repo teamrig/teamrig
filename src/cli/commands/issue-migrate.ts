@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { KIT_NAME } from '../../core/home.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { issueRef } from '../../sync/map.ts';
+import { offGitHubRuleOf } from '../../sync/off-github.ts';
 import { countsLine, parseMigrateRows, planMigration, previewMarkdown, replacedRefNote, type MigrateCreate, type MigratePlan, type MigrateRow, type RefJudge } from '../../sync/migrate.ts';
 import { assignableOf, DESIGN_ASSIGNEE_FIX, readAssignable } from '../../issues/assignable.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
@@ -57,7 +58,7 @@ export async function issueMigrate(args: ParsedArgs, runtime: CliRuntime): Promi
     const verdict = policy.update(task, by, { ref }, refNote(task.ref), snapshot.state, elsewhere);
     return verdict.ok ? undefined : verdict.error;
   };
-  const plan = planMigration(rows, snapshot.state.tasks, team.config.github.repos, judge);
+  const plan = planMigration(rows, snapshot.state.tasks, team.config.github.repos, judge, offGitHubRuleOf(team.config));
   const out = args.flags.get('out');
   if (out !== undefined) {
     const at = resolve(runtime.cwd, out);
