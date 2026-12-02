@@ -125,6 +125,19 @@ describe('teamrig rules write', () => {
     assert.equal(await kit.files.read(RULES), undefined);
   });
 
+  it('refuses a text holding a bidi mark or an escape, and logs nothing, while line breaks and tabs pass', async () => {
+    const kit = new CliHarness(TEAM);
+    for (const hidden of ['- Ship ‮small.\n', '- Ship \x1b[8msmall.\n']) {
+      const result = await kit.run(['rules', 'write', '--session', 'lead', '--text', hidden, '--yes']);
+      assert.equal(result.code, EXIT.refused, JSON.stringify(hidden));
+      assert.match(result.stdout[0] ?? '', /^REFUSED the text holds a control character or bidi mark/);
+    }
+    assert.equal(await kit.files.read(RULES), undefined);
+    assert.equal(await kit.files.read(LOG), undefined);
+    const plain = await kit.run(['rules', 'write', '--session', 'lead', '--text', '- Ship\tsmall.\r\n- Test first.\n', '--yes']);
+    assert.equal(plain.code, EXIT.ok, plain.stdout.join('\n'));
+  });
+
   it("writes only the team the caller leads: a sub-team's lead its own rules, never the team above's, and refuses a session of another team", async () => {
     const kit = await treeHarness();
     await kit.files.write(RULES, '- app rule.');
