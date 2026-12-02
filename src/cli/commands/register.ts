@@ -87,6 +87,7 @@ import { oversightRoleWarnings } from '../oversight-role-check.ts';
 import { splitUnowned } from '../unowned.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { addIssuePlan } from '../../sync/issue-at-add.ts';
+import { offGitHubRuleOf } from '../../sync/off-github.ts';
 import { ADD_ISSUE_FLAGS, addIssueAskOf, addIssueHost, addWithIssue } from './add-issue.ts';
 import { loadTree, skillOwnersElsewhere, type KitTree, type TreeTeam } from '../tree.ts';
 import { readBursts } from '../burst-reading.ts';
@@ -249,7 +250,7 @@ async function addHere(args: ParsedArgs, runtime: CliRuntime, caller: string): P
   const team = await openTeam(runtime, 'write');
   const input = { ...addInputOf(args.flags, caller, typedTimes(runtime, team.zone)), ...criticalOf(args.switches) };
   const scanner = new SecretScanner(team.config.register.secretPatterns);
-  const issue = addIssuePlan(addIssueAskOf(args.flags, input), team.config.github, scanner);
+  const issue = addIssuePlan(addIssueAskOf(args.flags, addInputIds(team, input)), team.config.github, scanner, offGitHubRuleOf(team.config));
   if (!issue.ok) {
     throw new RefusedError(issue.error);
   }

@@ -8,6 +8,7 @@ import { ACTIVE_STATUSES, isIssueRef } from '../register/model.ts';
 import type { Verdict } from '../register/policy.ts';
 import { DESIGN_LABEL } from '../issues/design-label.ts';
 import type { IssueDraft } from '../issues/host.ts';
+import { offGitHubReason, type OffGitHubRule } from './off-github.ts';
 
 /**
  * Moving a team's tasks to GitHub issues (`teamrig issue migrate`): a file of rows, one per task, says for each task
@@ -231,15 +232,16 @@ export function rowLabels(row: IssueRow): string[] {
  * What the rows do to the team's tasks. An issue row opens an issue only for a live task holding no issue ref, in
  * one of the team's `repos`, that the caller may change (`judge`); any other is skipped with its reason, so a rerun
  * after a stop skips each task already holding its issue. A ref that is no issue is replaced, and its create names
- * it. A live task no row names is listed, so none is left behind unseen.
+ * it. A task that must stay off GitHub (off-github.ts) is skipped whatever its row says. A live task no row names is
+ * listed, so none is left behind unseen.
  */
-export function planMigration(rows: readonly MigrateRow[], tasks: ReadonlyMap<string, Task>, repos: readonly string[], judge: RefJudge): MigratePlan {
+export function planMigration(rows: readonly MigrateRow[], tasks: ReadonlyMap<string, Task>, repos: readonly string[], judge: RefJudge, offRule: OffGitHubRule): MigratePlan {
   const creates: MigrateCreate[] = [];
   const local: LocalRow[] = [];
   const skipped: MigrateSkip[] = [];
   for (const row of rows) {
     const task = tasks.get(row.id);
-    const reason = skipReason(row, task, repos, judge);
+    const reason = skipReason(row, task, repos, judge, offRule);
     if (reason !== undefined) {
       skipped.push({ id: row.id, reason });
     } else if (row.decision === 'local') {
@@ -253,7 +255,7 @@ export function planMigration(rows: readonly MigrateRow[], tasks: ReadonlyMap<st
   return { creates, local, skipped, unrowed };
 }
 
-function skipReason(row: MigrateRow, task: Task | undefined, repos: readonly string[], judge: RefJudge): string | undefined {
+function skipReason(row: MigrateRow, task: Task | undefined, repos: readonly string[], judge: RefJudge, offRule: OffGitHubRule): string | undefined {
   if (task === undefined) {
     return 'no such task in the working set';
   }
@@ -265,6 +267,10 @@ function skipReason(row: MigrateRow, task: Task | undefined, repos: readonly str
   }
   if (isIssueRef(task.ref)) {
     return `the task has its issue already: ${task.ref}`;
+  }
+  const off = offGitHubReason(task, offRule);
+  if (off !== undefined) {
+    return `it gets no public issue: ${off}`;
   }
   if (!repos.includes(row.repo)) {
     return `${row.repo} is not one of github.repos (${repos.join(', ')})`;
