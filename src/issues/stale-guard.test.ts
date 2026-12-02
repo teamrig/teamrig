@@ -113,6 +113,19 @@ describe('the stale-write gate (T3211)', () => {
     assert.equal(guard.name, host.name);
   });
 
+  it('lets every link on a thread as the session read it reach the host, the mark unmoved (T3155)', async () => {
+    const host = new FakeIssueHost().holdsRead(7, READ);
+    const guard = guarded(host);
+    assert.equal((await guard.addSubIssue(TARGET, 11)).kind, 'done');
+    assert.equal((await guard.removeSubIssue(TARGET, 11)).kind, 'done');
+    assert.equal((await guard.addBlockedBy(TARGET, 12)).kind, 'done');
+    assert.deepEqual(host.calls, [
+      { kind: 'sub-issue', parent: TARGET, childId: 11 },
+      { kind: 'sub-issue-remove', parent: TARGET, childId: 11 },
+      { kind: 'blocked-by', target: TARGET, blockerId: 12 },
+    ]);
+  });
+
   it('guards a reopen and moves its mark to open, so the next write on the reopened thread goes', async () => {
     const closed: ThreadRead = { ...READ, state: 'closed' };
     const host = new FakeIssueHost().holdsRead(7, closed);
