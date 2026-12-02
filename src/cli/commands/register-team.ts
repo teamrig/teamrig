@@ -15,6 +15,7 @@ import { TaskTree } from '../../register/tree.ts';
 import { assignedNotice, dueTime, waitingOnYouText } from '../../register/views.ts';
 import { WakeAsks } from '../../wake/asks.ts';
 import { HELD_PRIORITY } from '../../wake/decide.ts';
+import { rushWakeNote, wakeForRush } from '../../wake/rush-asks.ts';
 import { closedByTeamrig, closedWakeLine, wakeClosedSession } from '../closed-wake.ts';
 import { openTeamKit, requireConfig, rosterOf, teamZone, type Access, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -49,17 +50,34 @@ export async function openTeam(runtime: CliRuntime, access: Access): Promise<Tea
  * One inbox line telling a task's owner the task is its own, true when posted; `shown` names the owner in the NOTE
  * (another team's by address). A p0 or blocker task also says the owner is woken: its team's wake check wakes an idle owner for
  * it (src/wake/decide.ts: p0 and blocker wake even past the budget and in blocking quiet hours), so the asker needs no
- * `inbox add --wake now` (T2686). `mayWake`: whether `by` may wake the owner as `inbox add --wake now` gates it
+ * `inbox add --wake now` (T2686). Any other task that is goal work of the team's rush in force wakes the owner at
+ * once (T2839). `mayWake`: whether `by` may wake the owner as `inbox add --wake now` gates it
  * (wakeRefusal); a session of the owner's own team always may, so only an ask from another team passes it.
  */
 export async function tellAssigned(runtime: CliRuntime, team: Team, by: string, task: Task, shown = task.owner, mayWake = true): Promise<boolean> {
   const text = assignedNotice(task, team.zone);
   const posted = await tellLine(runtime, team, by, task.owner, text, `${shown} was not told of ${task.id}`, shown);
-  const closed = posted && (await reopenForUrgent(runtime, team, { by, mayWake }, task, text, shown));
-  if (posted && !closed && task.priority <= HELD_PRIORITY && team.config.wake.enabled) {
-    runtime.out.stderr(`NOTE ${shown} is woken at its idle prompt for ${task.id}, a ${priorityText(task.priority)}, so no --wake now is needed`);
+  if (!posted) {
+    return false;
   }
-  return posted;
+  if (await reopenForUrgent(runtime, team, { by, mayWake }, task, text, shown)) {
+    return true;
+  }
+  if (task.priority <= HELD_PRIORITY && team.config.wake.enabled) {
+    runtime.out.stderr(`NOTE ${shown} is woken at its idle prompt for ${task.id}, a ${priorityText(task.priority)}, so no --wake now is needed`);
+    return true;
+  }
+  // A rush wake spends the owner's turn like `inbox add --wake now`, so it takes the same gate.
+  if (!mayWake) {
+    return true;
+  }
+  const target = { wakeAsks: team.paths.wakeAsks, wakeEnabled: team.config.wake.enabled };
+  const wake = await wakeForRush({ files: runtime.files, bursts: team.paths.bursts }, target, task, { to: task.owner, from: by, text, at: runtime.clock.now() });
+  const note = rushWakeNote(wake, shown, task.id);
+  if (note !== undefined) {
+    runtime.out.stderr(note);
+  }
+  return true;
 }
 
 /**
