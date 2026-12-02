@@ -1,9 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  systemCredentialKeeper, systemCredentials, windowsReadFirstScript, windowsReadScript, windowsWriteScript, type CredentialWrite, type StoreWriters,
-  type WriterLookup,
+  systemCredentialKeeper, systemCredentials, windowsReadFirstScript, windowsReadScript, windowsWriteScript, type CredentialWrite,
 } from './credentials.ts';
+import type { StoreWriters, WriterLookup } from './store-program.ts';
 import { powerShellRequest } from './powershell.ts';
 import type { ProgramRequest, ProgramResult, ProgramRunner } from './program-runner.ts';
 

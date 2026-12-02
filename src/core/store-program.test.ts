@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PathKind, PathProbe } from './path-probe.ts';
-import { storeInputWriter, storeWriter, type StoreProgramDeps } from './store-program.ts';
+import { storeInputWriter, storeWriter, storeWriters, type StoreProgramDeps } from './store-program.ts';
 
 /** A filesystem holding only `files` as files and `folders` as folders. */
 function holding(files: readonly string[], folders: readonly string[] = []): PathProbe {
@@ -116,5 +116,29 @@ describe('storeInputWriter', () => {
     assert.deepEqual(await storeInputWriter(mac), { kind: 'found', path: '/usr/bin/security' });
     const linux: StoreProgramDeps = { platform: 'linux', env: { PATH: 'bin:/usr/bin' }, cwd: '/srv/repo', probe: holding(['/srv/repo/bin/secret-tool', '/usr/bin/secret-tool']) };
     assert.deepEqual(await storeInputWriter(linux), { kind: 'found', path: '/usr/bin/secret-tool' });
+  });
+});
+
+describe('storeWriters', () => {
+  it('finds through each lookup what storeWriter and storeInputWriter find', async () => {
+    const writers = storeWriters(() => windows('C:\\repo', [SYSTEM_CMDKEY, SYSTEM_POWERSHELL]));
+    assert.deepEqual(await writers.prompting(), { kind: 'found', path: SYSTEM_CMDKEY });
+    assert.deepEqual(await writers.input(), { kind: 'found', path: SYSTEM_POWERSHELL });
+  });
+
+  it('reads the deps at each lookup, not when built, so a later current folder holding the tool is refused', async () => {
+    let calls = 0;
+    let cwd = '/home/me';
+    const probe = holding(['/srv/repo/bin/secret-tool'], ['/srv/repo/.git']);
+    const writers = storeWriters(() => {
+      calls += 1;
+      return { platform: 'linux', env: { PATH: '/srv/repo/bin' }, cwd, probe };
+    });
+    assert.equal(calls, 0);
+    assert.deepEqual(await writers.prompting(), { kind: 'found', path: '/srv/repo/bin/secret-tool' });
+    cwd = '/srv/repo/src';
+    assert.equal((await writers.prompting()).kind, 'refused');
+    assert.equal((await writers.input()).kind, 'refused');
+    assert.equal(calls, 3);
   });
 });

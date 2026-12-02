@@ -10,6 +10,20 @@ export interface StoreProgramDeps extends PathSearchDeps {
 /** The store's writer as an absolute path, or why teamrig will not run it. */
 export type StoreProgram = { readonly kind: 'found'; readonly path: string } | { readonly kind: 'refused'; readonly reason: string };
 
+/** Where one of the store's writers is, found afresh at each write so it never starts by a bare name. */
+export type WriterLookup = () => Promise<StoreProgram>;
+
+/** The store's two writers: the tool that asks a person for the secret (`storeWriter`), and the one that reads it from stdin (`storeInputWriter`). */
+export interface StoreWriters {
+  readonly prompting: WriterLookup;
+  readonly input: WriterLookup;
+}
+
+/** Both writers, each found with the deps `depsNow` gives when a write needs it, so the current folder is read then. */
+export function storeWriters(depsNow: () => StoreProgramDeps): StoreWriters {
+  return { prompting: () => storeWriter(depsNow()), input: () => storeInputWriter(depsNow()) };
+}
+
 /** The tool each store saves and removes a secret with: the one that asks for the key, so it is never run by bare name. */
 export const STORE_WRITERS = { win32: 'cmdkey.exe', darwin: 'security', linux: 'secret-tool' } as const;
 

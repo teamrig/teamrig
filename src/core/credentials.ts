@@ -3,7 +3,7 @@ import { isHostLabel } from './host-label.ts';
 import { powerShellRequest } from './powershell.ts';
 import type { ProgramRequest, ProgramResult, ProgramRunner } from './program-runner.ts';
 import type { ShellEnd } from './shell-end.ts';
-import type { StoreProgram } from './store-program.ts';
+import type { StoreWriters, WriterLookup } from './store-program.ts';
 
 /** A credential's name: letters, digits, `.`, `_` or `-`, so it never needs quoting on any command line. */
 export const CREDENTIAL_NAME = /^[\w.-]{1,128}$/;
@@ -99,14 +99,6 @@ export interface CredentialKeeper {
   write(name: string, secret: string): Promise<CredentialWrite>;
 }
 
-/** Where the store's writer is, found by `storeWriter` (store-program.ts) so it never starts by a bare name. */
-export type WriterLookup = () => Promise<StoreProgram>;
-
-/** The store's two writers: the tool that asks a person for the secret, and the one that reads it from stdin (`storeInputWriter`). */
-export interface StoreWriters {
-  readonly prompting: WriterLookup;
-  readonly input: WriterLookup;
-}
 
 /** One operating system's store: the tool that reads it, and how that tool says "no such credential". */
 interface StoreTool {
