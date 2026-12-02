@@ -72,10 +72,16 @@ export interface MemoryHolder {
 /** How many of the programs holding the most memory a refusal names. */
 export const TOP_HOLDERS = 3;
 
+/**
+ * The process whose tree a watch samples, read at each sample: undefined while it has not started, so a step's own
+ * process is watched once it runs and nothing is counted before (T4291).
+ */
+export type WatchRoot = () => number | undefined;
+
 /** The host's memory: its probe, a watch of one process tree while a queued step runs, and who holds the most. */
 export interface HostMemory extends MemoryProbe {
-  /** Samples the tree of `root` and the host's free memory now and every `intervalMs` until stopped. */
-  watch(root: number, intervalMs: number): MemoryWatch;
+  /** Samples the tree of `root` (no tree while it reads undefined) and the host's free memory now and every `intervalMs` until stopped. */
+  watch(root: WatchRoot, intervalMs: number): MemoryWatch;
   /**
    * The host's programs by the memory they hold, most first; undefined when they cannot be listed. A look of its own,
    * apart from the process list a watch samples, since only a refusal after a wait on memory asks it.
@@ -112,18 +118,23 @@ export function treeCommittedMb(root: number, rows: readonly ProcessRow[]): numb
 
 /**
  * Watches the tree of `root`: a sample now and every `intervalMs`, a tick skipped while the last sample still runs
- * (a slow process list never piles up), and one last look at free memory when stopped.
+ * (a slow process list never piles up), and one last look at free memory when stopped. While `root` reads undefined,
+ * a sample reads only free memory, as no tree is the step's yet.
  */
-export function watchMemory(probe: MemoryProbe, root: number, intervalMs: number, every: Every): MemoryWatch {
+export function watchMemory(probe: MemoryProbe, root: WatchRoot, intervalMs: number, every: Every): MemoryWatch {
   let peakTreeMb: number | undefined;
   const startFreeMb = probe.freeMb();
   let lowFreeMb = startFreeMb;
   let inFlight: Promise<void> | undefined;
   const sample = async (): Promise<void> => {
     lowFreeMb = Math.min(lowFreeMb, probe.freeMb());
+    const pid = root();
+    if (pid === undefined) {
+      return;
+    }
     const rows = await probe.processes();
     if (rows !== undefined) {
-      peakTreeMb = Math.max(peakTreeMb ?? 0, treeMb(root, rows));
+      peakTreeMb = Math.max(peakTreeMb ?? 0, treeMb(pid, rows));
     }
   };
   const tick = (): void => {

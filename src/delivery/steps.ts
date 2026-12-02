@@ -34,9 +34,15 @@ export type LimitedEnd = ShellEnd | { readonly kind: 'timedOut' };
 /** How a step ended: as a limited program does, or killed when its `stop` aborted. */
 export type StepEnd = LimitedEnd | { readonly kind: 'stopped' };
 
-/** Runs a queued step with this process's stdin, stdout and stderr, so its output streams as it comes. */
+/** Told the id of a step's own process once it has started. */
+export type StepStarted = (pid: number) => void;
+
+/**
+ * Runs a queued step with this process's stdin, stdout and stderr, so its output streams as it comes; `started` is told
+ * its process's id once it runs, so a watch of its memory counts its own tree, not every step a dispatcher runs (T4291).
+ */
 export interface StepRunner {
-  run(request: StepRequest): Promise<StepEnd>;
+  run(request: StepRequest, started?: StepStarted): Promise<StepEnd>;
 }
 
 /** The exit code recorded for a step killed at its time limit, as `timeout(1)` reports one. */
@@ -142,7 +148,7 @@ export function nodeStepRunner(
   leftovers: LeftoverKill = nodeLeftoverKill(platform),
 ): StepRunner {
   return {
-    run: (request) =>
+    run: (request, started) =>
       new Promise((resolve, reject) => {
         const launch = stepLaunchOf(platform, request.command, ownPriorityOf(priorities));
         // The child holds its own handle on the log; this process's copy closes once the child has it.
@@ -164,8 +170,11 @@ export function nodeStepRunner(
             closeSync(logFd);
           }
         }
-        if (launch.lowerAfter && child.pid !== undefined) {
-          lowerStep(priorities, child.pid);
+        if (child.pid !== undefined) {
+          if (launch.lowerAfter) {
+            lowerStep(priorities, child.pid);
+          }
+          started?.(child.pid);
         }
         let killed: RunKill | undefined;
         const killAs = (why: RunKill['why']): void => {

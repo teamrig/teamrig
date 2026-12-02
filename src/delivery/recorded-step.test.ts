@@ -77,12 +77,12 @@ describe('runRecorded', () => {
     assert.deepEqual(records(files)[1], { ...START, endedAt: '2030-01-08T10:00:00.000Z', exitCode: NOT_STARTED_EXIT });
   });
 
-  it('records when the step began to wait, and its memory on the end record, from a watch of its tree', async () => {
+  it("records when the step began to wait, and its memory on the end record, from a watch of its own process's tree, not the dispatcher's (T4291)", async () => {
     const { files, steps, memory, ports } = world(new FakeHostMemory().measures({ peakTreeMb: 2400, lowFreeMb: 6100, startFreeMb: 7400 }));
     steps.ends(0, 60_000);
     const queued = { ...STEP, queuedAt: Date.parse('2030-01-08T09:58:00Z') };
     await runRecorded(ports, SAMPLED, queued);
-    assert.deepEqual(memory.watches, [{ root: 4242, intervalMs: 15_000, stopped: true }]);
+    assert.deepEqual(memory.watches, [{ root: FakeSteps.PID, intervalMs: 15_000, stopped: true }]);
     const start = { ...START, queuedAt: '2030-01-08T09:58:00.000Z' };
     assert.deepEqual(records(files), [start, { ...start, endedAt: '2030-01-08T10:01:00.000Z', exitCode: 0, peakTreeMb: 2400, lowFreeMb: 6100, startFreeMb: 7400 }]);
   });
@@ -91,7 +91,7 @@ describe('runRecorded', () => {
     const { files, steps, memory, ports } = world(new FakeHostMemory().measures({ lowFreeMb: 7000 }));
     steps.failsWith(new Error('no such folder'));
     await assert.rejects(runRecorded(ports, SAMPLED, STEP), /no such folder/);
-    assert.equal(memory.watches[0]?.stopped, true);
+    assert.deepEqual(memory.watches, [{ root: undefined, intervalMs: 15_000, stopped: true }], 'no process of its own to watch');
     assert.deepEqual(records(files)[1], { ...START, endedAt: '2030-01-08T10:00:00.000Z', exitCode: NOT_STARTED_EXIT, lowFreeMb: 7000 });
   });
 

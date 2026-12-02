@@ -1,4 +1,4 @@
-import type { StepEnd, StepRequest, StepRunner } from '../delivery/steps.ts';
+import type { StepEnd, StepRequest, StepRunner, StepStarted } from '../delivery/steps.ts';
 
 /** A clock a fake run moves forward, such as the harness's `FakeClock`. */
 interface Advancing {
@@ -12,6 +12,8 @@ interface Advancing {
  * the real runner kills it.
  */
 export class FakeSteps implements StepRunner {
+  /** The process id each run tells its `started` once it "runs". */
+  static readonly PID = 5150;
   readonly ran: StepRequest[] = [];
   private end: StepEnd = { kind: 'exited', code: 0 };
   private takesMs = 0;
@@ -43,11 +45,12 @@ export class FakeSteps implements StepRunner {
     return this;
   }
 
-  async run(request: StepRequest): Promise<StepEnd> {
+  async run(request: StepRequest, started?: StepStarted): Promise<StepEnd> {
     this.ran.push(request);
     if (this.failure !== undefined) {
       throw this.failure;
     }
+    started?.(FakeSteps.PID);
     await this.during(request);
     if (request.stop?.aborted === true) {
       return { kind: 'stopped' };
