@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { HookEventName, HookReply } from '../ports/host/index.ts';
 import { replyText } from '../testing/host.ts';
 import { quietWorld } from '../testing/quiet-world.ts';
+import { PromptCarry } from '../hooks/hook-carry.ts';
 import { writeReply } from './hook-reply.ts';
 import type { CliRuntime } from './runtime.ts';
 
@@ -14,7 +15,7 @@ interface Heard {
 }
 
 interface HookRun {
-  readonly runtime: Pick<CliRuntime, 'out' | 'host' | 'env' | 'platform' | 'replied'>;
+  readonly runtime: Pick<CliRuntime, 'out' | 'host' | 'env' | 'platform' | 'replied' | 'carried'>;
   /** What the hook printed, a line per entry. */
   readonly stdout: readonly string[];
   readonly heard: readonly Heard[];
@@ -53,6 +54,44 @@ describe('writeReply', () => {
     const reply = { verdict: { kind: 'deny', reason: 'Why.' } } as const;
     writeReply(run.runtime, 'tool-start', reply);
     assert.deepEqual(run.heard, [{ on: 'tool-start', reply, printed: 1 }]);
+  });
+
+  it('gives the carried tool-end text before a prompt reply\'s own, once', () => {
+    const run = hookRun();
+    const carried = new PromptCarry({ context: 'Tool said.', notice: 'Tool note.' });
+    const runtime = { ...run.runtime, carried };
+    writeReply(runtime, 'prompt', { context: 'Prompt said.' });
+    writeReply(runtime, 'prompt', { context: 'Again.' });
+    assert.deepEqual(run.stdout, [
+      replyText('prompt', { context: 'Tool said.\n\nPrompt said.', notice: 'Tool note.' }),
+      replyText('prompt', { context: 'Again.' }),
+    ]);
+    assert.equal(carried.state, 'given');
+  });
+
+  it('gives the carried text alone when the prompt hook had nothing to say', () => {
+    const run = hookRun();
+    const carried = new PromptCarry({ context: 'Tool said.' });
+    writeReply({ ...run.runtime, carried }, 'prompt', undefined);
+    assert.deepEqual(run.stdout, [replyText('prompt', { context: 'Tool said.' })]);
+    assert.equal(carried.state, 'given');
+  });
+
+  it('leaves the carried text out of a refused prompt, to be kept again', () => {
+    const run = hookRun();
+    const carried = new PromptCarry({ context: 'Tool said.' });
+    const refusal = { verdict: { kind: 'deny', reason: 'No.' } } as const;
+    writeReply({ ...run.runtime, carried }, 'prompt', refusal);
+    assert.deepEqual(run.stdout, [replyText('prompt', refusal)]);
+    assert.equal(carried.state, 'refused');
+  });
+
+  it('gives no carried text with a reply to another event', () => {
+    const run = hookRun();
+    const carried = new PromptCarry({ context: 'Tool said.' });
+    writeReply({ ...run.runtime, carried }, 'tool-end', undefined);
+    assert.deepEqual(run.stdout, []);
+    assert.equal(carried.state, 'open');
   });
 
   it('prints a reply on a runtime with no listener', () => {
