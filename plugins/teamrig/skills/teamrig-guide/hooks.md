@@ -16,7 +16,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `PreToolUse` on `Bash` and `PowerShell` | `hook package-guard` | Refuses a package runner that would fetch and run a package outside the project's lockfile, an install of a version the registry does not vouch for, an `npx --no <bin>` that hands the bin's flag to npm, and an install that would rewrite a `node_modules` linked to another checkout's ([the package guard](#before-a-shell-command-the-package-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Read`, `Grep`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook secret-guard` | Refuses a call that would print a secret file, a secret variable, the whole environment, a Kubernetes secret's data or a dump command's output into the conversation, or whose command line or written text holds a secret ([the secret guard](#before-a-shell-command-or-a-read-the-secret-guard)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook db-write-guard` | Refuses a line that writes to a database by hand (a built-in SQL client, a database program or Node client module the team names, a data script the team names run with its apply flag), naming the counts or preview to show the owner first, unless `dbWriteGuard.writes` is `allow` ([the db-write guard](#before-a-shell-command-the-db-write-guard)) |
-| `PostToolUse` on `Bash`, `PowerShell`, `Read` and `Grep` | `hook secret-redact` | Replaces each secret a call's result holds before Claude and the transcript see it, and tells the session which kinds it held and the task it filed to rotate each ([the secret redactor](#after-a-tool-call-the-secret-redactor)) |
+| `PostToolUse` on `Bash`, `PowerShell`, `Read`, `Grep` and every MCP tool (`mcp__.*`) | `hook secret-redact` | Replaces each secret a call's result holds before Claude and the transcript see it, and tells the session which kinds it held and the task it filed to rotate each ([the secret redactor](#after-a-tool-call-the-secret-redactor)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook exec-guard` | Refuses a privileged command's review run as another session or the owner, any `exec` call through a client that is no install of the plugin, or one changed after its build, every `owner note` or `owner next`, which act as the owner, a settings writer's `--yes` write, which changes a permission, every `hook` command, which takes its tab from its stdin, a bound tab's `start` or `inbox read` as another session, a line that changes `$CLAUDECODE`, a shell fed its commands from a pipe, a raw `gh` write on one of the team's repositories, a raw read on one of their owners, and a raw `git worktree remove`, and names `teamrig worktree add` beside a raw `git worktree add` ([the exec guard](#before-a-shell-command-the-exec-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook pass-record-guard` | Refuses a session's own write of a tree's pass record, the proof that lets a push or a merge skip the checks the tree passed ([the pass-record guard](#before-a-write-or-a-shell-command-the-pass-record-guard)), and a file tool's write of the delivery queue's own files ([the delivery guard](#before-a-file-write-the-delivery-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook install-guard` | Refuses a session's own write of teamrig's install in the kit home or a host's hook files, which every guard runs from ([the install guard](#before-a-write-or-a-shell-command-the-install-guard)) |
@@ -683,8 +683,8 @@ reads only the call, so it cannot see the cases below; what such a call prints g
 ## After a tool call: the secret redactor
 
 The secret guard reads only the call, so a script, a log or a file can still print a secret it could not see. After
-each Bash, PowerShell, Read (of a text file) or Grep call, `hook secret-redact` scans the call's result and replaces
-each secret it holds with `[redacted <kind>]` before Claude and the transcript see it: a token by its shape (the
+each Bash, PowerShell, Read (of a text file), Grep or MCP tool call, `hook secret-redact` scans the call's result and
+replaces each secret it holds with `[redacted <kind>]` before Claude and the transcript see it: a token by its shape (the
 guard's shapes: GitHub, Anthropic, `sk-`, AWS, Slack, Google, Stripe live, npm, a JSON web token, a private key
 block, a Discord or Slack webhook URL), credentials in a URL, the credentials of an `Authorization` or API key header, a quoted literal given to a
 secret-like name, a match of `register.secretPatterns`, and the value of a secret variable as an environment dump, a
@@ -706,7 +706,8 @@ A host that takes no replaced result, but drops a result a hook blocks after the
 instead (its block after the call sends the model the block's reason in place of the result). The model gets
 the same kinds and rotation task, never a value, with "it was withheld whole before you saw it" and a hint to run the
 step again so its output leaves the secret out; the host's own session file may still keep the raw output. The parity
-page marks this host's row partial.
+page marks this host's row partial. An MCP tool's result is withheld whole where the host drops a blocked result, and
+replaced on no host yet; elsewhere the redactor only reads it.
 
 Each kind found gets a priority 1 task to rotate it, filed by the session for the team's `roles.securityReviewer`,
 else its lead, who gets an inbox line ("Rotate the GitHub token a Bash result showed web on 2026-10-29"). A reviewer
