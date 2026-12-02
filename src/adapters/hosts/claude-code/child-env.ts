@@ -29,5 +29,11 @@ const PARKED: readonly string[] = [AGENT_MARK, SESSION_ID, ENTRYPOINT, PROJECT_D
 /** Claude Code's own login: a session is Claude Code, so it keeps these; no other program teamrig starts gets them. */
 const LOGIN: readonly string[] = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];
 
+/**
+ * Claude Code's modes: Code Mode (https://code.claude.com/docs/en/code-mode) is on for a session started with this
+ * variable, and a session started in it resumes only with it set.
+ */
+const MODES: readonly string[] = ['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE'];
+
 /** What a program started from a Claude Code session may inherit of the session's variables. */
-export const CHILD_ENVIRONMENT: ChildEnvironment = { session: SESSION, parked: PARKED, login: LOGIN };
+export const CHILD_ENVIRONMENT: ChildEnvironment = { session: SESSION, parked: PARKED, login: LOGIN, modes: MODES };
