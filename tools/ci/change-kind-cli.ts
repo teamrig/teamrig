@@ -32,9 +32,14 @@ async function main(): Promise<number> {
   const report = await classifyChange(git, ends);
   console.log(describeChange(report, ends));
   if (event === null || !output) return EXIT_CLEAN;
-  const macos = report.kind === 'code' ? await macosCall(event, git, ghCli()) : { skip: false, why: 'no code changed' };
-  console.log(`change-kind: macOS leg ${macos.skip ? 'left out' : 'kept'}: ${macos.why}`);
-  await appendFile(output, `kind=${report.kind}\nsystems=${JSON.stringify(testSystems(report.kind, macos.skip))}\n`);
+  // Only a code change has a macOS leg to keep or leave out.
+  let skipMacos = false;
+  if (report.kind === 'code') {
+    const macos = await macosCall(event, git, ghCli());
+    console.log(`change-kind: macOS leg ${macos.skip ? 'left out' : 'kept'}: ${macos.why}`);
+    skipMacos = macos.skip;
+  }
+  await appendFile(output, `kind=${report.kind}\nsystems=${JSON.stringify(testSystems(report.kind, skipMacos))}\n`);
   return EXIT_CLEAN;
 }
 

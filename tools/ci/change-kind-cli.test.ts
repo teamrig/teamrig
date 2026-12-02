@@ -54,6 +54,7 @@ describe('change-kind cli', () => {
     const { env, output } = pullRequestEnv(mainSha, commit('move'));
     const result = repo.run(CLI, ['--github'], env);
     assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^change-kind: macOS leg kept: not a pull request push$/m);
     assert.equal(readFileSync(output, 'utf8'), CODE_OUTPUT);
   });
 
