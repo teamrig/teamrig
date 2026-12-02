@@ -970,7 +970,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       queued before them; a new front replaces the last, --off takes it off. Each team's lead fronts
       only its own team's tasks, two teams' fronts in the order they were put; serial admission
       ignores fronts. The lead only; REFUSED for a task the register lacks or not active
-  merge [--session <id|name>] [--keep-remote] [--no-delete-local]   merges the branch checked out
+  merge [--session <id|name>] [--keep-remote] [--no-delete-local] [--detach]   merges the branch checked out
       here into origin's default branch: REFUSED for a detached HEAD, the default branch, uncommitted
       changes, nothing new, a dependency change delivery.repos.<name>.dependencyGate holds and
       no dependencyCheck may clear or, where decisionRecordGate is on, a branch whose t<n> task has a
@@ -992,7 +992,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       pull request's checks: run merge again once it merged), records the merge as a deploy of deploysOnPush, deletes the branch on origin
       and here (--keep-remote, --no-delete-local keep them) and, where updateMainCheckout, fast-forwards
       the main checkout; once the shell that started it ends, it stops waiting, or kills the push
-      and frees the lock (exit 129); exit 0 merged, 1 failed or stopped, 2 refused, 75 the merge waits
+      and frees the lock (exit 129). --detach parks the merge for the queue's dispatcher and returns
+      QUEUED <id> at once, as queue --detach does: it runs as merge --detached-run <id>, set only by
+      --detach, with no shell to watch, its lines in a log and its start and end in the session's
+      inbox; exit 0 merged (or parked), 1 failed or stopped, 2 refused, 75 the merge waits
   deploy [--repo <name>] [--session <id|name>]   brings what was pushed to a repository's default
       branch to the running system: pulls its main checkout fast-forward to origin, runs its
       delivery.repos.<name>.deploy dependencyInstall for a dependency change (after its

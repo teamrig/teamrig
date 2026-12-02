@@ -7955,6 +7955,18 @@ Like `teamrig queue`, it watches the processes that started it. Once its launchi
 (`STOPPED before the host lock was free: nothing ran`, with the re-run advice `teamrig queue` gives), or kills the
 push it runs, records exit 129, frees the lock and pushes no more (FAILED). Either way its session runs the same
 merge again in the background, with no human's OK.
+
+Detached merges: a merge that waits long in the host lock's line holds a Bash tool's shell open the whole time, and
+the reaper may end it there. `teamrig merge --detach` makes the same checks before the wait (a live host lock above it
+is REFUSED, exit 2), parks the merge of the branch checked out here for the queue's one hidden dispatcher, as `teamrig
+queue --detach` does (see [teamrig queue](#teamrig-queue)), prints `QUEUED <id>: merge <branch> runs detached; log
+<path>; <session>'s inbox gets a line when it starts and when it ends` and returns (exit 0). The dispatcher runs it as
+`teamrig merge --detached-run <id>` with the same switches, in the same folder, with no shell to watch. Its session's
+inbox gets `merge <id> started: merge <branch>; log <path>` when it takes the host lock, and a waking line, `merge
+<id> ended: merge <branch>: <last line>; log <path>`, when it ends (`DONE`, `FAILED`, `WAITING`) or is refused
+(`REFUSED ...`). A detached merge whose process ended with no end of its own is told as a detached step's death is,
+`merge <id> died ...`; a push it was running keeps its ledger step open, as a killed merge's does.
+
 Exit 0 merged, 1 failed (FAILED and the reason; the branch is kept), 2 when the dependency check, the decision record
 gate, the owner-approval check, the review gate or a self-merge gate refused it, 75 when the merge command waits.
 
@@ -8071,6 +8083,10 @@ Flags:
 - `--session <id|name>`: the session merging it, as the ledger names it; default `$TEAMRIG_SESSION`.
 - `--keep-remote`: keep the branch on origin.
 - `--no-delete-local`: keep the local branch.
+- `--detach`: return at once with `QUEUED <id>` and merge hidden, as `teamrig queue --detach` does (see Detached
+  merges above); refused (exit 64) on a detached HEAD and with `--detached-run`.
+- `--detached-run <id>`: the hidden run `--detach` starts, `<id>` its `<UTC yyyymmdd-hhmmss>-<pid>`; set by
+  `--detach` only.
 
 Example:
 
