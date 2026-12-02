@@ -313,11 +313,13 @@ matrix.
   GitHub-hosted runners, named from an allowed list (a matrix label read only from the job's own `strategy:`, or from
   the output of ci.yml's change kind job, which runs the base commit's classifier), calls no reusable workflow and uses
   only the actions on the spec's reviewed list. `pull_request_target` and `workflow_run` run main's copy of a
-  workflow, so each has its own rules: a `pull_request_target` workflow uses no action, names no secret, puts no
-  `${{ }}` expression in a `run:` line (a value goes in by `env:`), reads only by default and lets a job write only
-  contents and pull requests; a `workflow_run` workflow checks out no ref or repository the event names, downloads no
-  other run's artifacts, puts no `${{ }}` expression in a `run:` line, and every job holding a secret, an environment
-  or a write has an `if:` (or a needed job's) that cannot hold on a run a fork's pull request started. A workflow
+  workflow, so each has its own rules: a `pull_request_target` workflow uses no action, names no secret (a script's
+  text included), puts no `${{ }}` expression in a `run:` line or a `script:` input (a value goes in by `env:`), reads
+  only by default and lets a job write only contents and pull requests; a `workflow_run` workflow checks out no ref or
+  repository the event names (one read through an expression only in a job a fork's run never reaches), downloads no
+  other run's artifacts, puts no `${{ }}` expression in a `run:` line or a `script:` input, and every job holding a
+  secret (a top-level `env:` one counts for every job), an environment or a write has an `if:` (or a needed job's)
+  that cannot hold on a run a fork's pull request started; a block `if:` is read only with a `>-` or `|-` header. A workflow
   writes an Actions cache (a caching action, an input or env key naming a cache or caching, or setup-node caching npm
   by itself once `package.json` names a package manager) only when it starts on `push`, `pull_request`,
   `merge_group` or `workflow_dispatch` alone, is no `release*` workflow, names no secret, writes nothing but
