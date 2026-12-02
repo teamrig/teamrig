@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { DEFAULT_REPLIES } from '../config/defaults.ts';
 import { TimeZone } from '../core/zone.ts';
 import type { Clock } from './clock.ts';
-import { assignReply, owedLine, owedReplies, replyRowText } from './replies.ts';
+import { LeadTree } from '../config/lead-tree.ts';
+import { assignRefusal, assignReply, owedLine, owedReplies, replyRowText } from './replies.ts';
 
 const HOUR = 3_600_000;
 const TARGETS = DEFAULT_REPLIES.targetHours;
@@ -68,6 +69,29 @@ describe('assignReply', () => {
 
   it('is undefined for a ref no clock runs on', () => {
     assert.equal(assignReply(clocksOf(clock(1)), 'gh:acme/web#9', 'bravo'), undefined);
+  });
+});
+
+describe('assignRefusal', () => {
+  // lead over alpha and sub; sub, a sub-lead, over bravo and charlie.
+  const tree = new LeadTree({ sessions: ['lead', 'alpha', 'sub', 'bravo', 'charlie'], roles: { lead: 'lead' }, leads: { sub: ['bravo', 'charlie'] } });
+
+  it('lets the lead move any wait', () => {
+    assert.equal(assignRefusal(tree, 'lead', 'bravo', 'alpha'), undefined);
+  });
+
+  it('lets a sub-lead move a wait among itself and the sessions it leads', () => {
+    assert.equal(assignRefusal(tree, 'sub', 'bravo', 'charlie'), undefined);
+    assert.equal(assignRefusal(tree, 'sub', 'sub', 'bravo'), undefined);
+  });
+
+  it('refuses a sub-lead taking a wait from, or handing one to, a session it does not lead', () => {
+    assert.equal(assignRefusal(tree, 'sub', 'alpha', 'bravo'), 'sub routes replies only among the sessions it leads, and alpha is not among them; ask lead');
+    assert.equal(assignRefusal(tree, 'sub', 'alpha', 'lead'), 'sub routes replies only among the sessions it leads, and alpha and lead are not among them; ask lead');
+  });
+
+  it('refuses a session that leads no one, even moving its own wait', () => {
+    assert.equal(assignRefusal(tree, 'bravo', 'bravo', 'charlie'), 'only a leader routes a reply, and bravo leads no session; ask lead or the sub-lead over bravo');
   });
 });
 

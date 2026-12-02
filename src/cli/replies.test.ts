@@ -88,6 +88,24 @@ describe('teamrig replies (T5797)', () => {
     assert.equal(kit.files.get(REPLIES), before);
   });
 
+  it('refuses a caller who leads no session, and a sub-lead moving a wait of a session it does not lead, writing nothing', async () => {
+    const kit = new CliHarness({ ...GITHUB_TEAM, leads: { alpha: ['bravo'] } });
+    await holdClocks(kit, kit.clock.now());
+    const before = kit.files.get(REPLIES);
+    const member = await kit.run(['replies', 'assign', 'gh:acme/web#4', '--to', 'alpha', '--session', 'bravo']);
+    assert.equal(member.code, EXIT.refused);
+    assert.match(member.stdout.join('\n'), /^REFUSED only a leader routes a reply, and bravo leads no session/);
+    const subLead = await kit.run(['replies', 'assign', 'gh:acme/web#9', '--to', 'bravo', '--session', 'alpha']);
+    assert.equal(subLead.code, EXIT.refused);
+    assert.match(subLead.stdout.join('\n'), /^REFUSED alpha routes replies only among the sessions it leads, and lead is not among them/);
+    assert.equal(kit.files.get(REPLIES), before);
+    assert.equal(inboxOf(kit, 'bravo'), '', 'a refused assignment tells no one');
+
+    const own = await kit.run(['replies', 'assign', 'gh:acme/web#4', '--to', 'alpha', '--session', 'alpha']);
+    assert.equal(own.code, EXIT.ok, own.stdout.join('\n'));
+    assert.equal(parseClocks(kit.files.get(REPLIES) ?? '').get('gh:acme/web#4')?.assignedTo, 'alpha', 'the sub-lead takes its member’s wait');
+  });
+
   it('keeps the assignment through a sync while the same wait runs, and drops it once we answered and a new wait starts', async () => {
     const kit = new CliHarness({ ...TEAM, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } });
     const opened = kit.clock.now();

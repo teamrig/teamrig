@@ -426,7 +426,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       target falls (LATE once past it); --all every session's, the lead's view; a sync keeps them
   replies assign <ref> --to <id|name>   that session answers the thread's wait in place of its routed owner
       until the wait ends (our answer in words), and gets one unwoken inbox line; --to its routed owner
-      gives it back; refuses a ref no clock runs on
+      gives it back; a leader's call: the lead moves any wait, a sub-lead only among the sessions it
+      leads; refuses anyone else and a ref no clock runs on
   exec request --file <request.json>   asks to run a privileged command: the JSON names the command, its
       code binding, variables, dry run or preview, purpose, expected effect and rollback; logged as R<n>
   exec dry-run R<n>    runs the request's read-only dry run, logged for the reviewer

@@ -5,6 +5,7 @@
  * session a lead assigned it to, else the routed owner) and listed by when its answer target falls.
  */
 
+import type { LeadTree } from '../config/lead-tree.ts';
 import type { ReplyTargetHours } from '../config/types.ts';
 import { plainLine } from '../core/printable.ts';
 import type { TimeZone } from '../core/zone.ts';
@@ -33,6 +34,25 @@ export function assignReply(clocks: ReadonlyMap<string, Clock>, ref: string, to:
     return undefined;
   }
   return new Map([...clocks, [ref, { ...clock, assignedTo: to === clock.owner ? '' : to }]]);
+}
+
+/**
+ * Why `caller` may not move a wait from `answerer` to `to`, or undefined when it may. Routing replies is a leader's
+ * call (T5218 slice 2): the lead moves any wait; a sub-lead only between itself and the sessions under it, so it never
+ * takes work from, or hands work to, a session another leader runs; any other session is refused.
+ */
+export function assignRefusal(tree: Pick<LeadTree, 'lead' | 'isLeader' | 'leads'>, caller: string, answerer: string, to: string): string | undefined {
+  if (caller === tree.lead) {
+    return undefined;
+  }
+  if (!tree.isLeader(caller)) {
+    return `only a leader routes a reply, and ${caller} leads no session; ask ${tree.lead} or the sub-lead over ${answerer}`;
+  }
+  const outside = [...new Set([answerer, to])].filter((id) => id !== caller && !tree.leads(caller, id));
+  if (outside.length > 0) {
+    return `${caller} routes replies only among the sessions it leads, and ${outside.join(' and ')} ${outside.length > 1 ? 'are' : 'is'} not among them; ask ${tree.lead}`;
+  }
+  return undefined;
 }
 
 /** A row as `teamrig replies` prints it: ref, kind, answerer, title and author (outside input, on one plain line), the wait and the due time. */

@@ -2600,8 +2600,9 @@ Hands the answer a thread waits on to another session, in place of its routed ow
 answer in words and the thread later waits again, the new wait goes to its routed owner. The assignee is then
 reminded of it, owes it in `teamrig replies`, and gets one inbox line that wakes no one. Assigning it to its routed
 owner gives it back. The write runs under the sync's lock, so a sync running meanwhile neither loses nor undoes it.
-A ref no clock runs on (`teamrig replies --all` lists the refs that do) is `REFUSED` (exit 2), and so is a session
-outside the team; both write nothing.
+Routing a reply is a leader's call: the lead moves any wait, and a sub-lead only between itself and the sessions it
+leads, both the one answering now and the one given it. Any other caller is `REFUSED` (exit 2), as is a ref no clock
+runs on (`teamrig replies --all` lists the refs that do) and a session outside the team; each writes nothing.
 
 Flags:
 
