@@ -1,10 +1,12 @@
-import { stringField, type EditedFile, type JsonRecord, type ToolCall, type ToolCallShape } from '../../../plugin-api/index.ts';
+import { isRecord, stringField, type EditedFile, type JsonRecord, type ToolCall, type ToolCallShape } from '../../../plugin-api/index.ts';
 import { readApplyPatch, type PatchOperation } from './apply-patch.ts';
 
 /**
  * Codex CLI's tool calls as the core reads them. Codex names two tools in its hook input: `Bash`, whose
  * `tool_input.command` is the line its shell runs, and `apply_patch`, whose `tool_input.command` is the whole patch
- * text (Codex 0.170.0, `core/src/hook_runtime.rs`). Every other tool, MCP tools too, is `other`.
+ * text (Codex 0.170.0, `core/src/hook_runtime.rs`). Its question tool, `request_user_input`, reaches PreToolUse under
+ * its own name with `tool_input.questions` (seen live, T5585) and is an ask. Every other tool, MCP tools too, is
+ * `other`.
  *
  * Codex runs a `Bash` line through PowerShell on Windows (`-NoProfile -Command`, cmd.exe only when no PowerShell is
  * found), and elsewhere through the user's shell, else bash or zsh, else `/bin/sh` (`shell-command/src/shell_detect.rs`,
@@ -52,6 +54,13 @@ function patchCall(name: string, input: JsonRecord): ToolCall {
   return { kind: 'edit', name, input, files };
 }
 
+/** A `request_user_input` call: it stops the turn to ask the human, its first listed question as written. */
+function askCall(name: string, input: JsonRecord): ToolCall {
+  const questions: unknown = input['questions'];
+  const first = Array.isArray(questions) ? questions.find(isRecord) : undefined;
+  return { kind: 'ask', name, input, asks: 'question', question: first === undefined ? undefined : stringField(first, 'question') };
+}
+
 /** The tool-call port of Codex CLI on `platform`, which decides the shell a `Bash` line runs in. */
 export function toolCallShape(platform: NodeJS.Platform): ToolCallShape {
   return {
@@ -61,6 +70,8 @@ export function toolCallShape(platform: NodeJS.Platform): ToolCallShape {
           return shellCall(name, input, platform);
         case 'apply_patch':
           return patchCall(name, input);
+        case 'request_user_input':
+          return askCall(name, input);
         default:
           return { kind: 'other', name, input };
       }

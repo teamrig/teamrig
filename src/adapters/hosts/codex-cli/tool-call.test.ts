@@ -57,6 +57,16 @@ describe('Codex CLI tool calls', () => {
     assert.deepEqual(files({}), [{ path: undefined, texts: [], change: undefined }]);
   });
 
+  it('reads request_user_input as an ask of a question, its first question as written', () => {
+    // tool_input of a live Codex PreToolUse payload (gpt-5.5, T5585).
+    const input = {
+      questions: [{ id: 'pick', header: 'Pick', question: 'Which one?', options: [{ label: 'A (Recommended)', description: 'first' }, { label: 'B', description: 'second' }] }],
+    };
+    assert.deepEqual(call('request_user_input', input), { kind: 'ask', name: 'request_user_input', input, asks: 'question', question: 'Which one?' });
+    assert.deepEqual(call('request_user_input', { questions: [] }), { kind: 'ask', name: 'request_user_input', input: { questions: [] }, asks: 'question', question: undefined });
+    assert.deepEqual(call('request_user_input', {}), { kind: 'ask', name: 'request_user_input', input: {}, asks: 'question', question: undefined });
+  });
+
   it('reads every other tool, an MCP tool too, as other', () => {
     assert.deepEqual(call('mcp__docs__search', { q: 'x' }), { kind: 'other', name: 'mcp__docs__search', input: { q: 'x' } });
     assert.deepEqual(call('Read', { file_path: 'a' }), { kind: 'other', name: 'Read', input: { file_path: 'a' } });
