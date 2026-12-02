@@ -12,6 +12,10 @@ export class UsageError extends Error {
 
 /** Asks for the help of the command they follow, wherever a flag or word could stand: `set --help`, `inbox -h`. */
 export const HELP_FLAGS: ReadonlySet<string> = new Set(['--help', '-h']);
+/** The first words that print the usage; the LLM guide documents them as `teamrig help`. */
+export const HELP: ReadonlySet<string> = new Set(['help', ...HELP_FLAGS]);
+/** The first words that print the version; the LLM guide documents them as `teamrig version`. */
+export const VERSION: ReadonlySet<string> = new Set(['version', '--version', '-v']);
 
 export type Flags = ReadonlyMap<string, string>;
 

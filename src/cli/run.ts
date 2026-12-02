@@ -8,7 +8,7 @@ import { cutLineMessage, shimArgs } from './cmd-shim.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './commands/queue-args.ts';
 import { CommandHelp } from './help.ts';
 import { isHookCommand, runHook } from './hook-run.ts';
-import { parseArgs, UsageError, type CommandEffect, type CommandEffects, type CommandFlags, type CommandRest, type CommandSwitches, type ParsedArgs } from './args.ts';
+import { HELP, parseArgs, UsageError, VERSION, type CommandEffect, type CommandEffects, type CommandFlags, type CommandRest, type CommandSwitches, type ParsedArgs } from './args.ts';
 import { RENAMED } from './renamed.ts';
 import { EXIT, RefusedError, type CliRuntime, type ProcessExit } from './runtime.ts';
 import { guardInputGate } from './hook-input-gate.ts';
@@ -1541,11 +1541,6 @@ One command's help: ${KIT_NAME} <command> --help.`;
 
 /** Each command's own lines of USAGE, for `<command> --help` and a usage error. */
 export const COMMAND_HELP = new CommandHelp(USAGE, Object.keys(COMMANDS));
-
-/** The words that print the usage; the LLM guide documents them as `teamrig help`. */
-export const HELP: ReadonlySet<string> = new Set(['help', '--help', '-h']);
-/** The words that print the version; the LLM guide documents them as `teamrig version`. */
-export const VERSION: ReadonlySet<string> = new Set(['version', '--version', '-v']);
 
 /**
  * Refuses a settings writer's write unless the person runs it (src/core/settings-writers.ts): an agent's run by its
