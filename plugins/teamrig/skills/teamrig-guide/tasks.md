@@ -308,7 +308,9 @@ Three shapes, split by the list:
 A wake line or a message says what happened, the evidence (numbers, ids, paths), the exact ask and deadline, your
 default ("doing X at 14:00 unless you object"), then "No reply needed" or "Reply needed: <one question>". No acks,
 thanks or progress pings. Silence counts as consent only within the sender's own authority, never for an owner gate
-or for a change that breaks a caller you named. A report, a "done" one too, is a line without `--wake`. If a send
+or for a change that breaks a caller you named. A report, a "done" one too, is a line without `--wake`: a `--wake now`
+line that says "No reply needed" and holds no `Ask:`, no "Reply needed" or "Decision needed" and no order to the
+receiver posts with no wake and a NOTE, unless it names an unfinished blocker. If a send
 fails, write the line instead.
 
 Anything written for a human (an owner card, a meeting line, a hand step, a turn's last message) names each file by

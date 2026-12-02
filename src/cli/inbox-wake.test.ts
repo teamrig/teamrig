@@ -219,6 +219,52 @@ describe('teamrig inbox add naming blocker work (T4414, T4329)', () => {
   });
 });
 
+describe('teamrig inbox add --wake now on a line that asks nothing (T2538)', () => {
+  const NO_ASK_NOTE = 'NOTE the line says "No reply needed" and asks nothing of its receiver, so it posts with no wake; add an Ask: to wake it';
+
+  it('posts with no wake, and says so, a report that says "No reply needed" and asks nothing', async () => {
+    const kit = await treeHarness(LED);
+    const text = 'T5 merged as 1a2b3c4. No reply needed.';
+    const result = await kit.run(['inbox', 'add', '--to', 'bravo', '--text', text, '--wake', 'now', '--session', 'alpha']);
+    assert.deepEqual(result, { code: EXIT.ok, stdout: ['POSTED to bravo; bravo is reminded at its next prompt'], stderr: [NO_ASK_NOTE] });
+    assert.equal(kit.files.get(teamInboxOf('app', 'bravo')), `- 2030-01-08 10:00 alpha: ${text}\n`);
+    assert.equal(askOf(kit, 'app', 'bravo'), undefined);
+  });
+
+  it('posts with no wake, rather than refusing it, a line that asks nothing of a group from a session that leads no one', async () => {
+    const kit = await treeHarness(LED);
+    const result = await kit.run(['inbox', 'add', '--to', 'all', '--text', 'T5 merged. No reply needed.', '--wake', 'now', '--session', 'alpha']);
+    assert.deepEqual([result.code, result.stderr], [EXIT.ok, [NO_ASK_NOTE]]);
+    assert.equal(askOf(kit, 'app', 'lead'), undefined);
+  });
+
+  it('still wakes a line that carries an Ask: or an order beside "No reply needed"', async () => {
+    for (const text of ['T5 is ready. Ask: approve head 1a2b3c4. No reply needed.', 'T5 decided. Start T6 now. No reply needed.']) {
+      const kit = await treeHarness(LED);
+      const result = await kit.run(['inbox', 'add', '--to', 'bravo', '--text', text, '--wake', 'now', '--session', 'alpha']);
+      assert.deepEqual([result.code, result.stdout.length, result.stderr], [EXIT.ok, 2, []], text);
+      assert.equal(askOf(kit, 'app', 'bravo'), formatWakeAsk({ from: 'alpha', text, at: NOW }), text);
+    }
+  });
+
+  it('still wakes a line that asks nothing but names an unfinished blocker', async () => {
+    const kit = await treeHarness(LED);
+    const added = await kit.run(['add', '--title', 'Fix the outage', '--description', 'what and why', '--priority', 'blocker', '--session', 'alpha']);
+    assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+    const text = 'T1 merged; proof at 12:00. No reply needed.';
+    const result = await kit.run(['inbox', 'add', '--to', 'bravo', '--text', text, '--wake', 'now', '--session', 'alpha']);
+    assert.deepEqual([result.code, result.stderr], [EXIT.ok, []]);
+    assert.equal(await askedFor(kit, 'app', 'bravo', text), true);
+  });
+
+  it('keeps a --wake-by ask on a line that asks nothing: a timed wake fires only if the line is still unread', async () => {
+    const kit = await treeHarness(LED);
+    const result = await kit.run(['inbox', 'add', '--to', 'bravo', '--text', 'T5 merged. No reply needed.', '--wake-by', '16:30', '--session', 'alpha']);
+    assert.deepEqual([result.code, result.stderr], [EXIT.ok, []]);
+    assert.notEqual(askOf(kit, 'app', 'bravo'), undefined, 'the timed ask is posted');
+  });
+});
+
 describe('teamrig inbox add naming blocker work to many sessions (T4431, T4329)', () => {
   /** A team of nine: `lead` leads the other eight. */
   const NINE = { sessions: ['lead', 'alpha', 'bravo', 'charlie', 'delta', 'echo', 'fox', 'golf', 'hotel'] };

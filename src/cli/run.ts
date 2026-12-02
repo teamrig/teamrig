@@ -867,7 +867,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       with neither flag that names an unfinished blocker by id wakes as --wake now, or posts with
       no wake where that gate refuses it, and a NOTE says which; one naming p0 work does not; to
       many receivers it wakes only the blocker's owner and the owners of work it waits on, the rest
-      read it at their prompt
+      read it at their prompt; a --wake now line that says "No reply needed" and asks nothing else
+      (no Ask:, no order to the receiver) posts with no wake and a NOTE, unless it names a blocker
       --wake-by <time>: wakes each receiver at that time instead, only if it has not seen the line by
       then and its tab is idle; the same gate
       --from host:<job>: a line from a host scheduled job, which runs as no session: no --session,
