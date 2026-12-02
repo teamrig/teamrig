@@ -25,12 +25,15 @@ describe('teamrig doctor: what overrides a model or effort choice', () => {
     await kit.files.write(LOCAL_SETTINGS, JSON.stringify({ env: { CLAUDE_CODE_EFFORT_LEVEL: 'medium' } }));
     const result = await kit.run(['doctor'], { env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' } });
     assert.equal(result.code, EXIT.ok);
-    assert.deepEqual(kinds(findingLines(result.stdout)), ['DOCTOR 5', 'WARN effort-env', 'WARN effort-env', 'WARN model-env', 'WARN settings-json', 'WARN launch-effort']);
+    // The project settings file that is no JSON object holds no deny rules the AI CLI obeys either, so the secret deny
+    // check names it though the user's settings hold every line (T6173).
+    assert.deepEqual(kinds(findingLines(result.stdout)), ['DOCTOR 6', 'WARN effort-env', 'WARN effort-env', 'WARN model-env', 'WARN settings-json', 'WARN launch-effort', 'WARN deny-missing']);
     const text = result.stdout.join('\n');
     assert.match(text, /CLAUDE_CODE_EFFORT_LEVEL=low is set in the environment doctor runs in: /);
     assert.ok(text.includes(`CLAUDE_CODE_EFFORT_LEVEL=medium is set in the env block of ${LOCAL_SETTINGS}: `));
     assert.ok(text.includes(`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 is set in the env block of ${USER_SETTINGS}: `));
     assert.ok(text.includes(`WARN settings-json ${PROJECT_SETTINGS} is not a JSON object`));
+    assert.ok(text.includes(`every secret deny line is held, but 1 rules file(s) could not be read (${PROJECT_SETTINGS} (`), text);
     assert.ok(text.includes('WARN launch-effort app-alpha (session alpha) launches on model sonnet with no effort'));
     assert.doesNotMatch(text, /not a real key|ANTHROPIC_API_KEY/);
   });
