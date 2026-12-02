@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { BurstLog } from '../budget/burst-log.ts';
 import type { Burst } from '../budget/burst.ts';
 import { CliHarness, TEAM_HOME } from '../testing/cli-harness.ts';
+import { teamHomeOf, treeHarness } from '../testing/team-tree.ts';
 import { WakeAsks } from '../wake/asks.ts';
 import { EXIT } from './runtime.ts';
 
@@ -46,6 +47,23 @@ describe('runCli: routed goal work wakes its receiver at once in a rush (T2839)'
     const calm = await team(false);
     assert.deepEqual(await hand(calm, ['--goals', 'PROD']), ['NOTE bravo has an inbox line: T1 is yours (p2): Ship the page']);
     assert.deepEqual(await askTexts(calm, 'bravo'), []);
+  });
+
+  it("from another team, wakes only for an asker inbox add --wake now lets wake the owner: a sibling team's lead, not its member", async () => {
+    for (const [asker, wakes] of [['front', false], ['lead', true]] as const) {
+      const kit = await treeHarness();
+      const goal = await kit.run(['goal', 'add', 'PROD', '--title', 'Production', '--target', '2030-02-01', '--session', 'lead'], { env: { TEAMRIG_TEAM: 'ops' } });
+      assert.equal(goal.code, EXIT.ok, goal.stderr.join('\n'));
+      const at = kit.clock.now() - MINUTE;
+      const rush: Burst = { kind: 'rush', goal: 'PROD', sessions: ['lead', 'run'], helpers: 0, hires: 0, dailyPct: 5, stopPct: 99, endsAt: at + 240 * MINUTE, tasks: [], reason: 'ship PROD', by: 'lead', at };
+      await new BurstLog(kit.files, join(teamHomeOf('ops'), 'state', 'usage', 'bursts.jsonl')).append(rush);
+      const argv = ['add', '--team', 'ops', '--owner', 'lead', '--title', 'Ship the page', '--description', 'what and why', '--priority', 'p2', '--goals', 'PROD', '--session', asker];
+      const added = await kit.run(argv, { env: { TEAMRIG_TEAM: 'web' } });
+      assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+      assert.equal(added.stderr.includes('NOTE ops/lead is woken at once for T1: rush on PROD'), wakes, `${asker}: ${added.stderr.join(' | ')}`);
+      const asks = await new WakeAsks(kit.files, join(teamHomeOf('ops'), 'state', 'wake-asks')).read('lead');
+      assert.equal(asks.length, wakes ? 1 : 0, asker);
+    }
   });
 
   it('wakes the reviewer of a wait set on goal work, and only in a rush', async () => {
