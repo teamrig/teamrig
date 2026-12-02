@@ -70,11 +70,11 @@ export async function holdAlpha(kit: CliHarness, alphaTab: string, leadTab: stri
 }
 
 /**
- * Brings the week past the week's stop (T5393) at the harness clock: the status line has the week 99.6% used, past
- * the default `budget.targetPct` of 99.5, so only blocker work goes on until the reset.
+ * Brings the week past the week's stop (T5393) at the harness clock: the status line has the week `usedPct` used, by
+ * default 99.6, past the default `budget.targetPct` of 99.5, so only blocker work goes on until the reset.
  */
-export async function stopTheWeek(kit: CliHarness): Promise<void> {
-  ok(await kit.run(['statusline'], { stdin: statusOf(STATUS_TAB, 99.6) }));
+export async function stopTheWeek(kit: CliHarness, usedPct = 99.6): Promise<void> {
+  ok(await kit.run(['statusline'], { stdin: statusOf(STATUS_TAB, usedPct) }));
 }
 
 /**

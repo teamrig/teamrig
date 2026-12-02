@@ -107,6 +107,13 @@ export interface WeekReading {
    * period: it read the 81% line of 11-10 as 84.5%. `wPerPct` while that use is unread; undefined with it.
    */
   readonly usedWPerPct: number | undefined;
+  /**
+   * The week's use the week's stop reads (T6258, src/budget/warn.ts `weekStopOf`), in percent. The status line shows
+   * whole percents, so `usedPct` would fire a stop line between two (99.5) only at the next (100%, the limit): this is
+   * the use now inside that percent (`useNowOf`), else, while that is unread, a whole-percent reading counted at the
+   * top of its percent (`stopUseOf`), so the stop errs early, never late. Undefined with `usedPct`.
+   */
+  readonly stopUsedPct: number | undefined;
   /** Everyone's use today against the team's in-day pace (`hasRoom`); undefined with the allowance. */
   readonly teamDay: TeamDay | undefined;
   /** The extra-usage pool (budget/extra.ts); undefined while nothing was added or the week's use is unknown. */
@@ -182,6 +189,25 @@ function useNowOf(sight: StatusSight): number | undefined {
   }
   const readPct = useAtW(readings, start, weekW, wPerPct);
   return statusUse === undefined ? readPct : heldToStatus(readPct, statusUse, now);
+}
+
+/**
+ * The top of a whole percent as the week's stop reads it (`stopUseOf`): the last hundredth below the next percent,
+ * the finest a stop line is kept to (the team week summary keeps hundredths), so a line at the next percent itself
+ * still waits for it.
+ */
+export const WHOLE_PERCENT_TOP = 0.99;
+
+/**
+ * The week's use the stop reads (`WeekReading.stopUsedPct`): the use now (`useNowOf`) when it is read; else a
+ * whole-percent reading below 100 at the top of its percent, as the status line rounds the use down to it; else the
+ * reading as is.
+ */
+function stopUseOf(usedPct: number | undefined, useNow: number | undefined): number | undefined {
+  if (usedPct === undefined || useNow !== undefined) {
+    return useNow ?? usedPct;
+  }
+  return Number.isInteger(usedPct) && usedPct < 100 ? usedPct + WHOLE_PERCENT_TOP : usedPct;
 }
 
 /**
@@ -420,6 +446,7 @@ export function readWeek(input: WeekInput): WeekReading {
     todayW,
     todayWPerPct,
     usedWPerPct,
+    stopUsedPct: stopUseOf(usedPct, useNow),
     teamDay,
     pool,
     forecast: sight === undefined || reset === undefined ? undefined : forecastOf(sight, reset, wSince(states, now - FORECAST_SPAN_MS, now)),

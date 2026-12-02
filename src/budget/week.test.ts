@@ -20,6 +20,7 @@ import {
   readWeek,
   TODAY_RATE_MAX_RATIO,
   TODAY_RATE_SPAN_PTS,
+  WHOLE_PERCENT_TOP,
   wSince,
   type WeekInput,
   type WeekReading,
@@ -77,6 +78,7 @@ describe('readWeek', () => {
       todayW: 500,
       todayWPerPct: undefined,
       usedWPerPct: undefined,
+      stopUsedPct: undefined,
       teamDay: undefined,
       pool: undefined,
       forecast: undefined,
@@ -263,6 +265,31 @@ describe('readWeek', () => {
     assert.deepEqual([week.wPerPct, round(week.usedWPerPct)], [20, round(1_500 / 58)]);
     const parts = COVERED.map((store) => wSince([store], PERIOD.start, NOW) / (week.usedWPerPct ?? Number.NaN));
     assert.equal(round(parts.reduce((sum, part) => sum + part, 0)), 58);
+  });
+
+  describe("the use the week's stop reads, inside the status line's whole percent (T6258)", () => {
+    const fresh = Date.parse('2026-10-15T11:59:00Z');
+    const stopAt = (usedPct: number, lastW: number, states: readonly UsageState[] = COVERED): number | undefined => {
+      const readings = [meterReading(40, 900), meterReading(usedPct, lastW)];
+      const statusUse: WeekUse = { ...STATUS, usedPct, at: fresh };
+      return round(readWeek({ readings, calibration: LEARNED, budget: DEFAULT_BUDGET, now: NOW, statusUse, period: PERIOD, states }).stopUsedPct);
+    };
+
+    it('reads the use now past a whole-percent reading, so a line at 99.5 fires before 100% shows', () => {
+      // The 1,500 W now are 12 W past 99% at 1,488 W: 99.6% at 20 W per percent, where the status line still shows 99.
+      assert.equal(stopAt(99, 1_488), 99.6);
+      // 4 W past it: 99.2%, below the line.
+      assert.equal(stopAt(99, 1_496), 99.2);
+    });
+
+    it("counts a whole-percent reading at the top of its percent while the use now is unread, so the stop errs early", () => {
+      // The stores miss the week's start: no use now, so 99% reads as up to 99.99%.
+      assert.equal(stopAt(99, 1_488, [state({ '2026-10-15': 500 })]), round(99 + WHOLE_PERCENT_TOP));
+      const unread = (statusUse: WeekUse): number | undefined =>
+        readWeek({ readings: [], calibration: NONE, budget: DEFAULT_BUDGET, now: NOW, statusUse, period: PERIOD, states: [] }).stopUsedPct;
+      assert.equal(unread({ ...STATUS, usedPct: 99.3 }), 99.3, 'a reading with decimals is the use itself');
+      assert.equal(unread(FULL), 100, 'at 100% the extra-usage pool takes over');
+    });
   });
 
   it("prices the week's used W at the fit while the period has no reading or the stores miss its start", () => {
