@@ -276,7 +276,7 @@ export async function startSpotlight(
   if (deps.platform !== 'win32') {
     return { kind: 'unsupported', why: `it needs Windows, and this is ${deps.platform}` };
   }
-  if (!candidatesOf(terminal, deps).includes('windows-terminal')) {
+  if (!(await candidatesOf(terminal, deps)).includes('windows-terminal')) {
     return { kind: 'unsupported', why: `it needs Windows Terminal, and the session met opens in ${terminal}` };
   }
   await deps.files.write(target.holderFile, `${JSON.stringify({ meetingFile: target.meetingFile, startedAt: target.startedAt })}\n`);

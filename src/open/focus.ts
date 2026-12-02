@@ -29,7 +29,7 @@ export async function focusTab(deps: OpenTabDeps, choice: TerminalChoice, title:
   const reasons: string[] = [];
   const titleless: Terminal[] = [];
   const terminalDeps = { env: deps.env, platform: deps.platform, processes: deps.processes, cwd: deps.cwd };
-  for (const terminal of candidatesOf(choice, deps)) {
+  for (const terminal of await candidatesOf(choice, deps)) {
     const reach = await terminalPortOf(terminal, terminalDeps, deps.importer);
     if (reach.kind === 'refused') {
       reasons.push(`${terminal}: ${reach.why}`);

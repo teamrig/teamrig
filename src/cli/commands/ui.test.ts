@@ -383,7 +383,7 @@ describe('teamrig ui', () => {
         const { processes } = opening();
         const result = await starting(IN_TMUX).run(['ui'], { processes, interactive: false });
         assert.deepEqual(result.stdout, [
-          'NOTE no split of this terminal opened (this terminal is not tmux, the one that splits the pane a run works in)',
+          'NOTE no split of this terminal opened (this run works in no terminal that splits its own pane)',
           'OPENED the UI in a tmux window',
         ]);
         assert.deepEqual(processes.started.map((started) => started.args[0]), ['new-window']);
@@ -396,7 +396,7 @@ describe('teamrig ui', () => {
         assert.deepEqual(result, {
           code: EXIT.refused,
           stdout: [
-            'NOTE no split of this terminal opened (this terminal is not tmux, the one that splits the pane a run works in)',
+            'NOTE no split of this terminal opened (this run works in no terminal that splits its own pane)',
             'NOTE no terminal window opened (tmux: tmux is not installed); nothing else can show the UI from here',
           ],
           stderr: [UI_NOWHERE],
@@ -417,7 +417,7 @@ describe('teamrig ui', () => {
         const result = await starting(IN_TMUX).run(['ui', '--mode', 'both'], { processes, interactive: false });
         assert.deepEqual(result, {
           code: 0,
-          stdout: ['OPENED the UI in a tmux window', 'NOTE no split of this terminal opened (this terminal is not tmux, the one that splits the pane a run works in)'],
+          stdout: ['OPENED the UI in a tmux window', 'NOTE no split of this terminal opened (this run works in no terminal that splits its own pane)'],
           stderr: [],
         });
         assert.deepEqual(processes.ran, []);

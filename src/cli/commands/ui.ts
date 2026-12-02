@@ -2,9 +2,9 @@ import { join } from 'node:path';
 import { isUiMode, UI_MODES, type KitConfig, type UiMode } from '../../config/types.ts';
 import type { Env } from '../../core/home.ts';
 import { ID_PATTERN, ID_RULE } from '../../core/ids.ts';
-import { openSplit, openTab } from '../../open/open-tab.ts';
+import { besideOf, openSplit, openTab } from '../../open/open-tab.ts';
 import type { RunOutcome } from '../../open/processes.ts';
-import { tabbingTerminal, type Terminal } from '../../open/terminals.ts';
+import type { Terminal } from '../../open/terminals.ts';
 import { RELEASED_UI } from '../../ui/pin.ts';
 import { releasedEntry, type UiPin } from '../../ui/released.ts';
 import { releasedEnv, uiRequest } from '../../ui/start.ts';
@@ -218,8 +218,8 @@ async function openUiWindow(runtime: CliRuntime, config: KitConfig, kit: Kit, st
 }
 
 /**
- * Splits the tmux pane this run works in and shows the UI in the new pane, beside the session, the focus left on the
- * session's pane: terminal mode for a run with no terminal of its own to draw in, such as an AI CLI's shell tool,
+ * Splits the pane this run works in, of a terminal that splits it (tmux), and shows the UI in the new pane, beside the
+ * session, the focus left on the session's pane: terminal mode for a run with no terminal of its own to draw in, such as an AI CLI's shell tool,
  * whose host has no panel (T5105). It waits for the UI to start there; when no split opens it says why.
  */
 async function openUiSplit(runtime: CliRuntime, kit: Kit, start: UiTeam, session: string | undefined): Promise<Placed> {
@@ -235,7 +235,8 @@ async function openUiSplit(runtime: CliRuntime, kit: Kit, start: UiTeam, session
 
 /**
  * Opens a new tab in the window of the terminal this run works in when that terminal cannot split the run's own pane
- * (`tabbingTerminal`: Windows Terminal), the focus left on the tab the person reads (T5831); when none opens it says why.
+ * but declares a tab beside it (`besideOf`: Windows Terminal), the focus left on the tab the person reads (T5831); when
+ * none opens it says why.
  */
 async function openUiTab(runtime: CliRuntime, kit: Kit, start: UiTeam, session: string | undefined, terminal: Terminal): Promise<Placed> {
   const tab = { title: uiWindowTitle(start), folder: runtime.cwd, argv: uiArgv(runtime, start, session), window: undefined, focus: 'keep' } as const;
@@ -279,8 +280,8 @@ async function placeUi(runtime: CliRuntime, config: KitConfig, kit: Kit, mode: U
   if (runtime.interactive) {
     return 'here';
   }
-  const tabbing = tabbingTerminal(runtime.env);
-  const beside = tabbing === undefined ? await openUiSplit(runtime, kit, start, session) : await openUiTab(runtime, kit, start, session, tabbing);
+  const place = await besideOf(runtime.env);
+  const beside = place?.beside === 'tab' ? await openUiTab(runtime, kit, start, session, place.terminal) : await openUiSplit(runtime, kit, start, session);
   if (beside !== 'none') {
     return beside === 'opened' ? 'shown' : 'failed';
   }

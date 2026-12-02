@@ -4,7 +4,7 @@ import type { ModuleImporter } from '../composition/loader.ts';
 import type { PaneOpen } from '../plugin-api/index.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { terminalDeclarationData } from '../testing/manifests.ts';
-import { mintWakeToken, openedWords, openSplit, openTab } from './open-tab.ts';
+import { besideOf, candidatesOf, mintWakeToken, openedWords, openSplit, openTab } from './open-tab.ts';
 import type { TabRequest } from './terminals.ts';
 
 const TAB: TabRequest = { title: 'shop-api', folder: '/w/shop', argv: ['/usr/bin/node', '/kit/main.js', 'launch', 'api'], window: undefined, focus: 'take' };
@@ -98,7 +98,7 @@ describe('openSplit (T5105)', () => {
   it("never splits Windows Terminal, whose split-pane is of the focused tab, not the run's own (T5831)", async () => {
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
     const outcome = await openSplit({ processes, env: { WT_SESSION: 'guid' }, platform: 'win32', cwd: TAB.folder }, { ...TAB, focus: 'keep' });
-    assert.deepEqual(outcome, { kind: 'none', reasons: ['this terminal is not tmux, the one that splits the pane a run works in'] });
+    assert.deepEqual(outcome, { kind: 'none', reasons: ['this run works in no terminal that splits its own pane'] });
     assert.deepEqual([processes.started, processes.ran, processes.ranHidden], [[], [], []]);
   });
 
@@ -106,7 +106,7 @@ describe('openSplit (T5105)', () => {
     const outside = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
     assert.deepEqual(await openSplit({ processes: outside, env: {}, platform: 'win32', cwd: TAB.folder }, TAB), {
       kind: 'none',
-      reasons: ['this terminal is not tmux, the one that splits the pane a run works in'],
+      reasons: ['this run works in no terminal that splits its own pane'],
     });
     assert.deepEqual(outside.started, []);
     assert.deepEqual(await openSplit({ processes: new FakeProcesses(), env: { TMUX: 'x' }, platform: 'linux', cwd: TAB.folder }, TAB), { kind: 'none', reasons: ['tmux: tmux is not installed'] });
@@ -129,5 +129,24 @@ describe('mintWakeToken', () => {
 describe('openedWords', () => {
   it('names the terminal that opened the tab, for the restore log (T1705)', () => {
     assert.equal(openedWords({ kind: 'opened', terminal: 'windows-terminal', pane: '[app] alpha' }), 'windows-terminal opened it');
+  });
+});
+
+describe('candidatesOf (T6335)', () => {
+  it("tries the built-in terminals auto's declarations order, the one chosen alone, and none for print", async () => {
+    assert.deepEqual(await candidatesOf('auto', { env: {}, platform: 'win32' }), ['windows-terminal']);
+    assert.deepEqual(await candidatesOf('auto', { env: { TMUX: 'x' }, platform: 'darwin' }), ['tmux', 'macos-terminal']);
+    assert.deepEqual(await candidatesOf('auto', { env: {}, platform: 'linux' }), ['gnome-terminal', 'konsole', 'x-terminal-emulator']);
+    assert.deepEqual(await candidatesOf('konsole', { env: { TMUX: 'x' }, platform: 'win32' }), ['konsole']);
+    assert.deepEqual(await candidatesOf('print', { env: { TMUX: 'x' }, platform: 'linux' }), []);
+  });
+});
+
+describe('besideOf (T6335)', () => {
+  it('splits tmux, inside Windows Terminal too, tabs Windows Terminal, and finds none outside both', async () => {
+    assert.deepEqual(await besideOf({ TMUX: 'x', WT_SESSION: 'guid' }), { terminal: 'tmux', beside: 'split' });
+    assert.deepEqual(await besideOf({ TMUX: '', WT_SESSION: 'guid' }), { terminal: 'windows-terminal', beside: 'tab' });
+    assert.equal(await besideOf({ WT_SESSION: '' }), undefined);
+    assert.equal(await besideOf({}), undefined);
   });
 });

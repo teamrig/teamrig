@@ -5,8 +5,39 @@ import { readDeclarations } from '../composition/loader.ts';
 import type { Env } from '../core/home.ts';
 import { isTerminalDeclaration, PLATFORMS, type TerminalDeclaration } from '../plugin-api/index.ts';
 import { terminalDeclarationData } from '../testing/manifests.ts';
-import { autoOrder, besideTerminal, paneLabelOf } from './terminal-places.ts';
-import { autoTerminals, splittableTerminal, tabbingTerminal } from './terminals.ts';
+import { autoOrder, besideTerminal, paneLabelOf, type BesideTerminal } from './terminal-places.ts';
+
+/** Whether a pane variable is set and not empty, as a terminal sets it in its panes. */
+function set(value: string | undefined): boolean {
+  return (value ?? '') !== '';
+}
+
+/**
+ * The order `auto` tried before the declarations held it (T6335): tmux inside tmux, then the platform's own terminal,
+ * the Unix desktop ones on every platform but Windows and macOS.
+ */
+function autoBefore(env: Env, platform: NodeJS.Platform): readonly string[] {
+  const inTmux = set(env['TMUX']) ? ['tmux'] : [];
+  switch (platform) {
+    case 'win32':
+      return [...inTmux, 'windows-terminal'];
+    case 'darwin':
+      return [...inTmux, 'macos-terminal'];
+    default:
+      return [...inTmux, 'gnome-terminal', 'konsole', 'x-terminal-emulator'];
+  }
+}
+
+/**
+ * The terminal beside the run before the declarations held it: tmux splits its own pane (T5105), inside Windows
+ * Terminal too; Windows Terminal opens a tab in its window, as its split is of the focused tab (T5831); else none.
+ */
+function besideBefore(env: Env): BesideTerminal | undefined {
+  if (set(env['TMUX'])) {
+    return { id: 'tmux', beside: 'split' };
+  }
+  return set(env['WT_SESSION']) ? { id: 'windows-terminal', beside: 'tab' } : undefined;
+}
 
 async function builtIn(): Promise<readonly TerminalDeclaration[]> {
   const { terminals } = await readDeclarations();
@@ -37,7 +68,7 @@ describe('the terminals as their declarations place them', () => {
     const declarations = await builtIn();
     for (const platform of PLATFORMS) {
       for (const env of ENVS) {
-        assert.deepEqual(autoOrder(declarations, env, platform), autoTerminals(env, platform), `${platform} ${JSON.stringify(env)}`);
+        assert.deepEqual(autoOrder(declarations, env, platform), autoBefore(env, platform), `${platform} ${JSON.stringify(env)}`);
       }
     }
   });
@@ -45,11 +76,7 @@ describe('the terminals as their declarations place them', () => {
   it('find the terminal to split or tab beside the run as the built-in checks did', async () => {
     const declarations = await builtIn();
     for (const env of ENVS) {
-      const beside = besideTerminal(declarations, env);
-      const split = beside?.beside === 'split' ? beside.id : undefined;
-      const tab = beside?.beside === 'tab' ? beside.id : undefined;
-      assert.equal(split, splittableTerminal(env), JSON.stringify(env));
-      assert.equal(tab, tabbingTerminal(env), JSON.stringify(env));
+      assert.deepEqual(besideTerminal(declarations, env), besideBefore(env), JSON.stringify(env));
     }
   });
 
