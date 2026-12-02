@@ -243,7 +243,9 @@ is no base to compare with). It runs the base commit's copy of that tool, never 
 that edits `tools/ci` cannot name itself docs; a base from before the tool is `code`. A `docs` change runs the commit checks (scrub, DCO, size rule, subjects, dependency
 review) and, on ubuntu alone, the build, the docs' specs, the pictures, the config reference, the parity page and the doc links; a
 `design` change runs the commit checks and the doc links; a `code` change runs everything on every OS (the test
-matrix's systems come from `change kind`, `TEST_SYSTEMS` in that file). On ubuntu the suite runs once, in the coverage
+matrix's systems come from `change kind`, `TEST_SYSTEMS` in that file). A pull request push that only rebased commits whose macOS leg passed, the same
+patches on a newer base, leaves macOS out (`tools/ci/rebase-only.ts`); merge queue groups and pushes to main always run
+it. On ubuntu the suite runs once, in the coverage
 gate, which fails on any failing test, so the ubuntu test leg runs every other step but not `npm test`. Windows, the
 slowest leg, runs as three: the suite in two shards (`test (windows-latest, node 22, 1/2)` and `2/2`) and every other
 step (`checks`). The macOS leg and the Windows shards run npm test's suite through `tools/ci/suite-cli.ts`, a test file a
