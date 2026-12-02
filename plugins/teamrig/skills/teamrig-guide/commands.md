@@ -5989,7 +5989,7 @@ WARN quiet-ask budget.quietHours.action is ask, so in the quiet hours (22:00-06:
 ```
 
 `deny-missing` lists the secret deny lines that no file a session in the project reads deny rules from holds word for
-word (where the AI CLI keeps them: its settings files, or every rules file of its rules folder; a file it could not
+word (where the AI CLI keeps them: its settings files, or every rules file of each rules folder it loads; a file it could not
 read is named with why): a hook's allow or the AI CLI's automatic approval can approve a call that reads a credential file
 (`.env`, `secrets.yaml`, `~/.npmrc`, `~/.ssh/id_*`, `~/.aws/credentials`, `~/.kube/config`, `~/.docker/config.json`,
 `~/.git-credentials`, gh's `hosts.yml` where gh keeps it on your platform, under
