@@ -49,7 +49,7 @@ export type { HostAllowGrammar, HostBypassFiles, HostBypassPlace, HostPermission
 export { NOT_A_JSON_OBJECT, formatJsonObject, jsonSettingsDocument, parseJsonObject } from './json-document.ts';
 export type { ChannelAnswer, ChannelPlan, HostPlugin, InstallReach, MarketplaceRef, MarketplaceSource, PluginInstall } from './plugin.ts';
 export type { HostModels, RoutingOverride } from './models.ts';
-export type { HostPluginSkills } from './plugin-skills.ts';
+export type { HostPluginSkills, HostSkillsMarker } from './plugin-skills.ts';
 export type { HostSteps } from './steps.ts';
 export type { StatusLine, StatusLineAnswer, StatusLinePlan, StatusReading } from './status-line.ts';
 export type { DatedRateLimits, RateLimits, RateWindow, TokenWeights, UsageMeter } from './usage-meter.ts';

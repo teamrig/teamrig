@@ -132,6 +132,7 @@ export {
   type HostTrustedRoutes,
   type HostPlugin,
   type HostPluginSkills,
+  type HostSkillsMarker,
   type HostSteps,
   type HostPorts,
   type HostSecrets,
