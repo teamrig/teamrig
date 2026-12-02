@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { testHostIssue } from '../testing/host-issue.ts';
 import { TimeZone } from '../core/zone.ts';
 import { DEFAULT_REPLIES } from '../config/defaults.ts';
-import { formatClocks, isLate, issueThread, lateGroupText, lateText, parseClocks, remindersText, reminderText, REMIND_SHARE, stepClocks, waitingSince, type Clock, type MarkPost, type Thread, type ThreadPost } from './clock.ts';
+import { answererOf, formatClocks, isLate, issueThread, lateGroupText, lateText, parseClocks, remindersText, reminderText, REMIND_SHARE, stepClocks, waitingSince, type Clock, type MarkPost, type Thread, type ThreadPost } from './clock.ts';
 
 const HOUR = 3_600_000;
 /** A team that set no `replies.targetHours`: the design table. */
@@ -78,10 +78,16 @@ describe('stepClocks', () => {
     assert.deepEqual(stepClocks(new Map(), read, [thread(1, [outside(0)])], T0 + 18 * HOUR - 1, TARGETS).remind, []);
   });
 
-  it('starts afresh, reminder cleared, once we answered and the outsider posts again', () => {
-    const before: ReadonlyMap<string, Clock> = new Map([['acme/app#1', { ...stepped(T0, 'ada0', T0 + 18 * HOUR), assignedTo: 'octocat' }]]);
+  it('starts afresh, reminder and assignee cleared, once we answered and the outsider posts again (T5797)', () => {
+    const before: ReadonlyMap<string, Clock> = new Map([['acme/app#1', { ...stepped(T0, 'ada0', T0 + 18 * HOUR), assignedTo: 'bravo' }]]);
     const step = stepClocks(before, read, [thread(1, [outside(0), ours(20), outside(21)])], T0 + 22 * HOUR, TARGETS);
-    assert.deepEqual(step.clocks.get('acme/app#1'), { ...stepped(T0 + 21 * HOUR, 'ada21'), assignedTo: 'octocat' }, 'the assignee is kept, the author is the new wait\'s');
+    assert.deepEqual(step.clocks.get('acme/app#1'), stepped(T0 + 21 * HOUR, 'ada21'), 'the new wait goes back to the routing, its author the new one');
+  });
+
+  it('keeps the assignee while the same wait runs, a follow-up post too (T5797)', () => {
+    const before: ReadonlyMap<string, Clock> = new Map([['acme/app#1', { ...stepped(T0, 'ada0'), assignedTo: 'bravo' }]]);
+    const step = stepClocks(before, read, [thread(1, [outside(0), outside(2)])], T0 + 3 * HOUR, TARGETS);
+    assert.equal(step.clocks.get('acme/app#1')?.assignedTo, 'bravo');
   });
 
   it('stops the clock of a thread answered, closed or gone from a repository read, and keeps those of one not read', () => {
@@ -171,6 +177,13 @@ describe('the clocks file', () => {
   });
 });
 
+describe('answererOf', () => {
+  it('is the assigned session, else the routed owner (T5797)', () => {
+    assert.equal(answererOf({ owner: 'alpha', assignedTo: '' }), 'alpha');
+    assert.equal(answererOf({ owner: 'alpha', assignedTo: 'bravo' }), 'bravo');
+  });
+});
+
 describe('the texts', () => {
   const zone = TimeZone.UTC;
   const clock: Clock = { tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'alpha', title: '', author: '', assignedTo: '', since: T0, remindedAt: undefined };
@@ -184,6 +197,12 @@ describe('the texts', () => {
       lateText(clock, T0 + 25 * HOUR, zone, TARGETS),
       'GH-LATE gh:acme/web#9 (bug, alpha) has waited 25 h for an answer of ours since 11-15 08:00 UTC, past its 24 h target: have alpha answer it on GitHub',
     );
+  });
+
+  it("names the assigned session in the lead's GH-LATE line, not the routed owner (T5797)", () => {
+    const assigned: Clock = { ...clock, assignedTo: 'bravo' };
+    assert.match(lateText(assigned, T0 + 25 * HOUR, zone, TARGETS), /\(bug, bravo\).*have bravo answer it/);
+    assert.match(lateGroupText([assigned, { ...assigned, ref: 'gh:acme/web#10' }], T0 + 25 * HOUR, zone, TARGETS), /#9 \(bug, bravo, 25 h\)/);
   });
 
   it('words one thread as its own line, and several as one line with the count and the first few refs (#1475)', () => {
