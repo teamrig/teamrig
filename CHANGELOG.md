@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.528.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.527.0...teamrig-v0.528.0) (2026-12-02)
+
+
+### Features
+
+* **credentials:** find Windows PowerShell by its absolute path for a store write from stdin (T5921) ([00f3989](https://github.com/teamrig/teamrig/commit/00f39894c4f7d2a6191c92f1b412860e8385ab7b))
+* **credentials:** write a Jira OAuth sign-in to the store from stdin and read it back (T5921) ([432de9c](https://github.com/teamrig/teamrig/commit/432de9ca1bc74dadf56c8d0bfe6538c4a8b04021))
+* **hosts:** a host port names the mode variables a session resumes only in (T6048) ([57570ac](https://github.com/teamrig/teamrig/commit/57570ac8ddd96f78c49c8967cbeeea9faae6b8ae))
+* **replies:** a wait assigned to a session reminds that session, and the assignment ends with the wait (T5797) ([d1ac0b7](https://github.com/teamrig/teamrig/commit/d1ac0b75528d7870a1e42d17a951620d6bbc8e77))
+* **replies:** check tells the lead once per area label the area map does not route (T5797) ([de039fb](https://github.com/teamrig/teamrig/commit/de039fb826aab3768faf8e60d326d954e9c99c1d))
+* **replies:** teamrig replies lists the owed replies, and replies assign routes a wait to a session (T5797) ([3c0a748](https://github.com/teamrig/teamrig/commit/3c0a74846eab64f0f04d681ecca4fb36e65bb2f1))
+* **replies:** the owed replies as rows by answerer and due time, an assignment, and the start line's text (T5797) ([f6a6f81](https://github.com/teamrig/teamrig/commit/f6a6f8147d4a5c9447f97b95f917db982e5bf87d))
+* **replies:** the start and the start note say in one line which replies the session owes (T5797) ([5ee0bdc](https://github.com/teamrig/teamrig/commit/5ee0bdce6951218640d1f2365a72691440738f3b))
+* **restore:** a restore entry keeps the host modes its session ran in (T6048) ([897b29a](https://github.com/teamrig/teamrig/commit/897b29aea57511f9f911326699c38d4187daa802))
+* **secret-guard:** the redactor takes a tool's answer as an object, a list or a text (T6252) ([5b6fb90](https://github.com/teamrig/teamrig/commit/5b6fb903c1903cd2c9dadac2b1c30bf4a0b8e3f8))
+* **sessions:** a session's record keeps the host modes it runs in (T6048) ([d364176](https://github.com/teamrig/teamrig/commit/d3641767abff0a4b4c77167ae7774cb11c155765))
+* **terminals:** open a session as a tab of iTerm2's current window ([3eb871b](https://github.com/teamrig/teamrig/commit/3eb871b616d6b111a2701f23e161b2591d3f7477))
+
+
+### Bug Fixes
+
+* **git:** core queries ask git once more when it stalled (T2108) ([896c391](https://github.com/teamrig/teamrig/commit/896c391227acbb9efd6d6c462220bc1804a30ed9))
+* **hosts:** Claude Code replaces a secret in an MCP tool's list or text answer (T6252) ([9220ea2](https://github.com/teamrig/teamrig/commit/9220ea2adaefea5fb4db1a1c421bcc888f7ed030))
+* **open:** teamrig restore and open resume a session in the host modes it ran in (T6048) ([dddb426](https://github.com/teamrig/teamrig/commit/dddb42686a7915e778f69a873fad4f7f399c6374))
+* **permissions:** teamrig replies stays judged by a prompt until the security reviewer reads it as a route (T5797) ([fe09e91](https://github.com/teamrig/teamrig/commit/fe09e91348dfad1c505c87a5fa38d63f89d497e0))
+* **replies:** replies assign is a leader's call: the lead moves any wait, a sub-lead only among the sessions it leads (T5797) ([73db06a](https://github.com/teamrig/teamrig/commit/73db06a8c5bf65d1455cfec9b87ca9e6477248be))
+
 ## [0.527.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.526.0...teamrig-v0.527.0) (2026-12-02)
 
 
