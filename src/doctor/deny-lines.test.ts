@@ -12,7 +12,7 @@ const USER = join(HOME, '.claude', 'settings.json');
 const SHARED = join(PROJECT, '.claude', 'settings.json');
 const LOCAL = join(PROJECT, '.claude', 'settings.local.json');
 const PERMISSIONS = shippedPermissions();
-const LINES = PERMISSIONS.denyLines('linux');
+const LINES = PERMISSIONS.denyLines('linux', '/people/sam');
 const JSON_RULES = jsonSettingsDenyRules(
   {
     userSettings: (home) => join(home, '.claude', 'settings.json'),

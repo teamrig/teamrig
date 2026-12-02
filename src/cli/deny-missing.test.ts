@@ -11,7 +11,7 @@ import { EXIT } from './runtime.ts';
 
 const LOCAL = join(APP, '.claude', 'settings.local.json');
 const OPTIONS: RunOptions = { platform: 'linux' };
-const SECRET_DENY_LINES = shippedPermissions().denyLines('linux');
+const SECRET_DENY_LINES = shippedPermissions().denyLines('linux', '/people/sam');
 const MISSING = ['Bash(env)', 'Read(//**/*.pem)'];
 /** The shipped host telling none of its folders, as a host whose paths port is not built yet, its permissions port kept. */
 const NO_FOLDERS_HOST: HostSource = (given) => ({ ...SHIPPED_HOST(given), paths: unsupported('no folder of the host is known') });
