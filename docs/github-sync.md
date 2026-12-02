@@ -676,7 +676,9 @@ PREVIEW nothing was written; a push would send 7 write(s) now, at most 40 a run,
 - **One status label.** An `open` task no one scheduled shows `status:open`: open to anyone, no one assigned. Once
   it has a due date, or a person assigned the issue, it shows `status:claimed`. `in-progress` shows
   `status:in progress`, `waiting` `status:waiting`, `verifying` `status:in review`; any other `status:` label comes
-  off. A goal, a task planned after its parts, shows none: its parts' issues carry theirs. Done closes the issue as
+  off. An `open` or `in-progress` task whose issue an open pull request closes shows `status:in review` too: the fix
+  is up for review before the task reaches `verifying`. A failed read of the pull requests says so on a `NOTE` line
+  and leaves each issue at its task's own label. A goal, a task planned after its parts, shows none: its parts' issues carry theirs. Done closes the issue as
   completed, dropped as not planned. A repository that lacks one of these labels gets it made first, with a
   `MADE` line: these five and `design` are the only labels teamrig ever makes, and the push makes its five only with
   `--yes` or the automatic push.

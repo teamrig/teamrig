@@ -1556,8 +1556,8 @@ Flags:
 - `--push`: plans the other way, from the task list to the issues: for each issue a task holds by its
   `gh:<owner>/<name>#<number>` ref, the writes that make the issue show the task's status. An active task gives its
   issue one label (`open` `status:open` while no one scheduled or took it, `status:claimed` once it has a due date
-  or an assignee, `in-progress` `status:in progress`, `waiting` `status:waiting`, `verifying` `status:in review`)
-  and any other `status:` label comes off; a goal, a task planned after its parts, shows none, as its parts' issues
+  or an assignee, `in-progress` `status:in progress`, `waiting` `status:waiting`, `verifying` `status:in review`,
+  as is an `open` or `in-progress` task whose issue an open pull request closes) and any other `status:` label comes off; a goal, a task planned after its parts, shows none, as its parts' issues
   carry theirs, and so does a design issue (labelled `design`: talk, not work to take until agreed), which is
   assigned to every login of `[github.designAssignees]` while it is open and no one is assigned (one write; none
   by default, and an assignee a person set stays); a done task closes it as completed, a
