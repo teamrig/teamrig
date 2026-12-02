@@ -1,9 +1,8 @@
 import type { Roster } from '../config/roster.ts';
 import { sessionsTitled } from '../hooks/bind.ts';
 import { customTitleOf, TRANSCRIPT_TAIL_BYTES } from '../names/title.ts';
-import type { TranscriptReader } from '../ports/host/index.ts';
+import type { HostSessionFiles, TranscriptReader, TranscriptSet } from '../ports/host/index.ts';
 import type { TranscriptBytes } from './cursor.ts';
-import type { HostSessionFiles, TranscriptSet } from './discover.ts';
 
 const NO_TRANSCRIPTS: TranscriptSet = { main: [], subagents: [] };
 

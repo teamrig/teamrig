@@ -5,7 +5,7 @@ import { TRANSCRIPT_TAIL_BYTES } from '../names/title.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { attribute, transcriptTitleOf } from './attribute.ts';
-import type { HostSessionFiles } from './discover.ts';
+import type { HostSessionFiles } from '../ports/host/index.ts';
 
 const ROSTER = new Roster({ sessions: ['lead', 'alpha', 'bravo'], names: { lead: 'captain' }, roles: { lead: 'lead' } }, 'app');
 

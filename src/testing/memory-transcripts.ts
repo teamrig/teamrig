@@ -1,5 +1,6 @@
 import { isAbsolute, normalize, relative, sep } from 'node:path';
-import type { FolderEntry, TranscriptSource } from '../budget/discover.ts';
+import type { TranscriptSource } from '../budget/discover.ts';
+import type { FolderEntry } from '../ports/host/index.ts';
 
 /** In-memory transcripts for tests, with the folders their paths imply, counting the bytes each read returns. */
 export class MemoryTranscripts implements TranscriptSource {

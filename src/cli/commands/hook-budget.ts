@@ -8,7 +8,6 @@ import { activeBurst, burstFloorOf, RUSH_STOP_REASON, rushPastStop, withBurst } 
 import { surplusHintOf } from '../../budget/burst-lines.ts';
 import { BurstLog } from '../../budget/burst-log.ts';
 import { activeCut, CutLog } from '../../budget/cut.ts';
-import type { TranscriptFolders } from '../../budget/discover.ts';
 import { activeLift, LiftLog } from '../../budget/lift.ts';
 import { OUTSIDE_ID, outsideUsageDir } from '../../budget/measure.ts';
 import { runMeter } from '../../budget/meter.ts';
@@ -26,7 +25,7 @@ import { wSince } from '../../budget/week.ts';
 import { cachedWork, WORK_CACHE_FILE } from '../../budget/work.ts';
 import { postLine } from '../../inbox/inbox.ts';
 import { heldBack } from '../../hooks/permission.ts';
-import type { HookReply } from '../../ports/host/index.ts';
+import type { HookReply, TranscriptFolders } from '../../ports/host/index.ts';
 import { helperLaunchReminder } from '../../rules/helper-default.ts';
 import { accountWeekOn, otherTeamsOnAccount } from '../account-teams.ts';
 import { transcriptsOf, usageOf } from '../host.ts';

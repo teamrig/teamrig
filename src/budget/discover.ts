@@ -2,27 +2,13 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorCode } from '../core/guards.ts';
 import { nodeTranscriptBytes, type TranscriptBytes } from './cursor.ts';
+import type { FolderEntry, HostSessionFiles, TranscriptFolders } from '../ports/host/index.ts';
 
 /**
  * A Claude Code session id, the UUID its transcript files are named by: the folder layout read here is Claude
  * Code's, so this is its own shape, not the shared stores' neutral check (src/core/host-session.ts).
  */
 const CLAUDE_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/** One entry of a folder: its name, whether it is a folder, and when it last changed (epoch ms). */
-export interface FolderEntry {
-  readonly name: string;
-  readonly folder: boolean;
-  readonly changedAt: number;
-}
-
-/** Listing the folders Claude Code keeps transcripts in. */
-export interface TranscriptFolders {
-  /** The entries of a folder; empty when it does not exist. */
-  entries(dir: string): Promise<readonly FolderEntry[]>;
-  /** When a file last changed (epoch ms); undefined when it does not exist or is a folder. */
-  changedAt(path: string): Promise<number | undefined>;
-}
 
 /** Everything `teamrig budget` reads of Claude Code's transcripts: their folders and their bytes. */
 export interface TranscriptSource extends TranscriptBytes, TranscriptFolders {}
@@ -122,17 +108,7 @@ export async function newestProjectTranscript(folders: TranscriptFolders, projec
   return newest === undefined ? undefined : join(dir, newest.name);
 }
 
-/** Transcripts by kind: Claude Code sessions' own, and their subagents'. */
-export interface TranscriptSet {
-  /** The sessions' own transcripts, one per project folder each ran in. */
-  readonly main: readonly string[];
-  readonly subagents: readonly string[];
-}
 
-/** The transcripts of one Claude Code session: its own (none when only its subagents wrote), then its subagents'. */
-export interface HostSessionFiles extends TranscriptSet {
-  readonly hostSession: string;
-}
 
 interface FoundFiles {
   readonly main: string[];
