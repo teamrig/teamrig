@@ -2,7 +2,7 @@ import { appendFileSync } from 'node:fs';
 import { isRecord } from '../lib/guards.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
 import { profileFor, type RepoProfile } from '../ship/repos.ts';
-import { clockText, currentSlot, slotHold, slotStart, type Channels } from './channels.ts';
+import { clockText, currentSlot, minutesIn, nextSlot, slotHold, slotStart, type Channels } from './channels.ts';
 import { codeSpan, fetchGitHubApi, lastMergeOf, releasePulls, type Fetch, type ReleaseBranch, type RepoGet } from './release-merge.ts';
 import type { Env } from './release-merge-commands.ts';
 
@@ -11,9 +11,11 @@ import type { Env } from './release-merge-commands.ts';
  * A release pull request held in one slot gets no new ci run when main stays quiet, so nothing would start the release
  * merge gate in the next slot. Each hour this says whether to run ci on the release branch now: only when a release
  * pull request is open, no release merged in this slot yet, and ci has not already been started on its head in this
- * slot. The workflow then runs ci, and release-merge.yml's gate decides on its end as for any other run.
- * Writes `dispatch=true|false` and, on true, `ref=<release branch>` to GITHUB_OUTPUT; exit 0, or 1 when GitHub shows
- * more than one open release pull request. A missing or malformed value throws.
+ * slot. The workflow then runs ci, and release-merge.yml's gate decides on its end as for any other run. A release
+ * held for this slot makes the workflow wait for the next slot and start itself again (T6178), and the gate starts the
+ * workflow when it holds one, so a release no longer waits for a late hourly run.
+ * Writes `dispatch=true|false`, `wait=<seconds>` and, on true, `ref=<release branch>` to GITHUB_OUTPUT; exit 0, or 1
+ * when GitHub shows more than one open release pull request. A missing or malformed value throws.
  */
 
 export interface SlotCommandDeps {
@@ -27,7 +29,35 @@ export interface SlotCommandDeps {
 /** ci's file name, which release.yml runs on the release branch too. */
 export const CI_WORKFLOW = 'ci.yml';
 
-export type SlotDecision = { readonly dispatch: true; readonly reason: string } | { readonly dispatch: false; readonly reason: string; readonly odd: boolean };
+/**
+ * The longest one release-slot.yml run waits for a slot to start, kept well under its wait job's timeout; a longer wait,
+ * such as overnight, ends by starting the workflow again, which waits the rest.
+ */
+export const SLOT_WAIT_CAP_SECONDS = 5 * 60 * 60;
+
+/** How far past a slot's start the wait ends, so the run it starts reads the clock inside the new slot. */
+export const SLOT_WAIT_MARGIN_SECONDS = 60;
+
+const DAY_MINUTES = 24 * 60;
+
+/**
+ * The seconds a run waits at `now` for the next slot to start, by the zone's clock, capped at SLOT_WAIT_CAP_SECONDS.
+ * A clock change before the slot leaves it an hour off at most: the run it starts reads the clock again and waits the
+ * rest, so the count need not follow the change.
+ */
+export function slotWaitSeconds(now: Date, channels: Channels): number {
+  const minutes = (nextSlot(now, channels) - minutesIn(now, channels.zone) + DAY_MINUTES) % DAY_MINUTES || DAY_MINUTES;
+  const intoMinute = Math.floor((now.getTime() % 60_000) / 1000);
+  return Math.min(SLOT_WAIT_CAP_SECONDS, minutes * 60 - intoMinute + SLOT_WAIT_MARGIN_SECONDS);
+}
+
+/**
+ * Run ci now, or not and why; `waitSeconds` is above 0 only when the release clock holds an open release, and says how
+ * long the workflow waits before it starts itself again (T6178): GitHub runs the hourly cron only every few hours.
+ */
+export type SlotDecision =
+  | { readonly dispatch: true; readonly reason: string }
+  | { readonly dispatch: false; readonly reason: string; readonly odd: boolean; readonly waitSeconds: number };
 
 function envValue(env: Env, name: string): string {
   const value = env[name];
@@ -59,15 +89,15 @@ async function ciStartedOn(get: RepoGet, branch: ReleaseBranch, sha: string): Pr
 export async function slotDecision(get: RepoGet, branch: ReleaseBranch, channels: Channels, now: Date): Promise<SlotDecision> {
   const open = await releasePulls(get, branch, 'open');
   const [pull] = open;
-  if (pull === undefined) return { dispatch: false, reason: 'no release pull request is open', odd: false };
-  if (open.length > 1) return { dispatch: false, reason: `${open.length} open pull requests come from the release branch`, odd: true };
+  if (pull === undefined) return { dispatch: false, reason: 'no release pull request is open', odd: false, waitSeconds: 0 };
+  if (open.length > 1) return { dispatch: false, reason: `${open.length} open pull requests come from the release branch`, odd: true, waitSeconds: 0 };
   const hold = slotHold(now, lastMergeOf(await releasePulls(get, branch, 'closed')), channels);
-  if (hold !== null) return { dispatch: false, reason: hold, odd: false };
+  if (hold !== null) return { dispatch: false, reason: hold, odd: false, waitSeconds: slotWaitSeconds(now, channels) };
   const sha = headSha(pull);
   const started = await ciStartedOn(get, branch, sha);
   const slot = clockText(currentSlot(now, channels));
   if (started !== null && started.getTime() >= slotStart(now, channels).getTime()) {
-    return { dispatch: false, reason: `ci already started on ${codeSpan(sha)} in the ${slot} slot: its end decides`, odd: false };
+    return { dispatch: false, reason: `ci already started on ${codeSpan(sha)} in the ${slot} slot: its end decides`, odd: false, waitSeconds: 0 };
   }
   return { dispatch: true, reason: `ci runs on ${codeSpan(sha)} for the ${slot} slot` };
 }
@@ -83,9 +113,11 @@ export async function slotCommand(env: Env, deps: SlotCommandDeps): Promise<numb
   const api = fetchGitHubApi(deps.fetchFn, env['GITHUB_API_URL'] || undefined);
   const get: RepoGet = (path) => api({ method: 'GET', path: `/repos/${repo}${path}`, token });
   const decision = await slotDecision(get, branch, deps.channels, deps.now);
-  const summary = `Release slot: ${decision.dispatch ? '' : 'no ci run: '}${decision.reason}\n`;
+  const wait = decision.dispatch ? 0 : decision.waitSeconds;
+  const waitNote = wait > 0 ? ` (waits ${wait} s, then runs this check again)` : '';
+  const summary = `Release slot: ${decision.dispatch ? '' : 'no ci run: '}${decision.reason}${waitNote}\n`;
   appendFileSync(summaryFile, summary);
   deps.out(summary.trimEnd());
-  appendFileSync(output, decision.dispatch ? `dispatch=true\nref=${branch.head}\n` : 'dispatch=false\n');
+  appendFileSync(output, decision.dispatch ? `dispatch=true\nref=${branch.head}\nwait=0\n` : `dispatch=false\nwait=${wait}\n`);
   return !decision.dispatch && decision.odd ? EXIT_FINDINGS : EXIT_CLEAN;
 }

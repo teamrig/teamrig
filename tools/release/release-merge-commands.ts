@@ -21,8 +21,8 @@ import {
  * The two commands release-merge-cli.ts runs for .github/workflows/release-merge.yml (T4712), every value read from
  * the environment so no event text reaches a shell, and every effect passed in:
  * - `gateCommand` (job token, read-only): passes the release pull request ci just passed, writes `pass`, `pr`, `sha`,
- *   `checks` and `paths` to GITHUB_OUTPUT and the outcome to GITHUB_STEP_SUMMARY; exit 0 on pass, stale or held by the
- *   release clock, 1 refused.
+ *   `checks` and `paths` to GITHUB_OUTPUT (`pass=false` and `held` when it does not pass) and the outcome to
+ *   GITHUB_STEP_SUMMARY; exit 0 on pass, stale or held by the release clock, 1 refused.
  * - `mergeCommand` (the App key, in its own job): merges that pull request at that sha; 1 unless merged and commented.
  * A missing or malformed value throws, which the CLI exits 2 on.
  */
@@ -102,7 +102,8 @@ export async function gateCommand(env: Env, deps: GateCommandDeps): Promise<numb
   appendFileSync(summaryFile, summary);
   deps.out(summary.trimEnd());
   if (outcome.kind !== 'pass') {
-    appendFileSync(output, 'pass=false\n');
+    // held=true hands the wait to release-slot.yml, which starts ci again once the next slot opens (T6178).
+    appendFileSync(output, `pass=false\nheld=${outcome.kind === 'held'}\n`);
     return outcome.kind === 'refused' ? EXIT_FINDINGS : EXIT_CLEAN;
   }
   appendFileSync(output, `pass=true\npr=${outcome.pr}\nsha=${outcome.sha}\nchecks=${outcome.checks}\npaths=${paths.join(',')}\n`);
