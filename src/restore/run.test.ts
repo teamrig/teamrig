@@ -6,6 +6,7 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeCountdown, FakeShutdownLog, FakeStopWatch } from '../testing/fake-restore.ts';
 import { testSessionPlace } from '../testing/host.ts';
 import { MemoryFiles, MemoryPathProbe } from '../testing/memory-files.ts';
+import { resumeFolderOf } from '../sessions/resume-folder.ts';
 import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { ARCHIVE_KEEP_MS, RestoreArchive, restoreArchiveDir } from './archive.ts';
 import type { RestoreChoice } from './countdown.ts';
@@ -173,7 +174,7 @@ async function world(
               kind: 'read',
               reader: shippedTranscripts(),
               placeOf: testSessionPlace(),
-              projectsDir: PROJECTS,
+              resumeFolderOf: (transcript, tail, project) => resumeFolderOf(transcript, tail, project, PROJECTS, 'linux'),
               transcriptOf: async ({ transcriptPath }) => (transcriptPath !== undefined && (await probe.kind(transcriptPath)) === 'file' ? transcriptPath : undefined),
             },
       readTail: (path, maxBytes) => files.readTail(path, maxBytes),

@@ -21,7 +21,7 @@ import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../../resto
 import { isUnsupported } from '../../ports/host/index.ts';
 import { checkRestore, previewRestore, runRestore, type ReopenOutcome, type ReopenTab, type RestoreDeps, type RestoreHost, type RestoreRun, type UnreadHost } from '../../restore/run.ts';
 import type { RestoreTeam } from '../../restore/teams.ts';
-import { TranscriptFinder } from '../../restore/transcripts.ts';
+import type { SessionTranscripts } from '../../ports/host/transcript-files.ts';
 import { noRoomText } from '../../sessions/headroom.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -195,7 +195,7 @@ async function endSession(runtime: CliRuntime, entry: RestoreEntry): Promise<End
 }
 
 /**
- * How the restore reads the sessions of host `id`: its transcript reader, its transcripts folder and its launcher's
+ * How the restore reads the sessions of host `id`: its transcript reader, its transcript files and its launcher's
  * reading of a session's place. A host teamrig ships no adapter for, or one missing any of the three, is unread, with
  * the host's own reason.
  */
@@ -204,22 +204,38 @@ function restoreHostOf(runtime: CliRuntime, id: string): RestoreHost | UnreadHos
   if (ports === undefined) {
     return { kind: 'unread', why: `${KIT_NAME} ships no host adapter ${id}` };
   }
-  const { transcripts, launcher, paths } = ports;
+  const { transcripts, launcher, transcriptFiles } = ports;
   if (isUnsupported(transcripts)) {
     return { kind: 'unread', why: transcripts.notice };
   }
   if (isUnsupported(launcher)) {
     return { kind: 'unread', why: launcher.notice };
   }
-  if (isUnsupported(paths)) {
-    return { kind: 'unread', why: paths.notice };
+  if (isUnsupported(transcriptFiles)) {
+    return { kind: 'unread', why: transcriptFiles.notice };
   }
-  const projectsDir = paths.transcriptsFolder(runtime.userHome);
-  if (projectsDir === undefined) {
+  const sessions = transcriptFiles.of(runtime.transcripts, runtime.userHome);
+  if (sessions === undefined) {
     return { kind: 'unread', why: NO_TRANSCRIPTS_FOLDER };
   }
-  const finder = new TranscriptFinder(runtime.files, runtime.probe, projectsDir);
-  return { kind: 'read', reader: transcripts, placeOf: launcher.sessionPlaceOf, projectsDir, transcriptOf: (entry) => finder.find(entry) };
+  return {
+    kind: 'read',
+    reader: transcripts,
+    placeOf: launcher.sessionPlaceOf,
+    resumeFolderOf: (transcript, tail, project) => sessions.resumeFolderOf(transcript, tail, project),
+    transcriptOf: (entry) => transcriptOf(runtime, sessions, entry),
+  };
+}
+
+/**
+ * Where a recorded session's transcript is now: the path its hooks reported while it is a file, else the one the
+ * host's transcript files find for it, since a moved or renamed project leaves the stored path stale.
+ */
+async function transcriptOf(runtime: CliRuntime, sessions: SessionTranscripts, entry: RestoreEntry): Promise<string | undefined> {
+  if (entry.transcriptPath !== undefined && (await runtime.probe.kind(entry.transcriptPath)) === 'file') {
+    return entry.transcriptPath;
+  }
+  return sessions.fileOf(entry.hostSession, entry.projectDir);
 }
 
 /**
