@@ -338,8 +338,9 @@ const reusableWorkflowCalls = (text: string): readonly string[] =>
   structuralLines(text).filter((line) => /^ {4}uses:/i.test(line)).map((line) => line.trim());
 
 /**
- * The actions a pull request workflow may run, by owner/repo/path, each reviewed to write no Actions cache unasked
- * (setup-node's own caching is held off by the rule below). Any other one, a local `./` action or a `docker://` image
+ * The actions a pull request workflow may run, by owner/repo/path, each reviewed to write no Actions cache unasked:
+ * cacheFaults holds a cache only where cacheWrites can see one (setup-node's own caching is read apart), so an action
+ * that caches with no input to name would pass unheld. Any other one, a local `./` action or a `docker://` image
  * included, fails: actions/setup-go, gradle/actions/setup-gradle and astral-sh/setup-uv cache by default, with no input
  * to name.
  */
@@ -361,9 +362,9 @@ const unlistedActions = (text: string): readonly string[] =>
   });
 
 /**
- * The lines that write an Actions cache a later run of main could restore: a caching action (actions/cache and its
- * save and restore parts, or any other whose path names a cache) or a key naming a cache or caching, as an input or
- * an env key: setup-node's `cache:`, codeql init's `dependency-caching:` and its `CODEQL_ACTION_DEPENDENCY_CACHING`.
+ * The lines that write an Actions cache, each held by cacheFaults: a caching action (actions/cache and its save and
+ * restore parts, or any other whose path names a cache) or a key naming a cache or caching, as an input or an env key:
+ * setup-node's `cache:`, codeql init's `dependency-caching:` and its `CODEQL_ACTION_DEPENDENCY_CACHING`.
  * `package-manager-cache: false`, which turns setup-node's own caching off, is the one cache key let through.
  */
 const cacheWrites = (text: string): readonly string[] =>
@@ -757,6 +758,54 @@ function workflowRunFaults(text: string): readonly string[] {
   ];
 }
 
+/**
+ * The events a workflow that writes an Actions cache may start on. A cache is scoped to the ref its run wrote it on: a
+ * pull request's or merge group's run writes under its own ref, which a run of main never restores, and a push or a
+ * dispatch runs main's own code. A schedule or a main-copy event (pull_request_target, workflow_run) writes under main.
+ */
+const CACHE_EVENTS: ReadonlySet<string> = new Set(['push', 'pull_request', 'merge_group', 'workflow_dispatch']);
+/** A cache path naming installed packages or a build output, which a later run would run as it was restored. */
+const BUILT_PATH = /(?:^|[\s/'"])(?:node_modules|dist|build)(?:$|[\s/'"*])/;
+
+/** The paths a cache action's step names: its `path:` value and each deeper line under it, a list item's `- ` cut. */
+function cachePaths(step: readonly string[]): readonly string[] {
+  const at = step.findIndex((line) => /^\s*path:/i.test(line));
+  const head = step[at];
+  if (head === undefined) return [];
+  const deeper = step.slice(at + 1);
+  const end = deeper.findIndex((line) => indentOf(line) <= indentOf(head));
+  return [head, ...(end === -1 ? deeper : deeper.slice(0, end))]
+    .map((line) => line.replace(/^\s*path:/i, '').trim().replace(/^- /, ''))
+    .filter((path) => path !== '');
+}
+
+/**
+ * S4: what keeps a workflow that writes an Actions cache (cacheWrites, and setup-node's own caching when package.json
+ * names a package manager) from leaving one a run with a secret or a write would restore: it starts only on
+ * CACHE_EVENTS, is no release workflow, names no secret, writes nothing but code scanning's findings, and caches no
+ * installed packages or build output.
+ */
+function cacheFaults(name: string, text: string, namesManager: boolean): readonly string[] {
+  const caches = [...cacheWrites(text), ...(namesManager ? setupNodeCaching(text) : [])];
+  if (caches.length === 0) return [];
+  const triggers = triggersOf(text);
+  const top = topPermissions(text);
+  const writes = (entries: readonly string[]): readonly string[] =>
+    entries.filter((entry) => grantsWrite(entry) && !/^security-events:\s*write$/.test(entry));
+  return [
+    ...(triggers === undefined ? ['triggers that cannot be read'] : triggers.filter((event) => !CACHE_EVENTS.has(event)).map((event) => `a cache on ${event}`)),
+    ...(/^release/i.test(name) ? ['a cache in a release workflow'] : []),
+    ...structuralLines(text).filter((line) => /\bsecrets\b/.test(line)).map((line) => `a secret: ${line.trim()}`),
+    ...(top === undefined ? ['no top-level permissions'] : writes(top).map((entry) => `top-level ${entry}`)),
+    ...jobsOf(text).flatMap((job) => writes(permissionsUnder(job.lines, /^ {4}permissions:/i) ?? []).map((entry) => `${job.id}: ${entry}`)),
+    ...itemsOf(text)
+      .filter((step) => actionOf(step).includes('cach'))
+      .flatMap(cachePaths)
+      .filter((path) => BUILT_PATH.test(path))
+      .map((path) => `a cache of ${path}`),
+  ];
+}
+
 /** A 40-hex commit for the fixtures below. */
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 
@@ -927,6 +976,84 @@ describe('every workflow', () => {
     for (const [name, text] of workflows) {
       assert.equal(text.includes('secrets.RELEASE_PR_APP_KEY'), name === 'release.yml', name);
     }
+  });
+
+  it('writes an Actions cache only on events whose caches no run with a secret or a write restores, and never of built code', () => {
+    const namesManager = namesPackageManager(JSON.parse(read('package.json')));
+    for (const [name, text] of workflows) {
+      assert.deepEqual(cacheFaults(name, text, namesManager), [], `${name}: ${REVIEWED}`);
+    }
+    const clean = [
+      'on:',
+      '  push:',
+      '    branches: [main]',
+      '  pull_request:',
+      '  merge_group:',
+      '  workflow_dispatch:',
+      'permissions:',
+      '  contents: read',
+      'jobs:',
+      '  test:',
+      '    runs-on: ubuntu-latest',
+      '    permissions:',
+      '      actions: read',
+      '      security-events: write',
+      '    steps:',
+      `      - uses: actions/setup-node@${SHA} # v5.0.0`,
+      '        with:',
+      '          cache: npm',
+      `      - uses: actions/cache@${SHA} # v4.0.0`,
+      '        with:',
+      '          path: ~/.npm',
+      '          key: npm',
+    ].join('\n');
+    assert.deepEqual(cacheFaults('ci.yml', clean, true), []);
+    const risky = [
+      'on:',
+      '  pull_request:',
+      '  schedule:',
+      '    - cron: x',
+      '  workflow_run:',
+      '    workflows: [ci]',
+      'permissions: write-all',
+      'jobs:',
+      '  a:',
+      '    runs-on: ubuntu-latest',
+      '    permissions:',
+      '      contents: write',
+      '      security-events: write',
+      '    steps:',
+      `      - uses: actions/cache@${SHA} # v4.0.0`,
+      '        with:',
+      '          path:',
+      '            - ~/.npm',
+      '            - node_modules',
+      '          key: npm',
+      `      - uses: actions/cache/save@${SHA} # v4.0.0`,
+      '        with:',
+      '          path: plugins/teamrig/dist',
+      '          key: dist',
+      '        env:',
+      '          T: ${{ secrets.T }}',
+    ].join('\n');
+    assert.deepEqual(cacheFaults('release-cache.yml', risky, true), [
+      'a cache on schedule',
+      'a cache on workflow_run',
+      'a cache in a release workflow',
+      'a secret: T: ${{ secrets.T }}',
+      'top-level write-all',
+      'a: contents: write',
+      'a cache of node_modules',
+      'a cache of plugins/teamrig/dist',
+    ]);
+    const setupNode = `on: schedule\npermissions:\n  contents: read\njobs:\n  a:\n    steps:\n      - uses: actions/setup-node@${SHA} # v5.0.0\n`;
+    assert.deepEqual(cacheFaults('x.yml', setupNode, true), ['a cache on schedule'], "setup-node's own caching is a cache");
+    assert.deepEqual(cacheFaults('x.yml', setupNode, false), [], 'with no package manager named it caches nothing');
+    assert.deepEqual(cacheFaults('release.yml', 'on: schedule\npermissions: write-all\n', true), [], 'no cache, nothing to hold');
+    assert.deepEqual(cacheFaults('x.yml', `jobs:\n  a:\n    steps:\n      - uses: actions/cache@${SHA} # v4.0.0\n`, false), [
+      'triggers that cannot be read',
+      'no top-level permissions',
+    ]);
   });
 });
 
@@ -1104,10 +1231,7 @@ describe("a workflow that runs a pull request's code", () => {
     ]);
   });
 
-  it('writes no Actions cache, which a later run of main could restore', () => {
-    for (const [name, text] of pullRequestRuns) {
-      assert.deepEqual(cacheWrites(text), [], `${name}: ${REVIEWED}`);
-    }
+  it('reads each Actions cache write: a caching action, or a cache key as an input or an env key', () => {
     const risky = [
       '      - uses: actions/cache@0123 # v4.0.0',
       '      - uses: actions/cache/save@0123',
@@ -1141,13 +1265,7 @@ describe("a workflow that runs a pull request's code", () => {
     ]);
   });
 
-  it('lets setup-node cache nothing on its own: package.json names no package manager, or each step turns it off', () => {
-    const manifest: unknown = JSON.parse(read('package.json'));
-    if (namesPackageManager(manifest)) {
-      for (const [name, text] of pullRequestRuns) {
-        assert.deepEqual(setupNodeCaching(text), [], `${name}: ${REVIEWED}`);
-      }
-    }
+  it("reads setup-node's own caching, on when package.json names a package manager, unless the step turns it off", () => {
     assert.equal(namesPackageManager({ name: 'x', devEngines: { runtime: { name: 'node' } } }), false);
     assert.equal(namesPackageManager({ packageManager: 'npm@11.0.0' }), true);
     assert.equal(namesPackageManager({ devEngines: { packageManager: { name: 'npm' } } }), true);
