@@ -12,6 +12,14 @@ Scope note: `antigravityUserHooks` writes `~/.gemini/config/hooks.json`. The `1.
 - **What was run:** Built `plugins/teamrig/dist/`, generated `~/.gemini/config/hooks.json` directly from `plugins/teamrig/hooks/hooks.json` via `antigravityUserHooks('win32').merge({}, src, pluginRoot)` (`31` inserted, `18` skipped) with no `.agents/hooks.json` in the workspace, and ran `agy --dangerously-skip-permissions --print='Reply with OK'`.
 - **What was seen:** `agy` loaded the `antigravityUserHooks`-generated `~/.gemini/config/hooks.json` cleanly and completed the turn (`exit 0`, output `OK`).
 
+## `skills.plugin`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `agy` `1.5.21`
+- **Date:** `2026-12-02`
+- **What was run:** Built `plugins/teamrig/dist/` with no `~/.gemini/config/plugins` folder, ran its `teamrig setup skills --host antigravity-cli` (preview), then with `--yes`, then with `--yes` again, and in a folder outside any project ran `agy --print='List every skill you can load whose name starts with team or teamrig, one per line with the plugin it comes from. Use no tool.'`.
+- **What was seen:** The preview counted `inserted 15` and `marker files to write: <home>\.gemini\config\plugins\teamrig\plugin.json`; `--yes` wrote them with the `NOTE` to start a new session; the second `--yes` printed `UNCHANGED ... (inserted 0, unchanged 15, changed 0, removed 0)`. `agy` listed `team-setup (plugin: teamrig)` and `teamrig-guide (plugin: teamrig)`: both teamrig skills loaded as the `teamrig` plugin's, with no setting changed.
+
 ## `permissions.deny-lines`
 
 - **OS:** Windows (`win32`)
