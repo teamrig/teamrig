@@ -109,6 +109,7 @@ import { teamChatConnectors } from '../../composition/team-connectors.ts';
 import { coverUnowned, splitUnowned } from '../unowned.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { addIssuePlan } from '../../sync/issue-at-add.ts';
+import { offGitHubRuleOf } from '../../sync/off-github.ts';
 import { ADD_ISSUE_FLAGS, addIssueAskOf, addIssueHost, addWithIssue } from './add-issue.ts';
 import { connectorTeamOf } from '../issue-hosts.ts';
 import { loadTree, otherTeamConfigs, skillOwnersElsewhere, type KitTree, type TreeTeam } from '../tree.ts';
@@ -276,7 +277,7 @@ async function addHere(args: ParsedArgs, runtime: CliRuntime, caller: string): P
   const team = await openTeam(runtime, 'write');
   const input = { ...addInputOf(args.flags, caller, typedTimes(runtime, team.zone)), ...criticalOf(args.switches) };
   const scanner = new SecretScanner(team.config.register.secretPatterns);
-  const issue = addIssuePlan(addIssueAskOf(args.flags, input), team.config.github, teamPostGate(team.roster, team.config, scanner));
+  const issue = addIssuePlan(addIssueAskOf(args.flags, addInputIds(team, input)), team.config.github, teamPostGate(team.roster, team.config, scanner), offGitHubRuleOf(team.config));
   if (!issue.ok) {
     throw new RefusedError(issue.error);
   }
