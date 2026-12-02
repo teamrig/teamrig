@@ -102,7 +102,7 @@ describe('hostsOf', () => {
     const load: ConnectorLoader = (id) => Promise.resolve({ kind: 'refused', id, notices: ['it needs a name', 'its kinds must list tracker, codehost or both, each once'] });
     await assert.rejects(hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), true, {}, load), {
       name: 'HostAdapterError',
-      message: 'the github connector adapter gave no host: it needs a name; its kinds must list tracker, codehost or both, each once',
+      message: 'the github connector gave no host: it needs a name; its kinds must list tracker, codehost or both, each once',
     });
   });
 
@@ -121,7 +121,7 @@ describe('hostsOf', () => {
     for (const [ports, reasons] of cases) {
       await assert.rejects(hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), true, {}, serving(ports).load), {
         name: 'HostAdapterError',
-        message: `the github connector adapter gave no host: ${reasons}`,
+        message: `the github connector gave no host: ${reasons}`,
       });
     }
   });
@@ -169,7 +169,7 @@ describe('trackerOf', () => {
     const { codeHost } = bothPorts();
     await assert.rejects(trackerOf(JIRA, runtimeWith(), new SecretScanner(), true, {}, serving({ codeHost }).load), {
       name: 'HostAdapterError',
-      message: 'the jira connector adapter gave no host: it builds no tracker',
+      message: 'the jira connector gave no host: it builds no tracker',
     });
   });
 
@@ -226,7 +226,7 @@ describe('trackerPortsOf', () => {
     const { codeHost } = bothPorts();
     await assert.rejects(trackerPortsOf(JIRA, runtimeWith(), new SecretScanner(), true, {}, serving({ codeHost }).load), {
       name: 'HostAdapterError',
-      message: 'the jira connector adapter gave no host: it builds no tracker; it gives no issue refs',
+      message: 'the jira connector gave no host: it builds no tracker; it gives no issue refs',
     });
   });
 
