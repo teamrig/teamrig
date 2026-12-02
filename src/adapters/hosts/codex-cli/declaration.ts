@@ -67,8 +67,9 @@ export const declaration: HostDeclaration = {
     'permissions.deny-lines': partial('command prefixes only: a read of a credential file has no Codex rule'),
     'permissions.allow-sync': BUILT,
     'permissions.auto-mode-routes': { kind: 'unsupported', notice: 'Codex CLI has no setting of routes its automatic approval reads' },
-    'sessions.open': needsPort('models'),
-    'sessions.resume': needsPort('steps'),
+    // Codex has no flag for a settings file over the person's own or for a shown name (T6195).
+    'sessions.open': partial("no settings file over the person's own, so no per-session skill listing, and no shown name"),
+    'sessions.resume': partial('no transcripts port yet, so a resume is not checked against its session file'),
     'sessions.identity': partial("only the session's id is told, by its mark: no start folder, start word, kind or forced effort"),
     'sessions.wake': NOT_BUILT,
     'sessions.turn-end': needsPort('transcripts'),

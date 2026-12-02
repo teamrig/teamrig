@@ -4,14 +4,18 @@ import {
   bind,
   CONTRACTS,
   LAUNCHER_CONTRACT,
+  MODELS_CONTRACT,
   PERMISSION_MODE_CONTRACT,
   PERMISSIONS_CONTRACT,
   SANDBOX_WRITER_CONTRACT,
+  STEPS_CONTRACT,
   USAGE_CONTRACT,
   type LauncherWorld,
+  type ModelsWorld,
   type PermissionModeWorld,
   type PermissionsWorld,
   type SandboxWriterWorld,
+  type StepsWorld,
   type UsageWorld,
 } from '../../../conformance/index.ts';
 import { isStringArray, type HostDeclaration } from '../../../plugin-api/index.ts';
@@ -19,10 +23,12 @@ import { describeContracts, suiteOf, type ContractsOf } from '../../../testing/c
 import { SUPPORTED } from '../../../testing/manifests.ts';
 import { declaration } from './declaration.ts';
 import { hookBridge } from './hook-bridge.ts';
+import { hostModels } from './models.ts';
 import { codexPermissions } from './permissions.ts';
 import { codexReply } from './reply.ts';
 import { sessionLauncher } from './session-launcher.ts';
 import { AGENT_MARK } from './session-variables.ts';
+import { hostSteps } from './steps.ts';
 import { SOURCE_BUILT_HOOK_INPUTS } from './testing/hook-inputs.ts';
 import { toolCallShape } from './tool-call.ts';
 import { usageMeter } from './usage.ts';
@@ -95,6 +101,12 @@ const permissionsWorld: PermissionsWorld = {
   allowRules: undefined,
 };
 
+/** Two models Codex CLI lists, and one of another provider's that it cannot place. */
+const modelsWorld: ModelsWorld = { model: 'gpt-6-luna', otherModel: 'gpt-5.6-terra', unplaced: 'llama3.2:3b' };
+
+/** A Codex CLI session and teamrig's plugin from its own marketplace. */
+const stepsWorld: StepsWorld = { session: SESSION, plugin: 'teamrig', marketplace: 'teamrig' };
+
 /** Why a route case is left out: `permissions.auto-mode-routes` is unsupported on Codex CLI. */
 const NO_ROUTES = 'Codex CLI has no setting of routes its automatic approval reads';
 
@@ -116,8 +128,11 @@ const BOUND = [
       'launcher.names-variables': 'the mark CODEX_THREAD_ID is the only variable Codex CLI tells a run by; it names no identity variable',
       'launcher.session-place': 'Codex CLI tells nothing of where a run started, so no place is read',
       'launcher.reads-background-job': 'Codex CLI starts a background job with no session on its command line',
+      'launcher.launch-args': "Codex CLI has no flag for a settings file over the person's own, so a start passes none (sessions.open is partial)",
     },
   }),
+  bind({ contract: MODELS_CONTRACT, make: () => ({ port: hostModels, world: modelsWorld }) }),
+  bind({ contract: STEPS_CONTRACT, make: () => ({ port: hostSteps, world: stepsWorld }) }),
   bind({ contract: PERMISSION_MODE_CONTRACT, make: () => ({ port: hookBridge(toolCallShape('win32')), world: permissionModeWorld }) }),
   bind({ contract: SANDBOX_WRITER_CONTRACT, make: () => ({ port: hookBridge(toolCallShape('win32')), world: sandboxWriterWorld }) }),
   bind({
@@ -143,18 +158,31 @@ function claiming(...features: readonly (keyof HostDeclaration['manifest'])[]): 
 describe('Codex CLI as it ships', () => {
   const suite = suiteOf({ side: 'host', declaration, bound: BOUND }, { os: 'windows', kit: CONTRACTS });
 
-  it('runs the usage cases, the launcher cases of what it tells, the permission-mode, the sandbox-writer and the permissions cases but routes, with nothing its bindings break (T5559, T5082, T6144)', () => {
+  it('runs the usage cases, the launcher cases of what it tells, the models, steps, permission-mode, sandbox-writer and permissions cases but routes, with nothing its bindings break (T5559, T5082, T6144, T6195)', () => {
     assert.deepEqual(suite.problems, []);
-    const [usage, launcher] = suite.groups;
+    const [usage, launcher, models, steps] = suite.groups;
     assert.deepEqual(
       suite.groups.map((group) => group.port),
-      ['usage', 'launcher', 'permission-mode', 'sandbox-writer', 'permissions'],
+      ['usage', 'launcher', 'models', 'steps', 'permission-mode', 'sandbox-writer', 'permissions'],
     );
     assert.ok(usage !== undefined && usage.cases.length > 0);
     assert.deepEqual(
       launcher?.cases.map((one) => one.id),
-      ['launcher.session-process', 'launcher.reads-fork'],
+      ['launcher.names-program', 'launcher.restrictions', 'launcher.session-process', 'launcher.reads-fork'],
     );
+    assert.deepEqual(
+      models?.cases.map((one) => one.id),
+      ['models.names', 'models.lead-default', 'models.other-model', 'models.switch-steps', 'models.routing-overrides'],
+    );
+    assert.deepEqual(
+      steps?.cases.map((one) => one.id),
+      ['steps.terminal'],
+    );
+  });
+
+  it('may not leave the launch-args case out once sessions.open is claimed supported', () => {
+    const problems = suiteOf(claiming('sessions.open'), { os: 'windows', kit: CONTRACTS }).problems;
+    assert.ok(problems.includes('launcher.launch-args cannot be left out: the manifest says sessions.open is supported'), JSON.stringify(problems));
   });
 
   it('may not leave a launcher case out once its row is claimed supported', () => {
