@@ -22,8 +22,14 @@ const AWAKE: WakeRest = { quiet: false, held: false };
 const { focus, register } = testConfig();
 const NONE_SPENT: ReadonlySet<string> = new Set();
 
-function workOf(tasks: ReadonlyMap<string, Task>, rest = AWAKE, elsewhere: TasksElsewhere = NO_TASKS_ELSEWHERE, spentClasses = NONE_SPENT): KeepWorking | undefined {
-  return keepWorkingOf({ tasks, elsewhere, session: 'alpha', ask: ASK, now: NOW, zone: TimeZone.UTC, rest, parking: TEST_PARKING, focus, ownerSource: register.ownerSource, spentClasses });
+function workOf(
+  tasks: ReadonlyMap<string, Task>,
+  rest = AWAKE,
+  elsewhere: TasksElsewhere = NO_TASKS_ELSEWHERE,
+  spentClasses = NONE_SPENT,
+  lastPushAt: number | undefined = undefined,
+): KeepWorking | undefined {
+  return keepWorkingOf({ tasks, elsewhere, session: 'alpha', ask: ASK, now: NOW, zone: TimeZone.UTC, rest, parking: TEST_PARKING, focus, ownerSource: register.ownerSource, spentClasses, lastPushAt });
 }
 
 function idsOf(tasks: ReadonlyMap<string, Task>, elsewhere: TasksElsewhere = NO_TASKS_ELSEWHERE): readonly string[] | undefined {
@@ -61,6 +67,15 @@ describe('keepWorkingOf', () => {
     assert.equal(workOf(tasks, { quiet: true, held: false }), undefined);
     assert.equal(workOf(tasks, { quiet: false, held: true }), undefined);
     assert.equal(workOf(tasks, { quiet: false, held: true, yields: false }), undefined, 'a stop sends nobody back');
+  });
+
+  it('pushes a session no second time within the hour after its last push, and again once the hour passed (T2538)', () => {
+    const tasks = tasksOf(WAITING, testTask({ id: 'T2' }));
+    const pushed = (minutesAgo: number): readonly string[] | undefined => workOf(tasks, AWAKE, NO_TASKS_ELSEWHERE, NONE_SPENT, NOW - minutesAgo * 60_000)?.startable.map((task) => task.id);
+    assert.equal(pushed(1), undefined);
+    assert.equal(pushed(59), undefined);
+    assert.deepEqual(pushed(60), ['T2']);
+    assert.deepEqual(workOf(tasks)?.startable.map((task) => task.id), ['T2'], 'a session never pushed is pushed');
   });
 
   it("sends a held session whose hold yields to the work another session's task waits on, and to that alone (T4948)", () => {

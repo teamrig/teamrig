@@ -20,8 +20,13 @@ import { isExemptFromRest, restExemptionOf } from './exempt.ts';
  * after the waiting one, directly or through another unfinished task, stays untouched, and so does one the WIP rule
  * would hold at its start (`wipHold`): a push to work the rule holds behind ranked work, or behind a class's spent
  * share of the week, leaves the session either breaking that order or looping on the hook (T2822). With nothing it
- * can start, the turn ends as it would.
+ * can start, the turn ends as it would. A session pushed once is not pushed again within {@link KEEP_WORKING_GAP_MS}
+ * of that push (T2538, T2217 F4): a second push that hour mostly met a session already on that work, and woke a short
+ * turn that only ended again.
  */
+
+/** The least time between two keep-working pushes to one session. */
+export const KEEP_WORKING_GAP_MS = 60 * 60_000;
 
 /** The waiting task, and the session's work it can start meanwhile, most urgent first. */
 export interface KeepWorking {
@@ -45,15 +50,20 @@ export interface KeepWorkingInput {
   readonly focus: WipFocus;
   readonly ownerSource: string;
   readonly spentClasses: ReadonlySet<string>;
+  /** When the session was last pushed to keep working, in ms; undefined when it never was or the record is unreadable. */
+  readonly lastPushAt: number | undefined;
 }
 
 /**
  * What the ask sends the session to; undefined in quiet hours or while its budget holds or a short day pauses it,
- * once the task stopped waiting or changed hands, or with nothing it can start. A hold that yields still sends it to
- * the work another session waits on, and to that alone (`restExemptionOf`, T4948).
+ * once the task stopped waiting or changed hands, within the hour after its last push, or with nothing it can start.
+ * A hold that yields still sends it to the work another session waits on, and to that alone (`restExemptionOf`, T4948).
  */
 export function keepWorkingOf(input: KeepWorkingInput): KeepWorking | undefined {
-  const { tasks, elsewhere, session, ask, now, zone, rest, parking, focus, ownerSource, spentClasses } = input;
+  const { tasks, elsewhere, session, ask, now, zone, rest, parking, focus, ownerSource, spentClasses, lastPushAt } = input;
+  if (lastPushAt !== undefined && now - lastPushAt < KEEP_WORKING_GAP_MS) {
+    return undefined;
+  }
   const waiting = tasks.get(ask.task);
   const exemption = rest.held ? restExemptionOf(rest, Number.POSITIVE_INFINITY, tasks, elsewhere) : undefined;
   if (rest.quiet || (rest.held && exemption === undefined) || waiting?.owner !== session || waiting.status !== 'waiting') {

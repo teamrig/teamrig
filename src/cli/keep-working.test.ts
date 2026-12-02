@@ -8,6 +8,7 @@ import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { ok } from '../testing/hired-team.ts';
 
 const ASK = join(TEAM_HOME, 'state', 'keep-working-asks', 'alpha.json');
+const PUSH = join(TEAM_HOME, 'state', 'keep-working-pushes', 'alpha.json');
 /** Quiet from 09:00 to 11:00 UTC: the harness clock reads 10:00. */
 const QUIET: JsonRecord = {
   ...TEAM,
@@ -60,6 +61,17 @@ describe('the keep-working ask', () => {
     assert.ok(!reason?.includes('T3'), 'T3 comes after T1');
     assert.equal(kit.files.get(ASK), undefined);
     assert.equal(blockReason(await stop(kit)), undefined);
+  });
+
+  it('records each push and pushes the session no second time within the hour, a new wait included (T2538)', async () => {
+    const kit = await teamOf(TEAM, [['Fix the login', 'p1']]);
+    ok(await wait(kit));
+    assert.ok(blockReason(await stop(kit)), 'the first push');
+    assert.match(kit.files.get(PUSH) ?? '', /"task":"T1"/);
+    ok(await kit.run(['set', 'T1', '--status', 'in-progress', '--session', 'alpha']));
+    ok(await wait(kit));
+    assert.equal(blockReason(await stop(kit)), undefined, 'a second push within the hour');
+    assert.equal(kit.files.get(ASK), undefined, 'the ask is taken all the same');
   });
 
   it('asks the lead to hand code work out rather than start it, unless its boundary is off (T2822)', async () => {
