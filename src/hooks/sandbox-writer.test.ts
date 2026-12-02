@@ -42,6 +42,24 @@ describe('writerLineOf', () => {
     assert.deepEqual(writerLineOf("teamrig team create web --sessions 'lead,ui' --parent alpha", 'powershell', LEAD, []), create, 'quoted, read one way');
   });
 
+  it('keeps a flag inside a comma list as data of the flag before it, never a flag of its own (T6226 N1)', () => {
+    assert.deepEqual(writerLineOf('teamrig set T1 --note a,--status,done', 'powershell', CALLER, []), {
+      kind: 'take',
+      command: 'set',
+      program: 'teamrig',
+      argv: ['set', 'T1', '--note', 'a,--status,done'],
+    });
+  });
+
+  it('takes the reading 5.1 hands a program for a comma list with an empty item (T6226 N2)', () => {
+    assert.deepEqual(writerLineOf("teamrig add --title '',x", 'powershell', CALLER, []), {
+      kind: 'take',
+      command: 'add',
+      program: 'teamrig',
+      argv: ['add', '--title', 'x'],
+    });
+  });
+
   it('refuses a PowerShell line whose readings differ in more than how they group a comma list (T6224)', () => {
     for (const command of ['teamrig add --title a,b`0 --session w2', 'teamrig add --title a`0b', 'teamrig add --title a,b; rm x']) {
       assert.equal(kindOf(writerLineOf(command, 'powershell', CALLER, [])), 'refuse', command);
