@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import type { Burst } from '../budget/burst.ts';
 import { BurstLog } from '../budget/burst-log.ts';
-import { projectTranscriptPath } from '../budget/discover.ts';
+import { projectTranscriptPath } from '../adapters/hosts/claude-code/transcript-layout.ts';
 import { MeterLog } from '../budget/calibration.ts';
 import { formatConfig } from '../config/load.ts';
 import type { Files } from '../core/files.ts';

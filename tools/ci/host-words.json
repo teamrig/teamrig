@@ -2,7 +2,6 @@
   "$comment": "The host-word check (tools/ci/host-words-cli.ts): how many times each source file outside the host adapters names an AI CLI in its code, comments aside. A count may fall, never rise, and a file not listed may name none; `--write` records a fall and refuses a rise. Each file waits on its slice in docs/design/host-neutral-core.md.",
   "files": {
     "src/automode/lines.ts": 2,
-    "src/budget/discover.ts": 6,
     "src/budget/report.ts": 1,
     "src/cli/close-session.ts": 2,
     "src/cli/commands/budget.ts": 2,
@@ -91,9 +90,8 @@
     "src/sessions/log.ts": 2,
     "src/sessions/measure.ts": 9,
     "src/sessions/record.ts": 8,
-    "src/sessions/resume-folder.ts": 2,
     "src/setup/backup-manifest.ts": 6,
-    "src/setup/backup-places.ts": 20,
+    "src/setup/backup-places.ts": 18,
     "src/setup/backup-restore.ts": 2,
     "src/setup/backup.ts": 4,
     "src/setup/scan-context.ts": 2,

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { projectTranscriptPath } from '../budget/discover.ts';
+import { projectTranscriptPath } from '../adapters/hosts/claude-code/transcript-layout.ts';
 import type { CommitCharge } from '../delivery/memory.ts';
 import type { Files } from '../core/files.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';

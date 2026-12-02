@@ -1,6 +1,6 @@
-import { discoverTranscripts, findTranscript, lastWriteOf, newestProjectTranscript, projectTranscriptPath } from '../../../budget/discover.ts';
-import type { HostPaths, SessionTranscripts, TranscriptFiles, TranscriptFolders } from '../../../ports/host/index.ts';
-import { resumeFolderOf } from '../../../sessions/resume-folder.ts';
+import type { HostPaths, SessionTranscripts, TranscriptFiles, TranscriptFolders } from '../../../plugin-api/index.ts';
+import { resumeFolderOf } from './resume-folder.ts';
+import { discoverTranscripts, findTranscript, lastWriteOf, newestProjectTranscript, projectTranscriptPath } from './transcript-layout.ts';
 
 /**
  * Claude Code's transcripts: `<transcripts folder>/<project slug>/<session>.jsonl`, its subagents' under

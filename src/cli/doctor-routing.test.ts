@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { claudeProjectSlug } from '../budget/discover.ts';
+import { claudeProjectSlug } from '../adapters/hosts/claude-code/transcript-layout.ts';
 import { APP, CliHarness, findingLines, HELD_DENY, TEAM, USER_HOME, USER_SETTINGS } from '../testing/cli-harness.ts';
 import { FakePathProbe } from '../testing/fake-processes.ts';
 import { NO_PATHS_HOST } from '../testing/host.ts';

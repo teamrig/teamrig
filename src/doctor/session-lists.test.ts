@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { claudeSessionTranscripts } from '../adapters/hosts/claude-code/transcript-files.ts';
-import { claudeProjectSlug } from '../budget/discover.ts';
+import { claudeProjectSlug } from '../adapters/hosts/claude-code/transcript-layout.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import {
   agentListingLine,

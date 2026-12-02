@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { projectTranscriptPath } from '../budget/discover.ts';
+import { projectTranscriptPath } from '../adapters/hosts/claude-code/transcript-layout.ts';
 import { SHIPPED_HOST_NAME } from '../testing/host.ts';
 import { decodePrompt, recoverPrompt, rehirePrompt, resumePrompt } from '../open/prompt.ts';
 import { APP, CLAUDE_SESSION, USER_HOME, type CliHarness, type CliResult, type RunOptions } from '../testing/cli-harness.ts';

@@ -228,6 +228,7 @@ export {
   type PermissionMode,
   type UnknownWhy,
 } from '../ports/host/index.ts';
+export type { FolderEntry, HostSessionFiles, SessionTranscripts, TranscriptFiles, TranscriptFolders, TranscriptSet } from '../ports/host/index.ts';
 export type { CredentialRead, CredentialStore } from '../core/credentials.ts';
 // What an adapter reads outside JSON with, an API's answer or a host's own line: it is narrowed, never cast. And a
 // thrown value's code and text.
@@ -253,6 +254,8 @@ export type { HttpClient, HttpMethod, HttpRequest, HttpResult } from '../core/ht
 export { pickKey, type KeyCandidate, type KeyPick } from '../core/key-pick.ts';
 // Outside text as one printable line: what a connector puts of a tool's answer into a line a person reads.
 export { plainLine } from '../core/printable.ts';
+// Whether two paths name one place on a platform's rules: what an adapter matches a host's folder names with.
+export { pathKey, samePath } from '../core/paths.ts';
 // The interface version this teamrig serves: a protocol adapter sends it and holds an outside program's answers to its major.
 export { INTERFACE_MAJOR, INTERFACE_VERSION, parseInterfaceVersion } from '../interface/version.ts';
 // The footer of a text a connector posts: put on, taken off a text already stamped, and its parts for a tool with no Markdown.
