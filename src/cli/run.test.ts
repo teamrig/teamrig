@@ -1064,6 +1064,8 @@ describe('runCli: hook install-guard', () => {
     for (const kit of [new CliHarness(), new CliHarness(null), new CliHarness('{ not json')]) {
       assert.equal(decisionOf(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'current.json')) })), 'deny');
       assert.equal(decisionOf(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'versions', '1.0.0', 'bin', 'teamrig.cmd')) })), 'deny');
+      // The release clone a plugin-folder host's hook lines run from (T5639).
+      assert.equal(decisionOf(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'install', 'teamrig', 'plugins', 'teamrig', 'hooks', 'hooks.json')) })), 'deny');
       assert.equal(decisionOf(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(userHome, '.codex', 'hooks.json')) })), 'deny');
       assert.equal(decisionOf(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(userHome, '.codex', 'config.toml')) })), 'deny');
     }
