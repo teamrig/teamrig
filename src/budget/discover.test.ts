@@ -5,7 +5,13 @@ import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { discoverTranscripts } from '../adapters/hosts/claude-code/transcript-layout.ts';
-import { nodeTranscriptFolders, nodeTranscriptSource } from './discover.ts';
+import {
+  nodeTranscriptFolders,
+  nodeTranscriptSource,
+  transcriptFoldersOn,
+  type FolderFileCalls,
+  type PathStats,
+} from './discover.ts';
 
 const ROOT = join('/', 'u', '.claude', 'projects');
 const A = '0123abcd-0000-4000-8000-00000000000a';
@@ -60,3 +66,34 @@ describe('nodeTranscriptFolders', () => {
   });
 });
 
+describe('transcriptFoldersOn', () => {
+  const failure = (code: string): Error => Object.assign(new Error(code), { code });
+  const file = (mtimeMs: number): PathStats => ({ isDirectory: () => false, isFile: () => true, mtimeMs });
+  const calls = (over: Partial<FolderFileCalls>): FolderFileCalls => ({
+    readdir: async () => ['a.jsonl', 'b.jsonl'],
+    stat: async () => file(1),
+    ...over,
+  });
+
+  it('passes on an error listing a folder other than a missing one', async () => {
+    const folders = transcriptFoldersOn(calls({ readdir: async () => Promise.reject(failure('EACCES')) }));
+    await assert.rejects(folders.entries('/p'), { code: 'EACCES' });
+  });
+
+  it('leaves out an entry removed while the folder is listed', async () => {
+    const folders = transcriptFoldersOn(
+      calls({ stat: async (path) => (path.endsWith('a.jsonl') ? Promise.reject(failure('ENOENT')) : file(7)) }),
+    );
+    assert.deepEqual(await folders.entries('/p'), [{ name: 'b.jsonl', folder: false, changedAt: 7 }]);
+  });
+
+  it('passes on an error reading a listed entry other than a removed one', async () => {
+    const folders = transcriptFoldersOn(calls({ stat: async () => Promise.reject(failure('EACCES')) }));
+    await assert.rejects(folders.entries('/p'), { code: 'EACCES' });
+  });
+
+  it('passes on an error reading when a file changed other than a missing one', async () => {
+    const folders = transcriptFoldersOn(calls({ stat: async () => Promise.reject(failure('EACCES')) }));
+    await assert.rejects(folders.changedAt('/p/a.jsonl'), { code: 'EACCES' });
+  });
+});
