@@ -249,7 +249,7 @@ export function formatClocks(clocks: ReadonlyMap<string, Clock>): string {
 }
 
 /** How long a clock has run, in whole hours. */
-function waitedHours(clock: Pick<Clock, 'since'>, now: number): number {
+export function waitedHours(clock: Pick<Clock, 'since'>, now: number): number {
   return Math.floor((now - clock.since) / HOUR_MS);
 }
 
@@ -279,7 +279,7 @@ export function dueAt(clock: Pick<Clock, 'kind' | 'since'>, targets: ReplyTarget
 }
 
 /** The first GROUPED_REFS of `clocks` as `named` words them, and ` and N more` for the rest. */
-function namedRefs(clocks: readonly Clock[], named: (clock: Clock) => string): string {
+export function namedRefs(clocks: readonly Clock[], named: (clock: Clock) => string): string {
   const more = clocks.length - GROUPED_REFS;
   return `${clocks.slice(0, GROUPED_REFS).map(named).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 }
