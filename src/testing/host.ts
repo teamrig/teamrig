@@ -84,12 +84,12 @@ export const SESSIONS_ONLY_HOST: HostSource = (given) => ({ ...bareHost(), launc
 
 /**
  * The shipped host, telling none of its folders: every other port is the shipped one, but the permissions port, whose
- * rules file is one of those folders. For a spec of what a run does with no place of the host known, while its hooks,
- * transcript and usage are still read.
+ * rules file is one of those folders, and the transcript files port, whose files are in one. For a spec of what a run
+ * does with no place of the host known, while its hooks, transcript lines and usage are still read.
  */
 export const NO_PATHS_HOST: HostSource = (given) => {
   const unknown = unsupported('no folder of the host is known');
-  return { ...SHIPPED_HOST(given), paths: unknown, permissions: unknown };
+  return { ...SHIPPED_HOST(given), paths: unknown, permissions: unknown, transcriptFiles: unknown };
 };
 
 /**
@@ -146,10 +146,11 @@ export const PINS_HOST: HostSource = (given) => {
 };
 
 /**
- * The shipped host, its paths answering undefined for every place a host may not have (`unknownPlacesPaths`), as the
- * Antigravity CLI's do: for a spec of what a run does without one, every other port the shipped one.
+ * The shipped host, its paths answering undefined for every place a host may not have (`unknownPlacesPaths`) and its
+ * transcript files found for no one, as the Antigravity CLI's do: for a spec of what a run does without one, every
+ * other port the shipped one.
  */
-export const UNKNOWN_PLACES_HOST: HostSource = (given) => ({ ...SHIPPED_HOST(given), paths: unknownPlacesPaths() });
+export const UNKNOWN_PLACES_HOST: HostSource = (given) => ({ ...SHIPPED_HOST(given), paths: unknownPlacesPaths(), transcriptFiles: { of: () => undefined } });
 
 /**
  * The shipped host, telling nothing of its sessions: every other port is the shipped one. For a spec of what a run

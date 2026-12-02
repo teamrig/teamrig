@@ -18,7 +18,7 @@ import { scanSetup } from '../../setup/scan.ts';
 import { claudeSkillDoctor } from '../../setup/skill-doctor.ts';
 import { projectsSettingsScope, teamSettingsScope } from '../allow-scope.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
-import { launcherIfTold, pathsOf, permissionsOf, pluginIfKept, transcriptsOf } from '../host.ts';
+import { launcherIfTold, pathsOf, permissionsOf, pluginIfKept, sessionTranscriptsIfKnown, transcriptsOf } from '../host.ts';
 import { teamFolders, teamProjectOf } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamRulesPathsOf } from '../team-rules.ts';
@@ -99,7 +99,7 @@ export async function scan(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
     project,
     skills: team?.kit.paths.skills ?? host.skills(runtime.userHome),
     teamRules: team === undefined ? [] : await teamRulesPathsOf(runtime, team.kit),
-    projectsDir: host.transcriptsFolder(runtime.userHome),
+    sessions: sessionTranscriptsIfKnown(runtime),
     since: runtime.clock.now() - days * DAY_MS,
     maxBytes: maxMb * BYTES_PER_MB,
     settings: await settingsOf(runtime, team, host, project),

@@ -1,9 +1,9 @@
 import { findLineAtOrAfter, readLines } from '../budget/cursor.ts';
-import { discoverTranscripts, type TranscriptSource } from '../budget/discover.ts';
+import type { TranscriptSource } from '../budget/discover.ts';
 import { transcriptLineOf } from '../budget/line.ts';
 import type { Clock } from '../core/lock.ts';
 import { formatUtcDay, MS_PER_DAY } from '../core/time.ts';
-import type { TranscriptReader } from '../ports/host/index.ts';
+import type { SessionTranscripts, TranscriptReader } from '../ports/host/index.ts';
 import { newThread, ScorecardTally, ThreadFold, type ScorecardSkills, type ScorecardState, type ThreadCursor } from './scorecard.ts';
 import type { ScorecardStore } from './scorecard-store.ts';
 
@@ -25,8 +25,8 @@ export interface ScanDeps {
 }
 
 export interface ScanRun {
-  /** Claude Code's projects folder, whose every project's transcripts are read. */
-  readonly projectsDir: string;
+  /** The person's session transcripts, every one of which is read. */
+  readonly sessions: SessionTranscripts;
   readonly skills: ScorecardSkills;
   /** Epoch ms a file read for the first time starts from; never earlier than the kept days. */
   readonly since: number;
@@ -58,7 +58,7 @@ export async function scanTranscripts(deps: ScanDeps, run: ScanRun): Promise<Sca
   let bytesRead = 0;
   let files = 0;
   let catchingUp = false;
-  const paths = (await discoverTranscripts(deps.source, run.projectsDir, since)).flatMap((session) => [...session.main, ...session.subagents]);
+  const paths = (await run.sessions.sessionsSince(since)).flatMap((session) => [...session.main, ...session.subagents]);
   for (const path of paths) {
     const size = await deps.source.size(path);
     if (size === undefined) {

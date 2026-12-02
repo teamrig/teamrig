@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { claudeSessionTranscripts } from '../adapters/hosts/claude-code/transcript-files.ts';
 import type { TranscriptSource } from '../budget/discover.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
@@ -47,7 +48,7 @@ class World {
   readonly store = new ScorecardStore(this.files, STATE);
 
   scan(maxBytes = 1024 * 1024, source: TranscriptSource = this.transcripts, since = SINCE): Promise<ScanResult> {
-    return scanTranscripts({ source, reader: shippedTranscripts(), store: this.store, clock: this.clock }, { projectsDir: PROJECTS, skills: SKILLS, since, maxBytes });
+    return scanTranscripts({ source, reader: shippedTranscripts(), store: this.store, clock: this.clock }, { sessions: claudeSessionTranscripts(source, PROJECTS, 'linux'), skills: SKILLS, since, maxBytes });
   }
 }
 

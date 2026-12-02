@@ -1,5 +1,5 @@
-import { readLines } from '../budget/cursor.ts';
-import { newestProjectTranscript, type TranscriptSource } from '../budget/discover.ts';
+import { readLines, type TranscriptBytes } from '../budget/cursor.ts';
+import type { SessionTranscripts } from '../ports/host/index.ts';
 import { isRecord, isStringArray, recordField, stringField, type JsonRecord } from '../core/guards.ts';
 import { parseObject } from '../core/jsonl.ts';
 
@@ -228,19 +228,19 @@ export const SESSION_LISTS_CHUNK_BYTES = 8 * 1024 * 1024;
 /**
  * The lists in the context of the newest session in `project`: the one running there now, when there is one. Reads
  * its whole transcript, `chunkBytes` at a time, and nothing else; a last line Claude Code is still writing is left
- * out. Undefined when the project has no session transcript, or when `projectsDir` is undefined: a host whose
- * transcripts folder teamrig does not know.
+ * out. Undefined when the project has no session transcript, or when `sessions` is undefined: a host whose
+ * transcript files teamrig does not find.
  */
 export async function readSessionLists(
-  source: TranscriptSource,
-  projectsDir: string | undefined,
+  source: TranscriptBytes,
+  sessions: SessionTranscripts | undefined,
   project: string,
   chunkBytes = SESSION_LISTS_CHUNK_BYTES,
 ): Promise<SessionLists | undefined> {
-  if (projectsDir === undefined) {
+  if (sessions === undefined) {
     return undefined;
   }
-  const transcript = await newestProjectTranscript(source, projectsDir, project);
+  const transcript = await sessions.newestIn(project);
   if (transcript === undefined) {
     return undefined;
   }

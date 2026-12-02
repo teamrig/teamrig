@@ -10,6 +10,7 @@ import { secretRulesOf } from '../secret-guard/rules.ts';
 import { codexUserHooks } from '../adapters/hosts/codex-cli/user-hooks.ts';
 import { bareHost } from '../testing/bare-host.ts';
 import { HOOKS_ONLY_HOST, hostCalled, hostNaming, hostReadingLines, hostRunning, hostStarting, NO_PATHS_HOST, SHIPPED_HOST, SHIPPED_REPO_GLOBS, shippedHost, UNKNOWN_PLACES_HOST } from '../testing/host.ts';
+import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { quietWorld } from '../testing/quiet-world.ts';
 import { shippedModels } from '../testing/shipped-models.ts';
 import { shippedSteps } from '../testing/shipped-steps.ts';
@@ -46,7 +47,8 @@ import {
   stepsIfKnown,
   stepsOf,
   teamInstructionNamesOf,
-  transcriptsFolderOf,
+  sessionTranscriptsIfKnown,
+  sessionTranscriptsOf,
   transcriptsIfKept,
   transcriptsOf,
   usageIfMetered,
@@ -706,14 +708,43 @@ describe('hostHomeOf', () => {
   });
 });
 
-describe('transcriptsFolderOf', () => {
-  it("gives the host's transcripts folder, and refuses on a host whose transcripts folder teamrig does not know (T5582)", () => {
+describe('sessionTranscriptsOf', () => {
+  const PROJECT = join('/', 'work', 'app');
+
+  it("finds the person's transcripts where the host keeps them, and refuses on a host that does not know where (T5582)", () => {
     const world = quietWorld();
-    assert.equal(transcriptsFolderOf({ host: world.host, env: {}, platform: world.platform, userHome: USER_HOME }), join(USER_HOME, '.claude', 'projects'));
+    const found = sessionTranscriptsOf({ host: world.host, env: {}, platform: world.platform, userHome: USER_HOME, transcripts: new MemoryTranscripts() });
+    assert.equal(found.fileIn(PROJECT, 'one'), join(USER_HOME, '.claude', 'projects', '-work-app', 'one.jsonl'));
     assert.throws(
-      () => transcriptsFolderOf({ host: UNKNOWN_PLACES_HOST, env: {}, platform: 'linux', userHome: USER_HOME }),
+      () => sessionTranscriptsOf({ host: UNKNOWN_PLACES_HOST, env: {}, platform: 'linux', userHome: USER_HOME, transcripts: new MemoryTranscripts() }),
       (error) => error instanceof RefusedError && error.message === NO_TRANSCRIPTS_FOLDER,
     );
+  });
+
+  it('refuses with the reason of a host whose transcript files teamrig does not find', () => {
+    assert.throws(
+      () => sessionTranscriptsOf({ host: bare, env: {}, platform: 'linux', userHome: USER_HOME, transcripts: new MemoryTranscripts() }),
+      (error) => error instanceof RefusedError && error.message === 'no transcript file is found',
+    );
+  });
+
+  it('lists through the run, so a session it wrote in the fixture world is found', async () => {
+    const world = quietWorld();
+    const transcripts = new MemoryTranscripts();
+    const file = join(USER_HOME, '.claude', 'projects', '-work-app', 'one.jsonl');
+    transcripts.set(file, '{}\n', 5);
+    const found = sessionTranscriptsOf({ host: world.host, env: {}, platform: world.platform, userHome: USER_HOME, transcripts });
+    assert.equal(await found.fileOf('one', PROJECT), file);
+  });
+});
+
+describe('sessionTranscriptsIfKnown', () => {
+  it("gives the person's transcripts, and nothing where the host does not know or find them", () => {
+    const world = quietWorld();
+    const run = { env: {}, userHome: USER_HOME, transcripts: new MemoryTranscripts() };
+    assert.notEqual(sessionTranscriptsIfKnown({ ...run, host: world.host, platform: world.platform }), undefined);
+    assert.equal(sessionTranscriptsIfKnown({ ...run, host: UNKNOWN_PLACES_HOST, platform: 'linux' }), undefined);
+    assert.equal(sessionTranscriptsIfKnown({ ...run, host: bare, platform: 'linux' }), undefined);
   });
 });
 

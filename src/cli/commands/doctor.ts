@@ -17,7 +17,7 @@ import { RefreshStore } from '../../refresh/store.ts';
 import { cliLauncherFolder } from '../../restore/cli-launcher.ts';
 import { readWideAllow } from '../allow-scope.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, transcriptsFolderIfKnown } from '../host.ts';
+import { launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from '../host.ts';
 import type { TeamLook } from '../../install/core-steps.ts';
 import { stepLines } from '../../install/steps.ts';
 import { statusLines, type StatusReport, type StatusSeat } from '../../status/report.ts';
@@ -39,10 +39,10 @@ import { inboxDepsOf } from './inbox.ts';
  */
 export async function readContextInput(runtime: CliRuntime, project: string, skills: string, budgets: ContextFilesConfig): Promise<ContextInput> {
   const at = { paths: pathsIfKnown(runtime), userHome: runtime.userHome, project, skills };
-  const transcriptsFolder = transcriptsFolderIfKnown(runtime);
+  const sessions = sessionTranscriptsIfKnown(runtime);
   return {
     contextFiles: { read: await readContextFiles(runtime.files, at), budgets },
-    sessionLists: transcriptsFolder === undefined ? undefined : await readSessionLists(runtime.transcripts, transcriptsFolder, project),
+    sessionLists: await readSessionLists(runtime.transcripts, sessions, project),
   };
 }
 

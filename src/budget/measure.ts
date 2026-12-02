@@ -2,9 +2,9 @@ import { join } from 'node:path';
 import type { Roster } from '../config/roster.ts';
 import type { ModelWeight } from '../config/types.ts';
 import type { Clock } from '../core/lock.ts';
-import type { TranscriptReader, TranscriptSet, UsageMeter } from '../ports/host/index.ts';
+import type { SessionTranscripts, TranscriptReader, TranscriptSet, UsageMeter } from '../ports/host/index.ts';
 import { attribute, type OutsideSession, type PeerTeam } from './attribute.ts';
-import { discoverTranscripts, type TranscriptSource } from './discover.ts';
+import type { TranscriptSource } from './discover.ts';
 import { runMeter } from './meter.ts';
 import { MemoryUsageStore, type UsageState, type UsageStorage } from './store.ts';
 import { formatUtcDay, MS_PER_DAY } from '../core/time.ts';
@@ -43,8 +43,8 @@ export interface MeasureDeps {
 }
 
 export interface MeasureInput {
-  /** The host's transcripts folder, one folder per project; undefined on a host whose folders teamrig does not know, where no session is measured. */
-  readonly projectsDir: string | undefined;
+  /** The person's session transcripts; undefined on a host whose transcript files teamrig does not find, where no session is measured. */
+  readonly sessions: SessionTranscripts | undefined;
   /** Transcripts last changed before this are not read. */
   readonly since: number;
   readonly team: string;
@@ -139,7 +139,7 @@ async function outsideOnDay(deps: MeasureDeps, input: MeasureInput, each: readon
  * team's mark binds, which its own hooks meter.
  */
 export async function measure(deps: MeasureDeps, input: MeasureInput): Promise<Measured> {
-  const sessions = await discoverTranscripts(deps.transcripts, input.projectsDir, input.since);
+  const sessions = input.sessions === undefined ? [] : await input.sessions.sessionsSince(input.since);
   const found = await attribute({ sessions, team: input.team, roster: input.roster, areaBySession: input.areaBySession, peers: input.peers, titleOf: (path) => deps.titleOf(path) });
   const bySession = new Map<string, UsageState>();
   const behind: string[] = [];

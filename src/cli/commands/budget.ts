@@ -64,7 +64,7 @@ import type { RepoState } from '../../push-guard/push.ts';
 import { TASK_ID } from '../../register/model.ts';
 import { accountWeekOn, kitHomeAccountsOf, otherTeamsOnAccount, peerMarksOf } from '../account-teams.ts';
 import { UsageError, onePositional, requiredFlag, type Flags, type ParsedArgs } from '../args.ts';
-import { hostNameIfKnown, hostOf, transcriptsFolderIfKnown, transcriptsOf, usageIfMetered, usageOf } from '../host.ts';
+import { hostNameIfKnown, hostOf, sessionTranscriptsIfKnown, transcriptsOf, usageIfMetered, usageOf } from '../host.ts';
 import { isUnsupported } from '../../ports/host/index.ts';
 import { callerOf, type TypedTimes } from '../inputs.ts';
 import { rushLine, rushSegment } from '../../budget/rush.ts';
@@ -133,7 +133,7 @@ async function readBudget(runtime: CliRuntime, kit: Kit, config: KitConfig, rost
       clock,
     },
     {
-      projectsDir: transcriptsFolderIfKnown(runtime),
+      sessions: sessionTranscriptsIfKnown(runtime),
       since: options.recountDay ?? dayStartOf(now) - (CURSOR_DAYS_KEPT - 1) * MS_PER_DAY,
       team: kit.paths.team,
       roster,

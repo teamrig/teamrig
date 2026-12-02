@@ -1,5 +1,5 @@
 import { discoverTranscripts, findTranscript, lastWriteOf, newestProjectTranscript, projectTranscriptPath } from '../../../budget/discover.ts';
-import type { HostPaths, TranscriptFiles } from '../../../ports/host/index.ts';
+import type { HostPaths, SessionTranscripts, TranscriptFiles, TranscriptFolders } from '../../../ports/host/index.ts';
 import { resumeFolderOf } from '../../../sessions/resume-folder.ts';
 
 /**
@@ -10,17 +10,19 @@ export function transcriptFiles(paths: Pick<HostPaths, 'transcriptsFolder'>, pla
   return {
     of: (folders, userHome) => {
       const projectsDir = paths.transcriptsFolder(userHome);
-      if (projectsDir === undefined) {
-        return undefined;
-      }
-      return {
-        sessionsSince: (since) => discoverTranscripts(folders, projectsDir, since),
-        fileOf: (hostSession, project) => findTranscript(folders, projectsDir, project, hostSession),
-        fileIn: (project, hostSession) => projectTranscriptPath(projectsDir, project, hostSession),
-        newestIn: (project) => newestProjectTranscript(folders, projectsDir, project),
-        lastWriteOf: (hostSessions) => lastWriteOf(folders, projectsDir, hostSessions),
-        resumeFolderOf: (transcript, tail, project) => resumeFolderOf(transcript, tail, project, projectsDir, platform),
-      };
+      return projectsDir === undefined ? undefined : claudeSessionTranscripts(folders, projectsDir, platform);
     },
+  };
+}
+
+/** The Claude Code transcripts kept in `projectsDir`, one folder per project, listed through `folders`. */
+export function claudeSessionTranscripts(folders: TranscriptFolders, projectsDir: string, platform: NodeJS.Platform): SessionTranscripts {
+  return {
+    sessionsSince: (since) => discoverTranscripts(folders, projectsDir, since),
+    fileOf: (hostSession, project) => findTranscript(folders, projectsDir, project, hostSession),
+    fileIn: (project, hostSession) => projectTranscriptPath(projectsDir, project, hostSession),
+    newestIn: (project) => newestProjectTranscript(folders, projectsDir, project),
+    lastWriteOf: (hostSessions) => lastWriteOf(folders, projectsDir, hostSessions),
+    resumeFolderOf: (transcript, tail, project) => resumeFolderOf(transcript, tail, project, projectsDir, platform),
   };
 }

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { claudeSessionTranscripts } from '../adapters/hosts/claude-code/transcript-files.ts';
 import { Roster } from '../config/roster.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
@@ -61,7 +62,7 @@ function world(input: Partial<MeasureInput> = {}): World {
     team,
     outside,
     input: {
-      projectsDir: PROJECTS,
+      sessions: claudeSessionTranscripts(transcripts, PROJECTS, 'linux'),
       since: SINCE,
       team: 'app',
       roster: ROSTER,
@@ -102,7 +103,7 @@ describe('measure: the outside sessions of one UTC day (#75)', () => {
     transcripts.set(path(STALE), transcript([replyOn(DAY_BEFORE, 'o1', 9_000)]), Date.parse('2030-01-07T20:00:00Z'));
     transcripts.set(path(UNTITLED), transcript([replyOn(DAY, 'u1', 3)]), changed);
     const { input } = world();
-    return { deps: { transcripts, reader: shippedTranscripts(), usage: shippedUsage(), titleOf: async (file) => names[file], team: new MemoryUsageStore(), outside: new MemoryUsageStore(), clock: new FakeClock(clock) }, input: { ...input, areaBySession: new Map() } };
+    return { deps: { transcripts, reader: shippedTranscripts(), usage: shippedUsage(), titleOf: async (file) => names[file], team: new MemoryUsageStore(), outside: new MemoryUsageStore(), clock: new FakeClock(clock) }, input: { ...input, sessions: claudeSessionTranscripts(transcripts, PROJECTS, 'linux'), areaBySession: new Map() } };
   }
 
   it('counts and names only the sessions with a call that day, each with that day\'s W', async () => {

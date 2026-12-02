@@ -1,5 +1,4 @@
-import { lastWriteOf } from '../../budget/discover.ts';
-import { transcriptsFolderIfKnown } from '../host.ts';
+import { sessionTranscriptsIfKnown } from '../host.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { KIT_NAME } from '../../core/home.ts';
@@ -32,7 +31,7 @@ export async function coldSendHold(runtime: CliRuntime, kit: Kit, config: KitCon
   if (tabs.includes(hostSession)) {
     return undefined;
   }
-  const last = await lastWriteOf(runtime.transcripts, transcriptsFolderIfKnown(runtime), tabs);
+  const last = await sessionTranscriptsIfKnown(runtime)?.lastWriteOf(tabs);
   if (last === undefined) {
     return undefined;
   }

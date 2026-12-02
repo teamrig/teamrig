@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
+import { claudeSessionTranscripts } from '../adapters/hosts/claude-code/transcript-files.ts';
 import { testPaths } from '../testing/host.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
@@ -42,7 +43,7 @@ describe('readTranscriptUse', () => {
     source.set(join(PROJECTS, 'app', '0123abcd-0000-4000-8000-00000000000a.jsonl'), main, RECENT);
     source.set(join(PROJECTS, 'app', '0123abcd-0000-4000-8000-00000000000a', 'subagents', 'agent-1.jsonl'), sub, RECENT);
     source.set(join(PROJECTS, 'other', '0123abcd-0000-4000-8000-00000000000b.jsonl'), old, SINCE - 1);
-    const use = await readTranscriptUse({ source, reader, paths }, PROJECTS, { since: SINCE, maxBytes: UNBOUNDED, chunkBytes: 16 });
+    const use = await readTranscriptUse({ source, reader, paths }, claudeSessionTranscripts(source, PROJECTS, 'linux'), { since: SINCE, maxBytes: UNBOUNDED, chunkBytes: 16 });
     assert.deepEqual(sorted(use.skills), [
       ['alpha-check', []],
       ['beta-run', []],
@@ -74,7 +75,7 @@ describe('readTranscriptUse', () => {
     source.set(join(PROJECTS, '-work-a-b-c', '0123abcd-0000-4000-8000-00000000000a.jsonl'), slashC, RECENT);
     source.set(join(PROJECTS, '-work-a-b-c', '0123abcd-0000-4000-8000-00000000000b.jsonl'), dashB, RECENT);
     source.set(join(PROJECTS, 'other', '0123abcd-0000-4000-8000-00000000000c.jsonl'), nowhere, RECENT);
-    const use = await readTranscriptUse({ source, reader, paths }, PROJECTS, { since: SINCE, maxBytes: UNBOUNDED, chunkBytes: 64 });
+    const use = await readTranscriptUse({ source, reader, paths }, claudeSessionTranscripts(source, PROJECTS, 'linux'), { since: SINCE, maxBytes: UNBOUNDED, chunkBytes: 64 });
     assert.deepEqual(sorted(use.skills), [
       ['alpha-check', [SLASH_C, DASH_B_WEB].sort()],
       ['beta-run', [DASH_B_WEB]],
@@ -100,7 +101,7 @@ describe('readTranscriptUse', () => {
     source.set(join(PROJECTS, 'w1', '0123abcd-0000-4000-8000-00000000000a.jsonl'), `${callIn(worktree('t1'), [{ id: 's1', name: 'Skill', skill: 'alpha-check' }])}\n`, RECENT);
     source.set(join(PROJECTS, 'w2', '0123abcd-0000-4000-8000-00000000000b.jsonl'), `${callIn(worktree('t2'), [{ id: 's2', name: 'Skill', skill: 'alpha-check' }])}\n`, RECENT);
     source.set(join(PROJECTS, 'w3', '0123abcd-0000-4000-8000-00000000000c.jsonl'), `${callIn(worktree('t3', 'web'), [{ id: 'a1', name: 'Agent', agent: 'code-reader' }])}\n`, RECENT);
-    const use = await readTranscriptUse({ source, reader, paths }, PROJECTS, { since: SINCE, maxBytes: UNBOUNDED });
+    const use = await readTranscriptUse({ source, reader, paths }, claudeSessionTranscripts(source, PROJECTS, 'linux'), { since: SINCE, maxBytes: UNBOUNDED });
     assert.deepEqual(sorted(use.skills), [['alpha-check', [DASH_B]]]);
     assert.deepEqual(sorted(use.agents), [['code-reader', [DASH_B_WEB]]]);
     assert.deepEqual(
@@ -118,7 +119,7 @@ describe('readTranscriptUse', () => {
     source.set(join(PROJECTS, 'app', '0123abcd-0000-4000-8000-00000000000b.jsonl'), `${skillCall('skill-old')}\n`, RECENT);
     source.set(join(PROJECTS, 'app', '0123abcd-0000-4000-8000-00000000000c.jsonl'), `${skillCall('skill-new')}\n`, 3_000);
     const one = Buffer.byteLength(`${skillCall('skill-new')}\n`);
-    const use = await readTranscriptUse({ source, reader, paths }, PROJECTS, { since: SINCE, maxBytes: one + 1 });
+    const use = await readTranscriptUse({ source, reader, paths }, claudeSessionTranscripts(source, PROJECTS, 'linux'), { since: SINCE, maxBytes: one + 1 });
     assert.deepEqual([...use.skills.keys()].sort(), ['skill-mid', 'skill-new']);
     assert.deepEqual([use.transcripts, use.bytes, use.unread, use.since], [2, 2 * one, 1, 2_500]);
   });
@@ -131,7 +132,7 @@ describe('readTranscriptUse', () => {
     const source = new MemoryTranscripts();
     source.set(join(PROJECTS, 'app', '0123abcd-0000-4000-8000-00000000000a.jsonl'), first, RECENT);
     source.set(join(PROJECTS, 'app', '0123abcd-0000-4000-8000-00000000000b.jsonl'), second, RECENT);
-    const use = await readTranscriptUse({ source, reader, paths }, PROJECTS, { since: SINCE, maxBytes: UNBOUNDED, chunkBytes: 64 });
+    const use = await readTranscriptUse({ source, reader, paths }, claudeSessionTranscripts(source, PROJECTS, 'linux'), { since: SINCE, maxBytes: UNBOUNDED, chunkBytes: 64 });
     assert.deepEqual(
       use.hooks,
       new Map([
@@ -144,7 +145,7 @@ describe('readTranscriptUse', () => {
 
   it('reads nothing when no transcript was written since then', async () => {
     const source = new MemoryTranscripts({ [join(PROJECTS, 'app', '0123abcd-0000-4000-8000-00000000000a.jsonl')]: `${skillCall('alpha-check')}\n` }, SINCE - 1);
-    assert.deepEqual(await readTranscriptUse({ source, reader, paths }, PROJECTS, { since: SINCE, maxBytes: UNBOUNDED }), {
+    assert.deepEqual(await readTranscriptUse({ source, reader, paths }, claudeSessionTranscripts(source, PROJECTS, 'linux'), { since: SINCE, maxBytes: UNBOUNDED }), {
       skills: new Map(),
       agents: new Map(),
       folders: new Map(),
