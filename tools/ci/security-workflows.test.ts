@@ -400,9 +400,12 @@ const setupNodeCaching = (text: string): readonly string[] =>
 /** Whether a workflow starts on `event`; one whose triggers cannot be read counts as starting on every event. */
 const startsOn = (text: string, event: string): boolean => triggersOf(text)?.includes(event) ?? true;
 
+/** A key whose value runs as code: a step's `run:`, and an action's `script:` input (actions/github-script). */
+const CODE_KEY = /^\s*(?:- )?(?:run|script):/i;
+
 /**
- * The text of each `run:` step as `<line>: <text>`, its inline value or each line of its block scalar, read as written
- * (a `#` in a script is text, not a comment).
+ * The text of each `run:` step or `script:` input as `<line>: <text>`, its inline value or each line of its block
+ * scalar, read as written (a `#` in a script is text, not a comment).
  */
 function runTexts(text: string): readonly string[] {
   const texts: string[] = [];
@@ -412,11 +415,27 @@ function runTexts(text: string): readonly string[] {
       if (inRun && source.trim() !== '') texts.push(`${at + 1}: ${source.trim()}`);
       continue;
     }
-    inRun = /^\s*(?:- )?run:/i.test(kept);
-    if (inRun && !BLOCK_SCALAR.test(scalarOf(kept))) texts.push(`${at + 1}: ${source.replace(/^\s*(?:- )?run:/i, '').trim()}`);
+    inRun = CODE_KEY.test(kept);
+    if (inRun && !BLOCK_SCALAR.test(scalarOf(kept))) texts.push(`${at + 1}: ${source.replace(CODE_KEY, '').trim()}`);
   }
   return texts;
 }
+
+/** A line naming a secret: its number (from 0) and its text. */
+interface SecretLine {
+  readonly at: number;
+  readonly text: string;
+}
+
+/**
+ * The lines naming a secret, over every line's text, a block scalar's included: GitHub fills in a `${{ secrets.X }}`
+ * before a script runs, so a `#` in a script hides none. A YAML comment, which GitHub never reads, is cut.
+ */
+const secretLines = (text: string): readonly SecretLine[] =>
+  readLines(text).flatMap(({ source, kept, body }, at) => {
+    const line = (body ? source : kept).trim();
+    return /\bsecrets\b/.test(line) ? [{ at, text: line }] : [];
+  });
 
 /** The run lines holding an expression: a value goes in by env alone, so no event text is spliced into a script. */
 const runExpressions = (text: string): readonly string[] => runTexts(text).filter((line) => line.includes('${{'));
@@ -469,21 +488,32 @@ const topPermissions = (text: string): readonly string[] | undefined => permissi
 /** One job of a workflow, its id lower-cased as GitHub reads a context's key. */
 interface Job {
   readonly id: string;
+  /** Where the job's lines start and end in the workflow (from 0, the end past its last line). */
+  readonly start: number;
+  readonly end: number;
   /** The job's lines, comments cut and a block scalar's text ''. */
   readonly lines: readonly string[];
-  /** Its `if:` as written, a block scalar's lines joined; '' for none. */
-  readonly condition: string;
+  /** Its `if:` as written, a block scalar's lines joined; '' for none, undefined for one this spec cannot read. */
+  readonly condition: string | undefined;
   /** The ids its `needs:` names, lower-cased. */
   readonly needs: readonly string[];
 }
 
-/** A job's `if:`, inline or a block scalar's lines joined by a space, from its lines as read. */
-function conditionOf(lines: readonly WorkflowLine[]): string {
+/** A block scalar header that strips the final line break (`>-`, `|-`), so the text holds no line break past it. */
+const STRIP_HEADER = /^[|>]-$/;
+
+/**
+ * A job's `if:`, inline or a block scalar's lines joined by a space, from its lines as read. A block with any header
+ * but a strip one keeps its final line break, which GitHub reads as text beside a `${{ }}` (a string, always true), so
+ * it comes back undefined: unread.
+ */
+function conditionOf(lines: readonly WorkflowLine[]): string | undefined {
   const at = lines.findIndex(({ kept }) => /^ {4}if:/i.test(kept));
   const head = lines[at];
   if (head === undefined) return '';
   const value = head.kept.replace(/^ {4}if:/i, '').trim();
   if (!BLOCK_SCALAR.test(value)) return value;
+  if (!STRIP_HEADER.test(value)) return undefined;
   const text: string[] = [];
   for (const { source, body } of lines.slice(at + 1)) {
     if (!body) break;
@@ -521,7 +551,7 @@ function jobsOf(text: string): readonly Job[] {
     if (id === undefined) continue;
     const { end } = jobRange(kept, at);
     const lines = kept.slice(at, end);
-    jobs.push({ id: id.toLowerCase(), lines, condition: conditionOf(read.slice(at, end)), needs: needsOf(lines) });
+    jobs.push({ id: id.toLowerCase(), start: at, end, lines, condition: conditionOf(read.slice(at, end)), needs: needsOf(lines) });
   }
   return jobs;
 }
@@ -678,7 +708,8 @@ const STATUS_CHECK = /\b(?:always|failure|cancelled)\s*\(/i;
 
 /**
  * The jobs that never run on a workflow_run a fork's pull request started (S3): a job whose `if:` cannot hold on one,
- * or one that needs such a job and calls no status function, so GitHub skips it with that job.
+ * or one that needs such a job and calls no status function, so GitHub skips it with that job. A condition this spec
+ * cannot read gates nothing, and counts as one that may call a status function.
  */
 function forkGatedJobs(jobs: readonly Job[]): ReadonlySet<string> {
   const gated = new Set<string>();
@@ -686,7 +717,7 @@ function forkGatedJobs(jobs: readonly Job[]): ReadonlySet<string> {
   while (grew) {
     grew = false;
     for (const job of jobs) {
-      if (gated.has(job.id)) continue;
+      if (gated.has(job.id) || job.condition === undefined) continue;
       const skippedWithNeed = !STATUS_CHECK.test(job.condition) && job.needs.some((need) => gated.has(need));
       if (skippedWithNeed || (job.condition !== '' && forkRunTruth(job.condition, gated) === false)) {
         gated.add(job.id);
@@ -697,12 +728,17 @@ function forkGatedJobs(jobs: readonly Job[]): ReadonlySet<string> {
   return gated;
 }
 
-/** What a job holds that a fork must never reach: a secret, an environment, a write permission (its own or the top's). */
-function powersOf(job: Job, top: readonly string[] | undefined): readonly string[] {
+/**
+ * What a job holds that a fork must never reach: a secret (named in the job, or outside every job, as a top-level
+ * `env:` every job inherits), an environment, a write permission (its own or the top's).
+ */
+function powersOf(job: Job, top: readonly string[] | undefined, secrets: readonly SecretLine[], jobs: readonly Job[]): readonly string[] {
   const own = permissionsUnder(job.lines, /^ {4}permissions:/i);
   const writes = own === undefined ? top === undefined || top.some(grantsWrite) : own.some(grantsWrite);
+  const within = (line: SecretLine, holder: Job): boolean => line.at >= holder.start && line.at < holder.end;
+  const holds = secrets.some((line) => within(line, job) || !jobs.some((other) => within(line, other)));
   return [
-    ...(job.lines.some((line) => /\bsecrets\b/.test(line)) ? ['a secret'] : []),
+    ...(holds ? ['a secret'] : []),
     ...(job.lines.some((line) => /^ {4}environment:/i.test(line)) ? ['an environment'] : []),
     ...(writes ? ['a write permission'] : []),
   ];
@@ -719,7 +755,7 @@ function pullRequestTargetFaults(text: string): readonly string[] {
   const top = topPermissions(text);
   return [
     ...lines.filter((line) => /^\s*(?:- )?uses:/i.test(line)).map((line) => `an action: ${line.trim()}`),
-    ...lines.filter((line) => /\bsecrets\b/.test(line)).map((line) => `a secret: ${line.trim()}`),
+    ...secretLines(text).map((line) => `a secret: ${line.text}`),
     ...runExpressions(text).map((line) => `an expression in a run line: ${line}`),
     ...(top === undefined ? ['no top-level permissions'] : top.filter((entry) => !readOnly(entry)).map((entry) => `top-level ${entry}`)),
     ...jobsOf(text).flatMap((job) =>
@@ -733,7 +769,9 @@ function pullRequestTargetFaults(text: string): readonly string[] {
 /**
  * S2 and S3: a workflow_run workflow runs main's copy after a run a fork's pull request may have started, so it checks
  * out nothing the event names, downloads no other run's artifacts, splices no expression into a run line, and each job
- * holding a secret, an environment or a write permission never runs on a fork's run (forkGatedJobs).
+ * holding a secret, an environment or a write permission never runs on a fork's run (forkGatedJobs). A checkout of a
+ * ref or repository read through an expression (`${{ needs.x.outputs.sha }}`), which may carry the event's, sits only
+ * in a job that never runs on a fork's run.
  */
 function workflowRunFaults(text: string): readonly string[] {
   if (!startsOn(text, 'workflow_run')) return [];
@@ -741,18 +779,30 @@ function workflowRunFaults(text: string): readonly string[] {
   const jobs = jobsOf(text);
   const gated = forkGatedJobs(jobs);
   const top = topPermissions(text);
+  const secrets = secretLines(text);
+  const checkoutInputs = (step: readonly string[]): readonly string[] =>
+    actionOf(step) === 'actions/checkout' ? inputsOf(step, /^(?:ref|repository)$/i) : [];
+  const namesEvent = (input: string): boolean => /github\.(?:event|head_ref)/i.test(input);
   return [
     ...steps
-      .filter((step) => actionOf(step) === 'actions/checkout')
-      .flatMap((step) => inputsOf(step, /^(?:ref|repository)$/i).filter((input) => /github\.(?:event|head_ref)/i.test(input)))
+      .flatMap(checkoutInputs)
+      .filter(namesEvent)
       .map((input) => `a checkout of the event's ${input.trim()}`),
+    ...jobs
+      .filter((job) => !gated.has(job.id))
+      .flatMap((job) =>
+        itemsOf(job.lines.join('\n'))
+          .flatMap(checkoutInputs)
+          .filter((input) => input.includes('${{') && !namesEvent(input))
+          .map((input) => `${job.id}: a checkout of an expression's ${input.trim()} on a fork's run`),
+      ),
     ...steps
       .filter((step) => actionOf(step) === 'actions/download-artifact')
       .flatMap((step) => inputsOf(step, /^(?:run-id|github-token)$/i))
       .map((input) => `another run's artifacts: ${input.trim()}`),
     ...runExpressions(text).map((line) => `an expression in a run line: ${line}`),
     ...jobs.flatMap((job) => {
-      const powers = gated.has(job.id) ? [] : powersOf(job, top);
+      const powers = gated.has(job.id) ? [] : powersOf(job, top, secrets, jobs);
       return powers.length === 0 ? [] : [`${job.id}: ${powers.join(', ')} on a fork's run`];
     }),
   ];
@@ -795,7 +845,7 @@ function cacheFaults(name: string, text: string, namesManager: boolean): readonl
   return [
     ...(triggers === undefined ? ['triggers that cannot be read'] : triggers.filter((event) => !CACHE_EVENTS.has(event)).map((event) => `a cache on ${event}`)),
     ...(/^release/i.test(name) ? ['a cache in a release workflow'] : []),
-    ...structuralLines(text).filter((line) => /\bsecrets\b/.test(line)).map((line) => `a secret: ${line.trim()}`),
+    ...secretLines(text).map((line) => `a secret: ${line.text}`),
     ...(top === undefined ? ['no top-level permissions'] : writes(top).map((entry) => `top-level ${entry}`)),
     ...jobsOf(text).flatMap((job) => writes(permissionsUnder(job.lines, /^ {4}permissions:/i) ?? []).map((entry) => `${job.id}: ${entry}`)),
     ...itemsOf(text)
@@ -1479,6 +1529,52 @@ describe("a workflow that runs main's copy on an outside author's trigger", () =
     for (const unread of ["github.actor == 'me'", 'a ==', "'it''s' ==", '${{ true }} x', 'true # x', '']) {
       assert.equal(forkRunTruth(unread, none), undefined, unread);
     }
+  });
+
+  it("holds the security re-check's rows (T6285): shared secrets, a kept line break, script secrets, indirect checkouts", () => {
+    const head = 'on:\n  workflow_run:\n    workflows: [ci]\npermissions:\n  contents: read\n';
+    assert.deepEqual(
+      workflowRunFaults(`${head}env:\n  T: \${{ secrets.T }}\njobs:\n  a:\n    runs-on: ubuntu-latest\n`),
+      ["a: a secret on a fork's run"],
+      'a secret outside every job is held by every job',
+    );
+    const gate = '${{ github.event.workflow_run.head_repository.full_name == github.repository }}';
+    for (const header of ['|', '>', '|+', '>+']) {
+      const job = `jobs:\n  a:\n    if: ${header}\n      ${gate}\n    runs-on: ubuntu-latest\n    environment: release\n`;
+      assert.deepEqual(workflowRunFaults(`${head}${job}`), ["a: an environment on a fork's run"], `a block if: ${header} keeps its line break`);
+    }
+    for (const header of ['|-', '>-']) {
+      const job = `jobs:\n  a:\n    if: ${header}\n      ${gate}\n    runs-on: ubuntu-latest\n    environment: release\n`;
+      assert.deepEqual(workflowRunFaults(`${head}${job}`), [], `a block if: ${header} strips it`);
+    }
+    const cache = [
+      'on:',
+      '  push:',
+      '    branches: [main]',
+      'permissions:',
+      '  contents: read',
+      'jobs:',
+      '  a:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      `      - uses: actions/cache@${SHA} # v4.0.0`,
+      '        with:',
+      '          path: ~/.npm',
+      '          key: k',
+      '      - run: |',
+      '          npm publish --token "${{ secrets.NPM_TOKEN }}"',
+    ].join('\n');
+    assert.deepEqual(cacheFaults('x.yml', cache, false), ['a secret: npm publish --token "${{ secrets.NPM_TOKEN }}"']);
+    const target = 'on: pull_request_target\npermissions:\n  contents: read\njobs:\n  a:\n    steps:\n      - run: |\n          # ${{ secrets.T }}\n';
+    assert.deepEqual(pullRequestTargetFaults(target), ['a secret: # ${{ secrets.T }}', 'an expression in a run line: 8: # ${{ secrets.T }}']);
+    const checkout = (condition: string): string =>
+      `${head}jobs:\n  a:\n${condition}    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@${SHA} # v5.0.0\n        with:\n          ref: \${{ env.SHA }}\n`;
+    assert.deepEqual(workflowRunFaults(checkout('')), ["a: a checkout of an expression's ref: ${{ env.SHA }} on a fork's run"]);
+    assert.deepEqual(workflowRunFaults(checkout(`    if: ${gate}\n`)), [], 'a gated job may check out a ref it read');
+    const script = `${head}jobs:\n  a:\n    steps:\n      - uses: actions/github-script@${SHA} # v8.0.0\n        with:\n          script: core.info('\${{ github.event.workflow_run.head_branch }}')\n`;
+    assert.deepEqual(workflowRunFaults(script), [
+      "an expression in a run line: 11: core.info('${{ github.event.workflow_run.head_branch }}')",
+    ]);
   });
 });
 
