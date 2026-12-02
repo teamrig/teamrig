@@ -76,9 +76,10 @@ export interface HookLauncher {
 /** A host's lines that run the kit launcher: what `kit uninstall` does to them before the launcher goes. */
 export interface KitLauncherLines {
   /**
-   * The person's hooks file (`current`) with every one of teamrig's handlers taken out, whether its line runs
-   * `launcher` or names a plugin folder, the person's own kept as they are; the plan's file is undefined when it
-   * holds none, and its counts give each one taken out as removed.
+   * The person's hooks file (`current`) with each of teamrig's handlers whose line runs `launcher` taken out, the
+   * person's own, another kit home's and an older release's plugin-folder lines kept as they are (T6321): a scratch
+   * kit home's uninstall never touches the real one's lines. The plan's file is undefined when it holds none, and its
+   * counts give each one taken out as removed.
    */
   remove(current: JsonRecord, launcher: HookLauncher): UserHooksAnswer;
 }

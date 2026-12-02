@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { HookLauncher, JsonRecord, UserHooksPlan } from '../../../plugin-api/index.ts';
+import { isRecord, type HookLauncher, type JsonRecord, type UserHooksPlan } from '../../../plugin-api/index.ts';
 import { codexUserHooks } from './user-hooks.ts';
 
 const ROOT = '/opt/teamrig/plugin';
@@ -219,6 +219,15 @@ describe('codexUserHooks.merge', () => {
   });
 });
 
+/** The Stop groups of a hooks file a merge wrote. */
+function stopGroups(file: JsonRecord): readonly unknown[] {
+  const hooks = file['hooks'];
+  assert.ok(isRecord(hooks), 'the file has hooks');
+  const stop = hooks['Stop'];
+  assert.ok(Array.isArray(stop), 'the file has Stop groups');
+  return stop;
+}
+
 /** What `kit uninstall` would write to `current`, the remove's answer held to be a plan. */
 function removalOf(current: JsonRecord): UserHooksPlan {
   assert.ok(port.kitLauncher, 'the Codex port runs the kit launcher');
@@ -236,11 +245,39 @@ describe('codexUserHooks.kitLauncher.remove', () => {
     assert.deepEqual(written(plan), { description: 'mine', hooks: { SessionStart: [{ hooks: [PERSONS_HANDLER] }] } });
   });
 
-  it('takes out the lines an older release wrote with its plugin folder too', () => {
+  it("leaves another kit home's lines as they are: a scratch home's uninstall never strips the real one's (T6321)", () => {
+    const real = written(planOf({ hooks: { SessionStart: [{ hooks: [PERSONS_HANDLER] }] } }, SHIPPED));
+    assert.ok(port.kitLauncher);
+    const answer = port.kitLauncher.remove(real, launcherAt('/srv/ada/scratch/home/bin/teamrig.mjs'));
+    assert.deepEqual(answer, { ok: true, value: { file: undefined, counts: { inserted: 0, unchanged: 0, changed: 0, removed: 0 }, skipped: [] } });
+  });
+
+  it('takes out only the lines of its own kit home where two kit homes wrote them', () => {
+    const scratch = '/srv/ada/scratch/home/bin/teamrig.mjs';
+    const real = written(planOf({}, source({ Stop: ['stop'] })));
+    const scratchs = written(planOf({}, source({ Stop: ['stop'] }), scratch));
+    const mixed: JsonRecord = { hooks: { Stop: [...stopGroups(real), ...stopGroups(scratchs)] } };
+    assert.ok(port.kitLauncher);
+    const answer = port.kitLauncher.remove(mixed, launcherAt(scratch));
+    assert.ok(answer.ok, answer.ok ? '' : answer.problem);
+    assert.equal(answer.value.counts.removed, 1);
+    assert.deepEqual(answer.value.file, { hooks: { Stop: stopGroups(real) } });
+  });
+
+  it('reads its launcher path as Windows does: case and either separator', () => {
+    const windows = codexUserHooks({}, 'win32');
+    const installed = written(planOf({}, SHIPPED, WINDOWS_KIT_LAUNCHER));
+    assert.ok(windows.kitLauncher);
+    const answer = windows.kitLauncher.remove(installed, launcherAt('d:/people/ADA B/.teamrig/bin/teamrig.mjs'));
+    assert.ok(answer.ok, answer.ok ? '' : answer.problem);
+    assert.equal(answer.value.counts.removed, 3);
+  });
+
+  it('leaves the lines an older release wrote with its plugin folder: they run no kit home of the uninstall', () => {
     const current: JsonRecord = { hooks: { Stop: [{ hooks: [PERSONS_HANDLER, folderHandler('/opt/cache/teamrig/0.500.0', 'main.js', 'stop')] }] } };
     const plan = removalOf(current);
-    assert.deepEqual(plan.counts, { inserted: 0, unchanged: 0, changed: 0, removed: 1 });
-    assert.deepEqual(written(plan), { hooks: { Stop: [{ hooks: [PERSONS_HANDLER] }] } });
+    assert.deepEqual(plan.counts, { inserted: 0, unchanged: 0, changed: 0, removed: 0 });
+    assert.equal(plan.file, undefined);
   });
 
   it('leaves a file holding none of teamrig as it is, an empty list the person wrote included', () => {
