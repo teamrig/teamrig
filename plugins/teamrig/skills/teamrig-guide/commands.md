@@ -7459,7 +7459,10 @@ whoever started the dispatcher (a session's `--detach`, or a start or idle pass)
 the session variables of its host (Claude Code's, and any other host's teamrig ships) never reach a step: it keeps
 its own parker's session id, project folder and the mark that an agent runs it, which are parked with it, and goes
 without a messaging socket or token. No credential variable is parked, whatever a host names. The dispatcher ends
-once nothing is parked or running, and its own lines go to `<delivery dir>/detached/dispatcher.log`. While it runs,
+once nothing is parked or running, and its own lines go to `<delivery dir>/detached/dispatcher.log`. A busy host may
+never reach that end, so after an upgrade a step parked by the new teamrig starts a dispatcher of its own teamrig,
+which waits as the taker (`dispatcher.next.json`): the old one takes no more steps, gives the folder up at once and
+ends when its running steps end, and every step parked since runs on the new teamrig. While it runs,
 it samples the host lock's line once a minute into `<delivery dir>/line-samples.jsonl`: what ran against the team's
 `maxHeavyParallel` and `maxSmallParallel` caps, how many steps waited and on what cause, and the step at the front.
 The ledger sums a step's wait only when it starts; the samples say why the line waited while capacity looked free. The
