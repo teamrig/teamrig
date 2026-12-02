@@ -730,20 +730,35 @@ function laterOf(args: ParsedArgs, times: TypedTimes): string | null | undefined
 /** `update <id> --decided --note "<owner> decided: .."`: records the owner's answer to a card, dropping its wait on the owner (T1366). */
 const DECIDED_SWITCH = 'decided';
 
+/** `--answers <owner|leader>`: beside --decided, the one decision it answers when the task waits on more than one (T4325). */
+const ANSWERS_FLAG = 'answers';
+
+/** A `--decided`, with the decision it names when `--answers` is given. */
+interface DecidedArgs {
+  readonly answers: string | undefined;
+}
+
 /**
- * Whether `--decided` is given. A Decided changes no field, so it goes with a --note (what the owner decided) alone;
- * a --later beside it is refused, as the one drops the wait on the owner the other keeps.
+ * The `--decided` given, if any. A Decided changes no field, so it goes with a --note (what was decided) and an
+ * optional --answers alone; a --later beside it is refused, as the one drops a wait the other keeps. --answers without
+ * --decided is refused too.
  */
-function decidedOf(args: ParsedArgs): boolean {
+function decidedOf(args: ParsedArgs): DecidedArgs | undefined {
   if (!args.switches.has(DECIDED_SWITCH)) {
-    return false;
+    if (args.flags.has(ANSWERS_FLAG)) {
+      throw new UsageError(`--${ANSWERS_FLAG} names the decision a --decided answers: it goes only with --decided`);
+    }
+    return undefined;
   }
-  const others = [...[...args.flags.keys()].filter((flag) => flag !== 'session' && flag !== 'note'), ...[...args.switches].filter((name) => name !== DECIDED_SWITCH)];
+  const others = [
+    ...[...args.flags.keys()].filter((flag) => flag !== 'session' && flag !== 'note' && flag !== ANSWERS_FLAG),
+    ...[...args.switches].filter((name) => name !== DECIDED_SWITCH),
+  ];
   if (others.length > 0) {
-    throw new UsageError(`--decided records the owner's answer with a --note alone: it takes no --${others.join(', --')}`);
+    throw new UsageError(`--decided records an answer with a --note and an optional --${ANSWERS_FLAG} alone: it takes no --${others.join(', --')}`);
   }
   requiredFlag(args.flags, 'note');
-  return true;
+  return { answers: args.flags.get(ANSWERS_FLAG) };
 }
 
 /**
@@ -755,7 +770,7 @@ function decidedOf(args: ParsedArgs): boolean {
  */
 async function noteBelow(args: ParsedArgs, runtime: CliRuntime, caller: string, below: string, id: string): Promise<ExitCode> {
   const others = [
-    ...[...args.flags.keys()].filter((flag) => flag !== 'session' && flag !== 'note' && flag !== LATER_FLAG),
+    ...[...args.flags.keys()].filter((flag) => flag !== 'session' && flag !== 'note' && flag !== LATER_FLAG && flag !== ANSWERS_FLAG),
     ...[...args.switches].filter((name) => name !== DECIDED_SWITCH),
   ];
   if (others.length > 0) {
@@ -777,9 +792,9 @@ async function noteBelow(args: ParsedArgs, runtime: CliRuntime, caller: string, 
   }
   const target = await teamOf(runtime, await openKit(runtime, below), 'write');
   const by = formatAddress(from);
-  if (decided) {
+  if (decided !== undefined) {
     const proof = await teamProofState(runtime, target.paths, target.config);
-    return report(runtime, await target.register.decideFrom(by, id, note, proof.kind), 'UPDATED', target, below);
+    return report(runtime, await target.register.decideFrom(by, id, note, proof.kind, decided.answers), 'UPDATED', target, below);
   }
   const later = laterOf(args, typedTimes(runtime, target.zone));
   const written = later === undefined ? await target.register.noteFrom(by, id, note) : await target.register.deferFrom(by, id, later, note);
@@ -795,9 +810,10 @@ export async function update(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const { id } = ref;
   const team = await openTeam(runtime, 'write');
   const by = sessionIdOf(team.roster, caller);
-  if (decidedOf(args)) {
+  const decided = decidedOf(args);
+  if (decided !== undefined) {
     const proof = await teamProofState(runtime, team.paths, team.config);
-    return report(runtime, await team.register.decide(by, id, args.flags.get('note'), proof.kind), 'UPDATED', team);
+    return report(runtime, await team.register.decide(by, id, args.flags.get('note'), proof.kind, decided.answers), 'UPDATED', team);
   }
   const later = laterOf(args, typedTimes(runtime, team.zone));
   if (later !== undefined) {

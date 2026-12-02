@@ -408,10 +408,11 @@ describe('runCli: the daily meeting', () => {
   it('takes --decided with a --note alone, on a card waiting on the owner, from its owner or a leader, writing nothing else (T1366)', async () => {
     const kit = await teamBeforeTheMeeting();
     const usages: [readonly string[], RegExp][] = [
-      [['--decided', '--priority', 'p2', '--note', 'x'], /^--decided records the owner's answer with a --note alone: it takes no --priority/],
-      [['--decided', '--later', '2030-01-09', '--note', 'x'], /^--decided records the owner's answer with a --note alone: it takes no --later/],
-      [['--decided', '--pin', '--note', 'x'], /^--decided records the owner's answer with a --note alone: it takes no --pin/],
+      [['--decided', '--priority', 'p2', '--note', 'x'], /^--decided records an answer with a --note and an optional --answers alone: it takes no --priority/],
+      [['--decided', '--later', '2030-01-09', '--note', 'x'], /^--decided records an answer with a --note and an optional --answers alone: it takes no --later/],
+      [['--decided', '--pin', '--note', 'x'], /^--decided records an answer with a --note and an optional --answers alone: it takes no --pin/],
       [['--decided'], /^--note is required/],
+      [['--answers', 'owner', '--note', 'x'], /^--answers names the decision a --decided answers: it goes only with --decided/],
     ];
     for (const [extra, message] of usages) {
       const result = await kit.run(['update', 'T1', ...extra, '--session', 'lead']);
@@ -422,6 +423,17 @@ describe('runCli: the daily meeting', () => {
     assert.deepEqual([peer.code, peer.stdout], [EXIT.refused, ['REFUSED only the owner (alpha) or the lead (lead) records a decision on T1']]);
     const late = await kit.run(['update', 'T2', '--decided', '--note', 'x', '--session', 'lead']);
     assert.deepEqual([late.code, late.stdout], [EXIT.refused, ['REFUSED T2 waits on no decision or approval of owner: only such a card is decided']]);
+    assert.equal((await kit.run(['meeting', 'agenda', '--session', 'lead'])).stdout[2], 'DECISIONS 1 waiting on owner (decision or approval)');
+  });
+
+  it("lets the lead answer a wait on its own decision with update --decided, leaving the owner's agenda as it was (T4325)", async () => {
+    const kit = await teamBeforeTheMeeting();
+    await kit.run(['add', '--title', 'Re-queue the build', '--description', 'what and why', '--priority', 'p2', '--session', 'alpha']);
+    const asked = await kit.run(['set', 'T3', '--status', 'waiting', '--waits', 'decision:lead', '--note', 'needs the go to re-queue', '--session', 'alpha']);
+    assert.equal(asked.code, EXIT.ok, asked.stderr.join('\n'));
+    const decided = await kit.run(['update', 'T3', '--decided', '--note', 'lead decided: re-queue it', '--session', 'lead']);
+    assert.equal(decided.code, EXIT.ok, decided.stderr.join('\n'));
+    assert.match(decided.stdout[0] ?? '', /^UPDATED T3 waiting, .*lead decided, by lead/);
     assert.equal((await kit.run(['meeting', 'agenda', '--session', 'lead'])).stdout[2], 'DECISIONS 1 waiting on owner (decision or approval)');
   });
 

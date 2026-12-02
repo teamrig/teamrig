@@ -172,7 +172,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   add: { effect: 'write', flags: ['session', 'source', 'team', ...TASK_FIELDS, 'issue', 'issue-body', 'issue-repo', 'local', 'issue-later'], switches: ['critical'], load: async () => (await registerCommands()).add },
   set: { effect: 'write', flags: ['session', 'status', 'note', 'evidence', 'skill', 'followups', 'waits', 'question', 'options', 'recommend', 'default', 'why-ask', 'gate', 'affects', 'commit', 'run', 'proof', 'watch', 'met', 'due', 'ask', 'text', ...REVIEW_FLAGS], switches: ['one-commit', 'security', 'drop-approval'], load: async () => (await registerCommands()).set },
   // --prepares only here: a lead marks a task that exists, so `add` (which shares TASK_FIELDS) never takes it.
-  update: { effect: 'write', flags: ['session', 'note', 'later', 'prepares', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'], load: async () => (await registerCommands()).update },
+  update: { effect: 'write', flags: ['session', 'note', 'later', 'answers', 'prepares', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'], load: async () => (await registerCommands()).update },
   'refs apply': { effect: 'write', flags: ['session'], switches: ['yes'], load: async () => (await refsCommands()).apply },
   // No register changes, but --out writes the path the line names: a line no person typed must not reach that.
   sweep: { effect: 'write', flags: ['session', 'out'], switches: ['tree'], load: async () => (await sweepCommands()).sweep },
@@ -781,9 +781,14 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the owner, so it leaves the agenda, and marks it decided (READY) for its owner to act on and set its next
       status (its owner or a leader above it); refused once an owner key is enrolled: the owner answers with
       owner decide
-  update <team>/<id> --note .. [--later <date>|none|--decided]   the lead at a team tree's root, who asks the
-      owner the decisions of the teams under it, notes their tasks, puts a card off or records the owner's answer,
-      named as its batch prints them: web/T12
+  update <id> --decided --note "<leader> decided: .." [--answers <leader>|owner]   a leader answers a task's
+      wait on its own decision (--waits decision:<leader>, e.g. a go to re-queue): drops that wait alone, marks
+      it decided by that leader (READY once nothing else waits) and wakes the task's owner; a leader above the
+      owner may answer a lower leader's wait. Never the task's own owner, and never a wait on the security
+      reviewer (an approval it answers with approve). --answers names the decision when more than one waits
+  update <team>/<id> --note .. [--later <date>|none|--decided [--answers <leader>|owner]]   the lead at a team
+      tree's root, who asks the owner the decisions of the teams under it, notes their tasks, puts a card off or
+      records the owner's or its own answer, named as its batch prints them: web/T12
   refs apply <file> [--yes]   points the refs of your team's tasks at notes that moved, from a JSON list of
       {team, id, oldRef, newRef} rows: a dry run names each row's fate, --yes writes each task that still
       reads oldRef as update <id> --ref would; rows of another team, moved, changed since or refused are left
