@@ -27,10 +27,10 @@ import { declaration } from './declaration.ts';
 import { hookBridge } from './hook-bridge.ts';
 import { hostModels } from './models.ts';
 import { codexPermissions } from './permissions.ts';
-import { codexReply } from './reply.ts';
 import { sessionLauncher } from './session-launcher.ts';
 import { AGENT_MARK } from './session-variables.ts';
 import { hostSteps } from './steps.ts';
+import { codexReads } from './testing/codex-reading.ts';
 import { SOURCE_BUILT_HOOK_INPUTS } from './testing/hook-inputs.ts';
 import { functionCallLine, messageLine, sessionMetaLine, shellOutputLine } from './testing/rollout-lines.ts';
 import { toolCallShape } from './tool-call.ts';
@@ -84,23 +84,14 @@ const permissionModeWorld: PermissionModeWorld = {
   withoutMode: () => JSON.stringify(SOURCE_BUILT_HOOK_INPUTS.sessionEnd.input),
 };
 
-/** The `PreToolUse` answer Codex reads from a reply: its `hookSpecificOutput`, after Codex's own filter. */
-function preToolAnswer(reply: string): Readonly<Record<string, unknown>> {
-  const { stdout } = codexReply('PreToolUse', reply);
-  const parsed: unknown = stdout === '' ? {} : JSON.parse(stdout);
-  const answer = typeof parsed === 'object' && parsed !== null && 'hookSpecificOutput' in parsed ? parsed.hookSpecificOutput : undefined;
-  return typeof answer === 'object' && answer !== null ? Object.fromEntries(Object.entries(answer)) : {};
-}
-
 /** Codex CLI's shell call as its source builds one, and its reading of a reply: `updatedInput` on an allow runs, a deny refuses. */
 const sandboxWriterWorld: SandboxWriterWorld = {
   shellStart: (command, id, session) => JSON.stringify({ ...SOURCE_BUILT_HOOK_INPUTS.preToolUseShell.input, tool_input: { command }, tool_use_id: id, session_id: session }),
   ranInput: (reply) => {
-    const answer = preToolAnswer(reply);
-    const input = answer['updatedInput'];
-    return answer['permissionDecision'] === 'allow' && typeof input === 'object' && input !== null && !Array.isArray(input) ? Object.fromEntries(Object.entries(input)) : undefined;
+    const input = codexReads('PreToolUse', reply).rewrite;
+    return typeof input === 'object' && input !== null && !Array.isArray(input) ? Object.fromEntries(Object.entries(input)) : undefined;
   },
-  refused: (reply) => preToolAnswer(reply)['permissionDecision'] === 'deny',
+  refused: (reply) => codexReads('PreToolUse', reply).refused !== undefined,
 };
 
 /**
