@@ -1929,7 +1929,10 @@ reopen it for p0 work only from the day's start, and past its part the model rea
 Once the week's use reaches `budget.targetPct` (99.5% by default), the week's stop holds every session until the
 weekly reset, the lead, the security reviewer and the tracker answerer too, whatever `budget.overAction` says: only
 blocker-priority tasks wake a session, keep its idle tab open or send it back to work, p0s and waited-on answers
-included in the wait, and a new helper launch is refused unless the session has blocker work. Each session reads it
+included in the wait, and a new helper launch is refused unless the session has blocker work. The status line gives
+the week's use as a whole percent, which may sit up to a point below the true use, so the stop reads the use inside
+that percent: the meter log's figure when one is current, else the top of the percent (99% reads as 99.99%), so it
+errs early, never late. Each session reads it
 once a day: `Budget: The week passed its stop line: 99.6% used against budget.targetPct 99.5%, so until the reset at
 Wed 03:00 IST only blocker-priority tasks run, in every session. shop-web has no blocker work: it finishes a merge or
 release in hand and starts nothing else; new helpers only for blocker work. More: teamrig budget`. The last
