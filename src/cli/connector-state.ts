@@ -37,6 +37,8 @@ export interface ConnectorState {
   readonly scope: string;
   /** The reporters whose issues the tracker's trust rule let in, as a person last took them with `--yes` (sync/reporters.ts). */
   readonly reporters: string;
+  /** The area labels on each place's open issues at the last writing sync, which `check` holds to the area map (sync/area-labels.ts). */
+  readonly areas: string;
 }
 
 /**
@@ -61,5 +63,6 @@ export function connectorState(paths: TeamPaths, id: string): ConnectorState {
     claims: join(dir, 'claims.json'),
     scope: join(dir, 'scope.json'),
     reporters: join(dir, 'reporters.json'),
+    areas: join(dir, 'area-labels.json'),
   };
 }
