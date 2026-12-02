@@ -5140,7 +5140,8 @@ live one may still be working. A discarded entry is not deleted: `restore check`
 `<home>/restore/archive/` (logged `archived <id> (<reason>)`) and delete it there 7 days later, so a session judged
 wrongly can still be found. This command prints each recorded session as `RESTORE` (how it comes back and at which
 effort, `(config)` or `(last run)`), `CLOSED`, `HUNG`, `KEEP` or `DISCARD`, with the reason, and what each lead's first prompt says of its team. It only
-reads.
+reads. Each session is read through the AI CLI it ran in, whichever AI CLI the restore runs in; one whose AI CLI keeps
+no transcript teamrig reads is `KEEP` (`its host's transcripts are not read: <why>`), its entry left as it is.
 
 Flags: none.
 
