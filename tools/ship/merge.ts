@@ -12,7 +12,7 @@ import { type ClearMerge, type ClearTaskMerge, type ShipWrites, approvedRebase, 
 import { shippedHostGlobs } from './host-globs.ts';
 import { buildScriptOf, buildSteps } from './build-steps.ts';
 import { type CatchUp, type CatchUpRequest, catchUp } from './catch-up.ts';
-import { type CheckOutcome, type Gh, type RequiredChecks, ghWithToken, heldRunsOf, readChecks, rerunFailedJobs, verdictOf } from './github.ts';
+import { type CheckOutcome, type Gh, type RequiredChecks, GITHUB_REFUSAL, ghWithToken, heldRunsOf, readChecks, rerunFailedJobs, verdictOf } from './github.ts';
 import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell } from './keychain.ts';
 import { type MergeOutcome, type PullRequest, findOpenPull, openPull, rebaseMerge } from './pulls.ts';
 import { type MergedHead, pullsOfHead, sweepAfterMerge } from './leftovers.ts';
@@ -95,7 +95,7 @@ function readAgain(read: () => CheckOutcome[], failedInRow: number, log: (line: 
   } catch (error) {
     const message = messageOf(error);
     const tries = failedInRow + 1;
-    if (tries >= CHECK_READ_TRIES || REFUSAL.test(message)) throw error;
+    if (tries >= CHECK_READ_TRIES || GITHUB_REFUSAL.test(message)) throw error;
     log(`reading the checks got no answer from GitHub (${message}): no answer ${tries} of ${CHECK_READ_TRIES} in a row, reading them again at the next poll`);
     return error instanceof Error ? error : new Error(message);
   }
@@ -310,9 +310,6 @@ export interface Settle {
  */
 export const MERGE_SETTLE: Polling = { timeoutMs: 3 * 60_000, intervalMs: 15_000 };
 
-/** A gh failure carrying GitHub's own refusal; any other (a 5xx, a timeout, a reset) leaves the merge unknown. */
-const REFUSAL = /\bHTTP 4\d\d\b/;
-
 /** The merge call's answer, or the failure that left GitHub's answer unknown. */
 type MergeCall = MergeOutcome | { merged: 'unknown'; message: string };
 
@@ -322,7 +319,7 @@ function callMerge(gh: Gh, repo: string, pull: number, sha: string): MergeCall {
   } catch (error) {
     // 405 not mergeable (protection, conflict) and 409 head moved come back as a gh failure.
     const message = messageOf(error);
-    return REFUSAL.test(message) ? { merged: false, message } : { merged: 'unknown', message };
+    return GITHUB_REFUSAL.test(message) ? { merged: false, message } : { merged: 'unknown', message };
   }
 }
 
