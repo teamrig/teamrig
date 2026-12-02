@@ -814,7 +814,10 @@ it gets no requests and its sessions no wakes until the owner pins it again; it 
 in [replies.targetHours] (by default security 4 h, bug, pull request or a comment on an issue a task tracks 24 h,
 else 72 h) for an answer of ours, by the clocks the
 last writing `teamrig issue sync` kept; one GH-LATE names every late thread, with their count and the oldest three,
-and is raised once, and again only when a newer wait goes late, and from
+and is raised once, and again only when a newer wait goes late, AREA-UNMAPPED: an `area:` label on open GitHub
+issues that [github.areaOwners] maps to no session, by the labels the last writing `teamrig issue sync` kept, so each
+such issue goes to its repository's session or the lead; it is raised once a label and ends once the map names it or
+no open issue carries it, and from
 the restore's record (`<kit home>/bin/launchers.json`, written by [restore install](#teamrig-restore-install),
 `uninstall` and a newer version's first session start) RESTORE-DEAD: a logon entry or shortcut teamrig set up that
 starts a Node or launcher that is gone, such as one left on a Node an upgrade removed, and RESTORE-STRAY: a `Restore

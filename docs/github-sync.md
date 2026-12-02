@@ -46,7 +46,9 @@ Add a `github` block to the team config (`~/.teamrig/teams/<team>/config.json`):
 
 Who owns a new issue's task: the session of its first assignee listed in `owners`; else the session of its first
 label listed in `areaOwners`, so a person's pick beats the area; else its repository's session in `sessions`; else
-the lead. After the import the owner is the team's: reassigning the task in teamrig sticks. So is
+the lead. An `area:` label on open issues that `areaOwners` lacks shows the lead one AREA-UNMAPPED in `teamrig check`
+per label, from what the last writing sync read, so the map is fixed once rather than issue by issue. After the
+import the owner is the team's: reassigning the task in teamrig sticks. So is
 closing it: a task the team sets done or dropped while its issue is open stays closed until the issue changes on
 GitHub after that (reopened, edited or commented on).
 
