@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.526.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.525.0...teamrig-v0.526.0) (2026-12-02)
+
+
+### Features
+
+* **antigravity-cli:** rewrite the MCP tool matcher in agy's single-underscore names (T6171) ([76cf989](https://github.com/teamrig/teamrig/commit/76cf989eed240368eb1088cf1eebbe6d23ed00f7))
+* **antigravity:** Antigravity CLI's models: names it takes, the lead's default and the switch steps (T6243) ([998a027](https://github.com/teamrig/teamrig/commit/998a0279010ef2ec1af3b8782c01f48a13e83835))
+* **antigravity:** the steps an Antigravity CLI person types (T6243) ([c1f7cdc](https://github.com/teamrig/teamrig/commit/c1f7cdc73675f980d0e97e0c296adaa78ef4ae44))
+* **antigravity:** wire Antigravity CLI's models and steps; sessions.open and sessions.resume turn partial (T6243) ([bd6a6ab](https://github.com/teamrig/teamrig/commit/bd6a6abab524a4e558467ad1eda897bb47638fbe))
+* **check:** HOST-CHANGED names a terminal host whose files no longer match its pin ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([74b3d62](https://github.com/teamrig/teamrig/commit/74b3d62257704820d1f35669e79da99176665956))
+* **config:** terminalHosts pins the outside terminal hosts, owner-gated ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([7a38a14](https://github.com/teamrig/teamrig/commit/7a38a1492dfec1cc78af202f0ec06d07f0fec8b3))
+* **hooks:** route allow names the condition a near-miss ship or merge failed ([#1468](https://github.com/teamrig/teamrig/issues/1468)) ([de11149](https://github.com/teamrig/teamrig/commit/de1114956773a134f206b6ae4fdfe3b894f4e749))
+* **skills:** a close-bug skill closes a bug only once a test covers it and its repro no longer shows (T6155) ([cb32482](https://github.com/teamrig/teamrig/commit/cb3248225eec2198fe45e3f3b9e0bd719f8c8a2f)), closes [#2812](https://github.com/teamrig/teamrig/issues/2812)
+* **terminals:** a bundle's private copy holds its listed files and no other ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([ea8009f](https://github.com/teamrig/teamrig/commit/ea8009f905d9ad3232dac518cd1cfc3cc7a83e92))
+* **terminals:** a host bundle runs as the bytes checked against its pinned manifest ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([11c5dab](https://github.com/teamrig/teamrig/commit/11c5dab3a6de724c38d76ea4d7a157a7b173426b))
+* **terminals:** the manifest of a host of more files, read and checked ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([587251f](https://github.com/teamrig/teamrig/commit/587251f7fa30523b549893d9e86baa7380a81c73))
+
+
+### Bug Fixes
+
+* **github:** compare the label file path word for word, never build it into a pattern (T4097) ([9ac436b](https://github.com/teamrig/teamrig/commit/9ac436bc7276877fb4510b01d00eac56052ac406))
+* **hooks:** secret-redact scans every MCP tool's result too (T6171) ([30d403b](https://github.com/teamrig/teamrig/commit/30d403b4a5db54ee797a975a97e8ab9628906e25))
+* **terminals:** a stage looks again when Windows answers a folder busy ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([55c5509](https://github.com/teamrig/teamrig/commit/55c5509f5b33bd773c83c5beb68606c7c59a1b5a))
+
 ## [0.525.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.524.0...teamrig-v0.525.0) (2026-12-02)
 
 
