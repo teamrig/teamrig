@@ -30,6 +30,7 @@ describe('the Codex CLI adapter', () => {
       'context.size',
       'hooks.pretool-guard',
       'hooks.file-guard',
+      'hooks.ask-refuse',
       'hooks.permission-refuse',
       'hooks.prompt-secret',
       'hooks.sandbox-writer',

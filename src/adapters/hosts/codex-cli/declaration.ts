@@ -49,7 +49,7 @@ export const declaration: HostDeclaration = {
     'hooks.file-guard': provedOnWindows('hooks.file-guard'),
     'hooks.exec-review': partial("the owner's typed in-tab review runs only in Claude Code"),
     'hooks.readonly-allow': partial('a read-only line skips the prompt only when asks are refused'),
-    'hooks.ask-refuse': NOT_BUILT,
+    'hooks.ask-refuse': BUILT,
     'hooks.permission-refuse': BUILT,
     // Codex takes no replaced answer, so a result holding a secret is withheld whole by a PostToolUse block (T5569).
     'hooks.output-redact': partial('a result holding a secret is withheld whole, not redacted, and the session file may keep the raw output'),

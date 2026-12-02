@@ -144,6 +144,11 @@ describe("teamrig's own hooks file, rewritten for Codex", () => {
     assert.equal(handlers.filter((handler) => handler.command.includes('--launcher-entry guard-main ')).length, guards);
   });
 
+  it('lets every group matching the question picker also match Codex request_user_input', () => {
+    const matchers = (file.hooks.PreToolUse ?? []).flatMap((group) => group.matcher ?? []).filter((matcher) => matcher.split('|').includes('AskUserQuestion'));
+    assert.deepEqual(matchers, ['AskUserQuestion|ExitPlanMode|request_user_input', 'AskUserQuestion|request_user_input']);
+  });
+
   it("keeps each handler's own timeout, but the 3 seconds Codex gives a SessionEnd handler", () => {
     const sessionEnd = (file.hooks.SessionEnd ?? []).flatMap((group) => group.hooks);
     assert.ok(sessionEnd.length > 0);
@@ -224,9 +229,27 @@ describe('a Codex hooks file', () => {
     assert.equal(onlyHandler(fileWith({ timeout: 2 }, 'SessionEnd')).timeout, 2);
   });
 
-  it('keeps a matcher as it is', () => {
+  it('keeps a matcher naming no tool Codex calls by another name as it is', () => {
     const source = { hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: 'node', args: [MAIN] }] }] } };
     assert.deepEqual(rewritten(source).file.hooks.PreToolUse?.map((group) => group.matcher), ['Bash|PowerShell']);
+  });
+
+  it('adds request_user_input once to a name list holding AskUserQuestion, and leaves any other regex unread', () => {
+    const group = (matcher: string): unknown => ({ matcher, hooks: [{ type: 'command', command: 'node', args: [MAIN] }] });
+    const source = {
+      hooks: {
+        PreToolUse: [group('AskUserQuestion'), group('ExitPlanMode|AskUserQuestion'), group('AskUserQuestion|request_user_input'), group('(AskUserQuestion|Bash)'), group('AskUserQuestionX')],
+      },
+    };
+    assert.deepEqual(
+      rewritten(source).file.hooks.PreToolUse?.map((entry) => entry.matcher),
+      ['AskUserQuestion|request_user_input', 'ExitPlanMode|AskUserQuestion|request_user_input', 'AskUserQuestion|request_user_input', '(AskUserQuestion|Bash)', 'AskUserQuestionX'],
+    );
+  });
+
+  it('lists a skipped handler under the matcher of the source file', () => {
+    const source = { hooks: { PreToolUse: [{ matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: 'node', args: ['wake'], asyncRewake: true }] }] } };
+    assert.deepEqual(rewritten(source).skipped, [{ event: 'PreToolUse', matcher: 'AskUserQuestion', words: ['node', 'wake'], reason: 'rewake Codex lacks' }]);
   });
 
   it('lists a skipped handler with its event, matcher and words', () => {

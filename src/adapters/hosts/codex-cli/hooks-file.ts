@@ -9,8 +9,10 @@
  *
  * A hooks file that lost a guard on the way would look like a working one, so a source this module does not know in
  * full is refused whole with a reason: a key, an event or a handler field it has no rule for, or a word neither shell
- * can carry unchanged. What is left out on purpose is listed in `skipped`, never dropped silently. Matchers are kept
- * as they are: which Codex tool a matcher's name stands for is the host port's rule, not this file's.
+ * can carry unchanged. What is left out on purpose is listed in `skipped`, never dropped silently. A matcher is kept
+ * as it is, but for Claude Code tool names Codex does not match itself: Codex matches its shell under `Bash` and its
+ * patch under the edit names, but its question tool only as `request_user_input`, so a matcher naming
+ * `AskUserQuestion` gains that name (seen live, T5585).
  *
  * teamrig's file is Claude Code's, whose lines say `--host claude-code`; a Codex line names `--host codex-cli` in its
  * place, so the hook loads Codex's ports (its tool calls, its reply shape) and runs in a team that lists only Codex.
@@ -90,6 +92,11 @@ export const CODEX_CLI_HOST = declaration.id;
 const FILE_KEYS: readonly string[] = ['description', 'modules', 'hooks'];
 const GROUP_KEYS: readonly string[] = ['matcher', 'hooks'];
 const HANDLER_KEYS: readonly string[] = ['type', 'command', 'args', 'timeout', 'asyncRewake'];
+
+/** The Codex tool a Claude Code tool name in a matcher also stands for, where Codex does not match that name itself. */
+const CODEX_TOOL_ALIASES: Readonly<Record<string, string>> = { AskUserQuestion: 'request_user_input' };
+/** A matcher of plain tool names joined by `|`; any other regex is kept as it is, its alternatives unread. */
+const PLAIN_NAME_LIST = /^[A-Za-z0-9_]+(?:\|[A-Za-z0-9_]+)*$/u;
 
 const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/u;
 const POSIX_PLAIN_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/u;
@@ -288,6 +295,16 @@ function commandLines(sourceWords: readonly string[], launcher: HookLauncher, ev
   return { command: words.map(posixWord).join(' '), commandWindows: words.map(cmdWord).join(' ') };
 }
 
+/** `matcher` with each Codex alias of the names it lists added after them, once. */
+function codexMatcher(matcher: string): string {
+  if (!PLAIN_NAME_LIST.test(matcher)) {
+    return matcher;
+  }
+  const names = matcher.split('|');
+  const aliases = names.flatMap((name) => CODEX_TOOL_ALIASES[name] ?? []).filter((alias) => !names.includes(alias));
+  return [...names, ...new Set(aliases)].join('|');
+}
+
 function skippedHandler(event: string, group: SourceGroup, handler: SourceHandler, reason: SkipReason): SkippedHandler {
   return { event, ...(group.matcher === undefined ? {} : { matcher: group.matcher }), words: handler.words, reason };
 }
@@ -314,7 +331,7 @@ function rewriteEvent(event: SharedHookEvent, source: SourceEvent, launcher: Hoo
       hooks.push({ type: 'command', ...commandLines(handler.words, launcher, event, what), timeout, ...limit });
     });
     if (hooks.length > 0) {
-      groups.push({ ...(group.matcher === undefined ? {} : { matcher: group.matcher }), hooks });
+      groups.push({ ...(group.matcher === undefined ? {} : { matcher: codexMatcher(group.matcher) }), hooks });
     }
   });
   return { groups, skipped };
