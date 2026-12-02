@@ -1,4 +1,5 @@
 import { errorCode, errorMessage } from "./guards.js";
+import { isHostLabel } from "./host-label.js";
 import { powerShellRequest } from "./powershell.js";
 /** A credential's name: letters, digits, `.`, `_` or `-`, so it never needs quoting on any command line. */
 export const CREDENTIAL_NAME = /^[\w.-]{1,128}$/;
@@ -20,6 +21,19 @@ export async function readFirstOneByOne(read, names) {
         }
     }
     return { kind: 'missing' };
+}
+/** The only names `write` writes under: a Jira site's OAuth sign-in, so no write reaches a GitHub key or a classic Jira token. */
+export const OAUTH_CREDENTIAL_PREFIX = 'teamrig-jira-oauth-';
+/** Whether `write` may write under `name`: the OAuth prefix and a site's name, one lowercase host label. */
+export function isWritableCredential(name) {
+    return name.startsWith(OAUTH_CREDENTIAL_PREFIX) && isHostLabel(name.slice(OAUTH_CREDENTIAL_PREFIX.length));
+}
+/**
+ * Whether `write` may write `secret`: only an OAuth token's characters. None needs quoting on macOS' `security -i`
+ * line, so a secret holding any other is refused, never escaped.
+ */
+export function isWritableSecret(secret) {
+    return /^[A-Za-z0-9._~+/=-]+$/.test(secret);
 }
 /** The exit code the Windows script ends with when the credential does not exist. */
 const WINDOWS_MISSING_EXIT = 3;
@@ -53,7 +67,21 @@ for ($index = 0; $index -lt $names.Count; $index++) {
 exit ${WINDOWS_MISSING_EXIT}
 `;
 }
-/** The CredReadW wrapper both Windows scripts load. */
+/**
+ * Saves a generic credential through CredWriteW as cmdkey does, so the reads find it: UserName teamrig, the blob
+ * UTF-16LE, persisted on this machine. The secret arrives on stdin as base64 of its UTF-8 and is decoded with no
+ * serializer, whose errors could echo it; the script holds only the name, checked by `isWritableCredential` first.
+ * It ends with CredWriteW's error code, 0 when saved.
+ */
+export function windowsWriteScript(name) {
+    return `${WINDOWS_CRED_TYPE}
+$secret = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))
+exit [TeamrigCredentials.Cred]::Write('${name}', $secret)
+`;
+}
+/** CredWriteW refuses a blob past CRED_MAX_CREDENTIAL_BLOB_SIZE, 2560 bytes: 1280 UTF-16 characters. */
+const WINDOWS_MAX_SECRET = 1280;
+/** The CredReadW and CredWriteW wrapper the Windows scripts load. */
 const WINDOWS_CRED_TYPE = `$ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -79,6 +107,24 @@ namespace TeamrigCredentials {
         return Marshal.PtrToStringUni(credential.CredentialBlob, credential.CredentialBlobSize / 2);
       } finally { CredFree(pointer); }
     }
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CredWriteW(ref CREDENTIAL credential, int flags);
+    public static int Write(string target, string secret) {
+      CREDENTIAL credential = new CREDENTIAL();
+      credential.Type = 1;
+      credential.Persist = 2;
+      credential.TargetName = Marshal.StringToCoTaskMemUni(target);
+      credential.UserName = Marshal.StringToCoTaskMemUni("teamrig");
+      credential.CredentialBlob = Marshal.StringToCoTaskMemUni(secret);
+      credential.CredentialBlobSize = secret.Length * 2;
+      try {
+        return CredWriteW(ref credential, 0) ? 0 : Marshal.GetLastWin32Error();
+      } finally {
+        Marshal.ZeroFreeCoTaskMemUnicode(credential.CredentialBlob);
+        Marshal.FreeCoTaskMem(credential.UserName);
+        Marshal.FreeCoTaskMem(credential.TargetName);
+      }
+    }
   }
 }
 '@`;
@@ -88,6 +134,12 @@ const WINDOWS = {
     writer: 'cmdkey',
     saveArgs: (name) => [`/generic:${name}`, '/user:teamrig', '/pass'],
     removeArgs: (name) => [`/delete:${name}`],
+    writeRequest: (program, name, secret) => ({
+        program,
+        args: powerShellRequest(windowsWriteScript(name)).args,
+        input: Buffer.from(secret, 'utf8').toString('base64'),
+    }),
+    maxSecret: WINDOWS_MAX_SECRET,
     request: (name) => powerShellRequest(windowsReadScript(name)),
     missing: (result) => result.end.kind === 'exited' && result.end.code === WINDOWS_MISSING_EXIT,
     secretOf: (stdout) => Buffer.from(stdout.trim(), 'base64').toString('utf8'),
@@ -101,6 +153,9 @@ const MACOS = {
     saveArgs: (name) => ['add-generic-password', '-U', '-s', name, '-a', 'teamrig', '-w'],
     // By service name alone, as the read finds it, so a key saved under another account name goes too.
     removeArgs: (name) => ['delete-generic-password', '-s', name],
+    // `-i` reads commands from stdin, so the secret stays out of argv; the line ends with the newline that runs it.
+    writeRequest: (program, name, secret) => ({ program, args: ['-i'], input: `add-generic-password -U -s ${name} -a teamrig -w ${secret}\n` }),
+    maxSecret: Number.POSITIVE_INFINITY,
     request: (name) => ({ program: 'security', args: ['find-generic-password', '-s', name, '-w'] }),
     missing: (result) => result.end.kind === 'exited' && result.end.code === MACOS_MISSING_EXIT,
     secretOf: (stdout) => stdout.trimEnd(),
@@ -112,6 +167,9 @@ const LINUX = {
     writer: 'secret-tool',
     saveArgs: (name) => ['store', `--label=${name}`, 'service', name],
     removeArgs: (name) => ['clear', 'service', name],
+    // With no terminal on stdin, secret-tool saves all it reads there, so no newline follows the secret.
+    writeRequest: (program, name, secret) => ({ program, args: ['store', `--label=${name}`, 'service', name], input: secret }),
+    maxSecret: Number.POSITIVE_INFINITY,
     request: (name) => ({ program: 'secret-tool', args: ['lookup', 'service', name] }),
     missing: (result) => result.end.kind === 'exited' && result.end.code === 1 && result.stdout === '' && result.stderr.trim() === '',
     secretOf: (stdout) => stdout.trimEnd(),
@@ -141,16 +199,52 @@ export function systemCredentials(platform, run) {
  * The writes to the store of the operating system teamrig runs on, through its own command-line tool, started from the
  * absolute path `writer` finds and never by its bare name.
  */
-export function systemCredentialKeeper(platform, run, writer) {
+export function systemCredentialKeeper(platform, run, writers) {
     const tool = toolFor(platform);
     return {
         label: tool.label,
         saveRequest: async (name) => {
-            const found = await writer();
+            const found = await writers.prompting();
             return found.kind === 'found' ? { kind: 'ready', request: { program: found.path, args: tool.saveArgs(name) } } : found;
         },
-        remove: (name) => removeWith(tool, run, writer, name),
+        remove: (name) => removeWith(tool, run, writers.prompting, name),
+        write: (name, secret) => writeWith(tool, run, writers.input, name, secret),
     };
+}
+/**
+ * Writes with the input writer, then reads the credential back with the same program and compares in this process.
+ * Nothing the tool printed goes into a reason, since `security -i` echoes a line it cannot parse, secret and all.
+ */
+async function writeWith(tool, run, writer, name, secret) {
+    if (!isWritableCredential(name)) {
+        return { kind: 'failed', reason: `${JSON.stringify(name)} is no name teamrig writes: only ${OAUTH_CREDENTIAL_PREFIX}<site>` };
+    }
+    if (!isWritableSecret(secret)) {
+        return { kind: 'failed', reason: `the secret for ${name} holds characters a token does not, so nothing was written` };
+    }
+    if (secret.length > tool.maxSecret) {
+        return { kind: 'failed', reason: `the secret for ${name} is longer than ${tool.label} holds (${tool.maxSecret} characters), so nothing was written` };
+    }
+    const found = await writer();
+    if (found.kind === 'refused') {
+        return { kind: 'failed', reason: found.reason };
+    }
+    let result;
+    try {
+        result = await run(tool.writeRequest(found.path, name, secret));
+    }
+    catch (error) {
+        return { kind: 'failed', reason: `${found.path} could not start: ${errorMessage(error)}` };
+    }
+    if (result.end.kind !== 'exited' || result.end.code !== 0) {
+        return { kind: 'failed', reason: `${found.path} ${endText(result.end)} while saving ${name}; what it printed is not shown, since it can hold the secret` };
+    }
+    // The read-back runs the same absolute program: the read's own request names its tool by its bare name.
+    const back = await readWith(tool, run, name, found.path);
+    if (back.kind === 'found' && back.secret === secret) {
+        return { kind: 'written' };
+    }
+    return { kind: 'failed', reason: `${name} did not read back as written (${back.kind === 'found' ? 'it holds another value' : back.kind}); sign in again` };
 }
 /** The save command as a person types it; every part is a credential name or a fixed word, so none needs quoting. */
 function saveCommandOf(tool, name) {
@@ -216,13 +310,15 @@ async function windowsRun(run, names) {
         ? { kind: 'found', index, secret }
         : { kind: 'failed', index, reason: `credential ${name} does not hold a token: save it again with ${saveCommandOf(WINDOWS, name)}` };
 }
-async function readWith(tool, run, name) {
+/** Reads `name` with the store's read request, run from `program` when one is given in place of the request's own. */
+async function readWith(tool, run, name, program) {
     if (!CREDENTIAL_NAME.test(name)) {
         return { kind: 'failed', reason: `${JSON.stringify(name)} is not a credential name: letters, digits, '.', '_' or '-'` };
     }
+    const request = tool.request(name);
     let result;
     try {
-        result = await run(tool.request(name));
+        result = await run(program === undefined ? request : { ...request, program });
     }
     catch (error) {
         // With no tool to save one (Linux without libsecret's secret-tool), no credential can exist.

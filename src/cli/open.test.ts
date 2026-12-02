@@ -744,6 +744,23 @@ describe('teamrig launch', () => {
     assert.deepEqual(processes.ran[1]?.args, ['--name', 'app-alpha', '--', refreshPrompt('app', 'alpha', processes.store.handoverPath('alpha'))]);
   });
 
+  it("resumes the recorded host session in the modes it ran in, whatever the opener's; the restart keeps the opener's (T6048)", async () => {
+    const CODE_MODE = 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE';
+    const startEnvs = async (modes: Readonly<Record<string, string>>, env: Readonly<Record<string, string>>, resume = CLAUDE_SESSION) => {
+      const kit = new CliHarness(TEAM);
+      await new SessionRecordStore(kit.files, { sessions: join(TEAM_HOME, 'state', 'sessions') }).write('alpha', { claudePid: 6800, hostSession: CLAUDE_SESSION, at: '2030-01-08T09:00:00.000Z', modes });
+      const processes = new RestartedOnce(kit, ENDING);
+      const result = await kit.run([...LAUNCH, '--resume', resume, '--encoded-prompt', encodePrompt('Go on')], { probe: ON_PATH, processes, env });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      return processes.ran.map((run) => run.env[CODE_MODE]);
+    };
+    const PLAIN = { PATH: '/usr/local/bin' };
+    assert.deepEqual(await startEnvs({ [CODE_MODE]: '1' }, PLAIN), ['1', undefined], 'a Code Mode session resumes in it; the fresh restart does not');
+    assert.deepEqual(await startEnvs({}, { ...PLAIN, [CODE_MODE]: '1' }), [undefined, '1'], 'one that ran without it resumes without it');
+    const other = '0123abcd-0000-4000-8000-0000000000ff';
+    assert.deepEqual(await startEnvs({}, { ...PLAIN, [CODE_MODE]: '1' }, other), ['1', '1'], "a host session the record does not name keeps the opener's");
+  });
+
   /** Claude Code whose every start records the first prompt teamrig kept for the turn log, the first one restarted. */
   class KeptPrompts extends RestartedOnce {
     readonly kept: (WakePrompt | undefined)[] = [];

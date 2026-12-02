@@ -1,7 +1,7 @@
 import type { ConfigLoad } from '../config/load.ts';
-import { isRecord, type JsonRecord } from '../core/guards.ts';
+import { isRecord } from '../core/guards.ts';
 import { KIT_NAME } from '../core/home.ts';
-import type { HookEvent } from '../ports/host/index.ts';
+import type { HookEvent, ToolAnswer } from '../ports/host/index.ts';
 import { EnvAssignments } from '../secret-guard/env-assignments.ts';
 import { ToolOutputRedactor, type Redaction, type SecretFinder } from '../secret-guard/redactor.ts';
 import type { SecretRules } from '../secret-guard/rules.ts';
@@ -24,10 +24,10 @@ export function redactorOf(rules: SecretRules): ToolOutputRedactor {
  * register task).
  */
 
-/** A result the redactor scans: the tool that gave it, as its host names it for the incident log, and the result object. */
+/** A result the redactor scans: the tool that gave it, as its host names it for the incident log, and the result. */
 export interface RedactableResult {
   readonly tool: string;
-  readonly response: JsonRecord;
+  readonly response: ToolAnswer;
 }
 
 /**

@@ -17,7 +17,7 @@ import { idleSleep, realSleep, systemClock } from "../core/lock.js";
 import { RELEASED_UI } from "../ui/pin.js";
 import { NODE_PATH_PROBE } from "../core/path-probe.js";
 import { NODE_FOLDER_LISTING } from "../core/folder-walk.js";
-import { storeWriter } from "../core/store-program.js";
+import { storeWriters } from "../core/store-program.js";
 import { NODE_STORE_FOLDERS } from "../plugin-store/node-folders.js";
 import { nodeKitTree } from "../kit/kit-tree.js";
 import { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } from "../kit/install-mark.js";
@@ -130,7 +130,7 @@ export async function runWithNode(argv, entry) {
         terminalPrograms: nodeTerminalPrograms(resolveKitHome(process.env, homedir()), process.pid),
         credentials: systemCredentials(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS)),
         keys: {
-            keeper: systemCredentialKeeper(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS), () => storeWriter({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, cwd: process.cwd() })),
+            keeper: systemCredentialKeeper(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS), storeWriters(() => ({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, cwd: process.cwd() }))),
             terminal: nodeTerminal(process.stdin, process.stdout),
         },
         http: nodeHttpClient(),

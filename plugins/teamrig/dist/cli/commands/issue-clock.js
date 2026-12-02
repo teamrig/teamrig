@@ -1,5 +1,5 @@
 import { SecretScanner } from "../../core/secrets.js";
-import { formatClocks, issueThread, pullThread, remindersText, stepClocks } from "../../sync/clock.js";
+import { answererOf, formatClocks, issueThread, pullThread, remindersText, stepClocks } from "../../sync/clock.js";
 import { issueOwner, issueRef } from "../../sync/map.js";
 import { postLine } from "../../inbox/inbox.js";
 import { GITHUB_ACTOR } from "../../register/policy.js";
@@ -71,7 +71,8 @@ export async function recordClocks(runtime, kit, config, read, threads) {
     const lines = [];
     const byOwner = new Map();
     for (const clock of remind) {
-        byOwner.set(clock.owner, [...(byOwner.get(clock.owner) ?? []), clock]);
+        const answerer = answererOf(clock);
+        byOwner.set(answerer, [...(byOwner.get(answerer) ?? []), clock]);
     }
     for (const [owner, clocks] of byOwner) {
         const problem = await postLine(inboxes, secrets, { to: owner, from: GITHUB_ACTOR, text: remindersText(clocks, now, zone, config.replies.targetHours), now: new Date(now) });

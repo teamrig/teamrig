@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { isNonNegativeInteger, stringField } from "../core/guards.js";
 import { hostSessionOf, legacyHostSessionRecord } from "../core/host-session.js";
 import { parseObject, toJsonlLine, VERSION_FIELD } from "../core/jsonl.js";
+import { hostModesField } from "../open/host-modes.js";
 /** The format of the session record files this code writes; a file in a format it does not read reads as absent. */
 export const SESSION_RECORD_FORMAT = 1;
 /**
@@ -30,7 +31,15 @@ export function parseSessionRecord(text) {
     if (transcript === null || host === null) {
         return undefined;
     }
-    return { claudePid, hostSession, at, ...(transcript === undefined ? {} : { transcript }), ...(host === undefined ? {} : { host }) };
+    const modes = hostModesField(record['modes']);
+    return {
+        claudePid,
+        hostSession,
+        at,
+        ...(transcript === undefined ? {} : { transcript }),
+        ...(host === undefined ? {} : { host }),
+        ...(modes === undefined ? {} : { modes }),
+    };
 }
 /** An optional text field: undefined when absent, null when present but no non-empty string, which damages the record. */
 function optionalText(record, key) {

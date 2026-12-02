@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PathKind, PathProbe } from './path-probe.ts';
-import { storeWriter, type StoreProgramDeps } from './store-program.ts';
+import { storeInputWriter, storeWriter, storeWriters, type StoreProgramDeps } from './store-program.ts';
 
 /** A filesystem holding only `files` as files and `folders` as folders. */
 function holding(files: readonly string[], folders: readonly string[] = []): PathProbe {
@@ -75,6 +75,13 @@ describe('storeWriter', () => {
     assert.deepEqual(await storeWriter(none), { kind: 'refused', reason: "secret-tool is in none of PATH's absolute folders: install libsecret's tools" });
   });
 
+  it('names the program a missing SystemRoot leaves unfound', async () => {
+    assert.deepEqual(await storeWriter(windows('C:\\repo', [SYSTEM_CMDKEY], {})), {
+      kind: 'refused',
+      reason: 'SystemRoot is not an absolute folder, so cmdkey.exe cannot be found under it',
+    });
+  });
+
   it('takes a worktree whose .git is a file as the folder to stay out of', async () => {
     const deps: StoreProgramDeps = {
       platform: 'linux',
@@ -83,5 +90,55 @@ describe('storeWriter', () => {
       probe: holding(['/wt/bin/secret-tool', '/wt/.git']),
     };
     assert.equal((await storeWriter(deps)).kind, 'refused');
+  });
+});
+
+const SYSTEM_POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+
+describe('storeInputWriter', () => {
+  it('takes Windows PowerShell from SystemRoot, never one in the current folder or on PATH', async () => {
+    const deps = windows('C:\\repo', [SYSTEM_POWERSHELL, 'C:\\repo\\powershell.exe', SYSTEM_CMDKEY], { SystemRoot: 'C:\\Windows', PATH: 'C:\\repo' });
+    assert.deepEqual(await storeInputWriter(deps), { kind: 'found', path: SYSTEM_POWERSHELL });
+  });
+
+  it('refuses a SystemRoot that is missing, relative or inside the repo, and a PowerShell that is not there', async () => {
+    assert.deepEqual(await storeInputWriter(windows('C:\\repo', [SYSTEM_POWERSHELL], {})), {
+      kind: 'refused',
+      reason: 'SystemRoot is not an absolute folder, so powershell.exe cannot be found under it',
+    });
+    const planted = 'C:\\repo\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+    assert.equal((await storeInputWriter(windows('C:\\repo\\sub', [planted], { SystemRoot: 'C:\\repo' }, ['C:\\repo\\.git']))).kind, 'refused');
+    assert.deepEqual(await storeInputWriter(windows('C:\\repo', [SYSTEM_CMDKEY])), { kind: 'refused', reason: `${SYSTEM_POWERSHELL} is not there` });
+  });
+
+  it('takes the same tool as storeWriter on macOS and Linux', async () => {
+    const mac: StoreProgramDeps = { platform: 'darwin', env: { PATH: '/repo/bin' }, cwd: '/repo', probe: holding(['/usr/bin/security', '/repo/bin/security']) };
+    assert.deepEqual(await storeInputWriter(mac), { kind: 'found', path: '/usr/bin/security' });
+    const linux: StoreProgramDeps = { platform: 'linux', env: { PATH: 'bin:/usr/bin' }, cwd: '/srv/repo', probe: holding(['/srv/repo/bin/secret-tool', '/usr/bin/secret-tool']) };
+    assert.deepEqual(await storeInputWriter(linux), { kind: 'found', path: '/usr/bin/secret-tool' });
+  });
+});
+
+describe('storeWriters', () => {
+  it('finds through each lookup what storeWriter and storeInputWriter find', async () => {
+    const writers = storeWriters(() => windows('C:\\repo', [SYSTEM_CMDKEY, SYSTEM_POWERSHELL]));
+    assert.deepEqual(await writers.prompting(), { kind: 'found', path: SYSTEM_CMDKEY });
+    assert.deepEqual(await writers.input(), { kind: 'found', path: SYSTEM_POWERSHELL });
+  });
+
+  it('reads the deps at each lookup, not when built, so a later current folder holding the tool is refused', async () => {
+    let calls = 0;
+    let cwd = '/home/me';
+    const probe = holding(['/srv/repo/bin/secret-tool'], ['/srv/repo/.git']);
+    const writers = storeWriters(() => {
+      calls += 1;
+      return { platform: 'linux', env: { PATH: '/srv/repo/bin' }, cwd, probe };
+    });
+    assert.equal(calls, 0);
+    assert.deepEqual(await writers.prompting(), { kind: 'found', path: '/srv/repo/bin/secret-tool' });
+    cwd = '/srv/repo/src';
+    assert.equal((await writers.prompting()).kind, 'refused');
+    assert.equal((await writers.input()).kind, 'refused');
+    assert.equal(calls, 3);
   });
 });

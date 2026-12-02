@@ -21,6 +21,7 @@ const statsCommands = () => import("./commands/stats.js");
 const reportCommands = () => import("./commands/report.js");
 const goalCommands = () => import("./commands/goal.js");
 const inboxCommands = () => import("./commands/inbox.js");
+const repliesCommands = () => import("./commands/replies.js");
 const configCommands = () => import("./commands/config.js");
 const stepsCommands = () => import("./commands/steps.js");
 const hookCommands = () => import("./commands/hook.js");
@@ -180,6 +181,8 @@ const COMMANDS = {
     'inbox read': { effect: 'write', bindsTab: true, flags: ['session'], load: async () => (await inboxCommands()).read },
     'inbox status': { effect: 'read', flags: ['session'], load: async () => (await inboxCommands()).status },
     'inbox add': { effect: 'write', flags: ['session', 'from', 'to', 'text', 'wake', 'wake-by'], load: async () => (await inboxCommands()).add },
+    replies: { effect: 'read', flags: ['session'], switches: ['all'], load: async () => (await repliesCommands()).replies },
+    'replies assign': { effect: 'write', flags: ['session', 'to'], load: async () => (await repliesCommands()).assign },
     'exec request': { effect: 'write', flags: ['session', 'file'], load: async () => (await execCommands()).request },
     'exec dry-run': { effect: 'write', flags: [], load: async () => (await execCommands()).dryRun },
     'exec approve': { effect: 'write', flags: ['session', 'note', 'team'], load: async () => (await execCommands()).approve },
@@ -598,8 +601,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       serving it, the step's neutral line and the adapters that would serve it
   start [--session <id|name>] [--all]   the start of a work block in one call: the team's time, how far
       the checkout is behind origin's main as last fetched (only when it is), today's scheduled meetings
-      it is in (the lead: all), the unread inbox lines (marked read), the session's tasks, the other
-      sessions' tasks waiting on it, the check flags it acts on (the lead: all) and the week's use
+      it is in (the lead: all), the replies it owes (only when it owes any), the unread inbox lines
+      (marked read), the session's tasks, the other sessions' tasks waiting on it, the check flags it acts on (the lead: all) and the week's use
       (not measured on a host whose transcripts it cannot read); --all: the tasks and flags in full,
       and every task waiting on it
   meeting start | meeting agenda | meeting end [--session <id|name>]   the lead's daily meeting with
@@ -847,6 +850,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       then and its tab is idle; the same gate
       --from host:<job>: a line from a host scheduled job, which runs as no session: no --session,
       sessions of the team by id or name only, no wake; ~/.teamrig/bin/inbox-add.mjs runs it
+  replies [--all] [--session <id|name>]   the replies you owe on the team's trackers, apart from your task
+      list, first due first: each thread's ref, kind, title, author, how long it waited and when its answer
+      target falls (LATE once past it); --all every session's, the lead's view; a sync keeps them
+  replies assign <ref> --to <id|name>   that session answers the thread's wait in place of its routed owner
+      until the wait ends (our answer in words), and gets one unwoken inbox line; --to its routed owner
+      gives it back; a leader's call: the lead moves any wait, a sub-lead only among the sessions it
+      leads; refuses anyone else and a ref no clock runs on
   exec request --file <request.json>   asks to run a privileged command: the JSON names the command, its
       code binding, variables, dry run or preview, purpose, expected effect and rollback; logged as R<n>
   exec dry-run R<n>    runs the request's read-only dry run, logged for the reviewer

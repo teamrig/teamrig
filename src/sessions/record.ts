@@ -4,6 +4,7 @@ import { isNonNegativeInteger, stringField, type JsonRecord } from '../core/guar
 import type { TeamPaths } from '../core/home.ts';
 import { hostSessionOf, legacyHostSessionRecord } from '../core/host-session.ts';
 import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
+import { hostModesField, type HostModes } from '../open/host-modes.ts';
 
 /** The format of the session record files this code writes; a file in a format it does not read reads as absent. */
 export const SESSION_RECORD_FORMAT = 1;
@@ -36,6 +37,12 @@ export interface SessionRecord {
    * written before the hook kept it: both read as the default host.
    */
   readonly host?: string;
+  /**
+   * The host's mode variables that host session runs with (src/open/host-modes.ts), so `launch` resuming it sets them
+   * again (T6048). Absent for a host that declares none, and in a record written before the hook kept them: a resume
+   * then keeps its own environment. A damaged one reads as absent, never damaging the record.
+   */
+  readonly modes?: HostModes;
 }
 
 /** A record file's content; undefined when it is damaged or from a format this code does not read. */
@@ -59,7 +66,15 @@ export function parseSessionRecord(text: string): SessionRecord | undefined {
   if (transcript === null || host === null) {
     return undefined;
   }
-  return { claudePid, hostSession, at, ...(transcript === undefined ? {} : { transcript }), ...(host === undefined ? {} : { host }) };
+  const modes = hostModesField(record['modes']);
+  return {
+    claudePid,
+    hostSession,
+    at,
+    ...(transcript === undefined ? {} : { transcript }),
+    ...(host === undefined ? {} : { host }),
+    ...(modes === undefined ? {} : { modes }),
+  };
 }
 
 /** An optional text field: undefined when absent, null when present but no non-empty string, which damages the record. */

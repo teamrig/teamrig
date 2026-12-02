@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { gitEnvironment, outcome, query, queryBytes, queryLine, runGit, unansweredOf } from './git-run.ts';
+import { gitEnvironment, outcome, queriesBy, query, queryBytes, queryLine, runGit, unansweredOf, type GitRun, type GitRunner } from './git-run.ts';
 
 describe('git hardening (T6144)', () => {
   /** A repo whose own config names an fsmonitor program that leaves a marker file outside it when git starts it. */
@@ -147,5 +147,47 @@ describe('unansweredOf (T3368)', () => {
     } finally {
       repo.remove();
     }
+  });
+});
+
+describe('queriesBy (T2108)', () => {
+  const STOPPED: GitRun = { status: null, stdout: '', stderr: '', unanswered: 'stopped by SIGTERM' };
+  const answer = (status: number, stdout: string): GitRun => ({ status, stdout, stderr: '' });
+
+  /** A runner that gives `runs` in turn, one per call, and keeps the timeout each call was given. */
+  const runner = (runs: readonly GitRun[]): { run: GitRunner; timeouts: (number | undefined)[] } => {
+    const timeouts: (number | undefined)[] = [];
+    const run: GitRunner = (_dir, _args, timeout) => {
+      timeouts.push(timeout);
+      return runs[timeouts.length - 1] ?? STOPPED;
+    };
+    return { run, timeouts };
+  };
+
+  it('asks a query git stalled on once more, and reads its answer then', () => {
+    const fake = runner([STOPPED, answer(0, 'abc123\n')]);
+    assert.equal(queriesBy(fake.run).queryLine('/repo', ['rev-parse', 'HEAD']), 'abc123');
+    assert.equal(fake.timeouts.length, 2);
+  });
+
+  it('reads two stalls in a row as unknown, and runs it no third time', () => {
+    const fake = runner([STOPPED, STOPPED, answer(0, 'late')]);
+    assert.equal(queriesBy(fake.run).query('/repo', ['status']), undefined);
+    assert.equal(fake.timeouts.length, 2);
+  });
+
+  it("never asks git's own no again: exit 1 and 128 are answers", () => {
+    for (const status of [1, 128]) {
+      const fake = runner([answer(status, ''), answer(0, 'yes')]);
+      assert.equal(queriesBy(fake.run).query('/repo', ['rev-parse', 'HEAD']), undefined, String(status));
+      assert.equal(fake.timeouts.length, 1, String(status));
+    }
+  });
+
+  it('passes a timeout on to both asks, and reads an empty line as unknown', () => {
+    const fake = runner([STOPPED, answer(0, 'log')]);
+    assert.equal(queriesBy(fake.run).query('/repo', ['log'], 60_000), 'log');
+    assert.deepEqual(fake.timeouts, [60_000, 60_000]);
+    assert.equal(queriesBy(runner([answer(0, '  \n')]).run).queryLine('/repo', ['branch', '--show-current']), undefined);
   });
 });

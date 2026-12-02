@@ -12,6 +12,7 @@ import { openedWords, openTab, type OpenOutcome } from '../../open/open-tab.ts';
 import { teamWindowOf } from '../../open/terminals.ts';
 import { encodePrompt } from '../../open/prompt.ts';
 import { shellCommand } from '../../open/quote.ts';
+import { withModes } from '../../open/host-modes.ts';
 import { plainSessionEnv } from '../../open/session-env.ts';
 import type { EndOutcome } from '../../open/session-processes.ts';
 import { RestoreArchive, restoreArchiveDir } from '../../restore/archive.ts';
@@ -25,7 +26,7 @@ import { noRoomText } from '../../sessions/headroom.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
-import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, NO_TRANSCRIPTS_FOLDER } from '../host.ts';
+import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER } from '../host.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { loadTree, type TreeTeam } from '../tree.ts';
 import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, stepFlagsOf, tabScriptOf, TERMINAL_LABELS, terminalFlag } from './open.ts';
@@ -381,7 +382,10 @@ export async function restoreResume(args: ParsedArgs, runtime: CliRuntime): Prom
   const effort = effortFlag(args.flags.get('effort'));
   const encoded = args.flags.get('encoded-prompt');
   const prompt = encoded === undefined ? undefined : encodedPromptFlag(encoded);
-  const env = plainSessionEnv(runtime.env, args.flags.get('home'), runtime.platform, cacheBinOf(runtime), childEnvOf(runtime).session);
+  const plain = plainSessionEnv(runtime.env, args.flags.get('home'), runtime.platform, cacheBinOf(runtime), childEnvOf(runtime).session);
+  // In the modes the session ran in, as one started in Code Mode resumes only in it (T6048), whatever the opener's.
+  const entry = await new RestoreRegistry(runtime.files, restoreSessionsDir(resolveKitHome(plain, runtime.userHome))).read(hostSession);
+  const env = withModes(plain, modeVariablesOf(runtime), entry?.modes);
   const { command, prefix } = await hostProgramOf(runtime, env);
   if (ended !== undefined) {
     return hostExit(runtime, command, ended.result);

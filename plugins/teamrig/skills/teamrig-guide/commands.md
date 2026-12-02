@@ -814,7 +814,10 @@ it gets no requests and its sessions no wakes until the owner pins it again; it 
 in [replies.targetHours] (by default security 4 h, bug, pull request or a comment on an issue a task tracks 24 h,
 else 72 h) for an answer of ours, by the clocks the
 last writing `teamrig issue sync` kept; one GH-LATE names every late thread, with their count and the oldest three,
-and is raised once, and again only when a newer wait goes late, and from
+and is raised once, and again only when a newer wait goes late, AREA-UNMAPPED: an `area:` label on open
+issues that [github.areaOwners] maps to no session, by the labels the last writing `teamrig issue sync` kept, so each
+such issue goes to its repository's session or the lead; it is raised once a label and ends once the map names it or
+no open issue carries it, and from
 the restore's record (`<kit home>/bin/launchers.json`, written by [restore install](#teamrig-restore-install),
 `uninstall` and a newer version's first session start) RESTORE-DEAD: a logon entry or shortcut teamrig set up that
 starts a Node or launcher that is gone, such as one left on a Node an upgrade removed, and RESTORE-STRAY: a `Restore
@@ -2561,6 +2564,62 @@ POSTED to ops; ops is reminded at its next prompt
 
 The line is stored as `- 2026-10-15 03:00 host:nightly-backup: backup done`.
 
+### teamrig replies
+
+Lists the replies you owe on the team's trackers, apart from your task list: each issue or change request
+thread waiting on an answer of ours whose answerer is you (its routed owner, or the session it was assigned to), first due
+first. A row gives the thread's ref, its kind, who answers it (and whom it was assigned from), its title and author,
+how many hours it has waited, and when its answer target in [replies.targetHours] falls, `LATE, was due` once past
+it. It reads the clocks the last writing `teamrig issue sync` kept and writes nothing, so a thread answered since
+then still shows until the next sync.
+
+Flags:
+
+- `--session <id|name>`: whose replies to list.
+- `--all`: every session's, the lead's view.
+
+Example:
+
+```sh
+teamrig replies --session web
+```
+
+Output:
+
+```text
+REPLIES OWED 1 by web, first due first:
+  gh:acme/shop#4 (feature, web, assigned from lead) "Dark mode" by b-user: waited 25 h, LATE, was due 12-01 14:00
+```
+
+With none owed it prints one line, `NO REPLIES OWED by web: no thread waits on an answer of ours`.
+
+### teamrig replies assign
+
+Hands the answer a thread waits on to another session, in place of its routed owner, until that wait ends: once we
+answer in words and the thread later waits again, the new wait goes to its routed owner. The assignee is then
+reminded of it, owes it in `teamrig replies`, and gets one inbox line that wakes no one. Assigning it to its routed
+owner gives it back. The write runs under the sync's lock, so a sync running meanwhile neither loses nor undoes it.
+Routing a reply is a leader's call: the lead moves any wait, and a sub-lead only between itself and the sessions it
+leads, both the one answering now and the one given it. Any other caller is `REFUSED` (exit 2), as is a ref no clock
+runs on (`teamrig replies --all` lists the refs that do) and a session outside the team; each writes nothing.
+
+Flags:
+
+- `--session <id|name>`: the session assigning it.
+- `--to <id|name>`: the session that answers it.
+
+Example:
+
+```sh
+teamrig replies assign gh:acme/shop#4 --to web --session lead
+```
+
+Output:
+
+```text
+ASSIGNED gh:acme/shop#4 to web in place of lead, until this wait ends
+```
+
 ## Privileged commands
 
 A command that writes a database, calls a writing route, writes the cluster or an outside service runs only through
@@ -4241,8 +4300,11 @@ Output:
 ### teamrig start
 
 Prints what you read at the start of a work block, in one call: the time on the team's clock, today's scheduled
-meetings you are met in or join and any missed ones (`MEETINGS`, every one for the lead, only when there are some), your unread inbox lines (marked read,
-as `inbox read` does, which also ties this Claude Code session to your area), your task list, the `check` flags you
+meetings you are met in or join and any missed ones (`MEETINGS`, every one for the lead, only when there are some),
+the replies you owe on the team's trackers in one line (`REPLIES OWED`, its count, how many passed their target, when
+the first falls due and the first three refs, only when you owe any; [`teamrig replies`](#teamrig-replies) lists
+them), your unread inbox lines (marked read,
+as `inbox read` does, which also ties this AI CLI session to your area), your task list, the `check` flags you
 act on and the week's use. Between the list and the flags, `WAITING ON YOU` lists the active tasks of other
 sessions that need one of your unfinished tasks or wait on your decision or approval not yet answered (at most 5,
 then `+N more`),
@@ -4792,7 +4854,7 @@ The new tab takes the focus only when you typed the command yourself, outside Cl
 team of the tree has its meeting open. An `open` a session runs (a hire, say), `owner wake` during a meeting, the
 idle pass's reopen, the context refresh's restart and [teamrig restore](#teamrig-restore) all leave the focus on the
 tab you were in: tmux opens the window behind (`new-window -d`), macOS Terminal opens the tab without coming to the
-front, and Windows Terminal, which has no such flag, reselects the tabs that were selected and gives the window you
+front, iTerm2 opens the tab behind and selects again the tab you were in, and Windows Terminal, which has no such flag, reselects the tabs that were selected and gives the window you
 were in the focus back (Windows may still refuse that last step; the tab selection holds). gnome-terminal, konsole
 and x-terminal-emulator have no way to keep it: their new tab comes to the front. `meet` and the meeting's own tab
 always take the focus.
@@ -4870,7 +4932,7 @@ Flags:
   folder it ran in when that was not the team's. It measures that session as `hire` does and refuses, with why, when
   it is gone, over `hiring.resumeMaxTokens` or idle over `hiring.resumeMaxIdleDays`. A closed session needs no
   `--resume`; with it, it refuses rather than open fresh.
-- `--terminal <name>`: `auto`, `tmux`, `windows-terminal`, `macos-terminal`, `gnome-terminal`, `konsole`,
+- `--terminal <name>`: `auto`, `tmux`, `windows-terminal`, `macos-terminal`, `iterm2`, `gnome-terminal`, `konsole`,
   `x-terminal-emulator`, `headless` or `print`; default the session's [launch.<id>.terminal], else the config's
   `open.terminal` (`auto`), which every reopen (a refresh restart, the idle pass, a meeting, a restore) reads too. With [open.teamWindow]
   on, a Windows Terminal tab opens in the team's own window, `teamrig-<team>`. `headless` runs the session with no

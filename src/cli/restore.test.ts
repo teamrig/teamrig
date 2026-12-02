@@ -403,6 +403,19 @@ describe('teamrig restore resume', () => {
     assert.deepEqual(processes.ran.map((run) => run.env), [{ TEAMRIG_HOME: KIT, PATH: '/usr/local/bin', AGENT_EFFORT: 'high' }]);
   });
 
+  it("resumes in the host modes the session ran in, whatever the opener's, and in the opener's when none are kept (T6048)", async () => {
+    const CODE_MODE = 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE';
+    const resumedEnv = async (modes: RestoreEntry['modes'], env: Readonly<Record<string, string>>) => {
+      const kit = await restoreKit(modes === undefined ? [] : [entry(NOTES, 2, { modes })]);
+      const processes = new FakeProcesses();
+      okResult(await kit.run(['restore', 'resume', NOTES, '--project', APP], { probe: ON_PATH, processes, env }));
+      return processes.ran[0]?.env[CODE_MODE];
+    };
+    assert.equal(await resumedEnv({ [CODE_MODE]: '1' }, OPENER_ENV), '1', 'a Code Mode session resumes in it');
+    assert.equal(await resumedEnv({}, { ...OPENER_ENV, [CODE_MODE]: '1' }), undefined, 'one that ran without it resumes without it');
+    assert.equal(await resumedEnv(undefined, { ...OPENER_ENV, [CODE_MODE]: '1' }), '1', "an entry keeping none leaves the opener's");
+  });
+
   it('resumes idle on the kit home it is given', async () => {
     const processes = new FakeProcesses();
     okResult(await new CliHarness(TEAM).run(['restore', 'resume', NOTES, '--project', APP, '--home', '/other/kit'], { probe: ON_PATH, processes, env: OPENER_ENV }));

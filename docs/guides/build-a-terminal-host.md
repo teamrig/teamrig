@@ -1,7 +1,7 @@
 # Build your own terminal host
 
-teamrig opens each session in a terminal pane, brings it forward, and wakes it when urgent work comes in. Six
-terminals are built in. Any other terminal, editor or multiplexer (a VS Code or JetBrains extension, iTerm, WezTerm,
+teamrig opens each session in a terminal pane, brings it forward, and wakes it when urgent work comes in. Seven
+terminals are built in. Any other terminal, editor or multiplexer (a VS Code or JetBrains extension, WezTerm,
 kitty, your own pane manager) can take their place with no change to teamrig's code: you write a small **host
 program** that speaks the terminal protocol, and the team's owner pins it. This guide is for the author of such a
 host. The full design, with its reasons, is [the public interface](../design/public-interface.md#terminals-as-a-protocol).

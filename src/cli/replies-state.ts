@@ -1,7 +1,10 @@
 import { join } from 'node:path';
+import type { ReplyTargetHours } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import type { TeamPaths } from '../core/home.ts';
+import type { TimeZone } from '../core/zone.ts';
 import { parseClocks, type Clock } from '../sync/clock.ts';
+import { owedLine, owedReplies } from '../sync/replies.ts';
 import { githubState } from './github-state.ts';
 
 /**
@@ -25,4 +28,16 @@ export async function readReplies(files: Pick<Files, 'read'>, paths: TeamPaths):
     }
   }
   return new Map();
+}
+
+/**
+ * The start's one `REPLIES OWED` line for session `id` (sync/replies.ts owedLine), undefined when it owes none or the
+ * replies file cannot be read: a start, and the hook's start note above all, must still reach the session.
+ */
+export async function repliesOwedLineOf(files: Pick<Files, 'read'>, paths: TeamPaths, targets: ReplyTargetHours, id: string, now: number, zone: TimeZone): Promise<string | undefined> {
+  try {
+    return owedLine(owedReplies(await readReplies(files, paths), id, now, targets), zone);
+  } catch {
+    return undefined;
+  }
 }

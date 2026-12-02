@@ -28,4 +28,24 @@ describe('blockStartOf', () => {
     assert.equal(start.resets, undefined);
     assert.equal(start.at, 'Tue 01-08 10:00 UTC');
   });
+
+  it('gives the REPLIES OWED line of a session owing a reply, none for one owing none, and none for an unreadable file (T5797)', async () => {
+    const harness = new CliHarness();
+    const runtime = harness.runtime();
+    const kit = await openKit(runtime, 'app');
+    if (kit.load.status !== 'loaded') {
+      throw new Error('the team config did not load');
+    }
+    const config = kit.load.config;
+    const clock = { tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'alpha', title: 'Thread 9', author: 'stranger', assignedTo: '', since: harness.clock.now() };
+    await harness.files.write(kit.paths.replies, JSON.stringify({ v: 2, clocks: [clock] }));
+
+    assert.match((await blockStartOf(runtime, kit, config, 'alpha')).replies ?? '', /^REPLIES OWED 1 \(first due [^)]+\): gh:acme\/web#9;/);
+    assert.equal((await blockStartOf(runtime, kit, config, 'bravo')).replies, undefined);
+
+    await harness.files.write(kit.paths.replies, '{ not json');
+    const unread = await blockStartOf(runtime, kit, config, 'alpha');
+    assert.equal(unread.replies, undefined);
+    assert.equal(unread.at, 'Tue 01-08 10:00 UTC', 'the start still comes');
+  });
 });

@@ -57,6 +57,7 @@ import { hostPinChanges, terminalHostsDir } from "../../composition/terminal-hos
 import { hostChangedWarnings } from "../host-changed-check.js";
 import { logSizeWarnings } from "../log-size-check.js";
 import { githubLateWarnings } from "../github-late-check.js";
+import { areaLabelWarnings } from "../area-label-check.js";
 import { promptHoldWarnings } from "../prompt-hold-page.js";
 import { restartStalledWarnings } from "../restart-stalled-check.js";
 import { hostSessionRunOf } from "../session-process.js";
@@ -1131,6 +1132,7 @@ export async function checkReport(args, runtime) {
     const fiveHour = await fiveHourWarnings(runtime.files, snapshotDirOf(own.config.budget, own.paths), own.config.budget, zone, now.getTime());
     const resets = resetExpiryWarnings(own.config.budget, zone, now.getTime());
     const late = await githubLateWarnings(runtime.files, own.paths, zone, now.getTime(), own.config.replies.targetHours);
+    const areas = await areaLabelWarnings(runtime.files, own.paths, own.config.github.areaOwners);
     const restore = await restoreLauncherWarnings(runtime.files, resolveKitHome(runtime.env, runtime.userHome));
     const holds = await promptHoldWarnings(runtime, own.paths, zone, new SecretScanner(own.config.register.secretPatterns), now.getTime());
     const logs = await logSizeWarnings(runtime.files, own.paths);
@@ -1145,7 +1147,7 @@ export async function checkReport(args, runtime) {
     const autoMode = await autoModeStaleWarnings(runtime, own.paths, own.config);
     const roles = oversightRoleWarnings(loaded.tree, own.team);
     const lead = own.config.roles.lead;
-    return { sections, scope, skills, skillsDir: own.paths.skills, hires, unowned: [...unowned, ...idle, ...hooks, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles], lead, decisions };
+    return { sections, scope, skills, skillsDir: own.paths.skills, hires, unowned: [...unowned, ...idle, ...hooks, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles], lead, decisions };
 }
 /**
  * The batch of the owner's decisions a root team's lead asks next, over its register and every register under it; none

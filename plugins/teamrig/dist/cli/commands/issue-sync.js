@@ -39,6 +39,8 @@ import { leftOutLines, previewLines, pullTaskLines, refusedReason, resultLines, 
 import { fileReporterStore, fileScopeStore, NO_TRACKER_SYNC, syncTrackers } from "./tracker-sync.js";
 import { githubWatcher } from "../../sync/watcher.js";
 import { GITHUB_CONNECTOR_ID, githubState, openGithubState } from "../github-state.js";
+import { areaLabelsOf } from "../../sync/area-labels.js";
+import { recordAreaLabels } from "../area-label-check.js";
 /**
  * `issue sync [--repo <owner/name>] [--yes]`: brings the task list in step with the GitHub issues of the team's
  * `github.repos`, inbound; `--push` plans the outbound half instead (issue-push.ts). Each repository is listed through the issue host port (issues/host.ts; on GitHub
@@ -135,6 +137,8 @@ export async function issueSync(args, runtime) {
     /** The open threads of the repositories read, for the response clock, and those repositories. */
     const threads = [];
     const clocked = new Set();
+    /** The area labels on each repository's open issues, kept by a writing run for check's AREA-UNMAPPED. */
+    const areas = new Map();
     // The tracker marks whose post is the team's answer (tracker.clocks); one that cannot keeps every clock as it was.
     const marking = clockMarking(host, ours);
     if (write && marking.kind === 'off') {
@@ -214,6 +218,7 @@ export async function issueSync(args, runtime) {
             // Against the tasks as written, so an issue the import just took is held by its new task.
             issueThreads = mark === undefined ? [] : repoThreads(GITHUB_CONNECTOR_ID, read.issues, [...(await register.snapshot()).state.tasks.values()], rules, mark);
             claimRead.set(repo, read.issues);
+            areas.set(repo, { labels: areaLabelsOf(read.issues), cut: read.cut === true });
             [...resultLines(repo, plan, outcomes), ...leftOutText].forEach(say);
             written += outcomes.filter((outcome) => outcome.result.ok).length;
             const issueTasks = addedTasks(outcomes);
@@ -308,6 +313,7 @@ export async function issueSync(args, runtime) {
     }
     if (write) {
         (await recordClocks(runtime, kit, config, clocked, threads)).forEach(say);
+        await recordAreaLabels(runtime, kit, config, areas);
     }
     if (pushing) {
         const hour = await reserveHour(runtime, kit, config);

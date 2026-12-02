@@ -1,5 +1,6 @@
 import {
-  readFirstOneByOne, type CredentialKeeper, type CredentialRead, type CredentialRemove, type CredentialStore, type FirstRead, type SaveRequest,
+  isWritableCredential, isWritableSecret, readFirstOneByOne, type CredentialKeeper, type CredentialRead, type CredentialRemove,
+  type CredentialStore, type CredentialWrite, type FirstRead, type SaveRequest,
 } from '../core/credentials.ts';
 import type { ProgramRequest } from '../core/program-runner.ts';
 import { tokenName } from '../issues/token-names.ts';
@@ -19,8 +20,11 @@ export class FakeCredentials implements CredentialStore, CredentialKeeper {
   readonly reads: string[] = [];
   /** The names removed, in order. */
   readonly removes: string[] = [];
+  /** The names written, in order: names only, never what was written under them. */
+  readonly writes: string[] = [];
   private readonly held = new Map<string, CredentialRead>();
   private readonly removeFailures = new Map<string, string>();
+  private readonly writeFailures = new Map<string, string>();
   private refusal: string | undefined;
 
   /** From now on, `name` holds `secret`. */
@@ -79,6 +83,32 @@ export class FakeCredentials implements CredentialStore, CredentialKeeper {
     }
     this.held.delete(name);
     return { kind: 'removed' };
+  }
+
+  /** From now on, writing `name` fails with `reason` and leaves what it held, as a store whose write is refused does. */
+  writeFailsOn(name: string, reason: string): this {
+    this.writeFailures.set(name, reason);
+    return this;
+  }
+
+  /** Writes as the real keeper does: only a writable name and value, refused with the writer, then held for reads. */
+  async write(name: string, secret: string): Promise<CredentialWrite> {
+    if (!isWritableCredential(name)) {
+      return { kind: 'failed', reason: `${JSON.stringify(name)} is no name teamrig writes` };
+    }
+    if (!isWritableSecret(secret)) {
+      return { kind: 'failed', reason: `the secret for ${name} holds characters a token does not, so nothing was written` };
+    }
+    if (this.refusal !== undefined) {
+      return { kind: 'failed', reason: this.refusal };
+    }
+    this.writes.push(name);
+    const reason = this.writeFailures.get(name);
+    if (reason !== undefined) {
+      return { kind: 'failed', reason };
+    }
+    this.held.set(name, { kind: 'found', secret });
+    return { kind: 'written' };
   }
 
   async read(name: string): Promise<CredentialRead> {

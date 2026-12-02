@@ -2231,9 +2231,9 @@
       "type": "object",
       "properties": {
         "terminal": {
-          "description": "The terminal to open the tab in. auto takes tmux inside tmux, else Windows Terminal on Windows, Terminal on macOS, or the first of gnome-terminal, konsole and x-terminal-emulator on Linux; headless runs the session with no window (conhost --headless on Windows, a detached tmux session elsewhere), an opt-in auto never picks; print opens nothing and prints the command to run. teamrig open --terminal wins over it.",
+          "description": "The terminal to open the tab in. auto takes tmux inside tmux, else Windows Terminal on Windows, Terminal on macOS, or the first of gnome-terminal, konsole and x-terminal-emulator on Linux; headless runs the session with no window (conhost --headless on Windows, a detached tmux session elsewhere), an opt-in auto never picks; iterm2 opens a tab in iTerm2's current window on macOS (a new window when none is open), another opt-in auto never picks; print opens nothing and prints the command to run. teamrig open --terminal wins over it.",
           "type": "string",
-          "enum": ["auto", "tmux", "windows-terminal", "macos-terminal", "gnome-terminal", "konsole", "x-terminal-emulator", "headless", "print"],
+          "enum": ["auto", "tmux", "windows-terminal", "macos-terminal", "iterm2", "gnome-terminal", "konsole", "x-terminal-emulator", "headless", "print"],
           "default": "auto"
         },
         "teamWindow": {
@@ -2425,7 +2425,7 @@
           },
           "terminal": {
             "description": "The terminal the session opens and reopens in (teamrig open, a refresh restart, the idle pass's reopen, a meeting's, a restore after a reboot), such as headless for a session no one watches; the values are open.terminal's. Unset, open.terminal; teamrig open --terminal wins over it.",
-            "enum": ["auto", "tmux", "windows-terminal", "macos-terminal", "gnome-terminal", "konsole", "x-terminal-emulator", "headless", "print"]
+            "enum": ["auto", "tmux", "windows-terminal", "macos-terminal", "iterm2", "gnome-terminal", "konsole", "x-terminal-emulator", "headless", "print"]
           }
         }
       },

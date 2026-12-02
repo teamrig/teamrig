@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { parseClocks } from "../sync/clock.js";
+import { owedLine, owedReplies } from "../sync/replies.js";
 import { githubState } from "./github-state.js";
 /**
  * Where an older teamrig kept the response clocks before the team's tracker-neutral replies file (T5796), newest
@@ -21,4 +22,16 @@ export async function readReplies(files, paths) {
         }
     }
     return new Map();
+}
+/**
+ * The start's one `REPLIES OWED` line for session `id` (sync/replies.ts owedLine), undefined when it owes none or the
+ * replies file cannot be read: a start, and the hook's start note above all, must still reach the session.
+ */
+export async function repliesOwedLineOf(files, paths, targets, id, now, zone) {
+    try {
+        return owedLine(owedReplies(await readReplies(files, paths), id, now, targets), zone);
+    }
+    catch {
+        return undefined;
+    }
 }

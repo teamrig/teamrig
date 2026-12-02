@@ -1,4 +1,4 @@
-import { outcome, runGit, type GitOutcome, type GitRun } from '../core/git-run.ts';
+import { outcome, queriesBy, retryUnanswered, runGit, type GitOutcome, type GitRunner } from '../core/git-run.ts';
 import { WORK_LOG_OPTIONS, workCommitsOfLog } from '../merge/git.ts';
 
 export type { GitOutcome };
@@ -182,39 +182,12 @@ export function parseStatus(text: string): string[] {
   return paths;
 }
 
-/** Runs one git command in `dir` with its words and timeout, as {@link runGit} does. */
-export type GitRunner = (dir: string, args: readonly string[], timeout?: number) => GitRun;
-
-/**
- * A runner for queries that runs a query git gave no answer of its own to (stopped at its timeout on a loaded host,
- * or it could not start) once more, so the first stall never reads as git's "no" or as "git could not tell" (#847).
- * Only for queries: a step that changes something is never run twice.
- */
-export function retryUnanswered(run: GitRunner): GitRunner {
-  return (dir, args, timeout) => {
-    const first = run(dir, args, timeout);
-    return first.unanswered === undefined ? first : run(dir, args, timeout);
-  };
-}
-
-/** The worktree port over `run`: its queries through {@link retryUnanswered}, its changing steps run once. */
+/** The worktree port over `run`: its queries through {@link queriesBy}, each asked again once when git stalled, its changing steps run once. */
 export function worktreeGit(run: GitRunner): WorktreeGit {
   const ask = retryUnanswered(run);
-  /** A query's stdout when git exits 0, else undefined. */
-  const query = (dir: string, args: readonly string[]): string | undefined => {
-    const result = ask(dir, args);
-    return result.status === 0 ? result.stdout : undefined;
-  };
+  const { query, queryLine } = queriesBy(run);
   /** A query over a repository's whole history, given the time that takes; its stdout when git exits 0, else undefined. */
-  const logQuery = (dir: string, args: readonly string[]): string | undefined => {
-    const result = ask(dir, args, LOG_TIMEOUT_MS);
-    return result.status === 0 ? result.stdout : undefined;
-  };
-  /** A one-line query, trimmed; an empty answer reads as unknown too. */
-  const queryLine = (dir: string, args: readonly string[]): string | undefined => {
-    const value = query(dir, args)?.trim();
-    return value === '' ? undefined : value;
-  };
+  const logQuery = (dir: string, args: readonly string[]): string | undefined => query(dir, args, LOG_TIMEOUT_MS);
 
   /** How many commits of `ref` (a full ref name, or `HEAD`) have no equal change on `base`; undefined when git cannot tell. */
   const refCommitsNotOn = (dir: string, ref: string, base: string): number | undefined => {

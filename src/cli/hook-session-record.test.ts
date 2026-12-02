@@ -7,7 +7,7 @@ import { SessionRecordStore } from '../sessions/record.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
-import { hostReadingLines, NO_PATHS_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
+import { hostNaming, hostReadingLines, NO_PATHS_HOST, SHIPPED_HOST, shippedHost, testChildEnv, testSessionVariables } from '../testing/host.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { APP, CLAUDE_SESSION, CliHarness, notesOf, contextOf, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 
@@ -37,13 +37,13 @@ describe('the SessionStart hook records where the session started', () => {
     const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
     const started = start('startup', CLAUDE_SESSION, worktreeTranscript(CLAUDE_SESSION));
     contextOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: started, sessionProcesses: UNDER_CLAUDE() }));
-    assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLAUDE_SESSION, at: '2030-01-08T10:00:00.000Z', transcript: worktreeTranscript(CLAUDE_SESSION) });
+    assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLAUDE_SESSION, at: '2030-01-08T10:00:00.000Z', transcript: worktreeTranscript(CLAUDE_SESSION), modes: {} });
     kit.clock.advance(60_000);
     contextOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED, worktreeTranscript(CLEARED)), sessionProcesses: UNDER_CLAUDE() }));
-    assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLEARED, at: '2030-01-08T10:01:00.000Z', transcript: worktreeTranscript(CLEARED) });
+    assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLEARED, at: '2030-01-08T10:01:00.000Z', transcript: worktreeTranscript(CLEARED), modes: {} });
     kit.clock.advance(60_000);
     contextOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('compact', CLEARED), sessionProcesses: UNDER_CLAUDE() }));
-    assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLEARED, at: '2030-01-08T10:02:00.000Z' }, 'a payload naming no transcript records none');
+    assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLEARED, at: '2030-01-08T10:02:00.000Z', modes: {} }, 'a payload naming no transcript records none');
   });
 
   it('records the shipped host the session runs in, and leaves out the default one (T5059)', async () => {
@@ -55,7 +55,21 @@ describe('the SessionStart hook records where the session started', () => {
     assert.equal((await store.read('alpha'))?.host, 'codex-cli');
     kit.clock.advance(60_000);
     contextOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), sessionProcesses: UNDER_CLAUDE(), shippedHosts }));
-    assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLEARED, at: '2030-01-08T10:01:00.000Z' });
+    assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLEARED, at: '2030-01-08T10:01:00.000Z', modes: {} });
+  });
+
+  it('records the host modes the session runs in, a blank one as none, and none on a host that declares none (T6048)', async () => {
+    const kit = new CliHarness(TEAM);
+    const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
+    const codeMode = { ...AS_ALPHA, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' };
+    contextOf(await kit.run(['hook', 'session-start'], { env: codeMode, stdin: start('startup'), sessionProcesses: UNDER_CLAUDE() }));
+    assert.deepEqual((await store.read('alpha'))?.modes, { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' });
+    contextOf(await kit.run(['hook', 'session-start'], { env: { ...codeMode, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: ' ' }, stdin: start('clear', CLEARED), sessionProcesses: UNDER_CLAUDE() }));
+    assert.deepEqual((await store.read('alpha'))?.modes, {});
+    const { session, parked, login } = testChildEnv();
+    const modeless = hostNaming(testSessionVariables(), {}, { session, parked, login });
+    contextOf(await kit.run(['hook', 'session-start'], { env: codeMode, stdin: start('clear', CLAUDE_SESSION), sessionProcesses: UNDER_CLAUDE(), host: modeless }));
+    assert.equal((await store.read('alpha'))?.modes, undefined);
   });
 
   it('records nothing for a tab that is no session', async () => {
@@ -253,6 +267,6 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
     await store.write('alpha', LIVE);
     const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), ...host(false) });
     assert.equal(notesOf(result), undefined);
-    assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLAUDE_SESSION, at: '2030-01-08T10:00:00.000Z' });
+    assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLAUDE_SESSION, at: '2030-01-08T10:00:00.000Z', modes: {} });
   });
 });

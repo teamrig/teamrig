@@ -28,5 +28,6 @@ export function connectorState(paths, id) {
         claims: join(dir, 'claims.json'),
         scope: join(dir, 'scope.json'),
         reporters: join(dir, 'reporters.json'),
+        areas: join(dir, 'area-labels.json'),
     };
 }

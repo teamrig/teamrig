@@ -71,6 +71,21 @@ describe('teamrig hook secret-redact: rotation tasks', () => {
     }
   });
 
+  it("redacts an MCP tool's answer in its own shape, a list of content blocks or JSON text (T6252)", async () => {
+    const kit = new CliHarness(REVIEWED);
+    const mcp = (tool_response: unknown): string =>
+      JSON.stringify({ session_id: CLAUDE_SESSION, cwd: APP, ...CALL, hook_event_name: 'PostToolUse', tool_name: 'mcp__notes__read', mcp_server: 'notes', tool_input: {}, tool_response });
+    const listed = await kit.run(['hook', 'secret-redact'], { stdin: mcp([{ type: 'text', text: `token ${TOKEN}` }]), ...AS_ALPHA });
+    const listReply: unknown = JSON.parse(listed.stdout[0] ?? '');
+    assert.ok(isRecord(listReply) && isRecord(listReply['hookSpecificOutput']));
+    assert.deepEqual(listReply['hookSpecificOutput']['updatedToolOutput'], [{ type: 'text', text: 'token [redacted GitHub token]' }]);
+    const text = await kit.run(['hook', 'secret-redact'], { stdin: mcp(JSON.stringify({ token: TOKEN })), ...AS_ALPHA });
+    const textReply: unknown = JSON.parse(text.stdout[0] ?? '');
+    assert.ok(isRecord(textReply) && isRecord(textReply['hookSpecificOutput']));
+    assert.equal(textReply['hookSpecificOutput']['updatedToolOutput'], JSON.stringify({ token: '[redacted GitHub token]' }));
+    assert.deepEqual(incidentsIn(kit.files.get(INCIDENTS)).map((line) => (isRecord(line) ? line['tool'] : undefined)), ['mcp__notes__read', 'mcp__notes__read']);
+  });
+
   it("names a URL credential's account in the task and the incident line, never the value, port, path or query", async () => {
     const kit = new CliHarness(REVIEWED);
     lineOf(await kit.run(['hook', 'secret-redact'], { stdin: ran(`remote https://app:${PASSWORD}@git.Example.com:8443/o/r.git?ref=main`), ...AS_ALPHA }));

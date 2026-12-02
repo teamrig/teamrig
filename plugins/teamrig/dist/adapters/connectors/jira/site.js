@@ -3,16 +3,16 @@
  * in lowercase (`acme/eng` is project ENG on acme.atlassian.net), so `acme/eng#12` is the issue ENG-12 and one saved
  * credential serves a whole site.
  */
-/**
- * A site's name: the first label of its `atlassian.net` host. No dot and no slash, because it becomes the host of
- * every request's URL: a name that could spell another host would carry the sign-in header there.
- */
-const SITE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+import { isHostLabel } from "../../../plugin-api/index.js";
 /** A project key as `repo` holds it, in lowercase: Jira's own is the same text in capitals. */
 const PROJECT = /^[a-z][a-z0-9_]*$/;
-/** Whether `name` can be a site's name. */
+/**
+ * Whether `name` can be a site's name: the first label of its `atlassian.net` host. No dot and no slash, because it
+ * becomes the host of every request's URL: a name that could spell another host would carry the sign-in header there.
+ * The credential store holds the same check, so it writes a sign-in only under a site's name.
+ */
 export function isSite(name) {
-    return SITE.test(name);
+    return isHostLabel(name);
 }
 /** The project key `text` spells, in either case, as Jira spells it in capitals; undefined when it spells none. */
 export function projectKey(text) {
@@ -22,7 +22,7 @@ export function projectKey(text) {
 /** The project `repo` names as `<site>/<project key>`, or undefined when it names none. */
 export function parseProject(repo) {
     const [site, key, ...rest] = repo.split('/');
-    if (site === undefined || key === undefined || rest.length > 0 || !SITE.test(site) || !PROJECT.test(key)) {
+    if (site === undefined || key === undefined || rest.length > 0 || !isSite(site) || !PROJECT.test(key)) {
         return undefined;
     }
     return { site, key: key.toUpperCase() };

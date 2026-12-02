@@ -16,6 +16,8 @@ export { HOOK_EVENTS, INPUT_ORIGINS, SHELL_DIALECTS, START_KINDS, TOOL_KINDS, is
 // What an adapter reads outside JSON with, an API's answer or a host's own line: it is narrowed, never cast. And a
 // thrown value's code and text.
 export { errorCode, errorMessage, instantField, isNonNegativeInteger, isRecord, isStringArray, numberField, recordField, stringField, } from "../core/guards.js";
+// One lowercase host label: what a connector's site name is held to before it becomes a request's host.
+export { isHostLabel } from "../core/host-label.js";
 // git's credential helper protocol: what a connector answers git's `get` with, and where its helper is wired.
 export { CREDENTIAL_QUIT, credentialAnswer } from "../core/git-credential.js";
 // Which saved key reaches a target: the narrowest scope's credential first, a failed read never falling to a wider one.

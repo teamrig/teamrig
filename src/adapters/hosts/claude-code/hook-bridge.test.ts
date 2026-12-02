@@ -109,6 +109,17 @@ describe("Claude Code's hook input", () => {
     assert.deepEqual(replaceableOf('Read', text), text);
   });
 
+  it("names an MCP tool's answer as a hook may replace it: its list of content blocks, or its text (T6252)", () => {
+    const blocks = [{ type: 'text', text: 'ok' }];
+    assert.deepEqual(replaceableOf('mcp__notes__read', blocks), blocks);
+    assert.equal(replaceableOf('mcp__notes__query', '{"rows":[]}'), '{"rows":[]}');
+  });
+
+  it("names none for an MCP tool's answer given as an object, a shape the probe never saw", () => {
+    assert.equal(replaceableOf('mcp__notes__read', { content: [{ type: 'text', text: 'ok' }] }), undefined);
+    assert.equal(replaceableOf('mcp__notes__read', undefined), undefined);
+  });
+
   it('names none for a tool not probed, a Read of an image, a result that is no object and a call with no result', () => {
     assert.equal(replaceableOf('WebFetch', { result: 'ok' }), undefined);
     assert.equal(replaceableOf('Glob', { filenames: ['a.ts'] }), undefined);
@@ -252,6 +263,11 @@ describe("a reply to Claude Code's hook", () => {
     assert.equal(bridge.reply('tool-end', { tabTitle: 'T12 build', context: 'inbox: 1 new' }), JSON.stringify({ terminalSequence: TAB_TITLE, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'inbox: 1 new' } }));
     assert.equal(bridge.reply('tool-failed', { context: 'the send failed' }), '{"hookSpecificOutput":{"hookEventName":"PostToolUseFailure","additionalContext":"the send failed"}}');
     assert.equal(bridge.reply('tool-failed', { toolOutput: { stdout: '' } }), '');
+  });
+
+  it("replaces an MCP tool's answer in its own shape, a list or text", () => {
+    assert.equal(bridge.reply('tool-end', { toolOutput: [{ type: 'text', text: '[redacted]' }] }), '{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":[{"type":"text","text":"[redacted]"}]}}');
+    assert.equal(bridge.reply('tool-end', { toolOutput: '{"token":"[redacted]"}' }), '{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":"{\\"token\\":\\"[redacted]\\"}"}}');
   });
 
   it('gives a starting session and a starting helper their context', () => {

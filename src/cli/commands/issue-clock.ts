@@ -1,6 +1,6 @@
 import type { KitConfig } from '../../config/types.ts';
 import { SecretScanner } from '../../core/secrets.ts';
-import { formatClocks, issueThread, pullThread, remindersText, stepClocks, type Clock, type MarkPost, type Thread } from '../../sync/clock.ts';
+import { answererOf, formatClocks, issueThread, pullThread, remindersText, stepClocks, type Clock, type MarkPost, type Thread } from '../../sync/clock.ts';
 import type { Clocked } from '../../issues/host.ts';
 import { issueOwner, issueRef, type ImportRules } from '../../sync/map.ts';
 import type { OurLogins } from '../../sync/trust.ts';
@@ -91,7 +91,8 @@ export async function recordClocks(runtime: CliRuntime, kit: Kit, config: KitCon
   const lines: string[] = [];
   const byOwner = new Map<string, Clock[]>();
   for (const clock of remind) {
-    byOwner.set(clock.owner, [...(byOwner.get(clock.owner) ?? []), clock]);
+    const answerer = answererOf(clock);
+    byOwner.set(answerer, [...(byOwner.get(answerer) ?? []), clock]);
   }
   for (const [owner, clocks] of byOwner) {
     const problem = await postLine(inboxes, secrets, { to: owner, from: GITHUB_ACTOR, text: remindersText(clocks, now, zone, config.replies.targetHours), now: new Date(now) });

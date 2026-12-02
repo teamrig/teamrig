@@ -11,6 +11,7 @@ import { openedWords, openTab } from "../../open/open-tab.js";
 import { teamWindowOf } from "../../open/terminals.js";
 import { encodePrompt } from "../../open/prompt.js";
 import { shellCommand } from "../../open/quote.js";
+import { withModes } from "../../open/host-modes.js";
 import { plainSessionEnv } from "../../open/session-env.js";
 import { RestoreArchive, restoreArchiveDir } from "../../restore/archive.js";
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from "../../restore/registry.js";
@@ -21,7 +22,7 @@ import { noRoomText } from "../../sessions/headroom.js";
 import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { admitBusyText, admitTab, dropTabHold } from "../headroom.js";
-import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, NO_TRANSCRIPTS_FOLDER } from "../host.js";
+import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER } from "../host.js";
 import { hostSessionRunOf } from "../session-process.js";
 import { loadTree } from "../tree.js";
 import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, stepFlagsOf, tabScriptOf, TERMINAL_LABELS, terminalFlag } from "./open.js";
@@ -358,7 +359,10 @@ export async function restoreResume(args, runtime) {
     const effort = effortFlag(args.flags.get('effort'));
     const encoded = args.flags.get('encoded-prompt');
     const prompt = encoded === undefined ? undefined : encodedPromptFlag(encoded);
-    const env = plainSessionEnv(runtime.env, args.flags.get('home'), runtime.platform, cacheBinOf(runtime), childEnvOf(runtime).session);
+    const plain = plainSessionEnv(runtime.env, args.flags.get('home'), runtime.platform, cacheBinOf(runtime), childEnvOf(runtime).session);
+    // In the modes the session ran in, as one started in Code Mode resumes only in it (T6048), whatever the opener's.
+    const entry = await new RestoreRegistry(runtime.files, restoreSessionsDir(resolveKitHome(plain, runtime.userHome))).read(hostSession);
+    const env = withModes(plain, modeVariablesOf(runtime), entry?.modes);
     const { command, prefix } = await hostProgramOf(runtime, env);
     if (ended !== undefined) {
         return hostExit(runtime, command, ended.result);

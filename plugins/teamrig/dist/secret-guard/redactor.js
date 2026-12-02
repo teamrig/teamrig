@@ -22,7 +22,7 @@ export class ToolOutputRedactor {
             return { response, classes: [], accounts, cut };
         const longestFirst = [...found].sort(([a], [b]) => b.length - a.length);
         const replace = (text) => longestFirst.reduce((out, [value, description]) => out.split(value).join(`[redacted ${description}]`), text);
-        return { response: mapRecord(response, replace), classes: [...new Set(found.values())], accounts, cut };
+        return { response: mapAnswer(response, replace), classes: [...new Set(found.values())], accounts, cut };
     }
     /** Each secret value in `texts` with its description, the first one found kept, and each kept kind's accounts; scanned up to the cap. */
     scan(texts) {
@@ -65,6 +65,14 @@ function stringsOf(value) {
     if (isList(value))
         return value.flatMap(stringsOf);
     return isRecord(value) ? Object.values(value).flatMap(stringsOf) : [];
+}
+/** The answer in its own shape, each string in it changed. */
+function mapAnswer(answer, change) {
+    if (typeof answer === 'string')
+        return change(answer);
+    if (isList(answer))
+        return answer.map((item) => mapStrings(item, change));
+    return mapRecord(answer, change);
 }
 function mapRecord(record, change) {
     return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, mapStrings(item, change)]));

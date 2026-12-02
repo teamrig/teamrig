@@ -18,6 +18,7 @@ export const TERMINAL_ADAPTERS = {
     tmux: '../adapters/terminals/tmux',
     'windows-terminal': '../adapters/terminals/windows-terminal',
     'macos-terminal': '../adapters/terminals/macos-terminal',
+    iterm2: '../adapters/terminals/iterm2',
     'gnome-terminal': '../adapters/terminals/gnome-terminal',
     konsole: '../adapters/terminals/konsole',
     'x-terminal-emulator': '../adapters/terminals/x-terminal-emulator',

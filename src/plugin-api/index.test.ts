@@ -72,6 +72,7 @@ describe('the plugin API surface', () => {
       'isHostAdapter',
       'isHostDeclaration',
       'isHostFeatureId',
+      'isHostLabel',
       'isHostPortName',
       'isInsideAuthor',
       'isKitRequest',

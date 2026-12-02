@@ -14,6 +14,12 @@ export const SHELL_DIALECTS = ['bash', 'powershell'] as const;
 
 export type ShellDialect = (typeof SHELL_DIALECTS)[number];
 
+/**
+ * A tool's answer as a hook may put a changed copy of it in its place: a record of fields (a shell's `stdout`), a list
+ * (an MCP tool's content blocks) or text (an MCP tool's structured answer, as JSON text).
+ */
+export type ToolAnswer = JsonRecord | readonly unknown[] | string;
+
 /** What every tool call carries, of whatever kind. */
 interface ToolCallBase {
   /** The tool as the host names it: for a refusal's text and the logs, never for a decision. */
@@ -25,10 +31,10 @@ interface ToolCallBase {
   /** What the tool answered, on the events that come after it ran. */
   readonly response?: unknown;
   /**
-   * The answer as the record a hook may put a changed copy of in its place (`HookReply.toolOutput`), which must keep
-   * the answer's shape; unset where the host is not known to take a replacement for this call's answer.
+   * The answer a hook may put a changed copy of in its place (`HookReply.toolOutput`), which must keep the answer's
+   * shape; unset where the host is not known to take a replacement for this call's answer.
    */
-  readonly replaceable?: JsonRecord | undefined;
+  readonly replaceable?: ToolAnswer | undefined;
   /**
    * The answer as the host hands it to hooks, where the host takes it from the model whole when a hook blocks after the
    * call (the block's reason in its place): a host that takes no replacement can still keep a secret from the model

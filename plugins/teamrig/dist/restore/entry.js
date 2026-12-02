@@ -3,6 +3,7 @@ import { hostSessionOf, isHostSessionId } from "../core/host-session.js";
 import { ID_PATTERN } from "../core/ids.js";
 import { parseObject } from "../core/jsonl.js";
 import { MS_PER_MINUTE } from "../core/time.js";
+import { hostModesField } from "../open/host-modes.js";
 const ACTIVITY_STATES = ['ready', 'working', 'error'];
 /** The ends a person or Claude Code chose; any other end (`other`) may be the shutdown closing the terminal. */
 export const INTENTIONAL_END_REASONS = new Set(['clear', 'resume', 'logout', 'prompt_input_exit']);
@@ -17,6 +18,10 @@ export const TOOL_END_WRITE_MS = 5 * MS_PER_MINUTE;
 /** The entry's `host` field, left out for none. */
 function hostOf(host) {
     return host === undefined ? {} : { host };
+}
+/** The entry's `modes` field, left out for none. */
+function entryModes(modes) {
+    return modes === undefined ? {} : { modes };
 }
 /** `entry` with its failed turn's state, left out when there is none. */
 function withApiError(entry, apiError) {
@@ -60,6 +65,7 @@ export function applyEvent(existing, event, facts) {
         endedAt: undefined,
         endReason: undefined,
         ...hostOf(facts.host ?? existing?.host),
+        ...entryModes(facts.modes ?? existing?.modes),
     };
     const kept = existing?.apiError;
     switch (event.kind) {
@@ -102,6 +108,7 @@ export function entryRecord(entry) {
         endedAt: isoOf(entry.endedAt),
         endReason: entry.endReason,
         host: entry.host,
+        modes: entry.modes,
         apiError: apiError === undefined ? undefined : { code: apiError.code, failedAt: isoOf(apiError.failedAt), retries: apiError.retries, retriedAt: isoOf(apiError.retriedAt) },
     };
 }
@@ -203,6 +210,8 @@ export function entryOfRecord(record) {
         endedAt,
         endReason: stringField(record, 'endReason'),
         ...hostOf(host),
+        // A damaged one costs only the modes: the restore after a reboot still needs the entry.
+        ...entryModes(hostModesField(record['modes'])),
     };
     return withApiError(entry, apiErrorOf(record['apiError']));
 }

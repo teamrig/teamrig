@@ -1,6 +1,6 @@
 import type { JsonRecord } from '../../core/guards.ts';
 import type { ObservedPermission } from './permission-mode.ts';
-import type { ToolCall } from './tool-call.ts';
+import type { ToolAnswer, ToolCall } from './tool-call.ts';
 
 /**
  * The moments of a session a host may call teamrig at, under teamrig's own names. A host maps each of its hook
@@ -129,7 +129,7 @@ export interface HookReply {
   /** The session's title in the host's own lists. */
   readonly sessionTitle?: string | undefined;
   /** What the model sees in place of the tool's own answer. */
-  readonly toolOutput?: JsonRecord | undefined;
+  readonly toolOutput?: ToolAnswer | undefined;
 }
 
 /**

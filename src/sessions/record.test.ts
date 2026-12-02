@@ -42,6 +42,17 @@ describe('parseSessionRecord', () => {
     }
   });
 
+  it('reads the host modes a session runs in, none as none, and a damaged one as unrecorded, keeping the record (T6048)', () => {
+    const codeMode: SessionRecord = { ...RECORD, modes: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' } };
+    assert.deepEqual(parseSessionRecord(formatSessionRecord(codeMode)), codeMode);
+    assert.deepEqual(parseSessionRecord(formatSessionRecord({ ...RECORD, modes: {} }))?.modes, {});
+    assert.equal(parseSessionRecord(formatSessionRecord(RECORD))?.modes, undefined, 'a record written before modes were kept');
+    const line = (modes: unknown): string => JSON.stringify({ v: 1, claudePid: 6900, claudeSession: 'claude-1', at: RECORD.at, modes });
+    for (const bad of [7, 'on', null, { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: 1 }]) {
+      assert.deepEqual(parseSessionRecord(line(bad)), RECORD, JSON.stringify(bad));
+    }
+  });
+
   it('writes a record as the very line every installed teamrig reads (T4762)', () => {
     // The record's own keys are spread into the line, so a renamed property renames the key on disk: this line may
     // change only in the commit that raises the written format.

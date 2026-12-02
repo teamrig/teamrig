@@ -15,6 +15,7 @@ import {
   type MappedPermissionMode,
   type ObservedPermission,
   type StartKind,
+  type ToolAnswer,
   type ToolCall,
   type ToolCallShape,
 } from '../../../plugin-api/index.ts';
@@ -98,12 +99,19 @@ function helperOf(payload: JsonRecord): HookHelper | undefined {
 /** The tools whose result shapes the probe saw replaced (T1369); any other tool's result stays as it is until probed. */
 const REPLACEABLE_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell', 'Read', 'Grep']);
 
+/** How Claude Code names an MCP server's tool: `mcp__<server>__<tool>`. */
+const MCP_TOOL = /^mcp__/;
+
 /**
  * The result a hook may replace: a probed tool's, and of a Read only a text file's, as an image's or a notebook's is
- * not probed. Only a result object: the replacement must keep its shape, and the probe saw no tool hand its result as
- * text.
+ * not probed; the replacement must keep its shape. A built-in tool's only as a result object, as the probe saw no
+ * built-in tool hand its result as text. An MCP tool's as the list of its content blocks or as text (a structured
+ * answer arrives as JSON text): the probe (T6252, Claude Code 2.1.334) saw both replaced, and no MCP result as an object.
  */
-function replaceableOf(tool: string, response: unknown): JsonRecord | undefined {
+function replaceableOf(tool: string, response: unknown): ToolAnswer | undefined {
+  if (MCP_TOOL.test(tool)) {
+    return typeof response === 'string' || Array.isArray(response) ? response : undefined;
+  }
   if (!REPLACEABLE_TOOLS.has(tool) || !isRecord(response)) {
     return undefined;
   }

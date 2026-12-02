@@ -13,6 +13,7 @@ import { samePath } from '../../core/paths.ts';
 import { HiringLog } from '../../hiring/log.ts';
 import { rehiredFrom, type RetireRecord } from '../../hiring/record.ts';
 import type { ResumeVerdict } from '../../hiring/rehire.ts';
+import { withModes } from '../../open/host-modes.ts';
 import { findProgram, type HostProgram } from '../../open/host-program.ts';
 import type { FocusOutcome } from '../../open/focus.ts';
 import { looseningFileOf, restrictionIssueOf, sessionStartOf, unpassedRestriction } from '../../open/session-start.ts';
@@ -32,7 +33,7 @@ import { urgentFirstPrompt, type WakeAsk } from '../../wake/asks.ts';
 import { WakePrompts } from '../../wake/prompts.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
-import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, recordHostNameOf } from '../host.ts';
+import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, modeVariablesOf, recordHostNameOf } from '../host.ts';
 import { findTeam, issueText, loadedConfig, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
 import { liveRunOf, liveRunText } from '../live-run.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -48,6 +49,7 @@ export const TERMINAL_LABELS: Readonly<Record<Terminal, string>> = {
   tmux: 'tmux window',
   'windows-terminal': 'Windows Terminal tab',
   'macos-terminal': 'Terminal window',
+  iterm2: 'iTerm2 tab',
   'gnome-terminal': 'GNOME Terminal tab',
   konsole: 'Konsole tab',
   'x-terminal-emulator': 'terminal window',
@@ -694,7 +696,21 @@ async function runOf(ctx: LaunchContext, start: LaunchStart): Promise<RunRequest
   if (start.first !== undefined) {
     await ctx.sent.remember(id, { ...(start.resuming === undefined ? {} : { tab: start.resuming }), text: start.first });
   }
-  return { command: ctx.command, args: [...ctx.prefix, ...ctx.launcher.launchArgs(session)], cwd: ctx.project, env: ctx.hostEnv };
+  return { command: ctx.command, args: [...ctx.prefix, ...ctx.launcher.launchArgs(session)], cwd: ctx.project, env: await startEnvOf(ctx, start.resuming) };
+}
+
+/**
+ * The host program's environment for a start. A resume of the host session the session's record names runs in the
+ * modes that host session ran in (src/open/host-modes.ts), as one started in Code Mode resumes only in it (T6048),
+ * whatever the opener's environment; any other start, or a record that kept no modes, runs in the opener's.
+ */
+async function startEnvOf(ctx: LaunchContext, resuming: string | undefined): Promise<Env> {
+  const names = modeVariablesOf(ctx.runtime);
+  if (resuming === undefined || names.length === 0) {
+    return ctx.hostEnv;
+  }
+  const record = await new SessionRecordStore(ctx.runtime.files, ctx.kit.paths).read(ctx.id);
+  return record?.hostSession === resuming ? withModes(ctx.hostEnv, names, record.modes) : ctx.hostEnv;
 }
 
 /** What follows the host program's end, which started at `startedAt`: a restart, or the tab's exit, a close said. */

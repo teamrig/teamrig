@@ -88,6 +88,11 @@ describe('blockStartLines', () => {
     assert.deepEqual(blockStartLines('alpha', { at: 'Tue 01-08 10:00 UTC', meetings: MEETINGS, week: WEEK }, 'teamrig'), [START, MEETINGS, WEEK]);
   });
 
+  it('puts the REPLIES OWED line after the meetings line, only when the session owes any (T5797)', () => {
+    const REPLIES = 'REPLIES OWED 1 (first due 01-09 10:00 UTC): gh:acme/web#9; `teamrig replies` lists them';
+    assert.deepEqual(blockStartLines('alpha', { at: 'Tue 01-08 10:00 UTC', meetings: MEETINGS, week: WEEK, replies: REPLIES }, 'teamrig'), [START, MEETINGS, REPLIES, WEEK]);
+  });
+
   it('leaves out the meetings line when none is due today, and the week line when the week could not be read', () => {
     assert.deepEqual(blockStartLines('alpha', { at: 'Tue 01-08 10:00 UTC', meetings: undefined, week: WEEK }, 'teamrig'), [START, WEEK]);
     assert.deepEqual(blockStartLines('alpha', { at: 'Tue 01-08 10:00 UTC', meetings: MEETINGS, week: undefined }, 'teamrig'), [START, MEETINGS]);

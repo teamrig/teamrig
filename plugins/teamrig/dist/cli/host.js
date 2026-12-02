@@ -2,6 +2,7 @@ import { posix, win32 } from 'node:path';
 import { KIT_NAME } from "../core/home.js";
 import { isUnsupported, } from "../ports/host/index.js";
 import { DEFAULT_HOST } from "../composition/adapters.js";
+import { modesOf } from "../open/host-modes.js";
 import { isEffortLevel } from "../config/types.js";
 import { RefusedError } from "./runtime.js";
 /**
@@ -172,6 +173,21 @@ export function launcherOf(runtime) {
 export function launcherIfTold(runtime) {
     const { launcher } = hostOf(runtime);
     return isUnsupported(launcher) ? undefined : launcher;
+}
+/**
+ * The mode variables of the running host (`childEnv.modes`, src/open/host-modes.ts): none on a host that declares
+ * none or tells nothing of its sessions, as a hook that records them must never refuse.
+ */
+export function modeVariablesOf(runtime) {
+    return launcherIfTold(runtime)?.childEnv.modes ?? [];
+}
+/**
+ * The modes this run's host session runs with, as a hook records them for a resume (T6048); undefined on a host that
+ * declares none, so its records stay as they were. Empty is a record too: the session ran in none of them.
+ */
+export function recordedModesOf(runtime) {
+    const names = modeVariablesOf(runtime);
+    return names.length === 0 ? undefined : modesOf(runtime.env, names, runtime.platform);
 }
 /**
  * The id of the shipped host adapter this run works in, as `--host` takes it. The run's host is the very source

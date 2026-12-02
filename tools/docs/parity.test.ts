@@ -111,7 +111,7 @@ describe('renderParity', () => {
     const text = renderParity(await readDeclarations());
     assert.ok(text.includes('\n| Feature | What it does | Claude Code | Codex CLI | Antigravity CLI |\n'));
     assert.ok(text.includes('\n| Feature | What it does | GitHub | Jira | Local |\n'));
-    assert.ok(text.includes('\n| Feature | What it does | tmux | Windows Terminal | macOS Terminal | GNOME Terminal | Konsole | x-terminal-emulator | headless |\n'));
+    assert.ok(text.includes('\n| Feature | What it does | tmux | Windows Terminal | macOS Terminal | iTerm2 | GNOME Terminal | Konsole | x-terminal-emulator | headless |\n'));
     assert.match(rowOf(text, 'pane.window') ?? '', /^\| `pane\.window` \| [^|]+ \| unsupported: [^|]+ \| supported, built, not proven live \| unsupported: /);
     assert.match(rowOf(text, 'tracker.hidden-mark') ?? '', / \| unsupported: GitHub shows every mark .* \| unsupported: the Jira connector keeps no hidden mark .* \| unsupported: the local connector .* \|$/);
   });

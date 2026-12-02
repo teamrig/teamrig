@@ -112,8 +112,8 @@ export async function redactExec(args, runtime) {
         return exitCodeOf(result.end);
     }
     const rules = secretRulesOf(config, runtime.userHome, runtime.platform, secretFilesOf(runtime), secretPatternsOf(guard?.load));
-    const redaction = redactorOf(rules).redact({ output: result.output });
-    const printed = typeof redaction.response['output'] === 'string' ? redaction.response['output'] : result.output;
+    const redaction = redactorOf(rules).redact(result.output);
+    const printed = typeof redaction.response === 'string' ? redaction.response : result.output;
     writeOutput(runtime, printed);
     if (redaction.classes.length > 0) {
         const rotationRuntime = session === undefined ? runtime : { ...runtime, env: { ...runtime.env, [ENV.session]: session } };

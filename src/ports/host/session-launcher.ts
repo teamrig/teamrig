@@ -74,6 +74,13 @@ export interface ChildEnvironment {
   readonly parked: readonly string[];
   /** The host's own login. A session of the host keeps these; no other program teamrig starts gets them. */
   readonly login: readonly string[];
+  /**
+   * The variables that start a session in a mode of the host's, such as an experimental one, which a session started
+   * in it resumes only in. teamrig records those a session runs with and sets them again when it resumes that
+   * session (src/open/host-modes.ts), so a resume from another environment keeps the mode. What is named here lands
+   * in a file, so none is a secret. Left out, the host has no such mode.
+   */
+  readonly modes?: readonly string[];
 }
 
 /** A running process as the system describes it, by what tells whose program it is. */

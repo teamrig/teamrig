@@ -10,11 +10,28 @@ export interface StoreProgramDeps extends PathSearchDeps {
 /** The store's writer as an absolute path, or why teamrig will not run it. */
 export type StoreProgram = { readonly kind: 'found'; readonly path: string } | { readonly kind: 'refused'; readonly reason: string };
 
+/** Where one of the store's writers is, found afresh at each write so it never starts by a bare name. */
+export type WriterLookup = () => Promise<StoreProgram>;
+
+/** The store's two writers: the tool that asks a person for the secret (`storeWriter`), and the one that reads it from stdin (`storeInputWriter`). */
+export interface StoreWriters {
+  readonly prompting: WriterLookup;
+  readonly input: WriterLookup;
+}
+
+/** Both writers, each found with the deps `depsNow` gives when a write needs it, so the current folder is read then. */
+export function storeWriters(depsNow: () => StoreProgramDeps): StoreWriters {
+  return { prompting: () => storeWriter(depsNow()), input: () => storeInputWriter(depsNow()) };
+}
+
 /** The tool each store saves and removes a secret with: the one that asks for the key, so it is never run by bare name. */
 export const STORE_WRITERS = { win32: 'cmdkey.exe', darwin: 'security', linux: 'secret-tool' } as const;
 
 /** macOS ships `security` here, in the sealed system volume. */
 const MACOS_SECURITY = '/usr/bin/security';
+
+/** Windows PowerShell 5.1 under `%SystemRoot%`, which writes the store from stdin through CredWriteW: cmdkey takes a secret only in its argv or from a person. */
+const WINDOWS_POWERSHELL = ['System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'] as const;
 
 /**
  * The absolute path of the program that saves and removes the store's secrets. Started by a bare name, Windows looks
@@ -23,7 +40,18 @@ const MACOS_SECURITY = '/usr/bin/security';
  * folders only. A path inside the current folder, or the repo or worktree holding it, is refused.
  */
 export async function storeWriter(deps: StoreProgramDeps): Promise<StoreProgram> {
-  const found = await candidate(deps);
+  return outsideWorkTree(deps, await candidate(deps, ['System32', STORE_WRITERS.win32]));
+}
+
+/**
+ * The absolute path of the program that writes a secret given on its stdin, with no person at a prompt: Windows
+ * PowerShell from `%SystemRoot%`, and on macOS and Linux the same tool `storeWriter` finds, under the same refusals.
+ */
+export async function storeInputWriter(deps: StoreProgramDeps): Promise<StoreProgram> {
+  return outsideWorkTree(deps, await candidate(deps, WINDOWS_POWERSHELL));
+}
+
+async function outsideWorkTree(deps: StoreProgramDeps, found: StoreProgram): Promise<StoreProgram> {
   if (found.kind === 'refused') return found;
   const path = deps.platform === 'win32' ? win32 : posix;
   for (const folder of [deps.cwd, await workTreeOf(deps)]) {
@@ -34,12 +62,14 @@ export async function storeWriter(deps: StoreProgramDeps): Promise<StoreProgram>
   return found;
 }
 
-async function candidate(deps: StoreProgramDeps): Promise<StoreProgram> {
+/** The program on this platform; on Windows, the one at the path `windows` under `%SystemRoot%`. */
+async function candidate(deps: StoreProgramDeps, windows: readonly string[]): Promise<StoreProgram> {
   switch (deps.platform) {
     case 'win32': {
       const root = envVariable(deps.env, 'SYSTEMROOT', 'win32');
-      if (root === undefined || !win32.isAbsolute(root)) return { kind: 'refused', reason: 'SystemRoot is not an absolute folder, so cmdkey.exe cannot be found in System32' };
-      return isFile(deps, win32.join(root, 'System32', STORE_WRITERS.win32));
+      const program = windows.at(-1) ?? '';
+      if (root === undefined || !win32.isAbsolute(root)) return { kind: 'refused', reason: `SystemRoot is not an absolute folder, so ${program} cannot be found under it` };
+      return isFile(deps, win32.join(root, ...windows));
     }
     case 'darwin':
       return isFile(deps, MACOS_SECURITY);

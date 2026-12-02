@@ -160,7 +160,7 @@ export function isBurstPolicy(value) {
  * terminal; `headless` runs the session with no window, an opt-in `auto` never picks (T5093); `print` opens nothing
  * and prints the command to run.
  */
-export const TERMINALS = ['auto', 'tmux', 'windows-terminal', 'macos-terminal', 'gnome-terminal', 'konsole', 'x-terminal-emulator', 'headless', 'print'];
+export const TERMINALS = ['auto', 'tmux', 'windows-terminal', 'macos-terminal', 'iterm2', 'gnome-terminal', 'konsole', 'x-terminal-emulator', 'headless', 'print'];
 export function isTerminalChoice(value) {
     return TERMINALS.some((terminal) => terminal === value);
 }

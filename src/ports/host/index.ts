@@ -37,6 +37,7 @@ export {
   type SkillCall,
   type TextChange,
   type TextReplacement,
+  type ToolAnswer,
   type ToolCall,
   type ToolCallShape,
   type ToolKind,

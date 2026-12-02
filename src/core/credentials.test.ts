@@ -1,6 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { systemCredentialKeeper, systemCredentials, windowsReadFirstScript, windowsReadScript, type WriterLookup } from './credentials.ts';
+import {
+  systemCredentialKeeper, systemCredentials, windowsReadFirstScript, windowsReadScript, windowsWriteScript, type CredentialWrite,
+} from './credentials.ts';
+import type { StoreWriters, WriterLookup } from './store-program.ts';
+import { powerShellRequest } from './powershell.ts';
 import type { ProgramRequest, ProgramResult, ProgramRunner } from './program-runner.ts';
 
 const NAME = 'teamrig-gh-acme';
@@ -184,12 +188,25 @@ const WRITERS: Readonly<Record<'win32' | 'darwin' | 'linux', string>> = {
   linux: '/usr/bin/secret-tool',
 };
 
+/** The absolute input writer each platform's lookup finds, as storeInputWriter would. */
+const INPUT_WRITERS: Readonly<Record<'win32' | 'darwin' | 'linux', string>> = {
+  win32: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+  darwin: '/usr/bin/security',
+  linux: '/usr/bin/secret-tool',
+};
+
 function foundAt(path: string): WriterLookup {
   return async () => ({ kind: 'found', path });
 }
 
+/** Both writers found where each platform's lookups find them. */
+function writersOn(platform: 'win32' | 'darwin' | 'linux'): StoreWriters {
+  return { prompting: foundAt(WRITERS[platform]), input: foundAt(INPUT_WRITERS[platform]) };
+}
+
 const REFUSED_REASON = 'cmdkey.exe is inside the repo';
 const refusedWriter: WriterLookup = async () => ({ kind: 'refused', reason: REFUSED_REASON });
+const refusedWriters: StoreWriters = { prompting: refusedWriter, input: refusedWriter };
 
 describe('systemCredentialKeeper', () => {
   it('saves from the writer\'s absolute path with the args that ask for the secret itself, the command the read failures name', async () => {
@@ -200,7 +217,7 @@ describe('systemCredentialKeeper', () => {
     ];
     for (const [platform, typed, args] of cases) {
       const { run } = answering(exited(0));
-      assert.deepEqual(await systemCredentialKeeper(platform, run, foundAt(WRITERS[platform])).saveRequest(NAME), {
+      assert.deepEqual(await systemCredentialKeeper(platform, run, writersOn(platform)).saveRequest(NAME), {
         kind: 'ready',
         request: { program: WRITERS[platform], args },
       });
@@ -210,7 +227,7 @@ describe('systemCredentialKeeper', () => {
 
   it('gives a refused writer\'s reason instead of a save, and runs nothing', async () => {
     const { run, ran } = answering(exited(0));
-    assert.deepEqual(await systemCredentialKeeper('win32', run, refusedWriter).saveRequest(NAME), { kind: 'refused', reason: REFUSED_REASON });
+    assert.deepEqual(await systemCredentialKeeper('win32', run, refusedWriters).saveRequest(NAME), { kind: 'refused', reason: REFUSED_REASON });
     assert.deepEqual(ran, []);
   });
 
@@ -222,23 +239,23 @@ describe('systemCredentialKeeper', () => {
     ];
     for (const [platform, args] of cases) {
       const { run, ran } = answering(exited(0));
-      assert.deepEqual(await systemCredentialKeeper(platform, run, foundAt(WRITERS[platform])).remove(NAME), { kind: 'removed' });
+      assert.deepEqual(await systemCredentialKeeper(platform, run, writersOn(platform)).remove(NAME), { kind: 'removed' });
       assert.deepEqual(ran, [{ program: WRITERS[platform], args }]);
     }
   });
 
   it('gives a failed remove by its first error line, stdout when the tool prints there, and a tool that cannot start', async () => {
     const windows = answering(exited(1, '\nCMDKEY: Element not found.\n'));
-    assert.deepEqual(await systemCredentialKeeper('win32', windows.run, foundAt(WRITERS.win32)).remove(NAME), {
+    assert.deepEqual(await systemCredentialKeeper('win32', windows.run, writersOn('win32')).remove(NAME), {
       kind: 'failed',
       reason: `${WRITERS.win32} exited 1: CMDKEY: Element not found.`,
     });
     const linux = answering(exited(1, '', 'Cannot autolaunch D-Bus\n'));
-    assert.deepEqual(await systemCredentialKeeper('linux', linux.run, foundAt(WRITERS.linux)).remove(NAME), {
+    assert.deepEqual(await systemCredentialKeeper('linux', linux.run, writersOn('linux')).remove(NAME), {
       kind: 'failed',
       reason: `${WRITERS.linux} exited 1: Cannot autolaunch D-Bus`,
     });
-    assert.deepEqual(await systemCredentialKeeper('linux', notStarting('ENOENT'), foundAt(WRITERS.linux)).remove(NAME), {
+    assert.deepEqual(await systemCredentialKeeper('linux', notStarting('ENOENT'), writersOn('linux')).remove(NAME), {
       kind: 'failed',
       reason: `${WRITERS.linux} could not start: spawn ${WRITERS.linux} ENOENT`,
     });
@@ -246,14 +263,140 @@ describe('systemCredentialKeeper', () => {
 
   it('refuses to remove with a refused writer, without running anything', async () => {
     const { run, ran } = answering(exited(0));
-    assert.deepEqual(await systemCredentialKeeper('win32', run, refusedWriter).remove(NAME), { kind: 'failed', reason: REFUSED_REASON });
+    assert.deepEqual(await systemCredentialKeeper('win32', run, refusedWriters).remove(NAME), { kind: 'failed', reason: REFUSED_REASON });
     assert.deepEqual(ran, []);
   });
 
   it('refuses to remove a name that would need quoting, without running anything', async () => {
     const { run, ran } = answering(exited(0));
-    const removed = await systemCredentialKeeper('win32', run, foundAt(WRITERS.win32)).remove('acme & del');
+    const removed = await systemCredentialKeeper('win32', run, writersOn('win32')).remove('acme & del');
     assert.equal(removed.kind, 'failed');
     assert.deepEqual(ran, []);
+  });
+});
+
+const OAUTH = 'teamrig-jira-oauth-acme';
+/** Every character a token may hold, so each platform's request is seen to carry them unchanged; built from parts. */
+const SIGN_IN = ['tok0', 'Ab-c_d~e+f/g='].join('.');
+
+/** A runner that answers each run with the next of `results` and records each request. */
+function answeringInTurn(...results: readonly ProgramResult[]): { readonly run: ProgramRunner; readonly ran: ProgramRequest[] } {
+  const ran: ProgramRequest[] = [];
+  return {
+    ran,
+    run: async (request) => {
+      ran.push(request);
+      const result = results[ran.length - 1];
+      if (result === undefined) {
+        throw new Error(`no answer for run ${ran.length}`);
+      }
+      return result;
+    },
+  };
+}
+
+/** What each platform's read-back answers when the store holds `value`. */
+function holding(platform: 'win32' | 'darwin' | 'linux', value: string): ProgramResult {
+  return exited(0, platform === 'win32' ? `${base64(value)}\r\n` : `${value}\n`);
+}
+
+/** A failed write whose reason holds none of `values`. */
+function assertFailedShowing(written: CredentialWrite, values: readonly string[]): void {
+  assert.equal(written.kind, 'failed');
+  const reason = written.kind === 'failed' ? written.reason : '';
+  for (const value of values) {
+    assert.ok(value === '' || !reason.includes(value), `the reason shows a value: ${reason}`);
+  }
+}
+
+describe('systemCredentialKeeper write', () => {
+  it('saves from the input writer\'s absolute path, the value only on stdin, then reads it back with the same program', async () => {
+    const cases: readonly (readonly ['win32' | 'darwin' | 'linux', ProgramRequest, ProgramRequest])[] = [
+      [
+        'win32',
+        { program: INPUT_WRITERS.win32, args: powerShellRequest(windowsWriteScript(OAUTH)).args, input: base64(SIGN_IN) },
+        { ...powerShellRequest(windowsReadScript(OAUTH)), program: INPUT_WRITERS.win32 },
+      ],
+      [
+        'darwin',
+        { program: INPUT_WRITERS.darwin, args: ['-i'], input: `add-generic-password -U -s ${OAUTH} -a teamrig -w ${SIGN_IN}\n` },
+        { program: INPUT_WRITERS.darwin, args: ['find-generic-password', '-s', OAUTH, '-w'] },
+      ],
+      [
+        'linux',
+        { program: INPUT_WRITERS.linux, args: ['store', `--label=${OAUTH}`, 'service', OAUTH], input: SIGN_IN },
+        { program: INPUT_WRITERS.linux, args: ['lookup', 'service', OAUTH] },
+      ],
+    ];
+    for (const [platform, write, readBack] of cases) {
+      const { run, ran } = answeringInTurn(exited(0), holding(platform, SIGN_IN));
+      assert.deepEqual(await systemCredentialKeeper(platform, run, writersOn(platform)).write(OAUTH, SIGN_IN), { kind: 'written' });
+      assert.deepEqual(ran, [write, readBack]);
+      assert.ok(ran.every((request) => request.args.every((arg) => !arg.includes(SIGN_IN))), `${platform} put the value in an argument`);
+    }
+  });
+
+  it('writes through CredWriteW under the checked name alone, decoding the value from stdin', () => {
+    const script = windowsWriteScript(OAUTH);
+    assert.ok(script.includes(`exit [TeamrigCredentials.Cred]::Write('${OAUTH}', $secret)`));
+    assert.ok(script.includes('[Console]::In.ReadToEnd()'));
+    assert.ok(script.includes('CredWriteW'));
+  });
+
+  it('refuses a name outside the Jira OAuth prefix or not one lowercase site label, running nothing', async () => {
+    for (const name of [NAME, 'teamrig-jira-acme', 'teamrig-jira-oauth-Acme', 'teamrig-jira-oauth-', 'teamrig-jira-oauth-acme.web', "teamrig-jira-oauth-a'b"]) {
+      const { run, ran } = answeringInTurn();
+      assertFailedShowing(await systemCredentialKeeper('linux', run, writersOn('linux')).write(name, SIGN_IN), [SIGN_IN]);
+      assert.deepEqual(ran, [], name);
+    }
+  });
+
+  it('refuses a value holding a character no token holds, running nothing and never showing it', async () => {
+    for (const value of [`${SIGN_IN} rm`, `${SIGN_IN}'`, `${SIGN_IN}"`, `${SIGN_IN}\n`, '']) {
+      const { run, ran } = answeringInTurn();
+      assertFailedShowing(await systemCredentialKeeper('darwin', run, writersOn('darwin')).write(OAUTH, value), [value]);
+      assert.deepEqual(ran, []);
+    }
+  });
+
+  it('refuses on Windows a value past the 1280 characters CredWriteW holds, and writes one of exactly 1280', async () => {
+    const tooLong = answeringInTurn();
+    assertFailedShowing(await systemCredentialKeeper('win32', tooLong.run, writersOn('win32')).write(OAUTH, 'a'.repeat(1281)), []);
+    assert.deepEqual(tooLong.ran, []);
+    const longest = 'a'.repeat(1280);
+    const fits = answeringInTurn(exited(0), holding('win32', longest));
+    assert.deepEqual(await systemCredentialKeeper('win32', fits.run, writersOn('win32')).write(OAUTH, longest), { kind: 'written' });
+  });
+
+  it('gives a refused input writer\'s reason and runs nothing', async () => {
+    const { run, ran } = answeringInTurn();
+    assert.deepEqual(await systemCredentialKeeper('linux', run, refusedWriters).write(OAUTH, SIGN_IN), { kind: 'failed', reason: REFUSED_REASON });
+    assert.deepEqual(ran, []);
+  });
+
+  it('fails a write that exits non-zero, is stopped or cannot start, never showing what the tool printed', async () => {
+    const echoed = answeringInTurn(exited(1, `add-generic-password -w ${SIGN_IN}\n`, `security: unknown command ${SIGN_IN}\n`));
+    const failed = await systemCredentialKeeper('darwin', echoed.run, writersOn('darwin')).write(OAUTH, SIGN_IN);
+    assert.deepEqual(failed, {
+      kind: 'failed',
+      reason: `${INPUT_WRITERS.darwin} exited 1 while saving ${OAUTH}; what it printed is not shown, since it can hold the secret`,
+    });
+    assert.equal(echoed.ran.length, 1);
+    const stopped = answeringInTurn({ end: { kind: 'signal', signal: 'SIGTERM' }, stdout: SIGN_IN, stderr: SIGN_IN });
+    const stop = await systemCredentialKeeper('linux', stopped.run, writersOn('linux')).write(OAUTH, SIGN_IN);
+    assertFailedShowing(stop, [SIGN_IN]);
+    assert.ok(stop.kind === 'failed' && stop.reason.includes('was stopped (SIGTERM)'));
+    const missing = await systemCredentialKeeper('linux', notStarting('ENOENT'), writersOn('linux')).write(OAUTH, SIGN_IN);
+    assertFailedShowing(missing, [SIGN_IN]);
+    assert.ok(missing.kind === 'failed' && missing.reason.startsWith(`${INPUT_WRITERS.linux} could not start`));
+  });
+
+  it('fails when the read-back finds nothing, another value or cannot read, never showing either value', async () => {
+    const other = ['tok0', 'other'].join('.');
+    for (const back of [exited(1), holding('linux', other), exited(1, '', `boom ${SIGN_IN}\n`)]) {
+      const { run, ran } = answeringInTurn(exited(0), back);
+      assertFailedShowing(await systemCredentialKeeper('linux', run, writersOn('linux')).write(OAUTH, SIGN_IN), [SIGN_IN, other]);
+      assert.equal(ran.length, 2);
+    }
   });
 });

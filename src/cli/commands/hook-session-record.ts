@@ -2,7 +2,7 @@ import { errorMessage } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
 import { SessionRecordStore, type SessionRecord } from '../../sessions/record.ts';
-import { hostIdOf, hostNameOf, recordHostNameOf } from '../host.ts';
+import { hostIdOf, hostNameOf, recordedModesOf, recordHostNameOf } from '../host.ts';
 import type { Kit } from '../kit.ts';
 import { isLiveRunOwn, liveRunOf, type LiveRun } from '../live-run.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -42,6 +42,7 @@ export async function recordSessionStart(
       return { failure: undefined, duplicate: (await isLiveRunOwn(runtime, live, claudePid)) ? undefined : duplicateText(id, claudePid, live, { live: recordHostNameOf(runtime, live.record), own: hostNameOf(runtime) }) };
     }
     const host = hostIdOf(runtime);
+    const modes = recordedModesOf(runtime);
     const record: SessionRecord = {
       claudePid,
       hostSession,
@@ -49,6 +50,8 @@ export async function recordSessionStart(
       ...(transcript === undefined ? {} : { transcript }),
       // The default host is left out, so a record reads the same to a teamrig that keeps no host.
       ...(host === DEFAULT_HOST ? {} : { host }),
+      // A resume of this host session sets them again (T6048); a host that declares none records none.
+      ...(modes === undefined ? {} : { modes }),
     };
     await new SessionRecordStore(runtime.files, kit.paths).write(id, record);
     return RECORDED;

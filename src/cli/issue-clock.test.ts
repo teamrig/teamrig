@@ -176,6 +176,18 @@ describe('the response clock in issue sync (T3028)', () => {
     assert.deepEqual(row && { since: row.since, remindedAt: row.remindedAt, tracker: row.tracker, author: row.author }, { since, remindedAt: since + HOUR, tracker: 'github', author: 'stranger' });
   });
 
+  it('reminds the session a wait is assigned to, not the routed owner (T5797)', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const since = kit.clock.now();
+    await kit.files.write(CLOCKS, JSON.stringify({ v: 2, clocks: [{ tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'lead', title: 'Crash', author: 'stranger', assignedTo: 'bravo', since }] }));
+    kit.clock.advance(18 * HOUR);
+    const issue = ghIssue('acme/web', 9, { labels: ['bug'], authorAssociation: 'NONE', author: 'stranger', createdAt: new Date(since).toISOString() });
+    const out = await sync(kit, new FakeGh().holds('acme/web', [issue]));
+    assert.deepEqual(out.filter((line) => line.startsWith('REMINDED')), ['REMINDED bravo: gh:acme/web#9 waits on an answer']);
+    assert.equal(githubLines(kit, 'bravo').filter((text) => text.includes('gh:acme/web#9 (bug)')).length, 1);
+    assert.deepEqual(githubLines(kit, 'lead').filter((text) => text.includes('gh:acme/web#9')), []);
+  });
+
   it('keeps no clock on a preview, nor for a repository it could not read', async () => {
     const kit = new CliHarness(GITHUB_TEAM);
     const issue = ghIssue('acme/web', 9, { authorAssociation: 'NONE', createdAt: new Date(kit.clock.now()).toISOString() });

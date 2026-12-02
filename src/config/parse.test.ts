@@ -208,7 +208,7 @@ describe('parseConfig', () => {
     const { config, issues } = parseConfig({ ...ROSTER, launch: { alpha: { effort: 'high', terminal: 'xterm' } } });
     assert.deepEqual(
       issues.map((issue) => `${issue.path}: ${issue.message}`),
-      ['launch.alpha.terminal: expected one of auto, tmux, windows-terminal, macos-terminal, gnome-terminal, konsole, x-terminal-emulator, headless, print (got "xterm")'],
+      ['launch.alpha.terminal: expected one of auto, tmux, windows-terminal, macos-terminal, iterm2, gnome-terminal, konsole, x-terminal-emulator, headless, print (got "xterm")'],
     );
     assert.deepEqual(config.launch, { alpha: { effort: 'high' } });
   });

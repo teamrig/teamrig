@@ -23,7 +23,7 @@ import { noPositionals } from "../args.js";
 import { fileLockOf } from "../file-locks.js";
 import { openKit } from "../kit.js";
 import { DEFAULT_HOST } from "../../composition/adapters.js";
-import { hostIdOf, identityOf, transcriptsIfKept } from "../host.js";
+import { hostIdOf, identityOf, recordedModesOf, transcriptsIfKept } from "../host.js";
 import { loginPageLogLine, loginPageOf, sendLoginPage } from "../login-page.js";
 import { EXIT } from "../runtime.js";
 import { readHookInput } from "./hook-input.js";
@@ -304,6 +304,7 @@ export async function trackRestore(hook, runtime) {
     }
     const told = identityOf(runtime);
     const host = hostIdOf(runtime);
+    const modes = recordedModesOf(runtime);
     const facts = {
         hostSession,
         at: runtime.clock.now(),
@@ -318,6 +319,8 @@ export async function trackRestore(hook, runtime) {
         session: envId(runtime, ENV.session),
         // So a restore reopens it in the host it ran in; the default host is left out, as in the session's record.
         ...(host === DEFAULT_HOST ? {} : { host }),
+        // So a restore resumes it in the modes it ran in (T6048), whatever the restoring command's environment.
+        ...(modes === undefined ? {} : { modes }),
     };
     const kitHome = resolveKitHome(runtime.env, runtime.userHome);
     const event = await codedEvent(reported, facts, runtime);

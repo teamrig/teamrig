@@ -9,6 +9,7 @@ import { heldFirst } from "../../register/leader-wait.js";
 import { JsonlEventLog } from "../../register/store.js";
 import { TaskTree } from "../../register/tree.js";
 import { teamZone } from "../kit.js";
+import { repliesOwedLineOf } from "../replies-state.js";
 import { readStoredWeek } from "../stored-week.js";
 import { teamRanking } from "../team-ranking.js";
 import { KitTreeTasks } from "../tree-tasks.js";
@@ -40,7 +41,7 @@ export async function liveTasksNoteOf(runtime, paths, config, id, zone, start) {
 }
 /**
  * What `start` prints before session `id`'s task list, for its start note: the time on the team's clock, today's and
- * the missed meetings it is met in or joins (every one for the lead), and the week as a hook reads it (cli/stored-week.ts:
+ * the missed meetings it is met in or joins (every one for the lead), the replies it owes (only when it owes any), and the week as a hook reads it (cli/stored-week.ts:
  * the use as last stored, no transcript measured, so a restore of many tabs stays inside the hook's timeout), and for
  * the lead the account's resets in stock. A
  * schedule, a week or resets it cannot read leave their line out, never throw: the note must still reach the session.
@@ -58,8 +59,9 @@ export async function blockStartOf(runtime, kit, config, id) {
             .then((reading) => weekLine(reading, zone))
             .catch(() => undefined),
     ]);
+    const replies = await repliesOwedLineOf(runtime.files, kit.paths, config.replies.targetHours, id, now, zone);
     const resets = id === lead ? resetsLineOf(config, now, zone) : undefined;
-    return { at: zone.weekdayMinute(new Date(now)), meetings, week, ...(resets === undefined ? {} : { resets }) };
+    return { at: zone.weekdayMinute(new Date(now)), meetings, week, ...(replies === undefined ? {} : { replies }), ...(resets === undefined ? {} : { resets }) };
 }
 /** The lead's resets line, or undefined when the grants cannot be read: the start note never throws (teamrig/teamrig#931). */
 function resetsLineOf(config, now, zone) {
