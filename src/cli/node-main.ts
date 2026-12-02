@@ -18,7 +18,7 @@ import { idleSleep, realSleep, systemClock } from '../core/lock.ts';
 import { RELEASED_UI } from '../ui/pin.ts';
 import { NODE_PATH_PROBE } from '../core/path-probe.ts';
 import { NODE_FOLDER_LISTING } from '../core/folder-walk.ts';
-import { storeWriter } from '../core/store-program.ts';
+import { storeInputWriter, storeWriter } from '../core/store-program.ts';
 import { NODE_STORE_FOLDERS } from '../plugin-store/node-folders.ts';
 import { nodeKitTree } from '../kit/kit-tree.ts';
 import { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } from '../kit/install-mark.ts';
@@ -147,9 +147,10 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     terminalPrograms: nodeTerminalPrograms(resolveKitHome(process.env, homedir()), process.pid),
     credentials: systemCredentials(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS)),
     keys: {
-      keeper: systemCredentialKeeper(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS), () =>
-        storeWriter({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, cwd: process.cwd() }),
-      ),
+      keeper: systemCredentialKeeper(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS), {
+        prompting: () => storeWriter({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, cwd: process.cwd() }),
+        input: () => storeInputWriter({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, cwd: process.cwd() }),
+      }),
       terminal: nodeTerminal(process.stdin, process.stdout),
     },
     http: nodeHttpClient(),
