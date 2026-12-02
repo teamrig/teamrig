@@ -1156,8 +1156,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       it needs no task or approval
   issue links [--repo <owner/name>] [--yes]   puts the task tree on the issues of github.repos: each
       task planned after or waiting on another, both mirrored in one repository, is marked blocked by
-      it on GitHub, and a part of one whole becomes its sub-issue; without --yes it reads the links
-      GitHub has and shows what it would add, writing nothing; adds only, never removes or moves a
+      it on GitHub, and a part of one feature (--level feature) becomes its sub-issue; a sub-issue
+      under a task that is not a feature and only planned after it comes off; without --yes it reads
+      the links GitHub has and shows what it would change, writing nothing; never removes or moves a
       link a person set; skips and names a link GitHub refuses as a loop of links and adds the rest;
       any other failure stops a repository, and a rerun adds only what is still missing
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]

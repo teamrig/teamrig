@@ -1572,7 +1572,7 @@ Flags:
   `gh:<owner>/<name>#<number>` ref, the writes that make the issue show the task's status. An active task gives its
   issue one label (`open` `status:open` while no one scheduled or took it, `status:claimed` once it has a due date
   or an assignee, `in-progress` `status:in progress`, `waiting` `status:waiting`, `verifying` `status:in review`,
-  as is an `open` or `in-progress` task whose issue an open pull request closes) and any other `status:` label comes off; a goal, a task planned after its parts, shows none, as its parts' issues
+  as is an `open` or `in-progress` task whose issue an open pull request closes) and any other `status:` label comes off; a feature (`--level feature`) shows none, as its parts' issues
   carry theirs, and so does a design issue (labelled `design`: talk, not work to take until agreed), which is
   assigned to every login of `[github.designAssignees]` while it is open and no one is assigned (one write; none
   by default, and an assignee a person set stays); a done task closes it as completed, a
@@ -2300,9 +2300,11 @@ RERUN acme/web run 45027704561 (ci.yml, push): its failed jobs started again as 
 
 Puts the task tree on the issues of `github.repos`. A task planned after another or waiting on it (a `task:` wait),
 both mirrored in one repository (their `ref`s are `gh:owner/name#n`), becomes blocked by it on GitHub; a part of
-exactly one whole (a task planned after its parts) becomes its sub-issue too. Without `--yes` it reads the links
-GitHub has and shows what it would add, writing nothing. It only adds: a link a person set, or a part under another
-parent, stays as it is, and an edge to another repository is left for a person (the `LEFT` line counts them). A link
+exactly one feature (a task with `--level feature`, whose parts are the tasks it is planned after) becomes its
+sub-issue too. Planning a task that is not a feature after another is ordering only, never a sub-issue: a sub-issue
+an older teamrig hung under such a task is taken off first (a `TAKE-OFF` line), the one link it removes. Without
+`--yes` it reads the links GitHub has and shows what it would change, writing nothing. A link a person set, or a part
+under another parent, stays as it is, and an edge to another repository is left for a person (the `LEFT` line counts them). A link
 GitHub refuses on its own, because it would close a loop of links (the issues are already linked the other way round,
 directly or through others), is printed `SKIPPED` and the rest are added; a `SKIPPED <repo>` line counts them. Any
 other failed link stops the repository; a rerun reads again and adds only what is still missing. The task list

@@ -602,7 +602,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       gh:), the writes that make it show the task's status: active tasks one label (open status:open,
       status:claimed once it has a due date or an assignee, in-progress status:in progress, waiting
       status:waiting, verifying status:in review, as is an open or in-progress one whose issue an open
-      pull request closes; a goal, a task planned after its parts, and a design issue, labelled design,
+      pull request closes; a feature (--level feature), and a design issue, labelled design,
       none), any
       other status: label taken off; done closes it as completed, dropped as not planned; never
       reopens an issue a person closed, and names it; an open issue of a scheduled task (started or
@@ -701,8 +701,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       it needs no task or approval
   issue links [--repo <owner/name>] [--yes]   puts the task tree on the issues of github.repos: each
       task planned after or waiting on another, both mirrored in one repository, is marked blocked by
-      it on GitHub, and a part of one whole becomes its sub-issue; without --yes it reads the links
-      GitHub has and shows what it would add, writing nothing; adds only, never removes or moves a
+      it on GitHub, and a part of one feature (--level feature) becomes its sub-issue; a sub-issue
+      under a task that is not a feature and only planned after it comes off; without --yes it reads
+      the links GitHub has and shows what it would change, writing nothing; never removes or moves a
       link a person set; skips and names a link GitHub refuses as a loop of links and adds the rest;
       any other failure stops a repository, and a rerun adds only what is still missing
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
