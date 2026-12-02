@@ -5,7 +5,6 @@ import { claimParked, hasParked, park, parkedDirOf, type ParkedStep } from '../.
 import { parseArgs, UsageError, type ParsedArgs } from '../args.ts';
 import { childEnvOf } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode, type Output } from '../runtime.ts';
-import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
 
 /** The dispatcher's record in the detached folder: its pid, written only by the dispatcher that holds the folder. */
 export const DISPATCHER_RECORD = 'dispatcher.json';
@@ -29,8 +28,28 @@ const DISPATCH_WORDS = `queue --${DISPATCH_SWITCH}`;
 /** How often the dispatcher samples the host lock's line while it runs (T4266): once a minute. */
 export const LINE_SAMPLE_EVERY_MS = 60_000;
 
-/** How a parked step runs: `queue` itself, given in by the queue command so this module never imports it. */
+/** How a parked step runs: its command itself, given in by the queue command so this module never imports it. */
 export type StepRun = (args: ParsedArgs, runtime: CliRuntime) => Promise<ExitCode>;
+
+/** The commands a parked step may run, each as a detached run (`<command> --detached-run <id> ...`). */
+export const DETACHED_COMMANDS = ['queue', 'merge'] as const;
+
+/** A command a parked step may run. */
+export type DetachedCommand = (typeof DETACHED_COMMANDS)[number];
+
+function isDetachedCommand(word: string | undefined): word is DetachedCommand {
+  return DETACHED_COMMANDS.some((command) => command === word);
+}
+
+/** How a parked run of one command runs: that command's flags and switches, read as the CLI reads them, and the command. */
+export interface DetachedRunner {
+  readonly flags: readonly string[];
+  readonly switches: readonly string[];
+  readonly run: StepRun;
+}
+
+/** The runner of each command a parked step may run. */
+export type DetachedRunners = Readonly<Record<DetachedCommand, DetachedRunner>>;
 
 /** Takes one sample of the host lock's line and stores it (`LineSamples.add`), given in by the queue command. */
 export type LineSampler = () => Promise<void>;
@@ -212,16 +231,24 @@ function stepRuntimeOf(runtime: CliRuntime, step: ParkedStep, out: Output): CliR
   };
 }
 
-/** Runs one parked step as its detached run would, every end of it in its log, never failing the dispatcher. */
-async function runParked(runtime: CliRuntime, step: ParkedStep, run: StepRun): Promise<void> {
+/**
+ * Runs one parked step as its detached run would, every end of it in its log, never failing the dispatcher. Its
+ * arguments are read with its own command's flags and refused unless they are a detached run of a command in
+ * `runners`, as a parked step is a file anyone can write.
+ */
+async function runParked(runtime: CliRuntime, step: ParkedStep, runners: DetachedRunners): Promise<void> {
   const out = logOutput(runtime, step.log);
   try {
     const [command, ...rest] = step.argv;
-    const args = parseArgs([command ?? '', ...rest], { queue: QUEUE_FLAGS }, { queue: QUEUE_SWITCHES }, {}, new Set(['queue']));
-    if (args.command !== 'queue' || !args.flags.has('detached-run')) {
-      throw new UsageError(`a parked step runs only a detached queue run: ${step.argv.join(' ')}`);
+    if (!isDetachedCommand(command)) {
+      throw new UsageError(`a parked step runs only a detached ${DETACHED_COMMANDS.join(' or ')} run: ${step.argv.join(' ')}`);
     }
-    await run(args, stepRuntimeOf(runtime, step, out));
+    const runner = runners[command];
+    const args = parseArgs([command, ...rest], { [command]: runner.flags }, { [command]: runner.switches }, {}, new Set(['queue']));
+    if (!args.flags.has('detached-run')) {
+      throw new UsageError(`a parked step runs only a detached ${DETACHED_COMMANDS.join(' or ')} run: ${step.argv.join(' ')}`);
+    }
+    await runner.run(args, stepRuntimeOf(runtime, step, out));
   } catch (error) {
     out.stdout(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
   }
@@ -280,7 +307,7 @@ async function dropOwnWait(runtime: CliRuntime, dir: string): Promise<void> {
  * steps end, so a teamrig installed while the host stays busy still runs every step parked since. Given `sample`, it
  * samples the host lock's line once a minute while it holds the folder (T4266).
  */
-export async function dispatch(runtime: CliRuntime, dir: string, run: StepRun, sample?: LineSampler): Promise<ExitCode> {
+export async function dispatch(runtime: CliRuntime, dir: string, runners: DetachedRunners, sample?: LineSampler): Promise<ExitCode> {
   if (!(await holdFolder(runtime, dir)) && !(await awaitHandOver(runtime, dir))) {
     runtime.out.stdout(`a dispatcher already runs for ${dir}`);
     return EXIT.ok;
@@ -302,7 +329,7 @@ export async function dispatch(runtime: CliRuntime, dir: string, run: StepRun, s
     const claimed = handedTo === undefined ? await claimAndTell(runtime, dir, told, sampled) : { steps: [] };
     for (const step of claimed.steps) {
       runtime.out.stdout(`running parked step ${step.id}: ${step.what}`);
-      const done: Promise<void> = runParked(runtime, step, run).finally(() => running.delete(done));
+      const done: Promise<void> = runParked(runtime, step, runners).finally(() => running.delete(done));
       running.add(done);
     }
     if (claimed.steps.length === 0 && running.size === 0) {

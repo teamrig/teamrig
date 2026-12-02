@@ -21,7 +21,9 @@ import { exitCodeOf, STOPPED_EXIT, TIMED_OUT_EXIT, type StepEnd } from '../../de
 import type { KitConfig } from '../../config/types.ts';
 import { errorMessage } from '../../core/guards.ts';
 import { heldBackCredentials, withoutCredentials } from '../../core/child-env.ts';
-import { DISPATCH_SWITCH, dispatch } from './queue-dispatch.ts';
+import { MERGE_FLAGS, MERGE_SWITCHES } from './merge-args.ts';
+import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
+import { DISPATCH_SWITCH, dispatch, type DetachedRunners } from './queue-dispatch.ts';
 import { teamLineSampler } from './queue-line-sampler.ts';
 import { stepGuardRefusal } from './queue-step-guards.ts';
 import { ENV, type Env } from '../../core/home.ts';
@@ -324,8 +326,17 @@ function startQueueDetached(runtime: CliRuntime, places: DetachedPlaces, args: P
 }
 
 /**
- * `queue --dispatch`: runs as the host's dispatcher of the team's detached folder; `queue --detach` starts it. It
- * takes no other flag or command: what it runs comes from the parked steps.
+ * What a parked step may run: a detached `queue`, and a detached `merge`, loaded only when one is parked, as a
+ * dispatcher that runs no merge needs none of its code.
+ */
+const DETACHED_RUNNERS: DetachedRunners = {
+  queue: { flags: QUEUE_FLAGS, switches: QUEUE_SWITCHES, run: (args, runtime) => queue(args, runtime) },
+  merge: { flags: MERGE_FLAGS, switches: MERGE_SWITCHES, run: async (args, runtime) => (await import('./merge.ts')).merge(args, runtime) },
+};
+
+/**
+ * `queue --dispatch`: runs as the host's dispatcher of the team's detached folder; `queue --detach` and
+ * `merge --detach` start it. It takes no other flag or command: what it runs comes from the parked steps.
  */
 async function dispatchParked(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   if (args.flags.size > 0 || args.switches.size > 1 || args.rest.length > 0 || args.positionals.length > 0) {
@@ -333,7 +344,7 @@ async function dispatchParked(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   }
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
-  return dispatch(runtime, detachedDirOf(config.delivery, kit.paths), queue, teamLineSampler(runtime, kit, config));
+  return dispatch(runtime, detachedDirOf(config.delivery, kit.paths), DETACHED_RUNNERS, teamLineSampler(runtime, kit, config));
 }
 
 /**

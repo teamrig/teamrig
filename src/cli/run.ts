@@ -5,6 +5,7 @@ import { KIT_VERSION } from '../core/version.ts';
 import { isSettingsWriter, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
 import { refuseUnlessPerson } from './agent-run.ts';
 import { cutLineMessage, shimArgs } from './cmd-shim.ts';
+import { MERGE_FLAGS, MERGE_SWITCHES } from './commands/merge-args.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './commands/queue-args.ts';
 import { CommandHelp } from './help.ts';
 import { isHookCommand, runHook } from './hook-run.ts';
@@ -399,7 +400,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'pipeline freeze': { effect: 'write', flags: ['session', 'from', 'to', 'reason', 'kinds'], load: async () => (await pipelineFreezeCommands()).pipelineFreeze },
   'pipeline unfreeze': { effect: 'write', flags: ['session'], load: async () => (await pipelineFreezeCommands()).pipelineUnfreeze },
   'pipeline front': { effect: 'write', flags: ['session'], switches: ['off'], load: async () => (await pipelineFrontCommand()).pipelineFront },
-  merge: { effect: 'write', flags: ['session'], switches: ['keep-remote', 'no-delete-local'], load: async () => (await mergeCommand()).merge },
+  merge: { effect: 'write', flags: MERGE_FLAGS, switches: MERGE_SWITCHES, load: async () => (await mergeCommand()).merge },
   deploy: { effect: 'write', flags: ['session', 'repo', 'targets', 'what'], rest: true, load: async () => (await deployCommand()).deploy },
   freeze: { effect: 'write', flags: ['session', 'targets', 'metric', 'why', 'for'], load: async () => (await freezeCommands()).freeze },
   unfreeze: { effect: 'write', flags: ['session'], load: async () => (await freezeCommands()).unfreeze },

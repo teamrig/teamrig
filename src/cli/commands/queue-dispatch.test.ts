@@ -10,7 +10,9 @@ import { hostNaming } from '../../testing/host.ts';
 import { MemoryFiles } from '../../testing/memory-files.ts';
 import type { ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { DISPATCH_POLL_MS, DISPATCHER_LOG, DISPATCHER_NEXT, DISPATCHER_RECORD, dispatch, ensureDispatcher, LINE_SAMPLE_EVERY_MS, parkStep, type LineSampler, type StepRun } from './queue-dispatch.ts';
+import { MERGE_FLAGS, MERGE_SWITCHES } from './merge-args.ts';
+import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
+import { DISPATCH_POLL_MS, DISPATCHER_LOG, DISPATCHER_NEXT, DISPATCHER_RECORD, dispatch, ensureDispatcher, LINE_SAMPLE_EVERY_MS, parkStep, type DetachedRunners, type LineSampler, type StepRun } from './queue-dispatch.ts';
 
 const DETACHED = resolve('/', 'deploys', 'detached');
 const PARKED = parkedDirOf(DETACHED);
@@ -51,15 +53,32 @@ function recording(seen: Seen[], gate?: () => Promise<void>): StepRun {
   };
 }
 
+/** A merge run that records the command and switches it was given and prints a line. */
+function mergeRecording(seen: string[]): StepRun {
+  return async (args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> => {
+    seen.push([args.command, args.flags.get('detached-run') ?? '', ...args.switches].join(' '));
+    runtime.out.stdout(`merged in ${runtime.cwd}`);
+    return EXIT.ok;
+  };
+}
+
+/** The dispatcher's runners: `queue` runs as `run`, and `merge` as `merge`, read with its own flags and `--detached-run`. */
+function runnersOf(run: StepRun, merge: StepRun = mergeRecording([])): DetachedRunners {
+  return {
+    queue: { flags: QUEUE_FLAGS, switches: QUEUE_SWITCHES, run },
+    merge: { flags: [...MERGE_FLAGS, 'detached-run'], switches: MERGE_SWITCHES, run: merge },
+  };
+}
+
 /** A dispatcher's lines and its end, over `files` and `sessionProcesses`. */
 async function runDispatcher(
   kit: CliHarness,
   run: StepRun,
-  options: { readonly files?: MemoryFiles; readonly sessionProcesses?: FakeSessionProcesses; readonly env?: Record<string, string>; readonly host?: HostSource } = {},
+  options: { readonly files?: MemoryFiles; readonly sessionProcesses?: FakeSessionProcesses; readonly env?: Record<string, string>; readonly host?: HostSource; readonly merge?: StepRun } = {},
 ): Promise<{ code: ExitCode; lines: string[] }> {
   const lines: string[] = [];
   const runtime = kit.runtime({ ...options, env: { GH_TOKEN: 'dispatcher-token', ...options.env } }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
-  const code = await dispatch(runtime, DETACHED, run);
+  const code = await dispatch(runtime, DETACHED, runnersOf(run, options.merge));
   return { code, lines };
 }
 
@@ -114,7 +133,31 @@ describe('queue --dispatch (T4093)', () => {
     const { code: second } = await runDispatcher(kit, recording([]));
     assert.equal(second, EXIT.ok);
     assert.match(kit.files.get(BUILD.log) ?? '', /^FAILED .+\n$/);
-    assert.equal(kit.files.get(TEST.log), 'FAILED a parked step runs only a detached queue run: queue --what test -- npm test\n');
+    assert.equal(kit.files.get(TEST.log), 'FAILED a parked step runs only a detached queue or merge run: queue --what test -- npm test\n');
+  });
+
+  it('runs a parked detached merge as merge, read with its own switches, in its own folder and log (T5419)', async () => {
+    const kit = new CliHarness();
+    const branch = resolve('/', 'work', 'api-fix');
+    await park(kit.files, PARKED, { ...BUILD, what: 'merge fix', cwd: branch, argv: ['merge', '--detached-run', BUILD.id, '--session', 'alpha', '--keep-remote'] });
+    const queued: Seen[] = [];
+    const merged: string[] = [];
+    const { code } = await runDispatcher(kit, recording(queued), { merge: mergeRecording(merged) });
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual([queued, merged], [[], [`merge ${BUILD.id} keep-remote`]]);
+    assert.equal(kit.files.get(BUILD.log), `merged in ${branch}\n`);
+  });
+
+  it("refuses a parked merge that is no detached run, or that carries a flag merge does not take (T5419)", async () => {
+    const kit = new CliHarness();
+    await park(kit.files, PARKED, { ...BUILD, argv: ['merge', '--session', 'alpha'] });
+    await park(kit.files, PARKED, { ...TEST, argv: ['merge', '--detached-run', TEST.id, '--what', 'test'] });
+    const merged: string[] = [];
+    const { code } = await runDispatcher(kit, recording([]), { merge: mergeRecording(merged) });
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(merged, [], 'neither ran');
+    assert.equal(kit.files.get(BUILD.log), 'FAILED a parked step runs only a detached queue or merge run: merge --session alpha\n');
+    assert.match(kit.files.get(TEST.log) ?? '', /^FAILED .*--what.*\n$/);
   });
 
   it('ends at once when another live dispatcher holds the folder', async () => {
@@ -261,7 +304,7 @@ describe('a dispatcher of another teamrig takes the folder over (T4642)', () => 
     const run = recording([], async () => {
       held = kit.files.get(RECORD);
     });
-    assert.equal(await dispatch(runtime, DETACHED, run), EXIT.ok);
+    assert.equal(await dispatch(runtime, DETACHED, runnersOf(run)), EXIT.ok);
     assert.deepEqual(lines.slice(0, 3), [`dispatcher pid ${CLI_PID} waits for dispatcher pid 5100 of ${OLDER} to hand ${DETACHED} over`, `dispatcher pid ${CLI_PID} for ${DETACHED}`, `running parked step ${BUILD.id}: build`]);
     assert.match(waited[0] ?? '', new RegExp(`^\\{"pid":${CLI_PID},"startedAt":"[^"]+","script":"${MINE}"\\}\\n$`));
     assert.match(held ?? '', new RegExp(`"script":"${MINE}"`));
@@ -280,7 +323,7 @@ describe('a dispatcher of another teamrig takes the folder over (T4642)', () => 
     const lines: string[] = [];
     const seen: Seen[] = [];
     const runtime = kit.runtime({ sessionProcesses, sleep }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
-    assert.equal(await dispatch(runtime, DETACHED, recording(seen)), EXIT.ok);
+    assert.equal(await dispatch(runtime, DETACHED, runnersOf(recording(seen))), EXIT.ok);
     assert.deepEqual([lines.at(-1), seen.length, kit.files.get(RECORD)], [`a dispatcher already runs for ${DETACHED}`, 0, recordOf(5100, OLDER)]);
   });
 
@@ -334,7 +377,7 @@ describe('the dispatcher samples the host lock line (T4266)', () => {
     };
     const lines: string[] = [];
     const runtime = kit.runtime({ sleep }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
-    assert.equal(await dispatch(runtime, DETACHED, recording([], () => done), sample), EXIT.ok);
+    assert.equal(await dispatch(runtime, DETACHED, runnersOf(recording([], () => done)), sample), EXIT.ok);
     return { kit, lines };
   }
 

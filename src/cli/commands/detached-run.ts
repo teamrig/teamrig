@@ -14,7 +14,7 @@ import type { Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { postUrgentLine } from '../urgent-line.ts';
 import { inboxDepsOf } from './inbox.ts';
-import { parkStep } from './queue-dispatch.ts';
+import { parkStep, type DetachedCommand } from './queue-dispatch.ts';
 
 /** Who hears of a step besides its shell: a detached run's session, which no shell waits for; nobody otherwise. */
 export interface Reporting {
@@ -28,8 +28,6 @@ export interface Reporting {
 
 export const UNREPORTED: Reporting = { started: async () => undefined, opened: async () => undefined, ended: async () => undefined };
 
-/** The command a detached run runs, the first word of its inbox lines. */
-export type DetachedCommand = 'queue';
 
 /** A detached run (`--detached-run`) as `--detach` started it: its command, id, session, label and log. */
 export interface DetachedRun {
