@@ -30,7 +30,7 @@ describe('refTarget', () => {
 
 describe('planLinks', () => {
   it('makes each part of a whole its sub-issue and its blocker', () => {
-    const plan = planLinks(tasks(mirrored('T9', 9, { after: ['T10', 'T11'] }), mirrored('T10', 10), mirrored('T11', 11)), REPO, [issue(9), issue(10), issue(11)]);
+    const plan = planLinks(tasks(mirrored('T9', 9, { level: 'feature', after: ['T10', 'T11'] }), mirrored('T10', 10), mirrored('T11', 11)), REPO, [issue(9), issue(10), issue(11)]);
     assert.deepEqual(plan.writes, [
       { kind: 'blocked-by', target: { repo: REPO, number: 9 }, blocker: { repo: REPO, number: 10 }, blockerId: 1010 },
       { kind: 'sub-issue', parent: { repo: REPO, number: 9 }, child: { repo: REPO, number: 10 }, childId: 1010 },
@@ -41,8 +41,59 @@ describe('planLinks', () => {
     assert.equal(changedIssues(plan), 1);
   });
 
+  it('makes a task planned after another blocked by it, never its sub-issue (T3155)', () => {
+    const plan = planLinks(tasks(mirrored('T9', 9, { after: ['T10'] }), mirrored('T10', 10)), REPO, [issue(9), issue(10)]);
+    assert.deepEqual(plan.writes, [{ kind: 'blocked-by', target: { repo: REPO, number: 9 }, blocker: { repo: REPO, number: 10 }, blockerId: 1010 }]);
+  });
+
+  it("takes off a sub-issue under a task only planned after it, a dropped one too, first, and keeps a feature's and a person's (T3155)", () => {
+    const plan = planLinks(
+      tasks(
+        mirrored('T9', 9, { after: ['T10'] }),
+        mirrored('T19', 9, { level: 'feature', after: ['T11'] }),
+        mirrored('T10', 10),
+        mirrored('T11', 11),
+        mirrored('T8', 8, { status: 'dropped', after: ['T12'] }),
+        mirrored('T12', 12),
+        mirrored('T7', 7, { after: ['T13'] }),
+        mirrored('T13', 13),
+      ),
+      REPO,
+      [issue(7), issue(8), issue(9, { blockedBy: [10, 11] }), issue(10, { parent: { repo: REPO, number: 9 } }), issue(11, { parent: { repo: REPO, number: 9 } }), issue(12, { parent: { repo: REPO, number: 8 } }), issue(13, { parent: { repo: REPO, number: 4 } })],
+    );
+    assert.deepEqual(plan.writes.slice(0, 2), [
+      { kind: 'sub-issue-remove', parent: { repo: REPO, number: 9 }, child: { repo: REPO, number: 10 }, childId: 1010 },
+      { kind: 'sub-issue-remove', parent: { repo: REPO, number: 8 }, child: { repo: REPO, number: 12 }, childId: 1012 },
+    ]);
+    assert.deepEqual(plan.writes.slice(2), [{ kind: 'blocked-by', target: { repo: REPO, number: 7 }, blocker: { repo: REPO, number: 13 }, blockerId: 1013 }]);
+    assert.equal(changedIssues(plan), 3);
+  });
+
+  it('puts a part a plain after edge held under its goal once that sub-issue is taken off (T3155)', () => {
+    const plan = planLinks(
+      tasks(mirrored('T9', 9, { after: ['T10'] }), mirrored('T8', 8, { level: 'feature', after: ['T10'] }), mirrored('T10', 10)),
+      REPO,
+      [issue(8), issue(9, { blockedBy: [10] }), issue(10, { parent: { repo: REPO, number: 9 } })],
+    );
+    assert.deepEqual(
+      plan.writes.map((write) => write.kind),
+      ['sub-issue-remove', 'blocked-by', 'sub-issue'],
+    );
+    assert.equal(plan.otherParent, 0);
+  });
+
+  it('keeps a sub-issue that one task of an issue names as a part while another task of that issue is only planned after it (T3155, T3352)', () => {
+    const plan = planLinks(
+      tasks(mirrored('T9', 9, { level: 'feature', after: ['T10'] }), mirrored('T19', 9, { after: ['T10'] }), mirrored('T10', 10)),
+      REPO,
+      [issue(9, { blockedBy: [10] }), issue(10, { parent: { repo: REPO, number: 9 } })],
+    );
+    assert.deepEqual(plan.writes, []);
+    assert.equal(plan.present, 2);
+  });
+
   it('adds nothing the host already has, and counts it present', () => {
-    const plan = planLinks(tasks(mirrored('T9', 9, { after: ['T10'] }), mirrored('T10', 10)), REPO, [issue(9, { blockedBy: [10] }), issue(10, { parent: { repo: REPO, number: 9 } })]);
+    const plan = planLinks(tasks(mirrored('T9', 9, { level: 'feature', after: ['T10'] }), mirrored('T10', 10)), REPO, [issue(9, { blockedBy: [10] }), issue(10, { parent: { repo: REPO, number: 9 } })]);
     assert.deepEqual(plan.writes, []);
     assert.equal(plan.present, 2);
     assert.equal(changedIssues(plan), 0);
@@ -50,7 +101,7 @@ describe('planLinks', () => {
 
   it('keeps a parent a person set on the host, in this repository or another, adding only the blocker', () => {
     for (const parent of [{ repo: REPO, number: 4 }, { repo: 'acme/api', number: 9 }]) {
-      const plan = planLinks(tasks(mirrored('T9', 9, { after: ['T10'] }), mirrored('T10', 10)), REPO, [issue(9), issue(10, { parent })]);
+      const plan = planLinks(tasks(mirrored('T9', 9, { level: 'feature', after: ['T10'] }), mirrored('T10', 10)), REPO, [issue(9), issue(10, { parent })]);
       assert.deepEqual(
         plan.writes.map((write) => write.kind),
         ['blocked-by'],
@@ -61,7 +112,7 @@ describe('planLinks', () => {
 
   it('plans one link per issue pair when two tasks hold one issue, so no add repeats one GitHub has taken (T3352)', () => {
     const plan = planLinks(
-      tasks(mirrored('T9', 9, { after: ['T10', 'T11'] }), mirrored('T10', 10), mirrored('T11', 10), mirrored('T8', 9, { waits: [{ kind: 'task', id: 'T10' }] })),
+      tasks(mirrored('T9', 9, { level: 'feature', after: ['T10', 'T11'] }), mirrored('T10', 10), mirrored('T11', 10), mirrored('T8', 9, { waits: [{ kind: 'task', id: 'T10' }] })),
       REPO,
       [issue(9), issue(10)],
     );
@@ -70,7 +121,7 @@ describe('planLinks', () => {
       { kind: 'sub-issue', parent: { repo: REPO, number: 9 }, child: { repo: REPO, number: 10 }, childId: 1010 },
     ]);
     assert.equal(plan.manyWholes, 0);
-    const present = planLinks(tasks(mirrored('T9', 9, { after: ['T10', 'T11'] }), mirrored('T10', 10), mirrored('T11', 10)), REPO, [issue(9, { blockedBy: [10] }), issue(10, { parent: { repo: REPO, number: 9 } })]);
+    const present = planLinks(tasks(mirrored('T9', 9, { level: 'feature', after: ['T10', 'T11'] }), mirrored('T10', 10), mirrored('T11', 10)), REPO, [issue(9, { blockedBy: [10] }), issue(10, { parent: { repo: REPO, number: 9 } })]);
     assert.deepEqual([present.writes, present.present], [[], 2]);
   });
 
@@ -81,7 +132,7 @@ describe('planLinks', () => {
   });
 
   it('makes no link between two tasks that hold the same issue, and still links each to a third one (#1386, spec from #1389)', () => {
-    const plan = planLinks(tasks(mirrored('T9', 9, { after: ['T10', 'T11'] }), mirrored('T10', 9), mirrored('T11', 11)), REPO, [issue(9), issue(11)]);
+    const plan = planLinks(tasks(mirrored('T9', 9, { level: 'feature', after: ['T10', 'T11'] }), mirrored('T10', 9), mirrored('T11', 11)), REPO, [issue(9), issue(11)]);
     assert.deepEqual(plan.writes, [
       { kind: 'blocked-by', target: { repo: REPO, number: 9 }, blocker: { repo: REPO, number: 11 }, blockerId: 1011 },
       { kind: 'sub-issue', parent: { repo: REPO, number: 9 }, child: { repo: REPO, number: 11 }, childId: 1011 },
@@ -89,7 +140,7 @@ describe('planLinks', () => {
   });
 
   it('gives a part of two wholes no parent, only a blocker on each', () => {
-    const plan = planLinks(tasks(mirrored('T8', 8, { after: ['T10'] }), mirrored('T9', 9, { after: ['T10'] }), mirrored('T10', 10)), REPO, [issue(8), issue(9), issue(10)]);
+    const plan = planLinks(tasks(mirrored('T8', 8, { level: 'feature', after: ['T10'] }), mirrored('T9', 9, { level: 'feature', after: ['T10'] }), mirrored('T10', 10)), REPO, [issue(8), issue(9), issue(10)]);
     assert.deepEqual(
       plan.writes.map((write) => write.kind),
       ['blocked-by', 'blocked-by'],
@@ -100,7 +151,7 @@ describe('planLinks', () => {
 
   it('counts an edge to another repository, and one whose issue the host did not list, and writes neither', () => {
     const plan = planLinks(
-      tasks(mirrored('T9', 9, { after: ['T10', 'T11'] }), testTask({ id: 'T10', ref: 'gh:acme/api#3' }), mirrored('T11', 11)),
+      tasks(mirrored('T9', 9, { level: 'feature', after: ['T10', 'T11'] }), testTask({ id: 'T10', ref: 'gh:acme/api#3' }), mirrored('T11', 11)),
       REPO,
       [issue(9)],
     );
@@ -116,7 +167,7 @@ describe('planLinks', () => {
       { kind: 'approval', who: 'lead' },
     ] as const;
     const plan = planLinks(
-      tasks(mirrored('T9', 9, { status: 'waiting', waits, after: ['T11'] }), mirrored('T10', 10), mirrored('T11', 11), mirrored('T8', 8, { after: ['T10'] })),
+      tasks(mirrored('T9', 9, { status: 'waiting', waits, level: 'feature', after: ['T11'] }), mirrored('T10', 10), mirrored('T11', 11), mirrored('T8', 8, { level: 'feature', after: ['T10'] })),
       REPO,
       [issue(8), issue(9), issue(10), issue(11)],
     );
@@ -143,12 +194,12 @@ describe('planLinks', () => {
   it('makes no link from or to a dropped task, an unmirrored one, one not in the register or another repository', () => {
     const plan = planLinks(
       tasks(
-        mirrored('T9', 9, { after: ['T10', 'T11', 'T12'] }),
+        mirrored('T9', 9, { level: 'feature', after: ['T10', 'T11', 'T12'] }),
         mirrored('T10', 10, { status: 'dropped' }),
         testTask({ id: 'T11' }),
-        mirrored('T5', 5, { status: 'dropped', after: ['T13'] }),
+        mirrored('T5', 5, { status: 'dropped', level: 'feature', after: ['T13'] }),
         mirrored('T13', 13),
-        testTask({ id: 'T6', ref: 'gh:acme/api#6', after: ['T13'] }),
+        testTask({ id: 'T6', ref: 'gh:acme/api#6', level: 'feature', after: ['T13'] }),
       ),
       REPO,
       [issue(5), issue(9), issue(10), issue(13)],
