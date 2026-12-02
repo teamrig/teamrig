@@ -2561,6 +2561,62 @@ POSTED to ops; ops is reminded at its next prompt
 
 The line is stored as `- 2026-10-15 03:00 host:nightly-backup: backup done`.
 
+### teamrig replies
+
+Lists the replies you owe on the team's trackers, apart from your task list: each issue or pull request thread
+waiting on an answer of ours whose answerer is you (its routed owner, or the session it was assigned to), first due
+first. A row gives the thread's ref, its kind, who answers it (and whom it was assigned from), its title and author,
+how many hours it has waited, and when its answer target in [replies.targetHours] falls, `LATE, was due` once past
+it. It reads the clocks the last writing `teamrig issue sync` kept and writes nothing, so a thread answered since
+then still shows until the next sync.
+
+Flags:
+
+- `--session <id|name>`: whose replies to list.
+- `--all`: every session's, the lead's view.
+
+Example:
+
+```sh
+teamrig replies --session web
+```
+
+Output:
+
+```text
+REPLIES OWED 2 by web, first due first:
+  gh:acme/shop#9 (bug, web) "Checkout fails on Safari" by a-user: waited 25 h, LATE, was due 12-01 14:00
+  gh:acme/shop#4 (feature, web, assigned from lead) "Dark mode" by b-user: waited 3 h, due 12-05 11:00
+```
+
+With none owed it prints one line, `NO REPLIES OWED by web: no thread waits on an answer of ours`.
+
+### teamrig replies assign
+
+Hands the answer a thread waits on to another session, in place of its routed owner, until that wait ends: once we
+answer in words and the thread later waits again, the new wait goes to its routed owner. The assignee is then
+reminded of it, owes it in `teamrig replies`, and gets one inbox line that wakes no one. Assigning it to its routed
+owner gives it back. The write runs under the sync's lock, so a sync running meanwhile neither loses nor undoes it.
+A ref no clock runs on (`teamrig replies --all` lists the refs that do) is `REFUSED` (exit 2), and so is a session
+outside the team; both write nothing.
+
+Flags:
+
+- `--session <id|name>`: the session assigning it.
+- `--to <id|name>`: the session that answers it.
+
+Example:
+
+```sh
+teamrig replies assign gh:acme/shop#4 --to web --session lead
+```
+
+Output:
+
+```text
+ASSIGNED gh:acme/shop#4 to web in place of lead, until this wait ends
+```
+
 ## Privileged commands
 
 A command that writes a database, calls a writing route, writes the cluster or an outside service runs only through
