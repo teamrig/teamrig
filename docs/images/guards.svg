@@ -10,23 +10,14 @@ text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helveti
 .chip.stopped{fill:var(--amber)}.chip.approved{fill:var(--green)}
 .mark.stopped{stroke:var(--amber)}.mark.approved{stroke:var(--green)}
 text.stopped{fill:var(--amber)}text.approved{fill:var(--green)}
-@keyframes a0{0%,4.478%{opacity:0}6.716%,91.791%{opacity:1}94.030%,100%{opacity:0}}
-.a0{opacity:1;animation:a0 13.4s linear infinite}
-@keyframes a1{0%,25.373%{opacity:0;transform:scale(.2)}27.015%{opacity:1;transform:scale(1.15)}28.358%,91.791%{opacity:1;transform:scale(1)}94.030%,100%{opacity:0;transform:scale(1)}}
-.a1{transform-box:fill-box;transform-origin:center;opacity:1;animation:a1 13.4s linear infinite}
-@keyframes a2{0%,8.955%{opacity:0}11.194%,91.791%{opacity:1}94.030%,100%{opacity:0}}
-.a2{opacity:1;animation:a2 13.4s linear infinite}
-@keyframes a3{0%,29.851%{opacity:0;transform:scale(.2)}31.493%{opacity:1;transform:scale(1.15)}32.836%,91.791%{opacity:1;transform:scale(1)}94.030%,100%{opacity:0;transform:scale(1)}}
-.a3{transform-box:fill-box;transform-origin:center;opacity:1;animation:a3 13.4s linear infinite}
-@keyframes a4{0%,13.433%{opacity:0}15.672%,91.791%{opacity:1}94.030%,100%{opacity:0}}
-.a4{opacity:1;animation:a4 13.4s linear infinite}
-@keyframes a5{0%,34.328%{opacity:0;transform:scale(.2)}35.970%{opacity:1;transform:scale(1.15)}37.313%,91.791%{opacity:1;transform:scale(1)}94.030%,100%{opacity:0;transform:scale(1)}}
-.a5{transform-box:fill-box;transform-origin:center;opacity:1;animation:a5 13.4s linear infinite}
-@keyframes a6{0%,17.910%{opacity:0}20.149%,91.791%{opacity:1}94.030%,100%{opacity:0}}
-.a6{opacity:1;animation:a6 13.4s linear infinite}
-@keyframes a7{0%,38.806%{opacity:0;transform:scale(.2)}40.448%{opacity:1;transform:scale(1.15)}41.791%,91.791%{opacity:1;transform:scale(1)}94.030%,100%{opacity:0;transform:scale(1)}}
-.a7{transform-box:fill-box;transform-origin:center;opacity:1;animation:a7 13.4s linear infinite}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.a0{opacity:1}
+.a1{transform-box:fill-box;transform-origin:center;opacity:1}
+.a2{opacity:1}
+.a3{transform-box:fill-box;transform-origin:center;opacity:1}
+.a4{opacity:1}
+.a5{transform-box:fill-box;transform-origin:center;opacity:1}
+.a6{opacity:1}
+.a7{transform-box:fill-box;transform-origin:center;opacity:1}
 </style>
 <g data-card="0" class="a0">
 <rect x="0.5" y="0.5" width="221" height="213" rx="14" class="card"/>

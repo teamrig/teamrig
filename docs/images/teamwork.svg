@@ -9,27 +9,16 @@ text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helveti
 .tile{fill:var(--tile);stroke:var(--line)}.memory{fill:var(--tint);stroke:var(--purple);stroke-width:1.4}
 .link{fill:none;stroke:var(--muted);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .rail{fill:none;stroke:var(--line);stroke-width:2}.dot{fill:var(--bg);stroke:var(--purple);stroke-width:2}.first{fill:var(--purple)}
-@keyframes a0{0%,3.896%{opacity:0}5.844%,92.857%{opacity:1}94.805%,100%{opacity:0}}
-.a0{opacity:1;animation:a0 15.4s linear infinite}
-@keyframes a1{0%,9.091%{opacity:0}11.039%,92.857%{opacity:1}94.805%,100%{opacity:0}}
-.a1{opacity:1;animation:a1 15.4s linear infinite}
-@keyframes a2{0%,14.286%{opacity:0}16.234%,92.857%{opacity:1}94.805%,100%{opacity:0}}
-.a2{opacity:1;animation:a2 15.4s linear infinite}
-@keyframes a3{0%,23.377%{opacity:0}25.325%,92.857%{opacity:1}94.805%,100%{opacity:0}}
-.a3{opacity:1;animation:a3 15.4s linear infinite}
-@keyframes a4{0%,23.377%{opacity:0}25.325%,92.857%{opacity:1}94.805%,100%{opacity:0}}
-.a4{opacity:1;animation:a4 15.4s linear infinite}
-@keyframes a5{0%,23.377%{opacity:0}25.325%,92.857%{opacity:1}94.805%,100%{opacity:0}}
-.a5{opacity:1;animation:a5 15.4s linear infinite}
-@keyframes a6{0%,29.221%{opacity:0}31.169%,92.857%{opacity:1}94.805%,100%{opacity:0}}
-.a6{opacity:1;animation:a6 15.4s linear infinite}
-@keyframes a7{0%,35.065%{opacity:0}37.013%,92.857%{opacity:1}94.805%,100%{opacity:0}}
-.a7{opacity:1;animation:a7 15.4s linear infinite}
-@keyframes a8{0%,40.909%{opacity:0}42.857%,92.857%{opacity:1}94.805%,100%{opacity:0}}
-.a8{opacity:1;animation:a8 15.4s linear infinite}
-@keyframes a9{0%,46.753%{opacity:0}48.701%,92.857%{opacity:1}94.805%,100%{opacity:0}}
-.a9{opacity:1;animation:a9 15.4s linear infinite}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.a0{opacity:1}
+.a1{opacity:1}
+.a2{opacity:1}
+.a3{opacity:1}
+.a4{opacity:1}
+.a5{opacity:1}
+.a6{opacity:1}
+.a7{opacity:1}
+.a8{opacity:1}
+.a9{opacity:1}
 </style>
 <g data-step="agents" class="a0">
 <text x="0" y="30" class="head">Agents share one memory</text>

@@ -10,31 +10,18 @@ text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helveti
 .rule,.box{fill:none;stroke:var(--line)}.bullet{fill:var(--muted)}
 .working{fill:var(--green)}.needs{fill:var(--amber)}.open{fill:none;stroke:var(--muted);stroke-width:1.5}
 .done{fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-@keyframes a0{0%,0.625%{opacity:0}1.563%,69.063%{opacity:1}70.000%,100%{opacity:0}}
-.a0{opacity:0;animation:a0 32s linear infinite}
-@keyframes a1{0%,70.000%{opacity:0}70.938%,95.938%{opacity:1}96.875%,100%{opacity:0}}
-.a1{opacity:1;animation:a1 32s linear infinite}
-@keyframes a2{0%,1.875%{opacity:0;transform:translateY(5px)}2.812%,95.938%{opacity:1;transform:translateY(0)}96.875%,100%{opacity:0;transform:translateY(5px)}}
-.a2{opacity:1;animation:a2 32s linear infinite}
-@keyframes a3{0%,5.625%{opacity:0;transform:translateY(5px)}6.563%,95.938%{opacity:1;transform:translateY(0)}96.875%,100%{opacity:0;transform:translateY(5px)}}
-.a3{opacity:1;animation:a3 32s linear infinite}
-@keyframes a4{0%,10.625%{opacity:0;transform:translateY(5px)}11.563%,95.938%{opacity:1;transform:translateY(0)}96.875%,100%{opacity:0;transform:translateY(5px)}}
-.a4{opacity:1;animation:a4 32s linear infinite}
-@keyframes a5{0%,15.000%{opacity:0;transform:translateY(5px)}15.937%,95.938%{opacity:1;transform:translateY(0)}96.875%,100%{opacity:0;transform:translateY(5px)}}
-.a5{opacity:1;animation:a5 32s linear infinite}
-@keyframes a6{0%,21.250%{opacity:0;transform:translateY(5px)}22.188%,95.938%{opacity:1;transform:translateY(0)}96.875%,100%{opacity:0;transform:translateY(5px)}}
-.a6{opacity:1;animation:a6 32s linear infinite}
-@keyframes a7{0%,62.500%{opacity:0;transform:translateY(5px)}63.438%,95.938%{opacity:1;transform:translateY(0)}96.875%,100%{opacity:0;transform:translateY(5px)}}
-.a7{opacity:1;animation:a7 32s linear infinite}
-@keyframes a8{0%,68.125%{opacity:0;transform:translateY(5px)}69.063%,95.938%{opacity:1;transform:translateY(0)}96.875%,100%{opacity:0;transform:translateY(5px)}}
-.a8{opacity:1;animation:a8 32s linear infinite}
-@keyframes a9{0%,28.125%{opacity:0;transform:translateY(5px)}29.063%,95.938%{opacity:1;transform:translateY(0)}96.875%,100%{opacity:0;transform:translateY(5px)}}
-.a9{opacity:1;animation:a9 32s linear infinite}
-@keyframes a10{0%,39.375%{opacity:0;transform:translateY(5px)}40.313%,95.938%{opacity:1;transform:translateY(0)}96.875%,100%{opacity:0;transform:translateY(5px)}}
-.a10{opacity:1;animation:a10 32s linear infinite}
-@keyframes a11{0%,50.625%{opacity:0;transform:translateY(5px)}51.563%,95.938%{opacity:1;transform:translateY(0)}96.875%,100%{opacity:0;transform:translateY(5px)}}
-.a11{opacity:1;animation:a11 32s linear infinite}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.a0{opacity:0}
+.a1{opacity:1}
+.a2{opacity:1}
+.a3{opacity:1}
+.a4{opacity:1}
+.a5{opacity:1}
+.a6{opacity:1}
+.a7{opacity:1}
+.a8{opacity:1}
+.a9{opacity:1}
+.a10{opacity:1}
+.a11{opacity:1}
 </style>
 <rect x="0.5" y="0.5" width="959" height="559" rx="12" class="window"/>
 <path d="M1 44V12.5A11.5 11.5 0 0 1 12.5 1H947.5A11.5 11.5 0 0 1 959 12.5V44z" class="strip"/>

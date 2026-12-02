@@ -10,219 +10,112 @@ text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helveti
 .label{font-weight:600}.label.lead{fill:var(--purple)}.label.gone{fill:var(--muted)}
 .edge{fill:none;stroke:var(--muted);stroke-opacity:.5}.edge.gone{stroke-dasharray:6 6}
 .tag{font-size:15px;font-weight:600;fill:var(--green)}
-@keyframes a0{0%,1.500%{opacity:0;transform:translateY(5px)}3.000%,20.000%{opacity:1;transform:translateY(0)}21.500%,100%{opacity:0;transform:translateY(5px)}}
-.a0{opacity:0;animation:a0 20s linear infinite}
-@keyframes a1{0%,21.500%{opacity:0;transform:translateY(5px)}23.000%,39.500%{opacity:1;transform:translateY(0)}41.000%,100%{opacity:0;transform:translateY(5px)}}
-.a1{opacity:0;animation:a1 20s linear infinite}
-@keyframes a2{0%,41.000%{opacity:0;transform:translateY(5px)}42.500%,60.500%{opacity:1;transform:translateY(0)}62.000%,100%{opacity:0;transform:translateY(5px)}}
-.a2{opacity:0;animation:a2 20s linear infinite}
-@keyframes a3{0%,62.000%{opacity:0;transform:translateY(5px)}63.500%,92.500%{opacity:1;transform:translateY(0)}94.000%,100%{opacity:0;transform:translateY(5px)}}
-.a3{opacity:1;animation:a3 20s linear infinite}
-@keyframes a4{0%,1.500%{opacity:0;transform:scale(.2)}2.600%{opacity:1;transform:scale(1.15)}3.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a4{transform-box:fill-box;transform-origin:center;opacity:1;animation:a4 20s linear infinite}
-@keyframes a5{0%,2.750%{stroke-dashoffset:93;opacity:1}4.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a5{opacity:1;animation:a5 20s linear infinite}
-@keyframes a6{0%,4.500%{opacity:0;transform:scale(.2)}5.600%{opacity:1;transform:scale(1.15)}6.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a6{transform-box:fill-box;transform-origin:center;opacity:1;animation:a6 20s linear infinite}
-@keyframes a7{0%,6.750%{stroke-dashoffset:214;opacity:1}8.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a7{opacity:1;animation:a7 20s linear infinite}
-@keyframes a8{0%,8.500%{opacity:0;transform:scale(.2)}9.600%{opacity:1;transform:scale(1.15)}10.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a8{transform-box:fill-box;transform-origin:center;opacity:1;animation:a8 20s linear infinite}
-@keyframes a9{0%,8.250%{stroke-dashoffset:113;opacity:1}10.000%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a9{opacity:1;animation:a9 20s linear infinite}
-@keyframes a10{0%,10.000%{opacity:0;transform:scale(.2)}11.100%{opacity:1;transform:scale(1.15)}12.000%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a10{transform-box:fill-box;transform-origin:center;opacity:1;animation:a10 20s linear infinite}
-@keyframes a11{0%,9.750%{stroke-dashoffset:214;opacity:1}11.500%,32.750%{stroke-dashoffset:0;opacity:1}34.250%,100%{stroke-dashoffset:0;opacity:0}}
-.a11{opacity:0;animation:a11 20s linear infinite}
-@keyframes a12{0%,33.000%{opacity:0}34.500%,38.000%{opacity:1}39.500%,100%{opacity:0}}
-.a12{opacity:0;animation:a12 20s linear infinite}
-@keyframes a13{0%,33.000%{opacity:0}34.500%,38.000%{opacity:1}39.500%,100%{opacity:0}}
-.a13{opacity:0;animation:a13 20s linear infinite}
-@keyframes a14{0%,11.500%{opacity:0;transform:scale(.2)}12.600%{opacity:1;transform:scale(1.15)}13.500%,32.750%{opacity:1;transform:scale(1)}34.250%,100%{opacity:0;transform:scale(1)}}
-.a14{transform-box:fill-box;transform-origin:center;opacity:0;animation:a14 20s linear infinite}
-@keyframes a15{0%,26.250%{stroke-dashoffset:302;opacity:1}28.000%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a15{opacity:1;animation:a15 20s linear infinite}
-@keyframes a16{0%,28.000%{opacity:0;transform:scale(.2)}29.100%{opacity:1;transform:scale(1.15)}30.000%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a16{transform-box:fill-box;transform-origin:center;opacity:1;animation:a16 20s linear infinite}
-@keyframes a17{0%,27.750%{stroke-dashoffset:302;opacity:1}29.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a17{opacity:1;animation:a17 20s linear infinite}
-@keyframes a18{0%,29.500%{opacity:0;transform:scale(.2)}30.600%{opacity:1;transform:scale(1.15)}31.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a18{transform-box:fill-box;transform-origin:center;opacity:1;animation:a18 20s linear infinite}
-@keyframes a19{0%,34.750%{stroke-dashoffset:214;opacity:1}36.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a19{opacity:1;animation:a19 20s linear infinite}
-@keyframes a20{0%,36.500%{opacity:0;transform:scale(.2)}37.600%{opacity:1;transform:scale(1.15)}38.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a20{transform-box:fill-box;transform-origin:center;opacity:1;animation:a20 20s linear infinite}
-@keyframes a21{0%,45.500%{stroke-dashoffset:581;opacity:1}47.250%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a21{opacity:1;animation:a21 20s linear infinite}
-@keyframes a22{0%,47.250%{opacity:0;transform:scale(.2)}48.350%{opacity:1;transform:scale(1.15)}49.250%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a22{transform-box:fill-box;transform-origin:center;opacity:1;animation:a22 20s linear infinite}
-@keyframes a23{0%,47.750%{stroke-dashoffset:203;opacity:1}49.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a23{opacity:1;animation:a23 20s linear infinite}
-@keyframes a24{0%,49.500%{opacity:0;transform:scale(.2)}50.600%{opacity:1;transform:scale(1.15)}51.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a24{transform-box:fill-box;transform-origin:center;opacity:1;animation:a24 20s linear infinite}
-@keyframes a25{0%,48.500%{stroke-dashoffset:211;opacity:1}50.250%,78.750%{stroke-dashoffset:0;opacity:1}80.250%,100%{stroke-dashoffset:0;opacity:0}}
-.a25{opacity:0;animation:a25 20s linear infinite}
-@keyframes a26{0%,79.000%{opacity:0}80.500%,84.000%{opacity:1}85.500%,100%{opacity:0}}
-.a26{opacity:0;animation:a26 20s linear infinite}
-@keyframes a27{0%,79.000%{opacity:0}80.500%,84.000%{opacity:1}85.500%,100%{opacity:0}}
-.a27{opacity:0;animation:a27 20s linear infinite}
-@keyframes a28{0%,50.250%{opacity:0;transform:scale(.2)}51.350%{opacity:1;transform:scale(1.15)}52.250%,78.750%{opacity:1;transform:scale(1)}80.250%,100%{opacity:0;transform:scale(1)}}
-.a28{transform-box:fill-box;transform-origin:center;opacity:0;animation:a28 20s linear infinite}
-@keyframes a29{0%,49.250%{stroke-dashoffset:203;opacity:1}51.000%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a29{opacity:1;animation:a29 20s linear infinite}
-@keyframes a30{0%,51.000%{opacity:0;transform:scale(.2)}52.100%{opacity:1;transform:scale(1.15)}53.000%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a30{transform-box:fill-box;transform-origin:center;opacity:1;animation:a30 20s linear infinite}
-@keyframes a31{0%,73.750%{stroke-dashoffset:182;opacity:1}75.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a31{opacity:1;animation:a31 20s linear infinite}
-@keyframes a32{0%,75.500%{opacity:0;transform:scale(.2)}76.600%{opacity:1;transform:scale(1.15)}77.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a32{transform-box:fill-box;transform-origin:center;opacity:1;animation:a32 20s linear infinite}
-@keyframes a33{0%,80.750%{stroke-dashoffset:211;opacity:1}82.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a33{opacity:1;animation:a33 20s linear infinite}
-@keyframes a34{0%,82.500%{opacity:0;transform:scale(.2)}83.600%{opacity:1;transform:scale(1.15)}84.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a34{transform-box:fill-box;transform-origin:center;opacity:1;animation:a34 20s linear infinite}
-@keyframes a35{0%,46.750%{stroke-dashoffset:581;opacity:1}48.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a35{opacity:1;animation:a35 20s linear infinite}
-@keyframes a36{0%,48.500%{opacity:0;transform:scale(.2)}49.600%{opacity:1;transform:scale(1.15)}50.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a36{transform-box:fill-box;transform-origin:center;opacity:1;animation:a36 20s linear infinite}
-@keyframes a37{0%,49.000%{stroke-dashoffset:203;opacity:1}50.750%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a37{opacity:1;animation:a37 20s linear infinite}
-@keyframes a38{0%,50.750%{opacity:0;transform:scale(.2)}51.850%{opacity:1;transform:scale(1.15)}52.750%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a38{transform-box:fill-box;transform-origin:center;opacity:1;animation:a38 20s linear infinite}
-@keyframes a39{0%,49.750%{stroke-dashoffset:211;opacity:1}51.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a39{opacity:1;animation:a39 20s linear infinite}
-@keyframes a40{0%,51.500%{opacity:0;transform:scale(.2)}52.600%{opacity:1;transform:scale(1.15)}53.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a40{transform-box:fill-box;transform-origin:center;opacity:1;animation:a40 20s linear infinite}
-@keyframes a41{0%,50.500%{stroke-dashoffset:203;opacity:1}52.250%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a41{opacity:1;animation:a41 20s linear infinite}
-@keyframes a42{0%,52.250%{opacity:0;transform:scale(.2)}53.350%{opacity:1;transform:scale(1.15)}54.250%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a42{transform-box:fill-box;transform-origin:center;opacity:1;animation:a42 20s linear infinite}
-@keyframes a43{0%,74.500%{stroke-dashoffset:182;opacity:1}76.250%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a43{opacity:1;animation:a43 20s linear infinite}
-@keyframes a44{0%,76.250%{opacity:0;transform:scale(.2)}77.350%{opacity:1;transform:scale(1.15)}78.250%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a44{transform-box:fill-box;transform-origin:center;opacity:1;animation:a44 20s linear infinite}
-@keyframes a45{0%,48.000%{stroke-dashoffset:581;opacity:1}49.750%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a45{opacity:1;animation:a45 20s linear infinite}
-@keyframes a46{0%,49.750%{opacity:0;transform:scale(.2)}50.850%{opacity:1;transform:scale(1.15)}51.750%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a46{transform-box:fill-box;transform-origin:center;opacity:1;animation:a46 20s linear infinite}
-@keyframes a47{0%,50.250%{stroke-dashoffset:203;opacity:1}52.000%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a47{opacity:1;animation:a47 20s linear infinite}
-@keyframes a48{0%,52.000%{opacity:0;transform:scale(.2)}53.100%{opacity:1;transform:scale(1.15)}54.000%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a48{transform-box:fill-box;transform-origin:center;opacity:1;animation:a48 20s linear infinite}
-@keyframes a49{0%,51.000%{stroke-dashoffset:211;opacity:1}52.750%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a49{opacity:1;animation:a49 20s linear infinite}
-@keyframes a50{0%,52.750%{opacity:0;transform:scale(.2)}53.850%{opacity:1;transform:scale(1.15)}54.750%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a50{transform-box:fill-box;transform-origin:center;opacity:1;animation:a50 20s linear infinite}
-@keyframes a51{0%,51.750%{stroke-dashoffset:203;opacity:1}53.500%,80.250%{stroke-dashoffset:0;opacity:1}81.750%,100%{stroke-dashoffset:0;opacity:0}}
-.a51{opacity:0;animation:a51 20s linear infinite}
-@keyframes a52{0%,80.500%{opacity:0}82.000%,85.500%{opacity:1}87.000%,100%{opacity:0}}
-.a52{opacity:0;animation:a52 20s linear infinite}
-@keyframes a53{0%,80.500%{opacity:0}82.000%,85.500%{opacity:1}87.000%,100%{opacity:0}}
-.a53{opacity:0;animation:a53 20s linear infinite}
-@keyframes a54{0%,53.500%{opacity:0;transform:scale(.2)}54.600%{opacity:1;transform:scale(1.15)}55.500%,80.250%{opacity:1;transform:scale(1)}81.750%,100%{opacity:0;transform:scale(1)}}
-.a54{transform-box:fill-box;transform-origin:center;opacity:0;animation:a54 20s linear infinite}
-@keyframes a55{0%,75.250%{stroke-dashoffset:182;opacity:1}77.000%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a55{opacity:1;animation:a55 20s linear infinite}
-@keyframes a56{0%,77.000%{opacity:0;transform:scale(.2)}78.100%{opacity:1;transform:scale(1.15)}79.000%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a56{transform-box:fill-box;transform-origin:center;opacity:1;animation:a56 20s linear infinite}
-@keyframes a57{0%,82.250%{stroke-dashoffset:203;opacity:1}84.000%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a57{opacity:1;animation:a57 20s linear infinite}
-@keyframes a58{0%,84.000%{opacity:0;transform:scale(.2)}85.100%{opacity:1;transform:scale(1.15)}86.000%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a58{transform-box:fill-box;transform-origin:center;opacity:1;animation:a58 20s linear infinite}
-@keyframes a59{0%,49.250%{stroke-dashoffset:581;opacity:1}51.000%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a59{opacity:1;animation:a59 20s linear infinite}
-@keyframes a60{0%,51.000%{opacity:0;transform:scale(.2)}52.100%{opacity:1;transform:scale(1.15)}53.000%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a60{transform-box:fill-box;transform-origin:center;opacity:1;animation:a60 20s linear infinite}
-@keyframes a61{0%,51.500%{stroke-dashoffset:203;opacity:1}53.250%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a61{opacity:1;animation:a61 20s linear infinite}
-@keyframes a62{0%,53.250%{opacity:0;transform:scale(.2)}54.350%{opacity:1;transform:scale(1.15)}55.250%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a62{transform-box:fill-box;transform-origin:center;opacity:1;animation:a62 20s linear infinite}
-@keyframes a63{0%,52.250%{stroke-dashoffset:211;opacity:1}54.000%,81.750%{stroke-dashoffset:0;opacity:1}83.250%,100%{stroke-dashoffset:0;opacity:0}}
-.a63{opacity:0;animation:a63 20s linear infinite}
-@keyframes a64{0%,82.000%{opacity:0}83.500%,87.000%{opacity:1}88.500%,100%{opacity:0}}
-.a64{opacity:0;animation:a64 20s linear infinite}
-@keyframes a65{0%,82.000%{opacity:0}83.500%,87.000%{opacity:1}88.500%,100%{opacity:0}}
-.a65{opacity:0;animation:a65 20s linear infinite}
-@keyframes a66{0%,54.000%{opacity:0;transform:scale(.2)}55.100%{opacity:1;transform:scale(1.15)}56.000%,81.750%{opacity:1;transform:scale(1)}83.250%,100%{opacity:0;transform:scale(1)}}
-.a66{transform-box:fill-box;transform-origin:center;opacity:0;animation:a66 20s linear infinite}
-@keyframes a67{0%,53.000%{stroke-dashoffset:203;opacity:1}54.750%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a67{opacity:1;animation:a67 20s linear infinite}
-@keyframes a68{0%,54.750%{opacity:0;transform:scale(.2)}55.850%{opacity:1;transform:scale(1.15)}56.750%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a68{transform-box:fill-box;transform-origin:center;opacity:1;animation:a68 20s linear infinite}
-@keyframes a69{0%,76.000%{stroke-dashoffset:182;opacity:1}77.750%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a69{opacity:1;animation:a69 20s linear infinite}
-@keyframes a70{0%,77.750%{opacity:0;transform:scale(.2)}78.850%{opacity:1;transform:scale(1.15)}79.750%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a70{transform-box:fill-box;transform-origin:center;opacity:1;animation:a70 20s linear infinite}
-@keyframes a71{0%,83.750%{stroke-dashoffset:211;opacity:1}85.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a71{opacity:1;animation:a71 20s linear infinite}
-@keyframes a72{0%,85.500%{opacity:0;transform:scale(.2)}86.600%{opacity:1;transform:scale(1.15)}87.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a72{transform-box:fill-box;transform-origin:center;opacity:1;animation:a72 20s linear infinite}
-@keyframes a73{0%,66.500%{stroke-dashoffset:440;opacity:1}68.250%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a73{opacity:1;animation:a73 20s linear infinite}
-@keyframes a74{0%,68.250%{opacity:0;transform:scale(.2)}69.350%{opacity:1;transform:scale(1.15)}70.250%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a74{transform-box:fill-box;transform-origin:center;opacity:1;animation:a74 20s linear infinite}
-@keyframes a75{0%,68.750%{stroke-dashoffset:203;opacity:1}70.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a75{opacity:1;animation:a75 20s linear infinite}
-@keyframes a76{0%,70.500%{opacity:0;transform:scale(.2)}71.600%{opacity:1;transform:scale(1.15)}72.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a76{transform-box:fill-box;transform-origin:center;opacity:1;animation:a76 20s linear infinite}
-@keyframes a77{0%,69.500%{stroke-dashoffset:211;opacity:1}71.250%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a77{opacity:1;animation:a77 20s linear infinite}
-@keyframes a78{0%,71.250%{opacity:0;transform:scale(.2)}72.350%{opacity:1;transform:scale(1.15)}73.250%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a78{transform-box:fill-box;transform-origin:center;opacity:1;animation:a78 20s linear infinite}
-@keyframes a79{0%,70.250%{stroke-dashoffset:203;opacity:1}72.000%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a79{opacity:1;animation:a79 20s linear infinite}
-@keyframes a80{0%,72.000%{opacity:0;transform:scale(.2)}73.100%{opacity:1;transform:scale(1.15)}74.000%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a80{transform-box:fill-box;transform-origin:center;opacity:1;animation:a80 20s linear infinite}
-@keyframes a81{0%,67.750%{stroke-dashoffset:440;opacity:1}69.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a81{opacity:1;animation:a81 20s linear infinite}
-@keyframes a82{0%,69.500%{opacity:0;transform:scale(.2)}70.600%{opacity:1;transform:scale(1.15)}71.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a82{transform-box:fill-box;transform-origin:center;opacity:1;animation:a82 20s linear infinite}
-@keyframes a83{0%,70.000%{stroke-dashoffset:203;opacity:1}71.750%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a83{opacity:1;animation:a83 20s linear infinite}
-@keyframes a84{0%,71.750%{opacity:0;transform:scale(.2)}72.850%{opacity:1;transform:scale(1.15)}73.750%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a84{transform-box:fill-box;transform-origin:center;opacity:1;animation:a84 20s linear infinite}
-@keyframes a85{0%,70.750%{stroke-dashoffset:211;opacity:1}72.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a85{opacity:1;animation:a85 20s linear infinite}
-@keyframes a86{0%,72.500%{opacity:0;transform:scale(.2)}73.600%{opacity:1;transform:scale(1.15)}74.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a86{transform-box:fill-box;transform-origin:center;opacity:1;animation:a86 20s linear infinite}
-@keyframes a87{0%,71.500%{stroke-dashoffset:203;opacity:1}73.250%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a87{opacity:1;animation:a87 20s linear infinite}
-@keyframes a88{0%,73.250%{opacity:0;transform:scale(.2)}74.350%{opacity:1;transform:scale(1.15)}75.250%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a88{transform-box:fill-box;transform-origin:center;opacity:1;animation:a88 20s linear infinite}
-@keyframes a89{0%,69.000%{stroke-dashoffset:376;opacity:1}70.750%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a89{opacity:1;animation:a89 20s linear infinite}
-@keyframes a90{0%,70.750%{opacity:0;transform:scale(.2)}71.850%{opacity:1;transform:scale(1.15)}72.750%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a90{transform-box:fill-box;transform-origin:center;opacity:1;animation:a90 20s linear infinite}
-@keyframes a91{0%,71.250%{stroke-dashoffset:152;opacity:1}73.000%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a91{opacity:1;animation:a91 20s linear infinite}
-@keyframes a92{0%,73.000%{opacity:0;transform:scale(.2)}74.100%{opacity:1;transform:scale(1.15)}75.000%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a92{transform-box:fill-box;transform-origin:center;opacity:1;animation:a92 20s linear infinite}
-@keyframes a93{0%,72.000%{stroke-dashoffset:76;opacity:1}73.750%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a93{opacity:1;animation:a93 20s linear infinite}
-@keyframes a94{0%,73.750%{opacity:0;transform:scale(.2)}74.850%{opacity:1;transform:scale(1.15)}75.750%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a94{transform-box:fill-box;transform-origin:center;opacity:1;animation:a94 20s linear infinite}
-@keyframes a95{0%,72.750%{stroke-dashoffset:152;opacity:1}74.500%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a95{opacity:1;animation:a95 20s linear infinite}
-@keyframes a96{0%,74.500%{opacity:0;transform:scale(.2)}75.600%{opacity:1;transform:scale(1.15)}76.500%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a96{transform-box:fill-box;transform-origin:center;opacity:1;animation:a96 20s linear infinite}
-@keyframes a97{0%,70.250%{stroke-dashoffset:376;opacity:1}72.000%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a97{opacity:1;animation:a97 20s linear infinite}
-@keyframes a98{0%,72.000%{opacity:0;transform:scale(.2)}73.100%{opacity:1;transform:scale(1.15)}74.000%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a98{transform-box:fill-box;transform-origin:center;opacity:1;animation:a98 20s linear infinite}
-@keyframes a99{0%,72.500%{stroke-dashoffset:152;opacity:1}74.250%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a99{opacity:1;animation:a99 20s linear infinite}
-@keyframes a100{0%,74.250%{opacity:0;transform:scale(.2)}75.350%{opacity:1;transform:scale(1.15)}76.250%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a100{transform-box:fill-box;transform-origin:center;opacity:1;animation:a100 20s linear infinite}
-@keyframes a101{0%,73.250%{stroke-dashoffset:76;opacity:1}75.000%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a101{opacity:1;animation:a101 20s linear infinite}
-@keyframes a102{0%,75.000%{opacity:0;transform:scale(.2)}76.100%{opacity:1;transform:scale(1.15)}77.000%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a102{transform-box:fill-box;transform-origin:center;opacity:1;animation:a102 20s linear infinite}
-@keyframes a103{0%,74.000%{stroke-dashoffset:152;opacity:1}75.750%,92.500%{stroke-dashoffset:0;opacity:1}94.000%,100%{stroke-dashoffset:0;opacity:0}}
-.a103{opacity:1;animation:a103 20s linear infinite}
-@keyframes a104{0%,75.750%{opacity:0;transform:scale(.2)}76.850%{opacity:1;transform:scale(1.15)}77.750%,92.500%{opacity:1;transform:scale(1)}94.000%,100%{opacity:0;transform:scale(1)}}
-.a104{transform-box:fill-box;transform-origin:center;opacity:1;animation:a104 20s linear infinite}
-@keyframes a105{0%,21.000%{transform:translate(480px,258px) scale(1);animation-timing-function:cubic-bezier(.45,0,.25,1)}26.000%,40.500%{transform:translate(480px,258px) scale(0.78);animation-timing-function:cubic-bezier(.45,0,.25,1)}45.500%,61.500%{transform:translate(480px,258px) scale(0.56);animation-timing-function:cubic-bezier(.45,0,.25,1)}66.500%,100%{transform:translate(480px,258px) scale(0.42);animation-timing-function:cubic-bezier(.45,0,.25,1)}}
-.a105{transform-box:view-box;transform-origin:0 0;transform:translate(480px,258px) scale(0.42);animation:a105 20s linear infinite}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.a0{opacity:0}
+.a1{opacity:0}
+.a2{opacity:0}
+.a3{opacity:1}
+.a4{transform-box:fill-box;transform-origin:center;opacity:1}
+.a5{opacity:1}
+.a6{transform-box:fill-box;transform-origin:center;opacity:1}
+.a7{opacity:1}
+.a8{transform-box:fill-box;transform-origin:center;opacity:1}
+.a9{opacity:1}
+.a10{transform-box:fill-box;transform-origin:center;opacity:1}
+.a11{opacity:0}
+.a12{opacity:0}
+.a13{opacity:0}
+.a14{transform-box:fill-box;transform-origin:center;opacity:0}
+.a15{opacity:1}
+.a16{transform-box:fill-box;transform-origin:center;opacity:1}
+.a17{opacity:1}
+.a18{transform-box:fill-box;transform-origin:center;opacity:1}
+.a19{opacity:1}
+.a20{transform-box:fill-box;transform-origin:center;opacity:1}
+.a21{opacity:1}
+.a22{transform-box:fill-box;transform-origin:center;opacity:1}
+.a23{opacity:1}
+.a24{transform-box:fill-box;transform-origin:center;opacity:1}
+.a25{opacity:0}
+.a26{opacity:0}
+.a27{opacity:0}
+.a28{transform-box:fill-box;transform-origin:center;opacity:0}
+.a29{opacity:1}
+.a30{transform-box:fill-box;transform-origin:center;opacity:1}
+.a31{opacity:1}
+.a32{transform-box:fill-box;transform-origin:center;opacity:1}
+.a33{opacity:1}
+.a34{transform-box:fill-box;transform-origin:center;opacity:1}
+.a35{opacity:1}
+.a36{transform-box:fill-box;transform-origin:center;opacity:1}
+.a37{opacity:1}
+.a38{transform-box:fill-box;transform-origin:center;opacity:1}
+.a39{opacity:1}
+.a40{transform-box:fill-box;transform-origin:center;opacity:1}
+.a41{opacity:1}
+.a42{transform-box:fill-box;transform-origin:center;opacity:1}
+.a43{opacity:1}
+.a44{transform-box:fill-box;transform-origin:center;opacity:1}
+.a45{opacity:1}
+.a46{transform-box:fill-box;transform-origin:center;opacity:1}
+.a47{opacity:1}
+.a48{transform-box:fill-box;transform-origin:center;opacity:1}
+.a49{opacity:1}
+.a50{transform-box:fill-box;transform-origin:center;opacity:1}
+.a51{opacity:0}
+.a52{opacity:0}
+.a53{opacity:0}
+.a54{transform-box:fill-box;transform-origin:center;opacity:0}
+.a55{opacity:1}
+.a56{transform-box:fill-box;transform-origin:center;opacity:1}
+.a57{opacity:1}
+.a58{transform-box:fill-box;transform-origin:center;opacity:1}
+.a59{opacity:1}
+.a60{transform-box:fill-box;transform-origin:center;opacity:1}
+.a61{opacity:1}
+.a62{transform-box:fill-box;transform-origin:center;opacity:1}
+.a63{opacity:0}
+.a64{opacity:0}
+.a65{opacity:0}
+.a66{transform-box:fill-box;transform-origin:center;opacity:0}
+.a67{opacity:1}
+.a68{transform-box:fill-box;transform-origin:center;opacity:1}
+.a69{opacity:1}
+.a70{transform-box:fill-box;transform-origin:center;opacity:1}
+.a71{opacity:1}
+.a72{transform-box:fill-box;transform-origin:center;opacity:1}
+.a73{opacity:1}
+.a74{transform-box:fill-box;transform-origin:center;opacity:1}
+.a75{opacity:1}
+.a76{transform-box:fill-box;transform-origin:center;opacity:1}
+.a77{opacity:1}
+.a78{transform-box:fill-box;transform-origin:center;opacity:1}
+.a79{opacity:1}
+.a80{transform-box:fill-box;transform-origin:center;opacity:1}
+.a81{opacity:1}
+.a82{transform-box:fill-box;transform-origin:center;opacity:1}
+.a83{opacity:1}
+.a84{transform-box:fill-box;transform-origin:center;opacity:1}
+.a85{opacity:1}
+.a86{transform-box:fill-box;transform-origin:center;opacity:1}
+.a87{opacity:1}
+.a88{transform-box:fill-box;transform-origin:center;opacity:1}
+.a89{opacity:1}
+.a90{transform-box:fill-box;transform-origin:center;opacity:1}
+.a91{opacity:1}
+.a92{transform-box:fill-box;transform-origin:center;opacity:1}
+.a93{opacity:1}
+.a94{transform-box:fill-box;transform-origin:center;opacity:1}
+.a95{opacity:1}
+.a96{transform-box:fill-box;transform-origin:center;opacity:1}
+.a97{opacity:1}
+.a98{transform-box:fill-box;transform-origin:center;opacity:1}
+.a99{opacity:1}
+.a100{transform-box:fill-box;transform-origin:center;opacity:1}
+.a101{opacity:1}
+.a102{transform-box:fill-box;transform-origin:center;opacity:1}
+.a103{opacity:1}
+.a104{transform-box:fill-box;transform-origin:center;opacity:1}
+.a105{transform-box:view-box;transform-origin:0 0;transform:translate(480px,258px) scale(0.42)}
 </style>
 <g class="a0">
 <text x="480" y="44" text-anchor="middle" class="chapter">Day 1</text>
