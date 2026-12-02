@@ -48,11 +48,10 @@ describe('antigravityPermissions', () => {
     assert.ok(denySupport.notice.includes('~') && denySupport.notice.includes('*'));
     for (const platform of ['linux', 'darwin', 'win32'] as const) {
       const home = platform === 'win32' ? 'C:\\people\\sam' : '/people/sam';
-      const base = antigravityPermissions.denyLines(platform);
+      const base = antigravityPermissions.denyLines(platform, '');
       const withHome = antigravityPermissions.denyLines(platform, home);
       assert.equal(base.includes('read_file(.env)'), true);
       assert.equal(base.includes('command(set)'), true);
-      assert.equal(antigravityPermissions.denyLines(platform, '').length, base.length);
       assert.equal(withHome.length > base.length, true);
       assert.equal(
         withHome.includes(platform === 'win32' ? 'read_file(C:\\people\\sam\\AppData\\Roaming\\GitHub CLI\\hosts.yml)' : 'read_file(/people/sam/.config/gh/hosts.yml)'),

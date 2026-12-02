@@ -9,7 +9,7 @@ import { EXIT } from './runtime.ts';
 
 const LOCAL = join(APP, '.claude', 'settings.local.json');
 const OPTIONS: RunOptions = { platform: 'linux' };
-const SECRET_DENY_LINES = shippedPermissions().denyLines('linux');
+const SECRET_DENY_LINES = shippedPermissions().denyLines('linux', '/people/sam');
 const MISSING = ['Bash(env)', 'Read(//**/*.pem)'];
 const FLAG =
   `WARN deny-missing 2 of ${SECRET_DENY_LINES.length} secret deny line(s) are in no settings file a session reads (read: ${USER}, ${LOCAL}), ` +

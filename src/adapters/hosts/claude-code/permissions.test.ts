@@ -98,14 +98,14 @@ describe('the Claude Code permissions port: prefixAllowRules', () => {
 describe('the Claude Code permissions port: denyLines', () => {
   it('is secretDenyLines, each line once', () => {
     for (const platform of PLATFORMS) {
-      const lines = hostPermissions.denyLines(platform);
+      const lines = hostPermissions.denyLines(platform, '/people/sam');
       assert.deepEqual(lines, secretDenyLines(platform));
       assert.equal(new Set(lines).size, lines.length, platform);
     }
   });
 
   it("names gh's hosts file where gh keeps it on the platform, and only there (T2038)", () => {
-    const gh = (platform: NodeJS.Platform): string[] => hostPermissions.denyLines(platform).filter((line) => line.includes('hosts.yml'));
+    const gh = (platform: NodeJS.Platform): string[] => hostPermissions.denyLines(platform, '/people/sam').filter((line) => line.includes('hosts.yml'));
     assert.deepEqual(gh('win32'), [GH_WINDOWS]);
     assert.deepEqual(gh('linux'), [GH_POSIX]);
     assert.deepEqual(gh('darwin'), [GH_POSIX]);
@@ -113,12 +113,12 @@ describe('the Claude Code permissions port: denyLines', () => {
 
   it("guards Claude Code's own login on every platform (T2038)", () => {
     for (const platform of PLATFORMS) {
-      assert.ok(hostPermissions.denyLines(platform).includes('Read(~/.claude/.credentials.json)'), platform);
+      assert.ok(hostPermissions.denyLines(platform, '/people/sam').includes('Read(~/.claude/.credentials.json)'), platform);
     }
   });
 
   it('holds no legacy prefix rule, which misses a call whose argument goes on past the colon', () => {
-    const lines = hostPermissions.denyLines('linux');
+    const lines = hostPermissions.denyLines('linux', '/people/sam');
     assert.deepEqual(lines.filter((line) => line.endsWith(':*)')), []);
     assert.ok(lines.includes('PowerShell(Get-ChildItem env*)'));
   });
