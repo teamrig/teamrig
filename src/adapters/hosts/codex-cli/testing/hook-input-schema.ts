@@ -1,14 +1,17 @@
 /**
- * The input Codex CLI hands a command hook, checked against the shape Codex 0.170.0 publishes for its event.
+ * The input Codex CLI hands a command hook, checked against the shape Codex 0.170.0 publishes for its event: a model
+ * of Codex's contract for the specs, so the inputs they feed the adapter are ones Codex could send.
  *
  * Codex writes one JSON object to a hook's stdin. Its fields per event come from Codex's own JSON schemas
  * (`codex-rs/hooks/schema/generated/<event>.command.input.schema.json`, tag rust-v0.170.0), copied into the table
- * below. A hook that acts on an input it misread could pass a call it should refuse, so an input missing a field its
- * event must carry, or carrying one of the wrong type, is refused with a reason. A field the schema does not name is
- * reported and not refused: a newer Codex may add one, and what to do about it is the caller's call.
+ * below. An input missing a field its event must carry, or carrying one of the wrong type, does not fit, with a reason.
+ * A field the schema does not name is reported, not refused: a newer Codex may add one.
+ *
+ * It is no gate in shipped code (T5586): the hook bridge reads its input loosely on purpose, since a guard refusing
+ * every input a newer Codex reshapes would stop every guarded call.
  */
 
-import { isSharedHookEvent, type SharedHookEvent } from './events.ts';
+import { isSharedHookEvent, type SharedHookEvent } from '../events.ts';
 
 /** An input that fits its event's shape, with the fields 0.170.0 does not name, or why it does not fit. */
 export type HookInputCheck =

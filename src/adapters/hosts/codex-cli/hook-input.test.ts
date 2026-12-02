@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readApplyPatch } from './apply-patch.ts';
 import { isSharedHookEvent, SHARED_HOOK_EVENTS } from './events.ts';
-import { checkHookInput } from './hook-input.ts';
+import { checkHookInput } from './testing/hook-input-schema.ts';
 import { SOURCE_BUILT_HOOK_INPUTS, SOURCE_BUILT_PATCH } from './testing/hook-inputs.ts';
 
 const FIXTURES = Object.entries(SOURCE_BUILT_HOOK_INPUTS);
