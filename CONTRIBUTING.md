@@ -30,7 +30,10 @@ the code of `src` outside the host adapters (comments aside) are counted by `nod
 ([design](docs/design/host-neutral-core.md)). The terminal words (each terminal's id, name, the variable it sets in
 its panes and its window class) in the code of `src` outside the terminal adapters and the adapter table are counted
 by `node tools/ci/terminal-words-cli.ts` against `tools/ci/terminal-words.json` the same way. On a pull request CI runs all four with `--base <commit>`, which holds each count to the lower of the baseline file and the base branch's
-copy, so a count is raised only by a baseline change of its own. The sections below
+copy, so a count is raised only by a baseline change of its own. The words for teamrig's parts (port, adapter,
+connector, plugin) keep the one meaning [the glossary](docs/glossary.md) gives each: `node tools/ci/term-words-cli.ts`
+fails on any phrase that gives a word another part's meaning, such as an outside service named as an adapter, with no
+baseline. The sections below
 give the test and sign-off rules.
 
 ## How we work
