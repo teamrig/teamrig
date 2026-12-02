@@ -4,9 +4,14 @@ on:
   # Each hour, moves the release branch stable installs read to the newest preview release that soaked by stable's last
   # move (T5133, tools/release/channels.json): every run from one move to the next picks the same release, so it moves
   # once a day and a late run catches up. By hand with a tag and its sha, it promotes that hotfix at once, no soak; the
-  # lead approves the tag and its sha on the release task first.
+  # lead approves the tag and its sha on the release task first. GitHub ran the hourly schedule only 2 or 3 times a day,
+  # so stable lagged (T6269): it also runs when a release merge or release slot run ends, which happens at each preview
+  # slot, and the hour is only a catch-up.
   schedule:
     - cron: '25 * * * *'
+  workflow_run:
+    workflows: [release merge, release slot]
+    types: [completed]
   workflow_dispatch:
     inputs:
       tag:
@@ -30,7 +35,13 @@ jobs:
   promote:
     name: promote to stable
     # Main's tools alone move stable: a run by hand from another branch is skipped, beside the environment's own limit.
-    if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' }}
+    # A release merge run ends on every ci run, its jobs all skipped (conclusion skipped) unless ci ran on the release
+    # pull request, so only a run that did its work starts a move. Nothing of that run is read: no input, no artifact.
+    if: >-
+      ${{
+        !github.event.repository.private && github.ref == 'refs/heads/main' &&
+        (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+      }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The release ruleset lets one actor move the release branch: a deploy key, whose private half is a secret of the
