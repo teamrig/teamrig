@@ -1724,7 +1724,7 @@ Flags:
 - `--task <id>`: opens this one task's issue, with no row file.
 - `--issue <title>`: with `--task`, the issue's public title.
 - `--issue-body <text>`: with `--task`, the issue's public body.
-- `--issue-repo <owner/name>`: with `--task`, the repository of `github.repos` to open it in.
+- `--issue-repo <owner/name>`: with `--task`, one of the team's repositories to open it in.
 
 Example:
 
