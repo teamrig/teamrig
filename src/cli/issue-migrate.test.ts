@@ -68,6 +68,51 @@ describe('teamrig issue migrate', () => {
     assert.doesNotMatch(preview, /Private/u);
   });
 
+  it('previews one task\'s issue with no row file, naming no other task (T3349)', async () => {
+    const kit = await migratingTeam();
+    const log = kit.files.get(EVENTS_PATH);
+    const gh = new FakeGh();
+    assert.deepEqual(await expectRun(kit, ['issue', 'migrate', '--task', 'T2', '--issue', 'Login fails on retry', '--issue-body', 'Retries stop at three.', '--issue-repo', 'acme/api'], gh, EXIT.ok), [
+      '1 issue(s) to open, 0 kept local, 0 skipped, 0 live task(s) with no row',
+      "PREVIEW nothing was written; the same command with --yes opens the issue and sets T2's ref",
+    ]);
+    assert.deepEqual(gh.ran, []);
+    assert.equal(kit.files.get(EVENTS_PATH), log);
+  });
+
+  it('opens one task\'s issue with its own kind of work and priority, in github.issueAtAdd, and sets its ref (T3349)', async () => {
+    const kit = new CliHarness({ ...GITHUB_TEAM, github: { repos: ['acme/web', 'acme/api'], issueAtAdd: 'acme/api', fields: NO_FIELDS } });
+    const added = await kit.run(['add', '--title', 'Private retry fix', '--description', 'private what and why', '--priority', 'p0', '--owner', 'alpha', '--type', 'bug', '--issue-later', 'its wording is written next'], AS_LEAD);
+    assert.equal(added.code, EXIT.ok, [...added.stdout, ...added.stderr].join('\n'));
+    const gh = new FakeGh();
+    const lines = await expectRun(kit, ['issue', 'migrate', '--task', 'T1', '--issue', 'Login fails on retry', '--issue-body', 'Retries stop at three.', '--yes'], gh, EXIT.ok);
+    assert.ok(lines.includes('OPENED T1 gh:acme/api#1'), lines.join('\n'));
+    assert.equal(lines.at(-1), "DONE opened 1 issue(s) and set each task's ref");
+    assert.deepEqual(gh.ran.map(sentOf).find((sent) => sent.args[1] === 'repos/acme/api/issues'), {
+      args: ['api', 'repos/acme/api/issues', '-X', 'POST', '--input', '-'],
+      input: JSON.stringify({ title: 'Login fails on retry', body: withStampFooter('Retries stop at three.'), labels: ['bug', 'p1'] }),
+    });
+    assert.equal(tasksOf(kit).get('T1')?.ref, 'gh:acme/api#1');
+  });
+
+  it('refuses a one-task run without its wording, with a file, or for no such task, opening nothing (T3349)', async () => {
+    const kit = await migratingTeam();
+    const gh = new FakeGh();
+    const refusal = async (argv: readonly string[], code: number): Promise<string> => {
+      const result = await kit.run(argv, { ...AS_LEAD, gh });
+      assert.equal(result.code, code, [...result.stdout, ...result.stderr].join('\n'));
+      return [...result.stdout, ...result.stderr].join('\n');
+    };
+    const asked = ['issue', 'migrate', '--task', 'T2', '--issue', 'Login fails on retry'];
+    assert.match(await refusal([...asked, '--yes'], EXIT.usage), /--task takes --issue <title> and --issue-body <text>/u);
+    assert.match(await refusal([...asked, '--issue-body', 'Retries stop at three.', '--issue-repo', 'acme/api', 'rows.jsonl'], EXIT.usage), /rows\.jsonl/u);
+    assert.match(await refusal(['issue', 'migrate', 'rows.jsonl', '--issue', 'Login fails on retry'], EXIT.usage), /go with --task <id>/u);
+    assert.match(await refusal(['issue', 'migrate', '--task', 'T9', '--issue', 'Gone', '--issue-body', 'Why.'], EXIT.refused), /no task T9 in the working set/u);
+    assert.match(await refusal(['issue', 'migrate', '--task', 'T2', '--issue', 'Gone', '--issue-body', 'Why.'], EXIT.refused), /--issue-repo names the repository/u);
+    assert.match(await refusal(['issue', 'migrate', '--task', 'T2', '--issue', 'Gone', '--issue-body', 'Follows T1.', '--issue-repo', 'acme/api'], EXIT.refused), /T1/u);
+    assert.deepEqual(gh.ran, []);
+  });
+
   it('names the live tasks no row covers and the rows it skips', async () => {
     const kit = await migratingTeam();
     await kit.files.write(ROWS, [issueRow('T1', 'acme/other', 'Add a health check'), issueRow('T9', 'acme/web', 'Gone')].join('\n'));
