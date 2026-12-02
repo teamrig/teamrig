@@ -14,7 +14,7 @@ A cell reads:
 
 The AI CLIs a session runs in.
 
-- Claude Code (`claude-code`), built on plugin API 1.0.0
+- Claude Code (`claude-code`), built on plugin API 1.2.0
 - Codex CLI (`codex-cli`), built on plugin API 1.0.0
 - Antigravity CLI (`antigravity-cli`), built on plugin API 1.0.0
 

@@ -53,7 +53,7 @@ export type { ChannelAnswer, ChannelPlan, HostPlugin, InstallReach, MarketplaceR
 export type { HostModels, RoutingOverride } from './models.ts';
 export type { HostPluginSkills, HostSkillsMarker } from './plugin-skills.ts';
 export type { HostSteps } from './steps.ts';
-export type { StatusLine, StatusLineAnswer, StatusLinePlan, StatusReading } from './status-line.ts';
+export type { StatusLine, StatusLineAnswer, StatusLineCache, StatusLinePlan, StatusPath, StatusReading } from './status-line.ts';
 export type { DatedRateLimits, RateLimits, RateWindow, TokenWeights, UsageMeter } from './usage-meter.ts';
 export type { FolderSettings, HostPaths } from './paths.ts';
 export type { FolderEntry, HostSessionFiles, SessionTranscripts, TranscriptFiles, TranscriptFolders, TranscriptSet } from './transcript-files.ts';

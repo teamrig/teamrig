@@ -104,7 +104,7 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
     ]);
   });
 
-  it('builds every shipped declaration on plugin API 1.0.0, the major whose hook events name their start, all loading on this teamrig, while one built for 0.x is refused', async () => {
+  it('builds every shipped declaration on plugin API 1.x, the major whose hook events name their start, all loading on this teamrig, while one built for 0.x is refused', async () => {
     assert.equal(apiVersionNotice('1.0.0', API_VERSION), undefined);
     assert.notEqual(apiVersionNotice('0.16.0', API_VERSION), undefined);
     const { hosts, connectors, terminals } = await readDeclarations();
@@ -115,7 +115,7 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
     );
     const newer = loads.flatMap((load) => (load.kind === 'loaded' && (load.value.terms !== undefined || load.value.steps !== undefined) ? [[load.id, load.value.apiVersion]] : []));
     assert.deepEqual(newer, [
-      ['claude-code', '1.0.0'],
+      ['claude-code', '1.2.0'],
       ['codex-cli', '1.0.0'],
       ['antigravity-cli', '1.0.0'],
       ['github', '1.0.0'],

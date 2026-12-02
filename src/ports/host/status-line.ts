@@ -29,6 +29,24 @@ export interface StatusLinePlan {
   readonly after: string | undefined;
 }
 
+/** A field of the status input, as the keys that lead to it from the input's top: `['model', 'display_name']`. */
+export type StatusPath = readonly string[];
+
+/**
+ * Where a status input holds what the line shows, so the launcher can show its last line again without running the
+ * core while none of it changed. A host redraws its status line many times a turn, with fields the line never shows
+ * (a running cost, a duration) changing each time; running the core for each redraw is what this saves.
+ */
+export interface StatusLineCache {
+  /** The session's id, which names the cached line's file. */
+  readonly session: StatusPath;
+  /**
+   * Every field the line or the saved snapshot's plan reading is drawn from (folder, model, effort, rate limits):
+   * a change in any of them runs the core again. A field left out shows stale until the cache's time runs out.
+   */
+  readonly fields: readonly StatusPath[];
+}
+
 /** A plan, or why the settings as they are cannot be changed: a problem the core words as a refusal. */
 export type StatusLineAnswer = { readonly ok: true; readonly value: StatusLinePlan } | { readonly ok: false; readonly problem: string };
 
@@ -47,4 +65,6 @@ export interface StatusLine {
   install(settings: JsonRecord, launcher: string): StatusLineAnswer;
   /** Takes the launcher back out: the status line that was there before it returns, or none when there was none. */
   uninstall(settings: JsonRecord, launcher: string): StatusLineAnswer;
+  /** Where the status input holds what the line shows; absent, the launcher runs the core at every redraw (plugin API 1.2.0). */
+  readonly cache?: StatusLineCache;
 }

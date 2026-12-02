@@ -1,4 +1,4 @@
-import { isRecord, recordField, stringField, type JsonRecord, type StatusLine, type StatusLineAnswer, type StatusReading } from '../../../plugin-api/index.ts';
+import { isRecord, recordField, stringField, type JsonRecord, type StatusLine, type StatusLineAnswer, type StatusLineCache, type StatusReading } from '../../../plugin-api/index.ts';
 import { objectOf } from './json.ts';
 
 /**
@@ -172,5 +172,15 @@ function parse(input: string): StatusReading | undefined {
   };
 }
 
+/**
+ * The fields `parse` and the usage meter's `weekReading` draw the line and the plan reading from. The running cost,
+ * durations and context use change at every redraw and are not shown, so they are left out: the snapshot keeps the
+ * last value the core saw, at most the cache's time old.
+ */
+const cache: StatusLineCache = {
+  session: ['session_id'],
+  fields: [['session_id'], ['workspace', 'current_dir'], ['cwd'], ['agent', 'name'], ['model', 'display_name'], ['effort', 'level'], ['version'], ['rate_limits']],
+};
+
 /** Claude Code's status line. */
-export const statusLine: StatusLine = { setting: STATUS_LINE_KEY, parse, install: planInstall, uninstall: planUninstall };
+export const statusLine: StatusLine = { setting: STATUS_LINE_KEY, parse, install: planInstall, uninstall: planUninstall, cache };

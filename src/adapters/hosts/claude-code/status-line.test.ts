@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { compoundOperator, launcherCommand, planInstall, planUninstall, statusLine } from './status-line.ts';
+import { isRecord } from '../../../plugin-api/index.ts';
 
 const LAUNCHER = 'C:\\Users\\me\\.teamrig\\bin\\statusline.mjs';
 const OWN = 'node "C:/Users/me/.teamrig/bin/statusline.mjs"';
@@ -140,6 +141,41 @@ describe('statusLine', () => {
     for (const input of ['', 'not json', '[1]', '"text"', 'null']) {
       assert.equal(statusLine.parse(input), undefined, input);
     }
+  });
+
+  describe('cache', () => {
+    const WITH_LIMITS = { ...FULL, rate_limits: { five_hour: { used_percentage: 6, resets_at: 1 }, seven_day: { used_percentage: 23, resets_at: 2 } } };
+
+    /** The values the cache's fields name in `status`, as the launcher keys a cached line by them. */
+    function keyOf(status: object): string {
+      const fields = statusLine.cache?.fields ?? [];
+      return JSON.stringify(fields.map((path) => path.reduce<unknown>((value, key) => (isRecord(value) ? value[key] : undefined), status)));
+    }
+
+    it('names the session id as the cached line file', () => {
+      assert.deepEqual(statusLine.cache?.session, ['session_id']);
+    });
+
+    it('changes the key for every field the line and the week reading are drawn from', () => {
+      const changes: readonly object[] = [
+        { session_id: 'other' },
+        { workspace: { current_dir: '/other' } },
+        { cwd: '/other' },
+        { agent: { name: 'beta' } },
+        { model: { id: 'model-id', display_name: 'Sonnet' } },
+        { effort: { level: 'low' } },
+        { version: '2.1.330' },
+        { rate_limits: { ...WITH_LIMITS.rate_limits, seven_day: { used_percentage: 24, resets_at: 2 } } },
+      ];
+      for (const change of changes) {
+        assert.notEqual(keyOf({ ...WITH_LIMITS, ...change }), keyOf(WITH_LIMITS), JSON.stringify(change));
+      }
+    });
+
+    it('keeps the key while only the cost and the context use move', () => {
+      const later = { ...WITH_LIMITS, cost: { total_cost_usd: 9.5, total_duration_ms: 4_000 }, context_window: { used_percentage: 80, total_input_tokens: 160_000 } };
+      assert.equal(keyOf(later), keyOf(WITH_LIMITS));
+    });
   });
 });
 
