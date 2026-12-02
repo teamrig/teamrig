@@ -115,6 +115,10 @@ describe('teamrig rules write', () => {
       { argv: ['--session', 'alpha', '--text', NEXT], reason: /^REFUSED only the lead .*writes the team's rules\.md/ },
       { argv: ['--session', 'lead', '--text', '  \n'], reason: /^REFUSED --text is blank/ },
       { argv: ['--session', 'lead', '--text', 'x'.repeat(TEAM_RULES_MAX_CHARS + 1)], reason: /^REFUSED the text is \d+ characters, over the/ },
+      {
+        argv: ['--session', 'lead', '--text', `- Rule.${' '.repeat(TEAM_RULES_MAX_CHARS)}`],
+        reason: new RegExp(`^REFUSED the text is ${TEAM_RULES_MAX_CHARS + 7} characters, over the`),
+      },
       { argv: ['--session', 'lead', '--text', `- Key: ghp_${'a'.repeat(36)}`], reason: /^REFUSED the text looks like it holds a secret/ },
     ];
     for (const { argv, reason } of refusals) {

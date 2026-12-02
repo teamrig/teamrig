@@ -72,12 +72,12 @@ export async function write(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'write');
   const by = leadOnly(await rosterOf(runtime, kit, config), caller, "writes the team's rules.md");
-  const size = text.trim().length;
-  if (size === 0) {
+  if (text.trim() === '') {
     throw new RefusedError(`--text is blank: rules write replaces the whole of ${kit.paths.teamRules}, so give its new text`);
   }
-  if (size > TEAM_RULES_MAX_CHARS) {
-    throw new RefusedError(`the text is ${size} characters, over the ${TEAM_RULES_MAX_CHARS} a session start shows in full; shorten it`);
+  // The cap measures the text as written, padding too: a session start shows the file's whole text (security T6132 N1).
+  if (text.length > TEAM_RULES_MAX_CHARS) {
+    throw new RefusedError(`the text is ${text.length} characters, over the ${TEAM_RULES_MAX_CHARS} a session start shows in full; shorten it`);
   }
   // Every session reads rules.md and the owner reviews it at the meeting: an escape or bidi mark could make the text a
   // model reads differ from the lines the owner sees (security T6132 C1). Line breaks and tabs are the text's own.
