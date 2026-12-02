@@ -85,15 +85,20 @@ describe('README.md', () => {
     assert.match(quick, /<!-- Until `npx teamrig install` ships \(T6211\)/, 'marks where the one install command goes');
   });
 
-  it("names Antigravity's host word beside both the install line and the skills line, so its user copies neither as codex (T6374)", () => {
+  it("names Antigravity's host word beside the install line, so its user does not copy it as codex (T6374)", () => {
     const quick = section('## Quick start');
-    for (const command of ['node Downloads/install-teamrig.ts --host codex --yes', 'teamrig setup skills --host codex --yes']) {
-      const at = quick.indexOf(command);
-      assert.ok(at >= 0, command);
-      const before = quick.slice(0, quick.lastIndexOf('```sh', at)).trimEnd();
-      const paragraph = before.slice(before.lastIndexOf('\n\n'));
-      assert.match(paragraph, /`--host antigravity-cli` for Antigravity/, command);
-    }
+    const command = 'node Downloads/install-teamrig.ts --host codex --yes';
+    const at = quick.indexOf(command);
+    assert.ok(at >= 0, command);
+    const before = quick.slice(0, quick.lastIndexOf('```sh', at)).trimEnd();
+    const paragraph = before.slice(before.lastIndexOf('\n\n'));
+    assert.match(paragraph, /`--host antigravity-cli` for Antigravity/, command);
+  });
+
+  it('gives no hand-run setup skills step, as the install script gives each host its skills (T5641)', () => {
+    const quick = section('## Quick start');
+    assert.doesNotMatch(quick, /teamrig setup skills/);
+    assert.match(quick, /It gives your AI CLI teamrig's hooks and skills/);
   });
 
   it('links the documentation, the features, the licence and contributing', () => {

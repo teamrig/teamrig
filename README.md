@@ -53,12 +53,8 @@ cd ~
 node Downloads/install-teamrig.ts --host codex --yes
 ```
 
-Then open a new terminal, give your AI CLI teamrig's skills (`--host antigravity-cli` for Antigravity), and trust
-teamrig's hooks in its `/hooks`:
-
-```sh
-teamrig setup skills --host codex --yes
-```
+It gives your AI CLI teamrig's hooks and skills, the guided team setup among them. Then open a new terminal and
+trust teamrig's hooks in your AI CLI's `/hooks`.
 
 [Install](docs/guides/start-here.md#an-ai-cli-with-no-teamrig-plugin) says what each step writes.
 
