@@ -706,8 +706,9 @@ A host that takes no replaced result, but drops a result a hook blocks after the
 instead (its block after the call sends the model the block's reason in place of the result). The model gets
 the same kinds and rotation task, never a value, with "it was withheld whole before you saw it" and a hint to run the
 step again so its output leaves the secret out; the host's own session file may still keep the raw output. The parity
-page marks this host's row partial. An MCP tool's result is withheld whole where the host drops a blocked result, and
-replaced on no host yet; elsewhere the redactor only reads it.
+page marks this host's row partial. An MCP tool's result is replaced in its own shape (its list of content blocks, or
+its text) where the host is known to take that replacement, withheld whole where the host drops a blocked result, and
+only read elsewhere; the parity page names which host does which.
 
 Each kind found gets a priority 1 task to rotate it, filed by the session for the team's `roles.securityReviewer`,
 else its lead, who gets an inbox line ("Rotate the GitHub token a Bash result showed web on 2026-10-29"). A reviewer
@@ -731,8 +732,9 @@ shows results whole, the owner's call. It does not cover:
 
 - a big shell output Claude Code keeps in a file of its own (`tool-results/*.txt` in the session's folder): the model
   sees the redacted result, but the file on disk keeps the original (a Read of that file is redacted);
-- any other tool's result (WebFetch, WebSearch, an MCP tool), a Read of an image or a notebook, and a result Claude
-  Code hands as plain text instead of an object: not yet probed, so they pass as they are;
+- any other tool's result (WebFetch, WebSearch), a Read of an image or a notebook, a built-in tool's result handed as
+  plain text instead of an object, and an MCP tool's result handed as an object: not yet probed, so they pass as they
+  are;
 - a secret with no shape or frame it knows, as for the guard.
 
 ## Before a shell command: the db-write guard
