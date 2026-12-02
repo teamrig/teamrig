@@ -1684,7 +1684,36 @@ describe('dependabot.yml', () => {
       assert.match(block, /^ {4}groups:\n {6}[\w-]+:\n {8}patterns: \['\*'\]$/m, ecosystem);
     }
   });
+
+  it('proposes no major of @types/node or typescript, which a maintainer moves by hand after a trial', () => {
+    const ignored = /^ {4}ignore:\n((?: {6}- dependency-name: \S+\n {8}update-types: \['version-update:semver-major'\]\n)+)/m.exec(
+      updates.get('npm') ?? '',
+    )?.[1];
+    const names = [...(ignored ?? '').matchAll(/dependency-name: '?([^'\s]+)'?/g)].map((match) => match[1]).sort();
+    assert.deepEqual(names, ['@types/node', 'typescript']);
+  });
+
+  it('keeps @types/node on the major of the oldest Node the package supports', () => {
+    const manifest: unknown = JSON.parse(read('package.json'));
+    assert.ok(isManifest(manifest), 'package.json has engines.node and devDependencies');
+    const oldest = /^>=(\d+)\./.exec(manifest.engines.node)?.[1];
+    const types = /^(\d+)\./.exec(manifest.devDependencies['@types/node'] ?? '')?.[1];
+    assert.ok(oldest !== undefined, `engines.node: ${manifest.engines.node}`);
+    assert.equal(types, oldest);
+  });
 });
+
+interface Manifest {
+  engines: { node: string };
+  devDependencies: Record<string, string>;
+}
+
+function isManifest(value: unknown): value is Manifest {
+  if (!isRecord(value)) return false;
+  const { engines, devDependencies } = value;
+  if (!isRecord(engines) || !isRecord(devDependencies)) return false;
+  return typeof engines['node'] === 'string' && Object.values(devDependencies).every((v) => typeof v === 'string');
+}
 
 describe('SECURITY.md', () => {
   it('routes a vulnerability report to a private advisory, not a public issue', () => {

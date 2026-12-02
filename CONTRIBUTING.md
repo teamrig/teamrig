@@ -302,6 +302,8 @@ matrix.
   the exact version against the advisories and its publish date, land it as your own signed-off commit (its
   commits carry no `Signed-off-by:` line, so the DCO gate fails its pull request), and close the proposal. The
   14 days hold version updates only: a security update for an advisory comes at once, and is landed the same way.
+  It proposes no major of `@types/node`, which stays on the oldest Node in `engines`, or of `typescript`, which
+  moves by hand after a trial of the build, typecheck and Node's type stripping.
 - **Every action is pinned** to a full commit SHA with its version in a comment (`tools/ci/security-workflows.test.ts`
   holds every workflow to it), so a moved tag cannot change what runs.
 - **An outside pull request's CI runs without a maintainer's click**, so the same spec stands in for that click.
