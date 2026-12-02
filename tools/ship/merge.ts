@@ -541,7 +541,7 @@ export function parseArgs(argv: readonly string[]): MergeArgs {
   const usage = 'usage: ship.ts merge <repo dir> [--head <branch> | --release <task>] [--approved <sha>] [--timeout-min <n>] [--interval-s <n>] [--note-file <path>]';
   const [dir, ...rest] = argv;
   if (dir === undefined || dir.startsWith('--')) throw new Error(usage);
-  const parsed: MergeArgs = { dir, head: null, timeoutMin: 45, intervalS: 30, noteFile: null, approved: null, release: null };
+  const parsed: MergeArgs = { dir, head: null, timeoutMin: 45, intervalS: 60, noteFile: null, approved: null, release: null };
   for (let i = 0; i < rest.length; i += 2) {
     const [flag, value] = [rest[i], rest[i + 1]];
     if (value === undefined) throw new Error(`${flag ?? ''} needs a value`);
