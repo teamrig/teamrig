@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { accountLimits, newestLimits, tokenCountOf, tokenCountsOf, type TokenCount } from './token-count.ts';
+import { isRecord } from '../../../plugin-api/index.ts';
+import { accountLimits, newestLimits, tokenCountOf, tokenCountOfLine, tokenCountsOf, type TokenCount } from './token-count.ts';
 
 const AT = '2030-01-08T09:00:00.000Z';
 const RESETS_S = 1_894_000_000;
@@ -69,6 +70,16 @@ describe('tokenCountOf', () => {
     for (const other of others) {
       assert.equal(tokenCountOf(other), undefined, other);
     }
+  });
+});
+
+describe('tokenCountOfLine', () => {
+  it('reads a line its caller parsed as tokenCountOf reads its text, and passes over any other event', () => {
+    const parsed: unknown = JSON.parse(line());
+    assert.ok(isRecord(parsed));
+    assert.deepEqual(tokenCountOfLine(parsed), read(line()));
+    assert.equal(tokenCountOfLine({ type: 'event_msg', payload: { type: 'agent_message', message: 'done' } }), undefined);
+    assert.equal(tokenCountOfLine({ type: 'response_item', payload: { type: 'token_count' } }), undefined);
   });
 });
 

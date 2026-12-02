@@ -153,7 +153,15 @@ export function tokenCountOf(line: string): TokenCount | RefusedTokenCount | und
     return undefined;
   }
   const value = parsed(line);
-  if (!isRecord(value) || value['type'] !== 'event_msg') {
+  return isRecord(value) ? tokenCountOfLine(value) : undefined;
+}
+
+/**
+ * A parsed rollout line as its `token_count`, for a reader that parsed the line already; refused when the event is
+ * of an unknown shape, undefined for any other line.
+ */
+export function tokenCountOfLine(value: Json): TokenCount | RefusedTokenCount | undefined {
+  if (value['type'] !== 'event_msg') {
     return undefined;
   }
   const payload = value['payload'];
