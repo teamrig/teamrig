@@ -4,7 +4,7 @@
  * built-ins, and `interface/index.test.ts` fails if anything reachable from here imports one. The command
  * (src/cli/commands/read.ts) gathers through the ports and calls these.
  */
-export { servedCard, type ServedCard } from './card.ts';
+export { servedCard, type ServedCard, type ServedSecurityVerdict } from './card.ts';
 export {
   configBody,
   KEPT_NOTE,

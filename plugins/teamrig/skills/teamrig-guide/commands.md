@@ -3196,8 +3196,11 @@ Every document carries:
 rest), and `cuts`. Since interface 1.6 each task also has:
 
 - `card`: what its wait on a decision or an approval asks, `{ "question", "options", "recommend", "byDefault",
-  "whyAsk", "gate", "run", "affects", "commit", "security" }`, a part the card leaves out as `null` and `security`
-  `true` when the question reaches the owner only with the security reviewer's verdict; `null` on any other task. Its
+  "whyAsk", "gate", "run", "affects", "commit", "security", "securityVerdict" }`, a part the card leaves out as `null`
+  and `security` `true` when the question reaches the owner only with the security reviewer's verdict; `null` on any
+  other task. Since 1.18 `securityVerdict` is the task's verdict, `{ "verdict", "by", "at", "current" }`, `current`
+  `false` once the card asks another question, options or recommendation than the verdict read (core prints it STALE:
+  offer no answer then), or `null` while none was given; its text is cut as `card.securityVerdict`. Its
   texts are cut as the other texts are, a cut named `card.<part>`; `commit`, a full 40-hex sha the register checked,
   is served as is.
 - `descriptionCut`: `{ "chars", "hash" }` when the register's snapshot left out a description it has, so
