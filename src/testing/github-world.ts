@@ -1,6 +1,7 @@
 import type { CloseReason, IssueTarget } from '../plugin-api/index.ts';
-import type { Filing, TrackerReadsWorld, TrackerWorld, WorldIssue } from '../conformance/index.ts';
+import type { Filing, ImportListWorld, Listing, TrackerReadsWorld, TrackerWorld, WorldIssue } from '../conformance/index.ts';
 import type { GhRequest, GhResult, GhRunner } from '../adapters/connectors/github/gh.ts';
+import { CLOSED_ISSUES_QUERY, ISSUE_PAGE_SIZE, OPEN_ISSUES_QUERY } from '../adapters/connectors/github/queries.ts';
 
 /** One issue as the GitHub REST API holds it. */
 interface GitHubIssue {
@@ -12,6 +13,8 @@ interface GitHubIssue {
   labels: string[];
   assignees: string[];
   readonly comments: string[];
+  /** When it closed, an ISO time; null while open. GitHub's closed list reads it, and its last change with it. */
+  closedAt: string | null;
 }
 
 /** The port's word for each `state_reason` GitHub keeps on a closed issue. */
@@ -118,7 +121,8 @@ function searchAsked(fields: readonly [string, string][]): SearchAsked | undefin
 
 /**
  * One repository on GitHub, faked behind `gh api` as the GitHub connector calls it: the REST lines that open an issue,
- * comment on it, replace its body (their text a JSON body on stdin, or `-f` fields), close it, add and take off its labels and assignees, and read a label. It holds
+ * comment on it, replace its body (their text a JSON body on stdin, or `-f` fields), close it, add and take off its labels and assignees, and read a label;
+ * and the GraphQL pages of its open and closed issues the import lists. It holds
  * what those lines change, as GitHub does, so the tracker contract reads the result past the port. GitHub's own
  * answers are kept where the contract can see them: a write on an issue it does not hold, and a label taken off an
  * issue that does not carry it, answer Not Found; a login that may not be assigned is left out with no error. Any
@@ -184,13 +188,37 @@ export class GitHubWorld implements GhRunner {
     };
   }
 
+  /**
+   * The import list contract's view of this repository: issues a person files by hand, a closed one on its day
+   * (closed at noon UTC, its last change then too), read back a GraphQL page of ISSUE_PAGE_SIZE at a time.
+   */
+  importWorld(): ImportListWorld {
+    return {
+      repo: this.repo,
+      pageSize: ISSUE_PAGE_SIZE,
+      file: (listing: Listing) => {
+        const target = this.file(listing.title, listing.body, listing.labels ?? []);
+        const held = this.issues.get(target.number);
+        if (held !== undefined) {
+          held.assignees = [...(listing.assignees ?? [])];
+          if (listing.state === 'closed') {
+            held.state = 'closed';
+            held.stateReason = 'completed';
+            held.closedAt = `${listing.closedOn ?? '2026-01-01'}T12:00:00Z`;
+          }
+        }
+        return target;
+      },
+    };
+  }
+
   private file(title: string, body: string, labels: readonly string[]): IssueTarget {
     this.last += 1;
     for (const label of labels) {
       // GitHub makes a label an issue is opened with when the repository lacks it.
       this.labels.add(label);
     }
-    this.issues.set(this.last, { title, body, state: 'open', stateReason: null, labels: [...labels], assignees: [], comments: [] });
+    this.issues.set(this.last, { title, body, state: 'open', stateReason: null, labels: [...labels], assignees: [], comments: [], closedAt: null });
     return { repo: this.repo, number: this.last };
   }
 
@@ -209,8 +237,67 @@ export class GitHubWorld implements GhRunner {
     });
   }
 
+  /**
+   * One page of the open or closed issue read (queries.ts), as `gh api graphql` prints it: the open ones oldest first,
+   * the closed ones changed on or after `since` newest first, from the cursor `after` names. Another repository
+   * answers as GitHub does, that it could not resolve it.
+   */
+  private issuePage(fields: readonly [string, string][], args: readonly string[]): GhResult {
+    const [query] = valuesOf(fields, 'query');
+    const [owner = '', name = '', after, since] = ['owner', 'name', 'after', 'since'].map((key) => valuesOf(fields, key)[0]);
+    const open = query === OPEN_ISSUES_QUERY;
+    if (!open && query !== CLOSED_ISSUES_QUERY) {
+      return this.unknown(args);
+    }
+    if (`${owner}/${name}` !== this.repo) {
+      return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: `GraphQL: Could not resolve to a Repository with the name '${owner}/${name}'. (repository)` };
+    }
+    const wanted = [...this.issues].filter(([, issue]) => (open ? issue.state === 'open' : issue.state === 'closed' && (since === undefined || (issue.closedAt ?? '') >= since)));
+    const ordered = open ? wanted : wanted.sort(([, a], [, b]) => (b.closedAt ?? '').localeCompare(a.closedAt ?? ''));
+    const start = after === undefined ? 0 : Number(after);
+    const end = start + ISSUE_PAGE_SIZE;
+    const more = end < ordered.length;
+    return ok({
+      data: {
+        repository: {
+          issues: {
+            pageInfo: { hasNextPage: more, endCursor: more ? String(end) : null },
+            nodes: ordered.slice(start, end).map(([number, issue]) => this.issueNode(number, issue)),
+          },
+        },
+      },
+    });
+  }
+
+  /** One issue as the issue read's fields name it (queries.ts ISSUE_FIELDS), with no timeline, comment or linked pull. */
+  private issueNode(number: number, issue: GitHubIssue): Record<string, unknown> {
+    return {
+      number,
+      title: issue.title,
+      body: issue.body,
+      state: issue.state.toUpperCase(),
+      stateReason: issue.stateReason?.toUpperCase() ?? null,
+      url: `https://github.com/${this.repo}/issues/${String(number)}`,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: issue.closedAt ?? '2026-01-01T00:00:00Z',
+      closedAt: issue.closedAt,
+      lastEditedAt: null,
+      authorAssociation: 'MEMBER',
+      author: { __typename: 'User', login: 'ana' },
+      labels: { nodes: issue.labels.map((label) => ({ name: label })) },
+      assignees: { nodes: issue.assignees.map((login) => ({ login })) },
+      timelineItems: { nodes: [] },
+      comments: { nodes: [] },
+      closedByPullRequestsReferences: { totalCount: 0 },
+    };
+  }
+
   private answer(args: readonly string[], input: string | undefined): GhResult {
     const [verb, path, xFlag, method, ...rest] = args;
+    if (verb === 'api' && path === 'graphql') {
+      const fields = fieldsOf(args.slice(2), input);
+      return fields === undefined ? this.unknown(args) : this.issuePage(fields, args);
+    }
     const fields = fieldsOf(rest, input);
     if (verb === 'api' && path === 'search/issues' && xFlag === '-X' && method === 'GET' && fields !== undefined) {
       const asked = searchAsked(fields);
@@ -257,6 +344,7 @@ export class GitHubWorld implements GhRunner {
       if (valuesOf(fields, 'state').includes('closed')) {
         issue.state = 'closed';
         issue.stateReason = valuesOf(fields, 'state_reason')[0] ?? 'completed';
+        issue.closedAt = new Date().toISOString();
       }
       return ok();
     }
