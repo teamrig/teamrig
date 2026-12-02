@@ -11,7 +11,9 @@ import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FakeGh, sentOf } from '../testing/fake-gh.ts';
 import { EXIT } from './runtime.ts';
 
-const GITHUB_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web', 'acme/api'] } };
+/** Field push off, so a spec about opening sees only the opens; one spec types with it on (T3349). */
+const NO_FIELDS = { push: false };
+const GITHUB_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web', 'acme/api'], fields: NO_FIELDS } };
 const AS_LEAD = { env: { TEAMRIG_SESSION: 'lead' } };
 const ROWS = join(APP, 'rows.jsonl');
 const PREVIEW = join(APP, 'preview.md');
@@ -213,14 +215,14 @@ describe('teamrig issue migrate', () => {
   });
 
   it('opens a design row labelled design and assigns it to the design assignees that may be assigned', async () => {
-    const kit = new CliHarness({ ...TEAM, github: { repos: ['acme/web'], designAssignees: ['MonaLisa', 'outsider'] } });
+    const kit = new CliHarness({ ...TEAM, github: { repos: ['acme/web'], designAssignees: ['MonaLisa', 'outsider'], fields: NO_FIELDS } });
     const added = await kit.run(['add', '--title', 'Private question', '--description', 'private what and why', '--priority', 'p2', '--owner', 'alpha'], AS_LEAD);
     assert.equal(added.code, EXIT.ok, [...added.stdout, ...added.stderr].join('\n'));
     await kit.files.write(ROWS, issueRow('T1', 'acme/web', 'How should retries work', { type: 'design', priority: 'p3' }));
     const gh = new FakeGh().cannotAssign('acme/web', ['outsider']).spells('MonaLisa');
     assert.deepEqual((await expectRun(kit, ['issue', 'migrate', 'rows.jsonl', '--yes'], gh, EXIT.ok)).slice(2), [
       'OPENED T1 gh:acme/web#1',
-      'UNASSIGNED T1 gh:acme/web#1: outsider may not be assigned there (not a person with access to it); name a login that may under github.designAssignees',
+      'UNASSIGNED acme/web: outsider may not be assigned there (not a person with access to it); its 1 issue(s) go without it, at no write: name a login that may under github.designAssignees',
       'ASSIGNED T1 gh:acme/web#1 to MonaLisa',
       "DONE opened 1 issue(s) and set each task's ref",
     ]);
