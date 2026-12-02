@@ -35,6 +35,7 @@ export const HOST_PORT_FEATURES = {
   ],
   toolCall: ['hooks.pretool-guard', 'hooks.file-guard', 'hooks.exec-review', 'hooks.readonly-allow', 'hooks.ask-refuse', 'hooks.output-redact', 'hooks.tool-failure', 'hooks.sandbox-writer'],
   transcripts: ['tabs.title-status', 'sessions.turn-end', 'sessions.carry', 'context.size', 'budget.transcripts', 'budget.model-share', 'budget.helper-weight'],
+  transcriptFiles: ['budget.transcripts', 'sessions.resume', 'sessions.carry'],
   usage: ['budget.usage', 'context.size', 'budget.week-reading', 'budget.five-hour', 'budget.pools', 'budget.windows'],
   statusLine: ['budget.status-line'],
   paths: ['rules.instruction-files', 'rules.rules-folder', 'rules.memory', 'rules.start-size', 'skills.team', 'helpers.agent-types', 'hooks.readonly-allow'],

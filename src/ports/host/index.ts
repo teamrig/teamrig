@@ -14,6 +14,7 @@ import type { SessionLauncher } from './session-launcher.ts';
 import type { StatusLine } from './status-line.ts';
 import type { HostSteps } from './steps.ts';
 import type { ToolCallShape } from './tool-call.ts';
+import type { TranscriptFiles } from './transcript-files.ts';
 import type { TranscriptReader } from './transcript-reader.ts';
 import type { Unsupported } from './unsupported.ts';
 import type { UsageMeter } from './usage-meter.ts';
@@ -55,6 +56,7 @@ export type { HostSteps } from './steps.ts';
 export type { StatusLine, StatusLineAnswer, StatusLinePlan, StatusReading } from './status-line.ts';
 export type { DatedRateLimits, RateLimits, RateWindow, TokenWeights, UsageMeter } from './usage-meter.ts';
 export type { FolderSettings, HostPaths } from './paths.ts';
+export type { FolderEntry, HostSessionFiles, SessionTranscripts, TranscriptFiles, TranscriptFolders, TranscriptSet } from './transcript-files.ts';
 export type { HostSecrets } from './secrets.ts';
 export type {
   ChildEnvironment,
@@ -93,6 +95,7 @@ export interface HostPorts {
   readonly hooks: HookBridge | Unsupported;
   readonly toolCall: ToolCallShape | Unsupported;
   readonly transcripts: TranscriptReader | Unsupported;
+  readonly transcriptFiles: TranscriptFiles | Unsupported;
   readonly usage: UsageMeter | Unsupported;
   readonly statusLine: StatusLine | Unsupported;
   readonly paths: HostPaths | Unsupported;
@@ -107,7 +110,7 @@ export interface HostPorts {
 }
 
 /** The name of every host port, held to {@link HostPorts} by its type: a port added there is a line missing here. */
-const NAMED = { hooks: true, toolCall: true, transcripts: true, usage: true, statusLine: true, paths: true, secrets: true, permissions: true, plugin: true, launcher: true, models: true, steps: true, userHooks: true, pluginSkills: true } as const satisfies Readonly<Record<keyof HostPorts, true>>;
+const NAMED = { hooks: true, toolCall: true, transcripts: true, transcriptFiles: true, usage: true, statusLine: true, paths: true, secrets: true, permissions: true, plugin: true, launcher: true, models: true, steps: true, userHooks: true, pluginSkills: true } as const satisfies Readonly<Record<keyof HostPorts, true>>;
 
 export const HOST_PORT_NAMES: readonly string[] = Object.keys(NAMED);
 

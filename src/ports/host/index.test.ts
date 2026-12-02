@@ -20,7 +20,7 @@ describe('the host ports', () => {
   });
 
   it('list every port an adapter must name', () => {
-    assert.deepEqual(HOST_PORT_NAMES, ['hooks', 'toolCall', 'transcripts', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills']);
+    assert.deepEqual(HOST_PORT_NAMES, ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills']);
   });
 });
 
@@ -47,6 +47,7 @@ describe('an unsupported port', () => {
       hooks: missing,
       toolCall: { normalize: (name, input) => ({ kind: 'other', name, input }) },
       transcripts: missing,
+      transcriptFiles: missing,
       usage: missing,
       statusLine: missing,
       paths: missing,
