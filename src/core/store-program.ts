@@ -16,6 +16,9 @@ export const STORE_WRITERS = { win32: 'cmdkey.exe', darwin: 'security', linux: '
 /** macOS ships `security` here, in the sealed system volume. */
 const MACOS_SECURITY = '/usr/bin/security';
 
+/** Windows PowerShell 5.1 under `%SystemRoot%`, which writes the store from stdin through CredWriteW: cmdkey takes a secret only in its argv or from a person. */
+const WINDOWS_POWERSHELL = ['System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'] as const;
+
 /**
  * The absolute path of the program that saves and removes the store's secrets. Started by a bare name, Windows looks
  * in the current folder before PATH, so a `cmdkey.exe` planted in a repo would ask for the key in its place: Windows
@@ -23,7 +26,18 @@ const MACOS_SECURITY = '/usr/bin/security';
  * folders only. A path inside the current folder, or the repo or worktree holding it, is refused.
  */
 export async function storeWriter(deps: StoreProgramDeps): Promise<StoreProgram> {
-  const found = await candidate(deps);
+  return outsideWorkTree(deps, await candidate(deps, ['System32', STORE_WRITERS.win32]));
+}
+
+/**
+ * The absolute path of the program that writes a secret given on its stdin, with no person at a prompt: Windows
+ * PowerShell from `%SystemRoot%`, and on macOS and Linux the same tool `storeWriter` finds, under the same refusals.
+ */
+export async function storeInputWriter(deps: StoreProgramDeps): Promise<StoreProgram> {
+  return outsideWorkTree(deps, await candidate(deps, WINDOWS_POWERSHELL));
+}
+
+async function outsideWorkTree(deps: StoreProgramDeps, found: StoreProgram): Promise<StoreProgram> {
   if (found.kind === 'refused') return found;
   const path = deps.platform === 'win32' ? win32 : posix;
   for (const folder of [deps.cwd, await workTreeOf(deps)]) {
@@ -34,12 +48,14 @@ export async function storeWriter(deps: StoreProgramDeps): Promise<StoreProgram>
   return found;
 }
 
-async function candidate(deps: StoreProgramDeps): Promise<StoreProgram> {
+/** The program on this platform; on Windows, the one at the path `windows` under `%SystemRoot%`. */
+async function candidate(deps: StoreProgramDeps, windows: readonly string[]): Promise<StoreProgram> {
   switch (deps.platform) {
     case 'win32': {
       const root = envVariable(deps.env, 'SYSTEMROOT', 'win32');
-      if (root === undefined || !win32.isAbsolute(root)) return { kind: 'refused', reason: 'SystemRoot is not an absolute folder, so cmdkey.exe cannot be found in System32' };
-      return isFile(deps, win32.join(root, 'System32', STORE_WRITERS.win32));
+      const program = windows.at(-1) ?? '';
+      if (root === undefined || !win32.isAbsolute(root)) return { kind: 'refused', reason: `SystemRoot is not an absolute folder, so ${program} cannot be found under it` };
+      return isFile(deps, win32.join(root, ...windows));
     }
     case 'darwin':
       return isFile(deps, MACOS_SECURITY);
