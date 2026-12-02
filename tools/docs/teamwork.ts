@@ -1,22 +1,21 @@
 /**
  * The README's working-together picture, in two halves. On the left, three agents hand work to each other over one
  * shared memory (tasks, decisions, handovers); on the right, one decision traced back: what was decided, why, what
- * caused it, what it touched and what came of it. The agents, the memory, its links and then the trail's rows fade in
- * one after another and hold, in one CSS loop and no script, so GitHub shows it in an <img>. With motion turned off
- * it is a still of the finished picture. It follows the reader's light or dark colour scheme.
+ * caused it, what it touched and what came of it. It is drawn still (motion.ts): the finished picture. It follows the reader's light or dark colour scheme.
  */
 import { escapeXml, renderSvg } from './svg.ts';
 import { themeStyle } from './theme.ts';
+import { PLAYBACK } from './motion.ts';
 import { Timeline, type Clock } from './timeline.ts';
 
 const WIDTH = 960;
 export const TEAMWORK_HEIGHT = 306;
 
-/** 15.4 s a loop; the picture fades out at 14.6 s; the still shows 13.8 s, when it is finished. */
+/** The story's 15.4 s, its parts hiding by 14.6 s; the still shows 13.8 s, when it is finished. */
 export const TEAMWORK_CLOCK: Clock = { loop: 15.4, end: 14.6, rest: 13.8 };
 
 /** When each part shows, in seconds: the agents, the memory, its links, the first trail row (the next ones follow `rowStep` apart). */
-export const TEAMWORK_STEPS = { agents: 0.6, memory: 1.4, links: 2.2, trail: 3.6, rowStep: 0.9 } as const;
+const TEAMWORK_STEPS = { agents: 0.6, memory: 1.4, links: 2.2, trail: 3.6, rowStep: 0.9 } as const;
 
 export interface Agent {
   readonly name: string;
@@ -129,7 +128,7 @@ function trail(t: Timeline): string[] {
 
 /** The picture as an SVG file. */
 export function renderTeamwork(): string {
-  const t = new Timeline(TEAMWORK_CLOCK);
+  const t = new Timeline(TEAMWORK_CLOCK, PLAYBACK.teamwork);
   const body = [...agents(t), ...memory(t), ...links(t), ...trail(t)];
   return renderSvg({
     width: WIDTH,
@@ -146,7 +145,6 @@ export function renderTeamwork(): string {
       '.link{fill:none;stroke:var(--muted);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}',
       '.rail{fill:none;stroke:var(--line);stroke-width:2}.dot{fill:var(--bg);stroke:var(--purple);stroke-width:2}.first{fill:var(--purple)}',
       t.css(),
-      '@media (prefers-reduced-motion:reduce){*{animation:none!important}}',
     ],
     body,
   });

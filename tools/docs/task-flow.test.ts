@@ -83,10 +83,10 @@ describe('renderTaskFlow', () => {
     for (const [, name = ''] of css.matchAll(/var\(--([\w-]+)\)/g)) assert.ok(Object.hasOwn(TOKENS, name), `--${name}`);
   });
 
-  it('runs every animated class, the caret blink too, on keyframes that exist and ascend from 0% to 100%', () => {
+  it('plays every animated class once, on keyframes that exist and ascend from 0% to 100%', () => {
     const animated = animationsIn(css);
     assert.ok(animated.size > 30, `only ${animated.size} animated classes`);
-    assert.equal(animated.get('.blink'), 'blink');
+    assert.doesNotMatch(css, /infinite|blink/);
     for (const [selector, name] of animated) {
       const stops = frames.get(name)?.stops ?? [];
       assert.ok(ascending(stops), `${selector}: ${stops.join(' ')}`);
@@ -105,7 +105,7 @@ describe('renderTaskFlow', () => {
   });
 
   describe("its still picture, which reduced motion shows: api's tab with T17 done", () => {
-    it('rests after T17 is done and before the loop clears', () => {
+    it('rests after T17 is done and before the story ends', () => {
       const done = doneAt(NEW_ROW.track);
       assert.ok(done !== undefined && done < TASK_FLOW_CLOCK.rest && TASK_FLOW_CLOCK.rest < TASK_FLOW_CLOCK.end);
     });

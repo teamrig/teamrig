@@ -2,22 +2,22 @@
  * The README's safe-by-default picture: four cards in a row, one guard each. Three stop a risky act (a force-push to
  * main, a secret in a commit, an unvetted package) and one lets a risky command run once the security reviewer approved
  * it. Each card stays true to a guard in the code: the push guard, the secret guard's commit scan, the package guard's
- * age and advisory check, and `teamrig exec`'s review. The cards fade in one by one, then their verdicts pop in, in one
- * CSS loop and no script, so GitHub shows it in an <img>. With motion turned off it is a still of the finished
- * picture. It follows the reader's light or dark colour scheme.
+ * age and advisory check, and `teamrig exec`'s review. It is drawn still (motion.ts): every card with its verdict.
+ * It follows the reader's light or dark colour scheme.
  */
 import { escapeXml, renderSvg } from './svg.ts';
 import { themeStyle } from './theme.ts';
+import { PLAYBACK } from './motion.ts';
 import { Timeline, type Clock } from './timeline.ts';
 
 const WIDTH = 960;
 export const GUARDS_HEIGHT = 214;
 
-/** 13.4 s a loop; the picture fades out at 12.6 s; the still shows 11.8 s, when it is finished. */
+/** The story's 13.4 s, its parts hiding by 12.6 s; the still shows 11.8 s, when it is finished. */
 export const GUARDS_CLOCK: Clock = { loop: 13.4, end: 12.6, rest: 11.8 };
 
 /** When the first card shows and its verdict pops in, in seconds; the next ones follow `step` apart. */
-export const GUARDS_STEPS = { card: 0.6, verdict: 3.4, step: 0.6 } as const;
+const GUARDS_STEPS = { card: 0.6, verdict: 3.4, step: 0.6 } as const;
 
 export type Verdict = 'stopped' | 'approved';
 
@@ -69,7 +69,7 @@ function card(guard: Guard, i: number, t: Timeline): string[] {
 
 /** The picture as an SVG file. */
 export function renderGuards(): string {
-  const t = new Timeline(GUARDS_CLOCK);
+  const t = new Timeline(GUARDS_CLOCK, PLAYBACK.guards);
   // The cards register their steps on the timeline, so they are drawn before t.css() writes the animations.
   const body = GUARDS.flatMap((guard, i) => card(guard, i, t));
   return renderSvg({
@@ -85,7 +85,6 @@ export function renderGuards(): string {
       '.mark.stopped{stroke:var(--amber)}.mark.approved{stroke:var(--green)}',
       'text.stopped{fill:var(--amber)}text.approved{fill:var(--green)}',
       t.css(),
-      '@media (prefers-reduced-motion:reduce){*{animation:none!important}}',
     ],
     body,
   });

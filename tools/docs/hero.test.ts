@@ -55,7 +55,7 @@ describe('renderHero', () => {
   });
 
   describe('its still picture, which reduced motion shows: the finished work', () => {
-    it('rests after the last task is done (web, at 15.0 s) and the talk has scrolled, and before the loop clears', () => {
+    it('rests after the last task is done (web, at 15.0 s) and the talk has scrolled, and before the story ends', () => {
       assert.ok(15.0 < HERO_CLOCK.rest && HERO_SCROLL.at + HERO_SCROLL.duration < HERO_CLOCK.rest && HERO_CLOCK.rest < HERO_CLOCK.end);
     });
 

@@ -52,9 +52,9 @@ export class PictureReader {
     return classesOf(element).find((name) => /^a\d+$/.test(name)) ?? '';
   }
 
-  /** An animation's keyframe stops in seconds: hidden until [1], shown from [2] to [3], hidden again from [4]. */
+  /** An animation's keyframe stops in seconds of a story played up to rest: hidden until [1], shown from [2]. */
   secondsOf(name: string): number[] {
-    return (this.frames.get(name)?.stops ?? []).map((stop) => (stop * this.clock.loop) / 100);
+    return (this.frames.get(name)?.stops ?? []).map((stop) => (stop * this.clock.rest) / 100);
   }
 
   /** When an element's animation starts to show it, in seconds; NaN when it has none. */

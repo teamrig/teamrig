@@ -2,16 +2,17 @@
  * The README's hero: a Claude Code window, drawn as an animated SVG, where the user asks the lead for a signup flow,
  * says yes to the team of three it offers to hire, and watches three tabs open and three tasks go to work. web stops
  * on a question, the lead brings it to the user (the talk scrolls up, as a terminal does), the user answers, and all
- * three tasks reach done. One 19.5 s CSS loop and no script, so GitHub shows it in an <img>. With motion turned off
- * it is a still of the finished work.
+ * three tasks reach done. It plays once (motion.ts), CSS and no script, so GitHub shows it in an <img>, and stops on
+ * a still of the finished work, which is all it shows with motion turned off.
  */
+import { PLAYBACK } from './motion.ts';
 import { escapeXml, MONO_FONTS, renderSvg, SANS_FONTS } from './svg.ts';
 import { Timeline, type Clock, type TypingSegment } from './timeline.ts';
 
 const WIDTH = 960;
 const HEIGHT = 460;
 
-/** 19.5 s a loop; the parts hide at 18.3 s; the still shows 17.4 s, when every task is done. */
+/** The story plays to 17.4 s and stops there, when every task is done; its parts fit inside 19.5 s, hiding by 18.3 s. */
 export const HERO_CLOCK: Clock = { loop: 19.5, end: 18.3, rest: 17.4 };
 
 /** The monospace advance at 15px, which every typed text is forced to with textLength. */
@@ -179,7 +180,7 @@ function inputBox(t: Timeline): string[] {
     );
     return segment;
   });
-  out.push(`<g class="${t.slide(segments, CHAR_WIDTH)}"><rect x="63" y="405" width="8" height="18" fill="${C.fg}" class="blink"/></g>`, `</g>`);
+  out.push(`<g class="${t.slide(segments, CHAR_WIDTH)}"><rect x="63" y="405" width="8" height="18" fill="${C.fg}"/></g>`, `</g>`);
   return out;
 }
 
@@ -224,7 +225,7 @@ function taskBoard(t: Timeline): string[] {
 
 /** The hero as an SVG file. */
 export function renderHero(): string {
-  const t = new Timeline(HERO_CLOCK);
+  const t = new Timeline(HERO_CLOCK, PLAYBACK.hero);
   // The parts are drawn in this order so the animation classes are numbered as in the approved draft.
   const body = [...tabBar(t), ...conversation(t), ...inputBox(t), ...taskBoard(t)];
   return renderSvg({
@@ -234,9 +235,7 @@ export function renderHero(): string {
     style: [
       `.mono{font-family:${MONO_FONTS}}.sans{font-family:${SANS_FONTS}}`,
       '.tab{font-size:14px}.line{font-size:15px}.small{font-size:12.5px}.title{font-size:15px;font-weight:600}.head{font-size:12px;font-weight:600;letter-spacing:.08em}',
-      '@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}.blink{animation:blink 1.1s steps(1,end) infinite}',
       t.css(),
-      '@media (prefers-reduced-motion:reduce){*{animation:none!important}}',
     ],
     body,
   });

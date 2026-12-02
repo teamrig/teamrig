@@ -5,9 +5,7 @@ import {
   BACKLOG,
   barX,
   layOut,
-  PLAN_CLOCK,
   PLAN_FILL,
-  PLAN_STEPS,
   planWeek,
   PRIORITIES,
   PRIORITY_SHADE,
@@ -15,9 +13,8 @@ import {
   RESETS,
   type PlanTask,
 } from './plan.ts';
-import { animationsIn, ascending, keyframesIn, mediaIn, rulesIn, valueOf } from './stylesheet.ts';
+import { rulesIn, valueOf } from './stylesheet.ts';
 import { themeStyle, TOKENS } from './theme.ts';
-import { FADE } from './timeline.ts';
 import { parseXml, placesIn, textOf, type XmlElement, type XmlPlace } from './xml.ts';
 
 const svg = renderPlan();
@@ -25,24 +22,18 @@ const root = parseXml(svg);
 const places = placesIn(root);
 const css = textOf(places.find((place) => place.element.name === 'style')?.element ?? '');
 const rules = rulesIn(css);
-const frames = keyframesIn(css);
 const EMPTY = parseXml('<g/>');
 
 const classesOf = (element: XmlElement | undefined): string[] => (element?.attributes.get('class') ?? '').split(/\s+/).filter((name) => name !== '');
-const animationOf = (element: XmlElement): string => classesOf(element).find((name) => /^a\d+$/.test(name)) ?? '';
 const step = (name: string): XmlElement => places.find((place) => place.element.attributes.get('data-step') === name)?.element ?? EMPTY;
 const wordsIn = (element: XmlElement): string[] =>
   placesIn(element)
     .filter((place) => place.element.name === 'text')
     .map((place) => textOf(place.element));
 
-/** Seen in the still picture (motion off): every class on the element or above it that sets an opacity sets 1. */
+/** Seen in the still picture : every class on the element or above it that sets an opacity sets 1. */
 const still = (place: XmlPlace): boolean =>
   place.path.every((element) => classesOf(element).every((name) => (valueOf(rules.get(`.${name}`) ?? '', 'opacity') ?? '1') === '1'));
-
-/** An animation's keyframe stops in seconds: hidden until [1], shown from [2] to [3], hidden again from [4]. */
-const secondsOf = (name: string): number[] => (frames.get(name)?.stops ?? []).map((stop) => (stop * PLAN_CLOCK.loop) / 100);
-const close = (a: number | undefined, b: number | undefined): boolean => a !== undefined && b !== undefined && Math.abs(a - b) < 0.01;
 
 const task = (title: string, priority: PlanTask['priority'], estimate: number): PlanTask => ({ title, priority, estimate });
 
@@ -59,38 +50,6 @@ describe('renderPlan', () => {
     assert.match(label, /until the plan reaches 99\.5% of your weekly limit\. The last 0\.5% is kept for incidents/);
     assert.match(label, /the task that doesn't fit moves to next week\.$/);
     assert.equal(textOf(places.find((place) => place.element.name === 'title')?.element ?? ''), label);
-  });
-
-  it('runs every animated class on keyframes that exist and ascend from 0% to 100%', () => {
-    const animated = animationsIn(css);
-    assert.equal(animated.size, 7);
-    for (const [selector, name] of animated) {
-      const stops = frames.get(name)?.stops ?? [];
-      assert.ok(ascending(stops), `${selector}: ${stops.join(' ')}`);
-      assert.deepEqual([stops[0], stops.at(-1)], [0, 100], selector);
-    }
-  });
-
-  it('stops all motion when the reader asks for reduced motion', () => {
-    assert.equal(mediaIn(css).get('(prefers-reduced-motion:reduce)'), '*{animation:none!important}');
-  });
-
-  it('shows the steps in order: the tokens, the caption and the tasks one by one, the reserve, then next week', () => {
-    const tasks = placesIn(step('tasks')).filter((place) => place.element.attributes.has('data-task'));
-    const caption = placesIn(step('tasks')).find((place) => place.element.name === 'text')?.element ?? EMPTY;
-    const parts = [step('tokens'), caption, ...tasks.map((place) => place.element), step('reserve'), step('next-week')];
-    const shown = parts.map((part) => secondsOf(animationOf(part))[1]);
-    const expected = [PLAN_STEPS.tokens, PLAN_STEPS.tasks, ...tasks.map((_, i) => PLAN_STEPS.tasks + i * PLAN_STEPS.taskStep), PLAN_STEPS.reserve, PLAN_STEPS.nextWeek];
-    assert.equal(tasks.length, 3);
-    for (const [i, time] of shown.entries()) assert.ok(close(time, expected[i]), `part ${i}: ${time}`);
-  });
-
-  it('holds the finished plan for at least 5 s, then fades it all out together so the loop starts empty', () => {
-    for (const [selector, name] of animationsIn(css)) {
-      const seconds = secondsOf(name);
-      assert.ok(close(seconds[3], PLAN_CLOCK.end - FADE) && close(seconds[4], PLAN_CLOCK.end), `${selector}: ${seconds.join(' ')}`);
-    }
-    assert.ok(PLAN_CLOCK.end - FADE - (PLAN_STEPS.nextWeek + FADE) >= 5);
   });
 
   it('shows the finished plan in its still picture, every step with its words', () => {

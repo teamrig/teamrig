@@ -1,22 +1,22 @@
 /**
  * The README's fewer-tokens picture: the same subscription twice, as two bars of the same length. Agents left on their
  * own spend much of it on waste (work done twice, idle agents looping, noisy messages); with teamrig most of it goes
- * into work and a thin slice into handoffs. The bars' shares are an illustration, not a measurement. The first bar,
- * the second and then the caption fade in and hold, in one CSS loop and no script, so GitHub shows it in an <img>.
- * With motion turned off it is a still of the finished picture. It follows the reader's light or dark colour scheme.
+ * into work and a thin slice into handoffs. The bars' shares are an illustration, not a measurement. It is drawn
+ * still (motion.ts): both bars and the caption. It follows the reader's light or dark colour scheme.
  */
 import { escapeXml, renderSvg } from './svg.ts';
 import { themeStyle } from './theme.ts';
+import { PLAYBACK } from './motion.ts';
 import { Timeline, type Clock } from './timeline.ts';
 
 const WIDTH = 960;
 export const SAVINGS_HEIGHT = 226;
 
-/** 12.4 s a loop; the picture fades out at 11.6 s; the still shows 10.8 s, when it is finished. */
+/** The story's 12.4 s, its parts hiding by 11.6 s; the still shows 10.8 s, when it is finished. */
 export const SAVINGS_CLOCK: Clock = { loop: 12.4, end: 11.6, rest: 10.8 };
 
 /** When each part shows, in seconds. */
-export const SAVINGS_STEPS = { alone: 0.6, teamrig: 2.6, caption: 4.4 } as const;
+const SAVINGS_STEPS = { alone: 0.6, teamrig: 2.6, caption: 4.4 } as const;
 
 export interface Share {
   readonly title: string;
@@ -92,7 +92,7 @@ function row(bar: UsageBar, top: number, step: string, cls: string): string[] {
 
 /** The picture as an SVG file. */
 export function renderSavings(): string {
-  const t = new Timeline(SAVINGS_CLOCK);
+  const t = new Timeline(SAVINGS_CLOCK, PLAYBACK.savings);
   const words = (bar: UsageBar): string => bar.shares.map((share) => share.title.toLowerCase()).join(', ');
   const body = [
     ...row(ALONE, ROW_TOPS[0], 'alone', t.show(SAVINGS_STEPS.alone, { motion: 'fade' })),
@@ -109,7 +109,6 @@ export function renderSavings(): string {
       '.work{fill:var(--purple);fill-opacity:0.3}',
       '.waste{fill:none;stroke:var(--muted);stroke-width:1.4;stroke-dasharray:6 4}.waste-words{fill:var(--muted)}',
       t.css(),
-      '@media (prefers-reduced-motion:reduce){*{animation:none!important}}',
     ],
     body,
   });

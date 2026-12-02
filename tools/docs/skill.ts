@@ -4,17 +4,18 @@
  * the skill; a week on, in the lead's tab, `teamrig skills scorecard` shows the skill loaded with fewer calls a run than
  * the procedure took by hand, and another skill never loaded while its procedure ran by hand. The scorecard's lines are
  * printed by the CLI's own code (src/skills/scorecard-report.ts), cut to its first columns to fit the window. It is the
- * terminal view's window (terminal-view.ts) with no pane, in the reader's light or dark colour scheme: one 28 s CSS loop
- * and no script, so GitHub shows it in an <img>. With motion turned off it is a still of the lead reading the scorecard.
+ * terminal view's window (terminal-view.ts) with no pane, in the reader's light or dark colour scheme, drawn still
+ * (motion.ts): the lead reading the scorecard.
  */
 import { renderScorecard, type ScorecardFooter, type ScorecardRow } from '../../src/skills/scorecard-report.ts';
 import { lineParts, trackMarks, type Line, type TabStory } from './story.ts';
 import { renderSvg } from './svg.ts';
 import { mark, statusKey, tabOutline, tabX, text, VIEW_HEIGHT, WIDTH, WINDOW_STYLE, windowFrame } from './terminal-view.ts';
 import { themeStyle } from './theme.ts';
+import { PLAYBACK } from './motion.ts';
 import { Timeline, type Clock } from './timeline.ts';
 
-/** 28 s a loop; the parts hide at 27 s; the still shows 24.5 s, the lead reading the scorecard. */
+/** The story's 28 s, its parts hiding by 27 s; the still shows 24.5 s, the lead reading the scorecard. */
 export const SKILL_CLOCK: Clock = { loop: 28, end: 27, rest: 24.5 };
 
 /** api's tab is in view until the lead's comes into view, a week on. */
@@ -125,7 +126,7 @@ const LABEL =
   `against ${one(deployRow?.baseCallsPerRun)} by hand before it, and ${SKIPPED} never loaded while its procedure ran by ` +
   `hand ${skippedRow?.missed ?? 0} times, so the lead asks web why.`;
 
-/** The tab strip: api's tab in view, then the lead's, the one in view named in bold; each tab's mark over the loop. */
+/** The tab strip: api's tab in view, then the lead's, the one in view named in bold; each tab's mark over the story. */
 function tabs(t: Timeline): string[] {
   const inView = (index: number, from: number, to?: number): string =>
     `<g class="${t.show(from, to === undefined ? { motion: 'fade' } : { to, motion: 'fade' })}">${tabOutline(tabX(index))}</g>`;
@@ -151,13 +152,13 @@ function talk(t: Timeline, lines: readonly Line[], to: number | undefined): stri
 
 /** The picture as an SVG file. */
 export function renderSkill(): string {
-  const t = new Timeline(SKILL_CLOCK);
+  const t = new Timeline(SKILL_CLOCK, PLAYBACK.skill);
   const body = [...windowFrame({ pane: false }), ...tabs(t), ...talk(t, API_TALK, SWITCH), ...talk(t, LEAD_TALK, undefined), ...statusKey()];
   return renderSvg({
     width: WIDTH,
     height: VIEW_HEIGHT,
     label: LABEL,
-    style: [...themeStyle(), ...WINDOW_STYLE, t.css(), '@media (prefers-reduced-motion:reduce){*{animation:none!important}}'],
+    style: [...themeStyle(), ...WINDOW_STYLE, t.css()],
     body,
   });
 }

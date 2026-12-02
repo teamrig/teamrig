@@ -2,10 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { contrast, mix } from './colour.ts';
 import { close, PictureReader } from './picture-reader.ts';
-import { ALONE, CAPTION, renderSavings, SAVINGS_CLOCK, SAVINGS_STEPS, segmentsOf, totalOf, WITH_TEAMRIG, type UsageBar } from './savings.ts';
-import { ascending, mediaIn, valueOf } from './stylesheet.ts';
+import { ALONE, CAPTION, renderSavings, SAVINGS_CLOCK, segmentsOf, totalOf, WITH_TEAMRIG, type UsageBar } from './savings.ts';
+import { valueOf } from './stylesheet.ts';
 import { themeStyle, TOKENS } from './theme.ts';
-import { FADE } from './timeline.ts';
 
 const svg = renderSavings();
 const picture = new PictureReader(svg, SAVINGS_CLOCK);
@@ -19,23 +18,6 @@ describe('renderSavings', () => {
     assert.match(label, /^The same subscription, twice\. Agents alone: work, done twice, idle loops, noise\. With teamrig: mostly work/);
     assert.ok(label.endsWith(CAPTION));
     assert.equal(picture.title(), label);
-  });
-
-  it('runs every animated class on keyframes that ascend from 0% to 100%, and stops for reduced motion', () => {
-    assert.equal(picture.animations.size, 3);
-    for (const [selector, name] of picture.animations) {
-      const stops = picture.frames.get(name)?.stops ?? [];
-      assert.ok(ascending(stops), `${selector}: ${stops.join(' ')}`);
-      assert.deepEqual([stops[0], stops.at(-1)], [0, 100], selector);
-    }
-    assert.equal(mediaIn(picture.css).get('(prefers-reduced-motion:reduce)'), '*{animation:none!important}');
-  });
-
-  it('shows the bar of agents alone, then the bar with teamrig, then the caption, and holds them for at least 5 s', () => {
-    const parts = ['alone', 'teamrig', 'caption'].map((step) => picture.find('data-step', step));
-    const expected = [SAVINGS_STEPS.alone, SAVINGS_STEPS.teamrig, SAVINGS_STEPS.caption];
-    parts.forEach((part, i) => assert.ok(close(picture.shownAt(part), expected[i] ?? Number.NaN), `part ${i}: ${picture.shownAt(part)}`));
-    assert.ok(SAVINGS_CLOCK.end - FADE - (SAVINGS_STEPS.caption + FADE) >= 5);
   });
 
   it('shows the finished picture in its still, with every word', () => {

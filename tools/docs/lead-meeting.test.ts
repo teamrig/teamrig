@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ANSWER, CARD_LINE, CARDS, LEAD_MEETING_CLOCK, MEETING_VIEW_HEIGHT, MEETING_WINDOW_HEIGHT, OPTION_GAP, renderLeadMeeting, TABS, TALK, WEB_ANSWERED } from './lead-meeting.ts';
-import { animationsIn, ascending, keyframesIn, mediaIn, rulesIn, valueOf } from './stylesheet.ts';
+import { rulesIn, valueOf } from './stylesheet.ts';
 import { DIVIDER_X, MONO_SIZE, tabX, VIEW_HEIGHT, WIDTH, WINDOW_HEIGHT } from './terminal-view.ts';
 import { themeStyle, TOKENS } from './theme.ts';
 import { parseXml, placesIn, textOf, type XmlElement, type XmlPlace } from './xml.ts';
@@ -11,12 +11,11 @@ const root = parseXml(svg);
 const places = placesIn(root);
 const css = textOf(places.find((place) => place.element.name === 'style')?.element ?? '');
 const rules = rulesIn(css);
-const frames = keyframesIn(css);
 const number = (value: string | undefined): number => Number(value ?? Number.NaN);
 
 const classesOf = (element: XmlElement | undefined): string[] => (element?.attributes.get('class') ?? '').split(/\s+/).filter((name) => name !== '');
 
-/** Seen in the still picture (motion off): every class on the element or above it that sets an opacity sets 1. */
+/** Seen in the still picture : every class on the element or above it that sets an opacity sets 1. */
 const still = (place: XmlPlace): boolean =>
   place.path.every((element) => classesOf(element).every((name) => (valueOf(rules.get(`.${name}`) ?? '', 'opacity') ?? '1') === '1'));
 
@@ -67,24 +66,10 @@ describe('renderLeadMeeting', () => {
     for (const [, name = ''] of css.matchAll(/var\(--([\w-]+)\)/g)) assert.ok(Object.hasOwn(TOKENS, name), `--${name}`);
   });
 
-  it('runs every animated class on keyframes that exist and ascend from 0% to 100%', () => {
-    const animated = animationsIn(css);
-    assert.equal(animated.size, TALK.length + CARDS.length + 2, 'a class per line and per card, two for web');
-    for (const [selector, name] of animated) {
-      const stops = frames.get(name)?.stops ?? [];
-      assert.ok(ascending(stops), `${selector}: ${stops.join(' ')}`);
-      assert.deepEqual([stops[0], stops.at(-1)], [0, 100], selector);
-    }
-  });
-
   it('uses every animation class it defines, and defines every one it uses', () => {
     const used = new Set(places.flatMap((place) => classesOf(place.element)).filter((name) => /^a\d+$/.test(name)));
     const defined = new Set([...rules.keys()].filter((selector) => /^\.a\d+$/.test(selector)).map((selector) => selector.slice(1)));
     assert.deepEqual([...used].sort(), [...defined].sort());
-  });
-
-  it('stops all motion when the reader asks for reduced motion', () => {
-    assert.equal(mediaIn(css).get('(prefers-reduced-motion:reduce)'), '*{animation:none!important}');
   });
 
   it('spans the conversation across the window: no pane, no line between', () => {
@@ -93,8 +78,8 @@ describe('renderLeadMeeting', () => {
     assert.ok(!rule.includes(`M${DIVIDER_X + 0.5} `), rule);
   });
 
-  describe('its still picture, which reduced motion shows: the whole meeting told', () => {
-    it('rests after the last line is in and before the loop clears', () => {
+  describe('its still picture: the whole meeting told', () => {
+    it('rests after the last line is in and before the story ends', () => {
       const last = Math.max(...blocks.map((block) => block.from), WEB_ANSWERED);
       assert.ok(last < LEAD_MEETING_CLOCK.rest && LEAD_MEETING_CLOCK.rest < LEAD_MEETING_CLOCK.end);
     });

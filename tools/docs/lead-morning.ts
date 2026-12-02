@@ -3,26 +3,26 @@
  * sentence a step, each tool run folded into one "Ran N shell commands" line, as Claude Code shows it. It answers
  * data's operational question itself and sends data the answer, fills the week's plan, and closes two idle sessions
  * when the host runs short of memory; web's product question waits for your meeting. It is the terminal view's window
- * (terminal-view.ts) with the conversation across it and no pane, in the reader's light or dark colour scheme: one
- * 28 s CSS loop and no script, so GitHub shows it in an <img>. With motion turned off it is a still of the whole
- * morning, with docs' and tests' tabs closed.
+ * (terminal-view.ts) with the conversation across it and no pane, in the reader's light or dark colour scheme, drawn
+ * still (motion.ts): the whole morning, with docs' and tests' tabs closed.
  */
 import { lineParts, trackMarks, type Line, type TabStory } from './story.ts';
 import { renderSvg } from './svg.ts';
 import { mark, statusKey, tabOutline, tabX, text, VIEW_HEIGHT, WIDTH, WINDOW_STYLE, windowFrame } from './terminal-view.ts';
 import { themeStyle } from './theme.ts';
+import { PLAYBACK } from './motion.ts';
 import { Timeline, type Clock } from './timeline.ts';
 
-/** 28 s a loop; the parts hide at 27 s; the still shows 24.5 s, when the whole morning is told. */
+/** The story's 28 s, its parts hiding by 27 s; the still shows 24.5 s, when the whole morning is told. */
 export const LEAD_MORNING_CLOCK: Clock = { loop: 28, end: 27, rest: 24.5 };
 
-/** The story's moments, in seconds into the loop. data goes back to work once it has the lead's answer. */
+/** The story's moments, in seconds into the story. data goes back to work once it has the lead's answer. */
 export const DATA_ANSWERED = 5.0;
 /** The lead closes docs, then tests, to free the host's memory. */
 export const DOCS_CLOSED = 17.2;
 export const TESTS_CLOSED = 17.6;
 
-/** A session's tab, its status over the loop and, for a session the lead closes, when its tab goes. */
+/** A session's tab, its status over the story and, for a session the lead closes, when its tab goes. */
 export interface MorningTab extends TabStory {
   readonly closed?: number;
 }
@@ -89,13 +89,13 @@ function conversation(t: Timeline): string[] {
 
 /** The picture as an SVG file. */
 export function renderLeadMorning(): string {
-  const t = new Timeline(LEAD_MORNING_CLOCK);
+  const t = new Timeline(LEAD_MORNING_CLOCK, PLAYBACK['lead-morning']);
   const body = [...windowFrame({ pane: false }), ...tabs(t), ...conversation(t), ...statusKey()];
   return renderSvg({
     width: WIDTH,
     height: VIEW_HEIGHT,
     label: LABEL,
-    style: [...themeStyle(), ...WINDOW_STYLE, t.css(), '@media (prefers-reduced-motion:reduce){*{animation:none!important}}'],
+    style: [...themeStyle(), ...WINDOW_STYLE, t.css()],
     body,
   });
 }
