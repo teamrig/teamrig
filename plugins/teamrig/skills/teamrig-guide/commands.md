@@ -5996,7 +5996,9 @@ read is named with why): a hook's allow or the AI CLI's automatic approval can a
 `~/AppData/Roaming/GitHub CLI` on Windows, Claude Code's own login `~/.claude/.credentials.json`, `*.pem`, `*.key`)
 or prints the environment or a Kubernetes secret, and a deny
 line beats both. teamrig never writes permissions: the finding ends with what to add to your own file, in the AI CLI's
-own form. A rule ending in `:*` is the legacy prefix form, so `PowerShell(Get-ChildItem env:*)` misses
+own form. A file the AI CLI could not read is flagged even while every line is held elsewhere, since the AI CLI skips
+its rules; on an AI CLI that drops every file's rules once one cannot be read (Codex CLI), every line counts as
+missing. A rule ending in `:*` is the legacy prefix form, so `PowerShell(Get-ChildItem env:*)` misses
 `Get-ChildItem env:X`; the list uses `env*`. `check` shows it too, as a warning no session owns.
 
 ```text

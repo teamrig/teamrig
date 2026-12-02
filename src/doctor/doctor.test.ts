@@ -443,6 +443,16 @@ describe('doctorFindings of the secret deny lines', () => {
     ]);
   });
 
+  it('names a file the AI CLI could not read even while another file holds every line', () => {
+    const files = [
+      { kind: 'deny', path: USER, loads: 'always', deny: SECRET_DENY_LINES },
+      { kind: 'unreadable', path: LOCAL, loads: 'always', problem: 'not a JSON object' },
+    ] as const;
+    assert.deepEqual(lines(input({ settingsDeny: deny(files) })), [
+      `WARN deny-missing every secret deny line is held, but 1 rules file(s) could not be read (${LOCAL} (not a JSON object)), so the AI CLI skips that file's rules: fix or remove the file`,
+    ]);
+  });
+
   it('is quiet on a host that keeps no permission rule: no file was read, and none can be named', () => {
     assert.deepEqual(lines(input({ settingsDeny: undefined })), []);
   });

@@ -246,6 +246,7 @@ an allow hook would approve reading a secret. `teamrig doctor` and `check` flag 
 `*.pem`, `*.key`, `env`, `printenv`, a
 Kubernetes secret) that no file a session reads deny rules from holds (`deny-missing`), on each AI CLI where it keeps
 them (Codex CLI: every `.rules` file of its rules folder), and print what to add to your own file in that AI CLI's form;
+they also name a rules file the AI CLI could not read, as it skips that file's rules (Codex CLI drops them all);
 teamrig never writes permissions itself
 ([doctor](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-doctor)).
 
