@@ -1340,7 +1340,7 @@ describe('teamrig statusline', () => {
       const kit = new CliHarness(LIMITED);
       ok(await kit.run(['statusline'], { stdin: status(APP) }));
       const named = kit.files.get(FIELDS);
-      assert.match(named ?? '', /^\{"session":\["session_id"\],"fields":\[\["session_id"\],.*\["rate_limits"\]\]\}\n$/);
+      assert.match(named ?? '', /^\{"v":1,"session":\["session_id"\],"fields":\[\["session_id"\],.*\["rate_limits"\]\]\}\n$/);
       await kit.run(['statusline'], { stdin: status(APP), host: bareHost });
       assert.equal(kit.files.get(FIELDS), named);
     });

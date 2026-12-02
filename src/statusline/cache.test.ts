@@ -12,7 +12,7 @@ describe('publishCacheFields', () => {
   it("writes the host's fields once, and again only when they change", async () => {
     const files = new MemoryFiles();
     assert.equal(await publishCacheFields(files, KIT, CACHE), true);
-    assert.deepEqual(JSON.parse(files.get(FIELDS) ?? ''), CACHE);
+    assert.equal(files.get(FIELDS), '{"v":1,"session":["session_id"],"fields":[["session_id"],["model","display_name"]]}\n');
     assert.equal(await publishCacheFields(files, KIT, CACHE), false);
     const wider = { ...CACHE, fields: [...CACHE.fields, ['cwd']] };
     assert.equal(await publishCacheFields(files, KIT, wider), true);

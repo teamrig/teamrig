@@ -34,9 +34,15 @@ export const CACHED_LINE_KEPT_MS = 24 * 60 * 60 * 1000;
 const SWEEP_EVERY_MS = 60 * 60 * 1000;
 const SWEPT_FILE = '.pruned';
 
+/**
+ * The format of `fields.json` and of each cached line, as `v`. The launcher uses only files of this format and treats
+ * any other as no cache: it then runs the core, so a launcher and a core of different formats never mix their files.
+ */
+export const STATUS_LINE_CACHE_FORMAT = 1;
+
 /** The text of `fields.json` for these fields; undefined for a host that names none. */
 export function cacheFieldsText(cache: StatusLineCache | undefined): string | undefined {
-  return cache === undefined ? undefined : `${JSON.stringify({ session: cache.session, fields: cache.fields })}\n`;
+  return cache === undefined ? undefined : `${JSON.stringify({ v: STATUS_LINE_CACHE_FORMAT, session: cache.session, fields: cache.fields })}\n`;
 }
 
 /**

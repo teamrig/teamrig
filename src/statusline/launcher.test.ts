@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { INSTALLED, KIT, KIT_REFUSES, NOT_INSTALLED, PLUGIN_ONLY, writeKit, type KitFixture } from '../testing/kit-fixture.ts';
-import { CACHE_FIELDS_FILE, CACHED_LINE_MS, CACHED_LINES_FOLDER, statusLineCacheDir } from './cache.ts';
+import { CACHE_FIELDS_FILE, CACHED_LINE_MS, CACHED_LINES_FOLDER, STATUS_LINE_CACHE_FORMAT, statusLineCacheDir } from './cache.ts';
 import { LAUNCHER_SCRIPT, launcherPath } from './launcher.ts';
 
 const MAIN = fileURLToPath(new URL('../cli/main.ts', import.meta.url));
@@ -61,7 +61,7 @@ describe('statusline launcher', () => {
     const COUNTING_CLI =
       "import { appendFileSync, readFileSync } from 'node:fs';\nlet input = ''; for await (const chunk of process.stdin) input += chunk;\n" +
       "appendFileSync(process.env.RUNS_FILE, 'x');\nprocess.stdout.write(JSON.stringify({ argv: process.argv.slice(2), runs: readFileSync(process.env.RUNS_FILE, 'utf8').length }) + '\\n');\n";
-    const FIELDS = { session: ['session_id'], fields: [['session_id'], ['model', 'display_name']] };
+    const FIELDS = { v: STATUS_LINE_CACHE_FORMAT, session: ['session_id'], fields: [['session_id'], ['model', 'display_name']] };
     let costs = 0;
 
     /** A status input; its cost changes at every call, as Claude Code's does, and no field names it. */
@@ -115,15 +115,18 @@ describe('statusline launcher', () => {
       });
     });
 
-    it('starts the CLI again once the line is CACHED_LINE_MS old', () => {
-      withKit(FIELDS, (kit) => {
-        kit.run([], status('s1'));
-        const file = join(statusLineCacheDir(kit.kitHome), CACHED_LINES_FOLDER, 's1.json');
-        const entry: unknown = JSON.parse(readFileSync(file, 'utf8'));
-        assert.ok(entry !== null && typeof entry === 'object');
-        writeFileSync(file, JSON.stringify({ ...entry, at: Date.now() - CACHED_LINE_MS - 1 }));
-        assert.equal(runsOf(kit.run([], status('s1')).stdout), 2);
-      });
+    it('starts the CLI again once the line is CACHED_LINE_MS old, or kept in another format', () => {
+      const changes = [{ at: Date.now() - CACHED_LINE_MS - 1 }, { v: STATUS_LINE_CACHE_FORMAT + 1 }];
+      for (const change of changes) {
+        withKit(FIELDS, (kit) => {
+          kit.run([], status('s1'));
+          const file = join(statusLineCacheDir(kit.kitHome), CACHED_LINES_FOLDER, 's1.json');
+          const entry: unknown = JSON.parse(readFileSync(file, 'utf8'));
+          assert.ok(entry !== null && typeof entry === 'object');
+          writeFileSync(file, JSON.stringify({ ...entry, ...change }));
+          assert.equal(runsOf(kit.run([], status('s1')).stdout), 2, JSON.stringify(change));
+        });
+      }
     });
 
     it('with --pass, passes the current input on while the fields hold, keyed apart from the plain line', () => {
@@ -139,7 +142,8 @@ describe('statusline launcher', () => {
     it('runs the CLI every time with no fields named, a bad fields file, an unreadable input or a session id that is no file name', () => {
       const cases: ReadonlyArray<readonly [unknown, string]> = [
         [undefined, status('s1')],
-        [{ session: 'session_id', fields: [] }, status('s1')],
+        [{ ...FIELDS, session: 'session_id' }, status('s1')],
+        [{ ...FIELDS, v: STATUS_LINE_CACHE_FORMAT + 1 }, status('s1')],
         [FIELDS, 'not json\n'],
         [FIELDS, status('..')],
         [FIELDS, status('a/b')],

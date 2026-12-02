@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { FIND_TEAMRIG_CLI } from '../core/launcher-script.ts';
-import { CACHE_FIELDS_FILE, CACHED_LINE_MS, CACHED_LINES_FOLDER, STATUS_LINE_CACHE_FOLDER } from './cache.ts';
+import { CACHE_FIELDS_FILE, CACHED_LINE_MS, CACHED_LINES_FOLDER, STATUS_LINE_CACHE_FOLDER, STATUS_LINE_CACHE_FORMAT } from './cache.ts';
 
 /** The launcher's place under the kit home: `<kit home>/bin/statusline.mjs`. */
 export function launcherPath(kitHome: string): string {
@@ -8,7 +8,13 @@ export function launcherPath(kitHome: string): string {
 }
 
 /** The cache's names and time the launcher reads, as src/statusline/cache.ts sets them. */
-const CACHE_NAMES = JSON.stringify({ folder: STATUS_LINE_CACHE_FOLDER, fields: CACHE_FIELDS_FILE, lines: CACHED_LINES_FOLDER, ms: CACHED_LINE_MS });
+const CACHE_NAMES = JSON.stringify({
+  folder: STATUS_LINE_CACHE_FOLDER,
+  fields: CACHE_FIELDS_FILE,
+  lines: CACHED_LINES_FOLDER,
+  ms: CACHED_LINE_MS,
+  v: STATUS_LINE_CACHE_FORMAT,
+});
 
 /**
  * The launcher `teamrig statusline install` writes. Claude Code's settings name this file because it never
@@ -62,7 +68,7 @@ function cacheOf() {
   try {
     const dir = join(dirname(dirname(fileURLToPath(import.meta.url))), CACHE.folder);
     const named = JSON.parse(readFileSync(join(dir, CACHE.fields), 'utf8'));
-    if (!isPath(named?.session) || !Array.isArray(named.fields) || !named.fields.every(isPath)) return undefined;
+    if (named?.v !== CACHE.v || !isPath(named.session) || !Array.isArray(named.fields) || !named.fields.every(isPath)) return undefined;
     const status = JSON.parse(input);
     const session = valueAt(status, named.session);
     if (typeof session !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(session) || session === '.' || session === '..') return undefined;
@@ -78,7 +84,7 @@ function cachedLine(cache, now) {
   try {
     const entry = JSON.parse(readFileSync(cache.file, 'utf8'));
     const age = now - entry?.at;
-    const fresh = entry?.key === cache.key && entry.pass === pass && typeof entry.out === 'string' && age >= 0 && age < CACHE.ms;
+    const fresh = entry?.v === CACHE.v && entry.key === cache.key && entry.pass === pass && typeof entry.out === 'string' && age >= 0 && age < CACHE.ms;
     return fresh ? entry.out : undefined;
   } catch {
     return undefined;
@@ -90,7 +96,7 @@ function keepLine(cache, out, at) {
   const temp = cache.file + '.' + process.pid + '.tmp';
   try {
     mkdirSync(dirname(cache.file), { recursive: true });
-    writeFileSync(temp, JSON.stringify({ key: cache.key, at, pass, out: pass ? '' : out }));
+    writeFileSync(temp, JSON.stringify({ v: CACHE.v, key: cache.key, at, pass, out: pass ? '' : out }));
     renameSync(temp, cache.file);
   } catch {
     try {
