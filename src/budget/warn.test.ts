@@ -585,9 +585,14 @@ describe("the week's stop (T5393)", () => {
   const stopped = (extra: Partial<BudgetFacts> = {}): BudgetFacts => facts(0, 99.5, DAY, { teamDay: ROOM, weekStop: STOP, ...extra });
 
   it('is in force from the line on, never below it', () => {
-    assert.deepEqual(weekStopOf(99.5, 99.5, RESET), { linePct: 99.5, resetAt: RESET });
-    assert.deepEqual(weekStopOf(100, 99.5, undefined), { linePct: 99.5, resetAt: undefined });
+    assert.deepEqual(weekStopOf(99.5, 99.5, RESET), { usedPct: 99.5, linePct: 99.5, resetAt: RESET });
+    assert.deepEqual(weekStopOf(100, 99.5, undefined), { usedPct: 100, linePct: 99.5, resetAt: undefined });
     assert.equal(weekStopOf(99.4, 99.5, RESET), undefined);
+  });
+
+  it('names the use the stop read, not the status line\'s whole percent (T6258)', () => {
+    const result = stopWarning(facts(0, 99, DAY, { teamDay: ROOM, weekStop: weekStopOf(99.6, 99.5, RESET) }), BUDGET, undefined);
+    assert.match(result.lines[0] ?? '', /The week passed its stop line: 99\.6% used against budget\.targetPct 99\.5%,/);
   });
 
   it('holds every session whatever its room, lift or role: the lead and the unheld ones too', () => {

@@ -492,7 +492,7 @@ describe('wakeRestOf', () => {
   });
 
   it("holds every session under the week's stop, under warn and with a lift too, and never yields (T5393)", () => {
-    const weekStop = { linePct: 99.5, resetAt: NOW + 60 * MINUTE };
+    const weekStop = { usedPct: 99.5, linePct: 99.5, resetAt: NOW + 60 * MINUTE };
     const lift = { session: 'alpha', group: false, partPct: 40, stopPct: 97, endsAt: NOW + 60 * MINUTE, reserve: false, quietHoursExempt: true, reason: 'incident', by: 'lead', at: NOW - MINUTE };
     const stopped = { held: true, quiet: false, yields: false, weekStopped: true };
     assert.deepEqual(wakeRestOf(facts({ usedTodayPct: 0, weekUsedPct: 99.5, weekStop }), BLOCK, NOW, 0), stopped);
