@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import { runGit, type GitRun } from '../core/git-run.ts';
-import { parseBranches, parseLog, parseStatus, parseWorktreeList, worktreeGit, type GitRunner } from './git.ts';
+import { parseBranches, parseLog, parseStatus, parseWorktreeList, worktreeGit } from './git.ts';
+import type { GitRunner } from '../core/git-run.ts';
 
 /**
  * The git CLI with room for each real git query here, far past its 10 s: under the full gate on a loaded host a query
