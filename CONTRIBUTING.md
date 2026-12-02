@@ -384,8 +384,8 @@ matrix.
   descends from `release`'s head, `--seed release`). The marketplace entry installs from the `release` branch, the
   stable channel (a `git-subdir` source on ref `release`), which only ever moves along `preview`'s chain, so main
   ignores `plugins/teamrig/dist` and no pull request carries one.
-- Stable moves once a day: `.github/workflows/release-promote.yml` runs hourly and fast-forwards `release`, without
-  force, to the newest preview release published at least `soakHours` before the last `stableAt`
+- Stable moves once a day: `.github/workflows/release-promote.yml` runs when a `release merge` or `release slot` run
+  that did its work ends, and hourly as a catch-up, and fast-forwards `release`, without force, to the newest preview release published at least `soakHours` before the last `stableAt`
   (`tools/release/promote.ts`), so every run from one move to the next picks the same release. A version listed in
   `tools/release/release-hold.json` (`{ "v0.510.0": "why" }`, written through a pull request) is skipped; only that
   one. A hotfix goes to stable at once, with no soak: once the lead approves its preview tag and sha on the release
