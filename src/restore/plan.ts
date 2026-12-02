@@ -2,7 +2,7 @@ import { dirname } from 'node:path';
 import { isEffortLevel, type EffortLevel } from '../config/types.ts';
 import type { PathProbe } from '../core/path-probe.ts';
 import { PROMPT_MAX } from '../open/prompt.ts';
-import type { EntryKind, SessionLauncher, TranscriptReader } from '../ports/host/index.ts';
+import type { EntryKind, SessionLauncher, SessionPlace, TranscriptReader } from '../ports/host/index.ts';
 import { carryOf } from '../refresh/carry.ts';
 import { runningWorkOf } from '../refresh/running.ts';
 import { INTENTIONAL_END_REASONS, type RestoreEntry } from './entry.ts';
@@ -79,15 +79,28 @@ export interface JudgeFacts {
   readonly transcripts: ReadonlyMap<string, string>;
   /** What each session's transcript says of where it runs now; a session missing here reads as a tab. */
   readonly kinds: ReadonlyMap<string, TranscriptKind>;
-  /** The host's reading of where a session ran, from the words its entry kept; one it says nothing of reads as a tab. */
-  readonly placeOf: SessionLauncher['sessionPlaceOf'];
+  /**
+   * Where a session ran, read by the launcher of the host it ran in from the words its entry kept; one its host says
+   * nothing of, or a host teamrig cannot read, reads as a tab.
+   */
+  placeOf(entry: RestoreEntry): SessionPlace | undefined;
+  /**
+   * The sessions of a host whose transcripts teamrig cannot read yet, each with why: what a restore would judge them
+   * by is unknown, so they are kept, never reopened blind nor lost, until they grow stale.
+   */
+  readonly unread: ReadonlyMap<string, string>;
   /** The host sessions teamrig closed and has not reopened since (`RestoreTeam.closed`), of every team. */
   readonly closedByTeamrig: ReadonlySet<string>;
 }
 
+/** Reads an entry's place through one host's launcher, from the words the entry kept. */
+export function placeByEntry(sessionPlaceOf: SessionLauncher['sessionPlaceOf']): (entry: RestoreEntry) => SessionPlace | undefined {
+  return (entry) => sessionPlaceOf({ startedAs: entry.entrypoint, sessionKind: entry.sessionKind });
+}
+
 export function judgeEntry(entry: RestoreEntry, facts: JudgeFacts): Judgement {
   const session = entry.hostSession;
-  const place = facts.placeOf({ startedAs: entry.entrypoint, sessionKind: entry.sessionKind });
+  const place = facts.placeOf(entry);
   if (place === 'elsewhere') {
     return { verdict: 'discard', reason: entry.entrypoint === undefined ? 'not a terminal session' : `not a terminal session (${entry.entrypoint})` };
   }
@@ -102,6 +115,10 @@ export function judgeEntry(entry: RestoreEntry, facts: JudgeFacts): Judgement {
   }
   if (facts.now - entry.updatedAt > MAX_ENTRY_AGE_MS) {
     return { verdict: 'discard', reason: 'stale' };
+  }
+  const unread = facts.unread.get(session);
+  if (unread !== undefined) {
+    return { verdict: 'keep', reason: `its host's transcripts are not read: ${unread}` };
   }
   // Before `active since logon`: a tab that hung after this logon began is still hung (10-31, T1744).
   if (facts.running.has(session) && facts.stalled.has(session)) {

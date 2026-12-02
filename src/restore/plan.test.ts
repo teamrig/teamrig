@@ -21,6 +21,7 @@ import {
   lostWorkOf,
   MAX_ENTRY_AGE_MS,
   nearestExistingFolder,
+  placeByEntry,
   RESTORE_IN_FLIGHT_MS,
   selectRestorePlan,
   SHUTDOWN_GRACE_MS,
@@ -66,7 +67,8 @@ function facts(overrides: Partial<JudgeFacts> = {}): JudgeFacts {
     stalled: new Set(),
     transcripts: new Map([[SESSION, '/claude/projects/app/s.jsonl']]),
     kinds: new Map(),
-    placeOf: testSessionPlace(),
+    placeOf: placeByEntry(testSessionPlace()),
+    unread: new Map(),
     closedByTeamrig: new Set(),
     ...overrides,
   };
@@ -152,14 +154,20 @@ describe('judgeEntry', () => {
 
   it("reads where a session ran by the host's own words, not Claude Code's", () => {
     const desk = facts({
-      placeOf: ({ startedAs, sessionKind }) => (sessionKind === 'daemon' ? 'background' : startedAs === 'desk-term' ? 'tab' : startedAs === undefined ? undefined : 'elsewhere'),
+      placeOf: placeByEntry(({ startedAs, sessionKind }) => (sessionKind === 'daemon' ? 'background' : startedAs === 'desk-term' ? 'tab' : startedAs === undefined ? undefined : 'elsewhere')),
     });
     assert.equal(judgeEntry(entry({ entrypoint: 'desk-term' }), desk).verdict, 'restore');
     assert.deepEqual(judgeEntry(entry({ entrypoint: 'desk-term', sessionKind: 'daemon' }), desk), { verdict: 'discard', reason: 'background session' });
     assert.deepEqual(judgeEntry(entry(), desk), { verdict: 'discard', reason: 'not a terminal session (cli)' });
-    const untold = facts({ placeOf: ({ sessionKind }) => (sessionKind === 'job' ? 'elsewhere' : undefined) });
+    const untold = facts({ placeOf: placeByEntry(({ sessionKind }) => (sessionKind === 'job' ? 'elsewhere' : undefined)) });
     assert.deepEqual(judgeEntry(entry({ entrypoint: undefined, sessionKind: 'job' }), untold), { verdict: 'discard', reason: 'not a terminal session' });
     assert.equal(judgeEntry(entry({ sessionKind: 'bg' }), untold).verdict, 'restore', 'a host that reads none of it reopens it as a tab');
+  });
+
+  it("keeps a session of a host whose transcripts teamrig cannot read, with why, until it grows stale (T6195)", () => {
+    const unread = facts({ transcripts: new Map(), unread: new Map([[SESSION, 'no reader yet']]) });
+    assert.deepEqual(judgeEntry(entry(), unread), { verdict: 'keep', reason: "its host's transcripts are not read: no reader yet" });
+    assert.deepEqual(judgeEntry(entry({ updatedAt: NOW - MAX_ENTRY_AGE_MS - 1 }), unread), { verdict: 'discard', reason: 'stale' });
   });
 
   it('discards a session its transcript shows as a background job or continued in another, though no end was recorded', () => {

@@ -15,7 +15,8 @@ import { FakePathProbe, FakeProcesses, NO_POWERSHELL } from '../testing/fake-pro
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakeStepHandoff } from '../testing/fake-step-handoff.ts';
 import type { SessionStart } from '../ports/host/index.ts';
-import { hostNaming, hostStarting, NO_SESSION_HOST } from '../testing/host.ts';
+import { hostNaming, hostStarting, NO_SESSION_HOST, SHIPPED_HOST, SHIPPED_REPO_GLOBS, shippedHost } from '../testing/host.ts';
+import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { FakeCountdown, FakeShutdownLog, FakeStopWatch, quietRestore } from '../testing/fake-restore.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryPathProbe } from '../testing/memory-files.ts';
@@ -253,7 +254,9 @@ describe('teamrig restore run', () => {
     const codex = { host: 'codex-cli' };
     const kit = await restoreKit([entry(ALPHA, 1, { team: 'app', session: 'alpha', ...codex }), entry(NOTES, 2, { state: 'working', pid: REUSED_PID, ...codex })]);
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
-    okResult(await kit.run(['restore', 'run'], machine(kit, processes)));
+    // A codex-cli stand-in whose transcripts read like the shipped host's, so each session is judged and reopened.
+    const shippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST, SHIPPED_REPO_GLOBS), 'codex-cli': shippedHost(SHIPPED_HOST, [], 'Codex CLI') };
+    okResult(await kit.run(['restore', 'run'], { ...machine(kit, processes), shippedHosts }));
     const hosted = (argv: readonly string[]): string[] => {
       const at = argv.indexOf('--project') + 2 + HOME_ARGS.length;
       return [...argv.slice(0, at), '--host', 'codex-cli', ...argv.slice(at)];
@@ -262,6 +265,17 @@ describe('teamrig restore run', () => {
       processes.started.map((request) => request.args),
       [windowsTab('[app] alpha', APP, hosted(ALPHA_LAUNCH)), windowsTab('notes', APP, hosted(NOTES_RESUME))],
     );
+  });
+
+  it("keeps, never reopens, a session whose host's transcripts teamrig does not read, and reopens the rest (T6195)", async () => {
+    const kit = await restoreKit([entry(ALPHA, 1, { team: 'app', session: 'alpha', host: 'codex-cli' }), entry(NOTES, 2, { state: 'working', pid: REUSED_PID })]);
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    okResult(await kit.run(['restore', 'run'], machine(kit, processes)));
+    assert.deepEqual(
+      processes.started.map((request) => request.args),
+      [windowsTab('notes', APP, NOTES_RESUME)],
+    );
+    assert.ok(await new RestoreRegistry(kit.files, restoreSessionsDir(KIT)).read(ALPHA), 'the kept entry stays for a restore that reads its host');
   });
 
   it('reopens a team session on the effort its config sets after a config change, so the restore never brings back the old level (T2440)', async () => {

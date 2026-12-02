@@ -1,3 +1,4 @@
+import { DEFAULT_HOST } from '../../composition/adapters.ts';
 import { DEFAULT_HEADROOM } from '../../config/defaults.ts';
 import { ownLaunchOf } from '../../config/launch.ts';
 import type { TerminalChoice } from '../../config/types.ts';
@@ -16,14 +17,15 @@ import type { EndOutcome } from '../../open/session-processes.ts';
 import { RestoreArchive, restoreArchiveDir } from '../../restore/archive.ts';
 import type { RestoreEntry } from '../../restore/entry.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../../restore/registry.ts';
-import { checkRestore, previewRestore, runRestore, type ReopenOutcome, type ReopenTab, type RestoreDeps, type RestoreRun } from '../../restore/run.ts';
+import { isUnsupported } from '../../ports/host/index.ts';
+import { checkRestore, previewRestore, runRestore, type ReopenOutcome, type ReopenTab, type RestoreDeps, type RestoreHost, type RestoreRun, type UnreadHost } from '../../restore/run.ts';
 import type { RestoreTeam } from '../../restore/teams.ts';
 import { TranscriptFinder } from '../../restore/transcripts.ts';
 import { noRoomText } from '../../sessions/headroom.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
-import { cacheBinOf, childEnvOf, launcherOf, transcriptsFolderOf, transcriptsOf } from '../host.ts';
+import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, NO_TRANSCRIPTS_FOLDER } from '../host.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { loadTree, type TreeTeam } from '../tree.ts';
 import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, stepFlagsOf, tabScriptOf, TERMINAL_LABELS, terminalFlag } from './open.ts';
@@ -191,11 +193,56 @@ async function endSession(runtime: CliRuntime, entry: RestoreEntry): Promise<End
   return runtime.sessionProcesses.end(pid, 'force');
 }
 
+/**
+ * How the restore reads the sessions of host `id`: its transcript reader, its transcripts folder and its launcher's
+ * reading of a session's place. A host teamrig ships no adapter for, or one missing any of the three, is unread, with
+ * the host's own reason.
+ */
+function restoreHostOf(runtime: CliRuntime, id: string): RestoreHost | UnreadHost {
+  const ports = hostPortsById(runtime, id);
+  if (ports === undefined) {
+    return { kind: 'unread', why: `${KIT_NAME} ships no host adapter ${id}` };
+  }
+  const { transcripts, launcher, paths } = ports;
+  if (isUnsupported(transcripts)) {
+    return { kind: 'unread', why: transcripts.notice };
+  }
+  if (isUnsupported(launcher)) {
+    return { kind: 'unread', why: launcher.notice };
+  }
+  if (isUnsupported(paths)) {
+    return { kind: 'unread', why: paths.notice };
+  }
+  const projectsDir = paths.transcriptsFolder(runtime.userHome);
+  if (projectsDir === undefined) {
+    return { kind: 'unread', why: NO_TRANSCRIPTS_FOLDER };
+  }
+  const finder = new TranscriptFinder(runtime.files, runtime.probe, projectsDir);
+  return { kind: 'read', reader: transcripts, placeOf: launcher.sessionPlaceOf, projectsDir, transcriptOf: (entry) => finder.find(entry) };
+}
+
+/**
+ * Each entry's host as the restore reads it, built once per host: the host the session ran in (`RestoreEntry.host`,
+ * none for the default host), whatever host the restore runs in, so one restore brings back the sessions of every
+ * AI CLI the machine ran.
+ */
+function restoreHostsOf(runtime: CliRuntime): (entry: RestoreEntry) => RestoreHost | UnreadHost {
+  const built = new Map<string, RestoreHost | UnreadHost>();
+  return (entry) => {
+    const id = entry.host ?? DEFAULT_HOST;
+    const known = built.get(id);
+    if (known !== undefined) {
+      return known;
+    }
+    const host = restoreHostOf(runtime, id);
+    built.set(id, host);
+    return host;
+  };
+}
+
 /** The restore over this machine: the kit home's sessions folder, every team on it, its processes and terminals. */
 async function restoreDepsOf(runtime: CliRuntime, terminal: TerminalChoice | undefined): Promise<RestoreDeps> {
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);
-  const projectsDir = transcriptsFolderOf(runtime);
-  const finder = new TranscriptFinder(runtime.files, runtime.probe, projectsDir);
   const { teams } = await loadTree(runtime);
   return {
     registry: new RestoreRegistry(runtime.files, restoreSessionsDir(kitHome)),
@@ -203,18 +250,15 @@ async function restoreDepsOf(runtime: CliRuntime, terminal: TerminalChoice | und
     clock: runtime.clock,
     sleep: runtime.sleep,
     probe: runtime.probe,
-    reader: transcriptsOf(runtime),
-    placeOf: launcherOf(runtime).sessionPlaceOf,
     shutdowns: runtime.restore.shutdowns,
     countdown: runtime.restore.countdown,
     stops: runtime.restore.stops,
     teams: await restoreTeamsOf(runtime, teams),
     home: runtime.userHome,
-    projectsDir,
     platform: runtime.platform,
     roomWaitMs: roomWaitMsOf(teams),
     stillRunning: async (entry) => (await hostSessionRunOf(runtime, entry.pid)) !== 'other',
-    transcriptOf: (entry) => finder.find(entry),
+    hostOf: restoreHostsOf(runtime),
     modifiedAt: (path) => runtime.files.modifiedAt(path),
     end: (entry) => endSession(runtime, entry),
     readTail: (path, maxBytes) => runtime.files.readTail(path, maxBytes),

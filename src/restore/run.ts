@@ -5,7 +5,7 @@ import type { PathProbe } from '../core/path-probe.ts';
 import { samePath } from '../core/paths.ts';
 import { customTitleOf } from '../names/title.ts';
 import type { EndOutcome } from '../open/session-processes.ts';
-import type { SessionLauncher, TranscriptReader } from '../ports/host/index.ts';
+import type { SessionLauncher, SessionPlace, TranscriptReader } from '../ports/host/index.ts';
 import { CARRY_TAIL_BYTES } from '../refresh/carry.ts';
 import { turnRunning } from '../refresh/turn.ts';
 import { resumeFolderOf } from '../sessions/resume-folder.ts';
@@ -23,6 +23,7 @@ import {
   lastRecordedEffort,
   lostWorkOf,
   nearestExistingFolder,
+  placeByEntry,
   selectRestorePlan,
   summarizeRestore,
   type JudgeFacts,
@@ -68,6 +69,25 @@ export type ReopenOutcome =
   | { readonly kind: 'failed'; readonly why: string }
   | { readonly kind: 'no-room'; readonly why: string };
 
+/** How the restore reads the sessions of one host. */
+export interface RestoreHost {
+  readonly kind: 'read';
+  /** Reads the host's transcript lines: whether a session's last turn still runs. */
+  readonly reader: TranscriptReader;
+  /** The host's reading of where a session ran, from the words its entry kept: only a tab is reopened. */
+  readonly placeOf: SessionLauncher['sessionPlaceOf'];
+  /** The host's folder of project transcripts, whose subfolder holding a transcript names the folder it resumes from. */
+  readonly projectsDir: string;
+  /** Where the session's transcript is now; undefined when none is left. */
+  transcriptOf(entry: RestoreEntry): Promise<string | undefined>;
+}
+
+/** A host whose sessions this teamrig cannot read yet, with why in the host's own words. */
+export interface UnreadHost {
+  readonly kind: 'unread';
+  readonly why: string;
+}
+
 /** What the restore reads and changes outside itself. */
 export interface RestoreDeps {
   readonly registry: RestoreRegistry;
@@ -76,18 +96,12 @@ export interface RestoreDeps {
   readonly clock: Clock;
   readonly sleep: Sleep;
   readonly probe: PathProbe;
-  /** Reads the host's transcript lines: whether a session's last turn still runs. */
-  readonly reader: TranscriptReader;
-  /** The host's reading of where a session ran, from the words its entry kept: only a tab is reopened. */
-  readonly placeOf: SessionLauncher['sessionPlaceOf'];
   readonly shutdowns: ShutdownLog;
   readonly countdown: Countdown;
   readonly stops: StopWatch;
   readonly teams: readonly RestoreTeam[];
   /** Where a session whose folder and every parent of it are gone reopens: the person's home folder. */
   readonly home: string;
-  /** Claude Code's folder of project transcripts, whose subfolder holding a transcript names the folder it resumes from. */
-  readonly projectsDir: string;
   readonly platform: NodeJS.Platform;
   /**
    * How long a tab the host has no room for waits for it: a tab still loading holds its room for
@@ -96,8 +110,11 @@ export interface RestoreDeps {
   readonly roomWaitMs: number;
   /** Whether the session's recorded process still runs Claude Code. */
   stillRunning(entry: RestoreEntry): Promise<boolean>;
-  /** Where the session's transcript is now; undefined when none is left. */
-  transcriptOf(entry: RestoreEntry): Promise<string | undefined>;
+  /**
+   * The host the session ran in (`RestoreEntry.host`), as the restore reads its sessions, whatever host the restore
+   * itself runs in: a Codex CLI session is read by Codex CLI's reader, a Claude Code one by Claude Code's.
+   */
+  hostOf(entry: RestoreEntry): RestoreHost | UnreadHost;
   /** When the file was last written; undefined when it is gone. */
   modifiedAt(path: string): Promise<number | undefined>;
   /** Ends the session's recorded Claude Code process at once, for a hung tab the person chose to reopen. */
@@ -132,11 +149,11 @@ export interface ReopenEffort {
  * The config's `launch.<id>.effort` wins once set, so a restore after a config change brings the session back on the
  * new level, not the old one its transcript ran at (T2440); a session the config leaves unset comes back at its last.
  */
-function reopenEffortOf(reader: TranscriptReader, team: TeamSession | undefined, text: string): ReopenEffort | undefined {
+function reopenEffortOf(reader: TranscriptReader | undefined, team: TeamSession | undefined, text: string): ReopenEffort | undefined {
   if (team?.effort !== undefined) {
     return { level: team.effort, from: 'config' };
   }
-  const last = lastRecordedEffort(reader, text);
+  const last = reader === undefined ? undefined : lastRecordedEffort(reader, text);
   return last === undefined ? undefined : { level: last, from: 'last run' };
 }
 
@@ -151,6 +168,7 @@ async function factsOf(deps: RestoreDeps, entries: readonly RestoreEntry[], sinc
   const transcripts = new Map<string, string>();
   const kinds = new Map<string, TranscriptKind>();
   const stalled = new Set<string>();
+  const unread = new Map<string, string>();
   const now = deps.clock.now();
   // One at a time: on Windows each process check starts a program.
   for (const entry of entries) {
@@ -158,20 +176,29 @@ async function factsOf(deps: RestoreDeps, entries: readonly RestoreEntry[], sinc
     if (live) {
       running.add(entry.hostSession);
     }
-    const transcript = await deps.transcriptOf(entry);
+    const host = deps.hostOf(entry);
+    if (host.kind === 'unread') {
+      unread.set(entry.hostSession, host.why);
+      continue;
+    }
+    const transcript = await host.transcriptOf(entry);
     if (transcript !== undefined) {
       transcripts.set(entry.hostSession, transcript);
       const tail = await deps.readTail(transcript, KIND_TAIL_BYTES);
       if (tail !== undefined) {
-        kinds.set(entry.hostSession, transcriptKindOf(deps.reader, tail));
-        if (live && turnRunning(deps.reader, tail) && (await stalledSince(deps, transcript, now))) {
+        kinds.set(entry.hostSession, transcriptKindOf(host.reader, tail));
+        if (live && turnRunning(host.reader, tail) && (await stalledSince(deps, transcript, now))) {
           stalled.add(entry.hostSession);
         }
       }
     }
   }
   const closedByTeamrig = new Set(deps.teams.flatMap((team) => [...team.closed]));
-  return { now, since, shutdown: await deps.shutdowns.lastShutdown(), running, stalled, transcripts, kinds, placeOf: deps.placeOf, closedByTeamrig };
+  const placeOf = (entry: RestoreEntry): SessionPlace | undefined => {
+    const host = deps.hostOf(entry);
+    return host.kind === 'read' ? placeByEntry(host.placeOf)(entry) : undefined;
+  };
+  return { now, since, shutdown: await deps.shutdowns.lastShutdown(), running, stalled, transcripts, kinds, placeOf, unread, closedByTeamrig };
 }
 
 /** Whether the transcript was last written HUNG_AFTER_MS ago or more: a live turn writes it at each step. */
@@ -180,16 +207,25 @@ async function stalledSince(deps: RestoreDeps, transcript: string, now: number):
   return modifiedAt !== undefined && now - modifiedAt >= HUNG_AFTER_MS;
 }
 
-/** The label is the team session's name, else the title the person gave the session, else its short id. */
+/** What a session of a host whose transcripts are not read leaves running, as far as the restore can tell: nothing. */
+const NOTHING_READ: LostWork = { background: 0, crons: 0, wake: false };
+
+/**
+ * The label is the team session's name, else the title the person gave the session, else its short id. Each is read
+ * through the reader of the host the session ran in; a host teamrig cannot read tells only what its entry kept.
+ */
 async function itemOf(deps: RestoreDeps, facts: JudgeFacts, judged: Judged): Promise<RestoreItem> {
   const { entry } = judged;
-  const transcript = facts.transcripts.get(entry.hostSession);
+  const host = deps.hostOf(entry);
+  const read = host.kind === 'read' ? host : undefined;
+  const transcript = read === undefined ? undefined : facts.transcripts.get(entry.hostSession);
   const text = (transcript === undefined ? undefined : await deps.readTail(transcript, CARRY_TAIL_BYTES)) ?? '';
-  const lost = lostWorkOf(deps.reader, text, Buffer.byteLength(text, 'utf8') >= CARRY_TAIL_BYTES, diedAt(entry, facts.shutdown?.start));
+  const lost = read === undefined ? NOTHING_READ : lostWorkOf(read.reader, text, Buffer.byteLength(text, 'utf8') >= CARRY_TAIL_BYTES, diedAt(entry, facts.shutdown?.start));
   const team = teamSessionOf(entry, deps.teams);
-  const label = team?.name ?? customTitleOf(deps.reader, text) ?? `session ${entry.hostSession.slice(0, 8)}`;
-  const resumeFolder = transcript === undefined ? undefined : resumeFolderOf(transcript, text, entry.projectDir, deps.projectsDir, deps.platform);
-  return { ...judged, transcript, resumeFolder, label, team, lost, effort: reopenEffortOf(deps.reader, team, text), ...chooseMode(entry, lost, team?.isLead === true) };
+  const title = read === undefined ? undefined : customTitleOf(read.reader, text);
+  const label = team?.name ?? title ?? `session ${entry.hostSession.slice(0, 8)}`;
+  const resumeFolder = read === undefined || transcript === undefined ? undefined : resumeFolderOf(transcript, text, entry.projectDir, read.projectsDir, deps.platform);
+  return { ...judged, transcript, resumeFolder, label, team, lost, effort: reopenEffortOf(read?.reader, team, text), ...chooseMode(entry, lost, team?.isLead === true) };
 }
 
 /** Where a restored session reopens, and why there when that is not the folder it started in. */

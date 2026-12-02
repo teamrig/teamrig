@@ -27,6 +27,9 @@ const MOVED = '70000000-2222-4333-8444-555555555555';
 const WENT_IN = '80000000-2222-4333-8444-555555555555';
 const HUNG = 'a0000000-2222-4333-8444-555555555555';
 const PROJECTS = '/p';
+/** A host the world's restore cannot read the sessions of, and why. */
+const UNREAD_HOST = 'other-cli';
+const UNREAD_WHY = 'other-cli keeps no transcript teamrig reads';
 const WORKTREE = '/work/app/.claude/worktrees/fix';
 const NOTHING_LOST: LostWork = { background: 0, crons: 0, wake: false };
 const KILLED: EndFacts = { cause: 'killed', apiError: undefined };
@@ -155,18 +158,24 @@ async function world(
       clock,
       sleep: clock.sleep,
       probe,
-      reader: shippedTranscripts(),
-      placeOf: testSessionPlace(),
       shutdowns: new FakeShutdownLog({ start: SHUTDOWN, end: SHUTDOWN + 60_000 }),
       countdown,
       stops,
       teams: [APP],
       home: '/home/me',
-      projectsDir: PROJECTS,
       platform: 'linux',
       roomWaitMs: ROOM_WAIT_MS,
       stillRunning: async (recorded) => recorded.hostSession === LIVE || recorded.hostSession === HUNG,
-      transcriptOf: async ({ transcriptPath }) => (transcriptPath !== undefined && (await probe.kind(transcriptPath)) === 'file' ? transcriptPath : undefined),
+      hostOf: (recorded) =>
+        recorded.host === UNREAD_HOST
+          ? { kind: 'unread', why: UNREAD_WHY }
+          : {
+              kind: 'read',
+              reader: shippedTranscripts(),
+              placeOf: testSessionPlace(),
+              projectsDir: PROJECTS,
+              transcriptOf: async ({ transcriptPath }) => (transcriptPath !== undefined && (await probe.kind(transcriptPath)) === 'file' ? transcriptPath : undefined),
+            },
       readTail: (path, maxBytes) => files.readTail(path, maxBytes),
       // MemoryFiles dates every file at the epoch: each transcript reads as long unwritten.
       modifiedAt: (path) => files.modifiedAt(path),
@@ -213,6 +222,32 @@ describe('previewRestore', () => {
       `RESTORE  ${LEAD}  app-lead  killed without exiting; continue: lead; effort high (last run)  /work/app`,
       `RESTORE  ${ALPHA}  app-alpha  killed without exiting; continue: mid-turn; effort medium (config)  /work/app`,
     ]);
+  });
+
+  it('reads each session through the host it ran in, and keeps one of a host it cannot read (T6195)', async () => {
+    const other = entry(JOB, 7, { host: UNREAD_HOST });
+    const { deps, printed, registry } = await world('go', undefined, [LIVE_ENTRY, other]);
+    const asked: (string | undefined)[] = [];
+    await previewRestore({
+      ...deps,
+      hostOf: (recorded) => {
+        asked.push(recorded.host);
+        return deps.hostOf(recorded);
+      },
+    });
+    assert.deepEqual(printed, [`KEEP     ${LIVE}  still running  /work/app`, `KEEP     ${JOB}  its host's transcripts are not read: ${UNREAD_WHY}  /work/app`]);
+    assert.ok(asked.includes(UNREAD_HOST) && asked.includes(undefined));
+    assert.equal((await registry.list()).length, 2);
+  });
+
+  it('never reopens a session of a host it cannot read, though it was killed', async () => {
+    const other = entry(JOB, 7, { host: UNREAD_HOST });
+    const { deps, reopened } = await world('go', undefined, [LEAD_ENTRY, other]);
+    await runRestore(deps, LOGON);
+    assert.deepEqual(
+      reopened.map((tab) => tab.hostSession),
+      [LEAD],
+    );
   });
 
   it('says so when nothing is recorded', async () => {
