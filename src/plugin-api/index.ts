@@ -243,6 +243,8 @@ export {
   type JsonRecord,
 } from '../core/guards.ts';
 export type { Env } from '../core/home.ts';
+// One lowercase host label: what a connector's site name is held to before it becomes a request's host.
+export { isHostLabel } from '../core/host-label.ts';
 // git's credential helper protocol: what a connector answers git's `get` with, and where its helper is wired.
 export { CREDENTIAL_QUIT, credentialAnswer, type CredentialAsk, type HelperScope, type HelperSkip } from '../core/git-credential.ts';
 export type { HttpClient, HttpMethod, HttpRequest, HttpResult } from '../core/http.ts';
