@@ -175,6 +175,12 @@ export interface HookBridge {
    * above that shell. Optional (plugin API 2.1.0): left out, a hook may run under a shell.
    */
   readonly hookParent?: HookParent | undefined;
+  /**
+   * Where a tool-end or tool-failed reply's `context` and `notice` go: `reply`, the host reads them in that reply;
+   * `next-prompt`, the host's reply after a tool has no field for them, so teamrig keeps them and gives them with the
+   * session's next prompt reply (T5583). Optional (plugin API 2.4.0): left out, `reply`.
+   */
+  readonly toolEndText?: 'reply' | 'next-prompt' | undefined;
 }
 
 /** What process starts a hook (`HookBridge.hookParent`). */
