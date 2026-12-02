@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostSource } from '../composition/host-ports.ts';
+import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { isUnsupported, unsupported, type HostPorts } from '../ports/host/index.ts';
 import type { SecretGuardConfig } from '../config/types.ts';
 import { CREDENTIAL_VARIABLES } from '../core/child-env.ts';
@@ -24,6 +25,7 @@ import {
   recordHostNameOf,
   UNNAMED_HOST,
   hostOf,
+  hostPortsById,
   identityOf,
   launcherIfTold,
   launcherOf,
@@ -283,6 +285,41 @@ const RUNNING_HOSTS: readonly (readonly [string, HostSource])[] = [
   ['a host with hooks only', HOOKS_ONLY_HOST],
   ['a host naming its own files', OWN_FILES_HOST],
 ];
+
+describe('hostPortsById', () => {
+  const OWN: HostPorts = bareHost();
+  const OTHER: HostPorts = bareHost();
+  const own: HostSource = () => OWN;
+  const env = { HOME: USER_HOME };
+
+  it("gives the run's own host by its shipped id, from the run's source", () => {
+    const runtime = { host: own, shippedHosts: { mine: shippedHost(own), other: shippedHost(() => OTHER) }, env, platform: 'linux' as const };
+    assert.equal(hostPortsById(runtime, 'mine'), OWN);
+  });
+
+  it('gives another shipped host its own ports, built from the environment and platform of the run', () => {
+    const seen: Array<Parameters<HostSource>[0]> = [];
+    const other: HostSource = (given) => {
+      seen.push(given);
+      return OTHER;
+    };
+    const runtime = { host: own, shippedHosts: { mine: shippedHost(own), other: shippedHost(other) }, env, platform: 'win32' as const };
+    // shippedHost reads its source once to build the entry; only the call hostPortsById makes is checked here.
+    const before = seen.length;
+    assert.equal(hostPortsById(runtime, 'other'), OTHER);
+    assert.deepEqual(seen.slice(before), [{ env, platform: 'win32' }]);
+  });
+
+  it('reads a run on a host teamrig does not ship as the default host, its own sessions included', () => {
+    const runtime = { host: own, shippedHosts: { other: shippedHost(() => OTHER) }, env, platform: 'linux' as const };
+    assert.equal(hostPortsById(runtime, DEFAULT_HOST), OWN);
+  });
+
+  it('gives nothing for an id teamrig ships no adapter for', () => {
+    const runtime = { host: own, shippedHosts: { mine: shippedHost(own) }, env, platform: 'linux' as const };
+    assert.equal(hostPortsById(runtime, 'unknown-host'), undefined);
+  });
+});
 
 describe('repoGlobsOf', () => {
   it("gives the shipped host's declared repository globs (T3448)", () => {
