@@ -547,7 +547,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const exclusive = exclusiveOf(args, small);
   const maxRunMinutes = maxRunMinutesOf(args, delivery.queue, small);
   const places = deliveryPlaces(delivery, kit.paths);
-  const requests = teamRequestsOf(runtime.files, kit.paths, config.focus, burstRushOf(runtime.files, kit.paths.bursts, () => runtime.clock.now()));
+  const requests = teamRequestsOf(runtime.files, kit.paths, config.focus, burstRushOf(runtime.files, kit.paths.bursts, runtime.clock));
   const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, teamAdmissionOf(config, () => reloadTeamConfig(runtime, kit)), zone, requests);
   const parent = await parentLockOf(runtime, lock, say);
   const session = await sessionOf(args, runtime, kit, await rosterOf(runtime, kit, config), parent);
