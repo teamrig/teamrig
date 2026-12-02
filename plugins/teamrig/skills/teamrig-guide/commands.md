@@ -814,7 +814,7 @@ it gets no requests and its sessions no wakes until the owner pins it again; it 
 in [replies.targetHours] (by default security 4 h, bug, pull request or a comment on an issue a task tracks 24 h,
 else 72 h) for an answer of ours, by the clocks the
 last writing `teamrig issue sync` kept; one GH-LATE names every late thread, with their count and the oldest three,
-and is raised once, and again only when a newer wait goes late, AREA-UNMAPPED: an `area:` label on open GitHub
+and is raised once, and again only when a newer wait goes late, AREA-UNMAPPED: an `area:` label on open
 issues that [github.areaOwners] maps to no session, by the labels the last writing `teamrig issue sync` kept, so each
 such issue goes to its repository's session or the lead; it is raised once a label and ends once the map names it or
 no open issue carries it, and from
@@ -2566,8 +2566,8 @@ The line is stored as `- 2026-10-15 03:00 host:nightly-backup: backup done`.
 
 ### teamrig replies
 
-Lists the replies you owe on the team's trackers, apart from your task list: each issue or pull request thread
-waiting on an answer of ours whose answerer is you (its routed owner, or the session it was assigned to), first due
+Lists the replies you owe on the team's trackers, apart from your task list: each issue or change request
+thread waiting on an answer of ours whose answerer is you (its routed owner, or the session it was assigned to), first due
 first. A row gives the thread's ref, its kind, who answers it (and whom it was assigned from), its title and author,
 how many hours it has waited, and when its answer target in [replies.targetHours] falls, `LATE, was due` once past
 it. It reads the clocks the last writing `teamrig issue sync` kept and writes nothing, so a thread answered since
@@ -4304,7 +4304,7 @@ meetings you are met in or join and any missed ones (`MEETINGS`, every one for t
 the replies you owe on the team's trackers in one line (`REPLIES OWED`, its count, how many passed their target, when
 the first falls due and the first three refs, only when you owe any; [`teamrig replies`](#teamrig-replies) lists
 them), your unread inbox lines (marked read,
-as `inbox read` does, which also ties this Claude Code session to your area), your task list, the `check` flags you
+as `inbox read` does, which also ties this AI CLI session to your area), your task list, the `check` flags you
 act on and the week's use. Between the list and the flags, `WAITING ON YOU` lists the active tasks of other
 sessions that need one of your unfinished tasks or wait on your decision or approval not yet answered (at most 5,
 then `+N more`),
