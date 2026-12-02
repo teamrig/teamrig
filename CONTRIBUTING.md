@@ -366,9 +366,11 @@ matrix.
   head: its gate passes only one commit holding the version raises and the notes, with every check green, and the
   merge leaves a comment naming the head, paths and checks. The gate also holds a second release in one preview slot
   (`tools/release/channels.json`: the slots, the zone, the stable time and the soak): the first green release head
-  after a slot starts merges, even late in it, and the hourly `release slot` workflow
+  after a slot starts merges, even late in it, and the `release slot` workflow
   (`.github/workflows/release-slot.yml`, `tools/release/release-slot.ts`) runs ci again on a held head once its next
-  slot opens, so the gate sees it pass there. Until then, or when the gate refuses, it merges like any
+  slot opens, so the gate sees it pass there: the gate starts it when it holds a release, and a run that finds the
+  release held waits for the next slot's start (at most 5 h a run) and then starts itself again, so no late hourly run
+  delays a release; its hourly schedule is only a catch-up. Until then, or when the gate refuses, it merges like any
   pull request, through `tools/ship`: the lead approves
   a release task at the release pull request's head, and `node tools/ship/ship.ts merge <repo dir> --release T<id>
   --approved <sha>` merges it (skill `dev-ship-release`). That merge refuses a head holding anything but the version
