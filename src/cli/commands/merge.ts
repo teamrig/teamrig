@@ -2,6 +2,7 @@ import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { LeadTree } from '../../config/lead-tree.ts';
 import { runRecordPathOf } from '../../delivery/detached-runs.ts';
 import { teamRequestsOf } from '../../delivery/line-requests.ts';
+import { burstRushOf } from '../../delivery/line-rush.ts';
 import { deliveryPlaces, detachedDirOf, detachedLogOf, teamPlace } from '../../delivery/places.ts';
 import { errorMessage } from '../../core/guards.ts';
 import { SecretScanner } from '../../core/secrets.ts';
@@ -51,7 +52,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const places = deliveryPlaces(delivery, kit.paths);
   const say = logLineOf(runtime, zone);
   const tree = new LeadTree(config);
-  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, teamAdmissionOf(config, () => reloadTeamConfig(runtime, kit)), zone, teamRequestsOf(runtime.files, kit.paths, config.focus));
+  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, teamAdmissionOf(config, () => reloadTeamConfig(runtime, kit)), zone, teamRequestsOf(runtime.files, kit.paths, config.focus, burstRushOf(runtime.files, kit.paths.bursts, () => runtime.clock.now())));
   await refuseUnderParentLock(runtime, lock, say, zone, 'teamrig merge');
   const branch = runtime.mergeGit.checkoutOf(runtime.cwd)?.branch;
   if (detach) {
