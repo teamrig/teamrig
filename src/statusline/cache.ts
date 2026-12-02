@@ -11,9 +11,12 @@ import type { StatusLineCache } from '../ports/host/index.ts';
  * runs the core at every redraw, as before.
  */
 
+/** The cache folder's name under the kit home. */
+export const STATUS_LINE_CACHE_FOLDER = 'statusline';
+
 /** The cache's folder: `<kit home>/statusline`. */
 export function statusLineCacheDir(kitHome: string): string {
-  return join(kitHome, 'statusline');
+  return join(kitHome, STATUS_LINE_CACHE_FOLDER);
 }
 
 /** The file naming the fields, in the cache's folder. */
