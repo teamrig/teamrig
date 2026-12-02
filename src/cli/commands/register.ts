@@ -112,6 +112,7 @@ import { addIssuePlan } from '../../sync/issue-at-add.ts';
 import { offGitHubRuleOf } from '../../sync/off-github.ts';
 import { ADD_ISSUE_FLAGS, addIssueAskOf, addIssueHost, addWithIssue } from './add-issue.ts';
 import { connectorTeamOf } from '../issue-hosts.ts';
+import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
 import { loadTree, otherTeamConfigs, skillOwnersElsewhere, type KitTree, type TreeTeam } from '../tree.ts';
 import { readBursts } from '../burst-reading.ts';
 import { readScaleOutBudget } from '../hire-cost.ts';
@@ -294,7 +295,10 @@ async function addHere(args: ParsedArgs, runtime: CliRuntime, caller: string): P
   }
   const end =
     issue.value.kind === 'open'
-      ? await addWithIssue((line) => runtime.out.stdout(line), team.register, await addIssueHost(runtime, scanner, connectorTeamOf(team.paths.team, team.config)), by, ids, issue.value.draft)
+      ? await addWithIssue((line) => runtime.out.stdout(line), team.register, await addIssueHost(runtime, scanner, connectorTeamOf(team.paths.team, team.config)), by, ids, issue.value.draft, {
+          assignees: issueAssigneesOf(team.config),
+          fields: team.config.github.fields,
+        })
       : { kind: 'written' as const, verdict: await team.register.add(by, ids), ref: undefined };
   if (end.kind === 'stopped') {
     return end.code;

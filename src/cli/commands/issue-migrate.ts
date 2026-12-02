@@ -4,9 +4,8 @@ import { SecretScanner } from '../../core/secrets.ts';
 import { issueRef } from '../../sync/map.ts';
 import { offGitHubRuleOf } from '../../sync/off-github.ts';
 import { countsLine, parseMigrateRows, planMigration, previewMarkdown, replacedRefNote, type MigrateCreate, type MigratePlan, type MigrateRow, type RefJudge } from '../../sync/migrate.ts';
-import { assignDesign } from '../../issues/assignable.ts';
+import { settleNewIssue, type AtCreateSetup } from '../../issues/at-create.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
-import { DESIGN_LABEL } from '../../issues/design-label.ts';
 import { GITHUB_REPOS_HOST } from '../../issues/host.ts';
 import type { PostGate } from '../../outside-text/post-gate.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
@@ -31,8 +30,9 @@ export const SHOWN_UNROWED = 20;
  * each planned issue through the issue host port (issues/host.ts; on GitHub with the token saved for the repository's
  * owner, never the gh login; no saved token, or one the store could not read, stops the run), then points
  * the task's ref at it as `update <id> --ref` by the caller would, so the sync adds no second
- * task for it; a ref that is no issue gives way, named in the update's note. A design issue it opens is assigned to
- * the team's design assignees; an assign that fails is reported and stops nothing, as the status push assigns it later.
+ * task for it; a ref that is no issue gives way, named in the update's note. Each issue it opens is assigned and typed
+ * as the status and field pushes would (settleNewIssue, T3349); a write that fails is reported and stops nothing, as
+ * those pushes set it later.
  * It stops at the first failure, and a rerun skips each task already holding its issue. Exit 1 when
  * gh failed, 2 when the register refused a ref, else 0.
  */
@@ -112,6 +112,7 @@ async function openIssues(runtime: CliRuntime, team: Team, by: string, creates: 
   const say = (line: string): void => runtime.out.stdout(line);
   // planMigration plans issues only for github.repos, GitHub's list, so every one opens on GitHub's tracker.
   const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, connectorTeamOf(team.paths.team, team.config))).tracker;
+  const setup: AtCreateSetup = { assignees: issueAssigneesOf(team.config), fields: team.config.github.fields };
   const told = new Set<string>();
   let opened = 0;
   const stopped = (id: string): string => `STOPPED at ${id} after opening ${opened} issue(s); fix the cause and rerun: tasks holding their issue are skipped`;
@@ -142,9 +143,7 @@ async function openIssues(runtime: CliRuntime, team: Team, by: string, creates: 
     reportRotation(runtime, verdict.value.rotation, team.paths);
     opened += 1;
     say(`OPENED ${create.id} ${ref}`);
-    if (create.draft.labels.includes(DESIGN_LABEL)) {
-      (await assignDesign(host, end.target, issueAssigneesOf(team.config).design, `${create.id} ${ref}`, 'the status push assigns it later')).forEach(say);
-    }
+    await settleNewIssue(host, end.target, verdict.value.task, create.draft.labels, setup, `${create.id} ${ref}`, say);
   }
   say(`DONE opened ${opened} issue(s) and set each task's ref`);
   return EXIT.ok;
