@@ -1,0 +1,61 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { BurstLog } from '../budget/burst-log.ts';
+import type { Burst } from '../budget/burst.ts';
+import { CliHarness, TEAM_HOME } from '../testing/cli-harness.ts';
+import { WakeAsks } from '../wake/asks.ts';
+import { EXIT } from './runtime.ts';
+
+const MINUTE = 60_000;
+const ASKS = join(TEAM_HOME, 'state', 'wake-asks');
+
+/** A team with goal PROD, in a rush on it when `rushing`. */
+async function team(rushing: boolean): Promise<CliHarness> {
+  const kit = new CliHarness();
+  const goal = await kit.run(['goal', 'add', 'PROD', '--title', 'Production', '--target', '2030-02-01', '--session', 'lead']);
+  assert.equal(goal.code, EXIT.ok, goal.stderr.join('\n'));
+  if (rushing) {
+    const at = kit.clock.now() - MINUTE;
+    const rush: Burst = { kind: 'rush', goal: 'PROD', sessions: ['lead', 'alpha', 'bravo'], helpers: 2, hires: 0, dailyPct: 5, stopPct: 99, endsAt: at + 240 * MINUTE, tasks: [], reason: 'ship PROD', by: 'lead', at };
+    await new BurstLog(kit.files, join(TEAM_HOME, 'state', 'usage', 'bursts.jsonl')).append(rush);
+  }
+  return kit;
+}
+
+async function askTexts(kit: CliHarness, id: string): Promise<readonly string[]> {
+  return (await new WakeAsks(kit.files, ASKS).read(id)).map((stored) => stored.ask?.text ?? 'damaged');
+}
+
+async function hand(kit: CliHarness, goals: readonly string[]): Promise<readonly string[]> {
+  const added = await kit.run(['add', '--title', 'Ship the page', '--description', 'what and why', '--priority', 'p2', '--owner', 'bravo', ...goals, '--session', 'alpha']);
+  assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+  return added.stderr;
+}
+
+describe('runCli: routed goal work wakes its receiver at once in a rush (T2839)', () => {
+  it('wakes the owner of goal work handed to it, and of no other work or outside a rush', async () => {
+    const rushing = await team(true);
+    assert.deepEqual(await hand(rushing, ['--goals', 'PROD']), ['NOTE bravo has an inbox line: T1 is yours (p2): Ship the page', 'NOTE bravo is woken at once for T1: rush on PROD']);
+    assert.deepEqual(await askTexts(rushing, 'bravo'), ['T1 is yours (p2): Ship the page']);
+
+    const other = await team(true);
+    assert.deepEqual(await hand(other, []), ['NOTE bravo has an inbox line: T1 is yours (p2): Ship the page']);
+    assert.deepEqual(await askTexts(other, 'bravo'), []);
+
+    const calm = await team(false);
+    assert.deepEqual(await hand(calm, ['--goals', 'PROD']), ['NOTE bravo has an inbox line: T1 is yours (p2): Ship the page']);
+    assert.deepEqual(await askTexts(calm, 'bravo'), []);
+  });
+
+  it('wakes the reviewer of a wait set on goal work, and only in a rush', async () => {
+    for (const rushing of [true, false]) {
+      const kit = await team(rushing);
+      await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p1', '--goals', 'PROD', '--session', 'alpha']);
+      const set = await kit.run(['set', 'T1', '--status', 'waiting', '--waits', 'approval:lead', '--note', 'branch t1, the CLI fix', '--session', 'alpha']);
+      assert.equal(set.code, EXIT.ok, set.stderr.join('\n'));
+      assert.equal(set.stderr.includes('NOTE lead is woken at once for T1: rush on PROD'), rushing);
+      assert.equal((await askTexts(kit, 'lead')).length, rushing ? 1 : 0);
+    }
+  });
+});

@@ -18,6 +18,7 @@ import { activeHires } from '../../hiring/record.ts';
 import { scaleOutFlags } from '../../hiring/scale-out.ts';
 import { formatTaskLines, taskLinesOf } from '../../inbox/task-lines.ts';
 import { WakeAsks } from '../../wake/asks.ts';
+import { rushWakeNote, wakeForRush } from '../../wake/rush-asks.ts';
 import { teamDayStartAt } from '../../wake/day-start.ts';
 import { approvalRolesOf, waitAnswerersOf } from '../../register/approval.ts';
 import { byFlagKind, checkTasks, leaderWaitFlags, noIssueFlags, peerWaitFlags, runFileFlags, unknownGoalFlags, untriagedFlags } from '../../register/check.ts';
@@ -418,9 +419,14 @@ async function tellLeadersOfWaits(runtime: CliRuntime, team: Team, by: string, v
     const when = owner === undefined ? '' : ` | ${timingText(owner.timing, team.zone)}`;
     const crossing = receiver === leaders.above;
     const text = `${personWaitNotice(crossing ? addressed : task, waits, receiver)}${when}`;
-    const posted = crossing ? await tellLeadAbove(runtime, team, by, receiver, text) : await tellLine(runtime, team, by, receiver, text, `${receiver} was not told that ${task.id} waits on it`);
+    const above = crossing ? await tellLeadAbove(runtime, team, by, receiver, text) : undefined;
+    const posted = crossing ? above !== undefined : await tellLine(runtime, team, by, receiver, text, `${receiver} was not told that ${task.id} waits on it`);
     if (posted) {
       told.push(receiver);
+    }
+    // An owner wait keeps its batch timing (owner gates); a review wait on rush goal work wakes its answerer at once.
+    if (posted && owner === undefined) {
+      await wakeReviewerForRush(runtime, team, by, task, receiver, above, text);
     }
     if (owner?.timing.kind !== 'at-once') {
       continue;
@@ -444,16 +450,33 @@ interface TreeSession {
   readonly home: TreeTeam;
 }
 
-/** The parent team's lead (`<team>/<id>`, T1140), who gets its line in its own team's inbox (tellAcross). */
-async function tellLeadAbove(runtime: CliRuntime, team: Team, by: string, above: string, text: string): Promise<boolean> {
+/**
+ * The parent team's lead (`<team>/<id>`, T1140), who gets its line in its own team's inbox (tellAcross); returns that
+ * lead as the tree loaded it once its line is posted, else undefined.
+ */
+async function tellLeadAbove(runtime: CliRuntime, team: Team, by: string, above: string, text: string): Promise<TreeSession | undefined> {
   const address = splitAddress(above);
   const aboveTeam = address?.team;
   const home = aboveTeam === undefined ? undefined : (await loadTree(runtime)).teams.get(aboveTeam);
   if (address === undefined || aboveTeam === undefined || home === undefined) {
     runtime.out.stderr(`WARN ${above} was not told of the wait on it: its team has no config in this kit home`);
-    return false;
+    return undefined;
   }
-  return tellAcross(runtime, team, by, { address: { team: aboveTeam, id: address.session }, home }, text);
+  const session: TreeSession = { address: { team: aboveTeam, id: address.session }, home };
+  return (await tellAcross(runtime, team, by, session, text)) ? session : undefined;
+}
+
+/**
+ * A wait on a review set on goal work of the team's rush wakes its answerer at once (T2839), in its own team when it
+ * is the parent team's lead (`above`), as `inbox add --wake now` would; its line is posted already.
+ */
+async function wakeReviewerForRush(runtime: CliRuntime, team: Team, by: string, task: Task, receiver: string, above: TreeSession | undefined, text: string): Promise<void> {
+  const target = above === undefined ? { wakeAsks: team.paths.wakeAsks, wakeEnabled: team.config.wake.enabled } : { wakeAsks: above.home.kit.paths.wakeAsks, wakeEnabled: above.home.config.wake.enabled };
+  const line = { to: above?.address.id ?? receiver, from: above === undefined ? by : formatAddress({ team: team.paths.team, id: by }), text, at: runtime.clock.now() };
+  const note = rushWakeNote(await wakeForRush({ files: runtime.files, bursts: team.paths.bursts }, target, task, line), receiver, task.id);
+  if (note !== undefined) {
+    runtime.out.stderr(note);
+  }
 }
 
 /**
