@@ -12,7 +12,7 @@ import { type ClearMerge, type ClearTaskMerge, type ShipWrites, approvedRebase, 
 import { shippedHostGlobs } from './host-globs.ts';
 import { buildScriptOf, buildSteps } from './build-steps.ts';
 import { type CatchUp, type CatchUpRequest, catchUp } from './catch-up.ts';
-import { type CheckOutcome, type ChecksRead, type Gh, type RequiredChecks, GITHUB_REFUSAL, ghWithToken, heldRunsOf, readChecks, rerunFailedJobs, verdictOf } from './github.ts';
+import { type CheckOutcome, type ChecksRead, type Gh, type JobsMemo, type RequiredChecks, GITHUB_REFUSAL, ghWithToken, heldRunsOf, readChecks, rerunFailedJobs, verdictOf } from './github.ts';
 import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell } from './keychain.ts';
 import { type MergeOutcome, type PullRequest, findOpenPull, openPull, rebaseMerge } from './pulls.ts';
 import { type MergedHead, pullsOfHead, sweepAfterMerge } from './leftovers.ts';
@@ -118,7 +118,8 @@ function readAgain(read: () => ChecksRead, failedInRow: number, log: (line: stri
  * before any step ran (no runner came), or whose only failures are checks listed as flaky (T2532, T2988), is re-run
  * once, then waited on again; `evaluate` fails the same in a later attempt, and a run already re-run here is not
  * re-run again while GitHub starts the new attempt. A read with no answer from GitHub is tried again (readAgain). A
- * head GitHub shows no CI of at all for NO_CI_MINUTES ends the wait as `no-ci`, not at the deadline.
+ * head GitHub shows no CI of at all for NO_CI_MINUTES ends the wait as `no-ci`, not at the deadline. One jobs memo
+ * spans the wait, so a run GitHub has not changed costs no jobs call (T6376).
  */
 export async function waitForChecks(
   gh: Gh,
@@ -133,9 +134,10 @@ export async function waitForChecks(
   const deadline = waiter.now() + polling.timeoutMs;
   const noCiBy = waiter.now() + NO_CI_MINUTES * 60_000;
   const rerun = new Set<number>();
+  const memo: JobsMemo = new Map();
   let readsFailed = 0;
   for (;;) {
-    const read = readAgain(() => readChecks(gh, repo, sha, branch, required, waiter.now()), readsFailed, log);
+    const read = readAgain(() => readChecks(gh, repo, sha, branch, required, waiter.now(), memo), readsFailed, log);
     readsFailed = read instanceof Error ? readsFailed + 1 : 0;
     if (read instanceof Error) {
       if (waiter.now() >= deadline) throw read;

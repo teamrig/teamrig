@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type Mock, mock, test } from 'node:test';
-import { type CheckOutcome, type Gh, type GhSpawn, type Job, type Run, evaluate, ghWithToken, heldRunsOf, newestRuns, parseCheckSuites, parseJobs, parseRun, parseRuns, parseStatuses, plannedOut, readChecks, rerunFailedJobs, runIdsOfCheckRuns, settleJobs, verdictOf } from './github.ts';
+import { type CheckOutcome, type Gh, type GhSpawn, type Job, type JobsMemo, type Run, JOBS_REREAD_MS, evaluate, ghWithToken, heldRunsOf, newestRuns, parseCheckSuites, parseJobs, parseRun, parseRuns, parseStatuses, plannedOut, readChecks, rerunFailedJobs, runIdsOfCheckRuns, settleJobs, verdictOf } from './github.ts';
 
 const TOKEN = ['github', '_pat_', 'secret_value'].join('');
 const REPO = 'Owner/repo';
@@ -148,6 +148,42 @@ test('reads the newest runs\' latest jobs and the commit statuses of the sha', (
   });
   assert.deepEqual(readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'ext/ci'], summary: null, flaky: [], conditional: [], checkMinutes: 30 }, NOW).outcomes.map(({ state }) => state), ['passed', 'passed']);
   assert.equal(gh.mock.callCount(), 3);
+});
+
+test('a jobs memo spares the jobs call of a run GitHub has not changed, and reads again once it changes or grows old (T6376)', () => {
+  let runFields: Record<string, unknown> = { run_attempt: 1, status: 'in_progress', updated_at: '2026-12-02T16:00:00Z' };
+  const gh = mock.fn<Gh>(args => {
+    const path = args[1] ?? '';
+    if (path.startsWith(`repos/${REPO}/actions/runs?head_sha=${SHA}`)) return JSON.stringify({ workflow_runs: [{ id: 11, workflow_id: 1, event: 'push', run_number: 2, head_branch: 'dev', ...runFields }] });
+    if (path === `repos/${REPO}/actions/runs/11/jobs?filter=latest&per_page=100`) return JSON.stringify({ jobs: [{ name: 'gates', status: 'in_progress', conclusion: null }] });
+    if (path === `repos/${REPO}/commits/${SHA}/status`) return '{"statuses":[]}';
+    throw new Error(`unexpected ${path}`);
+  });
+  const required = { names: ['gates'], summary: null, flaky: [], conditional: [], checkMinutes: 30 };
+  const jobReads = (): number => gh.mock.calls.filter(call => (call.arguments[0][1] ?? '').includes('/jobs?')).length;
+  const memo: JobsMemo = new Map();
+  readChecks(gh, REPO, SHA, 'dev', required, NOW, memo);
+  readChecks(gh, REPO, SHA, 'dev', required, NOW + 60_000, memo);
+  assert.equal(jobReads(), 1, 'an unchanged run reuses its jobs');
+  assert.equal(gh.mock.callCount(), 5, 'the second poll is the runs list and the status only');
+  assert.deepEqual(readChecks(gh, REPO, SHA, 'dev', required, NOW + 60_000, memo).outcomes.map(({ state }) => state), ['pending'], 'the reused jobs keep their verdict');
+  runFields = { ...runFields, updated_at: '2026-12-02T16:01:00Z' };
+  readChecks(gh, REPO, SHA, 'dev', required, NOW + 60_000, memo);
+  assert.equal(jobReads(), 2, 'a new change time reads again');
+  runFields = { ...runFields, run_attempt: 2 };
+  readChecks(gh, REPO, SHA, 'dev', required, NOW + 60_000, memo);
+  assert.equal(jobReads(), 3, 'a re-run attempt reads again');
+  runFields = { ...runFields, status: 'completed' };
+  readChecks(gh, REPO, SHA, 'dev', required, NOW + 60_000, memo);
+  assert.equal(jobReads(), 4, 'a new run status reads again');
+  readChecks(gh, REPO, SHA, 'dev', required, NOW + 60_000 + JOBS_REREAD_MS, memo);
+  assert.equal(jobReads(), 5, 'jobs as old as JOBS_REREAD_MS are read again');
+  readChecks(gh, REPO, SHA, 'dev', required, NOW + 60_000 + JOBS_REREAD_MS);
+  assert.equal(jobReads(), 6, 'with no memo every read reads the jobs');
+  runFields = { run_attempt: 2, status: 'completed' };
+  readChecks(gh, REPO, SHA, 'dev', required, NOW, memo);
+  readChecks(gh, REPO, SHA, 'dev', required, NOW, memo);
+  assert.equal(jobReads(), 8, 'a run with no change time is always read');
 });
 
 test('reads only the runs of the merged branch, so a cancelled run of the same sha on an earlier branch waits, not fails (T2749)', () => {

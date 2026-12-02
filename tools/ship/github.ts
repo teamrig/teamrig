@@ -51,6 +51,8 @@ export interface Run {
   branch: string | null;
   /** `queued`, `in_progress`, `completed`, ...; null when GitHub names none. */
   status: string | null;
+  /** When GitHub last changed the run (ISO 8601); absent when it gives none. Keys the jobs memo (`JobsMemo`). */
+  updatedAt?: string;
 }
 
 export interface Job {
@@ -95,6 +97,7 @@ export interface CheckOutcome {
 
 function runOf(run: Record<string, unknown>): Run {
   const branch = run['head_branch'];
+  const updatedAt = run['updated_at'];
   return {
     id: numberAt(run, 'id', 'run'),
     workflowId: numberAt(run, 'workflow_id', 'run'),
@@ -103,6 +106,7 @@ function runOf(run: Record<string, unknown>): Run {
     runAttempt: numberAt(run, 'run_attempt', 'run'),
     branch: typeof branch === 'string' ? branch : null,
     status: typeof run['status'] === 'string' ? run['status'] : null,
+    ...(typeof updatedAt === 'string' ? { updatedAt } : {}),
   };
 }
 
@@ -386,18 +390,42 @@ export interface ChecksRead {
 }
 
 /**
+ * The jobs last read per run id, with the run's stamp (`stampOf`) and when they were read. One merge's wait keeps one,
+ * so a poll of a run GitHub has not changed spends no jobs call: each waiting merge read every run's jobs every poll,
+ * and eight merges held by the macOS backlog spent the team key's 5000 calls in an hour (T6376).
+ */
+export type JobsMemo = Map<number, { stamp: string; readAt: number; jobs: Job[] }>;
+
+/** A run's memoised jobs are read again at least this often, even while its stamp holds still. */
+export const JOBS_REREAD_MS = 5 * 60_000;
+
+/** What must stay the same for a run's jobs to be reused; null when GitHub gives no change time, so always read. */
+const stampOf = (run: Run): string | null => (run.updatedAt === undefined ? null : `${run.runAttempt}|${run.status ?? ''}|${run.updatedAt}`);
+
+/** `run`'s latest jobs: from `memo` while its stamp holds and they are younger than JOBS_REREAD_MS, else read from GitHub. */
+function jobsOf(gh: Gh, repo: string, run: Run, now: number, memo: JobsMemo | undefined): Job[] {
+  const stamp = stampOf(run);
+  const kept = memo?.get(run.id);
+  if (stamp !== null && kept !== undefined && kept.stamp === stamp && now - kept.readAt < JOBS_REREAD_MS) return kept.jobs;
+  const jobs = parseJobs(gh(['api', `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`]), run);
+  if (memo !== undefined && stamp !== null) memo.set(run.id, { stamp, readAt: now, jobs });
+  return jobs;
+}
+
+/**
  * Every listed check of a commit on `branch`, read from the Actions jobs and the commit statuses. Only the runs of
  * that branch count: the same sha re-shipped under a new branch name (the route after a cancelled job) still carries
  * the old branch's runs, and before the new branch's run exists those were all there was, so its cancel failed the
  * merge (T2749). The new branch's checks are missing until its run starts, and missing waits. When the run list shows
  * no run of the branch, the runs are read from the check suites (`runsFromSuites`, T6400). The jobs are settled at
  * `now` first (`settleJobs`): one listed running after its run completed, or past the time limit, is read as done.
+ * With a `memo`, a run unchanged since its jobs were last read reuses them (`JobsMemo`).
  */
-export function readChecks(gh: Gh, repo: string, sha: string, branch: string, required: RequiredChecks, now: number): ChecksRead {
+export function readChecks(gh: Gh, repo: string, sha: string, branch: string, required: RequiredChecks, now: number, memo?: JobsMemo): ChecksRead {
   const listedRuns = parseRuns(gh(['api', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`])).filter(run => run.branch === branch);
   const fromSuites = listedRuns.length > 0 ? null : runsFromSuites(gh, repo, sha, branch);
   const runs = newestRuns(fromSuites === null ? listedRuns : fromSuites.runs);
-  const listed = runs.flatMap(run => parseJobs(gh(['api', `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`]), run));
+  const listed = runs.flatMap(run => jobsOf(gh, repo, run, now, memo));
   const jobs = settleJobs(listed, runs, now, required.checkMinutes);
   const statuses = parseStatuses(gh(['api', `repos/${repo}/commits/${sha}/status`]));
   const outcomes = plannedOut(evaluate(required.names, jobs, statuses, required.summary, required.flaky), required.summary, required.conditional);
