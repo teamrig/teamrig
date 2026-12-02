@@ -5,7 +5,10 @@ on:
   # it yet (T5133, tools/release/channels.json): release-merge.yml merges only after a passed ci run, so this is what
   # starts a held release head again once its next slot opens. By hand it runs the same check at once. Its minute, 19,
   # sits away from :00, :05, :15 and :30, where GitHub drops and delays most scheduled runs (T5449), after release.yml's
-  # 13, which moves the release head first, and before release-promote's 25.
+  # 13, which moves the release head first, and before release-promote's 25. GitHub ran this hourly schedule only about
+  # every 10 h (T6178), so the hour is only a catch-up: when the release merge gate holds a release for its slot it
+  # starts this workflow, and a run that finds the release held waits for the next slot to start, then starts itself
+  # again, which runs ci there or waits once more (overnight takes a few hops, each at most 5 h).
   schedule:
     - cron: '19 * * * *'
   workflow_dispatch:
@@ -13,7 +16,8 @@ on:
 permissions:
   contents: read
 
-# One check at a time, so two runs never both start ci on the same head.
+# One check at a time, so two runs never both start ci on the same head, and one waiting run at most: a run started
+# while another waits stays pending, and GitHub keeps only the newest pending one.
 concurrency:
   group: release-slot
   cancel-in-progress: false
@@ -24,6 +28,8 @@ jobs:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      wait: ${{ steps.slot.outputs.wait }}
     # A job's permissions replace the workflow's: actions to read ci's runs and start one, pull-requests to read the
     # release pull requests, contents to check out main.
     permissions:
@@ -50,3 +56,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ steps.slot.outputs.ref }}
+
+  # The release is held for its slot: sleep to the next slot's start (release-slot.ts caps it at 5 h, under this job's
+  # timeout), then start this workflow again on the default branch, so its check reads the clock inside the new slot.
+  # It checks nothing out and runs no code of the repo.
+  wait:
+    name: wait for the next slot
+    needs: slot
+    if: ${{ needs.slot.outputs.wait != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 310
+    permissions:
+      actions: write
+    steps:
+      - name: sleep to the slot's start
+        run: sleep "$WAIT"
+        env:
+          WAIT: ${{ needs.slot.outputs.wait }}
+      - name: run the slot check again
+        run: gh workflow run release-slot.yml --repo "$GITHUB_REPOSITORY" --ref "$REF"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.event.repository.default_branch }}
