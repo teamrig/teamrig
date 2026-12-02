@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.527.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.526.0...teamrig-v0.527.0) (2026-12-02)
+
+
+### Features
+
+* **inbox:** a --wake now line that asks nothing of its receiver posts with no wake (T2538) ([8926fbd](https://github.com/teamrig/teamrig/commit/8926fbd997216d5c4b41c416b3f8a0f83541f69c))
+* **issues:** an open or in-progress task's issue shows in review while an open pull request closes it (T3171) ([9ba4673](https://github.com/teamrig/teamrig/commit/9ba4673d82ab8998b2e1ca0b84ce0b37a4e0d289))
+* **wake:** the keep-working hook pushes a session no second time within the hour (T2538) ([27708b4](https://github.com/teamrig/teamrig/commit/27708b41b24865452bf6a7409f23422a2c688600))
+
+
+### Bug Fixes
+
+* **antigravity:** setup hooks keeps a person's enabled false on the teamrig group and says the guards are off (T5642) ([06b36f1](https://github.com/teamrig/teamrig/commit/06b36f176aa0d2b560955c4567beecb91393d0ee))
+
 ## [0.526.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.525.0...teamrig-v0.526.0) (2026-12-02)
 
 
