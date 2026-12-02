@@ -114,6 +114,11 @@ describe('task lines', () => {
     assert.deepEqual(parseTaskLine(onDisk(task)), task);
   });
 
+  it("reads back a leader's answer to its own decision wait, named by whose it was (T4325)", () => {
+    const task = testTask({ id: 'T6', status: 'waiting', decided: { by: 'lead', at: '2030-01-08T11:00:00.000Z', note: 'lead decided: re-queue', of: 'lead' } });
+    assert.deepEqual(parseTaskLine(onDisk(task)), task);
+  });
+
   it('reads back the time a task spent in progress (T5541)', () => {
     const task = testTask({ id: 'T8', status: 'done', inProgressMs: 5_400_000 });
     assert.deepEqual(parseTaskLine(onDisk(task)), task);
@@ -190,6 +195,8 @@ describe('task lines', () => {
     assert.match(String(parseTaskLine(editedLine(richTask, { decided: unsigned }))), /^T42: bad decision: ownerProof has no base64 signature/);
     const unanswered = { by: 'lead', at: '2030-01-08T11:00:00.000Z', note: 'yes', answer: { kind: 'option', option: 0 } };
     assert.equal(parseTaskLine(editedLine(richTask, { decided: unanswered })), "T42: bad decision: answer option 0 is not an option's number from 1");
+    const unnamed = { by: 'lead', at: '2030-01-08T11:00:00.000Z', note: 'yes', of: '' };
+    assert.equal(parseTaskLine(editedLine(richTask, { decided: unnamed })), 'T42: bad decision: of is "", not a leader');
     assert.match(String(parseTaskLine(editedLine(richTask, { audits: [{ path: 'steps/grant.ps1', sha256: 'a'.repeat(64), at: '2030-01-08T09:00:00.000Z' }] }))), /^T42: bad audit /);
     assert.match(String(parseTaskLine(editedLine(richTask, { securityVerdict: { text: 'PASS', read: { question: 'q', options: [], recommend: 'r' }, by: 'security' } }))), /^T42: bad security verdict /);
   });

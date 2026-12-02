@@ -22,6 +22,7 @@ import { ownerDecideAct, RegisterPolicy, type AuditSubject, type Verdict } from 
 import type { OwnerAnswer } from './owner-answer.ts';
 import { NO_GOAL_RECORDS, NOTHING_ELSEWHERE, Register, type ElsewhereReader, type GoalTagsReader, type SkillCatalog, type WriteResult } from './register.ts';
 import { readEvents } from './snapshot.ts';
+import type { WaitReason } from './waits.ts';
 import { JsonlEventLog } from './store.ts';
 import { NO_TASKS_ELSEWHERE, type TasksElsewhere } from './tree.ts';
 
@@ -859,6 +860,65 @@ describe('Register.defer and deferFrom: a Later (T1295)', () => {
     const { task, event } = written(await register.decideFrom('app/lead', 'T1', 'human decided: ship it', 'off'));
     assert.deepEqual(event, { v: TASK_LINE_VERSION, type: 'update', id: 'T1', at: START, by: 'app/lead', changes: {}, note: 'human decided: ship it', waits: [], decided: true });
     assert.equal(task.decided?.by, 'app/lead');
+  });
+});
+
+describe("Register: a leader answers a wait on its own decision (T4325)", () => {
+  const OWNER = { kind: 'decision', who: 'owner' } as const;
+  const LEAD_DECISION = { kind: 'decision', who: 'lead' } as const;
+  const REVIEWER = 'bravo';
+
+  async function waitingOn(waits: readonly WaitReason[]) {
+    const config = testConfig({ roles: { lead: 'lead', securityReviewer: REVIEWER } });
+    const kit = setup({}, OWN_NUMBERS, NOTHING_ELSEWHERE, undefined, { goals: NO_GOAL_RECORDS, config });
+    written(await kit.register.add('lead', { title: 'Re-queue it', description: 'what and why', owner: 'alpha', source: 'lead', priority: 1 }));
+    const card = waits.some((reason) => reason.kind === 'decision' && reason.who === 'owner') ? { card: TEST_OWNER_CARD } : {};
+    written(await kit.register.setStatus('alpha', 'T1', { status: 'waiting', waits, note: 'needs the go to re-queue', ...card }));
+    return kit;
+  }
+
+  it("drops that wait alone and records the Decided as the leader's, under the owner proof too", async () => {
+    const { files, register } = await waitingOn([LEAD_DECISION]);
+    const appended = files.get(LOG)?.length ?? 0;
+    const { task, event } = written(await register.decide('lead', 'T1', 'lead decided: re-queue it', 'on'));
+    assert.deepEqual(readEvents((files.get(LOG) ?? '').slice(appended)).events, [event]);
+    assert.deepEqual(event, { v: TASK_LINE_VERSION, type: 'update', id: 'T1', at: START, by: 'lead', changes: {}, note: 'lead decided: re-queue it', waits: [], decided: true, decidedOf: 'lead' });
+    assert.deepEqual([task.waits, task.decided], [[], { by: 'lead', at: START, note: 'lead decided: re-queue it', of: 'lead' }]);
+  });
+
+  it("refuses the task's own owner, a session it does not wait on, and a blank note, writing nothing", async () => {
+    const { files, register } = await waitingOn([LEAD_DECISION]);
+    const before = files.get(LOG);
+    assert.equal(errorOf(await register.decide('alpha', 'T1', 'go', 'off')), "T1 is alpha's own task: no session answers its own leader's decision; lead answers it");
+    assert.equal(errorOf(await register.decide(REVIEWER, 'T1', 'go', 'off')), 'only the owner (alpha) or the lead (lead) records a decision on T1');
+    assert.equal(errorOf(await register.decide('lead', 'T1', ' ', 'off')), 'a Decided needs --note: what lead decided');
+    assert.equal(files.get(LOG), before);
+  });
+
+  it("keeps the owner's wait, and marks nothing the owner's, when the lead answers its own beside it", async () => {
+    const { register } = await waitingOn([OWNER, LEAD_DECISION]);
+    assert.equal(errorOf(await register.decide('lead', 'T1', 'go', 'off')), 'T1 waits on the decisions of owner and lead: name the one this answers with --answers owner|lead');
+    const { task } = written(await register.decide('lead', 'T1', 'lead decided: go', 'off', 'lead'));
+    assert.deepEqual([task.waits, task.decided?.of], [[OWNER], 'lead']);
+    assert.equal(errorOf(await register.decide('lead', 'T1', 'go', 'off', 'alpha')), 'T1 waits on no decision of alpha that lead answers');
+  });
+
+  it('leaves an approval wait and the approvals trail untouched', async () => {
+    const { register } = await waitingOn([{ kind: 'approval', who: REVIEWER }, LEAD_DECISION]);
+    const { task } = written(await register.decide('lead', 'T1', 'lead decided: go', 'off'));
+    assert.deepEqual(task.waits, [{ kind: 'approval', who: REVIEWER }]);
+    assert.equal(task.approvals.decided, null);
+  });
+
+  it("lets the parent team's lead answer a wait on its own decision, never the child lead its own", async () => {
+    const { files, register } = setup({}, OWN_NUMBERS, NOTHING_ELSEWHERE, { team: 'app', id: 'boss' });
+    written(await register.add('lead', { title: 'Re-queue it', description: 'what and why', owner: 'lead', source: 'lead', priority: 1 }));
+    written(await register.setStatus('lead', 'T1', { status: 'waiting', waits: [{ kind: 'decision', who: 'app/boss' }], note: 'needs the go' }));
+    const before = files.get(LOG);
+    assert.equal(errorOf(await register.decide('lead', 'T1', 'go', 'off')), "T1 is lead's own task: no session answers its own leader's decision; app/boss answers it");
+    assert.equal(files.get(LOG), before);
+    const { task, event } = written(await register.decideFrom('app/boss', 'T1', 'app/boss decided: go', 'off'));
+    assert.deepEqual([event.by, task.waits, task.decided?.of], ['app/boss', [], 'app/boss']);
   });
 });
 

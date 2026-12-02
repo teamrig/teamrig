@@ -2095,7 +2095,12 @@ describe('RegisterPolicy.decide: a Decided (T1366)', () => {
   });
 
   it('lets the owner of the task or a leader above it record one, no peer', () => {
-    assert.equal(error(policy.decide(asking, 'lead', 'go', 'off')), 'allowed');
+    assert.equal(error(policy.decide(asking, 'lead', 'go', 'off', 'owner')), 'allowed');
+    assert.equal(
+      error(policy.decide(asking, 'lead', 'go', 'off')),
+      'T1 waits on the decisions of owner and lead: name the one this answers with --answers owner|lead',
+      'the lead is waited on too, so it names which decision it records',
+    );
     assert.equal(error(policy.decide(asking, 'bravo', 'go', 'off')), 'only the owner (alpha) or the lead (lead) records a decision on T1');
     const tree = new RegisterPolicy(testConfig({ sessions: ['lead', 'alpha', 'bravo', 'charlie', 'delta'], leads: { alpha: ['bravo'], charlie: ['delta'] } }));
     const bravos = testTask({ owner: 'bravo', status: 'waiting', waits: OWNER_DECISION });
@@ -2106,7 +2111,11 @@ describe('RegisterPolicy.decide: a Decided (T1366)', () => {
   it("refuses a task that waits on no decision or approval of the owner's", () => {
     const refusal = 'T1 waits on no decision or approval of owner: only such a card is decided';
     assert.equal(error(policy.decide(TASK, 'alpha', 'go', 'off')), refusal);
-    assert.equal(error(policy.decide(testTask({ status: 'waiting', waits: [peer, later] }), 'alpha', 'go', 'off')), refusal, "the lead's decision is no owner card");
+    assert.equal(
+      error(policy.decide(testTask({ status: 'waiting', waits: [peer, later] }), 'alpha', 'go', 'off')),
+      "T1 is alpha's own task: no session answers its own leader's decision; lead answers it",
+      "the lead's decision is no owner card, and its owner never answers it (T6318 R1)",
+    );
   });
 
   it('needs a note, checked like any other', () => {
@@ -2118,7 +2127,8 @@ describe('RegisterPolicy.decide: a Decided (T1366)', () => {
   it("refuses a session's Decided once a key was enrolled, so only the owner's signed answer clears the gate (T5908 G2)", () => {
     const owners = "so no session records a Decided on T1: the owner answers its card with owner decide, signed by the owner's key";
     assert.equal(error(policy.decide(asking, 'alpha', 'go', 'on')), `the owner proof is on, ${owners}`);
-    assert.equal(error(policy.decide(asking, 'lead', 'go', 'turned-down')), `the owner proof is turned down, ${owners}`);
+    assert.equal(error(policy.decide(asking, 'lead', 'go', 'turned-down', 'owner')), `the owner proof is turned down, ${owners}`);
+    assert.equal(error(policy.decide(asking, 'lead', 'go', 'turned-down', 'lead')), 'allowed', "the proof guards the owner's answers alone");
     assert.equal(error(policy.decideFrom(asking, 'go', 'on')), `the owner proof is on, ${owners}`, 'the lead above too');
     assert.equal(error(policy.decideFrom(asking, 'go', 'off')), 'allowed');
   });
@@ -2378,5 +2388,30 @@ describe("RegisterPolicy.ownerDecide: the owner's proof goes on the Decided only
   it('writes no proof when none is given', () => {
     const decided = policy.ownerDecide(task, { kind: 'option', option: 1 }, read);
     assert.ok(decided.ok && decided.value.ownerProof === undefined);
+  });
+});
+
+describe("RegisterPolicy.decide: a wait on the security reviewer's decision (T4325 R1)", () => {
+  const policy = new RegisterPolicy(testConfig({ roles: { lead: 'lead', securityReviewer: 'bravo' } }));
+  // A register written before decision waits were held to leaders can still hold one.
+  const legacy = testTask({ owner: 'alpha', status: 'waiting', waits: [{ kind: 'decision', who: 'bravo' }] });
+  const refusal = "a wait on the security reviewer's verdict is an approval: T1's owner asks with --waits approval:bravo, which the reviewer answers with approve";
+
+  it('is refused toward approve, with or without --answers', () => {
+    assert.deepEqual(policy.decide(legacy, 'lead', 'go', 'off'), { ok: false, error: refusal });
+    assert.deepEqual(policy.decide(legacy, 'lead', 'go', 'off', 'bravo'), { ok: false, error: refusal });
+  });
+});
+
+describe("RegisterPolicy.decide: a session waited on below the owner's leaders answers only its own wait (T4325)", () => {
+  const policy = new RegisterPolicy(testConfig({ roles: { lead: 'lead' } }));
+  // A register written before decision waits were held to leaders can still hold one on a peer.
+  const legacy = testTask({ owner: 'alpha', status: 'waiting', waits: [{ kind: 'decision', who: 'owner' }, { kind: 'decision', who: 'bravo' }] });
+
+  it("answers its own wait, keeping the owner's, and never records the owner's decision", () => {
+    const own = policy.decide(legacy, 'bravo', 'bravo decided: go', 'off');
+    assert.ok(own.ok && own.value.decidedOf === 'bravo', JSON.stringify(own));
+    assert.deepEqual(own.ok ? own.value.waits : [], [{ kind: 'decision', who: 'owner' }]);
+    assert.deepEqual(policy.decide(legacy, 'bravo', 'owner decided: go', 'off', 'owner'), { ok: false, error: "only the owner (alpha) or the lead (lead) records the owner's decision on T1" });
   });
 });

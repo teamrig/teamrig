@@ -233,6 +233,11 @@ export interface UpdateEvent extends EventBase {
   readonly waits?: readonly WaitReason[];
   /** A Decided (T1366): the owner's decision on the task's card, which its note says, recorded by `by`; only `decide` writes it. */
   readonly decided?: true;
+  /**
+   * The leader whose own decision wait a Decided answered (T4325), written only beside `decided` by a leader's
+   * `update --decided`; absent, the Decided answered the owner's wait, as every Decided did before it.
+   */
+  readonly decidedOf?: string;
   /** The owner's signed proof of a Decided (T4758 C1), written only beside `decided` while the proof is on. */
   readonly ownerProof?: OwnerProofRecord;
   /**
@@ -436,6 +441,13 @@ export function parseEvent(line: JsonlRecord): EventParse {
       if (decided !== undefined && decided !== true) {
         return unreadable(`decided is ${JSON.stringify(decided)}, not true`);
       }
+      const decidedOf = record['decidedOf'];
+      if (decidedOf !== undefined && (typeof decidedOf !== 'string' || decidedOf === '')) {
+        return unreadable(`decidedOf is ${JSON.stringify(decidedOf)}, not a leader`);
+      }
+      if (decidedOf !== undefined && decided !== true) {
+        return unreadable('decidedOf is only kept on a Decided');
+      }
       const ownerProof = record['ownerProof'] === undefined ? undefined : parseOwnerProofRecord(record['ownerProof']);
       if (typeof ownerProof === 'string') {
         return unreadable(ownerProof);
@@ -470,6 +482,7 @@ export function parseEvent(line: JsonlRecord): EventParse {
         ...(verdict === undefined ? {} : { verdict }),
         ...(waits === undefined ? {} : { waits }),
         ...(decided === undefined ? {} : { decided }),
+        ...(decidedOf === undefined ? {} : { decidedOf }),
         ...(ownerProof === undefined ? {} : { ownerProof }),
         ...(answer === undefined ? {} : { answer }),
         ...(sizeBase === undefined ? {} : { sizeBase }),

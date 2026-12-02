@@ -505,6 +505,16 @@ describe('parseEvent: the waits a Later gives a task (T1295)', () => {
     assert.ok(loose.kind === 'unreadable' && /answer is only kept on a Decided/.test(loose.reason), JSON.stringify(loose));
   });
 
+  it("reads whose own decision a leader's Decided answered (T4325), writes it as it is, and refuses one out of form or on no Decided", () => {
+    const event: RegisterEvent = { ...BASE, v: 2, type: 'update', changes: {}, note: 'lead decided: re-queue', waits: [], decided: true, decidedOf: 'lead' };
+    assert.deepEqual(parse({ ...BASE, type: 'update', changes: {}, note: 'lead decided: re-queue', waits: [], decided: true, decidedOf: 'lead' }, 2), { kind: 'event', event });
+    assert.deepEqual(eventRecord(event), event);
+    const empty = parse({ ...BASE, type: 'update', changes: {}, note: 'n', waits: [], decided: true, decidedOf: '' }, 2);
+    assert.ok(empty.kind === 'unreadable' && /decidedOf is "", not a leader/.test(empty.reason), JSON.stringify(empty));
+    const loose = parse({ ...BASE, type: 'update', changes: {}, note: 'n', decidedOf: 'lead' }, 2);
+    assert.ok(loose.kind === 'unreadable' && /decidedOf is only kept on a Decided/.test(loose.reason), JSON.stringify(loose));
+  });
+
   it('cannot read a decided mark other than true', () => {
     const parsed = parse({ ...BASE, type: 'update', changes: {}, note: 'n', waits: [], decided: 'yes' }, 2);
     assert.ok(parsed.kind === 'unreadable' && /decided is "yes", not true/.test(parsed.reason), JSON.stringify(parsed));
