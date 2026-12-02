@@ -1,3 +1,4 @@
+import { TERMINAL_IDS } from '../composition/adapters.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import type { TaskStatus } from '../register/model.ts';
 import type { ItemType } from '../register/events.ts';
@@ -1685,9 +1686,9 @@ export interface RepliesConfig {
 /**
  * Where `teamrig open` opens a session's tab: `auto` picks tmux inside tmux, else the platform's
  * terminal; `headless` runs the session with no window, an opt-in `auto` never picks (T5093); `print` opens nothing
- * and prints the command to run.
+ * and prints the command to run. Between them, each terminal of the adapter table, in its order (T6335).
  */
-export const TERMINALS = ['auto', 'tmux', 'windows-terminal', 'macos-terminal', 'iterm2', 'gnome-terminal', 'konsole', 'x-terminal-emulator', 'headless', 'print'] as const;
+export const TERMINALS = ['auto', ...TERMINAL_IDS, 'print'] as const;
 export type TerminalChoice = (typeof TERMINALS)[number];
 
 export function isTerminalChoice(value: unknown): value is TerminalChoice {

@@ -20,7 +20,7 @@ export const CONNECTOR_ADAPTERS: AdapterTable = {
   local: '../adapters/connectors/local',
 };
 
-export const TERMINAL_ADAPTERS: AdapterTable = {
+export const TERMINAL_ADAPTERS = {
   tmux: '../adapters/terminals/tmux',
   'windows-terminal': '../adapters/terminals/windows-terminal',
   'macos-terminal': '../adapters/terminals/macos-terminal',
@@ -29,4 +29,14 @@ export const TERMINAL_ADAPTERS: AdapterTable = {
   konsole: '../adapters/terminals/konsole',
   'x-terminal-emulator': '../adapters/terminals/x-terminal-emulator',
   headless: '../adapters/terminals/headless',
-};
+} as const satisfies AdapterTable;
+
+/** A terminal teamrig ships an adapter for, by the id of its row. */
+export type TerminalId = keyof typeof TERMINAL_ADAPTERS;
+
+export function isTerminalId(value: unknown): value is TerminalId {
+  return typeof value === 'string' && Object.hasOwn(TERMINAL_ADAPTERS, value);
+}
+
+/** The terminal ids in table order: the order `open.terminal` lists them in, and `auto` breaks ties by (T6335). */
+export const TERMINAL_IDS: readonly TerminalId[] = Object.keys(TERMINAL_ADAPTERS).filter(isTerminalId);
