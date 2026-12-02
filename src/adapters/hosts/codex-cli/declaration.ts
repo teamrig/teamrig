@@ -20,14 +20,6 @@ function provedOnWindows(feature: string): Support {
   };
 }
 
-/**
- * A row whose port is built here while another contract of the kit that holds the row binds a port Codex CLI does not
- * build: claiming it would let no case hold the claim, so it stays unsupported and names that port.
- */
-function needsPort(port: string): Support {
-  return { kind: 'unsupported', notice: `not built for Codex CLI yet: it needs the ${port} port` };
-}
-
 function partial(missing: string): Support {
   return { kind: 'partial', missing, notice: `built for Codex CLI in part: ${missing}`, proofs: [] };
 }
@@ -49,7 +41,8 @@ export const declaration: HostDeclaration = {
     'rules.memory': NOT_BUILT,
     'rules.start-size': partial('the AGENTS.md 32 KiB cap and the skill-listing limit are not modelled'),
     'inbox.prompt-line': provedOnWindows('inbox.prompt-line'),
-    'context.compact-hold': partial('the hold never fires: it needs the transcripts port'),
+    // The hook input names the rollout (transcript_path), so the hold reads its context estimate with no paths port.
+    'context.compact-hold': BUILT,
     'context.size': BUILT,
     'context.refresh': partial('no size trigger (context.size) and no in-tab clear'),
     'hooks.pretool-guard': provedOnWindows('hooks.pretool-guard'),
@@ -69,10 +62,10 @@ export const declaration: HostDeclaration = {
     'permissions.auto-mode-routes': { kind: 'unsupported', notice: 'Codex CLI has no setting of routes its automatic approval reads' },
     // Codex has no flag for a settings file over the person's own or for a shown name (T6195).
     'sessions.open': partial("no settings file over the person's own, so no per-session skill listing, and no shown name"),
-    'sessions.resume': partial('no transcripts port yet, so a resume is not checked against its session file'),
+    'sessions.resume': partial("a resume is not checked against its session file: no paths port finds a session's rollout yet"),
     'sessions.identity': partial("only the session's id is told, by its mark: no start folder, start word, kind or forced effort"),
     'sessions.wake': NOT_BUILT,
-    'sessions.turn-end': needsPort('transcripts'),
+    'sessions.turn-end': partial("Codex CLI writes a reply's text and each call as lines of their own, so the kit's one-line reply case is left out"),
     'sessions.process': partial("a background job's session is not read: Codex starts one with no session on its command line"),
     'sessions.in-tab': NOT_BUILT,
     'sessions.carry': NOT_BUILT,
@@ -91,7 +84,7 @@ export const declaration: HostDeclaration = {
     'plugin.hook-trust': NOT_BUILT,
     'plugin.install-update': NOT_BUILT,
     'plugin.cli-on-path': NOT_BUILT,
-    'budget.transcripts': NOT_BUILT,
+    'budget.transcripts': partial("rollout lines are read, but no paths port finds a session's rollout files for the meter yet"),
     'budget.usage': BUILT,
     'budget.model-share': NOT_BUILT,
     'budget.week-reading': NOT_BUILT,

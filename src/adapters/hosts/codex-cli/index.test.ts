@@ -26,6 +26,7 @@ describe('the Codex CLI adapter', () => {
     assert.deepEqual(claimed('supported'), [
       'rules.session-start',
       'inbox.prompt-line',
+      'context.compact-hold',
       'context.size',
       'hooks.pretool-guard',
       'hooks.file-guard',
@@ -40,7 +41,7 @@ describe('the Codex CLI adapter', () => {
       'os.windows-hooks',
       'os.linux',
     ]);
-    assert.deepEqual(claimed('partial'), ['rules.instruction-files', 'rules.start-size', 'context.compact-hold', 'context.refresh', 'hooks.exec-review', 'hooks.readonly-allow', 'hooks.output-redact', 'hooks.tool-failure', 'permissions.deny-lines', 'sessions.open', 'sessions.resume', 'sessions.identity', 'sessions.process', 'tabs.memory', 'skills.plugin']);
+    assert.deepEqual(claimed('partial'), ['rules.instruction-files', 'rules.start-size', 'context.refresh', 'hooks.exec-review', 'hooks.readonly-allow', 'hooks.output-redact', 'hooks.tool-failure', 'permissions.deny-lines', 'sessions.open', 'sessions.resume', 'sessions.identity', 'sessions.turn-end', 'sessions.process', 'tabs.memory', 'skills.plugin', 'budget.transcripts']);
     assert.deepEqual(
       featuresOf('host').flatMap((row) => {
         const support = declaration.manifest[row.id];
@@ -56,7 +57,7 @@ describe('the Codex CLI adapter', () => {
     );
   });
 
-  it("enters through defineHost with that declaration, and names every host port unsupported but its hooks, tools, usage meter, secret files, permission rules, session launcher, models, steps, the person's hooks file and skills folder", () => {
+  it("enters through defineHost with that declaration, and names every host port unsupported but its hooks, tools, rollout reader, usage meter, secret files, permission rules, session launcher, models, steps, the person's hooks file and skills folder", () => {
     assert.equal(adapter.declaration, declaration);
     assert.deepEqual(hostAdapterProblems(adapter), []);
     const ports = adapter.create(hostDeps());
@@ -65,7 +66,7 @@ describe('the Codex CLI adapter', () => {
       Object.entries(ports)
         .filter(([, port]) => !isUnsupported(port))
         .map(([name]) => name),
-      ['hooks', 'toolCall', 'usage', 'secrets', 'permissions', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills'],
+      ['hooks', 'toolCall', 'transcripts', 'usage', 'secrets', 'permissions', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills'],
     );
   });
 

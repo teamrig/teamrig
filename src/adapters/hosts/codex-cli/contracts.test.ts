@@ -186,14 +186,18 @@ function claiming(...features: readonly (keyof HostDeclaration['manifest'])[]): 
 describe('Codex CLI as it ships', () => {
   const suite = suiteOf({ side: 'host', declaration, bound: BOUND }, { os: 'windows', kit: CONTRACTS });
 
-  it('runs the usage cases, the launcher cases of what it tells, the models, steps, permission-mode, sandbox-writer and permissions cases but routes, with nothing its bindings break (T5559, T5082, T6144, T6195)', () => {
+  it('runs the usage cases, the transcript cases its claimed rows name, the launcher cases of what it tells, the models, steps, permission-mode, sandbox-writer and permissions cases but routes, with nothing its bindings break (T5559, T5082, T6144, T6195)', () => {
     assert.deepEqual(suite.problems, []);
-    const [usage, launcher, models, steps] = suite.groups;
+    const [usage, transcript, launcher, models, steps] = suite.groups;
     assert.deepEqual(
       suite.groups.map((group) => group.port),
-      ['usage', 'launcher', 'models', 'steps', 'permission-mode', 'sandbox-writer', 'permissions'],
+      ['usage', 'transcript', 'launcher', 'models', 'steps', 'permission-mode', 'sandbox-writer', 'permissions'],
     );
     assert.ok(usage !== undefined && usage.cases.length > 0);
+    assert.deepEqual(
+      transcript?.cases.map((one) => one.id),
+      ['transcript.typed-prompt', 'transcript.only-named-kinds', 'transcript.torn-line-unread', 'transcript.blank-line-none', 'transcript.unknown-line-other'],
+    );
     assert.deepEqual(
       launcher?.cases.map((one) => one.id),
       ['launcher.names-program', 'launcher.restrictions', 'launcher.session-process', 'launcher.reads-fork'],
