@@ -131,6 +131,8 @@ describe("Antigravity's hook bridge", () => {
     assert.equal(bridge.reply('prompt', {}), '');
 
     assert.deepEqual(JSON.parse(bridge.reply('tool-end', { context: 'ignored' })), {});
+    assert.deepEqual(JSON.parse(bridge.reply('tool-failed', { context: 'carried', notice: 'carried' })), {});
+    assert.equal(bridge.toolEndText, 'next-prompt');
     assert.deepEqual(JSON.parse(bridge.reply('stop', {})), {});
     assert.deepEqual(JSON.parse(bridge.reply('stop', { verdict: { kind: 'block', reason: 'keep going' } })), {
       decision: 'continue',

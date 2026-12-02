@@ -226,5 +226,8 @@ export function hookBridge(shape: ToolCallShape): HookBridge {
     titleSwitch: undefined,
     // A handler line runs under `sh -c`, or `cmd /c` on Windows (hooks-file.ts).
     hookParent: 'shell',
+    // agy reads a PostToolUse reply as a strict proto: a field it does not know drops the whole reply, and it has none
+    // for text the model or the human reads, so that text goes with the next PreInvocation reply (T5583).
+    toolEndText: 'next-prompt',
   };
 }

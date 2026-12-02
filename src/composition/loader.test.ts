@@ -117,7 +117,8 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
     assert.deepEqual(newer, [
       ['claude-code', '2.1.0'],
       ['codex-cli', '2.3.0'],
-      ['antigravity-cli', '2.1.0'],
+      // 2.4.0: its hook bridge says its tool-end text goes with the next prompt (T5583).
+      ['antigravity-cli', '2.4.0'],
       ['github', '2.0.0'],
       ['jira', '2.0.0'],
     ]);
