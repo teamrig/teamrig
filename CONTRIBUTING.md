@@ -307,13 +307,22 @@ matrix.
 - **An outside pull request's CI runs without a maintainer's click**, so the same spec stands in for that click.
   Every workflow is written in one plain YAML shape, which the spec reads line by line and fails closed outside of:
   plain keys at two-space steps, no flow maps, no escapes, anchors or tags, no quoted value that a ` #` follows, and
-  block scalars only for `run:` and `config:`. A workflow starts only on the reviewed events: `push`,
-  `pull_request`, `merge_group`, `schedule` and `workflow_dispatch`. Each one started by anything but `push`,
-  `schedule` or `workflow_dispatch` (read from its triggers; one it cannot read counts) runs only on GitHub-hosted
-  runners, named from an allowed list (a matrix label read only from the job's own `strategy:`, or from the output of
-  ci.yml's change kind job, which runs the base commit's classifier), calls no reusable workflow, uses only the
-  actions on the spec's reviewed list, and writes no Actions cache (no caching action, no input or env key naming a
-  cache or caching, and no setup-node caching npm by itself once `package.json` names a package manager). Any change to these rules, or to the workflows past them, needs a security review first.
+  block scalars only for `run:`, `config:` and `if:`. A workflow starts only on the reviewed events: `push`,
+  `pull_request`, `merge_group`, `schedule`, `workflow_dispatch`, `pull_request_target` and `workflow_run`. Each one
+  started by `pull_request` or `merge_group` (read from its triggers; one it cannot read counts) runs only on
+  GitHub-hosted runners, named from an allowed list (a matrix label read only from the job's own `strategy:`, or from
+  the output of ci.yml's change kind job, which runs the base commit's classifier), calls no reusable workflow and uses
+  only the actions on the spec's reviewed list. `pull_request_target` and `workflow_run` run main's copy of a
+  workflow, so each has its own rules: a `pull_request_target` workflow uses no action, names no secret, puts no
+  `${{ }}` expression in a `run:` line (a value goes in by `env:`), reads only by default and lets a job write only
+  contents and pull requests; a `workflow_run` workflow checks out no ref or repository the event names, downloads no
+  other run's artifacts, puts no `${{ }}` expression in a `run:` line, and every job holding a secret, an environment
+  or a write has an `if:` (or a needed job's) that cannot hold on a run a fork's pull request started. A workflow
+  writes an Actions cache (a caching action, an input or env key naming a cache or caching, or setup-node caching npm
+  by itself once `package.json` names a package manager) only when it starts on `push`, `pull_request`,
+  `merge_group` or `workflow_dispatch` alone, is no `release*` workflow, names no secret, writes nothing but
+  `security-events`, and caches no `node_modules` or build output. Any change to these rules, or to the workflows
+  past them, needs a security review first.
 - **A vulnerability** is reported privately, never in an issue: [SECURITY.md](SECURITY.md).
 
 ## Branches and releases
