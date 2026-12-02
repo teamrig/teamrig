@@ -1713,8 +1713,8 @@ login` account (an `ACCESS` line per owner says which; a saved token the store c
 sync` adds no second task for it. Each opened issue gives an `OPENED` line and the run ends with `DONE`. A `design`
 row opens a design issue (labelled `design`, then its priority). Each opened issue is then assigned and typed as the
 status and field pushes would: a scheduled task's owner, or a design issue's design assignees (as `issue push` names
-them), each one that may be assigned there (`ASSIGNED`), and its issue type while `github.fields.push` is on and the
-repository has types (`TYPED`); `UNASSIGNED` or `UNTYPED` names a write that failed, which stops nothing, as those
+them), each one that may be assigned there (`ASSIGNED`), and its issue type when the field push would set one, as
+for `add --issue` (`TYPED`); `UNASSIGNED` or `UNTYPED` names a write that failed, which stops nothing, as those
 pushes set it later. The first
 failure stops the run: `FAILED` when gh failed (a stopped gh or one that printed no number may still have opened
 the issue: look before a rerun), `REFUSED` when the register refused the ref (the issue is open: the line gives the
