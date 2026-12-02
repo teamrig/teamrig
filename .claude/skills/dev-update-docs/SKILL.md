@@ -16,6 +16,7 @@ Docs land in the same pull request as the change they describe. What each kind o
 | A feature people see | `README.md`, `docs/features.md`, its user guide in `docs/guides/`, the guide in `plugins/teamrig/skills/teamrig-guide/` and `llms.txt` | `tools/docs/readme.test.ts`, `tools/docs/features-doc.test.ts`, `tools/docs/llm-guide.test.ts` |
 | A new user guide | a page in `docs/guides/` with a contents list, linked from `docs/how-it-works.md` and `llms.txt` (the README links only `start-here.md`); a section it takes leaves `how-it-works.md` | `tools/docs/guides.test.ts` |
 | A check flag | the guide's flag tables | `tools/docs/check-flags-doc.test.ts` |
+| A word for a kind of part (port, adapter, connector, plugin) | `docs/glossary.md`; a new AI CLI or connector needs nothing, as the check reads their names from the declarations | `node tools/ci/term-words-cli.ts` |
 | A picture | its drawing in `tools/docs/`, then `npm run docs:images` | `npm run check` |
 | A field in a stored file | its format number (CONTRIBUTING, Stored files) | the store's `fieldPaths` spec |
 | How we build or ship | `CONTRIBUTING.md`, `CLAUDE.md` and these skills, then `npm run docs:agents` to redraw the agents file from the rules | `tools/docs/contributor-kit.test.ts`, `tools/docs/agents-file.test.ts`, `tools/docs/skill-commands.test.ts` (each `teamrig` line a skill shows is one the CLI reads) |
