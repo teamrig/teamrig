@@ -15,21 +15,6 @@ comes back to you only for the calls that are yours.
 
 **Built for swarms.** There is no fixed limit: run as many agents as your machine can hold. Users already run 70 to 90+ as one cohesive team, every team and sub-team led, every task owned, nothing done twice.
 
-## What users say
-
-<p align="center"><b><i>"It simply changed my life for the better."</i></b></p>
-
-<table>
-<tr>
-<td width="50%" valign="top"><b>A month's work in a week</b><br>"It's crazy how much I get done in a week. Something like a month."</td>
-<td width="50%" valign="top"><b>Meetings booked for you</b><br>"It booked me a meeting for tomorrow with four people. They already confirmed."</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><b>Done properly, every time</b><br>"It won't let me take side quests to skip the boring parts. It makes me do it properly, and that's the beauty."</td>
-<td width="50%" valign="top"><b>60 to 70 agents at once</b><br>"Around 60 to 70 agents, three days straight. I'm limited only by memory and CPU."</td>
-</tr>
-</table>
-
 ## Quick start
 
 Install teamrig from a terminal:
@@ -85,6 +70,18 @@ machine, no account.
 
 <!-- Until `npx teamrig install` ships (T6211), the install block holds the Claude Code lines a clean profile proved
 on the stable release, and links the guide for the other AI CLIs. -->
+
+## From an early user
+
+> "It simply changed my life for the better."
+>
+> "It's crazy how much I get done in a week. Something like a month."
+>
+> "It won't let me take side quests to skip the boring parts. It makes me do it properly, and that's the beauty."
+>
+> "Around 60 to 70 agents, three days straight. I'm limited only by memory and CPU."
+>
+> \- Eyal, an early teamrig user
 
 ## You manage. The team does the work.
 

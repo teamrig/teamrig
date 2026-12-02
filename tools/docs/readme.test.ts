@@ -31,12 +31,12 @@ describe('README.md', () => {
     assert.match(README, /^<p align="center"><b>Prompts make an agent\. A rig makes a team\.<\/b><\/p>$/m);
   });
 
-  it('tells its strengths in order, after what users say and the quick start', () => {
+  it('tells its strengths in order, after the quick start and one early user\'s words', () => {
     assert.deepEqual(
       [...README.matchAll(/^## (.+)$/gm)].map((found) => found[1]),
       [
-        'What users say',
         'Quick start',
+        'From an early user',
         'You manage. The team does the work.',
         'Meetings, not interruptions',
         'Teams that scale themselves',
