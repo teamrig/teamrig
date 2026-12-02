@@ -463,6 +463,10 @@ as how teamrig works today.
   listed) counts failed, its detail naming the minutes, and is never re-run as flaky; a job GitHub still lists running
   after its run completed counts done with its conclusion, else failed. So a stuck check frees the ship slot; a long
   runner queue counts too, so raise `checkMinutes` for a repository whose runners often queue that long.
+- **No CI at all**: when the head's run list shows no run, the merge reads its runs from the head commit's check
+  suites. A head with no run, check suite or commit status 10 minutes after the wait began stops the merge, naming
+  [githubstatus.com](https://www.githubstatus.com) and the by-hand restart: push the branch again, or close and
+  reopen the pull request. The merge never restarts CI itself.
 - **Review**: a code owner (`.github/CODEOWNERS`: the maintainer) reviews the code and approves the last push, and a
   new push dismisses an approval given before it. The reviewer holds it to
   [What a change is held to](#what-a-change-is-held-to) and declines a wrong direction. On a threshold, limit or trigger the reviewer asks "can this
