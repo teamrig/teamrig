@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { profileFor, readProfiles, type RepoProfile } from '../ship/repos.ts';
 import { parseChannels, readChannels } from './channels.ts';
 import type { Fetch } from './release-merge.ts';
-import { SLOT_WAIT_CAP_SECONDS, SLOT_WAIT_MARGIN_SECONDS, slotCommand, slotDecision, slotWaitSeconds } from './release-slot.ts';
+import { SLOT_WAIT_CAP_SECONDS, SLOT_WAIT_MARGIN_SECONDS, holdWaitSeconds, slotCommand, slotDecision, slotWaitSeconds } from './release-slot.ts';
 
 const REPO = 'acme/tool';
 const HEAD = 'release-please--branches--main';
@@ -89,6 +89,33 @@ describe('slotDecision', () => {
     assert.equal(held.waitSeconds, 30 * 60 + SLOT_WAIT_MARGIN_SECONDS);
     const woke = new Date(Date.parse('2026-11-30T15:30:00Z') + held.waitSeconds * 1000);
     assert.deepEqual(await slotDecision(quiet(merged).get, BRANCH, channels, woke), { dispatch: true, reason: `ci runs on \`${SHA}\` for the 18:00 slot` });
+  });
+});
+
+describe('holdWaitSeconds', () => {
+  const NIGHTS = parseChannels(
+    JSON.stringify({ zone: 'Asia/Jerusalem', previewSlots: ['09:00', '12:00', '21:00'], stableAt: '20:00', soakHours: 3, quiet: [{ from: '00:00', to: '08:00' }] }),
+  );
+
+  it('waits to the end of the quiet window, not the next slot, so no ci runs on a held release inside it', () => {
+    // 07:00 Asia/Jerusalem: the window ends at 08:00, the next slot is 09:00.
+    assert.equal(holdWaitSeconds(new Date('2026-11-22T05:00:20Z'), NIGHTS), 60 * 60 - 20 + SLOT_WAIT_MARGIN_SECONDS);
+  });
+
+  it('waits for the next slot outside a quiet window, capped', () => {
+    assert.equal(holdWaitSeconds(new Date('2026-11-22T07:30:20Z'), NIGHTS), slotWaitSeconds(new Date('2026-11-22T07:30:20Z'), NIGHTS));
+    assert.equal(holdWaitSeconds(new Date('2026-11-21T22:00:00Z'), NIGHTS), SLOT_WAIT_CAP_SECONDS);
+  });
+
+  it('holds a release in a quiet window with no merge in the slot, and waits to its end', async () => {
+    // 21:30 UTC Sat = 23:30 Asia/Jerusalem is the 21:00 slot; 22:30 UTC = 00:30 is inside the window.
+    const decision = await slotDecision(quiet().get, BRANCH, NIGHTS, new Date('2026-11-21T22:30:00Z'));
+    assert.deepEqual(decision, {
+      dispatch: false,
+      reason: 'release merges wait out the quiet window 00:00-08:00 Asia/Jerusalem: it ends at 08:00 Asia/Jerusalem',
+      odd: false,
+      waitSeconds: SLOT_WAIT_CAP_SECONDS,
+    });
   });
 });
 
