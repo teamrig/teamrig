@@ -5112,7 +5112,9 @@ start a new session`. A hook never adds it.
 
 It refuses any session, the lead too, that already runs in a Claude Code, as [teamrig sessions](#teamrig-sessions)
 tells it (its recorded process still runs Claude Code, started before the record and bound to no other session
-since), naming that process: a second one would work beside it on the same tasks. Use its tab, or end it first.
+since), naming that process: a second one would work beside it on the same tasks. Use its tab, or end it first. It
+refuses too while the system cannot tell whether that process still runs (it is alive but would not be described, as on
+a host at full CPU), saying why: try again, or end that one first.
 
 A session the lead closed while idle ([teamrig close](#teamrig-close)) goes on in its last Claude Code session (`claude --resume`) when that is small and
 recent enough by the `--resume` limits below, with a first prompt to read its inbox and list again; else it opens
