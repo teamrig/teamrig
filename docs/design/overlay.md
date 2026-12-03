@@ -38,13 +38,18 @@ a pseudo-terminal teamrig owns, behind an internal overlay port (`src/overlay`) 
    unchanged.
 2. **A screen model.** A headless terminal emulator is fed the same bytes, so teamrig always knows what the screen
    shows.
-3. **The overlay key.** One key (default Ctrl+], a config key) is the only one teamrig reads; every other key goes to
-   the AI CLI, and the key counts only outside escape sequences, terminal replies and bracketed paste. No AI CLI binds
-   Ctrl+], and no terminal reply carries its byte (Ctrl+G was rejected: it is BEL, which ends OSC replies, and Claude
-   Code binds it). It draws the task view as a box over the right of the screen, from the register files the way
-   `teamrig ui` reads them, with no model calls. Esc or the key again closes it and repaints the screen from the model.
-4. **The version notice.** The machine-wide 6 h update check (`src/update/check.ts`) feeds a one-line band in the
-   overlay with Update and Dismiss, as the Claude Code band does today.
+3. **The overlay key.** One key (default Ctrl+], a config key) is the only one teamrig reads while the view is closed;
+   every other key goes to the AI CLI, and the key counts only outside escape sequences, terminal replies and bracketed
+   paste. No AI CLI binds Ctrl+], and no terminal reply carries its byte (Ctrl+G was rejected: it is BEL, which ends
+   OSC replies, and Claude Code binds it). It draws the task view as a box over the right of the screen, from the
+   register files the way `teamrig ui` reads them, with no model calls. Esc or the key again closes it and repaints the
+   screen from the model.
+4. **The version notice.** A one-line band at the top of the task view tells of a newer teamrig or teamrig-pane, read
+   again at each open; while the view shows, U updates and D dismisses. The band reads its notices through a small
+   port (`OverlayUpdates` in `src/overlay/update-band.ts`), since where they come from depends on how the AI CLI
+   installed teamrig: Claude Code's from the machine-wide 6 h plugin store check (`src/update/check.ts`) and its update
+   steps, as its band does today; Codex CLI's and Antigravity's from the kit's release channel, as `teamrig kit update`
+   reads it.
 5. **On and off.** A config key turns the overlay on or off. It ships off for every AI CLI; one last change turns it on
    once each OS has its proof. Where the packages are missing or fail to load, `teamrig open` starts the AI CLI as it
    does today and the window view stays.
