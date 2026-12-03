@@ -1,5 +1,6 @@
 import { DEFAULT_SECRET_GUARD } from "../config/defaults.js";
 import { resolveDir } from "../push-guard/location.js";
+import { gitWorkTree } from "../secret-guard/credential-reads.js";
 import { describeFinding, uniqueFindings } from "../secret-guard/findings.js";
 import { braceAlternatives } from "../secret-guard/glob.js";
 import { literalFindings, writtenFindings } from "../secret-guard/literals.js";
@@ -30,7 +31,7 @@ export function secretFindingsOf(event, cwd, rules, scripts) {
     const dir = event.cwd ?? cwd;
     switch (call?.kind) {
         case 'shell': {
-            const context = { cwd: dir, home: rules.home, dialect: call.dialect };
+            const context = { cwd: dir, home: rules.home, dialect: call.dialect, inWorkTree: gitWorkTree };
             return call.readings.flatMap((text) => [...literalFindings(text, rules.shapes), ...shellFindings(text, context, rules, scripts)]);
         }
         case 'read':

@@ -813,15 +813,17 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   config get [<key>] [--json] [--team <id>]   every key of the team config, or those at and under <key>: its value
       against its default, and read-only with why (the roster, an owner gate, a folder, a map, a key off
       the lead's list); <key> may name a key under a map entry the file holds
-      (delivery.repos.<name>.shipTool), read-only; --json for a screen; --team for another team of your tree
+      (delivery.repos.<name>.shipTool), read-only; --json for a screen; --team for another team of your tree,
+      or for any team of the kit home where no team is found
   config set <key> <value> | config set <key> --unset [--yes] [--session <id|name>]   the lead only:
       changes one key config get marks editable, the value read by the key's type (a list as JSON or
       a,b); --unset removes it to read its default; without --yes it shows the change; the whole new
       config is checked before it is written, the old one kept as a backup; REFUSED for a read-only key;
       an owner-gated key of one value, once the owner enrolled a key, the owner sets in their own
       terminal, --yes asking that key's proof (REFUSED where an agent runs it)
-  config validate | config migrate [--yes]   migrate shows an older config rewritten in this format and
-      the first teamrig that reads it, as a tab on an older one refuses every write after; --yes writes it
+  config validate [--team <id>] | config migrate [--yes]   validate takes --team as config get does;
+      migrate shows an older config rewritten in this format and the first teamrig that reads it, as a
+      tab on an older one refuses every write after; --yes writes it
   steps | steps run <id> [--yes]   the one-time steps teamrig needs you to take, such as updating the
       team settings' layout: what each changes and what to type; run without --yes shows the change and
       where its backup goes, --yes takes it after the backup, removing the step's earlier backups; --yes

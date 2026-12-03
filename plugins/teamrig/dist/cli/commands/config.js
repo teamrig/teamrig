@@ -4,12 +4,13 @@ import { settingAt, settingValueOf, withSetting } from "../../config/setting-edi
 import { entryRows, isOwnerSettable, rowsUnder, settingRows } from "../../config/settings.js";
 import { isRecord } from "../../core/guards.js";
 import { KIT_NAME } from "../../core/home.js";
+import { ID_PATTERN } from "../../core/ids.js";
 import { clientRootOf } from "../../exec/client-integrity.js";
 import { refuseUnlessPerson } from "../agent-run.js";
 import { noPositionals, UsageError } from "../args.js";
 import { writeConfigMigration } from "../config-migration.js";
 import { callerOf } from "../inputs.js";
-import { checkedNextConfig, configFileJson, configLockOf, findTeam, issueText, leadOnly, openKit, openTeamKit, requireConfig, rewritableConfig, rosterOf, } from "../kit.js";
+import { checkedNextConfig, configFileJson, configLockOf, foundTeamOf, issueText, leadOnly, lookForTeam, openKit, openTeamKit, requireConfig, rewritableConfig, rosterOf, } from "../kit.js";
 import { proveOwnerAct, proveRefusalText, teamProofState } from "../owner-proof-act.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { loadTree } from "../tree.js";
@@ -51,14 +52,24 @@ export async function get(args, runtime) {
     return EXIT.ok;
 }
 /**
- * The kit `config get` reads: the caller's team's, else with `--team` that of another team of the caller's tree, above,
- * below or beside it; a team outside the tree, or with no config here, is refused.
+ * The kit `config get` and `config validate` read: the caller's team's, else with `--team` that of another team of the
+ * caller's tree, above, below or beside it; a team outside the tree, or with no config here, is refused. Run where no
+ * team is found (a person's own shell: every session has `$TEAMRIG_TEAM`), there is no tree to keep to, so `--team`
+ * names the team read, refused only when the kit home holds no config for it.
  */
 async function readKitOf(runtime, team) {
     if (team === undefined) {
         return openTeamKit(runtime);
     }
-    const own = (await findTeam(runtime)).team;
+    const found = await lookForTeam(runtime);
+    if (found.kind === 'none') {
+        const kit = ID_PATTERN.test(team) ? await openKit(runtime, team) : undefined;
+        if (kit === undefined || kit.load.status === 'missing') {
+            throw new RefusedError(`no team ${team} with a config in this kit home`);
+        }
+        return kit;
+    }
+    const own = foundTeamOf(found).team;
     if (team === own) {
         return openKit(runtime, own);
     }
@@ -243,10 +254,10 @@ function parsedRecord(text) {
         return undefined;
     }
 }
-/** `config validate`: every problem in the team config; exit 1 when there is any. */
+/** `config validate [--team <id>]`: every problem in the team config; exit 1 when there is any. `--team` as for `get`. */
 export async function validate(args, runtime) {
     noPositionals(args);
-    const { load } = await openTeamKit(runtime);
+    const { load } = await readKitOf(runtime, args.flags.get('team'));
     switch (load.status) {
         case 'missing':
             throw new RefusedError(`no team config at ${load.path}`);

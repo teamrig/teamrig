@@ -628,7 +628,16 @@ process. The script file such a line starts is read for the same words too (`nod
 `pwsh -File x.ps1`, a script run as its program): only that entry file, not what it imports or sources, up to 1 MB,
 and only on this host's drives, never a share or device path, which the guard does not open before the line may run.
 A tripwire, not a boundary: a file it cannot read holds no finding. A line that only mentions one of these words is refused as well (`grep -rn teamrig-gh- src`): search with the
-Grep tool instead, which runs no shell. `secretGuard.secretReads` settles it; no `!pattern` lets one through. The
+Grep tool instead, which runs no shell. One exception: a line whose every program is a `git grep` of the repository may
+name a teamrig credential (a search for the token-name prefix), since it searches tracked files and reads no store. The
+program word must be a bare `git`, and options on both sides of `grep` are allow-lists spelled in full (git takes any
+unique prefix of a long option): before it only `--no-pager` and `-P` (no `-C <dir>`: run it from the checkout, on a
+line with no `cd`, `pushd`, `popd` or `Set-Location` anywhere, even one that comes back, from a folder git finds a work
+tree in); after
+it read-only matching and output options (`-n -i -w -v -l -c -e -A -B -C --count --name-only --cached --max-depth` and
+the like). Anything else (`--no-index`, `--untracked`, `-O`, `--textconv` or an abbreviation of one), a word the shell
+expands (`$X`, `"${X}"`, an unquoted glob or `~`: quote a pattern as `-e 'name*'`), arguments fed from stdin (`xargs`), an
+environment set for git (`NAME=value git`, `env`), or any other command on the line keeps it refused. `secretGuard.secretReads` settles it; no `!pattern` lets one through. The
 reason: "teamrig secret guard: this call reads a saved credential out of the host's credential store (gh auth token),
 printed or not. A session never reads the store: each tool's key stays with the tool that reads it (teamrig's own
 commands read theirs themselves). To check a saved key, ask the owner to look in their own terminal.
@@ -2013,8 +2022,9 @@ runs in the background is not seen. No poke once the rush ends.
 in a team or not, and keeps one file per Claude Code session on the machine: `<home>/restore/sessions/<session
 id>.json`. It holds the folder the session started in (`$CLAUDE_PROJECT_DIR`, which a `cd` or a worktree does
 not move), its transcript, its Claude Code's process id, how it was started (`$CLAUDE_CODE_ENTRYPOINT`,
-`$CLAUDE_CODE_SESSION_KIND`), its team and session when `teamrig launch` started it, and what it was doing at
-its last event: `working` from a prompt to the end of that turn, `ready` after it, `error` after an API error.
+`$CLAUDE_CODE_SESSION_KIND`), its team and session when `teamrig launch` started it (a tab started by hand keeps
+none, so a restore resumes it as it ran), and what it was doing at its last event: `working` from a prompt to
+the end of that turn, `ready` after it, `error` after an API error.
 A compaction's start changes nothing, since it comes mid-turn. `hook tool-end` writes the file too at a tool call's
 end, at most every 5 minutes: a main-thread call marks the session `working`, and a helper's (which can run on past
 its turn's end) keeps the state, so the file's `updatedAt` stays within minutes of a long turn's transcript while
@@ -2069,8 +2079,10 @@ it.` A start that finds its kept copy damaged (a file or the integrity list chan
 again and always logs it, adding `; a damaged kept copy was copied again: <why>` to the line, or `kit: <version>
 current; a damaged kept copy was copied again: <why>` when current stays as it was.
 
-The first failure of an expiry in a team's tab also pages the owner, once per expiry: one line naming the tab and the
-time on its team's clock, posted to the chat webhook of the tab's team or the first team above it that names one,
+The log lines name a tab by its team and session: a launched tab's own, and for a tab started by hand those of the
+session whose inbox it last read, the same session its title shows. The first failure of an expiry in a team's tab,
+one started by hand included, also pages the owner, once per expiry: one line naming the tab and the time on its
+team's clock, posted to the chat webhook of the tab's team or the first team above it that names one,
 read from the file [alerts.pageWebhookFile] names (it wins: its first non-empty line, or the value of the key
 [alerts.pageWebhookKey] names, so a secrets file of many keys is read in place) or the environment variable
 [alerts.pageWebhookEnv] names; a URL that is not https pages no one. The post goes out after the lock is let go, so a slow chat holds up no other tab, and

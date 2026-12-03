@@ -151,6 +151,41 @@ describe('config get', () => {
     assert.match(missing.stdout[0] ?? '', /no team nope with a config in this kit home$/);
   });
 
+  it('with no team here, reads the team --team names from the kit home, and validates it, refusing one with no config (#2757)', async () => {
+    const kit = new CliHarness(CURRENT_TEAM, null);
+    await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
+    const read = await kit.run(['config', 'get', 'messages.maxLines', '--json', '--team', 'app'], { self: SELF });
+    assert.equal(read.code, EXIT.ok, read.stdout.join('\n'));
+    assert.equal(rowsOf(read.stdout)[0]?.['value'], 12);
+    const valid = await kit.run(['config', 'validate', '--team', 'app'], { self: SELF });
+    assert.deepEqual([valid.code, valid.stdout], [EXIT.ok, [`VALID ${CONFIG_PATH}`]]);
+    for (const team of ['nope', '../app']) {
+      for (const command of [['config', 'get'], ['config', 'validate']]) {
+        const refused = await kit.run([...command, '--team', team], { self: SELF });
+        assert.equal(refused.code, EXIT.refused, `${command.join(' ')} ${team}`);
+        const line = refused.stdout[0] ?? '';
+        assert.ok(line.endsWith(`no team ${team} with a config in this kit home`), line);
+      }
+    }
+    for (const command of [['config', 'get'], ['config', 'validate']]) {
+      const none = await kit.run(command, { self: SELF });
+      assert.equal(none.code, EXIT.refused, command.join(' '));
+      assert.match(none.stdout[0] ?? '', /no team here/);
+    }
+  });
+
+  it('validates another team of the caller\'s tree with --team, and refuses one outside it (#2757)', async () => {
+    const kit = await treeHarness();
+    await kit.files.write(teamConfigOf('other'), formatConfig({ configVersion: 1, team: { id: 'other' }, sessions: ['boss'], roles: { lead: 'boss' } }));
+    const ui = await kit.run(['config', 'validate', '--team', 'ui'], { self: SELF });
+    // The sub-team's bare config may draw warnings; what counts here is that ui's own file was read.
+    assert.equal(ui.code, EXIT.ok, ui.stdout.join('\n'));
+    assert.ok(ui.stdout.some((line) => line.startsWith(`VALID ${teamConfigOf('ui')}`)), ui.stdout.join('\n'));
+    const outside = await kit.run(['config', 'validate', '--team', 'other'], { self: SELF });
+    assert.equal(outside.code, EXIT.refused, outside.stdout.join('\n'));
+    assert.match(outside.stdout[0] ?? '', /team other is not in team app's tree/);
+  });
+
 });
 
 describe('schemaSettingsOf', () => {

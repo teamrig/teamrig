@@ -6212,7 +6212,9 @@ since the last run and no hook record is over 7 days old. On any difference it p
 
 Checks the team config against its schema and prints each problem.
 
-Flags: none.
+Flags:
+
+- `--team <id>`: checks another team's config, under the rule of `config get --team`.
 
 Example:
 
@@ -6253,7 +6255,8 @@ Flags:
   `min`, `max`, `value`, `default`, `isDefault`, `meaning`, `editable`, `gatedBy`, `readOnly` and `problem` (the
   ones that apply), for a settings screen such as the pane's.
 - `--team <id>`: reads another team of your tree, above, below or beside yours; a team outside it, or one with no
-  config in the kit home, is refused.
+  config in the kit home, is refused. Run where no team is found (your own shell, outside every project folder, with
+  no `$TEAMRIG_TEAM`), it reads the team it names, refused only when the kit home holds no config for it.
 
 Example:
 

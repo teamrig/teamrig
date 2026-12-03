@@ -592,6 +592,7 @@ export function runsOfReadings(readings: readonly string[], context: ProgramsCon
     foreignShells: each.flatMap((runs) => runs.foreignShells),
     envEdits: each.flatMap((runs) => runs.envEdits),
     files: each.flatMap((runs) => runs.files),
+    moves: each.flatMap((runs) => runs.moves),
   };
 }
 

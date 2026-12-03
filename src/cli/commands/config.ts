@@ -5,6 +5,7 @@ import { entryRows, isOwnerSettable, rowsUnder, settingRows, type SettingRow } f
 import type { KitConfig } from '../../config/types.ts';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
+import { ID_PATTERN } from '../../core/ids.ts';
 import { clientRootOf } from '../../exec/client-integrity.ts';
 import type { ProofState } from '../../owner-proof/state.ts';
 import { refuseUnlessPerson } from '../agent-run.ts';
@@ -15,9 +16,10 @@ import {
   checkedNextConfig,
   configFileJson,
   configLockOf,
-  findTeam,
+  foundTeamOf,
   issueText,
   leadOnly,
+  lookForTeam,
   openKit,
   openTeamKit,
   requireConfig,
@@ -76,14 +78,24 @@ export interface SchemaSettings {
 }
 
 /**
- * The kit `config get` reads: the caller's team's, else with `--team` that of another team of the caller's tree, above,
- * below or beside it; a team outside the tree, or with no config here, is refused.
+ * The kit `config get` and `config validate` read: the caller's team's, else with `--team` that of another team of the
+ * caller's tree, above, below or beside it; a team outside the tree, or with no config here, is refused. Run where no
+ * team is found (a person's own shell: every session has `$TEAMRIG_TEAM`), there is no tree to keep to, so `--team`
+ * names the team read, refused only when the kit home holds no config for it.
  */
 async function readKitOf(runtime: CliRuntime, team: string | undefined): Promise<Kit> {
   if (team === undefined) {
     return openTeamKit(runtime);
   }
-  const own = (await findTeam(runtime)).team;
+  const found = await lookForTeam(runtime);
+  if (found.kind === 'none') {
+    const kit = ID_PATTERN.test(team) ? await openKit(runtime, team) : undefined;
+    if (kit === undefined || kit.load.status === 'missing') {
+      throw new RefusedError(`no team ${team} with a config in this kit home`);
+    }
+    return kit;
+  }
+  const own = foundTeamOf(found).team;
   if (team === own) {
     return openKit(runtime, own);
   }
@@ -296,10 +308,10 @@ function parsedRecord(text: string | undefined): JsonRecord | undefined {
   }
 }
 
-/** `config validate`: every problem in the team config; exit 1 when there is any. */
+/** `config validate [--team <id>]`: every problem in the team config; exit 1 when there is any. `--team` as for `get`. */
 export async function validate(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
-  const { load } = await openTeamKit(runtime);
+  const { load } = await readKitOf(runtime, args.flags.get('team'));
   switch (load.status) {
     case 'missing':
       throw new RefusedError(`no team config at ${load.path}`);

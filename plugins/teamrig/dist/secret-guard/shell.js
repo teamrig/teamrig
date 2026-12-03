@@ -1,6 +1,7 @@
 import { runsOf } from "../package-guard/programs.js";
 import { commandFindings } from "./commands.js";
-import { credentialReadFindings } from "./credential-reads.js";
+import { Location } from "../push-guard/location.js";
+import { credentialReadFindings, NO_SEARCH_START } from "./credential-reads.js";
 import { bareFindings, envFindings, environmentReads, readsEnvironment } from "./env.js";
 import { fileFindings } from "./files.js";
 import { uniqueFindings } from "./findings.js";
@@ -23,8 +24,10 @@ export function shellFindings(command, context, rules, scripts, depth = 0) {
     const inner = (line, dialect) => depth < MAX_REMOTE_DEPTH ? shellFindings(line, { cwd: undefined, home: context.home, dialect }, rules, NO_SCRIPTS, depth + 1) : [];
     const printing = runs.programs.filter((run) => !quiet(run));
     const printingBare = runs.bare.filter((bare) => !quiet(bare));
+    // Resolved as runsOf resolves where the line starts, so a run that moved nowhere has this same folder.
+    const start = context.inWorkTree === undefined ? NO_SEARCH_START : { dir: new Location(context.cwd, context.home).dir, inWorkTree: context.inWorkTree };
     return uniqueFindings([
-        ...credentialReadFindings(command, runs.programs),
+        ...credentialReadFindings(command, runs, start),
         ...scriptReadFindings(runs, scripts, context.home),
         ...printing.flatMap((run) => [
             ...fileFindings(run, rules),

@@ -14,7 +14,7 @@ const MAX_SCRIPT_DEPTH = 8;
 const PIPE_END = /(?:^|[^|])\|&?[\n(]*$/;
 /** What `command` runs, each in the order it runs. */
 export function runsOf(command, context) {
-    const runs = { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [] };
+    const runs = { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [] };
     visitScript(staticWord(command), context.dialect, new Location(context.cwd, context.home), 0, TOP, runs, SCREEN, false);
     return runs;
 }
@@ -90,6 +90,7 @@ function visitScript(script, dialect, location, depth, scope, runs, outlet, fed)
 /** Visits one simple command; returns what it starts, or undefined for a `cd`. */
 function visitCommand(command, inlet, outlet, dialect, location, depth, scope, runs) {
     if (location.apply(command.words, dialect)) {
+        runs.moves.push(command.words);
         return undefined;
     }
     const launched = launch(command.words, dialect, inlet.text);
@@ -116,6 +117,7 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
             redirections: command.redirections,
             stdin: inlet.text,
             piped: inlet.fromPipe,
+            stdinArgs: launched.stdinArgs,
             runner: scope.runner || launched.runner,
             packageRunner: scope.packageRunner,
             pipe: outlet.pipe,
