@@ -35,7 +35,7 @@ describe('openTab', () => {
   it('opens in the first terminal auto finds, after one that is missing', async () => {
     const processes = new FakeProcesses().onStart('konsole', { kind: 'started', end: 'running' });
     const outcome = await openTab({ processes, env: {}, platform: 'linux', cwd: CWD }, 'auto', TAB);
-    assert.deepEqual(outcome, { kind: 'opened', terminal: 'konsole', pane: 'shop-api' }, "it gives the terminal's id of the tab");
+    assert.deepEqual(outcome, { kind: 'opened', terminal: 'konsole', label: 'Konsole tab', pane: 'shop-api' }, "it gives the terminal's id of the tab");
     assert.deepEqual(
       processes.started.map((request) => request.command),
       ['gnome-terminal', 'konsole'],
@@ -61,7 +61,7 @@ describe('openTab', () => {
   it("hands the terminal's port the tab as asked, with a fresh wake token for each pane", async () => {
     const opened: PaneOpen[] = [];
     const deps = { processes: new FakeProcesses(), env: {}, platform: 'linux' as const, cwd: CWD, importer: recordingTmux(opened, { kind: 'opened', pane: '%7' }) };
-    assert.deepEqual(await openTab(deps, 'tmux', TAB), { kind: 'opened', terminal: 'tmux', pane: '%7' });
+    assert.deepEqual(await openTab(deps, 'tmux', TAB), { kind: 'opened', terminal: 'tmux', label: 'Some Terminal tab', pane: '%7' });
     await openTab(deps, 'tmux', { ...TAB, focus: 'keep', window: 'teamrig-shop' });
     assert.deepEqual(
       opened.map(({ wakeToken: _token, ...rest }) => rest),
@@ -128,7 +128,7 @@ describe('mintWakeToken', () => {
 
 describe('openedWords', () => {
   it('names the terminal that opened the tab, for the restore log (T1705)', () => {
-    assert.equal(openedWords({ kind: 'opened', terminal: 'windows-terminal', pane: '[app] alpha' }), 'windows-terminal opened it');
+    assert.equal(openedWords({ kind: 'opened', terminal: 'windows-terminal', label: 'Windows Terminal tab', pane: '[app] alpha' }), 'windows-terminal opened it');
   });
 });
 

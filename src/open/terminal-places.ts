@@ -50,11 +50,7 @@ export function besideTerminal(declarations: readonly TerminalDeclaration[], env
   return undefined;
 }
 
-/**
- * The words a person reads for a pane terminal `id` opens, after "a new": its place's label, else its name; undefined
- * when no declaration is of `id`.
- */
-export function paneLabelOf(declarations: readonly TerminalDeclaration[], id: string): string | undefined {
-  const declaration = declarations.find((candidate) => candidate.id === id);
-  return declaration === undefined ? undefined : (declaration.place?.label ?? declaration.name);
+/** The words a person reads for a pane `declaration`'s terminal opens, after "a new": its place's label, else its name. */
+export function paneLabel(declaration: TerminalDeclaration): string {
+  return declaration.place?.label ?? declaration.name;
 }

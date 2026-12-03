@@ -1,11 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { TERMINAL_LABELS } from '../cli/commands/open.ts';
 import { readDeclarations } from '../composition/loader.ts';
 import type { Env } from '../core/home.ts';
 import { isTerminalDeclaration, PLATFORMS, type TerminalDeclaration } from '../plugin-api/index.ts';
 import { terminalDeclarationData } from '../testing/manifests.ts';
-import { autoOrder, besideTerminal, paneLabelOf, type BesideTerminal } from './terminal-places.ts';
+import { autoOrder, besideTerminal, paneLabel, type BesideTerminal } from './terminal-places.ts';
 
 /** Whether a pane variable is set and not empty, as a terminal sets it in its panes. */
 function set(value: string | undefined): boolean {
@@ -82,8 +81,16 @@ describe('the terminals as their declarations place them', () => {
 
   it('name a pane as the built-in labels did', async () => {
     const declarations = await builtIn();
-    assert.deepEqual(Object.fromEntries(declarations.map((declaration) => [declaration.id, paneLabelOf(declarations, declaration.id)])), TERMINAL_LABELS);
-    assert.equal(paneLabelOf(declarations, 'no-such-terminal'), undefined);
+    assert.deepEqual(Object.fromEntries(declarations.map((declaration) => [declaration.id, paneLabel(declaration)])), {
+      tmux: 'tmux window',
+      'windows-terminal': 'Windows Terminal tab',
+      'macos-terminal': 'Terminal window',
+      iterm2: 'iTerm2 tab',
+      'gnome-terminal': 'GNOME Terminal tab',
+      konsole: 'Konsole tab',
+      'x-terminal-emulator': 'terminal window',
+      headless: 'headless session, no window',
+    });
   });
 });
 
@@ -99,7 +106,7 @@ describe('a terminal that declares no place', () => {
     const declarations = [placeless(), declared('own', { defaultOn: ['linux'], inside: 'OWN', beside: 'tab' })];
     assert.deepEqual(autoOrder(declarations, { OWN: '1' }, 'linux'), ['own']);
     assert.deepEqual(besideTerminal(declarations, { OWN: '1' }), { id: 'own', beside: 'tab' });
-    assert.equal(paneLabelOf(declarations, 'placeless'), 'Placeless Term');
+    assert.equal(paneLabel(placeless()), 'Placeless Term');
   });
 });
 

@@ -6,11 +6,16 @@ import type { TerminalChoice } from '../config/types.ts';
 import type { Env } from '../core/home.ts';
 import type { TerminalDeclaration } from '../plugin-api/index.ts';
 import type { Processes } from './processes.ts';
-import { autoOrder, besideTerminal } from './terminal-places.ts';
+import { autoOrder, besideTerminal, paneLabel } from './terminal-places.ts';
 import type { TabRequest, Terminal } from './terminals.ts';
 
-/** A tab opened in `terminal`, with the terminal's own id of it, or none, with why each terminal tried could not open it. */
-export type OpenOutcome = { readonly kind: 'opened'; readonly terminal: Terminal; readonly pane: string } | { readonly kind: 'none'; readonly reasons: readonly string[] };
+/**
+ * A tab opened in `terminal`, with the terminal's own id of it and the words a person reads for it (`paneLabel`), or
+ * none, with why each terminal tried could not open it.
+ */
+export type OpenOutcome =
+  | { readonly kind: 'opened'; readonly terminal: Terminal; readonly label: string; readonly pane: string }
+  | { readonly kind: 'none'; readonly reasons: readonly string[] };
 
 /** A split of the run's own window opened in `terminal`, or none, with why. */
 export type SplitOutcome = { readonly kind: 'opened'; readonly terminal: Terminal } | { readonly kind: 'none'; readonly reasons: readonly string[] };
@@ -81,7 +86,7 @@ export async function openTab(deps: OpenTabDeps, choice: TerminalChoice, tab: Ta
     const answer = await reach.port.open({ ...tab, identity: {}, wakeToken: mintWakeToken() });
     switch (answer.kind) {
       case 'opened':
-        return { kind: 'opened', terminal, pane: answer.pane };
+        return { kind: 'opened', terminal, label: paneLabel(reach.declaration), pane: answer.pane };
       case 'unserved':
         reasons.push(`${terminal} opens no tab`);
         break;

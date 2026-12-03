@@ -21,14 +21,14 @@ function depsOf(processes: FakeProcesses, over: Partial<Omit<OpenTabDeps, 'proce
 describe('focusTab', () => {
   it("brings the tab to the front through Windows Terminal's port, handing it the title as a variable", async () => {
     const processes = new FakeProcesses();
-    assert.deepEqual(await focusTab(depsOf(processes), 'auto', TITLE), { kind: 'focused', terminal: 'windows-terminal' });
+    assert.deepEqual(await focusTab(depsOf(processes), 'auto', TITLE), { kind: 'focused', terminal: 'windows-terminal', label: 'Windows Terminal tab' });
     assert.equal(processes.ranHidden[0]?.env[FOCUS_TITLE_VAR], TITLE);
     assert.equal(processes.ranHidden[0]?.cwd, '/work');
   });
 
   it('says behind when the port answers the tab selected but kept behind another window', async () => {
     const processes = new FakeProcesses().onRun('powershell.exe', { kind: 'exited', code: FOCUS_EXIT.behind });
-    assert.deepEqual(await focusTab(depsOf(processes), 'windows-terminal', TITLE), { kind: 'behind', terminal: 'windows-terminal' });
+    assert.deepEqual(await focusTab(depsOf(processes), 'windows-terminal', TITLE), { kind: 'behind', terminal: 'windows-terminal', label: 'Windows Terminal tab' });
   });
 
   it("says why when no terminal has the tab, in the port's own words", async () => {
@@ -43,11 +43,11 @@ describe('focusTab', () => {
   it('inside tmux tries its window first, then the platform terminal', async () => {
     const processes = new FakeProcesses().onRun('tmux', { kind: 'exited', code: 1 });
     const deps = depsOf(processes, { env: { ...ENV, TMUX: '/tmp/tmux-1/default,7,0' } });
-    assert.deepEqual(await focusTab(deps, 'auto', TITLE), { kind: 'focused', terminal: 'windows-terminal' });
+    assert.deepEqual(await focusTab(deps, 'auto', TITLE), { kind: 'focused', terminal: 'windows-terminal', label: 'Windows Terminal tab' });
     assert.deepEqual([processes.ran.map((request) => request.command), processes.ranHidden.map((request) => request.command)], [['tmux'], ['powershell.exe']]);
     assert.deepEqual(processes.ran[0]?.args, ['select-window', '-t', `=${TITLE}`]);
     processes.onRun('tmux', { kind: 'exited', code: 0 });
-    assert.deepEqual(await focusTab({ ...deps, platform: 'linux' }, 'auto', TITLE), { kind: 'focused', terminal: 'tmux' });
+    assert.deepEqual(await focusTab({ ...deps, platform: 'linux' }, 'auto', TITLE), { kind: 'focused', terminal: 'tmux', label: 'tmux window' });
   });
 
   it('names each terminal that selects no tab by its title with its own notice, and tries none for print', async () => {
