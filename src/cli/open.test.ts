@@ -1040,6 +1040,22 @@ describe('teamrig launch', () => {
     assert.deepEqual(processes.ran.map((run) => [run.command, run.args]), [[codex, ['resume', CODEX_THREAD, '-c', 'features.unified_exec_tty=false', ...added, '--', 'Go on']]]);
   });
 
+  it("starts a Codex CLI session with no effort override when the person's own Codex config gives that effort, so codex queue reaches it (T6195)", async () => {
+    const codex = '/usr/local/bin/codex';
+    const probe = new FakePathProbe({ folders: [APP], files: [codex] });
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    const argsAt = async (own: string): Promise<readonly string[]> => {
+      const kit = new CliHarness({ ...TEAM, hosts: ['claude-code', 'codex-cli'] });
+      await kit.files.write(join(USER_HOME, '.codex', 'config.toml'), own);
+      const processes = new FakeProcesses();
+      const result = await kit.run([...LAUNCH, '--host', 'codex-cli', '--effort', 'high', '--no-prompt'], { probe, processes, env: { PATH: '/usr/local/bin' }, shippedHosts });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      return processes.ran.flatMap((run) => run.args);
+    };
+    assert.ok(!(await argsAt('model_reasoning_effort = "high"\n')).includes('model_reasoning_effort=high'));
+    assert.ok((await argsAt('model_reasoning_effort = "low"\n')).includes('model_reasoning_effort=high'));
+  });
+
   it('starts with the arguments the running host spells, telling it what the session is to be and no flag of its own', async () => {
     const seen: SessionStart[] = [];
     const host = hostStarting('agent-desk', (start) => {

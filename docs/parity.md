@@ -15,7 +15,7 @@ A cell reads:
 The AI CLIs a session runs in.
 
 - Claude Code (`claude-code`), built on plugin API 2.1.0
-- Codex CLI (`codex-cli`), built on plugin API 2.1.0
+- Codex CLI (`codex-cli`), built on plugin API 2.2.0
 - Antigravity CLI (`antigravity-cli`), built on plugin API 2.1.0
 
 ### rules
@@ -75,8 +75,8 @@ The AI CLIs a session runs in.
 | `sessions.wake` | waking an idle session | supported, proved on [windows](proofs/claude-code.md#sessionswake); unproved on linux, macos | unsupported: not built for Codex CLI yet | unsupported: Antigravity has no in-tab wake mod |
 | `sessions.turn-end` | the checks and metering at a turn end | supported, proved on [windows](proofs/claude-code.md#sessionsturn-end); unproved on linux, macos | partial (missing: Codex CLI writes a reply's text and each call as lines of their own, so the kit's one-line reply case is left out), built, not proven live | partial (missing: no live run yet), built, not proven live |
 | `sessions.process` | finding the session's process | supported, built, not proven live | partial (missing: a background job's session is not read: Codex starts one with no session on its command line), built, not proven live | unsupported: Antigravity has no tab process tracking |
-| `sessions.in-tab` | the in-tab command, bands, toasts and the refresh inside a turn | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: Antigravity has no in-tab JS mod |
-| `sessions.carry` | crons, scheduled wakes, the plan and the scratchpad carried over a refresh | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: Antigravity has no in-tab refresh carry |
+| `sessions.in-tab` | the in-tab command, bands, toasts and the refresh inside a turn | supported, built, not proven live | unsupported: Codex CLI loads no in-tab mod: no in-tab command, bands or toasts; a refresh is /exit, then codex resume | unsupported: Antigravity has no in-tab JS mod |
+| `sessions.carry` | crons, scheduled wakes, the plan and the scratchpad carried over a refresh | supported, built, not proven live | unsupported: Codex CLI has no in-tab refresh to carry crons, wakes, the plan or the scratchpad over; a resume keeps only the rollout | unsupported: Antigravity has no in-tab refresh carry |
 | `sessions.effort-writeback` | a typed effort level written back to the session | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: Antigravity has no effort level hook field |
 
 ### tabs
