@@ -5,6 +5,7 @@ import { beforeEach, describe, it } from 'node:test';
 import { loadShippedHosts, type HostSource } from '../../composition/host-ports.ts';
 import { isRecord } from '../../core/guards.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
+import { kitAutoUpdatePath } from '../../kit/kit-auto-update.ts';
 import { kitInstallLockPath } from '../../kit/kit-self-install.ts';
 import { KIT_LOCK_BUSY, kitCurrentPath, kitCurrentRecordPath, kitVersionFolder, kitVersionsFolder } from '../../kit/kit-versions.ts';
 import { isUnsupported } from '../../ports/host/index.ts';
@@ -105,6 +106,17 @@ describe('teamrig kit uninstall', () => {
     assert.deepEqual(installed(), [undefined, undefined, undefined]);
     assert.deepEqual(await kit.files.list(kitVersionsFolder(KIT_HOME)), []);
     assert.equal(kit.files.get(TEAM_FILE), '{}\n');
+  });
+
+  it('removes the auto-update choice with the install, so a later install starts with it off (T6180)', async () => {
+    await kit.files.write(kitAutoUpdatePath(KIT_HOME), '{"v":1,"on":true,"channel":"stable"}\n');
+    const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.equal(
+      result.stdout[1],
+      `REMOVED 5: ${cliLauncherPath(KIT_HOME)}, ${kitCurrentPath(KIT_HOME)}, ${kitCurrentRecordPath(KIT_HOME)}, ${kitAutoUpdatePath(KIT_HOME)}, ${kitVersionsFolder(KIT_HOME)}`,
+    );
+    assert.equal(kit.files.get(kitAutoUpdatePath(KIT_HOME)), undefined);
   });
 
   it('removes only the kit home where the person keeps no hooks file of a launcher host', async () => {

@@ -7,6 +7,7 @@ import { compareVersions, parseVersion, type Version } from '../core/release-ver
 import { checkClient, CLIENT_MANIFEST, clientFileHash } from '../exec/client-integrity.ts';
 import type { KitTree } from './kit-tree.ts';
 import { cliLauncherPath } from '../restore/cli-launcher.ts';
+import { kitAutoUpdatePath } from './kit-auto-update.ts';
 
 /**
  * teamrig's own install under the kit home (T5278, design D): one full copy of each release in `versions/<v>/`, and
@@ -602,7 +603,8 @@ async function prunedUnderLock(ports: KitPorts): Promise<KitPruned> {
 
 /**
  * What `teamrig kit uninstall` removes from the kit home: the launcher every hook line and the CLI on PATH run, the
- * records naming the version in use, and the folder of every kept version. Teams, backups and the install clone stay.
+ * records naming the version in use, the auto-update choice (so a later install starts off), and the folder of every
+ * kept version. Teams, backups and the install clone stay.
  */
 export interface KitInstallParts {
   /** The kept versions, newest first. */
@@ -613,7 +615,7 @@ export interface KitInstallParts {
 
 /** The files `kit uninstall` removes before the versions folder: the launcher first, so no line runs a half-removed kit. */
 function installFilePaths(kitHome: string): readonly string[] {
-  return [cliLauncherPath(kitHome), kitCurrentPath(kitHome), kitCurrentRecordPath(kitHome)];
+  return [cliLauncherPath(kitHome), kitCurrentPath(kitHome), kitCurrentRecordPath(kitHome), kitAutoUpdatePath(kitHome)];
 }
 
 /** The parts of teamrig's install the kit home holds now. */

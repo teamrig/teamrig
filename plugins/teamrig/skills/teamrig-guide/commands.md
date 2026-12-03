@@ -5670,6 +5670,36 @@ attestation tool on PATH without `--no-attestation`, an attestation the tool can
 release from before attestations, a signature from another workflow or branch, or of no build provenance), one
 under another release's name or naming more than one subject, and a failed listing or clone.
 
+### teamrig kit auto-update
+
+Says, or sets, whether a session start installs teamrig's newest release of a channel by itself, so nobody has to
+type `teamrig kit update` after each release. It is off until you turn it on, and it holds for you on this machine
+(the choice lives in the kit home), for every team and every AI CLI. When on, a session start checks the channel now
+and then and installs a newer release exactly as `teamrig kit update` does, the tag's commit and the release
+workflow's attestation checked first; any failed check installs nothing and says so. It never moves current to an
+older release, and a version pinned with `teamrig kit use <version>` stays in use. The release takes effect at a
+later session start, never in one already running, and that start says what it installed and how to go back.
+Bare, it prints the choice; `on` and `off` without `--yes` show the change and write nothing. It lets a session
+start move the code every host's guards run, so only the person writes it: `--yes` is refused where an agent runs it.
+
+Flags:
+
+- `--channel <stable|preview>`: with `on`, the release line to follow, stable by default; another name, or the flag
+  without `on`, is a usage error.
+- `--yes`: write the choice; without it, only show the change.
+
+Example:
+
+```sh
+teamrig kit auto-update on --channel preview --yes
+```
+
+Output:
+
+```text
+WROTE auto-update on, the preview channel (was off)
+```
+
 ### teamrig kit uninstall
 
 Removes teamrig's own install from the kit home. First it takes teamrig's handlers out of each hooks file of yours
