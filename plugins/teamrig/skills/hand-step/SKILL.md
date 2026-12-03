@@ -1,15 +1,32 @@
 ---
 name: hand-step
-description: Use before handing the human a step to run by hand that changes anything or touches a secret (a config or guard line, a grant, a key, an install).
+description: Use before handing the human a hand step (a file to run, a site click); each gets numbered steps, plus an audited file if it changes anything or touches secrets.
 ---
 
 # Hand the owner a step to run
 
-Core rule 11: a step the human runs by hand that changes anything or touches a secret (a paste, a settings, config
+Core rule 11: every hand step comes with numbered steps the human follows without asking how (owner order 11-15): a
+bare "run this file" or "approve it in the console" costs a round trip per step. A step the human runs by hand that changes anything or touches a secret (a paste, a settings, config
 or guard line, a grant, a key, an install) reaches the human only as a file the security reviewer
 [roles.securityReviewer] audited, its sha256 pinned on the task, run by one line. Never as code or a paste typed
 into chat or into a card: `set` refuses a card asking the owner that types one, and an edit after the audit needs a
 new audit ([tasks.md](../teamrig-guide/tasks.md#task-statuses)).
+
+## The numbered guide (every hand step)
+
+Write it in the file's header (a `.md` file is the guide itself) and in the card or chat line that hands it over,
+one numbered line per action, each naming:
+
+1. **Where**: the app or page to open and how, per OS when it differs ("Windows: Start, type PowerShell, Enter";
+   "macOS: Terminal"), a site as its full URL, a file as its absolute path.
+2. **What to type or click**: the exact run line, button or menu path, word for word as the screen shows it.
+3. **What it shows**: the verdict line or screen the human should see (`MATCH`, `added`, a green check), and what a
+   failure looks like.
+4. **What to send back**: the exact line or value to paste into the reply (the verdict lines, never a secret), or
+   "nothing" when the step needs no answer.
+
+A step with no file (a click in a site, a login) still gets this guide; only a step that changes anything or touches
+a secret needs the audited file below.
 
 ## Steps
 
@@ -18,7 +35,7 @@ new audit ([tasks.md](../teamrig-guide/tasks.md#task-statuses)).
    then changes only what you saw.
 2. Write the file in the task's folder (`teamrig files T<n>`): a `.ps1` (PowerShell), a `.sh` (bash) or a `.md`
    (steps the human follows by hand); any other kind is refused. ASCII only. Its header says who wrote it, the date,
-   what it changes and why the human runs it. It runs whole, every step in order, never pasted step by step. Every
+   what it changes and why the human runs it, then the numbered guide above. It runs whole, every step in order, never pasted step by step. Every
    path in it is absolute, from the drive or root, and a web file is its full URL: the human runs it
    from any folder, so a repo-relative path like `.github/rulesets/main.json` leads nowhere (core rule 9).
 3. Its first step is read-only and ends on one verdict line: `MATCH` only for the exact state its comment names,
@@ -37,7 +54,7 @@ new audit ([tasks.md](../teamrig-guide/tasks.md#task-statuses)).
    team with no reviewer has any other session audit it.
 7. Set the task waiting on the owner's decision or approval with the card and `--run <path>`. Its text says in
    plain words what the file changes and its numbers, with every path absolute, so the ask stands alone, with no
-   code and no ask to paste. The
+   code and no ask to paste, and the numbered guide (where, what to run, what it shows, what to send back). The
    card prints the run line (`& '<path>'`, `bash '<path>'` or `follow the steps in <path>`), its short sha256 and its
    auditor.
 8. Once the human ran it, check the outcome with a read of your own and record it as the task's evidence.
