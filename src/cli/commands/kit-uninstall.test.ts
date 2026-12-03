@@ -181,7 +181,7 @@ describe('teamrig kit uninstall', () => {
     const hooks = kit.files.get(CODEX_HOOKS);
     const result = await kit.run(['kit', 'uninstall', '--yes'], options({ TEAMRIG_HOME: scratch }));
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
-    assert.match(result.stdout[0] ?? '', /^REMOVED 4: /u);
+    assert.match(result.stdout[0] ?? '', /^REMOVED 5: /u);
     assert.equal(kit.files.get(CODEX_HOOKS), hooks);
     assert.notDeepEqual(handlerCommands(hooks), ['echo done']);
   });
