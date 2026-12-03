@@ -6,11 +6,10 @@
  */
 
 import type { LeadTree } from '../config/lead-tree.ts';
-import type { ReplyTargetHours } from '../config/types.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { plainLine } from '../core/printable.ts';
 import type { TimeZone } from '../core/zone.ts';
-import { answererOf, dueAt, isLate, namedRefs, waitedHours, type Clock } from './clock.ts';
+import { answererOf, dueAt, isLate, namedRefs, waitedHours, type Clock, type ReplyTargets } from './clock.ts';
 
 /** One owed reply: the clock, the session answering it, when its target falls and whether that passed. */
 export interface OwedReply {
@@ -21,7 +20,7 @@ export interface OwedReply {
 }
 
 /** The rows `session` owes, or every row for undefined (the lead's view), by when each falls due, the oldest wait first on a tie. */
-export function owedReplies(clocks: ReadonlyMap<string, Clock>, session: string | undefined, now: number, targets: ReplyTargetHours): OwedReply[] {
+export function owedReplies(clocks: ReadonlyMap<string, Clock>, session: string | undefined, now: number, targets: ReplyTargets): OwedReply[] {
   return [...clocks.values()]
     .map((clock) => ({ clock, answerer: answererOf(clock), due: dueAt(clock, targets), late: isLate(clock, now, targets) }))
     .filter((row) => session === undefined || row.answerer === session)

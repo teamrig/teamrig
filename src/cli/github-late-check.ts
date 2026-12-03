@@ -1,8 +1,7 @@
-import type { ReplyTargetHours } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import type { TeamPaths } from '../core/home.ts';
 import type { TimeZone } from '../core/zone.ts';
-import { dueAt, isLate, lateGroupText, newestLate } from '../sync/clock.ts';
+import { dueAt, isLate, lateGroupText, newestLate, type ReplyTargets } from '../sync/clock.ts';
 import { readReplies } from './replies-state.ts';
 import { parseUnownedNotices, UNOWNED_SEEN_REFRESH_MS, type ToldWarnings } from './unowned-notices.ts';
 import type { UnownedWarning } from './unowned.ts';
@@ -54,7 +53,7 @@ export async function githubLateWarnings(
   paths: TeamPaths,
   zone: TimeZone,
   now: number,
-  targets: ReplyTargetHours,
+  targets: ReplyTargets,
 ): Promise<UnownedWarning[]> {
   const late = [...(await readReplies(files, paths)).values()].filter((clock) => isLate(clock, now, targets));
   const newest = newestLate(late, targets);

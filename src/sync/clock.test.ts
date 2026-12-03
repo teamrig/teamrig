@@ -7,7 +7,7 @@ import { answererOf, formatClocks, isLate, issueThread, lateGroupText, lateText,
 
 const HOUR = 3_600_000;
 /** A team that set no `replies.targetHours`: the design table. */
-const TARGETS = DEFAULT_REPLIES.targetHours;
+const TARGETS = DEFAULT_REPLIES;
 /** A tracker's marks as a test states them: a bot's none, a member's ours, any other's theirs. */
 const BY_TIE: MarkPost = (post) => (post.authorKind === 'Bot' ? 'none' : post.authorAssociation === 'MEMBER' ? 'ours' : 'theirs');
 const T0 = Date.UTC(2026, 10, 15, 8);
@@ -35,12 +35,12 @@ describe('waitingSince', () => {
 
 describe('the answer targets', () => {
   it('pins the design table: security 4 h, bug, pull and comment 24 h, feature 72 h; reminded at 75%', () => {
-    assert.deepEqual(TARGETS, { security: 4, bug: 24, pull: 24, comment: 24, feature: 72 });
+    assert.deepEqual(TARGETS.targetHours, { security: 4, bug: 24, pull: 24, comment: 24, feature: 72 });
     assert.equal(REMIND_SHARE, 0.75);
   });
 
   it("times each clock by the team's own target, in the reminder text too (T5796)", () => {
-    const team = { ...TARGETS, bug: 8 };
+    const team = { ...TARGETS, targetHours: { ...TARGETS.targetHours, bug: 8 } };
     const clock: Clock = { tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'alpha', title: '', author: '', assignedTo: '', since: T0, remindedAt: undefined };
     assert.equal(isLate(clock, T0 + 8 * HOUR, team), true);
     assert.equal(isLate(clock, T0 + 8 * HOUR, TARGETS), false);

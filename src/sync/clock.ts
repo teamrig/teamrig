@@ -7,7 +7,7 @@
  * moves the clocks already running.
  */
 
-import type { ReplyTargetHours } from '../config/types.ts';
+import type { RepliesConfig } from '../config/types.ts';
 import { isRecord } from '../core/guards.ts';
 import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 import type { TimeZone } from '../core/zone.ts';
@@ -89,14 +89,25 @@ export function answererOf(clock: Pick<Clock, 'owner' | 'assignedTo'>): string {
   return clock.assignedTo === '' ? clock.owner : clock.assignedTo;
 }
 
+/** What the clocks are timed against: the team's [replies] block, read at each step. */
+export type ReplyTargets = Pick<RepliesConfig, 'targetHours'>;
+
+/** The fields of a clock its target hangs on. */
+export type TimedClock = Pick<Clock, 'kind'>;
+
+/** A clock's target in hours. */
+export function targetHoursOf(clock: TimedClock, targets: ReplyTargets): number {
+  return targets.targetHours[clock.kind];
+}
+
 /** A clock's target in milliseconds. */
-export function targetMs(kind: ThreadKind, targets: ReplyTargetHours): number {
-  return targets[kind] * HOUR_MS;
+export function targetMs(clock: TimedClock, targets: ReplyTargets): number {
+  return targetHoursOf(clock, targets) * HOUR_MS;
 }
 
 /** Whether a clock passed its target at `now`. */
-export function isLate(clock: Pick<Clock, 'kind' | 'since'>, now: number, targets: ReplyTargetHours): boolean {
-  return now - clock.since >= targetMs(clock.kind, targets);
+export function isLate(clock: TimedClock & Pick<Clock, 'since'>, now: number, targets: ReplyTargets): boolean {
+  return now - clock.since >= targetMs(clock, targets);
 }
 
 /** What one sync's read does to the clocks: the clocks kept, and those whose owner is reminded now. */
@@ -112,7 +123,7 @@ export interface ClockStep {
  * REMIND_SHARE of its target that was never reminded is reminded now, once. Whom it is assigned to is kept while the
  * same wait runs, and cleared with a fresh one.
  */
-export function stepClocks(before: ReadonlyMap<string, Clock>, read: ReadonlySet<string>, threads: readonly Thread[], now: number, targets: ReplyTargetHours): ClockStep {
+export function stepClocks(before: ReadonlyMap<string, Clock>, read: ReadonlySet<string>, threads: readonly Thread[], now: number, targets: ReplyTargets): ClockStep {
   const clocks = new Map([...before].filter(([, clock]) => !read.has(clock.repo)));
   const remind: Clock[] = [];
   for (const thread of threads) {
@@ -125,7 +136,7 @@ export function stepClocks(before: ReadonlyMap<string, Clock>, read: ReadonlySet
     const same = kept?.since === since ? kept : undefined;
     const { tracker, repo, ref, kind, owner, title } = thread;
     const clock: Clock = { tracker, repo, ref, kind, owner, title, author: waiting.login, assignedTo: same?.assignedTo ?? '', since, remindedAt: same?.remindedAt };
-    if (clock.remindedAt === undefined && now - since >= targetMs(clock.kind, targets) * REMIND_SHARE) {
+    if (clock.remindedAt === undefined && now - since >= targetMs(clock, targets) * REMIND_SHARE) {
       const reminded = { ...clock, remindedAt: now };
       remind.push(reminded);
       clocks.set(thread.ref, reminded);
@@ -254,19 +265,19 @@ export function waitedHours(clock: Pick<Clock, 'since'>, now: number): number {
 }
 
 /** The answerer's unwoken reminder at REMIND_SHARE of the target. */
-export function reminderText(clock: Clock, now: number, zone: TimeZone, targets: ReplyTargetHours): string {
+export function reminderText(clock: Clock, now: number, zone: TimeZone, targets: ReplyTargets): string {
   const due = new Date(dueAt(clock, targets));
   return (
     `GitHub ${clock.ref} (${clock.kind}) has waited ${waitedHours(clock, now)} h for an answer of ours, since ${zone.shortMinute(new Date(clock.since))}; ` +
-    `answer it in words on GitHub by ${zone.shortMinute(due)}, its ${targets[clock.kind]} h target, or GH-LATE goes to the lead`
+    `answer it in words on GitHub by ${zone.shortMinute(due)}, its ${targetHoursOf(clock, targets)} h target, or GH-LATE goes to the lead`
   );
 }
 
 /** The lead's GH-LATE line for a clock past its target. */
-export function lateText(clock: Clock, now: number, zone: TimeZone, targets: ReplyTargetHours): string {
+export function lateText(clock: Clock, now: number, zone: TimeZone, targets: ReplyTargets): string {
   return (
     `GH-LATE ${clock.ref} (${clock.kind}, ${answererOf(clock)}) has waited ${waitedHours(clock, now)} h for an answer of ours since ` +
-    `${zone.shortMinute(new Date(clock.since))}, past its ${targets[clock.kind]} h target: have ${answererOf(clock)} answer it on GitHub`
+    `${zone.shortMinute(new Date(clock.since))}, past its ${targetHoursOf(clock, targets)} h target: have ${answererOf(clock)} answer it on GitHub`
   );
 }
 
@@ -274,8 +285,8 @@ export function lateText(clock: Clock, now: number, zone: TimeZone, targets: Rep
 const GROUPED_REFS = 3;
 
 /** When a clock's answer target falls. */
-export function dueAt(clock: Pick<Clock, 'kind' | 'since'>, targets: ReplyTargetHours): number {
-  return clock.since + targetMs(clock.kind, targets);
+export function dueAt(clock: TimedClock & Pick<Clock, 'since'>, targets: ReplyTargets): number {
+  return clock.since + targetMs(clock, targets);
 }
 
 /** The first GROUPED_REFS of `clocks` as `named` words them, and ` and N more` for the rest. */
@@ -288,7 +299,7 @@ export function namedRefs(clocks: readonly Clock[], named: (clock: Clock) => str
  * One owner's reminders of one sync as one unwoken line (#1475): a thread alone as `reminderText` words it, several
  * as their count and the first few by when each falls due, so many open threads never flood the owner's inbox.
  */
-export function remindersText(clocks: readonly Clock[], now: number, zone: TimeZone, targets: ReplyTargetHours): string {
+export function remindersText(clocks: readonly Clock[], now: number, zone: TimeZone, targets: ReplyTargets): string {
   const [only] = clocks;
   if (only !== undefined && clocks.length === 1) {
     return reminderText(only, now, zone, targets);
@@ -301,7 +312,7 @@ export function remindersText(clocks: readonly Clock[], now: number, zone: TimeZ
 }
 
 /** The lead's one GH-LATE line for every late clock (#1475): one as `lateText` words it, several as their count and the oldest few. */
-export function lateGroupText(clocks: readonly Clock[], now: number, zone: TimeZone, targets: ReplyTargetHours): string {
+export function lateGroupText(clocks: readonly Clock[], now: number, zone: TimeZone, targets: ReplyTargets): string {
   const [only] = clocks;
   if (only !== undefined && clocks.length === 1) {
     return lateText(only, now, zone, targets);
@@ -314,6 +325,6 @@ export function lateGroupText(clocks: readonly Clock[], now: number, zone: TimeZ
 }
 
 /** The late clock whose target passed last: a grouped GH-LATE is told again only when a newer wait goes late (#1475). */
-export function newestLate(clocks: readonly Clock[], targets: ReplyTargetHours): Clock | undefined {
+export function newestLate(clocks: readonly Clock[], targets: ReplyTargets): Clock | undefined {
   return clocks.reduce<Clock | undefined>((newest, clock) => (newest === undefined || dueAt(clock, targets) > dueAt(newest, targets) ? clock : newest), undefined);
 }

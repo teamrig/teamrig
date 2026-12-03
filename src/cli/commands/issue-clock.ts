@@ -81,7 +81,7 @@ export function pullThreads(tracker: string, pulls: readonly HostPull[], recipie
 export async function recordClocks(runtime: CliRuntime, kit: Kit, config: KitConfig, read: ReadonlySet<string>, threads: readonly Thread[]): Promise<string[]> {
   const now = runtime.clock.now();
   const remind = await fileLockOf(runtime, githubState(kit.paths).syncLock, config.lock).run(async (): Promise<readonly Clock[]> => {
-    const step = stepClocks(await readReplies(runtime.files, kit.paths), read, threads, now, config.replies.targetHours);
+    const step = stepClocks(await readReplies(runtime.files, kit.paths), read, threads, now, config.replies);
     await runtime.files.write(kit.paths.replies, formatClocks(step.clocks));
     return step.remind;
   });
@@ -95,7 +95,7 @@ export async function recordClocks(runtime: CliRuntime, kit: Kit, config: KitCon
     byOwner.set(answerer, [...(byOwner.get(answerer) ?? []), clock]);
   }
   for (const [owner, clocks] of byOwner) {
-    const problem = await postLine(inboxes, secrets, { to: owner, from: GITHUB_ACTOR, text: remindersText(clocks, now, zone, config.replies.targetHours), now: new Date(now) });
+    const problem = await postLine(inboxes, secrets, { to: owner, from: GITHUB_ACTOR, text: remindersText(clocks, now, zone, config.replies), now: new Date(now) });
     const what = clocks.length === 1 ? `${clocks[0]?.ref} waits` : `${clocks.length} GitHub threads wait`;
     lines.push(problem === undefined ? `REMINDED ${owner}: ${what} on an answer` : `INBOX ${owner}: not posted: ${problem}`);
   }
