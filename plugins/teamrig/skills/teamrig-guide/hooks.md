@@ -864,8 +864,8 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   command runs inside that client. Each install a line starts is checked once; the reason names up to five changed
   files, and the install when it is not the hook's own; reinstall the plugin.
 - **the owner's actions**: any `owner` command ([owner note](commands.md#teamrig-owner-note),
-  [owner next](commands.md#teamrig-owner-next)), whatever client starts it, `$T owner next ...` too: it writes as
-  the owner whoever runs it. The owner runs it in their own terminal, or types `/teamrig owner next T<n>` in a tab,
+  [owner next](commands.md#teamrig-owner-next), [owner pin](commands.md#teamrig-owner-pin)), whatever client starts
+  it, `$T owner next ...` too: it writes as the owner whoever runs it. The owner runs it in their own terminal, or types `/teamrig owner next T<n>` in a tab,
   which [the mod](#the-mod-the-teamrig-command) runs as a write only when the person types it.
 - **a settings writer's write**: `automode install` or `uninstall`, `permissions trim`, `statusline install`,
   `setup restore`, `setup hooks`, `config migrate` or `restore install` with `--yes` (or a word only known when the

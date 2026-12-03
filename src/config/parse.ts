@@ -234,6 +234,7 @@ import {
   type PriorityConfig,
   type TeamDetached,
   type TeamLink,
+  type PinnedHost,
   type TerminalHostPin,
   type TurnLogConfig,
   type UiConfig,
@@ -1134,7 +1135,20 @@ function parseTerminalHosts(read: ConfigReader, raw: JsonRecord): Record<string,
   return hosts;
 }
 
+/** One pin: what it names, and as the owner's `owner pin` keeps them, whether the team's copy runs and the pin before. */
 function parseTerminalHostPin(read: ConfigReader, entry: JsonRecord, at: string): TerminalHostPin | undefined {
+  const issues = read.issues.length;
+  const pin = parsePinnedHost(read, entry, at);
+  const staged = read.boolean(entry, 'staged', at, false);
+  const before = entry['previous'] === undefined ? undefined : read.objectItem(entry['previous'], `${at}.previous`);
+  const previous = before === undefined ? undefined : parsePinnedHost(read, before, `${at}.previous`);
+  if (pin === undefined || read.issues.length > issues) {
+    return undefined;
+  }
+  return { ...pin, ...(staged ? { staged } : {}), ...(previous === undefined ? {} : { previous }) };
+}
+
+function parsePinnedHost(read: ConfigReader, entry: JsonRecord, at: string): PinnedHost | undefined {
   const issues = read.issues.length;
   const path = read.optionalString(entry, 'path', at, isAbsoluteFile);
   const manifest = read.optionalString(entry, 'manifest', at, isAbsoluteFile);

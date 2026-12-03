@@ -977,6 +977,29 @@ describe('parseConfig', () => {
     }
   });
 
+  it("reads whether a terminal host runs as the team's copy, and the pin before it", () => {
+    const previous = { manifest: '/opt/term/teamrig-host.json', sha256: 'b'.repeat(64), args: ['--old'] };
+    const { config, issues } = parseConfig({ ...ROSTER, terminalHosts: { term: { path: '/opt/term/host', sha256: HOST_SHA, staged: true, previous } } });
+    assert.deepEqual(issues, []);
+    assert.deepEqual(config.terminalHosts, { term: { path: '/opt/term/host', sha256: HOST_SHA, args: [], staged: true, previous } });
+    const plain = parseConfig({ ...ROSTER, terminalHosts: { term: { path: '/opt/term/host', sha256: HOST_SHA, staged: false } } });
+    assert.deepEqual([plain.issues, plain.config.terminalHosts], [[], { term: { path: '/opt/term/host', sha256: HOST_SHA, args: [] } }]);
+  });
+
+  it('leaves out a terminal host whose pin before it, or whose copy mark, is wrong, as an issue', () => {
+    const host = { path: '/opt/host', sha256: HOST_SHA };
+    const wrong: readonly (readonly [unknown, string])[] = [
+      [{ ...host, staged: 'yes' }, 'terminalHosts.term.staged'],
+      [{ ...host, previous: 'old' }, 'terminalHosts.term.previous'],
+      [{ ...host, previous: { path: '/opt/host' } }, 'terminalHosts.term.previous.sha256'],
+      [{ ...host, previous: { path: 'host', sha256: HOST_SHA } }, 'terminalHosts.term.previous.path'],
+    ];
+    for (const [pin, at] of wrong) {
+      const parsed = parseConfig({ ...ROSTER, terminalHosts: { term: pin } });
+      assert.deepEqual([paths(parsed.issues), parsed.config.terminalHosts], [[at], {}], JSON.stringify(pin));
+    }
+  });
+
   it('refuses more terminal hosts than the limit', () => {
     const many = Object.fromEntries(Array.from({ length: TERMINAL_HOST_LIMITS.maxHosts + 1 }, (_, index) => [`t${index}`, { path: '/opt/host', sha256: HOST_SHA }]));
     const parsed = parseConfig({ ...ROSTER, terminalHosts: many });

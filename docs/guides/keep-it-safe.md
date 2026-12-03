@@ -315,8 +315,8 @@ field of a request: [exec request](../../plugins/teamrig/skills/teamrig-guide/co
 The `exec` commands also refuse to run on a node told to load code beside teamrig (a `--require` or `--import`
 preload, or one in `NODE_OPTIONS`) or from a compile cache (`NODE_COMPILE_CACHE`); the reason names the option, and
 unsetting it lets the command run.
-The same hook refuses the owner's own actions on a task (`teamrig owner note`, `owner next`) from any session's tool
-call, as they write as the owner: the owner runs them in their own terminal, or types them after `/teamrig` in a tab.
+The same hook refuses the owner's own actions (`teamrig owner note` and `owner next` on a task, `owner pin` on an
+outside terminal host) from any session's tool call, as they write as the owner: the owner runs them in their own terminal, or types them after `/teamrig` in a tab.
 It also refuses a shell fed its commands from a pipe (`echo ... | bash`), as the pipe can carry a review the line
 never shows, and any of teamrig's hook commands, which take the tab they run for from what the caller hands them.
 A tab keeps the session it was first bound to: a tool call cannot make it another session by reading that session's

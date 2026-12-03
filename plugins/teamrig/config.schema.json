@@ -1837,6 +1837,40 @@
             "maxItems": 32,
             "items": { "type": "string", "minLength": 1, "maxLength": 1024 },
             "default": []
+          },
+          "staged": {
+            "description": "The host runs as the team's own copy of the pinned files, since teamrig owner pin --rollback put back a version its folder no longer holds.",
+            "type": "boolean",
+            "default": false
+          },
+          "previous": {
+            "description": "The pin before this one, which teamrig owner pin --rollback puts back.",
+            "type": "object",
+            "required": ["sha256"],
+            "properties": {
+              "path": {
+                "description": "The absolute path of a host of one file.",
+                "type": "string",
+                "pattern": "^(?:[A-Za-z]:)?[\\\\/][^\\r\\n]*$"
+              },
+              "manifest": {
+                "description": "The absolute path of the teamrig-host.json of a host of more files, which lists each file by its sha256.",
+                "type": "string",
+                "pattern": "^(?:[A-Za-z]:)?[\\\\/][^\\r\\n]*$"
+              },
+              "sha256": {
+                "description": "The sha256 of the pinned file's bytes: the program's with path, the manifest's with manifest, whose one hash then pins every file it lists.",
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "args": {
+                "description": "The arguments the host runs with, each as written, with no shell.",
+                "type": "array",
+                "maxItems": 32,
+                "items": { "type": "string", "minLength": 1, "maxLength": 1024 },
+                "default": []
+              }
+            }
           }
         }
       },

@@ -21,7 +21,7 @@ describe('hostChangedWarnings', () => {
       {
         key: 'host-changed term',
         source: 'the terminal host check [terminalHosts]',
-        text: 'HOST-CHANGED term: its files no longer match the pin (pinned sha256 aaaa…aaaa; found sha256 bbbb…bbbb). It gets no requests and its sessions get no wakes until the owner pins it again in terminalHosts.term',
+        text: 'HOST-CHANGED term: its files no longer match the pin (pinned sha256 aaaa…aaaa; found sha256 bbbb…bbbb). It gets no requests and its sessions get no wakes until the owner runs: teamrig owner pin term',
       },
     ]);
   });

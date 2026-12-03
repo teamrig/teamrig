@@ -96,7 +96,7 @@ const EVERY_KEY = {
   serviceRoles: { github: { holders: ['bravo'], commands: ['issue close'] } },
   // An empty section: the keys under an id are the connector's own, so the schema lists none of them.
   connectors: { tracker2: {} },
-  terminalHosts: { term: { manifest: '/opt/term/teamrig-host.json', sha256: 'a'.repeat(64), args: ['--serve'] } },
+  terminalHosts: { term: { manifest: '/opt/term/teamrig-host.json', sha256: 'a'.repeat(64), args: ['--serve'], staged: true, previous: { path: '/opt/term/host', sha256: 'b'.repeat(64), args: ['--old'] } } },
   paths: { state: '/s', inbox: '/i', skills: '/k' },
   exec: { path: ['C:/tools'], webhookEnv: 'EXEC_WEBHOOK_URL' },
   // A preset, not a map: the map is an anyOf branch whose level keys the levelName def describes.
@@ -638,13 +638,17 @@ describe('config.schema.json', () => {
     assert.ok(isRecord(names));
     assert.equal(names['pattern'], TERMINAL_HOST_LIMITS.namePattern.source);
     const pin = properties(anyProperty(node) ?? {});
-    const [sha256, args] = [pin['sha256'], pin['args']];
-    assert.ok(isRecord(sha256) && isRecord(args));
-    assert.equal(sha256['pattern'], TERMINAL_HOST_LIMITS.sha256Pattern.source);
-    assert.equal(args['maxItems'], TERMINAL_HOST_LIMITS.maxArgs);
-    const item = args['items'];
-    assert.ok(isRecord(item));
-    assert.equal(item['maxLength'], TERMINAL_HOST_LIMITS.argMaxLength);
+    const previous = pin['previous'];
+    assert.ok(isRecord(previous));
+    for (const named of [pin, properties(previous)]) {
+      const [sha256, args] = [named['sha256'], named['args']];
+      assert.ok(isRecord(sha256) && isRecord(args));
+      assert.equal(sha256['pattern'], TERMINAL_HOST_LIMITS.sha256Pattern.source);
+      assert.equal(args['maxItems'], TERMINAL_HOST_LIMITS.maxArgs);
+      const item = args['items'];
+      assert.ok(isRecord(item));
+      assert.equal(item['maxLength'], TERMINAL_HOST_LIMITS.argMaxLength);
+    }
   });
 
   it('requires exactly the roster', async () => {

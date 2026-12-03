@@ -6,9 +6,8 @@ kitty, your own pane manager) can take their place with no change to teamrig's c
 program** that speaks the terminal protocol, and the team's owner pins it. This guide is for the author of such a
 host. The full design, with its reasons, is [the public interface](../design/public-interface.md#terminals-as-a-protocol).
 
-*Coming: pinning a host in the team config and the owner's re-pin after a host update. The protocol below is the one
-teamrig's client speaks today, and [the kit](#testing-your-host) tests a host against it now; a host built to it works
-once pinning lands.*
+*Coming: opening a team's sessions in a pinned host. The protocol below is the one teamrig's client speaks today, and
+[the kit](#testing-your-host) tests a host against it now.*
 
 - [What a host does](#what-a-host-does)
 - [One request per run](#one-request-per-run)
@@ -127,10 +126,15 @@ The pane states:
 
 ## Pinning your host
 
-*Coming.* The team's owner names your host in the team config by its absolute path, its sha256 and its arguments;
-only the owner sets them. After an update, `teamrig check` names your host and its new sha256, and one command that
-only the owner runs shows the old and new hash and pins the new one. Tell your users to give the owner the sha256 of
-the release they install.
+The team's owner names your host in the team config (`terminalHosts`), and only the owner sets it: a host of one file
+by its absolute path, its sha256 and its arguments; a host of more files by the path and sha256 of its
+`teamrig-host.json`, which lists every file ([the design](../design/public-interface.md#terminals-as-a-protocol)).
+Ship that manifest beside the files, and tell your users the sha256 of the release they install.
+
+After an update, `teamrig check` says HOST-CHANGED with what differs, and the owner runs `teamrig owner pin <host>`:
+it shows the two versions, runs yours once for its capabilities, and pins it when it speaks an interface of teamrig's
+major. `--preview` pins nothing; `--rollback` goes back to the version before, from the copy teamrig kept
+([owner pin](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-owner-pin)).
 
 ## Testing your host
 

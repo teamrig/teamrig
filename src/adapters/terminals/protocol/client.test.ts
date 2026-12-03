@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TERMINAL_REQUESTS, type TerminalRequest } from '../../../plugin-api/index.ts';
 import { TERMINAL_CONTRACT, bind, nothingTerminal, referenceTerminal, runCases, yesTerminal, type ReferenceOptions, type TerminalSubject } from '../../../conformance/index.ts';
 import { terminalProtocolHost } from '../../../testing/terminal-protocol-host.ts';
-import { protocolTerminal, type Transport } from './client.ts';
+import { askCapabilities, protocolTerminal, type Transport } from './client.ts';
 import { kitWorld } from './kit.ts';
 
 /** The same terminal, reached through the protocol: its port and world served as an outside program in kit mode, the client and the kit's world in front of it. */
@@ -109,5 +109,21 @@ describe('protocolTerminal', () => {
       lines.map((line) => line.endsWith('\n') && !line.slice(0, -1).includes('\n')),
       [true, true],
     );
+  });
+});
+
+describe('askCapabilities', () => {
+  it('tells what a program serves and speaks, whatever majors it lists, in one run', async () => {
+    const { transport, methods } = scripted({ capabilities: '{"interface":"1.0","requests":["open","focus"],"interfaces":["2.0"],"seesDraft":true}' });
+    assert.deepEqual(await askCapabilities(transport), { kind: 'known', capabilities: { requests: ['open', 'focus'], interfaces: ['2.0'], seesDraft: true } });
+    assert.deepEqual(methods, ['capabilities']);
+  });
+
+  it('answers failed with the transport why, or when the answer lists no capabilities', async () => {
+    assert.deepEqual(await askCapabilities(() => Promise.resolve({ kind: 'failed', why: 'it would not start' })), { kind: 'failed', why: 'it would not start' });
+    assert.deepEqual(await askCapabilities(scripted({ capabilities: '{"interface":"1.0"}' }).transport), {
+      kind: 'failed',
+      why: "the terminal's first answer lists no capabilities",
+    });
   });
 });

@@ -7,6 +7,7 @@ import { sha256Of } from '../adapters/terminals/protocol/spawn.ts';
 import type { TerminalHostPin } from '../config/types.ts';
 import { errorMessage } from '../core/guards.ts';
 import { teamHome } from '../core/home.ts';
+import { pinnedSource } from './terminal-host-run.ts';
 
 /**
  * Where a team's staged copies of its pinned host bundles live, and beside each the manifest it was staged from. A team
@@ -25,11 +26,11 @@ export type HostPinChange = (pin: TerminalHostPin) => Promise<string | undefined
 /** The most changed files a flag names; the rest are counted. */
 const NAMED_FILES = 10;
 
-function shortSha(sha256: string): string {
+export function shortSha(sha256: string): string {
   return `${sha256.slice(0, 4)}…${sha256.slice(-4)}`;
 }
 
-function named(paths: readonly string[]): string {
+export function named(paths: readonly string[]): string {
   const rest = paths.length - NAMED_FILES;
   return `${paths.slice(0, NAMED_FILES).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`;
 }
@@ -38,10 +39,21 @@ function versionOf(manifest: HostManifest | undefined): string {
   return manifest === undefined ? '' : `${manifest.version}, `;
 }
 
-/** The files two manifests do not list alike, by path: changed, added or gone. */
-function differing(before: HostManifest, after: HostManifest): readonly string[] {
-  const paths = new Set([...before.files.keys(), ...after.files.keys()]);
-  return [...paths].filter((path) => before.files.get(path) !== after.files.get(path)).sort();
+/** The files two versions' lists do not hold alike, by path: changed, added or gone. */
+export function differing(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): readonly string[] {
+  const paths = new Set([...before.keys(), ...after.keys()]);
+  return [...paths].filter((path) => before.get(path) !== after.get(path)).sort();
+}
+
+/** The manifest kept when a bundle was staged in `dir`, while its bytes still hash to `sha256`. */
+export async function keptManifest(dir: string, sha256: string, read: ReadBundleFile): Promise<HostManifest | undefined> {
+  const path = keptManifestPath(dir, sha256);
+  const reading = await read(dirname(path), basename(path), MANIFEST_BYTES_CAP);
+  if (reading.kind !== 'bytes' || sha256Of(reading.bytes) !== sha256) {
+    return undefined;
+  }
+  const parsed = readManifest(reading.bytes);
+  return parsed.kind === 'manifest' ? parsed.manifest : undefined;
 }
 
 /**
@@ -65,7 +77,9 @@ export function hostPinChanges(
     const parsed = readManifest(reading.bytes);
     return parsed.kind === 'manifest' ? parsed.manifest : undefined;
   };
-  const changeOf: HostPinChange = async (pin) => {
+  const changeOf: HostPinChange = async (pinned) => {
+    // A staged pin is judged on the team's own copy, which is what runs (`pinnedSource`).
+    const { pin, read: readSource } = pinnedSource(dir, pinned, read);
     if ('path' in pin) {
       const bytes = await readFile(pin.path);
       if (bytes === undefined) {
@@ -74,7 +88,7 @@ export function hostPinChanges(
       const found = sha256Of(bytes);
       return found === pin.sha256 ? undefined : `pinned sha256 ${shortSha(pin.sha256)}; found sha256 ${shortSha(found)}`;
     }
-    const reading = await readBundle(pin, { read, platform });
+    const reading = await readBundle(pin, { read: readSource, platform });
     switch (reading.kind) {
       case 'bundle':
         return undefined;
@@ -83,9 +97,9 @@ export function hostPinChanges(
       case 'refused':
         return reading.why;
       case 'manifest-changed': {
-        const before = await kept(pin.sha256);
+        const before = await keptManifest(dir, pin.sha256, read);
         const { found } = reading;
-        const changed = before === undefined || found === undefined ? '' : `; changed ${named(differing(before, found))}`;
+        const changed = before === undefined || found === undefined ? '' : `; changed ${named(differing(before.files, found.files))}`;
         return `pinned ${versionOf(before)}manifest ${shortSha(pin.sha256)}; found ${found === undefined ? 'no readable ' : versionOf(found)}manifest ${shortSha(reading.sha256)}${changed}`;
       }
     }

@@ -6,27 +6,29 @@ import { FakeGh } from './fake-gh.ts';
 import { FakeHttp } from './fake-http.ts';
 import { FakePackageRegistry } from './fake-package-registry.ts';
 import { FakeTerminal } from './fake-terminal.ts';
+import { FakeTerminalHosts } from './fake-terminal-hosts.ts';
 import { FakeWebhook } from './fake-webhook.ts';
 import { programOverGh } from './program-over-gh.ts';
 import { terminalProgram } from './terminal-protocol-host.ts';
 
 /**
- * The outside tools a run reaches: a connector's program and HTTP API, saved keys, the package registry, the webhook,
- * the pinned terminal program the kit checks.
+ * The outside tools a run reaches: a connector's program and HTTP API, pinned terminal hosts, saved keys, the package
+ * registry, the webhook, the pinned terminal program the kit checks.
  */
-export type ServicesWorld = Pick<CliRuntime, 'run' | 'terminalPrograms' | 'credentials' | 'keys' | 'http' | 'packageRegistry' | 'webhook' | 'ownerProof'>;
+export type ServicesWorld = Pick<CliRuntime, 'run' | 'terminalPrograms' | 'terminalHosts' | 'credentials' | 'keys' | 'http' | 'packageRegistry' | 'webhook' | 'ownerProof'>;
 
 /**
  * Outside tools when a run does not care about them: the one program a connector's tool runner runs is gh, which sees
- * no repository, a key is saved for each of TEST_OWNERS, no person types at the terminal, no outside API answers, the
- * package registry holds no package, a pinned terminal program is the reference terminal over the protocol, staged
- * nowhere, and no owner proof adapter is proved, as on a machine today.
+ * no repository, a key is saved for each of TEST_OWNERS, no pinned terminal host answers, no person types at the
+ * terminal, no outside API answers, the package registry holds no package, a pinned terminal program is the reference
+ * terminal over the protocol, staged nowhere, and no owner proof adapter is proved, as on a machine today.
  */
 export function quietServices(): ServicesWorld {
   const credentials = new FakeCredentials().savesTokensFor(TEST_OWNERS);
   return {
     run: programOverGh(new FakeGh()),
     terminalPrograms: { stage: async (_bytes, sha256, name) => `/staged/${sha256}/${name}`, run: terminalProgram(referenceTerminal).run },
+    terminalHosts: new FakeTerminalHosts(),
     credentials,
     keys: { keeper: credentials, terminal: new FakeTerminal() },
     http: new FakeHttp(),

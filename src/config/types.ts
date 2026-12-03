@@ -642,13 +642,18 @@ export function isUiMode(value: unknown): value is UiMode {
   return UI_MODES.some((mode) => mode === value);
 }
 
-/**
- * One outside terminal host the owner pinned (docs/design/public-interface.md, Terminals as a protocol): a program of
- * one file by its own sha256, or a host of more files by its manifest's.
- */
-export type TerminalHostPin =
+/** What a pin names (docs/design/public-interface.md, Terminals as a protocol): a program of one file by its own sha256, or a host of more files by its manifest's. */
+export type PinnedHost =
   | { readonly path: string; readonly sha256: string; readonly args: readonly string[] }
   | { readonly manifest: string; readonly sha256: string; readonly args: readonly string[] };
+
+/** One outside terminal host the owner pinned. */
+export type TerminalHostPin = PinnedHost & {
+  /** The host runs as the team's own copy of the pinned files, since `owner pin --rollback` put back a version its folder no longer holds. */
+  readonly staged?: true;
+  /** The pin before this one, for `owner pin --rollback`. */
+  readonly previous?: PinnedHost;
+};
 
 /** The dedicated UI `teamrig ui` starts (T4761): always the released UI this teamrig pins (T5129). */
 export interface UiConfig {

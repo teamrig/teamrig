@@ -743,6 +743,19 @@ The outside terminal hosts teamrig may run, by name: each a program that speaks 
 | `manifest` | string (matching `^(?:[A-Za-z]:)?[\\/][^\r\n]*$`) |  | The absolute path of the teamrig-host.json of a host of more files, which lists each file by its sha256. |
 | `sha256` (required) | string (matching `^[0-9a-f]{64}$`) |  | The sha256 of the pinned file's bytes: the program's with path, the manifest's with manifest, whose one hash then pins every file it lists. |
 | `args` | array (at most 32 items) of string (1 to 1024 characters) | `[]` | The arguments the host runs with, each as written, with no shell. |
+| `staged` | boolean | `false` | The host runs as the team's own copy of the pinned files, since teamrig owner pin --rollback put back a version its folder no longer holds. |
+| `previous` | [object](#terminalhostsprevious) |  | The pin before this one, which teamrig owner pin --rollback puts back. |
+
+## `terminalHosts.*.previous`
+
+The pin before this one, which teamrig owner pin --rollback puts back.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `path` | string (matching `^(?:[A-Za-z]:)?[\\/][^\r\n]*$`) |  | The absolute path of a host of one file. |
+| `manifest` | string (matching `^(?:[A-Za-z]:)?[\\/][^\r\n]*$`) |  | The absolute path of the teamrig-host.json of a host of more files, which lists each file by its sha256. |
+| `sha256` (required) | string (matching `^[0-9a-f]{64}$`) |  | The sha256 of the pinned file's bytes: the program's with path, the manifest's with manifest, whose one hash then pins every file it lists. |
+| `args` | array (at most 32 items) of string (1 to 1024 characters) | `[]` | The arguments the host runs with, each as written, with no shell. |
 
 ## `alerts`
 

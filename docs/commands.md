@@ -87,6 +87,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the pane: to n hours from now, 09:00 on the team's clock tomorrow or next Monday, or a time; kept
       in the task's history as the owner's, the session told with no wake; refused on a task that
       waits on no decision or approval of the owner, a time gone by, and where Claude Code sets $CLAUDECODE
+  owner pin <host> [--preview] [--rollback]   the owner pins an outside terminal host (terminalHosts) to its
+      files as they are now, or with --rollback back to the pin before it: shows the two versions and the
+      files that differ, runs that version once for its capabilities, and refuses one that does not answer
+      or speaks no interface teamrig needs; the pin replaced is kept to go back to; --preview pins nothing;
+      every form is refused where an agent runs it, as each runs code not pinned yet
   owner wake <[team/]id|name> [--terminal <name>] [--project <dir>]   the owner wakes one session from the
       pane: a running idle tab gets an inbox line that wakes it at once to work its list (none more while
       that ask waits), a closed one opens in a new tab; refused on a tab in a turn, at a tool call or with

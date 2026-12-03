@@ -23,6 +23,7 @@ import type { PathProbe } from '../core/path-probe.ts';
 import type { StoreFolders } from '../plugin-store/store.ts';
 import type { CredentialStore } from '../core/credentials.ts';
 import type { KeyPorts } from '../core/terminal.ts';
+import type { TerminalHostOps } from '../composition/terminal-host-repin.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import type { PullGit } from '../sync/pull-conflicts.ts';
 import type { MergeGit } from '../merge/git.ts';
@@ -133,6 +134,8 @@ export interface CliRuntime {
   readonly run: ProgramRunner;
   /** How `teamrig conformance terminal` stages and runs the pinned terminal program it checks: the protocol's limits. */
   readonly terminalPrograms: TerminalPrograms;
+  /** The files, copies and runs of pinned outside terminal hosts, for `teamrig owner pin`. */
+  readonly terminalHosts: TerminalHostOps;
   /** The system's saved secrets, where `teamrig issue sync` finds each owner's read-only GitHub token; only ever read. */
   readonly credentials: CredentialStore;
   /** The writes to those secrets and the person's terminal, for `teamrig key` alone. */

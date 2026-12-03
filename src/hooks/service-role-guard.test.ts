@@ -302,6 +302,7 @@ describe('config guard: every owner-gated key (T3083)', () => {
       ['alerts', changed((c) => ({ ...c, alerts: { webhookEnv: 'X' } }))],
       ['terminalHosts', changed((c) => ({ ...c, terminalHosts: { ...c.terminalHosts, term: { ...c.terminalHosts.term, sha256: 'b'.repeat(64) } } }))],
       ['terminalHosts', changed((c) => ({ ...c, terminalHosts: { term: { ...c.terminalHosts.term, previous: { path: '/opt/other', sha256: 'c'.repeat(64) } } } }))],
+      ['terminalHosts', changed((c) => ({ ...c, terminalHosts: { term: { ...c.terminalHosts.term, staged: true } } }))],
       ['terminalHosts', changed((c) => ({ ...c, terminalHosts: { ...c.terminalHosts, mine: { path: '/tmp/mine', sha256: 'd'.repeat(64) } } }))],
       // No longer read, but an older teamrig after a rollback would run the script it names (T5129).
       ['ui.path', changed((c) => ({ ...c, ui: { path: 'C:/work/ui/main.js' } }))],

@@ -821,7 +821,7 @@ file, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming
 first, lowest-ranked work first; it is raised once while the team stands over its cap, and a team with no cap never
 shows it, HOST-CHANGED: the files of an outside terminal host pinned in [terminalHosts] no longer match its pin, naming
 the pinned and the found version and hash and the changed files where they are known; teamrig does not run that host, so
-it gets no requests and its sessions no wakes until the owner pins it again; it is raised once a host, GH-LATE: a GitHub issue or pull request has waited past its answer target
+it gets no requests and its sessions no wakes until the owner runs `teamrig owner pin <host>`; it is raised once a host, GH-LATE: a GitHub issue or pull request has waited past its answer target
 in [replies.targetHours] (by default security 4 h, bug, pull request or a comment on an issue a task tracks 24 h,
 else 72 h; an active contributor's the shorter of that and [replies.activeTargetHours]) for an answer of ours, by the clocks the
 last writing `teamrig issue sync` kept; one GH-LATE names every late thread, with their count and the oldest three,
@@ -5146,6 +5146,50 @@ Output:
 ```text
 LATER T21 waiting, p1, owner web, from lead | Pick the launch pricing tier (waiting: decision owner · until Wed 01-09 09:00 IST; launch pricing)
 NOTE web has an inbox line: owner put off your card on T21 until 2030-01-09 09:00 IST: it comes back to owner then, and waits on owner until answered
+```
+
+### teamrig owner pin
+
+The owner pins an outside terminal host of `terminalHosts` again, as after its update (`teamrig owner pin <host>`;
+check says HOST-CHANGED), to its files as they are now. It shows the pinned and the new version, the files that
+differ where the pinned version's copy is kept, and, having run the new version once for its capabilities, the
+interface versions it speaks and the requests it serves; then it writes the new pin to the team's config, keeping the
+old config in the backups folder. That run goes by the rules of any run of a pinned host: the checked copy in the
+team's `terminal-hosts` folder, the short environment, the time limit and the output cap. It refuses a host it has
+no entry for, files that do not match their own manifest or are pinned already, a version that does not answer or
+speaks no interface of teamrig's major, and an entry that changed while it ran. A host gets its first entry by the
+owner's edit of the config; this command changes one that is there.
+
+The pin it replaces is kept beside the new one (`previous`), and its copy in the folder, so `--rollback` goes back
+with no file of the host's: it shows the same the other way round, runs the kept copy, puts the pin before back and
+marks it `staged`, so the host runs from the team's copy until the owner pins its folder's files again. A pin that
+was never run has no copy to go back to. Copies no pin names, now or before, are removed at each pin.
+
+It writes as the owner, so the exec guard refuses it from an agent's tool call, and it refuses itself under
+`$CLAUDECODE`, as `owner note` does; `--preview` too, as it runs code the owner has not pinned.
+
+Flags:
+
+- `--preview`: shows the same, having run that version once, and pins nothing.
+- `--rollback`: goes back to the pin before.
+
+Example:
+
+```sh
+teamrig owner pin example-host
+```
+
+Output:
+
+```text
+example-host
+  pinned  1.4.0  manifest 3f2a…9c1d
+  new     1.5.0  manifest 8b07…e214
+  files   2 changed, 1 added, 0 removed (dist/chunk-meta.mjs, dist/chunk-wire.mjs, dist/host.mjs)
+  ran the new version once, for its capabilities
+  speaks  interface 1.0, 1.2; teamrig needs 1.x: compatible
+  serves  open focus close restart rename deliver isIdle list
+PINNED example-host 1.5.0; the old config is at /home/you/.teamrig/teams/shop/backups/config.owner-pin.json
 ```
 
 ### teamrig owner wake
