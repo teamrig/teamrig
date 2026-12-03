@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { testHostIssue } from '../testing/host-issue.ts';
 import { TimeZone } from '../core/zone.ts';
 import { DEFAULT_REPLIES } from '../config/defaults.ts';
-import { answererOf, formatClocks, isLate, issueThread, lateGroupText, lateText, parseClocks, remindersText, reminderText, REMIND_SHARE, stepClocks, waitingSince, type Clock, type MarkPost, type Thread, type ThreadPost } from './clock.ts';
+import { answererOf, formatClocks, isLate, remindWakes, targetHoursOf, issueThread, lateGroupText, lateText, parseClocks, remindersText, reminderText, REMIND_SHARE, stepClocks, waitingSince, type Clock, type MarkPost, type Thread, type ThreadPost } from './clock.ts';
 
 const HOUR = 3_600_000;
 /** A team that set no `replies.targetHours`: the design table. */
@@ -15,7 +15,7 @@ const outside = (hours: number): ThreadPost => ({ at: T0 + hours * HOUR, ours: f
 const ours = (hours: number): ThreadPost => ({ at: T0 + hours * HOUR, ours: true, login: 'octocat' });
 const thread = (number: number, posts: readonly ThreadPost[], kind: Thread['kind'] = 'bug'): Thread => ({ tracker: 'github', repo: 'acme/app', ref: `acme/app#${number}`, kind, owner: 'alpha', title: 'Crash', posts });
 /** A clock of acme/app#1 as stepClocks starts it from `thread`. */
-const stepped = (since: number, author: string, remindedAt: number | undefined = undefined): Clock => ({ tracker: 'github', repo: 'acme/app', ref: 'acme/app#1', kind: 'bug', owner: 'alpha', title: 'Crash', author, assignedTo: '', since, remindedAt });
+const stepped = (since: number, author: string, remindedAt: number | undefined = undefined): Clock => ({ tracker: 'github', repo: 'acme/app', ref: 'acme/app#1', kind: 'bug', owner: 'alpha', title: 'Crash', author, contributor: false, assignedTo: '', since, remindedAt });
 
 describe('waitingSince', () => {
   it('starts at the oldest outside post after our newest one, so a follow-up does not restart the wait', () => {
@@ -41,7 +41,7 @@ describe('the answer targets', () => {
 
   it("times each clock by the team's own target, in the reminder text too (T5796)", () => {
     const team = { ...TARGETS, targetHours: { ...TARGETS.targetHours, bug: 8 } };
-    const clock: Clock = { tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'alpha', title: '', author: '', assignedTo: '', since: T0, remindedAt: undefined };
+    const clock: Clock = { tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'alpha', title: '', author: '', contributor: false, assignedTo: '', since: T0, remindedAt: undefined };
     assert.equal(isLate(clock, T0 + 8 * HOUR, team), true);
     assert.equal(isLate(clock, T0 + 8 * HOUR, TARGETS), false);
     assert.deepEqual(stepClocks(new Map(), new Set(['acme/app']), [thread(1, [outside(0)])], T0 + 6 * HOUR, team).remind.map((one) => one.ref), ['acme/app#1']);
@@ -49,8 +49,46 @@ describe('the answer targets', () => {
   });
 
   it('is late at its target, not before', () => {
-    assert.equal(isLate({ kind: 'security', since: T0 }, T0 + 4 * HOUR - 1, TARGETS), false);
-    assert.equal(isLate({ kind: 'security', since: T0 }, T0 + 4 * HOUR, TARGETS), true);
+    assert.equal(isLate({ kind: 'security', contributor: false, since: T0 }, T0 + 4 * HOUR - 1, TARGETS), false);
+    assert.equal(isLate({ kind: 'security', contributor: false, since: T0 }, T0 + 4 * HOUR, TARGETS), true);
+  });
+});
+
+describe('the active contributor clock (T5798)', () => {
+  const read = new Set(['acme/app']);
+  const active = (login: string): boolean => login === 'ada0';
+
+  it("times an active contributor's wait by the shorter of their target and the kind's, and leaves a security report's 4 h", () => {
+    assert.equal(targetHoursOf({ kind: 'bug', contributor: true }, TARGETS), 6);
+    assert.equal(targetHoursOf({ kind: 'feature', contributor: true }, TARGETS), 6);
+    assert.equal(targetHoursOf({ kind: 'security', contributor: true }, TARGETS), 4);
+    assert.equal(targetHoursOf({ kind: 'bug', contributor: false }, TARGETS), 24);
+  });
+
+  it("wakes the reminder only when the faster clock shortened the target; set to a kind's target it is off for that kind", () => {
+    assert.equal(remindWakes({ kind: 'bug', contributor: true }, TARGETS), true);
+    assert.equal(remindWakes({ kind: 'security', contributor: true }, TARGETS), false);
+    assert.equal(remindWakes({ kind: 'bug', contributor: false }, TARGETS), false);
+    const off = { ...TARGETS, activeTargetHours: 24 };
+    assert.equal(remindWakes({ kind: 'bug', contributor: true }, off), false);
+    assert.equal(targetHoursOf({ kind: 'bug', contributor: true }, off), 24);
+  });
+
+  it("marks the clock from the waiting post's author and reminds at 75% of 6 h; an unknown author keeps the kind's target", () => {
+    const step = stepClocks(new Map(), read, [thread(1, [outside(0)]), { ...thread(2, [outside(1)]), ref: 'acme/app#2' }], T0 + 4.5 * HOUR, TARGETS, active);
+    assert.equal(step.clocks.get('acme/app#1')?.contributor, true);
+    assert.equal(step.clocks.get('acme/app#2')?.contributor, false);
+    assert.deepEqual(step.remind.map((clock) => clock.ref), ['acme/app#1']);
+  });
+
+  it("names the active contributor only while their faster clock times the wait", () => {
+    const clock: Clock = { ...stepped(T0, 'ada0'), contributor: true };
+    assert.match(reminderText(clock, T0 + 18 * HOUR, TimeZone.UTC, { ...TARGETS, activeTargetHours: 24 }), /^GitHub acme\/app#1 \(bug\) has waited/);
+  });
+
+  it('says the active contributor in its reminder', () => {
+    const clock: Clock = { ...stepped(T0, 'ada0'), contributor: true };
+    assert.match(reminderText(clock, T0 + 4.5 * HOUR, TimeZone.UTC, TARGETS), /^GitHub acme\/app#1 \(bug, active contributor\) has waited 4 h .+ by 11-15 14:00 UTC, its 6 h target/);
   });
 });
 
@@ -161,13 +199,13 @@ describe('issueThread', () => {
 describe('the clocks file', () => {
   it("reads a format 1 file, GitHub's clocks file, as GitHub's rows with every clock kept (T5796)", () => {
     const rows = parseClocks('{"v":1,"clocks":[{"repo":"a","ref":"a#1","kind":"bug","owner":"x","since":1,"remindedAt":2}]}');
-    assert.deepEqual([...rows.values()], [{ tracker: 'github', repo: 'a', ref: 'a#1', kind: 'bug', owner: 'x', title: '', author: '', assignedTo: '', since: 1, remindedAt: 2 }]);
+    assert.deepEqual([...rows.values()], [{ tracker: 'github', repo: 'a', ref: 'a#1', kind: 'bug', owner: 'x', title: '', author: '', contributor: false, assignedTo: '', since: 1, remindedAt: 2 }]);
   });
 
   it('reads back what it wrote, a reminder time too, and reads a damaged file or entry as none', () => {
     const clocks = new Map<string, Clock>([
-      ['a#1', { tracker: 'github', repo: 'a', ref: 'a#1', kind: 'security', owner: 'alpha', title: '', author: 'ada', assignedTo: '', since: T0, remindedAt: T0 + HOUR }],
-      ['a#2', { ...{ tracker: 'github', repo: 'a', ref: 'a#2', kind: 'feature', owner: 'bravo', title: '', author: '', assignedTo: '', since: T0, remindedAt: undefined }, tracker: 'jira', title: 'Ask', assignedTo: 'octocat' }],
+      ['a#1', { tracker: 'github', repo: 'a', ref: 'a#1', kind: 'security', owner: 'alpha', title: '', author: 'ada', contributor: true, assignedTo: '', since: T0, remindedAt: T0 + HOUR }],
+      ['a#2', { ...{ tracker: 'github', repo: 'a', ref: 'a#2', kind: 'feature', owner: 'bravo', title: '', author: '', contributor: false, assignedTo: '', since: T0, remindedAt: undefined }, tracker: 'jira', title: 'Ask', assignedTo: 'octocat' }],
     ]);
     assert.deepEqual(parseClocks(formatClocks(clocks)), clocks);
     assert.equal(parseClocks('not json').size, 0);
@@ -186,7 +224,7 @@ describe('answererOf', () => {
 
 describe('the texts', () => {
   const zone = TimeZone.UTC;
-  const clock: Clock = { tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'alpha', title: '', author: '', assignedTo: '', since: T0, remindedAt: undefined };
+  const clock: Clock = { tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'alpha', title: '', author: '', contributor: false, assignedTo: '', since: T0, remindedAt: undefined };
 
   it("words the owner's reminder and the lead's GH-LATE line, times zone-marked", () => {
     assert.equal(

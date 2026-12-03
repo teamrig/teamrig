@@ -19,6 +19,7 @@ const clock = (number: number, fields: Partial<Clock> = {}): Clock => ({
   owner: 'alpha',
   title: 'Crash',
   author: 'ada',
+  contributor: false,
   assignedTo: '',
   since: T0,
   remindedAt: undefined,
