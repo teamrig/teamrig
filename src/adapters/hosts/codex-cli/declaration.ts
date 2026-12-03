@@ -67,8 +67,9 @@ export const declaration: HostDeclaration = {
     'sessions.wake': NOT_BUILT,
     'sessions.turn-end': partial("Codex CLI writes a reply's text and each call as lines of their own, so the kit's one-line reply case is left out"),
     'sessions.process': partial("a background job's session is not read: Codex starts one with no session on its command line"),
-    'sessions.in-tab': NOT_BUILT,
-    'sessions.carry': NOT_BUILT,
+    // Codex loads no mod into its tab, so teamrig has nothing to run there; the steps port's reload is the refresh (T6195).
+    'sessions.in-tab': { kind: 'unsupported', notice: 'Codex CLI loads no in-tab mod: no in-tab command, bands or toasts; a refresh is /exit, then codex resume' },
+    'sessions.carry': { kind: 'unsupported', notice: 'Codex CLI has no in-tab refresh to carry crons, wakes, the plan or the scratchpad over; a resume keeps only the rollout' },
     'sessions.effort-writeback': NOT_BUILT,
     'tabs.title-status': NOT_BUILT,
     'tabs.waiting-state': NOT_BUILT,
