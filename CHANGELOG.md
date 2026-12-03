@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.532.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.532.0...teamrig-v0.532.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* look for a hand-opened tab's team only when its entry is written with none ([#820](https://github.com/teamrig/teamrig/issues/820)) ([49c4eb3](https://github.com/teamrig/teamrig/commit/49c4eb38382c928a45494677f9e87199331a3e00))
+* **push-guard:** read pushd -n, stack rotations and named stacks as the shell does ([#1469](https://github.com/teamrig/teamrig/issues/1469)) ([7c38c29](https://github.com/teamrig/teamrig/commit/7c38c29b92e4d94e6e6e5bf998e4d6b6b8913357))
+* **restore:** a hand-opened tab's found session names its log lines and page, not its restore entry ([0f6f657](https://github.com/teamrig/teamrig/commit/0f6f6577f96692715950900d37bf6a018afbffac))
+* **restore:** a tab opened by hand records its team and session as its title finds them ([#820](https://github.com/teamrig/teamrig/issues/820)) ([b4f93a6](https://github.com/teamrig/teamrig/commit/b4f93a66eccfa394777d5ceda8b922b6866723ce))
+* **secret-guard:** a git grep of the repository for a credential name reads no store ([#1469](https://github.com/teamrig/teamrig/issues/1469)) ([81436fc](https://github.com/teamrig/teamrig/commit/81436fc23fbcff032af441a4f62a84e656e4e2ff))
+* **secret-guard:** the repository-search exception allow-lists git's options and takes no environment ([#1469](https://github.com/teamrig/teamrig/issues/1469)) ([78cda53](https://github.com/teamrig/teamrig/commit/78cda53ae8f03557397b0dfa0e8dde89469b16ec))
+* **secret-guard:** the repository-search exception allow-lists grep's options spelled in full ([#1469](https://github.com/teamrig/teamrig/issues/1469)) ([542cda6](https://github.com/teamrig/teamrig/commit/542cda638f72f32bce0521561812dff5e7f1dcad))
+* **secret-guard:** the repository-search exception holds only on a line that moves no folder ([#1469](https://github.com/teamrig/teamrig/issues/1469)) ([4d5cc62](https://github.com/teamrig/teamrig/commit/4d5cc62f14fd8a9f32fdfb376d93709648ce3e85))
+* **secret-guard:** the repository-search exception holds only where the line starts, in a git work tree ([#1469](https://github.com/teamrig/teamrig/issues/1469)) ([d4b386a](https://github.com/teamrig/teamrig/commit/d4b386a93e6831c402e91adb9c73daa4fe9f1d7a))
+* **secret-guard:** the repository-search exception takes no -C and no word the shell expands ([#1469](https://github.com/teamrig/teamrig/issues/1469)) ([7a7a701](https://github.com/teamrig/teamrig/commit/7a7a70107e4ec9c32754c5abb34896de3ba814cd))
+* **secret-guard:** the repository-search exception takes no unquoted glob in a bash word ([#1469](https://github.com/teamrig/teamrig/issues/1469)) ([3e6063f](https://github.com/teamrig/teamrig/commit/3e6063f1c43185dc15fda9481573288602f67760))
+* **secret-guard:** the work-tree check runs git through the kit's git runner ([#1469](https://github.com/teamrig/teamrig/issues/1469)) ([9b865b8](https://github.com/teamrig/teamrig/commit/9b865b86c8c44449abe704add6d5a170bfdcdc4d))
+
 ## [0.532.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.531.0...teamrig-v0.532.0) (2026-12-03)
 
 
