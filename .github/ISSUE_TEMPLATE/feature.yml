@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Read the guide first: https://github.com/teamrig/teamrig/blob/main/docs/issues-and-pull-requests.md
-        Each section becomes part of the task teamrig tracks for this issue.
+        A feature request waits for triage: it becomes a task teamrig tracks once a maintainer takes it on and labels it `teamrig`. Each section then becomes part of that task.
   - type: textarea
     id: tldr
     attributes:

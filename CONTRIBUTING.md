@@ -425,8 +425,8 @@ words, so a reader skimming the list knows it without reading on.
 ## Design issues
 
 A design issue, labelled `design`, is where we talk about how something should work before anyone builds it, in
-place of a discussion forum. Open one with the Design form. Every contributor, and the agent working for them, may
-join; agents follow [`dev-design-issue`](.claude/skills/dev-design-issue/SKILL.md).
+place of a discussion forum. A maintainer opens one with the Design form; anyone else raises the question as a
+Feature request. Every contributor, and the agent working for them, may join the talk in its comments; agents follow [`dev-design-issue`](.claude/skills/dev-design-issue/SKILL.md).
 
 - **Give your side with reasons**: a comment saying what you would do and why, what it costs and what it gives up,
   answering the earlier comments you disagree with. One comment per point, not a running log.

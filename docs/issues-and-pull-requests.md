@@ -49,9 +49,11 @@ Take every token, key, home-folder path, host name and e-mail address out of wha
 
 ## Ask for a feature
 
-Open the **Feature request** form: the problem you have, what you propose, and the alternatives you weighed. A
-question of how something should work, with nothing agreed yet, is a **Design** issue: talk with reasons, and no one
-takes it as work until the maintainer marks it agreed ([Design issues](../CONTRIBUTING.md#design-issues)).
+Open the **Feature request** form: the problem you have, what you propose, and the alternatives you weighed. It
+waits for triage, and becomes a task once a maintainer takes it on and labels it `teamrig`. Only maintainers open a
+**Task** or a **Design** issue. A design issue holds the talk on how something should work, with nothing agreed yet:
+anyone may join it in its comments with reasons, and no one takes it as work until the maintainer marks it agreed
+([Design issues](../CONTRIBUTING.md#design-issues)).
 
 ## Take an issue
 

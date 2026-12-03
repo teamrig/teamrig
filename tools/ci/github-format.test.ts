@@ -64,6 +64,16 @@ describe('.github issue forms, labels and pull request template', () => {
     }
   });
 
+  it('tells an outsider the task and design forms are the maintainers\', and a feature waits for the accept label (T4326)', () => {
+    for (const form of ['task', 'design']) {
+      assert.match(read(`ISSUE_TEMPLATE/${form}.yml`), /^description: Maintainers only\. /m, `${form}.yml`);
+    }
+    const feature = read('ISSUE_TEMPLATE/feature.yml');
+    assert.match(feature, /waits for triage/);
+    assert.ok(feature.includes(`labels it \`${DEFAULT_GITHUB.acceptLabel}\``), 'feature.yml names the accept label');
+    assert.ok(read('ISSUE_TEMPLATE/task.yml').includes(`labels it \`${DEFAULT_GITHUB.acceptLabel}\``), 'task.yml names the accept label');
+  });
+
   it('takes no blank issue and sends a vulnerability to a private advisory', () => {
     const config = read('ISSUE_TEMPLATE/config.yml');
     assert.match(config, /^blank_issues_enabled: false$/m);
