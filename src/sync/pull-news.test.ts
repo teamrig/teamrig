@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostPull } from '../issues/pull.ts';
 import { SecretScanner } from '../core/secrets.ts';
-import { eventsByRecipient, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
+import { eventsByRecipient, ownBranchTask, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
 
 const T0 = '2030-01-01T00:00:00Z';
 const T1 = '2030-01-02T00:00:00Z';
@@ -297,5 +297,20 @@ describe('pullTasks', () => {
       at(),
     ).map((step) => (step.kind === 'add' ? step.input.title : ''));
     assert.deepEqual(titles, ['Pull request acme/web#27 by maintainer', 'Pull request acme/web#28 by maintainer', `Pull request: ${'y'.repeat(36)}`]);
+  });
+});
+
+describe('ownBranchTask', () => {
+  const own = { head: 'feat/t12-fix', fork: false, author: 'Teammate', authorAssociation: 'MEMBER' };
+
+  it("names the task of our author's own branch, from who opened it and where alone", () => {
+    assert.equal(ownBranchTask(own, OURS), 'T12');
+    assert.equal(ownBranchTask({ ...own, author: 'someone', authorAssociation: 'OWNER' }, OURS), 'T12');
+  });
+
+  it('names none for a fork, anyone else or a branch naming no task', () => {
+    assert.equal(ownBranchTask({ ...own, fork: true }, OURS), undefined);
+    assert.equal(ownBranchTask({ ...own, author: 'someone' }, OURS), undefined);
+    assert.equal(ownBranchTask({ ...own, head: 'fix-docs' }, OURS), undefined);
   });
 });
