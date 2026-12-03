@@ -162,6 +162,47 @@ describe('the close-bug skill', () => {
   });
 });
 
+describe('the review skill', () => {
+  const skill = read(`${SKILLS}/review/SKILL.md`);
+  const steps = [...skill.matchAll(/^\d\. \*\*(.+?)\*\*/gmu)].map((match) => match[1]);
+  const flat = skill.replace(/\s+/gu, ' ');
+
+  it('checks relevance first, reads the change and its alerts, holds it to every line, records each finding, then gives the verdict', () => {
+    assert.deepEqual(steps, [
+      'Check it is still relevant.',
+      'Read it whole, at one head.',
+      'Read its checks and alerts.',
+      'Hold it to every line.',
+      'Record each finding where its next reader looks.',
+      'Give the verdict.',
+    ]);
+  });
+
+  it('asks whether a changed trigger can still fire, and takes a refused alert read as a finding', () => {
+    assert.ok(flat.includes('**Can it still fire?**'));
+    assert.ok(flat.includes('never take it as "no alerts"'));
+  });
+
+  it('records each finding on the item with links, a separate problem in its own linked issue, and the task by its ref', () => {
+    for (const rule of [
+      'Never only in your notes',
+      'the line at the reviewed commit id, the alert, check run or log it came from',
+      'open one per separate problem',
+      'Link both ways',
+      '`teamrig update T<n> --ref <it>`',
+    ]) {
+      assert.ok(flat.includes(rule), rule);
+    }
+  });
+
+  it('names only steps the registry has, and no code host, so it fits every one', () => {
+    const ids = [...flat.matchAll(/`teamrig skills step ([a-z.-]+)`/gu)].map((match) => match[1] ?? '');
+    assert.deepEqual(ids.filter((id) => !isStepId(id)), []);
+    assert.ok(ids.includes('codehost.line-link') && ids.includes('codehost.change-checks'), ids.join(', '));
+    assert.doesNotMatch(skill, /\bGitHub\b|`gh |pull request|\bGitLab\b|\bJira\b/u);
+  });
+});
+
 describe('the regression-check skill', () => {
   const skill = read(`${SKILLS}/regression-check/SKILL.md`);
   const steps = [...skill.matchAll(/^\d\. \*\*(.+?)\*\*/gmu)].map((match) => match[1]);
