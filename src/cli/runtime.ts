@@ -8,6 +8,7 @@ import type { HostMemory } from '../delivery/memory.ts';
 import type { TreeState } from '../delivery/push-pass.ts';
 import type { StarterWatch } from '../delivery/starter-watch.ts';
 import type { StepRunner } from '../delivery/steps.ts';
+import type { SignalSource } from '../core/ending-signals.ts';
 import type { FileBytes } from '../core/file-bytes.ts';
 import type { Files } from '../core/files.ts';
 import type { FolderSignals } from '../core/folder-signals.ts';
@@ -129,6 +130,8 @@ export interface CliRuntime {
   readonly starters: StarterWatch;
   /** Tells when anything in a folder changes, so `teamrig events` looks at its files only then (T5758). */
   readonly folderSignals: FolderSignals;
+  /** Where a queued step hears this process being ended (Ctrl-C, a kill, its terminal closing), so it ends its step first. */
+  readonly signals: SignalSource;
   /** Runs the command-line tool of a connector adapter, such as `gh`, each run held to the two connector limits of time and output (plugin-api/connector.ts). */
   readonly run: ProgramRunner;
   /** How `teamrig conformance terminal` stages and runs the pinned terminal program it checks: the protocol's limits. */

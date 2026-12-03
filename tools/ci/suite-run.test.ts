@@ -5,12 +5,13 @@ import { PassThrough, Writable } from 'node:stream';
 import type { Sleep } from '../../src/core/lock.ts';
 import { CpuGate } from '../../src/delivery/cpu.ts';
 import { nodeTreeKill, type TreeKill } from '../../src/delivery/tree-kill.ts';
+import { BUSY_STRETCH, type SilenceHostCpu, type WatchedChild } from '../../src/test-run/silence.ts';
 import { FakeClock } from '../../src/testing/fake-clock.ts';
 import { FakeHostCpu } from '../../src/testing/fake-host-cpu.ts';
-import { BUSY_STRETCH, hangFinding, hasRunnerHangBug, runSuite, watchSuite, type SuiteChild, type SuiteEcho, type SuiteEnd, type SuiteHostCpu } from './suite-run.ts';
+import { hangFinding, hasRunnerHangBug, runSuite, watchSuite, type SuiteEcho, type SuiteEnd } from './suite-run.ts';
 
 /** A suite the test drives: it writes to its streams and emits `close` or `error` itself. */
-class FakeSuiteChild extends EventEmitter implements SuiteChild {
+class FakeSuiteChild extends EventEmitter implements WatchedChild {
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
   readonly pid: number | undefined;
@@ -210,7 +211,7 @@ describe('watchSuite', () => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const child = new FakeSuiteChild(77);
     const held = heldKill();
-    const unreadable: SuiteHostCpu = { look: () => Promise.reject(new Error('no CPU times')) };
+    const unreadable: SilenceHostCpu = { look: () => Promise.reject(new Error('no CPU times')) };
     const end = watchSuite(child, 1_000, held.kill, echoes(), unreadable);
     t.mock.timers.tick(1_000);
     await flush();

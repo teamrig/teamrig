@@ -1,12 +1,11 @@
 import { constants } from 'node:os';
 import { ENV } from '../../core/home.ts';
-import type { ShellEnd } from '../../core/shell-end.ts';
 import { secretGuardOf, secretPatternsOf } from '../../hooks/secret-guard.ts';
 import { redactedLine, redactorOf, rotationText, rotatorOf } from '../../hooks/secret-redact.ts';
 import { decodePrompt } from '../../open/prompt.ts';
 import type { HookEvent } from '../../ports/host/index.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
-import { commandLine, unrunnableReason } from '../../test-run/shell.ts';
+import { commandLine, unrunnableReason, type TestEnd } from '../../test-run/shell.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { secretFilesOf } from '../host.ts';
 import { sessionRef, shellWordsOf } from '../inputs.ts';
@@ -28,9 +27,13 @@ function writeOutput(runtime: Pick<CliRuntime, 'out'>, text: string): void {
   runtime.out.stdout(text.replace(/\r?\n$/, ''));
 }
 
-function exitCodeOf(end: ShellEnd): ProcessExit {
+function exitCodeOf(end: TestEnd): ProcessExit {
   if (end.kind === 'exited') {
     return end.code;
+  }
+  // redact-exec sets no idle limit, so no run of it ends idle; one that did would have failed.
+  if (end.kind === 'idle') {
+    return 1;
   }
   const signals: Readonly<Record<string, number>> = constants.signals;
   const num = Object.hasOwn(signals, end.signal) ? signals[end.signal] : undefined;

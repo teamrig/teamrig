@@ -1,7 +1,14 @@
 import { spawn } from 'node:child_process';
+import { ENDING_SIGNALS, type SignalSource } from '../core/ending-signals.ts';
 import type { Env } from '../core/home.ts';
+import { errorCode } from '../core/guards.ts';
 import { endOf, type ShellEnd } from '../core/shell-end.ts';
+import { nodeTreeKill, type HeldProcess, type TreeKill } from '../delivery/tree-kill.ts';
 import { posixQuote } from '../open/quote.ts';
+import { silenceHostCpu, watchSilence, type SilenceHostCpu } from './silence.ts';
+
+/** How a `teamrig test` run ended: as a shell command does, or stopped with every process it started after printing nothing for `silentMs` (#1532). */
+export type TestEnd = ShellEnd | { readonly kind: 'idle'; readonly silentMs: number };
 
 export interface ShellRequest {
   /** One command line, read by the platform's shell: `sh` on POSIX, `cmd.exe` on Windows, or `shell` when given. */
@@ -11,10 +18,18 @@ export interface ShellRequest {
   /** Called with each piece of output as it arrives, stdout and stderr together, so a run that never ends still leaves what it printed (#719). */
   readonly onOutput?: (chunk: string) => void;
   readonly shell?: string | undefined;
+  /** Past this long with no output the command is stopped with every process it started; 0 or none never stops it. */
+  readonly idleMs?: number;
+  /**
+   * The start of an output line that starts the `idleMs` limit: until the command prints a line opening with it (after
+   * a log line's time stamp, if any), its silence is not timed. The host queue's line for the step starting, so a queued
+   * run's wait for its turn is never taken for a hang; none times it from the start.
+   */
+  readonly idleFrom?: string;
 }
 
 export interface ShellResult {
-  readonly end: ShellEnd;
+  readonly end: TestEnd;
   /** What it printed on stdout and stderr together, in the order it arrived. */
   readonly output: string;
   /**
@@ -31,6 +46,14 @@ export interface ShellRunner {
 
 /** How long the run still reads output after the command itself ended, before it takes the pipe as held by an orphan. */
 export const HELD_OUTPUT_GRACE_MS = 2_000;
+
+/**
+ * How long a POSIX group that got SIGTERM may take to end before it gets SIGKILL: enough for a `teamrig queue` in it to
+ * end its step, which runs in a group of its own that the group's signals never reach.
+ */
+export const TERM_GRACE_MS = 5_000;
+/** How often the grace looks whether the group is gone. */
+const TERM_POLL_MS = 50;
 
 /** Characters a POSIX shell reads as plain text; a word with any other is single-quoted. */
 const POSIX_PLAIN = /^[\w@%+=:,./-]+$/;
@@ -93,47 +116,125 @@ function cmdWord(word: string): string {
   return word !== '' && !CMD_SPECIAL.test(word) ? word : `"${word.replaceAll('"', '\\"')}"`;
 }
 
-/**
- * The real shell: Node's `spawn` with `shell: true`, stdin closed, stdout and stderr read as they come. It ends at
- * `close`, once every pipe has ended; when the command exits while a process it started still holds a pipe, it stops
- * reading `graceMs` later and ends with the command's own end, `heldOpen` set (#719).
- */
-export function nodeShellRunner(graceMs: number = HELD_OUTPUT_GRACE_MS): ShellRunner {
-  return {
-    run: (request) =>
-      new Promise((resolve, reject) => {
-        const child = spawn(request.command, {
-          shell: request.shell ?? true,
-          cwd: request.cwd,
-          env: { ...request.env },
-          stdio: ['ignore', 'pipe', 'pipe'],
-          windowsHide: true,
-        });
-        const chunks: string[] = [];
-        const keep = (chunk: string): void => {
-          chunks.push(chunk);
-          request.onOutput?.(chunk);
-        };
-        let grace: NodeJS.Timeout | undefined;
-        let settled = false;
-        const settle = (result: ShellResult): void => {
-          clearTimeout(grace);
-          if (!settled) {
-            settled = true;
-            resolve(result);
-          }
-        };
-        child.stdout.setEncoding('utf8').on('data', keep);
-        child.stderr.setEncoding('utf8').on('data', keep);
-        child.once('error', reject);
-        child.once('exit', (code, signal) => {
-          grace = setTimeout(() => {
-            child.stdout.destroy();
-            child.stderr.destroy();
-            settle({ end: endOf(code, signal), output: chunks.join(''), heldOpen: true });
-          }, graceMs);
-        });
-        child.once('close', (code, signal) => settle({ end: endOf(code, signal), output: chunks.join('') }));
-      }),
+/** What the real shell runs with; each part defaults to the real one, and tests swap in fakes. */
+export interface NodeShellOptions {
+  /** How long after the command exits a process it started may hold its output open before the run stops reading (#719). */
+  readonly graceMs?: number;
+  /** How long after SIGTERM a POSIX group gets SIGKILL; default `TERM_GRACE_MS`. */
+  readonly termGraceMs?: number;
+  readonly platform?: NodeJS.Platform;
+  readonly kill?: TreeKill;
+  readonly cpu?: SilenceHostCpu;
+  readonly signals?: SignalSource;
+}
+
+/** A POSIX kill that sends the held process's group SIGTERM, and `kill`s it only when it is still there `graceMs` later. */
+function termFirst(kill: TreeKill, graceMs: number): TreeKill {
+  return async (held) => {
+    if (!signalGroup(held, 'SIGTERM')) {
+      return;
+    }
+    const until = Date.now() + graceMs;
+    while (Date.now() < until) {
+      await new Promise((done) => setTimeout(done, TERM_POLL_MS));
+      if (!signalGroup(held, 0)) {
+        return;
+      }
+    }
+    await kill(held);
   };
+}
+
+/** Sends the held process's group `signal` (0 only looks); whether the group is still there. */
+function signalGroup(held: HeldProcess, signal: NodeJS.Signals | 0): boolean {
+  if (held.pid === undefined) {
+    return false;
+  }
+  try {
+    process.kill(-held.pid, signal);
+    return true;
+  } catch (error) {
+    // EPERM: a process of the group may not be signalled (macOS says so of one that ended and is not reaped yet).
+    return errorCode(error) === 'EPERM';
+  }
+}
+
+/**
+ * The real shell: Node's `spawn` with `shell: true`, stdin closed, stdout and stderr read as they come. A command that
+ * prints nothing for its `idleMs` is killed with every process it started, a busy host stretching the limit as in the
+ * coverage gate. On POSIX it runs as its own process group so that kill ends the whole tree; a group the terminal no
+ * longer signals is ended here when this process gets SIGINT, SIGTERM or SIGHUP (Ctrl-C, a kill, its terminal
+ * closing). The group gets SIGTERM first and SIGKILL after a grace (`TERM_GRACE_MS`), so a `teamrig queue` in it ends
+ * its step's tree too, which runs in a group of its own. A SIGKILL to this process cannot be caught: it leaves the
+ * group running with no watch to stop it, as it leaves a queue step's.
+ * When the command exits while a process it started still holds a pipe, it stops reading `graceMs` later and ends
+ * with the command's own end, `heldOpen` set (#719).
+ */
+export function nodeShellRunner(options: NodeShellOptions = {}): ShellRunner {
+  const platform = options.platform ?? process.platform;
+  const graceMs = options.graceMs ?? HELD_OUTPUT_GRACE_MS;
+  const treeKill = options.kill ?? nodeTreeKill(platform);
+  const kill = platform === 'win32' ? treeKill : termFirst(treeKill, options.termGraceMs ?? TERM_GRACE_MS);
+  const cpu = options.cpu ?? silenceHostCpu();
+  const signals = options.signals ?? process;
+  const grouped = platform !== 'win32';
+  return {
+    run: async (request) => {
+      const child = spawn(request.command, {
+        shell: request.shell ?? true,
+        cwd: request.cwd,
+        env: { ...request.env },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        detached: grouped,
+      });
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      const chunks: string[] = [];
+      const keep = (chunk: string): void => {
+        chunks.push(chunk);
+        request.onOutput?.(chunk);
+      };
+      const ended = (): void => {
+        void kill(child);
+      };
+      if (grouped) {
+        for (const signal of ENDING_SIGNALS) {
+          signals.once(signal, ended);
+        }
+      }
+      // Destroying both pipes lets the child's `close` fire with the command's own end, which ends the watch.
+      let heldOpen = false;
+      let grace: NodeJS.Timeout | undefined;
+      child.once('exit', () => {
+        grace = setTimeout(() => {
+          heldOpen = true;
+          child.stdout.destroy();
+          child.stderr.destroy();
+        }, graceMs);
+      });
+      try {
+        const { idleFrom } = request;
+        const started = idleFrom === undefined ? undefined : (): boolean => hasLineStarting(chunks.join(''), idleFrom);
+        const end = await watchSilence(child, request.idleMs ?? 0, kill, (_stream, chunk) => keep(String(chunk)), cpu, started);
+        const result: ShellResult = { end: end.kind === 'idle' ? end : endOf(end.code, end.signal), output: chunks.join('') };
+        return heldOpen ? { ...result, heldOpen: true } : result;
+      } finally {
+        clearTimeout(grace);
+        if (grouped) {
+          for (const signal of ENDING_SIGNALS) {
+            signals.off(signal, ended);
+          }
+        }
+      }
+    },
+  };
+}
+
+/** A log line's leading time stamp, `2030-01-08 10:00:02 UTC ` as the host queue prints it, or `10:00:02 UTC `. */
+const LINE_STAMP = /^(?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}:\d{2} \S+ /;
+
+/** Whether one of `output`'s lines opens with `start`, past a leading time stamp. */
+export function hasLineStarting(output: string, start: string): boolean {
+  return output.split(/\r?\n/).some((line) => line.replace(LINE_STAMP, '').startsWith(start));
 }

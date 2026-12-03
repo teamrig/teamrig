@@ -8,6 +8,7 @@ import { CONFIG_LIMITS, RULE_CONFLICT_LIMITS } from '../config/limits.ts';
 import { formatConfig } from '../config/load.ts';
 import type { ConfigFormat } from '../config/migrate.ts';
 import { CONFIG_VERSION } from '../config/types.ts';
+import type { SignalSource } from '../core/ending-signals.ts';
 import type { FileBytes } from '../core/file-bytes.ts';
 import type { Files } from '../core/files.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
@@ -243,6 +244,8 @@ export interface RunOptions {
   readonly starters?: StarterWatch;
   /** The folder watches `teamrig events` looks again on, such as a `FakeFolderSignals`; default none can be watched. */
   readonly folderSignals?: FolderSignals;
+  /** Where a `teamrig queue` run hears it is being ended; default none comes. */
+  readonly signals?: SignalSource;
   /** The git `teamrig merge` drives; default the fake repository at /w/feat (testing/fake-merge-git.ts). */
   readonly mergeGit?: MergeGit;
   /** The git `teamrig pr conflicts` drives; default the fake clone of acme/web at /repo/web (testing/fake-pull-git.ts). */
@@ -365,6 +368,7 @@ export class CliHarness {
       ...(options.cpu === undefined ? {} : { cpu: options.cpu }),
       ...(options.starters === undefined ? {} : { starters: options.starters }),
       ...(options.folderSignals === undefined ? {} : { folderSignals: options.folderSignals }),
+      ...(options.signals === undefined ? {} : { signals: options.signals }),
       ...(options.mergeGit === undefined ? {} : { mergeGit: options.mergeGit }),
       ...(options.pulls === undefined ? {} : { pulls: options.pulls }),
       ...(options.trees === undefined ? {} : { trees: options.trees }),

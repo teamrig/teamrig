@@ -1021,9 +1021,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       to a log as it arrives (each session keeps its newest 20) and prints one PASS or FAIL line, then each
       failing test within tests.maxFailureChars; a process the command left holding its output is let go
       2 s after the command ends, and the log says so; in a team through teamrig queue --kind test, one
-      node spec file as --small, anything more as a heavy step; exit 0 when the command passed, 1
-      otherwise. One quoted word runs as a shell line ("npm run build && npm test"); several run as one
-      command, each word passed as is, so a word that is only &&, || or ; is REFUSED before anything runs
+      node spec file as --small, anything more as a heavy step; a run silent for tests.idleStopSeconds is
+      stopped with every process it started and fails; exit 0 when the command passed, 1 otherwise. One
+      quoted word runs as a shell line ("npm run build && npm test"); several run as one command, each
+      word passed as is, so a word that is only &&, || or ; is REFUSED before anything runs
   redact-exec [--session <id|name>] [--shell <cmd|sh|bash|powershell>] (--encoded-command <text> | -- <command ...>)
       runs a shell command after loading secretGuard config, redacts secret shapes and secret variables from
       merged stdout/stderr before printing, files rotation tasks on a leak, and returns the command's exit code
