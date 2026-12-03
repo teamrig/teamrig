@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.529.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.528.0...teamrig-v0.529.0) (2026-12-03)
+
+
+### Features
+
+* **ci:** count the terminal words in core so they can only fall (T6335) ([e081cc2](https://github.com/teamrig/teamrig/commit/e081cc24accadc8925bde30108fe7794314f83cc))
+* **ci:** leave the macOS leg out of a pull request push that only rebased (T6369) ([1151f6b](https://github.com/teamrig/teamrig/commit/1151f6bb044442abe814be98490505aab9a7e7b5))
+* **ci:** tell a pull request push that only rebased commits whose macOS leg passed (T6369) ([4b2618d](https://github.com/teamrig/teamrig/commit/4b2618de5c2759346b8c76cbeaca0328effaa811))
+* **cli:** update --decided takes --answers &lt;leader&gt;|owner (T4325) ([9db7e50](https://github.com/teamrig/teamrig/commit/9db7e50d3dc1049009dda1b1262dd020be4960f2))
+* **codex-cli:** add the team's task and handover folders as write roots (T5989) ([4e1ce13](https://github.com/teamrig/teamrig/commit/4e1ce137f1aabc9f8f68607ac3ef1140955d9320))
+* **codex-cli:** the secret deny check reads every Codex config layer's rules folder: system, Codex home, each trusted project .codex (T6173) ([4c87268](https://github.com/teamrig/teamrig/commit/4c872681e5d9f7d4413fe1d5a5a3ce916dced980))
+* **doctor:** one unreadable rules file on Codex CLI leaves every secret deny line missing (T6173) ([e02932c](https://github.com/teamrig/teamrig/commit/e02932cd123012860efa02d016e68371a49dc1fd))
+* **doctor:** the secret deny check names a rules file the AI CLI could not read while every line is held (T6173) ([9c07b09](https://github.com/teamrig/teamrig/commit/9c07b0979def9e5300d9029cf4565690777e3d1c))
+* **doctor:** the secret deny check reads each AI CLI's deny rules through its port (T6173) ([2c53340](https://github.com/teamrig/teamrig/commit/2c533401b66b4513b531c1e396583bf931234ef6))
+* **interface:** serve decided.of and decidedOf, interface 1.17 (T4325) ([274ec55](https://github.com/teamrig/teamrig/commit/274ec55645dfe02e4ff44080b2202d8946faaada))
+* **open:** a session start names the team folders its own edits need (T5989) ([18dfb7e](https://github.com/teamrig/teamrig/commit/18dfb7eaccb8c22c38d02a740a3388b9b75ce2ae))
+* **overlay:** a pseudo-terminal adapter over a loaded node-pty module, checked before use (T6118) ([149fb1a](https://github.com/teamrig/teamrig/commit/149fb1a915760ea0a24ddbe89ee1c8b6a5b6010d))
+* **overlay:** a pseudo-terminal port and the pass-through that joins it to the person's terminal (T6118) ([9105742](https://github.com/teamrig/teamrig/commit/910574254799043706b53fbed3893f8ca417138c))
+* **overlay:** a screen model over a loaded @xterm/headless module, redrawn from its buffer cells (T6118) ([eab5e64](https://github.com/teamrig/teamrig/commit/eab5e64e9898afd7541af43cf6c2fb481203ba3f))
+* **overlay:** load node-pty and @xterm/headless from their install folder, falling back to the window when either is missing (T6118) ([c307c27](https://github.com/teamrig/teamrig/commit/c307c27e619931100352c4a5a9a5fee98f31c387))
+* **overlay:** the person's terminal over Node's stdin and stdout (T6118) ([0d0e6c1](https://github.com/teamrig/teamrig/commit/0d0e6c12d4ae2aa0a8c93b43428d73e7a23ee7ad))
+* **overlay:** the screen model port, what the AI CLI drew as a headless terminal holds it (T6118) ([c194a68](https://github.com/teamrig/teamrig/commit/c194a688731d6048a0ce14a7b85f5bf3b03c6b1c))
+* **permissions:** teamrig replies joins the read route (T6272) ([f79a4f7](https://github.com/teamrig/teamrig/commit/f79a4f75d19536bed765e75a816fbb463858712a))
+* **permissions:** the host permissions port names where its deny rules sit and how one reads (T6173) ([53f13e2](https://github.com/teamrig/teamrig/commit/53f13e25dc32c8b42f5963f4e2defc9d65b9dac3))
+* **plugin-api:** a terminal's place may name its window class (T6335) ([74e218f](https://github.com/teamrig/teamrig/commit/74e218fb9ff106924b8e7bfee7b125bde31e3da0))
+* **plugin-api:** every shipped host builds an install route, a plugin port or a userHooks port (T5638) ([091e2e6](https://github.com/teamrig/teamrig/commit/091e2e6d086a85b107edffc5f9d5982ae49e8c13))
+* **register:** a leader answers a task's wait on its own decision with update --decided (T4325) ([6be50f2](https://github.com/teamrig/teamrig/commit/6be50f2b8da1556c9f4940b35ddfbb3d7d7f86ce))
+* **register:** every reader tells a leader's decision from the owner's (T4325) ([b8e2a36](https://github.com/teamrig/teamrig/commit/b8e2a36d9e37258b7e5a8b581dc0b7592ec46add))
+* **terminals:** a terminal may declare its place: label, inside, platforms, defaultOn, beside (T6335) ([6cc80a1](https://github.com/teamrig/teamrig/commit/6cc80a1dc4c8c4a5e722f33b3e16fd7184134894))
+* **terminals:** core derives auto order, beside and labels from the declarations (T6335) ([76d701f](https://github.com/teamrig/teamrig/commit/76d701f7e53cc3f60259194b3eb011deb0967aa4))
+* **terminals:** iTerm2 declares its place, never auto's own pick (T6335) ([331a24d](https://github.com/teamrig/teamrig/commit/331a24dd2f2201506ee2b586fa35b7eb25998e5c))
+
+
+### Bug Fixes
+
+* **budget:** the week's stop line names the use it read, not the status line's whole percent (T6258) ([0644345](https://github.com/teamrig/teamrig/commit/0644345012a0cf1d1783e72a30ef5899ac1ab85c))
+* **budget:** the week's stop reads the use inside the status line's whole percent (T6258) ([92888a1](https://github.com/teamrig/teamrig/commit/92888a14fa2ee40a88ba4efb59bf2e984553f85d))
+* **ci:** a rebase skips macOS only with exact diffs, no merge and an Actions check run (T6369) ([add5d83](https://github.com/teamrig/teamrig/commit/add5d83bd65f9f4400654695d4bc94b9c884ca2b))
+* **ci:** change kind logs the macOS call only for a code change, whose runners include macOS (T6369) ([c522ab7](https://github.com/teamrig/teamrig/commit/c522ab77266726df1f2ee0ff55a17a1e90703324))
+* **config:** name the version move when no migration step changed a key ([#2585](https://github.com/teamrig/teamrig/issues/2585)) ([19758a6](https://github.com/teamrig/teamrig/commit/19758a6dd025238f7ad3bb062ca35d3480ea7779))
+* **hosts:** kit uninstall takes out only the Codex CLI lines that run this kit home's launcher (T6321) ([5a2c355](https://github.com/teamrig/teamrig/commit/5a2c3551c06890a9ce268bd56d9702e5baac4098))
+* **kit:** kit uninstall names the launcher a hooks file it leaves holds no line of (T6321) ([c45d52d](https://github.com/teamrig/teamrig/commit/c45d52deb20faa8b616d895045245f881d07db68))
+* **open:** a session start grants the team's task folder only, never the handover folder (T5989) ([22986ee](https://github.com/teamrig/teamrig/commit/22986eefcfeef2e0a0bc4211d034b981ca67f9c6))
+* **push-guard:** a branch or push-target read git gives no answer to asks, never reads as no upstream (T3384) ([d6ca9d9](https://github.com/teamrig/teamrig/commit/d6ca9d95df5d42482f36756f8a670c2e77277ab2))
+* **queue:** a dispatcher of an older teamrig hands its folder to one of the parker's teamrig (T4642) ([54ce7da](https://github.com/teamrig/teamrig/commit/54ce7da8c7308283eea0018f705eadb92a630ca6))
+* **queue:** a learned need reads only peaks of the step's own tree (T4291) ([3716356](https://github.com/teamrig/teamrig/commit/37163566a89eca0938b800e4f6fe393c03497ee7))
+* **queue:** a queued step's memory watch roots at its own process, not the dispatcher's (T4291) ([21687de](https://github.com/teamrig/teamrig/commit/21687de59123e7b950d161545a3b0977e3653786))
+* **release:** the gate says when the release clock held a release, and release-slot says how long to wait for the next slot (T6178) ([173fbf1](https://github.com/teamrig/teamrig/commit/173fbf1f0fe14c3ea37077ceb185e98129287e40))
+* **roles:** ROLE-MISSING and hire's held-role refusal name only a command that works (T6342) ([385e0d5](https://github.com/teamrig/teamrig/commit/385e0d5fcc79c0951f7d43b2577ef541e7efd426))
+* **ship:** a merge's check wait reuses the jobs of a run GitHub has not changed (T6376) ([3720ba0](https://github.com/teamrig/teamrig/commit/3720ba07c81352a7fb3a87f409d0d0a15c054fae))
+* **ship:** read a head's runs from its check suites when the run list shows none (T6400) ([e33ac66](https://github.com/teamrig/teamrig/commit/e33ac661c0e7bc817eb294aebc21012f6cf26d0f))
+* **ship:** refuse a head GitHub started no CI for in 10 min, saying how to restart it (T6400) ([7c22025](https://github.com/teamrig/teamrig/commit/7c22025beda90ae9bd0a55206a697193b76d9952))
+
+
+### Performance Improvements
+
+* **ship:** a merge polls its checks every 60 s by default, not 30 (T6376) ([ef70273](https://github.com/teamrig/teamrig/commit/ef702732f6cfc6e4bd9d3d6c3749e20f6aaa8d5d))
+
 ## [0.528.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.527.0...teamrig-v0.528.0) (2026-12-02)
 
 
