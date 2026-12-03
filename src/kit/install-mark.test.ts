@@ -10,6 +10,7 @@ import { BusyMutex } from '../testing/busy-mutex.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { RecordingMark } from '../testing/recording-mark.ts';
 import { cliLauncherPath } from '../restore/cli-launcher.ts';
+import { kitAutoUpdatePath } from './kit-auto-update.ts';
 import { kitCurrentPath, kitCurrentRecordPath, kitVersionsFolder } from './kit-versions.ts';
 import {
   kitMarkedPaths,
@@ -25,13 +26,14 @@ import {
 const PATHS: readonly MarkedPath[] = [{ path: 'a', tree: true }];
 
 describe('kitMarkedPaths', () => {
-  it('covers the versions tree, both records naming the one in use and the kit launcher every hook line runs (T5842)', () => {
+  it('covers the versions tree, both records naming the one in use, the kit launcher every hook line runs (T5842) and the auto-update choice (T6180)', () => {
     const kit = join('home', '.teamrig');
     assert.deepEqual(kitMarkedPaths(kit), [
       { path: kitVersionsFolder(kit), tree: true },
       { path: kitCurrentPath(kit), tree: false },
       { path: kitCurrentRecordPath(kit), tree: false },
       { path: cliLauncherPath(kit), tree: false },
+      { path: kitAutoUpdatePath(kit), tree: false },
     ]);
   });
 });

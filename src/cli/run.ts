@@ -271,6 +271,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'kit prune': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await kitCommands()).kitPrune },
   'kit install': { effect: 'write', flags: ['tag', 'commit'], switches: ['yes'], load: async () => (await kitCommands()).kitInstall },
   'kit update': { effect: 'write', flags: ['channel'], switches: ['no-attestation', 'yes'], load: async () => (await kitCommands()).kitUpdate },
+  'kit auto-update': { effect: 'write', flags: ['channel'], switches: ['yes'], load: async () => (await kitCommands()).kitAutoUpdate },
   'kit uninstall': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await kitCommands()).kitUninstall },
   'kit sweep': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await kitSweepCommands()).kitSweep },
   restart: { effect: 'internal', flags: ['team', 'at', 'project'], load: async () => (await restartCommands()).restart },
@@ -621,6 +622,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       unless --no-attestation, which says what it skips; refuses a release older than current (only kit use
       goes down) and changes no hooks file; without --yes it shows the release and writes nothing; only the
       person writes it
+  kit auto-update [on [--channel stable|preview] | off] [--yes]   whether a session start installs the
+      channel's newest release by itself (default off; on takes stable unless --channel names preview), held
+      to the same tag and attestation checks as kit update, never moving current down nor past a kit use pin;
+      bare, it says the choice; without --yes it shows the change and writes nothing; only the person writes it
   kit uninstall [--yes]        takes teamrig's handlers out of each hooks file of yours whose host runs the
       kit launcher, only those running this kit home's (your own and another kit home's stay, the old file is
       backed up), then removes the launcher, its shims, the current records and every kept version, and last

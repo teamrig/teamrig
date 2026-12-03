@@ -9,6 +9,7 @@ import { clientRootOf } from '../../exec/client-integrity.ts';
 import { compareVersions, parseVersion } from '../../core/release-version.ts';
 import { hookLauncher, syncKitLauncher } from '../../kit/hook-launcher.ts';
 import { checkAttestation } from '../../kit/kit-attestation.ts';
+import { kitAutoUpdateText, readKitAutoUpdate, sameKitAutoUpdate, writeKitAutoUpdate, type KitAutoUpdate } from '../../kit/kit-auto-update.ts';
 import { kitMarkedPaths, markedMutex } from '../../kit/install-mark.ts';
 import { channelReleaseOf, cloneRelease, isKitChannel, KIT_CHANNELS, listChannel, type KitChannel } from '../../kit/kit-release.ts';
 import { findProgram } from '../../open/host-program.ts';
@@ -319,11 +320,11 @@ async function launcherWritten(runtime: KitRuntime & Pick<CliRuntime, 'files'>, 
 
 type KitUpdateRuntime = KitRuntime & Pick<CliRuntime, 'files' | 'platform' | 'probe' | 'self' | 'run' | 'pid'>;
 
-/** The channel `kit update` follows: `--channel`, else stable. */
-function updateChannelOf(args: ParsedArgs): KitChannel {
+/** The channel a command follows: `--channel`, else stable. */
+function channelOf(args: ParsedArgs, command: string): KitChannel {
   const named = args.flags.get('channel') ?? 'stable';
   if (!isKitChannel(named)) {
-    throw new UsageError(`teamrig kit update: --channel ${named} is no channel; name ${Object.keys(KIT_CHANNELS).join(' or ')}`);
+    throw new UsageError(`teamrig ${command}: --channel ${named} is no channel; name ${Object.keys(KIT_CHANNELS).join(' or ')}`);
   }
   return named;
 }
@@ -372,7 +373,7 @@ async function attestationGhOf(args: ParsedArgs, runtime: KitUpdateRuntime): Pro
  */
 export async function kitUpdate(args: ParsedArgs, runtime: KitUpdateRuntime): Promise<ExitCode> {
   noPositionals(args);
-  const channel = updateChannelOf(args);
+  const channel = channelOf(args, 'kit update');
   const branch = KIT_CHANNELS[channel];
   const kitHome = kitHomeOf(runtime);
   const git = { git: await gitOf(runtime), run: runtime.run };
@@ -436,6 +437,62 @@ export async function kitUpdate(args: ParsedArgs, runtime: KitUpdateRuntime): Pr
     return await installReported('kit update', outcome, text, runtime, kitHome);
   } finally {
     await runtime.kitTree.removeFolder(folder);
+  }
+}
+
+const AUTO_UPDATE_USAGE = 'teamrig kit auto-update [on [--channel stable|preview] | off] [--yes]';
+
+/** The choice `kit auto-update` names: `on` with its channel, `off`, or none for the status line. */
+function autoUpdateChoiceOf(args: ParsedArgs): KitAutoUpdate | undefined {
+  const [word, ...more] = args.positionals;
+  const channelNamed = args.flags.has('channel');
+  if (more.length > 0 || (word !== undefined && word !== 'on' && word !== 'off')) {
+    throw new UsageError(`teamrig kit auto-update takes on or off: ${AUTO_UPDATE_USAGE}`);
+  }
+  if (word !== 'on' && channelNamed) {
+    throw new UsageError(`teamrig kit auto-update: --channel goes with on: ${AUTO_UPDATE_USAGE}`);
+  }
+  if (word === undefined) {
+    if (args.switches.has(WRITE_SWITCH)) throw new UsageError(`teamrig kit auto-update: --${WRITE_SWITCH} goes with on or off: ${AUTO_UPDATE_USAGE}`);
+    return undefined;
+  }
+  return word === 'on' ? { kind: 'on', channel: channelOf(args, 'kit auto-update') } : { kind: 'off' };
+}
+
+/**
+ * `teamrig kit auto-update [on [--channel stable|preview] | off] [--yes]`: the person's choice whether a session start
+ * installs the channel's newest release by itself, verified as `kit update` verifies it (src/kit/kit-auto-update.ts).
+ * Bare, it says the choice; `on` (stable unless `--channel` names preview) and `off` show the change without `--yes`
+ * and write it with it. Off by default; its write is a settings writer's, as `kit update`'s is, since it lets a session
+ * start move the code every host's guards run.
+ */
+export async function kitAutoUpdate(args: ParsedArgs, runtime: KitRuntime): Promise<ExitCode> {
+  const choice = autoUpdateChoiceOf(args);
+  const kitHome = kitHomeOf(runtime);
+  const held = await readKitAutoUpdate(runtime.files, kitHome);
+  if (choice === undefined) {
+    runtime.out.stdout(`auto-update ${kitAutoUpdateText(held)}`);
+    return EXIT.ok;
+  }
+  const wanted = kitAutoUpdateText(choice);
+  if (sameKitAutoUpdate(held, choice)) {
+    runtime.out.stdout(`UNCHANGED auto-update is ${wanted} already`);
+    return EXIT.ok;
+  }
+  if (!args.switches.has(WRITE_SWITCH)) {
+    runtime.out.stdout(`PREVIEW nothing written (add --${WRITE_SWITCH} to write): auto-update ${kitAutoUpdateText(held)} -> ${wanted}`);
+    return EXIT.ok;
+  }
+  const outcome = await writeKitAutoUpdate({ files: runtime.files, kitHome, lock: commandLockOf(runtime, kitHome) }, choice);
+  switch (outcome.kind) {
+    case 'busy':
+      throw new RefusedError(`teamrig kit auto-update: ${KIT_LOCK_BUSY}`);
+    case 'unchanged':
+      runtime.out.stdout(`UNCHANGED auto-update is ${wanted} already`);
+      return EXIT.ok;
+    case 'written':
+      runtime.out.stdout(`WROTE auto-update ${wanted} (was ${kitAutoUpdateText(outcome.previous)})`);
+      return EXIT.ok;
   }
 }
 
