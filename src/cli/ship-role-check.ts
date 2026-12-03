@@ -2,7 +2,7 @@ import { dirname, isAbsolute, posix, resolve } from 'node:path';
 import type { DeliveryRepoConfig, KitConfig } from '../config/types.ts';
 import { taskFolder } from '../core/home.ts';
 import { isAtOrBelow, samePath } from '../core/paths.ts';
-import { teamPlace } from '../delivery/places.ts';
+import { shipToolPathOf, teamPlace } from '../delivery/places.ts';
 import { takesShipSlot, type StepKind } from '../delivery/process-request.ts';
 import type { Sleep } from '../core/lock.ts';
 import type { GitRead } from '../core/git-run.ts';
@@ -37,9 +37,9 @@ interface ShipRepo {
 /** The repository whose configured ship tool `tool` names; undefined when none does. */
 function shipRepoOf(kit: Kit, config: KitConfig, tool: string): ShipRepo | undefined {
   for (const repo of Object.values(config.delivery.repos)) {
-    const mainDir = teamPlace(kit.paths, repo.mainCheckout);
-    if (repo.shipTool !== undefined && samePath(resolve(mainDir, repo.shipTool), tool)) {
-      return { mainDir, config: repo };
+    const path = shipToolPathOf(kit.paths, repo);
+    if (path !== undefined && samePath(path, tool)) {
+      return { mainDir: teamPlace(kit.paths, repo.mainCheckout), config: repo };
     }
   }
   return undefined;

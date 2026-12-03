@@ -5,7 +5,7 @@ import { DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_DELIVERY_WAIT, DEFAULT_FREEZES, 
 import type { DeliveryConfig } from '../config/types.ts';
 import { teamPaths } from '../core/home.ts';
 import { PIPELINE_FREEZES_FILE, PIPELINE_FREEZES_LOCK_FILE } from './pipeline-freezes.ts';
-import { deliveryDirOf, deliveryPlaces, DETACHED_DIR, detachedLogOf, GATE_HOLDS_DIR, HOST_LOCK_FILE, MERGES_FILE, REVIEW_HOLDS_DIR, teamPlace } from './places.ts';
+import { deliveryDirOf, deliveryPlaces, DETACHED_DIR, detachedLogOf, GATE_HOLDS_DIR, HOST_LOCK_FILE, MERGES_FILE, REVIEW_HOLDS_DIR, shipToolPathOf, teamPlace } from './places.ts';
 
 const HOME = resolve('kit', 'teams', 'app');
 const STATE = join(HOME, 'state');
@@ -15,6 +15,20 @@ describe('teamPlace', () => {
     assert.equal(teamPlace({ home: HOME }, 'deploys'), join(HOME, 'deploys'));
     const absolute = resolve('shared', 'deploys');
     assert.equal(teamPlace({ home: HOME }, absolute), absolute);
+  });
+});
+
+describe('shipToolPathOf', () => {
+  it('reads the ship tool from the main checkout, a relative checkout from the team folder, never from the process folder', () => {
+    const main = resolve('work', 'repo');
+    assert.equal(shipToolPathOf({ home: HOME }, { mainCheckout: main, shipTool: join('..', '.ship', 'tools', 'ship', 'ship.ts') }), resolve('work', '.ship', 'tools', 'ship', 'ship.ts'));
+    assert.equal(shipToolPathOf({ home: HOME }, { mainCheckout: 'repo', shipTool: join('tools', 'ship.ts') }), join(HOME, 'repo', 'tools', 'ship.ts'));
+    const absolute = resolve('elsewhere', 'ship.ts');
+    assert.equal(shipToolPathOf({ home: HOME }, { mainCheckout: main, shipTool: absolute }), absolute);
+  });
+
+  it('is undefined for a repository that names no ship tool', () => {
+    assert.equal(shipToolPathOf({ home: HOME }, { mainCheckout: resolve('work', 'repo') }), undefined);
   });
 });
 
