@@ -52,7 +52,7 @@ export async function recordSessionStart(
     if (look.kind === 'unknown') {
       // Overwriting it could take the record off a tab that still runs, and its wakes and closes with it (T4041).
       return {
-        failure: `${KIT_NAME} kept session ${id}'s record on ${recordHostNameOf(runtime, look.record)} process ${look.record.claudePid}: ${look.why}, so it cannot tell whether that one still runs; the next start records again.`,
+        failure: `${KIT_NAME} kept session ${id}'s record on ${recordHostNameOf(runtime, look.record)} process ${look.pid}: ${look.why}, so it cannot tell whether that one still runs; the next start records again.`,
         duplicate: undefined,
       };
     }

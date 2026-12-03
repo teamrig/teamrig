@@ -24,7 +24,7 @@
     "src/cli/commands/team-split-write.ts": 3,
     "src/cli/host-wake.ts": 1,
     "src/cli/idle-check.ts": 8,
-    "src/cli/live-run.ts": 7,
+    "src/cli/live-run.ts": 6,
     "src/cli/login-page.ts": 1,
     "src/cli/restart-stalled-check.ts": 2,
     "src/cli/run.ts": 32,

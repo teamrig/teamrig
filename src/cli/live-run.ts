@@ -44,7 +44,7 @@ export interface LiveRun {
 export type LiveRunLook =
   | { readonly kind: 'running'; readonly run: LiveRun }
   | { readonly kind: 'none' }
-  | { readonly kind: 'unknown'; readonly record: SessionRecord; readonly why: string };
+  | { readonly kind: 'unknown'; readonly record: SessionRecord; readonly pid: number; readonly why: string };
 
 const NO_LIVE_RUN: LiveRunLook = { kind: 'none' };
 
@@ -53,7 +53,7 @@ const NO_LIVE_RUN: LiveRunLook = { kind: 'none' };
  * recorded process while it still runs Claude Code and, as `teamrig sessions` tells it (src/sessions/measure.ts),
  * started before the record and is recorded by no other session since. Unknown when that process still runs but the
  * system would not describe it, or the host cannot list its processes; only a recorded process that may still run
- * Claude Code costs that listing.
+ * the host's program costs that listing.
  */
 export async function liveRunOf(
   runtime: Pick<CliRuntime, 'files' | 'memory'> & SessionProcessRuntime,
@@ -64,19 +64,24 @@ export async function liveRunOf(
 ): Promise<LiveRunLook> {
   const records = await new SessionRecordStore(runtime.files, paths).readEach(ids);
   const record = records.get(id);
-  if (record === undefined || record.claudePid === own) {
+  if (record === undefined) {
     return NO_LIVE_RUN;
   }
-  const runs = await hostSessionRunOf(runtime, record.claudePid);
+  const pid = record.claudePid;
+  if (pid === own) {
+    return NO_LIVE_RUN;
+  }
+  const runs = await hostSessionRunOf(runtime, pid);
   if (runs === 'other') {
     return NO_LIVE_RUN;
   }
   if (runs === 'unknown') {
-    return { kind: 'unknown', record, why: `the system would not describe process ${record.claudePid}` };
+    // The refusal names the process already.
+    return { kind: 'unknown', record, pid, why: 'the system would not describe it' };
   }
   const rows = await runtime.memory.processes();
   if (rows === undefined) {
-    return { kind: 'unknown', record, why: "the host's processes could not be listed" };
+    return { kind: 'unknown', record, pid, why: "the host's processes could not be listed" };
   }
   const place = runningPlaces(measureSessions(records, rows)).find((running) => running.id === id);
   return place === undefined ? NO_LIVE_RUN : { kind: 'running', run: { claudePid: place.claudePid, tree: new Set(treeOf(place.claudePid, rows).map((row) => row.pid)), record } };
@@ -89,7 +94,7 @@ export function liveRunText(name: string, id: string, run: LiveRun, host: string
 
 /** Why `name` (session `id`) gets no second run while `look` cannot tell whether it still runs in its recorded process of the host named `host`. */
 export function unknownRunText(name: string, id: string, look: Extract<LiveRunLook, { kind: 'unknown' }>, host: string): string {
-  return `${name} (session ${id}) may still run in ${host} process ${look.record.claudePid}: ${look.why}, so a second one could work beside it on the same tasks; try again, or end that one first (${KIT_NAME} sessions lists what runs)`;
+  return `${name} (session ${id}) may still run in ${host} process ${look.pid}: ${look.why}, so a second one could work beside it on the same tasks; try again, or end that one first (${KIT_NAME} sessions lists what runs)`;
 }
 
 /**

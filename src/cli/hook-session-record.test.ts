@@ -285,7 +285,7 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
 
   it('keeps the record, with a note, while the system cannot tell whether the recorded Claude Code still runs (T4041)', async () => {
     for (const [cause, unsure] of [
-      ['the system would not describe process 6800', () => {
+      ['the system would not describe it', () => {
         const live = host(true);
         live.sessionProcesses.failLookups(1);
         return live;
