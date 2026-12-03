@@ -16,7 +16,7 @@ export const KIT_AUTO_INSTALL_ARGS = ['kit', 'auto-install'] as const;
 export async function trackKitAutoInstall(
   runtime: Pick<CliRuntime, 'files' | 'clock' | 'processes' | 'self' | 'env'>,
   kitHome: string,
-  suggested: () => Promise<KitAutoUpdateSuggestion | undefined> = async () => undefined,
+  suggested: () => Promise<KitAutoUpdateSuggestion | undefined>,
 ): Promise<string | undefined> {
   const note = await takeKitAutoInstalledNote(runtime.files, kitHome);
   const choice = await readKitAutoUpdate(runtime.files, kitHome);
