@@ -18,3 +18,13 @@ describe('Codex CLI declaration: rows Codex itself cannot serve', () => {
     assert.doesNotMatch(row.notice, /not built/);
   });
 });
+
+describe('Codex CLI declaration: waking an idle session', () => {
+  it('says the wake is built in part and names both starts codex queue cannot reach', () => {
+    const row = declaration.manifest['sessions.wake'];
+    assert.ok(row.kind === 'partial', `sessions.wake is ${row.kind}, not partial`);
+    assert.match(row.missing, /effort other than the person's own Codex config's/);
+    assert.match(row.missing, /workspace-write/);
+    assert.deepEqual(row.proofs, []);
+  });
+});
