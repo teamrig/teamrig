@@ -747,13 +747,17 @@ function powersOf(job: Job, top: readonly string[] | undefined, secrets: readonl
 /**
  * S1: a pull_request_target workflow runs main's copy with a token that may write, on a pull request anyone opens, so
  * it runs no action at all (no checkout of the pull request, no third-party code), names no secret, splices no
- * expression into a run line, reads only by default, and its jobs write only contents and pull requests.
+ * expression into a run line, reads only by default, and its jobs write only contents and pull requests. It also names,
+ * in a top-level `# Actions policy: "<name>"` comment, the repository's Actions policy that allows it: since 2026-12-02
+ * GitHub starts no pull_request_target run in a public repository without one, and each run ends startup_failure
+ * (T6448), so a new such workflow says which policy the maintainer must add for it.
  */
 function pullRequestTargetFaults(text: string): readonly string[] {
   if (!startsOn(text, 'pull_request_target')) return [];
   const lines = structuralLines(text);
   const top = topPermissions(text);
   return [
+    ...(/^# Actions policy: "[^"\n]+"/m.test(text) ? [] : ['no Actions policy named']),
     ...lines.filter((line) => /^\s*(?:- )?uses:/i.test(line)).map((line) => `an action: ${line.trim()}`),
     ...secretLines(text).map((line) => `a secret: ${line.text}`),
     ...runExpressions(text).map((line) => `an expression in a run line: ${line}`),
@@ -1352,6 +1356,7 @@ describe("a workflow that runs main's copy on an outside author's trigger", () =
       assert.deepEqual(pullRequestTargetFaults(text), [], `${name}: ${REVIEWED}`);
     }
     const clean = [
+      '# Actions policy: "auto-merge pull_request_target" allows this file alone.',
       'on:',
       '  pull_request_target:',
       '    types: [opened]',
@@ -1389,6 +1394,7 @@ describe("a workflow that runs main's copy on an outside author's trigger", () =
       '          T: ${{ secrets.T }}',
     ];
     assert.deepEqual(pullRequestTargetFaults(risky.join('\n')), [
+      'no Actions policy named',
       `an action: - uses: actions/checkout@${SHA}`,
       'a secret: T: ${{ secrets.T }}',
       `an expression in a run line: ${lineOf(risky, '      - run: echo ${{ github.event.pull_request.title }}')}: echo \${{ github.event.pull_request.title }}`,
@@ -1396,7 +1402,15 @@ describe("a workflow that runs main's copy on an outside author's trigger", () =
       'top-level write-all',
       'a: actions: write',
     ]);
-    assert.deepEqual(pullRequestTargetFaults('on: pull_request_target\njobs:\n  a:\n    runs-on: ubuntu-latest\n'), ['no top-level permissions']);
+    assert.deepEqual(pullRequestTargetFaults('on: pull_request_target\njobs:\n  a:\n    runs-on: ubuntu-latest\n'), [
+      'no Actions policy named',
+      'no top-level permissions',
+    ]);
+    assert.deepEqual(
+      pullRequestTargetFaults(`  # Actions policy: "x"\n${clean.slice(1).join('\n')}`),
+      ['no Actions policy named'],
+      'only a top-level comment names the policy',
+    );
     assert.deepEqual(pullRequestTargetFaults('on: pull_request\npermissions: write-all\n'), [], 'another event is not held here');
   });
 
@@ -1565,8 +1579,8 @@ describe("a workflow that runs main's copy on an outside author's trigger", () =
       '          npm publish --token "${{ secrets.NPM_TOKEN }}"',
     ].join('\n');
     assert.deepEqual(cacheFaults('x.yml', cache, false), ['a secret: npm publish --token "${{ secrets.NPM_TOKEN }}"']);
-    const target = 'on: pull_request_target\npermissions:\n  contents: read\njobs:\n  a:\n    steps:\n      - run: |\n          # ${{ secrets.T }}\n';
-    assert.deepEqual(pullRequestTargetFaults(target), ['a secret: # ${{ secrets.T }}', 'an expression in a run line: 8: # ${{ secrets.T }}']);
+    const target = '# Actions policy: "t"\non: pull_request_target\npermissions:\n  contents: read\njobs:\n  a:\n    steps:\n      - run: |\n          # ${{ secrets.T }}\n';
+    assert.deepEqual(pullRequestTargetFaults(target), ['a secret: # ${{ secrets.T }}', 'an expression in a run line: 9: # ${{ secrets.T }}']);
     const checkout = (condition: string): string =>
       `${head}jobs:\n  a:\n${condition}    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@${SHA} # v5.0.0\n        with:\n          ref: \${{ env.SHA }}\n`;
     assert.deepEqual(workflowRunFaults(checkout('')), ["a: a checkout of an expression's ref: ${{ env.SHA }} on a fork's run"]);
