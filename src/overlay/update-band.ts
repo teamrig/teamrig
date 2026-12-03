@@ -1,6 +1,6 @@
 // The overlay's version band (docs/design/overlay.md, T6118): one line at the top of the task view telling of a newer
 // teamrig or teamrig-pane than the one installed, with Update and Dismiss. Where the notices come from is the AI CLI's
-// business (Claude Code's plugin store, the kit's release channel), so the band reads them through OverlayUpdates and
+// business (a host's plugin store, the kit's release channel), so the band reads them through OverlayUpdates and
 // knows nothing of either; it only turns two keys into a dismissal or an update and says how that went.
 
 /** A newer version than the one installed, as the band tells of it. */
