@@ -791,7 +791,8 @@ PREVIEW nothing was written; teamrig issue links --yes adds the links above
 
 - **Adds, with one take-off.** It removes one kind of link only: a sub-issue under a task that is not a feature and
   only planned after it, as an older teamrig made (a `TAKE-OFF` line), so the issue shows its status label again. It
-  never moves or removes any other link. A part GitHub already shows under another parent gets only its blocker, and
+  never moves or removes any other link. A tracker connector built before plugin API 1.2.0 cannot take one off: each
+  is printed `SKIPPED` and counted on a `LEFT` line to take off by hand, and the run does not fail. A part GitHub already shows under another parent gets only its blocker, and
   a part of several features gets only blockers, as an issue has one parent. The `LEFT` line counts what
   it leaves for a person, an edge to another repository among them.
 - **Rerun to finish.** It stops a repository at its first failed link (a refused token or a rate limit would refuse
