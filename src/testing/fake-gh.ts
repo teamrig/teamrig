@@ -56,7 +56,7 @@ import {
 import { MENTION_PAGE_SIZE } from '../issues/scan-caps.ts';
 import { nodesOf } from '../adapters/connectors/github/issues.ts';
 import { FAKE_VIEWER } from './fake-issue-host.ts';
-import type { PullMark } from '../issues/thread-read.ts';
+import type { PullAuthor, PullMark } from '../issues/thread-read.ts';
 import { CLOSED_ISSUES_QUERY, ISSUE_FIELDS_QUERY, ISSUE_LINKS_QUERY, ISSUE_PAGE_SIZE, OPEN_ISSUES_QUERY, OPEN_PULLS_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, RAW_FIELD } from '../adapters/connectors/github/queries.ts';
 
 /** What a test sets on an issue; the rest takes a plain default. */
@@ -527,15 +527,21 @@ export class FakeGh implements GhRunner {
   private readonly probeFailures = new Map<string, GhResult>();
   /** By `owner/name#n`: the pull requests whose own REST reads `holdsPullRead` set. */
   private readonly pullReads = new Map<string, PullMark>();
+  /** By `owner/name#n`: who opened each pull request `holdsPullRead` set an author for, and from which branch. */
+  private readonly pullAuthors = new Map<string, PullAuthor>();
   /** By `owner/name#n`: what the issue writes taken did to the thread, which its REST read shows. */
   private readonly taken = new Map<string, Took>();
 
   /**
    * From now on, issue `number` of `repo` (held by `holds`) is a pull request whose own read answers `mark`'s head,
-   * base and counts, whose reviews read lists `mark.reviews` reviews, and whose issue read carries `pull_request`.
+   * base and counts, whose reviews read lists `mark.reviews` reviews, and whose issue read carries `pull_request`;
+   * with `author`, that read also names who opened it and from which branch, a fork's in a repository of its own.
    */
-  holdsPullRead(repo: string, number: number, mark: PullMark): this {
+  holdsPullRead(repo: string, number: number, mark: PullMark, author?: PullAuthor): this {
     this.pullReads.set(`${repo}#${number}`, mark);
+    if (author !== undefined) {
+      this.pullAuthors.set(`${repo}#${number}`, author);
+    }
     this.reviews.set(`${repo}#${number}`, Array.from({ length: mark.reviews }, (_, at) => ({ id: at + 1, state: 'COMMENTED' })));
     return this;
   }
@@ -1128,10 +1134,26 @@ export class FakeGh implements GhRunner {
     if (canned !== undefined) {
       return canned;
     }
-    const mark = this.pullReads.get(`${owner}/${name}#${number}`);
-    return mark === undefined
-      ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' }
-      : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ number: Number(number), head: { sha: mark.head }, base: { ref: mark.base }, commits: mark.commits, review_comments: mark.reviewComments }), stderr: '' };
+    const key = `${owner}/${name}#${number}`;
+    const mark = this.pullReads.get(key);
+    if (mark === undefined) {
+      return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' };
+    }
+    const author = this.pullAuthors.get(key);
+    const repo = `${owner}/${name}`;
+    const read =
+      author === undefined
+        ? { number: Number(number), head: { sha: mark.head }, base: { ref: mark.base }, commits: mark.commits, review_comments: mark.reviewComments }
+        : {
+            number: Number(number),
+            head: { sha: mark.head, ref: author.head, repo: { full_name: author.fork ? `fork-of-${author.author}/${name}` : repo } },
+            base: { ref: mark.base, repo: { full_name: repo } },
+            user: { login: author.author },
+            author_association: author.authorAssociation,
+            commits: mark.commits,
+            review_comments: mark.reviewComments,
+          };
+    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(read), stderr: '' };
   }
 
   /**

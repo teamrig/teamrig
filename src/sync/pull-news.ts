@@ -1,6 +1,7 @@
 import { plainLine } from '../core/printable.ts';
 import { formatUtcMinute, MS_PER_HOUR } from '../core/time.ts';
 import type { HostPull, PullChecks, PullMergeable, PullReview } from '../issues/pull.ts';
+import type { PullAuthor } from '../issues/thread-read.ts';
 import type { ImportInput } from '../register/policy.ts';
 import { cut } from '../register/views.ts';
 import { branchTaskOf } from '../worktree/owner.ts';
@@ -216,8 +217,12 @@ export function pullListeners(recipient: string, linked: readonly string[], foll
   return listeners;
 }
 
-/** The task one of our authors' own branch of the repository names (`t<id>-...`); undefined for a fork, anyone else or another branch name. */
-export function ownBranchTask(pull: HostPull, ours: OurLogins): string | undefined {
+/**
+ * The task one of our authors' own branch of the repository names (`t<id>-...`); undefined for a fork, anyone else or
+ * another branch name. It reads only who opened the pull request and from where, so a listed pull request and a
+ * thread read's author (issues/thread-read.ts) both fit.
+ */
+export function ownBranchTask(pull: PullAuthor, ours: OurLogins): string | undefined {
   return pull.fork || !isOurAuthor(pull.authorAssociation, pull.author, ours) ? undefined : branchTaskOf(pull.head);
 }
 

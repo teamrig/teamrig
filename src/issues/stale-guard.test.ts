@@ -134,6 +134,18 @@ describe('the stale-write gate (T3211)', () => {
     assert.deepEqual(host.calls, []);
   });
 
+  it("keeps a pull request's author and branch from the check's read, and none for an issue or before a check (T2705)", async () => {
+    const author = { head: 'feat/t12-fix', fork: false, author: 'octocat', authorAssociation: 'MEMBER' };
+    const pull = { head: 'a'.repeat(40), base: 'main', commits: 1, reviews: 0, reviewComments: 0 };
+    const guard = guarded(new FakeIssueHost().holdsRead(7, { ...READ, pull }).holdsPullAuthor(7, author), { ...READ, pull });
+    assert.equal(guard.pullAuthor(TARGET), undefined);
+    assert.equal(await guard.check(TARGET), undefined);
+    assert.deepEqual(guard.pullAuthor(TARGET), author);
+    const issue = guarded(new FakeIssueHost().holdsRead(7, READ));
+    assert.equal(await issue.check(TARGET), undefined);
+    assert.equal(issue.pullAuthor(TARGET), undefined);
+  });
+
   it('passes the rename read straight through, as it writes nothing (#1496)', async () => {
     const guard = guarded(new FakeIssueHost().moved('acme/old', 'acme/web'));
     assert.deepEqual(await guard.renames?.repoName('acme/web', 'acme/old'), { kind: 'found', name: 'acme/web' });

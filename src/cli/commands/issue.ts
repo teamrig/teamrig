@@ -15,6 +15,7 @@ import type { ThreadRead } from '../../issues/thread-read.ts';
 import { SeenStore, seenRef } from '../../issues/seen-store.ts';
 import { StaleGuardTracker } from '../../issues/stale-guard.ts';
 import { holderOf } from '../../issues/status-push.ts';
+import { ThreadRights } from './issue-right.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
 import { editIssueBody, labelIssue, labelRefusal, postRefusal, reopenIssue, writeIssue, type IssueWrite, type ReopenWrite } from '../../issues/write.ts';
 import type { Task } from '../../register/fold.ts';
@@ -504,6 +505,7 @@ async function gated(checked: CheckedRepo, runtime: CliRuntime, posted: Posted |
   }
   const store = new SeenStore(runtime.files, checked.team.paths.seen);
   const guard = new StaleGuardTracker(hosts.tracker, await store.marks(checked.caller), runtime.clock.now());
+  const rights = new ThreadRights(checked, runtime);
   for (const thread of threads) {
     const stop = await guard.check(thread);
     if (stop?.kind === 'stale') {
@@ -512,6 +514,10 @@ async function gated(checked: CheckedRepo, runtime: CliRuntime, posted: Posted |
     if (stop?.kind === 'failed') {
       runtime.out.stdout(`FAILED ${targetText(thread)}: ${stop.reason}; nothing was written`);
       return EXIT.failed;
+    }
+    const refused = await rights.refusal(thread, guard.pullAuthor(thread));
+    if (refused !== undefined) {
+      throw new RefusedError(`${refused}; nothing was written`);
     }
   }
   try {

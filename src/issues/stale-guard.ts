@@ -27,6 +27,7 @@ import type {
   WatchMarks,
 } from './host.ts';
 import type { IssueFields } from './fields.ts';
+import type { PullAuthor } from './thread-read.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 import { targetText } from './host.ts';
 import { markOf, staleCheck, textHash, type Seen, type ThreadMark } from './seen.ts';
@@ -65,6 +66,7 @@ export class StaleGuardTracker implements Tracker {
   private readonly now: number;
   private readonly checks = new Map<string, Promise<ThreadMark | GateStop>>();
   private readonly marks = new Map<string, ThreadMark>();
+  private readonly authors = new Map<string, PullAuthor>();
 
   /** `seen` is the session's marks by ref (SeenStore.marks); `now` the time a mark it keeps is dated. */
   constructor(inner: Tracker, seen: ReadonlyMap<string, Seen>, now: number) {
@@ -104,6 +106,14 @@ export class StaleGuardTracker implements Tracker {
     return 'reason' in checked ? checked : undefined;
   }
 
+  /**
+   * The author and branch of the pull request `target`, from the read its check made (T2705: whether the session may
+   * write on it as on its own branch); undefined before a check, for an issue, or from a tracker whose read names none.
+   */
+  pullAuthor(target: IssueTarget): PullAuthor | undefined {
+    return this.authors.get(seenRef(target));
+  }
+
   /** The marks to keep for the session: each thread this run checked fresh, after its writes, dated now. */
   kept(): Seen[] {
     return [...this.marks].map(([ref, mark]) => ({ ref, at: this.now, mark }));
@@ -132,6 +142,9 @@ export class StaleGuardTracker implements Tracker {
     }
     if (read.kind === 'failed') {
       return { kind: 'failed', reason: `could not read ${shown} to check it is as you read it: ${read.reason}` };
+    }
+    if (read.author !== undefined) {
+      this.authors.set(ref, read.author);
     }
     const now = markOf(read.read);
     const check = staleCheck(this.seen.get(ref), now);

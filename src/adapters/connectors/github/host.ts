@@ -54,6 +54,7 @@ import {
   type LabelSpec,
   type LinkEnd,
   type PostMarks,
+  type PullAuthor,
   type PullMark,
   type PullStand,
   type RepoRenames,
@@ -468,7 +469,11 @@ export class GitHubIssueHost implements IssueHost {
       return reviews;
     }
     const mark = pullMarkIn(pull.stdout, reviews.stdout);
-    return mark === undefined ? { kind: 'failed', reason: `gh printed no pull request for ${shown}` } : { kind: 'read', read: { ...fields.read, pull: mark } };
+    if (mark === undefined) {
+      return { kind: 'failed', reason: `gh printed no pull request for ${shown}` };
+    }
+    const author = pullAuthorIn(pull.stdout);
+    return author === undefined ? { kind: 'read', read: { ...fields.read, pull: mark } } : { kind: 'read', read: { ...fields.read, pull: mark }, author };
   }
 
   /** A read that must find what it reads: Not Found is a failure too, naming `what`. */
@@ -1052,6 +1057,43 @@ export function pullMarkIn(pullStdout: string, reviewsStdout: string): PullMark 
     return undefined;
   }
   return { head: sha, base: ref, commits, reviews: reviews.length, reviewComments };
+}
+
+/**
+ * Who opened a pull request and from which branch, from its REST read (`head.ref`, `head.repo` and `base.repo`'s
+ * `full_name`, `user.login`, `author_association`), else undefined. A head repository GitHub no longer has (a deleted
+ * fork, `head.repo` null) reads as a fork, so its branch name never ties the pull request to a task.
+ */
+export function pullAuthorIn(pullStdout: string): PullAuthor | undefined {
+  let pull: unknown;
+  try {
+    pull = JSON.parse(pullStdout);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(pull)) {
+    return undefined;
+  }
+  const { head, base } = pull;
+  if (!isRecord(head) || !isRecord(base)) {
+    return undefined;
+  }
+  const branch = head['ref'];
+  const headRepo = fullNameOf(head['repo']);
+  const baseRepo = fullNameOf(base['repo']);
+  const user = pull['user'];
+  const login: unknown = isRecord(user) ? user['login'] : '';
+  const association = pull['author_association'] ?? '';
+  if (typeof branch !== 'string' || baseRepo === undefined || typeof login !== 'string' || typeof association !== 'string') {
+    return undefined;
+  }
+  return { head: branch, fork: headRepo?.toLowerCase() !== baseRepo.toLowerCase(), author: login, authorAssociation: association };
+}
+
+/** A REST repository's `full_name`, undefined when it is none (null for a deleted fork). */
+function fullNameOf(repo: unknown): string | undefined {
+  const name: unknown = isRecord(repo) ? repo['full_name'] : undefined;
+  return typeof name === 'string' ? name : undefined;
 }
 
 /** A count GitHub prints: a whole number, zero or more. */

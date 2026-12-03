@@ -1731,6 +1731,13 @@ session's own writes keep the mark, so a reply after your label goes through. A 
 write with a `FAILED` line instead, as a later try may pass; so does a tracker that cannot read a thread whole yet
 (its connector's page says whether it can).
 
+Each write also goes only on a thread that is your session's own: one of your tasks has it as its ref (`teamrig add
+--ref`), you owe its reply (`teamrig replies`, a lead's `replies assign` included), or it is a change request the team
+opened (the repository's owner, or a login the team config names as its own) from a branch of the repository itself whose name holds
+one of your task ids (`feat/t12-...`). The issue admin ([owner issue-admin](#teamrig-owner-issue-admin)) writes on the
+rest. Any other thread is refused, writing nothing, with a `REFUSED` line naming why and who the admin is: add a task
+for it, ask your lead to hand you its reply, or ask the admin.
+
 It prints the thread's kind, state and title, its labels, assignees, comment count and body length, and for a change
 request its head, base, commits, reviews and review comments; then what changed since your last read, and the
 `teamrig issue show` line that shows its words. It reads with the same access as the writes. Exit 1 when the host has
@@ -1792,7 +1799,8 @@ GitHub is the only host so far: the repository must be in `github.repos`, and ev
 the token saved for the owner as `teamrig-gh-<owner>`, never the `gh auth login` account (an `ACCESS` line names
 it). The token needs Issues and Pull requests: Read and write. It refuses, writing nothing, a caller not on the
 team, a target that is not `owner/name#number`, a repository not in `github.repos`, a thread your session has not
-read or that changed since (`teamrig issue read` it again), and a text (the body file, the
+read or that changed since (`teamrig issue read` it again), a thread that is not your session's own and you are not
+the issue admin ([who may write](#teamrig-issue-read)), and a text (the body file, the
 follow-up's title and body) that is empty, past 65,536 characters, looks like it holds a secret, holds private data
 (a path inside a home folder, an e-mail address, an IPv4 address or an internal host name: the refusal names the
 shape, never the text), or names a task id (`T12`: ids are the team's own, so link issues by `#number`). The text
@@ -1859,6 +1867,27 @@ Output:
 ```text
 ACCESS acme: writes with the token saved as teamrig-gh-acme
 EDITED acme/web#7: its body is now 1832 characters
+```
+
+### teamrig issue admin
+
+Prints the team's issue admin, the one session [owner issue-admin](#teamrig-owner-issue-admin) named: `ADMIN` with
+the session and when the owner set it, `NONE` when no admin is set, or `BROKEN` with why the role does not hold (the
+file was changed after the owner set it, it was set for another team, or its key is gone or cannot be read). While it
+is broken, no session is admin. Any session may run it; it writes nothing.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig issue admin
+```
+
+Output:
+
+```text
+ADMIN triage is the issue admin of team shop, set 2030-01-08T10:00:00.000Z
 ```
 
 ### teamrig issue close
@@ -5207,6 +5236,38 @@ Output:
 
 ```text
 PREVIEW owner enrol: windows-hello makes the key teamrig-owner after the owner's gesture, and it is pinned as owner.proof.pins with owner.proof.adapter windows-hello; nothing asked or written (add --yes)
+```
+
+### teamrig owner issue-admin
+
+The owner names the one session of the team that may close, comment on and delete any issue, change request or
+branch of the team's repositories; every other session acts only on its own. No admin is set until
+the owner sets one. Repository settings, branch protection, secrets, collaborators and pushes or merges to the
+default branch stay the owner's, whoever is admin.
+
+Each set saves a fresh random key in the operating system's credential store (the Windows Credential Manager, the
+macOS keychain or the Secret Service keyring) as `teamrig-issue-admin-<team>`, then writes the role file
+`issue-admin.json` in the team's home, signed with that key. Every check reads both: a file a session edited, one
+from before the last set, or one whose key is gone reads as no admin, so an edit can turn the role off but never hand
+it to a session. `none` removes the role. A key the store would not save leaves the role as it was (`FAILED`, exit 1).
+
+It is refused where an agent runs it (an agent's tool call, a script it runs or a hook), as `owner note` is: the
+owner types it in their own terminal. Once the owner enrolled a key ([owner enrol](#teamrig-owner-enrol)), each set
+needs that key's proof of the act `owner issue-admin <session>`; a proof declined leaves the role as it was. A
+session not on the team is refused. Any session reads who the admin is with [issue admin](#teamrig-issue-admin).
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig owner issue-admin triage
+```
+
+Output:
+
+```text
+SET triage is the issue admin of team shop: it may close, comment on and delete any issue, pull request or branch of the team's repositories; every other session only its own
 ```
 
 ### teamrig launch

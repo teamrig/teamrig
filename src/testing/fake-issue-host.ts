@@ -5,7 +5,7 @@ import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
 import type { HostPost, HostPosts } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
-import type { PullMark, ThreadRead } from '../issues/thread-read.ts';
+import type { PullAuthor, PullMark, ThreadRead } from '../issues/thread-read.ts';
 
 /** The login a fake host's access, and FakeGh's token, belong to until a test says otherwise: the account the sync runs as. */
 export const FAKE_VIEWER = 'sync-bot';
@@ -166,6 +166,7 @@ export class FakeIssueHost implements IssueHost {
   private readonly threads = new Map<number, IssueThread>();
   private threadEnd: HostThread | undefined;
   private readonly wholeReads = new Map<number, ThreadRead>();
+  private readonly pullAuthors = new Map<number, PullAuthor>();
   private wholeEnd: HostThreadRead | undefined;
 
   private readonly files = new Map<string, HostPullFiles>();
@@ -570,6 +571,12 @@ export class FakeIssueHost implements IssueHost {
     return this;
   }
 
+  /** From now on, a whole read of `number` names `author` as its pull request's author and branch, as GitHub's does. */
+  holdsPullAuthor(number: number, author: PullAuthor): this {
+    this.pullAuthors.set(number, author);
+    return this;
+  }
+
   /** From now on, every whole read ends as `end`. */
   readsWhole(end: HostThreadRead): this {
     this.wholeEnd = end;
@@ -581,13 +588,19 @@ export class FakeIssueHost implements IssueHost {
    * show it; else the thread a test gave it, read whole with no title or comment (a pull request at BLANK_PULL).
    */
   threadReads?: ThreadReads = {
-    threadRead: (target: IssueTarget): Promise<HostThreadRead> => Promise.resolve(this.wholeEnd ?? { kind: 'read', read: this.wholeOf(target.number) }),
+    threadRead: (target: IssueTarget): Promise<HostThreadRead> => Promise.resolve(this.wholeEnd ?? this.readOf(target.number)),
   };
 
   /** From now on, it has no whole read of a thread, as a tracker without tracker.threadReads has none. */
   withoutThreadReads(): this {
     delete this.threadReads;
     return this;
+  }
+
+  private readOf(number: number): HostThreadRead {
+    const author = this.pullAuthors.get(number);
+    const read = this.wholeOf(number);
+    return author === undefined ? { kind: 'read', read } : { kind: 'read', read, author };
   }
 
   private wholeOf(number: number): ThreadRead {

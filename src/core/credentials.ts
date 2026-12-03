@@ -65,12 +65,29 @@ export type SaveRequest = { readonly kind: 'ready'; readonly request: ProgramReq
 /** What writing one credential with no person at a prompt did. A reason never holds the secret, nor anything the store's tool printed. */
 export type CredentialWrite = { readonly kind: 'written' } | { readonly kind: 'failed'; readonly reason: string };
 
-/** The only names `write` writes under: a Jira site's OAuth sign-in, so no write reaches a GitHub key or a classic Jira token. */
+/** Names `write` writes under: a Jira site's OAuth sign-in, so no write reaches a GitHub key or a classic Jira token. */
 export const OAUTH_CREDENTIAL_PREFIX = 'teamrig-jira-oauth-';
 
-/** Whether `write` may write under `name`: the OAuth prefix and a site's name, one lowercase host label. */
+/**
+ * Names `write` writes under too: a team's issue admin key (T2705), a random key teamrig makes to sign the role file
+ * with, never a token a person saved.
+ */
+export const ISSUE_ADMIN_CREDENTIAL_PREFIX = 'teamrig-issue-admin-';
+
+/** The credential a team's issue admin key is saved under. */
+export function issueAdminCredential(team: string): string {
+  return `${ISSUE_ADMIN_CREDENTIAL_PREFIX}${team}`;
+}
+
+/**
+ * Whether `write` may write under `name`: the OAuth prefix and a site's name, one lowercase host label, or the issue
+ * admin prefix and a team's name, the whole a credential name.
+ */
 export function isWritableCredential(name: string): boolean {
-  return name.startsWith(OAUTH_CREDENTIAL_PREFIX) && isHostLabel(name.slice(OAUTH_CREDENTIAL_PREFIX.length));
+  if (name.startsWith(OAUTH_CREDENTIAL_PREFIX)) {
+    return isHostLabel(name.slice(OAUTH_CREDENTIAL_PREFIX.length));
+  }
+  return name.startsWith(ISSUE_ADMIN_CREDENTIAL_PREFIX) && name.length > ISSUE_ADMIN_CREDENTIAL_PREFIX.length && CREDENTIAL_NAME.test(name);
 }
 
 /**
@@ -84,8 +101,8 @@ export function isWritableSecret(secret: string): boolean {
 /**
  * The store's writes. `saveRequest` and `remove` are made only by a person's own `teamrig key` command: saving runs
  * the store's own tool in the person's terminal, which asks for the secret and shows nothing typed, so the secret
- * never passes teamrig. `write` saves a secret teamrig holds, a Jira OAuth sign-in it refreshed, with no person at a
- * prompt; it is neither a CLI verb nor in the plugin API.
+ * never passes teamrig. `write` saves a secret teamrig holds, a Jira OAuth sign-in it refreshed or an issue admin key it
+ * made, with no person at a prompt; it is neither a CLI verb nor in the plugin API.
  */
 export interface CredentialKeeper {
   readonly label: string;
@@ -314,7 +331,7 @@ export function systemCredentialKeeper(platform: NodeJS.Platform, run: ProgramRu
  */
 async function writeWith(tool: StoreTool, run: ProgramRunner, writer: WriterLookup, name: string, secret: string): Promise<CredentialWrite> {
   if (!isWritableCredential(name)) {
-    return { kind: 'failed', reason: `${JSON.stringify(name)} is no name teamrig writes: only ${OAUTH_CREDENTIAL_PREFIX}<site>` };
+    return { kind: 'failed', reason: `${JSON.stringify(name)} is no name teamrig writes: only ${OAUTH_CREDENTIAL_PREFIX}<site> or ${ISSUE_ADMIN_CREDENTIAL_PREFIX}<team>` };
   }
   if (!isWritableSecret(secret)) {
     return { kind: 'failed', reason: `the secret for ${name} holds characters a token does not, so nothing was written` };

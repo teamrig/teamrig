@@ -100,6 +100,7 @@ const meetCommands = () => import('./commands/meet.ts');
 const ownerCommands = () => import('./commands/owner.ts');
 const ownerWakeCommands = () => import('./commands/owner-wake.ts');
 const ownerEnrolCommands = () => import('./commands/owner-enrol.ts');
+const issueAdminCommands = () => import('./commands/issue-admin.ts');
 const restartCommands = () => import('./commands/restart.ts');
 const idleActCommands = () => import('./commands/idle-act.ts');
 const budgetCommands = () => import('./commands/budget.ts');
@@ -251,6 +252,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'owner later': { effect: 'write', flags: ['until'], load: async () => (await ownerCommands()).ownerLater },
   'owner wake': { effect: 'write', flags: ['terminal', 'project'], load: async () => (await ownerWakeCommands()).ownerWake },
   'owner enrol': { effect: 'write', flags: ['adapter', 'key'], switches: ['yes'], load: async () => (await ownerEnrolCommands()).ownerEnrol },
+  'owner issue-admin': { effect: 'write', flags: [], load: async () => (await issueAdminCommands()).ownerIssueAdmin },
   launch: { effect: 'internal', flags: ['team', 'project', 'home', 'encoded-prompt', 'resume', 'effort', 'ended', 'started-at'], switches: ['no-prompt', 'step'], load: async () => (await openCommands()).launch },
   restore: { effect: 'read', flags: [], load: async () => (await restoreCommands()).restorePreview },
   'restore run': { effect: 'write', flags: ['since', 'terminal', 'home'], switches: ['tab'], load: async () => (await restoreCommands()).restoreRun },
@@ -317,6 +319,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'pr merge': { effect: 'write', flags: ['session', 'head'], switches: ['check'], load: async () => (await prCommands()).prMerge },
   'ci rerun': { effect: 'write', flags: ['session', 'run'], load: async () => (await ciCommands()).ciRerun },
   'issue links': { effect: 'write', flags: ['repo'], switches: ['yes'], load: async () => (await issueLinksCommands()).issueLinks },
+  'issue admin': { effect: 'read', flags: [], load: async () => (await issueAdminCommands()).issueAdmin },
   follow: { effect: 'write', flags: ['session'], switches: ['list'], load: async () => (await followCommands()).follow },
   unfollow: { effect: 'write', flags: ['session'], load: async () => (await followCommands()).unfollow },
   budget: { effect: 'read', flags: ['day', 'task'], switches: ['loops', 'burn', 'misses', 'all'], load: async () => (await budgetCommands()).budget },
@@ -552,6 +555,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       owner.proof.adapter, the old config kept; without --yes it shows what it would do and asks nothing;
       refused when a key is pinned already or was ever enrolled, the adapter cannot make a key on this
       system, the gesture is declined, and with --yes where Claude Code sets $CLAUDECODE
+  owner issue-admin <session|none>   the owner names the one session that may close, comment on and
+      delete any issue, pull request or branch of the team's repositories; every other session acts
+      only on its own; saves a fresh key in the credential store and signs the role file with it, so
+      an edited file reads as no admin; none removes the role; once the owner enrolled a key
+      (owner.proof) that key signs it; refused where an agent runs it; exit 1 when the
+      key could not be saved, the role as it was
   restore                      what a restore would do now with each AI CLI session this machine
       recorded: RESTORE (how it comes back, at which effort), CLOSED (kept, reopened only on ask), HUNG
       (still running but mid-turn with its transcript unwritten 3 h, ended and reopened only on ask),
@@ -1160,6 +1169,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       GitHub has and shows what it would add, writing nothing; adds only, never removes or moves a
       link a person set; skips and names a link GitHub refuses as a loop of links and adds the rest;
       any other failure stops a repository, and a rerun adds only what is still missing
+  issue admin   the team's issue admin (set by owner issue-admin), NONE, or BROKEN with why: a
+      missing key or a role file its key did not sign, which reads as no admin
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
       and the team's spend by class against focus.allocation;

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  systemCredentialKeeper, systemCredentials, windowsReadFirstScript, windowsReadScript, windowsWriteScript, type CredentialWrite,
+  issueAdminCredential, systemCredentialKeeper, systemCredentials, windowsReadFirstScript, windowsReadScript, windowsWriteScript, type CredentialWrite,
 } from './credentials.ts';
 import type { StoreWriters, WriterLookup } from './store-program.ts';
 import { powerShellRequest } from './powershell.ts';
@@ -348,6 +348,19 @@ describe('systemCredentialKeeper write', () => {
       const { run, ran } = answeringInTurn();
       assertFailedShowing(await systemCredentialKeeper('linux', run, writersOn('linux')).write(name, SIGN_IN), [SIGN_IN]);
       assert.deepEqual(ran, [], name);
+    }
+  });
+
+  it('writes a team\'s issue admin key under its own prefix, and refuses that prefix with no team or a name needing quotes', async () => {
+    const admin = issueAdminCredential('acme');
+    assert.equal(admin, 'teamrig-issue-admin-acme');
+    const { run, ran } = answeringInTurn(exited(0), holding('linux', SIGN_IN));
+    assert.deepEqual(await systemCredentialKeeper('linux', run, writersOn('linux')).write(admin, SIGN_IN), { kind: 'written' });
+    assert.equal(ran.length, 2);
+    for (const name of ['teamrig-issue-admin-', "teamrig-issue-admin-a'b", 'teamrig-issue-admin-a b', `teamrig-issue-admin-${'a'.repeat(128)}`]) {
+      const refused = answeringInTurn();
+      assertFailedShowing(await systemCredentialKeeper('win32', refused.run, writersOn('win32')).write(name, SIGN_IN), [SIGN_IN]);
+      assert.deepEqual(refused.ran, [], name);
     }
   });
 

@@ -13,6 +13,22 @@ export interface PullMark {
   readonly reviewComments: number;
 }
 
+/**
+ * Who opened a pull request and from which branch (T2705): what tells whether its branch is one of the team's own,
+ * naming one of its tasks (sync/pull-news.ts ownBranchTask). Kept apart from {@link PullMark}, the stored stale-write
+ * mark, as none of it is a change a session must have read.
+ */
+export interface PullAuthor {
+  /** The branch it would merge. */
+  readonly head: string;
+  /** True when that branch lives in another repository (a fork). */
+  readonly fork: boolean;
+  /** The author's login, empty when the host no longer has that account. */
+  readonly author: string;
+  /** The author's tie to the repository, as the host names it (`OWNER`, `MEMBER`, `COLLABORATOR`, `NONE`); empty when it gives none. */
+  readonly authorAssociation: string;
+}
+
 /** One issue or pull request as it was read, its text included. */
 export interface ThreadRead {
   readonly state: 'open' | 'closed';
