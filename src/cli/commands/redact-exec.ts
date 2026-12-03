@@ -1,6 +1,5 @@
-import { constants } from 'node:os';
 import { ENV } from '../../core/home.ts';
-import type { ShellEnd } from '../../core/shell-end.ts';
+import { exitCodeOfEnd as exitCodeOf } from '../../core/shell-end.ts';
 import { secretGuardOf, secretPatternsOf } from '../../hooks/secret-guard.ts';
 import { redactedLine, redactorOf, rotationText, rotatorOf } from '../../hooks/secret-redact.ts';
 import { decodePrompt } from '../../open/prompt.ts';
@@ -26,15 +25,6 @@ function writeOutput(runtime: Pick<CliRuntime, 'out'>, text: string): void {
     return;
   }
   runtime.out.stdout(text.replace(/\r?\n$/, ''));
-}
-
-function exitCodeOf(end: ShellEnd): ProcessExit {
-  if (end.kind === 'exited') {
-    return end.code;
-  }
-  const signals: Readonly<Record<string, number>> = constants.signals;
-  const num = Object.hasOwn(signals, end.signal) ? signals[end.signal] : undefined;
-  return num === undefined ? 128 + 15 : 128 + num;
 }
 
 function shellFlagOf(args: ParsedArgs): string | undefined {
