@@ -1,4 +1,5 @@
 import type { CliRuntime } from '../cli/runtime.ts';
+import { NO_CHATS } from '../composition/chat-ports.ts';
 import { referenceTerminal } from '../conformance/index.ts';
 import { unprovedOwnerProof } from '../owner-proof/port.ts';
 import { FakeCredentials, TEST_OWNERS } from './fake-credentials.ts';
@@ -14,7 +15,7 @@ import { terminalProgram } from './terminal-protocol-host.ts';
  * The outside tools a run reaches: a connector's program and HTTP API, saved keys, the package registry, the webhook,
  * the pinned terminal program the kit checks.
  */
-export type ServicesWorld = Pick<CliRuntime, 'run' | 'terminalPrograms' | 'credentials' | 'keys' | 'http' | 'packageRegistry' | 'webhook' | 'ownerProof'>;
+export type ServicesWorld = Pick<CliRuntime, 'run' | 'terminalPrograms' | 'credentials' | 'keys' | 'http' | 'packageRegistry' | 'webhook' | 'chats' | 'ownerProof'>;
 
 /**
  * Outside tools when a run does not care about them: the one program a connector's tool runner runs is gh, which sees
@@ -32,6 +33,7 @@ export function quietServices(): ServicesWorld {
     http: new FakeHttp(),
     packageRegistry: new FakePackageRegistry(),
     webhook: new FakeWebhook(),
+    chats: NO_CHATS,
     ownerProof: unprovedOwnerProof,
   };
 }

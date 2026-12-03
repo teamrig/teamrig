@@ -18,6 +18,7 @@ import { isServiceCommand, SERVICE_COMMANDS, TEAM_HELD_COMMANDS, type ServiceCom
 import { PREFIX_PATTERN } from '../readonly-shell/rules.ts';
 import { CORE_RULE_KEYS, isCoreRuleKey } from '../rules/keys.ts';
 import { isNeedKind, NEED_KINDS, type NeedKind } from '../tabs/need-kind.ts';
+import { isNoticeKind, NOTICE_KINDS, type NoticeKind } from '../chat/kind.ts';
 import {
   DEFAULT_ALERTS,
   DEFAULT_BUDGET,
@@ -43,6 +44,7 @@ import {
   DEFAULT_LEAD_BOUNDARY,
   DEFAULT_TURN_LOG,
   DEFAULT_NEEDS_YOU,
+  DEFAULT_CHAT,
   DEFAULT_MEETING_NOTICES,
   DEFAULT_LOOPS,
   DEFAULT_MERGE_REMOTE,
@@ -87,6 +89,7 @@ import {
   BUDGET_ACCOUNT_MAX_LENGTH,
   CLIENT_RECEIVER_PATTERN,
   CONNECTOR_LIMITS,
+  CHAT_LIMITS,
   CONFIG_LIMITS,
   DB_PROGRAM_NAME_PATTERN,
   DB_WRITE_ENTRYPOINT_LIMITS,
@@ -240,6 +243,8 @@ import {
   UI_MODES,
   isUiMode,
   type NeedsYouConfig,
+  type ChatConfig,
+  type ChatSender,
   type MeetingNoticesConfig,
   type WakeConfig,
   type StablePeriodsConfig,
@@ -725,6 +730,8 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     serviceRoles: parseServiceRoles(read, read.section(raw, 'serviceRoles', ''), sessions),
     connectors: parseConnectors(read, read.section(raw, 'connectors', '')),
     terminalHosts: parseTerminalHosts(read, read.section(raw, 'terminalHosts', '')),
+    // The connectors section as written: parseConnectors reports its shape once.
+    chat: parseChat(read, read.section(raw, 'chat', ''), isRecord(raw['connectors']) ? raw['connectors'] : {}),
     alerts: parseAlerts(read, read.section(raw, 'alerts', '')),
     decisions: {
       batchTimesUtc: read.stringList(decisions, 'batchTimesUtc', 'decisions', DEFAULT_DECISIONS.batchTimesUtc, isUtcTime, CONFIG_LIMITS.decisionBatchTimes.maxItems),
@@ -1150,6 +1157,87 @@ function parseTerminalHostPin(read: ConfigReader, entry: JsonRecord, at: string)
     return { manifest, sha256, args };
   }
   return path === undefined ? undefined : { path, sha256, args };
+}
+
+/**
+ * `chat` (#2473 slice 1): each notice kind's chat connector ids, the caps and the teams' aliases; and the `senders`
+ * of each connector section, the one key there that is core's, not the connector's. A sender of any role but `owner`
+ * is an issue, so the load refuses a `contact` (C5) until its own review.
+ */
+function parseChat(read: ConfigReader, raw: JsonRecord, connectors: JsonRecord): ChatConfig {
+  const d = DEFAULT_CHAT;
+  const noticesRaw = read.section(raw, 'notices', 'chat');
+  const notices: Partial<Record<NoticeKind, readonly string[]>> = {};
+  for (const kind of Object.keys(noticesRaw)) {
+    if (!isNoticeKind(kind)) {
+      read.report(`chat.notices.${kind}`, `is no notice kind; the kinds are ${NOTICE_KINDS.join(', ')}`);
+      continue;
+    }
+    const id = (value: unknown, itemPath: string): string | undefined =>
+      read.stringItem(value, itemPath, (text) => (CONNECTOR_LIMITS.idPattern.test(text) ? undefined : 'a connector id: lower-case words joined by -'));
+    notices[kind] = read.list(noticesRaw, kind, 'chat.notices', [], id, CHAT_LIMITS.connectorsPerKind);
+  }
+  const capsRaw = read.section(raw, 'caps', 'chat');
+  const caps = {
+    digestMinutes: read.integer(capsRaw, 'digestMinutes', 'chat.caps', d.caps.digestMinutes, CHAT_LIMITS.digestMinutes),
+    perSenderPerHour: read.integer(capsRaw, 'perSenderPerHour', 'chat.caps', d.caps.perSenderPerHour, CHAT_LIMITS.perSenderPerHour),
+    treePerHour: read.integer(capsRaw, 'treePerHour', 'chat.caps', d.caps.treePerHour, CHAT_LIMITS.treePerHour),
+  };
+  if (caps.treePerHour < caps.perSenderPerHour) {
+    read.report('chat.caps.treePerHour', `is below perSenderPerHour (${caps.perSenderPerHour}): the tree's cap holds every sender's`);
+  }
+  const aliasesRaw = read.section(raw, 'aliases', 'chat');
+  const aliases: Record<string, string> = {};
+  const teams = Object.keys(aliasesRaw);
+  if (teams.length > CHAT_LIMITS.maxAliases) {
+    read.report('chat.aliases', `names ${teams.length} teams; at most ${CHAT_LIMITS.maxAliases}`);
+  } else {
+    for (const team of teams) {
+      const alias = read.string(aliasesRaw, team, 'chat.aliases', '', (text) => (CHAT_LIMITS.aliasPattern.test(text) ? undefined : 'a short name of up to 24 letters, digits, spaces, dots, dashes or underscores'));
+      if (alias !== '') {
+        aliases[team] = alias;
+      }
+    }
+  }
+  checkChatSenders(read, connectors);
+  return { notices, caps, aliases };
+}
+
+/** Reports each connector section's `senders` entry that is not `{ id, role: 'owner' }`, or names an id twice. */
+function checkChatSenders(read: ConfigReader, connectors: JsonRecord): void {
+  for (const [connector, section] of Object.entries(connectors)) {
+    if (!CONNECTOR_LIMITS.idPattern.test(connector) || !isRecord(section) || section['senders'] === undefined) {
+      continue;
+    }
+    const path = `connectors.${connector}`;
+    const seen = new Set<string>();
+    const sender = (value: unknown, itemPath: string): ChatSender | undefined => {
+      const entry = read.objectItem(value, itemPath);
+      if (entry === undefined) {
+        return undefined;
+      }
+      const stray = Object.keys(entry).filter((key) => key !== 'id' && key !== 'role');
+      if (stray.length > 0) {
+        read.report(itemPath, `takes only id and role, not ${stray.join(', ')}`);
+        return undefined;
+      }
+      const id = read.requiredString(entry, 'id', itemPath, (text) => (CHAT_LIMITS.senderIdPattern.test(text) ? undefined : "the app's own user id, up to 64 letters, digits or _@.:-"));
+      const role = read.requiredString(entry, 'role', itemPath);
+      if (role !== 'owner') {
+        read.report(`${itemPath}.role`, role === 'contact' ? 'contact senders wait for their own review; only owner is taken' : 'only owner is taken');
+        return undefined;
+      }
+      if (id === '' || seen.has(id)) {
+        if (id !== '') {
+          read.report(`${itemPath}.id`, `names ${id} a second time`);
+        }
+        return undefined;
+      }
+      seen.add(id);
+      return { id, role };
+    };
+    read.list(section, 'senders', path, [], sender, CHAT_LIMITS.maxSenders);
+  }
 }
 
 /** The shape of a command name in the table (`issue close`): a name of this shape the table lacks may be a newer one. */

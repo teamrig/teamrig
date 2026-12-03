@@ -9,7 +9,8 @@ import { liveMeetingsOf, liveNameOf } from '../../meeting/live.ts';
 import { MeetingStore } from '../../meeting/state.ts';
 import { otherTeamsMeetingsOf } from '../tree-meetings.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import type { Kit } from '../kit.ts';
+import { raiseChatNotice } from '../chat-raise.ts';
+import { teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readHookInput } from './hook-input.ts';
 import { inboxDepsOf } from './inbox.ts';
@@ -121,7 +122,13 @@ export async function meetingDue(args: ParsedArgs, runtime: CliRuntime): Promise
   for (const { meeting, stage } of marked.due) {
     notices.push(noticeOf(meeting, stage, now, await onNowOf(runtime, kit, meeting, now)));
   }
-  for (const notice of notices) {
+  const zone = teamZone(config, runtime);
+  for (const [index, notice] of notices.entries()) {
+    const meeting = marked.due[index]?.meeting;
+    if (meeting !== undefined) {
+      // Beside the OS notice (#2806), from the host's alert job: the stage, the slot and the cards, never the about line.
+      await raiseChatNotice(runtime, kit.paths, config, { kind: 'alerts' }, { kind: 'meeting', fields: { stage: notice.stage, slot: zone.clock(new Date(meeting.at)).slice(0, 5), cards: meeting.tasks.length } });
+    }
     if (settings.osToast) {
       await showNotice(runtime.processes, runtime.platform, notice, runtime.env, runtime.cwd);
     }

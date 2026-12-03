@@ -10,7 +10,7 @@ import { connectorAdapterProblems, connectorDeclarationProblems, defineConnector
 
 const NOT_DEFINED = 'its entry is not made by defineConnector: it needs a declaration and a configure function';
 const CONFIG_KEYS = 'its configKeys must name each config key in camelCase beside one line on what it holds';
-const KINDS = 'its kinds must list tracker, codehost or both, each once';
+const KINDS = 'its kinds must list tracker, codehost or chat, each once';
 const REF_PREFIX = 'its refPrefix must be a lower-case word ending in a colon';
 const LEVEL_NAMES = 'its levelNames must name each of goal, feature, task, subtask with a singular and a plural, each one line of at most 40 characters';
 
@@ -20,7 +20,7 @@ describe('a connector declaration', () => {
     assert.equal(isConnectorDeclaration(connectorDeclarationData()), true);
   });
 
-  it('lists tracker, codehost or both, each once', () => {
+  it('lists tracker, codehost or chat, each once', () => {
     for (const kinds of [[], ['tracker', 'tracker'], ['tracker', 'wiki'], 'tracker', undefined]) {
       assert.deepEqual(connectorDeclarationProblems(connectorDeclarationData({ kinds })), [KINDS], JSON.stringify(kinds));
     }

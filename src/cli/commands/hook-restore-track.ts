@@ -22,6 +22,7 @@ import { TURN_TAIL_BYTES, turnErrorOf } from '../../restore/turn-error.ts';
 import type { UserPath } from '../../restore/user-path.ts';
 import { LAUNCHER_SCRIPT, launcherPath } from '../../statusline/launcher.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
+import { raiseChatPage } from '../chat-raise.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { openKit } from '../kit.ts';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
@@ -193,6 +194,9 @@ async function trackLogin(event: TrackEvent, facts: TrackFacts, lookup: TeamLook
   await runtime.files.append(log, `${new Date(runtime.clock.now()).toISOString()} ${loginPageLogLine(page, problem)}\n`);
   if (problem !== undefined) {
     await store.releasePage(loginEvent.at);
+  } else if (facts.team !== undefined) {
+    // Beside the webhook page, once per claimed expiry (#2806); a released claim pages both again.
+    await raiseChatPage(runtime, facts.team, { source: hostIdOf(runtime), failure: 'login-expired' });
   }
 }
 
