@@ -159,6 +159,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       channel's newest release by itself (default off; on takes stable unless --channel names preview), held
       to the same tag and attestation checks as kit update, never moving current down nor past a kit use pin;
       bare, it says the choice; without --yes it shows the change and writes nothing; only the person writes it
+  kit auto-install   started hidden by a session start while kit auto-update is on, at most every 6 hours: installs
+      the chosen channel's newest release as kit update --yes does, always with the attestation check (fails
+      without gh), never moving current down nor past a kit use pin, logs the outcome to the restore log, and
+      the next session start says what it installed and how to go back
   kit uninstall [--yes]        takes teamrig's handlers out of each hooks file of yours whose host runs the
       kit launcher, only those running this kit home's (your own and another kit home's stay, the old file is
       backed up), then removes the launcher, its shims, the current records and every kept version, and last
