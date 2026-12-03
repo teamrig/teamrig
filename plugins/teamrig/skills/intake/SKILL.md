@@ -45,6 +45,9 @@ tool's own way of doing it, run `teamrig skills step <id>` and follow what it pr
 2. Take it in at once: `teamrig issue intake <owner/name#n> --priority <p>` asks each session owning an area it
    changes a best-fix and overlap review task, and the security reviewer one when it changes a guarded path, all in
    parallel. Your task to reply comes last, planned after them all: answer the author only once every verdict is in.
+   An area owner reviews its small change requests (under ~250 changed lines) in batches of up to 6 in one turn or
+   one helper: in a trial that found the same known faults and one more, at 0.59x the tokens of one by one. A large
+   one, or one touching security, install or the ship and merge path, is reviewed alone.
 3. Best fix first: weigh the owners' verdicts and judge the paths no area holds yourself. If a better fix exists, or
    an open task of yours does the same, propose it to its author (what and why) before taking it; else say in one
    line why theirs is best. Weigh it on every AI CLI the team supports: a fix for one host that another needs too,
@@ -72,9 +75,11 @@ tool's own way of doing it, run `teamrig skills step <id>` and follow what it pr
    approved head); any other push needs a new one. The answerer skips the leader's approval on a low-risk head, as
    in step 6: `--head` is then the live head, and the commands read its paths and refuse a sensitive one, naming
    the security reviewer to ask. Its author keeps the credit as the commits' author.
-   Otherwise land it with credit by hand: cherry-pick its source commits (`git cherry-pick -s <sha>` keeps the
-   author), leave out what the release makes, land the rest through your own change request by the
-   [ship-change skill](../ship-change/SKILL.md), comment on theirs naming the landed commit, and close it.
+   Until it is ready, answer it by review alone: approve it, request changes (each fix or improvement named, with
+   why), or reject it with the reason. Never build a landing branch for it or add a commit of yours to it: no
+   rebase, no cherry-pick, no commit of what the release makes, no test fix. The author rebases onto main, drops
+   what the release makes and pushes the fixes. Only the lead may make an exception, for a security fix that cannot
+   wait.
 8. Reply as yourself, in plain words, with the next step and its date, and keep each promise in a task.
 
 ## Replying: the state with the words
@@ -88,6 +93,10 @@ state first and posts the words last, or nothing when a step fails:
 - Leaving part for later: `--followup '<title>' --followup-body-file <path>` opens that issue and names it in the
   comment.
 - On an outside change request: label it first (`teamrig issue label`), then reply on it.
+- Naming other work (a bug they found, a follow-up, a related issue or change request): link it by its title, as
+  `[<its title> (#<n>)](<its full URL>)`, so the reader sees what it is and opens it in one click; a bare `#<n>`
+  shows only a number. Work that has no issue yet gets one first (`--followup`, or the owner's task opened by
+  `teamrig issue migrate`), and the comment waits for it: never "tracked separately" with nothing to open.
 
 ## Keeping the thread current
 
