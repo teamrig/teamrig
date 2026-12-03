@@ -2589,6 +2589,27 @@
             "comment": { "description": "A comment on a thread a task of ours tracks.", "type": "integer", "minimum": 1, "maximum": 720, "default": 24 },
             "feature": { "description": "Any other thread: a feature ask or a question.", "type": "integer", "minimum": 1, "maximum": 720, "default": 72 }
           }
+        },
+        "activeTargetHours": {
+          "description": "An active contributor's target in hours: a thread waiting on one is due by the shorter of this and its kind's target, and its 75% reminder wakes the owner, once per wait. Set to a kind's target or more, that kind keeps its own target and unwoken reminder.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 720,
+          "default": 6
+        },
+        "activeDays": {
+          "description": "How many days after an outside author's last pull request into the team's repositories (opened, updated, merged or closed) they count as an active contributor.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365,
+          "default": 30
+        },
+        "contributors": {
+          "description": "Tracker logins that count as active contributors with no recent pull request; matched without case. Empty, the default: only recent pull request authors.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^\\S+$", "maxLength": 128 },
+          "maxItems": 100,
+          "default": []
         }
       }
     },

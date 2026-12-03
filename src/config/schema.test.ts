@@ -192,6 +192,8 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   turnLogKeepHours: 'turnLog.keepHours',
   rushPokeAfterMinutes: 'rush.pokeAfterMinutes',
   repliesTargetHours: 'replies.targetHours.security',
+  repliesActiveDays: 'replies.activeDays',
+  repliesContributors: 'replies.contributors',
   meetingBeforeMinutes: 'meetingNotices.beforeMinutes',
   meetingMissedMinutes: 'meetingNotices.missedAfterMinutes',
   wakePriority: 'wake.priority',
