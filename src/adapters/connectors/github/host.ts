@@ -20,6 +20,7 @@ import {
   type HostEnd,
   type HostField,
   type HostFieldRead,
+  type HostTypesRead,
   type HostIssueId,
   type HostIssueLabels,
   type HostJobLog,
@@ -134,7 +135,7 @@ import {
 import { type ProbeAnswer, probeAnswerOf } from './probe.ts';
 import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, type IssueList, latestIssues, listIssues, PULL_PATH_MAX, readCommentsIn, readPullFilesIn, type ReadKind, runRead, startFailureText, threadCommentsIn, unreachableText } from './issues.ts';
 import { openDiscussionThrough } from './discussion.ts';
-import { readFields } from './fields.ts';
+import { readFields, readTypes } from './fields.ts';
 import { readBranchPulls } from './branch-pulls.ts';
 import { searchIn } from './search.ts';
 import { failedLogExcerpt } from './job-log.ts';
@@ -845,6 +846,10 @@ export class GitHubIssueHost implements IssueHost {
     read: async (repo: string): Promise<HostFieldRead> => {
       const access = await this.tokens.accessFor(repo);
       return access instanceof NoAccessError ? { kind: 'failed', reason: access.message } : readFields(this.gh, access, repo);
+    },
+    types: async (repo: string): Promise<HostTypesRead> => {
+      const access = await this.tokens.accessFor(repo);
+      return access instanceof NoAccessError ? { kind: 'failed', reason: access.message } : readTypes(this.gh, access, repo);
     },
     setField: (target: IssueTarget, field: HostField, value: FieldValue): Promise<HostEnd> =>
       this.write(target, { args: fieldValueSetArgs(target, field.id, value) }, `set the field ${JSON.stringify(field.name)} of`),

@@ -8,12 +8,22 @@ import {
   type FieldValue,
   type HostField,
   type HostFieldRead,
+  type HostTypesRead,
   type JsonRecord,
 } from '../../../plugin-api/index.ts';
 import { HOST_ID, type GhRunner } from './gh.ts';
 import { ISSUE_READ, nodesOf, runRead } from './issues.ts';
 import { fieldsPageArgs } from './queries.ts';
 import type { RepoAccess } from './tokens.ts';
+
+/**
+ * The enabled issue types of `repo`: the first page of the fields query alone, since every page carries the
+ * repository's types, so typing one new issue never pages through every open one (T3349).
+ */
+export async function readTypes(gh: GhRunner, access: RepoAccess, repo: string): Promise<HostTypesRead> {
+  const read = await readFields(gh, access, repo, 1);
+  return read.kind === 'failed' ? read : { kind: 'read', types: read.kind === 'read' ? read.types : [] };
+}
 
 /** The most open issues a fields read takes before it stops asking for pages, as the open list does. */
 export const FIELDED_ISSUE_LIMIT = 5000;
