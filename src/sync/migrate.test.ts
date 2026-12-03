@@ -4,7 +4,7 @@ import { SecretScanner } from '../core/secrets.ts';
 import type { Task } from '../register/fold.ts';
 import { testTask } from '../testing/task.ts';
 import { MAX_TITLE, countsLine, parseMigrateRows, planMigration, previewMarkdown, rowLabels, taskIssueRow, type IssueRow, type MigrateRow, type RefJudge } from './migrate.ts';
-import type { OffGitHubRule } from './off-github.ts';
+import type { LocalOnlyRule } from './local-only.ts';
 
 const REPO = 'acme/tool';
 
@@ -37,8 +37,8 @@ function tasksOf(...tasks: Task[]): Map<string, Task> {
 }
 
 const allow: RefJudge = () => undefined;
-/** The team's security reviewer and critical owners (off-github.ts). */
-const OFF_RULE: OffGitHubRule = { securityReviewer: 'security', criticalOwners: [] };
+/** The team's security reviewer and critical owners (local-only.ts). */
+const OFF_RULE: LocalOnlyRule = { securityReviewer: 'security', criticalOwners: [] };
 
 describe('parseMigrateRows', () => {
   it('reads an issue row and a local row, skipping blank lines and trimming text', () => {
@@ -186,7 +186,7 @@ describe('planMigration', () => {
     assert.deepEqual(plan.skipped, [{ id: 'T1', reason: 'not your task' }]);
   });
 
-  it('skips a task that must stay off GitHub whatever its row says, asking no judge (T3349)', () => {
+  it('skips a task that must stay local whatever its row says, asking no judge (T3349)', () => {
     const plan = planMigration([issueRow(), issueRow({ id: 'T2' }), issueRow({ id: 'T3' })], tasksOf(testTask({ ref: 'local: names a host' }), testTask({ id: 'T2', type: 'bug', critical: true }), testTask({ id: 'T3', owner: 'security' })), [REPO], () => 'asked', OFF_RULE);
     assert.deepEqual(plan.creates, []);
     assert.deepEqual(plan.skipped.map((skip) => skip.reason), [

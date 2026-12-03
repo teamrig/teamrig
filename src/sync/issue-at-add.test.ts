@@ -2,11 +2,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import { addIssuePlan, type AddIssueAsk, type AddIssuePlan } from './issue-at-add.ts';
-import type { OffGitHubRule } from './off-github.ts';
+import type { LocalOnlyRule } from './local-only.ts';
 
 const NONE: AddIssueAsk = { title: undefined, body: undefined, repo: undefined, local: undefined, later: undefined, ref: undefined, type: undefined, priority: 2, owner: 'alpha', critical: false };
-/** The team's security reviewer and critical owners (off-github.ts). */
-const OFF_RULE: OffGitHubRule = { securityReviewer: 'security', criticalOwners: [] };
+/** The team's security reviewer and critical owners (local-only.ts). */
+const OFF_RULE: LocalOnlyRule = { securityReviewer: 'security', criticalOwners: [] };
 const ONE_REPO = { repos: ['acme/web'] };
 const TWO_REPOS = { repos: ['acme/web', 'acme/api'] };
 const AT_ADD = { repos: ['acme/web', 'acme/api'], issueAtAdd: 'acme/api' };
