@@ -39,8 +39,8 @@ function depsOn(platform: NodeJS.Platform, files = new MemoryFiles()): FakeSpotl
 }
 
 describe('spotlightRequest', () => {
-  it("passes the title, the meeting file, its start, its lapse, the dim, the break-through file, its lift and the holder file as variables beside the caller's", () => {
-    const request = spotlightRequest({ ...TARGET, dim: 0.4, liftMs: 30_000 }, { PATH: 'bin' }, 'work');
+  it("passes the title, the meeting file, its start, its lapse, the dim, the break-through file, its lift, the holder file and the window class as variables beside the caller's", () => {
+    const request = spotlightRequest({ ...TARGET, dim: 0.4, liftMs: 30_000, windowClass: 'A_WINDOW_CLASS' }, { PATH: 'bin' }, 'work');
     assert.equal(request.command, 'powershell.exe');
     assert.equal(request.cwd, 'work');
     assert.equal(request.log, TARGET.log);
@@ -55,15 +55,18 @@ describe('spotlightRequest', () => {
       [SPOTLIGHT_VARS.breakthrough]: 'state/meeting-breakthrough.json',
       [SPOTLIGHT_VARS.liftMs]: '30000',
       [SPOTLIGHT_VARS.holder]: 'home/meeting-spotlight.json',
+      [SPOTLIGHT_VARS.windowClass]: 'A_WINDOW_CLASS',
     });
   });
 
   it('runs one fixed script, which holds none of the values, encoded within the command line limit', () => {
-    const request = spotlightRequest({ ...TARGET, title: 'a title "quoted" $(here)', dim: 0.6, liftMs: 120_000 }, {}, 'work');
+    const request = spotlightRequest({ ...TARGET, title: 'a title "quoted" $(here)', dim: 0.6, liftMs: 120_000, windowClass: 'A_WINDOW_CLASS' }, {}, 'work');
     const encoded = request.args.at(-1) ?? '';
     assert.equal(Buffer.from(encoded, 'base64').toString('utf16le'), WINDOWS_SPOTLIGHT_SCRIPT);
     assert.ok(!WINDOWS_SPOTLIGHT_SCRIPT.includes('quoted'));
     assert.ok(!WINDOWS_SPOTLIGHT_SCRIPT.includes('meeting.json'));
+    assert.ok(!WINDOWS_SPOTLIGHT_SCRIPT.includes('A_WINDOW_CLASS'));
+    assert.ok(!WINDOWS_SPOTLIGHT_SCRIPT.includes('CASCADIA'), 'no terminal named: the class comes from its declaration (T6335)');
     assert.ok([request.command, ...request.args].join(' ').length < COMMAND_LINE_LIMIT);
   });
 
@@ -114,9 +117,9 @@ describe('startSpotlight', () => {
   });
 
   for (const terminal of ['print', 'tmux'] as const) {
-    it(`starts nothing when open.terminal ${terminal} leaves Windows Terminal out`, async () => {
+    it(`starts nothing when open.terminal ${terminal} tries no terminal that declares its window class`, async () => {
       const deps = depsOn('win32');
-      assert.deepEqual(await startSpotlight(deps, ON, terminal, TARGET, 'work'), { kind: 'unsupported', why: `it needs Windows Terminal, and the session met opens in ${terminal}` });
+      assert.deepEqual(await startSpotlight(deps, ON, terminal, TARGET, 'work'), { kind: 'unsupported', why: `it needs a terminal whose windows it can find, and the session met opens in ${terminal}` });
       assert.deepEqual(deps.processes.hidden, []);
       assert.deepEqual(deps.files.paths(), []);
     });
@@ -138,6 +141,7 @@ describe('startSpotlight', () => {
       assert.equal(deps.processes.hidden.length, 1);
       assert.equal(deps.processes.hidden[0]?.env?.[SPOTLIGHT_VARS.dim], '0.3');
       assert.equal(deps.processes.hidden[0]?.env?.[SPOTLIGHT_VARS.liftMs], '120000', "the team's breakthroughSeconds in ms");
+      assert.equal(deps.processes.hidden[0]?.env?.[SPOTLIGHT_VARS.windowClass], 'CASCADIA_HOSTING_WINDOW_CLASS', "Windows Terminal's declared window class");
     });
   }
 });

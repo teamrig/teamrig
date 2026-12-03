@@ -6,7 +6,7 @@ import type { TerminalChoice } from '../config/types.ts';
 import type { Env } from '../core/home.ts';
 import type { TerminalDeclaration } from '../plugin-api/index.ts';
 import type { Processes } from './processes.ts';
-import { autoOrder, besideTerminal, paneLabel } from './terminal-places.ts';
+import { autoOrder, besideTerminal, paneLabel, windowClassAmong } from './terminal-places.ts';
 import type { TabRequest, Terminal } from './terminals.ts';
 
 /**
@@ -66,6 +66,14 @@ export async function candidatesOf(choice: TerminalChoice, deps: Pick<OpenTabDep
     default:
       return [choice];
   }
+}
+
+/**
+ * The class of the windows of the first terminal `choice` tries whose declaration names one (`windowClassAmong`), so a
+ * tool can find that terminal's window; undefined when none it tries does.
+ */
+export async function windowClassOf(choice: TerminalChoice, deps: Pick<OpenTabDeps, 'env' | 'platform'>): Promise<string | undefined> {
+  return windowClassAmong(await placedTerminals(), await candidatesOf(choice, deps));
 }
 
 /** The token a new pane's wakes must carry: 32 random bytes, so no other pane's token and no guess allows a wake of it. */

@@ -4,7 +4,7 @@ import { readDeclarations } from '../composition/loader.ts';
 import type { Env } from '../core/home.ts';
 import { isTerminalDeclaration, PLATFORMS, type TerminalDeclaration } from '../plugin-api/index.ts';
 import { terminalDeclarationData } from '../testing/manifests.ts';
-import { autoOrder, besideTerminal, paneLabel, type BesideTerminal } from './terminal-places.ts';
+import { autoOrder, besideTerminal, paneLabel, windowClassAmong, type BesideTerminal } from './terminal-places.ts';
 
 /** Whether a pane variable is set and not empty, as a terminal sets it in its panes. */
 function set(value: string | undefined): boolean {
@@ -144,5 +144,29 @@ describe('besideTerminal', () => {
   it('is undefined when the run is inside none that shows a pane beside it', () => {
     assert.equal(besideTerminal([none, tab], { NONE: '1' }), undefined);
     assert.equal(besideTerminal([tab], { TABBED: '' }), undefined);
+  });
+});
+
+describe('windowClassAmong', () => {
+  const plain = declared('plain', {});
+  const classed = declared('classed', { windowClass: 'CLASSED_WINDOW' });
+  const other = declared('other', { windowClass: 'OTHER_WINDOW' });
+
+  it('takes the class of the first terminal tried that names one, in the order tried', () => {
+    assert.equal(windowClassAmong([other, plain, classed], ['plain', 'classed', 'other']), 'CLASSED_WINDOW');
+  });
+
+  it('is undefined when no terminal tried names a class, or one tried has no declaration', () => {
+    assert.equal(windowClassAmong([plain, classed], ['plain', 'missing']), undefined);
+    assert.equal(windowClassAmong([classed], []), undefined);
+    assert.equal(windowClassAmong([placeless()], ['placeless']), undefined);
+  });
+
+  it('finds the Windows Terminal window class among the built-in terminals, and no other', async () => {
+    const declarations = await builtIn();
+    assert.deepEqual(
+      declarations.flatMap((declaration) => (declaration.place?.windowClass === undefined ? [] : [[declaration.id, declaration.place.windowClass]])),
+      [['windows-terminal', 'CASCADIA_HOSTING_WINDOW_CLASS']],
+    );
   });
 });

@@ -54,3 +54,17 @@ export function besideTerminal(declarations: readonly TerminalDeclaration[], env
 export function paneLabel(declaration: TerminalDeclaration): string {
   return declaration.place?.label ?? declaration.name;
 }
+
+/**
+ * The class of the windows of the first terminal among `ids`, in their order, whose declaration names one: what a tool
+ * that finds a terminal's window by its class (the meeting spotlight) looks for. Undefined when none does.
+ */
+export function windowClassAmong(declarations: readonly TerminalDeclaration[], ids: readonly string[]): string | undefined {
+  for (const id of ids) {
+    const windowClass = declarations.find((declaration) => declaration.id === id)?.place?.windowClass;
+    if (windowClass !== undefined) {
+      return windowClass;
+    }
+  }
+  return undefined;
+}
