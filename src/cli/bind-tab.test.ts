@@ -227,6 +227,19 @@ describe('runCli: the prompt hook titles a bound tab after its session (T407)', 
     assert.equal(await kit.files.read(RENAMES_PATH), undefined);
   });
 
+  it('still answers, naming the failure and the read, when the shown mark cannot be written (T6110)', async () => {
+    const kit = new CliHarness();
+    await kit.run(['inbox', 'read', '--session', 'alpha'], { env: AS_CLAUDE });
+    await kit.run(['inbox', 'add', '--to', 'alpha', '--text', 'T7 is yours', '--session', 'lead']);
+    const files = new FaultyFiles(kit.files).fail('append', SHOWN_PATH, systemError('EPERM', 'EPERM: operation not permitted'));
+    const result = await kit.run(['hook', 'inbox-reminder'], { stdin: prompt(), files });
+    assert.equal(result.code, EXIT.ok);
+    const titled = titledPromptOf(result);
+    assert.equal(titled.title, 'app-alpha');
+    assert.equal(titled.context, 'teamrig could not show your new inbox lines (EPERM: operation not permitted); `teamrig inbox read --session alpha` prints them.');
+    assert.match(titledPromptOf(await kit.run(['hook', 'inbox-reminder'], { stdin: prompt() })).context ?? '', /^INBOX alpha, new in .*\n- 2030-01-08 10:00 UTC lead: T7 is yours$/);
+  });
+
   it("titles a tab $TEAMRIG_SESSION names by the session's current name", async () => {
     const kit = new CliHarness({ ...TEAM, names: { lead: 'captain' } });
     const result = await kit.run(['hook', 'inbox-reminder'], { stdin: prompt(), env: { TEAMRIG_SESSION: 'lead' } });

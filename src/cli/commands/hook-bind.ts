@@ -117,7 +117,16 @@ export async function bindHintOnce(runtime: CliRuntime, kit: Kit, binding: TabBi
   return (await firstHint(log, hostSession, reason, new Date(runtime.clock.now()))) ? hint : undefined;
 }
 
-/** The session's new inbox lines for this prompt (inbox/inject.ts) on the team's clock, recorded as shown; undefined when none wait. */
-export function inboxLinesFor(runtime: CliRuntime, kit: Kit, session: string, hostSession: string, zone: TimeZone): Promise<string | undefined> {
-  return injectFor(inboxDepsOf(runtime, kit.paths), { area: session, hostSession, now: new Date(runtime.clock.now()), zone, command: KIT_NAME });
+/**
+ * The session's new inbox lines for this prompt (inbox/inject.ts) on the team's clock, recorded as shown; undefined
+ * when none wait. It never throws: injectFor shows nothing it cannot record, and a write an AI CLI's sandbox refuses
+ * would otherwise lose the prompt's whole reply (T6110), so a failure becomes a line naming it and the read that
+ * prints the lines.
+ */
+export async function inboxLinesFor(runtime: CliRuntime, kit: Kit, session: string, hostSession: string, zone: TimeZone): Promise<string | undefined> {
+  try {
+    return await injectFor(inboxDepsOf(runtime, kit.paths), { area: session, hostSession, now: new Date(runtime.clock.now()), zone, command: KIT_NAME });
+  } catch (error) {
+    return `${KIT_NAME} could not show your new inbox lines (${errorMessage(error)}); \`${KIT_NAME} inbox read --session ${session}\` prints them.`;
+  }
 }
