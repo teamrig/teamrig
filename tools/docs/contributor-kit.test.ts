@@ -38,7 +38,7 @@ const quotedPaths = (doc: DocFile): string[] =>
 
 describe('the contributor kit', () => {
   it('reads the project skills from .claude/skills', () => {
-    assert.deepEqual(folders, ['dev-add-adapter', 'dev-add-command', 'dev-add-config-key', 'dev-design-issue', 'dev-every-ai-cli', 'dev-github-intake', 'dev-ship-change', 'dev-ship-release', 'dev-update-docs']);
+    assert.deepEqual(folders, ['dev-add-adapter', 'dev-add-command', 'dev-add-config-key', 'dev-every-ai-cli', 'dev-github-intake', 'dev-ship-change', 'dev-ship-release', 'dev-update-docs']);
   });
 
   for (const skill of skills) {
@@ -113,21 +113,19 @@ describe('the contributor kit', () => {
     }
   });
 
-  it("keeps the intake skill's host rules: an outside diff is read before any checkout, and some never run here", () => {
-    const intake = skills.find((skill) => skill.path.includes('dev-github-intake'));
-    assert.ok(intake !== undefined, 'dev-github-intake exists');
-    const text = intake.text.replace(/\s+/g, ' ');
-    for (const rule of ['Read its full diff before any checkout', 'is never checked out on this host', '## What needs the maintainer']) {
-      assert.ok(text.includes(rule), `dev-github-intake says "${rule}"`);
+  // The steps are the plugin's intake skill (tools/docs/plugin-skills.test.ts holds them); this repo's skill adds only
+  // what hinges on teamrig's own repository, so it must point there and keep this repo's extra never-run paths.
+  it("has dev-github-intake follow the plugin's intake skill and add this repo's never-run paths", () => {
+    const text = read(`${SKILLS}/dev-github-intake/SKILL.md`).replace(/\s+/g, ' ');
+    assert.ok(text.includes('[intake skill](../../../plugins/teamrig/skills/intake/SKILL.md)'));
+    for (const path of ['`.githooks/`', '`tools/`', '`.github/`', '`.claude/`', '`.claude-plugin/`']) {
+      assert.ok(text.includes(path), `dev-github-intake never runs a pull request touching ${path}`);
     }
   });
 
-  it('has a design reviewer weigh the delivery plan, risks, pitfalls and performance, and CONTRIBUTING.md asks for them', () => {
-    const review = read(`${SKILLS}/dev-design-issue/SKILL.md`).replace(/\s+/g, ' ');
-    for (const rule of ['Review the delivery plan as closely as the pick', 'ship working value early', 'pitfall (with the check that catches it)', 'time, memory, CPU, tokens, network', 'only where the subject has it']) {
-      assert.ok(review.includes(rule), `dev-design-issue says "${rule}"`);
-    }
+  it("points design issue talk at the intake skill's steps, and CONTRIBUTING.md asks a design for its delivery plan", () => {
     const contributing = read('CONTRIBUTING.md').replace(/\s+/g, ' ');
+    assert.ok(contributing.includes('(plugins/teamrig/skills/intake/SKILL.md#a-design-issue)'));
     assert.ok(contributing.includes('a design proposes its delivery plan'), 'CONTRIBUTING.md asks a design for its delivery plan');
   });
 
@@ -136,7 +134,7 @@ describe('the contributor kit', () => {
       'main has not changed the code it touches since it was written, no later change already fixed or replaced it, ' +
       'the behaviour it changes is still wanted, and landing it now undoes no newer work. A stale one is closed or ' +
       're-scoped with a comment saying what changed, never landed as written.';
-    const places = [`${SKILLS}/dev-github-intake/SKILL.md`, 'plugins/teamrig/skills/approvals/SKILL.md', 'plugins/teamrig/skills/teamrig-guide/workflows.md'];
+    const places = ['plugins/teamrig/skills/intake/SKILL.md', 'plugins/teamrig/skills/approvals/SKILL.md', 'plugins/teamrig/skills/teamrig-guide/workflows.md'];
     for (const path of places) {
       const text = read(path).replace(/\s+/g, ' ').replace(/ (\d+\.|-) /g, ' ');
       assert.ok(text.includes(step), `${path} gives the still-relevant step as written`);

@@ -46,8 +46,7 @@ the rules that apply on every turn, and the project skills in `.claude/skills/` 
 | [`dev-update-docs`](.claude/skills/dev-update-docs/SKILL.md) | the docs a change must update, and the checks that hold them to the code |
 | [`dev-ship-change`](.claude/skills/dev-ship-change/SKILL.md) | from the last commit to the merge: checks, push, pull request |
 | [`dev-ship-release`](.claude/skills/dev-ship-release/SKILL.md) | merging the release pull request: the lead's approval of its head, then `ship.ts merge --release` |
-| [`dev-design-issue`](.claude/skills/dev-design-issue/SKILL.md) | joining a design issue: a reasoned comment, nothing taken until it is agreed, no sensitive data |
-| [`dev-github-intake`](.claude/skills/dev-github-intake/SKILL.md) | a maintainer taking in issues and pull requests: labels, best fix first, outside pull requests answered by review alone, design issues |
+| [`dev-github-intake`](.claude/skills/dev-github-intake/SKILL.md) | a maintainer taking in issues and pull requests: the plugin's intake skill plus this repository's labels, guarded paths and landing |
 
 - **One branch per change**, cut from the newest `origin/main` (see [Branches and releases](#branches-and-releases)).
 - **One logical change per commit**: a fix with its tests, a refactor apart from what it enables, a mechanical change
@@ -431,7 +430,7 @@ words, so a reader skimming the list knows it without reading on.
 
 A design issue, labelled `design`, is where we talk about how something should work before anyone builds it, in
 place of a discussion forum. A maintainer opens one with the Design form; anyone else raises the question as a
-Feature request. Every contributor, and the agent working for them, may join the talk in its comments; agents follow [`dev-design-issue`](.claude/skills/dev-design-issue/SKILL.md).
+Feature request. Every contributor, and the agent working for them, may join the talk in its comments; agents follow the [intake skill's design issue steps](plugins/teamrig/skills/intake/SKILL.md#a-design-issue).
 
 - **Give your side with reasons**: a comment saying what you would do and why, what it costs and what it gives up,
   answering the earlier comments you disagree with. One comment per point, not a running log.
@@ -467,9 +466,7 @@ as how teamrig works today.
   on the old code), Tests and Issue (`Fixes #<n>` or `Refs #<n>`), then the checklist.
 - **From a fork**: fork the repository, branch off its `main`, and open the pull request against this repository's
   `main`. CI runs it with no secrets and a read-only token, and an outside contributor's run waits for the
-  maintainer to approve it. The maintainers answer it by review alone (approved, changes requested with each fix
-  named, or rejected with the reason) and add no commits to it: you rebase it onto `main` when it falls behind and
-  push the fixes a review asks for.
+  maintainer to approve it.
 - **Your commit e-mail**: the `Signed-off-by:` line carries your commit e-mail, and the scrub refuses an e-mail
   address in a commit message unless it is one of GitHub's no-reply addresses. Before your first commit, set the
   no-reply address GitHub shows under Settings, Emails: `git config user.email <id>+<user>@users.noreply.github.com`.
@@ -479,8 +476,6 @@ as how teamrig works today.
   merged, is rebased by hand and reviewed again.
 - **A flaky test leg**: the merge re-runs a test leg listed `flaky` in `tools/ship/repos.json` once when only it
   failed, and reads the checks once more after a GitHub server error or timeout; a second failure stops the merge.
-  A leg that passed only on its re-run is named in the merge log and in a comment on the pull request: a flake to
-  fix, not to re-run for good.
 - **A leg a docs run leaves out**: a check listed `conditional` in `tools/ship/repos.json` (teamrig's windows and
   macOS test legs) is one the run makes only for some changes; once `every check passed` passed without it, the
   merge stops waiting for it, and one that does show must pass.
