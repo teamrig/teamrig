@@ -6,12 +6,11 @@ import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import type { Mutex } from '../../core/lock.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { clientRootOf } from '../../exec/client-integrity.ts';
-import { compareVersions, parseVersion } from '../../core/release-version.ts';
 import { hookLauncher, syncKitLauncher } from '../../kit/hook-launcher.ts';
-import { checkAttestation } from '../../kit/kit-attestation.ts';
 import { kitAutoUpdateText, readKitAutoUpdate, sameKitAutoUpdate, writeKitAutoUpdate, type KitAutoUpdate } from '../../kit/kit-auto-update.ts';
 import { kitMarkedPaths, markedMutex } from '../../kit/install-mark.ts';
-import { channelReleaseOf, cloneRelease, isKitChannel, KIT_CHANNELS, listChannel, type KitChannel } from '../../kit/kit-release.ts';
+import { isKitChannel, KIT_CHANNELS, type KitChannel } from '../../kit/kit-release.ts';
+import { applyKitUpdate, findKitUpdate, githubReleaseSource } from '../../kit/kit-update.ts';
 import { findProgram } from '../../open/host-program.ts';
 import { cliLauncherFolder, cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { cliOnPathSteps } from '../../restore/cli-on-path.ts';
@@ -19,7 +18,6 @@ import type { UserPath } from '../../restore/user-path.ts';
 import { installRunningKit, keptAsideNote, KIT_COMMAND_LOCK, kitInstallLockPath, kitRepairNote, kitRepairOf } from '../../kit/kit-self-install.ts';
 import {
   damagedPreviewWhy,
-  installKitVersion,
   KIT_LOCK_BUSY,
   kitInstallParts,
   kitLeftovers,
@@ -374,70 +372,45 @@ async function attestationGhOf(args: ParsedArgs, runtime: KitUpdateRuntime): Pro
 export async function kitUpdate(args: ParsedArgs, runtime: KitUpdateRuntime): Promise<ExitCode> {
   noPositionals(args);
   const channel = channelOf(args, 'kit update');
-  const branch = KIT_CHANNELS[channel];
   const kitHome = kitHomeOf(runtime);
   const git = { git: await gitOf(runtime), run: runtime.run };
   const gh = await attestationGhOf(args, runtime);
-  const listed = await listChannel(git, branch);
-  if (listed.kind === 'failed') {
-    throw new RefusedError(`teamrig kit update: ${listed.why}; nothing written`);
+  const found = await findKitUpdate({ git, files: runtime.files, kitHome }, channel);
+  switch (found.kind) {
+    case 'failed':
+      throw new RefusedError(`teamrig kit update: ${found.why}; nothing written`);
+    case 'older':
+      throw new RefusedError(
+        `teamrig kit update: the ${channel} channel's ${found.release.tag} is older than current ${found.current}; an update never moves current down, teamrig kit use <version> does`,
+      );
+    case 'current':
+      runtime.out.stdout(`UNCHANGED current ${found.current} is the ${channel} channel's newest release ${found.release.tag}`);
+      return EXIT.ok;
+    case 'newer':
+      break;
   }
-  const found = channelReleaseOf(listed.text, branch);
-  if (found.kind === 'none') {
-    throw new RefusedError(`teamrig kit update: the ${channel} channel: ${found.why}; nothing written`);
-  }
-  const { release } = found;
-  const current = await readKitCurrent(runtime.files, kitHome);
-  const order = current === undefined ? 1 : releaseOrder(release.version, current.version);
-  if (current !== undefined && order < 0) {
-    throw new RefusedError(
-      `teamrig kit update: the ${channel} channel's ${release.tag} is older than current ${current.version}; an update never moves current down, teamrig kit use <version> does`,
-    );
-  }
-  if (current !== undefined && order === 0) {
-    runtime.out.stdout(`UNCHANGED current ${current.version} is the ${channel} channel's newest release ${release.tag}`);
-    return EXIT.ok;
-  }
-  const source: KitSource = { kind: 'github-release', tag: release.tag, commit: release.commit };
-  const text = `teamrig ${release.version} (${sourceText({ source })})`;
+  const { release, current } = found;
+  const text = `teamrig ${release.version} (${sourceText({ source: githubReleaseSource(release) })})`;
   const skipped = `the attestation check skipped (--${NO_ATTESTATION_SWITCH}): nothing shows the release workflow built ${release.tag}, only that its tag names it`;
   if (!args.switches.has(WRITE_SWITCH)) {
     runtime.out.stdout(
       `PREVIEW nothing written (add --${WRITE_SWITCH} to write): clone ${text} of the ${channel} channel into ${kitVersionFolder(kitHome, release.version)}` +
-        `${gh === undefined ? '' : ', checking its attestation with gh'}; current ${current?.version ?? 'no version'} -> ${release.version} unless a pin holds it`,
+        `${gh === undefined ? '' : ', checking its attestation with gh'}; current ${current ?? 'no version'} -> ${release.version} unless a pin holds it`,
     );
     if (gh === undefined) runtime.out.stdout(`NOTE ${skipped}`);
     return EXIT.ok;
   }
-  const folder = join(kitHome, 'install', `kit-update-${runtime.pid}`);
-  await runtime.kitTree.removeFolder(folder);
-  try {
-    const clone = await cloneRelease(git, release, folder);
-    if (clone.kind === 'failed') {
-      throw new RefusedError(`teamrig kit update: ${clone.why}; nothing written`);
-    }
-    if (gh === undefined) {
-      runtime.out.stdout(`NOTE ${skipped}`);
-    } else {
-      const check = await checkAttestation({ gh, run: runtime.run, files: runtime.files }, release, clone.pluginRoot, folder);
-      if (check.kind === 'failed') {
-        throw new RefusedError(`teamrig kit update: ${check.why}; nothing written`);
-      }
-      runtime.out.stdout(`VERIFIED ${release.tag}: the release workflow attested its integrity list, sha256 ${check.sha256}`);
-    }
-    const outcome = await installKitVersion({
-      files: runtime.files,
-      tree: runtime.kitTree,
-      kitHome,
-      from: clone.pluginRoot,
-      version: release.version,
-      source,
-      lock: commandLockOf(runtime, kitHome),
-    });
-    return await installReported('kit update', outcome, text, runtime, kitHome);
-  } finally {
-    await runtime.kitTree.removeFolder(folder);
+  const applied = await applyKitUpdate(
+    { git, gh, run: runtime.run, files: runtime.files, tree: runtime.kitTree, kitHome, pid: runtime.pid, lock: commandLockOf(runtime, kitHome) },
+    release,
+  );
+  if (applied.kind === 'failed') {
+    throw new RefusedError(`teamrig kit update: ${applied.why}; nothing written`);
   }
+  runtime.out.stdout(
+    applied.sha256 === undefined ? `NOTE ${skipped}` : `VERIFIED ${release.tag}: the release workflow attested its integrity list, sha256 ${applied.sha256}`,
+  );
+  return installReported('kit update', applied.outcome, text, runtime, kitHome);
 }
 
 const AUTO_UPDATE_USAGE = 'teamrig kit auto-update [on [--channel stable|preview] | off] [--yes]';
@@ -494,13 +467,6 @@ export async function kitAutoUpdate(args: ParsedArgs, runtime: KitRuntime): Prom
       runtime.out.stdout(`WROTE auto-update ${wanted} (was ${kitAutoUpdateText(outcome.previous)})`);
       return EXIT.ok;
   }
-}
-
-/** Where release `a` stands to `b`: negative before, zero the same, positive after; a version neither parses as is after. */
-function releaseOrder(a: string, b: string): number {
-  const wanted = parseVersion(a);
-  const held = parseVersion(b);
-  return wanted === undefined || held === undefined ? 1 : compareVersions(wanted, held);
 }
 
 /** One host's hooks file as `kit uninstall` found it: the file with teamrig's lines out, undefined when it holds none. */
