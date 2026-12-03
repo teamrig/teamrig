@@ -6,7 +6,8 @@ import { MS_PER_HOUR } from '../core/time.ts';
 
 /**
  * What a session start's own install of a channel's release left (T6180): when it last checked the channel, and the
- * release it last installed with the version current named before, until a later start told the person. One record in
+ * release it last installed with the version current named before, until a later start told the person, and the team
+ * suggestions it showed. One record in
  * the kit home's `updates/`, beside the plugin update check, unmarked: a session start writes it, never the person.
  */
 
@@ -33,9 +34,17 @@ export interface KitAutoInstallRecord {
   readonly installed?: KitAutoInstalled;
   /** Whether a session start told the person of `installed` already. */
   readonly reported: boolean;
+  /** The channel each team's `autoUpdate.suggestedChannel` hint was shown for, by team, so it shows once. */
+  readonly hinted?: Readonly<Record<string, string>>;
 }
 
 const NONE: KitAutoInstallRecord = { reported: true };
+
+function hintedOf(value: unknown): Readonly<Record<string, string>> | undefined {
+  if (!isRecord(value)) return undefined;
+  const entries = Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
+}
 
 function installedOf(value: unknown): KitAutoInstalled | undefined {
   if (!isRecord(value)) return undefined;
@@ -52,10 +61,12 @@ export async function readKitAutoInstall(files: Pick<Files, 'read'>, kitHome: st
   if (record === undefined || recordVersion(record) !== KIT_AUTO_INSTALL_FORMAT) return NONE;
   const checkedAt = record['checkedAt'];
   const installed = installedOf(record['installed']);
+  const hinted = hintedOf(record['hinted']);
   return {
     ...(typeof checkedAt === 'number' && Number.isFinite(checkedAt) ? { checkedAt } : {}),
     ...(installed === undefined ? {} : { installed }),
     reported: installed === undefined || record['reported'] !== false,
+    ...(hinted === undefined ? {} : { hinted }),
   };
 }
 
@@ -93,4 +104,29 @@ export async function takeKitAutoInstalledNote(files: Pick<Files, 'read' | 'writ
   if (held.reported || held.installed === undefined) return undefined;
   await writeRecord(files, kitHome, { ...held, reported: true });
   return kitAutoInstalledNote(held.installed);
+}
+
+/** A team's suggested channel, for the hint a member's session start shows. */
+export interface KitAutoUpdateSuggestion {
+  readonly team: string;
+  readonly channel: string;
+}
+
+/** The hint a session start shows for a team's suggested channel: what it does, and the line the person types. */
+export function kitAutoUpdateHint(suggestion: KitAutoUpdateSuggestion): string {
+  return (
+    `NOTE team ${suggestion.team} suggests teamrig kit auto-update on the ${suggestion.channel} channel: a session start then ` +
+    `installs each verified release by itself; to turn it on, type: teamrig kit auto-update on --channel ${suggestion.channel} --yes`
+  );
+}
+
+/**
+ * The hint for a team's suggested channel, once per team and channel: recorded as shown, so the next start of that
+ * team shows nothing until the team suggests another channel. Undefined once shown.
+ */
+export async function takeKitAutoUpdateHint(files: Pick<Files, 'read' | 'write'>, kitHome: string, suggestion: KitAutoUpdateSuggestion): Promise<string | undefined> {
+  const held = await readKitAutoInstall(files, kitHome);
+  if (held.hinted?.[suggestion.team] === suggestion.channel) return undefined;
+  await writeRecord(files, kitHome, { ...held, hinted: { ...held.hinted, [suggestion.team]: suggestion.channel } });
+  return kitAutoUpdateHint(suggestion);
 }

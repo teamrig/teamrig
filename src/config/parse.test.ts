@@ -501,6 +501,14 @@ describe('parseConfig', () => {
     assert.deepEqual(paths(parseConfig({ ...ROSTER, meeting: { panel: true } }).issues), ['meeting.panel']);
   });
 
+  it('reads autoUpdate.suggestedChannel, unset by default, and refuses a name that is no release channel (T6180)', () => {
+    assert.deepEqual(parseConfig(ROSTER).config.autoUpdate, {});
+    assert.deepEqual(parseConfig({ ...ROSTER, autoUpdate: { suggestedChannel: 'preview' } }).config.autoUpdate, { suggestedChannel: 'preview' });
+    const bad = parseConfig({ ...ROSTER, autoUpdate: { suggestedChannel: 'nightly' } });
+    assert.deepEqual([paths(bad.issues), bad.config.autoUpdate], [['autoUpdate.suggestedChannel'], {}]);
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, autoUpdate: { suggestedChannel: 1 } }).issues), ['autoUpdate.suggestedChannel']);
+  });
+
   it('reads cliOnPath.enabled, on by default, and refuses a value that is not a boolean (T5095)', () => {
     assert.deepEqual(parseConfig(ROSTER).config.cliOnPath, { enabled: true });
     assert.deepEqual(parseConfig({ ...ROSTER, cliOnPath: { enabled: false } }).config.cliOnPath, { enabled: false });

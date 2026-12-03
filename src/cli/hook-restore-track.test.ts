@@ -893,4 +893,31 @@ describe('hook restore-track: the auto-install (T6180)', () => {
     const again = await start(kit, processes);
     assert.ok(!again.stdout.join('\n').includes('INSTALLED'), again.stdout.join('\n'));
   });
+
+  it("shows the channel the team suggests once while auto-update is off, and again only for another channel", async () => {
+    const HINT = 'NOTE team app suggests teamrig kit auto-update on the preview channel: a session start then installs each verified release by itself; to turn it on, type: teamrig kit auto-update on --channel preview --yes';
+    const hinted = (result: CliResult): number => result.stdout.join('\n').split('suggests teamrig kit auto-update').length - 1;
+    const processes = new FakeProcesses();
+    const kit = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'preview' } });
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    const first = await start(kit, processes);
+    assert.ok(first.stdout.join('\n').includes(HINT), first.stdout.join('\n'));
+    assert.equal(hinted(await start(kit, processes)), 0);
+    const stable = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'stable' } });
+    await seedKitHome(stable.files, KIT, KIT_VERSION);
+    await stable.files.write(kitAutoInstallPath(KIT), (await kit.files.read(kitAutoInstallPath(KIT))) ?? '');
+    assert.ok(hinted(await start(stable, processes)) > 0);
+    assert.ok(processes.hidden.every((request) => !request.args.includes('auto-install')), 'a hint never starts a check');
+  });
+
+  it('shows no suggestion once the person turned auto-update on, nor for a team that suggests none', async () => {
+    const processes = new FakeProcesses();
+    const on = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'preview' } });
+    await seedKitHome(on.files, KIT, KIT_VERSION);
+    await on.files.write(kitAutoUpdatePath(KIT), JSON.stringify({ v: 1, on: true, channel: 'stable' }));
+    assert.ok(!(await start(on, processes)).stdout.join('\n').includes('suggests'));
+    const none = new CliHarness();
+    await seedKitHome(none.files, KIT, KIT_VERSION);
+    assert.ok(!(await start(none, processes)).stdout.join('\n').includes('suggests'));
+  });
 });

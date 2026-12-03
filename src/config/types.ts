@@ -642,6 +642,23 @@ export function isUiMode(value: unknown): value is UiMode {
   return UI_MODES.some((mode) => mode === value);
 }
 
+/** The release channels a team may suggest to its members, as `teamrig kit auto-update on --channel` names them. */
+export const UPDATE_CHANNELS = ['stable', 'preview'] as const;
+export type UpdateChannel = (typeof UPDATE_CHANNELS)[number];
+
+export function isUpdateChannel(value: unknown): value is UpdateChannel {
+  return UPDATE_CHANNELS.some((channel) => channel === value);
+}
+
+/**
+ * The team's word on `teamrig kit auto-update` (T6180). The choice itself is each person's, in their kit home: the team
+ * only suggests a channel, which a session start shows a member once as a hint while they have not turned it on.
+ */
+export interface AutoUpdateConfig {
+  /** The channel to suggest; unset, no hint is shown. */
+  readonly suggestedChannel?: UpdateChannel;
+}
+
 /**
  * One outside terminal host the owner pinned (docs/design/public-interface.md, Terminals as a protocol): a program of
  * one file by its own sha256, or a host of more files by its manifest's.
@@ -2115,6 +2132,7 @@ export interface KitConfig {
    * removed through each new version; a session of another team, or of none, still writes them.
    */
   readonly cliOnPath: { readonly enabled: boolean };
+  readonly autoUpdate: AutoUpdateConfig;
   readonly meeting: MeetingConfig;
   readonly turnLog: TurnLogConfig;
   readonly ui: UiConfig;

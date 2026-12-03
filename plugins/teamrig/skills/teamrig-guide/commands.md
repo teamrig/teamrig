@@ -5679,7 +5679,8 @@ and then and installs a newer release exactly as `teamrig kit update` does, the 
 workflow's attestation checked first; any failed check installs nothing and says so. It never moves current to an
 older release, and a version pinned with `teamrig kit use <version>` stays in use. The release takes effect at a
 later session start, never in one already running, and that start says what it installed and how to go back.
-Bare, it prints the choice; `on` and `off` without `--yes` show the change and write nothing. It lets a session
+A team may suggest a channel [autoUpdate.suggestedChannel]: while yours is not on, a session start of that team
+shows once the line that turns it on for that channel; the suggestion never turns it on. Bare, it prints the choice; `on` and `off` without `--yes` show the change and write nothing. It lets a session
 start move the code every host's guards run, so only the person writes it: `--yes` is refused where an agent runs it.
 
 Flags:
