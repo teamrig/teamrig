@@ -2,13 +2,13 @@ import { resolve } from 'node:path';
 import { KIT_NAME } from '../../core/home.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { issueRef } from '../../sync/map.ts';
-import { offGitHubRuleOf } from '../../sync/off-github.ts';
+import { localOnlyRuleOf } from '../../sync/local-only.ts';
 import { countsLine, parseMigrateRows, planMigration, previewMarkdown, replacedRefNote, taskIssueRow, type MigrateCreate, type MigratePlan, type MigrateRow, type RefJudge } from '../../sync/migrate.ts';
 import { issueRepoOf } from '../../sync/issue-at-add.ts';
-import type { GithubConfig } from '../../config/types.ts';
 import type { Task } from '../../register/fold.ts';
-import { settleNewIssue, type AtCreateSetup } from '../../issues/at-create.ts';
-import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
+import type { Verdict } from '../../register/policy.ts';
+import { settleNewIssue } from '../../issues/at-create.ts';
+import { atCreateSetupOf } from '../../composition/issue-assignees.ts';
 import { GITHUB_REPOS_HOST } from '../../issues/host.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
 import { noPositionals, onePositional, UsageError, type ParsedArgs } from '../args.ts';
@@ -58,12 +58,12 @@ export async function issueMigrate(args: ParsedArgs, runtime: CliRuntime): Promi
   }
   const scanner = new SecretScanner(team.config.register.secretPatterns);
   const { snapshot, elsewhere } = await team.register.snapshotWithElsewhere();
-  const rows = one === undefined ? await rowsAt(runtime, resolve(runtime.cwd, fileOf(args)), scanner) : [taskRow(args, snapshot.state.tasks.get(one), one, team.config.github, scanner)];
+  const rows = one === undefined ? await rowsAt(runtime, resolve(runtime.cwd, fileOf(args)), scanner) : [taskRow(args, snapshot.state.tasks.get(one), one, (asked) => issueRepoOf(asked, team.config.github), scanner)];
   const judge: RefJudge = (task, ref) => {
     const verdict = policy.update(task, by, { ref }, refNote(task.ref), snapshot.state, elsewhere);
     return verdict.ok ? undefined : verdict.error;
   };
-  const planned = planMigration(rows, snapshot.state.tasks, team.config.github.repos, judge, offGitHubRuleOf(team.config));
+  const planned = planMigration(rows, snapshot.state.tasks, team.config.github.repos, judge, localOnlyRuleOf(team.config));
   // One task's run says nothing of the tasks it was never asked about.
   const plan = one === undefined ? planned : { ...planned, unrowed: [] };
   const out = args.flags.get('out');
@@ -91,8 +91,11 @@ function fileOf(args: ParsedArgs): string {
   return onePositional(args, 'file');
 }
 
-/** The one row of `--task <id>`: the task's issue, in the repository `add --issue` would open it in; refused when there is no such task or the wording is not public. */
-function taskRow(args: ParsedArgs, task: Task | undefined, id: string, github: Pick<GithubConfig, 'repos' | 'issueAtAdd'>, scanner: SecretScanner): MigrateRow {
+/**
+ * The one row of `--task <id>`: the task's issue, in the repository `repoFor` picks from `--issue-repo` as `add --issue`
+ * would; refused when there is no such task or the wording is not public.
+ */
+function taskRow(args: ParsedArgs, task: Task | undefined, id: string, repoFor: (asked: string | undefined) => Verdict<string>, scanner: SecretScanner): MigrateRow {
   noPositionals(args);
   const title = args.flags.get('issue');
   const body = args.flags.get('issue-body');
@@ -102,7 +105,7 @@ function taskRow(args: ParsedArgs, task: Task | undefined, id: string, github: P
   if (task === undefined) {
     throw new RefusedError(`no task ${id} in the working set`);
   }
-  const repo = issueRepoOf(args.flags.get('issue-repo'), github);
+  const repo = repoFor(args.flags.get('issue-repo'));
   if (!repo.ok) {
     throw new RefusedError(repo.error);
   }
@@ -146,9 +149,9 @@ function planLines(plan: MigratePlan): string[] {
 /** Opens each issue and sets its task's ref, in order, stopping at the first failure. */
 async function openIssues(runtime: CliRuntime, team: Team, by: string, creates: readonly MigrateCreate[], scanner: SecretScanner): Promise<ExitCode> {
   const say = (line: string): void => runtime.out.stdout(line);
-  // planMigration plans issues only for github.repos, GitHub's list, so every one opens on GitHub's tracker.
+  // planMigration plans issues only for the team's repos list, which the repos host serves, so each opens on its tracker.
   const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, team.config.github.stamp, team.config.connectors)).tracker;
-  const setup: AtCreateSetup = { assignees: issueAssigneesOf(team.config), fields: team.config.github.fields };
+  const setup = atCreateSetupOf(team.config);
   const told = new Set<string>();
   let opened = 0;
   const stopped = (id: string): string => `STOPPED at ${id} after opening ${opened} issue(s); fix the cause and rerun: tasks holding their issue are skipped`;

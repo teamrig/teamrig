@@ -5,7 +5,7 @@ import { ISSUE_LATER_REF_PREFIX, isIssueRef, LOCAL_REF_PREFIX } from '../registe
 import type { Verdict } from '../register/policy.ts';
 import type { ItemType } from '../register/events.ts';
 import { issueLabels, priorityLabelOf, publicIssueText } from './migrate.ts';
-import { offGitHubReason, type OffGitHubRule } from './off-github.ts';
+import { localOnlyReason, type LocalOnlyRule } from './local-only.ts';
 
 /**
  * What `teamrig add` does about the new task's GitHub issue (T3132): open one with the public wording given, record
@@ -50,10 +50,10 @@ export type AddIssuePlan =
 const NEW_TASK = 'the new task';
 
 /**
- * The plan for an add's issue under the team's GitHub settings, or why the add is refused: a task that must stay off
- * GitHub (off-github.ts) takes `--local`, never `--issue`.
+ * The plan for an add's issue under the team's GitHub settings, or why the add is refused: a task that must stay
+ * local (local-only.ts) takes `--local`, never `--issue`.
  */
-export function addIssuePlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos' | 'issueAtAdd'>, scanner: SecretScanner, offRule: OffGitHubRule): Verdict<AddIssuePlan> {
+export function addIssuePlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos' | 'issueAtAdd'>, scanner: SecretScanner, offRule: LocalOnlyRule): Verdict<AddIssuePlan> {
   const asksIssue = ask.title !== undefined || ask.body !== undefined || ask.repo !== undefined;
   if (ask.local !== undefined && ask.later !== undefined) {
     return { ok: false, error: '--local keeps the task off GitHub and --issue-later opens its issue later; give one' };
@@ -113,14 +113,14 @@ function reasonPlan(reasonFlag: ReasonFlag, reason: string, asksIssue: boolean, 
   return { ok: true, value: { kind, ref: `${prefix}${shown}` } };
 }
 
-function openPlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos' | 'issueAtAdd'>, scanner: SecretScanner, offRule: OffGitHubRule): Verdict<AddIssuePlan> {
+function openPlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos' | 'issueAtAdd'>, scanner: SecretScanner, offRule: LocalOnlyRule): Verdict<AddIssuePlan> {
   if (ask.title === undefined || ask.body === undefined) {
     return { ok: false, error: '--issue and --issue-body come together: the issue\'s public title and body' };
   }
   if (ask.ref !== undefined) {
     return { ok: false, error: '--issue points the task\'s ref at its new issue; give --issue or --ref, not both' };
   }
-  const off = offGitHubReason({ owner: ask.owner, type: ask.type ?? null, critical: ask.critical, ref: null }, offRule);
+  const off = localOnlyReason({ owner: ask.owner, type: ask.type ?? null, critical: ask.critical, ref: null }, offRule);
   if (off !== undefined) {
     return { ok: false, error: `${NEW_TASK} gets no public issue: ${off}; add it with --local <reason>` };
   }
