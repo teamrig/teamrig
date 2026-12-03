@@ -37,10 +37,12 @@ jobs:
     # Main's tools alone move stable: a run by hand from another branch is skipped, beside the environment's own limit.
     # A release merge run ends on every ci run, its jobs all skipped (conclusion skipped) unless ci ran on the release
     # pull request, so only a run that did its work starts a move. Nothing of that run is read: no input, no artifact.
+    # A run whose head is in another repository, a fork's, never starts it: the job holds the release environment's key.
     if: >-
       ${{
         !github.event.repository.private && github.ref == 'refs/heads/main' &&
-        (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+        (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.head_repository.full_name == github.repository))
       }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
