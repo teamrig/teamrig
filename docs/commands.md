@@ -97,6 +97,12 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       owner.proof.adapter, the old config kept; without --yes it shows what it would do and asks nothing;
       refused when a key is pinned already or was ever enrolled, the adapter cannot make a key on this
       system, the gesture is declined, and with --yes where Claude Code sets $CLAUDECODE
+  owner issue-admin <session|none>   the owner names the one session that may close, comment on and
+      delete any issue, pull request or branch of the team's repositories; every other session acts
+      only on its own; saves a fresh key in the credential store and signs the role file with it, so
+      an edited file reads as no admin; none removes the role; once the owner enrolled a key
+      (owner.proof) that key signs it; refused where an agent runs it; exit 1 when the
+      key could not be saved, the role as it was
   restore                      what a restore would do now with each AI CLI session this machine
       recorded: RESTORE (how it comes back, at which effort), CLOSED (kept, reopened only on ask), HUNG
       (still running but mid-turn with its transcript unwritten 3 h, ended and reopened only on ask),
@@ -705,6 +711,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       GitHub has and shows what it would add, writing nothing; adds only, never removes or moves a
       link a person set; skips and names a link GitHub refuses as a loop of links and adds the rest;
       any other failure stops a repository, and a rerun adds only what is still missing
+  issue admin   the team's issue admin (set by owner issue-admin), NONE, or BROKEN with why: a
+      missing key or a role file its key did not sign, which reads as no admin
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
       and the team's spend by class against focus.allocation;

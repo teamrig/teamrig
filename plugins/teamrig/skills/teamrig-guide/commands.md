@@ -1861,6 +1861,27 @@ ACCESS acme: writes with the token saved as teamrig-gh-acme
 EDITED acme/web#7: its body is now 1832 characters
 ```
 
+### teamrig issue admin
+
+Prints the team's issue admin, the one session [owner issue-admin](#teamrig-owner-issue-admin) named: `ADMIN` with
+the session and when the owner set it, `NONE` when no admin is set, or `BROKEN` with why the role does not hold (the
+file was changed after the owner set it, it was set for another team, or its key is gone or cannot be read). While it
+is broken, no session is admin. Any session may run it; it writes nothing.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig issue admin
+```
+
+Output:
+
+```text
+ADMIN github is the issue admin of team shop, set 2030-01-08T10:00:00.000Z
+```
+
 ### teamrig issue close
 
 Closes one issue or change request of the team's repositories (a change request closes unmerged), first posting
@@ -5207,6 +5228,38 @@ Output:
 
 ```text
 PREVIEW owner enrol: windows-hello makes the key teamrig-owner after the owner's gesture, and it is pinned as owner.proof.pins with owner.proof.adapter windows-hello; nothing asked or written (add --yes)
+```
+
+### teamrig owner issue-admin
+
+The owner names the one session of the team that may close, comment on and delete any issue, pull request or
+branch of the team's repositories (`github.repos`); every other session acts only on its own. No admin is set until
+the owner sets one. Repository settings, branch protection, secrets, collaborators and pushes or merges to the
+default branch stay the owner's, whoever is admin.
+
+Each set saves a fresh random key in the operating system's credential store (the Windows Credential Manager, the
+macOS keychain or the Secret Service keyring) as `teamrig-issue-admin-<team>`, then writes the role file
+`issue-admin.json` in the team's home, signed with that key. Every check reads both: a file a session edited, one
+from before the last set, or one whose key is gone reads as no admin, so an edit can turn the role off but never hand
+it to a session. `none` removes the role. A key the store would not save leaves the role as it was (`FAILED`, exit 1).
+
+It is refused where an agent runs it (an agent's tool call, a script it runs or a hook), as `owner note` is: the
+owner types it in their own terminal. Once the owner enrolled a key ([owner enrol](#teamrig-owner-enrol)), each set
+needs that key's proof of the act `owner issue-admin <session>`; a proof declined leaves the role as it was. A
+session not on the team is refused. Any session reads who the admin is with [issue admin](#teamrig-issue-admin).
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig owner issue-admin github
+```
+
+Output:
+
+```text
+SET github is the issue admin of team shop: it may close, comment on and delete any issue, pull request or branch of the team's repositories; every other session only its own
 ```
 
 ### teamrig launch
