@@ -1,7 +1,8 @@
 // The overlay itself (docs/design/overlay.md, T6118): the person's terminal as the pass-through sees it, with one key
 // taken out. Every byte the AI CLI draws feeds a screen model; the key draws the task view over the screen, and Esc or
 // the key again draws the screen back from the model. While the view shows, what the AI CLI draws goes only to the
-// model and what the person types goes nowhere, so neither lands under or into the view.
+// model and what the person types goes nowhere but to the version band's two keys, so neither lands under or into the
+// view.
 import type { ShellEnd } from '../core/shell-end.ts';
 import { drawBox } from './box.ts';
 import { KeyScanner, type OverlayKey } from './key-scanner.ts';
@@ -9,6 +10,7 @@ import { passThrough, type HostTerminal, type PassThroughRun } from './pass-thro
 import type { PtySize, PtyStarter } from './pty.ts';
 import type { ScreenModel, ScreenModelMaker } from './screen.ts';
 import type { TaskViewSection } from './task-view.ts';
+import { UpdateBand, type OverlayUpdates } from './update-band.ts';
 
 const ESC = '\u001b';
 
@@ -28,6 +30,8 @@ export interface OverlayOptions {
   readonly key: OverlayKey;
   readonly view: OverlayView;
   readonly screens: ScreenModelMaker;
+  /** Where the version band's notices come from; no band without it. */
+  readonly updates?: OverlayUpdates;
 }
 
 /** The person's terminal with the overlay over it: it passes everything through but the overlay key. */
@@ -36,6 +40,7 @@ export class OverlayTerminal implements HostTerminal {
   private readonly options: OverlayOptions;
   private readonly screen: ScreenModel;
   private readonly scanner: KeyScanner;
+  private readonly band: UpdateBand | undefined;
   /** The model's writes, chained so each lands in order; the overlay waits on it before drawing over or back. */
   private fed: Promise<void> = Promise.resolve();
   private shown = false;
@@ -49,6 +54,7 @@ export class OverlayTerminal implements HostTerminal {
     this.options = options;
     this.screen = options.screens.make(terminal.size());
     this.scanner = new KeyScanner(options.key);
+    this.band = options.updates === undefined ? undefined : new UpdateBand(options.updates, () => this.bandChanged());
   }
 
   /** Whether the view shows now. */
@@ -112,7 +118,9 @@ export class OverlayTerminal implements HostTerminal {
     if (this.shown) {
       if (pressed || data === ESC) {
         void this.close();
+        return;
       }
+      this.band?.press(data);
       return;
     }
     for (const part of parts) {
@@ -128,7 +136,9 @@ export class OverlayTerminal implements HostTerminal {
     this.shown = true;
     this.turn += 1;
     const turn = this.turn;
-    this.content = await this.options.view.read();
+    this.content = null;
+    const [content] = await Promise.all([this.options.view.read(), this.band?.refresh()]);
+    this.content = content;
     await this.drawOver(turn);
   }
 
@@ -151,7 +161,16 @@ export class OverlayTerminal implements HostTerminal {
       return;
     }
     const footer = `Esc or ${this.options.key.name} closes`;
-    this.terminal.write(this.screen.redraw() + drawBox({ ...content, footer }, this.terminal.size()));
+    const band = this.band?.line();
+    const box = band === undefined ? { ...content, footer } : { ...content, band, footer };
+    this.terminal.write(this.screen.redraw() + drawBox(box, this.terminal.size()));
+  }
+
+  /** The band changed after an Update or Dismiss: drawn again while the view shows, kept for the next open otherwise. */
+  private bandChanged(): void {
+    if (this.shown && !this.disposed) {
+      void this.drawOver(this.turn);
+    }
   }
 
   /** Waits until the model holds every byte written so far, writes that came while waiting included. */

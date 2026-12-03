@@ -19,10 +19,16 @@ const RESTORE_CURSOR = `${ESC}8`;
 const PLAIN = `${ESC}[0m`;
 const BOLD = `${ESC}[1m`;
 const NOT_BOLD = `${ESC}[22m`;
+const INVERSE = `${ESC}[7m`;
+const NOT_INVERSE = `${ESC}[27m`;
 
-/** What the box shows: a title in its top edge, a notice above the sections when there is one, a footer in its bottom edge. */
+/**
+ * What the box shows: a title in its top edge, the version band first inside it and a notice under it when there is
+ * one, then the sections, and a footer in its bottom edge.
+ */
 export interface BoxContent {
   readonly title: string;
+  readonly band?: string;
   readonly sections: readonly TaskViewSection[];
   readonly notice?: string;
   readonly footer: string;
@@ -77,20 +83,27 @@ export function fitCells(text: string, cells: number): string {
   return `${kept}…${' '.repeat(cells - 1 - used)}`;
 }
 
-/** A line of the box's inside: a heading, which draws bold, or a row. */
+/** A line of the box's inside: the band, which draws inverse, a heading, which draws bold, or a row. */
 interface BodyLine {
   readonly text: string;
-  readonly heading: boolean;
+  readonly look: 'band' | 'heading' | 'row';
 }
 
-/** The notice, then each section's heading and its rows (`none` for an empty one), every text made printable. */
+const LOOKS: Readonly<Record<BodyLine['look'], readonly [string, string]>> = {
+  band: [INVERSE, NOT_INVERSE],
+  heading: [BOLD, NOT_BOLD],
+  row: ['', ''],
+};
+
+/** The band, the notice, then each section's heading and its rows (`none` for an empty one), every text made printable. */
 function bodyOf(content: BoxContent): BodyLine[] {
-  const notice = content.notice === undefined ? [] : [{ text: printable(content.notice), heading: false }];
+  const band: BodyLine[] = content.band === undefined ? [] : [{ text: printable(content.band), look: 'band' }];
+  const notice: BodyLine[] = content.notice === undefined ? [] : [{ text: printable(content.notice), look: 'row' }];
   const sections = content.sections.flatMap(({ heading, rows }) => [
-    { text: `${printable(heading)} (${rows.length})`, heading: true },
-    ...(rows.length === 0 ? ['none'] : rows).map((row) => ({ text: `  ${printable(row)}`, heading: false })),
+    { text: `${printable(heading)} (${rows.length})`, look: 'heading' } satisfies BodyLine,
+    ...(rows.length === 0 ? ['none'] : rows).map((row): BodyLine => ({ text: `  ${printable(row)}`, look: 'row' })),
   ]);
-  return [...notice, ...sections];
+  return [...band, ...notice, ...sections];
 }
 
 /** At most `room` lines: past it, the last one says how many more there are. */
@@ -98,7 +111,7 @@ function keptLines(lines: readonly BodyLine[], room: number): BodyLine[] {
   if (lines.length <= room) {
     return [...lines];
   }
-  return [...lines.slice(0, room - 1), { text: `  +${lines.length - room + 1} more`, heading: false }];
+  return [...lines.slice(0, room - 1), { text: `  +${lines.length - room + 1} more`, look: 'row' }];
 }
 
 /** The cells a terminal draws `text` in. */
@@ -131,9 +144,9 @@ export function drawBox(content: BoxContent, size: PtySize): string {
   }
   const inner = width - 4;
   const column = size.cols - width + 1;
-  const body = keptLines(bodyOf(content), size.rows - 2).map(({ text, heading }) => {
-    const fitted = fitCells(text, inner);
-    return `│ ${heading ? `${BOLD}${fitted}${NOT_BOLD}` : fitted} │`;
+  const body = keptLines(bodyOf(content), size.rows - 2).map(({ text, look }) => {
+    const [on, off] = LOOKS[look];
+    return `│ ${on}${fitCells(text, inner)}${off} │`;
   });
   const lines = [edgeOf('┌', content.title, '┐', width), ...body, edgeOf('└', content.footer, '┘', width)];
   const drawn = lines.map((line, index) => `${ESC}[${index + 1};${column}H${PLAIN}${line}`).join('');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { FakeHostTerminal, FakePtyStarter } from '../testing/fake-pty.ts';
+import { FakeOverlayUpdates } from '../testing/fake-overlay-updates.ts';
 import { FakeScreenMaker, FakeScreenModel } from '../testing/fake-screen.ts';
 import { drawBox } from './box.ts';
 import { DEFAULT_OVERLAY_KEY } from './key-scanner.ts';
@@ -12,6 +13,7 @@ import {
   type OverlayView,
 } from './overlay-terminal.ts';
 import type { PassThroughRun } from './pass-through.ts';
+import { noticeLine, resultLine, type VersionNotice } from './update-band.ts';
 
 const KEY = DEFAULT_OVERLAY_KEY.bytes;
 const ESC = '\u001b';
@@ -65,10 +67,11 @@ interface Rig {
   draw(data: string): void;
 }
 
-function rig(view = new FakeView()): Rig {
+function rig(view = new FakeView(), updates?: FakeOverlayUpdates): Rig {
   const terminal = new FakeHostTerminal({ cols: 100, rows: 20 });
   const screens = new FakeScreenMaker();
-  const overlay = new OverlayTerminal(terminal, { key: DEFAULT_OVERLAY_KEY, view, screens });
+  const base = { key: DEFAULT_OVERLAY_KEY, view, screens };
+  const overlay = new OverlayTerminal(terminal, updates === undefined ? base : { ...base, updates });
   const typed: string[] = [];
   overlay.onInput((data) => typed.push(data));
   return { terminal, overlay, screen: screens.last(), view, typed, draw: (data) => overlay.write(data) };
@@ -76,6 +79,12 @@ function rig(view = new FakeView()): Rig {
 
 const boxOf = (content: OverlayContent, size = { cols: 100, rows: 20 }): string =>
   drawBox({ ...content, footer: FOOTER }, size);
+
+const NEWER: VersionNotice = { name: 'teamrig', installed: '1.2.0', newest: '1.3.0' };
+
+/** The screen drawn from nothing with the view over it, `band` in its top line. */
+const withBand = (band: string): string =>
+  FakeScreenModel.redrawOf([]) + drawBox({ ...CONTENT, band, footer: FOOTER }, { cols: 100, rows: 20 });
 
 describe('OverlayTerminal', () => {
   it('passes every byte both ways while closed, the model fed all the AI CLI draws', async () => {
@@ -238,6 +247,80 @@ describe('OverlayTerminal', () => {
     draw('after');
     await settle();
     assert.equal(terminal.drawn.length, drawn);
+  });
+});
+
+describe('OverlayTerminal version band', () => {
+  it('draws the band at the top of the view when a newer version is out, and none when there is not', async () => {
+    const updates = new FakeOverlayUpdates([NEWER]);
+    const { terminal } = rig(new FakeView(), updates);
+    terminal.type(KEY);
+    await settle();
+    assert.equal(terminal.drawn.at(-1), withBand(noticeLine(NEWER, 0)));
+    terminal.type(ESC);
+    await settle();
+    updates.listed = [];
+    terminal.type(KEY);
+    await settle();
+    assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf([]) + boxOf(CONTENT));
+    assert.equal(updates.reads, 2, 'the notices are read again at each open');
+  });
+
+  it('on U, runs the update and draws the band again while it runs and once it ended, the key never sent on', async () => {
+    const updates = new FakeOverlayUpdates([NEWER]);
+    updates.hold();
+    const { terminal, typed } = rig(new FakeView(), updates);
+    terminal.type(KEY);
+    await settle();
+    terminal.type('u');
+    await settle();
+    assert.equal(terminal.drawn.at(-1), withBand('installing teamrig 1.3.0…'));
+    updates.release();
+    await settle();
+    assert.deepEqual(updates.updated, [NEWER]);
+    assert.equal(terminal.drawn.at(-1), withBand(resultLine(NEWER, { ok: true })));
+    assert.deepEqual(typed, []);
+  });
+
+  it('on D, dismisses the notice and draws the view again without it', async () => {
+    const updates = new FakeOverlayUpdates([NEWER]);
+    const { terminal } = rig(new FakeView(), updates);
+    terminal.type(KEY);
+    await settle();
+    terminal.type('d');
+    await settle();
+    assert.deepEqual(updates.dismissed, [NEWER]);
+    assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf([]) + boxOf(CONTENT));
+  });
+
+  it('draws nothing over the screen when an update ends after the view closed, and tells of it at the next open', async () => {
+    const updates = new FakeOverlayUpdates([NEWER]);
+    updates.hold();
+    const { terminal } = rig(new FakeView(), updates);
+    terminal.type(KEY);
+    await settle();
+    terminal.type('u');
+    terminal.type(ESC);
+    await settle();
+    updates.release();
+    await settle();
+    assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf([]));
+    updates.listed = [];
+    terminal.type(KEY);
+    await settle();
+    assert.equal(terminal.drawn.at(-1), withBand(resultLine(NEWER, { ok: true })));
+  });
+
+  it('takes the band keys as nothing without a notice source', async () => {
+    const { terminal, typed } = rig();
+    terminal.type(KEY);
+    await settle();
+    const drawn = terminal.drawn.length;
+    terminal.type('u');
+    terminal.type('d');
+    await settle();
+    assert.equal(terminal.drawn.length, drawn);
+    assert.deepEqual(typed, []);
   });
 });
 

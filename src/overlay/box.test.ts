@@ -69,6 +69,22 @@ describe('drawBox', () => {
     assert.equal(placed[1]?.text, `│ ${'could not read the register'.padEnd(36)} │`);
   });
 
+  it('draws the version band first, inverse, above the notice, and keeps it when the rows run out', () => {
+    const band = 'teamrig 1.3.0 is out';
+    const drawn = drawBox({ ...CONTENT, band, notice: 'could not read the register' }, { cols: 80, rows: 5 });
+    const placed = placedOf(drawn);
+    assert.deepEqual(
+      placed.slice(1, -1).map(({ text }) => text),
+      [`│ ${band.padEnd(36)} │`, `│ ${'could not read the register'.padEnd(36)} │`, `│ ${'  +4 more'.padEnd(36)} │`],
+    );
+    assert.ok(drawn.includes(`${ESC}[7m${band.padEnd(36)}${ESC}[27m`), 'the band draws inverse, and only the band');
+  });
+
+  it('writes the band as plain characters, never to the terminal', () => {
+    const drawn = drawBox({ ...CONTENT, band: `v9 ${ESC}[2Jwipe` }, { cols: 100, rows: 24 });
+    assert.ok(!drawn.includes(`${ESC}[2J`), 'no screen erase');
+  });
+
   it('cuts what does not fit the rows to a line saying how many more there are', () => {
     const rows = Array.from({ length: 10 }, (_, index) => `T${index + 1} p2 Task`);
     const placed = placedOf(drawBox({ ...CONTENT, sections: [{ heading: 'Up next', rows }] }, { cols: 80, rows: 6 }));
