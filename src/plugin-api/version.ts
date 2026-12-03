@@ -12,9 +12,10 @@
  * own kind of start, replaced the host's raw `source` word, which an adapter built for 0.x would still set. 1.1.0: a
  * terminal's `place`; 1.2.0: its place's `windowClass`. 2.0.0 broke: a host's session transcripts answer
  * `resumeFileOf`, the transcript a resume reads or undefined, in place of `fileIn`, a path whether or not the host
- * wrote it, which a 1.x adapter still offers. 2.1.0: a hook bridge's `hookParent`.
+ * wrote it, which a 1.x adapter still offers. 2.1.0: a hook bridge's `hookParent`; 2.2.0: a session launcher's
+ * `configEffort`.
  */
-export const API_VERSION = '2.1.0';
+export const API_VERSION = '2.2.0';
 
 const SEMVER = /^(\d+)\.\d+\.\d+$/;
 

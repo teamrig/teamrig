@@ -1,9 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction } from './session-start.ts';
+import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort } from './session-start.ts';
 import type { RestrictionConfig } from '../config/types.ts';
-import type { PinnedStart, ProjectLoosening, StartRestrictions } from '../ports/host/index.ts';
+import type { ConfigEffort, PinnedStart, ProjectLoosening, SessionStart, StartRestrictions } from '../ports/host/index.ts';
 
 describe('restrictionIssueOf', () => {
   const issue = (path: string) => ({ path, message: 'is wrong' });
@@ -157,5 +157,43 @@ describe('looseningFileOf', () => {
     const { asked, read } = reader({ '/work/app/.host/config': 'narrow' });
     assert.equal(await looseningFileOf({ network: false }, LOOSENING, WHERE, read), undefined);
     assert.deepEqual(asked, ['/work/app/.host/config', '/work/.host/hooks', '/work/.host/config', '/u/.host/own']);
+  });
+});
+
+describe('withConfigEffort', () => {
+  const WHERE = { project: '/work/app', userHome: '/u' };
+  const START: SessionStart = { ...REST, ...UNSET, model: undefined, effort: 'high' };
+  const CONFIG_EFFORT: ConfigEffort = {
+    ownFile: (userHome) => `${userHome}/.host/config`,
+    overFiles: (project) => [`${project}/.host/config`, '/work/.host/config'],
+    effortOf: (text) => /^effort=(\w+)$/u.exec(text)?.[1],
+  };
+  const read = (files: Readonly<Record<string, string>>) => (file: string) => Promise.resolve(files[file]);
+
+  it("passes no effort the person's own config already gives, while no file over it sets another (T6195)", async () => {
+    const files = { '/u/.host/config': 'effort=high', '/work/.host/config': 'effort=high', '/work/app/.host/config': 'model=best' };
+    assert.deepEqual(await withConfigEffort(START, CONFIG_EFFORT, WHERE, read(files)), { ...START, effort: undefined });
+  });
+
+  it("passes the effort when the person's config gives another one, or none", async () => {
+    assert.deepEqual(await withConfigEffort(START, CONFIG_EFFORT, WHERE, read({ '/u/.host/config': 'effort=low' })), START);
+    assert.deepEqual(await withConfigEffort(START, CONFIG_EFFORT, WHERE, read({ '/u/.host/config': 'model=best' })), START);
+    assert.deepEqual(await withConfigEffort(START, CONFIG_EFFORT, WHERE, read({})), START);
+  });
+
+  it('passes the effort when a file the host may load over the person\'s sets another, wherever it sits', async () => {
+    for (const over of ['/work/app/.host/config', '/work/.host/config']) {
+      const files = { '/u/.host/config': 'effort=high', [over]: 'effort=low' };
+      assert.deepEqual(await withConfigEffort(START, CONFIG_EFFORT, WHERE, read(files)), START, over);
+    }
+  });
+
+  it('leaves a start with no effort, or a host that names no config effort, as it is, reading nothing', async () => {
+    const asked: string[] = [];
+    const reading = (file: string) => (asked.push(file), Promise.resolve('effort=high'));
+    const none: SessionStart = { ...START, effort: undefined };
+    assert.equal(await withConfigEffort(none, CONFIG_EFFORT, WHERE, reading), none);
+    assert.equal(await withConfigEffort(START, undefined, WHERE, reading), START);
+    assert.deepEqual(asked, []);
   });
 });

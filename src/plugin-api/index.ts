@@ -110,6 +110,7 @@ export {
   type ChannelPlan,
   type ChildEnvironment,
   type CompactEntry,
+  type ConfigEffort,
   type ContinuedEntry,
   type EditCall,
   type EditedFile,
