@@ -34,6 +34,7 @@ import {
   type IssueThread,
   type JsonRecord,
   type LabelSpec,
+  type PostMarks,
   type ReadComment,
   type ResolvedTrust,
   type ScopeRequest,
@@ -43,6 +44,7 @@ import {
 } from '../../../plugin-api/index.ts';
 import { adfText, textAdf, type AdfDoc } from './adf.ts';
 import type { JiraAnswer, JiraClient } from './client.ts';
+import { jiraPostMarks } from './post-marks.ts';
 import { pickText, type JiraConfig, type JiraPick, type JiraSignInMethod } from './config.ts';
 import { NOT_BUILT } from './declaration.ts';
 import { openableNames, openingType } from './issue-type.ts';
@@ -335,6 +337,11 @@ export class JiraTracker implements Tracker {
   private readonly site: string | undefined;
   /** The account ids the team's config counts as its people (`connectors.jira.people`), beside the signed-in account. */
   private readonly people: readonly string[];
+  /**
+   * The response clock's marking of a comment (feature `tracker.clocks`): Jira names no tie between a commenter and
+   * the project, so only the accounts the core counts as the team's and those `connectors.jira.people` names are ours.
+   */
+  readonly clocks: PostMarks;
   /** The signed-in account's id by site, read once (`/myself`): a scoped list counts it among the team's people. */
   private readonly viewers = new Map<string, string>();
   /** Whose issues become tasks as written (`connectors.jira.trust`); left out, the Jira defaults alone (trust.ts). */
@@ -351,6 +358,7 @@ export class JiraTracker implements Tracker {
     this.issueType = config.issueType;
     this.site = config.site;
     this.people = config.people ?? [];
+    this.clocks = jiraPostMarks(this.people);
     this.trust = config.trust ?? NO_TRUST_RULE;
     for (const { key, pick } of config.projects ?? []) {
       if (pick !== undefined) {
