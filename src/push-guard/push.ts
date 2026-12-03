@@ -1,5 +1,6 @@
 import type { PushToProtected } from '../config/types.ts';
 import type { GitRead } from '../core/git-run.ts';
+import { samePath } from '../core/paths.ts';
 import { BranchMoves, type BranchView } from './branch-moves.ts';
 import { trustedScriptMatcher } from './interpreters.ts';
 import { findGitInvocations, type FinderContext, type GitConfigReader, type GitInvocation, type GitInvocations, type ReadingSpan } from './invocations.ts';
@@ -69,6 +70,11 @@ export interface GuardContext {
   readonly repo: RepoState;
   /** Globs of the script files an interpreter runs whose text is not read (`pushGuard.trustedScripts`); absent trusts none. */
   readonly trustedScripts?: readonly string[];
+  /**
+   * Absolute paths of script files whose text is not read, matched as exact places, never as globs: each repository's
+   * configured ship tool (`delivery.repos.<name>.shipTool`, T6456), which pushes by design. Absent trusts none.
+   */
+  readonly trustedTools?: readonly string[];
 }
 
 /** A protected branch a push updates: the commits of `source` not yet on `base` are what it sends. */
@@ -596,9 +602,14 @@ export function evaluatePushes(command: string, context: GuardContext): PushVerd
 
 /** How the guard's finder reads a line for `context`. */
 export function finderContextOf(context: GuardContext): FinderContext {
-  const trusted = context.trustedScripts ?? [];
+  const globs = context.trustedScripts ?? [];
+  const tools = context.trustedTools ?? [];
   const base = { cwd: context.cwd, home: context.home, dialect: context.dialect, git: context.repo };
-  return trusted.length === 0 ? base : { ...base, trustedScript: trustedScriptMatcher(trusted, context.cwd) };
+  if (globs.length === 0 && tools.length === 0) {
+    return base;
+  }
+  const byGlob = trustedScriptMatcher(globs, context.cwd);
+  return { ...base, trustedScript: (path) => byGlob(path) || tools.some((tool) => samePath(tool, path)) };
 }
 
 /** {@link evaluatePushes} for the git commands already found in a line, so a caller that also reads them finds them once. */

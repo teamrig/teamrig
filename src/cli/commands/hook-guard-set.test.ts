@@ -2,7 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { JsonRecord } from '../../core/guards.ts';
 import { failedGuardReason } from '../../hooks/guard-set.ts';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { APP, bash, CliHarness, decisionOf, reasonOf, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
 import type { ParsedArgs } from '../args.ts';
 import { SET_GUARDS } from '../guard-runner.ts';
@@ -186,5 +188,28 @@ describe('hook guards: a member of the after stage (T6012)', () => {
     const result = await runSet(kit, members, ['deny', 'acting']);
     assert.equal(after.runs(), 0);
     assert.equal(decisionOf(result), 'deny');
+  });
+});
+
+describe('hook push-guard: the configured ship tool (T6456)', () => {
+  it('lets the ship tool whose text pushes run from its configured path, and refuses a copy of it elsewhere', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'teamrig-ship-tool-'));
+    try {
+      const pushing = 'import { execFileSync } from "node:child_process";\nexecFileSync("git", ["push", "origin", "HEAD"]);\n';
+      const tool = join(dir, '.ship', 'tools', 'ship', 'ship.ts');
+      const copy = join(dir, 'copy', 'ship.ts');
+      for (const file of [tool, copy]) {
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, pushing);
+      }
+      const kit = new CliHarness({ ...TEAM, delivery: { repos: { app: { mainCheckout: join(dir, 'app'), shipTool: '../.ship/tools/ship/ship.ts' } } } });
+      const word = (path: string): string => path.replace(/\\/g, '/');
+      assert.equal(decisionOf(await alone(kit, 'push-guard', `node ${word(tool)} merge ${word(APP)}`)), undefined);
+      const refused = await alone(kit, 'push-guard', `node ${word(copy)} merge ${word(APP)}`);
+      assert.notEqual(decisionOf(refused), undefined);
+      assert.match(reasonOf(refused) ?? '', /push/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

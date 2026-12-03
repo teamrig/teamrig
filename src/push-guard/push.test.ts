@@ -2,7 +2,7 @@ import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { PushToProtected } from '../config/types.ts';
 import type { GitRead } from '../core/git-run.ts';
 import { DASH_QUOTES, NOTHING_QUOTES } from '../testing/ansi-c-quotes.ts';
@@ -1265,6 +1265,48 @@ describe('evaluatePushes: pushGuard.trustedScripts', () => {
       assert.equal(verdict('node main.test.ts', ['*.test.ts']), 'allow');
       assert.equal(verdict('node --test main.test.ts'), 'allow', 'a test run reads no test file');
       assert.equal(verdict('node tools/ship/ship.ts; git push origin main', ['tools/ship/*.ts']), 'ask', 'a push on the line still asks');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/** A path as a bash word: forward slashes, since bash reads a backslash as an escape. */
+const word = (path: string): string => path.replace(/\\/g, '/');
+
+describe('evaluatePushes: the configured ship tool (T6456)', () => {
+  it('trusts the ship tool at its configured path only: a copy of it elsewhere is still read', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'teamrig-ship-tool-'));
+    try {
+      const pushing = 'import { execFileSync } from "node:child_process";\nexecFileSync("git", ["push", "origin", "HEAD"]);\n';
+      const tool = join(dir, '.ship', 'tools', 'ship', 'ship.ts');
+      const copy = join(dir, 'copy', 'tools', 'ship', 'ship.ts');
+      for (const file of [tool, copy]) {
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, pushing);
+      }
+      const verdict = (command: string, cwd: string, trustedTools?: readonly string[]) =>
+        evaluatePushes(command, { cwd, home: HOME, dialect: 'bash', protectedBranches: ['main'], pushToProtected: 'ask', repo: fakeRepo(), ...(trustedTools === undefined ? {} : { trustedTools }) }).decision;
+      assert.equal(verdict(`node ${word(tool)}`, dir), 'ask', 'untrusted, its push is read');
+      assert.equal(verdict(`node ${word(tool)}`, dir, [tool]), 'allow');
+      assert.equal(verdict('node tools/ship/ship.ts', join(dir, '.ship'), [tool]), 'allow', 'a relative spelling of the same file');
+      assert.equal(verdict(`node ${word(copy)}`, dir, [tool]), 'ask', 'a copy elsewhere');
+      assert.equal(verdict('node tools/ship/ship.ts', join(dir, 'copy'), [tool]), 'ask', 'the same relative words from another folder');
+      assert.equal(verdict(`node ${word(tool)}; git push origin main`, dir, [tool]), 'ask', 'a push on the line still asks');
+      assert.equal(verdict(`node ${word(tool)}`, dir, []), 'ask', 'no tool trusts none');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('matches the tool however the platform spells the same place', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'teamrig-ship-tool-'));
+    try {
+      const tool = join(dir, 'ship.ts');
+      writeFileSync(tool, 'import { execFileSync } from "node:child_process";\nexecFileSync("git", ["push", "origin", "HEAD"]);\n');
+      const respelled = process.platform === 'win32' ? tool.replace(/\\/g, '/').toUpperCase() : join(dir, '.', 'ship.ts');
+      const decision = evaluatePushes(`node ${word(tool)}`, { cwd: dir, home: HOME, dialect: 'bash', protectedBranches: ['main'], pushToProtected: 'ask', repo: fakeRepo(), trustedTools: [respelled] }).decision;
+      assert.equal(decision, 'allow');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
