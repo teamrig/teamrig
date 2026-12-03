@@ -380,7 +380,9 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
   reading stdin, `eval` or `-c` of a command line only known when it runs, or a program, git command or `env -S`
   line only known when it runs), which its output may have written. Only a
   regular file is read, never a FIFO, device or UNC path, and a line's files together at most 1 MiB. A script file
-  `pushGuard.trustedScripts` names (a team's own tool, its tests) is not read, so its text never refuses running it. A test run
+  `pushGuard.trustedScripts` names (a team's own tool, its tests) is not read, so its text never refuses running it;
+  nor is each repository's configured ship tool (`delivery.repos.<name>.shipTool`, at the path read from its main
+  checkout), which needs no entry there. A test run
   (`node --test`, `deno test`, `bun test`) reads no file it names as a test (`*.test.ts`, `*.spec.js`, node's own
   test-file names, a `test` folder): a test's git runs in the repositories it makes. Its preloads and any other file
   it runs are still read. This is a
