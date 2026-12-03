@@ -62,7 +62,7 @@ export const declaration: HostDeclaration = {
     'permissions.auto-mode-routes': { kind: 'unsupported', notice: 'Codex CLI has no setting of routes its automatic approval reads' },
     // Codex has no flag for a settings file over the person's own or for a shown name (T6195).
     'sessions.open': partial("no settings file over the person's own, so no per-session skill listing, and no shown name"),
-    'sessions.resume': partial("a resume is not checked against its session file: no paths port finds a session's rollout yet"),
+    'sessions.resume': partial("a resume starts with no settings file over the person's own (Codex has no flag for one), so the launch-args case is left out"),
     'sessions.identity': partial("only the session's id is told, by its mark: no start folder, start word, kind or forced effort"),
     'sessions.wake': NOT_BUILT,
     'sessions.turn-end': partial("Codex CLI writes a reply's text and each call as lines of their own, so the kit's one-line reply case is left out"),
@@ -84,7 +84,7 @@ export const declaration: HostDeclaration = {
     'plugin.hook-trust': NOT_BUILT,
     'plugin.install-update': NOT_BUILT,
     'plugin.cli-on-path': NOT_BUILT,
-    'budget.transcripts': partial("rollout lines are read, but no paths port finds a session's rollout files for the meter yet"),
+    'budget.transcripts': partial('a helper Codex starts is counted as a session of its own: no recorded helper rollout shows how it names its parent'),
     'budget.usage': BUILT,
     'budget.model-share': NOT_BUILT,
     'budget.week-reading': NOT_BUILT,

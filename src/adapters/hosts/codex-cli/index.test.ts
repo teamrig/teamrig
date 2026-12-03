@@ -58,7 +58,7 @@ describe('the Codex CLI adapter', () => {
     );
   });
 
-  it("enters through defineHost with that declaration, and names every host port unsupported but its hooks, tools, rollout reader, usage meter, secret files, permission rules, session launcher, models, steps, the person's hooks file and skills folder", () => {
+  it("enters through defineHost with that declaration, and names every host port unsupported but its hooks, tools, rollout reader, rollout files, usage meter, secret files, permission rules, session launcher, models, steps, the person's hooks file and skills folder", () => {
     assert.equal(adapter.declaration, declaration);
     assert.deepEqual(hostAdapterProblems(adapter), []);
     const ports = adapter.create(hostDeps());
@@ -67,7 +67,7 @@ describe('the Codex CLI adapter', () => {
       Object.entries(ports)
         .filter(([, port]) => !isUnsupported(port))
         .map(([name]) => name),
-      ['hooks', 'toolCall', 'transcripts', 'usage', 'secrets', 'permissions', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills'],
+      ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'secrets', 'permissions', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills'],
     );
   });
 
