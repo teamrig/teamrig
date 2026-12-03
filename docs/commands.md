@@ -274,8 +274,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       while its owner holds work under its class's share that can move (focus.allocationPolicy
       work-conserving), or until the week resets (fixed); and any start past focus.wip.maxInProgress tasks
       in progress;
-      a reopen of a verifying or done task is never held; --one-commit starts a one-commit fix all the same,
-      and show keeps the mark on its status line
+      the share holds no task another session waits on, and nothing holds a reopen of a verifying or done
+      task; --one-commit starts a one-commit fix all the same, and show keeps the mark on its status line
       verifying and done need --followups: the tasks the work leaves (a finding, a next step), or none
       (register.requireFollowupsOn); show lists them
       waiting needs --waits: the lead's or the owner's decision or approval, a task to finish first

@@ -34,6 +34,15 @@ async function ranked(kit: CliHarness): Promise<CliHarness> {
   return kit;
 }
 
+/** The harness with bravo's Roadmap task `id` in progress, then waiting on alpha's T1. */
+async function waitedOnBy(kit: CliHarness, id: string): Promise<CliHarness> {
+  await kit.run(['add', '--title', 'Ship the review', '--description', 'what and why', '--priority', 'p2', '--class', 'Roadmap', '--session', 'bravo']);
+  await kit.run(['set', id, '--status', 'in-progress', '--session', 'bravo']);
+  const wait = await kit.run(['set', id, '--status', 'waiting', '--waits', 'task:T1', '--note', 'needs the tidy', '--session', 'bravo']);
+  assert.equal(wait.code, EXIT.ok, wait.stdout.join('\n'));
+  return kit;
+}
+
 describe('runCli: set and the WIP rule', () => {
   it('refuses a held start and warns of nothing, as the refusal says it all', async () => {
     const kit = await ranked(new CliHarness());
@@ -130,6 +139,12 @@ describe('runCli: set and a class past its share of the week, under allocationPo
     assert.deepEqual([start.code, start.stderr], [EXIT.ok, []]);
   });
 
+  it("starts a spent class's task another session's task waits on, as a waited-on answer is never held for budget (T6455)", async () => {
+    const kit = await waitedOnBy(await spentOn(new CliHarness(FIXED)), 'T2');
+    const start = await kit.run(START_T1);
+    assert.deepEqual([start.code, start.stderr], [EXIT.ok, []], start.stdout.join('\n'));
+  });
+
   it('starts a spent class with --one-commit', async () => {
     const kit = await spentOn(new CliHarness(FIXED));
     const start = await kit.run([...START_T1, '--one-commit']);
@@ -195,6 +210,12 @@ describe('runCli: set and a class past its share of the week, under allocationPo
     const kit = await contended(new CliHarness(LIMITED), true);
     const start = await kit.run(START_T1);
     assert.deepEqual([start.code, start.stdout, start.stderr], [EXIT.refused, [`REFUSED ${SPENT_CONTENDED_HOLD}`], []]);
+  });
+
+  it("starts it under contention when another session's task waits on it, as a waited-on answer is never held for budget (T6455)", async () => {
+    const kit = await waitedOnBy(await contended(new CliHarness(LIMITED), true), 'T3');
+    const start = await kit.run(START_T1);
+    assert.deepEqual([start.code, start.stderr], [EXIT.ok, []], start.stdout.join('\n'));
   });
 
   it("starts it beside another session's Maintenance work", async () => {
