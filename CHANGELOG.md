@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.532.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.531.0...teamrig-v0.532.0) (2026-12-03)
+
+
+### Features
+
+* **codex:** a Codex CLI start passes no effort the person's own Codex config already gives, so codex queue still reaches its tab (T6195) ([cc641c2](https://github.com/teamrig/teamrig/commit/cc641c2bcb54288eed1f2027a246aa5d1a6793e4))
+* **codex:** the declaration names Codex's refresh in place of the in-tab rows it cannot serve (T6195) ([b6f5f3d](https://github.com/teamrig/teamrig/commit/b6f5f3d2b0c4be43aa61712f1dcb9c394885cf54))
+* **codex:** the declaration says codex queue wakes a Codex tab in part, naming the starts it cannot reach (T6195) ([5d2aa3a](https://github.com/teamrig/teamrig/commit/5d2aa3aa0f6ab9e0df625ab494cf60f80c3c5d36))
+* **open:** open and restore resume pass no effort the host's config already gives the session (T6195) ([94fd3c3](https://github.com/teamrig/teamrig/commit/94fd3c34559fce10b2e3cb3c141a3e764cdfa76d))
+* **overlay:** draw the task view as a framed box over the right of the screen, register text made printable (T6118) ([1fe13e6](https://github.com/teamrig/teamrig/commit/1fe13e62fcb7a9d20320125134f32bece91424e9))
+* **overlay:** draw the version band first in the task view, U and D acting on it while the view shows (T6118) ([0667406](https://github.com/teamrig/teamrig/commit/06674068285bf2b63768a2c6cd59f9b752de1053))
+* **overlay:** teamrig run starts an AI CLI with the task view one key away (T6118) ([4242c91](https://github.com/teamrig/teamrig/commit/4242c91bef1372ed5c6d92468c7d7beafd54fb55))
+* **overlay:** the overlay key draws the task view over the screen, Esc or the key again draws the screen back from the model (T6118) ([5fd83cc](https://github.com/teamrig/teamrig/commit/5fd83ccc1f63726066795e30f801cfbe779b1e80))
+* **overlay:** the task view reads the session's tasks from the register at each open, a notice when it cannot (T6118) ([db77e30](https://github.com/teamrig/teamrig/commit/db77e30e7207dd49027f39e08de5252c42bb14a8))
+* **overlay:** the task view's sections, read from the register as the start note reads it (T6118) ([719738f](https://github.com/teamrig/teamrig/commit/719738fc4e19e3a85759b8a80f23d68b965e367c))
+* **overlay:** the version band's notice source and its Update and Dismiss keys (T6118) ([5b26a2a](https://github.com/teamrig/teamrig/commit/5b26a2a798d7ed22ec47797694654b5c04f6b478))
+* **plugin-api:** a session launcher may name the config files that already give a session its effort, on plugin API 2.2.0 (T6195) ([08b8767](https://github.com/teamrig/teamrig/commit/08b8767cce46f01a3bced867654805d875496f23))
+
+
+### Bug Fixes
+
+* **overlay:** the band's comment names no AI CLI, holding the tool-names boundary (T6118) ([072e5c3](https://github.com/teamrig/teamrig/commit/072e5c3774506c5b99059f667e07a186f7bc8dc4))
+* **overlay:** the not-installed packages source is a named function with its spec, holding node-main's coverage (T6118) ([b3f6635](https://github.com/teamrig/teamrig/commit/b3f66356d77c6e5902640fbea9bc53b3c4c1d08f))
+* **overlay:** the overlay key is Ctrl+], taken only outside escape sequences, terminal replies and bracketed paste (T6118) ([35cce94](https://github.com/teamrig/teamrig/commit/35cce94581215917bb9b1a2eb65c23d0c556a6d6))
+
 ## [0.531.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.530.0...teamrig-v0.531.0) (2026-12-03)
 
 
