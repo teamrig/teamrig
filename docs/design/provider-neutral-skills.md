@@ -133,7 +133,7 @@ Each its own pull request, with a test that fails without it.
    check of them and `teamrig skills step`.
 4. `teamrig issue search`, `issue show` and `issue open` on the tracker port, where missing.
 5. First moves: `dev-github-intake` becomes the plugin's `intake` skill, neutral (`dev-design-issue` folds into it;
-   teamrig's own beliefs stay in CONTRIBUTING.md); `write-issue` and `approvals` neutral.
+   teamrig's own beliefs stay in CONTRIBUTING.md), done (T3191); `write-issue` and `approvals` neutral.
 6. The generic session skills a team wrote for itself move into the plugin, neutral: shared how-tos first (handing out work, a renamed session, a step
    killed for memory, a test gate's idle stop, a guard's denial), then the forge reads (security alerts, a repo's
    private-data scan, a contributor's record), then the measurements as commands.
