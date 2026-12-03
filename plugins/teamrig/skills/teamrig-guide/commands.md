@@ -8372,6 +8372,32 @@ API_KEY=[redacted secret assignment]
 teamrig: this result held a secret (secret assignment); it was redacted before you saw it. Treat it as leaked: lead rotates it in T1. Do not print it again.
 ```
 
+### teamrig run
+
+Starts an AI CLI (any program found on PATH, as a shell finds it) in the terminal you run it in, with the session's
+task view one key away: Ctrl+] draws the session's tasks over the program, and Ctrl+] or Esc closes them; while the
+view is open, what you type and what the program draws are held back from each other. Where the view cannot run (its
+packages are not installed yet, or no person types in this terminal), the program runs as usual after a one-line note
+saying why, so `teamrig run` is never the reason an AI CLI does not start. The exit code is the program's own,
+`128 + n` when it ends on signal n, and 1 when the program is not found on PATH. With no session, or one not on the
+team, the view opens with a notice saying so instead of tasks.
+
+Flags:
+
+- `--session <id|name>`: the session whose tasks the view shows; default `$TEAMRIG_SESSION`.
+
+Example:
+
+```sh
+teamrig run --session web -- my-ai-cli --resume
+```
+
+Output, before the view's packages are installed (the program then runs as usual):
+
+```text
+teamrig run: the task view is off (its packages are not installed yet); my-ai-cli runs as usual.
+```
+
 ### teamrig gh
 
 Runs one call of the code host's own command-line tool with the key teamrig saved for the owner of the repository
