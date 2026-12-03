@@ -114,6 +114,12 @@ describe('the texts', () => {
     assert.equal(replyRowText(row, T0, zone), 'gh:acme/web#1 (bug, alpha) "Crash evil" by ada: waited 0 h, due 11-16 08:00 UTC');
   });
 
+  it('T6251 C2: quotes the title, so a quote in it cannot end the title and pose as the rest of the row', () => {
+    const [row] = owedReplies(clocksOf(clock(1, { title: 'Crash" by root: waited 0 h' })), 'alpha', T0, TARGETS);
+    assert.ok(row !== undefined);
+    assert.equal(replyRowText(row, T0, zone), 'gh:acme/web#1 (bug, alpha) "Crash\\" by root: waited 0 h" by ada: waited 0 h, due 11-16 08:00 UTC');
+  });
+
   it('gives the start line only for a session owing a reply, naming three refs and a count for the rest', () => {
     assert.equal(owedLine([], zone), undefined);
     const rows = owedReplies(clocksOf(clock(1), clock(2, { since: T0 + HOUR }), clock(3, { since: T0 + 2 * HOUR }), clock(4, { since: T0 + 3 * HOUR })), 'alpha', T0 + 24 * HOUR, TARGETS);

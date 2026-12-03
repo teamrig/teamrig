@@ -80,6 +80,14 @@ describe('fitsReadRoute', () => {
     }
   });
 
+  it('passes replies and replies --all (security T6251), never replies assign, which writes', () => {
+    assert.equal(fits('replies --session tr-x'), true);
+    assert.equal(fits('replies --all'), true);
+    for (const line of ['replies gh:acme/web#1', 'replies assign gh:acme/web#1 --to tr-y']) {
+      assert.equal(fits(line), false, line);
+    }
+  });
+
   it('refuses a command that is no read route', () => {
     for (const line of ['set T1 --status done', 'inbox read', 'inbox add --to x --text y', 'exec run', 'merge']) {
       assert.equal(fits(line), false, line);
