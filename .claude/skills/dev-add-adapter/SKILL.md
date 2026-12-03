@@ -70,6 +70,9 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
 - `tools/ci/host-words.json` counts each host's product word (the first word of its declared name) in the code of
   `src` outside `src/adapters/hosts`: a new host's word counts from the day it ships, so the core asks a port and only
   the adapter names the host.
+- `tools/ci/terminal-words.json` counts each terminal's id, name, `place.inside` and `place.windowClass` the same way
+  in `src` outside `src/adapters/terminals` and `src/composition/adapters.ts`: core picks and finds a terminal through
+  the port and the declared place, never by name.
 - The dist smoke loads every adapter through the built loader (`tools/ci/adapter-smoke.ts`): an import the bundle
   cannot follow fails only there or live, so run the full check, not the specs alone.
 - A row claimed `supported` with a proof that was never run on the real tool is a false claim users plan on; a port

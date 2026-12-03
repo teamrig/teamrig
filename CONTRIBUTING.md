@@ -27,7 +27,9 @@ each skill (a step a skill tells, which an adapter says how to do) are counted b
 against `tools/ci/provider-words.json`: a count may fall, never rise, and `--write` records a fall. The AI CLI words in
 the code of `src` outside the host adapters (comments aside) are counted by `node tools/ci/host-words-cli.ts` against
 `tools/ci/host-words.json` the same way, and a file the list lacks may name no host
-([design](docs/design/host-neutral-core.md)). On a pull request CI runs all three with `--base <commit>`, which holds each count to the lower of the baseline file and the base branch's
+([design](docs/design/host-neutral-core.md)). The terminal words (each terminal's id, name, the variable it sets in
+its panes and its window class) in the code of `src` outside the terminal adapters and the adapter table are counted
+by `node tools/ci/terminal-words-cli.ts` against `tools/ci/terminal-words.json` the same way. On a pull request CI runs all four with `--base <commit>`, which holds each count to the lower of the baseline file and the base branch's
 copy, so a count is raised only by a baseline change of its own. The sections below
 give the test and sign-off rules.
 

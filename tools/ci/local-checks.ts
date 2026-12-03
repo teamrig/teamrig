@@ -65,6 +65,7 @@ function countChecks(base: string): readonly LocalCheck[] {
     { name: 'boundaries', argv: ['node', 'tools/ci/boundaries-cli.ts', '--base', base] },
     { name: 'provider words', argv: ['node', 'tools/ci/provider-words-cli.ts', '--base', base] },
     { name: 'host words', argv: ['node', 'tools/ci/host-words-cli.ts', '--base', base] },
+    { name: 'terminal words', argv: ['node', 'tools/ci/terminal-words-cli.ts', '--base', base] },
   ];
 }
 
