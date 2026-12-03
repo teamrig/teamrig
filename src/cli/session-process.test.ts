@@ -4,7 +4,8 @@ import { bareHost } from '../testing/bare-host.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { hostHooking, hostRunning } from '../testing/host.ts';
 import { quietWorld } from '../testing/quiet-world.ts';
-import { hookParentSession, hookSession, hostSessionAbove, runsHostSession, type SessionProcessRuntime } from './session-process.ts';
+import type { SessionRun } from '../open/session-processes.ts';
+import { hookParentSession, hookSession, hostSessionAbove, hostSessionRunOf, type SessionProcessRuntime } from './session-process.ts';
 
 describe('hookSession', () => {
   /** A hook (this run) started by the shell 11 under Codex, process 10. */
@@ -43,8 +44,8 @@ function runtimeOf(pick: Pick<SessionProcessRuntime, 'host' | 'shippedHosts'>): 
   return { ...pick, env: {}, platform: 'linux', sessionProcesses: processes() };
 }
 
-async function running(runtime: SessionProcessRuntime): Promise<boolean[]> {
-  return Promise.all([SHIPPED, OTHER, EDITOR, GONE, undefined].map((pid) => runsHostSession(runtime, pid)));
+async function running(runtime: SessionProcessRuntime): Promise<SessionRun[]> {
+  return Promise.all([SHIPPED, OTHER, EDITOR, GONE, undefined].map((pid) => hostSessionRunOf(runtime, pid)));
 }
 
 describe('hostSessionAbove', () => {
@@ -67,21 +68,21 @@ describe('hostSessionAbove', () => {
   });
 });
 
-describe('runsHostSession', () => {
+describe('hostSessionRunOf', () => {
   it("tells a pid running a shipped host's session from another program's, a gone one and none", async () => {
     const { host, shippedHosts } = quietWorld();
-    assert.deepEqual(await running(runtimeOf({ host, shippedHosts })), [true, false, false, false, false]);
+    assert.deepEqual(await running(runtimeOf({ host, shippedHosts })), ['session', 'other', 'other', 'other', 'other']);
   });
 
   it('counts the program of the host the run works in beside the shipped ones', async () => {
     const { shippedHosts } = quietWorld();
-    assert.deepEqual(await running(runtimeOf({ host: hostRunning('agent-desk'), shippedHosts })), [true, true, false, false, false]);
+    assert.deepEqual(await running(runtimeOf({ host: hostRunning('agent-desk'), shippedHosts })), ['session', 'session', 'other', 'other', 'other']);
   });
 
   it('counts a shipped host\'s session on a host that tells nothing of its own, and none where no host tells of any', async () => {
     const { shippedHosts } = quietWorld();
     const bare = (): ReturnType<typeof bareHost> => bareHost();
-    assert.deepEqual(await running(runtimeOf({ host: bare, shippedHosts })), [true, false, false, false, false]);
-    assert.deepEqual(await running(runtimeOf({ host: bare, shippedHosts: {} })), [false, false, false, false, false]);
+    assert.deepEqual(await running(runtimeOf({ host: bare, shippedHosts })), ['session', 'other', 'other', 'other', 'other']);
+    assert.deepEqual(await running(runtimeOf({ host: bare, shippedHosts: {} })), ['other', 'other', 'other', 'other', 'other']);
   });
 });
