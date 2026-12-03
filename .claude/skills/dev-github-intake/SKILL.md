@@ -95,7 +95,7 @@ state first and posts the words last, or nothing when a step fails:
 - Leaving part for later: `--followup '<title>' --followup-body-file <path>` opens that issue and names it in the
   comment.
 - On a pull request from outside: label it first (`teamrig issue label`), then reply on it.
-- Naming other work (a bug they found, a follow-up, a related issue or pull request): link it by its title, as
+- Naming other work (a bug they found, a follow-up, a related issue or change request): link it by its title, as
   `[<its title> (#<n>)](<its full URL>)`, so the reader sees what it is and opens it in one click; a bare `#<n>`
   shows only a number. Work that has no issue yet gets one first (`--followup`, or the owner's task opened by
   `teamrig issue migrate`), and the comment waits for it: never "tracked separately" with nothing to open.
