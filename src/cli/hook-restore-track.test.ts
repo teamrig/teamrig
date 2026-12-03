@@ -33,6 +33,8 @@ import { MemoryKitTree } from '../testing/memory-kit-tree.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { SEEDED_LAUNCHER_TEXT, seedKitHome } from '../testing/kit-home.ts';
 import { oldKitSweepStampPath, OLD_KIT_SWEEP_EVERY_MS } from '../kit/old-kit-sweep.ts';
+import { KIT_AUTO_INSTALL_EVERY_MS, kitAutoInstallPath, recordKitAutoInstalled } from '../kit/kit-auto-install.ts';
+import { kitAutoUpdatePath } from '../kit/kit-auto-update.ts';
 import { RecordingMark } from '../testing/recording-mark.ts';
 import { kitMarkedPaths } from '../kit/install-mark.ts';
 import { treeHarness } from '../testing/team-tree.ts';
@@ -852,5 +854,43 @@ describe('hook restore-track: the old-version sweep (T5813)', () => {
       files,
     });
     assert.deepEqual([result.code, result.stdout, result.stderr, processes.hidden], [0, [], [], []]);
+  });
+});
+
+describe('hook restore-track: the auto-install (T6180)', () => {
+  const PLUGIN_ROOT = '/plugins/teamrig';
+  const SELF = { node: '/usr/bin/node', script: join(PLUGIN_ROOT, 'dist', 'cli', 'main.js'), execArgv: [] };
+  const AUTO = { command: SELF.node, args: [SELF.script, 'kit', 'auto-install'], cwd: '/usr/bin', env: { TEAMRIG_HOME: KIT, ...LAUNCHED } };
+
+  async function start(kit: CliHarness, processes: FakeProcesses): Promise<CliResult> {
+    const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), processes });
+    assert.deepEqual([result.code, result.stderr], [0, []]);
+    return result;
+  }
+
+  it('starts no check while auto-update is off', async () => {
+    const kit = new CliHarness();
+    const processes = new FakeProcesses();
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    await start(kit, processes);
+    assert.ok(processes.hidden.every((request) => !request.args.includes('auto-install')));
+    assert.equal(await kit.files.read(kitAutoInstallPath(KIT)), undefined);
+  });
+
+  it('starts kit auto-install hidden once in 6 hours when it is on, and tells of a release it installed once', async () => {
+    const kit = new CliHarness();
+    const processes = new FakeProcesses();
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    await kit.files.write(kitAutoUpdatePath(KIT), JSON.stringify({ v: 1, on: true, channel: 'stable' }));
+    await start(kit, processes);
+    await start(kit, processes);
+    assert.deepEqual(processes.hidden.filter((request) => request.args.includes('auto-install')), [AUTO]);
+    await recordKitAutoInstalled(kit.files, KIT, { version: '999.0.0', previous: KIT_VERSION });
+    kit.clock.advance(KIT_AUTO_INSTALL_EVERY_MS);
+    const told = await start(kit, processes);
+    assert.ok(told.stdout.join('\n').includes(`INSTALLED teamrig 999.0.0 automatically (teamrig kit auto-update is on); to go back: teamrig kit use ${KIT_VERSION}`), told.stdout.join('\n'));
+    assert.equal(processes.hidden.filter((request) => request.args.includes('auto-install')).length, 2);
+    const again = await start(kit, processes);
+    assert.ok(!again.stdout.join('\n').includes('INSTALLED'), again.stdout.join('\n'));
   });
 });

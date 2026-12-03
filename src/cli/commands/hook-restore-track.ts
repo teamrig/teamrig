@@ -32,6 +32,7 @@ import { hookParentSession, hookSession } from '../session-process.ts';
 import { hookScopeOf, readHookInput, type HookOrigin } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
 import { startOldKitSweep } from './kit-sweep.ts';
+import { trackKitAutoInstall } from './kit-auto-install.ts';
 
 /**
  * What a hook event reports to the tracker; undefined for one the tracker skips. A session start that follows a
@@ -347,6 +348,18 @@ async function trackOldKitSweep(event: TrackEvent, kit: Promise<KitVersionTracke
   return startOldKitSweep(runtime, kitHome, (await kit)?.installed === true);
 }
 
+/**
+ * At a start, once its own install is done, tells of a release installed by itself and starts the next check when
+ * the person turned `kit auto-update` on (`trackKitAutoInstall`); other events do nothing.
+ */
+async function trackAutoInstall(event: TrackEvent, kit: Promise<KitVersionTracked | undefined>, runtime: CliRuntime, kitHome: string): Promise<string | undefined> {
+  if (event.kind !== 'start') {
+    return undefined;
+  }
+  await kit;
+  return trackKitAutoInstall(runtime, kitHome);
+}
+
 /** The start's notes joined one per line; undefined when it has none. */
 function joinedNotes(notes: readonly (string | undefined)[]): string | undefined {
   const present = notes.filter((note): note is string => note !== undefined);
@@ -358,8 +371,8 @@ function joinedNotes(notes: readonly (string | undefined)[]): string | undefined
  * a reply in the day-start probe, and at a session start refreshes the launchers and installs the running client into
  * the kit home; an event of no session, or one it skips, writes nothing. A marker, probe, refresh or install that
  * cannot be written (its lock busy) never keeps the entry from its update; an entry that cannot be written fails the
- * call once they are done. Returns the notes of a start that put teamrig on the user's PATH (`trackLaunchers`) or found
- * the install pinned (`trackKitVersion`), else undefined.
+ * call once they are done. Returns the notes of a start that put teamrig on the user's PATH (`trackLaunchers`), found
+ * the install pinned (`trackKitVersion`) or follows a release installed by itself (`trackAutoInstall`), else undefined.
  */
 export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promise<string | undefined> {
   const hostSession = hook.session;
@@ -396,12 +409,13 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
   const kit = trackKitVersion(event, runtime, kitHome).catch(() => undefined);
   const launchers = trackLaunchers(event, facts, kit, runtime, kitHome).catch(() => undefined);
   const sweep = trackOldKitSweep(event, kit, runtime, kitHome).catch(() => false);
+  const autoInstall = trackAutoInstall(event, kit, runtime, kitHome).catch(() => undefined);
   try {
     await trackEntry(event, facts, lookup, runtime, kitHome);
   } finally {
-    await Promise.all([login, dayProbe, launchers, kit, sweep]);
+    await Promise.all([login, dayProbe, launchers, kit, sweep, autoInstall]);
   }
-  return joinedNotes([await launchers, (await kit)?.note]);
+  return joinedNotes([await launchers, (await kit)?.note, await autoInstall]);
 }
 
 /**

@@ -5700,6 +5700,30 @@ Output:
 WROTE auto-update on, the preview channel (was off)
 ```
 
+### teamrig kit auto-install
+
+What a session start runs, hidden in the background, while `teamrig kit auto-update` is on, so you do not run it
+yourself. It runs at most once every 6 hours and installs the chosen channel's newest release exactly as
+`teamrig kit update --yes` does, the tag's commit and the release workflow's attestation always checked: with no gh
+on PATH it fails and installs nothing. It never moves current to an older release and leaves a version pinned with
+`teamrig kit use <version>` in use. Each run adds a `kit auto-install:` line to the restore log, and the next session
+start says what it installed and the `teamrig kit use` line that goes back. With auto-update off it checks nothing.
+Exit 0, or 1 when a check failed.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig kit auto-install
+```
+
+Output:
+
+```text
+UNCHANGED auto-update is off: nothing checked
+```
+
 ### teamrig kit uninstall
 
 Removes teamrig's own install from the kit home. First it takes teamrig's handlers out of each hooks file of yours

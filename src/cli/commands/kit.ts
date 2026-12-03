@@ -8,12 +8,14 @@ import { KIT_VERSION } from '../../core/version.ts';
 import { clientRootOf } from '../../exec/client-integrity.ts';
 import { hookLauncher, syncKitLauncher } from '../../kit/hook-launcher.ts';
 import { kitAutoUpdateText, readKitAutoUpdate, sameKitAutoUpdate, writeKitAutoUpdate, type KitAutoUpdate } from '../../kit/kit-auto-update.ts';
+import { recordKitAutoInstalled } from '../../kit/kit-auto-install.ts';
 import { kitMarkedPaths, markedMutex } from '../../kit/install-mark.ts';
 import { isKitChannel, KIT_CHANNELS, type KitChannel } from '../../kit/kit-release.ts';
 import { applyKitUpdate, findKitUpdate, githubReleaseSource } from '../../kit/kit-update.ts';
 import { findProgram } from '../../open/host-program.ts';
 import { cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { cliOnPathSteps } from '../../restore/cli-on-path.ts';
+import { restoreLogPath } from '../../restore/registry.ts';
 import { installRunningKit, keptAsideNote, KIT_COMMAND_LOCK, kitInstallLockPath, kitRepairNote, kitRepairOf } from '../../kit/kit-self-install.ts';
 import {
   damagedPreviewWhy,
@@ -466,6 +468,63 @@ export async function kitAutoUpdate(args: ParsedArgs, runtime: KitRuntime): Prom
       runtime.out.stdout(`WROTE auto-update ${wanted} (was ${kitAutoUpdateText(outcome.previous)})`);
       return EXIT.ok;
   }
+}
+
+type KitAutoInstallRuntime = KitUpdateRuntime & Pick<CliRuntime, 'clock'>;
+
+/** Logs what a run did to the restore log, where the person and the drift check read a session start's kit changes. */
+async function autoInstallLogged(runtime: KitAutoInstallRuntime, kitHome: string, line: string): Promise<void> {
+  await runtime.files.append(restoreLogPath(kitHome), `${new Date(runtime.clock.now()).toISOString()} kit auto-install: ${line}\n`);
+}
+
+async function autoInstallFailed(runtime: KitAutoInstallRuntime, kitHome: string, why: string): Promise<ExitCode> {
+  await autoInstallLogged(runtime, kitHome, `failed: ${why}; nothing written`);
+  runtime.out.stdout(`FAILED teamrig kit auto-install: ${why}; nothing written`);
+  return EXIT.failed;
+}
+
+/**
+ * `teamrig kit auto-install`: internal; what a session start runs hidden once the person turned `kit auto-update` on
+ * (src/cli/commands/kit-auto-install.ts). It installs the chosen channel's newest release as `kit update --yes` does,
+ * always with the attestation check (no gh is a failure, never a skip), never moving current down nor past a
+ * `kit use` pin. Off, it checks nothing. A release it installs is recorded for the next session start to tell the
+ * person (src/kit/kit-auto-install.ts); an install or a failure is logged to the restore log. It is no settings
+ * writer: the person's own `kit auto-update on --yes` is the write that let it run, and a hook's child runs it.
+ */
+export async function kitAutoInstall(args: ParsedArgs, runtime: KitAutoInstallRuntime): Promise<ExitCode> {
+  noPositionals(args);
+  const kitHome = kitHomeOf(runtime);
+  const choice = await readKitAutoUpdate(runtime.files, kitHome);
+  if (choice.kind !== 'on') {
+    runtime.out.stdout(`UNCHANGED auto-update is ${kitAutoUpdateText(choice)}: nothing checked`);
+    return EXIT.ok;
+  }
+  const { channel } = choice;
+  const [git, gh] = await Promise.all([programOf(runtime, 'git'), programOf(runtime, 'gh')]);
+  if (git === undefined) return autoInstallFailed(runtime, kitHome, 'no git program is on PATH');
+  if (gh === undefined) return autoInstallFailed(runtime, kitHome, 'no gh program is on PATH, which checks that the release workflow built the release');
+  const ports = { git: { git, run: runtime.run }, gh, run: runtime.run, files: runtime.files, tree: runtime.kitTree, kitHome, pid: runtime.pid };
+  const found = await findKitUpdate(ports, channel);
+  switch (found.kind) {
+    case 'failed':
+      return autoInstallFailed(runtime, kitHome, found.why);
+    case 'older':
+    case 'current':
+      runtime.out.stdout(`UNCHANGED current ${found.current} is at or past the ${channel} channel's newest release ${found.release.tag}`);
+      return EXIT.ok;
+    case 'newer':
+      break;
+  }
+  const { release } = found;
+  const applied = await applyKitUpdate({ ...ports, lock: commandLockOf(runtime, kitHome) }, release);
+  if (applied.kind === 'failed') return autoInstallFailed(runtime, kitHome, applied.why);
+  const { outcome } = applied;
+  if (outcome.kind === 'installed') {
+    await recordKitAutoInstalled(runtime.files, kitHome, outcome.previous === undefined ? { version: outcome.version } : { version: outcome.version, previous: outcome.previous });
+    await autoInstallLogged(runtime, kitHome, `installed ${outcome.version}${outcome.previous === undefined ? '' : ` (was ${outcome.previous})`} from ${release.tag}, attested sha256 ${applied.sha256 ?? 'none'}`);
+  }
+  const text = `teamrig ${release.version} (${sourceText({ source: githubReleaseSource(release) })})`;
+  return installReported('kit auto-install', outcome, text, runtime, kitHome);
 }
 
 /** One host's hooks file as `kit uninstall` found it: the file with teamrig's lines out, undefined when it holds none. */
