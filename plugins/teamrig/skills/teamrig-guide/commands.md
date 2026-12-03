@@ -1732,8 +1732,8 @@ write with a `FAILED` line instead, as a later try may pass; so does a tracker t
 (its connector's page says whether it can).
 
 Each write also goes only on a thread that is your session's own: one of your tasks has it as its ref (`teamrig add
---ref`), you owe its reply (`teamrig replies`, a lead's `replies assign` included), or it is a pull request the team
-opened (the repository's owner, or a login in `github.owners`) from a branch of the repository itself whose name holds
+--ref`), you owe its reply (`teamrig replies`, a lead's `replies assign` included), or it is a change request the team
+opened (the repository's owner, or a login the team config names as its own) from a branch of the repository itself whose name holds
 one of your task ids (`feat/t12-...`). The issue admin ([owner issue-admin](#teamrig-owner-issue-admin)) writes on the
 rest. Any other thread is refused, writing nothing, with a `REFUSED` line naming why and who the admin is: add a task
 for it, ask your lead to hand you its reply, or ask the admin.
@@ -1887,7 +1887,7 @@ teamrig issue admin
 Output:
 
 ```text
-ADMIN github is the issue admin of team shop, set 2030-01-08T10:00:00.000Z
+ADMIN triage is the issue admin of team shop, set 2030-01-08T10:00:00.000Z
 ```
 
 ### teamrig issue close
@@ -5240,8 +5240,8 @@ PREVIEW owner enrol: windows-hello makes the key teamrig-owner after the owner's
 
 ### teamrig owner issue-admin
 
-The owner names the one session of the team that may close, comment on and delete any issue, pull request or
-branch of the team's repositories (`github.repos`); every other session acts only on its own. No admin is set until
+The owner names the one session of the team that may close, comment on and delete any issue, change request or
+branch of the team's repositories; every other session acts only on its own. No admin is set until
 the owner sets one. Repository settings, branch protection, secrets, collaborators and pushes or merges to the
 default branch stay the owner's, whoever is admin.
 
@@ -5261,13 +5261,13 @@ Flags: none.
 Example:
 
 ```sh
-teamrig owner issue-admin github
+teamrig owner issue-admin triage
 ```
 
 Output:
 
 ```text
-SET github is the issue admin of team shop: it may close, comment on and delete any issue, pull request or branch of the team's repositories; every other session only its own
+SET triage is the issue admin of team shop: it may close, comment on and delete any issue, pull request or branch of the team's repositories; every other session only its own
 ```
 
 ### teamrig launch
