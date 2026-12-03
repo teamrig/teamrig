@@ -9,6 +9,7 @@ import { FakeReleaseAttestations } from './fake-release-attestations.ts';
 import { FakePackageRegistry } from './fake-package-registry.ts';
 import { FakeTerminal } from './fake-terminal.ts';
 import { FakeTerminalHosts } from './fake-terminal-hosts.ts';
+import { FakeSignIn } from './fake-sign-in.ts';
 import { FakeWebhook } from './fake-webhook.ts';
 import { programOverGh } from './program-over-gh.ts';
 import { terminalProgram } from './terminal-protocol-host.ts';
@@ -17,7 +18,7 @@ import { terminalProgram } from './terminal-protocol-host.ts';
  * The outside tools a run reaches: a connector's program and HTTP API, pinned terminal hosts, saved keys, the package
  * registry, the webhook, the pinned terminal program the kit checks.
  */
-export type ServicesWorld = Pick<CliRuntime, 'run' | 'terminalPrograms' | 'terminalHosts' | 'credentials' | 'keys' | 'http' | 'releaseVerifier' | 'releaseAttestations' | 'packageRegistry' | 'webhook' | 'chats' | 'ownerProof'>;
+export type ServicesWorld = Pick<CliRuntime, 'run' | 'terminalPrograms' | 'terminalHosts' | 'credentials' | 'keys' | 'http' | 'releaseVerifier' | 'releaseAttestations' | 'packageRegistry' | 'webhook' | 'chats' | 'signIn' | 'ownerProof'>;
 
 /**
  * Outside tools when a run does not care about them: the one program a connector's tool runner runs is gh, which sees
@@ -40,6 +41,7 @@ export function quietServices(): ServicesWorld {
     packageRegistry: new FakePackageRegistry(),
     webhook: new FakeWebhook(),
     chats: NO_CHATS,
+    signIn: new FakeSignIn(),
     ownerProof: unprovedOwnerProof,
   };
 }

@@ -6,6 +6,7 @@ import { testConfig } from '../../testing/config.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../testing/fake-credentials.ts';
 import { FakeGh, sentBody } from '../../testing/fake-gh.ts';
 import { FakeHttp } from '../../testing/fake-http.ts';
+import { FakeSignIn } from '../../testing/fake-sign-in.ts';
 import { postOf } from '../../testing/open-post-gate.ts';
 import { programOverGh } from '../../testing/program-over-gh.ts';
 import { CONNECTOR_OFF, connectorOffVariable } from '../connector-off.ts';
@@ -15,7 +16,7 @@ import { listedTracker } from './listed-tracker.ts';
 
 /** A run over the fake `gh`, its environment `env`, a key saved for each test owner. */
 function runtimeWith(env: Readonly<Record<string, string>> = {}, gh = new FakeGh()): HostRuntime {
-  return { run: programOverGh(gh), http: new FakeHttp(), credentials: new FakeCredentials().savesTokensFor(TEST_OWNERS), env };
+  return { run: programOverGh(gh), http: new FakeHttp(), credentials: new FakeCredentials().savesTokensFor(TEST_OWNERS), signIn: new FakeSignIn(), env };
 }
 
 /** A loader no spec here may reach: an off or refused run builds no host. */

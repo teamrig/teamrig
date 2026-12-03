@@ -17,6 +17,7 @@ import type { Env } from '../core/home.ts';
 import type { HttpClient } from '../core/http.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
 import type { ChatSource } from '../composition/chat-ports.ts';
+import type { SignInPorts } from '../core/sign-in.ts';
 import type { ExecPorts } from '../exec/ports.ts';
 import type { HookEventName, HookReply } from '../ports/host/index.ts';
 import type { PromptCarry } from '../hooks/hook-carry.ts';
@@ -224,6 +225,8 @@ export interface CliRuntime {
   readonly webhook: ChatWebhook;
   /** The team's chat connectors (#2473): which configured sections are ones, and their ports built. */
   readonly chats: ChatSource;
+  /** The machine side of a connector's browser sign-in: its lock, loopback listener and URL opener. */
+  readonly signIn: SignInPorts;
   /** The OS-held key that signs an owner-only act after the owner's gesture, by the adapter `owner.proof.adapter` names. */
   readonly ownerProof: OwnerProofAdapters;
   /** The config format the run reads and migrates to; default the shipped one (tests give a newer release's). */

@@ -102,7 +102,7 @@ interface Opened {
 async function openChats(runtime: CliRuntime, team: ChatTeam, scanner: SecretScanner): Promise<Opened> {
   const { paths, config, roster } = team;
   const { lead } = config.roles;
-  const built = await runtime.chats.ports(config, { run: runtime.run, http: runtime.http, credentials: runtime.credentials, env: runtime.env, scanner, stamp: false });
+  const built = await runtime.chats.ports(config, { run: runtime.run, http: runtime.http, credentials: runtime.credentials, env: runtime.env, scanner, stamp: false, signIn: runtime.signIn });
   const started = await startChats(built.ports);
   const dir = chatDirOf(paths);
   const notices = new ChatNotices({
