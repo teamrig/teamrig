@@ -24,7 +24,7 @@ export const declaration: ConnectorDeclaration = {
   kinds: ['tracker', 'codehost'],
   refPrefix: 'gh:',
   terms: ['GitHub', 'gh', 'pull request'],
-  steps: ['tracker.link-child', 'codehost.private-report', 'codehost.fetch-outside-change'],
+  steps: ['tracker.link-child', 'codehost.private-report', 'codehost.fetch-outside-change', 'codehost.line-link', 'codehost.change-checks'],
   // GitHub's keys are still the team config's own `github` section, which the commands read.
   configKeys: {},
   // The words GitHub's own docs give each level (11-25): the same as the `github` preset of levels.names.
