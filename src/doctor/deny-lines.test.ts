@@ -88,6 +88,28 @@ describe('readDenyRules', () => {
     ]);
     assert.deepEqual(await readDenyRules(FOLDER_RULES, new MemoryFiles({}), HOME, PROJECT), []);
   });
+
+  it('reads a file two places name once, as when the project folder is the home folder (T6356)', async () => {
+    const files = new MemoryFiles({ [USER]: JSON.stringify({ permissions: { deny: ['Bash(env)'] } }) });
+    assert.deepEqual(await readDenyRules(JSON_RULES, files, HOME, HOME), [{ kind: 'deny', path: USER, loads: 'always', deny: ['Bash(env)'] }]);
+  });
+
+  it('counts a file one place loads always and another only in a trusted project as always loaded, at its first place (T6356)', async () => {
+    const shared = join(HOME, 'shared.deny');
+    const twice: HostDenyRules = {
+      ...FOLDER_RULES,
+      places: () => [
+        { kind: 'file', loads: 'trusted-project', path: shared },
+        { kind: 'file', loads: 'always', path: join(HOME, 'own.deny') },
+        { kind: 'file', loads: 'always', path: shared },
+      ],
+    };
+    const files = new MemoryFiles({ [shared]: 'deny env', [join(HOME, 'own.deny')]: 'deny printenv' });
+    assert.deepEqual(await readDenyRules(twice, files, HOME, PROJECT), [
+      { kind: 'deny', path: shared, loads: 'always', deny: ['env'] },
+      { kind: 'deny', path: join(HOME, 'own.deny'), loads: 'always', deny: ['printenv'] },
+    ]);
+  });
 });
 
 describe('jsonSettingsDenyRules', () => {

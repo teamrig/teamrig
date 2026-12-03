@@ -1,5 +1,6 @@
 import { SecretScanner } from "../../core/secrets.js";
-import { answererOf, formatClocks, issueThread, pullThread, remindersText, stepClocks } from "../../sync/clock.js";
+import { answererOf, formatClocks, issueThread, pullThread, remindersText, remindWakes, stepClocks } from "../../sync/clock.js";
+import { formatAuthors, isActiveContributor, parseAuthors, recordAuthors } from "../../sync/contributors.js";
 import { issueOwner, issueRef } from "../../sync/map.js";
 import { postLine } from "../../inbox/inbox.js";
 import { GITHUB_ACTOR } from "../../register/policy.js";
@@ -8,6 +9,7 @@ import { teamZone } from "../kit.js";
 import { inboxDepsOf } from "./inbox.js";
 import { githubState } from "../github-state.js";
 import { readReplies } from "../replies-state.js";
+import { postUrgentLine } from "../urgent-line.js";
 /**
  * The response clock's reading of `tracker`'s posts, with the team's logins `ours` bound (issues/host.ts PostMarks).
  * A tracker without `clocks` cannot tell the team's posts from others', so the clock times none of its threads and
@@ -54,14 +56,20 @@ export function pullThreads(tracker, pulls, recipientOf, mark) {
     });
 }
 /**
- * Steps the clocks over the repositories in `read` and posts the reminders due now, unwoken: one line per owner,
- * naming its count and first few when several fall due at once (#1475). Gives one line per owner reminded and per
- * one the inbox refused.
+ * Steps the clocks over the repositories in `read` and posts the reminders due now: one line per owner, naming its
+ * count and first few when several fall due at once (#1475). The line wakes its owner when one of its clocks runs on
+ * the active contributor clock (sync/clock.ts remindWakes) and the team wakes at all, else it is unwoken. The
+ * contributors file takes the authors of `authors.pulls` first, under the same lock. Gives one line per owner
+ * reminded and per one the inbox refused.
  */
-export async function recordClocks(runtime, kit, config, read, threads) {
+export async function recordClocks(runtime, kit, config, read, threads, authors) {
     const now = runtime.clock.now();
-    const remind = await fileLockOf(runtime, githubState(kit.paths).syncLock, config.lock).run(async () => {
-        const step = stepClocks(await readReplies(runtime.files, kit.paths), read, threads, now, config.replies.targetHours);
+    const state = githubState(kit.paths);
+    const remind = await fileLockOf(runtime, state.syncLock, config.lock).run(async () => {
+        const record = recordAuthors(parseAuthors((await runtime.files.read(state.contributors)) ?? ''), authors.pulls, authors.ours, now, config.replies.activeDays);
+        await runtime.files.write(state.contributors, formatAuthors(record));
+        const isContributor = (login) => isActiveContributor(login, record, config.replies, now);
+        const step = stepClocks(await readReplies(runtime.files, kit.paths), read, threads, now, config.replies, isContributor);
         await runtime.files.write(kit.paths.replies, formatClocks(step.clocks));
         return step.remind;
     });
@@ -75,9 +83,12 @@ export async function recordClocks(runtime, kit, config, read, threads) {
         byOwner.set(answerer, [...(byOwner.get(answerer) ?? []), clock]);
     }
     for (const [owner, clocks] of byOwner) {
-        const problem = await postLine(inboxes, secrets, { to: owner, from: GITHUB_ACTOR, text: remindersText(clocks, now, zone, config.replies.targetHours), now: new Date(now) });
+        const text = remindersText(clocks, now, zone, config.replies);
+        const wakes = config.wake.enabled && clocks.some((clock) => remindWakes(clock, config.replies));
+        const line = { to: owner, from: GITHUB_ACTOR, text };
+        const problem = wakes ? await postUrgentLine(runtime, kit, config, line) : await postLine(inboxes, secrets, { ...line, now: new Date(now) });
         const what = clocks.length === 1 ? `${clocks[0]?.ref} waits` : `${clocks.length} GitHub threads wait`;
-        lines.push(problem === undefined ? `REMINDED ${owner}: ${what} on an answer` : `INBOX ${owner}: not posted: ${problem}`);
+        lines.push(problem === undefined ? `REMINDED ${owner}${wakes ? ' (wakes)' : ''}: ${what} on an answer` : `INBOX ${owner}: not posted: ${problem}`);
     }
     return lines;
 }

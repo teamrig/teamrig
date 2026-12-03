@@ -26,6 +26,7 @@ import { DEFAULT_HOST } from "../../composition/adapters.js";
 import { hostIdOf, identityOf, recordedModesOf, transcriptsIfKept } from "../host.js";
 import { loginPageLogLine, loginPageOf, sendLoginPage } from "../login-page.js";
 import { EXIT } from "../runtime.js";
+import { hookParentSession, hookSession } from "../session-process.js";
 import { readHookInput } from "./hook-input.js";
 import { writeReply } from "../hook-reply.js";
 import { startOldKitSweep } from "./kit-sweep.js";
@@ -313,8 +314,9 @@ export async function trackRestore(hook, runtime) {
         transcriptPath: present(hook.transcript),
         entrypoint: told.startedAs,
         sessionKind: told.sessionKind,
-        // Claude Code starts its hooks itself (exec form, no shell), so the hook's parent is the session's Claude Code.
-        pid: runtime.sessionProcesses.parentPid,
+        // The hook's parent where the host starts hooks itself; behind a shell, found at a start only, as finding it lists
+        // the machine's processes: an event naming none keeps the entry's pid.
+        pid: reported.kind === 'start' ? await hookSession(runtime) : hookParentSession(runtime),
         team: envId(runtime, ENV.team),
         session: envId(runtime, ENV.session),
         // So a restore reopens it in the host it ran in; the default host is left out, as in the session's record.

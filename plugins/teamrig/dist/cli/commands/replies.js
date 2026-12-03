@@ -23,7 +23,7 @@ export async function replies(args, runtime) {
     const all = args.switches.has('all');
     const session = all ? undefined : sessionIdOf(await rosterOf(runtime, kit, config), callerOf(args.flags, runtime.env));
     const now = runtime.clock.now();
-    const rows = owedReplies(await readReplies(runtime.files, kit.paths), session, now, config.replies.targetHours);
+    const rows = owedReplies(await readReplies(runtime.files, kit.paths), session, now, config.replies);
     if (rows.length === 0) {
         runtime.out.stdout(`NO REPLIES OWED ${session === undefined ? 'by the team' : `by ${session}`}: no thread waits on an answer of ours`);
         return EXIT.ok;

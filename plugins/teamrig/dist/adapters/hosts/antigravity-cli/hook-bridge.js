@@ -194,5 +194,7 @@ export function hookBridge(shape) {
         },
         reply: replyText,
         titleSwitch: undefined,
+        // A handler line runs under `sh -c`, or `cmd /c` on Windows (hooks-file.ts).
+        hookParent: 'shell',
     };
 }

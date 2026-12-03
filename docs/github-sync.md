@@ -451,6 +451,15 @@ submitted; a draft waits on nobody until it is marked ready for review. The targ
 | on an issue one of your tasks tracks | 24 h |
 | any other: a feature ask or a question | 72 h |
 
+An active contributor's thread runs on a faster clock: 6 h [replies.activeTargetHours], or its kind's target when
+that is shorter, so a security report keeps its 4 h. Someone is an active contributor when they authored a pull
+request into one of your repositories, from outside the team, opened or updated in the last 30 days
+[replies.activeDays], or when `replies.contributors` lists their login. The sync keeps each such author's newest pull
+request time in `connectors/github/contributors.json` under the team's state folder, so a merged pull request's author
+stays active for the whole window. The 75% reminder of a faster clock wakes the session that answers it, once per
+wait, and its line says `(bug, active contributor)`. Set `replies.activeTargetHours` to a kind's target or more to
+turn the faster clock off for that kind.
+
 - At 75% of the target, the session that answers it (the owner of the task tracking it, else the one its import
   would go to; for a pull request, the one its pull request news goes to: the owner of the task its branch names,
   else the watcher) gets one inbox line, without a wake, for example `github: GitHub gh:acme/web#9 (bug) has waited 18 h for

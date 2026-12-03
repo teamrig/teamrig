@@ -92,7 +92,7 @@ describe('pullUpdate', () => {
     const held = headAt(after(130), { lastRelease: after(118), behindMain: true });
     assert.deepEqual(pullUpdate('push', after(144), CHANNELS, held), {
       update: true,
-      reason: "a preview release already merged in the 12:00 slot: the next starts at 21:00 Asia/Jerusalem, so its ci passed for nothing in this slot: it takes main's commits",
+      reason: "a preview release already merged in the 12:00 slot: the next starts at 21:00 Asia/Jerusalem, so it cannot merge now: it takes main's commits",
     });
     // The end of its ci moves it too, with no later push.
     assert.equal(pullUpdate('workflow_run', after(140), CHANNELS, held).update, true);

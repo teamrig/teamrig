@@ -7,7 +7,7 @@ import { SessionRecordStore } from '../sessions/record.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
-import { hostNaming, hostReadingLines, NO_PATHS_HOST, SHIPPED_HOST, shippedHost, testChildEnv, testSessionVariables } from '../testing/host.ts';
+import { hostHooking, hostNaming, hostReadingLines, NO_PATHS_HOST, SHIPPED_HOST, shippedHost, testChildEnv, testSessionVariables } from '../testing/host.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { APP, CLAUDE_SESSION, CliHarness, notesOf, contextOf, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 
@@ -108,6 +108,19 @@ describe('the SessionStart hook records where the session started', () => {
     const shippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST, [], 'Other CLI') };
     const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), sessionProcesses: UNDER_CLAUDE(), files, shippedHosts });
     assert.match(notesOf(result) ?? '', /^teamrig could not record the Other CLI process of session alpha \(.*EACCES.*\)\.$/);
+  });
+
+  it('records the host program above the shell a host runs its hooks in, not the shell, and nothing with none above (T6195)', async () => {
+    const kit = new CliHarness(TEAM);
+    const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
+    const host = hostHooking('shell', 'codex');
+    const underShell = (): FakeSessionProcesses => new FakeSessionProcesses(6911).add({ pid: 6900, parentPid: 1, name: 'codex', commandLine: 'codex' }).add({ pid: 6911, parentPid: 6900, name: 'cmd.exe', commandLine: 'cmd /C hook' });
+    contextOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), sessionProcesses: underShell(), host }));
+    assert.equal((await store.read('alpha'))?.claudePid, 6900);
+    const orphan = new CliHarness(TEAM);
+    const result = await orphan.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), sessionProcesses: new FakeSessionProcesses(6911).add({ pid: 6911, parentPid: 1, name: 'cmd.exe', commandLine: 'cmd /C hook' }), host });
+    assert.match(notesOf(result) ?? '', /^teamrig could not record the .* process of session alpha \(no .* process above this hook\)\.$/);
+    assert.equal(await new SessionRecordStore(orphan.files, { sessions: SESSIONS }).read('alpha'), undefined);
   });
 });
 

@@ -62,7 +62,7 @@ export async function start(args, runtime) {
     if (meetings !== undefined) {
         runtime.out.stdout(meetings);
     }
-    const replies = await repliesOwedLineOf(runtime.files, kit.paths, config.replies.targetHours, id, now, zone);
+    const replies = await repliesOwedLineOf(runtime.files, kit.paths, config.replies, id, now, zone);
     if (replies !== undefined) {
         runtime.out.stdout(replies);
     }

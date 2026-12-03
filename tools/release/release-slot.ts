@@ -2,7 +2,7 @@ import { appendFileSync } from 'node:fs';
 import { isRecord } from '../lib/guards.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
 import { profileFor, type RepoProfile } from '../ship/repos.ts';
-import { clockText, currentSlot, minutesIn, nextSlot, slotHold, slotStart, type Channels } from './channels.ts';
+import { clockText, currentSlot, minutesIn, nextSlot, quietEnd, slotHold, slotStart, type Channels } from './channels.ts';
 import { codeSpan, fetchGitHubApi, lastMergeOf, releasePulls, type Fetch, type ReleaseBranch, type RepoGet } from './release-merge.ts';
 import type { Env } from './release-merge-commands.ts';
 
@@ -13,7 +13,8 @@ import type { Env } from './release-merge-commands.ts';
  * pull request is open, no release merged in this slot yet, and ci has not already been started on its head in this
  * slot. The workflow then runs ci, and release-merge.yml's gate decides on its end as for any other run. A release
  * held for this slot makes the workflow wait for the next slot and start itself again (T6178), and the gate starts the
- * workflow when it holds one, so a release no longer waits for a late hourly run.
+ * workflow when it holds one, so a release no longer waits for a late hourly run. Inside a quiet window of channels.json
+ * the wait runs to the window's end instead (T6268): a run each slot would only start ci the gate holds again.
  * Writes `dispatch=true|false`, `wait=<seconds>` and, on true, `ref=<release branch>` to GITHUB_OUTPUT; exit 0, or 1
  * when GitHub shows more than one open release pull request. A missing or malformed value throws.
  */
@@ -49,6 +50,18 @@ export function slotWaitSeconds(now: Date, channels: Channels): number {
   const minutes = (nextSlot(now, channels) - minutesIn(now, channels.zone) + DAY_MINUTES) % DAY_MINUTES || DAY_MINUTES;
   const intoMinute = Math.floor((now.getTime() % 60_000) / 1000);
   return Math.min(SLOT_WAIT_CAP_SECONDS, minutes * 60 - intoMinute + SLOT_WAIT_MARGIN_SECONDS);
+}
+
+/**
+ * The seconds a run held at `now` waits before it starts itself again: to the end of the quiet window it is in (T6268),
+ * else to the next slot, capped as slotWaitSeconds is. Waiting only for the next slot inside a quiet window would start
+ * ci on a release the gate holds again, a ci run each slot all night.
+ */
+export function holdWaitSeconds(now: Date, channels: Channels): number {
+  const end = quietEnd(now, channels);
+  if (end === null) return slotWaitSeconds(now, channels);
+  const seconds = Math.ceil((end.getTime() - now.getTime()) / 1000);
+  return Math.min(SLOT_WAIT_CAP_SECONDS, seconds + SLOT_WAIT_MARGIN_SECONDS);
 }
 
 /**
@@ -92,7 +105,7 @@ export async function slotDecision(get: RepoGet, branch: ReleaseBranch, channels
   if (pull === undefined) return { dispatch: false, reason: 'no release pull request is open', odd: false, waitSeconds: 0 };
   if (open.length > 1) return { dispatch: false, reason: `${open.length} open pull requests come from the release branch`, odd: true, waitSeconds: 0 };
   const hold = slotHold(now, lastMergeOf(await releasePulls(get, branch, 'closed')), channels);
-  if (hold !== null) return { dispatch: false, reason: hold, odd: false, waitSeconds: slotWaitSeconds(now, channels) };
+  if (hold !== null) return { dispatch: false, reason: hold, odd: false, waitSeconds: holdWaitSeconds(now, channels) };
   const sha = headSha(pull);
   const started = await ciStartedOn(get, branch, sha);
   const slot = clockText(currentSlot(now, channels));

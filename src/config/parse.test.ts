@@ -2267,6 +2267,35 @@ describe('parseConfig', () => {
     }
   });
 
+  it('reads the active contributor clock: 6 h within 30 days by default, logins in lowercase, and refuses each bad value (T5798)', () => {
+    assert.deepEqual(
+      { activeTargetHours: DEFAULT_REPLIES.activeTargetHours, activeDays: DEFAULT_REPLIES.activeDays, contributors: DEFAULT_REPLIES.contributors },
+      { activeTargetHours: 6, activeDays: 30, contributors: [] },
+    );
+    const set = parseConfig({ ...ROSTER, replies: { activeTargetHours: 24, activeDays: 90, contributors: ['Ada', 'qm:5b10-ac8d'] } });
+    assert.deepEqual(set.issues, []);
+    assert.deepEqual(set.config.replies, { ...DEFAULT_REPLIES, activeTargetHours: 24, activeDays: 90, contributors: ['ada', 'qm:5b10-ac8d'] });
+    const cases: readonly [string, unknown, string][] = [
+      ['activeTargetHours', 0, 'replies.activeTargetHours'],
+      ['activeTargetHours', 721, 'replies.activeTargetHours'],
+      ['activeDays', 0, 'replies.activeDays'],
+      ['activeDays', 366, 'replies.activeDays'],
+      ['activeDays', 'month', 'replies.activeDays'],
+      ['contributors', 'ada', 'replies.contributors'],
+      ['contributors', ['two words'], 'replies.contributors[0]'],
+      ['contributors', [''], 'replies.contributors[0]'],
+      ['contributors', ['x'.repeat(129)], 'replies.contributors[0]'],
+      ['contributors', Array.from({ length: 101 }, (_, index) => `user${index}`), 'replies.contributors'],
+    ];
+    for (const [key, value, path] of cases) {
+      const bad = parseConfig({ ...ROSTER, replies: { [key]: value } });
+      assert.deepEqual(paths(bad.issues), [path], `${key}: ${JSON.stringify(value).slice(0, 40)}`);
+    }
+    const twice = parseConfig({ ...ROSTER, replies: { contributors: ['Ada', 'ada'] } });
+    assert.deepEqual(paths(twice.issues), ['replies.contributors']);
+    assert.deepEqual(twice.config.replies.contributors, ['ada']);
+  });
+
   it('flags the fixed hiring daily budgets this format no longer reads, instead of ignoring them', () => {
     const { config, issues } = parseConfig({ ...ROSTER, hiring: { dailyPct: 4, maxDailyPct: 2 } });
     assert.deepEqual(paths(issues), ['hiring.dailyPct', 'hiring.maxDailyPct']);

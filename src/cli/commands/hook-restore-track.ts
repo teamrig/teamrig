@@ -28,6 +28,7 @@ import { DEFAULT_HOST } from '../../composition/adapters.ts';
 import { hostIdOf, identityOf, recordedModesOf, transcriptsIfKept } from '../host.ts';
 import { loginPageLogLine, loginPageOf, sendLoginPage, type LoginPage } from '../login-page.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { hookParentSession, hookSession } from '../session-process.ts';
 import { readHookInput } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
 import { startOldKitSweep } from './kit-sweep.ts';
@@ -347,8 +348,9 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
     transcriptPath: present(hook.transcript),
     entrypoint: told.startedAs,
     sessionKind: told.sessionKind,
-    // Claude Code starts its hooks itself (exec form, no shell), so the hook's parent is the session's Claude Code.
-    pid: runtime.sessionProcesses.parentPid,
+    // The hook's parent where the host starts hooks itself; behind a shell, found at a start only, as finding it lists
+    // the machine's processes: an event naming none keeps the entry's pid.
+    pid: reported.kind === 'start' ? await hookSession(runtime) : hookParentSession(runtime),
     team: envId(runtime, ENV.team),
     session: envId(runtime, ENV.session),
     // So a restore reopens it in the host it ran in; the default host is left out, as in the session's record.

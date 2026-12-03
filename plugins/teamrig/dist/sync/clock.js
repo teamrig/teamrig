@@ -30,22 +30,39 @@ function waitingPost(posts) {
 export function answererOf(clock) {
     return clock.assignedTo === '' ? clock.owner : clock.assignedTo;
 }
+/**
+ * A clock's target in hours: its kind's, or for an active contributor the shorter of that and
+ * [replies.activeTargetHours], so a security report keeps its 4 h and an active target at or past a kind's leaves it.
+ */
+export function targetHoursOf(clock, targets) {
+    const kind = targets.targetHours[clock.kind];
+    return clock.contributor ? Math.min(kind, targets.activeTargetHours) : kind;
+}
+/** Whether a clock's reminder wakes its answerer: only when the active contributor clock made its target shorter. */
+export function remindWakes(clock, targets) {
+    return clock.contributor && targets.activeTargetHours < targets.targetHours[clock.kind];
+}
+/** A clock's kind as its lines name it, with the active contributor said only when their faster clock times it. */
+function kindWords(clock, targets) {
+    return remindWakes(clock, targets) ? `${clock.kind}, active contributor` : clock.kind;
+}
 /** A clock's target in milliseconds. */
-export function targetMs(kind, targets) {
-    return targets[kind] * HOUR_MS;
+export function targetMs(clock, targets) {
+    return targetHoursOf(clock, targets) * HOUR_MS;
 }
 /** Whether a clock passed its target at `now`. */
 export function isLate(clock, now, targets) {
-    return now - clock.since >= targetMs(clock.kind, targets);
+    return now - clock.since >= targetMs(clock, targets);
 }
 /**
  * The clocks after a read of the repositories in `read`: each open thread waiting on us keeps its clock (and whether
  * it was reminded) while the wait it times is the same one, else starts a fresh one; a thread answered, closed or
  * gone stops its clock. A repository not read this time (it failed) keeps its clocks as they were. A clock past
  * REMIND_SHARE of its target that was never reminded is reminded now, once. Whom it is assigned to is kept while the
- * same wait runs, and cleared with a fresh one.
+ * same wait runs, and cleared with a fresh one. Whether its author is an active contributor (`isContributor`) is read
+ * at each step, so an author who becomes one mid-wait moves the target.
  */
-export function stepClocks(before, read, threads, now, targets) {
+export function stepClocks(before, read, threads, now, targets, isContributor = () => false) {
     const clocks = new Map([...before].filter(([, clock]) => !read.has(clock.repo)));
     const remind = [];
     for (const thread of threads) {
@@ -57,8 +74,8 @@ export function stepClocks(before, read, threads, now, targets) {
         const kept = before.get(thread.ref);
         const same = kept?.since === since ? kept : undefined;
         const { tracker, repo, ref, kind, owner, title } = thread;
-        const clock = { tracker, repo, ref, kind, owner, title, author: waiting.login, assignedTo: same?.assignedTo ?? '', since, remindedAt: same?.remindedAt };
-        if (clock.remindedAt === undefined && now - since >= targetMs(clock.kind, targets) * REMIND_SHARE) {
+        const clock = { tracker, repo, ref, kind, owner, title, author: waiting.login, contributor: isContributor(waiting.login), assignedTo: same?.assignedTo ?? '', since, remindedAt: same?.remindedAt };
+        if (clock.remindedAt === undefined && now - since >= targetMs(clock, targets) * REMIND_SHARE) {
             const reminded = { ...clock, remindedAt: now };
             remind.push(reminded);
             clocks.set(thread.ref, reminded);
@@ -130,7 +147,7 @@ function clockOf(value, formatOne) {
     if (!isRecord(value)) {
         return [];
     }
-    const { repo, ref, kind, owner, since, remindedAt } = value;
+    const { repo, ref, kind, owner, since, remindedAt, contributor } = value;
     const time = (at) => typeof at === 'number' && Number.isFinite(at);
     if (typeof repo !== 'string' || typeof ref !== 'string' || typeof owner !== 'string' || !isThreadKind(kind) || !time(since)) {
         return [];
@@ -146,7 +163,8 @@ function clockOf(value, formatOne) {
     if (tracker === undefined || title === undefined || author === undefined || assignedTo === undefined) {
         return [];
     }
-    return [{ tracker, repo, ref, kind, owner, title, author, assignedTo, since, remindedAt: time(remindedAt) ? remindedAt : undefined }];
+    // An older teamrig wrote no contributor field: its clocks run on their kind's target until the next step reads it.
+    return [{ tracker, repo, ref, kind, owner, title, author, contributor: contributor === true, assignedTo, since, remindedAt: time(remindedAt) ? remindedAt : undefined }];
 }
 function isThreadKind(value) {
     return THREAD_KINDS.some((kind) => kind === value);
@@ -154,7 +172,7 @@ function isThreadKind(value) {
 export function formatClocks(clocks) {
     return toJsonlLine({
         [VERSION_FIELD]: CLOCK_STATE_FORMAT,
-        clocks: [...clocks.values()].map(({ tracker, repo, ref, kind, owner, title, author, assignedTo, since, remindedAt }) => ({
+        clocks: [...clocks.values()].map(({ tracker, repo, ref, kind, owner, title, author, contributor, assignedTo, since, remindedAt }) => ({
             tracker,
             repo,
             ref,
@@ -162,6 +180,7 @@ export function formatClocks(clocks) {
             owner,
             title,
             author,
+            contributor,
             assignedTo,
             since,
             ...(remindedAt === undefined ? {} : { remindedAt }),
@@ -175,19 +194,19 @@ export function waitedHours(clock, now) {
 /** The answerer's unwoken reminder at REMIND_SHARE of the target. */
 export function reminderText(clock, now, zone, targets) {
     const due = new Date(dueAt(clock, targets));
-    return (`GitHub ${clock.ref} (${clock.kind}) has waited ${waitedHours(clock, now)} h for an answer of ours, since ${zone.shortMinute(new Date(clock.since))}; ` +
-        `answer it in words on GitHub by ${zone.shortMinute(due)}, its ${targets[clock.kind]} h target, or GH-LATE goes to the lead`);
+    return (`GitHub ${clock.ref} (${kindWords(clock, targets)}) has waited ${waitedHours(clock, now)} h for an answer of ours, since ${zone.shortMinute(new Date(clock.since))}; ` +
+        `answer it in words on GitHub by ${zone.shortMinute(due)}, its ${targetHoursOf(clock, targets)} h target, or GH-LATE goes to the lead`);
 }
 /** The lead's GH-LATE line for a clock past its target. */
 export function lateText(clock, now, zone, targets) {
-    return (`GH-LATE ${clock.ref} (${clock.kind}, ${answererOf(clock)}) has waited ${waitedHours(clock, now)} h for an answer of ours since ` +
-        `${zone.shortMinute(new Date(clock.since))}, past its ${targets[clock.kind]} h target: have ${answererOf(clock)} answer it on GitHub`);
+    return (`GH-LATE ${clock.ref} (${kindWords(clock, targets)}, ${answererOf(clock)}) has waited ${waitedHours(clock, now)} h for an answer of ours since ` +
+        `${zone.shortMinute(new Date(clock.since))}, past its ${targetHoursOf(clock, targets)} h target: have ${answererOf(clock)} answer it on GitHub`);
 }
 /** How many refs a grouped line names before it gives the rest as a count (#1475). */
 const GROUPED_REFS = 3;
 /** When a clock's answer target falls. */
 export function dueAt(clock, targets) {
-    return clock.since + targetMs(clock.kind, targets);
+    return clock.since + targetMs(clock, targets);
 }
 /** The first GROUPED_REFS of `clocks` as `named` words them, and ` and N more` for the rest. */
 export function namedRefs(clocks, named) {
@@ -204,7 +223,7 @@ export function remindersText(clocks, now, zone, targets) {
         return reminderText(only, now, zone, targets);
     }
     const byDue = [...clocks].sort((a, b) => dueAt(a, targets) - dueAt(b, targets));
-    return (`${clocks.length} GitHub threads wait for an answer of ours: ${namedRefs(byDue, (clock) => `${clock.ref} (${clock.kind}, by ${zone.shortMinute(new Date(dueAt(clock, targets)))})`)}; ` +
+    return (`${clocks.length} GitHub threads wait for an answer of ours: ${namedRefs(byDue, (clock) => `${clock.ref} (${kindWords(clock, targets)}, by ${zone.shortMinute(new Date(dueAt(clock, targets)))})`)}; ` +
         'answer each in words on GitHub by its target, or GH-LATE goes to the lead');
 }
 /** The lead's one GH-LATE line for every late clock (#1475): one as `lateText` words it, several as their count and the oldest few. */
@@ -215,7 +234,7 @@ export function lateGroupText(clocks, now, zone, targets) {
     }
     const oldest = [...clocks].sort((a, b) => a.since - b.since);
     return (`GH-LATE ${clocks.length} GitHub threads waited past their answer target for an answer of ours, oldest first: ` +
-        `${namedRefs(oldest, (clock) => `${clock.ref} (${clock.kind}, ${answererOf(clock)}, ${waitedHours(clock, now)} h)`)}: have their owners answer them on GitHub`);
+        `${namedRefs(oldest, (clock) => `${clock.ref} (${kindWords(clock, targets)}, ${answererOf(clock)}, ${waitedHours(clock, now)} h)`)}: have their owners answer them on GitHub`);
 }
 /** The late clock whose target passed last: a grouped GH-LATE is told again only when a newer wait goes late (#1475). */
 export function newestLate(clocks, targets) {

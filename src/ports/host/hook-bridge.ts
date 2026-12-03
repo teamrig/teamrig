@@ -168,4 +168,14 @@ export interface HookBridge {
    * the model as the call it runs (T6012). Optional (plugin API 0.12.0): left out, the host is never given a rewrite.
    */
   readonly inputRewrite?: boolean | undefined;
+  /**
+   * What process starts a hook: `session`, the host's own session process, as Claude Code starts its hooks (exec
+   * form, no shell); `shell`, a shell the host starts for the hook's line (`cmd /C`, `$SHELL -lc`), which ends with
+   * the hook. teamrig records the session's process from it: the hook's parent for `session`, else the host program
+   * above that shell. Optional (plugin API 2.1.0): left out, a hook may run under a shell.
+   */
+  readonly hookParent?: HookParent | undefined;
 }
+
+/** What process starts a hook (`HookBridge.hookParent`). */
+export type HookParent = 'session' | 'shell';

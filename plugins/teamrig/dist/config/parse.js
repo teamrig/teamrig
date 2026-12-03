@@ -2144,12 +2144,38 @@ function parseBurst(read, raw) {
 function parseRush(read, raw) {
     return { pokeAfterMinutes: read.integer(raw, 'pokeAfterMinutes', 'rush', DEFAULT_RUSH.pokeAfterMinutes, CONFIG_LIMITS.rushPokeAfterMinutes) };
 }
-/** `replies`: how many hours each kind of thread may wait for an answer of ours. */
+/** `replies`: how many hours each kind of thread may wait for an answer of ours, and an active contributor's faster clock. */
 function parseReplies(read, raw) {
     const path = 'replies.targetHours';
     const hours = read.section(raw, 'targetHours', 'replies');
     const target = (kind) => read.integer(hours, kind, path, DEFAULT_REPLIES.targetHours[kind], CONFIG_LIMITS.repliesTargetHours);
-    return { targetHours: { security: target('security'), bug: target('bug'), pull: target('pull'), comment: target('comment'), feature: target('feature') } };
+    return {
+        targetHours: { security: target('security'), bug: target('bug'), pull: target('pull'), comment: target('comment'), feature: target('feature') },
+        activeTargetHours: read.integer(raw, 'activeTargetHours', 'replies', DEFAULT_REPLIES.activeTargetHours, CONFIG_LIMITS.repliesTargetHours),
+        activeDays: read.integer(raw, 'activeDays', 'replies', DEFAULT_REPLIES.activeDays, CONFIG_LIMITS.repliesActiveDays),
+        contributors: readContributors(read, raw),
+    };
+}
+/**
+ * `replies.contributors`: tracker logins, any tracker's (an account id may hold a colon), so only a short line with no
+ * space; kept in lowercase, matched without case. One listed twice is reported and kept once.
+ */
+function readContributors(read, raw) {
+    const { maxItems, maxLength } = CONFIG_LIMITS.repliesContributors;
+    const logins = [];
+    for (const listed of read.stringList(raw, 'contributors', 'replies', DEFAULT_REPLIES.contributors, shortLine(maxLength, noSpace), maxItems)) {
+        const key = listed.toLowerCase();
+        if (logins.includes(key)) {
+            read.report('replies.contributors', `${describe(listed)} is listed twice`);
+            continue;
+        }
+        logins.push(key);
+    }
+    return logins;
+}
+/** A login: not empty, no space in it. */
+function noSpace(value) {
+    return value === '' || /\s/.test(value) ? 'expected a login: not empty, no space' : undefined;
 }
 function parsePaths(read, raw) {
     const state = read.optionalString(raw, 'state', 'paths');

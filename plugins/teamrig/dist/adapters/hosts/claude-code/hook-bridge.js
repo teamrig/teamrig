@@ -222,5 +222,7 @@ export function hookBridge(shape) {
         titleSwitch: TITLE_SWITCH,
         // PreToolUse and PermissionRequest both take `updatedInput`, and run the call with it.
         inputRewrite: true,
+        // Claude Code starts its hooks itself, exec form, no shell between.
+        hookParent: 'session',
     };
 }

@@ -21,7 +21,7 @@ async function lateRows(kit: CliHarness): Promise<string[]> {
 }
 
 describe('check GH-LATE (T3028)', () => {
-  const bug = (since: number): Clock => ({ tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'alpha', title: 'Crash', author: 'ada', assignedTo: '', since, remindedAt: undefined });
+  const bug = (since: number): Clock => ({ tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'alpha', title: 'Crash', author: 'ada', contributor: false, assignedTo: '', since, remindedAt: undefined });
 
   it('flags a thread past its target for the lead, not one inside it, nor with no clocks file', async () => {
     const kit = new CliHarness(TEAM);

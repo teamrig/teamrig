@@ -1,5 +1,5 @@
 import { lookUpSessionProcess, runsSession, sessionProcessOf, sessionRunOf } from "../open/session-processes.js";
-import { sessionProcessCheckOf } from "./host.js";
+import { hooksIfRun, sessionProcessCheckOf } from "./host.js";
 /**
  * Whether `pid` still runs a session, in the program of a host teamrig ships with or of the running host
  * (`sessionProcessCheckOf`): a pid the system gave another program since does not count, nor one that is gone.
@@ -22,6 +22,22 @@ export function hostSessionRunOf(runtime, pid) {
  */
 export function hostSessionAbove(runtime) {
     return sessionProcessOf(runtime.sessionProcesses, runtime.sessionProcesses.parentPid, sessionProcessCheckOf(runtime));
+}
+/**
+ * The session process of the hook this run is, read without listing processes: the hook's parent when the running
+ * host starts its hooks from its session process (`hookParent: 'session'`); undefined when a shell the host started
+ * for the hook stands between, which ends with the hook and so is no session's process.
+ */
+export function hookParentSession(runtime) {
+    return hooksIfRun(runtime)?.hookParent === 'session' ? runtime.sessionProcesses.parentPid : undefined;
+}
+/**
+ * The session process of the hook this run is: its parent ({@link hookParentSession}), else the host program above
+ * the shell between ({@link hostSessionAbove}), which lists the machine's processes, so slow enough to run only once
+ * a session starts. Undefined when no host program is that near, or the system would not list its processes.
+ */
+export async function hookSession(runtime) {
+    return hookParentSession(runtime) ?? (await hostSessionAbove(runtime));
 }
 /** {@link hostSessionAbove}, with why the lookup failed when it did, for the restart log (#706). */
 export function hostSessionLookup(runtime) {

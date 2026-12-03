@@ -18,7 +18,7 @@ import { CI_WORKFLOW } from './release-slot.ts';
  * for a whole day (T5330).
  *
  * A head that already moved in this slot still takes main's commits when it cannot merge in the slot anyway (a release
- * already merged in it, or its ci failed) and its ci has ended (T6044). Holding it then gained nothing: on 11-29 a
+ * already merged in it, a quiet window holds it, or its ci failed) and its ci has ended (T6044). Holding it then gained nothing: on 11-29 a
  * release merged at 13:58 IST, the head moved at 14:10 and its ci passed, and the pushes at 14:24, 14:37 and 14:50
  * were held, so the head the next slot released lacked a fix, and GitHub ran few hourly runs to move it. Waiting for
  * the ci's end keeps T5186's goal, at most one move per finished ci, and release.yml also runs when ci ends on the
@@ -65,7 +65,7 @@ export function pullUpdate(event: string, now: Date, channels: Channels, head: R
   if (head.ci === 'failed') return { update: true, reason: `${moved}, but its ci failed: it takes main's commits` };
   const hold = slotHold(now, head.lastRelease, channels);
   if (hold === null) return { update: false, reason: `${moved} and its ci passed: release-merge.yml merges it as it is` };
-  return { update: true, reason: `${hold}, so its ci passed for nothing in this slot: it takes main's commits` };
+  return { update: true, reason: `${hold}, so it cannot merge now: it takes main's commits` };
 }
 
 /** When `sha` was committed, read from GitHub's commit. */

@@ -120,6 +120,8 @@ export const CONFIG_LIMITS = {
     burstMaxHires: { min: 0, max: 20 },
     rushPokeAfterMinutes: { min: 1, max: 120 },
     repliesTargetHours: { min: 1, max: 720 },
+    repliesActiveDays: { min: 1, max: 365 },
+    repliesContributors: { maxItems: 100, maxLength: 128 },
     queueLockTtlMinutes: { min: 11, max: 1440 },
     queueMaxRunMinutes: { min: 1, max: 1430 },
     queueSmallMaxRunMinutes: { min: 1, max: 1430 },

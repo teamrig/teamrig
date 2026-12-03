@@ -25,6 +25,29 @@ describe('forbiddenPrefixRules', () => {
     assert.deepEqual(rulesOf(forbiddenPrefixRules(text)), ['Get-ChildItem env:', 'cat say "hi"', 'kubectl get secret']);
   });
 
+  it('reads triple-quoted strings of either quote, over several lines and holding a lone quote, as Starlark does (T6297)', () => {
+    const text = [
+      'prefix_rule(pattern = ["""printenv"""], decision = """forbidden""")',
+      "prefix_rule(pattern = ['''cat''', '''.env'''], decision = '''forbidden''')",
+      'prefix_rule(pattern = ["""say "hi\\"""", \'\'\'it\'s\'\'\'], decision = "forbidden")',
+      'prefix_rule(pattern = ["""two',
+      'lines"""], decision = "forbidden")',
+      'prefix_rule(pattern = ["", \'\'], decision = "forbidden")',
+    ].join('\n');
+    assert.deepEqual(rulesOf(forbiddenPrefixRules(text)), ['printenv', 'cat .env', 'say "hi" it\'s', 'two\nlines', ' ']);
+  });
+
+  it('reads raw strings with their backslashes kept, where an escaped quote never ends one (T6297)', () => {
+    const text = 'prefix_rule(pattern = [r"type", R\'C:\\new\', r"a\\"b", r"""x\\y"""], decision = r"forbidden")';
+    assert.deepEqual(rulesOf(forbiddenPrefixRules(text)), ['type C:\\new a\\"b x\\y']);
+  });
+
+  it('answers a triple-quoted string that never ends as a problem that never quotes the text (T6297)', () => {
+    const open = forbiddenPrefixRules('prefix_rule(pattern = ["""sk-secret-value"", "printenv"], decision = "forbidden")\n');
+    assert.ok(!open.ok);
+    assert.ok(!open.problem.includes('sk-secret-value'), open.problem);
+  });
+
   it('passes over comments, allow and prompt rules, a rule with no decision (allow), and a pattern with alternatives', () => {
     const text = [
       '# prefix_rule(pattern = ["printenv"], decision = "forbidden")',

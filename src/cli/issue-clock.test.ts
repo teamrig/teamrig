@@ -6,6 +6,8 @@ import { parseClocks } from '../sync/clock.ts';
 import { CliHarness, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { commentNode, FakeGh, ghIssue, ghPull, reviewNode } from '../testing/fake-gh.ts';
 import { EXIT } from './runtime.ts';
+import { WakeAsks } from '../wake/asks.ts';
+import { parseAuthors } from '../sync/contributors.ts';
 import { clockMarking } from './commands/issue-clock.ts';
 import type { IssueComment } from '../issues/issue.ts';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
@@ -13,6 +15,8 @@ import { FakeIssueHost } from '../testing/fake-issue-host.ts';
 const GITHUB_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } };
 const CLOCKS = join(TEAM_HOME, 'state', 'replies.json');
 const OLDER_CLOCKS = join(TEAM_HOME, 'state', 'connectors', 'github', 'clocks.json');
+const CONTRIBUTORS = join(TEAM_HOME, 'state', 'connectors', 'github', 'contributors.json');
+const ASKS = join(TEAM_HOME, 'state', 'wake-asks');
 const HOUR = 3_600_000;
 
 /** The lines of a session's inbox the sync posted, without their date. */
@@ -86,7 +90,8 @@ describe('the response clock in issue sync (T3028)', () => {
   });
 
   it("times an outsider's pull request as a pull thread of the watcher, reminds at 18 h and is GH-LATE at 24 h (#1351)", async () => {
-    const kit = new CliHarness(GITHUB_TEAM);
+    // Its author is an active contributor by this very pull request (T5798): the faster clock is off here, so the pull target is what is timed.
+    const kit = new CliHarness({ ...GITHUB_TEAM, replies: { activeTargetHours: 24 } });
     const opened = new Date(kit.clock.now()).toISOString();
     const gh = new FakeGh().holds('acme/web', []).holdsPulls('acme/web', [ghPull('acme/web', 12, { authorAssociation: 'CONTRIBUTOR', author: 'stranger', head: 'patch-1', fork: true, createdAt: opened, updatedAt: opened })]);
     await sync(kit, gh);
@@ -214,6 +219,42 @@ describe('the response clock in issue sync (T3028)', () => {
     assert.match(lines[0] ?? '', /^50 GitHub threads wait for an answer of ours: gh:acme\/web#1 \(bug, by .+\), gh:acme\/web#2 \(bug, by .+\), gh:acme\/web#3 \(bug, by .+\) and 47 more; /);
     await sync(kit, gh());
     assert.equal(githubLines(kit, 'lead').length, 1, 'reminded once');
+  });
+});
+
+describe('the active contributor clock in issue sync (T5798)', () => {
+  const askTexts = async (kit: CliHarness, id: string): Promise<readonly string[]> => (await new WakeAsks(kit.files, ASKS).read(id)).flatMap(({ ask }) => (ask === undefined ? [] : [ask.text]));
+
+  it("records an outside pull request's author and times their new issue on 6 h, woken once at 4.5 h", async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const opened = new Date(kit.clock.now()).toISOString();
+    const pull = ghPull('acme/web', 12, { state: 'MERGED', authorAssociation: 'CONTRIBUTOR', author: 'Ada', head: 'patch-1', fork: true, createdAt: opened, updatedAt: opened });
+    const gh = (): FakeGh => new FakeGh().holds('acme/web', [ghIssue('acme/web', 9, { labels: ['bug'], authorAssociation: 'CONTRIBUTOR', author: 'ada', createdAt: opened })]).holdsPulls('acme/web', [pull]);
+    await sync(kit, gh());
+    assert.deepEqual([...parseAuthors(kit.files.get(CONTRIBUTORS) ?? '')], [['ada', kit.clock.now()]]);
+    assert.equal(parseClocks(kit.files.get(CLOCKS) ?? '').get('gh:acme/web#9')?.contributor, true);
+
+    kit.clock.advance(4.5 * HOUR);
+    const out = await sync(kit, gh());
+    assert.ok(out.includes('REMINDED lead (wakes): gh:acme/web#9 waits on an answer'), out.join('\n'));
+    assert.match(githubLines(kit, 'lead').join('\n'), /gh:acme\/web#9 \(bug, active contributor\) has waited 4 h .+ its 6 h target/);
+    assert.equal((await askTexts(kit, 'lead')).length, 1, 'one wake ask');
+    await sync(kit, gh());
+    assert.equal((await askTexts(kit, 'lead')).length, 1, 'woken once per wait');
+  });
+
+  it('keeps an unknown outsider on the kind target, unwoken, and times a listed contributor with no pull request as active', async () => {
+    const kit = new CliHarness({ ...GITHUB_TEAM, replies: { contributors: ['grace'] } });
+    const opened = new Date(kit.clock.now()).toISOString();
+    const issues = [ghIssue('acme/web', 9, { labels: ['bug'], authorAssociation: 'NONE', author: 'stranger', createdAt: opened }), ghIssue('acme/web', 10, { labels: ['bug'], authorAssociation: 'NONE', author: 'Grace', createdAt: opened })];
+    await sync(kit, new FakeGh().holds('acme/web', issues));
+    kit.clock.advance(4.5 * HOUR);
+    const out = await sync(kit, new FakeGh().holds('acme/web', issues));
+    assert.deepEqual(out.filter((line) => line.startsWith('REMINDED')), ['REMINDED lead (wakes): gh:acme/web#10 waits on an answer']);
+    kit.clock.advance(13.5 * HOUR);
+    const later = await sync(kit, new FakeGh().holds('acme/web', issues));
+    assert.deepEqual(later.filter((line) => line.startsWith('REMINDED')), ['REMINDED lead: gh:acme/web#9 waits on an answer'], 'the unknown outsider at 18 h, unwoken');
+    assert.equal((await askTexts(kit, 'lead')).length, 1);
   });
 });
 

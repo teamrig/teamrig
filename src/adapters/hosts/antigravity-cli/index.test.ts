@@ -16,6 +16,12 @@ describe('the Antigravity CLI adapter', () => {
     assert.equal(apiVersionNotice(declaration.apiVersion, API_VERSION), undefined);
   });
 
+  it("Antigravity runs a hook's line under a shell, so the session's process is the host program above that shell (T6195)", () => {
+    const { hooks } = adapter.create(hostDeps());
+    assert.ok(!isUnsupported(hooks));
+    assert.equal(hooks.hookParent, 'shell');
+  });
+
   it('declares its own instruction file at any depth and its project folder anywhere as the repository paths that change a session (T3448)', () => {
     assert.deepEqual(declaration.repoGlobs, ['GEMINI.md', '**/.agents/**']);
   });

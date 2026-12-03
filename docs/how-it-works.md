@@ -76,7 +76,8 @@ Claude Code installs the version that the plugin's `plugin.json` gives and moves
 rises, so every change to the plugin raises it. It installs from the repository's `release` branch, the stable
 channel, where each release is main's commit with the built plugin on top. Each release is published first on the
 `preview` branch, at most one per preview slot (09:00, 12:00, 15:00, 18:00 and 21:00 Israel time,
-`tools/release/channels.json`), and `release` only ever moves to a commit `preview` already holds: once a day at
+`tools/release/channels.json`), none from 00:00 to 08:00 Israel time or from Tuesday 21:00 to Wednesday 01:00 UTC,
+and `release` only ever moves to a commit `preview` already holds: once a day at
 20:00 Israel time, to the newest preview release out for at least 3 hours. To take the newest one:
 
 ```sh

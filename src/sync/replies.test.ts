@@ -7,7 +7,7 @@ import { LeadTree } from '../config/lead-tree.ts';
 import { assignRefusal, assignReply, owedLine, owedReplies, replyRowText } from './replies.ts';
 
 const HOUR = 3_600_000;
-const TARGETS = DEFAULT_REPLIES.targetHours;
+const TARGETS = DEFAULT_REPLIES;
 const T0 = Date.UTC(2026, 10, 15, 8);
 const zone = TimeZone.UTC;
 
@@ -19,6 +19,7 @@ const clock = (number: number, fields: Partial<Clock> = {}): Clock => ({
   owner: 'alpha',
   title: 'Crash',
   author: 'ada',
+  contributor: false,
   assignedTo: '',
   since: T0,
   remindedAt: undefined,

@@ -20,6 +20,12 @@ describe('the Claude Code adapter', () => {
     assert.equal(apiVersionNotice(declaration.apiVersion, API_VERSION), undefined);
   });
 
+  it("Claude Code starts a hook itself, so the hook's parent is the session's process (T6195)", () => {
+    const { hooks } = adapter.create(hostDeps());
+    assert.ok(!isUnsupported(hooks));
+    assert.equal(hooks.hookParent, 'session');
+  });
+
   it("declares a repository's instruction files at any depth, its own folder and a plugin's manifest folder anywhere as the paths that change a session (T3448)", () => {
     assert.deepEqual(declaration.repoGlobs, ['CLAUDE.md', 'CLAUDE.local.md', '**/.claude/**', '**/.claude-plugin/**']);
   });

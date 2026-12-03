@@ -36,7 +36,7 @@ const ERROR_KINDS = {
     proofs: [],
 };
 export const declaration = {
-    apiVersion: '2.0.0',
+    apiVersion: '2.1.0',
     id: 'claude-code',
     name: 'Claude Code',
     sessionVariables: SESSION_VARIABLES,

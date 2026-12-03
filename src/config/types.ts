@@ -1681,6 +1681,15 @@ export interface ReplyTargetHours {
 export interface RepliesConfig {
   /** Past 75% of its target a thread's owner is reminded once; past the target the lead is told it is late. */
   readonly targetHours: ReplyTargetHours;
+  /**
+   * An active contributor's target, in hours: a thread waiting on one is due by the shorter of this and its kind's
+   * target, and its 75% reminder wakes the owner. Set to a kind's target or more, it leaves that kind as it is.
+   */
+  readonly activeTargetHours: number;
+  /** How many days after an outside author's last pull request into the team's repositories they count as active. */
+  readonly activeDays: number;
+  /** Tracker logins that count as active contributors with no recent pull request, kept in lowercase. */
+  readonly contributors: readonly string[];
 }
 
 /**

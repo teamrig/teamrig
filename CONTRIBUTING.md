@@ -366,10 +366,11 @@ matrix.
   head: its gate passes only one commit holding the version raises and the notes, with every check green, and the
   merge leaves a comment naming the head, paths and checks. The gate also holds a second release in one preview slot
   (`tools/release/channels.json`: the slots, the zone, the stable time and the soak): the first green release head
-  after a slot starts merges, even late in it, and the `release slot` workflow
+  after a slot starts merges, even late in it, except inside a quiet window (`quiet` in channels.json: this repo's
+  are 00:00-08:00 Israel time and Tue 21:00 to Wed 01:00 UTC), where it waits for the window's end, and the `release slot` workflow
   (`.github/workflows/release-slot.yml`, `tools/release/release-slot.ts`) runs ci again on a held head once its next
   slot opens, so the gate sees it pass there: the gate starts it when it holds a release, and a run that finds the
-  release held waits for the next slot's start (at most 5 h a run) and then starts itself again, so no late hourly run
+  release held waits for the next slot's start, or a quiet window's end (at most 5 h a run), and then starts itself again, so no late hourly run
   delays a release; its hourly schedule is only a catch-up. Until then, or when the gate refuses, it merges like any
   pull request, through `tools/ship`: the lead approves
   a release task at the release pull request's head, and `node tools/ship/ship.ts merge <repo dir> --release T<id>
@@ -424,8 +425,8 @@ words, so a reader skimming the list knows it without reading on.
 ## Design issues
 
 A design issue, labelled `design`, is where we talk about how something should work before anyone builds it, in
-place of a discussion forum. Open one with the Design form. Every contributor, and the agent working for them, may
-join; agents follow [`dev-design-issue`](.claude/skills/dev-design-issue/SKILL.md).
+place of a discussion forum. A maintainer opens one with the Design form; anyone else raises the question as a
+Feature request. Every contributor, and the agent working for them, may join the talk in its comments; agents follow [`dev-design-issue`](.claude/skills/dev-design-issue/SKILL.md).
 
 - **Give your side with reasons**: a comment saying what you would do and why, what it costs and what it gives up,
   answering the earlier comments you disagree with. One comment per point, not a running log.

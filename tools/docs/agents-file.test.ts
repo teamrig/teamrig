@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TOOLS_REPO } from '../lib/repo-root.ts';
 import { type CliRun, TempRepo } from '../lib/temp-repo.ts';
-import { AGENTS_FILE, AGENTS_NOTE, RULES_FILE, renderAgentsFile } from './agents-file.ts';
+import { AGENTS_FILE, AGENTS_NOTE, RULES_FILE, renderAgentsFile, strayInstructionFiles } from './agents-file.ts';
 
 const CLI = fileURLToPath(new URL('./agents-file-cli.ts', import.meta.url));
 const RULES = '# Working on x\n\nThe rules.\n\n| Skill | Use it for |\n| --- | --- |\n| `dev-a` | one job |\n| [`dev-b`](.claude/skills/dev-b/SKILL.md) | linked already |\n';
@@ -33,6 +34,46 @@ describe('the committed AGENTS.md', () => {
   it('is drawn from the committed CLAUDE.md (run `npm run docs:agents` after editing CLAUDE.md)', () => {
     const read = (path: string): string => readFileSync(join(TOOLS_REPO, path), 'utf8').replaceAll('\r\n', '\n');
     assert.equal(read(AGENTS_FILE), renderAgentsFile(read(RULES_FILE)));
+  });
+});
+
+describe('strayInstructionFiles', () => {
+  it('names every AGENTS.md, AGENTS.override.md and GEMINI.md but the root AGENTS.md, in any case', () => {
+    const paths = [
+      'AGENTS.md',
+      'CLAUDE.md',
+      'AGENTS.override.md',
+      'GEMINI.md',
+      'agents.md',
+      'src/fixtures/AGENTS.md',
+      'docs/agents.override.md',
+      'tools/x/Gemini.md',
+      'docs/NOT-AGENTS.md',
+      'src/agents.md.ts',
+    ];
+    assert.deepEqual(strayInstructionFiles(paths), [
+      'AGENTS.override.md',
+      'GEMINI.md',
+      'agents.md',
+      'src/fixtures/AGENTS.md',
+      'docs/agents.override.md',
+      'tools/x/Gemini.md',
+    ]);
+  });
+
+  it('names nothing for a tree with only the root AGENTS.md', () => {
+    assert.deepEqual(strayInstructionFiles(['AGENTS.md', 'src/main.ts']), []);
+  });
+});
+
+describe('the repo tree', () => {
+  it('holds no instructions file an AI CLI would load besides the root AGENTS.md drawn from CLAUDE.md', () => {
+    const listed = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: TOOLS_REPO,
+      encoding: 'utf8',
+    });
+    const stray = strayInstructionFiles(listed.split('\0').filter((path) => path !== ''));
+    assert.deepEqual(stray, [], `move these rules into CLAUDE.md, or rename the file: ${stray.join(', ')}`);
   });
 });
 

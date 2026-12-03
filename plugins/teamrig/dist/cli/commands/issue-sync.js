@@ -132,6 +132,8 @@ export async function issueSync(args, runtime) {
     // Each repository's open pull requests as read here, so the status push plans its in-review labels without a second read.
     const openPulls = new Map();
     const pullNews = [];
+    /** Every pull request read, open or changed, whose outside authors the active contributor clock keeps. */
+    const readPullList = [];
     const security = new Map();
     let written = 0;
     /** The open threads of the repositories read, for the response clock, and those repositories. */
@@ -245,6 +247,7 @@ export async function issueSync(args, runtime) {
         pulls.set(repo, watch.after);
         openPulls.set(repo, watch.open);
         pullNews.push(...watch.events);
+        readPullList.push(...watch.pulls);
         // One owner lookup, so the answer clocks and the pull request tasks route to the same people.
         const taskOwners = new Map(tasks.map((task) => [task.id, task.owner]));
         const ownerOf = (id) => taskOwners.get(id);
@@ -312,7 +315,7 @@ export async function issueSync(args, runtime) {
         await scopeStore.write(GITHUB_SOURCE, places);
     }
     if (write) {
-        (await recordClocks(runtime, kit, config, clocked, threads)).forEach(say);
+        (await recordClocks(runtime, kit, config, clocked, threads, { pulls: readPullList, ours })).forEach(say);
         await recordAreaLabels(runtime, kit, config, areas);
     }
     if (pushing) {

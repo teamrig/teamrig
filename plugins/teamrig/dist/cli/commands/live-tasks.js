@@ -59,7 +59,7 @@ export async function blockStartOf(runtime, kit, config, id) {
             .then((reading) => weekLine(reading, zone))
             .catch(() => undefined),
     ]);
-    const replies = await repliesOwedLineOf(runtime.files, kit.paths, config.replies.targetHours, id, now, zone);
+    const replies = await repliesOwedLineOf(runtime.files, kit.paths, config.replies, id, now, zone);
     const resets = id === lead ? resetsLineOf(config, now, zone) : undefined;
     return { at: zone.weekdayMinute(new Date(now)), meetings, week, ...(replies === undefined ? {} : { replies }), ...(resets === undefined ? {} : { resets }) };
 }

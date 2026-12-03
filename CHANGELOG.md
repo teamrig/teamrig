@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.531.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.530.0...teamrig-v0.531.0) (2026-12-03)
+
+
+### Features
+
+* **config:** replies.activeTargetHours, activeDays and contributors for an active contributor's clock (T5798) ([79ebea3](https://github.com/teamrig/teamrig/commit/79ebea3d85e252604adb0976d4a161eb0495200a))
+* **hosts:** each host declares the process that starts its hooks, on plugin API 2.1.0 (T6195) ([6b17c11](https://github.com/teamrig/teamrig/commit/6b17c11996b0e138994934f32be4751bb0486213))
+* **release:** quiet windows in channels.json hold every preview release merge (T6268) ([d26afc1](https://github.com/teamrig/teamrig/commit/d26afc12f3ed16eb3033f1182c2b1f491f320d82))
+* **sync:** an active contributor's wait runs on a 6 h clock whose reminder wakes (T5798) ([ccbb1a1](https://github.com/teamrig/teamrig/commit/ccbb1a1f039edafeab20f613b29ce319835c01af))
+
+
+### Bug Fixes
+
+* **codex-cli:** the rules reader reads triple-quoted and raw Starlark strings (T6297) ([e361a65](https://github.com/teamrig/teamrig/commit/e361a65aa03c91cbde0d9a6916fd011e9c47cf3a))
+* **doctor:** read each settings file once when the project folder is the home folder (T6356) ([8987697](https://github.com/teamrig/teamrig/commit/8987697e791514a0b5aa6c3dce231d9cf613b8e6))
+* **hooks:** record the host program above a hook's shell as the session's process (T6195) ([3c057c3](https://github.com/teamrig/teamrig/commit/3c057c306318fd422f0c044a3b8173d2702f18a8))
+
 ## [0.530.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.529.0...teamrig-v0.530.0) (2026-12-03)
 
 

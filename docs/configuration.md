@@ -1123,6 +1123,9 @@ The replies list: tracker threads (issues, pull requests, comments) waiting for 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `targetHours` | [object](#repliestargethours) |  | How many hours each kind of thread may wait for an answer of ours. |
+| `activeTargetHours` | integer (1 to 720) | `6` | An active contributor's target in hours: a thread waiting on one is due by the shorter of this and its kind's target, and its 75% reminder wakes the owner, once per wait. Set to a kind's target or more, that kind keeps its own target and unwoken reminder. |
+| `activeDays` | integer (1 to 365) | `30` | How many days after an outside author's last pull request into the team's repositories (opened, updated, merged or closed) they count as an active contributor. |
+| `contributors` | array (at most 100 items) of string (at most 128 characters, matching `^\S+$`) | `[]` | Tracker logins that count as active contributors with no recent pull request; matched without case. Empty, the default: only recent pull request authors. |
 
 ## `replies.targetHours`
 

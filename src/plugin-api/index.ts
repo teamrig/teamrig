@@ -121,6 +121,7 @@ export {
   type HookBridge,
   type HookEvent,
   type HookEventName,
+  type HookParent,
   type HookHelper,
   type HookNoteEntry,
   type HookRefusal,

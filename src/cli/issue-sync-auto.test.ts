@@ -156,14 +156,15 @@ describe('teamrig issue sync --auto', () => {
       ]);
       // The outsider's new pull request is on the watcher's list too, once (pull-news.ts pullTasks).
       assert.deepEqual(githubLines(kit, 'alpha'), [
-        // The outsider's pull request waits on the watcher's answer from its opening (#1351): the response clock's unwoken reminder.
-        'GitHub gh:acme/web#22 (pull) has waited 130 h for an answer of ours, since 01-03 00:00 UTC; answer it in words on GitHub by 01-04 00:00 UTC, its 24 h target, or GH-LATE goes to the lead',
+        // The outsider's pull request waits on the watcher's answer from its opening (#1351); its own pull request makes its
+        // author an active contributor, so the response clock's reminder runs on the 6 h clock and wakes (T5798).
+        'GitHub gh:acme/web#22 (pull, active contributor) has waited 130 h for an answer of ours, since 01-03 00:00 UTC; answer it in words on GitHub by 01-03 06:00 UTC, its 6 h target, or GH-LATE goes to the lead',
         'GitHub sync added 1 task(s) for you: T2 gh:acme/web#22 "Pull request acme/web#22 by stranger"',
         'GitHub pull requests: gh:acme/web#22 "Change 22": opened by stranger (outside, fork); gh:acme/web#21 "Change 21": merged',
       ]);
       assert.deepEqual(githubLines(kit, 'lead'), []);
       const asks = new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks'));
-      assert.deepEqual([(await asks.read('bravo')).length, (await asks.read('alpha')).length], wake ? [1, 0] : [0, 0], `wake ${wake}: an outsider's new pull request is intake work, told without a wake`);
+      assert.deepEqual([(await asks.read('bravo')).length, (await asks.read('alpha')).length], wake ? [1, 1] : [0, 0], `wake ${wake}: the pull request in trouble wakes its owner, and the active contributor's reminder the watcher`);
     }
   });
 
@@ -424,8 +425,11 @@ describe('teamrig issue sync --auto, the activity on a task\'s or a followed ite
     assert.deepEqual([await asks(kit, 'alpha'), await asks(kit, 'charlie')], [0, 0]);
   });
 
-  /** The response clock's reminder for that pull request: it waits on its recipient from its opening (#1351). */
-  const OUTSIDE_PULL_WAITS = 'GitHub gh:acme/web#9 (pull) has waited 178 h for an answer of ours, since 01-01 00:00 UTC; answer it in words on GitHub by 01-02 00:00 UTC, its 24 h target, or GH-LATE goes to the lead';
+  /**
+   * The response clock's reminder for that pull request: it waits on its recipient from its opening (#1351), on the
+   * active contributor clock its own pull request starts (T5798).
+   */
+  const OUTSIDE_PULL_WAITS = 'GitHub gh:acme/web#9 (pull, active contributor) has waited 178 h for an answer of ours, since 01-01 00:00 UTC; answer it in words on GitHub by 01-01 06:00 UTC, its 6 h target, or GH-LATE goes to the lead';
 
   /** An outsider's pull request #9, first with its checks running, then green with changes requested. */
   const outsidePull = (checks: 'PENDING' | 'SUCCESS', reviewDecision: 'CHANGES_REQUESTED' | null, updatedAt: string): JsonRecord =>
@@ -437,9 +441,9 @@ describe('teamrig issue sync --auto, the activity on a task\'s or a followed ite
     await run(kit, new FakeGh().holds('acme/web', []).holdsPulls('acme/web', [outsidePull('SUCCESS', 'CHANGES_REQUESTED', '2030-01-02T00:00:00Z')]));
     const news = 'GitHub pull requests: gh:acme/web#9 "Change 9": checks passing, changes requested';
     for (const id of ['lead', 'alpha', 'charlie']) {
-      // Its recipient also answers it: the response clock's unwoken reminder (#1351).
+      // Its recipient also answers it: the response clock's reminder (#1351), woken for an active contributor (T5798).
       assert.deepEqual(githubLines(kit, id), id === 'lead' ? [OUTSIDE_PULL_WAITS, news] : [news], id);
-      assert.equal(await asks(kit, id), 0, id);
+      assert.equal(await asks(kit, id), id === 'lead' ? 1 : 0, id);
     }
   });
 

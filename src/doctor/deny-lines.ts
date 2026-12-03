@@ -46,11 +46,26 @@ async function filesOf(place: HostRulesPlace, files: Files): Promise<RulesFile[]
 }
 
 /**
- * The deny rules of each file a session started in `project` reads, in the order the host's places give. A missing
- * file or folder is left out; it only reads.
+ * Each file once, at its first place: a project folder that is the home folder names the person's own settings file
+ * again as the project's. A file any of its places always loads counts as always loaded.
+ */
+function onceEach(found: readonly RulesFile[]): RulesFile[] {
+  const byPath = new Map<string, RulesFile>();
+  for (const file of found) {
+    const seen = byPath.get(file.path);
+    if (seen === undefined || (seen.loads !== 'always' && file.loads === 'always')) {
+      byPath.set(file.path, seen === undefined ? file : { path: file.path, loads: 'always' });
+    }
+  }
+  return [...byPath.values()];
+}
+
+/**
+ * The deny rules of each file a session started in `project` reads, in the order the host's places give, each file
+ * once. A missing file or folder is left out; it only reads.
  */
 export async function readDenyRules(rules: HostDenyRules, files: Files, userHome: string, project: string): Promise<SettingsDeny[]> {
-  const found = (await Promise.all(rules.places(userHome, project).map((place) => filesOf(place, files)))).flat();
+  const found = onceEach((await Promise.all(rules.places(userHome, project).map((place) => filesOf(place, files)))).flat());
   const read = await Promise.all(found.map((file) => readOne(rules, files, file)));
   return read.filter((settings): settings is SettingsDeny => settings !== undefined);
 }

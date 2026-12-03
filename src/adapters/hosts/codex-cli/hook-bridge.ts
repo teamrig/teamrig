@@ -251,5 +251,7 @@ export function hookBridge(shape: ToolCallShape): HookBridge {
     titleSwitch: undefined,
     // PreToolUse runs the call with the `updatedInput` an allow carries (Codex's output parser; reply.test.ts models it).
     inputRewrite: true,
+    // A handler line runs under `cmd /C` or `$SHELL -lc` (`codex-rs/hooks/src/engine/command_runner.rs`, 0.170.0).
+    hookParent: 'shell',
   };
 }
