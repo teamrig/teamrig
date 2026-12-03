@@ -13,6 +13,12 @@ describe('the Codex CLI adapter', () => {
     assert.equal(apiVersionNotice(declaration.apiVersion, API_VERSION), undefined);
   });
 
+  it("Codex runs a hook's line under a shell, so the session's process is the host program above that shell (T6195)", () => {
+    const { hooks } = adapter.create(hostDeps());
+    assert.ok(!isUnsupported(hooks));
+    assert.equal(hooks.hookParent, 'shell');
+  });
+
   it("tells an agent's run by the conversation id Codex sets for its shell tool", () => {
     assert.deepEqual(declaration.sessionVariables, { marks: ['CODEX_THREAD_ID'], identity: [] });
   });
