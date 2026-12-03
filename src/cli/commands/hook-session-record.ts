@@ -21,8 +21,8 @@ const RECORDED: StartRecordNotes = { failure: undefined, duplicate: undefined };
 /**
  * Records where session `id`, of a team whose sessions are `ids`, started (src/sessions/record.ts): the tab's Claude
  * Code session and its transcript (undefined: the payload named none), and its host process (`hookSession`): this
- * hook's parent where the host starts its hooks itself, as Claude Code does, else the host program above the shell
- * the host ran the hook's line in, which ends with the hook. With none found it records nothing. While the session runs in another
+ * hook's parent where the host starts its hooks itself, else the host program above the shell the host ran the
+ * hook's line in, which ends with the hook. With none found it records nothing. While the session runs in another
  * Claude Code process it keeps that one's record, so wakes and closes still find the live tab: a Claude Code that one
  * started, such as a `claude -p` run inside the session, or a fork or background job of the same conversation, says
  * nothing, and any other is told to stop. It never
@@ -37,20 +37,20 @@ export async function recordSessionStart(
   transcript: string | undefined,
 ): Promise<StartRecordNotes> {
   try {
-    const claudePid = await hookSession(runtime);
-    if (claudePid === undefined) {
+    const sessionPid = await hookSession(runtime);
+    if (sessionPid === undefined) {
       // A shell's pid would read as a session that ended the moment this hook did.
       return { failure: `${KIT_NAME} could not record the ${hostNameOf(runtime)} process of session ${id} (no ${hostNameOf(runtime)} process above this hook).`, duplicate: undefined };
     }
-    const live = await liveRunOf(runtime, kit.paths, ids, id, claudePid);
+    const live = await liveRunOf(runtime, kit.paths, ids, id, sessionPid);
     if (live !== undefined) {
       // Its own tree, a fork of its conversation or the background job it handed it to is no second one.
-      return { failure: undefined, duplicate: (await isLiveRunOwn(runtime, live, claudePid)) ? undefined : duplicateText(id, claudePid, live, { live: recordHostNameOf(runtime, live.record), own: hostNameOf(runtime) }) };
+      return { failure: undefined, duplicate: (await isLiveRunOwn(runtime, live, sessionPid)) ? undefined : duplicateText(id, sessionPid, live, { live: recordHostNameOf(runtime, live.record), own: hostNameOf(runtime) }) };
     }
     const host = hostIdOf(runtime);
     const modes = recordedModesOf(runtime);
     const record: SessionRecord = {
-      claudePid,
+      claudePid: sessionPid,
       hostSession,
       at: new Date(runtime.clock.now()).toISOString(),
       ...(transcript === undefined ? {} : { transcript }),
@@ -66,10 +66,10 @@ export async function recordSessionStart(
   }
 }
 
-/** The line that stops process `claudePid` of the `hosts.own` host, a second one of session `id`, which runs in `live`, a process of `hosts.live`. */
-function duplicateText(id: string, claudePid: number, live: LiveRun, hosts: { live: string; own: string }): string {
+/** The line that stops process `sessionPid` of the `hosts.own` host, a second one of session `id`, which runs in `live`, a process of `hosts.live`. */
+function duplicateText(id: string, sessionPid: number, live: LiveRun, hosts: { live: string; own: string }): string {
   return (
-    `STOP: session ${id} already runs in ${hosts.live} process ${live.claudePid}, so this ${hosts.own} (process ${claudePid}) is a second one, ` +
+    `STOP: session ${id} already runs in ${hosts.live} process ${live.claudePid}, so this ${hosts.own} (process ${sessionPid}) is a second one, ` +
     `which would work beside it on the same tasks; ${KIT_NAME} kept the session's record on the first. Do no work here: tell the user to use that tab and close this one.`
   );
 }
