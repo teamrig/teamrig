@@ -26,8 +26,11 @@ export function sectionOf(sections: ConnectorSections, id: string): JsonRecord {
   return (Object.hasOwn(sections, id) ? sections[id] : undefined) ?? {};
 }
 
-/** What of a CLI run a host is built from: the runner of a connector's tool, the HTTP client, the saved secrets and the environment. */
-export type HostRuntime = Pick<CliRuntime, 'run' | 'http' | 'credentials' | 'env'>;
+/**
+ * What of a CLI run a host is built from: the runner of a connector's tool, the HTTP client, the saved secrets, the
+ * environment and the machine side of a browser sign-in.
+ */
+export type HostRuntime = Pick<CliRuntime, 'run' | 'http' | 'credentials' | 'env' | 'signIn'>;
 
 /**
  * A host's connector adapter gave no host. The adapters ship with teamrig, so this is teamrig's own fault and never
@@ -140,6 +143,7 @@ async function portsOf(
     env: runtime.env,
     scanner,
     stamp,
+    signIn: runtime.signIn,
   });
 }
 

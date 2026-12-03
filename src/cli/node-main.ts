@@ -15,6 +15,8 @@ import { nodeHostMemory } from '../delivery/memory.ts';
 import { launchingShellsOf, nodeEvery, starterWatch } from '../delivery/starter-watch.ts';
 import { nodeStepRunner } from '../delivery/steps.ts';
 import { idleSleep, realSleep, systemClock } from '../core/lock.ts';
+import { nodeCallbackListener } from '../core/loopback-callback.ts';
+import { OPENER_MAX_BYTES, OPENER_TIMEOUT_MS } from '../core/sign-in.ts';
 import { RELEASED_UI } from '../ui/pin.ts';
 import { NODE_PATH_PROBE } from '../core/path-probe.ts';
 import { NODE_FOLDER_LISTING } from '../core/folder-walk.ts';
@@ -60,6 +62,7 @@ import { USER_PATH_TIMEOUT_MS, systemUserPath } from '../restore/user-path.ts';
 import { CMD_SHIM_LINE_ENV } from './cmd-shim.ts';
 import { sessionProcessCheckOf } from './host.ts';
 import { runCli } from './run.ts';
+import { signInPortsOf } from './sign-in-ports.ts';
 import type { Output, ProcessExit } from './runtime.ts';
 
 /** How an entry script runs the CLI. */
@@ -191,6 +194,12 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     packageRegistry: httpPackageRegistry(),
     exec: { spawner: nodeExecSpawner(process.platform), checkout: GIT_CHECKOUT },
     webhook: chatWebhook(),
+    signIn: signInPortsOf({
+      kitHome: resolveKitHome(process.env, homedir()),
+      lock: { files: nodeFiles(realSleep), clock: systemClock, sleep: realSleep, pid: process.pid, sessionProcesses, newId: randomUUID },
+      listen: nodeCallbackListener,
+      opener: { platform: process.platform, env: process.env, probe: NODE_PATH_PROBE, run: nodeProgramRunner(OPENER_TIMEOUT_MS, OPENER_MAX_BYTES) },
+    }),
     ownerProof: systemOwnerProof({ platform: process.platform, runner: nodeProgramRunner, loadedModules: nodeLoadedModules }),
     cmdShimLine,
     readStdin: entry.readStdin,

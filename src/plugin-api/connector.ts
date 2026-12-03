@@ -4,6 +4,7 @@ import type { Env } from '../core/home.ts';
 import type { HttpClient } from '../core/http.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import type { SecretScanner } from '../core/secrets.ts';
+import type { SignInPorts } from '../core/sign-in.ts';
 import { featuresOf, isConnectorKind, type ConnectorKind } from '../features/registry.ts';
 import type { CodeHost, IssueTarget, Tracker } from '../issues/host.ts';
 import { MAX_LEVEL_LABEL, NAMED_LEVELS, isLevelNames, type LevelNames } from '../register/level-names.ts';
@@ -57,6 +58,8 @@ export interface ConnectorDeps {
   readonly scanner: SecretScanner;
   /** Whether text the connector posts ends with the made-with-teamrig footer. */
   readonly stamp: boolean;
+  /** A browser sign-in's lock, loopback listener and URL opener, for a connector that signs a person in to its tool. */
+  readonly signIn: SignInPorts;
 }
 
 /** The ports a connector builds, one per kind it declares: a tool that is both kinds, as GitHub is, builds both. */

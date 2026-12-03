@@ -13,9 +13,10 @@
  * terminal's `place`; 1.2.0: its place's `windowClass`. 2.0.0 broke: a host's session transcripts answer
  * `resumeFileOf`, the transcript a resume reads or undefined, in place of `fileIn`, a path whether or not the host
  * wrote it, which a 1.x adapter still offers. 2.1.0: a hook bridge's `hookParent`; 2.2.0: a session launcher's
- * `configEffort`; 2.3.0: a session launcher's `configPins`; 2.4.0: a hook bridge's `toolEndText`.
+ * `configEffort`; 2.3.0: a session launcher's `configPins`; 2.4.0: a hook bridge's `toolEndText`; 2.6.0: a
+ * connector's deps' `signIn`, a browser sign-in's lock, loopback listener and URL opener.
  */
-export const API_VERSION = '2.4.0';
+export const API_VERSION = '2.6.0';
 
 const SEMVER = /^(\d+)\.\d+\.\d+$/;
 
