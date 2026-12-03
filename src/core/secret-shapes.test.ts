@@ -102,6 +102,16 @@ describe('SecretShapes literal shapes', () => {
     }
   });
 
+  it('still finds a long mixed-case letters-only part under a key ending in token unless it reads as CamelCase words', () => {
+    const randomRun = join('QxmRtLpw', 'ZnVbKdTs', 'HyJcWfGa');
+    for (const value of [join('acme_', randomRun), join('Box_', randomRun.toUpperCase())]) {
+      for (const key of [join('access_tok', 'en'), join('refresh_tok', 'en'), join('tok', 'en')]) {
+        assert.deepEqual(found(join(key, ': "', value, '"')), [{ id: 'assigned-secret', value }], `${key} ${value}`);
+      }
+    }
+    assert.deepEqual(found(join('access_tok', 'en: "', 'USPS_FlatRatePaddedEnvelope', '"')), []);
+  });
+
   it("still finds a name-shaped password in a URL: only the assignment shape lets a name through", () => {
     assert.deepEqual(found(join('https://app:', 'SOME_READ_TOKEN', '@queue', '.local')), [{ id: 'url-credentials', value: 'SOME_READ_TOKEN' }]);
   });
