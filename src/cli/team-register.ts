@@ -4,7 +4,10 @@ import type { TeamPaths } from '../core/home.ts';
 import { RegisterPolicy } from '../register/policy.ts';
 import { Register } from '../register/register.ts';
 import { JsonlEventLog } from '../register/store.ts';
-import { SkillDir } from '../skills/store.ts';
+import { posix, win32 } from 'node:path';
+import { SkillDir, SkillFolders } from '../skills/store.ts';
+import { pathsIfKnown } from './host.ts';
+import { installedPluginRoot } from './plugin-root.ts';
 import { teamZone } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
 import { KitTreeNumbering } from './tree-numbering.ts';
@@ -27,8 +30,24 @@ export function teamRegister(runtime: CliRuntime, paths: TeamPaths, config: KitC
     goals: new KitTreeGoals(runtime, paths, config),
     clock,
     policy: new RegisterPolicy(config, above),
-    skills: new SkillDir(files, paths.skills),
+    skills: skillCatalogOf(runtime, paths.skills),
     autoArchive: config.register.autoArchive,
     zone: teamZone(config, runtime),
   });
+}
+
+/** The plugin's skills folder, below its root, as `setup skills` copies it. */
+const PLUGIN_SKILLS = 'skills';
+
+/**
+ * The skills a status change may cite (#1290): the team's folder, the project's own where the host names it (for the
+ * session's working folder), and the installed plugin's, so `--skill write-issue` or a repository's project skill is
+ * no longer refused.
+ */
+export function skillCatalogOf(runtime: Pick<CliRuntime, 'files' | 'cwd' | 'self' | 'host' | 'env' | 'platform'>, teamSkills: string): SkillFolders {
+  const project = pathsIfKnown(runtime)?.projectSkills(runtime.cwd);
+  const folders = [...new Set([teamSkills, ...(project === undefined ? [] : [project])])].map((folder) => new SkillDir(runtime.files, folder));
+  const path = runtime.platform === 'win32' ? win32 : posix;
+  const root = installedPluginRoot(runtime.self.script, path);
+  return new SkillFolders(folders, root === undefined ? undefined : new SkillDir(runtime.files, path.join(root, PLUGIN_SKILLS)));
 }

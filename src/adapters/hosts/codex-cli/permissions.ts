@@ -14,7 +14,7 @@ import {
   type PermissionsReading,
 } from '../../../plugin-api/index.ts';
 import { CODEX_CONFIG_FILE, CODEX_PROJECT_FOLDER, codexHomeOf, isCodexProfileFile } from './codex-home.ts';
-import { tomlEntries } from './config-toml.ts';
+import { rootString } from './config-toml.ts';
 import { forbiddenPrefixRules } from './rules-deny.ts';
 
 /**
@@ -329,18 +329,6 @@ const APPROVAL_KEY = 'approval_policy';
 const NEVER_ASK = 'never';
 const SANDBOX_KEY = 'sandbox_mode';
 const FULL_ACCESS = 'danger-full-access';
-
-/** A TOML string value as written after `=`, with an optional trailing comment; undefined for any other value. */
-function stringValue(value: string): string | undefined {
-  const quoted = /^(?:"([^"\\\n]*)"|'([^'\n]*)')\s*(?:#.*)?$/u.exec(value.trim());
-  return quoted === null ? undefined : (quoted[1] ?? quoted[2]);
-}
-
-/** The root key's string value, the first that sets it, as Codex refuses a file setting a key twice. */
-function rootString(text: string, key: string): string | undefined {
-  const entry = tomlEntries(text).find((one) => one.path === key && one.value !== undefined);
-  return entry?.value === undefined ? undefined : stringValue(entry.value);
-}
 
 function configBypass(text: string): string | undefined {
   if (rootString(text, APPROVAL_KEY) !== NEVER_ASK) return undefined;

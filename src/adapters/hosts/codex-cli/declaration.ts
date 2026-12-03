@@ -25,7 +25,7 @@ function partial(missing: string): Support {
 }
 
 export const declaration: HostDeclaration = {
-  apiVersion: '2.1.0',
+  apiVersion: '2.2.0',
   id: 'codex-cli',
   name: 'Codex CLI',
   sessionVariables: SESSION_VARIABLES,
@@ -64,11 +64,14 @@ export const declaration: HostDeclaration = {
     'sessions.open': partial("no settings file over the person's own, so no per-session skill listing, and no shown name"),
     'sessions.resume': partial("a resume starts with no settings file over the person's own (Codex has no flag for one), so the launch-args case is left out"),
     'sessions.identity': partial("only the session's id is told, by its mark: no start folder, start word, kind or forced effort"),
-    'sessions.wake': NOT_BUILT,
+    // codex queue reaches only a tab on Codex's shared background server; any -c key but a feature switch starts it on
+    // an embedded one, and Codex has no typed effort flag (T6195 slice 4; own server driver T6463).
+    'sessions.wake': partial("a tab started with an effort other than the person's own Codex config's, or under workspace-write (its -c sandbox pins), runs outside the shared server codex queue reaches"),
     'sessions.turn-end': partial("Codex CLI writes a reply's text and each call as lines of their own, so the kit's one-line reply case is left out"),
     'sessions.process': partial("a background job's session is not read: Codex starts one with no session on its command line"),
-    'sessions.in-tab': NOT_BUILT,
-    'sessions.carry': NOT_BUILT,
+    // Codex loads no mod into its tab, so teamrig has nothing to run there; the steps port's reload is the refresh (T6195).
+    'sessions.in-tab': { kind: 'unsupported', notice: 'Codex CLI loads no in-tab mod: no in-tab command, bands or toasts; a refresh is /exit, then codex resume' },
+    'sessions.carry': { kind: 'unsupported', notice: 'Codex CLI has no in-tab refresh to carry crons, wakes, the plan or the scratchpad over; a resume keeps only the rollout' },
     'sessions.effort-writeback': NOT_BUILT,
     'tabs.title-status': NOT_BUILT,
     'tabs.waiting-state': NOT_BUILT,

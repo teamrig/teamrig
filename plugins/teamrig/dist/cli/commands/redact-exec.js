@@ -1,5 +1,5 @@
-import { constants } from 'node:os';
 import { ENV } from "../../core/home.js";
+import { exitCodeOfEnd as exitCodeOf } from "../../core/shell-end.js";
 import { secretGuardOf, secretPatternsOf } from "../../hooks/secret-guard.js";
 import { redactedLine, redactorOf, rotationText, rotatorOf } from "../../hooks/secret-redact.js";
 import { decodePrompt } from "../../open/prompt.js";
@@ -7,7 +7,7 @@ import { secretRulesOf } from "../../secret-guard/rules.js";
 import { commandLine, unrunnableReason } from "../../test-run/shell.js";
 import { noPositionals, UsageError } from "../args.js";
 import { secretFilesOf } from "../host.js";
-import { sessionRef, shellWordsOf } from "../inputs.js";
+import { namedCallerOf, shellWordsOf } from "../inputs.js";
 import {} from "../runtime.js";
 import { guardLoadOf } from "./hook-guard-load.js";
 import { fileRotations } from "./secret-rotation.js";
@@ -22,14 +22,6 @@ function writeOutput(runtime, text) {
         return;
     }
     runtime.out.stdout(text.replace(/\r?\n$/, ''));
-}
-function exitCodeOf(end) {
-    if (end.kind === 'exited') {
-        return end.code;
-    }
-    const signals = constants.signals;
-    const num = Object.hasOwn(signals, end.signal) ? signals[end.signal] : undefined;
-    return num === undefined ? 128 + 15 : 128 + num;
 }
 function shellFlagOf(args) {
     const value = args.flags.get('shell');
@@ -61,14 +53,6 @@ function commandOf(args, platform, shell) {
         throw new UsageError(problem);
     }
     return decoded;
-}
-function sessionOf(args, runtime) {
-    const flag = args.flags.get('session');
-    if (flag !== undefined) {
-        return sessionRef('--session', flag);
-    }
-    const fromEnv = runtime.env[ENV.session]?.trim();
-    return fromEnv === undefined || fromEnv === '' ? undefined : sessionRef(`$${ENV.session}`, fromEnv);
 }
 function rotationEventOf(runtime) {
     return {
@@ -103,7 +87,7 @@ export async function redactExec(args, runtime) {
     noPositionals(args);
     const shell = shellFlagOf(args);
     const command = commandOf(args, runtime.platform, shell);
-    const session = sessionOf(args, runtime);
+    const session = namedCallerOf(args.flags, runtime.env);
     const guard = await guardLoadOf(runtime.cwd, runtime);
     const result = await runtime.shell.run({ command, cwd: runtime.cwd, env: runtime.env, ...(shell === undefined ? {} : { shell }) });
     const config = secretGuardOf(guard?.load);

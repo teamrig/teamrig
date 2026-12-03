@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { KIT_NAME } from "../core/home.js";
 import { isSkillScript } from "./grants.js";
 export const SKILL_FILE = 'SKILL.md';
 /** A skill folder name; anything else (a path, `..`) is never looked up. */
@@ -38,5 +39,31 @@ export class SkillDir {
     }
     pathOf(name) {
         return join(this.dir, name, SKILL_FILE).replaceAll('\\', '/');
+    }
+}
+/** How a status change names a skill of the plugin's own folder: `teamrig:write-issue`, as the host lists it. */
+const PLUGIN_SKILL_PREFIX = `${KIT_NAME}:`;
+/**
+ * The skills a status change may cite (#1290): those of each folder in order (the team's, the project's), and the
+ * plugin's own, by its bare name or `teamrig:<name>`. A name found in none is refused, as is a `teamrig:` name with
+ * no plugin folder to look in (a run from the source tree).
+ */
+export class SkillFolders {
+    folders;
+    plugin;
+    constructor(folders, plugin) {
+        this.folders = folders;
+        this.plugin = plugin;
+    }
+    async exists(name) {
+        if (name.startsWith(PLUGIN_SKILL_PREFIX)) {
+            return this.plugin !== undefined && (await this.plugin.exists(name.slice(PLUGIN_SKILL_PREFIX.length)));
+        }
+        for (const folder of this.plugin === undefined ? this.folders : [...this.folders, this.plugin]) {
+            if (await folder.exists(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -3,7 +3,7 @@ import { isDefaultModel } from '../config/launch.ts';
 import type { ConfigIssue } from '../config/reader.ts';
 import type { LaunchConfig, LaunchRestriction } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
-import type { ProjectLoosening, SessionStart, StartRestrictions } from '../ports/host/index.ts';
+import type { ConfigEffort, ProjectLoosening, SessionStart, StartRestrictions } from '../ports/host/index.ts';
 
 /**
  * What a launch asks of the host's session launcher: the session's settings and restriction with what this start adds
@@ -97,4 +97,31 @@ export async function looseningFileOf(
     if (problem !== undefined) return { file, problem };
   }
   return undefined;
+}
+
+/**
+ * `start` with no effort when the host's config already gives the session the one it sets: the person's own config
+ * sets it and no file the host may load over theirs sets another, each read with `read` (undefined for a file that is
+ * not there). Otherwise, or for a host that names no such files, `start` as it is. A host whose start loses a feature
+ * to a passed effort (Codex CLI's wake, T6195) then keeps it for every session at the person's effort; one at another
+ * effort still gets it passed.
+ */
+export async function withConfigEffort(
+  start: SessionStart,
+  configEffort: ConfigEffort | undefined,
+  where: { readonly project: string; readonly userHome: string },
+  read: (file: string) => Promise<string | undefined>,
+): Promise<SessionStart> {
+  const { effort } = start;
+  if (configEffort === undefined || effort === undefined) return start;
+  const effortIn = async (file: string): Promise<string | undefined> => {
+    const text = await read(file);
+    return text === undefined ? undefined : configEffort.effortOf(text);
+  };
+  if ((await effortIn(configEffort.ownFile(where.userHome))) !== effort) return start;
+  for (const file of configEffort.overFiles(where.project, where.userHome)) {
+    const over = await effortIn(file);
+    if (over !== undefined && over !== effort) return start;
+  }
+  return { ...start, effort: undefined };
 }

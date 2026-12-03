@@ -8,7 +8,7 @@ import type { RunOutcome, RunRequest } from '../open/processes.ts';
 import { decodePrompt, defaultPrompt, encodePrompt, refreshPrompt } from '../open/prompt.ts';
 import { shellCommand } from '../open/quote.ts';
 import { SESSION_LAUNCHER_SCRIPT, sessionLauncherPath } from '../open/session-launcher.ts';
-import type { SessionStart } from '../ports/host/index.ts';
+import type { ConfigEffort, SessionStart } from '../ports/host/index.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
@@ -1040,6 +1040,22 @@ describe('teamrig launch', () => {
     assert.deepEqual(processes.ran.map((run) => [run.command, run.args]), [[codex, ['resume', CODEX_THREAD, '-c', 'features.unified_exec_tty=false', ...added, '--', 'Go on']]]);
   });
 
+  it("starts a Codex CLI session with no effort override when the person's own Codex config gives that effort, so codex queue reaches it (T6195)", async () => {
+    const codex = '/usr/local/bin/codex';
+    const probe = new FakePathProbe({ folders: [APP], files: [codex] });
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    const argsAt = async (own: string): Promise<readonly string[]> => {
+      const kit = new CliHarness({ ...TEAM, hosts: ['claude-code', 'codex-cli'] });
+      await kit.files.write(join(USER_HOME, '.codex', 'config.toml'), own);
+      const processes = new FakeProcesses();
+      const result = await kit.run([...LAUNCH, '--host', 'codex-cli', '--effort', 'high', '--no-prompt'], { probe, processes, env: { PATH: '/usr/local/bin' }, shippedHosts });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      return processes.ran.flatMap((run) => run.args);
+    };
+    assert.ok(!(await argsAt('model_reasoning_effort = "high"\n')).includes('model_reasoning_effort=high'));
+    assert.ok((await argsAt('model_reasoning_effort = "low"\n')).includes('model_reasoning_effort=high'));
+  });
+
   it('starts with the arguments the running host spells, telling it what the session is to be and no flag of its own', async () => {
     const seen: SessionStart[] = [];
     const host = hostStarting('agent-desk', (start) => {
@@ -1058,6 +1074,25 @@ describe('teamrig launch', () => {
     // The team's task folder, which the session edits outside its project; never the handover folder (T5989, T6381).
     const writeFolders = [join(TEAM_HOME, 'tasks')];
     assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders }]);
+  });
+
+  it("passes no effort the host's config already gives the session, and one it does not, or one a project file overrides (T6195)", async () => {
+    const ownFile = join(USER_HOME, '.agent-desk', 'config');
+    const overFile = join(APP, '.agent-desk', 'config');
+    const configEffort: ConfigEffort = { ownFile: () => ownFile, overFiles: () => [overFile], effortOf: (text) => /^effort=(\w+)$/u.exec(text)?.[1] };
+    const efforts = async (files: Readonly<Record<string, string>>): Promise<readonly (string | undefined)[]> => {
+      const seen: SessionStart[] = [];
+      const host = hostStarting('agent-desk', (start) => (seen.push(start), ['run']), configEffort);
+      const kit = new CliHarness(TEAM);
+      for (const [file, text] of Object.entries(files)) await kit.files.write(file, text);
+      const probe = new FakePathProbe({ folders: [APP], files: ['/usr/local/bin/agent-desk'] });
+      const started = await kit.run([...LAUNCH, '--effort', 'max', '--no-prompt'], { probe, processes: new FakeProcesses(), env: { PATH: '/usr/local/bin' }, host });
+      assert.equal(started.code, EXIT.ok, [...started.stdout, ...started.stderr].join('\n'));
+      return seen.map((start) => start.effort);
+    };
+    assert.deepEqual(await efforts({ [ownFile]: 'effort=max' }), [undefined]);
+    assert.deepEqual(await efforts({ [ownFile]: 'effort=low' }), ['max']);
+    assert.deepEqual(await efforts({ [ownFile]: 'effort=max', [overFile]: 'effort=low' }), ['max']);
   });
 
   describe('under open.restriction (T6012)', () => {

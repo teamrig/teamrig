@@ -8,6 +8,7 @@ import {
   type HostProgramPins,
   unsupported,
   type ChildEnvironment,
+  type ConfigEffort,
   type DatedRateLimits,
   type EditedFile,
   type HookBridge,
@@ -223,11 +224,11 @@ export function hostHooking(hookParent: HookParent | undefined, program: string)
 
 /**
  * The shipped host, its sessions started by the program named `program` with the arguments `launchArgs` spells, the
- * shipped host's own unless given: for a spec of a command that must ask the host what starts a session and know no
- * host's program or flag itself.
+ * shipped host's own unless given, and the config files `configEffort` names where given: for a spec of a command that
+ * must ask the host what starts a session and know no host's program, flag or config file itself.
  */
-export function hostStarting(program: string, launchArgs: SessionLauncher['launchArgs'] = shippedLauncher().launchArgs): HostSource {
-  return (given) => ({ ...SHIPPED_HOST(given), launcher: { ...shippedLauncher(), program, launchArgs } });
+export function hostStarting(program: string, launchArgs: SessionLauncher['launchArgs'] = shippedLauncher().launchArgs, configEffort?: ConfigEffort): HostSource {
+  return (given) => ({ ...SHIPPED_HOST(given), launcher: { ...shippedLauncher(), program, launchArgs, ...(configEffort === undefined ? {} : { configEffort }) } });
 }
 
 /**

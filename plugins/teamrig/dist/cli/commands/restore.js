@@ -13,6 +13,7 @@ import { encodePrompt } from "../../open/prompt.js";
 import { shellCommand } from "../../open/quote.js";
 import { withModes } from "../../open/host-modes.js";
 import { plainSessionEnv } from "../../open/session-env.js";
+import { withConfigEffort } from "../../open/session-start.js";
 import { RestoreArchive, restoreArchiveDir } from "../../restore/archive.js";
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from "../../restore/registry.js";
 import { isUnsupported } from "../../ports/host/index.js";
@@ -384,7 +385,8 @@ export async function restoreResume(args, runtime) {
     const launcher = launcherOf(runtime);
     runtime.out.stdout(`Resuming ${launcher.programName} session ${hostSession} in ${project}${effort === undefined ? '' : ` at ${effort} effort`}`);
     // A session outside any team has no name, model, settings file or team folders of teamrig's: the host keeps its own.
-    const start = { name: undefined, model: undefined, effort, resume: hostSession, settingsFile: undefined, prompt, sandbox: undefined, approval: undefined, network: undefined, writeFolders: [] };
+    // Nor is an effort the host's config already gives passed, as a passed one can cost the session a feature (T6195).
+    const start = await withConfigEffort({ name: undefined, model: undefined, effort, resume: hostSession, settingsFile: undefined, prompt, sandbox: undefined, approval: undefined, network: undefined, writeFolders: [] }, launcher.configEffort, { project, userHome: runtime.userHome }, (file) => runtime.files.read(file));
     const run = { command, args: [...prefix, ...launcher.launchArgs(start)], cwd: project, env };
     if (step) {
         return handStep(runtime, run, 'restore resume', `${KIT_NAME} restore resume ${hostSession} --project ${project}`);

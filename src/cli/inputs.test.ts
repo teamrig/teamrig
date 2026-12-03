@@ -4,7 +4,7 @@ import { TimeZone } from '../core/zone.ts';
 import { BLOCKER_PRIORITY_ID, TASK_STATUSES } from '../register/model.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import { UsageError } from './args.ts';
-import { addInputOf, callerOf, changesOf, criticalOf, deadlineOf, dropApprovalOf, exemptOf, goalsOf, instantOf, listFilterOf, pairsOf, pinOf, priorityOf, sessionRef, setInputOf, sizeOf, statusInputOf, taskIdOf, taskRefOf, typeOf, waitsOf, weekOf, withSecurityCard, type TypedTimes } from './inputs.ts';
+import { addInputOf, callerOf, changesOf, criticalOf, deadlineOf, dropApprovalOf, exemptOf, goalsOf, instantOf, listFilterOf, namedCallerOf, pairsOf, pinOf, priorityOf, sessionRef, setInputOf, sizeOf, statusInputOf, taskIdOf, taskRefOf, typeOf, waitsOf, weekOf, withSecurityCard, type TypedTimes } from './inputs.ts';
 
 const flags = (entries: Readonly<Record<string, string>>): ReadonlyMap<string, string> => new Map(Object.entries(entries));
 
@@ -17,6 +17,14 @@ describe('names and ids', () => {
     assert.equal(callerOf(flags({}), { TEAMRIG_SESSION: ' bravo ' }), 'bravo');
     assert.throws(() => callerOf(flags({}), { TEAMRIG_SESSION: '  ' }), UsageError);
     assert.throws(() => callerOf(flags({}), {}), /--session \(or \$TEAMRIG_SESSION\) is required/);
+  });
+
+  it('answers the named caller, or none when neither --session nor the session variable names one', () => {
+    assert.equal(namedCallerOf(flags({ session: 'alpha' }), { TEAMRIG_SESSION: 'bravo' }), 'alpha');
+    assert.equal(namedCallerOf(flags({}), { TEAMRIG_SESSION: ' bravo ' }), 'bravo');
+    assert.equal(namedCallerOf(flags({}), { TEAMRIG_SESSION: '  ' }), undefined);
+    assert.equal(namedCallerOf(flags({}), {}), undefined);
+    assert.throws(() => namedCallerOf(flags({}), { TEAMRIG_SESSION: 'Bravo' }), /\$TEAMRIG_SESSION "Bravo" is not a session id or name/);
   });
 
   it('refuses a malformed session name or task id', () => {

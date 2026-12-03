@@ -166,7 +166,8 @@ Flags:
   come (a night's run, a page a user opens). `teamrig verify`, the start context and `inbox read` list it until you
   set it `done` again without `--watch` once the sighting shows, or reopen it if the sighting shows a fault.
 - `--skill <name>|none`: required for `done`, and allowed only with `done`: the skill you wrote or updated, or
-  `none`. A named skill must exist in the skills folder.
+  `none`. A named skill must exist in the team's skills folder, the project's own skills folder or the installed
+  plugin's (by its bare name or `teamrig:<name>`).
 - `--followups T<id>,...|none`: required for `verifying` and `done` (`register.requireFollowupsOn`), and allowed
   only with `verifying`, `done` and `dropped`: the tasks the work leaves (a finding, a next step), each already on
   the task list (`teamrig add` it first), or `none`. A finding written only in a notes file then cannot close
@@ -8370,6 +8371,32 @@ Output:
 ```text
 API_KEY=[redacted secret assignment]
 teamrig: this result held a secret (secret assignment); it was redacted before you saw it. Treat it as leaked: lead rotates it in T1. Do not print it again.
+```
+
+### teamrig run
+
+Starts an AI CLI (any program found on PATH, as a shell finds it) in the terminal you run it in, with the session's
+task view one key away: Ctrl+] draws the session's tasks over the program, and Ctrl+] or Esc closes them; while the
+view is open, what you type and what the program draws are held back from each other. Where the view cannot run (its
+packages are not installed yet, or no person types in this terminal), the program runs as usual after a one-line note
+saying why, so `teamrig run` is never the reason an AI CLI does not start. The exit code is the program's own,
+`128 + n` when it ends on signal n, and 1 when the program is not found on PATH. With no session, or one not on the
+team, the view opens with a notice saying so instead of tasks.
+
+Flags:
+
+- `--session <id|name>`: the session whose tasks the view shows; default `$TEAMRIG_SESSION`.
+
+Example:
+
+```sh
+teamrig run --session web -- my-ai-cli --resume
+```
+
+Output, before the view's packages are installed (the program then runs as usual):
+
+```text
+teamrig run: the task view is off (its packages are not installed yet); my-ai-cli runs as usual.
 ```
 
 ### teamrig gh

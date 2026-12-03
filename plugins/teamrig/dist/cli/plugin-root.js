@@ -8,10 +8,15 @@ const ENTRY_SCRIPT = 'main.js';
  * built entry, has no installed files to point the host at, so it is refused.
  */
 export function pluginRootOf(script, path, command) {
-    const cli = path.dirname(script);
-    const dist = path.dirname(cli);
-    if (path.basename(script) !== ENTRY_SCRIPT || [path.basename(dist), path.basename(cli)].join('/') !== ENTRY_FOLDERS.join('/')) {
+    const root = installedPluginRoot(script, path);
+    if (root === undefined) {
         throw new RefusedError(`${command} runs from the installed plugin's dist/cli/main.js, not ${script}, so the host runs the installed teamrig; nothing written`);
     }
-    return path.dirname(dist);
+    return root;
+}
+/** The installed plugin's root, from this CLI's entry script `<root>/dist/cli/main.js`; undefined for a run from the source tree or any other script. */
+export function installedPluginRoot(script, path) {
+    const cli = path.dirname(script);
+    const dist = path.dirname(cli);
+    return path.basename(script) !== ENTRY_SCRIPT || [path.basename(dist), path.basename(cli)].join('/') !== ENTRY_FOLDERS.join('/') ? undefined : path.dirname(dist);
 }

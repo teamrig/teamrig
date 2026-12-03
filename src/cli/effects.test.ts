@@ -184,6 +184,7 @@ const EXPECTED = {
   'branch prune': 'write',
   test: 'write',
   'redact-exec': 'write',
+  run: 'write',
   gh: 'write',
   'conformance client': 'write',
   'conformance terminal': 'write',

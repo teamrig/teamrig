@@ -102,8 +102,9 @@ function resumeArgs(resume: string | undefined): readonly string[] {
 /**
  * The `codex` arguments that start a session as `start` says. A resume is Codex's `resume <SESSION_ID>` subcommand
  * (Codex 0.170.0, `cli_main.rs`), which takes the same session flags after it; the model is `--model`, the effort the
- * `model_reasoning_effort` config key through `-c`; the first prompt goes last, after `--`, so a prompt starting with
- * `-` stays the prompt and is never read as a flag.
+ * `model_reasoning_effort` config key through `-c`, left out by the core when the config files already give it
+ * (config-effort.ts), as any such `-c` runs the TUI outside the shared server `codex queue` reaches; the first prompt
+ * goes last, after `--`, so a prompt starting with `-` stays the prompt and is never read as a flag.
  *
  * The sandbox is `--sandbox` in Codex's word for it, the approval `--ask-for-approval`; both beat the person's
  * config.toml and a profile's for this session. Under workspace-write the network, write roots and temp folders are

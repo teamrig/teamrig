@@ -1,4 +1,5 @@
 import { CHILD_ENVIRONMENT } from "./child-env.js";
+import { codexConfigEffort } from "./config-effort.js";
 import { declaration } from "./declaration.js";
 import { launchArgs, PROGRAM, RESTRICTIONS } from "./launch-args.js";
 import { backgroundJobSession, isForkOf, sessionPlaceOf } from "./session-command-lines.js";
@@ -24,6 +25,7 @@ export function sessionLauncher(env, platform) {
         launchArgs,
         restrictions: RESTRICTIONS,
         projectLoosening: projectLoosening(env, platform),
+        configEffort: codexConfigEffort(env, platform),
         variables: declaration.sessionVariables,
         childEnv: CHILD_ENVIRONMENT,
         identity: () => ({

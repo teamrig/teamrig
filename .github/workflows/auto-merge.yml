@@ -1,5 +1,9 @@
 name: auto-merge
 
+# Actions policy: "auto-merge pull_request_target" (Settings > Actions > Policies) allows pull_request_target for this
+# file alone. Since 2026-12-02 GitHub starts no pull_request_target run in a public repository without such a policy,
+# and every run ends startup_failure (T6448).
+
 on:
   # Switches auto-merge on for each pull request into main (ours, outside contributors', release-please's), so one
   # that is approved and green enters the merge queue with no click (T4906). pull_request_target runs main's copy of

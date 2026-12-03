@@ -169,6 +169,23 @@ export interface ProjectLoosening {
 /** The parts of a start that `launchArgs` pins over the host's config: each one undefined is left to that config. */
 export type PinnedStart = Pick<SessionStart, 'sandbox' | 'approval' | 'network'>;
 
+/**
+ * Where the effort a session starts at with none passed comes from: the person's own config file of the host, and the
+ * files a project folder may hold that the host loads over it. teamrig only reads them, and writes none: they are the
+ * person's, read by their own sessions outside teamrig too.
+ */
+export interface ConfigEffort {
+  /** The person's own config file of the host, their home folder being `userHome`. */
+  ownFile(userHome: string): string;
+  /**
+   * The files the host may load over `ownFile` for a session started in `project`. One that sets an effort may hold
+   * for that session in place of the person's, so a start leans on the person's effort only while none sets another.
+   */
+  overFiles(project: string, userHome: string): readonly string[];
+  /** The effort `text`, one of those files, gives a start that passes none, in the host's own word; undefined when none. */
+  effortOf(text: string): string | undefined;
+}
+
 export interface SessionLauncher {
   /**
    * The host program's name as people know it, such as `Claude Code`: what a commit stamp names. The core sees no
@@ -195,6 +212,12 @@ export interface SessionLauncher {
    * restriction while one of them reads so. Left out, the host reads no such file.
    */
   readonly projectLoosening?: ProjectLoosening;
+  /**
+   * The config files that already give a session its effort, for a host where passing one costs the session a
+   * feature: a Codex CLI tab started with an effort override runs outside the shared server its wake reaches. teamrig
+   * passes no effort a start's config already gives. Left out, a start passes every effort it sets.
+   */
+  readonly configEffort?: ConfigEffort;
   /** The variables the host tells a run about its session by, the ones its declaration names. */
   readonly variables: SessionVariables;
   /** The variables the host sets for a session, by what a new session or a queued step may inherit of them. */

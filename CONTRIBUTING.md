@@ -302,6 +302,8 @@ matrix.
   the exact version against the advisories and its publish date, land it as your own signed-off commit (its
   commits carry no `Signed-off-by:` line, so the DCO gate fails its pull request), and close the proposal. The
   14 days hold version updates only: a security update for an advisory comes at once, and is landed the same way.
+  It proposes no major of `@types/node`, which stays on the oldest Node in `engines`, or of `typescript`, which
+  moves by hand after a trial of the build, typecheck and Node's type stripping.
 - **Every action is pinned** to a full commit SHA with its version in a comment (`tools/ci/security-workflows.test.ts`
   holds every workflow to it), so a moved tag cannot change what runs.
 - **An outside pull request's CI runs without a maintainer's click**, so the same spec stands in for that click.
@@ -315,7 +317,10 @@ matrix.
   only the actions on the spec's reviewed list. `pull_request_target` and `workflow_run` run main's copy of a
   workflow, so each has its own rules: a `pull_request_target` workflow uses no action, names no secret (a script's
   text included), puts no `${{ }}` expression in a `run:` line or a `script:` input (a value goes in by `env:`), reads
-  only by default and lets a job write only contents and pull requests; a `workflow_run` workflow checks out no ref or
+  only by default, lets a job write only contents and pull requests, and names in a top-level
+  `# Actions policy: "<name>"` comment the repository's Actions policy (Settings > Actions > Policies) that allows
+  `pull_request_target` for that file alone, which the maintainer adds with it: since 2026-12-02 GitHub starts no
+  such run in a public repository without one; a `workflow_run` workflow checks out no ref or
   repository the event names (one read through an expression only in a job a fork's run never reaches), downloads no
   other run's artifacts, puts no `${{ }}` expression in a `run:` line or a `script:` input, and every job holding a
   secret (a top-level `env:` one counts for every job), an environment or a write has an `if:` (or a needed job's)

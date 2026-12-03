@@ -60,6 +60,7 @@ export type { FolderEntry, HostSessionFiles, SessionTranscripts, TranscriptFiles
 export type { HostSecrets } from './secrets.ts';
 export type {
   ChildEnvironment,
+  ConfigEffort,
   PinnedStart,
   ProjectLoosening,
   RunningProgram,

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
+import { KIT_NAME } from '../core/home.ts';
 import type { SkillCatalog } from '../register/register.ts';
 import { isSkillScript, type SkillScript } from './grants.ts';
 import type { SkillFile } from './lint.ts';
@@ -49,5 +50,35 @@ export class SkillDir implements SkillCatalog {
 
   pathOf(name: string): string {
     return join(this.dir, name, SKILL_FILE).replaceAll('\\', '/');
+  }
+}
+
+/** How a status change names a skill of the plugin's own folder: `teamrig:write-issue`, as the host lists it. */
+const PLUGIN_SKILL_PREFIX = `${KIT_NAME}:`;
+
+/**
+ * The skills a status change may cite (#1290): those of each folder in order (the team's, the project's), and the
+ * plugin's own, by its bare name or `teamrig:<name>`. A name found in none is refused, as is a `teamrig:` name with
+ * no plugin folder to look in (a run from the source tree).
+ */
+export class SkillFolders implements SkillCatalog {
+  private readonly folders: readonly SkillCatalog[];
+  private readonly plugin: SkillCatalog | undefined;
+
+  constructor(folders: readonly SkillCatalog[], plugin: SkillCatalog | undefined) {
+    this.folders = folders;
+    this.plugin = plugin;
+  }
+
+  async exists(name: string): Promise<boolean> {
+    if (name.startsWith(PLUGIN_SKILL_PREFIX)) {
+      return this.plugin !== undefined && (await this.plugin.exists(name.slice(PLUGIN_SKILL_PREFIX.length)));
+    }
+    for (const folder of this.plugin === undefined ? this.folders : [...this.folders, this.plugin]) {
+      if (await folder.exists(name)) {
+        return true;
+      }
+    }
+    return false;
   }
 }

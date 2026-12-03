@@ -26,6 +26,8 @@ import { CREDENTIAL_TIMEOUT_MS, systemCredentialKeeper, systemCredentials } from
 import { nodeHttpClient } from "../core/http.js";
 import { nodeProgramRunner } from "../core/program-runner.js";
 import { nodeTerminal } from "../core/terminal.js";
+import { nodeHostTerminal } from "../overlay/node-terminal.js";
+import { packagesNotInstalled } from "../overlay/overlay-ports.js";
 import { GIT_CHECKOUT } from "../exec/binding.js";
 import { nodeExecSpawner } from "../exec/runner.js";
 import { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS } from "../plugin-api/index.js";
@@ -119,6 +121,11 @@ export async function runWithNode(argv, entry) {
         shippedHosts,
         processes: nodeProcesses(),
         stepHandoff: nodeStepHandoff(process.env),
+        overlay: {
+            packages: packagesNotInstalled,
+            host: nodeHostTerminal(process.stdin, process.stdout),
+            plain: nodeTerminal(process.stdin, process.stdout),
+        },
         sessionProcesses,
         starters: starterWatch(sessionProcesses, { pid: process.pid, shells: launchingShellsOf(process.env, process.ppid) }, isSessionProcess, nodeEvery),
         folderSignals: nodeFolderSignals,
