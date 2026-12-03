@@ -13,6 +13,7 @@ import {
   type HookBridge,
   type HookEvent,
   type HookEventName,
+  type HookParent,
   type HookReply,
   type HostPaths,
   type HostSecrets,
@@ -210,6 +211,14 @@ export function hostNaming(variables: SessionVariables, identity: Partial<Sessio
  */
 export function hostRunning(program: string): HostSource {
   return (given) => ({ ...SHIPPED_HOST(given), launcher: { ...shippedLauncher(), isSessionProcess: (process) => process.name === program } });
+}
+
+/**
+ * {@link hostRunning}, its hooks started as `hookParent` says (left out when undefined): for a spec of the process
+ * teamrig records as a session's when the host runs a hook's line in a shell of its own.
+ */
+export function hostHooking(hookParent: HookParent | undefined, program: string): HostSource {
+  return (given) => ({ ...hostRunning(program)(given), hooks: { ...testHooks(given.platform), hookParent } });
 }
 
 /**

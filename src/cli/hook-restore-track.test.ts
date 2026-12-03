@@ -25,7 +25,7 @@ import type { Files } from '../core/files.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { holdFileLock } from '../testing/held-file-lock.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
-import { hostReadingLines, hostTelling, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
+import { hostHooking, hostReadingLines, hostTelling, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import { quietHost } from '../testing/quiet-host.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { kitReleaseLauncher, kitReleaseMain, writeKitRelease } from '../testing/kit-release.ts';
@@ -133,6 +133,19 @@ describe('hook restore-track', () => {
     const entry = await entryOf(plain);
     assert.equal(entry?.state, 'working');
     assert.equal('host' in entry, false);
+  });
+
+  it('records the host program above the shell a host runs its hooks in, at the start, and keeps it through later events (T6195)', async () => {
+    const kit = new CliHarness();
+    const host = hostHooking('shell', 'codex');
+    const underShell = (shell: number): FakeSessionProcesses => new FakeSessionProcesses(shell).add({ pid: 6900, parentPid: 1, name: 'codex', commandLine: 'codex' }).add({ pid: shell, parentPid: 6900, name: 'cmd.exe', commandLine: 'cmd /C hook' });
+    await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, sessionProcesses: underShell(6911), host });
+    assert.equal((await entryOf(kit))?.pid, 6900);
+    const later = underShell(6922);
+    await kit.run(['hook', 'restore-track'], { stdin: payload('UserPromptSubmit'), env: LAUNCHED, sessionProcesses: later, host });
+    const entry = await entryOf(kit);
+    assert.deepEqual([entry?.state, entry?.pid], ['working', 6900]);
+    assert.deepEqual(later.lineages, [], 'only a start lists processes');
   });
 
   it('records the host modes the session runs in, so a restore resumes it in them, and none for a plain session (T6048)', async () => {

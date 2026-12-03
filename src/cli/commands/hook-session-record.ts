@@ -6,6 +6,7 @@ import { hostIdOf, hostNameOf, recordedModesOf, recordHostNameOf } from '../host
 import type { Kit } from '../kit.ts';
 import { isLiveRunOwn, liveRunOf, type LiveRun } from '../live-run.ts';
 import type { CliRuntime } from '../runtime.ts';
+import { hookSession } from '../session-process.ts';
 
 /** What recording a session's start has to say; both undefined when it recorded it, or kept it silently. */
 export interface StartRecordNotes {
@@ -19,8 +20,9 @@ const RECORDED: StartRecordNotes = { failure: undefined, duplicate: undefined };
 
 /**
  * Records where session `id`, of a team whose sessions are `ids`, started (src/sessions/record.ts): the tab's Claude
- * Code session and its transcript (undefined: the payload named none), and its Claude Code process, which is this
- * hook's parent, as Claude Code starts its hooks itself (exec form, no shell). While the session runs in another
+ * Code session and its transcript (undefined: the payload named none), and its host process (`hookSession`): this
+ * hook's parent where the host starts its hooks itself, as Claude Code does, else the host program above the shell
+ * the host ran the hook's line in, which ends with the hook. With none found it records nothing. While the session runs in another
  * Claude Code process it keeps that one's record, so wakes and closes still find the live tab: a Claude Code that one
  * started, such as a `claude -p` run inside the session, or a fork or background job of the same conversation, says
  * nothing, and any other is told to stop. It never
@@ -35,7 +37,11 @@ export async function recordSessionStart(
   transcript: string | undefined,
 ): Promise<StartRecordNotes> {
   try {
-    const claudePid = runtime.sessionProcesses.parentPid;
+    const claudePid = await hookSession(runtime);
+    if (claudePid === undefined) {
+      // A shell's pid would read as a session that ended the moment this hook did.
+      return { failure: `${KIT_NAME} could not record the ${hostNameOf(runtime)} process of session ${id} (no ${hostNameOf(runtime)} process above this hook).`, duplicate: undefined };
+    }
     const live = await liveRunOf(runtime, kit.paths, ids, id, claudePid);
     if (live !== undefined) {
       // Its own tree, a fork of its conversation or the background job it handed it to is no second one.

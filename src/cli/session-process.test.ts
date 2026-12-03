@@ -2,9 +2,30 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { bareHost } from '../testing/bare-host.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
-import { hostRunning } from '../testing/host.ts';
+import { hostHooking, hostRunning } from '../testing/host.ts';
 import { quietWorld } from '../testing/quiet-world.ts';
-import { hostSessionAbove, runsHostSession, type SessionProcessRuntime } from './session-process.ts';
+import { hookParentSession, hookSession, hostSessionAbove, runsHostSession, type SessionProcessRuntime } from './session-process.ts';
+
+describe('hookSession', () => {
+  /** A hook (this run) started by the shell 11 under Codex, process 10. */
+  function hookOf(hookParent: 'session' | 'shell' | undefined): { runtime: SessionProcessRuntime; processes: FakeSessionProcesses } {
+    const processes = new FakeSessionProcesses(11).add({ pid: 10, parentPid: 1, name: 'codex', commandLine: 'codex' }).add({ pid: 11, parentPid: 10, name: 'cmd.exe', commandLine: 'cmd /C hook' });
+    return { runtime: { host: hostHooking(hookParent, 'codex'), shippedHosts: {}, env: {}, platform: 'win32', sessionProcesses: processes }, processes };
+  }
+
+  it("takes the hook's parent, listing no process, where the host starts its hooks from its session", async () => {
+    const { runtime, processes } = hookOf('session');
+    assert.deepEqual([hookParentSession(runtime), await hookSession(runtime)], [11, 11]);
+    assert.deepEqual(processes.lineages, []);
+  });
+
+  it('finds the host program above the shell the host ran the hook in, never the shell, which ends with the hook (T6195)', async () => {
+    for (const hookParent of ['shell', undefined] as const) {
+      const { runtime } = hookOf(hookParent);
+      assert.deepEqual([hookParentSession(runtime), await hookSession(runtime)], [undefined, 10], String(hookParent));
+    }
+  });
+});
 
 const SHIPPED = 41;
 const OTHER = 42;
