@@ -14,9 +14,10 @@ import { helperPackClause } from './helper-default.ts';
  * Moved up from 7,225 for rule 11's hand-step sentence (T2309), which takes over a team rules file's stopgap line, and
  * as the worst case now counts the security reviewer, whom it had left unset; up from 7,645 for rule 11's private
  * reporting of a security hole (T3098), an owner order for every team, which no team rules file need carry now. Down
- * from 7,721 for the shorter words of every rule (T2539), each clause moved out landing in the teamrig guide.
+ * from 7,721 for the shorter words of every rule (T2539), each clause moved out landing in the teamrig guide. Up from
+ * 6,305 for rule 11's numbered hand steps (owner order 11-15, T2973), an order for every team's sessions.
  */
-export const CORE_PACK_MAX_CHARS = 6_305;
+export const CORE_PACK_MAX_CHARS = 6_381;
 /** The kept local rules the core pack lists [ruleConflicts] fit in this many characters (see `renderKeptRules`). */
 export const KEPT_RULES_MAX_CHARS = 420;
 /**
@@ -169,11 +170,16 @@ function timesClause(zone: TimeZone, now: Date): string {
  * code no guard sees run, so it goes as a file the security reviewer read; a team with no reviewer still has a second
  * session read it, never its author alone. The `hand-step` skill holds the rest (its sha256 pinned on the task so the
  * file run is the file read, the one-line run, a new audit after an edit), and `set` refuses an owner card that types
- * the code, so the pack names the skill (T2539). Rule 1 names the reviewer and its key, so the name prints once.
+ * the code, so the pack names the skill (T2539). Rule 1 names the reviewer and its key, so the name prints once. Every
+ * hand step, a click or a run alike, comes as numbered steps (owner order 11-15, T2973): a bare "run this file" left
+ * the human asking where and how, a round trip per step.
  */
 function handStepClause(reviewer: string | undefined): string {
   const auditor = reviewer === undefined ? 'another session' : 'the security reviewer';
-  return ` A human's hand step that changes anything or touches a secret follows the \`hand-step\` skill: a file ${auditor} audited, never code in chat.`;
+  return (
+    " A human's hand step comes as numbered steps (where, what to do and expect, what to report);" +
+    ` one that changes anything or touches a secret follows the \`hand-step\` skill: a file ${auditor} audited, never code in chat.`
+  );
 }
 
 /**
