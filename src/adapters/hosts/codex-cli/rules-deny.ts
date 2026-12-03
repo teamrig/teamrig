@@ -25,17 +25,28 @@ const ESCAPES: Readonly<Record<string, string>> = { n: '\n', t: '\t', r: '\r', '
 const NAME_START = /[A-Za-z_]/;
 const NAME_PART = /[A-Za-z0-9_]/;
 
-/** The string starting at `start` (its quote), with where it ends; undefined when the line or text ends first. */
-function readString(text: string, start: number): { readonly value: string; readonly end: number } | undefined {
-  const quote = text[start];
+/** The prefixes of a Starlark raw string, whose backslashes stay in its value. */
+const RAW_PREFIXES = new Set(['r', 'R']);
+const QUOTES = new Set(['"', "'"]);
+const TRIPLE = 3;
+
+/**
+ * The Starlark string starting at `start` (its first quote), with where it ends; undefined when the text ends first,
+ * or the line does in a string of one quote. Three quotes open a string that runs over lines to the same three; a raw
+ * one keeps each backslash and the character after it, so `\"` still never ends it.
+ */
+function readString(text: string, start: number, raw: boolean): { readonly value: string; readonly end: number } | undefined {
+  const quote = text[start] ?? '';
+  const triple = text.startsWith(quote.repeat(TRIPLE), start);
+  const closer = triple ? quote.repeat(TRIPLE) : quote;
   let value = '';
-  let index = start + 1;
+  let index = start + closer.length;
   while (index < text.length) {
     const char = text[index];
-    if (char === quote) {
-      return { value, end: index + 1 };
+    if (text.startsWith(closer, index)) {
+      return { value, end: index + closer.length };
     }
-    if (char === '\n') {
+    if (char === '\n' && !triple) {
       return undefined;
     }
     if (char === '\\') {
@@ -43,7 +54,7 @@ function readString(text: string, start: number): { readonly value: string; read
       if (next === undefined) {
         return undefined;
       }
-      value += ESCAPES[next] ?? next;
+      value += raw ? `${char}${next}` : (ESCAPES[next] ?? next);
       index += 2;
       continue;
     }
@@ -63,8 +74,9 @@ function tokenize(text: string): PermissionsAnswer<readonly Token[]> {
     } else if (char === '#') {
       const end = text.indexOf('\n', index);
       index = end === -1 ? text.length : end;
-    } else if (char === '"' || char === "'") {
-      const read = readString(text, index);
+    } else if (QUOTES.has(char) || (RAW_PREFIXES.has(char) && QUOTES.has(text[index + 1] ?? ''))) {
+      const raw = RAW_PREFIXES.has(char);
+      const read = readString(text, raw ? index + 1 : index, raw);
       if (read === undefined) {
         // The text is never quoted: a hand edit can hold a credential.
         return { ok: false, problem: 'it holds a string that never ends, so Codex CLI would drop every rules file' };
