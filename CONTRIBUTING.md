@@ -317,7 +317,10 @@ matrix.
   only the actions on the spec's reviewed list. `pull_request_target` and `workflow_run` run main's copy of a
   workflow, so each has its own rules: a `pull_request_target` workflow uses no action, names no secret (a script's
   text included), puts no `${{ }}` expression in a `run:` line or a `script:` input (a value goes in by `env:`), reads
-  only by default and lets a job write only contents and pull requests; a `workflow_run` workflow checks out no ref or
+  only by default, lets a job write only contents and pull requests, and names in a top-level
+  `# Actions policy: "<name>"` comment the repository's Actions policy (Settings > Actions > Policies) that allows
+  `pull_request_target` for that file alone, which the maintainer adds with it: since 2026-12-02 GitHub starts no
+  such run in a public repository without one; a `workflow_run` workflow checks out no ref or
   repository the event names (one read through an expression only in a job a fork's run never reaches), downloads no
   other run's artifacts, puts no `${{ }}` expression in a `run:` line or a `script:` input, and every job holding a
   secret (a top-level `env:` one counts for every job), an environment or a write has an `if:` (or a needed job's)
