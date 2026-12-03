@@ -1,5 +1,5 @@
 import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
-import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
+import type { FieldValue, HostField, HostFieldRead, HostTypesRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
 import type { HostPost, HostPosts } from '../issues/post.ts';
@@ -147,11 +147,13 @@ export class FakeIssueHost implements IssueHost {
 
   /**
    * From now on, it has issue fields: a read of any repository gives `read`, and each field or type write is recorded
-   * and ends with `end`.
+   * and ends with `end`. Given `types`, a types read gives them, as a tracker on plugin API 1.1.0 has; without, it has
+   * no types read, as one built before.
    */
-  hasFields(read: HostFieldRead, end: HostEnd = { kind: 'done' }): this {
+  hasFields(read: HostFieldRead, end: HostEnd = { kind: 'done' }, types?: HostTypesRead): this {
     this.fields = {
       read: (_repo: string) => Promise.resolve(read),
+      ...(types === undefined ? {} : { types: (_repo: string) => Promise.resolve(types) }),
       setField: (target: IssueTarget, field: HostField, value: FieldValue) => {
         this.calls.push({ kind: 'field', target, field: field.name, value });
         return Promise.resolve(end);
