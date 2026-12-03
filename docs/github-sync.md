@@ -472,7 +472,12 @@ turn the faster clock off for that kind.
   target ..., oldest first: ...`). The lead is told once, and again only when a newer wait goes late: answering any
   of them, the newest included, tells nothing new while others stay late. Once none was late for two hours, the next
   late thread is told again, however old.
-- Your answer, or the issue or pull request closing, stops the clock. A repository that cannot be read keeps its clocks until it can.- `teamrig stats` shows the W your GitHub-linked tasks used on its `GITHUB` line. That number stays in teamrig:
+- Your answer, or the issue or pull request closing, stops the clock. A repository that cannot be read keeps its clocks until it can.
+- Jira issues are timed the same way, by the same targets, once the import reads them: a run that writes clocks the
+  open issues of each project it read, only those its scope lists, so a clock of an issue that leaves the scope stops.
+  Jira names no tie between a commenter and the project, so a comment is yours only when its account is the signed-in
+  one or an account id `connectors.jira.people` names; any other is an outsider's, and an app's counts as nobody's.
+  Jira's rows read `jira:ENG-1`; a run that reads no GitHub keeps GitHub's clocks as they were.- `teamrig stats` shows the W your GitHub-linked tasks used on its `GITHUB` line. That number stays in teamrig:
   nothing is posted to GitHub.
 
 The clocks live in `state/replies.json` in the team's folder, one row per thread naming its tracker; a clocks file an older teamrig kept is read until the next sync writes it. Reading them costs no GitHub call: `check` reads
