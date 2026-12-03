@@ -143,6 +143,12 @@ describe('a scripted step\'s outward ports', () => {
     await assert.rejects(SHUT_PORTS.run({ program: 'git', args: ['status'] }), RefusedError);
     await assert.rejects(SHUT_PORTS.shell.run({ command: 'echo hi', cwd: '/repo', env: {} }), RefusedError);
   });
+
+  it('signs no one in: the lock, the listener and the opener are each refused', async () => {
+    await assert.rejects(SHUT_PORTS.signIn.lock.hold('jira-example', async () => 'ran'), RefusedError);
+    await assert.rejects(SHUT_PORTS.signIn.listen.listen(0, 'state'), RefusedError);
+    await assert.rejects(SHUT_PORTS.signIn.open.open('https://example.com/'), RefusedError);
+  });
 });
 
 describe('a client script', () => {

@@ -16,6 +16,7 @@ import { importRules } from '../sync/map.ts';
 import { testConfig } from '../testing/config.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
+import { FakeSignIn } from '../testing/fake-sign-in.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { teamPaths } from '../core/home.ts';
 import { fileReporterStore, fileScopeStore, importConnectors, SHOWN_FAILED_REASONS, syncTrackers, trustLines, type TrackerSyncRun } from './commands/tracker-sync.ts';
@@ -127,7 +128,7 @@ function importer(load: ConnectorLoader): { readonly files: MemoryFiles; readonl
     skills: { exists: async () => false },
     autoArchive: true,
   });
-  const runtime = { run: () => Promise.reject(new Error('no program runs here')), http: new FakeHttp(), credentials: savedToken(), env: {} };
+  const runtime = { run: () => Promise.reject(new Error('no program runs here')), http: new FakeHttp(), credentials: savedToken(), env: {}, signIn: new FakeSignIn() };
   const scopes = fileScopeStore(files, PATHS);
   const reporters = fileReporterStore(files, PATHS);
   return { files, run: (kind) => ({ runtime, config, register, rules: importRules(config), since: '2030-01-01', kind, scopes, reporters, load }) };

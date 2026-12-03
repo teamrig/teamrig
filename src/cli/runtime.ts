@@ -15,6 +15,7 @@ import type { FolderListing } from '../core/folder-walk.ts';
 import type { Env } from '../core/home.ts';
 import type { HttpClient } from '../core/http.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
+import type { SignInPorts } from '../core/sign-in.ts';
 import type { ExecPorts } from '../exec/ports.ts';
 import type { HookEventName, HookReply } from '../ports/host/index.ts';
 import type { PromptCarry } from '../hooks/hook-carry.ts';
@@ -178,6 +179,8 @@ export interface CliRuntime {
   readonly exec: ExecPorts;
   /** The chat webhook `teamrig exec` posts its reviews and runs to, and an expired login's page goes to. */
   readonly webhook: ChatWebhook;
+  /** The machine side of a connector's browser sign-in: its lock, loopback listener and URL opener. */
+  readonly signIn: SignInPorts;
   /** The OS-held key that signs an owner-only act after the owner's gesture, by the adapter `owner.proof.adapter` names. */
   readonly ownerProof: OwnerProofAdapters;
   /** The config format the run reads and migrates to; default the shipped one (tests give a newer release's). */
