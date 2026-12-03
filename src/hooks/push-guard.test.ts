@@ -18,6 +18,7 @@ import {
   protectedBranchesOf,
   pushGuardReply,
   pushToProtectedOf,
+  shipToolsOf,
   skipHooksOf,
   skipHooksReason,
   unclearedPushReason,
@@ -282,6 +283,26 @@ describe('protectedBranchesOf', () => {
     assert.deepEqual(protectedBranchesOf({ status: 'loaded', path: 'c.json', config, issues: [], warnings: [] }), ['trunk']);
     assert.deepEqual(protectedBranchesOf({ status: 'missing', path: 'c.json' }), ['main', 'master']);
     assert.deepEqual(protectedBranchesOf({ status: 'unreadable', path: 'c.json', issue: { path: '', message: 'bad' } }), ['main', 'master']);
+  });
+});
+
+describe('shipToolsOf (T6456)', () => {
+  it("is each configured repository's ship tool from its main checkout, and none without a team folder or a loaded config", () => {
+    const home = resolve('kit', 'teams', 'app');
+    const main = resolve('work', 'app');
+    const config = testConfig({
+      delivery: {
+        repos: {
+          app: { mainCheckout: main, shipTool: '../.ship/tools/ship/ship.ts' },
+          site: { mainCheckout: 'site' },
+        },
+      },
+    });
+    const loaded = { status: 'loaded' as const, path: 'c.json', config, issues: [], warnings: [] };
+    assert.deepEqual(shipToolsOf({ home }, loaded), [resolve('work', '.ship', 'tools', 'ship', 'ship.ts')]);
+    assert.deepEqual(shipToolsOf(undefined, loaded), []);
+    assert.deepEqual(shipToolsOf({ home }, { status: 'missing', path: 'c.json' }), []);
+    assert.deepEqual(shipToolsOf({ home }, { status: 'unreadable', path: 'c.json', issue: { path: '', message: 'bad' } }), []);
   });
 });
 
