@@ -121,7 +121,7 @@ export interface SessionStart {
    */
   readonly network: boolean | undefined;
   /**
-   * Folders outside the project that the session's own edits need, such as its team's task files and handovers, as
+   * Folders outside the project that the session's own edits need, such as its team's task files, as
    * absolute paths; empty when it needs none. A host whose sandbox would refuse a write there grants each for this
    * session alone; a host whose sandbox does not hold the session's file edits passes nothing.
    */

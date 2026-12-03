@@ -109,10 +109,11 @@ describe("Codex CLI's launch arguments", () => {
   });
 
   describe("the start's write folders (T5989)", () => {
+    // Two folders, to show each is added: the launcher passes whatever the core names, which is the task folder today.
     const TASKS = '/kit/teams/app/tasks';
-    const HANDOVER = '/kit/teams/app/handover';
-    const FOLDERS = [TASKS, HANDOVER];
-    const ADDED = ['--add-dir', TASKS, '--add-dir', HANDOVER];
+    const OTHER = '/kit/shared';
+    const FOLDERS = [TASKS, OTHER];
+    const ADDED = ['--add-dir', TASKS, '--add-dir', OTHER];
 
     it('adds each as a write root under workspace-write, after the pins that drop every other root', () => {
       assert.deepEqual(launchArgs({ ...NEW, sandbox: 'workspace-write', writeFolders: FOLDERS }), [...NO_TTY, '--sandbox', 'workspace-write', ...pinned(false), ...ADDED]);

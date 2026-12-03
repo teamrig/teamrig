@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction } from './session-start.ts';
 import type { RestrictionConfig } from '../config/types.ts';
 import type { PinnedStart, ProjectLoosening, StartRestrictions } from '../ports/host/index.ts';
@@ -51,10 +52,31 @@ describe('sessionStartOf', () => {
 });
 
 describe('teamWriteFoldersOf', () => {
-  it("names the team's task and handover folders, never the team folder that holds its config, rules and state (T5989)", () => {
-    const paths = { home: '/kit/teams/app', tasks: '/kit/teams/app/tasks', handover: '/kit/teams/app/handover' };
-    assert.deepEqual(teamWriteFoldersOf(paths), ['/kit/teams/app/tasks', '/kit/teams/app/handover']);
+  const HOME = join(sep, 'kit', 'teams', 'app');
+  const TASKS = join(HOME, 'tasks');
+
+  it("names the team's task folder only, never the team folder that holds its config, rules and state (T5989)", () => {
+    const paths = { home: HOME, tasks: TASKS, handover: join(HOME, 'handover') };
+    assert.deepEqual(teamWriteFoldersOf(paths), [TASKS]);
     assert.ok(!teamWriteFoldersOf(paths).includes(paths.home));
+  });
+
+  it("grants no folder holding any session's handover or .owner.md, wherever the config moves it (security verdict T6381)", () => {
+    const handovers = [join(HOME, 'handover'), join(sep, 'elsewhere', 'handover'), TASKS, join(TASKS, 'handover'), join(TASKS, 'a', 'b')];
+    for (const handover of handovers) {
+      const granted = teamWriteFoldersOf({ tasks: TASKS, handover });
+      const owners = [join(handover, 'alpha.md'), join(handover, 'alpha.owner.md'), join(handover, 'lead.owner.md')];
+      for (const folder of granted) {
+        for (const file of owners) {
+          const rest = relative(folder, file);
+          assert.ok(isAbsolute(rest) || rest.startsWith('..'), `${folder} grants ${file}`);
+        }
+      }
+    }
+  });
+
+  it('keeps the task folder when the handover folder only shares its name prefix', () => {
+    assert.deepEqual(teamWriteFoldersOf({ tasks: TASKS, handover: `${TASKS}-handover` }), [TASKS]);
   });
 });
 

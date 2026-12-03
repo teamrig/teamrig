@@ -53,7 +53,7 @@ function workspaceWriteArgs(network: boolean | undefined): readonly string[] {
 
 /**
  * `--add-dir` for each folder the session's own edits need outside its project, so its shell and patches write its
- * team's task files and handover there. Codex adds each as a write root beside the `writable_roots=[]` pin, which
+ * team's task files there. Codex adds each as a write root beside the `writable_roots=[]` pin, which
  * still drops a project config's roots and the temp folders (probe T5989, Codex CLI 0.171). A folder starting with
  * `-` would read as a flag of Codex's; the core passes absolute paths, which never do, so such a folder is refused.
  */

@@ -1,3 +1,4 @@
+import { isAbsolute, relative, sep } from 'node:path';
 import { isDefaultModel } from '../config/launch.ts';
 import type { ConfigIssue } from '../config/reader.ts';
 import type { LaunchConfig, LaunchRestriction } from '../config/types.ts';
@@ -20,12 +21,23 @@ export function sessionStartOf(
 }
 
 /**
- * The folders outside its project a team's session edits by itself: the team's task files (`teamrig files`) and the
- * handovers it writes before a refresh. Never the whole team folder: its config, rules and state writable would let a
- * sandboxed session change its own restriction or its team's rules past the lead's writer (T6077, T5989).
+ * The folders outside its project a team's session edits by itself: the team's task files (`teamrig files`). Never the
+ * whole team folder: its config, rules and state writable would let a sandboxed session change its own restriction or
+ * its team's rules past the lead's writer (T6077, T5989). Never the handover folder, nor a task folder holding it: it
+ * keeps every session's `<id>.md` and `<id>.owner.md`, which a fresh start reads as its own next steps and as owner
+ * orders, so one sandboxed session could speak as another or as the owner (security verdict T6381 C1). The task
+ * folder is safe to share because its files are data to their readers: a hand step there runs only by its sha256 pin
+ * (`teamrig audit` and the run line's hash check), so an edit stops its run; nothing may lean on task files being
+ * trustworthy (T6381 N1).
  */
 export function teamWriteFoldersOf(paths: Pick<TeamPaths, 'tasks' | 'handover'>): readonly string[] {
-  return [paths.tasks, paths.handover];
+  return isSameOrInside(paths.handover, paths.tasks) ? [] : [paths.tasks];
+}
+
+/** Whether `path` is `folder` or lies inside it. */
+function isSameOrInside(path: string, folder: string): boolean {
+  const rest = relative(folder, path);
+  return rest === '' || (!isAbsolute(rest) && rest !== '..' && !rest.startsWith(`..${sep}`));
 }
 
 /**
