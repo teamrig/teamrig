@@ -23,7 +23,7 @@ risks in the pull request.
    (held by `tools/docs/commands-doc.test.ts`).
 5. Add a `### teamrig <command>` section to `plugins/teamrig/skills/teamrig-guide/commands.md` naming exactly its
    flags (held by `tools/docs/llm-guide.test.ts`, which also checks that every `teamrig` line in the guide and in
-   `llms.txt` is one the CLI reads).
+   `llms.txt` is one the CLI reads; `tools/docs/skill-commands.test.ts` checks the same in every skill).
 6. Add its row to `docs/features.md` (held by `tools/docs/features-doc.test.ts`).
 7. Run `npm run docs:images`: the commands picture is drawn by running the CLI, and `npm run check` fails while it is
    stale.
