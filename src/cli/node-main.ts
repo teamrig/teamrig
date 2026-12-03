@@ -28,7 +28,8 @@ import { nodeHttpClient } from '../core/http.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
 import { nodeTerminal } from '../core/terminal.ts';
 import { nodeHostTerminal } from '../overlay/node-terminal.ts';
-import { packagesNotInstalled } from '../overlay/overlay-ports.ts';
+import { installedPackagesSource } from '../overlay/installed.ts';
+import { loadOverlayPackages } from '../overlay/packages.ts';
 import { GIT_CHECKOUT } from '../exec/binding.ts';
 import { nodeExecSpawner } from '../exec/runner.ts';
 import { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS } from '../plugin-api/index.ts';
@@ -139,7 +140,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     processes: nodeProcesses(),
     stepHandoff: nodeStepHandoff(process.env),
     overlay: {
-      packages: packagesNotInstalled,
+      packages: installedPackagesSource(nodeFiles(realSleep), resolveKitHome(process.env, homedir()), loadOverlayPackages),
       host: nodeHostTerminal(process.stdin, process.stdout),
       plain: nodeTerminal(process.stdin, process.stdout),
     },

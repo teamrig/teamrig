@@ -43,7 +43,7 @@ describe('teamrig run', () => {
     plain.answers(() => ({ kind: 'exited', code: 3 }));
     const result = await kit.run(['run', '--', 'ai-cli', '--resume'], optionsOf(ports));
     assert.equal(result.code, 3);
-    assert.deepEqual(result.stderr, ['teamrig run: the task view is off (its packages are not installed yet); ai-cli runs as usual.']);
+    assert.deepEqual(result.stderr, ['teamrig run: the task view is off (its packages are not installed; run `teamrig overlay install --yes`); ai-cli runs as usual.']);
     assert.deepEqual(plain.ran.map((run) => [run.program, run.args]), [[AI_CLI, ['--resume']]]);
     assert.equal(pty.children.length, 0);
   });
