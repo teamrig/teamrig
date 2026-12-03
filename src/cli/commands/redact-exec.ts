@@ -8,7 +8,7 @@ import { secretRulesOf } from '../../secret-guard/rules.ts';
 import { commandLine, unrunnableReason } from '../../test-run/shell.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { secretFilesOf } from '../host.ts';
-import { sessionRef, shellWordsOf } from '../inputs.ts';
+import { namedCallerOf, shellWordsOf } from '../inputs.ts';
 import { type CliRuntime, type ProcessExit } from '../runtime.ts';
 import { guardLoadOf } from './hook-guard-load.ts';
 import { fileRotations } from './secret-rotation.ts';
@@ -60,15 +60,6 @@ function commandOf(args: ParsedArgs, platform: NodeJS.Platform, shell: string | 
   return decoded;
 }
 
-function sessionOf(args: ParsedArgs, runtime: CliRuntime): string | undefined {
-  const flag = args.flags.get('session');
-  if (flag !== undefined) {
-    return sessionRef('--session', flag);
-  }
-  const fromEnv = runtime.env[ENV.session]?.trim();
-  return fromEnv === undefined || fromEnv === '' ? undefined : sessionRef(`$${ENV.session}`, fromEnv);
-}
-
 function rotationEventOf(runtime: CliRuntime): HookEvent {
   return {
     name: 'tool-end',
@@ -103,7 +94,7 @@ export async function redactExec(args: ParsedArgs, runtime: CliRuntime): Promise
   noPositionals(args);
   const shell = shellFlagOf(args);
   const command = commandOf(args, runtime.platform, shell);
-  const session = sessionOf(args, runtime);
+  const session = namedCallerOf(args.flags, runtime.env);
   const guard = await guardLoadOf(runtime.cwd, runtime);
   const result = await runtime.shell.run({ command, cwd: runtime.cwd, env: runtime.env, ...(shell === undefined ? {} : { shell }) });
   const config = secretGuardOf(guard?.load);

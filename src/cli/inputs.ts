@@ -36,6 +36,16 @@ export function sessionRef(flag: string, value: string): string {
   return value;
 }
 
+/** The caller when one is named: `--session`, else the session variable; undefined when neither names one. */
+export function namedCallerOf(flags: Flags, env: Env): string | undefined {
+  const flag = flags.get('session');
+  if (flag !== undefined) {
+    return sessionRef('--session', flag);
+  }
+  const fromEnv = env[ENV.session]?.trim();
+  return fromEnv === undefined || fromEnv === '' ? undefined : sessionRef(`$${ENV.session}`, fromEnv);
+}
+
 /** The caller: `--session`, else the session variable. */
 export function callerOf(flags: Flags, env: Env): string {
   const name = flags.get('session') ?? env[ENV.session]?.trim();
