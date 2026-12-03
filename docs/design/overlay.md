@@ -80,9 +80,11 @@ the pty, opens and closes the overlay and finds the screen restored exactly, and
 ## Order of work
 
 1. The overlay port, its fake and the pass-through, with no package.
-2. The adapter, the packages under their conditions, the screen model and the fallback.
-3. The overlay drawing, the key and the register read.
-4. The version band in the overlay.
-5. `teamrig open` and `teamrig run` start every AI CLI in the overlay.
-6. The proofs on CI for the three OSes.
-7. The overlay turns on by default.
+2. The adapter and the screen model, loading both packages from the folder they were installed in, and the fallback
+   when either is missing; no package is installed yet, so every spec runs over fakes.
+3. Installing the packages under their conditions, where teamrig's own install reaches every user.
+4. The overlay drawing, the key and the register read.
+5. The version band in the overlay.
+6. `teamrig open` and `teamrig run` start every AI CLI in the overlay.
+7. The proofs on CI for the three OSes.
+8. The overlay turns on by default.
