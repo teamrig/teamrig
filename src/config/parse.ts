@@ -244,6 +244,9 @@ import {
   type UiConfig,
   UI_MODES,
   isUiMode,
+  type AutoUpdateConfig,
+  UPDATE_CHANNELS,
+  isUpdateChannel,
   type NeedsYouConfig,
   type MeetingNoticesConfig,
   type WakeConfig,
@@ -766,6 +769,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     needsYou: parseNeedsYou(read, read.section(raw, 'needsYou', '')),
     pickerGuard: { enabled: read.boolean(pickerGuard, 'enabled', 'pickerGuard', true) },
     cliOnPath: { enabled: read.boolean(cliOnPath, 'enabled', 'cliOnPath', true) },
+    autoUpdate: parseAutoUpdate(read, read.section(raw, 'autoUpdate', '')),
     meeting: parseMeeting(read, read.section(raw, 'meeting', '')),
     turnLog: parseTurnLog(read, read.section(raw, 'turnLog', '')),
     ui: parseUi(read, read.section(raw, 'ui', '')),
@@ -2055,6 +2059,12 @@ function parseUi(read: ConfigReader, raw: JsonRecord): UiConfig {
   read.dropped(raw, 'path', 'ui', UI_PATH_DROPPED);
   const named = read.string(raw, 'mode', 'ui', DEFAULT_UI.mode, oneOf(UI_MODES));
   return { mode: isUiMode(named) ? named : DEFAULT_UI.mode };
+}
+
+/** `autoUpdate`: a channel that is none of the release channels suggests nothing. */
+function parseAutoUpdate(read: ConfigReader, raw: JsonRecord): AutoUpdateConfig {
+  const named = read.optionalString(raw, 'suggestedChannel', 'autoUpdate', oneOf(UPDATE_CHANNELS));
+  return isUpdateChannel(named) ? { suggestedChannel: named } : {};
 }
 
 /** A pin's key id: the name the adapter gives the key, one word, so a challenge names it plainly. */

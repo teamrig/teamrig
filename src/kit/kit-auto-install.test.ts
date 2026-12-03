@@ -9,6 +9,7 @@ import {
   readKitAutoInstall,
   recordKitAutoInstalled,
   takeKitAutoInstalledNote,
+  takeKitAutoUpdateHint,
 } from './kit-auto-install.ts';
 
 const KIT = join('/', 'kit');
@@ -49,5 +50,17 @@ describe('kit auto-install record', () => {
       assert.deepEqual(await readKitAutoInstall(files, KIT), { reported: true });
       assert.equal(await claimKitAutoInstall(files, KIT, NOW), true);
     }
+  });
+
+  it("gives a team's suggestion once per team and channel, keeping the rest of the record", async () => {
+    const files = new MemoryFiles();
+    await recordKitAutoInstalled(files, KIT, { version: '0.510.0' });
+    const app = { team: 'app', channel: 'preview' };
+    assert.match((await takeKitAutoUpdateHint(files, KIT, app)) ?? '', /^NOTE team app suggests .* teamrig kit auto-update on --channel preview --yes$/u);
+    assert.equal(await takeKitAutoUpdateHint(files, KIT, app), undefined);
+    assert.notEqual(await takeKitAutoUpdateHint(files, KIT, { team: 'web', channel: 'preview' }), undefined);
+    assert.notEqual(await takeKitAutoUpdateHint(files, KIT, { team: 'app', channel: 'stable' }), undefined);
+    const record = await readKitAutoInstall(files, KIT);
+    assert.deepEqual([record.hinted, record.installed, record.reported], [{ app: 'stable', web: 'preview' }, { version: '0.510.0' }, false]);
   });
 });

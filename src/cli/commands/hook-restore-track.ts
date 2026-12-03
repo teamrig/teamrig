@@ -33,6 +33,7 @@ import { hookScopeOf, readHookInput, type HookOrigin } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
 import { startOldKitSweep } from './kit-sweep.ts';
 import { trackKitAutoInstall } from './kit-auto-install.ts';
+import type { KitAutoUpdateSuggestion } from '../../kit/kit-auto-install.ts';
 
 /**
  * What a hook event reports to the tracker; undefined for one the tracker skips. A session start that follows a
@@ -350,16 +351,34 @@ async function trackOldKitSweep(event: TrackEvent, kit: Promise<KitVersionTracke
   return startOldKitSweep(runtime, kitHome, (await kit)?.installed === true);
 }
 
+/** The channel the start's team suggests [autoUpdate.suggestedChannel]; none for a tab of no team or a config that cannot be read. */
+async function suggestionOf(runtime: CliRuntime, team: string | undefined): Promise<KitAutoUpdateSuggestion | undefined> {
+  if (team === undefined) {
+    return undefined;
+  }
+  const { load } = await openKit(runtime, team);
+  const channel = load.status === 'loaded' ? load.config.autoUpdate.suggestedChannel : undefined;
+  return channel === undefined ? undefined : { team, channel };
+}
+
 /**
  * At a start, once its own install is done, tells of a release installed by itself and starts the next check when
- * the person turned `kit auto-update` on (`trackKitAutoInstall`); other events do nothing.
+ * the person turned `kit auto-update` on, else shows once the channel its team suggests (`trackKitAutoInstall`);
+ * other events do nothing.
  */
-async function trackAutoInstall(event: TrackEvent, kit: Promise<KitVersionTracked | undefined>, runtime: CliRuntime, kitHome: string): Promise<string | undefined> {
+async function trackAutoInstall(
+  event: TrackEvent,
+  facts: TrackFacts,
+  lookup: TeamLookup,
+  kit: Promise<KitVersionTracked | undefined>,
+  runtime: CliRuntime,
+  kitHome: string,
+): Promise<string | undefined> {
   if (event.kind !== 'start') {
     return undefined;
   }
   await kit;
-  return trackKitAutoInstall(runtime, kitHome);
+  return trackKitAutoInstall(runtime, kitHome, async () => suggestionOf(runtime, (await namedFacts(facts, lookup)).team).catch(() => undefined));
 }
 
 /** The start's notes joined one per line; undefined when it has none. */
@@ -411,7 +430,7 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
   const kit = trackKitVersion(event, runtime, kitHome).catch(() => undefined);
   const launchers = trackLaunchers(event, facts, kit, runtime, kitHome).catch(() => undefined);
   const sweep = trackOldKitSweep(event, kit, runtime, kitHome).catch(() => false);
-  const autoInstall = trackAutoInstall(event, kit, runtime, kitHome).catch(() => undefined);
+  const autoInstall = trackAutoInstall(event, facts, lookup, kit, runtime, kitHome).catch(() => undefined);
   try {
     await trackEntry(event, facts, lookup, runtime, kitHome);
   } finally {
