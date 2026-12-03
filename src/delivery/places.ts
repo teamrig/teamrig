@@ -1,6 +1,6 @@
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { TeamPaths } from '../core/home.ts';
-import type { DeliveryConfig } from '../config/types.ts';
+import type { DeliveryConfig, DeliveryRepoConfig } from '../config/types.ts';
 import { CLAIMS_LOCK_FILE, CLAIMS_MD_FILE } from './freeze-store.ts';
 import { CLAIMS_FILE } from './freezes.ts';
 import { LEDGER_FILE, LEDGER_MD_FILE } from './ledger.ts';
@@ -45,6 +45,14 @@ export interface DeliveryPlaces {
 /** A configured path as a place: a relative one is in the team's folder. */
 export function teamPlace(paths: Pick<TeamPaths, 'home'>, path: string): string {
   return isAbsolute(path) ? path : join(paths.home, path);
+}
+
+/**
+ * A repository's ship tool (`delivery.repos.<name>.shipTool`) as an absolute path, read from its main checkout and never
+ * from a caller's folder, so the path names only the file the team configured; undefined when the repository names none.
+ */
+export function shipToolPathOf(paths: Pick<TeamPaths, 'home'>, repo: Pick<DeliveryRepoConfig, 'mainCheckout' | 'shipTool'>): string | undefined {
+  return repo.shipTool === undefined ? undefined : resolve(teamPlace(paths, repo.mainCheckout), repo.shipTool);
 }
 
 /** The delivery folder: `delivery.dir`, a relative one in the team's folder; unset, `<state>/deploys`. */
