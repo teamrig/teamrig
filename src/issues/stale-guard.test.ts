@@ -106,7 +106,7 @@ describe('the stale-write gate (T3211)', () => {
     const host = new FakeIssueHost().holdsRead(7, { ...READ, comments: 9 });
     const guard = guarded(host);
     assert.equal((await guard.addSubIssue(TARGET, 11)).kind, 'failed');
-    assert.equal((await guard.removeSubIssue(TARGET, 11)).kind, 'failed');
+    assert.equal((await guard.removeSubIssue?.(TARGET, 11))?.kind, 'failed');
     assert.equal((await guard.addBlockedBy(TARGET, 12)).kind, 'failed');
     assert.equal((await guard.open({ repo: 'acme/web', title: 'Next', body: '', labels: [] })).kind, 'opened');
     assert.equal((await guard.thread(TARGET)).kind, 'read');
@@ -117,7 +117,7 @@ describe('the stale-write gate (T3211)', () => {
     const host = new FakeIssueHost().holdsRead(7, READ);
     const guard = guarded(host);
     assert.equal((await guard.addSubIssue(TARGET, 11)).kind, 'done');
-    assert.equal((await guard.removeSubIssue(TARGET, 11)).kind, 'done');
+    assert.equal((await guard.removeSubIssue?.(TARGET, 11))?.kind, 'done');
     assert.equal((await guard.addBlockedBy(TARGET, 12)).kind, 'done');
     assert.deepEqual(host.calls, [
       { kind: 'sub-issue', parent: TARGET, childId: 11 },
@@ -146,6 +146,11 @@ describe('the stale-write gate (T3211)', () => {
     assert.equal(guard.reopen, undefined);
     assert.equal(guard.renames, undefined);
     assert.deepEqual(host.calls, []);
+  });
+
+  it('has no sub-issue take-off when the tracker has none, as one built before plugin API 1.2.0 (T3155)', () => {
+    const guard = guarded(new FakeIssueHost().holdsRead(7, READ).withoutSubIssueRemove());
+    assert.equal(guard.removeSubIssue, undefined);
   });
 
   it('passes the rename read straight through, as it writes nothing (#1496)', async () => {

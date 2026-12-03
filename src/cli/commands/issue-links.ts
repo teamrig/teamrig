@@ -74,30 +74,45 @@ export async function issueLinks(args: ParsedArgs, runtime: CliRuntime): Promise
         say(`SKIPPED ${repo}: ${end.skipped} link(s) GitHub refuses; fix the task order or the links on GitHub, then rerun`);
         failed = true;
       }
+      // Not a failure: a rerun cannot take them off either, so the exit stays as the rest of the run left it.
+      if (end.byHand > 0) {
+        say(`LEFT ${repo}: ${end.byHand} sub-issue(s) to take off by hand; ${host.name} cannot take one off`);
+      }
     }
   }
   say(write ? `WROTE ${added} link(s) on GitHub; the task list was only read` : `PREVIEW nothing was written; ${KIT_NAME} issue links --yes adds the links above`);
   return failed ? EXIT.failed : EXIT.ok;
 }
 
-/** What changing a repository's links came to: the changes made, those GitHub refused alone, and the failure that stopped it. */
-interface LinksAdded {
+/**
+ * What changing a repository's links came to: the changes made, those GitHub refused alone, the take-offs a tracker
+ * without one (plugin API before 1.2.0) leaves to a person, and the failure that stopped it.
+ */
+export interface LinksAdded {
   readonly added: number;
   readonly skipped: number;
+  readonly byHand: number;
   readonly failure: string | undefined;
 }
 
 /**
  * Makes each change in turn. A link GitHub refuses on its own (a loop of links) is printed SKIPPED and the next one is
- * tried; any other failure stops the repository, since a refused token or a rate limit would refuse the rest too.
+ * tried; any other failure stops the repository, since a refused token or a rate limit would refuse the rest too. A
+ * take-off the tracker cannot make is printed SKIPPED, counted apart and passed over.
  */
-async function addLinks(host: IssueLinks, writes: readonly LinkWrite[], say: (line: string) => void): Promise<LinksAdded> {
+export async function addLinks(host: IssueLinks, writes: readonly LinkWrite[], say: (line: string) => void): Promise<LinksAdded> {
   let added = 0;
   let skipped = 0;
+  let byHand = 0;
   for (const link of writes) {
     const end = await linkEnd(host, link);
+    if (end === undefined) {
+      say(`SKIPPED ${linkLine(link)}: this tracker cannot take a sub-issue off; take it off there by hand`);
+      byHand += 1;
+      continue;
+    }
     if (end.kind === 'failed') {
-      return { added, skipped, failure: end.reason };
+      return { added, skipped, byHand, failure: end.reason };
     }
     if (end.kind === 'refused') {
       say(`SKIPPED ${linkLine(link)}: ${end.reason}`);
@@ -106,16 +121,16 @@ async function addLinks(host: IssueLinks, writes: readonly LinkWrite[], say: (li
     }
     added += 1;
   }
-  return { added, skipped, failure: undefined };
+  return { added, skipped, byHand, failure: undefined };
 }
 
-/** The host call that makes one change of the plan. */
-function linkEnd(host: IssueLinks, link: LinkWrite): Promise<LinkEnd> {
+/** The host call that makes one change of the plan; undefined for a take-off the tracker has no call for. */
+function linkEnd(host: IssueLinks, link: LinkWrite): Promise<LinkEnd> | undefined {
   switch (link.kind) {
     case 'sub-issue':
       return host.addSubIssue(link.parent, link.childId);
     case 'sub-issue-remove':
-      return host.removeSubIssue(link.parent, link.childId);
+      return host.removeSubIssue?.(link.parent, link.childId);
     case 'blocked-by':
       return host.addBlockedBy(link.target, link.blockerId);
   }

@@ -60,6 +60,7 @@ export class StaleGuardTracker implements Tracker {
   readonly threadReads?: ThreadReads;
   readonly reopen?: IssueReopen;
   readonly renames?: RepoRenames;
+  readonly removeSubIssue?: (parent: IssueTarget, childId: number) => Promise<LinkEnd>;
   private readonly inner: Tracker;
   private readonly seen: ReadonlyMap<string, Seen>;
   private readonly now: number;
@@ -92,6 +93,11 @@ export class StaleGuardTracker implements Tracker {
       this.reopen = {
         reopenIssue: (target) => this.guarded(target, () => reopen.reopenIssue(target), (mark) => ({ ...mark, state: 'open' })),
       };
+    }
+    const remove = inner.removeSubIssue?.bind(inner);
+    if (remove !== undefined) {
+      // A link is no field of the mark, so it moves nothing; it still needs the thread fresh.
+      this.removeSubIssue = (parent, childId) => this.guarded(parent, () => remove(parent, childId), (mark) => mark);
     }
   }
 
@@ -191,10 +197,6 @@ export class StaleGuardTracker implements Tracker {
   /** A link is no field of the mark, so it moves nothing; it still needs the thread fresh. */
   addSubIssue(parent: IssueTarget, childId: number): Promise<LinkEnd> {
     return this.guarded(parent, () => this.inner.addSubIssue(parent, childId), (mark) => mark);
-  }
-
-  removeSubIssue(parent: IssueTarget, childId: number): Promise<LinkEnd> {
-    return this.guarded(parent, () => this.inner.removeSubIssue(parent, childId), (mark) => mark);
   }
 
   addBlockedBy(target: IssueTarget, blockerId: number): Promise<LinkEnd> {
