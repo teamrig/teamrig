@@ -201,7 +201,7 @@ The outside tools holding a team's issues (the `tracker` rows) or its code and p
 The programs whose panes the sessions run in.
 
 - tmux (`tmux`), built on plugin API 1.1.0
-- Windows Terminal (`windows-terminal`), built on plugin API 1.1.0
+- Windows Terminal (`windows-terminal`), built on plugin API 1.2.0
 - macOS Terminal (`macos-terminal`), built on plugin API 1.1.0
 - iTerm2 (`iterm2`), built on plugin API 1.1.0
 - GNOME Terminal (`gnome-terminal`), built on plugin API 1.1.0

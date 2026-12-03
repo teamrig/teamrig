@@ -30,6 +30,12 @@ export interface TerminalPlace {
   readonly defaultOn: readonly NodeJS.Platform[];
   /** How it shows a pane beside the run's own when the run is inside it; a split wins over a tab when a run is inside both. */
   readonly beside: Beside;
+  /**
+   * On Windows, the class of its top-level windows, each listing its panes as UI Automation tab items named by their
+   * titles: the meeting spotlight finds the window holding a pane by it (plugin API 1.2.0). Without one, no spotlight
+   * frames its panes.
+   */
+  readonly windowClass?: string;
 }
 
 /** What the adapter of a terminal says of itself. */
@@ -78,6 +84,14 @@ function isBeside(value: unknown): value is Beside {
   return BESIDE_KINDS.some((kind) => kind === value);
 }
 
+/** The longest window class name Windows registers, in characters. */
+const MAX_WINDOW_CLASS = 256;
+
+/** Whether `value` may be a place's window class: left out, or a class name Windows could register. */
+function isWindowClass(value: unknown): boolean {
+  return value === undefined || (typeof value === 'string' && value.trim() !== '' && value.length <= MAX_WINDOW_CLASS && !/[\r\n]/.test(value));
+}
+
 /** What is wrong with the place a terminal declares; a declaration that is no object is told so elsewhere. */
 function placeProblems(value: unknown): readonly string[] {
   if (!isRecord(value)) {
@@ -102,6 +116,7 @@ function placeProblems(value: unknown): readonly string[] {
     ...(isPlatforms(defaultOn) ? [] : [`its place.defaultOn must name platforms of ${PLATFORMS.join(', ')}, each once, an empty list when it is no platform's own`]),
     ...(isPlatforms(defaultOn) && isPlatforms(platforms) && !defaultOn.every((platform) => platforms.includes(platform)) ? ['its place.defaultOn must name only platforms of its place.platforms'] : []),
     ...(isBeside(place['beside']) ? [] : [`its place.beside must be one of ${BESIDE_KINDS.join(', ')}`]),
+    ...(isWindowClass(place['windowClass']) ? [] : [`its place.windowClass must be a Windows window class name of 1 to ${MAX_WINDOW_CLASS} characters on one line`]),
   ];
 }
 

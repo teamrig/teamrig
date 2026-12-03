@@ -58,6 +58,14 @@ describe("a terminal declaration's place", () => {
   it('is refused with an unknown way beside', () => {
     assert.deepEqual(problemsOf({ beside: 'window' }), ['its place.beside must be one of split, tab, none']);
   });
+
+  it('takes a window class, and refuses one that is empty, multi-line, too long or no text (plugin API 1.2.0)', () => {
+    assert.deepEqual(problemsOf({ windowClass: 'SOME_TERMINAL_WINDOW' }), []);
+    const refused = ['its place.windowClass must be a Windows window class name of 1 to 256 characters on one line'];
+    for (const windowClass of [' ', 'a\nb', 'x'.repeat(257), 7]) {
+      assert.deepEqual(problemsOf({ windowClass }), refused, JSON.stringify(windowClass));
+    }
+  });
 });
 
 describe('the Unix desktops', () => {
