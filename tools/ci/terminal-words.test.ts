@@ -2,13 +2,17 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Declarations } from '../../src/composition/loader.ts';
 import { readDeclarations } from '../../src/composition/loader.ts';
-import { declaration as tmuxDeclaration } from '../../src/adapters/terminals/tmux/declaration.ts';
 import type { TerminalPlace } from '../../src/plugin-api/index.ts';
 import { isCoreFile } from './core-words.ts';
 import { OWN_TERMINAL_FOLDERS, terminalWords } from './terminal-words.ts';
 
-/** A loaded declaration with the tmux adapter's manifest and the id, name and place given. */
-const terminal = (id: string, name: string, place: TerminalPlace): Declarations['terminals'][number] => ({ kind: 'loaded', id, value: { ...tmuxDeclaration, id, name, place } });
+// A shipped terminal's manifest read through the loader, so the spec reaches into no adapter's folder.
+const shippedManifest = (await readDeclarations()).terminals.flatMap((load) => (load.kind === 'loaded' ? [load.value] : []))[0];
+assert.ok(shippedManifest, 'teamrig ships a terminal declaration');
+const manifest = shippedManifest;
+
+/** A loaded declaration with a shipped terminal's manifest and the id, name and place given. */
+const terminal = (id: string, name: string, place: TerminalPlace): Declarations['terminals'][number] => ({ kind: 'loaded', id, value: { ...manifest, id, name, place } });
 const declarations = (terminals: Declarations['terminals']): Declarations => ({ hosts: [], connectors: [], terminals });
 
 describe('terminal-words', () => {

@@ -61,4 +61,11 @@ describe('terminal-words-cli', () => {
     assert.equal(refused.status, 1, refused.stderr);
     assert.match(refused.stdout, /terminal-words: wrote nothing: a count never rises, and a file not listed may name no terminal\n/);
   });
+
+  it('refuses an unknown option on stderr', () => {
+    sources();
+    const result = check(['--bogus']);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /unknown option --bogus/);
+  });
 });
