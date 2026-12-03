@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 import { FakeHostTerminal, FakePtyStarter } from '../testing/fake-pty.ts';
 import { FakeScreenMaker, FakeScreenModel } from '../testing/fake-screen.ts';
 import { drawBox } from './box.ts';
+import { DEFAULT_OVERLAY_KEY } from './key-scanner.ts';
 import {
-  DEFAULT_OVERLAY_KEY,
   OverlayTerminal,
   runWithOverlay,
   type OverlayContent,
@@ -16,7 +16,7 @@ import type { PassThroughRun } from './pass-through.ts';
 const KEY = DEFAULT_OVERLAY_KEY.bytes;
 const ESC = '\u001b';
 const CONTENT: OverlayContent = { title: 'teamrig · s1', sections: [{ heading: 'Working on', rows: ['T1 a task'] }] };
-const FOOTER = 'Esc or Ctrl+G closes';
+const FOOTER = 'Esc or Ctrl+] closes';
 const RUN: PassThroughRun = { program: 'ai-cli', args: [], cwd: 'work', env: {} };
 
 /** Lets every pending promise run. */
@@ -118,6 +118,26 @@ describe('OverlayTerminal', () => {
     assert.equal(terminal.drawn.length, drawnBefore);
     assert.deepEqual(typed, []);
     assert.deepEqual(screen.fed, ['late output']);
+  });
+
+  it('sends on a key byte that is not the person pressing it, as in a bracketed paste', async () => {
+    const { terminal, overlay, typed } = rig();
+    const paste = `${ESC}[200~a${KEY}b${ESC}[201~`;
+    terminal.type(paste);
+    await settle();
+    assert.equal(overlay.isShown, false);
+    assert.deepEqual(typed, [paste]);
+  });
+
+  it('opens on the key in its kitty keyboard form, and closes on it', async () => {
+    const { terminal, overlay, typed } = rig();
+    terminal.type(`${ESC}[93;5u`);
+    await settle();
+    assert.equal(overlay.isShown, true);
+    terminal.type(`${ESC}[93;5u`);
+    await settle();
+    assert.equal(overlay.isShown, false);
+    assert.deepEqual(typed, []);
   });
 
   for (const [name, closer] of [

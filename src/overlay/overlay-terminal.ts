@@ -4,21 +4,13 @@
 // model and what the person types goes nowhere, so neither lands under or into the view.
 import type { ShellEnd } from '../core/shell-end.ts';
 import { drawBox } from './box.ts';
+import { KeyScanner, type OverlayKey } from './key-scanner.ts';
 import { passThrough, type HostTerminal, type PassThroughRun } from './pass-through.ts';
 import type { PtySize, PtyStarter } from './pty.ts';
 import type { ScreenModel, ScreenModelMaker } from './screen.ts';
 import type { TaskViewSection } from './task-view.ts';
 
 const ESC = '\u001b';
-
-/** The one key teamrig reads: the bytes the terminal sends for it, and its name as the footer shows it. */
-export interface OverlayKey {
-  readonly bytes: string;
-  readonly name: string;
-}
-
-/** Ctrl+G: a bell no AI CLI binds, sent as one byte by every terminal. */
-export const DEFAULT_OVERLAY_KEY: OverlayKey = { bytes: '\u0007', name: 'Ctrl+G' };
 
 /** What the view shows; a notice says why it shows less than it should, say when the register cannot be read. */
 export interface OverlayContent {
@@ -43,6 +35,7 @@ export class OverlayTerminal implements HostTerminal {
   private readonly terminal: HostTerminal;
   private readonly options: OverlayOptions;
   private readonly screen: ScreenModel;
+  private readonly scanner: KeyScanner;
   /** The model's writes, chained so each lands in order; the overlay waits on it before drawing over or back. */
   private fed: Promise<void> = Promise.resolve();
   private shown = false;
@@ -55,6 +48,7 @@ export class OverlayTerminal implements HostTerminal {
     this.terminal = terminal;
     this.options = options;
     this.screen = options.screens.make(terminal.size());
+    this.scanner = new KeyScanner(options.key);
   }
 
   /** Whether the view shows now. */
@@ -111,22 +105,23 @@ export class OverlayTerminal implements HostTerminal {
   }
 
   private input(data: string, listener: (data: string) => void): void {
-    const { bytes } = this.options.key;
+    // Every piece goes through the scanner, the ones typed while the view shows too, so it knows where each escape
+    // sequence, reply and paste ends.
+    const parts = this.scanner.scan(data);
+    const pressed = parts.some((part) => part.kind === 'key');
     if (this.shown) {
-      if (data.includes(bytes) || data === ESC) {
+      if (pressed || data === ESC) {
         void this.close();
       }
       return;
     }
-    const at = data.indexOf(bytes);
-    if (at === -1) {
-      listener(data);
-      return;
+    for (const part of parts) {
+      if (part.kind === 'key') {
+        void this.open();
+        return;
+      }
+      listener(part.text);
     }
-    if (at > 0) {
-      listener(data.slice(0, at));
-    }
-    void this.open();
   }
 
   private async open(): Promise<void> {

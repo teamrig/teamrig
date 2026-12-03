@@ -25,7 +25,7 @@ const CONTENT: BoxContent = {
     { heading: 'Working on', rows: ['T3 p1 Building'] },
     { heading: 'Up next', rows: [] },
   ],
-  footer: 'Esc or Ctrl+G closes',
+  footer: 'Esc or Ctrl+] closes',
 };
 
 describe('boxWidth', () => {
@@ -58,7 +58,7 @@ describe('drawBox', () => {
         [3, `│ ${'  T3 p1 Building'.padEnd(36)} │`],
         [4, `│ ${'Up next (0)'.padEnd(36)} │`],
         [5, `│ ${'  none'.padEnd(36)} │`],
-        [6, `└─ Esc or Ctrl+G closes ${'─'.repeat(15)}┘`],
+        [6, `└─ Esc or Ctrl+] closes ${'─'.repeat(15)}┘`],
       ],
     );
     assert.ok(placed.every(({ column, text }) => column === 41 && [...text].length === 40));
