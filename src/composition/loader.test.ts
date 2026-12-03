@@ -104,7 +104,7 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
     ]);
   });
 
-  it("builds every shipped declaration on plugin API 2.x, the major whose session transcripts answer the file a resume reads, its hosts on 2.1.0 for a hook bridge's hookParent and Codex CLI on 2.3.0 for a session launcher's configPins, all loading on this teamrig, while one built for 1.x is refused", async () => {
+  it("builds every shipped declaration on plugin API 2.x, the major whose session transcripts answer the file a resume reads, its hosts on 2.1.0 for a hook bridge's hookParent, Codex CLI on 2.3.0 for a session launcher's configPins, Antigravity CLI on 2.4.0 for a hook bridge's toolEndText and GitHub on 2.5.0 as it reads issue types alone, all loading on this teamrig, while one built for 1.x is refused", async () => {
     assert.equal(apiVersionNotice('2.0.0', API_VERSION), undefined);
     assert.notEqual(apiVersionNotice('1.1.0', API_VERSION), undefined);
     const { hosts, connectors, terminals } = await readDeclarations();
@@ -119,7 +119,7 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
       ['codex-cli', '2.3.0'],
       // 2.4.0: its hook bridge says its tool-end text goes with the next prompt (T5583).
       ['antigravity-cli', '2.4.0'],
-      ['github', '2.0.0'],
+      ['github', '2.5.0'],
       ['jira', '2.0.0'],
     ]);
   });
