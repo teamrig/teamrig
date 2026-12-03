@@ -1,5 +1,4 @@
 import { findLineAtOrAfter, readLines } from "../budget/cursor.js";
-import { discoverTranscripts } from "../budget/discover.js";
 import { transcriptLineOf } from "../budget/line.js";
 import { formatUtcDay, MS_PER_DAY } from "../core/time.js";
 import { newThread, ScorecardTally, ThreadFold } from "./scorecard.js";
@@ -27,7 +26,7 @@ export async function scanTranscripts(deps, run) {
     let bytesRead = 0;
     let files = 0;
     let catchingUp = false;
-    const paths = (await discoverTranscripts(deps.source, run.projectsDir, since)).flatMap((session) => [...session.main, ...session.subagents]);
+    const paths = (await run.sessions.sessionsSince(since)).flatMap((session) => [...session.main, ...session.subagents]);
     for (const path of paths) {
         const size = await deps.source.size(path);
         if (size === undefined) {

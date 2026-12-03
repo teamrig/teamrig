@@ -290,14 +290,16 @@ export class Register {
     /**
      * `update <id> --decided`: the owner's answer to a card (T1366), an update that changes no field, drops the task's
      * wait on the owner and marks it decided for its session to act on; refused while `proof`, the team's owner proof
-     * state, is not off (RegisterPolicy.decideFrom).
+     * state, is not off (RegisterPolicy.decideFrom). A leader's answer to the task's wait on its own decision (T4325)
+     * is a Decided too, naming that leader and dropping that wait alone; `answers` names the decision when the task
+     * waits on more than one the caller may answer.
      */
-    decide(caller, id, note, proof) {
-        return this.commit(caller, (snapshot, elsewhere) => onTask(snapshot, elsewhere, id, (task) => single(this.noFieldEvent(task, caller, this.deps.policy.decide(task, caller, note, proof)))));
+    decide(caller, id, note, proof, answers) {
+        return this.commit(caller, (snapshot, elsewhere) => onTask(snapshot, elsewhere, id, (task) => single(this.noFieldEvent(task, caller, this.deps.policy.decide(task, caller, note, proof, answers)))));
     }
     /** A Decided from the lead above who asks the owner this team's decisions, `asker` being its `<team>/<id>`, as in deferFrom. */
-    decideFrom(asker, id, note, proof) {
-        return this.write((snapshot, elsewhere) => onTask(snapshot, elsewhere, id, (task) => single(this.noFieldEvent(task, asker, this.deps.policy.decideFrom(task, note, proof)))));
+    decideFrom(asker, id, note, proof, answers) {
+        return this.write((snapshot, elsewhere) => onTask(snapshot, elsewhere, id, (task) => single(this.noFieldEvent(task, asker, this.deps.policy.decideAbove(task, asker, note, proof, answers)))));
     }
     /**
      * `audit <id> --file <path>` or `--verdict "<text>"`: a session of this team pins a hand step file for the task at

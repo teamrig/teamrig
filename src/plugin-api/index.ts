@@ -8,6 +8,7 @@ export { MAX_LEVEL_LABEL, NAMED_LEVELS, isLevelNames, type LevelName, type Level
 export { ADAPTER_ID, adapterEntry, declarationProblems, type AdapterDeclaration, type AdapterEntry, type EntryFunction } from './declaration.ts';
 export { defineHost, hostAdapterProblems, hostDeclarationProblems, isHostAdapter, isHostDeclaration, type HostAdapter, type HostDeclaration, type HostDeps } from './host.ts';
 export { HOST_PORT_FEATURES, isHostPortName, portFeatureProblems } from './port-features.ts';
+export { installRouteProblems } from './install-route.ts';
 export {
   CONNECTOR_RUN_MAX_BYTES,
   CONNECTOR_RUN_TIMEOUT_MS,
@@ -58,11 +59,15 @@ export {
   defineTerminal,
   isTerminalAdapter,
   isTerminalDeclaration,
+  PLATFORMS,
   terminalAdapterProblems,
   terminalDeclarationProblems,
+  UNIX_DESKTOPS,
+  type Beside,
   type TerminalAdapter,
   type TerminalDeclaration,
   type TerminalDeps,
+  type TerminalPlace,
   type TerminalPorts,
 } from './terminal-adapter.ts';
 export {
@@ -126,6 +131,8 @@ export {
   type HostPaths,
   type HostBypassFiles,
   type HostBypassPlace,
+  type HostDenyRules,
+  type HostRulesPlace,
   type HostAllowGrammar,
   type HostPermissions,
   type HostProgramPins,
@@ -150,6 +157,7 @@ export {
   type PermissionsAnswer,
   type PermissionsDocument,
   type PermissionsReading,
+  jsonSettingsDenyRules,
   jsonSettingsDocument,
   type PlainCall,
   type PluginInstall,
@@ -227,6 +235,7 @@ export {
   type PermissionMode,
   type UnknownWhy,
 } from '../ports/host/index.ts';
+export type { FolderEntry, HostSessionFiles, SessionTranscripts, TranscriptFiles, TranscriptFolders, TranscriptSet } from '../ports/host/index.ts';
 export type { CredentialRead, CredentialStore } from '../core/credentials.ts';
 // What an adapter reads outside JSON with, an API's answer or a host's own line: it is narrowed, never cast. And a
 // thrown value's code and text.
@@ -252,6 +261,8 @@ export type { HttpClient, HttpMethod, HttpRequest, HttpResult } from '../core/ht
 export { pickKey, type KeyCandidate, type KeyPick } from '../core/key-pick.ts';
 // Outside text as one printable line: what a connector puts of a tool's answer into a line a person reads.
 export { plainLine } from '../core/printable.ts';
+// Whether two paths name one place on a platform's rules: what an adapter matches a host's folder names with.
+export { pathKey, samePath } from '../core/paths.ts';
 // The interface version this teamrig serves: a protocol adapter sends it and holds an outside program's answers to its major.
 export { INTERFACE_MAJOR, INTERFACE_VERSION, parseInterfaceVersion } from '../interface/version.ts';
 // The footer of a text a connector posts: put on, taken off a text already stamped, and its parts for a tool with no Markdown.

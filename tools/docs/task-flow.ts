@@ -3,8 +3,8 @@
  * you ask for a password reset; the lead adds T17 for api and it appears in teamrig-pane's list. The view moves to
  * api's tab, where api starts T17, tests it and merges it with `teamrig merge`, waiting in line while web holds the
  * lock. web's task and then T17 turn done in the pane. It is the terminal view's window (terminal-view.ts), in the
- * reader's light or dark colour scheme: one 18 s CSS loop and no script, so GitHub shows it in an <img>. With motion
- * turned off it is a still of api's tab with T17 done.
+ * reader's light or dark colour scheme. It plays once (motion.ts), CSS and no script, so GitHub shows it in an <img>,
+ * and stops on a still of api's tab with T17 done, which is all it shows with motion turned off.
  */
 import { lineParts, trackMarks, type Line, type TabStory, type Track } from './story.ts';
 import { escapeXml, renderSvg } from './svg.ts';
@@ -27,15 +27,16 @@ import {
   windowFrame,
 } from './terminal-view.ts';
 import { themeStyle } from './theme.ts';
+import { PLAYBACK } from './motion.ts';
 import { Timeline, type Clock, type TypingSegment } from './timeline.ts';
 
-/** 18 s a loop; the parts hide at 16.8 s; the still shows 15.6 s, when web's task and T17 are done. */
+/** The story plays to 15.6 s and stops there, when web's task and T17 are done; its parts fit inside 18 s, hiding by 16.8 s. */
 export const TASK_FLOW_CLOCK: Clock = { loop: 18, end: 16.8, rest: 15.6 };
 
 /** The monospace advance at the terminal's 13.5px, which the typed text is forced to with textLength. */
 export const CHAR_WIDTH = 8.1;
 
-/** The story's moments, in seconds into the loop. The pane's rows below T17 move down to make room for it. */
+/** The story's moments, in seconds into the story. The pane's rows below T17 move down to make room for it. */
 export const ROWS_MOVE = 3.6;
 /** T17 appears in the pane. */
 export const ADDED = 4.0;
@@ -49,10 +50,10 @@ export const API_STARTS = 6.3;
 export const WEB_DONE = 11.0;
 /** T17 is done. */
 export const API_DONE = 13.0;
-/** The outline and the rows move back, ready for the next loop. */
+/** The outline and the rows would move back here, past the moment the story stops on, so they stay put. */
 export const BACK = 16.9;
 
-/** A row of the pane: a task, its owner, its priority, when it is due while open, and its status over the loop. */
+/** A row of the pane: a task, its owner, its priority, when it is due while open, and its status over the story. */
 export interface Row {
   readonly id: string;
   readonly title: string;
@@ -132,7 +133,7 @@ const LABEL =
   'edits and tests, then merges it with teamrig merge: it waits in line while web holds the lock, then rebases on main ' +
   `and pushes. web's task and then ${NEW_ROW.id} turn done in the pane.`;
 
-/** A track's marks, the last shown until the loop clears. */
+/** A track's marks, the last held to the end. */
 const marks = (t: Timeline, track: Track, draw: (status: Status) => string): string[] => trackMarks(t, track, TASK_FLOW_CLOCK.end, draw);
 
 /** The tab strip: the outline moving from the lead's tab to api's, each tab's mark, and its name, bold while in view. */
@@ -169,7 +170,7 @@ function inputBox(t: Timeline): string[] {
     `<text x="50" y="${promptY}" class="mono" textLength="${span.toFixed(1)}" lengthAdjust="spacingAndGlyphs">${escapeXml(ASK_TYPING.text)}</text>`,
     `<rect x="49" y="${promptY - 15.5}" width="${(span + 10).toFixed(1)}" height="21" class="${typing} cover"/>`,
     '</g>',
-    `<g class="${typing}"><rect x="51" y="${promptY - 11.5}" width="7.5" height="15" class="caret blink"/></g>`,
+    `<g class="${typing}"><rect x="51" y="${promptY - 11.5}" width="7.5" height="15" class="caret"/></g>`,
   ];
 }
 
@@ -209,7 +210,7 @@ function pane(t: Timeline): string[] {
 
 /** The picture as an SVG file. */
 export function renderTaskFlow(): string {
-  const t = new Timeline(TASK_FLOW_CLOCK);
+  const t = new Timeline(TASK_FLOW_CLOCK, PLAYBACK['task-flow']);
   const body = [...windowFrame(), ...tabs(t), ...conversation(t), ...inputBox(t), ...pane(t), ...statusKey()];
   return renderSvg({
     width: WIDTH,
@@ -219,9 +220,7 @@ export function renderTaskFlow(): string {
       ...themeStyle(),
       ...WINDOW_STYLE,
       '.cover{fill:var(--bg)}.caret{fill:var(--fg)}',
-      '@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}.blink{animation:blink 1.1s steps(1,end) infinite}',
       t.css(),
-      '@media (prefers-reduced-motion:reduce){*{animation:none!important}}',
     ],
     body,
   });

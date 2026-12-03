@@ -15,7 +15,7 @@ import { scanSetup } from "../../setup/scan.js";
 import { claudeSkillDoctor } from "../../setup/skill-doctor.js";
 import { projectsSettingsScope, teamSettingsScope } from "../allow-scope.js";
 import { noPositionals, UsageError } from "../args.js";
-import { launcherIfTold, pathsOf, permissionsOf, pluginIfKept, transcriptsOf } from "../host.js";
+import { launcherIfTold, pathsOf, permissionsOf, pluginIfKept, sessionTranscriptsIfKnown, transcriptsOf } from "../host.js";
 import { teamFolders, teamProjectOf } from "../kit.js";
 import { EXIT } from "../runtime.js";
 import { teamRulesPathsOf } from "../team-rules.js";
@@ -90,7 +90,7 @@ export async function scan(args, runtime) {
         project,
         skills: team?.kit.paths.skills ?? host.skills(runtime.userHome),
         teamRules: team === undefined ? [] : await teamRulesPathsOf(runtime, team.kit),
-        projectsDir: host.transcriptsFolder(runtime.userHome),
+        sessions: sessionTranscriptsIfKnown(runtime),
         since: runtime.clock.now() - days * DAY_MS,
         maxBytes: maxMb * BYTES_PER_MB,
         settings: await settingsOf(runtime, team, host, project),

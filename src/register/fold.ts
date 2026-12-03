@@ -19,13 +19,18 @@ export interface ApprovalAnswer {
   readonly note: string | null;
 }
 
-/** The owner's decision on a task's card (T1366), as a leader recorded it with `update --decided`. */
+/**
+ * A decision on a task (T1366): the owner's on its card, as a leader recorded it with `update --decided` or the owner
+ * with `owner decide`; or, with `of`, a leader's answer to the task's wait on that leader's own decision (T4325).
+ */
 export interface OwnerDecision {
   /** The leader who recorded it. */
   readonly by: string;
   readonly at: string;
-  /** What the owner decided. */
+  /** What was decided. */
   readonly note: string | null;
+  /** The leader whose own decision wait this answered (T4325); absent, it is the owner's decision. */
+  readonly of?: string;
   /**
    * The owner's signed proof of this decision (T4758 C1), when the proof was on as `owner decide` wrote it. The act a
    * decision approves checks it again before it runs, against what it is about to run.
@@ -402,14 +407,23 @@ function imported(task: Task, { at, by }: ImportedEvent): Task {
  * wrote it (T2312). An update that gives a description, or clears it, ends the mark of a cut one (T4781): the task
  * holds its text whole again.
  */
-function withChanges(task: Task, { changes, note, at, by, verdict, waits, decided, ownerProof, answer: ownerAnswer, sizeBase, audit, securityVerdict }: UpdateEvent): Task {
+function withChanges(task: Task, { changes, note, at, by, verdict, waits, decided, decidedOf, ownerProof, answer: ownerAnswer, sizeBase, audit, securityVerdict }: UpdateEvent): Task {
   const priorityAt = changes.priority === undefined || changes.priority === task.priority ? task.priorityAt : at;
   const shown = note !== null && by === task.owner ? note : task.note;
   const answer = verdict === undefined ? task.answer : { verdict, by, at, note };
   const waitable = WAIT_STATUSES.includes(task.status);
   const kept = waits !== undefined && waitable ? waits : task.waits;
   const decision =
-    decided === true && waitable ? { by, at, note, ...(ownerProof === undefined ? {} : { ownerProof }), ...(ownerAnswer === undefined ? {} : { answer: ownerAnswer }) } : task.decided;
+    decided === true && waitable
+      ? {
+          by,
+          at,
+          note,
+          ...(decidedOf === undefined ? {} : { of: decidedOf }),
+          ...(ownerProof === undefined ? {} : { ownerProof }),
+          ...(ownerAnswer === undefined ? {} : { answer: ownerAnswer }),
+        }
+      : task.decided;
   const cleared = decided === true && waitable ? approvalsDropped(task.waits, kept) : [];
   const asked = waits !== undefined && waitable ? askedIn(task.approvals, kept) : task.approvals;
   const approvals = cleared.length > 0 && decision !== null ? { ...asked, decided: { ...decision, cleared } } : asked;

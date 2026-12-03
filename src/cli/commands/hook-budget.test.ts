@@ -31,11 +31,13 @@ describe('the budget hooks', () => {
     ]);
     const text = await kit.files.read(SUMMARY);
     // 150M W at 10M W per percent; the team alone on the account plans all of the 69.5% left to the 99.5% target.
+    // The stop reads the whole-percent 30 at its top, as no finer meter reading is kept (T6258).
     assert.deepEqual(text === undefined ? undefined : parseTeamWeek(text), {
       account: 'work',
       usedPct: 15,
       plannedPct: 84.5,
       accountUsedPct: 30,
+      stopUsedPct: 30.99,
       resetsAt: Date.parse('2030-01-14T01:00:00Z'),
       start: Date.parse('2030-01-07T01:00:00Z'),
       startPct: 0,

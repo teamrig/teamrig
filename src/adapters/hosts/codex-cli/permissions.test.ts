@@ -162,6 +162,73 @@ describe('codexPermissions rules', () => {
   });
 });
 
+describe('codexPermissions deny rules (T6173)', () => {
+  const { denyRules } = permissions;
+
+  /** Each place as `<loads> <folder>`, failing on a single file, which Codex never reads rules from. */
+  const foldersOf = (places: ReturnType<typeof denyRules.places>): readonly string[] =>
+    places.map((place) => {
+      assert.ok(place.kind === 'folder', 'Codex reads every .rules file of a folder');
+      return `${place.loads} ${place.folder}`;
+    });
+
+  it("reads the system layer's and Codex home's rules folders always, then each .codex/rules from the root down to the project, as trusted only", () => {
+    assert.deepEqual(foldersOf(denyRules.places('/people/one', '/work/app')), [
+      'always /etc/codex/rules',
+      'always /people/one/.codex/rules',
+      'trusted-project /.codex/rules',
+      'trusted-project /work/.codex/rules',
+      'trusted-project /work/app/.codex/rules',
+    ]);
+    const [, home] = denyRules.places('/people/one', '/work/app');
+    assert.ok(home?.kind === 'folder');
+    assert.equal(home.pathOf('default.rules'), '/people/one/.codex/rules/default.rules');
+    assert.equal(home.pathOf('notes.txt'), undefined);
+  });
+
+  it("skips a project's .codex folder that is Codex home, as Codex reads it as the home layer", () => {
+    assert.deepEqual(foldersOf(denyRules.places('/people/one', '/people/one/app')), [
+      'always /etc/codex/rules',
+      'always /people/one/.codex/rules',
+      'trusted-project /.codex/rules',
+      'trusted-project /people/.codex/rules',
+      'trusted-project /people/one/app/.codex/rules',
+    ]);
+  });
+
+  it('on Windows reads the system layer under ProgramData, C:\\ProgramData when unset, and CODEX_HOME in any case', () => {
+    const places = (env: Record<string, string>) => foldersOf(codexPermissions(env, 'win32').denyRules.places('E:\\people\\ada', 'E:\\work\\app'));
+    assert.deepEqual(places({ CODEX_HOME: 'E:\\Work\\.CODEX', ProgramData: 'D:\\Data' }), [
+      'always D:\\Data\\OpenAI\\Codex\\rules',
+      'always E:\\Work\\.CODEX\\rules',
+      'trusted-project E:\\.codex\\rules',
+      'trusted-project E:\\work\\app\\.codex\\rules',
+    ]);
+    assert.equal(places({})[0], 'always C:\\ProgramData\\OpenAI\\Codex\\rules');
+  });
+
+  it('says one rules file Codex cannot read drops every rule, as its parse error leaves an empty policy', () => {
+    assert.equal(denyRules.unreadableDropsAll, true);
+  });
+
+  it("adds a missing line to the person's own deny.rules, never teamrig's file, as forbidden rules joined into one line", () => {
+    const file = denyRules.addTo('/people/one');
+    assert.equal(file, '/people/one/.codex/rules/deny.rules');
+    assert.notEqual(file, document.path('/people/one'));
+    const how = denyRules.howToAdd(file, ['printenv', 'Get-ChildItem env:']);
+    assert.ok(
+      how.endsWith('prefix_rule(pattern = ["printenv"], decision = "forbidden"); prefix_rule(pattern = ["Get-ChildItem", "env:"], decision = "forbidden")'),
+      how,
+    );
+    assert.ok(how.startsWith(`add this line to ${file} yourself`), how);
+  });
+
+  it("reads the forbidden rules of teamrig's own file back", () => {
+    const lines = permissions.denyLines('win32');
+    assert.deepEqual(valueOf(denyRules.read(document.format({ allow: ['teamrig list'], deny: [...lines] }))), lines);
+  });
+});
+
 describe('codexPermissions bypass files (T6163)', () => {
   function bypassFilesOf(env: Record<string, string>, platform: NodeJS.Platform) {
     const files = codexPermissions(env, platform).bypassFiles;

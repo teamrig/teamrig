@@ -87,8 +87,9 @@ PowerShell or cmd, each measured on the real shell), so it finds a push wherever
 - folder and branch moves earlier in the line: `cd sub && git push`, `git checkout main && git push`; on Windows a
   Git Bash drive folder (`cd /c/work && git push`, `git -C /c/work push`, `env -C /c/work`) is the folder `C:\work`;
 - a branch named alone, which goes where git sends it: under `push.default upstream`, `git push origin t1-x` counts
-  as a push to that branch's upstream when it is protected, and is refused outright with `--force`. It is refused
-  in doubt when `remote.<name>.push`
+  as a push to that branch's upstream when it is protected, and is refused outright with `--force`. A bare push
+  whose branch or upstream git gives no answer for is refused in doubt, never read as a branch with no upstream. It
+  is refused in doubt when `remote.<name>.push`
   is set for that remote, or when an earlier command in the line changes that config, makes a branch or gives one an
   upstream. A plain `git remote add up <url>` changes none of it; `--mirror`, or a word only known when it runs,
   does. Write `git push origin t1-x:t1-x` to send a branch to its own name for certain;
@@ -244,8 +245,10 @@ A deny line in Claude Code's `permissions.deny` refuses a call whatever a hook o
 an allow hook would approve reading a secret. `teamrig doctor` and `check` flag the secret deny lines (`.env`,
 `secrets.yaml`, `~/.npmrc`, `~/.ssh/id_*`, cloud and registry credentials, gh's and Claude Code's logins,
 `*.pem`, `*.key`, `env`, `printenv`, a
-Kubernetes secret) that no settings file holds (`deny-missing`) and print them as a list to paste into your user
-settings; teamrig never writes permissions itself
+Kubernetes secret) that no file a session reads deny rules from holds (`deny-missing`), on each AI CLI where it keeps
+them (Codex CLI: every `.rules` file of each config layer's rules folder, a project's only where you trust it), and print what to add to your own file in that AI CLI's form;
+they also name a rules file the AI CLI could not read, as it skips that file's rules (Codex CLI drops them all);
+teamrig never writes permissions itself
 ([doctor](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-doctor)).
 
 Your own terminal keeps what you type too: PowerShell saves each line typed in its console to its history file, a

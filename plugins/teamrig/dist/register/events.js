@@ -219,6 +219,13 @@ export function parseEvent(line) {
             if (decided !== undefined && decided !== true) {
                 return unreadable(`decided is ${JSON.stringify(decided)}, not true`);
             }
+            const decidedOf = record['decidedOf'];
+            if (decidedOf !== undefined && (typeof decidedOf !== 'string' || decidedOf === '')) {
+                return unreadable(`decidedOf is ${JSON.stringify(decidedOf)}, not a leader`);
+            }
+            if (decidedOf !== undefined && decided !== true) {
+                return unreadable('decidedOf is only kept on a Decided');
+            }
             const ownerProof = record['ownerProof'] === undefined ? undefined : parseOwnerProofRecord(record['ownerProof']);
             if (typeof ownerProof === 'string') {
                 return unreadable(ownerProof);
@@ -253,6 +260,7 @@ export function parseEvent(line) {
                 ...(verdict === undefined ? {} : { verdict }),
                 ...(waits === undefined ? {} : { waits }),
                 ...(decided === undefined ? {} : { decided }),
+                ...(decidedOf === undefined ? {} : { decidedOf }),
                 ...(ownerProof === undefined ? {} : { ownerProof }),
                 ...(answer === undefined ? {} : { answer }),
                 ...(sizeBase === undefined ? {} : { sizeBase }),

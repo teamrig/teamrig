@@ -1,5 +1,4 @@
 import { dirname } from 'node:path';
-import { findTranscript } from '../budget/discover.ts';
 import { LeadTree } from '../config/lead-tree.ts';
 import { liveRunsOf } from '../delivery/detached-runs.ts';
 import { detachedDirOf } from '../delivery/places.ts';
@@ -16,11 +15,11 @@ import { RefreshStore } from '../refresh/store.ts';
 import type { Task } from '../register/fold.ts';
 import { parkRulesOf } from '../register/park.ts';
 import type { TasksElsewhere } from '../register/tree.ts';
+import type { SessionTranscripts } from '../ports/host/index.ts';
 import { waitSpelling } from '../register/waits.ts';
 import { lastTurnAtOf, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES, type TabActivity } from '../sessions/idle.ts';
 import { leaderHoldOf, leadNeverCloses } from '../sessions/leader-hold.ts';
 import { measureSessions, runningPlaces, type SessionPlace } from '../sessions/measure.ts';
-import { resumeFolderOf } from '../sessions/resume-folder.ts';
 import { SessionRecordStore, type SessionRecord } from '../sessions/record.ts';
 import { REPLY_TAIL_BYTES } from '../turn-log/reply.ts';
 import { seenLinesOf, unseenLinesOf } from '../inbox/inbox.ts';
@@ -32,7 +31,7 @@ import { inboxDepsOf } from './commands/inbox.ts';
 import { readIdlePassState } from './idle-pass-check.ts';
 import type { WokenMark } from './idle-pass-log.ts';
 import { measureTranscript, type LastSession } from './commands/rehire.ts';
-import { hostProgramsOf, recordHostNameOf, sessionProcessCheckOf, transcriptsFolderIfKnown, transcriptsIfKept } from './host.ts';
+import { hostProgramsOf, recordHostNameOf, sessionProcessCheckOf, sessionTranscriptsIfKnown, transcriptsIfKept } from './host.ts';
 import { teamZone, type Kit } from './kit.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
 import { teamRegister } from './team-register.ts';
@@ -144,19 +143,19 @@ export async function idleFactsOf(runtime: CliRuntime, kit: Kit, config: KitConf
 type MeasuredSession = LastSession & { readonly changedAt: number };
 
 /**
- * The transcript of `record`'s Claude Code session, measured: the one its start recorded while a file is there, else
+ * The transcript of `record`'s host session, measured: the one its start recorded while a file is there, else
  * the one of its session id in any project folder (T1357: a running session's transcript can leave the folder its
  * start recorded; seen 10-28, two sessions re-filed under the project folder of the worktree they moved to).
  * Undefined when it has none.
  */
-async function measuredTranscriptOf(runtime: CliRuntime, record: SessionRecord, projectsDir: string | undefined, project: string): Promise<MeasuredSession | undefined> {
+async function measuredTranscriptOf(runtime: CliRuntime, record: SessionRecord, sessions: SessionTranscripts | undefined, project: string): Promise<MeasuredSession | undefined> {
   if (record.transcript !== undefined) {
     const recorded = measuredOf(await measureTranscript(runtime, record.transcript));
     if (recorded !== undefined) {
       return recorded;
     }
   }
-  const found = await findTranscript(runtime.transcripts, projectsDir, project, record.hostSession);
+  const found = await sessions?.fileOf(record.hostSession, project);
   return found === undefined ? undefined : measuredOf(await measureTranscript(runtime, found));
 }
 
@@ -176,7 +175,7 @@ export async function tabActivityNow(runtime: CliRuntime, record: SessionRecord,
   if (reader === undefined) {
     return undefined;
   }
-  const last = await measuredTranscriptOf(runtime, record, transcriptsFolderIfKnown(runtime), project);
+  const last = await measuredTranscriptOf(runtime, record, sessionTranscriptsIfKnown(runtime), project);
   if (last === undefined) {
     return undefined;
   }
@@ -288,8 +287,8 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
   if (soon !== undefined) {
     return keep(`waits until ${zone.clock(new Date(soon.at))} on ${soon.task.id}, under ${TIME_WAIT_GUARD_MINUTES} min away`);
   }
-  const projectsDir = transcriptsFolderIfKnown(runtime);
-  const last = await measuredTranscriptOf(runtime, record, projectsDir, options.project);
+  const sessions = sessionTranscriptsIfKnown(runtime);
+  const last = await measuredTranscriptOf(runtime, record, sessions, options.project);
   if (last === undefined) {
     return keep(`has no transcript of Claude Code session ${record.hostSession} in any project folder, so its idle time is unknown`);
   }
@@ -307,10 +306,10 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
   if (idleMinutes < needed) {
     return keep(`has been quiet ${idleMinutes} min; it closes after ${needed} (open.headroom.closeIdleMinutes)`);
   }
-  if (projectsDir === undefined) {
+  if (sessions === undefined) {
     return keep('runs on a host whose transcripts folder teamrig does not know, so the folder it would be resumed in is unknown');
   }
-  const folder = resumeFolderOf(last.transcript, tail, options.project, projectsDir, runtime.platform);
+  const folder = sessions.resumeFolderOf(last.transcript, tail, options.project);
   if (folder === undefined) {
     return keep(`could not be resumed once closed (its transcript is in ${dirname(last.transcript)}, the project folder of neither ${options.project} nor a folder it ran in)`);
   }

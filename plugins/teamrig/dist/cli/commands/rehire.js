@@ -1,11 +1,10 @@
-import { projectTranscriptPath } from "../../budget/discover.js";
 import { errorMessage } from "../../core/guards.js";
 import { PlainLogFile } from "../../core/log-file.js";
 import { lastHostSessionOf } from "../../inbox/marks.js";
 import { JsonlMarkLog } from "../../inbox/store.js";
 import { resumeVerdict } from "../../hiring/rehire.js";
 import { readContextTokens } from "../../refresh/usage.js";
-import { contextSourceIfTold, hostNameOf, transcriptsFolderOf } from "../host.js";
+import { contextSourceIfTold, hostNameOf, sessionTranscriptsOf } from "../host.js";
 /**
  * Measures whether rehired session `id` resumes its last host session in `project`: that session is the
  * one that last read its inbox, its transcript is `<projects>/<project slug>/<session>.jsonl`, its idle time
@@ -33,9 +32,9 @@ export async function hostSessionVerdict(runtime, hiring, hostSession, project) 
 function unmeasured(error, host) {
     return { kind: 'fresh', detail: `its last ${host} session could not be measured: ${errorMessage(error)}` };
 }
-/** Measures Claude Code session `hostSession` in `project`: `<projects>/<project slug>/<session>.jsonl`. It throws when a read fails. */
+/** Measures host session `hostSession` in `project`, at the transcript the host keeps it in there. It throws when a read fails. */
 export function lastSessionOf(runtime, hostSession, project) {
-    return measureTranscript(runtime, projectTranscriptPath(transcriptsFolderOf(runtime), project, hostSession));
+    return measureTranscript(runtime, sessionTranscriptsOf(runtime).fileIn(project, hostSession));
 }
 /** Measures the Claude Code transcript at `transcript`, in whatever folder it sits. It throws when a read fails. */
 export async function measureTranscript(runtime, transcript) {

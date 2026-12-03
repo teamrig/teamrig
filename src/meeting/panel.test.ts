@@ -67,6 +67,11 @@ describe('the meeting agenda panel (T2512)', () => {
     assert.deepEqual(meetingPanelOf(inputOf([own([before, other])])).items, []);
   });
 
+  it("leaves out a leader's answer to its own decision wait, which settles no card of the owner's (T4325)", () => {
+    const leaders = testTask({ id: 'T6', status: 'waiting', decided: { by: 'lead', at: '2030-01-08T10:30:00.000Z', note: 'lead decided: go', of: 'lead' } });
+    assert.deepEqual(meetingPanelOf(inputOf([own([leaders])])).items, []);
+  });
+
   it('shows a card once, settled, when it is decided yet still asked', () => {
     const task = decidedTask('T3', '2030-01-08T10:20:00.000Z', 'owner decided: yes');
     const panel = meetingPanelOf(inputOf([own([task])], [asked(task)]));

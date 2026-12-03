@@ -36,6 +36,13 @@ describe('the meeting notices', () => {
     assert.equal(decisionText(update('T1', '2030-01-08T09:10:00Z', { decided: true })), 'T1: owner decided: go (its wait on the owner cleared: act on it, set its next status)');
   });
 
+  it("names the leader whose own wait a leader's Decided cleared, and sends it as no owner's answer (T4325)", () => {
+    const own = update('T1', '2030-01-08T09:10:00Z', { note: 'lead decided: go', decided: true, decidedOf: 'lead' });
+    assert.equal(decisionText(own), 'T1: lead decided: go (its wait on lead cleared: act on it, set its next status)');
+    const tasks = new Map<string, Task>([['T1', testTask({ id: 'T1', owner: 'alpha' })]]);
+    assert.deepEqual([...decisionsByOwner([own], tasks, 'lead', SINCE)], []);
+  });
+
   it('says when a Later brings the card back (T1295)', () => {
     const later = update('T1', '2030-01-08T09:10:00Z', { note: 'owner put it off: after the release', waits: [{ kind: 'time', at: '2030-01-12' }] });
     assert.equal(decisionText(later), 'T1: owner put it off: after the release (put off to 2030-01-12: it waits on the owner until then)');

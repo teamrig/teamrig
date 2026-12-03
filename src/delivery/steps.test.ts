@@ -150,6 +150,17 @@ describe('nodeStepRunner', () => {
     assert.deepEqual(end, { kind: 'exited', code: 3 });
   });
 
+  it("tells the id of the step's own process once it has started, the root of the tree that runs its program (T4291)", async () => {
+    const told: number[] = [];
+    const out = join(dir, 'ids.txt');
+    const command = `node -e "require('fs').writeFileSync(process.argv[1], process.pid + ',' + process.ppid)" "${out}"`;
+    const end = await runner.run({ command, cwd: dir, env: process.env, timeoutMs: 30_000 }, (pid) => told.push(pid));
+    assert.deepEqual(end, { kind: 'exited', code: 0 });
+    const [program, parent] = (await readFile(out, 'utf8')).split(',').map(Number);
+    assert.equal(told.length, 1);
+    assert.ok(told[0] === program || told[0] === parent, `told ${told[0]}: the program ${program} or the shell ${parent} that runs it`);
+  });
+
   it('runs in the folder and environment it is given', async () => {
     const script = 'process.exit(process.cwd() === process.argv[2] && process.env.HEAVY_PROBE === "yes" ? 0 : 5)';
     await writeFile(join(dir, 'probe.cjs'), script);

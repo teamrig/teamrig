@@ -172,7 +172,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   add: { effect: 'write', flags: ['session', 'source', 'team', ...TASK_FIELDS, 'issue', 'issue-body', 'issue-repo', 'local', 'issue-later'], switches: ['critical'], load: async () => (await registerCommands()).add },
   set: { effect: 'write', flags: ['session', 'status', 'note', 'evidence', 'skill', 'followups', 'waits', 'question', 'options', 'recommend', 'default', 'why-ask', 'gate', 'affects', 'commit', 'run', 'proof', 'watch', 'met', 'due', 'ask', 'text', ...REVIEW_FLAGS], switches: ['one-commit', 'security', 'drop-approval'], load: async () => (await registerCommands()).set },
   // --prepares only here: a lead marks a task that exists, so `add` (which shares TASK_FIELDS) never takes it.
-  update: { effect: 'write', flags: ['session', 'note', 'later', 'prepares', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'], load: async () => (await registerCommands()).update },
+  update: { effect: 'write', flags: ['session', 'note', 'later', 'answers', 'prepares', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'], load: async () => (await registerCommands()).update },
   'refs apply': { effect: 'write', flags: ['session'], switches: ['yes'], load: async () => (await refsCommands()).apply },
   // No register changes, but --out writes the path the line names: a line no person typed must not reach that.
   sweep: { effect: 'write', flags: ['session', 'out'], switches: ['tree'], load: async () => (await sweepCommands()).sweep },
@@ -593,7 +593,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       goes down) and changes no hooks file; without --yes it shows the release and writes nothing; only the
       person writes it
   kit uninstall [--yes]        takes teamrig's handlers out of each hooks file of yours whose host runs the
-      kit launcher (your own stay, the old file is backed up), then removes the launcher, the current records
+      kit launcher, only those running this kit home's (your own and another kit home's stay, the old file is
+      backed up), then removes the launcher, the current records
       and every kept version; teams, backups and the install clone stay; without --yes it counts what would
       go and removes nothing; a hooks file it cannot edit refuses the run first; only the person runs it;
       a file a running process holds stays (exit 1)
@@ -678,7 +679,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       [--week <date>] [--after T5,T6] [--size <pct>] [--type task|bug] [--critical] [--class <name>]
       [--level feature]
       --priority: p0 (urgent, right now), a level of register.priorities, or blocker, above p0: its owner
-      drops everything and fixes it now; a blocker says why in its description and comes after no task
+      drops everything and fixes it now; a blocker says why in its description and follows no task but a blocker
       --description: what the task is and why, in plain words for a person (newlines kept, at most 2,000
       characters), needed unless register.requireDescription is off; show prints it under the title
       --after: the tasks to finish before this one starts; its line shows "after T5"
@@ -781,9 +782,14 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the owner, so it leaves the agenda, and marks it decided (READY) for its owner to act on and set its next
       status (its owner or a leader above it); refused once an owner key is enrolled: the owner answers with
       owner decide
-  update <team>/<id> --note .. [--later <date>|none|--decided]   the lead at a team tree's root, who asks the
-      owner the decisions of the teams under it, notes their tasks, puts a card off or records the owner's answer,
-      named as its batch prints them: web/T12
+  update <id> --decided --note "<leader> decided: .." [--answers <leader>|owner]   a leader answers a task's
+      wait on its own decision (--waits decision:<leader>, e.g. a go to re-queue): drops that wait alone, marks
+      it decided by that leader (READY once nothing else waits) and wakes the task's owner; a leader above the
+      owner may answer a lower leader's wait. Never the task's own owner, and never a wait on the security
+      reviewer (an approval it answers with approve). --answers names the decision when more than one waits
+  update <team>/<id> --note .. [--later <date>|none|--decided [--answers <leader>|owner]]   the lead at a team
+      tree's root, who asks the owner the decisions of the teams under it, notes their tasks, puts a card off or
+      records the owner's or its own answer, named as its batch prints them: web/T12
   refs apply <file> [--yes]   points the refs of your team's tasks at notes that moved, from a JSON list of
       {team, id, oldRef, newRef} rows: a dry run names each row's fate, --yes writes each task that still
       reads oldRef as update <id> --ref would; rows of another team, moved, changed since or refused are left
@@ -1004,9 +1010,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       UI for every team, following the session last typed in, or pinned to the team --team or --session names;
       --home reads that kit home, which a window or split this opens is handed;
       --mode, else ui.mode (terminal), shows it in this terminal, in a window of its own opened as
-      open.terminal says (teamrig-ui in Windows Terminal), or in both; run with no terminal of its
-      own (a session's shell), the terminal half shows in a split of the session's tmux pane or a
-      new tab of its Windows Terminal window, else in a window; one that cannot open falls back
+      open.terminal says (named teamrig-ui where the terminal names windows), or in both; run with
+      no terminal of its own (a session's shell), the terminal half shows beside the session's
+      pane, a split or a new tab as its terminal declares, else in a window; one that cannot open falls back
       and says so; OPENED only once the UI in it starts, else FAILED after 20 s; it runs only the
       released UI this teamrig pins, fetched once into the kit home's ui folder, held to its sha256
       at each start and given only a few variables; refused while no UI is pinned or the release
@@ -1361,7 +1367,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       when they pass; when they waited over a minute for the lock it declines the push (REFUSED), whose
       connection may have closed meanwhile: push again, it reuses the pass. --detach (a step longer than a
       Bash tool's wait): prints QUEUED <id> at once and parks the step for the team's one hidden dispatcher
-      (queue --dispatch), which runs it as queue --detached-run <id> in its own process, so a waiting step
+      (queue --dispatch; one of another teamrig hands it over to the parker's), which runs it as queue --detached-run <id> in its own process, so a waiting step
       holds a file, not a node process (set only by --detach and that hand-over, which adds --arrived-at <ms>), which outlives its shell, so no shell watch stops it, its output and lines in
       <delivery dir>/detached/<id>.log; its session's inbox gets a line when it starts and a waking one
       when it ends or is refused, or, from the next start or idle pass, when it died with no end of its

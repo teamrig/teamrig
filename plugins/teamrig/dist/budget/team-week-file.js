@@ -19,6 +19,7 @@ export function teamWeekSummaryOf(input) {
         usedPct: summaryPct(teamUsedPct),
         plannedPct: summaryPct(teamUsedPct + leftPct),
         accountUsedPct: summaryPct(usedPct),
+        stopUsedPct: summaryPct(input.stopUsedPct ?? usedPct),
         resetsAt: window.reset,
         start: window.start,
         startPct: summaryPct(window.startPct),
@@ -37,11 +38,11 @@ export async function readTeamWeek(files, path) {
 }
 /**
  * Whether the week's stop (`weekStopOf`, src/budget/warn.ts, T5393) may hold the team now, from its kept week summary
- * at `path`: the account at or past `targetPct` before the summary's reset. It is the one-file check that spares a p0
- * wake the full budget reading, which takes thousands of file reads; with no summary it cannot tell, so it says true
- * and the full reading decides.
+ * at `path`: the account's use as the stop reads it (`stopUsedPct`, T6258) at or past `targetPct` before the summary's
+ * reset. It is the one-file check that spares a p0 wake the full budget reading, which takes thousands of file reads;
+ * with no summary it cannot tell, so it says true and the full reading decides.
  */
 export async function mayWeekStopHold(files, path, targetPct, now) {
     const summary = await readTeamWeek(files, path);
-    return summary === undefined || (summary.accountUsedPct >= targetPct && now < summary.resetsAt);
+    return summary === undefined || ((summary.stopUsedPct ?? summary.accountUsedPct) >= targetPct && now < summary.resetsAt);
 }

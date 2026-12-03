@@ -1,4 +1,3 @@
-import { projectTranscriptPath } from '../../budget/discover.ts';
 import type { HiringConfig } from '../../config/types.ts';
 import { errorMessage } from '../../core/guards.ts';
 import type { TeamPaths } from '../../core/home.ts';
@@ -8,7 +7,7 @@ import { JsonlMarkLog } from '../../inbox/store.ts';
 import { resumeVerdict, type ResumeVerdict } from '../../hiring/rehire.ts';
 import type { RetireRecord } from '../../hiring/record.ts';
 import { readContextTokens } from '../../refresh/usage.ts';
-import { contextSourceIfTold, hostNameOf, transcriptsFolderOf } from '../host.ts';
+import { contextSourceIfTold, hostNameOf, sessionTranscriptsOf } from '../host.ts';
 import type { CliRuntime } from '../runtime.ts';
 
 /**
@@ -48,9 +47,9 @@ export interface LastSession {
   readonly tokens: number | undefined;
 }
 
-/** Measures Claude Code session `hostSession` in `project`: `<projects>/<project slug>/<session>.jsonl`. It throws when a read fails. */
+/** Measures host session `hostSession` in `project`, at the transcript the host keeps it in there. It throws when a read fails. */
 export function lastSessionOf(runtime: CliRuntime, hostSession: string, project: string): Promise<LastSession> {
-  return measureTranscript(runtime, projectTranscriptPath(transcriptsFolderOf(runtime), project, hostSession));
+  return measureTranscript(runtime, sessionTranscriptsOf(runtime).fileIn(project, hostSession));
 }
 
 /** Measures the Claude Code transcript at `transcript`, in whatever folder it sits. It throws when a read fails. */

@@ -837,6 +837,16 @@ describe("the owner's decision a leader recorded (T1366)", () => {
     assert.match(detail, /^decided: lead at 2030-01-07 14:00 UTC: human decided: ship it$/m);
     assert.match(detail, / lead update decided note="human decided: ship it"$/m);
   });
+
+  it("names the leader whose own decision wait a leader answered, on the row, in show and in the history (T4325)", () => {
+    const own = { ...decided, note: 'web decided: re-queue', of: 'web' };
+    const task = testTask({ status: 'waiting', waits: [], note: 'branch t1', decided: own });
+    assert.match(formatTask(task, undefined, TREE), /\(waiting: web decided, by lead; branch t1\)/);
+    const event: RegisterEvent = { v: 2, type: 'update', id: 'T1', at: own.at, by: 'lead', changes: {}, note: own.note, waits: [], decided: true, decidedOf: 'web' };
+    const detail = formatTaskDetail(task, [event], TREE, EXTRAS);
+    assert.match(detail, /^decided: web's own decision, lead at 2030-01-07 14:00 UTC: web decided: re-queue$/m);
+    assert.match(detail, / lead update decided=web note="web decided: re-queue"$/m);
+  });
 });
 
 describe('a feature in show (T5201)', () => {

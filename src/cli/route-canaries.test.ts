@@ -21,9 +21,9 @@ const ENV = { TEAMRIG_SESSION: 'tr-canary' };
 const GUARDS = ['push-guard', 'package-guard', 'secret-guard', 'db-write-guard', 'exec-guard', 'pass-record-guard', 'install-guard', 'service-role-guard', 'readonly-allow'] as const;
 /** A repository whose `origin` is a remote, on a branch no rule protects. */
 const GIT: RunOptions['git'] = {
-  branch: () => 't1-canary',
+  branch: () => ({ ok: true, value: 't1-canary' }),
   head: () => undefined,
-  pushTarget: () => undefined,
+  pushTarget: () => ({ ok: true, value: undefined }),
   config: (_dir, key) => (key === 'remote.origin.url' ? { kind: 'set', value: 'u' } : { kind: 'unset' }),
 };
 

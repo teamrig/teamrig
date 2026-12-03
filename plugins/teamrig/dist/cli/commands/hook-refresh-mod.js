@@ -1,4 +1,3 @@
-import { findTranscript } from "../../budget/discover.js";
 import { sessionRefreshOf } from "../../config/refresh.js";
 import { isNonNegativeInteger } from "../../core/guards.js";
 import { KIT_NAME } from "../../core/home.js";
@@ -8,7 +7,7 @@ import { decideCompact, decideMidTurn, handoverHashOf } from "../../refresh/deci
 import { readRunningWork } from "../../refresh/running.js";
 import { RefreshStore } from "../../refresh/store.js";
 import { readContextEstimate } from "../../refresh/usage.js";
-import { contextSourceIfTold, identityOf, transcriptsFolderIfKnown, transcriptsIfKept } from "../host.js";
+import { contextSourceIfTold, identityOf, sessionTranscriptsIfKnown, transcriptsIfKept } from "../host.js";
 import { noPositionals } from "../args.js";
 import { EXIT } from "../runtime.js";
 import { hookScopeOf, readHookInput, readModRequest } from "./hook-input.js";
@@ -50,13 +49,13 @@ export async function inMeetingNow(runtime, scope) {
     }
     return inBookedMeeting((await new MeetingSchedule(runtime.files, scope.kit.paths.meetings).read()).meetings, scope.id, now);
 }
-/** The tab's own transcript: the mod knows its Claude Code session and project, not where Claude Code keeps it. */
+/** The tab's own transcript: the mod knows its host session and project, not where the host keeps it. */
 async function transcriptOf(runtime, origin) {
     if (origin.session === undefined) {
         return undefined;
     }
     const project = identityOf(runtime).projectDir ?? origin.cwd;
-    return findTranscript(runtime.transcripts, transcriptsFolderIfKnown(runtime), project, origin.session);
+    return sessionTranscriptsIfKnown(runtime)?.fileOf(origin.session, project);
 }
 function askContextOf(runtime, scope, store) {
     const { config, roster, id } = scope;

@@ -20,3 +20,20 @@ export function formatJsonObject(record) {
 export function jsonSettingsDocument(path, backupName) {
     return { path, backupName, backupExtension: '.json', parse: parseJsonObject, format: formatJsonObject };
 }
+/**
+ * The deny rules of a host that keeps them in JSON settings files: the person's own file, then each settings file of
+ * the project folder, read through `deny` (the port's own `read(...).deny`); a missing line goes into the `setting`
+ * list of the person's own file. Each file loads with the session, and one that is no JSON object is skipped alone.
+ */
+export function jsonSettingsDenyRules(paths, deny, setting) {
+    return {
+        places: (userHome, project) => [paths.userSettings(userHome), ...paths.folderSettings(project).map((file) => file.path)].map((path) => ({ kind: 'file', path, loads: 'always' })),
+        unreadableDropsAll: false,
+        read: (text) => {
+            const settings = parseJsonObject(text);
+            return settings.ok ? { ok: true, value: deny(settings.value) } : settings;
+        },
+        addTo: (userHome) => paths.userSettings(userHome),
+        howToAdd: (file, lines) => `paste these into the ${setting} list of ${file} yourself: ${JSON.stringify(lines)}`,
+    };
+}

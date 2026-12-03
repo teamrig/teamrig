@@ -1,11 +1,11 @@
 import { DEFAULT_HEADROOM, DEFAULT_QUEUE } from '../config/defaults.ts';
 import type { Sleep } from '../core/lock.ts';
-import type { CommitCharge, HostMemory, MemoryHolder, MemoryPeaks, MemoryWatch, ProcessRow } from '../delivery/memory.ts';
+import type { CommitCharge, HostMemory, MemoryHolder, MemoryPeaks, MemoryWatch, ProcessRow, WatchRoot } from '../delivery/memory.ts';
 import { MemoryGate, type LoadingTabs } from '../delivery/memory-gate.ts';
 
-/** One watch a step started: its root and interval, and whether it was stopped. */
+/** One watch a step started: its root as read when it began and, once stopped, as read then; its interval; whether it was stopped. */
 export interface FakeWatch {
-  readonly root: number;
+  root: number | undefined;
   readonly intervalMs: number;
   stopped: boolean;
 }
@@ -88,11 +88,12 @@ export class FakeHostMemory implements HostMemory {
     return this;
   }
 
-  watch(root: number, intervalMs: number): MemoryWatch {
-    const watch: FakeWatch = { root, intervalMs, stopped: false };
+  watch(root: WatchRoot, intervalMs: number): MemoryWatch {
+    const watch: FakeWatch = { root: root(), intervalMs, stopped: false };
     this.watches.push(watch);
     return {
       stop: async () => {
+        watch.root = root();
         watch.stopped = true;
         return this.peaks;
       },

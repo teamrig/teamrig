@@ -30,9 +30,14 @@ export function changeKindOf(files: readonly string[]): ChangeKind {
 export const TEST_SYSTEMS = ['ubuntu-latest', 'windows-latest', 'macos-latest'] as const;
 export type TestSystem = (typeof TEST_SYSTEMS)[number];
 
-/** The runners a change of `kind` is tested on: a docs or design change changes no code, so ubuntu alone. */
-export function testSystems(kind: ChangeKind): readonly TestSystem[] {
-  return kind === 'code' ? TEST_SYSTEMS : ['ubuntu-latest'];
+/**
+ * The runners a change of `kind` is tested on: a docs or design change changes no code, so ubuntu alone. `skipMacos`
+ * leaves macOS out of a code change's runners, for a pull request push that only rebased commits whose macOS leg
+ * already passed (rebase-only.ts, T6369).
+ */
+export function testSystems(kind: ChangeKind, skipMacos = false): readonly TestSystem[] {
+  if (kind !== 'code') return ['ubuntu-latest'];
+  return skipMacos ? TEST_SYSTEMS.filter((system) => system !== 'macos-latest') : TEST_SYSTEMS;
 }
 
 /** A change's kind and the files that decided it; no files when there was no base to compare with. */

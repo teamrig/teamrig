@@ -2,6 +2,7 @@ import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import type { PushToProtected } from '../config/types.ts';
+import type { GitRead } from '../core/git-run.ts';
 import { DASH_QUOTES, NOTHING_QUOTES } from '../testing/ansi-c-quotes.ts';
 import type { ConfigValue } from './invocations.ts';
 import {
@@ -27,13 +28,19 @@ interface RepoFake {
   readonly config?: Readonly<Record<string, string>>;
   /** Keys git fails to read. */
   readonly unreadable?: readonly string[];
+  /** The reads git gives no answer to, as a git that did not start or was stopped (T3384). */
+  readonly unanswered?: readonly ('branch' | 'pushTarget')[];
 }
 
-function fakeRepo({ branch = 'feature', pushTarget, config = {}, unreadable = [] }: RepoFake = {}) {
+/** What a read git did not answer gives: which read, and why. */
+const UNANSWERED = 'git symbolic-ref --short -q HEAD in /work/app did not answer: stopped by SIGTERM';
+
+function fakeRepo({ branch = 'feature', pushTarget, config = {}, unreadable = [], unanswered = [] }: RepoFake = {}) {
+  const read = (name: 'branch' | 'pushTarget', value: string | undefined): GitRead<string | undefined> => (unanswered.includes(name) ? { ok: false, reason: UNANSWERED } : { ok: true, value });
   return {
-    branch: mock.fn((_dir: string): string | undefined => branch),
+    branch: mock.fn((_dir: string): GitRead<string | undefined> => read('branch', branch)),
     head: mock.fn((_dir: string): string | undefined => undefined),
-    pushTarget: mock.fn((_dir: string, _branch?: string): string | undefined => pushTarget),
+    pushTarget: mock.fn((_dir: string, _branch?: string): GitRead<string | undefined> => read('pushTarget', pushTarget)),
     config: mock.fn((_dir: string, key: string): ConfigValue => {
       if (unreadable.includes(key)) {
         return { kind: 'unreadable' };
@@ -139,6 +146,22 @@ describe('evaluatePushes: the decision', () => {
     assert.equal(judge('git push', { branch: 'feature' }).decision, 'allow');
     assert.equal(judge('git push', { branch: 'feature', pushTarget: 'origin/main' }).decision, 'ask');
     assert.equal(judge('git push origin HEAD', { branch: 'main' }).decision, 'ask');
+  });
+
+  it('asks, naming the read, when git does not answer for the branch or its push target, never reading it as no upstream (T3384)', () => {
+    const doubt = `git did not answer a read of where it pushes (${UNANSWERED})`;
+    const cases: readonly (readonly ('branch' | 'pushTarget')[])[] = [['branch'], ['pushTarget'], ['branch', 'pushTarget']];
+    for (const unanswered of cases) {
+      for (const command of ['git push', 'git push -u origin', 'git push origin HEAD', 'git push origin @']) {
+        const verdict = judge(command, { branch: 'feature', unanswered });
+        const expected = command.includes('HEAD') || command.endsWith('@') ? (unanswered.includes('branch') ? doubt : undefined) : doubt;
+        assert.deepEqual([verdict.decision, verdict.doubt], [expected === undefined ? 'allow' : 'ask', expected], `${command} with ${unanswered.join(', ')} unanswered`);
+      }
+    }
+  });
+
+  it('still reads a push of a named branch to its own name, with no read git must answer (T3384)', () => {
+    assert.deepEqual(judge('git push origin feature', { unanswered: ['branch', 'pushTarget'] }).decision, 'allow');
   });
 
   it('reads push.default=matching as a push of every matching branch', () => {

@@ -28,9 +28,13 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
    (`defineTerminal`) and `src/adapters/terminals/tmux/`.
 2. The folder `src/adapters/{connectors,hosts,terminals}/<id>/` with `declaration.ts` and an `index.ts` whose default
    export is the define call, and its row in `src/composition/adapters.ts`, the one table that names adapters: a new
-   adapter is a folder and a row.
+   adapter is a folder and a row. A terminal's declaration also says its `place` (`TerminalPlace`): the `label` a
+   pane it opens reads as, the variable it sets `inside` its panes, the `platforms` it runs on, the platforms it is
+   the own terminal of (`defaultOn`, where `auto` tries it) and how it shows a pane `beside` the run's own.
 3. Every port of the side is answered. One not built yet answers `unsupported('not built for <tool> yet')`, as
-   `src/adapters/hosts/codex-cli/index.ts` does; a host's ports are in `src/ports/host`.
+   `src/adapters/hosts/codex-cli/index.ts` does; a host's ports are in `src/ports/host`. A host builds its `plugin`
+   port or its `userHooks` port, or both, else no user can install it (`installRouteProblems`, held in
+   `src/composition/host-ports.test.ts`).
 4. The manifest in `declaration.ts` says each feature id of the side (`src/features`): `supported` with its proofs,
    `partial` with what is missing and its notice, or `unsupported` with its notice. A built row starts `supported`
    with no proofs; it names a proof only once a live run on the real tool is recorded under the feature id's
@@ -66,6 +70,9 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
 - `tools/ci/host-words.json` counts each host's product word (the first word of its declared name) in the code of
   `src` outside `src/adapters/hosts`: a new host's word counts from the day it ships, so the core asks a port and only
   the adapter names the host.
+- `tools/ci/terminal-words.json` counts each terminal's id, name, `place.inside` and `place.windowClass` the same way
+  in `src` outside `src/adapters/terminals` and `src/composition/adapters.ts`: core picks and finds a terminal through
+  the port and the declared place, never by name.
 - The dist smoke loads every adapter through the built loader (`tools/ci/adapter-smoke.ts`): an import the bundle
   cannot follow fails only there or live, so run the full check, not the specs alone.
 - A row claimed `supported` with a proof that was never run on the real tool is a false claim users plan on; a port

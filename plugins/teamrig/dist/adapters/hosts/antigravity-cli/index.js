@@ -25,6 +25,7 @@ export default defineHost({
             hooks: hookBridge(toolCall),
             toolCall,
             transcripts: antigravityTranscriptReader,
+            transcriptFiles: unsupported('Antigravity CLI transcript files port is not built yet'),
             usage: antigravityUsageMeter,
             statusLine,
             paths,

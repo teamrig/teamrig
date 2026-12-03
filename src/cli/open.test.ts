@@ -1035,7 +1035,9 @@ describe('teamrig launch', () => {
       [`Starting Codex CLI as app-alpha (session alpha of team app) in ${APP}, on the default model and effort, resuming Codex CLI session ${CODEX_THREAD}`],
       [],
     ]);
-    assert.deepEqual(processes.ran.map((run) => [run.command, run.args]), [[codex, ['resume', CODEX_THREAD, '-c', 'features.unified_exec_tty=false', '--', 'Go on']]]);
+    // The team's task folder is a write root of the person's own sandbox; the handover folder never is (T5989, T6381).
+    const added = ['--add-dir', join(TEAM_HOME, 'tasks')];
+    assert.deepEqual(processes.ran.map((run) => [run.command, run.args]), [[codex, ['resume', CODEX_THREAD, '-c', 'features.unified_exec_tty=false', ...added, '--', 'Go on']]]);
   });
 
   it('starts with the arguments the running host spells, telling it what the session is to be and no flag of its own', async () => {
@@ -1053,7 +1055,9 @@ describe('teamrig launch', () => {
     assert.equal(started.code, EXIT.ok, [...started.stdout, ...started.stderr].join('\n'));
     assert.deepEqual(processes.ran.map((run) => run.args), [['run', 'as=app-alpha']]);
     const settingsFile = join(TEAM_HOME, 'state', 'launch', 'alpha.settings.json');
-    assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined }]);
+    // The team's task folder, which the session edits outside its project; never the handover folder (T5989, T6381).
+    const writeFolders = [join(TEAM_HOME, 'tasks')];
+    assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders }]);
   });
 
   describe('under open.restriction (T6012)', () => {
@@ -1083,7 +1087,7 @@ describe('teamrig launch', () => {
       const argv = [...LAUNCH, '--host', 'codex-cli', '--no-prompt'];
       const result = await new CliHarness({ ...RESTRICTED, hosts: ['claude-code', 'codex-cli'] }).run(argv, { probe: new FakePathProbe({ folders: [APP], files: [codex] }), processes, env: { PATH: '/usr/local/bin' }, shippedHosts });
       assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
-      assert.deepEqual(processes.ran.map((run) => run.args), [['-c', 'features.unified_exec_tty=false', '--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.writable_roots=[]', '-c', 'sandbox_workspace_write.network_access=false', '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true', '--ask-for-approval', 'never']]);
+      assert.deepEqual(processes.ran.map((run) => run.args), [['-c', 'features.unified_exec_tty=false', '--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.writable_roots=[]', '-c', 'sandbox_workspace_write.network_access=false', '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true', '--add-dir', join(TEAM_HOME, 'tasks'), '--ask-for-approval', 'never']]);
     });
 
     it('refuses a start on a host that cannot pass a part it sets, and runs nothing, so the session never runs looser', async () => {

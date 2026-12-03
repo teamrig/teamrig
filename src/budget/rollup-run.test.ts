@@ -5,7 +5,7 @@ import { MemoryFiles } from '../testing/memory-files.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { shippedUsage } from '../testing/shipped-usage.ts';
-import type { HostSessionFiles } from './discover.ts';
+import type { HostSessionFiles } from '../ports/host/index.ts';
 import { formatRollup, type DayRollup } from './rollup-file.ts';
 import { applyPlans, attributeInTree, foldTeam, outcomeCounts, planDays, type DayPlan, type TreeMember } from './rollup-run.ts';
 

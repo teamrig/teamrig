@@ -75,6 +75,12 @@ describe('stoppable ports', () => {
     stop.abort();
     assert.deepEqual([await stoppableSteps(new FakeSteps(), stop.signal).run(STEP), await stoppableHooks(new FakeHooks(), stop.signal).run(HOOK)], [{ kind: 'stopped' }, { kind: 'stopped' }]);
   });
+
+  it("passes a step's start on, so a watch of its memory roots at its own process (T4291)", async () => {
+    const told: number[] = [];
+    await stoppableSteps(new FakeSteps(), new AbortController().signal).run(STEP, (pid) => told.push(pid));
+    assert.deepEqual(told, [FakeSteps.PID]);
+  });
 });
 
 describe('unlessStopped', () => {

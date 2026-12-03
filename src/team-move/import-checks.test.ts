@@ -141,6 +141,9 @@ describe('checkImport uncarried marks', () => {
       createLine('T6', 'lead'),
       waiting('T6', [{ kind: 'decision', who: 'owner' }], { ...TEST_CARD }),
       toJsonlLine({ v: EVENT_VERSION, type: 'update', id: 'T6', at: at(13), by: 'lead', changes: {}, note: 'go', decided: true, waits: [] }),
+      createLine('T7', 'po'),
+      waiting('T7', [{ kind: 'decision', who: 'lead' }]),
+      toJsonlLine({ v: EVENT_VERSION, type: 'update', id: 'T7', at: at(14), by: 'lead', changes: {}, note: 'lead decided: go', decided: true, decidedOf: 'lead', waits: [] }),
     ];
     const checks = await checkImport({ day: DAY, plan: planOf([teamOf('app', undefined)], [configOf('app', APP), eventsOf('app', ...lines)]), schema: await schemaOf() });
     assert.deepEqual(checks.refusals, []);
@@ -149,6 +152,7 @@ describe('checkImport uncarried marks', () => {
       [
         { team: 'app', task: 'T5', kind: 'security verdict', detail: `by security at ${at(11)}` },
         { team: 'app', task: 'T6', kind: 'owner decision', detail: `recorded by lead at ${at(13)}` },
+        { team: 'app', task: 'T7', kind: 'leader decision', detail: `lead's, recorded by lead at ${at(14)}` },
       ],
     );
     assert.equal(

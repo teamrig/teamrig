@@ -78,6 +78,18 @@ describe('migrateConfig', () => {
     assert.deepEqual(raw['messages'], { maxLines: 8, extra: 'x' }, 'the input is not mutated');
   });
 
+  it('names the version move when no step changed a key, so the preview is never empty', () => {
+    const result = migrateConfig({ configVersion: 1, custom: true }, 2, CHAIN);
+    assert.deepEqual(result, {
+      kind: 'migrated',
+      fromVersion: 1,
+      version: 2,
+      config: { configVersion: 2, custom: true },
+      changes: ['configVersion 1 → 2 (no key changes)'],
+      firstRelease: '9.2.0',
+    });
+  });
+
   it('is idempotent', () => {
     const first = migrateConfig({ configVersion: 2 }, 3, CHAIN);
     assert.equal(first.kind, 'migrated');

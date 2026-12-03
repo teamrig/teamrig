@@ -1,20 +1,42 @@
 import { randomBytes } from 'node:crypto';
+import { isTerminalId } from "../composition/adapters.js";
 import { terminalPortOf } from "../composition/terminal-ports.js";
-import { autoTerminals, splittableTerminal } from "./terminals.js";
+import { readTerminalDeclarations } from "../composition/loader.js";
+import { autoOrder, besideTerminal, paneLabel, windowClassAmong } from "./terminal-places.js";
+/**
+ * The built-in terminals' declarations, in table order: their files alone, read with teamrig's own importer, as they
+ * ship with it. One that does not load places nothing; its adapter's own load says why when it is asked to open.
+ */
+async function placedTerminals() {
+    const loads = await readTerminalDeclarations();
+    return loads.flatMap((load) => (load.kind === 'loaded' ? [load.value] : []));
+}
+/** The terminal this run works in that shows a pane beside it, as the terminals declare it (`besideTerminal`); undefined when none does. */
+export async function besideOf(env) {
+    const found = besideTerminal(await placedTerminals(), env);
+    return found === undefined || !isTerminalId(found.id) ? undefined : { terminal: found.id, beside: found.beside };
+}
 /** An opened tab in words for a log: `windows-terminal opened it`. A port answers no more of the launch than that it opened. */
 export function openedWords(outcome) {
     return `${outcome.terminal} opened it`;
 }
-/** The terminals a choice tries, in order: the one chosen, those `auto` finds, or none for `print`. */
-export function candidatesOf(choice, deps) {
+/** The terminals a choice tries, in order: the one chosen, those `auto` finds by their declarations (`autoOrder`), or none for `print`. */
+export async function candidatesOf(choice, deps) {
     switch (choice) {
         case 'auto':
-            return autoTerminals(deps.env, deps.platform);
+            return autoOrder(await placedTerminals(), deps.env, deps.platform).filter(isTerminalId);
         case 'print':
             return [];
         default:
             return [choice];
     }
+}
+/**
+ * The class of the windows of the first terminal `choice` tries whose declaration names one (`windowClassAmong`), so a
+ * tool can find that terminal's window; undefined when none it tries does.
+ */
+export async function windowClassOf(choice, deps) {
+    return windowClassAmong(await placedTerminals(), await candidatesOf(choice, deps));
 }
 /** The token a new pane's wakes must carry: 32 random bytes, so no other pane's token and no guess allows a wake of it. */
 export function mintWakeToken() {
@@ -24,7 +46,7 @@ export function mintWakeToken() {
 export async function openTab(deps, choice, tab) {
     const reasons = [];
     const terminalDeps = { env: deps.env, platform: deps.platform, processes: deps.processes, cwd: deps.cwd };
-    for (const terminal of candidatesOf(choice, deps)) {
+    for (const terminal of await candidatesOf(choice, deps)) {
         const reach = await terminalPortOf(terminal, terminalDeps, deps.importer);
         if (reach.kind === 'refused') {
             reasons.push(`${terminal}: ${reach.why}`);
@@ -33,7 +55,7 @@ export async function openTab(deps, choice, tab) {
         const answer = await reach.port.open({ ...tab, identity: {}, wakeToken: mintWakeToken() });
         switch (answer.kind) {
             case 'opened':
-                return { kind: 'opened', terminal, pane: answer.pane };
+                return { kind: 'opened', terminal, label: paneLabel(reach.declaration), pane: answer.pane };
             case 'unserved':
                 reasons.push(`${terminal} opens no tab`);
                 break;
@@ -44,16 +66,19 @@ export async function openTab(deps, choice, tab) {
     }
     return { kind: 'none', reasons: reasons.length === 0 ? ['the terminal setting is print'] : reasons };
 }
+/** Why no split opened when the run works in no terminal that splits its own pane. */
+export const NO_SPLIT = 'this run works in no terminal that splits its own pane';
 /**
- * Splits the pane this run works in and runs the tab's command in the new pane (T5105, T5236): only tmux splits the
- * run's own pane, found by its own variable (`splittableTerminal`), whatever `open.terminal` says. The terminal's port
+ * Splits the pane this run works in and runs the tab's command in the new pane (T5105, T5236): only a terminal the run
+ * works in whose declaration splits the run's own pane (`besideOf`), whatever `open.terminal` says. The terminal's port
  * serves the split; how it keeps the focus is the port's own.
  */
 export async function openSplit(deps, tab) {
-    const terminal = splittableTerminal(deps.env);
-    if (terminal === undefined) {
-        return { kind: 'none', reasons: ['this terminal is not tmux, the one that splits the pane a run works in'] };
+    const beside = await besideOf(deps.env);
+    if (beside?.beside !== 'split') {
+        return { kind: 'none', reasons: [NO_SPLIT] };
     }
+    const { terminal } = beside;
     const reach = await terminalPortOf(terminal, { env: deps.env, platform: deps.platform, processes: deps.processes, cwd: deps.cwd }, deps.importer);
     if (reach.kind === 'refused') {
         return { kind: 'none', reasons: [`${terminal}: ${reach.why}`] };

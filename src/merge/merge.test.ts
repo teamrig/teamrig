@@ -958,11 +958,11 @@ describe('merge under the lock, when the push does not go through', () => {
     world.memory.measures({ peakTreeMb: 2400, lowFreeMb: 900, startFreeMb: 7000 });
     world.steps.ends({ kind: 'stopped' }).whileRunning(async () => undefined);
     failed(await world.run(), /^the push was killed when its launching shell ended \(exit 129\);/);
-    assert.deepEqual(world.memory.watches, [{ root: 4242, intervalMs: DEFAULT_QUEUE.memorySampleSeconds * 1_000, stopped: true }]);
+    assert.deepEqual(world.memory.watches, [{ root: FakeSteps.PID, intervalMs: DEFAULT_QUEUE.memorySampleSeconds * 1_000, stopped: true }]);
     const start = { type: 'heavy', id: 'step-1', session: 'api', what: 'merge app: push feat to main', kind: 'merge', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: world.memory.free, startedAt: '2030-01-08T10:00:00.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(world.records(PLACES.ledger), [
       start,
-      { ...start, endedAt: '2030-01-08T10:00:00.000Z', exitCode: 129, peakTreeMb: 2400, lowFreeMb: 900, startFreeMb: 7000, endFreeMb: world.memory.free },
+      { ...start, endedAt: '2030-01-08T10:00:00.000Z', exitCode: 129, peakTreeMb: 2400, ownPeak: true, lowFreeMb: 900, startFreeMb: 7000, endFreeMb: world.memory.free },
     ]);
   });
 

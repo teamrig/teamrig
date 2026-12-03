@@ -31,9 +31,10 @@ describe('release-merge.yml', () => {
     assert.match(workflow, /^concurrency:\n {2}group: release-merge\n {2}cancel-in-progress: false\n/m);
   });
 
-  it("narrows both jobs to a passed pull request or dispatched ci run on this repository's release branch, inert until the App exists", () => {
+  it("narrows every job to a passed pull request or dispatched ci run on this repository's release branch, inert until the App exists", () => {
     assert.ok(release !== null);
-    for (const id of ['gate', 'merge']) {
+    assert.deepEqual([...jobs.keys()].filter((id) => id !== ''), ['gate', 'slot', 'merge']);
+    for (const id of ['gate', 'slot', 'merge']) {
       const condition = conditionOf(job(id));
       for (const clause of [
         "vars.RELEASE_APP_ID != ''",
@@ -53,6 +54,17 @@ describe('release-merge.yml', () => {
     const gate = job('gate');
     assert.deepEqual(permissionsOf(gate), ['actions: read', 'checks: read', 'contents: read', 'pull-requests: read', 'statuses: read']);
     assert.doesNotMatch(gate, /environment:|secrets\./);
+  });
+
+  it('hands a release the clock holds to release-slot.yml on main, with only the right to start it and no checkout (T6178)', () => {
+    const slot = job('slot');
+    assert.match(slot, /^ {4}needs: gate$/m);
+    assert.ok(conditionOf(slot).startsWith("needs.gate.outputs.held == 'true' && "));
+    assert.match(job('gate'), /^ {6}held: \$\{\{ steps\.gate\.outputs\.held \}\}$/m);
+    assert.deepEqual(permissionsOf(slot), ['actions: write']);
+    assert.doesNotMatch(slot, /environment:|secrets\.|actions\/checkout@/);
+    assert.match(slot, /^ {8}run: gh workflow run release-slot\.yml --repo "\$GITHUB_REPOSITORY" --ref "\$REF"$/m);
+    assert.match(slot, /^ {10}REF: \$\{\{ github\.event\.repository\.default_branch \}\}$/m);
   });
 
   it("merges in the release-merge environment, whose secret is the App's key, with a code-only job token", () => {

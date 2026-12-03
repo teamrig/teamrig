@@ -34,7 +34,8 @@ export function treeCommittedMb(root, rows) {
 }
 /**
  * Watches the tree of `root`: a sample now and every `intervalMs`, a tick skipped while the last sample still runs
- * (a slow process list never piles up), and one last look at free memory when stopped.
+ * (a slow process list never piles up), and one last look at free memory when stopped. While `root` reads undefined,
+ * a sample reads only free memory, as no tree is the step's yet.
  */
 export function watchMemory(probe, root, intervalMs, every) {
     let peakTreeMb;
@@ -43,9 +44,13 @@ export function watchMemory(probe, root, intervalMs, every) {
     let inFlight;
     const sample = async () => {
         lowFreeMb = Math.min(lowFreeMb, probe.freeMb());
+        const pid = root();
+        if (pid === undefined) {
+            return;
+        }
         const rows = await probe.processes();
         if (rows !== undefined) {
-            peakTreeMb = Math.max(peakTreeMb ?? 0, treeMb(root, rows));
+            peakTreeMb = Math.max(peakTreeMb ?? 0, treeMb(pid, rows));
         }
     };
     const tick = () => {

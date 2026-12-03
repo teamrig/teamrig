@@ -263,12 +263,13 @@ function statusNote(task, tree) {
 }
 /**
  * A waiting task's reasons, then the lead's answer to its approval once given (`approval lead · lead approved`), and
- * the owner's decision once a leader recorded it (`owner decided, by lead`, T1366), so no one asks twice.
+ * the owner's decision once a leader recorded it (`owner decided, by lead`, T1366), or a leader's answer to a wait on
+ * its own decision (`lead decided, by lead`, T4325), so no one asks twice.
  */
 function waitingText(task, tree) {
     const reasons = task.waits.length === 0 ? [] : [waitsText(task.waits, tree.zone, tree.context)];
     const answer = task.answer === null ? [] : [`${task.answer.by} ${task.answer.verdict}`];
-    const decided = task.decided === null ? [] : [`owner decided, by ${task.decided.by}`];
+    const decided = task.decided === null ? [] : [`${task.decided.of ?? 'owner'} decided, by ${task.decided.by}`];
     return [...reasons, ...answer, ...decided].join(' · ');
 }
 /** How much of a description an update line in `show`'s history quotes. */
@@ -358,7 +359,7 @@ export function formatEvent(event, zone) {
                 .filter(([name]) => name !== 'noGoal' || event.changes.goals === undefined)
                 .map(([name, value]) => `${name}=${changeText(name, value, zone)}`);
             const verdict = event.verdict === undefined ? [] : [`verdict=${event.verdict}`];
-            const decided = event.decided === true ? ['decided'] : [];
+            const decided = event.decided === true ? [event.decidedOf === undefined ? 'decided' : `decided=${event.decidedOf}`] : [];
             const audit = event.audit === undefined ? [] : [`audit=${event.audit.path}@${shortSha256(event.audit.sha256)}`];
             return `${[head, ...fields, ...verdict, ...decided, ...audit].join(' ')}${note}`;
         }
@@ -432,7 +433,7 @@ export function formatTaskDetail(task, events, tree, extras) {
         lines.push(`answer: ${task.answer.by} ${task.answer.verdict} at ${tree.zone.minute(new Date(task.answer.at))}${task.answer.note === null ? '' : `: ${task.answer.note}`}`);
     }
     if (task.decided !== null) {
-        lines.push(`decided: ${task.decided.by} at ${tree.zone.minute(new Date(task.decided.at))}${task.decided.note === null ? '' : `: ${task.decided.note}`}`);
+        lines.push(`decided: ${task.decided.of === undefined ? '' : `${task.decided.of}'s own decision, `}${task.decided.by} at ${tree.zone.minute(new Date(task.decided.at))}${task.decided.note === null ? '' : `: ${task.decided.note}`}`);
     }
     if (task.proof !== null) {
         lines.push(`proof: ${task.proof}`);

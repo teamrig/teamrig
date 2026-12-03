@@ -1,6 +1,6 @@
 # Brand colors
 
-teamrig has two colors, the ones of the README's wordmark ([`../wordmark.svg`](../wordmark.svg)) and pictures. The
+teamrig has two colors, the ones of the wordmark ([`../wordmark.svg`](../wordmark.svg)) and the docs pictures. The
 [logo](logo.svg) and [icon](icon.svg) use only these two, plus transparent.
 
 | Color | Role | Light theme | Dark theme | Used for |

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { looseningFileOf, restrictionIssueOf, sessionStartOf, unpassedRestriction } from './session-start.ts';
+import { isAbsolute, join, relative, sep } from 'node:path';
+import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction } from './session-start.ts';
 import type { RestrictionConfig } from '../config/types.ts';
 import type { PinnedStart, ProjectLoosening, StartRestrictions } from '../ports/host/index.ts';
 
@@ -19,7 +20,7 @@ describe('restrictionIssueOf', () => {
   });
 });
 
-const REST = { name: 'app-alpha', resume: undefined, settingsFile: undefined, prompt: 'Go on' };
+const REST = { name: 'app-alpha', resume: undefined, settingsFile: undefined, prompt: 'Go on', writeFolders: ['/kit/teams/app/tasks'] };
 
 const UNSET = { sandbox: undefined, approval: undefined, network: undefined };
 
@@ -27,7 +28,7 @@ describe('sessionStartOf', () => {
   it('names the model and the effort that are set, with what the start adds', () => {
     assert.deepEqual(sessionStartOf({ model: 'best', effort: 'xhigh' }, {}, REST), { ...REST, ...UNSET, model: 'best', effort: 'xhigh' });
     assert.deepEqual(sessionStartOf({ model: 'claude-opus-5-5[1m]' }, {}, REST), { ...REST, ...UNSET, model: 'claude-opus-5-5[1m]', effort: undefined });
-    const resumed = { name: 'app-alpha', resume: 'abc', settingsFile: '/state/launch/alpha.settings.json', prompt: undefined };
+    const resumed = { name: 'app-alpha', resume: 'abc', settingsFile: '/state/launch/alpha.settings.json', prompt: undefined, writeFolders: [] };
     assert.deepEqual(sessionStartOf({ effort: 'low' }, {}, resumed), { ...resumed, ...UNSET, model: undefined, effort: 'low' });
   });
 
@@ -47,6 +48,35 @@ describe('sessionStartOf', () => {
     });
     assert.deepEqual(sessionStartOf({}, { approval: 'never' }, REST), { ...REST, model: undefined, effort: undefined, sandbox: undefined, approval: 'never', network: undefined });
     assert.deepEqual(sessionStartOf({}, { sandbox: 'workspace-write', network: false }, REST), { ...REST, ...UNSET, model: undefined, effort: undefined, sandbox: 'workspace-write', network: false });
+  });
+});
+
+describe('teamWriteFoldersOf', () => {
+  const HOME = join(sep, 'kit', 'teams', 'app');
+  const TASKS = join(HOME, 'tasks');
+
+  it("names the team's task folder only, never the team folder that holds its config, rules and state (T5989)", () => {
+    const paths = { home: HOME, tasks: TASKS, handover: join(HOME, 'handover') };
+    assert.deepEqual(teamWriteFoldersOf(paths), [TASKS]);
+    assert.ok(!teamWriteFoldersOf(paths).includes(paths.home));
+  });
+
+  it("grants no folder holding any session's handover or .owner.md, wherever the config moves it (security verdict T6381)", () => {
+    const handovers = [join(HOME, 'handover'), join(sep, 'elsewhere', 'handover'), TASKS, join(TASKS, 'handover'), join(TASKS, 'a', 'b')];
+    for (const handover of handovers) {
+      const granted = teamWriteFoldersOf({ tasks: TASKS, handover });
+      const owners = [join(handover, 'alpha.md'), join(handover, 'alpha.owner.md'), join(handover, 'lead.owner.md')];
+      for (const folder of granted) {
+        for (const file of owners) {
+          const rest = relative(folder, file);
+          assert.ok(isAbsolute(rest) || rest.startsWith('..'), `${folder} grants ${file}`);
+        }
+      }
+    }
+  });
+
+  it('keeps the task folder when the handover folder only shares its name prefix', () => {
+    assert.deepEqual(teamWriteFoldersOf({ tasks: TASKS, handover: `${TASKS}-handover` }), [TASKS]);
   });
 });
 

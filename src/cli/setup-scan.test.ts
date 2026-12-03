@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
-import { claudeProjectSlug } from '../budget/discover.ts';
+import { claudeProjectSlug } from '../adapters/hosts/claude-code/transcript-layout.ts';
 import { formatConfig } from '../config/load.ts';
 import type { Env } from '../core/home.ts';
 import { APP, CliHarness, KIT, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';

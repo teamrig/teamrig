@@ -43,6 +43,23 @@ function useNowOf(sight) {
     return statusUse === undefined ? readPct : heldToStatus(readPct, statusUse, now);
 }
 /**
+ * The top of a whole percent as the week's stop reads it (`stopUseOf`): the last hundredth below the next percent,
+ * the finest a stop line is kept to (the team week summary keeps hundredths), so a line at the next percent itself
+ * still waits for it.
+ */
+export const WHOLE_PERCENT_TOP = 0.99;
+/**
+ * The week's use the stop reads (`WeekReading.stopUsedPct`): the use now (`useNowOf`) when it is read; else a
+ * whole-percent reading below 100 at the top of its percent, as the status line rounds the use down to it; else the
+ * reading as is.
+ */
+function stopUseOf(usedPct, useNow) {
+    if (usedPct === undefined || useNow !== undefined) {
+        return useNow ?? usedPct;
+    }
+    return Number.isInteger(usedPct) && usedPct < 100 ? usedPct + WHOLE_PERCENT_TOP : usedPct;
+}
+/**
  * The week's use at the start of the span whose W is `sinceW` and now (`useNowOf`), the start read between the
  * period's meter readings too, so a rate that drifts through the week does not inflate the span. Undefined with the
  * use now.
@@ -244,6 +261,7 @@ export function readWeek(input) {
         todayW,
         todayWPerPct,
         usedWPerPct,
+        stopUsedPct: stopUseOf(usedPct, useNow),
         teamDay,
         pool,
         forecast: sight === undefined || reset === undefined ? undefined : forecastOf(sight, reset, wSince(states, now - FORECAST_SPAN_MS, now)),

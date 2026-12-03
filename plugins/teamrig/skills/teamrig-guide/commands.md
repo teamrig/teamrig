@@ -415,6 +415,17 @@ Flags:
   `<team>/<id>` by the lead who asks the owner that team's decisions. Once an owner key is enrolled (the owner proof
   on or turned down) it is refused, from a session or a lead above alike: a session's Decided would clear an owner gate
   with no proof, so the owner answers the card with `owner decide`, signed by the owner's key.
+
+  A leader answers a task's wait on its own decision the same way (`--waits decision:<leader>`, say a session asking
+  its leader's go to re-queue a step: that ask is this wait, never a task of its own): `update <id> --decided --note
+  "<leader> decided: <decision>"`. Only that one wait goes, every other wait (an approval too) stays, and the task is
+  marked decided by that leader: its list row says `<leader> decided, by <who>`, `show` prints `decided: <leader>'s own
+  decision, ..`, check flags it READY once nothing else waits, naming the leader, and the task's owner is woken. The
+  leader waited on answers it, or a leader above the task's owner any leader's wait on it; the task's own owner never
+  answers its leader's question, and a wait on the security reviewer is refused here, since its verdict is an approval
+  the reviewer answers with `approve`. The owner proof does not hold a leader's answer: it guards the owner's alone.
+- `--answers <leader>|owner`: with `--decided`, names the decision it answers when the task waits on more than one
+  (the owner's and a leader's, or two leaders'); refused alone, and refused naming a decision the caller may not answer.
 - `--note "<text>"`: records a note with the change; with `--later` or `--decided`, the only flags with `<team>/<id>`.
 
 Example:
@@ -832,8 +843,9 @@ long it sat and its last row in the restart log (`refresh/restarts.jsonl`), with
 that stopped the restart, it is raised once a handover, and typing /clear in its tab gives it its fresh start,
 ROLE-MISSING: the team holds no security reviewer [roles.securityReviewer] or delivery owner [roles.deliveryOwner],
 its own or one on a team above it, so no session reviews privileged commands and hand steps or owns the delivery
-flow; it names the parent's holder to point at first, then `teamrig hire <id> --role security|delivery --yes`, then
-`teamrig config set roles.<key> <id> --yes`, and ROLE-UNREACHABLE: the team leaves a role to a session on a team that
+flow; it names `teamrig hire <id> --role security|delivery --yes` with an id not on the team (with `--approved-by "<who>"`
+under `hiring.policy` owner, and no hire under off), and the parent's holder
+when there is one (no command names it on the team yet), and ROLE-UNREACHABLE: the team leaves a role to a session on a team that
 is not above it, or one that does not hold that role on its own team; each is raised once a role while it stands.
 Each row names the check it came from; the
 lead fixes it, hands it on (`teamrig add --owner <session>`) or settles the check. The lead's `start` shows them
@@ -3196,6 +3208,9 @@ rest), and `cuts`. Since interface 1.6 each task also has:
   marked it as serving no goal.
 - `startedAt`: when it first went in progress or verifying, `null` until then; `waitsAt`: when it last asked for
   something new (its creation at the latest), what "waiting since" reads.
+- `decided`: `{ "by", "at", "note" }`, the decision recorded on the task (`update --decided`) until its owner sets
+  its next status, else `null`. Since interface 1.17 it also has `of`, the leader whose own decision wait it answered;
+  without `of` it is the owner's decision.
 
 Since interface 1.8 `tasks` also has `retired`: how many finished tasks the register's compaction left to the
 archive, which are in no row. It counts every owner's, `--owner` or not, and is `0` when none is; above 0, a count of
@@ -3311,7 +3326,8 @@ with `--task T<id>`; `--owner` does not narrow it.
     gave, under the names of `create`, each with its new value: a field left out stayed as it was, and one that is
     `null` was cleared. Beside it are `note`, `verdict` (the answer to the task's approval wait, else `null`),
     `waits` (what a put-off or a decision left it waiting on, else `null`) and `decided` (`true` when the update
-    records the owner's decision on the task's card).
+    records a decision on the task: the owner's on its card, or, with `decidedOf` (interface 1.17), the named leader's
+    answer to the task's wait on its own decision).
   - `moved`: the task went to the team `to` names; its later events are in that team's register.
 - `cuts`: each text cut for matching a secret shape, as `{ "id", "field", "shape" }`: `id` is the event, as the
   task's id, `#` and the event's place in `events` counted from 0 (`T12#3`), and `field` the text within it, such
@@ -3804,7 +3820,7 @@ names are machine-wide.
 - A hire for an oversight role the team has no holder for (`--role security` or `--role delivery`) is written as
   that role's holder (`roles.securityReviewer` or `roles.deliveryOwner`), with the role's brief as its job and "the
   team has no <role>" as its reason unless `--scope` or `--reason` gives one. A role another session holds is
-  refused: free it first (`teamrig config set roles.<key> --unset`), or hire without `--role`.
+  refused: hire without `--role` (no command frees or moves a role yet).
 - A burst hire (`--burst`) is for the burst in force ([teamrig burst start](#teamrig-burst-start)), within that burst's
   `--hires`. It runs on the lead's model at no lower effort: another `--model` or a lower
   `--effort` is refused. Under `hiring.policy` `owner` the burst's approver approves it unless `--approved-by`
@@ -4897,10 +4913,11 @@ restriction than open.restriction asks; fix it in the team config (teamrig confi
 again`.
 
 Under `workspace-write`, the key's network part, [open.restriction.network] (true or false), says whether the
-session's commands reach the network. An AI CLI that pins it starts with no extra write roots, its temp folders left
-out, and the network off unless the key says true, whatever its own config file widened. A network set without
-`sandbox: workspace-write` is pinned by nothing, so that start is refused (`... under network off without sandbox
-workspace-write ...`), and `team create --network` without `--sandbox workspace-write` too. A start under the key is
+session's commands reach the network. An AI CLI that pins it starts with no extra write roots but the team's task
+folder (never the handover folder), its temp folders left out, and the network off unless the key says true, whatever its own
+config file widened. A network set without `sandbox: workspace-write` is pinned by nothing, so that start is refused
+(`... under network off without sandbox workspace-write ...`), and `team create --network` without `--sandbox
+workspace-write` too. A start under the key is
 refused while a project file the AI CLI would load, in the project or a folder above it, could loosen it past those
 flags: a config file holding any setting off the short list this start allows (the model and effort settings, the
 sandbox setting only when the key sets a sandbox, the approval setting only when it sets an approval, the pinned
@@ -5644,8 +5661,9 @@ under another release's name or naming more than one subject, and a failed listi
 ### teamrig kit uninstall
 
 Removes teamrig's own install from the kit home. First it takes teamrig's handlers out of each hooks file of yours
-whose host runs the kit launcher (`teamrig setup hooks` wrote them), keeping your own handlers and the old file in the
-kit's backups folder; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH
+whose host runs the kit launcher (`teamrig setup hooks` wrote them), only those whose line runs this kit home's
+launcher, keeping your own handlers, another kit home's (such as a scratch one) and the old file in the kit's backups
+folder; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH
 runs too), `current`, `current.json` and every kept version. Your teams, the backups and the install clone stay. Without
 `--yes` it counts what would go and removes nothing. A hooks file it cannot edit refuses the run before anything is
 removed. It changes a host's hooks, so only the person runs it: `--yes` is refused where an agent runs it. A host's
@@ -5972,19 +5990,21 @@ team is checked on its own config.
 WARN quiet-ask budget.quietHours.action is ask, so in the quiet hours (22:00-06:00 IST) a helper launch waits on a permission prompt nobody at the host answers, and its tab stalls until someone does: set budget.quietHours.action to block, which refuses the launch with its reason and lets the tab go on
 ```
 
-`deny-missing` lists the secret deny lines that no settings file a session in the project reads holds word for word
-(the user's `settings.json` in Claude Code's folder, the project's `.claude/settings.json` and
-`.claude/settings.local.json`): a hook's allow or auto mode can approve a call that reads a credential file
+`deny-missing` lists the secret deny lines that no file a session in the project reads deny rules from holds word for
+word (where the AI CLI keeps them: its settings files, or every rules file of each rules folder it loads; a file it could not
+read is named with why): a hook's allow or the AI CLI's automatic approval can approve a call that reads a credential file
 (`.env`, `secrets.yaml`, `~/.npmrc`, `~/.ssh/id_*`, `~/.aws/credentials`, `~/.kube/config`, `~/.docker/config.json`,
 `~/.git-credentials`, gh's `hosts.yml` where gh keeps it on your platform, under
 `~/AppData/Roaming/GitHub CLI` on Windows, Claude Code's own login `~/.claude/.credentials.json`, `*.pem`, `*.key`)
 or prints the environment or a Kubernetes secret, and a deny
-line beats both. teamrig never writes permissions: paste the JSON list it prints into `permissions.deny` of your user
-settings. A rule ending in `:*` is the legacy prefix form, so `PowerShell(Get-ChildItem env:*)` misses
+line beats both. teamrig never writes permissions: the finding ends with what to add to your own file, in the AI CLI's
+own form. A file the AI CLI could not read is flagged even while every line is held elsewhere, since the AI CLI skips
+its rules; on an AI CLI that drops every file's rules once one cannot be read (Codex CLI), every line counts as
+missing. A rule ending in `:*` is the legacy prefix form, so `PowerShell(Get-ChildItem env:*)` misses
 `Get-ChildItem env:X`; the list uses `env*`. `check` shows it too, as a warning no session owns.
 
 ```text
-WARN deny-missing 2 of 20 secret deny line(s) are in no settings file a session reads (read: /home/you/.claude/settings.json), so a hook's allow or auto mode can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: paste these into the permissions.deny list of /home/you/.claude/settings.json yourself: ["Bash(env)","Read(//**/*.key)"]
+WARN deny-missing 2 of 20 secret deny line(s) are in no file a session reads deny rules from (read: /home/you/.claude/settings.json), so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: paste these into the permissions.deny list of /home/you/.claude/settings.json yourself: ["Bash(env)","Read(//**/*.key)"]
 ```
 
 `project-missing` is a `team.project` or `launch.<id>.project` that is missing or a file on this machine: a tab
@@ -7297,7 +7317,8 @@ short: ...`.
 
 The MB held for a step is its need, learned from its latest 20 ended runs under the same session and `--what` in the
 ledger, a commit id and a `re-run` word in the label set aside (7 to 40 hex characters with a digit and a letter, so a re-run at a new
-commit matches its earlier runs): the most their process tree held, plus a quarter (from 3 runs on, one run that held
+commit matches its earlier runs): the most their process tree held (only a peak marked `ownPeak`; an older teamrig's
+peak summed every step run beside it), plus a quarter (from 3 runs on, one run that held
 more than twice the next highest is set aside, so a single heavier run does not pin the need), or the median of what the host's free memory fell by while
 they ran (`startFreeMb` less `lowFreeMb`), whichever is more. With no such run, it learns from its session's runs of
 the same `--kind` and size (`--small` or not), never for kind `other`, which spans ships, checks and installs. A run
@@ -7346,7 +7367,7 @@ register priority as it queued (`priority`, 1 for `p1`; left out when the regist
 wait (`queuedAt`), the host's free memory then (`queueFreeMb`), the ms its wait took by cause (`waits`: `lock`,
 `line`, `draining`, `memory`, `commit`, `freeze`, `check`, `session`, `heavyCap`, `cpu`, `shipSlot`, each one that took time) and, sampled every
 `delivery.queue.memorySampleSeconds` (15; 0 samples nothing), the host's free memory as it started (`startFreeMb`),
-the most memory its process tree held at once (`peakTreeMb`) and the least free memory the host had (`lowFreeMb`),
+the most memory its own process tree held at once (`peakTreeMb`, with `ownPeak: true`) and the least free memory the host had (`lowFreeMb`),
 `shared: true` for a small step, and the tree it ran on, read as it started: its folder (`cwd`) and, in a git
 repository, the top level (`gitTop`), HEAD's commit (`head`, left out before the first commit) and whether anything
 was uncommitted or untracked (`dirty`). A step killed at its limit or as its shell ended also records the host's free
@@ -7438,7 +7459,10 @@ whoever started the dispatcher (a session's `--detach`, or a start or idle pass)
 the session variables of its host (Claude Code's, and any other host's teamrig ships) never reach a step: it keeps
 its own parker's session id, project folder and the mark that an agent runs it, which are parked with it, and goes
 without a messaging socket or token. No credential variable is parked, whatever a host names. The dispatcher ends
-once nothing is parked or running, and its own lines go to `<delivery dir>/detached/dispatcher.log`. While it runs,
+once nothing is parked or running, and its own lines go to `<delivery dir>/detached/dispatcher.log`. A busy host may
+never reach that end, so after an upgrade a step parked by the new teamrig starts a dispatcher of its own teamrig,
+which waits as the taker (`dispatcher.next.json`): the old one takes no more steps, gives the folder up at once and
+ends when its running steps end, and every step parked since runs on the new teamrig. While it runs,
 it samples the host lock's line once a minute into `<delivery dir>/line-samples.jsonl`: what ran against the team's
 `maxHeavyParallel` and `maxSmallParallel` caps, how many steps waited and on what cause, and the step at the front.
 The ledger sums a step's wait only when it starts; the samples say why the line waited while capacity looked free. The

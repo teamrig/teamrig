@@ -9,6 +9,7 @@ export function bareHost(): HostPorts {
     hooks: unsupported('no hook is called'),
     toolCall: unsupported('no tool call is read'),
     transcripts: unsupported('no transcript is kept'),
+    transcriptFiles: unsupported('no transcript file is found'),
     usage: unsupported('no call is priced'),
     statusLine: unsupported('no status line is drawn'),
     paths: unsupported('no folder of the host is known'),

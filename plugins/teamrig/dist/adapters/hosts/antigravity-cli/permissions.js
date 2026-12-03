@@ -1,4 +1,4 @@
-import { isRecord, isStringArray, jsonSettingsDocument, } from "../../../plugin-api/index.js";
+import { isRecord, isStringArray, jsonSettingsDenyRules, jsonSettingsDocument, } from "../../../plugin-api/index.js";
 import { antigravityAllowGrammar } from "./allow-grammar.js";
 /**
  * Antigravity CLI's permission rules: `permissions.allow` and `permissions.deny` in `settings.json`, using
@@ -67,6 +67,7 @@ export const antigravityPermissions = (paths) => ({
     denySetting: `${PERMISSIONS_KEY}.${DENY_KEY}`,
     read,
     denyLines: () => [...DENY_LINES],
+    denyRules: jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`),
     writeAllow,
     /** `agy 1.5.14` did not match trailing `*` (`command(echo *)`) in `allow` or `deny`, so prefix allow sync is empty. */
     prefixAllowRules: () => [],

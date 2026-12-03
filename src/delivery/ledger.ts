@@ -56,6 +56,11 @@ export interface QueuedStepRecord {
   readonly exitCode: number | null;
   /** On the end record: the most the step's process tree held at once, in MB. */
   readonly peakTreeMb?: number;
+  /**
+   * On an end record with `peakTreeMb`: set when the peak is the step's own tree. An older teamrig's dispatcher watched
+   * its own tree, every step it ran beside this one counted in, so a learned need reads only marked peaks (T4291).
+   */
+  readonly ownPeak?: true;
   /** On the end record: the least free memory the host had while the step ran, in MB. */
   readonly lowFreeMb?: number;
   /** On the end record: the host's free memory when the step started, in MB; less `lowFreeMb`, what the host lost while it ran. */
@@ -258,7 +263,7 @@ function parsedTreeFieldsOf(record: JsonRecord): Pick<QueuedStepRecord, 'cwd' | 
 }
 
 /** The optional fields a record carries, each left out when it is missing or bad, since they only add to it. */
-function queuedStepExtrasOf(record: JsonRecord): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'kit' | 'queuedAt' | 'waits' | 'shared' | 'cwd' | 'gitTop' | 'head' | 'dirty' | StepMemoryField> {
+function queuedStepExtrasOf(record: JsonRecord): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'kit' | 'queuedAt' | 'waits' | 'shared' | 'cwd' | 'gitTop' | 'head' | 'dirty' | 'ownPeak' | StepMemoryField> {
   const [kit, queuedAt, waits] = [stringField(record, 'kit'), timeField(record, 'queuedAt'), waitsField(record)];
   const memory: Partial<Record<StepMemoryField, number>> = {};
   for (const field of STEP_MEMORY_FIELDS) {
@@ -275,6 +280,7 @@ function queuedStepExtrasOf(record: JsonRecord): Pick<QueuedStepRecord, 'kind' |
     ...(record['shared'] === true ? { shared: true } : {}),
     ...parsedTreeFieldsOf(record),
     ...memory,
+    ...(record['ownPeak'] === true && memory.peakTreeMb !== undefined ? { ownPeak: true } : {}),
   };
 }
 

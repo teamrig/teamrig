@@ -7,7 +7,7 @@ import type { CatchUp } from './catch-up.ts';
 import type { Gh, RequiredChecks } from './github.ts';
 import type { Credential } from './keychain.ts';
 import type { GateDeps } from './local-gate.ts';
-import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, parseArgs, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
+import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, NO_CI_MINUTES, noCiRefusal, parseArgs, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
 import type { PullTask } from './pull-task.ts';
 import { parseProfiles } from './repos.ts';
 import type { Supersede } from './superseded.ts';
@@ -84,14 +84,15 @@ const RERUN_PATH = `repos/${REPO}/actions/runs/1/rerun-failed-jobs`;
  * repeats) when given, else `merge`. Each read of the open pull requests answers at the next of `openPullShas` (the
  * last repeats, null for none open) when given, else at `openPullSha`.
  */
-function fakeGitHub(options: { rounds: readonly (readonly JobState[])[]; startedAt?: string; runStatus?: string; openPullSha?: string | null; openPullShas?: readonly (string | null)[]; openedSha?: string; merge?: string | Error; merges?: readonly (string | Error)[]; rerun?: Error; branch?: string; heads?: readonly PushedHead[]; repoLabels?: readonly string[] }): FakeGitHub {
+function fakeGitHub(options: { rounds: readonly (readonly JobState[])[]; startedAt?: string; runStatus?: string; runUpdatedAt?: string; openPullSha?: string | null; openPullShas?: readonly (string | null)[]; noCiReads?: number; openedSha?: string; merge?: string | Error; merges?: readonly (string | Error)[]; rerun?: Error; branch?: string; heads?: readonly PushedHead[]; repoLabels?: readonly string[] }): FakeGitHub {
   const writes: string[][] = [];
   let round = 0;
   let attempt = 1;
   let mergeCalls = 0;
   let opened = 0;
   let openReads = 0;
-  const openSha = (): string | null | undefined => (options.openPullShas === undefined ? options.openPullSha : options.openPullShas[Math.min(openReads++, options.openPullShas.length - 1)]);
+  let runListReads = 0;
+  const openSha =(): string | null | undefined => (options.openPullShas === undefined ? options.openPullSha : options.openPullShas[Math.min(openReads++, options.openPullShas.length - 1)]);
   const openedHead = (): PushedHead | undefined => options.heads?.[Math.min(opened++, options.heads.length - 1)];
   const branchOf = (path: string): string | undefined => options.heads?.find(head => path.includes(`head_sha=${head.sha}`))?.branch;
   const pull = (sha: string): string => JSON.stringify({ number: 3, html_url: `https://github.com/${REPO}/pull/3`, head: { ref: 'dev', sha }, base: { ref: 'main' } });
@@ -114,8 +115,10 @@ function fakeGitHub(options: { rounds: readonly (readonly JobState[])[]; started
       attempt += 1;
       return '';
     }
+    if (path.includes('/check-suites?')) return '{"check_suites":[]}';
     if (path.includes('/actions/runs?head_sha=')) {
-      return JSON.stringify({ workflow_runs: [{ id: 1, workflow_id: 1, event: 'pull_request', run_number: 1, run_attempt: attempt, head_branch: branchOf(path) ?? options.branch ?? HEAD, ...(options.runStatus === undefined ? {} : { status: options.runStatus }) }] });
+      if (runListReads++ < (options.noCiReads ?? 0)) return '{"workflow_runs":[]}';
+      return JSON.stringify({ workflow_runs: [{ id: 1, workflow_id: 1, event: 'pull_request', run_number: 1, run_attempt: attempt, head_branch: branchOf(path) ?? options.branch ?? HEAD, ...(options.runStatus === undefined ? {} : { status: options.runStatus }), ...(options.runUpdatedAt === undefined ? {} : { updated_at: options.runUpdatedAt }) }] });
     }
     if (path.includes('/actions/runs/1/jobs')) {
       const jobs = options.rounds[Math.min(round, options.rounds.length - 1)] ?? [];
@@ -176,6 +179,24 @@ test('a failed check stops the wait at once', async () => {
   assert.deepEqual(waiter.slept, []);
 });
 
+test('a head GitHub started no CI for ends the wait after NO_CI_MINUTES, not at the deadline, saying how a person restarts it (T6400)', async () => {
+  // 0e61746 (#2943): GitHub's 12-02 incident made no check suite for the pushed head, and the merge waited 45 min.
+  const { gh, writes } = fakeGitHub({ rounds: [green], noCiReads: 1000 });
+  const waiter = fakeWaiter();
+  const result = await waitForChecks(gh, REPO, SHA, HEAD, CHECKS, waiter, { timeoutMs: 45 * MINUTE, intervalMs: MINUTE });
+  assert.equal(result.verdict, 'no-ci');
+  assert.equal(waiter.slept.reduce((sum, ms) => sum + ms, 0), NO_CI_MINUTES * MINUTE);
+  assert.deepEqual(writes, [], 'the merge never closes, reopens or pushes anything itself');
+  const refusal = await ciProof(fakeGitHub({ rounds: [green], noCiReads: 1000 }).gh, REPO, HEAD, CHECKS, fakeWaiter(), { timeoutMs: 45 * MINUTE, intervalMs: MINUTE }).prove(SHA, () => {});
+  assert.equal(refusal, noCiRefusal(SHA, HEAD));
+  assert.match(refusal ?? '', /GitHub started no CI run for abc1234def in 10 min.*githubstatus\.com.*push the branch again or close and reopen its pull request by hand/);
+});
+
+test('CI GitHub starts late, inside NO_CI_MINUTES, is waited for as before (T6400)', async () => {
+  const { gh } = fakeGitHub({ rounds: [green], noCiReads: NO_CI_MINUTES - 1 });
+  assert.equal((await waitForChecks(gh, REPO, SHA, HEAD, CHECKS, fakeWaiter(), { timeoutMs: 45 * MINUTE, intervalMs: MINUTE })).verdict, 'passed');
+});
+
 test('a check still missing at the deadline times out, and the last sleep stops at the deadline', async () => {
   const { gh } = fakeGitHub({ rounds: [[['gates', 'completed', 'success']]] });
   const waiter = fakeWaiter();
@@ -183,6 +204,19 @@ test('a check still missing at the deadline times out, and the last sleep stops 
   assert.equal(result.verdict, 'timeout');
   assert.deepEqual(waiter.slept, [MINUTE, MINUTE, 30_000]);
   assert.deepEqual(result.outcomes.map(({ state }) => state), ['passed', 'missing']);
+});
+
+test('a wait reads the jobs of a run GitHub has not changed once, not at every poll (T6376)', async () => {
+  const { gh } = fakeGitHub({ rounds: [[['gates', 'completed', 'success'], ['test', 'queued', null]]], runStatus: 'in_progress', runUpdatedAt: '2026-12-02T16:00:00Z' });
+  const paths: string[] = [];
+  const counted: Gh = args => {
+    paths.push(args[1] ?? '');
+    return gh(args);
+  };
+  const result = await waitForChecks(counted, REPO, SHA, HEAD, CHECKS, fakeWaiter(), { timeoutMs: 150_000, intervalMs: MINUTE });
+  assert.equal(result.verdict, 'timeout');
+  assert.equal(paths.filter(path => path.includes('/actions/runs?head_sha=')).length, 4, 'four polls');
+  assert.equal(paths.filter(path => path.includes('/jobs?')).length, 1, 'one jobs read for the unchanged run');
 });
 
 test('a job listed in progress after its run completed ends the wait at once: passed with a success, failed with none (#1341)', async () => {
@@ -624,7 +658,7 @@ test("fetches main once more when the fetch lost a ref-store race with another f
 });
 
 test('reads the repo dir and the polling flags', () => {
-  assert.deepEqual(parseArgs(['C:/repo']), { dir: 'C:/repo', head: null, timeoutMin: 45, intervalS: 30, noteFile: null, approved: null, release: null });
+  assert.deepEqual(parseArgs(['C:/repo']), { dir: 'C:/repo', head: null, timeoutMin: 45, intervalS: 60, noteFile: null, approved: null, release: null });
   assert.deepEqual(parseArgs(['C:/repo', '--head', 'feature/x', '--timeout-min', '5', '--interval-s', '10']), { dir: 'C:/repo', head: 'feature/x', timeoutMin: 5, intervalS: 10, noteFile: null, approved: null, release: null });
   assert.equal(parseArgs(['C:/repo', '--approved', 'abc1234def']).approved, 'abc1234def');
   assert.throws(() => parseArgs(['C:/repo', '--approved', 'HEAD']), /usage: ship\.ts merge/);

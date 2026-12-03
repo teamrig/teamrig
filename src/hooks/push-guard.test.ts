@@ -6,6 +6,7 @@ import type { CommitGate, PushToProtected, SkipHooks } from '../config/types.ts'
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import type { CommitRange, CommitStat } from '../push-guard/commit-size.ts';
 import type { ConfigValue } from '../push-guard/invocations.ts';
+import type { GitRead } from '../core/git-run.ts';
 import { leasedReason, type RepoState } from '../push-guard/push.ts';
 import { ASK_REFUSED_NOTE } from './permission.ts';
 import { testConfig } from '../testing/config.ts';
@@ -26,9 +27,9 @@ import {
 
 function fakeRepo(branch: string) {
   return {
-    branch: mock.fn((_dir: string): string | undefined => branch),
+    branch: mock.fn((_dir: string): GitRead<string | undefined> => ({ ok: true, value: branch })),
     head: mock.fn((_dir: string): string | undefined => undefined),
-    pushTarget: mock.fn((_dir: string, _branch?: string): string | undefined => undefined),
+    pushTarget: mock.fn((_dir: string, _branch?: string): GitRead<string | undefined> => ({ ok: true, value: undefined })),
     config: mock.fn((_dir: string, _key: string): ConfigValue => ({ kind: 'unset' })),
   } satisfies RepoState;
 }

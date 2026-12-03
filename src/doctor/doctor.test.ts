@@ -19,7 +19,7 @@ import { JERUSALEM } from '../testing/zone.ts';
 import { shippedPermissions } from '../testing/shipped-permissions.ts';
 
 const SECRET_DENY_LINES = shippedPermissions().denyLines('linux');
-import { doctorFindings, formatFinding, UNREAD_INBOX_DAYS, type DoctorInput } from './doctor.ts';
+import { doctorFindings, formatFinding, UNREAD_INBOX_DAYS, type DoctorInput, type SecretDeny } from './doctor.ts';
 import type { SessionListSource } from './session-lists.ts';
 import type { SettingsEnv } from './settings-env.ts';
 
@@ -46,9 +46,11 @@ function input(overrides: Partial<DoctorInput> & { readonly names?: Record<strin
     routingOverrides: shippedModels().routingOverrides,
     settingsEnv: [],
     settingsDeny: {
-      files: [{ kind: 'deny', path: '/u/.claude/settings.json', deny: SECRET_DENY_LINES }],
+      files: [{ kind: 'deny', path: '/u/.claude/settings.json', loads: 'always', deny: SECRET_DENY_LINES }],
       lines: SECRET_DENY_LINES,
-      pasteInto: '/u/.claude/settings.json',
+      unreadableDropsAll: false,
+      addTo: '/u/.claude/settings.json',
+      howToAdd: (file, lines) => `add ${lines.join(', ')} to ${file}`,
     },
     wideAllow: { local: { files: 0, counts: [] }, committed: { files: 0, counts: [] } },
     launches: [],
@@ -393,42 +395,74 @@ describe('doctorFindings of the secret deny lines', () => {
   const USER = '/u/.claude/settings.json';
   const LOCAL = '/w/app/.claude/settings.local.json';
   const why =
-    "so a hook's allow or auto mode can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: " +
-    `paste these into the permissions.deny list of ${USER} yourself:`;
+    "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions:";
+  const OWN = '/u/own.rules';
+  const deny = (files: SecretDeny['files'], unreadableDropsAll = false): SecretDeny => ({
+    files,
+    lines: SECRET_DENY_LINES,
+    unreadableDropsAll,
+    addTo: OWN,
+    howToAdd: (file, missing) => `add ${missing.join(' | ')} to ${file}`,
+  });
 
-  it('flags the lines no settings file holds, as a JSON list to paste into the user settings', () => {
+  it("flags the lines no file holds, in the host's words for adding them to the person's own file", () => {
     const held = SECRET_DENY_LINES.filter((line) => line !== 'Bash(env)' && line !== 'Read(//**/*.key)');
     const files = [
-      { kind: 'deny', path: USER, deny: held.slice(0, 5) },
-      { kind: 'deny', path: LOCAL, deny: held.slice(5) },
+      { kind: 'deny', path: USER, loads: 'always', deny: held.slice(0, 5) },
+      { kind: 'deny', path: LOCAL, loads: 'always', deny: held.slice(5) },
     ] as const;
-    assert.deepEqual(lines(input({ settingsDeny: { files, lines: SECRET_DENY_LINES, pasteInto: USER } })), [
-      `WARN deny-missing 2 of ${SECRET_DENY_LINES.length} secret deny line(s) are in no settings file a session reads (read: ${USER}, ${LOCAL}), ${why} ["Bash(env)","Read(//**/*.key)"]`,
+    assert.deepEqual(lines(input({ settingsDeny: deny(files) })), [
+      `WARN deny-missing 2 of ${SECRET_DENY_LINES.length} secret deny line(s) are in no file a session reads deny rules from (read: ${USER}, ${LOCAL}), ${why} add Bash(env) | Read(//**/*.key) to ${OWN}`,
     ]);
   });
 
-  it('lists every line when no settings file exists, and names a file that is not a JSON object', () => {
-    const all = JSON.stringify(SECRET_DENY_LINES);
+  it("lists every line when no file exists, and names a file the AI CLI could not read with the host's problem", () => {
+    const all = `add ${SECRET_DENY_LINES.join(' | ')} to ${OWN}`;
     const count = SECRET_DENY_LINES.length;
-    assert.deepEqual(lines(input({ settingsDeny: { files: [], lines: SECRET_DENY_LINES, pasteInto: USER } })), [
-      `WARN deny-missing ${count} of ${count} secret deny line(s) are in no settings file a session reads (no settings file exists), ${why} ${all}`,
+    assert.deepEqual(lines(input({ settingsDeny: deny([]) })), [
+      `WARN deny-missing ${count} of ${count} secret deny line(s) are in no file a session reads deny rules from (no such file exists), ${why} ${all}`,
     ]);
-    const files = [{ kind: 'unreadable', path: USER }, { kind: 'deny', path: LOCAL, deny: [] }] as const;
-    assert.deepEqual(lines(input({ settingsDeny: { files, lines: SECRET_DENY_LINES, pasteInto: USER } })), [
-      `WARN deny-missing ${count} of ${count} secret deny line(s) are in no settings file a session reads (read: ${LOCAL}; ${USER} is not a JSON object, so its deny lines went unread), ${why} ${all}`,
+    const files = [
+      { kind: 'unreadable', path: USER, loads: 'always', problem: 'not a JSON object' },
+      { kind: 'deny', path: LOCAL, loads: 'always', deny: [] },
+    ] as const;
+    assert.deepEqual(lines(input({ settingsDeny: deny(files) })), [
+      `WARN deny-missing ${count} of ${count} secret deny line(s) are in no file a session reads deny rules from (read: ${LOCAL}; unread: ${USER} (not a JSON object)), ${why} ${all}`,
     ]);
   });
 
-  it("is quiet where the host's settings files are not known: no file was read, and none can be named for the paste", () => {
+  it('lists every line when one file is unreadable on a host that then drops every file, though another holds them all', () => {
+    const all = `add ${SECRET_DENY_LINES.join(' | ')} to ${OWN}`;
+    const count = SECRET_DENY_LINES.length;
+    const files = [
+      { kind: 'deny', path: USER, loads: 'always', deny: SECRET_DENY_LINES },
+      { kind: 'unreadable', path: LOCAL, loads: 'always', problem: 'a rule never ends' },
+    ] as const;
+    assert.deepEqual(lines(input({ settingsDeny: deny(files, true) })), [
+      `WARN deny-missing ${count} of ${count} secret deny line(s) are in no file a session reads deny rules from (read: ${USER}; unread: ${LOCAL} (a rule never ends)), ${why} ${all}`,
+    ]);
+  });
+
+  it('names a file the AI CLI could not read even while another file holds every line', () => {
+    const files = [
+      { kind: 'deny', path: USER, loads: 'always', deny: SECRET_DENY_LINES },
+      { kind: 'unreadable', path: LOCAL, loads: 'always', problem: 'not a JSON object' },
+    ] as const;
+    assert.deepEqual(lines(input({ settingsDeny: deny(files) })), [
+      `WARN deny-missing every secret deny line is held, but 1 rules file(s) could not be read (${LOCAL} (not a JSON object)), so the AI CLI skips that file's rules: fix or remove the file`,
+    ]);
+  });
+
+  it('is quiet on a host that keeps no permission rule: no file was read, and none can be named', () => {
     assert.deepEqual(lines(input({ settingsDeny: undefined })), []);
   });
 
   it('is quiet once the files hold every line between them', () => {
     const files = [
-      { kind: 'deny', path: USER, deny: SECRET_DENY_LINES.slice(0, 3) },
-      { kind: 'deny', path: LOCAL, deny: SECRET_DENY_LINES.slice(3) },
+      { kind: 'deny', path: USER, loads: 'always', deny: SECRET_DENY_LINES.slice(0, 3) },
+      { kind: 'deny', path: LOCAL, loads: 'always', deny: SECRET_DENY_LINES.slice(3) },
     ] as const;
-    assert.deepEqual(lines(input({ settingsDeny: { files, lines: SECRET_DENY_LINES, pasteInto: USER } })), []);
+    assert.deepEqual(lines(input({ settingsDeny: deny(files) })), []);
   });
 });
 

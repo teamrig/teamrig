@@ -6,7 +6,7 @@ import { headingAnchors } from './doc-check.ts';
 
 /**
  * The guides in docs/guides/, one per goal a reader has (keep it safe...), cut from how-it-works.md (T905): each is
- * reachable from the README, how-it-works.md and llms.txt, opens with a contents list of its sections, and no section
+ * reachable from how-it-works.md and llms.txt (the README links the first, start-here.md), opens with a contents list of its sections, and no section
  * lives both in a guide and in how-it-works.md, so the two cannot drift apart.
  */
 
@@ -51,11 +51,10 @@ describe('docs/guides', () => {
     );
   });
 
-  it('links each guide from the README, how-it-works.md and llms.txt', () => {
-    const readme = read('README.md');
+  it('links the first guide, start-here.md, from the README, and each guide from how-it-works.md and llms.txt', () => {
+    assert.ok(read('README.md').includes('](docs/guides/start-here.md)'), 'README.md -> start-here.md');
     const llms = read('llms.txt');
     const missing = GUIDES.flatMap(({ name }) => [
-      ...(readme.includes(`](docs/guides/${name})`) ? [] : [`README.md -> ${name}`]),
       ...(HOW_IT_WORKS.includes(`](guides/${name})`) ? [] : [`docs/how-it-works.md -> ${name}`]),
       ...(llms.includes(`](https://github.com/teamrig/teamrig/blob/main/docs/guides/${name})`) ? [] : [`llms.txt -> ${name}`]),
     ]);

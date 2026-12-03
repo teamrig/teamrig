@@ -1,3 +1,4 @@
+import { UNIX_DESKTOPS } from "../../../plugin-api/index.js";
 /** `gnome-terminal --tab` opens a tab and answers nothing of it: no later call reaches that tab. */
 const NO_CALL = { kind: 'unsupported', notice: 'GNOME Terminal has no call for it on a tab already open' };
 const NO_STATE = { kind: 'unsupported', notice: 'GNOME Terminal cannot tell whether a pane is idle' };
@@ -6,9 +7,10 @@ const NO_STATE = { kind: 'unsupported', notice: 'GNOME Terminal cannot tell whet
  * title, so teamrig has nothing to find it by again.
  */
 export const declaration = {
-    apiVersion: '1.0.0',
+    apiVersion: '1.1.0',
     id: 'gnome-terminal',
     name: 'GNOME Terminal',
+    place: { label: 'GNOME Terminal tab', defaultOn: UNIX_DESKTOPS, beside: 'none' },
     manifest: {
         'pane.open': {
             kind: 'partial',

@@ -190,6 +190,12 @@ const askInDoubt = (doubt) => ({ decision: 'ask', updates: [], doubt });
 const DYNAMIC_REMOTE = 'its remote is only known when it runs, and may carry refspecs or flags';
 /** `-c remote.<name>.push=...` or a GIT_CONFIG file can map a bare push, or a refspec with no `:<dst>`, onto any remote branch. */
 const CONFIG_OVERRIDE = 'a -c option or GIT_CONFIG variable can change where it pushes';
+/** The doubt of a push whose branch or push target git did not answer for (T3384): where it goes is not known. */
+function unansweredDoubt(reason) {
+    return `git did not answer a read of where it pushes (${reason})`;
+}
+/** The push target of a branch the line pushes to its own name: none. */
+const NO_TARGET = { ok: true, value: undefined };
 /** Judges one push: deny a force, mirror or delete of a protected branch, ask before any other push to one, and ask when in doubt. */
 class PushJudge {
     repo;
@@ -218,7 +224,11 @@ class PushJudge {
         if (view.kind === 'branch') {
             return { kind: 'known', name: view.branch };
         }
-        return view.kind === 'repo' && dir !== undefined ? { kind: 'known', name: this.repo.branch(dir) } : { kind: 'unknown' };
+        if (view.kind !== 'repo' || dir === undefined) {
+            return { kind: 'unknown' };
+        }
+        const read = this.repo.branch(dir);
+        return read.ok ? { kind: 'known', name: read.value } : { kind: 'unanswered', reason: read.reason };
     }
     /** The local ref a push sends as `HEAD`, for listing its commits; undefined when that ref only exists once the line runs. */
     headSource(view) {
@@ -242,9 +252,16 @@ class PushJudge {
         if (view.kind === 'unknown' || (view.kind === 'branch' && view.target === 'unknown')) {
             return askInDoubt('an earlier command in the line changes the branch or its upstream');
         }
-        const pushTarget = view.kind === 'branch' && view.target === 'same' ? undefined : this.repo.pushTarget(dir, view.kind === 'branch' ? view.branch : undefined);
-        const local = view.kind === 'branch' ? view.branch : this.repo.branch(dir);
-        const target = branchName(pushTarget === undefined ? local : pushTarget.replace(/^[^/]+\//, ''));
+        const targetRead = view.kind === 'branch' && view.target === 'same' ? NO_TARGET : this.repo.pushTarget(dir, view.kind === 'branch' ? view.branch : undefined);
+        if (!targetRead.ok) {
+            return askInDoubt(unansweredDoubt(targetRead.reason));
+        }
+        const pushTarget = targetRead.value;
+        const localRead = view.kind === 'branch' ? { ok: true, value: view.branch } : this.repo.branch(dir);
+        if (!localRead.ok) {
+            return askInDoubt(unansweredDoubt(localRead.reason));
+        }
+        const target = branchName(pushTarget === undefined ? localRead.value : pushTarget.replace(/^[^/]+\//, ''));
         if (!this.protectedBranches.has(target)) {
             return ALLOW;
         }
@@ -285,6 +302,10 @@ class PushJudge {
             const target = named === 'HEAD' || named === '@' ? this.current(push.dir, view) : { kind: 'known', name: named };
             if (target.kind === 'unknown') {
                 doubt ??= push.dir === undefined ? 'the folder it runs in is only known when it runs' : 'an earlier command in the line changes the branch HEAD names';
+                continue;
+            }
+            if (target.kind === 'unanswered') {
+                doubt ??= unansweredDoubt(target.reason);
                 continue;
             }
             const dest = branchName(target.name);

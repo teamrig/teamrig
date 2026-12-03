@@ -17,7 +17,6 @@ import { RestoreArchive, restoreArchiveDir } from "../../restore/archive.js";
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from "../../restore/registry.js";
 import { isUnsupported } from "../../ports/host/index.js";
 import { checkRestore, previewRestore, runRestore } from "../../restore/run.js";
-import { TranscriptFinder } from "../../restore/transcripts.js";
 import { noRoomText } from "../../sessions/headroom.js";
 import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { EXIT, RefusedError } from "../runtime.js";
@@ -25,7 +24,7 @@ import { admitBusyText, admitTab, dropTabHold } from "../headroom.js";
 import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER } from "../host.js";
 import { hostSessionRunOf } from "../session-process.js";
 import { loadTree } from "../tree.js";
-import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, stepFlagsOf, tabScriptOf, TERMINAL_LABELS, terminalFlag } from "./open.js";
+import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, stepFlagsOf, tabScriptOf, terminalFlag } from "./open.js";
 /** The title of the tab `restore check` opens for the restore. */
 export const RESTORE_TAB_TITLE = 'Restore Claude sessions';
 /** How long the restore's own tab stays once it reopened every session: the last one starts meanwhile. */
@@ -178,7 +177,7 @@ async function endSession(runtime, entry) {
     return runtime.sessionProcesses.end(pid, 'force');
 }
 /**
- * How the restore reads the sessions of host `id`: its transcript reader, its transcripts folder and its launcher's
+ * How the restore reads the sessions of host `id`: its transcript reader, its transcript files and its launcher's
  * reading of a session's place. A host teamrig ships no adapter for, or one missing any of the three, is unread, with
  * the host's own reason.
  */
@@ -187,22 +186,37 @@ function restoreHostOf(runtime, id) {
     if (ports === undefined) {
         return { kind: 'unread', why: `${KIT_NAME} ships no host adapter ${id}` };
     }
-    const { transcripts, launcher, paths } = ports;
+    const { transcripts, launcher, transcriptFiles } = ports;
     if (isUnsupported(transcripts)) {
         return { kind: 'unread', why: transcripts.notice };
     }
     if (isUnsupported(launcher)) {
         return { kind: 'unread', why: launcher.notice };
     }
-    if (isUnsupported(paths)) {
-        return { kind: 'unread', why: paths.notice };
+    if (isUnsupported(transcriptFiles)) {
+        return { kind: 'unread', why: transcriptFiles.notice };
     }
-    const projectsDir = paths.transcriptsFolder(runtime.userHome);
-    if (projectsDir === undefined) {
+    const sessions = transcriptFiles.of(runtime.transcripts, runtime.userHome);
+    if (sessions === undefined) {
         return { kind: 'unread', why: NO_TRANSCRIPTS_FOLDER };
     }
-    const finder = new TranscriptFinder(runtime.files, runtime.probe, projectsDir);
-    return { kind: 'read', reader: transcripts, placeOf: launcher.sessionPlaceOf, projectsDir, transcriptOf: (entry) => finder.find(entry) };
+    return {
+        kind: 'read',
+        reader: transcripts,
+        placeOf: launcher.sessionPlaceOf,
+        resumeFolderOf: (transcript, tail, project) => sessions.resumeFolderOf(transcript, tail, project),
+        transcriptOf: (entry) => transcriptOf(runtime, sessions, entry),
+    };
+}
+/**
+ * Where a recorded session's transcript is now: the path its hooks reported while it is a file, else the one the
+ * host's transcript files find for it, since a moved or renamed project leaves the stored path stale.
+ */
+async function transcriptOf(runtime, sessions, entry) {
+    if (entry.transcriptPath !== undefined && (await runtime.probe.kind(entry.transcriptPath)) === 'file') {
+        return entry.transcriptPath;
+    }
+    return sessions.fileOf(entry.hostSession, entry.projectDir);
 }
 /**
  * Each entry's host as the restore reads it, built once per host: the host the session ran in (`RestoreEntry.host`,
@@ -284,7 +298,7 @@ export async function restoreCheck(args, runtime) {
     const outcome = await openTab(runtime, terminal ?? 'auto', { title: RESTORE_TAB_TITLE, folder: runtime.userHome, argv, window: undefined, focus: 'keep' });
     if (outcome.kind === 'opened') {
         await restoreLogOf(homeRuntime)(`check: opened the restore tab; ${openedWords(outcome)}`);
-        runtime.out.stdout(`OPENED the restore of ${count} Claude Code session${count === 1 ? '' : 's'} in a new ${TERMINAL_LABELS[outcome.terminal]}`);
+        runtime.out.stdout(`OPENED the restore of ${count} Claude Code session${count === 1 ? '' : 's'} in a new ${outcome.label}`);
         return EXIT.ok;
     }
     const shell = runtime.platform === 'win32' ? ' in PowerShell' : '';
@@ -369,8 +383,8 @@ export async function restoreResume(args, runtime) {
     }
     const launcher = launcherOf(runtime);
     runtime.out.stdout(`Resuming ${launcher.programName} session ${hostSession} in ${project}${effort === undefined ? '' : ` at ${effort} effort`}`);
-    // A session outside any team has no name, model or settings file of teamrig's: the host keeps its own.
-    const start = { name: undefined, model: undefined, effort, resume: hostSession, settingsFile: undefined, prompt, sandbox: undefined, approval: undefined, network: undefined };
+    // A session outside any team has no name, model, settings file or team folders of teamrig's: the host keeps its own.
+    const start = { name: undefined, model: undefined, effort, resume: hostSession, settingsFile: undefined, prompt, sandbox: undefined, approval: undefined, network: undefined, writeFolders: [] };
     const run = { command, args: [...prefix, ...launcher.launchArgs(start)], cwd: project, env };
     if (step) {
         return handStep(runtime, run, 'restore resume', `${KIT_NAME} restore resume ${hostSession} --project ${project}`);

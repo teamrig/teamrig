@@ -81,8 +81,10 @@ export interface ServedUpdate extends ServedEventHead {
   readonly verdict: string | null;
   /** The waits a put-off or a decision left the task with; null on every other update. */
   readonly waits: readonly ServedWait[] | null;
-  /** True when the update records the owner's decision on the task's card, which its note says. */
+  /** True when the update records a decision on the task, which its note says: the owner's, unless `decidedOf` is set. */
   readonly decided: boolean;
+  /** The leader whose own decision wait the update answered (interface 1.17); absent on the owner's decision. */
+  readonly decidedOf?: string;
 }
 
 /** The task went to another team of the tree; its later events are in that team's register. */
@@ -238,6 +240,7 @@ function servedUpdate(event: UpdateEvent, context: EventContext): ServedUpdate {
     verdict: event.verdict ?? null,
     waits: event.waits === undefined ? null : event.waits.map(servedWait),
     decided: event.decided === true,
+    ...(event.decidedOf === undefined ? {} : { decidedOf: event.decidedOf }),
   };
 }
 

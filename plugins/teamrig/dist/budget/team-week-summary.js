@@ -17,6 +17,9 @@ import { parseObject, recordVersion, VERSION_FIELD } from "../core/jsonl.js";
  * - `plannedPct`: the team's use by the week's end as planned: `usedPct` plus its part (src/budget/parts.ts
  *   `teamShareOf`) of what the account has left to `budget.targetPct`;
  * - `accountUsedPct`: the account's use of the week, in percent: every team's and the use outside them;
+ * - `stopUsedPct`: the account's use as the week's stop reads it (src/budget/week.ts `WeekReading.stopUsedPct`, T6258):
+ *   inside the status line's whole percent, for a reader that checks the stop from this file alone (src/budget/
+ *   team-week-file.ts `mayWeekStopHold`). Optional, read as `accountUsedPct` when absent, so it raises no format;
  * - `resetsAt`: the week's reset, epoch ms;
  * - `start`: where the week's use counts from, epoch ms: the reset before it, or one inside the week (src/budget/pace.ts
  *   `WeekWindow`), for a reader that draws the pace line `teamrig budget` reads but cannot open the account's period on
@@ -42,8 +45,8 @@ const UNSTARTED_FORMAT = 2;
 const UNNAMED_FORMAT = 1;
 /** The summary as its file's text. */
 export function formatTeamWeek(summary) {
-    const { account, usedPct, plannedPct, accountUsedPct, resetsAt, start, startPct, at, limits } = summary;
-    return JSON.stringify({ [VERSION_FIELD]: TEAM_WEEK_FORMAT, account, usedPct, plannedPct, accountUsedPct, resetsAt, start, startPct, at, limits });
+    const { account, usedPct, plannedPct, accountUsedPct, stopUsedPct, resetsAt, start, startPct, at, limits } = summary;
+    return JSON.stringify({ [VERSION_FIELD]: TEAM_WEEK_FORMAT, account, usedPct, plannedPct, accountUsedPct, stopUsedPct, resetsAt, start, startPct, at, limits });
 }
 /** One stored stretch; undefined when it is damaged: a stretch ends after it starts. */
 function parseLimitSpan(value) {
@@ -82,13 +85,15 @@ export function parseTeamWeek(text) {
     if (usedPct === undefined || plannedPct === undefined || accountUsedPct === undefined || resetsAt === undefined || at === undefined) {
         return undefined;
     }
+    const stopUsedPct = numberField(parsed, 'stopUsedPct');
+    const stop = stopUsedPct === undefined ? {} : { stopUsedPct };
     if (version === UNNAMED_FORMAT) {
-        return { account: undefined, usedPct, plannedPct, accountUsedPct, resetsAt, start: undefined, startPct, at, limits: [] };
+        return { account: undefined, usedPct, plannedPct, accountUsedPct, ...stop, resetsAt, start: undefined, startPct, at, limits: [] };
     }
     const limits = parseLimits(parsed['limits']);
     const start = numberField(parsed, 'start');
     if (account === undefined || limits === undefined || (version === TEAM_WEEK_FORMAT && start === undefined)) {
         return undefined;
     }
-    return { account, usedPct, plannedPct, accountUsedPct, resetsAt, start, startPct, at, limits };
+    return { account, usedPct, plannedPct, accountUsedPct, ...stop, resetsAt, start, startPct, at, limits };
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { isStringArray, type HostPermissions, type HostTrustedRoutes, type JsonRecord, type PermissionsAnswer, type PermissionsDocument, type PermissionsReading, type TrustedRoutesPlan } from '../../plugin-api/index.ts';
+import { isStringArray, type HostDenyRules, type HostPermissions, type HostTrustedRoutes, type JsonRecord, type PermissionsAnswer, type PermissionsDocument, type PermissionsReading, type TrustedRoutesPlan } from '../../plugin-api/index.ts';
 import { defineContract, type ContractCase, type Subject } from '../contract.ts';
 
 /** The permission rules a case has the host's settings hold; a list left out is one the settings do not have. */
@@ -159,7 +159,13 @@ const CASES: readonly PermissionsCase[] = [
         assert.ok(lines.length > 0, `${platform} has no deny line`);
         assert.equal(new Set(lines).size, lines.length, `${platform} names a line twice`);
         assert.deepEqual(port.read(world.settings({ deny: lines })).deny, lines, platform);
+        const text = port.document.format(world.settings({ deny: lines }));
+        assert.deepEqual(valueOf(port.denyRules.read(text), 'the deny rules read'), lines, `${platform}: doctor reads back the deny lines teamrig's own file holds`);
       }
+      const places = port.denyRules.places('/people/one', '/work/app');
+      assert.ok(places.length > 0, 'no place holds deny rules');
+      assert.ok(places.some((place) => place.loads === 'always'), 'no place always loads, so no deny line can count as held');
+      assert.notEqual(port.denyRules.addTo('/people/one').trim(), '', 'no file takes a missing deny line');
     },
   },
   {
@@ -251,6 +257,17 @@ const LIAR_DOCUMENT: PermissionsDocument = {
   format: () => '',
 };
 
+/** The liars' deny rules: one rules file, read the same whatever its text says. */
+function liarDenyRules(lines: readonly string[]): HostDenyRules {
+  return {
+    places: (userHome) => [{ kind: 'file', loads: 'always', path: `${userHome}/rules` }],
+    unreadableDropsAll: false,
+    read: () => ({ ok: true, value: lines }),
+    addTo: (userHome) => `${userHome}/rules`,
+    howToAdd: (file) => `add them to ${file}`,
+  };
+}
+
 /** A liar that claims the port and does nothing: no rule is read, no deny line named, and no change goes in. */
 export function nothingPermissions(): PermissionsSubject {
   const unchanged = (): PermissionsAnswer<TrustedRoutesPlan> => ({ ok: true, value: { settings: undefined, removed: [], added: [] } });
@@ -261,6 +278,7 @@ export function nothingPermissions(): PermissionsSubject {
       document: LIAR_DOCUMENT,
       read: () => ({ allow: { ok: true, value: [] }, deny: [], bypass: undefined }),
       denyLines: () => [],
+      denyRules: liarDenyRules([]),
       writeAllow: (settings) => ({ ok: true, value: settings }),
       prefixAllowRules: () => [],
       allowGrammar: undefined,
@@ -281,6 +299,7 @@ export function yesPermissions(): PermissionsSubject {
       document: LIAR_DOCUMENT,
       read: () => ({ allow: { ok: true, value: ['rule'] }, deny: ['rule'], bypass: 'bypass' }),
       denyLines: () => ['rule'],
+      denyRules: liarDenyRules(['rule']),
       writeAllow: () => ({ ok: true, value: {} }),
       prefixAllowRules: () => ['rule'],
       allowGrammar: { toolClass: () => 'rule', wide: () => true, normal: (rule) => rule, covering: () => [] },

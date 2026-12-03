@@ -3,7 +3,6 @@ import { samePath } from "../core/paths.js";
 import { customTitleOf } from "../names/title.js";
 import { CARRY_TAIL_BYTES } from "../refresh/carry.js";
 import { turnRunning } from "../refresh/turn.js";
-import { resumeFolderOf } from "../sessions/resume-folder.js";
 import { ARCHIVE_KEEP_MS } from "./archive.js";
 import { chooseMode, CLOSED_KEEP_MS, continuePrompt, diedAt, endFactsOf, HUNG_AFTER_MS, judgeEntry, lastRecordedEffort, lostWorkOf, nearestExistingFolder, placeByEntry, selectRestorePlan, summarizeRestore, } from "./plan.js";
 import { teamSessionOf } from "./teams.js";
@@ -88,7 +87,7 @@ async function itemOf(deps, facts, judged) {
     const team = teamSessionOf(entry, deps.teams);
     const title = read === undefined ? undefined : customTitleOf(read.reader, text);
     const label = team?.name ?? title ?? `session ${entry.hostSession.slice(0, 8)}`;
-    const resumeFolder = read === undefined || transcript === undefined ? undefined : resumeFolderOf(transcript, text, entry.projectDir, read.projectsDir, deps.platform);
+    const resumeFolder = read === undefined || transcript === undefined ? undefined : read.resumeFolderOf(transcript, text, entry.projectDir);
     return { ...judged, transcript, resumeFolder, label, team, lost, effort: reopenEffortOf(read?.reader, team, text), ...chooseMode(entry, lost, team?.isLead === true) };
 }
 /**

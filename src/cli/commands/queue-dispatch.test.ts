@@ -10,7 +10,7 @@ import { hostNaming } from '../../testing/host.ts';
 import { MemoryFiles } from '../../testing/memory-files.ts';
 import type { ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { DISPATCH_POLL_MS, DISPATCHER_LOG, DISPATCHER_RECORD, dispatch, ensureDispatcher, LINE_SAMPLE_EVERY_MS, parkStep, type LineSampler, type StepRun } from './queue-dispatch.ts';
+import { DISPATCH_POLL_MS, DISPATCHER_LOG, DISPATCHER_NEXT, DISPATCHER_RECORD, dispatch, ensureDispatcher, LINE_SAMPLE_EVERY_MS, parkStep, type LineSampler, type StepRun } from './queue-dispatch.ts';
 
 const DETACHED = resolve('/', 'deploys', 'detached');
 const PARKED = parkedDirOf(DETACHED);
@@ -179,6 +179,139 @@ describe('queue --dispatch (T4093)', () => {
     assert.deepEqual(seen.map(({ id }) => id), [BUILD.id, TEST.id]);
     assert.ok(kit.clock.now() - start >= DISPATCH_POLL_MS);
   });
+});
+
+describe('a dispatcher of another teamrig takes the folder over (T4642)', () => {
+  /** The test runtime's own script (`quiet-host.ts`), and two other teamrigs' scripts. */
+  const MINE = '/opt/teamrig/dist/cli/main.js';
+  const OLDER = '/kit/versions/0.1.0/dist/cli/main.js';
+  const NEWER = '/kit/versions/0.2.0/dist/cli/main.js';
+  const NEXT = join(DETACHED, DISPATCHER_NEXT);
+
+  function recordOf(pid: number, script: string): string {
+    return JSON.stringify({ pid, startedAt: '2030-01-08T09:00:00.000Z', script });
+  }
+
+  function dispatchers(...pids: number[]): FakeSessionProcesses {
+    const processes = new FakeSessionProcesses();
+    for (const pid of pids) {
+      processes.add({ pid, parentPid: 1, name: 'node', commandLine: 'node main.js queue --dispatch' });
+    }
+    return processes;
+  }
+
+  /** Waits, a poll at a time, until the dispatcher gave its record up; at most 100 polls. */
+  async function recordGone(kit: CliHarness): Promise<void> {
+    for (let polls = 0; polls < 100 && kit.files.get(RECORD) !== undefined; polls += 1) {
+      await kit.clock.sleep(DISPATCH_POLL_MS);
+    }
+    assert.equal(kit.files.get(RECORD), undefined, 'the holder gave the folder up');
+  }
+
+  it('the holder takes no step parked once one waits, gives the folder up and ends once its running steps end', async () => {
+    const kit = new CliHarness();
+    const sessionProcesses = dispatchers(5200);
+    await park(kit.files, PARKED, BUILD);
+    const seen: Seen[] = [];
+    const gate = async (): Promise<void> => {
+      await kit.files.write(NEXT, recordOf(5200, NEWER));
+      await park(kit.files, PARKED, TEST);
+      await recordGone(kit);
+      await kit.files.write(RECORD, recordOf(5200, NEWER));
+    };
+    const { code, lines } = await runDispatcher(kit, recording(seen, gate), { sessionProcesses });
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(seen.map(({ id }) => id), [BUILD.id], 'the step parked after the taker waited is left for it');
+    assert.deepEqual(lines.slice(-2), [`hands ${DETACHED} to dispatcher pid 5200 of ${NEWER}; ends once its 1 running step(s) end`, 'dispatcher ends: handed the folder over']);
+    assert.deepEqual([kit.files.get(RECORD), kit.files.get(parkedPathOf(PARKED, TEST.id)) !== undefined], [recordOf(5200, NEWER), true]);
+  });
+
+  it('the holder takes the folder back and runs on when its taker ended before taking it', async () => {
+    const kit = new CliHarness();
+    const sessionProcesses = dispatchers(5200);
+    await park(kit.files, PARKED, BUILD);
+    const seen: Seen[] = [];
+    const gate = async (): Promise<void> => {
+      if (seen.length === 1) {
+        await kit.files.write(NEXT, recordOf(5200, NEWER));
+        await park(kit.files, PARKED, TEST);
+        await recordGone(kit);
+        sessionProcesses.exit(5200);
+      }
+    };
+    const { lines } = await runDispatcher(kit, recording(seen, gate), { sessionProcesses });
+    assert.deepEqual(seen.map(({ id }) => id), [BUILD.id, TEST.id]);
+    assert.deepEqual([lines.at(-1), kit.files.get(RECORD)], ['dispatcher ends: nothing parked or running', undefined]);
+  });
+
+  it('a dispatcher finding the folder held by another teamrig waits as its taker, then holds it, recording its script', async () => {
+    const kit = new CliHarness();
+    const sessionProcesses = dispatchers(5100);
+    await kit.files.write(RECORD, recordOf(5100, OLDER));
+    await park(kit.files, PARKED, BUILD);
+    const waited: (string | undefined)[] = [];
+    const sleep = async (ms: number): Promise<void> => {
+      kit.clock.advance(ms);
+      waited.push(kit.files.get(NEXT));
+      await kit.files.remove(RECORD);
+    };
+    let held: string | undefined;
+    const lines: string[] = [];
+    const runtime = kit.runtime({ sessionProcesses, sleep }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
+    const run = recording([], async () => {
+      held = kit.files.get(RECORD);
+    });
+    assert.equal(await dispatch(runtime, DETACHED, run), EXIT.ok);
+    assert.deepEqual(lines.slice(0, 3), [`dispatcher pid ${CLI_PID} waits for dispatcher pid 5100 of ${OLDER} to hand ${DETACHED} over`, `dispatcher pid ${CLI_PID} for ${DETACHED}`, `running parked step ${BUILD.id}: build`]);
+    assert.match(waited[0] ?? '', new RegExp(`^\\{"pid":${CLI_PID},"startedAt":"[^"]+","script":"${MINE}"\\}\\n$`));
+    assert.match(held ?? '', new RegExp(`"script":"${MINE}"`));
+    assert.equal(kit.files.get(NEXT), undefined, 'its wait record goes once it holds the folder');
+  });
+
+  it('a waiting dispatcher ends when another waits in its place', async () => {
+    const kit = new CliHarness();
+    const sessionProcesses = dispatchers(5100, 5300);
+    await kit.files.write(RECORD, recordOf(5100, OLDER));
+    await park(kit.files, PARKED, BUILD);
+    const sleep = async (ms: number): Promise<void> => {
+      kit.clock.advance(ms);
+      await kit.files.write(NEXT, recordOf(5300, MINE));
+    };
+    const lines: string[] = [];
+    const seen: Seen[] = [];
+    const runtime = kit.runtime({ sessionProcesses, sleep }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
+    assert.equal(await dispatch(runtime, DETACHED, recording(seen)), EXIT.ok);
+    assert.deepEqual([lines.at(-1), seen.length, kit.files.get(RECORD)], [`a dispatcher already runs for ${DETACHED}`, 0, recordOf(5100, OLDER)]);
+  });
+
+  for (const [label, script] of [
+    ['this teamrig', MINE],
+    ['a teamrig from before T4642, which names none', undefined],
+  ] as const) {
+    it(`ends at once, waiting for nothing, when the holder runs ${label}`, async () => {
+      const kit = new CliHarness();
+      await kit.files.write(RECORD, JSON.stringify({ pid: 5100, startedAt: '2030-01-08T09:00:00.000Z', script }));
+      const { lines } = await runDispatcher(kit, recording([]), { sessionProcesses: dispatchers(5100) });
+      assert.deepEqual([lines, kit.files.get(NEXT)], [[`a dispatcher already runs for ${DETACHED}`], undefined]);
+    });
+  }
+
+  for (const [label, waiter, starts] of [
+    ['no dispatcher waits to take it over', undefined, 1],
+    ['a dispatcher of yet another teamrig waits', recordOf(5300, NEWER), 1],
+    ['a dispatcher of this teamrig waits already', recordOf(5300, MINE), 0],
+  ] as const) {
+    it(`a parker of another teamrig than the holder's starts ${starts === 1 ? 'a dispatcher' : 'none'} when ${label}`, async () => {
+      const kit = new CliHarness();
+      await kit.files.write(RECORD, recordOf(5100, OLDER));
+      if (waiter !== undefined) {
+        await kit.files.write(NEXT, waiter);
+      }
+      const processes = new FakeProcesses();
+      assert.equal(await ensureDispatcher(kit.runtime({ processes, sessionProcesses: dispatchers(5100, 5300) }), DETACHED), undefined);
+      assert.equal(processes.hidden.length, starts);
+    });
+  }
 });
 
 describe('the dispatcher samples the host lock line (T4266)', () => {

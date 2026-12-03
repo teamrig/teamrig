@@ -10,17 +10,17 @@ const draw = (status: Parameters<typeof mark>[0]): string => mark(status, 10, 10
 
 describe('trackMarks', () => {
   it('draws a held status as one still mark, with no animation', () => {
-    const t = new Timeline(CLOCK);
+    const t = new Timeline(CLOCK, 'once');
     assert.deepEqual(trackMarks(t, 'working', CLOCK.end, draw), [draw('working')]);
     assert.equal(t.css(), '');
   });
 
   it('shows each change from its moment until the next, and the last until the end it is given', () => {
-    const t = new Timeline(CLOCK);
+    const t = new Timeline(CLOCK, 'once');
     const parts = trackMarks(t, [{ status: 'needs-you', at: 1 }, { status: 'working', at: 4 }], 7, draw);
     assert.deepEqual(parts, [`<g class="a0">${draw('needs-you')}</g>`, `<g class="a1">${draw('working')}</g>`]);
     const frames = keyframesIn(t.css());
-    const percent = (seconds: number): number => Number(((seconds / CLOCK.loop) * 100).toFixed(3));
+    const percent = (seconds: number): number => Number(((seconds / CLOCK.rest) * 100).toFixed(3));
     assert.deepEqual(frames.get('a0')?.stops, [0, percent(1), percent(1 + FADE), percent(4 - FADE), percent(4), 100]);
     assert.deepEqual(frames.get('a1')?.stops, [0, percent(4), percent(4 + FADE), percent(7 - FADE), percent(7), 100]);
   });

@@ -24,11 +24,13 @@ export interface ServedAnswer {
   readonly note: string | null;
 }
 
-/** The owner's decision on a task's card, as a leader recorded it. */
+/** The owner's decision on a task's card, as a leader recorded it, or with `of` a leader's own (T4325). */
 export interface ServedDecision {
   readonly by: string;
   readonly at: string;
   readonly note: string | null;
+  /** The leader whose own decision wait this answered (interface 1.17); absent, the owner's decision. */
+  readonly of?: string;
 }
 
 /**
@@ -270,7 +272,15 @@ function servedTask(task: Task, served: ServedText, input: Pick<TasksInput, 'con
       task.answer === null
         ? null
         : { verdict: task.answer.verdict, by: task.answer.by, at: task.answer.at, note: served.plainOrNull(task.id, 'answer.note', task.answer.note) },
-    decided: task.decided === null ? null : { by: task.decided.by, at: task.decided.at, note: served.plainOrNull(task.id, 'decided.note', task.decided.note) },
+    decided:
+      task.decided === null
+        ? null
+        : {
+            by: task.decided.by,
+            at: task.decided.at,
+            note: served.plainOrNull(task.id, 'decided.note', task.decided.note),
+            ...(task.decided.of === undefined ? {} : { of: task.decided.of }),
+          },
     after: [...task.after],
     card: task.card === null ? null : servedCard(served, task.id, task.card),
     descriptionCut: task.descriptionCut === null ? null : { chars: task.descriptionCut.chars, hash: task.descriptionCut.hash },

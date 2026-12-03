@@ -1,3 +1,4 @@
+import { TERMINAL_IDS } from '../composition/adapters.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import type { TaskStatus } from '../register/model.ts';
 import type { ItemType } from '../register/events.ts';
@@ -1685,9 +1686,9 @@ export interface RepliesConfig {
 /**
  * Where `teamrig open` opens a session's tab: `auto` picks tmux inside tmux, else the platform's
  * terminal; `headless` runs the session with no window, an opt-in `auto` never picks (T5093); `print` opens nothing
- * and prints the command to run.
+ * and prints the command to run. Between them, each terminal of the adapter table, in its order (T6335).
  */
-export const TERMINALS = ['auto', 'tmux', 'windows-terminal', 'macos-terminal', 'iterm2', 'gnome-terminal', 'konsole', 'x-terminal-emulator', 'headless', 'print'] as const;
+export const TERMINALS = ['auto', ...TERMINAL_IDS, 'print'] as const;
 export type TerminalChoice = (typeof TERMINALS)[number];
 
 export function isTerminalChoice(value: unknown): value is TerminalChoice {
@@ -1765,7 +1766,7 @@ export interface IdleConfig {
 
 export interface OpenConfig {
   readonly terminal: TerminalChoice;
-  /** Each tab of the team's sessions opens in a window of the team's own, apart from other teams' (Windows Terminal). */
+  /** Each tab of the team's sessions opens in a window of the team's own, apart from other teams', where the terminal's adapter names windows (`pane.window`). */
   readonly teamWindow: boolean;
   readonly headroom: HeadroomConfig;
   readonly idle: IdleConfig;
@@ -1990,7 +1991,8 @@ export interface MeetingConfig {
    */
   readonly panel: { readonly enabled: boolean };
   /**
-   * The spotlight while a meeting is open, Windows Terminal on Windows only: every screen dimmed by `dim` (the overlay's
+   * The spotlight while a meeting is open, on Windows in a terminal that declares its window class (`place.windowClass`,
+   * Windows Terminal's today): every screen dimmed by `dim` (the overlay's
    * opacity) but the window holding the lead's tab, click-through and never taking the focus (src/meeting/spotlight.ts).
    * A CRITICAL message the meeting hold lets through to the lead lifts the dimming for `breakthroughSeconds`, so the
    * owner sees the break-through at once; it comes back by itself after that (T2524).

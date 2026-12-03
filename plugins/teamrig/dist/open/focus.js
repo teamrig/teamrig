@@ -1,5 +1,6 @@
 import { terminalPortOf } from "../composition/terminal-ports.js";
 import { candidatesOf } from "./open-tab.js";
+import { paneLabel } from "./terminal-places.js";
 /**
  * Bringing a running session's tab to the front (T1358 `meeting start`). The tab is the one titled with the session
  * (`[<team>] <name>`, sessionDisplay), which is the pane id the built-in terminals answer `open` with. Each terminal's
@@ -17,7 +18,7 @@ export async function focusTab(deps, choice, title) {
     const reasons = [];
     const titleless = [];
     const terminalDeps = { env: deps.env, platform: deps.platform, processes: deps.processes, cwd: deps.cwd };
-    for (const terminal of candidatesOf(choice, deps)) {
+    for (const terminal of await candidatesOf(choice, deps)) {
         const reach = await terminalPortOf(terminal, terminalDeps, deps.importer);
         if (reach.kind === 'refused') {
             reasons.push(`${terminal}: ${reach.why}`);
@@ -26,9 +27,9 @@ export async function focusTab(deps, choice, title) {
         const answer = await reach.port.focus(title);
         switch (answer.kind) {
             case 'done':
-                return { kind: 'focused', terminal };
+                return { kind: 'focused', terminal, label: paneLabel(reach.declaration) };
             case 'selected':
-                return { kind: 'behind', terminal };
+                return { kind: 'behind', terminal, label: paneLabel(reach.declaration) };
             case 'gone':
                 reasons.push(`${terminal} has no tab titled ${title}`);
                 break;

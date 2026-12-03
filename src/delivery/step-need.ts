@@ -74,9 +74,10 @@ function minutesOf(run: EndedRun): number {
  * The MB `runs` show the step needs: the most its tree held, with PEAK_MARGIN, or the median of what the host lost
  * while it ran (start less least free memory), whichever is more. The host's loss catches memory the step makes others
  * take (a VM, a database's cache); its median keeps one run beside another app's spike from pinning the need high.
+ * Only a peak marked `ownPeak` counts: an older teamrig's peak summed every step its dispatcher ran beside (T4291).
  */
 function measuredMbOf(runs: readonly EndedRun[]): number {
-  const peaks = runs.flatMap((run) => (run.peakTreeMb === undefined ? [] : [run.peakTreeMb]));
+  const peaks = runs.flatMap((run) => (run.peakTreeMb === undefined || run.ownPeak !== true ? [] : [run.peakTreeMb]));
   const drops = runs.flatMap((run) => (run.startFreeMb === undefined || run.lowFreeMb === undefined ? [] : [Math.max(0, run.startFreeMb - run.lowFreeMb)]));
   const peakMb = peaks.length === 0 ? 0 : Math.ceil(highestOf(peaks) * PEAK_MARGIN);
   return Math.max(peakMb, drops.length === 0 ? 0 : medianOf(drops));

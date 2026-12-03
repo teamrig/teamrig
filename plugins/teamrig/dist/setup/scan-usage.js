@@ -1,5 +1,4 @@
 import { readLines } from "../budget/cursor.js";
-import { discoverTranscripts } from "../budget/discover.js";
 import { AGENT_TOOL, SKILL_TOOL, transcriptLineOf } from "../budget/line.js";
 import { stringField } from "../core/guards.js";
 import { parseObject } from "../core/jsonl.js";
@@ -71,8 +70,8 @@ function addUsedIn(usedIn, names, cwd) {
     }
 }
 /** The transcripts (sessions' and their subagents') changed since `since`, newest first, ties by path. */
-async function newestFirst(source, projectsDir, since) {
-    const paths = (await discoverTranscripts(source, projectsDir, since)).flatMap((session) => [...session.main, ...session.subagents]);
+async function newestFirst(source, sessions, since) {
+    const paths = (sessions === undefined ? [] : await sessions.sessionsSince(since)).flatMap((session) => [...session.main, ...session.subagents]);
     const dated = await Promise.all(paths.map(async (path) => ({ path, changedAt: (await source.changedAt(path)) ?? since })));
     return dated.sort((a, b) => b.changedAt - a.changedAt || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
@@ -80,16 +79,16 @@ async function newestFirst(source, projectsDir, since) {
  * The skills and agent types used in the transcripts (sessions' and their subagents') written since `window.since` in
  * any project on this machine, read newest first until `window.maxBytes`: a month of a busy machine's transcripts runs
  * to gigabytes. It reads each transcript `chunkBytes` at a time and parses only the lines that can name a use, and
- * the first one carrying a `cwd`, the folder the session started in, and what each context hook's runs printed: a project folder's name in `projectsDir` is a
- * lossy slug (`a/b-c` and `a-b/c` share one), so it cannot say where. Nothing used when `projectsDir` is undefined:
- * a host whose transcripts folder teamrig does not know.
+ * the first one carrying a `cwd`, the folder the session started in, and what each context hook's runs printed: the
+ * folder name a host files a transcript under can be a lossy slug (`a/b-c` and `a-b/c` share one), so it cannot say
+ * where. Nothing used when `sessions` is undefined: a host whose transcript files teamrig does not find.
  */
-export async function readTranscriptUse(deps, projectsDir, window) {
+export async function readTranscriptUse(deps, sessions, window) {
     const skills = new Map();
     const agents = new Map();
     const folders = new Map();
     const hooks = new Map();
-    const dated = await newestFirst(deps.source, projectsDir, window.since);
+    const dated = await newestFirst(deps.source, sessions, window.since);
     let transcripts = 0;
     let bytes = 0;
     for (const { path } of dated) {

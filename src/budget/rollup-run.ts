@@ -1,11 +1,10 @@
 import { join } from 'node:path';
 import type { Roster } from '../config/roster.ts';
 import type { Files } from '../core/files.ts';
-import type { TranscriptReader, UsageMeter } from '../ports/host/index.ts';
+import type { HostSessionFiles, TranscriptReader, TranscriptSet, UsageMeter } from '../ports/host/index.ts';
 import { sessionsTitled } from '../hooks/bind.ts';
 import { attribute } from './attribute.ts';
 import { readLines, type TranscriptBytes } from './cursor.ts';
-import type { HostSessionFiles, TranscriptSet } from './discover.ts';
 import { formatRollup, rollupFileName, type DayRollup } from './rollup-file.ts';
 import { rollupLineOf, RollupFold, type RollupSource } from './rollup.ts';
 

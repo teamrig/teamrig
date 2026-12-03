@@ -9,6 +9,12 @@ import { scaledLimitMs } from './time-limit.ts';
 /** How a git step that changes something ended: done, or git's own reason for refusing it. */
 export type GitOutcome = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
+/**
+ * A read's answer, or which read git did not answer and why (T3368): a git that did not start, was stopped or died
+ * starting is never taken for git's "no".
+ */
+export type GitRead<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string };
+
 /** A query answers in well under a second. */
 export const QUERY_TIMEOUT_MS = 10_000;
 

@@ -80,6 +80,8 @@ export interface BudgetFacts extends LiftNames {
  * role or daily room, and only blocker-priority work runs; p0s and awaited answers wait too.
  */
 export interface WeekStop {
+  /** The week's use the stop was read at, in %: inside the status line's whole percent (T6258), so its line says it. */
+  readonly usedPct: number;
   /** The stop line, `budget.targetPct`, in % of the week. */
   readonly linePct: number;
   /** The weekly reset that ends it, epoch ms; undefined while the week's window is unknown. */
@@ -88,7 +90,7 @@ export interface WeekStop {
 
 /** The week's stop at `weekUsedPct` against `targetPct`: in force from the line on, undefined below it. */
 export function weekStopOf(weekUsedPct: number, targetPct: number, resetAt: number | undefined): WeekStop | undefined {
-  return weekUsedPct >= targetPct ? { linePct: targetPct, resetAt } : undefined;
+  return weekUsedPct >= targetPct ? { usedPct: weekUsedPct, linePct: targetPct, resetAt } : undefined;
 }
 
 /** A session's own leader in the team's lead tree (the sub-lead that lists it, else the lead), by id and name. */
@@ -395,7 +397,7 @@ function levelLine(facts: BudgetFacts, budget: WarnBudget, standing: Standing): 
 /** Why the week's stop holds: the week's use against its line, and the reset that ends it, on the team's clock. */
 function weekStopClause(facts: BudgetFacts, stop: WeekStop): string {
   const until = stop.resetAt === undefined ? 'until the weekly reset' : `until the reset at ${formatEndTime(stop.resetAt, facts.zone)}`;
-  return `the week passed its stop line: ${formatPct(facts.weekUsedPct)} used against budget.targetPct ${formatPct(stop.linePct)}, so ${until} only blocker-priority tasks run, in every session`;
+  return `the week passed its stop line: ${formatPct(stop.usedPct)} used against budget.targetPct ${formatPct(stop.linePct)}, so ${until} only blocker-priority tasks run, in every session`;
 }
 
 /** The person's line as the week's stop holds the session, once a day. */

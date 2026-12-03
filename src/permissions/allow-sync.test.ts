@@ -92,6 +92,11 @@ describe('ALLOW_COMMANDS', () => {
     }
   });
 
+  it('keeps replies on the hook route alone, since a rule for it would approve replies assign (T6272)', () => {
+    assert.ok(ROUTE_COMMANDS.includes('replies'));
+    assert.ok(!ALLOW_COMMANDS.includes('replies'));
+  });
+
   it('names each command once', () => {
     assert.equal(new Set(ALLOW_COMMANDS).size, ALLOW_COMMANDS.length);
   });

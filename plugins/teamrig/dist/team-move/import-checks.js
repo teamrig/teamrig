@@ -215,7 +215,16 @@ function uncarriedOf(tasks) {
         ...(task.securityVerdict === null
             ? []
             : [{ team, task: task.id, kind: 'security verdict', detail: `by ${task.securityVerdict.by} at ${task.securityVerdict.at}` }]),
-        ...(task.decided === null ? [] : [{ team, task: task.id, kind: 'owner decision', detail: `recorded by ${task.decided.by} at ${task.decided.at}` }]),
+        ...(task.decided === null
+            ? []
+            : [
+                {
+                    team,
+                    task: task.id,
+                    kind: task.decided.of === undefined ? 'owner decision' : 'leader decision',
+                    detail: `${task.decided.of === undefined ? '' : `${task.decided.of}'s, `}recorded by ${task.decided.by} at ${task.decided.at}`,
+                },
+            ]),
         ...(task.answer === null ? [] : [{ team, task: task.id, kind: 'approval', detail: `${task.answer.verdict} by ${task.answer.by} at ${task.answer.at}` }]),
     ]));
 }

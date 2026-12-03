@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
-import { projectTranscriptPath } from '../budget/discover.ts';
+import { projectTranscriptPath } from '../adapters/hosts/claude-code/transcript-layout.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { SessionLog } from '../sessions/log.ts';
 import { SessionRecordStore } from '../sessions/record.ts';

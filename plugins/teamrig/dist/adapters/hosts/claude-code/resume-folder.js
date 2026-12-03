@@ -1,8 +1,7 @@
 import { posix, win32 } from 'node:path';
-import { claudeProjectSlug } from "../budget/discover.js";
-import { stringField } from "../core/guards.js";
-import { parseObject } from "../core/jsonl.js";
-import { pathKey, samePath } from "../core/paths.js";
+import { pathKey, samePath, stringField } from "../../../plugin-api/index.js";
+import { objectOf } from "./json.js";
+import { claudeProjectSlug } from "./transcript-layout.js";
 /**
  * The folder Claude Code resumes a session in (T1408). `claude --resume` finds a transcript only in the project folder
  * named for the folder it runs in (`claudeProjectSlug`), and a session's transcript sits in the one of the folder its
@@ -26,7 +25,7 @@ function entryFoldersOf(tail, path, platform) {
     const folders = [];
     const lines = tail.split('\n');
     for (let index = lines.length - 1; index >= 0; index -= 1) {
-        const entry = parseObject((lines[index] ?? '').trim());
+        const entry = objectOf(lines[index] ?? '');
         const cwd = entry === undefined ? undefined : stringField(entry, 'cwd');
         for (let at = cwd; at !== undefined && at !== '' && !seen.has(pathKey(at, platform)); at = parentOf(path, at)) {
             seen.add(pathKey(at, platform));

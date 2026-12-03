@@ -221,13 +221,22 @@ function imported(task, { at, by }) {
  * wrote it (T2312). An update that gives a description, or clears it, ends the mark of a cut one (T4781): the task
  * holds its text whole again.
  */
-function withChanges(task, { changes, note, at, by, verdict, waits, decided, ownerProof, answer: ownerAnswer, sizeBase, audit, securityVerdict }) {
+function withChanges(task, { changes, note, at, by, verdict, waits, decided, decidedOf, ownerProof, answer: ownerAnswer, sizeBase, audit, securityVerdict }) {
     const priorityAt = changes.priority === undefined || changes.priority === task.priority ? task.priorityAt : at;
     const shown = note !== null && by === task.owner ? note : task.note;
     const answer = verdict === undefined ? task.answer : { verdict, by, at, note };
     const waitable = WAIT_STATUSES.includes(task.status);
     const kept = waits !== undefined && waitable ? waits : task.waits;
-    const decision = decided === true && waitable ? { by, at, note, ...(ownerProof === undefined ? {} : { ownerProof }), ...(ownerAnswer === undefined ? {} : { answer: ownerAnswer }) } : task.decided;
+    const decision = decided === true && waitable
+        ? {
+            by,
+            at,
+            note,
+            ...(decidedOf === undefined ? {} : { of: decidedOf }),
+            ...(ownerProof === undefined ? {} : { ownerProof }),
+            ...(ownerAnswer === undefined ? {} : { answer: ownerAnswer }),
+        }
+        : task.decided;
     const cleared = decided === true && waitable ? approvalsDropped(task.waits, kept) : [];
     const asked = waits !== undefined && waitable ? askedIn(task.approvals, kept) : task.approvals;
     const approvals = cleared.length > 0 && decision !== null ? { ...asked, decided: { ...decision, cleared } } : asked;

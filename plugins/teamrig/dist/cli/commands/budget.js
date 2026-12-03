@@ -36,7 +36,7 @@ import { indexMarks } from "../../inbox/marks.js";
 import { TASK_ID } from "../../register/model.js";
 import { accountWeekOn, kitHomeAccountsOf, otherTeamsOnAccount, peerMarksOf } from "../account-teams.js";
 import { UsageError, onePositional, requiredFlag } from "../args.js";
-import { hostNameIfKnown, hostOf, transcriptsFolderIfKnown, transcriptsOf, usageIfMetered, usageOf } from "../host.js";
+import { hostNameIfKnown, hostOf, sessionTranscriptsIfKnown, transcriptsOf, usageIfMetered, usageOf } from "../host.js";
 import { isUnsupported } from "../../ports/host/index.js";
 import { callerOf } from "../inputs.js";
 import { rushLine, rushSegment } from "../../budget/rush.js";
@@ -78,7 +78,7 @@ async function readBudget(runtime, kit, config, roster, options) {
         outside: recount ? new MemoryUsageStore() : new UsageStore(files, outsideUsageDir(kit.paths.usage)),
         clock,
     }, {
-        projectsDir: transcriptsFolderIfKnown(runtime),
+        sessions: sessionTranscriptsIfKnown(runtime),
         since: options.recountDay ?? dayStartOf(now) - (CURSOR_DAYS_KEPT - 1) * MS_PER_DAY,
         team: kit.paths.team,
         roster,
@@ -644,8 +644,10 @@ async function pacePctOf(runtime, snapshot, shown) {
  * it shows, and for the commit only on a detached HEAD.
  */
 function statusLineView(git, dir, show, reading) {
-    const branch = show.branch ? git.branch(dir) : undefined;
-    const commit = show.branch && branch === undefined ? git.head(dir) : undefined;
+    // A branch read git did not answer shows nothing: the status line only shows it, so it never judges by it (T3384).
+    const read = show.branch ? git.branch(dir) : undefined;
+    const branch = read?.ok === true ? read.value : undefined;
+    const commit = read?.ok === true && branch === undefined ? git.head(dir) : undefined;
     return {
         ...(reading.host === undefined ? {} : { host: reading.host }),
         ...(reading.effort === undefined ? {} : { effort: reading.effort }),

@@ -212,6 +212,11 @@ describe('the tasks document', () => {
     assert.deepEqual(task.decided, { by: 'lead', at: '2030-01-07T12:00:00.000Z', note: null });
   });
 
+  it("serves whose own decision a leader's answer was, from interface 1.17 (T4325)", () => {
+    const task = only(bodyOf([testTask({ status: 'waiting', decided: { by: 'lead', at: '2030-01-07T12:00:00.000Z', note: 'lead decided: go', of: 'lead' } })]));
+    assert.deepEqual(task.decided, { by: 'lead', at: '2030-01-07T12:00:00.000Z', note: 'lead decided: go', of: 'lead' });
+  });
+
   it("serves an owner card's every part, a part it leaves out as null", () => {
     const [full, bare] = bodyOf([
       testTask({

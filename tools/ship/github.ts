@@ -1,11 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { listAt, numberAt, stringAt } from './json.ts';
+import { isRecord, listAt, numberAt, recordOf, stringAt } from './json.ts';
 
 /**
  * ship's GitHub reads and writes through `gh api`, with the ship token in that child's GH_TOKEN only.
  * The token is fine-grained, and fine-grained tokens get no Checks permission (a GitHub App one), so the
  * proof that a check passed comes from the Actions jobs of the head sha (Actions: read) and its commit
- * statuses (Commit statuses: read). A listed check that neither shows is missing, and missing is a fail.
+ * statuses (Commit statuses: read). A listed check that neither shows is missing, and missing is a fail. Only when the
+ * Actions run list shows no run of the head are the commit's check suites read, to find its runs a second way; on a
+ * public repo any token reads them, and a refusal leaves the checks as the run list gave them (`runsFromSuites`).
  * Actions: write lets the merge re-run a job GitHub cancelled before any step ran (`rerunFailedJobs`).
  */
 
@@ -49,6 +51,8 @@ export interface Run {
   branch: string | null;
   /** `queued`, `in_progress`, `completed`, ...; null when GitHub names none. */
   status: string | null;
+  /** When GitHub last changed the run (ISO 8601); absent when it gives none. Keys the jobs memo (`JobsMemo`). */
+  updatedAt?: string;
 }
 
 export interface Job {
@@ -91,19 +95,28 @@ export interface CheckOutcome {
   reruns: readonly number[];
 }
 
+function runOf(run: Record<string, unknown>): Run {
+  const branch = run['head_branch'];
+  const updatedAt = run['updated_at'];
+  return {
+    id: numberAt(run, 'id', 'run'),
+    workflowId: numberAt(run, 'workflow_id', 'run'),
+    event: stringAt(run, 'event', 'run'),
+    runNumber: numberAt(run, 'run_number', 'run'),
+    runAttempt: numberAt(run, 'run_attempt', 'run'),
+    branch: typeof branch === 'string' ? branch : null,
+    status: typeof run['status'] === 'string' ? run['status'] : null,
+    ...(typeof updatedAt === 'string' ? { updatedAt } : {}),
+  };
+}
+
 export function parseRuns(json: string): Run[] {
-  return listAt(json, 'workflow_runs', 'actions runs').map(run => {
-    const branch = run['head_branch'];
-    return {
-      id: numberAt(run, 'id', 'run'),
-      workflowId: numberAt(run, 'workflow_id', 'run'),
-      event: stringAt(run, 'event', 'run'),
-      runNumber: numberAt(run, 'run_number', 'run'),
-      runAttempt: numberAt(run, 'run_attempt', 'run'),
-      branch: typeof branch === 'string' ? branch : null,
-      status: typeof run['status'] === 'string' ? run['status'] : null,
-    };
-  });
+  return listAt(json, 'workflow_runs', 'actions runs').map(runOf);
+}
+
+/** One run, as `actions/runs/<id>` gives it. */
+export function parseRun(json: string): Run {
+  return runOf(recordOf(json, 'actions run'));
 }
 
 /** The jobs of `run`'s latest attempt (`jobs?filter=latest`). */
@@ -313,17 +326,108 @@ export function heldRunsOf(gh: Gh, repo: string, sha: string): readonly string[]
   return runs.filter(run => run['conclusion'] === 'action_required').map(run => `https://github.com/${repo}/actions/runs/${numberAt(run, 'id', 'run')}`);
 }
 
+/** A check suite of a commit: the branch it checked (null when GitHub names none). */
+export interface CheckSuite {
+  id: number;
+  branch: string | null;
+}
+
+export function parseCheckSuites(json: string): CheckSuite[] {
+  return listAt(json, 'check_suites', 'check suites').map(suite => {
+    const branch = suite['head_branch'];
+    return { id: numberAt(suite, 'id', 'check suite'), branch: typeof branch === 'string' ? branch : null };
+  });
+}
+
+const ACTIONS_RUN = /\/actions\/runs\/(\d+)\/job\//;
+
+/**
+ * The Actions runs the check runs of `suites` belong to, read from each check run's link
+ * (`.../actions/runs/<run>/job/<job>`); a check run of another app (CodeQL's own suite) links no run and is left out.
+ */
+export function runIdsOfCheckRuns(json: string, suites: ReadonlySet<number>): number[] {
+  const ids = listAt(json, 'check_runs', 'check runs').flatMap(checkRun => {
+    const suite = checkRun['check_suite'];
+    const link = checkRun['details_url'];
+    if (!isRecord(suite) || typeof suite['id'] !== 'number' || !suites.has(suite['id']) || typeof link !== 'string') return [];
+    const id = ACTIONS_RUN.exec(link)?.[1];
+    return id === undefined ? [] : [Number(id)];
+  });
+  return [...new Set(ids)];
+}
+
+/** A gh failure carrying GitHub's own refusal (a 4xx), as against one that left GitHub's answer unknown. */
+export const GITHUB_REFUSAL = /\bHTTP 4\d\d\b/;
+
+/**
+ * The runs of `sha` on `branch` read a second way, for when the Actions run list shows none: the commit's check suites
+ * of that branch, the Actions runs their check runs link, each read by its id. In GitHub's 'Webhooks and Actions'
+ * incident of 12-02 the run list showed no run for heads whose checks ran and passed (#2967), so the merge waited out
+ * its deadline on checks that had passed (T6400). `suites` is how many suites the branch has, which says whether CI
+ * started at all; null when GitHub refused the read (a fine-grained token gets no Checks permission on a private
+ * repo), so nothing is known.
+ */
+function runsFromSuites(gh: Gh, repo: string, sha: string, branch: string): { runs: Run[]; suites: number | null } {
+  let suites: CheckSuite[];
+  try {
+    suites = parseCheckSuites(gh(['api', `repos/${repo}/commits/${sha}/check-suites?per_page=100`])).filter(suite => suite.branch === branch);
+  } catch (error) {
+    if (error instanceof Error && GITHUB_REFUSAL.test(error.message)) return { runs: [], suites: null };
+    throw error;
+  }
+  if (suites.length === 0) return { runs: [], suites: 0 };
+  const ids = runIdsOfCheckRuns(gh(['api', `repos/${repo}/commits/${sha}/check-runs?per_page=100`]), new Set(suites.map(suite => suite.id)));
+  return { runs: ids.map(id => parseRun(gh(['api', `repos/${repo}/actions/runs/${id}`]))), suites: suites.length };
+}
+
+/**
+ * The checks of a read, and whether GitHub shows any CI of the branch for the sha: false only when it surely shows
+ * none (no run listed, no check suite of the branch, no commit status).
+ */
+export interface ChecksRead {
+  outcomes: CheckOutcome[];
+  ciStarted: boolean;
+}
+
+/**
+ * The jobs last read per run id, with the run's stamp (`stampOf`) and when they were read. One merge's wait keeps one,
+ * so a poll of a run GitHub has not changed spends no jobs call: each waiting merge read every run's jobs every poll,
+ * and eight merges held by the macOS backlog spent the team key's 5000 calls in an hour (T6376).
+ */
+export type JobsMemo = Map<number, { stamp: string; readAt: number; jobs: Job[] }>;
+
+/** A run's memoised jobs are read again at least this often, even while its stamp holds still. */
+export const JOBS_REREAD_MS = 5 * 60_000;
+
+/** What must stay the same for a run's jobs to be reused; null when GitHub gives no change time, so always read. */
+const stampOf = (run: Run): string | null => (run.updatedAt === undefined ? null : `${run.runAttempt}|${run.status ?? ''}|${run.updatedAt}`);
+
+/** `run`'s latest jobs: from `memo` while its stamp holds and they are younger than JOBS_REREAD_MS, else read from GitHub. */
+function jobsOf(gh: Gh, repo: string, run: Run, now: number, memo: JobsMemo | undefined): Job[] {
+  const stamp = stampOf(run);
+  const kept = memo?.get(run.id);
+  if (stamp !== null && kept !== undefined && kept.stamp === stamp && now - kept.readAt < JOBS_REREAD_MS) return kept.jobs;
+  const jobs = parseJobs(gh(['api', `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`]), run);
+  if (memo !== undefined && stamp !== null) memo.set(run.id, { stamp, readAt: now, jobs });
+  return jobs;
+}
+
 /**
  * Every listed check of a commit on `branch`, read from the Actions jobs and the commit statuses. Only the runs of
  * that branch count: the same sha re-shipped under a new branch name (the route after a cancelled job) still carries
  * the old branch's runs, and before the new branch's run exists those were all there was, so its cancel failed the
- * merge (T2749). The new branch's checks are missing until its run starts, and missing waits. The jobs are settled at
+ * merge (T2749). The new branch's checks are missing until its run starts, and missing waits. When the run list shows
+ * no run of the branch, the runs are read from the check suites (`runsFromSuites`, T6400). The jobs are settled at
  * `now` first (`settleJobs`): one listed running after its run completed, or past the time limit, is read as done.
+ * With a `memo`, a run unchanged since its jobs were last read reuses them (`JobsMemo`).
  */
-export function readChecks(gh: Gh, repo: string, sha: string, branch: string, required: RequiredChecks, now: number): CheckOutcome[] {
-  const runs = newestRuns(parseRuns(gh(['api', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`])).filter(run => run.branch === branch));
-  const listed = runs.flatMap(run => parseJobs(gh(['api', `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`]), run));
+export function readChecks(gh: Gh, repo: string, sha: string, branch: string, required: RequiredChecks, now: number, memo?: JobsMemo): ChecksRead {
+  const listedRuns = parseRuns(gh(['api', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`])).filter(run => run.branch === branch);
+  const fromSuites = listedRuns.length > 0 ? null : runsFromSuites(gh, repo, sha, branch);
+  const runs = newestRuns(fromSuites === null ? listedRuns : fromSuites.runs);
+  const listed = runs.flatMap(run => jobsOf(gh, repo, run, now, memo));
   const jobs = settleJobs(listed, runs, now, required.checkMinutes);
   const statuses = parseStatuses(gh(['api', `repos/${repo}/commits/${sha}/status`]));
-  return plannedOut(evaluate(required.names, jobs, statuses, required.summary, required.flaky), required.summary, required.conditional);
+  const outcomes = plannedOut(evaluate(required.names, jobs, statuses, required.summary, required.flaky), required.summary, required.conditional);
+  return { outcomes, ciStarted: fromSuites?.suites !== 0 || statuses.length > 0 };
 }

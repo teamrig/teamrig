@@ -5,19 +5,22 @@ import { commitLogOnLocalDrives, onLocalDrivesOnly } from "./local-git.js";
 import { scaledLimitMs } from "../core/time-limit.js";
 /** The limit on one state read (branch, head, push target, a config value), stretched by `$TEAMRIG_TIME_SCALE`. */
 const STATE_READ_TIMEOUT_MS = 5_000;
-/** One git run's stdout; any failure (no repository, an unknown ref, no git on PATH) reads as undefined. */
-function runGit(dir, args) {
-    try {
-        return execFileSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: scaledLimitMs(STATE_READ_TIMEOUT_MS), maxBuffer: 16 * 1024 * 1024 });
-    }
-    catch {
-        return undefined;
-    }
-}
-/** One git query, trimmed; an empty answer (no upstream, a detached HEAD) reads as unknown too. */
+/**
+ * One git query, trimmed: git's answer, where a failed or empty one (no upstream, a detached HEAD) reads as none, or
+ * which query git did not answer and why (T3384). A git that did not start, was stopped by the timeout or died starting
+ * says nothing of the repository, so the guard never reads it as a branch with no upstream.
+ */
 function readGit(dir, args) {
-    const value = runGit(dir, args)?.trim();
-    return value === '' ? undefined : value;
+    const run = runKitGit(dir, args, STATE_READ_TIMEOUT_MS);
+    if (run.unanswered !== undefined) {
+        return { ok: false, reason: `git ${args.join(' ')} in ${dir} did not answer: ${run.unanswered}` };
+    }
+    const value = run.status === 0 ? run.stdout.trim() : '';
+    return { ok: true, value: value === '' ? undefined : value };
+}
+/** A query's answer, or none when git did not answer: for a reader that only shows it, never one that judges by it. */
+function answerOf(read) {
+    return read.ok ? read.value : undefined;
 }
 /** One config value as git in `dir` reads it: git exits 1 for a key that is not set, and fails otherwise for no git or no folder. */
 function readConfig(dir, key) {
@@ -33,9 +36,9 @@ function readConfig(dir, key) {
 export const GIT_CLI = onLocalDrivesOnly({
     // symbolic-ref names a branch before its first commit, and nothing on a detached HEAD.
     branch: (dir) => readGit(dir, ['symbolic-ref', '--short', '-q', 'HEAD']),
-    head: (dir) => readGit(dir, ['rev-parse', '--short', '-q', '--verify', 'HEAD']),
+    head: (dir) => answerOf(readGit(dir, ['rev-parse', '--short', '-q', '--verify', 'HEAD'])),
     // A name starting with `-` would read as an option, so it has no push target the guard can ask for.
-    pushTarget: (dir, branch) => (branch?.startsWith('-') === true ? undefined : readGit(dir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${branch ?? ''}@{push}`])),
+    pushTarget: (dir, branch) => (branch?.startsWith('-') === true ? { ok: true, value: undefined } : readGit(dir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${branch ?? ''}@{push}`])),
     config: readConfig,
 });
 /**

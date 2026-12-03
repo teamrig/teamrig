@@ -10,13 +10,64 @@ learn the five words every other page uses. Each step links to the page with the
 
 ## Install
 
-Run the install commands under [Get started](../../README.md#get-started) in the README: two for teamrig, and two for
-teamrig-pane, which keeps your tasks beside the conversation. It also names the Claude Code and Node.js versions you
-need; teamrig checks for anything else when you set up a team, and tells you in plain words what is missing.
+### Claude Code
 
-On an AI CLI with no teamrig plugin, run the one-file install under
-[An AI CLI with no teamrig plugin](../../README.md#an-ai-cli-with-no-teamrig-plugin) instead: `node install-teamrig.ts
---host <name> --yes` clones the release, puts `teamrig` on your PATH and writes that host's hooks.
+Install teamrig, and teamrig-pane to keep your tasks beside the conversation:
+
+```sh
+claude plugin marketplace add teamrig/teamrig
+claude plugin install teamrig@teamrig
+
+claude plugin marketplace add teamrig/teamrig-pane
+claude plugin install teamrig-pane@teamrig-pane
+```
+
+Both repositories are public, so no GitHub account or key is needed: Claude Code clones over SSH when you have a key,
+else over HTTPS. The plugin brings its own `teamrig` command, which every tab's Bash tool finds on its PATH; after the
+first session start, terminals you open yourself find it too.
+
+Open Claude Code in your project (in a tab already open, type `/reload-plugins` first), ask for a team, and tell your
+lead what you want done. No config files to write. The first session start lists the secret deny lines your Claude
+settings lack, for you to paste: teamrig never writes your permissions.
+
+- **Your tasks in view:** install [teamrig-pane](https://github.com/teamrig/teamrig-pane) and run `/teamrig-pane`
+  in a tab. It shows the session's tasks beside the conversation and makes no model calls, so it costs no tokens.
+- **A command by hand:** type it after `/teamrig`, such as `/teamrig budget`. It runs on your machine and shows what
+  it printed, also with no model call.
+- **Every release first:** `teamrig channel preview --yes` moves your install to the preview channel, which takes
+  each release as it is cut; `teamrig channel stable --yes` moves it back.
+- **Updates:** see [Updating the plugin](../how-it-works.md#updating-the-plugin). Open tabs reload it by themselves
+  once idle.
+
+### An AI CLI with no teamrig plugin
+
+Any other AI CLI, such as Codex CLI or Antigravity, installs teamrig from one file. Download
+[install-teamrig.ts](https://raw.githubusercontent.com/teamrig/teamrig/release/src/install/install-teamrig.ts) and
+run it with the hosts to connect:
+
+```sh
+cd ~
+node Downloads/install-teamrig.ts --host codex --yes
+```
+
+Run it from your home folder, not the downloads folder: on Windows it refuses a folder holding a git program. It
+clones the release under `~/.teamrig/install/teamrig` (a later run clones afresh and keeps the old install beside it,
+to delete once the new one works), writes each host's hooks file through `teamrig setup hooks` once
+`teamrig kit install` has copied it into the kit home those hooks run from, and puts `teamrig` on your PATH itself
+(`~/.teamrig/bin`, added to the Windows user Path or to `~/.profile` and your shell's start files, every entry kept):
+open a new terminal after it to run `teamrig`. Without `--yes` it only previews what it would write. It needs git and
+Node.js 22.18 or later.
+
+### Requirements
+
+Claude Code 2.1.139 or later and Node.js 22.18 or later. teamrig checks for anything else when you set up a team and
+when a session starts, and tells you in plain words what is missing and how to fix it. Auto mode runs `teamrig` as is;
+in default mode, `teamrig automode install` allows the commands that touch only the team's files
+([permissions](../../plugins/teamrig/skills/teamrig-guide/hooks.md#permissions)). Windows and Linux: a fresh install, a
+first team and every hook pass on both; tab circles and teamrig-pane: Windows only.
+
+Not sure teamrig is running? Run `teamrig doctor` in a terminal: it checks every install step and prints the fix for
+any that is missing.
 
 ## Your first team
 

@@ -6,9 +6,9 @@ import { samePath } from '../core/paths.ts';
 import { customTitleOf } from '../names/title.ts';
 import type { EndOutcome } from '../open/session-processes.ts';
 import type { SessionLauncher, SessionPlace, TranscriptReader } from '../ports/host/index.ts';
+import type { SessionTranscripts } from '../ports/host/transcript-files.ts';
 import { CARRY_TAIL_BYTES } from '../refresh/carry.ts';
 import { turnRunning } from '../refresh/turn.ts';
-import { resumeFolderOf } from '../sessions/resume-folder.ts';
 import { ARCHIVE_KEEP_MS, type RestoreArchive } from './archive.ts';
 import type { Countdown, RestoreChoice } from './countdown.ts';
 import type { RestoreEntry } from './entry.ts';
@@ -76,8 +76,8 @@ export interface RestoreHost {
   readonly reader: TranscriptReader;
   /** The host's reading of where a session ran, from the words its entry kept: only a tab is reopened. */
   readonly placeOf: SessionLauncher['sessionPlaceOf'];
-  /** The host's folder of project transcripts, whose subfolder holding a transcript names the folder it resumes from. */
-  readonly projectsDir: string;
+  /** The folder the host resumes a session in, from its transcript, last lines and start folder (`SessionTranscripts.resumeFolderOf`). */
+  readonly resumeFolderOf: SessionTranscripts['resumeFolderOf'];
   /** Where the session's transcript is now; undefined when none is left. */
   transcriptOf(entry: RestoreEntry): Promise<string | undefined>;
 }
@@ -224,7 +224,7 @@ async function itemOf(deps: RestoreDeps, facts: JudgeFacts, judged: Judged): Pro
   const team = teamSessionOf(entry, deps.teams);
   const title = read === undefined ? undefined : customTitleOf(read.reader, text);
   const label = team?.name ?? title ?? `session ${entry.hostSession.slice(0, 8)}`;
-  const resumeFolder = read === undefined || transcript === undefined ? undefined : resumeFolderOf(transcript, text, entry.projectDir, read.projectsDir, deps.platform);
+  const resumeFolder = read === undefined || transcript === undefined ? undefined : read.resumeFolderOf(transcript, text, entry.projectDir);
   return { ...judged, transcript, resumeFolder, label, team, lost, effort: reopenEffortOf(read?.reader, team, text), ...chooseMode(entry, lost, team?.isLead === true) };
 }
 

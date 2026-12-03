@@ -55,6 +55,7 @@ const FULL: SessionStart = {
   sandbox: undefined,
   approval: undefined,
   network: undefined,
+  writeFolders: [],
 };
 
 const EMPTY: SessionStart = {
@@ -67,6 +68,7 @@ const EMPTY: SessionStart = {
   sandbox: undefined,
   approval: undefined,
   network: undefined,
+  writeFolders: [],
 };
 
 /** Processes of the system's own and of other programs, a runtime among them running a script of no host. */

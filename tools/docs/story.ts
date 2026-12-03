@@ -1,20 +1,20 @@
 /**
- * The pieces the animated terminal pictures (task-flow.ts, lead-morning.ts, lead-meeting.ts) tell their story with: a
- * status a tab or a pane row goes through over the loop, and a line of talk as a session's tab shows it.
+ * The pieces the terminal pictures on a timeline (task-flow.ts, lead-morning.ts, lead-meeting.ts) tell their story
+ * with: a status a tab or a pane row goes through over the story, and a line of talk as a session's tab shows it.
  */
 import { bullet, type Status, text } from './terminal-view.ts';
 import type { Timeline } from './timeline.ts';
 
-/** A status a tab or a task row takes from `at` seconds into the loop. */
+/** A status a tab or a task row takes from `at` seconds into the story. */
 export interface Change {
   readonly status: Status;
   readonly at: number;
 }
 
-/** A status held the whole loop, or the changes it goes through, the first when it appears. */
+/** A status held the whole story, or the changes it goes through, the first when it appears. */
 export type Track = Status | readonly [Change, ...Change[]];
 
-/** A session's tab and its status over the loop. */
+/** A session's tab and its status over the story. */
 export interface TabStory {
   readonly name: string;
   readonly track: Track;

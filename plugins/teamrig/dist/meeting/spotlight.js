@@ -1,10 +1,10 @@
 import { join } from 'node:path';
 import { powerShellRequest } from "../core/powershell.js";
 import { MS_PER_SECOND } from "../core/time.js";
-import { candidatesOf } from "../open/open-tab.js";
+import { windowClassOf } from "../open/open-tab.js";
 /**
- * The meeting's spotlight (T2517): while the owner's daily meeting is open, every screen is dimmed but the Windows
- * Terminal window holding the lead's tab; while a scheduled meeting is on, all but the window of the session met
+ * The meeting's spotlight (T2517): while the owner's daily meeting is open, every screen is dimmed but the terminal
+ * window holding the lead's tab, found by the window class its terminal declares; while a scheduled meeting is on, all but the window of the session met
  * (spotlit.ts, T2662). A hidden Windows PowerShell runs a borderless black overlay over the whole virtual screen,
  * click-through and never activated, with a hole cut where that window is; it follows the window as it moves and lifts
  * itself once the meeting file says the meeting ended, another one started, or it lapsed. A CRITICAL
@@ -27,6 +27,7 @@ export const SPOTLIGHT_VARS = {
     breakthrough: 'TEAMRIG_SPOTLIGHT_BREAKTHROUGH',
     liftMs: 'TEAMRIG_SPOTLIGHT_LIFT_MS',
     holder: 'TEAMRIG_SPOTLIGHT_HOLDER',
+    windowClass: 'TEAMRIG_SPOTLIGHT_WINDOW_CLASS',
 };
 /** The host's spotlight holder file, under the teamrig home: the newest spotlight's meeting file and start (T4294). */
 export function spotlightHolderPath(kitHome) {
@@ -100,7 +101,7 @@ const SPOTLIGHT_TYPES = [
     "'@",
 ];
 /**
- * Windows PowerShell 5.1: finds the Windows Terminal window with a tab whose name is the title or ends with a space and
+ * Windows PowerShell 5.1: finds the terminal window, by the class its terminal declares, with a tab whose name is the title or ends with a space and
  * the title (as focus.ts does), dims every screen but that window, and follows it; while no such window shows (closed,
  * minimized, not found), nothing is dimmed, nor while a break-through of this meeting lifts it. It exits 0 once the
  * meeting it was started for is no longer open, 1 with the reason on stderr when it cannot run.
@@ -122,9 +123,10 @@ export const WINDOWS_SPOTLIGHT_SCRIPT = [
     `  $breakthroughFile = $env:${SPOTLIGHT_VARS.breakthrough}`,
     `  $liftMs = [long]$env:${SPOTLIGHT_VARS.liftMs}`,
     `  $holderFile = $env:${SPOTLIGHT_VARS.holder}`,
+    `  $windowClass = $env:${SPOTLIGHT_VARS.windowClass}`,
     '  $element = [System.Windows.Automation.AutomationElement]',
     '  $scope = [System.Windows.Automation.TreeScope]',
-    "  $terminalWindow = [System.Windows.Automation.PropertyCondition]::new($element::ClassNameProperty, 'CASCADIA_HOSTING_WINDOW_CLASS')",
+    '  $terminalWindow = [System.Windows.Automation.PropertyCondition]::new($element::ClassNameProperty, $windowClass)',
     '  $tabItem = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)',
     '  function Find-LeadWindow {',
     '    foreach ($window in $element::RootElement.FindAll($scope::Children, $terminalWindow)) {',
@@ -206,12 +208,13 @@ export function spotlightRequest(target, env, cwd) {
             [SPOTLIGHT_VARS.breakthrough]: target.breakthroughFile,
             [SPOTLIGHT_VARS.liftMs]: String(target.liftMs),
             [SPOTLIGHT_VARS.holder]: target.holderFile,
+            [SPOTLIGHT_VARS.windowClass]: target.windowClass,
         },
     };
 }
 /**
- * Starts the spotlight when the team turned it on and the tab it frames can be found: Windows, with Windows Terminal among
- * the terminals `terminal` tries, the session met's own (`terminalOf`), never the team's alone, so a headless session
+ * Starts the spotlight when the team turned it on and the tab it frames can be found: Windows, with a terminal that
+ * declares its window class among the terminals `terminal` tries (`windowClassOf`), the session met's own (`terminalOf`), never the team's alone, so a headless session
  * runs no overlay for a window it lacks (T5716). It first names itself the host's holder, which lifts the spotlight on
  * already, of this team or another (T4294). Never waits for the overlay to show.
  */
@@ -222,15 +225,16 @@ export async function startSpotlight(deps, config, terminal, target, cwd) {
     if (deps.platform !== 'win32') {
         return { kind: 'unsupported', why: `it needs Windows, and this is ${deps.platform}` };
     }
-    if (!candidatesOf(terminal, deps).includes('windows-terminal')) {
-        return { kind: 'unsupported', why: `it needs Windows Terminal, and the session met opens in ${terminal}` };
+    const windowClass = await windowClassOf(terminal, deps);
+    if (windowClass === undefined) {
+        return { kind: 'unsupported', why: `it needs a terminal whose windows it can find, and the session met opens in ${terminal}` };
     }
     await deps.files.write(target.holderFile, `${JSON.stringify({ meetingFile: target.meetingFile, startedAt: target.startedAt })}\n`);
-    return { kind: 'start', outcome: await deps.processes.startHidden(spotlightRequest({ ...target, dim: config.dim, liftMs: config.breakthroughSeconds * MS_PER_SECOND }, deps.env, cwd)) };
+    return { kind: 'start', outcome: await deps.processes.startHidden(spotlightRequest({ ...target, windowClass, dim: config.dim, liftMs: config.breakthroughSeconds * MS_PER_SECOND }, deps.env, cwd)) };
 }
 /**
  * What `meeting start` prints of the spotlight; nothing when the team keeps it off, nor where it cannot run (off
- * Windows or Windows Terminal): it is on by default (T2523), so a line there would only repeat at every meeting.
+ * Windows, or in no terminal whose windows it can find): it is on by default (T2523), so a line there would only repeat at every meeting.
  */
 export function spotlightLine(outcome, target, dim) {
     switch (outcome.kind) {

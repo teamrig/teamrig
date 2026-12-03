@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 import { attribute } from "./attribute.js";
-import { discoverTranscripts } from "./discover.js";
 import { runMeter } from "./meter.js";
 import { MemoryUsageStore } from "./store.js";
 import { formatUtcDay, MS_PER_DAY } from "../core/time.js";
@@ -69,7 +68,7 @@ async function outsideOnDay(deps, input, each) {
  * team's mark binds, which its own hooks meter.
  */
 export async function measure(deps, input) {
-    const sessions = await discoverTranscripts(deps.transcripts, input.projectsDir, input.since);
+    const sessions = input.sessions === undefined ? [] : await input.sessions.sessionsSince(input.since);
     const found = await attribute({ sessions, team: input.team, roster: input.roster, areaBySession: input.areaBySession, peers: input.peers, titleOf: (path) => deps.titleOf(path) });
     const bySession = new Map();
     const behind = [];

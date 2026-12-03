@@ -17,7 +17,7 @@ import { realShipDeps } from './ship-deps.ts';
  * Proves a repo dir's checked-out tree with its local checks (a pass record, else a run that writes one):
  *   node ship.ts check <repo dir>
  * And merges a pushed change branch into main (merge.ts: PR, its head proven by the repo's gate, rebase):
- *   node ship.ts merge <repo dir> [--head <branch>, default the checked-out one] [--timeout-min 45] [--interval-s 30]
+ *   node ship.ts merge <repo dir> [--head <branch>, default the checked-out one] [--timeout-min 45] [--interval-s 60]
  * And opens the pull request of an approved head already pushed, with no gate and no merge (open-pull.ts):
  *   node ship.ts pr <repo dir> --head <branch> --approved <sha> [--note-file <path>]
  * And deletes the heads of closed, unmerged pull requests on origin, then lists the other branches against main (leftovers.ts):

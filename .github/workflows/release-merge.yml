@@ -43,6 +43,7 @@ jobs:
       sha: ${{ steps.gate.outputs.sha }}
       checks: ${{ steps.gate.outputs.checks }}
       paths: ${{ steps.gate.outputs.paths }}
+      held: ${{ steps.gate.outputs.held }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,6 +59,31 @@ jobs:
         env:
           RUN_ID: ${{ github.event.workflow_run.id }}
           GITHUB_TOKEN: ${{ github.token }}
+
+  slot:
+    name: wait for the next release slot
+    needs: gate
+    # A release the clock holds gets no new ci run when main stays quiet, and GitHub runs release-slot.yml's hourly
+    # cron only every few hours (T6178), so the held gate starts release-slot.yml at once: it waits there for the next
+    # slot to start, then runs ci on the release head, whose end brings the gate back.
+    if: >-
+      needs.gate.outputs.held == 'true' &&
+      vars.RELEASE_APP_ID != '' &&
+      contains(fromJSON('["pull_request", "workflow_dispatch"]'), github.event.workflow_run.event) &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'release-please--branches--main--components--teamrig'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only to start release-slot.yml: a run by hand is the one event the job token may start. No checkout.
+    permissions:
+      actions: write
+    steps:
+      - name: start release-slot.yml
+        run: gh workflow run release-slot.yml --repo "$GITHUB_REPOSITORY" --ref "$REF"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.event.repository.default_branch }}
 
   merge:
     name: release merge

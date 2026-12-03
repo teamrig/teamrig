@@ -36,6 +36,7 @@ export const SYNC_EXCLUDED = new Map([
     ['pipeline', 'its rule would approve pipeline freeze, unfreeze and front'],
     ['decisions', 'its rule would approve decisions asked'],
     ['steps', 'its rule would approve steps run'],
+    ['replies', 'its rule would approve replies assign'],
 ]);
 /** The commands whose allow rules install syncs. */
 export const ALLOW_COMMANDS = ROUTE_COMMANDS.filter((command) => !SYNC_EXCLUDED.has(command));

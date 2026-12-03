@@ -14,15 +14,32 @@ function parentHolderOf(tree, team, role) {
     // Only a session that holds the role on its own team is a holder a child may name (the tree's tree-role check).
     return holder !== undefined && tree.node(holder.team)?.roles[role] === holder.id ? holder : undefined;
 }
-/** The text of a ROLE-MISSING warning: which role the team lacks, why it needs one, and the fixes. */
-export function roleMissingText(team, role, parentHolder) {
+/**
+ * The hire a ROLE-MISSING warning names, as the team's `hiring.policy` takes it: under `owner` it carries the owner's
+ * yes (`--approved-by`), and under `off` no hire by command is taken at all.
+ */
+function hireFix(role, policy) {
+    const hire = `${KIT_NAME} hire <id> --role ${oversightWordOf(role)}`;
+    switch (policy) {
+        case 'off':
+            return 'hiring.policy is off, so the team takes no hire by command: the owner turns hiring on first, then hire one';
+        case 'owner':
+            return `hire one with an id not on the team, once the owner says yes (${hire} --approved-by "<who>" --yes)`;
+        case 'lead':
+        case 'automatic':
+            return `hire one with an id not on the team (${hire} --yes)`;
+    }
+}
+/**
+ * The text of a ROLE-MISSING warning: which role the team lacks, why it needs one, and the fix. The fix is only ever
+ * `hire --role` with an id not on the team: `config set` refuses every roster key, and no command yet gives the role to
+ * a session the team has or to a parent's holder (T6358), so the parent's holder is named without a command.
+ */
+export function roleMissingText(team, role, parentHolder, policy) {
     const { title } = OVERSIGHT_ROLES[oversightWordOf(role)];
-    const hire = `${KIT_NAME} hire <id> --role ${oversightWordOf(role)} --yes`;
-    const own = `${KIT_NAME} config set roles.${role} <id> --yes`;
-    const fixes = parentHolder === undefined
-        ? `hire one (${hire}) or name a session of the team (${own})`
-        : `name the parent's (${KIT_NAME} config set roles.${role} ${formatAddress(parentHolder)} --yes), hire one (${hire}) or name a session of the team (${own})`;
-    return `ROLE-MISSING team ${team} has no ${title} (roles.${role}), so no session takes that oversight: ${fixes}`;
+    const hire = hireFix(role, policy);
+    const fix = parentHolder === undefined ? hire : `${hire}; the parent's ${formatAddress(parentHolder)} holds it, but no command names it here yet`;
+    return `ROLE-MISSING team ${team} has no ${title} (roles.${role}), so no session takes that oversight: ${fix}`;
 }
 /**
  * ROLE-MISSING and ROLE-UNREACHABLE (T5477), for `check`: every team needs a security reviewer and a delivery owner,
@@ -32,7 +49,7 @@ export function roleMissingText(team, role, parentHolder) {
  * tree's own `tree-role` problems say when it does not. Each key names the team and the role, so the lead is told
  * once while it stands.
  */
-export function oversightRoleWarnings(tree, team) {
+export function oversightRoleWarnings(tree, team, policy) {
     const node = tree.node(team);
     if (node === undefined) {
         return [];
@@ -42,7 +59,7 @@ export function oversightRoleWarnings(tree, team) {
         ? [{ key: `role-unreachable ${team} ${problem.role}`, source, text: `ROLE-UNREACHABLE ${describeTreeProblem(problem, KIT_NAME)}` }]
         : []);
     const missing = ANCESTOR_ROLES.flatMap((role) => roleHolderOf(node.roles, role, team) === undefined
-        ? [{ key: `role-missing ${team} ${role}`, source, text: roleMissingText(team, role, parentHolderOf(tree, team, role)) }]
+        ? [{ key: `role-missing ${team} ${role}`, source, text: roleMissingText(team, role, parentHolderOf(tree, team, role), policy) }]
         : []);
     return [...missing, ...unreachable];
 }

@@ -13,16 +13,22 @@ const NO_STATE: Support = { kind: 'unsupported', notice: 'Windows Terminal canno
  * teamrig names (`-w`), and its title is the id teamrig finds it by again, through UI Automation, to bring it forward.
  */
 export const declaration: TerminalDeclaration = {
-  apiVersion: '1.0.0',
+  apiVersion: '1.2.0',
   id: 'windows-terminal',
   name: 'Windows Terminal',
+  place: {
+    label: 'Windows Terminal tab',
+    inside: 'WT_SESSION',
+    platforms: ['win32'],
+    defaultOn: ['win32'],
+    beside: 'tab',
+    windowClass: 'CASCADIA_HOSTING_WINDOW_CLASS',
+  },
   manifest: {
     'pane.open': SUPPORTED,
     'pane.split': {
-      kind: 'partial',
-      missing: 'the focus kept where it was',
-      notice: "Windows Terminal moves the focus to the pane it splits off, in the person's own window",
-      proofs: [],
+      kind: 'unsupported',
+      notice: "Windows Terminal splits the most recent window's pane, which need not be the person's own",
     },
     'pane.window': SUPPORTED,
     'pane.focus': SUPPORTED,

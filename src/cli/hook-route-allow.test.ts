@@ -61,9 +61,9 @@ describe('hook route-allow', () => {
     const kit = new CliHarness(ASKS_OFF);
     await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
     const git: RunOptions['git'] = {
-      branch: () => 'dev',
+      branch: () => ({ ok: true, value: 'dev' }),
       head: () => undefined,
-      pushTarget: () => undefined,
+      pushTarget: () => ({ ok: true, value: undefined }),
       config: (_dir, key) => (key === 'remote.origin.url' ? { kind: 'set', value: 'u' } : { kind: 'unset' }),
     };
     const env = { TEAMRIG_SESSION: 'alpha' };

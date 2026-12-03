@@ -409,7 +409,8 @@ function securityUnreviewedFlags(task: Task, ownerSource: string): Flag[] {
 function readyFlags(task: Task, context: WaitContext, ownerSource: string): Flag[] {
   if (task.decided !== null && task.waits.every((reason) => isReady(reason, context))) {
     const next = task.status === 'verifying' ? 'verify it now' : 'then set its next status';
-    return [{ kind: 'READY', task, detail: `${task.decided.by} recorded ${ownerSource}'s decision: act on it (show ${task.id} prints it), ${next}` }];
+    const whose = task.decided.of === undefined ? `${task.decided.by} recorded ${ownerSource}'s decision` : `${task.decided.of} decided, by ${task.decided.by}`;
+    return [{ kind: 'READY', task, detail: `${whose}: act on it (show ${task.id} prints it), ${next}` }];
   }
   if (allReady(task.waits, context)) {
     const detail = task.status === 'verifying' ? 'every wait of its proof cleared; verify it now' : 'every reason cleared; set its next status';

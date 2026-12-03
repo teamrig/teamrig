@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { claudeProjectSlug } from '../budget/discover.ts';
+import { claudeSessionTranscripts } from '../adapters/hosts/claude-code/transcript-files.ts';
+import { claudeProjectSlug } from '../adapters/hosts/claude-code/transcript-layout.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import {
   agentListingLine,
@@ -157,7 +158,7 @@ describe('readSessionLists', () => {
     const transcripts = new MemoryTranscripts();
     transcripts.set(join(dir, `${OLDER}.jsonl`), transcript([skillListingLine([{ name: 'old', description: 'x' }])]), 1);
     transcripts.set(join(dir, `${NEWER}.jsonl`), transcript([skillListingLine([{ name: 'new', description: 'x' }])]), 2);
-    const read = await readSessionLists(transcripts, ROOT, PROJECT);
+    const read = await readSessionLists(transcripts, claudeSessionTranscripts(transcripts, ROOT, 'linux'), PROJECT);
     assert.equal(read?.transcript, join(dir, `${NEWER}.jsonl`));
     assert.deepEqual(read === undefined ? undefined : listOf(read.lists, 'skills')?.count, 1);
     assert.deepEqual(read === undefined ? undefined : listOf(read.lists, 'skills')?.chars, 8);
@@ -170,7 +171,7 @@ describe('readSessionLists', () => {
   });
 
   it('is undefined for a project with no session transcript', async () => {
-    assert.equal(await readSessionLists(new MemoryTranscripts(), ROOT, PROJECT), undefined);
+    assert.equal(await readSessionLists(new MemoryTranscripts(), claudeSessionTranscripts(new MemoryTranscripts(), ROOT, 'linux'), PROJECT), undefined);
   });
 
   it('reads a transcript in parts of at most chunkBytes and folds it as the whole text', async () => {
@@ -185,7 +186,7 @@ describe('readSessionLists', () => {
     const chunkBytes = Math.max(...lines.map((line) => Buffer.byteLength(line) + 1));
     const transcripts = new ReadLengths();
     transcripts.set(join(dir, `${NEWER}.jsonl`), transcript(lines), 1);
-    const read = await readSessionLists(transcripts, ROOT, PROJECT, chunkBytes);
+    const read = await readSessionLists(transcripts, claudeSessionTranscripts(transcripts, ROOT, 'linux'), PROJECT, chunkBytes);
     assert.deepEqual(read?.lists, foldSessionLists(transcript(lines)));
     assert.ok(transcripts.lengths.length > 1);
     assert.ok(transcripts.lengths.every((length) => length <= chunkBytes));
@@ -196,7 +197,7 @@ describe('readSessionLists', () => {
     const path = join(dir, `${NEWER}.jsonl`);
     transcripts.set(path, transcript([skillListingLine([{ name: 'a', description: 'x' }])]), 1);
     transcripts.append(path, skillListingLine([{ name: 'b', description: 'x' }]).slice(0, -5));
-    const read = await readSessionLists(transcripts, ROOT, PROJECT);
+    const read = await readSessionLists(transcripts, claudeSessionTranscripts(transcripts, ROOT, 'linux'), PROJECT);
     assert.equal(read === undefined ? undefined : listOf(read.lists, 'skills')?.count, 1);
   });
 });

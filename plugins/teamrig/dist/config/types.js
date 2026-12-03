@@ -1,3 +1,4 @@
+import { TERMINAL_IDS } from "../composition/adapters.js";
 /** The config format this code reads and writes. Older files are migrated in memory on load. */
 export const CONFIG_VERSION = 10;
 export const VERIFY_GATES = ['refuse', 'warn'];
@@ -158,9 +159,9 @@ export function isBurstPolicy(value) {
 /**
  * Where `teamrig open` opens a session's tab: `auto` picks tmux inside tmux, else the platform's
  * terminal; `headless` runs the session with no window, an opt-in `auto` never picks (T5093); `print` opens nothing
- * and prints the command to run.
+ * and prints the command to run. Between them, each terminal of the adapter table, in its order (T6335).
  */
-export const TERMINALS = ['auto', 'tmux', 'windows-terminal', 'macos-terminal', 'iterm2', 'gnome-terminal', 'konsole', 'x-terminal-emulator', 'headless', 'print'];
+export const TERMINALS = ['auto', ...TERMINAL_IDS, 'print'];
 export function isTerminalChoice(value) {
     return TERMINALS.some((terminal) => terminal === value);
 }

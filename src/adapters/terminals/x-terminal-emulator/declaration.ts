@@ -1,4 +1,4 @@
-import type { Support, TerminalDeclaration } from '../../../plugin-api/index.ts';
+import { UNIX_DESKTOPS, type Support, type TerminalDeclaration } from '../../../plugin-api/index.ts';
 
 /** No row carries a proof yet: a proof is the record of a live run on the operating system it names. */
 const SUPPORTED: Support = { kind: 'supported', proofs: [] };
@@ -13,9 +13,10 @@ const NO_STATE: Support = { kind: 'unsupported', notice: 'the terminal cannot te
  * all teamrig knows it by.
  */
 export const declaration: TerminalDeclaration = {
-  apiVersion: '1.0.0',
+  apiVersion: '1.1.0',
   id: 'x-terminal-emulator',
   name: 'x-terminal-emulator',
+  place: { label: 'terminal window', defaultOn: UNIX_DESKTOPS, beside: 'none' },
   manifest: {
     'pane.open': SUPPORTED,
     'pane.split': NO_CALL,

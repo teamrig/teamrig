@@ -2,6 +2,7 @@ import { posix, win32 } from 'node:path';
 import { isRecord, isStringArray, } from "../../../plugin-api/index.js";
 import { CODEX_CONFIG_FILE, CODEX_PROJECT_FOLDER, codexHomeOf, isCodexProfileFile } from "./codex-home.js";
 import { tomlEntries } from "./config-toml.js";
+import { forbiddenPrefixRules } from "./rules-deny.js";
 /**
  * Codex CLI's command approvals: Starlark `prefix_rule` lines in `*.rules` files under `<CODEX_HOME>/rules/`, every
  * file loaded beside the others (rust-v0.171.0 `core/src/exec_policy.rs` `policy_files`). teamrig keeps its own
@@ -24,6 +25,12 @@ const ALLOW_DECISION = 'allow';
 const FORBIDDEN_DECISION = 'forbidden';
 const RULES_FOLDER = 'rules';
 const RULES_FILE = 'teamrig.rules';
+/** The person's own file for deny lines doctor finds missing; teamrig never writes it. */
+const DENY_RULES_FILE = 'deny.rules';
+/** Codex loads every file of this extension in the rules folder. */
+const RULES_EXTENSION = '.rules';
+/** Starlark runs statements joined by this on one line, so a paste of several rules stays one line. */
+const STATEMENT_SEPARATOR = '; ';
 const WORD_SEPARATOR = ' ';
 /** The record's pins: each program's name to the files it may be. */
 const PINS_KEY = 'programs';
@@ -199,6 +206,63 @@ function rulesDocument(env, platform) {
         format,
     };
 }
+/** Where Windows keeps machine-wide program data when `ProgramData` is unset, as Codex falls back to it. */
+const WINDOWS_PROGRAM_DATA = 'C:\\ProgramData';
+const PROGRAM_DATA_VAR = 'ProgramData';
+/** Codex's system config folder: the folder of its system `config.toml` (rust-v0.171.0 codex-rs/config/src/loader). */
+const UNIX_SYSTEM_FOLDER = '/etc/codex';
+const WINDOWS_SYSTEM_SUBFOLDER = ['OpenAI', 'Codex'];
+/** The folder of Codex's system config layer on this platform, whose `rules` folder every session loads. */
+function systemFolder(env, platform) {
+    if (platform !== 'win32')
+        return UNIX_SYSTEM_FOLDER;
+    const programData = env[PROGRAM_DATA_VAR]?.trim();
+    return win32.join(programData ? programData : WINDOWS_PROGRAM_DATA, ...WINDOWS_SYSTEM_SUBFOLDER);
+}
+/** The project folder and each folder above it, from the root down, as Codex walks a project's config layers. */
+function foldersDown(project, path) {
+    const folders = [];
+    for (let folder = path.normalize(project);; folder = path.dirname(folder)) {
+        folders.unshift(folder);
+        if (path.dirname(folder) === folder)
+            return folders;
+    }
+}
+/**
+ * Where Codex reads a session's deny rules: every `.rules` file in the `rules` folder of each config layer (rust-v0.171.0
+ * core/src/exec_policy.rs `policy_files`), each read for its `forbidden` prefix rules in any spelling (rules-deny.ts):
+ * the system layer's and Codex home's, always loaded, then each `.codex` folder from the project's root down to it,
+ * loaded only in a project the person trusts (one equal to Codex home is that layer, so it is skipped). teamrig takes
+ * every folder above the project, as it cannot tell where Codex's root marker puts the root. A missing line goes into
+ * `deny.rules` in Codex home, which teamrig never writes, as rule lines joined into one line.
+ */
+function denyRules(env, platform) {
+    const path = platform === 'win32' ? win32 : posix;
+    const home = codexHomeOf(env, platform);
+    const folder = (userHome) => path.join(home(userHome), RULES_FOLDER);
+    const sameFolder = (one, other) => platform === 'win32' ? path.normalize(one).toLowerCase() === path.normalize(other).toLowerCase() : path.normalize(one) === path.normalize(other);
+    const rulesIn = (config, loads) => {
+        const rules = path.join(config, RULES_FOLDER);
+        return { kind: 'folder', loads, folder: rules, pathOf: (name) => (name.endsWith(RULES_EXTENSION) ? path.join(rules, name) : undefined) };
+    };
+    return {
+        places: (userHome, project) => {
+            const codexHome = home(userHome);
+            const projectLayers = foldersDown(project, path)
+                .map((dir) => path.join(dir, CODEX_PROJECT_FOLDER))
+                .filter((config) => !sameFolder(config, codexHome))
+                .map((config) => rulesIn(config, 'trusted-project'));
+            return [rulesIn(systemFolder(env, platform), 'always'), rulesIn(codexHome, 'always'), ...projectLayers];
+        },
+        // A parse error ends the load before the policy is built, and Codex then runs on an empty one (rust-v0.171.0
+        // core/src/exec_policy.rs `load_exec_policy_with_warning`); a read error fails the load outright.
+        unreadableDropsAll: true,
+        read: forbiddenPrefixRules,
+        addTo: (userHome) => path.join(folder(userHome), DENY_RULES_FILE),
+        howToAdd: (file, lines) => `add this line to ${file} yourself (Codex CLI loads every ${RULES_EXTENSION} file beside it, and one it cannot read makes it drop them all): ` +
+            lines.map((rule) => ruleLine(rule, FORBIDDEN_DECISION)).join(STATEMENT_SEPARATOR),
+    };
+}
 /** The `host_executable` pins, refusing one Codex would not load on this platform. */
 function programPins(platform) {
     return {
@@ -258,6 +322,7 @@ export const codexPermissions = (env, platform) => ({
     denySetting: `prefix_rule decision "${FORBIDDEN_DECISION}"`,
     read,
     denyLines,
+    denyRules: denyRules(env, platform),
     writeAllow,
     /** A prefix rule matches the command's words with any arguments after them, so one rule covers the prefix. */
     prefixAllowRules: (prefix) => [prefix],

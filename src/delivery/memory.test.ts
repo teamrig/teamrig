@@ -232,7 +232,7 @@ describe('watchMemory', () => {
     const probe = new FakeProbe();
     const timer = new FakeTimer();
     probe.lists.push(ROWS, [...ROWS.filter((row) => row.pid !== 13), { pid: 14, parent: 11, bytes: 2000 * MB }]);
-    const watch = watchMemory(probe, 10, 15_000, timer.every);
+    const watch = watchMemory(probe, () => 10, 15_000, timer.every);
     assert.equal(timer.intervalMs, 15_000);
     await new Promise((resolve) => setImmediate(resolve));
     probe.free = 6500;
@@ -248,7 +248,7 @@ describe('watchMemory', () => {
     const timer = new FakeTimer();
     probe.lists.push(ROWS);
     probe.holdNext();
-    const watch = watchMemory(probe, 10, 15_000, timer.every);
+    const watch = watchMemory(probe, () => 10, 15_000, timer.every);
     timer.tick?.();
     timer.tick?.();
     assert.equal(probe.listed, 1, 'no second list while the first runs');
@@ -259,9 +259,23 @@ describe('watchMemory', () => {
 
   it('measures free memory alone when no process list could be read', async () => {
     const probe = new FakeProbe();
-    const watch = watchMemory(probe, 10, 15_000, new FakeTimer().every);
+    const watch = watchMemory(probe, () => 10, 15_000, new FakeTimer().every);
     probe.free = 3000;
     assert.deepEqual(await watch.stop(), { lowFreeMb: 3000, startFreeMb: 8000 }, 'the first read is the start, before the host lost memory');
+  });
+
+  it('samples no tree until its root has started, then only the tree of that root, never its parent (T4291)', async () => {
+    const probe = new FakeProbe();
+    const timer = new FakeTimer();
+    probe.lists.push(ROWS);
+    let root: number | undefined;
+    const watch = watchMemory(probe, () => root, 15_000, timer.every);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(probe.listed, 0, 'no process list while the step has not started');
+    root = 12;
+    timer.tick?.();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(await watch.stop(), { peakTreeMb: 700, lowFreeMb: 8000, startFreeMb: 8000 }, "the step's own tree, not the 1000 MB of the dispatcher at 10 running it beside others");
   });
 });
 

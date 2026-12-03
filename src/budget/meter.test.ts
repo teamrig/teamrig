@@ -19,8 +19,7 @@ import {
   type FixtureTool,
 } from '../testing/transcript-lines.ts';
 import type { ModelWeight } from '../config/types.ts';
-import type { UsageMeter } from '../ports/host/index.ts';
-import type { TranscriptSet } from './discover.ts';
+import type { TranscriptSet, UsageMeter } from '../ports/host/index.ts';
 import { runMeter, type MeterResult } from './meter.ts';
 import { PATTERN_FIELDS } from './patterns.ts';
 import { RECENT_KEYS_KEPT, UsageStore, type DayUsage, type UsageState } from './store.ts';

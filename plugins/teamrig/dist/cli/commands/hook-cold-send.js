@@ -1,5 +1,4 @@
-import { lastWriteOf } from "../../budget/discover.js";
-import { transcriptsFolderIfKnown } from "../host.js";
+import { sessionTranscriptsIfKnown } from "../host.js";
 import { KIT_NAME } from "../../core/home.js";
 import { decideColdSend, JsonlColdSendLog } from "../../hooks/cold-send.js";
 import { refusal } from "../../hooks/permission.js";
@@ -26,7 +25,7 @@ export async function coldSendHold(runtime, kit, config, roster, message, hostSe
     if (tabs.includes(hostSession)) {
         return undefined;
     }
-    const last = await lastWriteOf(runtime.transcripts, transcriptsFolderIfKnown(runtime), tabs);
+    const last = await sessionTranscriptsIfKnown(runtime)?.lastWriteOf(tabs);
     if (last === undefined) {
         return undefined;
     }

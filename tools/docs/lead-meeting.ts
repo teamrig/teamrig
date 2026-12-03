@@ -5,16 +5,16 @@
  * cards: each with its task, what it is with the facts in numbers, the options with their cost, its pick with a reason
  * and what happens with no answer. You answer all three in one line; the lead records them on their tasks and closes
  * the meeting, and web, whose question was the first card, goes back to work. It is the terminal view's window
- * (terminal-view.ts), taller, with the conversation across it and no pane: one 32 s CSS loop and no script, so GitHub
- * shows it in an <img>. With motion turned off it is a still of the whole meeting.
+ * (terminal-view.ts), taller, with the conversation across it and no pane, drawn still (motion.ts): the whole meeting.
  */
 import { lineParts, trackMarks, type Line, type TabStory } from './story.ts';
 import { escapeXml, renderSvg } from './svg.ts';
 import { mark, MONO_SIZE, statusKey, tabOutline, tabX, text, VIEW_HEIGHT, WIDTH, WINDOW_HEIGHT, WINDOW_STYLE, windowFrame } from './terminal-view.ts';
 import { themeStyle } from './theme.ts';
+import { PLAYBACK } from './motion.ts';
 import { Timeline, type Clock } from './timeline.ts';
 
-/** 32 s a loop; the parts hide at 31 s; the still shows 28 s, when the whole meeting is told. */
+/** The story's 32 s, its parts hiding by 31 s; the still shows 28 s, when the whole meeting is told. */
 export const LEAD_MEETING_CLOCK: Clock = { loop: 32, end: 31, rest: 28 };
 
 /** web goes back to work once the lead has recorded your answer to its card. */
@@ -142,13 +142,13 @@ function conversation(t: Timeline): string[] {
 
 /** The picture as an SVG file. */
 export function renderLeadMeeting(): string {
-  const t = new Timeline(LEAD_MEETING_CLOCK);
+  const t = new Timeline(LEAD_MEETING_CLOCK, PLAYBACK['lead-meeting']);
   const body = [...windowFrame({ pane: false, height: MEETING_WINDOW_HEIGHT }), ...tabs(t), ...conversation(t), ...statusKey(MEETING_VIEW_HEIGHT)];
   return renderSvg({
     width: WIDTH,
     height: MEETING_VIEW_HEIGHT,
     label: LABEL,
-    style: [...themeStyle(), ...WINDOW_STYLE, t.css(), '@media (prefers-reduced-motion:reduce){*{animation:none!important}}'],
+    style: [...themeStyle(), ...WINDOW_STYLE, t.css()],
     body,
   });
 }

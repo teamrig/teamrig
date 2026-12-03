@@ -1,5 +1,5 @@
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
-import { outcome, query, queryBytes, queryLine, runGit, type GitOutcome } from '../core/git-run.ts';
+import { outcome, query, queryBytes, queryLine, runGit, type GitOutcome, type GitRead } from '../core/git-run.ts';
 import { printable } from '../core/printable.ts';
 import { patchIdOf, type WorkCommit } from './work-commits.ts';
 
@@ -14,12 +14,6 @@ export interface Checkout {
   /** Whether `top` is a linked worktree rather than the main checkout. */
   readonly linked: boolean;
 }
-
-/**
- * A read's answer, or which read git did not answer and why (T3368): a git that did not start, was stopped or died
- * starting is never taken for git's "no".
- */
-export type GitRead<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string };
 
 /** What the ship tool check reads of the checkout holding a file (T3223). */
 export interface FileCheckout {

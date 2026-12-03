@@ -4,8 +4,7 @@ import { liveRunsOf } from "../../delivery/detached-runs.js";
 import { deliveryPlaces, detachedDirOf } from "../../delivery/places.js";
 import { changedSincePoke, decideRushPoke, pokeMarkOf, queuedTasksOf, rushPokePrompt, rushPokeToast, stepRunningFor } from "../../wake/rush-poke.js";
 import { BurstLog } from "../../budget/burst-log.js";
-import { lastWriteOf } from "../../budget/discover.js";
-import { pathsIfKnown, transcriptsFolderIfKnown } from "../host.js";
+import { pathsIfKnown, sessionTranscriptsIfKnown } from "../host.js";
 import { autoRestartOf } from "../../config/refresh.js";
 import { stringField } from "../../core/guards.js";
 import { LockBusyError } from "../../core/lock.js";
@@ -138,7 +137,7 @@ async function restCappedDecision(runtime, scope, input) {
         return decision;
     }
     const facts = await budgetFactsOf(runtime, { kit: scope.kit, config, roster: scope.roster, id: scope.id }, undefined);
-    const lastTurnAt = await lastWriteOf(runtime.transcripts, transcriptsFolderIfKnown(runtime), [scope.tab]);
+    const lastTurnAt = await sessionTranscriptsIfKnown(runtime)?.lastWriteOf([scope.tab]);
     const rest = wakeRestOf(facts, config.budget, input.now, wakeWOf(config, lastTurnAt, input.now));
     const maxPriority = effectivePriority(input.maxPriority, rest, config.budget.quietHours);
     const exemption = restExemptionOf(rest, input.maxPriority, input.tasks, input.elsewhere);
@@ -197,7 +196,7 @@ async function pokeOf(runtime, scope, tasks, elsewhere, state, now) {
     }
     const zone = teamZone(config, runtime);
     const startable = startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config));
-    const lastTurnAt = await lastWriteOf(runtime.transcripts, transcriptsFolderIfKnown(runtime), [tab]);
+    const lastTurnAt = await sessionTranscriptsIfKnown(runtime)?.lastWriteOf([tab]);
     const idleMs = config.rush.pokeAfterMinutes * MINUTE_MS;
     const pokeInput = { rush, startable, lastTurnAt, now, idleMs, lastPokeAt: state.settled.poke, queued: new Set() };
     const due = decideRushPoke(pokeInput);
@@ -265,7 +264,7 @@ async function momentsOf(runtime, scope, login, tasks, elsewhere, state, now) {
         return none;
     }
     const facts = await budgetFactsOf(runtime, { kit, config, roster, id }, undefined);
-    const lastTurnAt = await lastWriteOf(runtime.transcripts, transcriptsFolderIfKnown(runtime), [tab]);
+    const lastTurnAt = await sessionTranscriptsIfKnown(runtime)?.lastWriteOf([tab]);
     const input = {
         due: dueMoments(now, dayStart.at, facts === undefined ? inBurst : facts.burst, state.settled),
         startable,
@@ -459,7 +458,7 @@ export async function wakeAnswerOf(runtime, scope, cwd) {
         return waitAnswer(scope, runtime.clock.now() + RESTART_RECHECK_MS);
     }
     const now = runtime.clock.now();
-    const last = verdict.kind === 'moments' || verdict.kind === 'poke' ? verdict.lastTurnAt : await lastWriteOf(runtime.transcripts, transcriptsFolderIfKnown(runtime), [tab]);
+    const last = verdict.kind === 'moments' || verdict.kind === 'poke' ? verdict.lastTurnAt : await sessionTranscriptsIfKnown(runtime)?.lastWriteOf([tab]);
     const wPerPct = await readTodayWPerPct(runtime, kit.paths, config, now);
     const measured = await readMeasuredTurns(runtime, kit.paths, id, config.sessions, now);
     const cost = wakeCost(last === undefined ? undefined : now - last, config.messages.coldAfterMinutes, wPerPct, measured);

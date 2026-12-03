@@ -254,6 +254,21 @@ describe('historyBody', () => {
     });
   });
 
+  it('serves which leader’s own decision wait a Decided answered, so a reader never takes it for the owner’s (1.17)', () => {
+    const body = bodyOf(create(), update({}, { decided: true, decidedOf: 'lead', note: 'lead decided: re-queue it', waits: [] }));
+    assert.deepEqual(at(body, 1), {
+      kind: 'update',
+      at: '2030-01-07T11:00:00.000Z',
+      by: 'lead',
+      changes: {},
+      note: 'lead decided: re-queue it',
+      verdict: null,
+      waits: [],
+      decided: true,
+      decidedOf: 'lead',
+    });
+  });
+
   it('serves a move to another team as where the task went', () => {
     const moved: MovedEvent = { ...HEAD, at: '2030-01-07T12:00:00.000Z', type: 'moved', to: 'web' };
     assert.deepEqual(at(bodyOf(create(), moved), 1), { kind: 'moved', at: '2030-01-07T12:00:00.000Z', by: 'lead', to: 'web' });

@@ -15,9 +15,10 @@ const NO_STATE = { kind: 'unsupported', notice: 'a headless session cannot tell 
  * under `conhost --headless`, elsewhere a detached tmux session named after its title.
  */
 export const declaration = {
-    apiVersion: '1.0.0',
+    apiVersion: '1.1.0',
     id: 'headless',
     name: 'headless',
+    place: { label: 'headless session, no window', defaultOn: [], beside: 'none' },
     manifest: {
         'pane.open': SUPPORTED,
         'pane.split': NO_WINDOW,

@@ -1,18 +1,18 @@
 /**
  * The README's growth picture: how a teamrig team grows. A camera pulls back from the lead as time passes (Day 1,
  * Week 2, Month 2, Month 6); at each step more people pop in at the edges, lines draw out to them, and members whose
- * job is done turn to dashed outlines and move on. One 20 s CSS loop and no script; with motion turned off it is a
- * still of Month 6. It follows the reader's light or dark colour scheme. The layout is checked as it is drawn: a
+ * job is done turn to dashed outlines and move on. It is drawn still (motion.ts), at Month 6. It follows the reader's light or dark colour scheme. The layout is checked as it is drawn: a
  * person off screen, two people overlapping or a line through a person throws.
  */
 import { escapeXml, renderSvg } from './svg.ts';
 import { themeStyle } from './theme.ts';
+import { PLAYBACK } from './motion.ts';
 import { Timeline, type Clock } from './timeline.ts';
 
 const WIDTH = 960;
 const HEIGHT = 420;
 
-/** 20 s a loop; the parts hide at 18.8 s; the still shows 18.3 s, Month 6 with everyone in. */
+/** The story's 20 s, its parts hiding by 18.8 s; the still shows 18.3 s, Month 6 with everyone in. */
 export const GROWTH_CLOCK: Clock = { loop: 20, end: 18.8, rest: 18.3 };
 
 type Kind = 'you' | 'lead' | 'core' | 'sublead' | 'member';
@@ -288,7 +288,7 @@ export function renderGrowth(): string {
   const stays = PEOPLE.filter((p) => p.leaves === undefined);
   const teams = stays.filter((p) => p.kind === 'sublead').length;
   const members = stays.filter((p) => p.kind === 'core' || p.kind === 'member').length;
-  const t = new Timeline(GROWTH_CLOCK);
+  const t = new Timeline(GROWTH_CLOCK, PLAYBACK.growth);
   // The parts are drawn in this order so the animation classes are numbered as in the approved draft.
   const body = [...chapters(t, teams, members), ...scene(t)];
   return renderSvg({
@@ -308,7 +308,6 @@ export function renderGrowth(): string {
       '.edge{fill:none;stroke:var(--muted);stroke-opacity:.5}.edge.gone{stroke-dasharray:6 6}',
       '.tag{font-size:15px;font-weight:600;fill:var(--green)}',
       t.css(),
-      '@media (prefers-reduced-motion:reduce){*{animation:none!important}}',
     ],
     body,
   });

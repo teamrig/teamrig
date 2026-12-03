@@ -12,7 +12,7 @@ import { type ClearMerge, type ClearTaskMerge, type ShipWrites, approvedRebase, 
 import { shippedHostGlobs } from './host-globs.ts';
 import { buildScriptOf, buildSteps } from './build-steps.ts';
 import { type CatchUp, type CatchUpRequest, catchUp } from './catch-up.ts';
-import { type CheckOutcome, type Gh, type RequiredChecks, ghWithToken, heldRunsOf, readChecks, rerunFailedJobs, verdictOf } from './github.ts';
+import { type CheckOutcome, type ChecksRead, type Gh, type JobsMemo, type RequiredChecks, GITHUB_REFUSAL, ghWithToken, heldRunsOf, readChecks, rerunFailedJobs, verdictOf } from './github.ts';
 import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell } from './keychain.ts';
 import { type MergeOutcome, type PullRequest, findOpenPull, openPull, rebaseMerge } from './pulls.ts';
 import { type MergedHead, pullsOfHead, sweepAfterMerge } from './leftovers.ts';
@@ -64,7 +64,19 @@ export interface Polling {
   intervalMs: number;
 }
 
-export type ChecksResult = { verdict: 'passed' | 'failed' | 'timeout'; outcomes: CheckOutcome[] };
+/** `no-ci`: GitHub showed no CI of the head at all (no check suite, no status) for NO_CI_MINUTES. */
+export type ChecksResult = { verdict: 'passed' | 'failed' | 'timeout' | 'no-ci'; outcomes: CheckOutcome[] };
+
+/**
+ * How long the wait reads no CI at all of the head before it ends. GitHub makes a pushed head's check suites within
+ * a minute or two; in its 'Webhooks and Actions' incident of 12-02 pushes made none (0e61746 #2943, ddbba3e #2945),
+ * and the merge waited out its 45 min deadline on CI that never came (T6400).
+ */
+export const NO_CI_MINUTES = 10;
+
+/** Why a head GitHub started no CI for is not merged, and how a person starts it: the merge never does it itself. */
+export const noCiRefusal = (sha: string, branch: string): string =>
+  `GitHub started no CI run for ${sha} in ${NO_CI_MINUTES} min (no check suite or status of ${branch}); see https://www.githubstatus.com for an incident. To start one, push the branch again or close and reopen its pull request by hand, then merge again`;
 
 const awaitsRerun = (outcome: CheckOutcome): boolean => outcome.state === 'unstarted' || outcome.state === 'flaky';
 
@@ -89,13 +101,13 @@ export const CHECK_READ_TRIES = 4;
  * which the wait reads again at its next poll, so a short outage does not end a wait of up to 45 minutes. GitHub's
  * own refusal (a 4xx) throws at once, and so does the CHECK_READ_TRIES-th bad read in a row (`failedInRow` before it).
  */
-function readAgain(read: () => CheckOutcome[], failedInRow: number, log: (line: string) => void): CheckOutcome[] | Error {
+function readAgain(read: () => ChecksRead, failedInRow: number, log: (line: string) => void): ChecksRead | Error {
   try {
     return read();
   } catch (error) {
     const message = messageOf(error);
     const tries = failedInRow + 1;
-    if (tries >= CHECK_READ_TRIES || REFUSAL.test(message)) throw error;
+    if (tries >= CHECK_READ_TRIES || GITHUB_REFUSAL.test(message)) throw error;
     log(`reading the checks got no answer from GitHub (${message}): no answer ${tries} of ${CHECK_READ_TRIES} in a row, reading them again at the next poll`);
     return error instanceof Error ? error : new Error(message);
   }
@@ -105,7 +117,9 @@ function readAgain(read: () => CheckOutcome[], failedInRow: number, log: (line: 
  * Polls the required checks until they pass, one fails, or the deadline. A run whose required jobs GitHub cancelled
  * before any step ran (no runner came), or whose only failures are checks listed as flaky (T2532, T2988), is re-run
  * once, then waited on again; `evaluate` fails the same in a later attempt, and a run already re-run here is not
- * re-run again while GitHub starts the new attempt. A read with no answer from GitHub is tried again (readAgain).
+ * re-run again while GitHub starts the new attempt. A read with no answer from GitHub is tried again (readAgain). A
+ * head GitHub shows no CI of at all for NO_CI_MINUTES ends the wait as `no-ci`, not at the deadline. One jobs memo
+ * spans the wait, so a run GitHub has not changed costs no jobs call (T6376).
  */
 export async function waitForChecks(
   gh: Gh,
@@ -118,19 +132,22 @@ export async function waitForChecks(
   log: (line: string) => void = () => {},
 ): Promise<ChecksResult> {
   const deadline = waiter.now() + polling.timeoutMs;
+  const noCiBy = waiter.now() + NO_CI_MINUTES * 60_000;
   const rerun = new Set<number>();
+  const memo: JobsMemo = new Map();
   let readsFailed = 0;
   for (;;) {
-    const read = readAgain(() => readChecks(gh, repo, sha, branch, required, waiter.now()), readsFailed, log);
+    const read = readAgain(() => readChecks(gh, repo, sha, branch, required, waiter.now(), memo), readsFailed, log);
     readsFailed = read instanceof Error ? readsFailed + 1 : 0;
     if (read instanceof Error) {
       if (waiter.now() >= deadline) throw read;
       await waiter.sleep(Math.min(polling.intervalMs, Math.max(deadline - waiter.now(), 0)));
       continue;
     }
-    const outcomes = read;
+    const { outcomes, ciStarted } = read;
     const verdict = verdictOf(outcomes);
     if (verdict === 'passed' || verdict === 'failed') return { verdict, outcomes };
+    if (!ciStarted && waiter.now() >= noCiBy) return { verdict: 'no-ci', outcomes };
     if (verdict === 'rerun') {
       for (const runId of new Set(outcomes.flatMap(outcome => outcome.reruns))) {
         if (rerun.has(runId)) continue;
@@ -204,6 +221,7 @@ export function ciProof(gh: Gh, repo: string, branch: string, required: Required
       const checks = await waitForChecks(gh, repo, sha, branch, required, waiter, polling, log);
       for (const outcome of checks.outcomes) log(`check ${outcome.state}: ${outcome.name} (${outcome.detail})`);
       if (checks.verdict === 'failed') return `failed: ${listed(checks.outcomes, 'failed')}`;
+      if (checks.verdict === 'no-ci') return noCiRefusal(sha, branch);
       if (checks.verdict === 'timeout') {
         const open = [listed(checks.outcomes, 'pending'), listed(checks.outcomes, 'missing'), listed(checks.outcomes, 'unstarted'), listed(checks.outcomes, 'flaky')].filter(part => part !== '').join('; ');
         return `not green after ${Math.round(polling.timeoutMs / 60_000)} min: ${open}`;
@@ -310,9 +328,6 @@ export interface Settle {
  */
 export const MERGE_SETTLE: Polling = { timeoutMs: 3 * 60_000, intervalMs: 15_000 };
 
-/** A gh failure carrying GitHub's own refusal; any other (a 5xx, a timeout, a reset) leaves the merge unknown. */
-const REFUSAL = /\bHTTP 4\d\d\b/;
-
 /** The merge call's answer, or the failure that left GitHub's answer unknown. */
 type MergeCall = MergeOutcome | { merged: 'unknown'; message: string };
 
@@ -322,7 +337,7 @@ function callMerge(gh: Gh, repo: string, pull: number, sha: string): MergeCall {
   } catch (error) {
     // 405 not mergeable (protection, conflict) and 409 head moved come back as a gh failure.
     const message = messageOf(error);
-    return REFUSAL.test(message) ? { merged: false, message } : { merged: 'unknown', message };
+    return GITHUB_REFUSAL.test(message) ? { merged: false, message } : { merged: 'unknown', message };
   }
 }
 
@@ -526,7 +541,7 @@ export function parseArgs(argv: readonly string[]): MergeArgs {
   const usage = 'usage: ship.ts merge <repo dir> [--head <branch> | --release <task>] [--approved <sha>] [--timeout-min <n>] [--interval-s <n>] [--note-file <path>]';
   const [dir, ...rest] = argv;
   if (dir === undefined || dir.startsWith('--')) throw new Error(usage);
-  const parsed: MergeArgs = { dir, head: null, timeoutMin: 45, intervalS: 30, noteFile: null, approved: null, release: null };
+  const parsed: MergeArgs = { dir, head: null, timeoutMin: 45, intervalS: 60, noteFile: null, approved: null, release: null };
   for (let i = 0; i < rest.length; i += 2) {
     const [flag, value] = [rest[i], rest[i + 1]];
     if (value === undefined) throw new Error(`${flag ?? ''} needs a value`);

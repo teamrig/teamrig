@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { profileFor, readProfiles, type RepoProfile } from '../ship/repos.ts';
-import { parseChannels } from './channels.ts';
+import { parseChannels, readChannels } from './channels.ts';
 import type { Fetch } from './release-merge.ts';
-import { slotCommand, slotDecision } from './release-slot.ts';
+import { SLOT_WAIT_CAP_SECONDS, SLOT_WAIT_MARGIN_SECONDS, slotCommand, slotDecision, slotWaitSeconds } from './release-slot.ts';
 
 const REPO = 'acme/tool';
 const HEAD = 'release-please--branches--main';
@@ -53,7 +53,7 @@ describe('slotDecision', () => {
 
   it('runs nothing with no release pull request open, and reads no further', async () => {
     const fake = quiet({ [OPEN]: [] });
-    assert.deepEqual(await slotDecision(fake.get, BRANCH, CHANNELS, NOW), { dispatch: false, reason: 'no release pull request is open', odd: false });
+    assert.deepEqual(await slotDecision(fake.get, BRANCH, CHANNELS, NOW), { dispatch: false, reason: 'no release pull request is open', odd: false, waitSeconds: 0 });
     assert.deepEqual(fake.read, [OPEN]);
   });
 
@@ -62,17 +62,53 @@ describe('slotDecision', () => {
       dispatch: false,
       reason: '2 open pull requests come from the release branch',
       odd: true,
+      waitSeconds: 0,
     });
   });
 
-  it('runs nothing once a release merged in this slot', async () => {
+  it('runs nothing once a release merged in this slot, and waits for the next slot to start', async () => {
     const decision = await slotDecision(quiet({ [CLOSED]: [{ number: 11, merged_at: '2026-11-22T07:05:00Z' }] }).get, BRANCH, CHANNELS, NOW);
-    assert.deepEqual(decision, { dispatch: false, reason: 'a preview release already merged in the 09:00 slot: the next starts at 12:00 Asia/Jerusalem', odd: false });
+    assert.deepEqual(decision, {
+      dispatch: false,
+      reason: 'a preview release already merged in the 09:00 slot: the next starts at 12:00 Asia/Jerusalem',
+      odd: false,
+      waitSeconds: 150 * 60 + SLOT_WAIT_MARGIN_SECONDS,
+    });
   });
 
-  it('runs nothing when ci already started on this head in this slot', async () => {
+  it('runs nothing when ci already started on this head in this slot, and waits for nothing', async () => {
     const decision = await slotDecision(quiet({ [RUNS]: { workflow_runs: [{ head_sha: SHA, created_at: '2026-11-22T07:01:00Z' }] } }).get, BRANCH, CHANNELS, NOW);
-    assert.deepEqual(decision, { dispatch: false, reason: `ci already started on \`${SHA}\` in the 09:00 slot: its end decides`, odd: false });
+    assert.deepEqual(decision, { dispatch: false, reason: `ci already started on \`${SHA}\` in the 09:00 slot: its end decides`, odd: false, waitSeconds: 0 });
+  });
+
+  it('replays release pull request #2799: held at 15:30Z, its wait ends inside the 16:00Z slot, which runs ci with no other event', async () => {
+    const channels = readChannels();
+    const merged = { [CLOSED]: [{ number: 11, merged_at: '2026-11-30T13:40:00Z' }], [RUNS]: { workflow_runs: [{ head_sha: SHA, created_at: '2026-11-30T15:20:00Z' }] } };
+    const held = await slotDecision(quiet(merged).get, BRANCH, channels, new Date('2026-11-30T15:30:00Z'));
+    assert.ok(!held.dispatch);
+    assert.equal(held.waitSeconds, 30 * 60 + SLOT_WAIT_MARGIN_SECONDS);
+    const woke = new Date(Date.parse('2026-11-30T15:30:00Z') + held.waitSeconds * 1000);
+    assert.deepEqual(await slotDecision(quiet(merged).get, BRANCH, channels, woke), { dispatch: true, reason: `ci runs on \`${SHA}\` for the 18:00 slot` });
+  });
+});
+
+describe('slotWaitSeconds', () => {
+  it('counts to just past the next slot start, less the seconds already gone in this minute', () => {
+    assert.equal(slotWaitSeconds(new Date('2026-11-22T07:30:20Z'), CHANNELS), 150 * 60 - 20 + SLOT_WAIT_MARGIN_SECONDS);
+    assert.equal(slotWaitSeconds(new Date('2026-11-22T09:59:00Z'), CHANNELS), 60 + SLOT_WAIT_MARGIN_SECONDS);
+  });
+
+  it('caps a wait past midnight, so the overnight wait takes more than one run, each under its timeout', () => {
+    // 21:30 Asia/Jerusalem: the next slot is 09:00, 690 minutes on.
+    const late = new Date('2026-11-22T19:30:00Z');
+    assert.equal(slotWaitSeconds(late, CHANNELS), SLOT_WAIT_CAP_SECONDS);
+    const second = new Date(late.getTime() + 2 * SLOT_WAIT_CAP_SECONDS * 1000);
+    assert.equal(slotWaitSeconds(second, CHANNELS), (690 - 600) * 60 + SLOT_WAIT_MARGIN_SECONDS);
+  });
+
+  it('waits a full day with one slot a day, at that slot', () => {
+    const one = parseChannels(JSON.stringify({ zone: 'UTC', previewSlots: ['09:00'], stableAt: '20:00', soakHours: 3 }));
+    assert.equal(slotWaitSeconds(new Date('2026-11-22T09:00:00Z'), one), SLOT_WAIT_CAP_SECONDS);
   });
 
   it('throws on answers of another shape', async () => {
@@ -118,7 +154,7 @@ describe('slotCommand', () => {
     };
     const code = await slotCommand({ ...env, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary }, { profiles: PROFILES, fetchFn: fetchOf(answers, tokens), channels: CHANNELS, now: NOW, out: (line) => printed.push(line) });
     assert.equal(code, 0);
-    assert.equal(readFileSync(output, 'utf8'), `dispatch=true\nref=${HEAD}\n`);
+    assert.equal(readFileSync(output, 'utf8'), `dispatch=true\nref=${HEAD}\nwait=0\n`);
     assert.equal(readFileSync(summary, 'utf8'), `Release slot: ci runs on \`${SHA}\` for the 09:00 slot\n`);
     assert.deepEqual(printed, [`Release slot: ci runs on \`${SHA}\` for the 09:00 slot`]);
     assert.ok(tokens.length === 3 && tokens.every((token) => token.endsWith('read-token')));
@@ -130,8 +166,19 @@ describe('slotCommand', () => {
       { profiles: PROFILES, fetchFn: fetchOf({ [OPEN]: [{ number: 12 }, { number: 13 }] }, []), channels: CHANNELS, now: NOW, out: () => undefined },
     );
     assert.equal(code, 1);
-    assert.equal(readFileSync(output, 'utf8'), 'dispatch=false\n');
+    assert.equal(readFileSync(output, 'utf8'), 'dispatch=false\nwait=0\n');
     assert.equal(readFileSync(summary, 'utf8'), 'Release slot: no ci run: 2 open pull requests come from the release branch\n');
+  });
+
+  it('writes the wait, and says it in the summary, when the clock holds the release', async () => {
+    const answers = { [OPEN]: [{ number: 12, head: { sha: SHA } }], [CLOSED]: [{ number: 11, merged_at: '2026-11-22T07:05:00Z' }] };
+    const code = await slotCommand({ ...env, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary }, { profiles: PROFILES, fetchFn: fetchOf(answers, []), channels: CHANNELS, now: NOW, out: () => undefined });
+    assert.equal(code, 0);
+    assert.equal(readFileSync(output, 'utf8'), 'dispatch=false\nwait=9060\n');
+    assert.equal(
+      readFileSync(summary, 'utf8'),
+      'Release slot: no ci run: a preview release already merged in the 09:00 slot: the next starts at 12:00 Asia/Jerusalem (waits 9060 s, then runs this check again)\n',
+    );
   });
 
   it('throws on a missing value or a repository with no release', async () => {

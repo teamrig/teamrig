@@ -102,6 +102,7 @@ function servedUpdate(event, context) {
         verdict: event.verdict ?? null,
         waits: event.waits === undefined ? null : event.waits.map(servedWait),
         decided: event.decided === true,
+        ...(event.decidedOf === undefined ? {} : { decidedOf: event.decidedOf }),
     };
 }
 /** Each field an update gave, written out one by one, so a field the register adds is not served by accident. */

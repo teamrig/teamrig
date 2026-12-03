@@ -29,10 +29,10 @@ export async function scanSetup(ports, at) {
     const context = await readSessionContext(ports.files, ports.probe, at);
     const rules = await scanRules(ports.files, ports.probe, at, at.conflicts);
     const [usage, doctor] = await Promise.all([
-        readTranscriptUse({ source: ports.transcripts, reader: ports.reader, paths: ports.paths }, at.projectsDir, { since: at.since, maxBytes: at.maxBytes }),
+        readTranscriptUse({ source: ports.transcripts, reader: ports.reader, paths: ports.paths }, at.sessions, { since: at.since, maxBytes: at.maxBytes }),
         ports.doctor.read(at.project),
     ]);
-    const recorded = await readSessionLists(ports.transcripts, at.projectsDir, at.project);
+    const recorded = await readSessionLists(ports.transcripts, at.sessions, at.project);
     return {
         context,
         listing: listingOf(recorded, 'skills', context.skills),

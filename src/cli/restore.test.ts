@@ -20,6 +20,7 @@ import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { FakeCountdown, FakeShutdownLog, FakeStopWatch, quietRestore } from '../testing/fake-restore.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryPathProbe } from '../testing/memory-files.ts';
+import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { RESTORE_TAB_TITLE, TAB_CLOSE_DELAY_MS, TAB_SETTLE_MS } from './commands/restore.ts';
 import { EXIT } from './runtime.ts';
 
@@ -278,6 +279,16 @@ describe('teamrig restore run', () => {
     assert.ok(await new RestoreRegistry(kit.files, restoreSessionsDir(KIT)).read(ALPHA), 'the kept entry stays for a restore that reads its host');
   });
 
+  it("finds a session's transcript through its host's transcript files once the stored path is stale, a renamed project's (T6195)", async () => {
+    const kit = await restoreKit([entry(NOTES, 2, { state: 'working', pid: REUSED_PID, transcriptPath: join('/', 'gone', `${NOTES}.jsonl`) })]);
+    const moved = join(USER_HOME, '.claude', 'projects', 'C--work-renamed', `${NOTES}.jsonl`);
+    const titled = `${JSON.stringify({ type: 'custom-title', customTitle: 'renamed notes', sessionId: NOTES })}\n`;
+    await kit.files.write(moved, titled);
+    const result = await kit.run(['restore'], { ...machine(kit, new FakeProcesses()), transcripts: new MemoryTranscripts({ [moved]: titled }) });
+    okResult(result);
+    assert.deepEqual(result.stdout, [`RESTORE  ${NOTES}  renamed notes  killed without exiting; continue: mid-turn; effort default  ${APP}`]);
+  });
+
   it('reopens a team session on the effort its config sets after a config change, so the restore never brings back the old level (T2440)', async () => {
     const kit = await restoreKit(undefined, { ...TEAM, launch: { alpha: { effort: 'medium' } } });
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
@@ -392,7 +403,7 @@ describe('teamrig restore resume', () => {
     okResult(await new CliHarness(TEAM).run(['restore', 'resume', NOTES, '--project', APP, '--effort', 'high', '--encoded-prompt', encodePrompt('Go on')], { probe, processes, env: OPENER_ENV, host }));
     assert.deepEqual(processes.ran.map((run) => run.args), [['continue', NOTES]]);
     // A session outside any team has no open.restriction: the host keeps its own sandbox and approval.
-    assert.deepEqual(seen, [{ name: undefined, model: undefined, effort: 'high', resume: NOTES, settingsFile: undefined, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined }]);
+    assert.deepEqual(seen, [{ name: undefined, model: undefined, effort: 'high', resume: NOTES, settingsFile: undefined, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders: [] }]);
   });
 
   it("resumes with no session variable of any host: the shipped host's and those the running host names", async () => {

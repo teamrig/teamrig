@@ -51,6 +51,30 @@ function workspaceWriteArgs(network: boolean | undefined): readonly string[] {
   ];
 }
 
+/**
+ * `--add-dir` for each folder the session's own edits need outside its project, so its shell and patches write its
+ * team's task files there. Codex adds each as a write root beside the `writable_roots=[]` pin, which
+ * still drops a project config's roots and the temp folders (probe T5989, Codex CLI 0.171). A folder starting with
+ * `-` would read as a flag of Codex's; the core passes absolute paths, which never do, so such a folder is refused.
+ */
+function addDirArgs(folders: readonly string[]): readonly string[] {
+  return folders.flatMap((folder) => {
+    if (folder.startsWith('-')) {
+      throw new CodexLaunchRefusedError(`the folder to add as a write root, ${JSON.stringify(folder)}, starts with "-" and would read as a flag; give its absolute path`);
+    }
+    return ['--add-dir', folder];
+  });
+}
+
+/**
+ * Whether a start's sandbox takes added write roots: workspace-write, and a start that leaves the sandbox to the
+ * person's config, which is workspace-write by default in a trusted project. Read-only writes nowhere by design and
+ * full access already writes there, so neither gets one.
+ */
+function takesWriteRoots(sandbox: SessionStart['sandbox']): boolean {
+  return sandbox === 'workspace-write' || sandbox === undefined;
+}
+
 /** The flag with its value, or nothing when the value is left to Codex CLI. */
 function flag(name: string, value: string | undefined): readonly string[] {
   return value === undefined ? [] : [name, value];
@@ -83,7 +107,8 @@ function resumeArgs(resume: string | undefined): readonly string[] {
  *
  * The sandbox is `--sandbox` in Codex's word for it, the approval `--ask-for-approval`; both beat the person's
  * config.toml and a profile's for this session. Under workspace-write the network, write roots and temp folders are
- * pinned too (`workspaceWriteArgs`).
+ * pinned too (`workspaceWriteArgs`). The start's write folders are added as write roots (`addDirArgs`) to a sandbox
+ * that takes them (`takesWriteRoots`).
  *
  * Codex has no flag for a session's shown name or for a settings file loaded over the person's own, so `name` and
  * `settingsFile` pass nothing: the declaration keeps `sessions.open` partial and names both.
@@ -96,6 +121,7 @@ export function launchArgs(start: SessionStart): readonly string[] {
     ...(start.effort === undefined ? [] : ['-c', `model_reasoning_effort=${start.effort}`]),
     ...flag('--sandbox', start.sandbox === undefined ? undefined : CODEX_SANDBOX[start.sandbox]),
     ...(start.sandbox === 'workspace-write' ? workspaceWriteArgs(start.network) : []),
+    ...(takesWriteRoots(start.sandbox) ? addDirArgs(start.writeFolders) : []),
     ...flag('--ask-for-approval', start.approval),
     ...(start.prompt === undefined ? [] : ['--', start.prompt]),
   ];

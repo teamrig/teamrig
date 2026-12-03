@@ -339,8 +339,9 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
   "Force-pushing, mirroring or deleting a protected branch (main, master) is refused: it can overwrite other
   sessions' commits. Push your own branch, or use --force-with-lease if you truly mean it."
 - **Refuses, in doubt**: when it cannot read part of the line (an unclosed quote, a branch or alias only known when
-  the line runs, a branch, push target or config read in a folder off this host's drives, such as `//host/share`,
-  where the guard runs no git, a push held in quoted text such as `x='$(git push)'`, which bash runs if `${x@P}` or `$((x))`
+  the line runs, a branch or push target git gave no answer for, as when it did not start or was stopped by its 5 s
+  limit, never read as a branch with no upstream, a branch, push target or config read in a folder off this host's
+  drives, such as `//host/share`, where the guard runs no git, a push held in quoted text such as `x='$(git push)'`, which bash runs if `${x@P}` or `$((x))`
   reads it again, in any word, though not quoted backticks that never close, which run nothing; other quoted text
   it cannot read counts only where bash may read it again: an assignment, a builtin's argument, a word a redirection
   other than to `/dev/null`, a pipe into `tee` or an in-place edit (`sed -i`) writes for a later line, never a plain
@@ -1929,7 +1930,10 @@ reopen it for p0 work only from the day's start, and past its part the model rea
 Once the week's use reaches `budget.targetPct` (99.5% by default), the week's stop holds every session until the
 weekly reset, the lead, the security reviewer and the tracker answerer too, whatever `budget.overAction` says: only
 blocker-priority tasks wake a session, keep its idle tab open or send it back to work, p0s and waited-on answers
-included in the wait, and a new helper launch is refused unless the session has blocker work. Each session reads it
+included in the wait, and a new helper launch is refused unless the session has blocker work. The status line gives
+the week's use as a whole percent, which may sit up to a point below the true use, so the stop reads the use inside
+that percent: the meter log's figure when one is current, else the top of the percent (99% reads as 99.99%), so it
+errs early, never late. Each session reads it
 once a day: `Budget: The week passed its stop line: 99.6% used against budget.targetPct 99.5%, so until the reset at
 Wed 03:00 IST only blocker-priority tasks run, in every session. shop-web has no blocker work: it finishes a merge or
 release in hand and starts nothing else; new helpers only for blocker work. More: teamrig budget`. The last

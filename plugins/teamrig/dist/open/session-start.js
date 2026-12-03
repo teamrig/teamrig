@@ -1,3 +1,4 @@
+import { isAbsolute, relative, sep } from 'node:path';
 import { isDefaultModel } from "../config/launch.js";
 /**
  * What a launch asks of the host's session launcher: the session's settings and restriction with what this start adds
@@ -8,6 +9,24 @@ export function sessionStartOf(settings, restriction, rest) {
     const { model, effort } = settings;
     const { sandbox, approval, network } = restriction;
     return { ...rest, model: isDefaultModel(model) ? undefined : model, effort, sandbox, approval, network };
+}
+/**
+ * The folders outside its project a team's session edits by itself: the team's task files (`teamrig files`). Never the
+ * whole team folder: its config, rules and state writable would let a sandboxed session change its own restriction or
+ * its team's rules past the lead's writer (T6077, T5989). Never the handover folder, nor a task folder holding it: it
+ * keeps every session's `<id>.md` and `<id>.owner.md`, which a fresh start reads as its own next steps and as owner
+ * orders, so one sandboxed session could speak as another or as the owner (security verdict T6381 C1). The task
+ * folder is safe to share because its files are data to their readers: a hand step there runs only by its sha256 pin
+ * (`teamrig audit` and the run line's hash check), so an edit stops its run; nothing may lean on task files being
+ * trustworthy (T6381 N1).
+ */
+export function teamWriteFoldersOf(paths) {
+    return isSameOrInside(paths.handover, paths.tasks) ? [] : [paths.tasks];
+}
+/** Whether `path` is `folder` or lies inside it. */
+function isSameOrInside(path, folder) {
+    const rest = relative(folder, path);
+    return rest === '' || (!isAbsolute(rest) && rest !== '..' && !rest.startsWith(`..${sep}`));
 }
 /**
  * The parts of `restriction` a host whose launcher passes `passes` cannot pass, in words (`sandbox read-only`), empty

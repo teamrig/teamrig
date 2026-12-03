@@ -10,6 +10,7 @@ import { sessionLauncher } from "./session-launcher.js";
 import { statusLine } from "./status-line.js";
 import { hostSteps } from "./steps.js";
 import { toolCallShape } from "./tool-call.js";
+import { transcriptFiles } from "./transcript-files.js";
 import { transcriptReader } from "./transcript.js";
 import { usageMeter } from "./usage.js";
 /**
@@ -30,6 +31,7 @@ export default defineHost({
             hooks: hookBridge(toolCall),
             toolCall,
             transcripts: transcriptReader,
+            transcriptFiles: transcriptFiles(paths, deps.platform),
             usage: usageMeter,
             statusLine,
             paths,

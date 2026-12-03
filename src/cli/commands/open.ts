@@ -16,7 +16,7 @@ import type { ResumeVerdict } from '../../hiring/rehire.ts';
 import { withModes } from '../../open/host-modes.ts';
 import { findProgram, type HostProgram } from '../../open/host-program.ts';
 import type { FocusOutcome } from '../../open/focus.ts';
-import { looseningFileOf, restrictionIssueOf, sessionStartOf, unpassedRestriction } from '../../open/session-start.ts';
+import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction } from '../../open/session-start.ts';
 import { openTab, type OpenOutcome } from '../../open/open-tab.ts';
 import { decodePrompt, defaultPrompt, encodePrompt, PROMPT_MAX, promptProblem, recoverPrompt, refreshPrompt, rehirePrompt, reopenPrompt, resumePrompt } from '../../open/prompt.ts';
 import { shellCommand } from '../../open/quote.ts';
@@ -28,7 +28,7 @@ import { RefreshStore } from '../../refresh/store.ts';
 import { noRoomText } from '../../sessions/headroom.ts';
 import { closedOf, SessionLog, type CloseRecord } from '../../sessions/log.ts';
 import { SessionRecordStore } from '../../sessions/record.ts';
-import { teamWindowOf, type TabFocus, type Terminal } from '../../open/terminals.ts';
+import { teamWindowOf, type TabFocus } from '../../open/terminals.ts';
 import { urgentFirstPrompt, type WakeAsk } from '../../wake/asks.ts';
 import { WakePrompts } from '../../wake/prompts.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
@@ -44,25 +44,13 @@ import { noteResumedTab } from '../wake-opened.ts';
 import { hostSessionVerdict, freshOpenOf, resumeVerdictOf } from './rehire.ts';
 import { sessionProjectOf } from './setup.ts';
 
-/** The terminal names a person reads, for the OPENED line. */
-export const TERMINAL_LABELS: Readonly<Record<Terminal, string>> = {
-  tmux: 'tmux window',
-  'windows-terminal': 'Windows Terminal tab',
-  'macos-terminal': 'Terminal window',
-  iterm2: 'iTerm2 tab',
-  'gnome-terminal': 'GNOME Terminal tab',
-  konsole: 'Konsole tab',
-  'x-terminal-emulator': 'terminal window',
-  headless: 'headless session, no window',
-};
-
 /** What bringing the running tab of session `name`, titled `title`, to the front prints. */
 export function focusLine(outcome: FocusOutcome, name: string, title: string): string {
   switch (outcome.kind) {
     case 'focused':
-      return `FOCUSED ${name}'s ${TERMINAL_LABELS[outcome.terminal]}, ${title}`;
+      return `FOCUSED ${name}'s ${outcome.label}, ${title}`;
     case 'behind':
-      return `SELECTED ${name}'s ${TERMINAL_LABELS[outcome.terminal]}, ${title}, in its window; Windows kept another app's window in front`;
+      return `SELECTED ${name}'s ${outcome.label}, ${title}, in its window; Windows kept another app's window in front`;
     case 'none':
       return `NOT FOCUSED ${name}'s tab, ${title}: ${outcome.reasons.join('; ')}`;
   }
@@ -318,7 +306,7 @@ export async function openSession(caller: CliRuntime, kit: Kit, config: KitConfi
   // teamrig's own first prompt has a resumed session read its list; a --prompt one may not, so its wake check decides.
   const unnoted = resume !== undefined && request.prompt === undefined ? await noteResumedTab(runtime, kit, config, id, resume) : undefined;
   const wakeNote = unnoted === undefined ? '' : `; its wake state was not written, so its tab may wake once more for work it reads now: ${unnoted}`;
-  return { kind: 'opened', line: `OPENED ${name} (session ${id}) in a new ${TERMINAL_LABELS[outcome.terminal]} in ${folder}, on ${describeLaunch(launchOf(config, id, launchHostOf(runtime).leadDefault))}${startNoteOf(hostNameOf(runtime), resume, reopen)}${wakeNote}` };
+  return { kind: 'opened', line: `OPENED ${name} (session ${id}) in a new ${outcome.label} in ${folder}, on ${describeLaunch(launchOf(config, id, launchHostOf(runtime).leadDefault))}${startNoteOf(hostNameOf(runtime), resume, reopen)}${wakeNote}` };
 }
 
 /** A closed session's reopen while its refresh is ready: fresh, so its start takes the handover (T2354). */
@@ -690,7 +678,13 @@ async function runOf(ctx: LaunchContext, start: LaunchStart): Promise<RunRequest
   }
   await refuseLiveRun(ctx.runtime, ctx.kit, ctx.roster, id, ctx.name);
   // The host spells its own flags: this start only says what the session is to be.
-  const session = sessionStartOf(start.settings, start.restriction, { name: ctx.name, resume: start.resuming, settingsFile: start.listing.settingsFile, prompt: start.first });
+  const session = sessionStartOf(start.settings, start.restriction, {
+    name: ctx.name,
+    resume: start.resuming,
+    settingsFile: start.listing.settingsFile,
+    prompt: start.first,
+    writeFolders: teamWriteFoldersOf(ctx.kit.paths),
+  });
   // teamrig wrote this first prompt, not the person: kept like a wake's text, so the turn log marks it teamrig's and
   // the UI does not follow it (T5388). A fresh start's tab id is unknown until Claude Code starts, so any tab matches.
   if (start.first !== undefined) {

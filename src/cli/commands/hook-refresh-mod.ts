@@ -1,4 +1,3 @@
-import { findTranscript } from '../../budget/discover.ts';
 import { sessionRefreshOf } from '../../config/refresh.ts';
 import { isNonNegativeInteger, type JsonRecord } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
@@ -8,7 +7,7 @@ import { decideCompact, decideMidTurn, handoverHashOf, type AskContext, type Com
 import { readRunningWork } from '../../refresh/running.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { readContextEstimate } from '../../refresh/usage.ts';
-import { contextSourceIfTold, identityOf, transcriptsFolderIfKnown, transcriptsIfKept } from '../host.ts';
+import { contextSourceIfTold, identityOf, sessionTranscriptsIfKnown, transcriptsIfKept } from '../host.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hookScopeOf, readHookInput, readModRequest, type HookOrigin, type SessionScope } from './hook-input.ts';
@@ -71,13 +70,13 @@ export async function inMeetingNow(runtime: CliRuntime, scope: Pick<SessionScope
   return inBookedMeeting((await new MeetingSchedule(runtime.files, scope.kit.paths.meetings).read()).meetings, scope.id, now);
 }
 
-/** The tab's own transcript: the mod knows its Claude Code session and project, not where Claude Code keeps it. */
+/** The tab's own transcript: the mod knows its host session and project, not where the host keeps it. */
 async function transcriptOf(runtime: CliRuntime, origin: HookOrigin): Promise<string | undefined> {
   if (origin.session === undefined) {
     return undefined;
   }
   const project = identityOf(runtime).projectDir ?? origin.cwd;
-  return findTranscript(runtime.transcripts, transcriptsFolderIfKnown(runtime), project, origin.session);
+  return sessionTranscriptsIfKnown(runtime)?.fileOf(origin.session, project);
 }
 
 function askContextOf(runtime: CliRuntime, scope: SessionScope, store: RefreshStore): AskContext {

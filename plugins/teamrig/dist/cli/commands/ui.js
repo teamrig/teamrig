@@ -1,8 +1,7 @@
 import { join } from 'node:path';
 import { isUiMode, UI_MODES } from "../../config/types.js";
 import { ID_PATTERN, ID_RULE } from "../../core/ids.js";
-import { openSplit, openTab } from "../../open/open-tab.js";
-import { tabbingTerminal } from "../../open/terminals.js";
+import { besideOf, openSplit, openTab } from "../../open/open-tab.js";
 import { RELEASED_UI } from "../../ui/pin.js";
 import { releasedEntry } from "../../ui/released.js";
 import { releasedEnv, uiRequest } from "../../ui/start.js";
@@ -84,7 +83,7 @@ function uiWindowTitle(start) {
 }
 /**
  * The window the UI opens in, of its own, apart from any team's session window (`open.teamWindow`): a tab added to a
- * team's window, behind its sessions' tabs, read as no window at all (T5249). Only Windows Terminal names windows.
+ * team's window, behind its sessions' tabs, read as no window at all (T5249). Only a terminal whose adapter supports `pane.window` names one.
  */
 export const UI_WINDOW = 'teamrig-ui';
 /**
@@ -176,8 +175,8 @@ async function openUiWindow(runtime, config, kit, start, session, otherwise) {
     return 'none';
 }
 /**
- * Splits the tmux pane this run works in and shows the UI in the new pane, beside the session, the focus left on the
- * session's pane: terminal mode for a run with no terminal of its own to draw in, such as an AI CLI's shell tool,
+ * Splits the pane this run works in, of a terminal that splits it (tmux), and shows the UI in the new pane, beside the
+ * session, the focus left on the session's pane: terminal mode for a run with no terminal of its own to draw in, such as an AI CLI's shell tool,
  * whose host has no panel (T5105). It waits for the UI to start there; when no split opens it says why.
  */
 async function openUiSplit(runtime, kit, start, session) {
@@ -192,7 +191,8 @@ async function openUiSplit(runtime, kit, start, session) {
 }
 /**
  * Opens a new tab in the window of the terminal this run works in when that terminal cannot split the run's own pane
- * (`tabbingTerminal`: Windows Terminal), the focus left on the tab the person reads (T5831); when none opens it says why.
+ * but declares a tab beside it (`besideOf`: Windows Terminal), the focus left on the tab the person reads (T5831); when
+ * none opens it says why.
  */
 async function openUiTab(runtime, kit, start, session, terminal) {
     const tab = { title: uiWindowTitle(start), folder: runtime.cwd, argv: uiArgv(runtime, start, session), window: undefined, focus: 'keep' };
@@ -233,8 +233,8 @@ async function placeUi(runtime, config, kit, mode, start, session) {
     if (runtime.interactive) {
         return 'here';
     }
-    const tabbing = tabbingTerminal(runtime.env);
-    const beside = tabbing === undefined ? await openUiSplit(runtime, kit, start, session) : await openUiTab(runtime, kit, start, session, tabbing);
+    const place = await besideOf(runtime.env);
+    const beside = place?.beside === 'tab' ? await openUiTab(runtime, kit, start, session, place.terminal) : await openUiSplit(runtime, kit, start, session);
     if (beside !== 'none') {
         return beside === 'opened' ? 'shown' : 'failed';
     }

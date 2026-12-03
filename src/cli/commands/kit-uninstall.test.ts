@@ -118,7 +118,18 @@ describe('teamrig kit uninstall', () => {
   it('says a hooks file holding none of teamrig stays as it is', async () => {
     await kit.files.write(CODEX_HOOKS, `${JSON.stringify(PERSONS)}\n`);
     const result = await kit.run(['kit', 'uninstall'], options());
-    assert.equal(result.stdout[0], "UNCHANGED /srv/codex/hooks.json: it holds none of teamrig's handlers");
+    assert.equal(result.stdout[0], `UNCHANGED /srv/codex/hooks.json: it holds none of teamrig's handlers that run ${cliLauncherPath(KIT_HOME)}`);
+  });
+
+  it("leaves the hooks file another kit home's setup wrote as it is: a scratch home's uninstall (T6321)", async () => {
+    const scratch = resolve('/', 'scratch-home');
+    await seedKitHome(kit.files, scratch, VERSION);
+    const hooks = kit.files.get(CODEX_HOOKS);
+    const result = await kit.run(['kit', 'uninstall', '--yes'], options({ TEAMRIG_HOME: scratch }));
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.match(result.stdout[0] ?? '', /^REMOVED 4: /u);
+    assert.equal(kit.files.get(CODEX_HOOKS), hooks);
+    assert.notDeepEqual(handlerCommands(hooks), ['echo done']);
   });
 
   it('refuses a hooks file it cannot edit before anything is removed', async () => {

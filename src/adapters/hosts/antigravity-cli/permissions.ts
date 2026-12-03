@@ -1,6 +1,7 @@
 import {
   isRecord,
   isStringArray,
+  jsonSettingsDenyRules,
   jsonSettingsDocument,
   type HostPaths,
   type HostPermissions,
@@ -79,12 +80,13 @@ function writeAllow(settings: JsonRecord, allow: readonly string[]): Permissions
 const BACKUP_NAME = 'antigravity-settings';
 
 /** The permissions port of the Antigravity CLI adapter, over the person's own settings file where `paths` puts it. */
-export const antigravityPermissions = (paths: Pick<HostPaths, 'userSettings'>): HostPermissions => ({
+export const antigravityPermissions = (paths: Pick<HostPaths, 'userSettings' | 'folderSettings'>): HostPermissions => ({
   document: jsonSettingsDocument((userHome) => paths.userSettings(userHome), BACKUP_NAME),
   allowSetting: `${PERMISSIONS_KEY}.${ALLOW_KEY}`,
   denySetting: `${PERMISSIONS_KEY}.${DENY_KEY}`,
   read,
   denyLines: () => [...DENY_LINES],
+  denyRules: jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`),
   writeAllow,
   /** `agy 1.5.14` did not match trailing `*` (`command(echo *)`) in `allow` or `deny`, so prefix allow sync is empty. */
   prefixAllowRules: () => [],

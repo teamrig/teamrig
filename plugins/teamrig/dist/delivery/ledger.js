@@ -112,6 +112,7 @@ function queuedStepExtrasOf(record) {
         ...(record['shared'] === true ? { shared: true } : {}),
         ...parsedTreeFieldsOf(record),
         ...memory,
+        ...(record['ownPeak'] === true && memory.peakTreeMb !== undefined ? { ownPeak: true } : {}),
     };
 }
 /** An end that may not have come yet: null, else an ISO time; undefined when it is neither. */

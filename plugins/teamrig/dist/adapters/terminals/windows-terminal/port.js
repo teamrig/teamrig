@@ -15,14 +15,6 @@ function misread(texts) {
 function notStarted(outcome) {
     return { kind: 'failed', why: outcome.kind === 'missing' ? 'Windows Terminal is not installed' : outcome.error };
 }
-/**
- * The launcher that splits the active pane of the most recent window, the one the person types in: a split is of the
- * window the run is in, so no window is named.
- */
-export function splitLauncherOf(request) {
-    const { title, folder, argv } = request;
-    return { command: 'wt.exe', args: ['-w', '0', 'split-pane', '--vertical', '--title', title, '-d', folder, '--', ...argv], cwd: folder, mode: 'exit' };
-}
 /** The launcher that opens the pane's tab: `-w 0` is the most recent window; a name is the window of that name, made when none is open. */
 export function launcherOf(request) {
     const { title, folder, argv, window } = request;
@@ -63,7 +55,7 @@ function focusAnswerOf(code) {
 }
 /**
  * The Windows Terminal port: a pane is a tab opened by `wt.exe new-tab --title`, in the window named for it, and its
- * title is the id it answers and finds the tab by again, through UI Automation. It opens, splits and focuses panes
+ * title is the id it answers and finds the tab by again, through UI Automation. It opens and focuses panes
  * and serves nothing else, as its declaration says.
  */
 export function windowsTerminalPort(deps) {
@@ -76,7 +68,7 @@ export function windowsTerminalPort(deps) {
         return outcome.kind === 'exited' ? keptStartOf(launcher, outcome.code) : deps.processes.start(launcher);
     }
     return {
-        capabilities: async () => ({ requests: ['open', 'split', 'focus'], interfaces: [INTERFACE_VERSION], seesDraft: false }),
+        capabilities: async () => ({ requests: ['open', 'focus'], interfaces: [INTERFACE_VERSION], seesDraft: false }),
         open: async (request) => {
             const refused = misread([request.title, request.folder, ...(request.window === undefined ? [] : [request.window]), ...request.argv]);
             if (refused !== undefined) {
@@ -86,15 +78,8 @@ export function windowsTerminalPort(deps) {
             const outcome = request.focus === 'keep' ? await startKeepingFocus(launcher) : await deps.processes.start(launcher);
             return outcome.kind === 'started' ? { kind: 'opened', pane: request.title } : notStarted(outcome);
         },
-        split: async (request) => {
-            // The split is of the person's own window, so it takes the focus there as wt.exe gives it: no other window is raised.
-            const refused = misread([request.title, request.folder, ...request.argv]);
-            if (refused !== undefined) {
-                return refused;
-            }
-            const outcome = await deps.processes.start(splitLauncherOf(request));
-            return outcome.kind === 'started' ? { kind: 'split' } : notStarted(outcome);
-        },
+        // wt.exe split-pane acts on the most recent window's active pane, which need not be the caller's (T5831, T5870).
+        split: async () => UNSERVED,
         focus: async (pane) => {
             const { program, args } = powerShellRequest(FOCUS_SCRIPT);
             const outcome = await deps.processes.runHidden({ command: program, args, cwd: deps.cwd, env: { ...deps.env, [FOCUS_TITLE_VAR]: pane } });

@@ -61,7 +61,7 @@ export function stoppableSleep(sleep, stop) {
 }
 /** `steps`, each step killed with its tree once `stop` aborts. */
 export function stoppableSteps(steps, stop) {
-    return { run: (request) => steps.run({ ...request, stop: eitherStop(stop, request.stop) }) };
+    return { run: (request, started) => steps.run({ ...request, stop: eitherStop(stop, request.stop) }, started) };
 }
 /** `hooks`, each hook killed with its tree once `stop` aborts. */
 export function stoppableHooks(hooks, stop) {

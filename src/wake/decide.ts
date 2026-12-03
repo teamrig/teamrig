@@ -465,7 +465,8 @@ function taskTag(task: Task): string {
     return priorityText(task.priority);
   }
   if (task.decided !== null) {
-    return `${priorityText(task.priority)}, ${task.status}: ${task.decided.by} recorded the owner's decision`;
+    const whose = task.decided.of === undefined ? `${task.decided.by} recorded the owner's decision` : `${task.decided.of} decided`;
+    return `${priorityText(task.priority)}, ${task.status}: ${whose}`;
   }
   const answer = task.waits.map((reason) => answerTo(task, reason)).find((found) => found !== undefined);
   return `${priorityText(task.priority)}, ${task.status}: ${answer === undefined ? 'every wait cleared' : `${answer.by} ${answer.verdict} it`}`;

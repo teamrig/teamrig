@@ -1,4 +1,3 @@
-import { lastWriteOf } from '../../budget/discover.ts';
 import { LeadTree } from '../../config/lead-tree.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
@@ -28,7 +27,7 @@ import { noPositionals, requiredFlag, UsageError, type ParsedArgs } from '../arg
 import { closedByTeamrig, closedTimedWakeLine, closedWakeLine, wakeClosedSession } from '../closed-wake.ts';
 import { hookLogOf } from '../hook-logs.ts';
 import { wakeHostedSessions } from '../hosted-wake.ts';
-import { identityOf, transcriptsFolderIfKnown } from '../host.ts';
+import { identityOf, sessionTranscriptsIfKnown } from '../host.ts';
 import { callerOf, instantOf, sessionRef } from '../inputs.ts';
 import { findTeam, openKit, openTeamKit, pastOrPresentIdOf, requireConfig, rosterOf, sessionIdOf, teamZone } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -395,7 +394,7 @@ function wakeTargetOf(own: SenderTeam, recipient: Recipient): WakeTarget {
  */
 async function postWakes(runtime: CliRuntime, own: SenderTeam, recipients: readonly Recipient[], text: string, now: number, when: WakeWhen): Promise<string[]> {
   const wPerPct = await readTodayWPerPct(runtime, own.paths, own.config, now);
-  const projects = transcriptsFolderIfKnown(runtime);
+  const sessions = sessionTranscriptsIfKnown(runtime);
   const marksByTeam = new Map<string, Promise<readonly InboxMark[]>>();
   const marksOf = (recipient: Recipient): Promise<readonly InboxMark[]> => {
     const read = marksByTeam.get(recipient.team) ?? inboxDepsOf(runtime, recipient.paths).marks.read().then((log) => log.marks);
@@ -426,7 +425,7 @@ async function postWakes(runtime: CliRuntime, own: SenderTeam, recipients: reado
       continue;
     }
     failed.push(...(await hostedWakeOf(runtime, recipient, when)));
-    const last = await lastWriteOf(runtime.transcripts, projects, tabsOf(await marksOf(recipient), recipient.id, RECEIVER_TABS));
+    const last = await sessions?.lastWriteOf(tabsOf(await marksOf(recipient), recipient.id, RECEIVER_TABS));
     const measured = await readMeasuredTurns(runtime, recipient.paths, recipient.id, recipient.config.sessions, now);
     const cost = wakeCost(last === undefined ? undefined : wakeAt - last, recipient.config.messages.coldAfterMinutes, wPerPct, measured);
     wakes.push({ label: recipient.label, team: recipient.team, batchSeconds: recipient.config.wake.batchSeconds, cost });

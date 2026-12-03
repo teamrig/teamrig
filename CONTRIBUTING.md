@@ -27,7 +27,9 @@ each skill (a step a skill tells, which an adapter says how to do) are counted b
 against `tools/ci/provider-words.json`: a count may fall, never rise, and `--write` records a fall. The AI CLI words in
 the code of `src` outside the host adapters (comments aside) are counted by `node tools/ci/host-words-cli.ts` against
 `tools/ci/host-words.json` the same way, and a file the list lacks may name no host
-([design](docs/design/host-neutral-core.md)). On a pull request CI runs all three with `--base <commit>`, which holds each count to the lower of the baseline file and the base branch's
+([design](docs/design/host-neutral-core.md)). The terminal words (each terminal's id, name, the variable it sets in
+its panes and its window class) in the code of `src` outside the terminal adapters and the adapter table are counted
+by `node tools/ci/terminal-words-cli.ts` against `tools/ci/terminal-words.json` the same way. On a pull request CI runs all four with `--base <commit>`, which holds each count to the lower of the baseline file and the base branch's
 copy, so a count is raised only by a baseline change of its own. The sections below
 give the test and sign-off rules.
 
@@ -243,7 +245,9 @@ is no base to compare with). It runs the base commit's copy of that tool, never 
 that edits `tools/ci` cannot name itself docs; a base from before the tool is `code`. A `docs` change runs the commit checks (scrub, DCO, size rule, subjects, dependency
 review) and, on ubuntu alone, the build, the docs' specs, the pictures, the config reference, the parity page and the doc links; a
 `design` change runs the commit checks and the doc links; a `code` change runs everything on every OS (the test
-matrix's systems come from `change kind`, `TEST_SYSTEMS` in that file). On ubuntu the suite runs once, in the coverage
+matrix's systems come from `change kind`, `TEST_SYSTEMS` in that file). A pull request push that only rebased commits whose macOS leg passed, the same
+patches on a newer base, leaves macOS out (`tools/ci/rebase-only.ts`); merge queue groups and pushes to main always run
+it. On ubuntu the suite runs once, in the coverage
 gate, which fails on any failing test, so the ubuntu test leg runs every other step but not `npm test`. Windows, the
 slowest leg, runs as three: the suite in two shards (`test (windows-latest, node 22, 1/2)` and `2/2`) and every other
 step (`checks`). The macOS leg and the Windows shards run npm test's suite through `tools/ci/suite-cli.ts`, a test file a
@@ -300,6 +304,27 @@ matrix.
   14 days hold version updates only: a security update for an advisory comes at once, and is landed the same way.
 - **Every action is pinned** to a full commit SHA with its version in a comment (`tools/ci/security-workflows.test.ts`
   holds every workflow to it), so a moved tag cannot change what runs.
+- **An outside pull request's CI runs without a maintainer's click**, so the same spec stands in for that click.
+  Every workflow is written in one plain YAML shape, which the spec reads line by line and fails closed outside of:
+  plain keys at two-space steps, no flow maps, no escapes, anchors or tags, no quoted value that a ` #` follows, and
+  block scalars only for `run:`, `config:` and `if:`. A workflow starts only on the reviewed events: `push`,
+  `pull_request`, `merge_group`, `schedule`, `workflow_dispatch`, `pull_request_target` and `workflow_run`. Each one
+  started by `pull_request` or `merge_group` (read from its triggers; one it cannot read counts) runs only on
+  GitHub-hosted runners, named from an allowed list (a matrix label read only from the job's own `strategy:`, or from
+  the output of ci.yml's change kind job, which runs the base commit's classifier), calls no reusable workflow and uses
+  only the actions on the spec's reviewed list. `pull_request_target` and `workflow_run` run main's copy of a
+  workflow, so each has its own rules: a `pull_request_target` workflow uses no action, names no secret (a script's
+  text included), puts no `${{ }}` expression in a `run:` line or a `script:` input (a value goes in by `env:`), reads
+  only by default and lets a job write only contents and pull requests; a `workflow_run` workflow checks out no ref or
+  repository the event names (one read through an expression only in a job a fork's run never reaches), downloads no
+  other run's artifacts, puts no `${{ }}` expression in a `run:` line or a `script:` input, and every job holding a
+  secret (a top-level `env:` one counts for every job), an environment or a write has an `if:` (or a needed job's)
+  that cannot hold on a run a fork's pull request started; a block `if:` is read only with a `>-` or `|-` header. A workflow
+  writes an Actions cache (a caching action, an input or env key naming a cache or caching, or setup-node caching npm
+  by itself once `package.json` names a package manager) only when it starts on `push`, `pull_request`,
+  `merge_group` or `workflow_dispatch` alone, is no `release*` workflow, names no secret, writes nothing but
+  `security-events`, and caches no `node_modules` or build output. Any change to these rules, or to the workflows
+  past them, needs a security review first.
 - **A vulnerability** is reported privately, never in an issue: [SECURITY.md](SECURITY.md).
 
 ## Branches and releases
@@ -341,9 +366,11 @@ matrix.
   head: its gate passes only one commit holding the version raises and the notes, with every check green, and the
   merge leaves a comment naming the head, paths and checks. The gate also holds a second release in one preview slot
   (`tools/release/channels.json`: the slots, the zone, the stable time and the soak): the first green release head
-  after a slot starts merges, even late in it, and the hourly `release slot` workflow
+  after a slot starts merges, even late in it, and the `release slot` workflow
   (`.github/workflows/release-slot.yml`, `tools/release/release-slot.ts`) runs ci again on a held head once its next
-  slot opens, so the gate sees it pass there. Until then, or when the gate refuses, it merges like any
+  slot opens, so the gate sees it pass there: the gate starts it when it holds a release, and a run that finds the
+  release held waits for the next slot's start (at most 5 h a run) and then starts itself again, so no late hourly run
+  delays a release; its hourly schedule is only a catch-up. Until then, or when the gate refuses, it merges like any
   pull request, through `tools/ship`: the lead approves
   a release task at the release pull request's head, and `node tools/ship/ship.ts merge <repo dir> --release T<id>
   --approved <sha>` merges it (skill `dev-ship-release`). That merge refuses a head holding anything but the version
@@ -463,6 +490,10 @@ as how teamrig works today.
   listed) counts failed, its detail naming the minutes, and is never re-run as flaky; a job GitHub still lists running
   after its run completed counts done with its conclusion, else failed. So a stuck check frees the ship slot; a long
   runner queue counts too, so raise `checkMinutes` for a repository whose runners often queue that long.
+- **No CI at all**: when the head's run list shows no run, the merge reads its runs from the head commit's check
+  suites. A head with no run, check suite or commit status 10 minutes after the wait began stops the merge, naming
+  [githubstatus.com](https://www.githubstatus.com) and the by-hand restart: push the branch again, or close and
+  reopen the pull request. The merge never restarts CI itself.
 - **Review**: a code owner (`.github/CODEOWNERS`: the maintainer) reviews the code and approves the last push, and a
   new push dismisses an approval given before it. The reviewer holds it to
   [What a change is held to](#what-a-change-is-held-to) and declines a wrong direction. On a threshold, limit or trigger the reviewer asks "can this

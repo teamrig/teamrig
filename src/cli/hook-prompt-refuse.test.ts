@@ -87,9 +87,9 @@ describe('hook prompt-refuse', () => {
     const kit = new CliHarness(ASKS_OFF);
     await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
     const git: RunOptions['git'] = {
-      branch: () => 'dev',
+      branch: () => ({ ok: true, value: 'dev' }),
       head: () => undefined,
-      pushTarget: () => undefined,
+      pushTarget: () => ({ ok: true, value: undefined }),
       config: (_dir, key) => (key === 'remote.origin.url' ? { kind: 'set', value: 'u' } : { kind: 'unset' }),
     };
     const push = (command: string, env: Env, mergeGit?: FakeMergeGit): Promise<CliResult> => kit.run(HOOK, { stdin: bashRequest(command), env, git, ...(mergeGit === undefined ? {} : { mergeGit }) });
@@ -108,9 +108,9 @@ describe('hook prompt-refuse', () => {
     const kit = new CliHarness(ASKS_OFF);
     await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
     const git: RunOptions['git'] = {
-      branch: () => 'dev',
+      branch: () => ({ ok: true, value: 'dev' }),
       head: () => undefined,
-      pushTarget: () => undefined,
+      pushTarget: () => ({ ok: true, value: undefined }),
       config: () => {
         throw new Error('git is gone');
       },

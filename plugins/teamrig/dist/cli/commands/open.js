@@ -12,7 +12,7 @@ import { HiringLog } from "../../hiring/log.js";
 import { rehiredFrom } from "../../hiring/record.js";
 import { withModes } from "../../open/host-modes.js";
 import { findProgram } from "../../open/host-program.js";
-import { looseningFileOf, restrictionIssueOf, sessionStartOf, unpassedRestriction } from "../../open/session-start.js";
+import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction } from "../../open/session-start.js";
 import { openTab } from "../../open/open-tab.js";
 import { decodePrompt, defaultPrompt, encodePrompt, PROMPT_MAX, promptProblem, recoverPrompt, refreshPrompt, rehirePrompt, reopenPrompt, resumePrompt } from "../../open/prompt.js";
 import { shellCommand } from "../../open/quote.js";
@@ -37,24 +37,13 @@ import { loadTree } from "../tree.js";
 import { noteResumedTab } from "../wake-opened.js";
 import { hostSessionVerdict, freshOpenOf, resumeVerdictOf } from "./rehire.js";
 import { sessionProjectOf } from "./setup.js";
-/** The terminal names a person reads, for the OPENED line. */
-export const TERMINAL_LABELS = {
-    tmux: 'tmux window',
-    'windows-terminal': 'Windows Terminal tab',
-    'macos-terminal': 'Terminal window',
-    iterm2: 'iTerm2 tab',
-    'gnome-terminal': 'GNOME Terminal tab',
-    konsole: 'Konsole tab',
-    'x-terminal-emulator': 'terminal window',
-    headless: 'headless session, no window',
-};
 /** What bringing the running tab of session `name`, titled `title`, to the front prints. */
 export function focusLine(outcome, name, title) {
     switch (outcome.kind) {
         case 'focused':
-            return `FOCUSED ${name}'s ${TERMINAL_LABELS[outcome.terminal]}, ${title}`;
+            return `FOCUSED ${name}'s ${outcome.label}, ${title}`;
         case 'behind':
-            return `SELECTED ${name}'s ${TERMINAL_LABELS[outcome.terminal]}, ${title}, in its window; Windows kept another app's window in front`;
+            return `SELECTED ${name}'s ${outcome.label}, ${title}, in its window; Windows kept another app's window in front`;
         case 'none':
             return `NOT FOCUSED ${name}'s tab, ${title}: ${outcome.reasons.join('; ')}`;
     }
@@ -251,7 +240,7 @@ export async function openSession(caller, kit, config, roster, request) {
     // teamrig's own first prompt has a resumed session read its list; a --prompt one may not, so its wake check decides.
     const unnoted = resume !== undefined && request.prompt === undefined ? await noteResumedTab(runtime, kit, config, id, resume) : undefined;
     const wakeNote = unnoted === undefined ? '' : `; its wake state was not written, so its tab may wake once more for work it reads now: ${unnoted}`;
-    return { kind: 'opened', line: `OPENED ${name} (session ${id}) in a new ${TERMINAL_LABELS[outcome.terminal]} in ${folder}, on ${describeLaunch(launchOf(config, id, launchHostOf(runtime).leadDefault))}${startNoteOf(hostNameOf(runtime), resume, reopen)}${wakeNote}` };
+    return { kind: 'opened', line: `OPENED ${name} (session ${id}) in a new ${outcome.label} in ${folder}, on ${describeLaunch(launchOf(config, id, launchHostOf(runtime).leadDefault))}${startNoteOf(hostNameOf(runtime), resume, reopen)}${wakeNote}` };
 }
 /** A closed session's reopen while its refresh is ready: fresh, so its start takes the handover (T2354). */
 const READY_FRESH = { kind: 'fresh', detail: 'its refresh is ready: it starts from its handover' };
@@ -527,7 +516,13 @@ async function runOf(ctx, start) {
     }
     await refuseLiveRun(ctx.runtime, ctx.kit, ctx.roster, id, ctx.name);
     // The host spells its own flags: this start only says what the session is to be.
-    const session = sessionStartOf(start.settings, start.restriction, { name: ctx.name, resume: start.resuming, settingsFile: start.listing.settingsFile, prompt: start.first });
+    const session = sessionStartOf(start.settings, start.restriction, {
+        name: ctx.name,
+        resume: start.resuming,
+        settingsFile: start.listing.settingsFile,
+        prompt: start.first,
+        writeFolders: teamWriteFoldersOf(ctx.kit.paths),
+    });
     // teamrig wrote this first prompt, not the person: kept like a wake's text, so the turn log marks it teamrig's and
     // the UI does not follow it (T5388). A fresh start's tab id is unknown until Claude Code starts, so any tab matches.
     if (start.first !== undefined) {

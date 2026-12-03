@@ -183,6 +183,11 @@ export async function readDeclarations(importer: ModuleImporter = importModule):
   return { hosts, connectors, terminals };
 }
 
+/** Reads each terminal adapter's declaration file alone, in table order: where `auto` tries and a pane goes needs no terminal's code (T6335). */
+export function readTerminalDeclarations(importer: ModuleImporter = importModule): Promise<readonly Load<TerminalDeclaration>[]> {
+  return loadAll(TERMINAL_DECLARATION, importer);
+}
+
 /** An adapter's declaration beside the text of each step it serves, by step id. */
 export interface ServedSteps<D> {
   readonly declaration: D;

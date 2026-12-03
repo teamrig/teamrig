@@ -103,7 +103,14 @@ function servedTask(task, served, input) {
         answer: task.answer === null
             ? null
             : { verdict: task.answer.verdict, by: task.answer.by, at: task.answer.at, note: served.plainOrNull(task.id, 'answer.note', task.answer.note) },
-        decided: task.decided === null ? null : { by: task.decided.by, at: task.decided.at, note: served.plainOrNull(task.id, 'decided.note', task.decided.note) },
+        decided: task.decided === null
+            ? null
+            : {
+                by: task.decided.by,
+                at: task.decided.at,
+                note: served.plainOrNull(task.id, 'decided.note', task.decided.note),
+                ...(task.decided.of === undefined ? {} : { of: task.decided.of }),
+            },
         after: [...task.after],
         card: task.card === null ? null : servedCard(served, task.id, task.card),
         descriptionCut: task.descriptionCut === null ? null : { chars: task.descriptionCut.chars, hash: task.descriptionCut.hash },

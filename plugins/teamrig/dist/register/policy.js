@@ -57,8 +57,18 @@ export const BLOCKER_WHY = 'a blocker needs --description saying what it costs l
 function blockerWaitText(id, other) {
     return `a blocker is fixed now, never after another task: ${id} waiting on ${other} is a plain wait, so give it p0 or lower, or make ${other} the blocker`;
 }
-/** Why `fields` cannot be a blocker: no description, or a plan after another task, or a task wait it already holds. */
-function blockerProblem(task, fields) {
+/**
+ * True when `id` names a blocker in this register or the tree's others: a blocker may come after one, as the refusal
+ * above advises, since the task it rests on is being fixed now too.
+ */
+function isBlockerTask(id, tasks) {
+    return tasks.get(id)?.priority === BLOCKER_PRIORITY_ID;
+}
+/**
+ * Why `fields` cannot be a blocker: no description, or a plan after another task, or a task wait it already holds,
+ * that task not a blocker itself (`tasks`, the tree's).
+ */
+function blockerProblem(task, fields, tasks) {
     if (fields.priority !== BLOCKER_PRIORITY_ID) {
         return undefined;
     }
@@ -66,11 +76,13 @@ function blockerProblem(task, fields) {
         return BLOCKER_WHY;
     }
     const id = task?.id ?? 'the task';
-    const planned = fields.after[0];
+    const planned = fields.after.find((other) => !isBlockerTask(other, tasks));
     if (planned !== undefined) {
         return blockerWaitText(id, planned);
     }
-    const waited = task?.status === 'waiting' ? task.waits.find((wait) => wait.kind === 'task') : undefined;
+    const waited = task?.status === 'waiting'
+        ? task.waits.find((wait) => wait.kind === 'task' && !isBlockerTask(wait.id, tasks))
+        : undefined;
     return waited === undefined ? undefined : blockerWaitText(id, waited.id);
 }
 /** The refusal of an `add` with no description while `register.requireDescription` is on. */
@@ -203,7 +215,7 @@ export class RegisterPolicy {
         if (fields.description === null && this.config.register.requireDescription) {
             return refuse(DESCRIPTION_NEEDED);
         }
-        const problem = this.checkFields(fields, sourceRule) ?? blockerProblem(null, fields) ?? afterProblem(null, fields.after, state, elsewhere) ?? this.goalProblem(fields.goals, goalTags);
+        const problem = this.checkFields(fields, sourceRule) ?? blockerProblem(null, fields, treeTasks(state, elsewhere)) ?? afterProblem(null, fields.after, state, elsewhere) ?? this.goalProblem(fields.goals, goalTags);
         if (problem !== undefined) {
             return refuse(problem);
         }
@@ -689,7 +701,7 @@ export class RegisterPolicy {
             case 'approval':
                 return this.personWaitProblem(task, reason);
             case 'task':
-                if (status === 'waiting' && task.priority === BLOCKER_PRIORITY_ID) {
+                if (status === 'waiting' && task.priority === BLOCKER_PRIORITY_ID && !isBlockerTask(reason.id, treeTasks(context.state, context.elsewhere))) {
                     return blockerWaitText(task.id, reason.id);
                 }
                 return taskWaitProblem(task, reason.id, context.state, context.elsewhere) ?? (status === 'verifying' ? unstartedProofTask(task, reason.id, context) : undefined);
@@ -778,11 +790,87 @@ export class RegisterPolicy {
      * A Decided (T1366): the owner answered a card, a task's wait on the owner's decision or approval, at the meeting or
      * in a decision batch. Its owner or a leader above it records the answer, as {@link decideFrom} judges it.
      */
-    decide(task, caller, note, proof) {
-        if (caller !== task.owner && caller !== this.tree.lead && !this.tree.leads(caller, task.owner)) {
+    decide(task, caller, note, proof, answers) {
+        const above = caller !== task.owner && (caller === this.tree.lead || this.tree.leads(caller, task.owner));
+        if (caller !== task.owner && !above && !this.leaderWaitsOf(task).includes(caller)) {
             return refuse(`only the owner (${task.owner}) or ${this.approversText(task.owner)} records a decision on ${task.id}`);
         }
+        return this.answerDecision(task, caller, above, note, proof, answers);
+    }
+    /**
+     * A Decided by the lead of a team above (Register.decideFrom), `asker` being its `<team>/<id>`, which the tree
+     * already holds to a lead above this team: it records the owner's answer to a card, or answers the task's wait on
+     * the asker's own decision (T4325), as {@link answerDecision} picks.
+     */
+    decideAbove(task, asker, note, proof, answers) {
+        return this.answerDecision(task, asker, true, note, proof, answers);
+    }
+    /** The leaders, never the owner, whose decision a task waits on, each once. */
+    leaderWaitsOf(task) {
+        const { ownerSource } = this.config.register;
+        return [...new Set(task.waits.flatMap((reason) => (reason.kind === 'decision' && reason.who !== ownerSource ? [reason.who] : [])))];
+    }
+    /**
+     * Which decision a Decided answers (T4325): the owner's card, as {@link decideFrom} records it, or a wait on a
+     * leader's own decision. A leader answers its own wait, and a leader above the task's owner (`above`) any leader's
+     * wait on it, but never the task's owner its leader's question, and never a wait on the security reviewer, whose
+     * verdict is an approval that `approve` answers. With more than one answerable decision, `answers` names the one.
+     */
+    answerDecision(task, caller, above, note, proof, answers) {
+        const { ownerSource } = this.config.register;
+        const reviewer = this.config.roles.securityReviewer;
+        const leaders = this.leaderWaitsOf(task);
+        const answerable = caller === task.owner ? [] : leaders.filter((who) => who !== reviewer && (who === caller || above));
+        const reviewerRefusal = `a wait on the security reviewer's verdict is an approval: ${task.id}'s owner asks with --waits approval:${reviewer ?? '<reviewer>'}, which the reviewer answers with approve`;
+        const ownRefusal = `${task.id} is ${caller}'s own task: no session answers its own leader's decision; ${leaders.join(' or ')} answers it`;
+        if (answers !== undefined && answers !== ownerSource) {
+            if (answerable.includes(answers)) {
+                return this.leaderDecided(task, answers, note);
+            }
+            if (answers === reviewer && leaders.includes(answers)) {
+                return refuse(reviewerRefusal);
+            }
+            return refuse(caller === task.owner && leaders.includes(answers) ? ownRefusal : `${task.id} waits on no decision of ${answers} that ${caller} answers`);
+        }
+        // The owner's answer stays with the task's owner and the leaders above it, as before T4325.
+        const recordsOwner = caller === task.owner || above;
+        if (answers === undefined) {
+            const choices = [...(recordsOwner && waitsOnOwner(task, ownerSource) ? [ownerSource] : []), ...answerable];
+            if (choices.length > 1) {
+                return refuse(`${task.id} waits on the decisions of ${choices.join(' and ')}: name the one this answers with --answers ${choices.join('|')}`);
+            }
+            const [only] = answerable;
+            if (choices.length === 1 && only !== undefined) {
+                return this.leaderDecided(task, only, note);
+            }
+            if (choices.length === 0 && caller === task.owner && leaders.some((who) => who !== reviewer)) {
+                return refuse(ownRefusal);
+            }
+            if (choices.length === 0 && reviewer !== undefined && leaders.includes(reviewer)) {
+                return refuse(reviewerRefusal);
+            }
+        }
+        if (!recordsOwner) {
+            return refuse(`only the owner (${task.owner}) or ${this.approversText(task.owner)} records the owner's decision on ${task.id}`);
+        }
         return this.decideFrom(task, note, proof);
+    }
+    /**
+     * A leader's answer to the task's wait on its own decision (T4325): the decided fact names that leader (`of`), so no
+     * reader takes it for the owner's, and only that decision wait goes; every other wait stays, an approval's too, so
+     * no approval is cleared by it. The owner proof does not hold it: it guards the owner's answers alone.
+     */
+    leaderDecided(task, of, note) {
+        const text = blankToNull(note);
+        if (text === null) {
+            return refuse(`a Decided needs --note: what ${of} decided`);
+        }
+        const problem = this.checkText('note', text);
+        if (problem !== undefined) {
+            return refuse(problem);
+        }
+        const waits = task.waits.filter((reason) => reason.kind !== 'decision' || reason.who !== of);
+        return ok({ changes: {}, note: text, waits, decided: true, decidedOf: of });
     }
     /**
      * A Decided's content, for the lead above who asks the owner this team's decisions too (Register.decideFrom, whose
@@ -1070,7 +1158,7 @@ export class RegisterPolicy {
         const after = changes.after === undefined ? undefined : afterChangeProblem(task, changes.after, state, elsewhere);
         const goals = changes.goals === undefined ? undefined : this.goalProblem(changes.goals, goalTags);
         // Only a change to what a blocker rests on is judged, so a blocker added before these rules still takes other edits.
-        const blocker = changes.priority === undefined && changes.after === undefined && changes.description === undefined ? undefined : blockerProblem(task, merged);
+        const blocker = changes.priority === undefined && changes.after === undefined && changes.description === undefined ? undefined : blockerProblem(task, merged, treeTasks(state, elsewhere));
         const problem = after ?? this.checkFields(merged, sourceRule, task) ?? blocker ?? goals ?? this.checkText('note', text);
         return problem === undefined ? ok({ changes, note: text }) : refuse(problem);
     }

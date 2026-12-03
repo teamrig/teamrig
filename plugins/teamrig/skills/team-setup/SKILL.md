@@ -35,11 +35,11 @@ First I back up your Claude setup and show what slimming it would save; you choo
 Create it and open the five sessions?
 ```
 
-- Every team proposes a security reviewer and a delivery owner: without them `teamrig check` flags ROLE-MISSING. A
-  sub-team whose parent holds a role proposes using the parent's instead (`teamrig config set roles.<key>
-  <parent>/<id> --yes` after create). The user may drop either; then say `check` will keep flagging it.
-- After create, give each role to its session with `teamrig config set roles.securityReviewer <id> --yes` and
-  `roles.deliveryOwner`, or hire it later with `teamrig hire <id> --role security|delivery --yes`.
+- Every team proposes a security reviewer and a delivery owner: without them `teamrig check` flags ROLE-MISSING. The
+  user may drop either; then say `check` will keep flagging it.
+- The two role sessions are not in `team create --sessions`: step 4 hires each with its role, as `hire --role` takes
+  only an id not on the team and no command gives a role to a session the team already has (`config set` refuses
+  every `roles` key).
 
 If the user changes something, show the new plan and ask once more. Run nothing before a yes.
 
@@ -84,8 +84,12 @@ teamrig setup backup --project "<project>" && teamrig setup scan --project "<pro
 ## 4. Create the team, in one Bash call
 
 ```
-teamrig team create <team> --sessions <id>,<id> --project "<project>" && teamrig inbox read --session lead && teamrig rules --session lead
+teamrig team create <team> --sessions <id>,<id> --project "<project>" && teamrig hire security --role security --approved-by "the user" --session lead --yes && teamrig hire delivery --role delivery --approved-by "the user" --session lead --yes && teamrig inbox read --session lead && teamrig rules --session lead
 ```
+
+- `--sessions` lists the work sessions only; each `hire --role` adds one role session with its brief. Leave out the
+  `hire` the user dropped. The user's yes to the plan is the owner's approval a new team's `hiring.policy` (owner)
+  asks of each hire, so `--approved-by` names it.
 
 - `team create` writes the team config in the kit home and `.teamrig.json` in the project, and keeps `.teamrig.json` out of git in this clone (its `ADDED` line names the repository's `.git/info/exclude`, which git never commits). The file names a team that exists on this machine only, and sessions find the team without it in git, so never offer to commit it. An `UNCHANGED … in git: it is committed` line means the repository already has it: tell the user what that line says. A `REFUSED` line says why it stopped (another team has that id, or the project belongs to another team): tell the user and stop.
 - Your first task: `team create` adds `Set up the team` to the task list, owned by you and in progress, so the setup shows in the task pane and the register like any work. Its `ADDED T<n>` line gives the id; an `UNCHANGED T<n> Set up the team` line means an earlier run added it. You close it in step 8. No such line: the team already had tasks, so there is none to close.
@@ -208,6 +212,9 @@ teamrig team create <sub-team> --sessions <id>,<id> --parent <team> --project "<
 - `add --team` without `--owner` hands the task to the sub-team's lead, who splits it. Any session of the tree may ask
   any team of it the same way, `--owner` naming one of its sessions; that team's lead gets a copy line and may reorder
   or reassign it. The line when the task is done or dropped goes back to the session that asked.
+- The sub-team's lead hires its own security reviewer and delivery owner (`teamrig hire <id> --role
+  security|delivery --approved-by "<who>" --yes`, once the user says yes), else `check` flags ROLE-MISSING: no
+  command yet names the parent's holder on it.
 - `teamrig team tree` shows the teams, and `teamrig list --session lead --tree` the tasks of this team and every team
   under it. A tree is at most 3 levels deep, with at most 8 sub-teams under one team; `team create` says when a new
   one would break that.

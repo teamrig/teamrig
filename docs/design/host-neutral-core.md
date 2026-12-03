@@ -54,6 +54,7 @@ Each group moves behind a port method, most of them on a port that exists.
 | I | The shell snapshot's environment names | `SessionVariables` |
 | J | The skill doctor runs Claude Code's CLI | `HostPluginSkills`, or unsupported |
 | K | The push guard reviews only Claude Code's config files | every adapter's config file set |
+| L | The transcript layout (project folder per session, session id pattern, the folder a session resumes in) in budget, sessions and restore | `TranscriptFiles` (moved) |
 
 User text that names Claude Code where the host may be another CLI takes the host's name from the launcher port, or
 neutral words ("AI CLI session").
@@ -69,3 +70,6 @@ Antigravity, not by the table.
 3. F, then G, C, D, K, then H, I and J.
 4. E, `src/mod` into the claude-code adapter as its own mechanical change.
 5. The stored field names (`claude`, `claudeDir`, `claudePid`), with a legacy reader for each file that holds them.
+
+Group L went first, out of this order: Codex CLI keeps its transcripts in a date tree, so opening and resuming Codex
+sessions needed the core to find transcripts through a port before any other group.

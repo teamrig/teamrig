@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { GROWTH_CLOCK, layoutErrors, PEOPLE, renderGrowth, ZOOMS, type Person } from './growth.ts';
-import { animationsIn, ascending, keyframesIn, mediaIn, rulesIn, valueOf } from './stylesheet.ts';
+import { rulesIn, valueOf } from './stylesheet.ts';
 import { themeStyle, TOKENS } from './theme.ts';
 import { parseXml, placesIn, textOf, type XmlElement, type XmlPlace } from './xml.ts';
 
@@ -10,14 +10,11 @@ const root = parseXml(svg);
 const places = placesIn(root);
 const css = textOf(places.find((place) => place.element.name === 'style')?.element ?? '');
 const rules = rulesIn(css);
-const frames = keyframesIn(css);
 
 const classesOf = (element: XmlElement | undefined): string[] => (element?.attributes.get('class') ?? '').split(/\s+/).filter((name) => name !== '');
 const animationOf = (element: XmlElement | undefined): string => classesOf(element).find((name) => /^a\d+$/.test(name)) ?? '';
-/** When an animated class first changes, in seconds: its keyframes' second stop. */
-const startOf = (element: XmlElement | undefined): number => ((frames.get(animationOf(element))?.stops[1] ?? Number.NaN) * GROWTH_CLOCK.loop) / 100;
 
-/** Seen in the still picture (motion off): every class on the element or above it that sets an opacity sets 1. */
+/** Seen in the still picture: every class on the element or above it that sets an opacity sets 1. */
 const still = (place: XmlPlace): boolean =>
   place.path.every((element) => classesOf(element).every((name) => (valueOf(rules.get(`.${name}`) ?? '', 'opacity') ?? '1') === '1'));
 
@@ -40,39 +37,19 @@ describe('renderGrowth', () => {
     assert.equal(textOf(places.find((place) => place.element.name === 'title')?.element ?? ''), label);
   });
 
-  it('runs every animated class on keyframes that exist and ascend from 0% to 100%', () => {
-    const animated = animationsIn(css);
-    assert.ok(animated.size > 100, `only ${animated.size} animated classes`);
-    for (const [selector, name] of animated) {
-      const stops = frames.get(name)?.stops ?? [];
-      assert.ok(ascending(stops), `${selector}: ${stops.join(' ')}`);
-      assert.deepEqual([stops[0], stops.at(-1)], [0, 100], selector);
-    }
-  });
-
   it('uses every animation class it defines, and defines every one it uses', () => {
     const used = new Set(places.flatMap((place) => classesOf(place.element)).filter((name) => /^a\d+$/.test(name)));
     const defined = new Set([...rules.keys()].filter((selector) => /^\.a\d+$/.test(selector)).map((selector) => selector.slice(1)));
     assert.deepEqual([...used].sort(), [...defined].sort());
   });
 
-  it('stops all motion when the reader asks for reduced motion', () => {
-    assert.equal(mediaIn(css).get('(prefers-reduced-motion:reduce)'), '*{animation:none!important}');
-  });
-
-  it("draws each person's line before the person pops in", () => {
+  it('draws a line to each person who has a parent', () => {
     const edges = places.filter((place) => place.element.name === 'line' && classesOf(place.element).join(' ').startsWith('edge a'));
-    const pops = places.filter((place) => place.element.name === 'g' && place.element.children.some((node) => typeof node !== 'string' && node.name === 'rect') && !labels('gone').some((gone) => gone.path.includes(place.element)));
-    const withParent = PEOPLE.filter((p) => p.parent !== undefined);
-    assert.equal(edges.length, withParent.length);
-    edges.forEach((edge, i) => {
-      const popped = pops[PEOPLE.indexOf(withParent[i] ?? PEOPLE[0] ?? person('none', 0, 0))];
-      assert.ok(Math.abs(startOf(popped?.element) - startOf(edge.element) - 0.35) < 0.01, withParent[i]?.label);
-    });
+    assert.equal(edges.length, PEOPLE.filter((p) => p.parent !== undefined).length);
   });
 
-  describe('its still picture, which reduced motion shows: Month 6', () => {
-    it('rests after the last person joins and the camera stops, and before the loop clears', () => {
+  describe('its still picture: Month 6', () => {
+    it('rests after the last person joins and the camera stops, and before the story ends', () => {
       const last = Math.max(...PEOPLE.map((p) => p.from)) + 0.4;
       const zoomed = Math.max(...ZOOMS.map((zoom) => zoom.at + zoom.duration));
       assert.ok(last < GROWTH_CLOCK.rest && zoomed < GROWTH_CLOCK.rest && GROWTH_CLOCK.rest < GROWTH_CLOCK.end);

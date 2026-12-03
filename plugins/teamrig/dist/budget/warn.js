@@ -18,7 +18,7 @@ const BUDGET_COMMAND = `${KIT_NAME} budget`;
 export const MORE = `More: ${BUDGET_COMMAND}`;
 /** The week's stop at `weekUsedPct` against `targetPct`: in force from the line on, undefined below it. */
 export function weekStopOf(weekUsedPct, targetPct, resetAt) {
-    return weekUsedPct >= targetPct ? { linePct: targetPct, resetAt } : undefined;
+    return weekUsedPct >= targetPct ? { usedPct: weekUsedPct, linePct: targetPct, resetAt } : undefined;
 }
 export function emptyWarnState(day) {
     return { day, level: 0, modelLevel: 0, ahead: false, held: false, escalated: false, leadTold: false, weekStopped: false, modelWeekStopped: false, quietFrom: undefined, liftAt: undefined, burstAt: undefined, modelBurstAt: undefined, surplusShown: undefined };
@@ -239,7 +239,7 @@ function levelLine(facts, budget, standing) {
 /** Why the week's stop holds: the week's use against its line, and the reset that ends it, on the team's clock. */
 function weekStopClause(facts, stop) {
     const until = stop.resetAt === undefined ? 'until the weekly reset' : `until the reset at ${formatEndTime(stop.resetAt, facts.zone)}`;
-    return `the week passed its stop line: ${formatPct(facts.weekUsedPct)} used against budget.targetPct ${formatPct(stop.linePct)}, so ${until} only blocker-priority tasks run, in every session`;
+    return `the week passed its stop line: ${formatPct(stop.usedPct)} used against budget.targetPct ${formatPct(stop.linePct)}, so ${until} only blocker-priority tasks run, in every session`;
 }
 /** The person's line as the week's stop holds the session, once a day. */
 function weekStopLine(facts, stop) {

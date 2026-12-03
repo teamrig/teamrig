@@ -2,7 +2,7 @@ import { launchModelProblem, launchOf, ownLaunchOf } from "../../config/launch.j
 import { Roster } from "../../config/roster.js";
 import { KIT_NAME, resolveKitHome } from "../../core/home.js";
 import { readContextFiles } from "../../doctor/context-files.js";
-import { readSettingsDeny } from "../../doctor/deny-lines.js";
+import { readDenyRules } from "../../doctor/deny-lines.js";
 import { doctorFindings, formatFinding } from "../../doctor/doctor.js";
 import { readSessionLists } from "../../doctor/session-lists.js";
 import { readSettingsEnv, sessionSettingsFiles } from "../../doctor/settings-env.js";
@@ -15,7 +15,7 @@ import { RefreshStore } from "../../refresh/store.js";
 import { cliLauncherFolder } from "../../restore/cli-launcher.js";
 import { readWideAllow } from "../allow-scope.js";
 import { noPositionals } from "../args.js";
-import { launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, transcriptsFolderIfKnown } from "../host.js";
+import { launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from "../host.js";
 import { stepLines } from "../../install/steps.js";
 import { statusLines } from "../../status/report.js";
 import { readStatus, seatOf } from "../status.js";
@@ -35,10 +35,10 @@ import { inboxDepsOf } from "./inbox.js";
  */
 export async function readContextInput(runtime, project, skills, budgets) {
     const at = { paths: pathsIfKnown(runtime), userHome: runtime.userHome, project, skills };
-    const transcriptsFolder = transcriptsFolderIfKnown(runtime);
+    const sessions = sessionTranscriptsIfKnown(runtime);
     return {
         contextFiles: { read: await readContextFiles(runtime.files, at), budgets },
-        sessionLists: transcriptsFolder === undefined ? undefined : await readSessionLists(runtime.transcripts, transcriptsFolder, project),
+        sessionLists: await readSessionLists(runtime.transcripts, sessions, project),
     };
 }
 /** The project folders the config names, `team.project` first, then each session's `launch.<id>.project`, and what is at each. */
@@ -64,18 +64,23 @@ function sessionSettingsOf(runtime, project) {
     return host === undefined ? [] : sessionSettingsFiles({ paths: host, userHome: runtime.userHome }, project);
 }
 /**
- * The `permissions.deny` lines of the settings files a session in `project` reads (`sessionSettingsFiles`), and the
- * person's own file, where the missing secret deny lines go. `doctor` and `check` read it, and both go on where the
- * host's folders are not known: it is undefined there, with no file to read or to name.
+ * The deny rules of every file a session in `project` reads them from, where the host's permissions port says they are,
+ * and the person's own file a missing secret deny line goes into. `doctor` and `check` read it, and both go on where
+ * the host keeps no permission rule: it is undefined there, with no file to read or to name.
  */
 export async function readSecretDeny(runtime, project) {
-    const host = pathsIfKnown(runtime);
     const permissions = permissionsIfKept(runtime);
-    if (host === undefined || permissions === undefined) {
+    if (permissions === undefined) {
         return undefined;
     }
-    const paths = sessionSettingsFiles({ paths: host, userHome: runtime.userHome }, project);
-    return { files: await readSettingsDeny(permissions, runtime.files, paths), lines: permissions.denyLines(runtime.platform), pasteInto: host.userSettings(runtime.userHome) };
+    const rules = permissions.denyRules;
+    return {
+        files: await readDenyRules(rules, runtime.files, runtime.userHome, project),
+        lines: permissions.denyLines(runtime.platform),
+        unreadableDropsAll: rules.unreadableDropsAll,
+        addTo: rules.addTo(runtime.userHome),
+        howToAdd: (file, lines) => rules.howToAdd(file, lines),
+    };
 }
 /** The doctor's view of a page check: only a page webhook that gives no URL is a finding. */
 function pageProblemOf(check) {

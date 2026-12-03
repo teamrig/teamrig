@@ -1,25 +1,25 @@
 /**
  * The README's planning picture: the lead plans one week from the tokens left, in four steps. First the week's tokens,
  * from one reset to the next; then the tasks fill the days, most important first, up to 99.5% of the limit; then the
- * last 0.5% is kept for incidents; then the task that does not fit moves to next week. Each step fades in and holds,
- * the whole plan fades out and the loop starts again, in one CSS loop and no script, so GitHub shows it in an <img>.
- * With motion turned off it is a still of the finished plan. It follows the reader's light or dark colour scheme.
+ * last 0.5% is kept for incidents; then the task that does not fit moves to next week. It is drawn still
+ * (motion.ts): the finished plan. It follows the reader's light or dark colour scheme.
  */
 import { escapeXml, renderSvg } from './svg.ts';
 import { themeStyle } from './theme.ts';
+import { PLAYBACK } from './motion.ts';
 import { Timeline, type Clock } from './timeline.ts';
 
 const WIDTH = 960;
 const HEIGHT = 196;
 
-/** 15.4 s a loop; the plan fades out at 14.6 s; the still shows 13.8 s, when the plan is finished. */
-export const PLAN_CLOCK: Clock = { loop: 15.4, end: 14.6, rest: 13.8 };
+/** The story's 15.4 s, its parts hiding by 14.6 s; the still shows 13.8 s, when the plan is finished. */
+const PLAN_CLOCK: Clock = { loop: 15.4, end: 14.6, rest: 13.8 };
 
 /**
  * When each step shows, in seconds: the week's tokens, the first task (the next ones follow `taskStep` apart), the
  * reserve and next week. The gaps leave time to read one step before the next.
  */
-export const PLAN_STEPS = { tokens: 0.6, tasks: 2.4, taskStep: 0.8, reserve: 6, nextWeek: 8 } as const;
+const PLAN_STEPS = { tokens: 0.6, tasks: 2.4, taskStep: 0.8, reserve: 6, nextWeek: 8 } as const;
 
 export const PRIORITIES = ['p1', 'p2', 'p3', 'p4'] as const;
 export type Priority = (typeof PRIORITIES)[number];
@@ -175,7 +175,7 @@ function nextWeek(plan: WeekPlan, t: Timeline): string[] {
 /** The picture as an SVG file. */
 export function renderPlan(): string {
   const plan = planWeek(BACKLOG, PLAN_FILL);
-  const t = new Timeline(PLAN_CLOCK);
+  const t = new Timeline(PLAN_CLOCK, PLAYBACK.plan);
   const body = [...tokens(t), ...tasks(plan, t), ...reserve(plan, t), ...nextWeek(plan, t)];
   return renderSvg({
     width: WIDTH,
@@ -194,7 +194,6 @@ export function renderPlan(): string {
       '.reserve{fill:var(--amber)}.pointer{stroke:var(--amber);stroke-width:2}',
       '.arrow{fill:none;stroke:var(--muted);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}',
       t.css(),
-      '@media (prefers-reduced-motion:reduce){*{animation:none!important}}',
     ],
     body,
   });

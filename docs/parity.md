@@ -200,21 +200,21 @@ The outside tools holding a team's issues (the `tracker` rows) or its code and p
 
 The programs whose panes the sessions run in.
 
-- tmux (`tmux`), built on plugin API 1.0.0
-- Windows Terminal (`windows-terminal`), built on plugin API 1.0.0
-- macOS Terminal (`macos-terminal`), built on plugin API 1.0.0
-- iTerm2 (`iterm2`), built on plugin API 1.0.0
-- GNOME Terminal (`gnome-terminal`), built on plugin API 1.0.0
-- Konsole (`konsole`), built on plugin API 1.0.0
-- x-terminal-emulator (`x-terminal-emulator`), built on plugin API 1.0.0
-- headless (`headless`), built on plugin API 1.0.0
+- tmux (`tmux`), built on plugin API 1.1.0
+- Windows Terminal (`windows-terminal`), built on plugin API 1.2.0
+- macOS Terminal (`macos-terminal`), built on plugin API 1.1.0
+- iTerm2 (`iterm2`), built on plugin API 1.1.0
+- GNOME Terminal (`gnome-terminal`), built on plugin API 1.1.0
+- Konsole (`konsole`), built on plugin API 1.1.0
+- x-terminal-emulator (`x-terminal-emulator`), built on plugin API 1.1.0
+- headless (`headless`), built on plugin API 1.1.0
 
 ### pane
 
 | Feature | What it does | tmux | Windows Terminal | macOS Terminal | iTerm2 | GNOME Terminal | Konsole | x-terminal-emulator | headless |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `pane.open` | opens a pane for a session and answers its own id of it | supported, built, not proven live | supported, built, not proven live | partial (missing: an id of the pane it opened), built, not proven live | supported, built, not proven live | partial (missing: an id of the pane it opened), built, not proven live | partial (missing: an id of the pane it opened), built, not proven live | supported, built, not proven live | supported, built, not proven live |
-| `pane.split` | splits the pane the person works in to show a pane beside it, in its own window | supported, built, not proven live | partial (missing: the focus kept where it was), built, not proven live | unsupported: Terminal has no call to split a window | unsupported: teamrig does not ask iTerm2 for it yet | unsupported: GNOME Terminal has no call to split a tab | unsupported: teamrig does not ask Konsole for it yet | unsupported: the terminal has no call for it on a window already open | unsupported: a headless session has no window |
+| `pane.split` | splits the pane the person works in to show a pane beside it, in its own window | supported, built, not proven live | unsupported: Windows Terminal splits the most recent window's pane, which need not be the person's own | unsupported: Terminal has no call to split a window | unsupported: teamrig does not ask iTerm2 for it yet | unsupported: GNOME Terminal has no call to split a tab | unsupported: teamrig does not ask Konsole for it yet | unsupported: the terminal has no call for it on a window already open | unsupported: a headless session has no window |
 | `pane.window` | opens a pane in the window teamrig names, made when none of that name is open | unsupported: a pane opens in the tmux session teamrig runs in: teamrig names no other | supported, built, not proven live | unsupported: every pane is a window of its own | unsupported: a pane opens as a tab of the current iTerm2 window: teamrig names no other | unsupported: a pane opens in the window GNOME Terminal picks: teamrig names none | unsupported: a pane opens in the window Konsole picks: teamrig names none | unsupported: every pane is a window of its own | unsupported: a headless session has no window |
 | `pane.focus` | brings a session's pane forward | supported, built, not proven live | supported, built, not proven live | unsupported: teamrig does not ask Terminal for it yet | unsupported: teamrig does not ask iTerm2 for it yet | unsupported: GNOME Terminal has no call for it on a tab already open | unsupported: teamrig does not ask Konsole for it yet | unsupported: the terminal has no call for it on a window already open | unsupported: a headless session has no window to bring forward: off Windows, watch it with tmux attach -t <its session> (tmux ls lists the teamrig- ones); on Windows, read its conversation in the pane |
 | `pane.close` | closes a session's pane | unsupported: teamrig does not ask tmux for it yet | unsupported: Windows Terminal has no call for it on a tab already open | unsupported: teamrig does not ask Terminal for it yet | unsupported: teamrig does not ask iTerm2 for it yet | unsupported: GNOME Terminal has no call for it on a tab already open | unsupported: teamrig does not ask Konsole for it yet | unsupported: the terminal has no call for it on a window already open | unsupported: teamrig's launcher ends and restarts the session itself |

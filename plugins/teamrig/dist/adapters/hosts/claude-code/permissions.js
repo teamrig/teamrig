@@ -1,4 +1,4 @@
-import { isRecord, isStringArray, jsonSettingsDocument } from "../../../plugin-api/index.js";
+import { isRecord, isStringArray, jsonSettingsDenyRules, jsonSettingsDocument } from "../../../plugin-api/index.js";
 import { claudeAllowGrammar } from "./allow-grammar.js";
 /**
  * Claude Code's permission rules: `permissions.allow` and `permissions.deny` in a settings file, the deny lines that
@@ -167,6 +167,7 @@ export const hostPermissions = (paths) => ({
     denySetting: `${PERMISSIONS_KEY}.${DENY_KEY}`,
     read,
     denyLines: secretDenyLines,
+    denyRules: jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`),
     writeAllow,
     prefixAllowRules,
     allowGrammar: claudeAllowGrammar,

@@ -16,7 +16,7 @@ export function hostDeclarationData(over: Readonly<Record<string, unknown>> = {}
 
 /** A terminal declaration as loaded data, with the fields of `over` in place of its own. */
 export function terminalDeclarationData(over: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
-  return { apiVersion: '1.0.0', id: 'some-terminal', name: 'Some Terminal', manifest: manifestOf('terminal'), ...over };
+  return { apiVersion: '1.0.0', id: 'some-terminal', name: 'Some Terminal', place: { label: 'Some Terminal tab', defaultOn: [], beside: 'none' }, manifest: manifestOf('terminal'), ...over };
 }
 
 /** A connector declaration as loaded data, a tracker and a code host, with the fields of `over` in place of its own. */

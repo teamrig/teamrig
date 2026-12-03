@@ -122,6 +122,10 @@ export async function readDeclarations(importer = importModule) {
     ]);
     return { hosts, connectors, terminals };
 }
+/** Reads each terminal adapter's declaration file alone, in table order: where `auto` tries and a pane goes needs no terminal's code (T6335). */
+export function readTerminalDeclarations(importer = importModule) {
+    return loadAll(TERMINAL_DECLARATION, importer);
+}
 const STEP_TEXTS_FILE = 'step-texts.ts';
 /**
  * Reads an adapter's declaration and, when it lists steps, its `step-texts.ts`. A listed step with no text, or a text

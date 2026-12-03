@@ -317,7 +317,7 @@ describe('teamrig update <team>/<id>: a lead above notes a task below (T1018, T2
       [['web/T2', '--priority', 'p1', '--note', 'x'], /^update web\/T2 adds a --note, a --later or a --decided to another team's task: it takes no --priority/],
       [['web/T2', '--pin'], /^update web\/T2 adds a --note, a --later or a --decided to another team's task: it takes no --pin/],
       [['web/T2', '--later', '2030-01-09', '--due', '2030-01-10', '--note', 'x'], /^update web\/T2 adds a --note, a --later or a --decided to another team's task: it takes no --due/],
-      [['web/T2', '--decided', '--later', '2030-01-09', '--note', 'x'], /^--decided records the owner's answer with a --note alone: it takes no --later/],
+      [['web/T2', '--decided', '--later', '2030-01-09', '--note', 'x'], /^--decided records an answer with a --note and an optional --answers alone: it takes no --later/],
       [['web/T2', '--decided'], /^--note is required/],
       [['web/T2'], /^--note is required/],
       [['web/T2/x', '--note', 'x'], /is not a task id like T12, or web\/T12/],

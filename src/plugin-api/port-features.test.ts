@@ -14,6 +14,7 @@ const NO_PORTS: HostPorts = {
   hooks: unsupported('no hooks'),
   toolCall: unsupported('no tool calls'),
   transcripts: unsupported('no transcripts'),
+  transcriptFiles: unsupported('no transcript files'),
   usage: unsupported('no usage'),
   pluginSkills: unsupported('no skills folder'),
   statusLine: unsupported('no status line'),

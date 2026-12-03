@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { terminalDeps } from '../testing/adapter-deps.ts';
 import { manifestOf, terminalDeclarationData } from '../testing/manifests.ts';
-import { defineTerminal, isTerminalAdapter, isTerminalDeclaration, terminalAdapterProblems, terminalDeclarationProblems, type TerminalDeps } from './terminal-adapter.ts';
+import { defineTerminal, isTerminalAdapter, isTerminalDeclaration, terminalAdapterProblems, terminalDeclarationProblems, UNIX_DESKTOPS, type TerminalDeps } from './terminal-adapter.ts';
 
 const NOT_DEFINED = 'its entry is not made by defineTerminal: it needs a declaration and a create function';
 
@@ -17,6 +17,60 @@ describe('a terminal declaration', () => {
     assert.equal(isTerminalDeclaration(data), false);
     assert.ok(terminalDeclarationProblems(data).includes('its manifest has no row for pane.open'));
     assert.ok(terminalDeclarationProblems(data).includes('its manifest names rules.session-start, which is no terminal feature'));
+  });
+});
+
+describe("a terminal declaration's place", () => {
+  const place = { label: 'Some tab', defaultOn: ['linux'], beside: 'none' };
+  const problemsOf = (over: Readonly<Record<string, unknown>>): readonly string[] => terminalDeclarationProblems(terminalDeclarationData({ place: { ...place, ...over } }));
+
+  it('is accepted with every field, inside and platforms too', () => {
+    assert.deepEqual(problemsOf({ inside: 'SOME_TERM', platforms: ['linux', 'darwin'], beside: 'split' }), []);
+    assert.deepEqual(problemsOf({ beside: 'tab' }), []);
+  });
+
+  it('may be left out, so a terminal built for plugin API 1.0.0 still loads', () => {
+    assert.deepEqual(terminalDeclarationProblems(terminalDeclarationData({ place: undefined })), []);
+  });
+
+  it('is refused when it is no object', () => {
+    assert.deepEqual(terminalDeclarationProblems(terminalDeclarationData({ place: 'linux' })), ['its place must say its label, defaultOn and beside']);
+  });
+
+  it('is refused with an empty or multi-line label', () => {
+    assert.deepEqual(problemsOf({ label: ' ' }), ['its place.label must be one line a person reads']);
+    assert.deepEqual(problemsOf({ label: 'a\nb' }), ['its place.label must be one line a person reads']);
+  });
+
+  it('is refused when inside is no variable name', () => {
+    assert.deepEqual(problemsOf({ inside: 'NOT A NAME' }), ['its place.inside must be the name of an environment variable']);
+  });
+
+  it('is refused with an unknown or repeated platform', () => {
+    assert.match(problemsOf({ platforms: ['beos'] })[0] ?? '', /^its place\.platforms must name platforms of aix, /);
+    assert.match(problemsOf({ defaultOn: ['linux', 'linux'] })[0] ?? '', /^its place\.defaultOn must name platforms of /);
+  });
+
+  it('is refused when it is the own terminal of a platform it does not run on', () => {
+    assert.deepEqual(problemsOf({ platforms: ['darwin'] }), ['its place.defaultOn must name only platforms of its place.platforms']);
+  });
+
+  it('is refused with an unknown way beside', () => {
+    assert.deepEqual(problemsOf({ beside: 'window' }), ['its place.beside must be one of split, tab, none']);
+  });
+
+  it('takes a window class, and refuses one that is empty, multi-line, too long or no text (plugin API 1.2.0)', () => {
+    assert.deepEqual(problemsOf({ windowClass: 'SOME_TERMINAL_WINDOW' }), []);
+    const refused = ['its place.windowClass must be a Windows window class name of 1 to 256 characters on one line'];
+    for (const windowClass of [' ', 'a\nb', 'x'.repeat(257), 7]) {
+      assert.deepEqual(problemsOf({ windowClass }), refused, JSON.stringify(windowClass));
+    }
+  });
+});
+
+describe('the Unix desktops', () => {
+  it('are every platform but Windows and macOS', () => {
+    assert.deepEqual(UNIX_DESKTOPS, ['aix', 'android', 'cygwin', 'freebsd', 'haiku', 'linux', 'netbsd', 'openbsd', 'sunos']);
   });
 });
 

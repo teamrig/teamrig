@@ -94,7 +94,11 @@ function parseDecided(value) {
     if (typeof answer === 'string') {
         return `bad decision: ${answer}`;
     }
-    const answered = answer === undefined ? {} : { answer };
+    const storedOf = isRecord(value) ? value['of'] : undefined;
+    if (storedOf !== undefined && (typeof storedOf !== 'string' || storedOf === '')) {
+        return `bad decision: of is ${JSON.stringify(storedOf)}, not a leader`;
+    }
+    const answered = { ...(answer === undefined ? {} : { answer }), ...(storedOf === undefined ? {} : { of: storedOf }) };
     const stored = isRecord(value) ? value['ownerProof'] : undefined;
     if (stored === undefined) {
         return { ...by, note, ...answered };

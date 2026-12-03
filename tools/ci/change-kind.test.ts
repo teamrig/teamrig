@@ -36,6 +36,12 @@ describe('testSystems', () => {
     assert.deepEqual(testSystems('docs'), ['ubuntu-latest']);
     assert.deepEqual(testSystems('design'), ['ubuntu-latest']);
   });
+
+  it('leaves macOS out of a code change only when asked, for a pull request push that only rebased (T6369)', () => {
+    assert.deepEqual(testSystems('code', true), ['ubuntu-latest', 'windows-latest']);
+    assert.deepEqual(testSystems('code', false), TEST_SYSTEMS);
+    assert.deepEqual(testSystems('docs', true), ['ubuntu-latest']);
+  });
 });
 
 describe('classifyChange', () => {

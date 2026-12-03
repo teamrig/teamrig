@@ -29,6 +29,7 @@ export default defineHost({
       hooks: hookBridge(toolCall),
       toolCall,
       transcripts: transcriptReader,
+      transcriptFiles: NOT_BUILT,
       usage: usageMeter,
       statusLine: NOT_BUILT,
       paths: NOT_BUILT,

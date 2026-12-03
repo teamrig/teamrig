@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { GitRead } from '../core/git-run.ts';
 import type { CommitLog, CommitRange } from './commit-size.ts';
 import type { ConfigValue } from './invocations.ts';
 import { commitLogOnLocalDrives, onLocalDrivesOnly } from './local-git.ts';
@@ -9,9 +10,9 @@ import type { RepoState } from './push.ts';
 class RecordingRepo implements RepoState {
   readonly reads: string[] = [];
 
-  branch(dir: string): string | undefined {
+  branch(dir: string): GitRead<string | undefined> {
     this.reads.push(`branch ${dir}`);
-    return 'feat';
+    return { ok: true, value: 'feat' };
   }
 
   head(dir: string): string | undefined {
@@ -19,9 +20,9 @@ class RecordingRepo implements RepoState {
     return 'abc1234';
   }
 
-  pushTarget(dir: string, branch?: string): string | undefined {
+  pushTarget(dir: string, branch?: string): GitRead<string | undefined> {
     this.reads.push(`pushTarget ${dir} ${branch ?? ''}`);
-    return 'origin/feat';
+    return { ok: true, value: 'origin/feat' };
   }
 
   config(dir: string, key: string): ConfigValue {
@@ -46,9 +47,9 @@ describe('onLocalDrivesOnly (T3339)', () => {
   it('reads git in a folder on this host\'s drives', () => {
     const repo = new RecordingRepo();
     const local = onLocalDrivesOnly(repo);
-    assert.equal(local.branch('C:/w'), 'feat');
+    assert.deepEqual(local.branch('C:/w'), { ok: true, value: 'feat' });
     assert.equal(local.head('C:/w'), 'abc1234');
-    assert.equal(local.pushTarget('C:/w', 'feat'), 'origin/feat');
+    assert.deepEqual(local.pushTarget('C:/w', 'feat'), { ok: true, value: 'origin/feat' });
     assert.deepEqual(local.config('C:/w', 'push.default'), { kind: 'set', value: 'x' });
     assert.deepEqual(repo.reads, ['branch C:/w', 'head C:/w', 'pushTarget C:/w feat', 'config C:/w push.default']);
   });
@@ -57,9 +58,10 @@ describe('onLocalDrivesOnly (T3339)', () => {
     for (const dir of SHARES) {
       const repo = new RecordingRepo();
       const local = onLocalDrivesOnly(repo);
-      assert.equal(local.branch(dir), undefined, dir);
+      // Unanswered, never "no branch" or "no upstream" (T3384): either would let a bare push there through.
+      assert.equal(local.branch(dir).ok, false, dir);
       assert.equal(local.head(dir), undefined, dir);
-      assert.equal(local.pushTarget(dir, 'feat'), undefined, dir);
+      assert.equal(local.pushTarget(dir, 'feat').ok, false, dir);
       assert.deepEqual(local.config(dir, 'push.default'), { kind: 'unreadable' }, dir);
       assert.deepEqual(repo.reads, [], dir);
     }

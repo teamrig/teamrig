@@ -47,6 +47,10 @@ async function atKill(memory) {
  * and commit charge at the kill.
  */
 export async function recordQueuedStep(ports, setup, mark, work, exitOf) {
+    return recordWatched(ports, setup, mark, () => ports.pid, work, exitOf);
+}
+/** Records a queued step as `recordQueuedStep` does, its memory watched from `root`; its end record marks the peak as its own (`ownPeak`). */
+async function recordWatched(ports, setup, mark, root, work, exitOf) {
     const ledger = setup.places.ledger;
     const sampleMs = setup.delivery.queue.memorySampleSeconds * 1_000;
     const start = {
@@ -64,7 +68,7 @@ export async function recordQueuedStep(ports, setup, mark, work, exitOf) {
         exitCode: null,
     };
     await appendRecord(ports.files, ledger, start);
-    const watching = sampleMs === 0 ? undefined : ports.memory.watch(ports.pid, sampleMs);
+    const watching = sampleMs === 0 ? undefined : ports.memory.watch(root, sampleMs);
     let exitCode = NOT_STARTED_EXIT;
     try {
         // Inside the try: a hook that throws still leaves an end record, the step recorded as not started.
@@ -77,7 +81,8 @@ export async function recordQueuedStep(ports, setup, mark, work, exitOf) {
         const peaks = (await watching?.stop()) ?? {};
         const kill = watching !== undefined && killed(exitCode) ? await atKill(ports.memory) : {};
         const endedAt = new Date(ports.clock.now()).toISOString();
-        await appendRecord(ports.files, ledger, { ...start, endedAt, exitCode, ...peaks, ...kill });
+        const own = peaks.peakTreeMb === undefined ? {} : { ownPeak: true };
+        await appendRecord(ports.files, ledger, { ...start, endedAt, exitCode, ...peaks, ...own, ...kill });
     }
 }
 /** The waits on host memory: a refusal after one names the programs holding the most, since most of it is held outside the queue. */
@@ -129,7 +134,15 @@ async function appendRefusal(ports, ledger, waits, mark) {
     });
     return reason;
 }
-/** Runs a queued step as `recordQueuedStep` records it; a step that could not start is recorded as exit 1 and its error rethrown. */
+/**
+ * Runs a queued step as `recordQueuedStep` records it, its memory watched from its own process once that starts (one
+ * dispatcher runs many steps, so its tree would count them all, T4291); a step that could not start is recorded as
+ * exit 1 and its error rethrown.
+ */
 export async function runRecorded(ports, setup, step) {
-    return recordQueuedStep(ports, setup, step, () => ports.steps.run(step.request), exitCodeOf);
+    let child;
+    const started = (pid) => {
+        child = pid;
+    };
+    return recordWatched(ports, setup, step, () => child, () => ports.steps.run(step.request, started), exitCodeOf);
 }

@@ -295,7 +295,9 @@ turns this off: `register.autoArchive: false` in the team's `config.json`, after
   that marks those days without the meter log, such as the pane's Stats tab. It also says where the week's use
   counts from, a reset inside the week when there was one, and the use that reset left (`startPct`, as a reset of one
   model's limit leaves the rest), so the status line's pace stands where `teamrig budget`
-  reads it without opening the account's period on every tick. A child team keeps its own; a reader that shows it
+  reads it without opening the account's period on every tick. With them goes the use the week's stop reads
+  (`stopUsedPct`: inside the status line's whole percent, so a 99% reading stops a 99.5% line), which lets the wake
+  check hold a team at the stop without its hooks running. A child team keeps its own; a reader that shows it
   under its parent adds it when both name one account.
   Beside it, `usage/sessions.week.json` holds each session on the team's roster: its use of the week so far,
   at the same rate, so the sessions' parts add up to the team's, and its UTC hours with work this week, for a reader

@@ -1,4 +1,3 @@
-import { lastWriteOf } from "../../budget/discover.js";
 import { LeadTree } from "../../config/lead-tree.js";
 import { formatAddress } from "../../core/address.js";
 import { errorMessage } from "../../core/guards.js";
@@ -25,7 +24,7 @@ import { noPositionals, requiredFlag, UsageError } from "../args.js";
 import { closedByTeamrig, closedTimedWakeLine, closedWakeLine, wakeClosedSession } from "../closed-wake.js";
 import { hookLogOf } from "../hook-logs.js";
 import { wakeHostedSessions } from "../hosted-wake.js";
-import { identityOf, transcriptsFolderIfKnown } from "../host.js";
+import { identityOf, sessionTranscriptsIfKnown } from "../host.js";
 import { callerOf, instantOf, sessionRef } from "../inputs.js";
 import { findTeam, openKit, openTeamKit, pastOrPresentIdOf, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
@@ -338,7 +337,7 @@ function wakeTargetOf(own, recipient) {
  */
 async function postWakes(runtime, own, recipients, text, now, when) {
     const wPerPct = await readTodayWPerPct(runtime, own.paths, own.config, now);
-    const projects = transcriptsFolderIfKnown(runtime);
+    const sessions = sessionTranscriptsIfKnown(runtime);
     const marksByTeam = new Map();
     const marksOf = (recipient) => {
         const read = marksByTeam.get(recipient.team) ?? inboxDepsOf(runtime, recipient.paths).marks.read().then((log) => log.marks);
@@ -370,7 +369,7 @@ async function postWakes(runtime, own, recipients, text, now, when) {
             continue;
         }
         failed.push(...(await hostedWakeOf(runtime, recipient, when)));
-        const last = await lastWriteOf(runtime.transcripts, projects, tabsOf(await marksOf(recipient), recipient.id, RECEIVER_TABS));
+        const last = await sessions?.lastWriteOf(tabsOf(await marksOf(recipient), recipient.id, RECEIVER_TABS));
         const measured = await readMeasuredTurns(runtime, recipient.paths, recipient.id, recipient.config.sessions, now);
         const cost = wakeCost(last === undefined ? undefined : wakeAt - last, recipient.config.messages.coldAfterMinutes, wPerPct, measured);
         wakes.push({ label: recipient.label, team: recipient.team, batchSeconds: recipient.config.wake.batchSeconds, cost });

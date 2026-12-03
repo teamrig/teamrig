@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import { CliHarness, APP, USER_SETTINGS as USER, type RunOptions } from '../testing/cli-harness.ts';
-import { NO_PATHS_HOST } from '../testing/host.ts';
+import type { HostSource } from '../composition/host-ports.ts';
+import { unsupported } from '../ports/host/index.ts';
+import { NO_PATHS_HOST, SHIPPED_HOST } from '../testing/host.ts';
 import { shippedPermissions } from '../testing/shipped-permissions.ts';
 import { EXIT } from './runtime.ts';
 
@@ -11,9 +13,11 @@ const LOCAL = join(APP, '.claude', 'settings.local.json');
 const OPTIONS: RunOptions = { platform: 'linux' };
 const SECRET_DENY_LINES = shippedPermissions().denyLines('linux');
 const MISSING = ['Bash(env)', 'Read(//**/*.pem)'];
+/** The shipped host telling none of its folders, as a host whose paths port is not built yet, its permissions port kept. */
+const NO_FOLDERS_HOST: HostSource = (given) => ({ ...SHIPPED_HOST(given), paths: unsupported('no folder of the host is known') });
 const FLAG =
-  `WARN deny-missing 2 of ${SECRET_DENY_LINES.length} secret deny line(s) are in no settings file a session reads (read: ${USER}, ${LOCAL}), ` +
-  "so a hook's allow or auto mode can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: " +
+  `WARN deny-missing 2 of ${SECRET_DENY_LINES.length} secret deny line(s) are in no file a session reads deny rules from (read: ${USER}, ${LOCAL}), ` +
+  "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: " +
   `paste these into the permissions.deny list of ${USER} yourself: ${JSON.stringify(MISSING)}`;
 
 /** Every secret deny line but two, split between the user's settings and the project's local ones. */
@@ -33,7 +37,7 @@ describe('the deny-missing flag', () => {
 
   it("is a warning no session owns in check, which the lead's start shows and another session's does not", async () => {
     const kit = await withMostLines();
-    const row = `from the secret deny check of the Claude Code settings' permissions.deny: ${FLAG}`;
+    const row = `from the secret deny check of the AI CLI's deny rules: ${FLAG}`;
     const check = await kit.run(['check', '--all', '--session', 'lead'], OPTIONS);
     assert.ok(check.stdout.includes(row), check.stdout.join('\n'));
     const lead = await kit.run(['start', '--session', 'lead', '--all'], OPTIONS);
@@ -42,7 +46,12 @@ describe('the deny-missing flag', () => {
     assert.ok(!alpha.stdout.some((line) => line.includes('deny-missing')), alpha.stdout.join('\n'));
   });
 
-  it('is quiet on a host whose folders teamrig does not know: doctor and check go on with no settings file read or named', async () => {
+  it("flags on a host whose folders teamrig does not know, since its permissions port says where the deny rules are (T6173)", async () => {
+    const doctor = await (await withMostLines()).run(['doctor'], { ...OPTIONS, host: NO_FOLDERS_HOST });
+    assert.ok(doctor.stdout.includes(FLAG), doctor.stdout.join('\n'));
+  });
+
+  it('is quiet on a host that keeps no permission rule: doctor and check go on with no file read or named', async () => {
     const kit = await withMostLines();
     const options: RunOptions = { ...OPTIONS, host: NO_PATHS_HOST };
     const doctor = await kit.run(['doctor'], options);

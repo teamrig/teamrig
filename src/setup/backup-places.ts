@@ -2,7 +2,6 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 import type { Files } from '../core/files.ts';
 import type { PathProbe } from '../core/path-probe.ts';
 import { pathKey } from '../core/paths.ts';
-import { claudeProjectSlug } from '../budget/discover.ts';
 import { foldersUp } from '../doctor/context-files.ts';
 import { NESTED_FOLDERS_MAX, nestedInstructions } from '../rules/places.ts';
 
@@ -33,7 +32,16 @@ function instructionsIn(folder: string): string[] {
 
 /** The memory folder of the project in `project`, in the host's own folder `claudeDir`. */
 export function setupMemoryFolder(claudeDir: string, project: string): string {
-  return join(claudeDir, 'projects', claudeProjectSlug(project), 'memory');
+  return join(claudeDir, 'projects', projectFolderName(project), 'memory');
+}
+
+/**
+ * Claude Code's folder name for a project: its path with every character but a letter or digit made `-`. The backup
+ * names the host's folders itself, as it does its instruction files, so shipped core keeps its own copy of the
+ * adapter's rule (`claudeProjectSlug`) rather than reaching into the adapter.
+ */
+function projectFolderName(project: string): string {
+  return project.replace(/[^A-Za-z0-9]/g, '-');
 }
 
 /** The folder beside a skills folder that a slimming parks its unused skills in. */

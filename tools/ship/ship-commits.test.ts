@@ -30,6 +30,8 @@ interface FakeOptions {
   readonly verdict?: GateVerdict;
   /** The first step whose event starts with this throws, like a failed command. */
   readonly failOn?: string;
+  /** The put back throws this, like a stash apply that conflicts. */
+  readonly restoreFails?: string;
   /** What each merge returns, in turn; the last one repeats. */
   readonly mergeExits?: readonly MergeExit[];
   /** git's stdout by its args joined with spaces, before the defaults. */
@@ -92,7 +94,13 @@ function fake(options: FakeOptions = {}): Fake {
     },
     holdHead: () => {
       events.push('hold head');
-      return { head: HEAD_SHA, restore: () => events.push('put back') };
+      return {
+        head: HEAD_SHA,
+        restore: () => {
+          events.push('put back');
+          if (options.restoreFails !== undefined) throw new Error(options.restoreFails);
+        },
+      };
     },
     sync: () => {
       events.push('sync');
@@ -385,6 +393,19 @@ test('a refusal or a failed step before the plan is committed again puts the bra
   const commitFails = fake({ failOn: 'git commit -q -s -m release' });
   await assert.rejects(shipCommits(ARGS, CHUNKS, commitFails.deps), /^Error: git commit -q -s -m release/);
   assert.equal(commitFails.events.at(-1), 'put back');
+});
+
+test('a put back that fails keeps the reason the run stopped, then says how to restore the plan (#1623)', async () => {
+  const restoreFails = 'the branch is back on abc, but putting the plan back on it failed: git stash apply def restores it';
+  const { deps, events } = fake({ failOn: 'git commit -q -s -m release', restoreFails });
+  await assert.rejects(shipCommits(ARGS, CHUNKS, deps), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /^git commit -q -s -m release[^;]* failed; /);
+    assert.ok(error.message.endsWith(`; ${restoreFails}`));
+    assert.match(String(error.cause), /^Error: git commit -q -s -m release/);
+    return true;
+  });
+  assert.equal(events.at(-1), 'put back');
 });
 
 test('once the plan is committed again, a failed build or gate leaves the commits, for the rerun to take back (#1240)', async () => {

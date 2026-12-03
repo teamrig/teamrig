@@ -1,3 +1,4 @@
+import { UNIX_DESKTOPS } from "../../../plugin-api/index.js";
 /** `konsole --new-tab` opens a tab and answers nothing of it; teamrig makes no later call to that tab. */
 const NOT_ASKED = { kind: 'unsupported', notice: 'teamrig does not ask Konsole for it yet' };
 const NO_STATE = { kind: 'unsupported', notice: 'Konsole cannot tell whether a pane is idle' };
@@ -6,9 +7,10 @@ const NO_STATE = { kind: 'unsupported', notice: 'Konsole cannot tell whether a p
  * so teamrig has nothing to find it by again.
  */
 export const declaration = {
-    apiVersion: '1.0.0',
+    apiVersion: '1.1.0',
     id: 'konsole',
     name: 'Konsole',
+    place: { label: 'Konsole tab', defaultOn: UNIX_DESKTOPS, beside: 'none' },
     manifest: {
         'pane.open': {
             kind: 'partial',

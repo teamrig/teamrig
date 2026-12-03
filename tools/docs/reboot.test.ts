@@ -17,7 +17,7 @@ import {
   SESSIONS,
   TALK,
 } from './reboot.ts';
-import { animationsIn, ascending, keyframesIn, mediaIn, rulesIn, valueOf } from './stylesheet.ts';
+import { rulesIn, valueOf } from './stylesheet.ts';
 import { DIVIDER_X, MONO_SIZE, tabX, VIEW_HEIGHT, WIDTH, WINDOW_HEIGHT } from './terminal-view.ts';
 import { themeStyle, TOKENS } from './theme.ts';
 import { parseXml, placesIn, textOf, type XmlElement, type XmlPlace } from './xml.ts';
@@ -27,13 +27,12 @@ const root = parseXml(svg);
 const places = placesIn(root);
 const css = textOf(places.find((place) => place.element.name === 'style')?.element ?? '');
 const rules = rulesIn(css);
-const frames = keyframesIn(css);
 const number = (value: string | undefined): number => Number(value ?? Number.NaN);
 const label = root.attributes.get('aria-label') ?? '';
 
 const classesOf = (element: XmlElement | undefined): string[] => (element?.attributes.get('class') ?? '').split(/\s+/).filter((name) => name !== '');
 
-/** Seen in the still picture (motion off): every class on the element or above it that sets an opacity sets 1. */
+/** Seen in the still picture : every class on the element or above it that sets an opacity sets 1. */
 const still = (place: XmlPlace): boolean =>
   place.path.every((element) => classesOf(element).every((name) => (valueOf(rules.get(`.${name}`) ?? '', 'opacity') ?? '1') === '1'));
 
@@ -77,24 +76,10 @@ describe('renderReboot', () => {
     for (const [, name = ''] of css.matchAll(/var\(--([\w-]+)\)/g)) assert.ok(Object.hasOwn(TOKENS, name), `--${name}`);
   });
 
-  it('runs every animated class on keyframes that exist and ascend from 0% to 100%', () => {
-    const animated = animationsIn(css);
-    assert.ok(animated.size > PRINTED.length, `${animated.size} animated classes`);
-    for (const [selector, name] of animated) {
-      const stops = frames.get(name)?.stops ?? [];
-      assert.ok(ascending(stops), `${selector}: ${stops.join(' ')}`);
-      assert.deepEqual([stops[0], stops.at(-1)], [0, 100], selector);
-    }
-  });
-
   it('uses every animation class it defines, and defines every one it uses', () => {
     const used = new Set(places.flatMap((place) => classesOf(place.element)).filter((name) => /^a\d+$/.test(name)));
     const defined = new Set([...rules.keys()].filter((selector) => /^\.a\d+$/.test(selector)).map((selector) => selector.slice(1)));
     assert.deepEqual([...used].sort(), [...defined].sort());
-  });
-
-  it('stops all motion when the reader asks for reduced motion', () => {
-    assert.equal(mediaIn(css).get('(prefers-reduced-motion:reduce)'), '*{animation:none!important}');
   });
 
   it('spans the output across the window: no pane, no line between', () => {
@@ -103,7 +88,7 @@ describe('renderReboot', () => {
     assert.ok(!rule.includes(`M${DIVIDER_X + 0.5} `), rule);
   });
 
-  describe("its still picture, which reduced motion shows: the restore's whole list, every session back", () => {
+  describe("its still picture: the restore's whole list, every session back", () => {
     it('rests after the last session opens and before the restore tab closes', () => {
       const last = PRINTED.at(-1)?.from ?? Number.POSITIVE_INFINITY;
       assert.ok(last < REBOOT_CLOCK.rest && REBOOT_CLOCK.rest < RESTORE_CLOSED && RESTORE_CLOSED < REBOOT_CLOCK.end);

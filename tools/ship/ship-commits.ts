@@ -1,4 +1,5 @@
 import { DEFAULT_COMMITS } from '../../src/config/defaults.ts';
+import { errorMessage } from '../../src/core/guards.ts';
 import { stampTrailer } from '../../src/core/stamp.ts';
 import { pathMatcher, weighCommit, type CommitWeight, type FileChange } from '../../src/push-guard/commit-size.ts';
 import { named, type WorkCommit } from '../../src/merge/work-commits.ts';
@@ -287,7 +288,12 @@ function commitPlan(args: ShipArgs, written: readonly Chunk[], deps: ShipDeps, r
     for (const chunk of chunks) commit(deps, chunk.files, chunk.subject, chunk.body);
     return chunks;
   } catch (error) {
-    held.restore();
+    try {
+      held.restore();
+    } catch (restoreError) {
+      // The reason the run stopped comes first: a failed put back alone would hide what to fix before shipping again.
+      throw new Error(`${errorMessage(error)}; ${errorMessage(restoreError)}`, { cause: error });
+    }
     throw error;
   }
 }

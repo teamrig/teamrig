@@ -84,7 +84,7 @@ export function startLimit(timeoutMs, awayMs, onLimit, now = Date.now) {
  */
 export function nodeStepRunner(platform, kill = nodeTreeKill(platform), priorities = NODE_PRIORITIES, leftovers = nodeLeftoverKill(platform)) {
     return {
-        run: (request) => new Promise((resolve, reject) => {
+        run: (request, started) => new Promise((resolve, reject) => {
             const launch = stepLaunchOf(platform, request.command, ownPriorityOf(priorities));
             // The child holds its own handle on the log; this process's copy closes once the child has it.
             const logFd = request.log === undefined ? undefined : openSync(request.log, 'a');
@@ -106,8 +106,11 @@ export function nodeStepRunner(platform, kill = nodeTreeKill(platform), prioriti
                     closeSync(logFd);
                 }
             }
-            if (launch.lowerAfter && child.pid !== undefined) {
-                lowerStep(priorities, child.pid);
+            if (child.pid !== undefined) {
+                if (launch.lowerAfter) {
+                    lowerStep(priorities, child.pid);
+                }
+                started?.(child.pid);
             }
             let killed;
             const killAs = (why) => {

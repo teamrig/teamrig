@@ -7,7 +7,7 @@ in one rig, as they run in a terminal. The tall pane is the lead, and two bridge
 runs.
 
 **Colors** ([palette](colors.md)): purple for the rig: the frame, the lead pane and its bridges; gray for the two team
-panes. The word "teamrig" matches the README's wordmark: Open Sans, "team" gray and regular, "rig" purple and bold,
+panes. The word "teamrig" matches the wordmark ([`../wordmark.svg`](../wordmark.svg)): Open Sans, "team" gray and regular, "rig" purple and bold,
 drawn as paths (Open Sans 3.003, SIL Open Font License 1.1), so it looks the same on every system and needs no font.
 
 **Plain text:** ◫ (a square split into panes)

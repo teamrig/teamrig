@@ -4,8 +4,7 @@
  * prompted to carry on; then it closes by itself and the lead's tab comes into view, its first prompt saying how its
  * team came back. The restore's lines are built by the CLI's own code (src/restore), so the picture says what the
  * command prints. It is the terminal view's window (terminal-view.ts) with no pane, in the reader's light or dark
- * colour scheme: one 28 s CSS loop and no script, so GitHub shows it in an <img>. With motion turned off it is a still
- * of the restore's whole list with every tab back.
+ * colour scheme, drawn still (motion.ts): the restore's whole list with every tab back.
  */
 import { countdownLine } from '../../src/restore/countdown.ts';
 import { continuePrompt, describeLostWork, summarizeRestore, type RestoreMode } from '../../src/restore/plan.ts';
@@ -14,9 +13,10 @@ import { lineParts, type Line } from './story.ts';
 import { renderSvg } from './svg.ts';
 import { mark, statusKey, TAB_GAP, TAB_WIDTH, tabOutline, tabX, text, type Status, VIEW_HEIGHT, WIDTH, WINDOW_STYLE, windowFrame } from './terminal-view.ts';
 import { themeStyle } from './theme.ts';
+import { PLAYBACK } from './motion.ts';
 import { Timeline, type Clock } from './timeline.ts';
 
-/** 28 s a loop; the parts hide at 27 s; the still shows 13.6 s, the restore's whole list with every tab back. */
+/** The story's 28 s, its parts hiding by 27 s; the still shows 13.6 s, the restore's whole list with every tab back. */
 export const REBOOT_CLOCK: Clock = { loop: 28, end: 27, rest: 13.6 };
 
 /** The restore's tab closes by itself once every session is open; the tabs after it slide left into its place. */
@@ -174,13 +174,13 @@ function leadTab(t: Timeline): string[] {
 
 /** The picture as an SVG file. */
 export function renderReboot(): string {
-  const t = new Timeline(REBOOT_CLOCK);
+  const t = new Timeline(REBOOT_CLOCK, PLAYBACK.reboot);
   const body = [...windowFrame({ pane: false }), ...tabs(t), ...restoreOutput(t), ...leadTab(t), ...statusKey()];
   return renderSvg({
     width: WIDTH,
     height: VIEW_HEIGHT,
     label: LABEL,
-    style: [...themeStyle(), ...WINDOW_STYLE, t.css(), '@media (prefers-reduced-motion:reduce){*{animation:none!important}}'],
+    style: [...themeStyle(), ...WINDOW_STYLE, t.css()],
     body,
   });
 }

@@ -370,6 +370,10 @@ export function migrateConfig(
     changes.push(...result.changes.map((change) => `v${from}→v${from + 1}: ${change}`));
     firstRelease = step.firstRelease;
   }
+  if (changes.length === 0 && target > version) {
+    // A move of the version alone still rewrites the file: the preview and the done answer name it, never an empty list.
+    changes.push(`configVersion ${version} → ${target} (no key changes)`);
+  }
   return firstRelease === undefined
     ? { kind: 'current', config, version }
     : { kind: 'migrated', config, fromVersion: version, version: target, changes, firstRelease };

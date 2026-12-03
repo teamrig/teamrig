@@ -3,7 +3,7 @@ import type { RuleConflict } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import type { PathProbe } from '../core/path-probe.ts';
 import type { SecretScanner } from '../core/secrets.ts';
-import type { HostPaths, HostPermissions, HostPlugin, TranscriptReader } from '../ports/host/index.ts';
+import type { HostPaths, HostPermissions, HostPlugin, SessionTranscripts, TranscriptReader } from '../ports/host/index.ts';
 import { readSessionLists, type SessionListKind, type SessionLists, type SessionListSource } from '../doctor/session-lists.ts';
 import type { KeepList } from '../permissions/allow-rules.ts';
 import type { SettingsFile } from '../permissions/settings-scope.ts';
@@ -48,9 +48,9 @@ export interface SetupScanInput extends SessionContextLocations {
   readonly paths: SessionContextPaths & RulePlacePaths & Pick<HostPaths, 'userSettings'>;
   /** The host's own folder, which holds its installed plugins (`scanPluginHooks`). */
   readonly claudeDir: string;
-  /** The host's transcripts folder, one folder per project (`HostPaths.transcriptsFolder`); undefined for a host whose
-   * transcripts folder teamrig does not know, which leaves the use and session-list findings empty. */
-  readonly projectsDir: string | undefined;
+  /** The person's session transcripts (`TranscriptFiles.of`); undefined for a host whose transcript files teamrig
+   * does not find, which leaves the use and session-list findings empty. */
+  readonly sessions: SessionTranscripts | undefined;
   /** Skills used in a transcript written since then count as used. */
   readonly since: number;
   /** The transcripts are read newest first until this many bytes; older ones are left unread. */
@@ -115,10 +115,10 @@ export async function scanSetup(ports: SetupScanPorts, at: SetupScanInput): Prom
   const context = await readSessionContext(ports.files, ports.probe, at);
   const rules = await scanRules(ports.files, ports.probe, at, at.conflicts);
   const [usage, doctor] = await Promise.all([
-    readTranscriptUse({ source: ports.transcripts, reader: ports.reader, paths: ports.paths }, at.projectsDir, { since: at.since, maxBytes: at.maxBytes }),
+    readTranscriptUse({ source: ports.transcripts, reader: ports.reader, paths: ports.paths }, at.sessions, { since: at.since, maxBytes: at.maxBytes }),
     ports.doctor.read(at.project),
   ]);
-  const recorded = await readSessionLists(ports.transcripts, at.projectsDir, at.project);
+  const recorded = await readSessionLists(ports.transcripts, at.sessions, at.project);
   return {
     context,
     listing: listingOf(recorded, 'skills', context.skills),

@@ -2,15 +2,20 @@ import { onLocalDrive } from "../core/local-drive.js";
 /** A config value in a folder off this host's drives: unread, so the guard doubts what the value would have told it. */
 const OFF_DRIVE_CONFIG = { kind: 'unreadable' };
 /**
+ * A branch or push target in a folder off this host's drives: a read git was never asked (T3384), never an answer of
+ * no branch or no upstream, which would let a bare push there through.
+ */
+const OFF_DRIVE_READ = { ok: false, reason: 'the folder is off this host\'s drives, so git was not asked' };
+/**
  * `state` read only in a folder on this host's drives (T3339). The push guard reads git in the folder a line names
  * before anyone lets the line run; in a share or device folder git would connect to a host the line's text chose, as
  * the user. There every read is unknown, which the guard doubts, as it does a folder git cannot read.
  */
 export function onLocalDrivesOnly(state, onDrive = onLocalDrive) {
     return {
-        branch: (dir) => (onDrive(dir) ? state.branch(dir) : undefined),
+        branch: (dir) => (onDrive(dir) ? state.branch(dir) : OFF_DRIVE_READ),
         head: (dir) => (onDrive(dir) ? state.head(dir) : undefined),
-        pushTarget: (dir, branch) => (onDrive(dir) ? state.pushTarget(dir, branch) : undefined),
+        pushTarget: (dir, branch) => (onDrive(dir) ? state.pushTarget(dir, branch) : OFF_DRIVE_READ),
         config: (dir, key) => (onDrive(dir) ? state.config(dir, key) : OFF_DRIVE_CONFIG),
     };
 }

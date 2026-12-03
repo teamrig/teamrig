@@ -1,5 +1,4 @@
 import { readLines } from "../budget/cursor.js";
-import { newestProjectTranscript } from "../budget/discover.js";
 import { isRecord, isStringArray, recordField, stringField } from "../core/guards.js";
 import { parseObject } from "../core/jsonl.js";
 /** The lists, in the order they are reported. */
@@ -170,14 +169,14 @@ export const SESSION_LISTS_CHUNK_BYTES = 8 * 1024 * 1024;
 /**
  * The lists in the context of the newest session in `project`: the one running there now, when there is one. Reads
  * its whole transcript, `chunkBytes` at a time, and nothing else; a last line Claude Code is still writing is left
- * out. Undefined when the project has no session transcript, or when `projectsDir` is undefined: a host whose
- * transcripts folder teamrig does not know.
+ * out. Undefined when the project has no session transcript, or when `sessions` is undefined: a host whose
+ * transcript files teamrig does not find.
  */
-export async function readSessionLists(source, projectsDir, project, chunkBytes = SESSION_LISTS_CHUNK_BYTES) {
-    if (projectsDir === undefined) {
+export async function readSessionLists(source, sessions, project, chunkBytes = SESSION_LISTS_CHUNK_BYTES) {
+    if (sessions === undefined) {
         return undefined;
     }
-    const transcript = await newestProjectTranscript(source, projectsDir, project);
+    const transcript = await sessions.newestIn(project);
     if (transcript === undefined) {
         return undefined;
     }

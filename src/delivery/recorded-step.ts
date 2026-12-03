@@ -3,7 +3,7 @@ import type { Files } from '../core/files.ts';
 import type { Clock } from '../core/lock.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { appendRecord, type QueuedStepRecord, type RefusalOutcome } from './ledger.ts';
-import { holdersText, type HostMemory, type MemoryPeaks } from './memory.ts';
+import { holdersText, type HostMemory, type MemoryPeaks, type WatchRoot } from './memory.ts';
 import type { DeliveryPlaces } from './places.ts';
 import { processRequest, type ProcessRequest } from './process-request.ts';
 import type { RunTreeFields } from './run-tree.ts';
@@ -26,7 +26,10 @@ export interface StepRecordPorts {
    * the programs holding the most memory when it is refused after a wait on memory (`recordRefusal`).
    */
   readonly memory: Pick<HostMemory, 'watch' | 'freeMb' | 'commit' | 'holders'>;
-  /** This process's id: the root of the tree every step it runs starts in. */
+  /**
+   * This process's id: the root watched for work it runs in itself (a merge's or a deploy's own steps). A step it starts
+   * as a child is watched from that child instead (`runRecorded`), since one dispatcher runs many steps at once (T4291).
+   */
   readonly pid: number;
   newId(): string;
 }
@@ -121,6 +124,11 @@ async function atKill(memory: StepRecordPorts['memory']): Promise<Pick<QueuedSte
  * and commit charge at the kill.
  */
 export async function recordQueuedStep<T>(ports: StepRecordPorts, setup: StepRecordSetup, mark: StepMark, work: () => Promise<T>, exitOf: (result: T) => number): Promise<T> {
+  return recordWatched(ports, setup, mark, () => ports.pid, work, exitOf);
+}
+
+/** Records a queued step as `recordQueuedStep` does, its memory watched from `root`; its end record marks the peak as its own (`ownPeak`). */
+async function recordWatched<T>(ports: StepRecordPorts, setup: StepRecordSetup, mark: StepMark, root: WatchRoot, work: () => Promise<T>, exitOf: (result: T) => number): Promise<T> {
   const ledger = setup.places.ledger;
   const sampleMs = setup.delivery.queue.memorySampleSeconds * 1_000;
   const start: QueuedStepRecord = {
@@ -138,7 +146,7 @@ export async function recordQueuedStep<T>(ports: StepRecordPorts, setup: StepRec
     exitCode: null,
   };
   await appendRecord(ports.files, ledger, start);
-  const watching = sampleMs === 0 ? undefined : ports.memory.watch(ports.pid, sampleMs);
+  const watching = sampleMs === 0 ? undefined : ports.memory.watch(root, sampleMs);
   let exitCode = NOT_STARTED_EXIT;
   try {
     // Inside the try: a hook that throws still leaves an end record, the step recorded as not started.
@@ -150,7 +158,8 @@ export async function recordQueuedStep<T>(ports: StepRecordPorts, setup: StepRec
     const peaks: MemoryPeaks = (await watching?.stop()) ?? {};
     const kill = watching !== undefined && killed(exitCode) ? await atKill(ports.memory) : {};
     const endedAt = new Date(ports.clock.now()).toISOString();
-    await appendRecord(ports.files, ledger, { ...start, endedAt, exitCode, ...peaks, ...kill });
+    const own = peaks.peakTreeMb === undefined ? {} : { ownPeak: true as const };
+    await appendRecord(ports.files, ledger, { ...start, endedAt, exitCode, ...peaks, ...own, ...kill });
   }
 }
 
@@ -223,7 +232,15 @@ async function appendRefusal(ports: RefusalRecordPorts, ledger: string, waits: W
   return reason;
 }
 
-/** Runs a queued step as `recordQueuedStep` records it; a step that could not start is recorded as exit 1 and its error rethrown. */
+/**
+ * Runs a queued step as `recordQueuedStep` records it, its memory watched from its own process once that starts (one
+ * dispatcher runs many steps, so its tree would count them all, T4291); a step that could not start is recorded as
+ * exit 1 and its error rethrown.
+ */
 export async function runRecorded(ports: RecordedStepPorts, setup: StepRecordSetup, step: RecordedStep): Promise<StepEnd> {
-  return recordQueuedStep(ports, setup, step, () => ports.steps.run(step.request), exitCodeOf);
+  let child: number | undefined;
+  const started = (pid: number): void => {
+    child = pid;
+  };
+  return recordWatched(ports, setup, step, () => child, () => ports.steps.run(step.request, started), exitCodeOf);
 }

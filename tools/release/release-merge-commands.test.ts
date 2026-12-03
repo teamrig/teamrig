@@ -118,18 +118,18 @@ describe('gateCommand', () => {
     const sha = releaseBranch({ 'src/a.ts': 'a, slipped in\n' }, { ...versions('0.2.0'), [CHANGELOG]: notes('0.2.0'), 'src/a.ts': 'a\n' });
     const code = await run(gateAsking(sha, (refusal) => (refusal === null ? { kind: 'pass', pr: 12, sha, checks: 9 } : { kind: 'refused', reason: refusal })));
     assert.equal(code, 1);
-    assert.equal(readFileSync(output, 'utf8'), 'pass=false\n');
+    assert.equal(readFileSync(output, 'utf8'), 'pass=false\nheld=false\n');
     assert.match(readFileSync(summary, 'utf8'), /^Release merge gate refused: the release pull request's head [0-9a-f]{40} is not one commit on HEAD/);
   });
 
   it('exits 0 with pass=false when there is nothing to merge', async () => {
     const code = await run(gateAnswering({ kind: 'stale', reason: 'no release pull request is open' }));
     assert.equal(code, 0);
-    assert.equal(readFileSync(output, 'utf8'), 'pass=false\n');
+    assert.equal(readFileSync(output, 'utf8'), 'pass=false\nheld=false\n');
     assert.equal(readFileSync(summary, 'utf8'), 'Release merge gate found nothing to merge: no release pull request is open\n');
   });
 
-  it("passes the gate the release clock and exits 0 with pass=false when the clock holds the release", async () => {
+  it("passes the gate the release clock and exits 0 with pass=false and held=true when the clock holds the release", async () => {
     const gate = async (target: GateTarget, deps: GateDeps): Promise<GateOutcome> => {
       calls.push({ target, token: deps.token });
       const hold = deps.clockHold(new Date('2026-11-22T07:10:00Z'));
@@ -137,7 +137,7 @@ describe('gateCommand', () => {
     };
     const code = await run(gate);
     assert.equal(code, 0);
-    assert.equal(readFileSync(output, 'utf8'), 'pass=false\n');
+    assert.equal(readFileSync(output, 'utf8'), 'pass=false\nheld=true\n');
     assert.equal(readFileSync(summary, 'utf8'), 'Release merge gate held: held since 2026-11-22T07:10:00.000Z\n');
   });
 

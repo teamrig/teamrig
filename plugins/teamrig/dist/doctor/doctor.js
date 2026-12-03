@@ -279,27 +279,36 @@ export function allowFindings(wide) {
     return detail === undefined ? [] : [{ kind: 'allow-wide', detail }];
 }
 /**
- * One finding while a secret deny line is in no settings file a session reads, with the missing lines as a JSON list to
- * paste; `check` shows it the lead too. A file that is not a JSON object counts as holding none, and is named. None
- * where the host's settings files are not known (`deny` undefined): there is no file to read, or to name for the paste.
+ * One finding while a secret deny line is in no file a session reads deny rules from, with the host's words for adding
+ * the missing lines; `check` shows it the lead too. A file the AI CLI could not read counts as holding none, and is
+ * named with its problem, and named on its own while every line is held elsewhere. None on a host that keeps no permission rule (`deny` undefined): there is no file to read.
  */
 export function denyFindings(deny) {
     if (deny === undefined) {
         return [];
     }
-    const { files, lines, pasteInto } = deny;
-    const missing = missingDenyLines(files, lines);
+    const { files, lines, unreadableDropsAll, addTo, howToAdd } = deny;
+    const missing = missingDenyLines(files, lines, unreadableDropsAll);
+    const unreadable = files.flatMap((settings) => (settings.kind === 'unreadable' ? [`${settings.path} (${settings.problem})`] : []));
     if (missing.length === 0) {
-        return [];
+        return unreadable.length === 0 ? [] : [{ kind: 'deny-missing', detail: unreadableOnlyText(unreadable, unreadableDropsAll) }];
     }
     const read = files.flatMap((settings) => (settings.kind === 'deny' ? [settings.path] : []));
-    const unreadable = files.flatMap((settings) => (settings.kind === 'unreadable' ? [settings.path] : []));
-    const where = read.length === 0 ? 'no settings file exists' : `read: ${read.join(', ')}`;
-    const skipped = unreadable.length === 0 ? '' : `; ${unreadable.join(', ')} ${plural(unreadable.length, 'is', 'are')} not a JSON object, so its deny lines went unread`;
-    const detail = `${missing.length} of ${lines.length} secret deny line(s) are in no settings file a session reads (${where}${skipped}), ` +
-        "so a hook's allow or auto mode can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: " +
-        `paste these into the permissions.deny list of ${pasteInto} yourself: ${JSON.stringify(missing)}`;
+    const where = read.length === 0 ? 'no such file exists' : `read: ${read.join(', ')}`;
+    const skipped = unreadable.length === 0 ? '' : `; unread: ${unreadable.join(', ')}`;
+    const detail = `${missing.length} of ${lines.length} secret deny line(s) are in no file a session reads deny rules from (${where}${skipped}), ` +
+        "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: " +
+        howToAdd(addTo, missing);
     return [{ kind: 'deny-missing', detail }];
+}
+/**
+ * Every secret deny line is held, yet a rules file the AI CLI reads could not be read: the lines it held, or any it gets
+ * later, do nothing until it reads again (and on an AI CLI where one unreadable file drops every file's rules, a deny
+ * line added anywhere does nothing).
+ */
+function unreadableOnlyText(unreadable, unreadableDropsAll) {
+    const effect = unreadableDropsAll ? "the AI CLI drops every file's rules while one cannot be read" : "the AI CLI skips that file's rules";
+    return `every secret deny line is held, but ${unreadable.length} rules file(s) could not be read (${unreadable.join(', ')}), so ${effect}: fix or remove the file`;
 }
 /** A configured project folder that is a file or nothing: `launch` refuses a tab's folder that is no folder (src/cli/commands/open.ts). */
 function projectFindings({ projects, roster, command }) {

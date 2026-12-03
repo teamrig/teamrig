@@ -28,6 +28,7 @@ function input(extra: Partial<TeamWeekInput> = {}): TeamWeekInput {
     account: 'work',
     window: WINDOW,
     usedPct: 30,
+    stopUsedPct: 30.4,
     wPerPct: 10_000_000,
     targetPct: 99.5,
     homePartPct: 100,
@@ -41,7 +42,7 @@ function input(extra: Partial<TeamWeekInput> = {}): TeamWeekInput {
 
 describe('teamWeekSummaryOf', () => {
   it("reads the team's W since the week began at its own rate, and plans it all the account has left alone on it, naming the account", () => {
-    assert.deepEqual(teamWeekSummaryOf(input()), { account: 'work', usedPct: 15, plannedPct: 84.5, accountUsedPct: 30, resetsAt: WINDOW.reset, start: WINDOW.start, startPct: 0, at: NOW, limits: [] });
+    assert.deepEqual(teamWeekSummaryOf(input()), { account: 'work', usedPct: 15, plannedPct: 84.5, accountUsedPct: 30, stopUsedPct: 30.4, resetsAt: WINDOW.reset, start: WINDOW.start, startPct: 0, at: NOW, limits: [] });
   });
 
   it("names where the week's use counts from, a reset inside the week when there was one (T2082)", () => {
@@ -81,8 +82,8 @@ describe('teamWeekSummaryOf', () => {
   });
 
   it('rounds the percents to hundredths and the time down to the minute', () => {
-    const summary = teamWeekSummaryOf(input({ usedPct: 30.123_45, wPerPct: 3_000_000, now: NOW + 59_999 }));
-    assert.deepEqual(summary, { account: 'work', usedPct: 50, plannedPct: 119.38, accountUsedPct: 30.12, resetsAt: WINDOW.reset, start: WINDOW.start, startPct: 0, at: NOW, limits: [] });
+    const summary = teamWeekSummaryOf(input({ usedPct: 30.123_45, stopUsedPct: 30.456_78, wPerPct: 3_000_000, now: NOW + 59_999 }));
+    assert.deepEqual(summary, { account: 'work', usedPct: 50, plannedPct: 119.38, accountUsedPct: 30.12, stopUsedPct: 30.46, resetsAt: WINDOW.reset, start: WINDOW.start, startPct: 0, at: NOW, limits: [] });
   });
 
   it('reads nothing while the week, its use or the rate is unknown', () => {
@@ -100,6 +101,8 @@ describe('readTeamWeek', () => {
     const files = new MemoryFiles();
     await keepTeamWeek(files, PATH, summary);
     assert.deepEqual(await readTeamWeek(files, PATH), summary);
+    await keepTeamWeek(files, PATH, { ...summary, stopUsedPct: 30.4 });
+    assert.equal((await readTeamWeek(files, PATH))?.stopUsedPct, 30.4, "with the stop's use (T6258)");
   });
 
   it('reads nothing with no file or a damaged one (T2082)', async () => {
@@ -121,6 +124,22 @@ describe('mayWeekStopHold', () => {
     assert.equal(await mayWeekStopHold(files, PATH, 99.5, WINDOW.reset), false, 'the reset ended the week the summary read');
     await keepTeamWeek(files, PATH, { ...summary, accountUsedPct: 30 });
     assert.equal(await mayWeekStopHold(files, PATH, 99.5, NOW), false);
+  });
+
+  it("reads the use as the stop reads it, inside the status line's whole percent (T6258)", async () => {
+    const files = new MemoryFiles();
+    await keepTeamWeek(files, PATH, { ...summary, accountUsedPct: 99, stopUsedPct: 99.6 });
+    assert.equal(await mayWeekStopHold(files, PATH, 99.5, NOW), true, 'the status line shows 99, the use is past the line');
+    await keepTeamWeek(files, PATH, { ...summary, accountUsedPct: 99, stopUsedPct: 99.2 });
+    assert.equal(await mayWeekStopHold(files, PATH, 99.5, NOW), false);
+  });
+
+  it("reads a summary written before the stop's use at the account's use (T6258)", async () => {
+    const files = new MemoryFiles();
+    const { stopUsedPct: _stop, ...older } = { ...summary, stopUsedPct: 99.6 };
+    await files.write(PATH, JSON.stringify({ v: TEAM_WEEK_FORMAT, ...older }));
+    assert.equal((await readTeamWeek(files, PATH))?.stopUsedPct, undefined);
+    assert.equal(await mayWeekStopHold(files, PATH, 99.5, NOW), true, 'its 99.5% is at the line');
   });
 
   it('cannot tell with no summary, so the full reading decides (T5393)', async () => {

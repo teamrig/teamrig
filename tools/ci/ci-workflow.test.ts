@@ -181,6 +181,12 @@ describe('ci.yml', () => {
     assert.equal(fallback, JSON.stringify(TEST_SYSTEMS));
   });
 
+  it("reads the before head's macOS check run with a read-only token, for a push that only rebased (T6369)", () => {
+    const changes = jobs.get(CHANGES) ?? '';
+    assert.match(changes, /^ {4}permissions:\n {6}checks: read\n {6}contents: read\n/m);
+    assert.match(changes, /^ {10}GH_TOKEN: \$\{\{ github\.token \}\}$/m);
+  });
+
   it('skips steps, never a job, for a docs or design change, so the summary still fails any job that skipped', () => {
     for (const [id, job] of jobs) {
       const jobIf = /^ {4}if: (.+)$/m.exec(job)?.[1] ?? '';
@@ -221,6 +227,7 @@ describe('ci.yml', () => {
       { does: `node tools/ci/boundaries-cli.ts ${BASE_FLAG}`, when: CODE_CHECK },
       { does: `node tools/ci/provider-words-cli.ts ${BASE_FLAG}`, when: CODE_CHECK },
       { does: `node tools/ci/host-words-cli.ts ${BASE_FLAG}`, when: CODE_CHECK },
+      { does: `node tools/ci/terminal-words-cli.ts ${BASE_FLAG}`, when: CODE_CHECK },
       { does: 'node tools/docs/doc-check-cli.ts', when: `\${{ ${NOT_SHARD} }}` },
     ]);
   });
@@ -228,7 +235,7 @@ describe('ci.yml', () => {
   it("holds the count checks to the base commit's baseline, the commit read from env, never interpolated into a run line (T5014)", () => {
     const test = jobs.get('test') ?? '';
     const baseEnv = /^ {10}BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.merge_group\.base_sha \}\}$/gm;
-    assert.equal(test.match(baseEnv)?.length, 4, 'the fetch and the three count checks read the base commit from env');
+    assert.equal(test.match(baseEnv)?.length, 5, 'the fetch and the four count checks read the base commit from env');
     assert.doesNotMatch(test, /run: [^\n]*\$\{\{[^\n]*base/, 'a run line never interpolates the base commit');
   });
 

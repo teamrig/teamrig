@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ClaudeLaunchRefusedError, launchArgs, PROGRAM } from './launch-args.ts';
 import { sessionLauncher } from './session-launcher.ts';
 
-const BARE = { name: undefined, model: undefined, effort: undefined, resume: undefined, settingsFile: undefined, prompt: undefined, sandbox: undefined, approval: undefined, network: undefined };
+const BARE = { name: undefined, model: undefined, effort: undefined, resume: undefined, settingsFile: undefined, prompt: undefined, sandbox: undefined, approval: undefined, network: undefined, writeFolders: [] };
 const SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 describe("Claude Code's launch arguments", () => {
@@ -12,7 +12,7 @@ describe("Claude Code's launch arguments", () => {
   });
 
   it('spells each part that is set as its flag, in one order, with the first prompt last', () => {
-    const start = { name: 'app-alpha', model: 'sonnet', effort: 'max', resume: SESSION, settingsFile: '/state/launch/alpha.settings.json', prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined };
+    const start = { name: 'app-alpha', model: 'sonnet', effort: 'max', resume: SESSION, settingsFile: '/state/launch/alpha.settings.json', prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders: [] };
     assert.deepEqual(launchArgs(start), [
       '--model',
       'sonnet',

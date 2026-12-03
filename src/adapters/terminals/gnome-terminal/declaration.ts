@@ -1,4 +1,4 @@
-import type { Support, TerminalDeclaration } from '../../../plugin-api/index.ts';
+import { UNIX_DESKTOPS, type Support, type TerminalDeclaration } from '../../../plugin-api/index.ts';
 
 /** `gnome-terminal --tab` opens a tab and answers nothing of it: no later call reaches that tab. */
 const NO_CALL: Support = { kind: 'unsupported', notice: 'GNOME Terminal has no call for it on a tab already open' };
@@ -10,9 +10,10 @@ const NO_STATE: Support = { kind: 'unsupported', notice: 'GNOME Terminal cannot 
  * title, so teamrig has nothing to find it by again.
  */
 export const declaration: TerminalDeclaration = {
-  apiVersion: '1.0.0',
+  apiVersion: '1.1.0',
   id: 'gnome-terminal',
   name: 'GNOME Terminal',
+  place: { label: 'GNOME Terminal tab', defaultOn: UNIX_DESKTOPS, beside: 'none' },
   manifest: {
     'pane.open': {
       kind: 'partial',

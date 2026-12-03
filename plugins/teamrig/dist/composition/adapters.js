@@ -24,3 +24,8 @@ export const TERMINAL_ADAPTERS = {
     'x-terminal-emulator': '../adapters/terminals/x-terminal-emulator',
     headless: '../adapters/terminals/headless',
 };
+export function isTerminalId(value) {
+    return typeof value === 'string' && Object.hasOwn(TERMINAL_ADAPTERS, value);
+}
+/** The terminal ids in table order: the order `open.terminal` lists them in, and `auto` breaks ties by (T6335). */
+export const TERMINAL_IDS = Object.keys(TERMINAL_ADAPTERS).filter(isTerminalId);

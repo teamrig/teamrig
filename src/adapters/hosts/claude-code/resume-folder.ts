@@ -1,8 +1,7 @@
 import { posix, win32, type PlatformPath } from 'node:path';
-import { claudeProjectSlug } from '../budget/discover.ts';
-import { stringField } from '../core/guards.ts';
-import { parseObject } from '../core/jsonl.ts';
-import { pathKey, samePath } from '../core/paths.ts';
+import { pathKey, samePath, stringField } from '../../../plugin-api/index.ts';
+import { objectOf } from './json.ts';
+import { claudeProjectSlug } from './transcript-layout.ts';
 
 /**
  * The folder Claude Code resumes a session in (T1408). `claude --resume` finds a transcript only in the project folder
@@ -28,7 +27,7 @@ function entryFoldersOf(tail: string, path: PlatformPath, platform: NodeJS.Platf
   const folders: string[] = [];
   const lines = tail.split('\n');
   for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const entry = parseObject((lines[index] ?? '').trim());
+    const entry = objectOf(lines[index] ?? '');
     const cwd = entry === undefined ? undefined : stringField(entry, 'cwd');
     for (let at = cwd; at !== undefined && at !== '' && !seen.has(pathKey(at, platform)); at = parentOf(path, at)) {
       seen.add(pathKey(at, platform));

@@ -1,6 +1,5 @@
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { pathKey } from "../core/paths.js";
-import { claudeProjectSlug } from "../budget/discover.js";
 import { foldersUp } from "../doctor/context-files.js";
 import { NESTED_FOLDERS_MAX, nestedInstructions } from "../rules/places.js";
 /** The parts of a Claude Code setup, each kept under `files/<kind>/` in a setup backup. */
@@ -15,7 +14,15 @@ function instructionsIn(folder) {
 }
 /** The memory folder of the project in `project`, in the host's own folder `claudeDir`. */
 export function setupMemoryFolder(claudeDir, project) {
-    return join(claudeDir, 'projects', claudeProjectSlug(project), 'memory');
+    return join(claudeDir, 'projects', projectFolderName(project), 'memory');
+}
+/**
+ * Claude Code's folder name for a project: its path with every character but a letter or digit made `-`. The backup
+ * names the host's folders itself, as it does its instruction files, so shipped core keeps its own copy of the
+ * adapter's rule (`claudeProjectSlug`) rather than reaching into the adapter.
+ */
+function projectFolderName(project) {
+    return project.replace(/[^A-Za-z0-9]/g, '-');
 }
 /** The folder beside a skills folder that a slimming parks its unused skills in. */
 const PARKED_SKILLS = 'skills-parked';

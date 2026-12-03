@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import type { Burst } from '../budget/burst.ts';
 import { BurstLog } from '../budget/burst-log.ts';
-import { projectTranscriptPath } from '../budget/discover.ts';
+import { projectTranscriptPath } from '../adapters/hosts/claude-code/transcript-layout.ts';
 import { MeterLog } from '../budget/calibration.ts';
 import { formatConfig } from '../config/load.ts';
 import type { Files } from '../core/files.ts';
@@ -275,6 +275,15 @@ describe('hook wake-check', () => {
     assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null }, 'the week stop holds a p0, even with overAction warn');
     await hand(kit, 'Unblock the release', 'blocker');
     assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T2"]'), true);
+  });
+
+  it("holds a p0 under the week's stop from a whole-percent status line below the next percent (T6258)", async () => {
+    const kit = await teamWithAlphaTab({ ...TEAM, wake: { batchSeconds: 0 }, budget: { enabled: true, weeklyLimitW: 1_000_000_000, overAction: 'warn' } });
+    // The status line shows 99: the use may be anywhere below 100, so a stop line at 99.5 holds while nothing reads it closer.
+    await stopTheWeek(kit, 99);
+    await check(kit);
+    await hand(kit, 'Stop the outage', 'p0');
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null });
   });
 
   it('wakes for p0 below the week stop, under an overAction warn that holds nothing else (T5393)', async () => {

@@ -106,6 +106,38 @@ export interface HostAllowGrammar {
 }
 
 /**
+ * Where a session's deny rules are read from: one file, or a folder whose every file of a kind the host loads beside the
+ * others. `pathOf` answers a file's path from its name in the folder, undefined for a name the host does not load.
+ * `loads` says when the host loads it: `always`, or `trusted-project` for a project's own place the host loads only once
+ * the person trusts that project, which teamrig cannot tell, so a deny rule there never counts as held, while a file
+ * there the host cannot read is still named.
+ */
+export type HostRulesPlace = { readonly loads: 'always' | 'trusted-project' } & (
+  | { readonly kind: 'file'; readonly path: string }
+  | { readonly kind: 'folder'; readonly folder: string; pathOf(name: string): string | undefined }
+);
+
+/**
+ * The deny rules a session obeys, as doctor and `check` read them to find a missing secret deny line: every file they
+ * come from, how one reads, and where the person adds a missing line. teamrig never writes them.
+ */
+export interface HostDenyRules {
+  /** The files and folders a session started in `project` reads deny rules from, in the order the core reads them. */
+  places(userHome: string, project: string): readonly HostRulesPlace[];
+  /**
+   * Whether one file the host cannot read makes it drop the rules of every file, as a host that builds one policy from
+   * them all and loads none when a file fails; false for a host that skips only that file.
+   */
+  readonly unreadableDropsAll: boolean;
+  /** The deny rules a file's text holds, as `denyLines` words them; a problem, never quoting the text, when the host could not read it. */
+  read(text: string): PermissionsAnswer<readonly string[]>;
+  /** The person's own file a missing deny line goes into. */
+  addTo(userHome: string): string;
+  /** What the person does to add these lines to `file`, with the lines as they paste them, in one line of text. */
+  howToAdd(file: string, lines: readonly string[]): string;
+}
+
+/**
  * The host's permission rules: the allow and deny lists a settings file holds, the deny lines that keep a session off
  * the well-known credential homes, and, where the host has them, its trusted routes.
  * The core reads and writes the settings files; this port only reads their content and says how it changes.
@@ -119,6 +151,8 @@ export interface HostPermissions {
   read(settings: JsonRecord): PermissionsReading;
   /** The deny lines that keep a session's tools off the credential homes of this platform. */
   denyLines(platform: NodeJS.Platform): readonly string[];
+  /** Where a session's deny rules are, read for the deny lines it lacks. */
+  readonly denyRules: HostDenyRules;
   /** The settings with this allow list in place of the one they hold, every other setting as it was. */
   writeAllow(settings: JsonRecord, allow: readonly string[]): PermissionsAnswer<JsonRecord>;
   /**

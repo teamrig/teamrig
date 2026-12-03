@@ -471,8 +471,9 @@ async function hooksRemovals(runtime: CliRuntime, kitHome: string): Promise<read
 }
 
 /**
- * `teamrig kit uninstall [--yes]`: takes teamrig's handlers out of each hooks file of the person's whose host runs the
- * kit launcher (the person's own handlers stay, the old file is kept in the kit's backups folder first), then removes
+ * `teamrig kit uninstall [--yes]`: takes teamrig's handlers that run this kit home's launcher out of each hooks file of
+ * the person's whose host runs the kit launcher (the person's own handlers and another kit home's stay, T6321; the old
+ * file is kept in the kit's backups folder first), then removes
  * the launcher, the records naming the version in use and every kept version, under the install lock. The teams, the
  * backups and the install clone stay. Without `--yes` it counts what would go and removes nothing; any hooks file it
  * cannot edit refuses the run before anything is written. Its write is a settings writer's (src/core/settings-writers.ts):
@@ -487,7 +488,8 @@ export async function kitUninstall(args: ParsedArgs, runtime: CliRuntime): Promi
   if (!args.switches.has(WRITE_SWITCH)) {
     const preview = `PREVIEW nothing removed (add --${WRITE_SWITCH} to remove)`;
     for (const removal of removals) {
-      runtime.out.stdout(removal.file === undefined ? `UNCHANGED ${removal.target}: it holds none of teamrig's handlers` : `${preview} ${removal.target}: removed ${removal.removed}`);
+      const none = `UNCHANGED ${removal.target}: it holds none of teamrig's handlers that run ${hookLauncher(kitHome).path}`;
+      runtime.out.stdout(removal.file === undefined ? none : `${preview} ${removal.target}: removed ${removal.removed}`);
     }
     runtime.out.stdout(`${preview} ${kitHome}: versions ${countedList(parts.versions)}; files ${countedList(parts.files)}`);
     runtime.out.stdout(stays);

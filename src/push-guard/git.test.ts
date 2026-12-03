@@ -21,19 +21,21 @@ describe('GIT_CLI', () => {
     const dir = mkdtempSync(join(tmpdir(), 'teamrig-git-'));
     try {
       execFileSync('git', ['init', '-q', '-b', 'trunk'], { cwd: dir, stdio: 'ignore' });
-      assert.equal(GIT_CLI.branch(dir), 'trunk');
+      assert.deepEqual(GIT_CLI.branch(dir), { ok: true, value: 'trunk' });
       assert.equal(GIT_CLI.head(dir), undefined);
-      assert.equal(GIT_CLI.pushTarget(dir), undefined);
+      assert.deepEqual(GIT_CLI.pushTarget(dir), { ok: true, value: undefined });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('reads as unknown where git cannot run', () => {
+  it('names the read git did not answer where git cannot start, never reading it as no branch or no upstream (T3384)', () => {
     const missing = join(tmpdir(), 'teamrig-no-such-folder');
-    assert.equal(GIT_CLI.branch(missing), undefined);
+    const branch = GIT_CLI.branch(missing);
+    const target = GIT_CLI.pushTarget(missing);
+    assert.match(branch.ok ? 'answered' : branch.reason, /^git symbolic-ref --short -q HEAD in .+teamrig-no-such-folder did not answer: /);
+    assert.match(target.ok ? 'answered' : target.reason, /^git rev-parse --abbrev-ref --symbolic-full-name @\{push\} in .+ did not answer: /);
     assert.equal(GIT_CLI.head(missing), undefined);
-    assert.equal(GIT_CLI.pushTarget(missing), undefined);
     assert.deepEqual(GIT_CLI.config(missing, 'alias.ship'), { kind: 'unreadable' });
   });
 
@@ -46,7 +48,7 @@ describe('GIT_CLI', () => {
       const id = repo.git('rev-parse', '--short', 'HEAD').trim();
       assert.equal(GIT_CLI.head(repo.dir), id);
       repo.git('checkout', '-q', '--detach');
-      assert.deepEqual([GIT_CLI.branch(repo.dir), GIT_CLI.head(repo.dir)], [undefined, id]);
+      assert.deepEqual([GIT_CLI.branch(repo.dir), GIT_CLI.head(repo.dir)], [{ ok: true, value: undefined }, id]);
     } finally {
       repo.remove();
     }
@@ -73,11 +75,11 @@ describe('GIT_CLI', () => {
       repo.git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*');
       repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
       repo.git('branch', '--set-upstream-to=origin/main', 'main');
-      assert.equal(GIT_CLI.pushTarget(repo.dir), 'origin/main');
+      assert.deepEqual(GIT_CLI.pushTarget(repo.dir), { ok: true, value: 'origin/main' });
       repo.git('switch', '-q', '-c', 'feature');
-      assert.equal(GIT_CLI.pushTarget(repo.dir, 'main'), 'origin/main');
-      assert.equal(GIT_CLI.pushTarget(repo.dir), undefined);
-      assert.equal(GIT_CLI.pushTarget(repo.dir, '-main'), undefined);
+      assert.deepEqual(GIT_CLI.pushTarget(repo.dir, 'main'), { ok: true, value: 'origin/main' });
+      assert.deepEqual(GIT_CLI.pushTarget(repo.dir), { ok: true, value: undefined });
+      assert.deepEqual(GIT_CLI.pushTarget(repo.dir, '-main'), { ok: true, value: undefined });
     } finally {
       repo.remove();
     }

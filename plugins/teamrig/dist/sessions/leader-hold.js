@@ -29,6 +29,13 @@ export function leaderHoldOf(input) {
     const session = input.led.find((id) => id !== input.leader && input.running.has(id));
     return session === undefined ? undefined : { kind: 'leads', session };
 }
+/**
+ * Whether the wait was answered: an approval by its answer; a decision by a Decided, the owner's (no `of`) or, for a
+ * leader's answer (T4325), only the wait on that leader, so a leader's answer never counts as the owner's.
+ */
 function isAnswered(task, wait) {
-    return wait.kind === 'approval' ? answerTo(task, wait) !== undefined : task.decided !== null;
+    if (wait.kind === 'approval') {
+        return answerTo(task, wait) !== undefined;
+    }
+    return task.decided !== null && (task.decided.of === undefined || task.decided.of === wait.who);
 }

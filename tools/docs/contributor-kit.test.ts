@@ -92,8 +92,8 @@ describe('the contributor kit', () => {
   it('points every way into an issue or a pull request at the guide for outside people and their AI tools', () => {
     const guide = 'docs/issues-and-pull-requests.md';
     assert.ok(existsSync(join(ROOT, guide)), `${guide} exists`);
+    // The README reaches it through CONTRIBUTING.md, which its Licence line links.
     const entries = [
-      'README.md',
       'CONTRIBUTING.md',
       'llms.txt',
       '.github/ISSUE_TEMPLATE/bug.yml',

@@ -73,7 +73,9 @@ why only the owner can see the result), printed as `why asked:`; `set` refuses o
 an older one `OWNER-ORDERED`. Only an owner gate [ownerGates] or a business decision is the owner's to decide, so
 a wait on the owner's decision names it with `--gate` (one of the owner gates, or `business`), printed as `gate:`;
 `set` refuses one without it, and `check` flags an older one `UNGATED`. Any other question is the session's or its
-leader's, however many good answers it has: decide it, or wait on your leader (`--waits decision:<leader>`). A test,
+leader's, however many good answers it has: decide it, or wait on your leader (`--waits decision:<leader>`), which
+the leader answers on the task with `update <id> --decided --note "<leader> decided: .."`; a go you need from your
+leader (say, to re-queue a step) is such a wait on your own task, never a task of its own. A test,
 measure or proof of approved work (a back-test, trial, dry run, benchmark) is approved with that work, so a card
 asking the owner about one asks only with `--affects` (the approved number it changes, the money it spends or the
 data it writes), printed as `affects:`; `set` refuses one without it, and `check` flags an older one `OWNER-PROOF`.
@@ -240,7 +242,7 @@ Three shapes, split by the list:
   too. Above `p0` sits `blocker` (`--priority blocker`): something blocks the team, or does damage that cannot be
   undone, so its owner drops everything and fixes it now. It goes wherever a `p0` goes, and more: `add` and `update`
   refuse one with no description (what leaving it unfixed costs) or one that waits on, or comes after, another task
-  (that is a plain wait at `p0` or lower); making a task a blocker posts its owner's leader and the lead a line with
+  that is no blocker itself (a plain wait at `p0` or lower); making a task a blocker posts its owner's leader and the lead a line with
   a wake ask; while its owner holds one it can take up (open or in progress, nothing it waits on), `start` and `set
   --status in-progress` refuse any other task, `--one-commit` too; its host-line step goes ahead of every `p0` step;
   `check` flags it `BLOCKER-OPEN` once it is unfixed past [register.check.blockerOpenAfterHours] (4 h), so its leader

@@ -7,7 +7,8 @@
  * kit launcher with its entry and event words, as `codexHooksFile` writes it, or, as releases before the launcher
  * wrote it, `node` and an entry script below a plugin folder; then `hook`. Both forms of one handler have one key, so
  * the move from a plugin folder to the launcher counts as a change. Each merge takes those out and puts the current
- * ones in, so it never touches the person's.
+ * ones in, so it never touches the person's. `kit uninstall` takes out only the lines running its own kit home's
+ * launcher: a file can hold another kit home's lines (a scratch home beside the real one, T6321), which stay.
  *
  * Codex runs a person's handler only once its definition's hash is trusted in `[hooks.state]` of `config.toml`, and
  * skips a changed one silently. This module never writes that trust: the person gives it in Codex's `/hooks`.
@@ -84,6 +85,27 @@ function lastPart(path: string): string {
   return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 }
 
+/** Which of teamrig's lines an edit takes for its own. */
+interface Taken {
+  readonly launcher: HookLauncher;
+  /** Whether a launcher-form line naming this script is taken. */
+  readonly runs: (script: string) => boolean;
+  /** Whether a plugin-folder-form line, which names no kit home, is taken. */
+  readonly folderForm: boolean;
+}
+
+/** A merge takes every kit home's lines and the plugin-folder form: one teamrig writes the person's file. */
+function takenByMerge(launcher: HookLauncher): Taken {
+  return { launcher, runs: (script) => lastPart(script) === lastPart(launcher.path), folderForm: true };
+}
+
+/** A removal takes only the lines running this launcher, its path read as `path` compares one. */
+function takenByRemoval(launcher: HookLauncher, platform: HostDeps['platform']): Taken {
+  const key = platform === 'win32' ? (at: string) => win32.normalize(at).toLowerCase() : (at: string) => posix.normalize(at);
+  const own = key(launcher.path);
+  return { launcher, runs: (script) => key(script) === own, folderForm: false };
+}
+
 interface TeamrigLine {
   /** The launcher's word for the entry script the line runs. */
   readonly entry: string;
@@ -95,24 +117,27 @@ interface TeamrigLine {
  * The entry and the CLI's words of a line's words past `node`: `<launcher> <entry flag> <entry> <event flag> <event>
  * <words>` in the launcher form, `<folder>/<entry script> <words>` in the plugin-folder form; undefined for any other.
  */
-function teamrigLine(words: readonly string[], launcher: HookLauncher): TeamrigLine | undefined {
+function teamrigLine(words: readonly string[], taken: Taken): TeamrigLine | undefined {
+  const { launcher } = taken;
   const [script, ...after] = words;
   if (script === undefined) return undefined;
   if (lastPart(script) === lastPart(launcher.path)) {
     const [entryFlag, entry, eventFlag, event, ...rest] = after;
     const known = entry !== undefined && [...launcher.entries.values()].includes(entry);
-    return entryFlag === launcher.entryFlag && eventFlag === launcher.eventFlag && event !== undefined && known ? { entry, rest } : undefined;
+    const ours = entryFlag === launcher.entryFlag && eventFlag === launcher.eventFlag && event !== undefined && known;
+    return ours && taken.runs(script) ? { entry, rest } : undefined;
   }
+  if (!taken.folderForm) return undefined;
   const below = [...launcher.entries].find(([path]) => script.endsWith(`/${path}`));
   return below === undefined ? undefined : { entry: below[1], rest: after };
 }
 
-/** The handler's identity when it is teamrig's: its event, matcher, entry and words; undefined for the person's own. */
-function teamrigKey(event: string, matcher: unknown, handler: unknown, launcher: HookLauncher): string | undefined {
+/** The handler's identity when the edit takes it: its event, matcher, entry and words; undefined for any other. */
+function teamrigKey(event: string, matcher: unknown, handler: unknown, taken: Taken): string | undefined {
   if (!isRecord(handler) || typeof handler['command'] !== 'string') return undefined;
   const words = posixWords(handler['command']);
   if (words === undefined || words[0] !== 'node') return undefined;
-  const line = teamrigLine(words.slice(1), launcher);
+  const line = teamrigLine(words.slice(1), taken);
   if (line === undefined || line.rest[0] !== 'hook') return undefined;
   return JSON.stringify([event, typeof matcher === 'string' ? matcher : null, line.entry, ...line.rest]);
 }
@@ -139,11 +164,11 @@ function handlersOf(group: JsonRecord): readonly unknown[] {
 }
 
 /** Each of teamrig's handlers in these groups, by its key (a repeat gets its count), as JSON text. */
-function teamrigHandlers(event: string, groups: Groups, launcher: HookLauncher): ReadonlyMap<string, string> {
+function teamrigHandlers(event: string, groups: Groups, taken: Taken): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
   for (const group of groups) {
     for (const handler of handlersOf(group)) {
-      const key = teamrigKey(event, group['matcher'], handler, launcher);
+      const key = teamrigKey(event, group['matcher'], handler, taken);
       if (key === undefined) continue;
       let counted = key;
       for (let repeat = 2; found.has(counted); repeat += 1) counted = `${key}#${repeat}`;
@@ -154,17 +179,17 @@ function teamrigHandlers(event: string, groups: Groups, launcher: HookLauncher):
 }
 
 /** The person's own groups: teamrig's handlers taken out, and a group that held only those gone with them. */
-function personsGroups(event: string, groups: Groups, launcher: HookLauncher): Groups {
+function personsGroups(event: string, groups: Groups, taken: Taken): Groups {
   return groups.flatMap((group) => {
     const handlers = handlersOf(group);
-    const kept = handlers.filter((handler) => teamrigKey(event, group['matcher'], handler, launcher) === undefined);
+    const kept = handlers.filter((handler) => teamrigKey(event, group['matcher'], handler, taken) === undefined);
     if (kept.length === handlers.length) return [group];
     return kept.length === 0 ? [] : [{ ...group, hooks: kept }];
   });
 }
 
-function allOf(events: ReadonlyMap<string, Groups>, launcher: HookLauncher): ReadonlyMap<string, string> {
-  return new Map([...events].flatMap(([event, groups]) => [...teamrigHandlers(event, groups, launcher)]));
+function allOf(events: ReadonlyMap<string, Groups>, taken: Taken): ReadonlyMap<string, string> {
+  return new Map([...events].flatMap(([event, groups]) => [...teamrigHandlers(event, groups, taken)]));
 }
 
 function merged(current: JsonRecord, source: unknown, launcher: HookLauncher): UserHooksAnswer {
@@ -172,23 +197,23 @@ function merged(current: JsonRecord, source: unknown, launcher: HookLauncher): U
   const built = codexHooksFile(source, { launcher });
   if (!built.ok) return { ok: false, problem: `teamrig's hooks file cannot be written for Codex: ${built.reason}` };
   const ours = new Map<string, Groups>(Object.entries(built.file.hooks).map(([event, groups]) => [event, groups.map((group) => ({ ...group }))]));
-  return rewritten(current, events, ours, launcher, built.skipped.map(skippedUserHookLine));
+  return rewritten(current, events, ours, takenByMerge(launcher), built.skipped.map(skippedUserHookLine));
 }
 
-/** The person's file with teamrig's handlers taken out and none put back: what `kit uninstall` writes. */
-function removed(current: JsonRecord, launcher: HookLauncher): UserHooksAnswer {
-  return rewritten(current, eventsOf(current), new Map(), launcher, []);
+/** The person's file with the handlers `taken` names taken out and none put back: what `kit uninstall` writes. */
+function removed(current: JsonRecord, taken: Taken): UserHooksAnswer {
+  return rewritten(current, eventsOf(current), new Map(), taken, []);
 }
 
 /** The person's groups of each event, then `ours`, with the counts from teamrig's handlers before to `ours`. */
-function rewritten(current: JsonRecord, events: ReadonlyMap<string, Groups>, ours: ReadonlyMap<string, Groups>, launcher: HookLauncher, skipped: readonly string[]): UserHooksAnswer {
+function rewritten(current: JsonRecord, events: ReadonlyMap<string, Groups>, ours: ReadonlyMap<string, Groups>, taken: Taken, skipped: readonly string[]): UserHooksAnswer {
   const hooks: Record<string, Groups> = {};
   for (const event of new Set([...events.keys(), ...ours.keys()])) {
-    const groups = [...personsGroups(event, events.get(event) ?? [], launcher), ...(ours.get(event) ?? [])];
+    const groups = [...personsGroups(event, events.get(event) ?? [], taken), ...(ours.get(event) ?? [])];
     // An empty list the person wrote stays; one left empty by taking teamrig's handlers out goes.
     if (groups.length > 0 || events.get(event)?.length === 0) hooks[event] = groups;
   }
-  const counts = userHooksCounts(allOf(events, launcher), allOf(ours, launcher));
+  const counts = userHooksCounts(allOf(events, taken), allOf(ours, taken));
   const same = counts.inserted + counts.changed + counts.removed === 0;
   return { ok: true, value: { file: same ? undefined : { ...current, hooks }, counts, skipped } };
 }
@@ -274,7 +299,7 @@ export function codexUserHooks(env: HostDeps['env'], platform: HostDeps['platfor
         },
       ];
     },
-    kitLauncher: { remove: (current, launcher) => readable('take its handlers out of', () => removed(current, launcher)) },
+    kitLauncher: { remove: (current, launcher) => readable('take its handlers out of', () => removed(current, takenByRemoval(launcher, platform))) },
     afterWrite: AFTER_WRITE,
   };
 }

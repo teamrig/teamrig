@@ -1,3 +1,4 @@
+import { UNIX_DESKTOPS } from "../../../plugin-api/index.js";
 /** No row carries a proof yet: a proof is the record of a live run on the operating system it names. */
 const SUPPORTED = { kind: 'supported', proofs: [] };
 /** `x-terminal-emulator` is whichever terminal the system names, started by the two flags they share: nothing reaches a window once open. */
@@ -8,9 +9,10 @@ const NO_STATE = { kind: 'unsupported', notice: 'the terminal cannot tell whethe
  * all teamrig knows it by.
  */
 export const declaration = {
-    apiVersion: '1.0.0',
+    apiVersion: '1.1.0',
     id: 'x-terminal-emulator',
     name: 'x-terminal-emulator',
+    place: { label: 'terminal window', defaultOn: UNIX_DESKTOPS, beside: 'none' },
     manifest: {
         'pane.open': SUPPORTED,
         'pane.split': NO_CALL,

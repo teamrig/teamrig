@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isUnsupported, portFeatureProblems, unsupported, type HostDeps, type ProgramRunner } from '../plugin-api/index.ts';
+import { installRouteProblems, isUnsupported, portFeatureProblems, unsupported, type HostDeps, type ProgramRunner } from '../plugin-api/index.ts';
 import { HOST_PORT_NAMES } from '../ports/host/index.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
 import { hostDeclarationData } from '../testing/manifests.ts';
@@ -23,7 +23,7 @@ function building(ports: unknown): ModuleImporter {
 describe('loadHostPorts', () => {
   it('gives the shipped host adapter a filled transcript reader, usage meter, status line, permissions, plugin store, models and steps', async () => {
     const ports = (await loadHostPorts(run))({ env: {}, platform: 'linux' });
-    assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills']);
+    assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills']);
     assert.equal(isUnsupported(ports.models), false);
     assert.equal(isUnsupported(ports.steps), false);
     assert.equal(isUnsupported(ports.plugin), false);
@@ -179,6 +179,14 @@ describe('loadShippedHosts', () => {
       const load = await loadHost(id);
       assert.ok(load.kind !== 'refused', `the shipped host adapter ${id} did not load`);
       assert.deepEqual(portFeatureProblems(load.value.declaration.manifest, load.value.create(hostDeps())), [], id);
+    }
+  });
+
+  it('gives every shipped host an install route: a built plugin port or a built userHooks port (T5638)', async () => {
+    for (const id of Object.keys(HOST_ADAPTERS)) {
+      const load = await loadHost(id);
+      assert.ok(load.kind !== 'refused', `the shipped host adapter ${id} did not load`);
+      assert.deepEqual(installRouteProblems(load.value.create(hostDeps())), [], id);
     }
   });
 

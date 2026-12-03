@@ -8,11 +8,12 @@ export { MAX_LEVEL_LABEL, NAMED_LEVELS, isLevelNames } from "../register/level-n
 export { ADAPTER_ID, adapterEntry, declarationProblems } from "./declaration.js";
 export { defineHost, hostAdapterProblems, hostDeclarationProblems, isHostAdapter, isHostDeclaration } from "./host.js";
 export { HOST_PORT_FEATURES, isHostPortName, portFeatureProblems } from "./port-features.js";
+export { installRouteProblems } from "./install-route.js";
 export { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS, connectorAdapterProblems, connectorDeclarationProblems, defineConnector, isConnectorAdapter, isConnectorDeclaration, } from "./connector.js";
 export { PANE_STATES, TERMINAL_REQUESTS, isPaneState, isTerminalRequest, KIT_MODE_ENV, KIT_REQUESTS, isKitRequest, } from "./terminal.js";
-export { defineTerminal, isTerminalAdapter, isTerminalDeclaration, terminalAdapterProblems, terminalDeclarationProblems, } from "./terminal-adapter.js";
+export { defineTerminal, isTerminalAdapter, isTerminalDeclaration, PLATFORMS, terminalAdapterProblems, terminalDeclarationProblems, UNIX_DESKTOPS, } from "./terminal-adapter.js";
 export { CONNECTOR_FEATURES, CONNECTOR_KINDS, HOST_FEATURES, TERMINAL_FEATURES, featuresOf, isConnectorFeatureId, isConnectorKind, isHostFeatureId, isTerminalFeatureId, } from "../features/registry.js";
-export { HOOK_EVENTS, INPUT_ORIGINS, SHELL_DIALECTS, START_KINDS, TOOL_KINDS, isHookEventName, refusalOf, isToolKind, isUnsupported, unsupported, jsonSettingsDocument, skippedUserHookLine, userHooksCounts, OBSERVED_FROM, PERMISSION_MODES, UNKNOWN_WHY, effectiveOf, hostCannotTell, knownFrom, observedPermission, } from "../ports/host/index.js";
+export { HOOK_EVENTS, INPUT_ORIGINS, SHELL_DIALECTS, START_KINDS, TOOL_KINDS, isHookEventName, refusalOf, isToolKind, isUnsupported, unsupported, jsonSettingsDenyRules, jsonSettingsDocument, skippedUserHookLine, userHooksCounts, OBSERVED_FROM, PERMISSION_MODES, UNKNOWN_WHY, effectiveOf, hostCannotTell, knownFrom, observedPermission, } from "../ports/host/index.js";
 // What an adapter reads outside JSON with, an API's answer or a host's own line: it is narrowed, never cast. And a
 // thrown value's code and text.
 export { errorCode, errorMessage, instantField, isNonNegativeInteger, isRecord, isStringArray, numberField, recordField, stringField, } from "../core/guards.js";
@@ -24,6 +25,8 @@ export { CREDENTIAL_QUIT, credentialAnswer } from "../core/git-credential.js";
 export { pickKey } from "../core/key-pick.js";
 // Outside text as one printable line: what a connector puts of a tool's answer into a line a person reads.
 export { plainLine } from "../core/printable.js";
+// Whether two paths name one place on a platform's rules: what an adapter matches a host's folder names with.
+export { pathKey, samePath } from "../core/paths.js";
 // The interface version this teamrig serves: a protocol adapter sends it and holds an outside program's answers to its major.
 export { INTERFACE_MAJOR, INTERFACE_VERSION, parseInterfaceVersion } from "../interface/version.js";
 // The footer of a text a connector posts: put on, taken off a text already stamped, and its parts for a tool with no Markdown.
