@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { JsonRecord } from '../core/guards.ts';
-import { CliHarness, EVENTS_PATH, TEAM } from '../testing/cli-harness.ts';
+import { isRecord, type JsonRecord } from '../core/guards.ts';
+import { join } from 'node:path';
+import { parseClocks } from '../sync/clock.ts';
+import { CliHarness, EVENTS_PATH, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FakeGh, ghIssue } from '../testing/fake-gh.ts';
 import { FakeHttp } from '../testing/fake-http.ts';
@@ -31,6 +33,8 @@ import { EXIT } from './runtime.ts';
 import { SHOWN_LEFT_OUT } from './commands/issue-sync-lines.ts';
 import { CLASSIC_RUN_WARNING } from '../adapters/connectors/jira/sign-in.ts';
 
+const CLOCKS = join(TEAM_HOME, 'state', 'replies.json');
+const HOUR = 3_600_000;
 const SEARCH = 'https://acme.atlassian.net/rest/api/3/search/jql';
 const MYSELF = 'https://acme.atlassian.net/rest/api/3/myself';
 const CREDENTIAL = 'teamrig-jira-acme';
@@ -59,6 +63,18 @@ function unreadReason(key: string): string {
 /** A Jira issue `key`, open, as the search answers it, assigned to `assignee` (the signed-in account by default). */
 function jiraIssue(key: string, assignee: string = 'a-me'): JsonRecord {
   return { id: '10001', key, fields: { summary: `Issue ${key}`, status: { statusCategory: { key: 'new' } }, assignee: { accountId: assignee }, reporter: { accountId: 'a-reporter', accountType: 'atlassian', displayName: 'Dana Reporter' } } };
+}
+
+/** Jira issue `key` as jiraIssue has it, opened at `created` and carrying `comments` (jiraComment). */
+function jiraIssueWith(key: string, created: string, comments: readonly JsonRecord[]): JsonRecord {
+  const issue = jiraIssue(key);
+  const fields = issue['fields'];
+  return { ...issue, fields: { ...(isRecord(fields) ? fields : {}), created, comment: { comments } } };
+}
+
+/** A comment as a Jira list gives it, posted at `created` by the person account `accountId`. */
+function jiraComment(created: string, accountId: string): JsonRecord {
+  return { created, author: { accountId, accountType: 'atlassian' } };
 }
 
 /** The read of project ENG that the public-project guard sends with no credentials. */
@@ -156,7 +172,7 @@ describe('syncTrackers', () => {
     const end = await syncTrackers(runWith(load), (line) => lines.push(line));
     const reason = 'the jira connector adapter gave no host: it needs a name';
     assert.deepEqual(lines, [`FAILED the jira import: ${reason}; nothing of it was read or written`]);
-    assert.deepEqual(end, { ends: ['failed'], written: 0, added: [], failures: [{ repo: 'jira', reason }], scopeHolds: [] });
+    assert.deepEqual(end, { ends: ['failed'], written: 0, added: [], failures: [{ repo: 'jira', reason }], scopeHolds: [], threads: [], clocked: [] });
   });
 
   it('holds the adds of a scope no person took on an automatic run, tells the lead once, and adds once --yes takes it (T5013)', async () => {
@@ -315,6 +331,50 @@ describe('teamrig issue sync of another tracker', () => {
       NO_GITHUB,
     ]);
     assert.notEqual(kit.files.get(EVENTS_PATH), undefined);
+  });
+
+  it("times an outsider's Jira issue on the response clock and stops it once the signed-in account comments (T5799)", async () => {
+    const kit = new CliHarness(JIRA_TEAM);
+    const opened = new Date(kit.clock.now()).toISOString();
+    const issue = (comments: readonly JsonRecord[]): FakeHttp =>
+      noEdits(signedIn().answers('POST', SEARCH, 200, JSON.stringify({ issues: [jiraIssueWith('ENG-1', opened, comments)] })), 'ENG-1');
+
+    const first = await kit.run(['issue', 'sync', '--yes'], { http: issue([]), credentials: savedToken() });
+    assert.equal(first.code, EXIT.ok, [...first.stdout, ...first.stderr].join('\n'));
+    const row = parseClocks(kit.files.get(CLOCKS) ?? '').get('jira:ENG-1');
+    assert.deepEqual(row && { tracker: row.tracker, repo: row.repo, author: row.author, since: row.since }, { tracker: 'jira', repo: 'acme/eng', author: 'a-reporter', since: kit.clock.now() });
+
+    kit.clock.advance(HOUR);
+    const answered = await kit.run(['issue', 'sync', '--yes'], { http: issue([jiraComment(new Date(kit.clock.now()).toISOString(), 'a-me')]), credentials: savedToken() });
+    assert.equal(answered.code, EXIT.ok, [...answered.stdout, ...answered.stderr].join('\n'));
+    assert.equal(parseClocks(kit.files.get(CLOCKS) ?? '').size, 0, 'the signed-in account answered: the clock stops');
+  });
+
+  it('counts an account connectors.jira.people names as the team, and leaves a follow-up of the outsider waiting (T5799)', async () => {
+    const kit = new CliHarness({ ...WIDE_TEAM, connectors: { jira: { ...JIRA, people: ['A-Teammate'] } } });
+    const opened = new Date(kit.clock.now()).toISOString();
+    const later = new Date(kit.clock.now() + HOUR).toISOString();
+    const issue = (comments: readonly JsonRecord[]): FakeHttp =>
+      noEdits(signedIn().answers('POST', SEARCH, 200, JSON.stringify({ issues: [jiraIssueWith('ENG-1', opened, comments)] })), 'ENG-1');
+
+    await kit.run(['issue', 'sync', '--yes'], { http: issue([jiraComment(later, 'a-reporter')]), credentials: savedToken() });
+    assert.equal(parseClocks(kit.files.get(CLOCKS) ?? '').get('jira:ENG-1')?.since, kit.clock.now(), "the outsider's follow-up is no answer");
+
+    await kit.run(['issue', 'sync', '--yes'], { http: issue([jiraComment(later, 'a-reporter'), jiraComment(later, 'a-teammate')]), credentials: savedToken() });
+    assert.equal(parseClocks(kit.files.get(CLOCKS) ?? '').size, 0, 'a people id answers, whatever its case');
+  });
+
+  it("keeps GitHub's clocks as they were on a run that reads only Jira, and starts none on a preview (T5799)", async () => {
+    const kit = new CliHarness(JIRA_TEAM);
+    const github = { tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'lead', title: 'Thread 9', author: 'stranger', assignedTo: '', since: kit.clock.now() };
+    await kit.files.write(CLOCKS, JSON.stringify({ v: 2, clocks: [github] }));
+    const http = (): FakeHttp => noEdits(signedIn().answers('POST', SEARCH, 200, JSON.stringify({ issues: [jiraIssueWith('ENG-1', new Date(kit.clock.now()).toISOString(), [])] })), 'ENG-1');
+
+    await kit.run(['issue', 'sync'], { http: http(), credentials: savedToken() });
+    assert.deepEqual([...parseClocks(kit.files.get(CLOCKS) ?? '').keys()], ['gh:acme/web#9'], 'a preview times nothing');
+
+    await kit.run(['issue', 'sync', '--yes'], { http: http(), credentials: savedToken() });
+    assert.deepEqual([...parseClocks(kit.files.get(CLOCKS) ?? '').keys()].sort(), ['gh:acme/web#9', 'jira:ENG-1']);
   });
 
   it('keeps every issue out, with a NOTE naming the key to set, when anyone may browse the project (T5012)', async () => {

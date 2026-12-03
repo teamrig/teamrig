@@ -42,9 +42,10 @@ export function clockMarking(tracker: Clocked & { readonly name: string }, ours:
 
 /**
  * The open issues of one repository of `tracker` read as threads: one a task tracks is held and answered by that task's owner, any
- * other by the import's owner rule. Each post is what `mark`, the tracker's marking (clockMarking), makes it.
+ * other by the import's owner rule. Each post is what `mark`, the tracker's marking (clockMarking), makes it. `refOf`
+ * names an issue as the task list does (GitHub's issueRef, another tracker's ref codec); one it cannot name is no thread.
  */
-export function repoThreads(tracker: string, issues: readonly HostIssue[], tasks: readonly Task[], rules: ImportRules, mark: MarkPost): Thread[] {
+export function repoThreads(tracker: string, issues: readonly HostIssue[], tasks: readonly Task[], rules: ImportRules, mark: MarkPost, refOf: (issue: HostIssue) => string | undefined): Thread[] {
   const holders = new Map<string, string>();
   for (const task of tasks) {
     if (task.ref !== null && !holders.has(task.ref)) {
@@ -52,7 +53,10 @@ export function repoThreads(tracker: string, issues: readonly HostIssue[], tasks
     }
   }
   return issues.flatMap((issue) => {
-    const ref = issueRef(issue.repo, issue.number);
+    const ref = refOf(issue);
+    if (ref === undefined) {
+      return [];
+    }
     const holder = holders.get(ref);
     return issueThread(tracker, issue, ref, holder ?? issueOwner(issue, rules), holder !== undefined, mark) ?? [];
   });
