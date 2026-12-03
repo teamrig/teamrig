@@ -8,7 +8,7 @@ import { pathsIfKnown, sessionTranscriptsIfKnown } from '../host.ts';
 import { autoRestartOf } from '../../config/refresh.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
-import { stringField } from '../../core/guards.ts';
+import { errorMessage, stringField } from '../../core/guards.ts';
 import { LockBusyError } from '../../core/lock.ts';
 import { MeetingStore, phaseOf } from '../../meeting/state.ts';
 import { restartMayAct } from '../../refresh/restart.ts';
@@ -19,6 +19,7 @@ import { DayProbeStore } from '../../restore/day-probe-store.ts';
 import { LOGIN_LOCK, loginHoldsDayStart, loginMarkerPath, loginRetryLine, type LoginRetryWhy } from '../../restore/login.ts';
 import { LoginStore } from '../../restore/login-store.ts';
 import { apiRetryLine, claimApiRetry } from '../../restore/api-error.ts';
+import { PromptMarks, promptMarksDir } from '../../restore/prompt-marks.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../../restore/registry.ts';
 import type { Task } from '../../register/fold.ts';
 import { unfinishedAfter, waitContext } from '../../register/waits.ts';
@@ -618,10 +619,18 @@ export async function wakeAnswerOf(runtime: CliRuntime, scope: WakeTarget, cwd: 
 
 /**
  * A wake, its text kept first, so the prompt it submits is told teamrig's: by the turn log when it is on, always by
- * the last-typed mark a UI follows, which must not move to a woken tab (T5388), and in the restart log when it
- * cancels a restart, which runs with the turn log off too. The text is teamrig's own, not the person's.
+ * the last-typed mark a UI follows, which must not move to a woken tab (T5388), in the restart log when it cancels a
+ * restart, which runs with the turn log off too, and marked as teamrig's for the tab (#921), so the turn it starts is
+ * recorded as one teamrig started. The text is teamrig's own, not the person's. A mark that cannot be written is said
+ * and the wake goes on: it is logged already, and an unmarked prompt only reads as the owner's, which lets `meeting
+ * end` through as before.
  */
 async function rememberWake(runtime: CliRuntime, scope: WakeTarget, value: Extract<WakeAnswer, { kind: 'wake' }>): Promise<WakeAnswer> {
+  try {
+    await new PromptMarks(runtime.files, promptMarksDir(scope.kit.paths.kitHome)).mark({ tab: scope.tab }, value.text, runtime.clock.now());
+  } catch (error) {
+    runtime.out.stderr(`WARN the wake was not marked as teamrig's, so its turn reads as the owner's: ${errorMessage(error)}`);
+  }
   await new WakePrompts(runtime.files, scope.kit.paths.wake).remember(scope.id, { tab: scope.tab, text: value.text });
   return value;
 }
@@ -641,5 +650,9 @@ export async function wakeDropped(args: ParsedArgs, runtime: CliRuntime): Promis
   const reason = (request === undefined ? undefined : stringField(request.fields, 'reason')) ?? 'no reason given';
   await logWake(runtime.files, scope.kit.paths.wakeLog, { kind: 'dropped', at: runtime.clock.now(), session: scope.id, tab: scope.tab, reason });
   await new WakePrompts(runtime.files, scope.kit.paths.wake).forget(scope.id, scope.tab);
+  // A mark left behind matches only this wake's exact text, which a typed prompt rarely repeats: say it, end cleanly.
+  await new PromptMarks(runtime.files, promptMarksDir(scope.kit.paths.kitHome))
+    .forget({ tab: scope.tab })
+    .catch((error: unknown) => runtime.out.stderr(`WARN the dropped wake's mark was not removed: ${errorMessage(error)}`));
   return EXIT.ok;
 }
