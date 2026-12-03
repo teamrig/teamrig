@@ -15,6 +15,24 @@ export const AGENTS_NOTE =
 /** A skills table row that names its skill in backticks only: `| \`dev-x\` | ... |`. */
 const BARE_SKILL_ROW = /^\| `([a-z0-9-]+)` \|/gm;
 
+/**
+ * File names an AI CLI loads as standing instructions from any folder it walks: Codex reads AGENTS.md or
+ * AGENTS.override.md from the repo root down to its working folder, and Antigravity reads GEMINI.md too.
+ */
+const INSTRUCTION_NAMES: ReadonlySet<string> = new Set(['agents.md', 'agents.override.md', 'gemini.md']);
+
+/**
+ * The paths among these repo paths (`/`-separated, relative to the root) that an AI CLI would load as instructions
+ * no review drew from CLAUDE.md: every AGENTS.md, AGENTS.override.md or GEMINI.md but the root AGENTS.md. Names
+ * match in any case, since Windows and macOS file systems open `agents.md` for `AGENTS.md`.
+ */
+export function strayInstructionFiles(paths: readonly string[]): string[] {
+  return paths.filter((path) => {
+    const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+    return INSTRUCTION_NAMES.has(name) && path !== AGENTS_FILE;
+  });
+}
+
 /** The AGENTS.md text for this CLAUDE.md text: the note under its title, and each bare skill row linked to its file. */
 export function renderAgentsFile(rules: string): string {
   const text = rules.replaceAll('\r\n', '\n');
