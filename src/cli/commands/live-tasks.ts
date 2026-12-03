@@ -8,6 +8,7 @@ import type { TimeZone } from '../../core/zone.ts';
 import { blockStartLines, liveTasksForms, type BlockStart } from '../../hooks/live-tasks.ts';
 import type { CuttableNote } from '../../hooks/session-start.ts';
 import { MeetingSchedule } from '../../meeting/schedule.ts';
+import type { Task } from '../../register/fold.ts';
 import { heldFirst } from '../../register/leader-wait.ts';
 import { JsonlEventLog } from '../../register/store.ts';
 import { TaskTree } from '../../register/tree.ts';
@@ -31,17 +32,33 @@ import { startMeetingLine } from './meetings.ts';
  */
 export async function liveTasksNoteOf(runtime: CliRuntime, paths: TeamPaths, config: KitConfig, id: string, zone: TimeZone, start: BlockStart): Promise<CuttableNote> {
   try {
-    const [{ state }, elsewhere] = await Promise.all([new JsonlEventLog(runtime.files, paths.events).read(), new KitTreeTasks(runtime, paths.team).read()]);
-    const ranking = await teamRanking(runtime, paths, config, state.tasks.values());
-    const now = runtime.clock.now();
-    const tree = new TaskTree(state.tasks, new Date(now), zone, undefined, elsewhere, ranking);
+    const { tasks, tree, now } = await readLiveTree(runtime, paths, config, zone);
     // No parent lead here: a hold counts only when it names this session, and a wait on the team above never does.
     const waiting = heldFirst(tree.waitingOn(id), id, new LeadTree(config), config.focus, now);
-    return liveTasksForms(blockStartLines(id, start, KIT_NAME), { tasks: [...state.tasks.values()], owner: id, tree, waiting, command: KIT_NAME });
+    return liveTasksForms(blockStartLines(id, start, KIT_NAME), { tasks, owner: id, tree, waiting, command: KIT_NAME });
   } catch (error) {
     const unread = `LIVE TASKS: ${KIT_NAME} could not read the register (${errorMessage(error)}); run \`${KIT_NAME} list --session ${id}\` for your tasks.`;
     return { text: unread, pointer: unread };
   }
+}
+
+/** One register read for a live-task view: its tasks, the tree they sit in, and the time it was read at. */
+export interface LiveTree {
+  readonly tasks: Task[];
+  readonly tree: TaskTree;
+  readonly now: number;
+}
+
+/**
+ * The team register's working set and its tree's other registers, ranked as `list` ranks: the read the start note's
+ * live-task block and the overlay's task view share, so both show the same tasks in the same order. Throws when the
+ * register cannot be read; each caller says so in its own words.
+ */
+export async function readLiveTree(runtime: CliRuntime, paths: TeamPaths, config: KitConfig, zone: TimeZone): Promise<LiveTree> {
+  const [{ state }, elsewhere] = await Promise.all([new JsonlEventLog(runtime.files, paths.events).read(), new KitTreeTasks(runtime, paths.team).read()]);
+  const ranking = await teamRanking(runtime, paths, config, state.tasks.values());
+  const now = runtime.clock.now();
+  return { tasks: [...state.tasks.values()], tree: new TaskTree(state.tasks, new Date(now), zone, undefined, elsewhere, ranking), now };
 }
 
 /**
