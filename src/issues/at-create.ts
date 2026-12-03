@@ -19,7 +19,7 @@ export type AtCreateHost = Assignees & StatusFields;
  * Assigns and types an issue just opened for `task`, labelled `labels` (T3349), so it shows who took it and what it is
  * from its first minute instead of at the next status or field push, which run only when a team turns them on. Each
  * picks exactly what that push would (issuePushPlan with planAssigned; issueTypeFor), so the push later finds nothing
- * to change: the assignee only for a scheduled task or a design issue, the type only while `github.fields.push` is on
+ * to change: the assignee only for a scheduled task or a design issue, the type only while the fields push is on
  * and the tracker has fields. Every line names `which` (the task and its issue). A failure stops nothing: the issue is
  * open and its ref set, and the push sets it later.
  */
