@@ -8,7 +8,7 @@ import type { RunOutcome, RunRequest } from '../open/processes.ts';
 import { decodePrompt, defaultPrompt, encodePrompt, refreshPrompt } from '../open/prompt.ts';
 import { shellCommand } from '../open/quote.ts';
 import { SESSION_LAUNCHER_SCRIPT, sessionLauncherPath } from '../open/session-launcher.ts';
-import type { SessionStart } from '../ports/host/index.ts';
+import type { ConfigEffort, SessionStart } from '../ports/host/index.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
@@ -1058,6 +1058,25 @@ describe('teamrig launch', () => {
     // The team's task folder, which the session edits outside its project; never the handover folder (T5989, T6381).
     const writeFolders = [join(TEAM_HOME, 'tasks')];
     assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders }]);
+  });
+
+  it("passes no effort the host's config already gives the session, and one it does not, or one a project file overrides (T6195)", async () => {
+    const ownFile = join(USER_HOME, '.agent-desk', 'config');
+    const overFile = join(APP, '.agent-desk', 'config');
+    const configEffort: ConfigEffort = { ownFile: () => ownFile, overFiles: () => [overFile], effortOf: (text) => /^effort=(\w+)$/u.exec(text)?.[1] };
+    const efforts = async (files: Readonly<Record<string, string>>): Promise<readonly (string | undefined)[]> => {
+      const seen: SessionStart[] = [];
+      const host = hostStarting('agent-desk', (start) => (seen.push(start), ['run']), configEffort);
+      const kit = new CliHarness(TEAM);
+      for (const [file, text] of Object.entries(files)) await kit.files.write(file, text);
+      const probe = new FakePathProbe({ folders: [APP], files: ['/usr/local/bin/agent-desk'] });
+      const started = await kit.run([...LAUNCH, '--effort', 'max', '--no-prompt'], { probe, processes: new FakeProcesses(), env: { PATH: '/usr/local/bin' }, host });
+      assert.equal(started.code, EXIT.ok, [...started.stdout, ...started.stderr].join('\n'));
+      return seen.map((start) => start.effort);
+    };
+    assert.deepEqual(await efforts({ [ownFile]: 'effort=max' }), [undefined]);
+    assert.deepEqual(await efforts({ [ownFile]: 'effort=low' }), ['max']);
+    assert.deepEqual(await efforts({ [ownFile]: 'effort=max', [overFile]: 'effort=low' }), ['max']);
   });
 
   describe('under open.restriction (T6012)', () => {

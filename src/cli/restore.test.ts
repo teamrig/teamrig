@@ -14,7 +14,7 @@ import { APP, CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type 
 import { FakePathProbe, FakeProcesses, NO_POWERSHELL } from '../testing/fake-processes.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakeStepHandoff } from '../testing/fake-step-handoff.ts';
-import type { SessionStart } from '../ports/host/index.ts';
+import type { ConfigEffort, SessionStart } from '../ports/host/index.ts';
 import { hostNaming, hostStarting, NO_SESSION_HOST, SHIPPED_HOST, SHIPPED_REPO_GLOBS, shippedHost } from '../testing/host.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { FakeCountdown, FakeShutdownLog, FakeStopWatch, quietRestore } from '../testing/fake-restore.ts';
@@ -404,6 +404,22 @@ describe('teamrig restore resume', () => {
     assert.deepEqual(processes.ran.map((run) => run.args), [['continue', NOTES]]);
     // A session outside any team has no open.restriction: the host keeps its own sandbox and approval.
     assert.deepEqual(seen, [{ name: undefined, model: undefined, effort: 'high', resume: NOTES, settingsFile: undefined, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders: [] }]);
+  });
+
+  it("passes no effort the host's config already gives the session, and one it does not (T6195)", async () => {
+    const ownFile = join(USER_HOME, '.agent-desk', 'config');
+    const configEffort: ConfigEffort = { ownFile: () => ownFile, overFiles: () => [], effortOf: (text) => /^effort=(\w+)$/u.exec(text)?.[1] };
+    const efforts = async (own: string): Promise<readonly (string | undefined)[]> => {
+      const seen: SessionStart[] = [];
+      const host = hostStarting('agent-desk', (start) => (seen.push(start), ['continue']), configEffort);
+      const kit = new CliHarness(TEAM);
+      await kit.files.write(ownFile, own);
+      const probe = new FakePathProbe({ folders: [APP], files: ['/usr/local/bin/agent-desk'] });
+      okResult(await kit.run(['restore', 'resume', NOTES, '--project', APP, '--effort', 'high'], { probe, processes: new FakeProcesses(), env: OPENER_ENV, host }));
+      return seen.map((start) => start.effort);
+    };
+    assert.deepEqual(await efforts('effort=high'), [undefined]);
+    assert.deepEqual(await efforts('effort=low'), ['high']);
   });
 
   it("resumes with no session variable of any host: the shipped host's and those the running host names", async () => {
