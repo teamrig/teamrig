@@ -2,5 +2,9 @@
   "zone": "Asia/Jerusalem",
   "previewSlots": ["09:00", "12:00", "15:00", "18:00", "21:00"],
   "stableAt": "20:00",
-  "soakHours": 3
+  "soakHours": 3,
+  "quiet": [
+    { "from": "00:00", "to": "08:00" },
+    { "zone": "UTC", "days": ["Tue"], "from": "21:00", "to": "01:00" }
+  ]
 }
