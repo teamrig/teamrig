@@ -53,9 +53,9 @@ export function tokenCountLine(input, cached, output) {
     const usage = { input_tokens: input, cached_input_tokens: cached, output_tokens: output, reasoning_output_tokens: 0, total_tokens: input + output };
     return eventLine('token_count', { info: { total_token_usage: usage, last_token_usage: usage, model_context_window: 272_000 }, rate_limits: null });
 }
-/** The session's first line: its id, folder and the Codex that wrote it. */
-export function sessionMetaLine(id) {
-    return rolloutLine('session_meta', { id, timestamp: AT, cwd: '/work/project', originator: 'codex_cli_rs', cli_version: '0.170.0', source: 'cli' });
+/** The session's first line: its id, the folder it ran in and the Codex that wrote it. */
+export function sessionMetaLine(id, cwd = '/work/project') {
+    return rolloutLine('session_meta', { id, timestamp: AT, cwd, originator: 'codex_cli_rs', cli_version: '0.170.0', source: 'cli' });
 }
 /** The context a turn starts with: its model, effort and restriction. */
 export function turnContextLine(model) {

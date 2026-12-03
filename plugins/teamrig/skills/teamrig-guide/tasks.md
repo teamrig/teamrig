@@ -17,7 +17,9 @@ A task is `open` when added. Only its owner sets its status, with `teamrig set <
 | `dropped` | will not be done | `--note` saying why and who decided; `--followups` may name the tasks the work moved to |
 
 A bug closes `done` only once a test that failed on the old code covers it and its original repro, rerun on the
-installed version, no longer shows it: the [close-bug skill](../close-bug/SKILL.md) has the steps.
+installed version, no longer shows it: the [close-bug skill](../close-bug/SKILL.md) has the steps. Before a bug is
+opened or fixed, or a behaviour changed, the [regression-check skill](../regression-check/SKILL.md) lists who
+depends on what changes, what could break, and a test or a reason for each.
 
 `open`, `in-progress`, `verifying` and `waiting` are the active statuses: `list` shows them by default and `check`
 reads only them, less the quiet tasks that park (commands.md, teamrig list). Set `verifying` when the work is merged or deployed but its proof does not exist yet, then `done`

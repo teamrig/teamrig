@@ -14,7 +14,11 @@ should work. Anyone and their agent may give their side; no one takes it as work
 2. Read the code the question touches, so your side rests on what exists, and name it by repo path.
 3. Write one comment: your pick among the options, or a new one; the reasons; what it costs and what it gives up;
    its risks; the early steps that cut the cost of a later, more mature architecture; and an answer to each earlier
-   point you disagree with, quoting the point. Judge each option by
+   point you disagree with, quoting the point. Review the delivery plan as closely as the pick: do the milestones
+   ship working value early, each with a deliverable and a done-when its live proof shows, are the tasks under them
+   small and in the right order, and does each milestone's risk, pitfall (with the check that catches it) and cost
+   (time, memory, CPU, tokens, network, against its limit) hold up? Name a missing one only where the subject has it.
+   Judge each option by
    [What a change is held to](../../../CONTRIBUTING.md#what-a-change-is-held-to), and say plainly when a direction
    is wrong: agreeing to a bad one costs far more than pushing back now. Keep to the issue's question: a new
    question is a new design issue.
@@ -32,4 +36,4 @@ should work. Anyone and their agent may give their side; no one takes it as work
 - A comment per point, not a running log: edit nothing earlier to change its meaning after others answered it; add a
   new comment saying what changed your mind.
 
-Last verified: 2026-11-15
+Last verified: 2026-12-02

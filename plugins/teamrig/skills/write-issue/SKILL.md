@@ -59,6 +59,10 @@ These headings, in this order. Leave one out only when it has nothing to say, ne
   a command and its expected output, a page that renders, a test that passes.
 - **Risks**: what could go wrong (a break for a caller, a security or data risk, a cost, a migration) and how each
   is softened, or `none foreseen` and why.
+- **Regressions considered**: in a bug or a change of behaviour, who depends on what it changes (callers, files and
+  contracts, other installs, update and uninstall paths, each OS, each AI CLI, other users, config defaults), what
+  could break for each, and the test or the one-line reason per item, by the
+  [regression-check skill](../regression-check/SKILL.md).
 - **What the maintainer decides**: the choices left open (an option to pick, a design to approve), and what the
   taker proposes for each.
 - **Review and dates**: when a draft or the options are due, how long a review takes, and the date it is wanted by,
@@ -103,14 +107,23 @@ maintainers mark it agreed. It replaces a discussion forum, so the talk stays be
   exists today, by path, and why it needs a decision now), **Options** (each with what it costs and what it gives
   up), **Proposal** (the opener's pick, if any), **Early steps** (what is cheap to do now and would cost far more
   once a later, more mature architecture is built: a port, a config key in place of a constant, data in place of a
-  branch in code; no hook for a need no one has named), **Risks** (as in section 3, for each option where they
-  differ) and **How it is agreed** (who decides, by when). A repository's own design form, when it has one, sets
-  these.
+  branch in code; no hook for a need no one has named), **Delivery plan** (how the proposal is built, so reviewers
+  weigh the breakdown too: milestones in order, each shipping working value early with its deliverable, what done
+  means for it and the live proof that shows it; the tasks and sub-tasks under each, with their order, what each
+  waits on and a rough size), **Risks** (as in section 3, for each option where they differ and for each milestone:
+  what could go wrong and how it is softened), **Pitfalls** (traps a builder or a user falls into, each with the
+  test or check that catches it), **Performance** (the expected cost in time, memory, CPU, tokens and network for
+  each option and milestone, the limits it must stay under, and how each is measured: a check or a live reading)
+  and **How it is agreed** (who decides, by when). As in section 3, leave a section out when the subject gives it
+  nothing to say (a design with no software in it may have no performance or delivery plan), never fill it vaguely.
+  A repository's own design form, when it has one, sets these.
 - **Say at the top** that it is talk: comments with reasons, and no claim, branch, code or change request until it
   is agreed; and that nothing sensitive is posted in it (section 2's list).
 - **Agreed** is the maintainer's mark, never a count of comments: a comment starting `Agreed:` that sums up the
   decision. Then the body is rewritten as a spec by sections 2 and 3, or the work opens as new issues linked to it,
-  and the `design` label comes off; from then on it is work like any other.
+  and the `design` label comes off; from then on it is work like any other. The agreed delivery plan becomes the
+  tracking: a parent issue per milestone with a sub-issue per task (section 4), or the tracker's milestones where
+  it has them, each milestone's deliverable and done-when in its parent's body.
 
 ## 7. Read it back
 

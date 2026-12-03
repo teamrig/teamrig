@@ -106,7 +106,8 @@ index of their revisions to `state/documents` for every tab to read; 1.14 added 
 event, a team import that carried the task to this machine and cleared what was given on the old one; 1.16 added
 the published index's `at` for each document, when its file was built, since the publisher builds a document past its
 `validUntil` again with no revision moved; 1.17 added `tasks`' `decided.of` and `history`'s update `decidedOf`, the
-leader whose own decision wait a Decided answered, absent on the owner's); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
+leader whose own decision wait a Decided answered, absent on the owner's; 1.18 added `tasks`' `card.securityVerdict`,
+the security reviewer's verdict, who gave it, when, and whether the card still asks what it read); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
 the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and

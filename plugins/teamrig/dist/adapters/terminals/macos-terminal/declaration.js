@@ -6,7 +6,7 @@ const NO_STATE = { kind: 'unsupported', notice: 'Terminal cannot tell whether a 
  * handed no title, so teamrig has nothing to find it by again.
  */
 export const declaration = {
-    apiVersion: '1.1.0',
+    apiVersion: '2.0.0',
     id: 'macos-terminal',
     name: 'macOS Terminal',
     place: { label: 'Terminal window', platforms: ['darwin'], defaultOn: ['darwin'], beside: 'none' },

@@ -40,6 +40,10 @@ when every line holds:
   now; a hook for a need no one has named is not built.
 - Its risks are named, each with how it is softened (a break for a caller, a security or data risk, a cost, a
   migration), or `none foreseen` with why.
+- Its regressions are considered, when it fixes a bug or changes behaviour: the list of who depends on what it
+  changes, per item a test or a one-line reason ([regression-check skill](../regression-check/SKILL.md)). Check
+  each item's test exists, and look for a dependant the list missed (another install, an update or uninstall path,
+  an OS or AI CLI it was never run on); a missed one is declined, asking for the item and its test.
 - Its tests are green, the run named in the note, and new behaviour comes with new tests.
 - A changed threshold, limit or trigger can still fire: ask "can this still fire?" and want a test of it firing in
   the real flow, through whatever resets its count (a compaction, a context refresh, a restart), not only the comparison.

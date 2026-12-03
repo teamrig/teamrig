@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { describe, it } from 'node:test';
 import { SecretScanner } from '../core/secrets.ts';
+import type { DecisionCard } from '../register/card.ts';
 import type { Task } from '../register/fold.ts';
 import { testTask } from '../testing/task.ts';
 import { cutText, tasksBody, UnknownCursorError, type Connector, type ServedTask, type SourceNames, type TasksBody, type TasksPage } from './index.ts';
@@ -250,8 +251,21 @@ describe('the tasks document', () => {
       affects: 'the cap',
       commit: 'd136ce3d905545095d7e30dcba6454ad6e5038a8',
       security: true,
+      securityVerdict: null,
     });
-    assert.deepEqual(bare?.card, { question: 'Merge it?', options: [], recommend: 'yes', byDefault: 'it waits', whyAsk: null, gate: null, run: null, affects: null, commit: null, security: false });
+    assert.deepEqual(bare?.card, { question: 'Merge it?', options: [], recommend: 'yes', byDefault: 'it waits', whyAsk: null, gate: null, run: null, affects: null, commit: null, security: false, securityVerdict: null });
+  });
+
+  it("serves a security card's verdict with who gave it, and marks it not current once the card asks another thing (T6300)", () => {
+    const card: DecisionCard = { question: 'Grant the key?', options: ['1. grant', '2. refuse'], recommend: '1', byDefault: 'refuse', security: true };
+    const given = { text: 'safe: read-only scope', by: 'security', at: '2030-01-07T10:00:00.000Z', read: { question: 'Grant the key?', options: ['1. grant', '2. refuse'], recommend: '1' } };
+    const [current, stale] = bodyOf([
+      testTask({ id: 'T1', status: 'waiting', waits: [{ kind: 'decision', who: 'owner' }], card, securityVerdict: given }),
+      testTask({ id: 'T2', status: 'waiting', waits: [{ kind: 'decision', who: 'owner' }], card: { ...card, recommend: '2' }, securityVerdict: given }),
+    ]).tasks;
+
+    assert.deepEqual(current?.card?.securityVerdict, { verdict: 'safe: read-only scope', by: 'security', at: '2030-01-07T10:00:00.000Z', current: true });
+    assert.deepEqual(stale?.card?.securityVerdict, { verdict: 'safe: read-only scope', by: 'security', at: '2030-01-07T10:00:00.000Z', current: false });
   });
 
   it('serves the size base, the prep marker, the goal mark, the left-out description and the start and wait times', () => {
@@ -295,6 +309,7 @@ describe('the tasks document', () => {
         answer: { verdict: 'declined', by: 'lead', at: '2030-01-07T11:00:00.000Z', note: SECRET },
         decided: { by: 'lead', at: '2030-01-07T12:00:00.000Z', note: SECRET },
         card: { question: SECRET, options: ['keep it', SECRET], recommend: SECRET, byDefault: SECRET, whyAsk: SECRET, gate: SECRET, run: SECRET, affects: SECRET },
+        securityVerdict: { text: SECRET, by: 'security', at: '2030-01-07T10:00:00.000Z', read: { question: SECRET, options: ['keep it', SECRET], recommend: SECRET } },
       }),
     ]);
     const task = only(body);
@@ -304,7 +319,7 @@ describe('the tasks document', () => {
     assert.equal(task.description?.text, cut);
     assert.deepEqual(task.ref, { text: cut, connector: null, id: null, label: null, url: null });
     assert.deepEqual([task.note, task.proof, task.evidence, task.skill, task.answer?.note, task.decided?.note], [cut, cut, cut, cut, cut, cut]);
-    assert.deepEqual(task.card, { question: cut, options: ['keep it', cut], recommend: cut, byDefault: cut, whyAsk: cut, gate: cut, run: cut, affects: cut, commit: null, security: false });
+    assert.deepEqual(task.card, { question: cut, options: ['keep it', cut], recommend: cut, byDefault: cut, whyAsk: cut, gate: cut, run: cut, affects: cut, commit: null, security: false, securityVerdict: { verdict: cut, by: 'security', at: '2030-01-07T10:00:00.000Z', current: true } });
     assert.deepEqual(
       body.cuts,
       [
@@ -325,6 +340,7 @@ describe('the tasks document', () => {
         'card.gate',
         'card.run',
         'card.affects',
+        'card.securityVerdict',
       ].map((field) => ({ id: 'T3', field, shape })),
     );
   });

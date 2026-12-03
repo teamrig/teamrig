@@ -54,7 +54,8 @@ const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/g;
 const TASK_ID = /\bT\d+\b/;
 
 const STATES: ReadonlySet<string> = new Set(Object.keys(TAB_CIRCLES));
-function isTabState(value: string): value is TabState {
+/** Whether `value` names a state a tab shows. */
+export function isTabState(value: string): value is TabState {
   return STATES.has(value);
 }
 

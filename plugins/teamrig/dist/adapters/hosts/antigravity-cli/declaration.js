@@ -45,7 +45,7 @@ const NEEDS_LAUNCHER = (served) => ({
     proofs: [],
 });
 export const declaration = {
-    apiVersion: '1.0.0',
+    apiVersion: '2.0.0',
     id: 'antigravity-cli',
     name: 'Antigravity CLI',
     steps: ['host.hooks-file', 'host.skills-folder'],

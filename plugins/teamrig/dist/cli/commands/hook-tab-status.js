@@ -1,12 +1,14 @@
 import { tabDisplayOf } from "../../hooks/bind.js";
 import { TRANSCRIPT_TAIL_BYTES } from "../../names/title.js";
 import { readRunningKinds } from "../../refresh/running.js";
+import { IdleCompactionStore, onEmptyPrompt } from "../../tabs/idle-compaction.js";
+import { TabNeedStore } from "../../tabs/need.js";
 import { helpersRun, readyWaitsOnHelpers, tabChangeOf, tabTitle, topicOf } from "../../tabs/status.js";
 import { noPositionals } from "../args.js";
 import { hooksIfRun, hostNameOf, transcriptsIfKept } from "../host.js";
 import { openKit, rosterOf } from "../kit.js";
 import { EXIT } from "../runtime.js";
-import { readHookInput, sessionTeam } from "./hook-input.js";
+import { hookScopeOf, readHookInput, sessionTeam } from "./hook-input.js";
 import { writeReply } from "../hook-reply.js";
 import { pickerRefusal } from "./hook-picker-guard.js";
 import { recordTabNeed } from "./hook-tab-need.js";
@@ -51,8 +53,8 @@ async function helpersRunFor(runtime, transcript) {
  * helper still runs. '' gives the title back to the terminal; undefined leaves it. On a host that keeps no
  * transcript teamrig can read, the topic comes from the event alone.
  */
-export async function tabTitleOf(runtime, event, own, label) {
-    const change = tabChangeOf(event);
+export async function tabTitleOf(runtime, event, own, { label, idle } = {}) {
+    const change = tabChangeOf(event, idle);
     if (change === undefined || change === 'reset') {
         return change === 'reset' ? '' : undefined;
     }
@@ -68,7 +70,7 @@ export async function tabTitleOf(runtime, event, own, label) {
  * The tab title this hook event sets; undefined with tab status off or no change. A question picker the picker
  * guard refuses leaves the title: the picker never opens, and the session goes on.
  */
-export async function tabStatusTitleOf(runtime, event) {
+export async function tabStatusTitleOf(runtime, event, idle) {
     // The switch first: it costs no file read, and on most machines it is off.
     if (!titleLeftToHooks(runtime)) {
         return undefined;
@@ -81,13 +83,42 @@ export async function tabStatusTitleOf(runtime, event) {
     if ((await pickerRefusal(runtime, kit, kit.load.config, event)) !== undefined) {
         return undefined;
     }
-    return tabTitleOf(runtime, event, { team: kit.paths.team, roster: await rosterOf(runtime, kit, kit.load.config) });
+    return tabTitleOf(runtime, event, { team: kit.paths.team, roster: await rosterOf(runtime, kit, kit.load.config) }, { idle });
+}
+/**
+ * What the tab showed and asked as the compaction this event ends started on its empty prompt (#1065). A compaction's
+ * start notes the session's tab file (src/tabs/need.ts) when it shows a state on an empty prompt, read before this
+ * event rewrites the file; its end takes the note, and the session's end removes one left. Undefined for every other
+ * event, and for a tab that is no team session, which has no tab file: its compaction ends working, as before.
+ */
+export async function idleCompactionOf(runtime, event) {
+    if (event.name !== 'compact-start' && event.name !== 'compact-end' && event.name !== 'session-end') {
+        return undefined;
+    }
+    const scope = await hookScopeOf(runtime, event);
+    if (scope === undefined) {
+        return undefined;
+    }
+    const notes = new IdleCompactionStore(runtime.files, scope.kit.paths);
+    if (event.name === 'compact-end') {
+        return notes.take(scope.id);
+    }
+    const tab = event.name === 'compact-start' ? await new TabNeedStore(runtime.files, scope.kit.paths).read(scope.id) : undefined;
+    if (tab !== undefined && onEmptyPrompt(tab.state)) {
+        await notes.note(scope.id, new Date(runtime.clock.now()).toISOString(), tab);
+    }
+    else {
+        // A compaction inside a turn, or the session's end: no note stays from an earlier one that never ended.
+        await notes.remove(scope.id);
+    }
+    return undefined;
 }
 /**
  * Every hook event but Stop (whose hook writes the title with its own output): with `tabStatus.enabled` and
  * the host's own title off, sets the tab's title to a circle for what the session is doing (tabs/status.ts)
  * before its topic. Outside a team, with either off, for input that is not a hook payload or on any error, it
- * prints nothing. Either way it records a team session's tab in its tab file (hook-tab-need.ts).
+ * prints nothing. Either way it records a team session's tab in its tab file (hook-tab-need.ts), after a
+ * compaction's start has read that file for what the tab showed (`idleCompactionOf`).
  */
 export async function tabStatus(args, runtime) {
     noPositionals(args);
@@ -95,7 +126,11 @@ export async function tabStatus(args, runtime) {
     if (event === undefined) {
         return EXIT.ok;
     }
-    const [tabTitle] = await Promise.all([tabStatusTitleOf(runtime, event).catch(() => undefined), recordTabNeed(runtime, event).catch(() => undefined)]);
+    const idle = await idleCompactionOf(runtime, event).catch(() => undefined);
+    const [tabTitle] = await Promise.all([
+        tabStatusTitleOf(runtime, event, idle?.state).catch(() => undefined),
+        recordTabNeed(runtime, event, undefined, idle).catch(() => undefined),
+    ]);
     // An event teamrig has no name for changes no tab, so it has no title to write.
     if (event.name !== 'other') {
         writeReply(runtime, event.name, { tabTitle });

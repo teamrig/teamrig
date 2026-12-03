@@ -13,6 +13,14 @@ export function projectTranscriptPath(projectsDir, project, hostSession) {
     return join(projectsDir, claudeProjectSlug(project), `${hostSession}${TRANSCRIPT}`);
 }
 /**
+ * A Claude Code session's transcript in `project`'s folder, the only one `claude --resume` finds when run there;
+ * undefined when it has none there.
+ */
+export async function projectTranscriptIn(folders, projectsDir, project, hostSession) {
+    const own = projectTranscriptPath(projectsDir, project, hostSession);
+    return (await folders.changedAt(own)) === undefined ? undefined : own;
+}
+/**
  * A Claude Code session's own transcript: in its project's folder when it has one there, else the newest of that
  * session in any project folder (a session Claude Code filed under another folder); undefined when it has none, or
  * when `projectsDir` is undefined: a host whose transcripts folder teamrig does not know.

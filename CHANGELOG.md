@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.530.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.529.0...teamrig-v0.530.0) (2026-12-03)
+
+
+### Features
+
+* **hosts:** Codex CLI finds its rollout files by thread id and by the folder a session ran in (T6195) ([cc07da2](https://github.com/teamrig/teamrig/commit/cc07da20d1340c8416a9c886b2129fbd192d6b47))
+* **hosts:** the Codex CLI adapter wires its rollout files, so resume and the meter find a session's rollout (T6195) ([a7a1e08](https://github.com/teamrig/teamrig/commit/a7a1e0805c1be79b39868faad6375a344d475cbd))
+* **interface:** the tasks document serves a security card's verdict (T6300) ([bd3ae7a](https://github.com/teamrig/teamrig/commit/bd3ae7a4e795c9f31439c95b298829a5874c0aa4))
+* **skills:** a design issue proposes its delivery plan, risks per milestone, pitfalls and performance (T6151) ([c698461](https://github.com/teamrig/teamrig/commit/c698461ca5154561ac137c1df43b04a4429b64f6))
+* **skills:** a regression-check skill lists who a change can break, with a test or reason each (T6325) ([dd25716](https://github.com/teamrig/teamrig/commit/dd25716f630323ba1a90d631c168b1bd40bf5fed))
+
+
+### Bug Fixes
+
+* **cli:** a write a declared sandbox refused names the sandbox and the setup line (T6110) ([58e464f](https://github.com/teamrig/teamrig/commit/58e464f689a4aae51b8f3e22718492fd28d5a8a4))
+* **hand-step:** read no one-word inline code span in a .md as a run ([#2587](https://github.com/teamrig/teamrig/issues/2587)) ([bfb0f1f](https://github.com/teamrig/teamrig/commit/bfb0f1fe0b47554c4504e8d0eafb54e286a7891d))
+* **hooks:** skip only a code span of one plain name ([b04b43a](https://github.com/teamrig/teamrig/commit/b04b43abdeaee6dddea3acda95ffcdcb1ad3b59e)), closes [#2587](https://github.com/teamrig/teamrig/issues/2587)
+* **hooks:** the prompt hook answers when its inbox lines cannot be recorded as shown (T6110) ([1865a98](https://github.com/teamrig/teamrig/commit/1865a98363c70694aaba7bd5866ef3e8398ae59b))
+* **secret-guard:** judge what a bracket of an edited expansion holds ([54da219](https://github.com/teamrig/teamrig/commit/54da219fdac8990911f3fc2255ca91e5bbb141e9)), closes [#2591](https://github.com/teamrig/teamrig/issues/2591)
+* **secret-guard:** pass an edited parameter expansion with a plain operand ([#2591](https://github.com/teamrig/teamrig/issues/2591)) ([45012c0](https://github.com/teamrig/teamrig/commit/45012c0fbfaa6b32b1e1eda45965a8bee7aee4d7))
+* **secrets:** a lower-case name under a password or secret key says it names a secret ([68302cf](https://github.com/teamrig/teamrig/commit/68302cfd2d6e66076e883f7bfa96503aacb2de30))
+* **secrets:** the write-time guard knows secret, private, signing and encryption key names and passphrase ([e81eec0](https://github.com/teamrig/teamrig/commit/e81eec0082765b7539e3b8cdfcd3ca35357c4b15))
+* **tabs:** an automatic compaction that starts on an empty prompt ends as the tab was ([#1065](https://github.com/teamrig/teamrig/issues/1065)) ([58cc0ac](https://github.com/teamrig/teamrig/commit/58cc0aca92d16f420393557ec2ffcca090cd36f4))
+
 ## [0.529.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.528.0...teamrig-v0.529.0) (2026-12-03)
 
 

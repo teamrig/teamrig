@@ -1,6 +1,6 @@
 import type { HostPaths, SessionTranscripts, TranscriptFiles, TranscriptFolders } from '../../../plugin-api/index.ts';
 import { resumeFolderOf } from './resume-folder.ts';
-import { discoverTranscripts, findTranscript, lastWriteOf, newestProjectTranscript, projectTranscriptPath } from './transcript-layout.ts';
+import { discoverTranscripts, findTranscript, lastWriteOf, newestProjectTranscript, projectTranscriptIn } from './transcript-layout.ts';
 
 /**
  * Claude Code's transcripts: `<transcripts folder>/<project slug>/<session>.jsonl`, its subagents' under
@@ -20,7 +20,7 @@ export function claudeSessionTranscripts(folders: TranscriptFolders, projectsDir
   return {
     sessionsSince: (since) => discoverTranscripts(folders, projectsDir, since),
     fileOf: (hostSession, project) => findTranscript(folders, projectsDir, project, hostSession),
-    fileIn: (project, hostSession) => projectTranscriptPath(projectsDir, project, hostSession),
+    resumeFileOf: (project, hostSession) => projectTranscriptIn(folders, projectsDir, project, hostSession),
     newestIn: (project) => newestProjectTranscript(folders, projectsDir, project),
     lastWriteOf: (hostSessions) => lastWriteOf(folders, projectsDir, hostSessions),
     resumeFolderOf: (transcript, tail, project) => resumeFolderOf(transcript, tail, project, projectsDir, platform),

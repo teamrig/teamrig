@@ -8,7 +8,7 @@ const NO_STATE = { kind: 'unsupported', notice: 'iTerm2 cannot tell whether a pa
  * its session named by the pane's title, which is the id teamrig answers for it.
  */
 export const declaration = {
-    apiVersion: '1.1.0',
+    apiVersion: '2.0.0',
     id: 'iterm2',
     name: 'iTerm2',
     place: { label: 'iTerm2 tab', platforms: ['darwin'], defaultOn: [], beside: 'none' },

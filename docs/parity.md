@@ -14,9 +14,9 @@ A cell reads:
 
 The AI CLIs a session runs in.
 
-- Claude Code (`claude-code`), built on plugin API 1.0.0
-- Codex CLI (`codex-cli`), built on plugin API 1.0.0
-- Antigravity CLI (`antigravity-cli`), built on plugin API 1.0.0
+- Claude Code (`claude-code`), built on plugin API 2.0.0
+- Codex CLI (`codex-cli`), built on plugin API 2.0.0
+- Antigravity CLI (`antigravity-cli`), built on plugin API 2.0.0
 
 ### rules
 
@@ -70,7 +70,7 @@ The AI CLIs a session runs in.
 | Feature | What it does | Claude Code | Codex CLI | Antigravity CLI |
 | --- | --- | --- | --- | --- |
 | `sessions.open` | opening a tab on its model, effort and name | supported, proved on [windows](proofs/claude-code.md#sessionsopen); unproved on linux, macos | partial (missing: no settings file over the person's own, so no per-session skill listing, and no shown name), built, not proven live | partial (missing: no launcher port yet, so teamrig does not open or reopen an Antigravity CLI session itself), built, not proven live |
-| `sessions.resume` | resuming a session, and restoring it after a reboot | supported, proved on [windows](proofs/claude-code.md#sessionsresume); unproved on linux, macos | partial (missing: a resume is not checked against its session file: no paths port finds a session's rollout yet), built, not proven live | partial (missing: no launcher port yet, so teamrig does not open or reopen an Antigravity CLI session itself), built, not proven live |
+| `sessions.resume` | resuming a session, and restoring it after a reboot | supported, proved on [windows](proofs/claude-code.md#sessionsresume); unproved on linux, macos | partial (missing: a resume starts with no settings file over the person's own (Codex has no flag for one), so the launch-args case is left out), built, not proven live | partial (missing: no launcher port yet, so teamrig does not open or reopen an Antigravity CLI session itself), built, not proven live |
 | `sessions.identity` | the session's own id in the CLI | supported, proved on [windows](proofs/claude-code.md#sessionsidentity); unproved on linux, macos | partial (missing: only the session's id is told, by its mark: no start folder, start word, kind or forced effort), built, not proven live | partial (missing: no live run yet), built, not proven live |
 | `sessions.wake` | waking an idle session | supported, proved on [windows](proofs/claude-code.md#sessionswake); unproved on linux, macos | unsupported: not built for Codex CLI yet | unsupported: Antigravity has no in-tab wake mod |
 | `sessions.turn-end` | the checks and metering at a turn end | supported, proved on [windows](proofs/claude-code.md#sessionsturn-end); unproved on linux, macos | partial (missing: Codex CLI writes a reply's text and each call as lines of their own, so the kit's one-line reply case is left out), built, not proven live | partial (missing: no live run yet), built, not proven live |
@@ -122,7 +122,7 @@ The AI CLIs a session runs in.
 
 | Feature | What it does | Claude Code | Codex CLI | Antigravity CLI |
 | --- | --- | --- | --- | --- |
-| `budget.transcripts` | finding the transcripts | supported, built, not proven live | partial (missing: rollout lines are read, but no paths port finds a session's rollout files for the meter yet), built, not proven live | partial (missing: helper/subagent thread split and disk discovery outside hook transcriptPath), proved on [windows](proofs/antigravity-cli.md#budgettranscripts); unproved on linux, macos |
+| `budget.transcripts` | finding the transcripts | supported, built, not proven live | partial (missing: a helper Codex starts is counted as a session of its own: no recorded helper rollout shows how it names its parent), built, not proven live | partial (missing: helper/subagent thread split and disk discovery outside hook transcriptPath), proved on [windows](proofs/antigravity-cli.md#budgettranscripts); unproved on linux, macos |
 | `budget.usage` | the usage and weighted cost of each call | supported, built, not proven live | supported, built, not proven live | partial (missing: published Antigravity token weights), proved on [windows](proofs/antigravity-cli.md#budgetusage); unproved on linux, macos |
 | `budget.model-share` | the share of each model and effort level | supported, built, not proven live | unsupported: not built for Codex CLI yet | partial (missing: live model-share reading proof), built, not proven live |
 | `budget.week-reading` | the week reading and the pace line | supported, proved on [windows](proofs/claude-code.md#budgetweek-reading); unproved on linux, macos | unsupported: not built for Codex CLI yet | unsupported: rate-limit window feed in status input is not built yet |
@@ -151,9 +151,9 @@ The AI CLIs a session runs in.
 
 The outside tools holding a team's issues (the `tracker` rows) or its code and pull requests (the `codehost` rows).
 
-- GitHub (`github`), built on plugin API 1.0.0
-- Jira (`jira`), built on plugin API 1.0.0
-- Local (`local`), built on plugin API 1.0.0
+- GitHub (`github`), built on plugin API 2.0.0
+- Jira (`jira`), built on plugin API 2.0.0
+- Local (`local`), built on plugin API 2.0.0
 
 ### tracker
 
@@ -200,14 +200,14 @@ The outside tools holding a team's issues (the `tracker` rows) or its code and p
 
 The programs whose panes the sessions run in.
 
-- tmux (`tmux`), built on plugin API 1.1.0
-- Windows Terminal (`windows-terminal`), built on plugin API 1.2.0
-- macOS Terminal (`macos-terminal`), built on plugin API 1.1.0
-- iTerm2 (`iterm2`), built on plugin API 1.1.0
-- GNOME Terminal (`gnome-terminal`), built on plugin API 1.1.0
-- Konsole (`konsole`), built on plugin API 1.1.0
-- x-terminal-emulator (`x-terminal-emulator`), built on plugin API 1.1.0
-- headless (`headless`), built on plugin API 1.1.0
+- tmux (`tmux`), built on plugin API 2.0.0
+- Windows Terminal (`windows-terminal`), built on plugin API 2.0.0
+- macOS Terminal (`macos-terminal`), built on plugin API 2.0.0
+- iTerm2 (`iterm2`), built on plugin API 2.0.0
+- GNOME Terminal (`gnome-terminal`), built on plugin API 2.0.0
+- Konsole (`konsole`), built on plugin API 2.0.0
+- x-terminal-emulator (`x-terminal-emulator`), built on plugin API 2.0.0
+- headless (`headless`), built on plugin API 2.0.0
 
 ### pane
 

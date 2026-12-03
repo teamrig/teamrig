@@ -122,6 +122,15 @@ describe('the contributor kit', () => {
     }
   });
 
+  it('has a design reviewer weigh the delivery plan, risks, pitfalls and performance, and CONTRIBUTING.md asks for them', () => {
+    const review = read(`${SKILLS}/dev-design-issue/SKILL.md`).replace(/\s+/g, ' ');
+    for (const rule of ['Review the delivery plan as closely as the pick', 'ship working value early', 'pitfall (with the check that catches it)', 'time, memory, CPU, tokens, network', 'only where the subject has it']) {
+      assert.ok(review.includes(rule), `dev-design-issue says "${rule}"`);
+    }
+    const contributing = read('CONTRIBUTING.md').replace(/\s+/g, ' ');
+    assert.ok(contributing.includes('a design proposes its delivery plan'), 'CONTRIBUTING.md asks a design for its delivery plan');
+  });
+
   it('gives the still-relevant review step in one wording in the intake skill, the approvals skill and the guide', () => {
     const step =
       'main has not changed the code it touches since it was written, no later change already fixed or replaced it, ' +

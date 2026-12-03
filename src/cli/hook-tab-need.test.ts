@@ -49,6 +49,34 @@ describe('hooks: the tab file', () => {
     assert.deepEqual(await tabOf(kit), { ...WORKING, state: 'ready' });
   });
 
+  it('records ready after an automatic compaction that started on an empty prompt, and working after one inside a turn (#1065)', async () => {
+    const kit = new CliHarness(TEAM);
+    const compact = async (): Promise<void> => {
+      await kit.run(['hook', 'tab-status'], { stdin: payload('PreCompact', { trigger: 'auto' }), env: ALPHA });
+      assert.equal((await tabOf(kit))?.state, 'compacting');
+      await kit.run(['hook', 'tab-status'], { stdin: payload('PostCompact', { trigger: 'auto' }), env: ALPHA });
+    };
+    await kit.run(['hook', 'stop'], { stdin: payload('Stop', { stop_hook_active: false }), env: ALPHA });
+    await compact();
+    assert.equal((await tabOf(kit))?.state, 'ready');
+    await kit.run(['hook', 'tab-status'], { stdin: payload('UserPromptSubmit', { prompt: 'go' }), env: ALPHA });
+    await compact();
+    assert.equal((await tabOf(kit))?.state, 'working');
+  });
+
+  it('records a decision again, with its ask, after an automatic compaction that started while the tab put it to the user (#1065)', async () => {
+    const kit = new CliHarness(TEAM);
+    const decision = payload('Stop', { stop_hook_active: false, last_assistant_message: 'T4 is ready.\n\nDecision needed: ship it?' });
+    await kit.run(['hook', 'stop'], { stdin: decision, env: ALPHA });
+    const asked = { ...WORKING, state: 'decision', kind: 'decision', text: 'Decision needed: ship it?', task: 'T4' } as const;
+    assert.deepEqual(await tabOf(kit), asked);
+    await kit.run(['hook', 'tab-status'], { stdin: payload('PreCompact', { trigger: 'auto' }), env: ALPHA });
+    assert.deepEqual(await tabOf(kit), { ...WORKING, state: 'compacting' }, "the compaction's start rewrites the ask away");
+    kit.clock.advance(60_000);
+    await kit.run(['hook', 'tab-status'], { stdin: payload('PostCompact', { trigger: 'auto' }), env: ALPHA });
+    assert.deepEqual(await tabOf(kit), { ...asked, since: '2030-01-08T10:01:00.000Z' });
+  });
+
   it('keeps the file for an event that changes nothing, and writes none for a tab that is no session or on an error', async () => {
     const kit = new CliHarness(TEAM);
     await kit.run(['hook', 'tab-status'], { stdin: payload('UserPromptSubmit', { prompt: 'go' }), env: ALPHA });

@@ -12,8 +12,8 @@ import type { CliRuntime } from '../runtime.ts';
 
 /**
  * Measures whether rehired session `id` resumes its last host session in `project`: that session is the
- * one that last read its inbox, its transcript is `<projects>/<project slug>/<session>.jsonl`, its idle time
- * that file's last change and its size the context at its last turn. A failed measure starts it fresh, with why.
+ * one that last read its inbox, its transcript the one the host resumes it from in `project`, its idle time that
+ * file's last change and its size the context at its last turn. A failed measure starts it fresh, with why.
  */
 export async function resumeVerdictOf(runtime: CliRuntime, paths: TeamPaths, hiring: HiringConfig, id: string, project: string): Promise<ResumeVerdict> {
   try {
@@ -47,12 +47,16 @@ export interface LastSession {
   readonly tokens: number | undefined;
 }
 
-/** Measures host session `hostSession` in `project`, at the transcript the host keeps it in there. It throws when a read fails. */
-export function lastSessionOf(runtime: CliRuntime, hostSession: string, project: string): Promise<LastSession> {
-  return measureTranscript(runtime, sessionTranscriptsOf(runtime).fileIn(project, hostSession));
+/**
+ * Measures host session `hostSession` at the transcript the host resumes it from in `project`; undefined when there
+ * is none, so it cannot be resumed there. It throws when a read fails.
+ */
+export async function lastSessionOf(runtime: CliRuntime, hostSession: string, project: string): Promise<LastSession | undefined> {
+  const transcript = await sessionTranscriptsOf(runtime).resumeFileOf(project, hostSession);
+  return transcript === undefined ? undefined : measureTranscript(runtime, transcript);
 }
 
-/** Measures the Claude Code transcript at `transcript`, in whatever folder it sits. It throws when a read fails. */
+/** Measures the session transcript at `transcript`, in whatever folder it sits. It throws when a read fails. */
 export async function measureTranscript(runtime: CliRuntime, transcript: string): Promise<LastSession> {
   const changedAt = await runtime.transcripts.changedAt(transcript);
   const source = contextSourceIfTold(runtime);

@@ -1558,10 +1558,14 @@ export async function runCli(given, runtime) {
     }
     let named;
     let hostEvent;
+    let session;
+    // The run in the host it chose, for a failure's line to name that host.
+    let ran = runtime;
     try {
         const args = parseArgs(argv, COMMAND_FLAGS, COMMAND_SWITCHES, RENAMED, COMMAND_REST);
         named = args.command;
         hostEvent = args.hostEvent;
+        session = args.flags.get('session') ?? args.common.get('session');
         if (args.help) {
             runtime.out.stdout(COMMAND_HELP.forCommand(args.command));
             return EXIT.ok;
@@ -1577,6 +1581,7 @@ export async function runCli(given, runtime) {
         // Every check and the command itself work in the host the run names, never the process's default one.
         const chosen = host === runtime.host ? runtime : { ...runtime, host };
         const hosted = args.host === undefined ? chosen : { ...chosen, hostId: args.host };
+        ran = hosted;
         const execute = async (run) => {
             refuseSettingsWrite(args.command, args.switches, run);
             if (args.common.size > 0) {
@@ -1634,7 +1639,9 @@ export async function runCli(given, runtime) {
             runtime.out.stdout(`REFUSED ${error.message}`);
             return EXIT.refused;
         }
-        runtime.out.stderr(`FAILED ${errorMessage(error)}`);
+        // A write a declared sandbox refused names the sandbox and its fix (T6110); loaded only on a failure.
+        const hint = await (await import("./sandbox-write-hint.js")).sandboxWriteHint(ran, error, { command: named, session });
+        runtime.out.stderr(`FAILED ${errorMessage(error)}${hint === undefined ? '' : `; ${hint}`}`);
         return EXIT.failed;
     }
 }

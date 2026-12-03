@@ -73,6 +73,19 @@ describe('loginCallsOf', () => {
     assert.deepEqual(wordsOf('Then run `gh pr view 7` and click Merge.', '.md'), ['gh pr view 7']);
     assert.deepEqual(wordsOf('1. Click Settings, then Rules.\n2. Type `main` in the branch box.\n', '.md'), []);
   });
+
+  it("passes a .md sentence that names a tool in a one-word code span, and still reads a span with a command's words", () => {
+    assert.deepEqual(wordsOf('No command here calls `gh` or `git` on your login.', '.md'), []);
+    assert.deepEqual(wordsOf('Do not run ` gh ` or `gh.exe` here.', '.md'), []);
+    assert.deepEqual(wordsOf('Run `gh auth status`, then `git push origin main`.', '.md'), ['gh auth status', 'git push origin main']);
+    assert.deepEqual(wordsOf(block('', 'gh'), '.md'), ['gh'], 'a fenced block is read whole, one word or more');
+  });
+
+  it('reads a one-word span a shell expands or splits into a command', () => {
+    for (const span of ['{gh,pr,merge,7}', 'gh;gh', 'gh|cat', 'gh&&gh']) {
+      assert.notDeepEqual(wordsOf(`Then \`${span}\` once.`, '.md'), [], span);
+    }
+  });
 });
 
 describe('loginCallProblem', () => {

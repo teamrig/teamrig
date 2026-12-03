@@ -115,6 +115,45 @@ describe('the close-bug skill', () => {
   });
 });
 
+describe('the regression-check skill', () => {
+  const skill = read(`${SKILLS}/regression-check/SKILL.md`);
+  const steps = [...skill.matchAll(/^\d\. \*\*(.+?)\*\*/gmu)].map((match) => match[1]);
+
+  it('names the thing, lists its dependants, what could break, a test or reason each, and carries the list', () => {
+    assert.deepEqual(steps, [
+      'Name the thing you change.',
+      'List who depends on it.',
+      'Say what could break for each.',
+      'Give each a test or a reason.',
+      'Carry the list with the change.',
+    ]);
+  });
+
+  it('walks every kind of dependant, each AI CLI and other installs included', () => {
+    for (const row of [
+      'Callers',
+      'Files and contracts',
+      'Other installs and instances',
+      'Lifecycle paths',
+      'Each OS',
+      'Each AI CLI',
+      'Other teams and users',
+      'Config defaults',
+    ]) {
+      assert.ok(skill.includes(`   - **${row}**`), row);
+    }
+  });
+
+  it('is asked for by the issue, the change request and the approval, and linked from the guide', () => {
+    const link = '[regression-check skill](../regression-check/SKILL.md)';
+    assert.ok(read(`${SKILLS}/write-issue/SKILL.md`).includes('- **Regressions considered**:'));
+    for (const path of ['write-issue', 'ship-change', 'approvals', 'teamrig-guide/tasks.md']) {
+      const file = path.endsWith('.md') ? `${SKILLS}/${path}` : `${SKILLS}/${path}/SKILL.md`;
+      assert.ok(read(file).replace(/\n\s*/gu, ' ').includes(link), path);
+    }
+  });
+});
+
 describe('the write-issue skill', () => {
   const skill = read(`${SKILLS}/write-issue/SKILL.md`);
 
@@ -142,6 +181,24 @@ describe('the write-issue skill', () => {
     assert.ok(skill.includes('no claim, branch, code or change request until it\n  is agreed'));
     assert.ok(skill.includes('a comment starting `Agreed:`'));
     assert.ok(skill.includes('private vulnerability report'));
+  });
+
+  it('asks a design for its delivery plan, its risks per milestone, its pitfalls and its performance, each only where the subject fits', () => {
+    const text = skill.replace(/\s+/g, ' ');
+    for (const section of ['Delivery plan', 'Risks', 'Pitfalls', 'Performance']) {
+      assert.ok(text.includes(`**${section}**`), section);
+    }
+    for (const rule of [
+      'milestones in order, each shipping working value early with its deliverable',
+      'the tasks and sub-tasks under each',
+      'for each option where they differ and for each milestone',
+      'each with the test or check that catches it',
+      'time, memory, CPU, tokens and network',
+      'leave a section out when the subject gives it nothing to say',
+      'The agreed delivery plan becomes the tracking',
+    ]) {
+      assert.ok(text.includes(rule), rule);
+    }
   });
 
   it("names the repository's own rule on where a change lives, and every section of the body", () => {

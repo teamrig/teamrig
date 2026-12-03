@@ -62,8 +62,11 @@ const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/g;
 /** What the tab's state reads of a hook event. */
 export type TabEvent = Pick<HookEvent, 'name' | 'start' | 'prompt' | 'call' | 'lastReply' | 'trigger'>;
 
-/** What a hook event does to the tab, from its name and the fields that event carries. */
-export function tabChangeOf(event: TabEvent): TabChange {
+/**
+ * What a hook event does to the tab, from its name and the fields that event carries. `idle`: what the tab showed as
+ * the compaction this event ends started on its empty prompt, as the note its start left says (idle-compaction.ts).
+ */
+export function tabChangeOf(event: TabEvent, idle?: TabState): TabChange {
   switch (event.name) {
     case 'session-start':
       return event.start !== undefined && OPENING_STARTS.has(event.start) ? 'ready' : undefined;
@@ -87,8 +90,10 @@ export function tabChangeOf(event: TabEvent): TabChange {
     case 'compact-start':
       return 'compacting';
     case 'compact-end':
-      // A /compact the user typed ends there; an automatic one carries on with the turn it interrupted.
-      return event.trigger === 'manual' ? 'ready' : 'working';
+      // One that started on an empty prompt shows again what the tab showed then (ready, or a decision or an error still
+      // put to the user), as no turn end follows it (#1065); else a /compact the user typed ends there, and an
+      // automatic one carries on with the turn it interrupted.
+      return idle ?? (event.trigger === 'manual' ? 'ready' : 'working');
     case 'session-end':
       return 'reset';
     case 'helper-stop':

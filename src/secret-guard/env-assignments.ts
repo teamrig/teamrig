@@ -117,8 +117,50 @@ function isGitSetting(name: string, value: string): boolean {
   return GIT_CONFIG_KEY.test(name) && GIT_SETTING.test(value);
 }
 
+/**
+ * One parameter expansion that edits a variable's value, as a script trims or measures a secret it already holds:
+ * `${#NAME}`, or `${NAME` then an operator (`//`, `/#`, `/%`, `/`, `##`, `#`, `%%`, `%`, `^^`, `^`) and
+ * its operand, then `}`. `${NAME:-default}` is not one: a default is a value. A `,` ends a value (`ASSIGNMENT`), so
+ * the lower-case operators never reach here.
+ */
+const EDITED_EXPANSION = /^\$\{(?:#[A-Za-z_]\w*|[A-Za-z_]\w*(\/[#%/]?|##?|%%?|\^\^?)([^{}]*))\}$/;
+/** A bracket expression of a pattern, its contents captured: `[[:space:]]`, `[^a-z0-9-]`. */
+const BRACKET = /\[((?:\[:[a-z]+:\]|[^\]])*)\]/g;
+/** What a bracket's contents hold that only says which characters match: a POSIX class, a leading `!` or `^`, a range. */
+const BRACKET_SYNTAX = /\[:[a-z]+:\]|^[!^]|[^-]-[^-]/g;
+/** A glob character of a pattern, which splits it into pieces. */
+const GLOB_CHAR = /[*?]/;
+/** An operand piece too short or too plain to hold a secret: punctuation, or at most three characters. */
+const SHORT_PIECE = /^(?:[^A-Za-z0-9]*|.{1,3})$/;
+/** The most letters and digits all the pieces of one expansion may hold together, so a key split into short pieces is found. */
+const MAX_OPERAND_ALNUM = 8;
+
+/** True when an operand piece of an edited expansion holds no secret: empty, short, punctuation or a plain value. */
+function isPlainPiece(piece: string): boolean {
+  return SHORT_PIECE.test(piece) || isPlainValue(piece);
+}
+
+/**
+ * True when `value` is one edited parameter expansion (`EDITED_EXPANSION`) whose operand holds no secret: a pattern's
+ * pieces between its glob characters and brackets, what each bracket holds past its class, negation and range syntax,
+ * and a replacement after the first `/` of a `/` operator, are each plain, with few letters and digits in all (#2591).
+ */
+function isEditedExpansion(value: string): boolean {
+  const match = EDITED_EXPANSION.exec(value);
+  if (match === null) return false;
+  const [, operator = '', operand = ''] = match;
+  const slash = operator.startsWith('/') ? operand.indexOf('/') : -1;
+  const pattern = slash < 0 ? operand : operand.slice(0, slash);
+  const replacement = slash < 0 ? '' : operand.slice(slash + 1);
+  const brackets = Array.from(pattern.matchAll(BRACKET), ([, inner = '']) => inner.replace(BRACKET_SYNTAX, ''));
+  const pieces = [...pattern.replace(BRACKET, '*').split(GLOB_CHAR), ...brackets, replacement];
+  const alnum = pieces.join('').replace(/[^A-Za-z0-9]/g, '').length;
+  return alnum <= MAX_OPERAND_ALNUM && pieces.every(isPlainPiece);
+}
+
 /** True when an assigned `value` is not a secret: a placeholder, a name, a number, a path or a plain word. */
 function isPlainValue(value: string): boolean {
+  if (isEditedExpansion(value)) return true;
   // `$` alone is what stops at a `$(command)`; any longer value opening with a placeholder must be exactly one.
   if (value !== '$' && PLACEHOLDER_OPENING.test(value)) return EXACT_PLACEHOLDER.test(value);
   return isPlaceholderValue(value) || isIdentifierName(value) || NUMBER.test(value) || PATH.test(value) || PLAIN_WORD.test(value);

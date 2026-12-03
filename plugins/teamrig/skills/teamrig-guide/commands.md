@@ -3196,8 +3196,11 @@ Every document carries:
 rest), and `cuts`. Since interface 1.6 each task also has:
 
 - `card`: what its wait on a decision or an approval asks, `{ "question", "options", "recommend", "byDefault",
-  "whyAsk", "gate", "run", "affects", "commit", "security" }`, a part the card leaves out as `null` and `security`
-  `true` when the question reaches the owner only with the security reviewer's verdict; `null` on any other task. Its
+  "whyAsk", "gate", "run", "affects", "commit", "security", "securityVerdict" }`, a part the card leaves out as `null`
+  and `security` `true` when the question reaches the owner only with the security reviewer's verdict; `null` on any
+  other task. Since 1.18 `securityVerdict` is the task's verdict, `{ "verdict", "by", "at", "current" }`, `current`
+  `false` once the card asks another question, options or recommendation than the verdict read (core prints it STALE:
+  offer no answer then), or `null` while none was given; its text is cut as `card.securityVerdict`. Its
   texts are cut as the other texts are, a cut named `card.<part>`; `commit`, a full 40-hex sha the register checked,
   is served as is.
 - `descriptionCut`: `{ "chars", "hash" }` when the register's snapshot left out a description it has, so
@@ -4925,6 +4928,12 @@ workspace-write keys only under `workspace-write`), a multi-line string quote an
 reader cannot read, or a project hooks file of any content (`<AI CLI> would load <file> over the restriction
 open.restriction sets for <id>: it sets <setting>, which this restricted start does not allow there (only ...)`).
 Remove the setting or the file, or open the session without the key.
+
+A `read-only` or `workspace-write` sandbox refuses a write outside the workspace, the team folder too unless the AI
+CLI's hooks grant it. A command whose write still ends `EPERM` or `EACCES` after its retry, run as a session the key
+puts under either, says so after its `FAILED` line: `<id> runs under the read-only sandbox open.restriction sets, which
+refuses a write outside the workspace: run teamrig setup hooks --host <host> so the host grants the team folder, then
+start a new session`. A hook never adds it.
 
 It refuses any session, the lead too, that already runs in a Claude Code, as [teamrig sessions](#teamrig-sessions)
 tells it (its recorded process still runs Claude Code, started before the record and bound to no other session

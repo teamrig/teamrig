@@ -21,7 +21,8 @@ const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/g;
 /** A task id in an ask's text. */
 const TASK_ID = /\bT\d+\b/;
 const STATES = new Set(Object.keys(TAB_CIRCLES));
-function isTabState(value) {
+/** Whether `value` names a state a tab shows. */
+export function isTabState(value) {
     return STATES.has(value);
 }
 /** Text fit for another tab's band: controls as spaces, white space runs as one, at most `NEED_TEXT_MAX_CHARS`. */

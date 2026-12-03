@@ -1,5 +1,5 @@
 import { resumeFolderOf } from "./resume-folder.js";
-import { discoverTranscripts, findTranscript, lastWriteOf, newestProjectTranscript, projectTranscriptPath } from "./transcript-layout.js";
+import { discoverTranscripts, findTranscript, lastWriteOf, newestProjectTranscript, projectTranscriptIn } from "./transcript-layout.js";
 /**
  * Claude Code's transcripts: `<transcripts folder>/<project slug>/<session>.jsonl`, its subagents' under
  * `<session>/subagents/`, in the transcripts folder its paths name for the person.
@@ -17,7 +17,7 @@ export function claudeSessionTranscripts(folders, projectsDir, platform) {
     return {
         sessionsSince: (since) => discoverTranscripts(folders, projectsDir, since),
         fileOf: (hostSession, project) => findTranscript(folders, projectsDir, project, hostSession),
-        fileIn: (project, hostSession) => projectTranscriptPath(projectsDir, project, hostSession),
+        resumeFileOf: (project, hostSession) => projectTranscriptIn(folders, projectsDir, project, hostSession),
         newestIn: (project) => newestProjectTranscript(folders, projectsDir, project),
         lastWriteOf: (hostSessions) => lastWriteOf(folders, projectsDir, hostSessions),
         resumeFolderOf: (transcript, tail, project) => resumeFolderOf(transcript, tail, project, projectsDir, platform),

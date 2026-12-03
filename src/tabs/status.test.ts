@@ -113,6 +113,17 @@ describe('tabChangeOf', () => {
     assert.equal(tabChangeOf(forked), 'ready');
   });
 
+  it('ends a compaction that started on an empty prompt as the tab showed then, since no turn end follows it (#1065)', () => {
+    assert.equal(tabChangeOf(event('PostCompact', { trigger: 'auto' }), 'ready'), 'ready');
+    assert.equal(tabChangeOf(event('PostCompact', { trigger: 'auto' }), 'decision'), 'decision');
+    assert.equal(tabChangeOf(event('PostCompact', { trigger: 'auto' }), 'error'), 'error');
+    assert.equal(tabChangeOf(event('PostCompact', { trigger: 'manual' }), 'decision'), 'decision');
+    assert.equal(tabChangeOf(event('PostCompact', { trigger: 'auto' })), 'working');
+    assert.equal(tabChangeOf(event('PostCompact', { trigger: 'manual' })), 'ready');
+    assert.equal(tabChangeOf(event('PreCompact'), 'decision'), 'compacting');
+    assert.equal(tabChangeOf(event('Stop'), 'decision'), 'ready');
+  });
+
   it('shows a slash command as ready, since most run with no turn to end', () => {
     assert.equal(tabChangeOf(event('UserPromptSubmit', { prompt: '/reload-plugins' })), 'ready');
     assert.equal(tabChangeOf(event('UserPromptSubmit', { prompt: '/teamrig:guide how' })), 'ready');

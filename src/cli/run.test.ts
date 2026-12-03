@@ -391,6 +391,33 @@ describe('runCli: the task register', () => {
     assert.deepEqual([result.code, result.stdout, result.stderr], [EXIT.failed, [], ['FAILED EACCES: simulated']]);
   });
 
+  describe('a write a declared sandbox refused (T6110)', () => {
+    const ADD = ['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p2', '--session', 'alpha'];
+    const restricted = (restriction: JsonRecord): JsonRecord => ({ ...TEAM, open: { restriction } });
+    const failedAdd = async (config: JsonRecord, code: string): Promise<string> => {
+      const kit = new CliHarness(config);
+      const files = new FaultyFiles(kit.files).fail('append', EVENTS_PATH, systemError(code));
+      const result = await kit.run(ADD, { files });
+      assert.equal(result.code, EXIT.failed);
+      return result.stderr.join('\n');
+    };
+
+    it("names the session's sandbox and the setup line that grants the team folder", async () => {
+      const told = await failedAdd(restricted({ sessions: { alpha: { sandbox: 'read-only' } } }), 'EPERM');
+      assert.match(told, /^FAILED EPERM: simulated; alpha runs under the read-only sandbox open\.restriction sets, which refuses a write outside the workspace: run teamrig setup hooks --host \S+ so the host grants the team folder, then start a new session$/);
+    });
+
+    it("names the team's workspace-write sandbox on EACCES too", async () => {
+      assert.match(await failedAdd(restricted({ sandbox: 'workspace-write' }), 'EACCES'), /; alpha runs under the workspace-write sandbox/);
+    });
+
+    it('adds nothing for a session with no sandbox declared, one under none, or another error', async () => {
+      assert.equal(await failedAdd(TEAM, 'EPERM'), 'FAILED EPERM: simulated');
+      assert.equal(await failedAdd(restricted({ sandbox: 'none' }), 'EPERM'), 'FAILED EPERM: simulated');
+      assert.equal(await failedAdd(restricted({ sandbox: 'read-only' }), 'ENOSPC'), 'FAILED ENOSPC: simulated');
+    });
+  });
+
   it('checks the week plan and the skills, and skips the week checks before any plan', async () => {
     const kit = new CliHarness(OVERSEEN_TEAM);
     await kit.holdSecretDeny();

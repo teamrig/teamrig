@@ -112,7 +112,7 @@ function servedTask(task, served, input) {
                 ...(task.decided.of === undefined ? {} : { of: task.decided.of }),
             },
         after: [...task.after],
-        card: task.card === null ? null : servedCard(served, task.id, task.card),
+        card: task.card === null ? null : servedCard(served, task.id, task.card, task.securityVerdict),
         descriptionCut: task.descriptionCut === null ? null : { chars: task.descriptionCut.chars, hash: task.descriptionCut.hash },
         sizeBase: task.sizeBase === null ? null : { day: task.sizeBase.day, w: task.sizeBase.w },
         prepares: task.prepares === null ? null : { goal: task.prepares.goal, slice: task.prepares.slice },

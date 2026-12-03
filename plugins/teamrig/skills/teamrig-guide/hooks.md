@@ -214,7 +214,8 @@ names only the secret's shape, says to send its name or the file it is kept in i
 leaked: rotate it. A `password: x` in prose is not stopped, nor a value that only stands in for a secret, judged on
 the value alone: a reference (`${TOKEN}`, `<token>`, `%TOKEN%`), a masked or cut-short value (`*****`, `ab12...`), a
 stand-in word (`changeme`, `your_token`), jwt.io's sample token, RFC 6238's test secret, or a name given to a secret-like key
-(`TOKEN="SOME_READ_TOKEN"`). Nor is a uuid, alone or after its holder's id (`worker-7#<uuid>`), given to a claim, lock,
+(`TOKEN="SOME_READ_TOKEN"`); under a password or secret key a lower-case name passes only when a part of it names a
+secret (`prod_db_password`), as a passphrase of plain words is shaped like a name. Nor is a uuid, alone or after its holder's id (`worker-7#<uuid>`), given to a claim, lock,
 lease or fencing token (`claimToken`, `LOCK_TOKEN`): it marks who holds a claim and grants nothing, and under any other
 name it is still a secret. A real password on `localhost` is still a secret. The hook removes every line of Claude Code's prompt history (`history.jsonl`) and every pasted text (`paste-cache/`) that holds
 the value, and records the stopped prompt in `~/.teamrig/history-clean/pending/`, so each later prompt cleans again
@@ -2086,11 +2087,11 @@ each tab of the team shows a colored circle before its title for what its sessio
 
 | Circle | State | Set by |
 | --- | --- | --- |
-| green | ready for a prompt | a session's start (not a compaction's), a slash command typed (most end with no turn), a turn's end with no helper running, a `/compact` typed |
-| yellow | working | a prompt, a tool call's end, a helper's start, an automatic compaction's end, and a turn's end while a helper or workflow it started still runs |
+| green | ready for a prompt | a session's start (not a compaction's), a slash command typed (most end with no turn), a turn's end with no helper running, a `/compact` typed, and in a team session's tab the end of an automatic compaction that started on an empty prompt while it showed green (no turn end follows it) |
+| yellow | working | a prompt, a tool call's end, a helper's start, an automatic compaction's end inside a turn (or in a tab that is no team session), and a turn's end while a helper or workflow it started still runs |
 | orange | waiting on you | a permission prompt, a question (`AskUserQuestion`, not one the picker guard refuses), a plan to approve (`ExitPlanMode`), an MCP server's request (`Elicitation`) |
-| blue | waiting on your decision | a turn's end whose last message has a line that starts `Decision needed:` (see below), until your next prompt |
-| red | an API error | `StopFailure` |
+| blue | waiting on your decision | a turn's end whose last message has a line that starts `Decision needed:` (see below), until your next prompt; in a team session's tab, again at the end of an automatic compaction that started while it showed, with its ask |
+| red | an API error | `StopFailure`; in a team session's tab, again at the end of an automatic compaction that started while it showed |
 | purple | compacting | `PreCompact` |
 
 After the circle comes the session's topic, the first of: the session's title (a `/rename` or Claude Code's

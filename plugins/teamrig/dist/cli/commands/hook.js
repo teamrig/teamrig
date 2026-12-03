@@ -861,7 +861,7 @@ async function stopTabTitleOf(runtime, team, roster, event, decision) {
         return undefined;
     }
     const own = { team: team.kit.paths.team, roster: roster ?? (await rosterOf(runtime, team.kit, team.config)) };
-    return tabTitleOf(runtime, event, own, decision.kind === 'notice' ? decision.title : undefined).catch(() => undefined);
+    return tabTitleOf(runtime, event, own, { label: decision.kind === 'notice' ? decision.title : undefined }).catch(() => undefined);
 }
 /**
  * The reply at this turn's end; none outside a team, and only the tab's title (with tab status on) in a tab

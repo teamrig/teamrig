@@ -1,7 +1,7 @@
 /** A team with no outside tool: its tasks live in the register alone, so no feature that reaches a tool can run. */
 const NONE = { kind: 'unsupported', notice: 'the local connector keeps tasks in the register: it has no outside tracker or code host' };
 export const declaration = {
-    apiVersion: '1.0.0',
+    apiVersion: '2.0.0',
     id: 'local',
     name: 'Local',
     kinds: ['tracker'],

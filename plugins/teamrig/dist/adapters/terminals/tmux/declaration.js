@@ -9,7 +9,7 @@ const NO_STATE = { kind: 'unsupported', notice: 'tmux cannot tell whether a pane
  * teamrig finds it by again (`select-window -t`).
  */
 export const declaration = {
-    apiVersion: '1.1.0',
+    apiVersion: '2.0.0',
     id: 'tmux',
     name: 'tmux',
     place: { label: 'tmux window', inside: 'TMUX', defaultOn: [], beside: 'split' },

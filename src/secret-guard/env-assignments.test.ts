@@ -43,6 +43,38 @@ describe('EnvAssignments', () => {
     assert.deepEqual(plain.filter((text) => assignments.hitsIn(text).length > 0), []);
   });
 
+  it('passes a parameter expansion that trims, cuts, cases or measures the variable, with a plain operand (#2591)', () => {
+    // Built from parts and judged by count with a numbered label, so no line here or in a failure holds the shape.
+    const name = join('TOK', 'EN=');
+    const edits = [
+      join('${TOK', 'EN//[[:space:]]/}'),
+      join('${TOK', 'EN#*:}'),
+      join('${TOK', 'EN%%@*}'),
+      join('${#TOK', 'EN}'),
+      join('${TOK', 'EN^^}'),
+      join('${TOK', 'EN/#Bearer/}'),
+      join('${TOK', 'EN//-/_}'),
+      join('${TOK', 'EN%.*}'),
+      join('${TOK', 'EN//x/$OTHER}'),
+    ];
+    edits.forEach((edit, index) => assert.equal(assignments.hitsIn(join(name, edit, '\n')).length, 0, `edit ${index}`));
+  });
+
+  it('still finds a secret in an expansion: a default, or a key as its pattern or replacement', () => {
+    const name = join('TOK', 'EN=');
+    const keyed = [
+      join('${TOK', 'EN:-', KEY, '}'),
+      join('${TOK', 'EN#', KEY, '}'),
+      join('${TOK', 'EN//x/', KEY, '}'),
+      join('${TOK', 'EN//[a]', KEY, '*/}'),
+      join('${TOK', 'EN}', KEY),
+      join('${TOK', 'EN//[', KEY, ']/}'),
+      join('${TOK', 'EN//[[:alnum:]', KEY, ']/}'),
+      join('${TOK', 'EN//', KEY.slice(0, 3), '*', KEY.slice(3, 6), '*', KEY.slice(6, 9), '*', KEY.slice(9, 13), '/}'),
+    ];
+    keyed.forEach((edit, index) => assert.equal(assignments.hitsIn(join(name, edit, '\n')).length, 1, `keyed ${index}`));
+  });
+
   it('passes one Title-case word, a role or a mode, as it passes the lower-case word', () => {
     // A live pod env listing (T2399): Grafana's anonymous role setting holds a role name. Built from parts so no line
     // of this file holds the name and its value together.

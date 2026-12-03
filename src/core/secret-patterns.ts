@@ -139,20 +139,39 @@ function isScriptPath(value: string): boolean {
   return SCRIPT_PATH.test(value);
 }
 
+/** A password or secret key word, with which `ASSIGNED_SECRET`'s match starts. */
+const PASSWORD_KEY = /^(?:password|passwd|passphrase|secret)/i;
+/** A part of a lower-case name that says it names a secret (`prod_db_password`, `app-api-secrets`, `v2.prod.signing`). */
+const SECRET_NAME_PART = /(?:^|[._-])(?:secrets?|passwords?|passwd|pass|pwd|keys?|tokens?|creds?|credentials?|signing|auth)(?=$|[._-]|\d)/;
+
+/**
+ * True when `value` names the secret its key gives (see {@link isIdentifierName}). Under a password or secret key a
+ * lower-case name must also say it names one (`prod_db_password`, `app-api-secrets`), as a passphrase of plain words
+ * joined by `-`, `_` or `.` is shaped as a name; an all-capitals name (`DB_PASSWORD_FILE`) is an environment variable's,
+ * but digit groups alone (`4417-2093`) hold no capital and are not one.
+ */
+function isSecretName(value: string, match: RegExpMatchArray): boolean {
+  if (!isIdentifierName(value)) {
+    return false;
+  }
+  return !PASSWORD_KEY.test(match[0]) || (/^[A-Z\d._-]+$/.test(value) && /[A-Z]/.test(value)) || SECRET_NAME_PART.test(value);
+}
+
 /**
  * A quoted literal of 12 or more characters given to a secret-like name: the scrub's rule in the repository and part of
  * the write-time set. Stricter than `secret-assignment`, so documentation and prose pass. The key word may end a longer
  * name (`DB_PASSWORD`, `clientSecret`, `GITHUB_TOKEN`): no word boundary comes before it, since an underscore is a word
  * character. A value that is a name (`TOKEN="SOME_READ_TOKEN"`, `secret: "app-api-secrets"`) names the secret, it does
- * not hold it. A name that starts with claim, lock, lease or fencing and ends in token (`claimToken`, `LOCK_TOKEN`) is
+ * not hold it; under a password or secret key a lower-case name says what it names (see {@link isSecretName}). A name that starts with claim, lock, lease or fencing and ends in token (`claimToken`, `LOCK_TOKEN`) is
  * the `coordination` group, and a coordination id there is no secret; one only ending in them (`unlockToken`) is not.
  */
 export const ASSIGNED_SECRET = {
   id: 'assigned-secret',
   description: 'literal value assigned to a secret-like name',
-  pattern: /(?:(?<coordination>(?<![\w$])(?:claim|lock|lease|fencing)[_-]?token)|password|passwd|secret|token|api[_-]?key|access[_-]?key)\b["']?\s*[:=]\s*["']([^"'\s]{12,})["']/i,
+  pattern:
+    /(?:(?<coordination>(?<![\w$])(?:claim|lock|lease|fencing)[_-]?token)|password|passwd|passphrase|secret[_-]?key(?:[_-]?base)?|secret|token|(?:api|access|private|signing|encryption)[_-]?key)\b["']?\s*[:=]\s*["']([^"'\s]{12,})["']/i,
   secretGroup: 2,
-  isAllowedValue: (value, match) => isIdentifierName(value) || isCoordinationId(value, match) || isScriptPath(value),
+  isAllowedValue: (value, match) => isSecretName(value, match) || isCoordinationId(value, match) || isScriptPath(value),
 } satisfies SecretPattern;
 
 /**
