@@ -83,12 +83,12 @@ describe('the active contributor clock (T5798)', () => {
 
   it("names the active contributor only while their faster clock times the wait", () => {
     const clock: Clock = { ...stepped(T0, 'ada0'), contributor: true };
-    assert.match(reminderText(clock, T0 + 18 * HOUR, TimeZone.UTC, { ...TARGETS, activeTargetHours: 24 }), /^GitHub acme\/app#1 \(bug\) has waited/);
+    assert.match(reminderText(clock, T0 + 18 * HOUR, TimeZone.UTC, { ...TARGETS, activeTargetHours: 24 }), /^acme\/app#1 \(bug\) has waited/);
   });
 
   it('says the active contributor in its reminder', () => {
     const clock: Clock = { ...stepped(T0, 'ada0'), contributor: true };
-    assert.match(reminderText(clock, T0 + 4.5 * HOUR, TimeZone.UTC, TARGETS), /^GitHub acme\/app#1 \(bug, active contributor\) has waited 4 h .+ by 11-15 14:00 UTC, its 6 h target/);
+    assert.match(reminderText(clock, T0 + 4.5 * HOUR, TimeZone.UTC, TARGETS), /^acme\/app#1 \(bug, active contributor\) has waited 4 h .+ by 11-15 14:00 UTC, its 6 h target/);
   });
 });
 
@@ -241,11 +241,11 @@ describe('the texts', () => {
   it("words the owner's reminder and the lead's GH-LATE line, times zone-marked", () => {
     assert.equal(
       reminderText(clock, T0 + 18 * HOUR, zone, TARGETS),
-      'GitHub gh:acme/web#9 (bug) has waited 18 h for an answer of ours, since 11-15 08:00 UTC; answer it in words on GitHub by 11-16 08:00 UTC, its 24 h target, or GH-LATE goes to the lead',
+      'gh:acme/web#9 (bug) has waited 18 h for an answer of ours, since 11-15 08:00 UTC; answer it in words in its thread by 11-16 08:00 UTC, its 24 h target, or GH-LATE goes to the lead',
     );
     assert.equal(
       lateText(clock, T0 + 25 * HOUR, zone, TARGETS),
-      'GH-LATE gh:acme/web#9 (bug, alpha) has waited 25 h for an answer of ours since 11-15 08:00 UTC, past its 24 h target: have alpha answer it on GitHub',
+      'GH-LATE gh:acme/web#9 (bug, alpha) has waited 25 h for an answer of ours since 11-15 08:00 UTC, past its 24 h target: have alpha answer it in its thread',
     );
   });
 
@@ -263,12 +263,12 @@ describe('the texts', () => {
     const due = [at(1, T0), at(2, T0 + HOUR), at(3, T0 + 15 * HOUR, 'security'), at(4, T0 + 2 * HOUR), at(5, T0 + 3 * HOUR, 'feature')];
     assert.equal(
       remindersText(due, T0 + 18 * HOUR, zone, TARGETS),
-      '5 GitHub threads wait for an answer of ours: gh:acme/web#3 (security, by 11-16 03:00 UTC), gh:acme/web#1 (bug, by 11-16 08:00 UTC), gh:acme/web#2 (bug, by 11-16 09:00 UTC) and 2 more; answer each in words on GitHub by its target, or GH-LATE goes to the lead',
+      '5 threads wait for an answer of ours: gh:acme/web#3 (security, by 11-16 03:00 UTC), gh:acme/web#1 (bug, by 11-16 08:00 UTC), gh:acme/web#2 (bug, by 11-16 09:00 UTC) and 2 more; answer each in words in its thread by its target, or GH-LATE goes to the lead',
     );
     const late = [at(7, T0 + HOUR, 'bug', 'bravo'), at(6, T0), at(8, T0 + 2 * HOUR)];
     assert.equal(
       lateGroupText(late, T0 + 30 * HOUR, zone, TARGETS),
-      'GH-LATE 3 GitHub threads waited past their answer target for an answer of ours, oldest first: gh:acme/web#6 (bug, alpha, 30 h), gh:acme/web#7 (bug, bravo, 29 h), gh:acme/web#8 (bug, alpha, 28 h): have their owners answer them on GitHub',
+      'GH-LATE 3 threads waited past their answer target for an answer of ours, oldest first: gh:acme/web#6 (bug, alpha, 30 h), gh:acme/web#7 (bug, bravo, 29 h), gh:acme/web#8 (bug, alpha, 28 h): have their owners answer them in their threads',
     );
   });
 });

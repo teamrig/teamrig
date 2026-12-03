@@ -30,7 +30,7 @@ describe('check GH-LATE (T3028)', () => {
     await kit.files.write(CLOCKS, clocks(bug(now - 24 * MS_PER_HOUR + 1), { ...bug(now - 4 * MS_PER_HOUR), ref: 'gh:acme/web#2', kind: 'security', owner: 'bravo' }));
     const rows = await lateRows(kit);
     assert.equal(rows.length, 1, rows.join('\n'));
-    assert.match(rows[0] ?? '', /GH-LATE gh:acme\/web#2 \(security, bravo\) has waited 4 h for an answer of ours since .+, past its 4 h target: have bravo answer it on GitHub/);
+    assert.match(rows[0] ?? '', /GH-LATE gh:acme\/web#2 \(security, bravo\) has waited 4 h for an answer of ours since .+, past its 4 h target: have bravo answer it in its thread/);
   });
 
   it('times each thread by the team\'s [replies.targetHours], not a fixed 24 h for a bug (T5796)', async () => {
@@ -77,7 +77,7 @@ describe('check GH-LATE (T3028)', () => {
     await kit.files.write(CLOCKS, clocks(...fifty));
     const rows = await lateRows(kit);
     assert.equal(rows.length, 1, rows.join('\n'));
-    assert.match(rows[0] ?? '', /GH-LATE 50 GitHub threads waited past their answer target for an answer of ours, oldest first: gh:acme\/web#1 \(bug, alpha, 80 h\), gh:acme\/web#2 \(bug, alpha, 79 h\), gh:acme\/web#3 \(bug, alpha, 78 h\) and 47 more: have their owners answer them on GitHub/);
+    assert.match(rows[0] ?? '', /GH-LATE 50 threads waited past their answer target for an answer of ours, oldest first: gh:acme\/web#1 \(bug, alpha, 80 h\), gh:acme\/web#2 \(bug, alpha, 79 h\), gh:acme\/web#3 \(bug, alpha, 78 h\) and 47 more: have their owners answer them in their threads/);
     const told = async (): Promise<number> => {
       assert.equal((await kit.run(['start'], AS_ALPHA)).code, EXIT.ok);
       const inbox = (await kit.files.read(join(TEAM_HOME, 'state', 'inbox', 'lead.md'))) ?? '';
