@@ -20,6 +20,15 @@ export interface TranscriptFolders {
   changedAt(path: string): Promise<number | undefined>;
 }
 
+/**
+ * The folders a host keeps transcripts in, and a file's bytes: a host that files a session by when it started, not
+ * by where, writes the folder it ran in inside the transcript, so finding a project's sessions reads their first line.
+ */
+export interface TranscriptPlaces extends TranscriptFolders {
+  /** Up to `length` bytes of a file from `offset`; fewer at its end. It throws when the file cannot be read. */
+  read(path: string, offset: number, length: number): Promise<Uint8Array>;
+}
+
 /** Transcripts by kind: sessions' own, and their helpers' (subagents'). */
 export interface TranscriptSet {
   /** The sessions' own transcripts, one per place each ran in. */
@@ -44,8 +53,11 @@ export interface SessionTranscripts {
    * undefined when it has none.
    */
   fileOf(hostSession: string, project: string | undefined): Promise<string | undefined>;
-  /** Where a session started in `project` keeps its own transcript, whether or not it wrote one yet. */
-  fileIn(project: string, hostSession: string): string;
+  /**
+   * The transcript the host resumes a session from when that session is resumed in `project`; undefined when there is
+   * none it would find there, so the session could not be resumed in `project`.
+   */
+  resumeFileOf(project: string, hostSession: string): Promise<string | undefined>;
   /** The newest session transcript kept for `project`, a helper's left out: the one a session running there writes. */
   newestIn(project: string): Promise<string | undefined>;
   /**
@@ -63,8 +75,8 @@ export interface SessionTranscripts {
 
 export interface TranscriptFiles {
   /**
-   * The transcripts of the person whose home folder is `userHome`, listed through `folders`; undefined where teamrig
+   * The transcripts of the person whose home folder is `userHome`, found through `places`; undefined where teamrig
    * has not verified where the host keeps them for that person.
    */
-  of(folders: TranscriptFolders, userHome: string): SessionTranscripts | undefined;
+  of(places: TranscriptPlaces, userHome: string): SessionTranscripts | undefined;
 }

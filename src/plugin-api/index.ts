@@ -235,7 +235,7 @@ export {
   type PermissionMode,
   type UnknownWhy,
 } from '../ports/host/index.ts';
-export type { FolderEntry, HostSessionFiles, SessionTranscripts, TranscriptFiles, TranscriptFolders, TranscriptSet } from '../ports/host/index.ts';
+export type { FolderEntry, HostSessionFiles, SessionTranscripts, TranscriptFiles, TranscriptFolders, TranscriptPlaces, TranscriptSet } from '../ports/host/index.ts';
 export type { CredentialRead, CredentialStore } from '../core/credentials.ts';
 // What an adapter reads outside JSON with, an API's answer or a host's own line: it is narrowed, never cast. And a
 // thrown value's code and text.

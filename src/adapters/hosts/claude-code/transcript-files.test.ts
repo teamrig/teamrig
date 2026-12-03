@@ -42,7 +42,12 @@ describe('Claude Code transcriptFiles', () => {
     assert.equal(await files.fileOf(A, PROJECT), join(ROOT, SLUG, `${A}.jsonl`));
     assert.equal(await files.fileOf(A, undefined), join(ROOT, 'other', `${A}.jsonl`));
     assert.equal(await files.fileOf('0123abcd-0000-4000-8000-0000000000ff', PROJECT), undefined);
-    assert.equal(files.fileIn(PROJECT, B), join(ROOT, SLUG, `${B}.jsonl`));
+  });
+
+  it('resumes a session in a project only from its transcript in that project\'s folder', async () => {
+    const files = transcriptFiles(PATHS, process.platform).of(world(), HOME) ?? assert.fail('the folder is known');
+    assert.equal(await files.resumeFileOf(PROJECT, B), join(ROOT, SLUG, `${B}.jsonl`));
+    assert.equal(await files.resumeFileOf(join('/', 'srv', 'elsewhere'), A), undefined, 'claude --resume finds no transcript filed under another folder');
   });
 
   it("names a project's newest transcript, a session's last write and the folder it resumes in", async () => {

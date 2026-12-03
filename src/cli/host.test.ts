@@ -711,10 +711,13 @@ describe('hostHomeOf', () => {
 describe('sessionTranscriptsOf', () => {
   const PROJECT = join('/', 'work', 'app');
 
-  it("finds the person's transcripts where the host keeps them, and refuses on a host that does not know where (T5582)", () => {
+  it("finds the person's transcripts where the host keeps them, and refuses on a host that does not know where (T5582)", async () => {
     const world = quietWorld();
-    const found = sessionTranscriptsOf({ host: world.host, env: {}, platform: world.platform, userHome: USER_HOME, transcripts: new MemoryTranscripts() });
-    assert.equal(found.fileIn(PROJECT, 'one'), join(USER_HOME, '.claude', 'projects', '-work-app', 'one.jsonl'));
+    const kept = join(USER_HOME, '.claude', 'projects', '-work-app', 'one.jsonl');
+    const transcripts = new MemoryTranscripts();
+    transcripts.set(kept, '{}');
+    const found = sessionTranscriptsOf({ host: world.host, env: {}, platform: world.platform, userHome: USER_HOME, transcripts });
+    assert.equal(await found.resumeFileOf(PROJECT, 'one'), kept);
     assert.throws(
       () => sessionTranscriptsOf({ host: UNKNOWN_PLACES_HOST, env: {}, platform: 'linux', userHome: USER_HOME, transcripts: new MemoryTranscripts() }),
       (error) => error instanceof RefusedError && error.message === NO_TRANSCRIPTS_FOLDER,
