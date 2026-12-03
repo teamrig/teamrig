@@ -195,7 +195,7 @@ describe('Codex CLI as it ships', () => {
     );
     assert.deepEqual(
       models?.cases.map((one) => one.id),
-      ['models.names', 'models.lead-default', 'models.other-model', 'models.switch-steps', 'models.routing-overrides'],
+      ['models.names', 'models.lead-default', 'models.other-model', 'models.switch-steps', 'models.ladder', 'models.routing-overrides'],
     );
     assert.deepEqual(
       steps?.cases.map((one) => one.id),
