@@ -1338,11 +1338,11 @@ describe("a workflow that runs main's copy on an outside author's trigger", () =
   /** The line number of `line` in `lines`, as the run-line faults name it. */
   const lineOf = (lines: readonly string[], line: string): number => lines.indexOf(line) + 1;
 
-  it('is found from its triggers: auto-merge.yml on pull_request_target, release.yml and release-merge.yml on workflow_run', () => {
+  it('is found from its triggers: auto-merge.yml on pull_request_target, release.yml, release-merge.yml and release-promote.yml on workflow_run', () => {
     assert.deepEqual([...workflows.keys()].filter((name) => startsOn(workflows.get(name) ?? '', 'pull_request_target')), ['auto-merge.yml']);
     assert.deepEqual(
       [...workflows.keys()].filter((name) => startsOn(workflows.get(name) ?? '', 'workflow_run')).sort(),
-      ['release-merge.yml', 'release.yml'],
+      ['release-merge.yml', 'release-promote.yml', 'release.yml'],
     );
     assert.equal(startsOn('name: x\n', 'workflow_run'), true, 'triggers that cannot be read count as every event');
   });

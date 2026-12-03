@@ -35,7 +35,7 @@ describe('release-promote.yml', () => {
     const condition = (/^ {4}if: >-\n {6}\$\{\{\n((?: {8}.+\n)+) {6}\}\}$/m.exec(promote)?.[1] ?? '').replace(/\s+/g, ' ').trim();
     assert.equal(
       condition,
-      "!github.event.repository.private && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')",
+      "!github.event.repository.private && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository))",
     );
     assert.match(promote, /^ {4}timeout-minutes: 10$/m);
   });
