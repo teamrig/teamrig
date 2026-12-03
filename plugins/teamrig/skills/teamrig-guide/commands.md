@@ -1731,6 +1731,13 @@ session's own writes keep the mark, so a reply after your label goes through. A 
 write with a `FAILED` line instead, as a later try may pass; so does a tracker that cannot read a thread whole yet
 (its connector's page says whether it can).
 
+Each write also goes only on a thread that is your session's own: one of your tasks has it as its ref (`teamrig add
+--ref`), you owe its reply (`teamrig replies`, a lead's `replies assign` included), or it is a pull request the team
+opened (the repository's owner, or a login in `github.owners`) from a branch of the repository itself whose name holds
+one of your task ids (`feat/t12-...`). The issue admin ([owner issue-admin](#teamrig-owner-issue-admin)) writes on the
+rest. Any other thread is refused, writing nothing, with a `REFUSED` line naming why and who the admin is: add a task
+for it, ask your lead to hand you its reply, or ask the admin.
+
 It prints the thread's kind, state and title, its labels, assignees, comment count and body length, and for a change
 request its head, base, commits, reviews and review comments; then what changed since your last read, and the
 `teamrig issue show` line that shows its words. It reads with the same access as the writes. Exit 1 when the host has
@@ -1792,7 +1799,8 @@ GitHub is the only host so far: the repository must be in `github.repos`, and ev
 the token saved for the owner as `teamrig-gh-<owner>`, never the `gh auth login` account (an `ACCESS` line names
 it). The token needs Issues and Pull requests: Read and write. It refuses, writing nothing, a caller not on the
 team, a target that is not `owner/name#number`, a repository not in `github.repos`, a thread your session has not
-read or that changed since (`teamrig issue read` it again), and a text (the body file, the
+read or that changed since (`teamrig issue read` it again), a thread that is not your session's own and you are not
+the issue admin ([who may write](#teamrig-issue-read)), and a text (the body file, the
 follow-up's title and body) that is empty, past 65,536 characters, looks like it holds a secret, holds private data
 (a path inside a home folder, an e-mail address, an IPv4 address or an internal host name: the refusal names the
 shape, never the text), or names a task id (`T12`: ids are the team's own, so link issues by `#number`). The text
