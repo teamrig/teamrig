@@ -10,9 +10,11 @@
  * 0.16.0: a tracker's link add may end `refused`, one link turned down while the rest may go),
  * which a teamrig of the same major but an older minor leaves unread. 1.0.0 broke: a hook event's `start`, teamrig's
  * own kind of start, replaced the host's raw `source` word, which an adapter built for 0.x would still set. 1.1.0: a
- * terminal's `place`; 1.2.0: its place's `windowClass`.
+ * terminal's `place`; 1.2.0: its place's `windowClass`. 2.0.0 broke: a host's session transcripts answer
+ * `resumeFileOf`, the transcript a resume reads or undefined, in place of `fileIn`, a path whether or not the host
+ * wrote it, which a 1.x adapter still offers.
  */
-export const API_VERSION = '1.2.0';
+export const API_VERSION = '2.0.0';
 
 const SEMVER = /^(\d+)\.\d+\.\d+$/;
 

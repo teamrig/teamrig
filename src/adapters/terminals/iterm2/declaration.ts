@@ -13,7 +13,7 @@ const NO_STATE: Support = { kind: 'unsupported', notice: 'iTerm2 cannot tell whe
  * its session named by the pane's title, which is the id teamrig answers for it.
  */
 export const declaration: TerminalDeclaration = {
-  apiVersion: '1.1.0',
+  apiVersion: '2.0.0',
   id: 'iterm2',
   name: 'iTerm2',
   place: { label: 'iTerm2 tab', platforms: ['darwin'], defaultOn: [], beside: 'none' },
