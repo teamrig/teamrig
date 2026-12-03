@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { interpreterText, isDevicePath, isTestPath, MAX_LINE_SCRIPT_BYTES, readScriptFile, scriptMayPush, trustedScriptMatcher } from './interpreters.ts';
@@ -113,7 +114,21 @@ describe('readScriptFile', () => {
     }
   });
 
-  it('returns undefined at once for a FIFO, which an open would block on with no writer', { skip: process.platform === 'win32' ? 'no FIFO on Windows' : false }, () => {
+  it('returns undefined at once for a FIFO, which an open would block on with no writer', async () => {
+    if (process.platform === 'win32') {
+      // Windows makes no FIFO in a folder; its pipe is a named pipe, a device path, never opened.
+      const pipe = `\\\\.\\pipe\\teamrig-fifo-${process.pid}`;
+      const server = createServer();
+      await new Promise<void>((done) => server.listen(pipe, done));
+      try {
+        const started = Date.now();
+        assert.equal(readScriptFile(pipe), undefined);
+        assert.ok(Date.now() - started < 1000);
+      } finally {
+        await new Promise<void>((done) => server.close(() => done()));
+      }
+      return;
+    }
     const dir = mkdtempSync(join(tmpdir(), 'teamrig-fifo-'));
     try {
       const fifo = join(dir, 'pipe');
