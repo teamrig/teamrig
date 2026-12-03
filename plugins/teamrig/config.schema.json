@@ -219,6 +219,13 @@
           "type": "boolean",
           "default": true
         },
+        "similarThreshold": {
+          "description": "The score, from 0 to 1, at which an active task counts as like a new one: teamrig add names up to 3 such tasks after it adds one, and --dry-run before adding, by the cosine of their TF-IDF word vectors over title and description. Higher lists fewer, closer tasks. It never refuses an add.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.35
+        },
         "leaderDigest": {
           "description": "Whether a leader (the lead, or a sub-lead in leads) is shown, at each prompt, one line per task changed in its tree since its last prompt, and a member's set or update whose note told no leader prints NOTED in the register. false: neither; a note reaches a leader only by an inbox line.",
           "type": "boolean",

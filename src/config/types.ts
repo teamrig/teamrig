@@ -98,6 +98,12 @@ export interface RegisterConfig {
   readonly secretPatterns: readonly string[];
   /** Whether `add` needs `--description`, what the task is and why in plain words, and `update` refuses to clear one. */
   readonly requireDescription: boolean;
+  /**
+   * The score, from 0 to 1, at which an active task counts as like a new one: `add` names the tasks at or above it
+   * (the cosine of their TF-IDF word vectors, src/issues/similar.ts), so a duplicate is seen before it is worked on.
+   * Higher lists fewer, closer tasks; 1 lists only near-copies.
+   */
+  readonly similarThreshold: number;
   readonly requireEvidenceOnDone: boolean;
   readonly requireSkillOnDone: boolean;
   /** Statuses that cannot be set without a note. */

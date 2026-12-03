@@ -763,6 +763,20 @@ describe('parseConfig', () => {
     assert.deepEqual(again.config.github, first.config.github);
   });
 
+  it('reads the register similar threshold within 0 to 1, else keeps 0.35', () => {
+    assert.equal(parseConfig(ROSTER).config.register.similarThreshold, 0.35);
+    for (const good of [0, 0.6, 1]) {
+      const { config, issues } = parseConfig({ ...ROSTER, register: { similarThreshold: good } });
+      assert.deepEqual(issues, []);
+      assert.equal(config.register.similarThreshold, good);
+    }
+    for (const wrong of [-0.1, 1.01, '0.5']) {
+      const parsed = parseConfig({ ...ROSTER, register: { similarThreshold: wrong } });
+      assert.deepEqual(paths(parsed.issues), ['register.similarThreshold'], JSON.stringify(wrong));
+      assert.equal(parsed.config.register.similarThreshold, 0.35);
+    }
+  });
+
   it('reads the github similar threshold within 0 to 1, else keeps 0.35', () => {
     for (const good of [0, 0.5, 1]) {
       const { config, issues } = parseConfig({ ...ROSTER, github: { similarThreshold: good } });

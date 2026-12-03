@@ -13,7 +13,7 @@
 export const LEAD_KEYS: ReadonlySet<string> = new Set([
   'messages.maxLines', 'messages.coldAfterMinutes',
   'register.goalPattern', 'register.goals', 'register.maxTitle', 'register.maxText', 'register.requireDescription',
-  'register.requireEvidenceOnDone', 'register.requireSkillOnDone', 'register.requireNoteOn', 'register.requireFollowupsOn',
+  'register.similarThreshold', 'register.requireEvidenceOnDone', 'register.requireSkillOnDone', 'register.requireNoteOn', 'register.requireFollowupsOn',
   'register.autoArchive', 'register.requireDecisionCard', 'register.requireProofOnVerifying', 'register.verifyGate',
   'register.maxVerifying', 'register.maxReparks', 'register.check.staleAfterHours', 'register.check.notPickedUpAfterHours',
   'register.check.blockerOpenAfterHours', 'register.check.prioritySkipAfterHours', 'register.check.maxSelfMadePerDay', 'register.check.goalProgressDays',
