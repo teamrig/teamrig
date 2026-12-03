@@ -1,0 +1,256 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { FakeHostTerminal, FakePtyStarter } from '../testing/fake-pty.ts';
+import { FakeScreenMaker, FakeScreenModel } from '../testing/fake-screen.ts';
+import { drawBox } from './box.ts';
+import {
+  DEFAULT_OVERLAY_KEY,
+  OverlayTerminal,
+  runWithOverlay,
+  type OverlayContent,
+  type OverlayOptions,
+  type OverlayView,
+} from './overlay-terminal.ts';
+import type { PassThroughRun } from './pass-through.ts';
+
+const KEY = DEFAULT_OVERLAY_KEY.bytes;
+const ESC = '\u001b';
+const CONTENT: OverlayContent = { title: 'teamrig · s1', sections: [{ heading: 'Working on', rows: ['T1 a task'] }] };
+const FOOTER = 'Esc or Ctrl+G closes';
+const RUN: PassThroughRun = { program: 'ai-cli', args: [], cwd: 'work', env: {} };
+
+/** Lets every pending promise run. */
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+/** A view that answers `content`, counting its reads; held, a read waits for release(). */
+class FakeView implements OverlayView {
+  reads = 0;
+  private waiting: (() => void) | null = null;
+  private isHeld = false;
+  content: OverlayContent;
+
+  constructor(content: OverlayContent = CONTENT) {
+    this.content = content;
+  }
+
+  hold(): void {
+    this.isHeld = true;
+  }
+
+  release(): void {
+    this.isHeld = false;
+    this.waiting?.();
+    this.waiting = null;
+  }
+
+  read(): Promise<OverlayContent> {
+    this.reads += 1;
+    if (!this.isHeld) {
+      return Promise.resolve(this.content);
+    }
+    return new Promise((resolve) => {
+      this.waiting = () => resolve(this.content);
+    });
+  }
+}
+
+interface Rig {
+  readonly terminal: FakeHostTerminal;
+  readonly overlay: OverlayTerminal;
+  readonly screen: FakeScreenModel;
+  readonly view: FakeView;
+  /** What the AI CLI was sent, in order. */
+  readonly typed: string[];
+  /** The AI CLI draws `data`. */
+  draw(data: string): void;
+}
+
+function rig(view = new FakeView()): Rig {
+  const terminal = new FakeHostTerminal({ cols: 100, rows: 20 });
+  const screens = new FakeScreenMaker();
+  const overlay = new OverlayTerminal(terminal, { key: DEFAULT_OVERLAY_KEY, view, screens });
+  const typed: string[] = [];
+  overlay.onInput((data) => typed.push(data));
+  return { terminal, overlay, screen: screens.last(), view, typed, draw: (data) => overlay.write(data) };
+}
+
+const boxOf = (content: OverlayContent, size = { cols: 100, rows: 20 }): string =>
+  drawBox({ ...content, footer: FOOTER }, size);
+
+describe('OverlayTerminal', () => {
+  it('passes every byte both ways while closed, the model fed all the AI CLI draws', async () => {
+    const { terminal, screen, typed, draw } = rig();
+    draw('ready> ');
+    terminal.type('hi\r');
+    await settle();
+    assert.deepEqual(terminal.drawn, ['ready> ']);
+    assert.deepEqual(typed, ['hi\r']);
+    assert.deepEqual(screen.fed, ['ready> ']);
+  });
+
+  it('opens on the key: the screen drawn from the model, the view over it, the key never sent on', async () => {
+    const { terminal, overlay, view, typed, draw } = rig();
+    draw('ready> ');
+    terminal.type(KEY);
+    await settle();
+    assert.equal(overlay.isShown, true);
+    assert.equal(view.reads, 1);
+    assert.deepEqual(typed, []);
+    assert.deepEqual(terminal.drawn, ['ready> ', FakeScreenModel.redrawOf(['ready> ']) + boxOf(CONTENT)]);
+  });
+
+  it('sends on what was typed before the key in the same piece, and drops what came after it', async () => {
+    const { terminal, typed } = rig();
+    terminal.type(`ab${KEY}cd`);
+    await settle();
+    assert.deepEqual(typed, ['ab']);
+  });
+
+  it('while open, keeps what the AI CLI draws off the screen and what the person types from the AI CLI', async () => {
+    const { terminal, screen, typed, draw } = rig();
+    terminal.type(KEY);
+    await settle();
+    const drawnBefore = terminal.drawn.length;
+    draw('late output');
+    terminal.type('x');
+    terminal.type(`${ESC}[A`);
+    await settle();
+    assert.equal(terminal.drawn.length, drawnBefore);
+    assert.deepEqual(typed, []);
+    assert.deepEqual(screen.fed, ['late output']);
+  });
+
+  for (const [name, closer] of [
+    ['Esc', ESC],
+    ['the key again', KEY],
+  ] as const) {
+    it(`closes on ${name}, the screen drawn back from the model with what came while it was open`, async () => {
+      const { terminal, overlay, typed, draw } = rig();
+      draw('one ');
+      terminal.type(KEY);
+      await settle();
+      draw('two');
+      terminal.type(closer);
+      await settle();
+      assert.equal(overlay.isShown, false);
+      assert.deepEqual(typed, []);
+      assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf(['one ', 'two']));
+      draw('three');
+      assert.equal(terminal.drawn.at(-1), 'three');
+    });
+  }
+
+  it('waits for the model to take every byte before drawing over the screen or back', async () => {
+    const { terminal, screen, draw } = rig();
+    screen.hold();
+    draw('slow');
+    terminal.type(KEY);
+    await settle();
+    assert.deepEqual(terminal.drawn, ['slow']);
+    screen.release();
+    await settle();
+    assert.deepEqual(terminal.drawn, ['slow', FakeScreenModel.redrawOf(['slow']) + boxOf(CONTENT)]);
+    screen.hold();
+    draw('more');
+    terminal.type(ESC);
+    await settle();
+    assert.equal(terminal.drawn.length, 2);
+    screen.release();
+    await settle();
+    assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf(['slow', 'more']));
+  });
+
+  it('draws nothing when it was closed before its read answered', async () => {
+    const view = new FakeView();
+    view.hold();
+    const { terminal, overlay } = rig(view);
+    terminal.type(KEY);
+    await settle();
+    terminal.type(ESC);
+    await settle();
+    view.release();
+    await settle();
+    assert.equal(overlay.isShown, false);
+    assert.deepEqual(terminal.drawn, [FakeScreenModel.redrawOf([])]);
+  });
+
+  it('shows the notice of a view that could not read the register', async () => {
+    const failed: OverlayContent = { title: 'teamrig · s1', sections: [], notice: 'cannot read the register' };
+    const { terminal } = rig(new FakeView(failed));
+    terminal.type(KEY);
+    await settle();
+    assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf([]) + boxOf(failed));
+  });
+
+  it('keeps feeding the model after a write it refused', async () => {
+    const { terminal, screen, draw } = rig();
+    screen.refuse();
+    draw('lost');
+    draw('kept');
+    await settle();
+    assert.deepEqual(terminal.drawn, ['lost', 'kept']);
+    assert.deepEqual(screen.fed, ['kept']);
+  });
+
+  it('resizes the model and passes the resize on; while open, draws screen and view again at the new size', async () => {
+    const { terminal, overlay, screen } = rig();
+    const sizes: number[] = [];
+    overlay.onResize(() => sizes.push(overlay.size().cols));
+    terminal.resizeTo({ cols: 90, rows: 20 });
+    assert.deepEqual(screen.resized, [{ cols: 90, rows: 20 }]);
+    assert.deepEqual(sizes, [90]);
+    terminal.type(KEY);
+    await settle();
+    terminal.resizeTo({ cols: 70, rows: 15 });
+    await settle();
+    assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf([]) + boxOf(CONTENT, { cols: 70, rows: 15 }));
+  });
+
+  it('on dispose, draws the screen back if the view shows, lets the model go and takes nothing after', async () => {
+    const { terminal, overlay, screen, draw } = rig();
+    draw('a');
+    terminal.type(KEY);
+    await settle();
+    overlay.dispose();
+    assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf(['a']));
+    assert.equal(screen.isDisposed, true);
+    const drawn = terminal.drawn.length;
+    draw('after');
+    await settle();
+    assert.equal(terminal.drawn.length, drawn);
+  });
+});
+
+describe('runWithOverlay', () => {
+  const options = (screens: FakeScreenMaker): OverlayOptions => ({
+    key: DEFAULT_OVERLAY_KEY,
+    view: new FakeView(),
+    screens,
+  });
+
+  it('runs the program through the overlay, and on its end draws the screen back and lets the model go', async () => {
+    const starter = new FakePtyStarter();
+    const terminal = new FakeHostTerminal({ cols: 100, rows: 20 });
+    const screens = new FakeScreenMaker();
+    const running = runWithOverlay(starter, terminal, RUN, options(screens));
+    await settle();
+    const child = starter.last();
+    child.draw('hello');
+    terminal.type(`hi${KEY}`);
+    await settle();
+    assert.deepEqual(child.written, ['hi']);
+    child.end({ kind: 'exited', code: 2 });
+    assert.deepEqual(await running, { kind: 'exited', code: 2 });
+    assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf(['hello']));
+    assert.equal(screens.last().isDisposed, true);
+    assert.deepEqual(terminal.rawModes, [true, false]);
+  });
+
+  it('lets the model go when the program cannot start', async () => {
+    const starter = new FakePtyStarter();
+    starter.failure = new Error('not there');
+    const screens = new FakeScreenMaker();
+    await assert.rejects(runWithOverlay(starter, new FakeHostTerminal(), RUN, options(screens)), /not there/);
+    assert.equal(screens.last().isDisposed, true);
+  });
+});
