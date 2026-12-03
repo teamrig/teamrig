@@ -10,6 +10,7 @@ import { startsNow, type StartGate } from './start-gate.ts';
 
 const { focus, register } = testConfig();
 const OPEN: StartGate = { focus, ownerSource: register.ownerSource, spentClasses: new Set(), goals: undefined };
+const NONE_WAITED_ON: ReadonlySet<string> = new Set();
 const CONTEXT = waitContext(new Map(), new Date('2030-01-08T10:00:00.000Z'), TimeZone.UTC, NO_TASKS_ELSEWHERE);
 
 function tasksOf(...tasks: Task[]): ReadonlyMap<string, Task> {
@@ -19,44 +20,56 @@ function tasksOf(...tasks: Task[]): ReadonlyMap<string, Task> {
 describe('startsNow', () => {
   it('lets open work start with no hold', () => {
     const task = testTask({ workClass: 'Improvements' });
-    assert.equal(startsNow(task, tasksOf(task), CONTEXT, OPEN), true);
+    assert.equal(startsNow(task, tasksOf(task), CONTEXT, OPEN, NONE_WAITED_ON), true);
   });
 
   it('holds work of a class past its share under the fixed policy, but not Roadmap work or an owner order', () => {
     const spent: StartGate = { ...OPEN, focus: { ...focus, allocationPolicy: 'fixed' }, spentClasses: new Set(['Improvements']) };
     const improvement = testTask({ workClass: 'Improvements' });
-    assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, spent), false);
+    assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, spent, NONE_WAITED_ON), false);
     const roadmap = testTask({ workClass: focus.roadmapClass });
-    assert.equal(startsNow(roadmap, tasksOf(roadmap), CONTEXT, spent), true);
+    assert.equal(startsNow(roadmap, tasksOf(roadmap), CONTEXT, spent, NONE_WAITED_ON), true);
     const ordered = testTask({ workClass: 'Improvements', source: register.ownerSource });
-    assert.equal(startsNow(ordered, tasksOf(ordered), CONTEXT, spent), true);
+    assert.equal(startsNow(ordered, tasksOf(ordered), CONTEXT, spent, NONE_WAITED_ON), true);
   });
 
   it('lets work of a spent class borrow the share under work-conserving, the default, only while its owner holds no work under its share (#2769)', () => {
     const spent: StartGate = { ...OPEN, spentClasses: new Set(['Improvements']) };
     const improvement = testTask({ id: 'T4', workClass: 'Improvements' });
-    assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, spent), true);
+    assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, spent, NONE_WAITED_ON), true);
     const upkeep = testTask({ id: 'T5', workClass: focus.maintenanceClass });
-    assert.equal(startsNow(improvement, tasksOf(upkeep, improvement), CONTEXT, spent), false, 'Maintenance work under its share comes first');
+    assert.equal(startsNow(improvement, tasksOf(upkeep, improvement), CONTEXT, spent, NONE_WAITED_ON), false, 'Maintenance work under its share comes first');
   });
 
   it("holds other work behind its owner's Roadmap work that can move", () => {
     const roadmap = testTask({ id: 'T5', workClass: focus.roadmapClass });
     const improvement = testTask({ id: 'T4', workClass: 'Improvements' });
-    assert.equal(startsNow(improvement, tasksOf(roadmap, improvement), CONTEXT, OPEN), false);
+    assert.equal(startsNow(improvement, tasksOf(roadmap, improvement), CONTEXT, OPEN, NONE_WAITED_ON), false);
   });
 
   it("lets near-term prep of a ranked goal's open slice start past a spent share, once the goal records were read", () => {
     const prep = testTask({ workClass: 'Improvements', prepares: { goal: 'G', slice: 2 } });
     const spent: StartGate = { ...OPEN, focus: { ...focus, allocationPolicy: 'fixed' }, spentClasses: new Set(['Improvements']) };
-    assert.equal(startsNow(prep, tasksOf(prep), CONTEXT, spent), false, 'no goal records read: the marker counts for nothing');
+    assert.equal(startsNow(prep, tasksOf(prep), CONTEXT, spent, NONE_WAITED_ON), false, 'no goal records read: the marker counts for nothing');
     const goals = new Map([['G', { parent: null, rank: 1, slice: 2 }]]);
-    assert.equal(startsNow(prep, tasksOf(prep), CONTEXT, { ...spent, goals }), true);
+    assert.equal(startsNow(prep, tasksOf(prep), CONTEXT, { ...spent, goals }, NONE_WAITED_ON), true);
   });
 
   it('holds nothing while the rule is off', () => {
     const off: StartGate = { ...OPEN, focus: { ...focus, wip: { ...focus.wip, mode: 'off' } }, spentClasses: new Set(['Improvements']) };
     const improvement = testTask({ workClass: 'Improvements' });
-    assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, off), true);
+    assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, off, NONE_WAITED_ON), true);
+  });
+
+  it('lets a task another session waits on start past its spent share under either policy, as set does (T6455)', () => {
+    const improvement = testTask({ id: 'T4', workClass: 'Improvements' });
+    const upkeep = testTask({ id: 'T5', workClass: focus.maintenanceClass });
+    const waitedOn: ReadonlySet<string> = new Set(['T4']);
+    const fixed: StartGate = { ...OPEN, focus: { ...focus, allocationPolicy: 'fixed' }, spentClasses: new Set(['Improvements']) };
+    assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, fixed, NONE_WAITED_ON), false);
+    assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, fixed, waitedOn), true);
+    const conserving: StartGate = { ...OPEN, spentClasses: new Set(['Improvements']) };
+    assert.equal(startsNow(improvement, tasksOf(upkeep, improvement), CONTEXT, conserving, NONE_WAITED_ON), false);
+    assert.equal(startsNow(improvement, tasksOf(upkeep, improvement), CONTEXT, conserving, waitedOn), true);
   });
 });

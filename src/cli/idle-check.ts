@@ -26,6 +26,7 @@ import { seenLinesOf, unseenLinesOf } from '../inbox/inbox.ts';
 import { asksNowOf, urgentLinesText, WakeAsks, type WakeAsk } from '../wake/asks.ts';
 import { startableTasks } from '../wake/day-start.ts';
 import type { RestExemption } from '../wake/exempt.ts';
+import { waitedOnByOthers } from '../register/waited-on.ts';
 import { startsNow, type StartGate } from '../wake/start-gate.ts';
 import { queuedTasksOf } from '../wake/rush-poke.ts';
 import { inboxDepsOf } from './commands/inbox.ts';
@@ -257,7 +258,8 @@ export function neverClosedWhy(config: KitConfig, roster: Roster, facts: Pick<Id
 export function startableOf(config: KitConfig, facts: Pick<IdleFacts, 'tasks' | 'elsewhere' | 'now' | 'zone' | 'startGate'>, id: string, cap: Pick<IdleOptions, 'maxPriority' | 'exemption'>): readonly Task[] {
   const { tasks, elsewhere, now, zone, startGate } = facts;
   const context = waitContext(tasks, new Date(now), zone, elsewhere);
-  return startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption).filter((task) => startsNow(task, tasks, context, startGate));
+  const waitedOn = waitedOnByOthers(tasks, elsewhere);
+  return startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption).filter((task) => startsNow(task, tasks, context, startGate, waitedOn));
 }
 
 /**
