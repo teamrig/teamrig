@@ -4929,6 +4929,12 @@ reader cannot read, or a project hooks file of any content (`<AI CLI> would load
 open.restriction sets for <id>: it sets <setting>, which this restricted start does not allow there (only ...)`).
 Remove the setting or the file, or open the session without the key.
 
+A `read-only` or `workspace-write` sandbox refuses a write outside the workspace, the team folder too unless the AI
+CLI's hooks grant it. A command whose write still ends `EPERM` or `EACCES` after its retry, run as a session the key
+puts under either, says so after its `FAILED` line: `<id> runs under the read-only sandbox open.restriction sets, which
+refuses a write outside the workspace: run teamrig setup hooks --host <host> so the host grants the team folder, then
+start a new session`. A hook never adds it.
+
 It refuses any session, the lead too, that already runs in a Claude Code, as [teamrig sessions](#teamrig-sessions)
 tells it (its recorded process still runs Claude Code, started before the record and bound to no other session
 since), naming that process: a second one would work beside it on the same tasks. Use its tab, or end it first.
