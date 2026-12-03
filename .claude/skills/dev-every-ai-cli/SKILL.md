@@ -38,6 +38,7 @@ is built ([How it behaves for everyone](../../../CONTRIBUTING.md#how-it-behaves-
   hook file: check each host's hook wiring, not only the one in this session.
 - Some AI CLIs read only the shared agents file at the repo root, not this repo's rules file, and only one loads
   these skills by name: a rule for contributors goes in the rules file, and `npm run docs:agents` draws the agents
-  file from it, each skill linked to its file.
+  file from it, each skill linked to its file. No other agents file, override or host rules file goes anywhere in
+  the tree: a CLI would load it from the folder it runs in, and `tools/docs/agents-file.test.ts` names any it finds.
 
-Last verified: 2026-12-01
+Last verified: 2026-12-03
