@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { tomlEntries, tomlUnreadLines, withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, withStringsInRootList, type TomlEdit } from './config-toml.ts';
+import { rootString, tomlEntries, tomlUnreadLines, withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, withStringsInRootList, type TomlEdit } from './config-toml.ts';
 
 describe("Codex CLI's config.toml: strings added to a root list", () => {
   const KEY = 'project_doc_fallback_filenames';
@@ -253,6 +253,20 @@ describe("a TOML file's entries", () => {
       { path: 's', value: '"""' },
       { path: 'z', value: '2' },
     ]);
+  });
+});
+
+describe("a TOML file's root string", () => {
+  it('reads the first root line setting the key, quoted either way, with a trailing comment', () => {
+    assert.equal(rootString('a = "x" # note\na = "y"\n', 'a'), 'x');
+    assert.equal(rootString("a = 'x'\n", 'a'), 'x');
+  });
+
+  it('reads nothing for a key under a table, a value that is no plain string, or no key', () => {
+    assert.equal(rootString('[t]\na = "x"\n', 'a'), undefined);
+    assert.equal(rootString('a = 1\n', 'a'), undefined);
+    assert.equal(rootString('a = "x\\ty"\n', 'a'), undefined);
+    assert.equal(rootString('b = "x"\n', 'a'), undefined);
   });
 });
 

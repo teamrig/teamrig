@@ -123,6 +123,21 @@ export function tomlEntries(text: string): readonly TomlEntry[] {
   return entries;
 }
 
+/** A TOML string value as written after `=`, with an optional trailing comment; undefined for any other value. */
+function stringValue(value: string): string | undefined {
+  const quoted = /^(?:"([^"\\\n]*)"|'([^'\n]*)')\s*(?:#.*)?$/u.exec(value.trim());
+  return quoted === null ? undefined : (quoted[1] ?? quoted[2]);
+}
+
+/**
+ * The root key's string value in `text`, the first line that sets it, as Codex refuses a file setting a key twice;
+ * undefined when no root line sets it, or sets it to anything but a plain one-line string.
+ */
+export function rootString(text: string, key: string): string | undefined {
+  const entry = tomlEntries(text).find((one) => one.path === key && one.value !== undefined);
+  return entry?.value === undefined ? undefined : stringValue(entry.value);
+}
+
 /**
  * The 1-based numbers of the lines of `text` that `tomlEntries` cannot read: neither a header, a key line, a line
  * inside a multi-line string, a blank line nor a comment. A reader that must see every key fails closed on them.
