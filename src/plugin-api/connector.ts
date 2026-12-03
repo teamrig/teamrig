@@ -7,6 +7,7 @@ import type { SecretScanner } from '../core/secrets.ts';
 import { featuresOf, isConnectorKind, type ConnectorKind } from '../features/registry.ts';
 import type { CodeHost, IssueTarget, Tracker } from '../issues/host.ts';
 import { MAX_LEVEL_LABEL, NAMED_LEVELS, isLevelNames, type LevelNames } from '../register/level-names.ts';
+import { hostLimitedHttp, ownKeyCredentials, type ChatDeps, type ChatPort } from './chat.ts';
 import { adapterEntry, declarationProblems, type AdapterDeclaration } from './declaration.ts';
 import { isSupport } from './support.ts';
 
@@ -27,6 +28,11 @@ export interface ConnectorDeclaration extends AdapterDeclaration<'connector'> {
    * Left out, the team sees teamrig's default set. Labels only: commands and fields keep the neutral words.
    */
   readonly levelNames?: LevelNames;
+  /**
+   * The hosts a chat connector's https client may reach (`api.telegram.org`), in lower case: with the `chat` kind,
+   * and only with it. A request to any other host fails unsent (#2473 review C2).
+   */
+  readonly chatHosts?: readonly string[];
 }
 
 /**
@@ -63,6 +69,8 @@ export interface ConnectorDeps {
 export interface ConnectorPorts {
   readonly tracker?: Tracker;
   readonly codeHost?: CodeHost;
+  /** The chat app the user reads notices on (#2473): built only through defineChatConnector, with ChatDeps. */
+  readonly chat?: ChatPort;
   /**
    * The places the connector's config section names for its tracker, each written as the tracker's `repo` (Jira:
    * `<site>/<project key>` in lowercase), so an issue command reads them without knowing the connector's keys. Left
@@ -119,9 +127,12 @@ function strayKeyProblem(declaration: ConnectorDeclaration): string {
   return `is no key of the ${declaration.name} connector; it takes ${known.length === 0 ? 'none' : known.join(', ')}`;
 }
 
-/** The default export of a connector adapter's entry. */
+/** The default export of a connector adapter's entry. A chat connector is made by defineChatConnector instead. */
 export function defineConnector<Ports extends ConnectorPorts, Config>(spec: ConnectorSpec<Ports, Config>): ConnectorAdapter<Ports> {
   const { declaration } = spec;
+  if (declaration.kinds.includes('chat')) {
+    throw new Error(`${declaration.id}: a chat connector is made by defineChatConnector, which hands it ChatDeps alone`);
+  }
   return {
     declaration,
     configure: (section, report) => {
@@ -134,6 +145,67 @@ export function defineConnector<Ports extends ConnectorPorts, Config>(spec: Conn
       return (deps) => spec.create(deps, config);
     },
   };
+}
+
+/** What the author of a chat connector writes: as ConnectorSpec, but its port is built from ChatDeps alone. */
+export interface ChatConnectorSpec<Config> {
+  readonly declaration: ConnectorDeclaration;
+  readonly parseConfig: (section: JsonRecord, report: ConfigReport) => Config;
+  readonly create: (deps: ChatDeps, config: Config) => ChatPort;
+}
+
+/**
+ * The narrower deps a chat connector gets from the loader's (#2473 review C2): its https client held to its
+ * declaration's `chatHosts`, a credential handle that reads only its own keys, the scanner and the environment. The
+ * program runner and the full credential store never reach it.
+ */
+export function chatDepsOf(deps: ConnectorDeps, declaration: ConnectorDeclaration): ChatDeps {
+  return {
+    http: hostLimitedHttp(deps.http, declaration.chatHosts ?? []),
+    credentials: ownKeyCredentials(deps.credentials, declaration.id),
+    env: deps.env,
+    scanner: deps.scanner,
+  };
+}
+
+/**
+ * The one key of a chat connector's section that is core's, not the connector's: who it takes word from (#2473). The
+ * config load reads it (src/config/parse.ts) and the connector never sees it, so no connector decides who is the owner.
+ */
+export const CHAT_SENDERS_KEY = 'senders';
+
+/** The default export of a chat connector adapter's entry: its port is built from chatDepsOf, never the full deps. */
+export function defineChatConnector<Config>(spec: ChatConnectorSpec<Config>): ConnectorAdapter<{ readonly chat: ChatPort }> {
+  const { declaration } = spec;
+  return {
+    declaration,
+    configure: (section, report) => {
+      const own = Object.fromEntries(Object.entries(section).filter(([key]) => key !== CHAT_SENDERS_KEY));
+      for (const key of Object.keys(own)) {
+        if (!Object.hasOwn(declaration.configKeys, key)) {
+          report(key, strayKeyProblem(declaration));
+        }
+      }
+      const config = spec.parseConfig(own, report);
+      return (deps) => ({ chat: spec.create(chatDepsOf(deps, declaration), config) });
+    },
+  };
+}
+
+const CHAT_HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+
+/** What is wrong with the chat fields of a declaration whose kinds are `kinds`. */
+function chatProblems(kinds: readonly ConnectorKind[], hosts: unknown): readonly string[] {
+  const chat = kinds.includes('chat');
+  if (!chat) {
+    return hosts === undefined ? [] : ['its chatHosts are only for a chat connector'];
+  }
+  return [
+    ...(kinds.length === 1 ? [] : ['a chat connector is of the chat kind alone']),
+    ...(Array.isArray(hosts) && hosts.length > 0 && hosts.every((host) => typeof host === 'string' && CHAT_HOST.test(host))
+      ? []
+      : ['its chatHosts must name each host its app is reached at, in lower case']),
+  ];
 }
 
 const REF_PREFIX = /^[a-z][a-z0-9-]*:$/;
@@ -172,7 +244,7 @@ export function connectorDeclarationProblems(value: unknown): readonly string[] 
   const refPrefix = stringField(value, 'refPrefix');
   return [
     ...shared,
-    ...(kinds === undefined ? ['its kinds must list tracker, codehost or both, each once'] : strayKindProblems(kinds, value['manifest'])),
+    ...(kinds === undefined ? ['its kinds must list tracker, codehost or chat, each once'] : [...strayKindProblems(kinds, value['manifest']), ...chatProblems(kinds, value['chatHosts'])]),
     ...(refPrefix !== undefined && REF_PREFIX.test(refPrefix) ? [] : ['its refPrefix must be a lower-case word ending in a colon']),
     ...(isConfigKeys(value['configKeys']) ? [] : ['its configKeys must name each config key in camelCase beside one line on what it holds']),
     ...(value['levelNames'] === undefined || isLevelNames(value['levelNames'])

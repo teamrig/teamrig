@@ -5,6 +5,7 @@ import type { ItemType } from '../register/events.ts';
 import type { CoreRuleKey } from '../rules/keys.ts';
 import type { AdmissionMode } from '../delivery/admission.ts';
 import type { NeedKind } from '../tabs/need-kind.ts';
+import type { NoticeKind } from '../chat/kind.ts';
 import type { ServiceCommand } from '../permissions/service-commands.ts';
 import type { ChangeSourceId } from '../changes/ids.ts';
 import type { ImportScope } from '../sync/scope.ts';
@@ -685,6 +686,41 @@ export interface NeedsYouConfig {
   readonly kinds: readonly NeedKind[];
   /** Also one OS notification per ask across the team, besides the toast in each tab. */
   readonly osToast: boolean;
+}
+
+/**
+ * Who a chat connector takes word from (#2473): the app's own user id, as text, and what that user is to the team.
+ * Written in the connector's section as `senders`, core's key there, not the connector's (src/chat/senders.ts). Slice
+ * 1 takes the owner alone; the load refuses a `contact` until its own review (C5).
+ */
+export interface ChatSender {
+  readonly id: string;
+  readonly role: 'owner';
+}
+
+/** The rule 7 numbers (#2473): how notices fold and how many go out in an hour. */
+export interface ChatCapsConfig {
+  /** A sender's notices that are not urgent fold into one digest at most this often. */
+  readonly digestMinutes: number;
+  /** The messages one sender (a lead, or the host's alert jobs) sends in an hour; past it, notices are held and counted. */
+  readonly perSenderPerHour: number;
+  /** The messages every sender of the tree sends together in an hour. */
+  readonly treePerHour: number;
+}
+
+/**
+ * The team's chat notices (#2473 slice 1, src/chat/): which chat connector gets each kind, the caps and the team's
+ * short name. Owner-gated whole (C1): a session that could map a kind could send the team's data out.
+ */
+export interface ChatConfig {
+  /**
+   * Each notice kind to the chat connector ids it goes to. A kind left out goes to no connector, unless exactly one
+   * chat connector is configured and the map is empty: then every kind goes to it.
+   */
+  readonly notices: Readonly<Partial<Record<NoticeKind, readonly string[]>>>;
+  readonly caps: ChatCapsConfig;
+  /** A team's short name in the chat, by team id; a team left out shows its id. */
+  readonly aliases: Readonly<Record<string, string>>;
 }
 
 /**
@@ -2091,6 +2127,7 @@ export interface KitConfig {
   readonly connectors: Readonly<Record<string, JsonRecord>>;
   /** The outside terminal hosts the owner pinned, by name. */
   readonly terminalHosts: Readonly<Record<string, TerminalHostPin>>;
+  readonly chat: ChatConfig;
   readonly alerts: AlertsConfig;
   readonly decisions: DecisionsConfig;
   /**

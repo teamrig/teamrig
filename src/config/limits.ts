@@ -251,6 +251,18 @@ export const TERMINAL_HOST_LIMITS = {
   argMaxLength: 1024,
 } as const;
 
+/** Bounds on `chat` (#2473): the caps, each kind's connectors, a team's alias, and each connector's senders. */
+export const CHAT_LIMITS = {
+  digestMinutes: { min: 1, max: 1440 },
+  perSenderPerHour: { min: 1, max: 600 },
+  treePerHour: { min: 1, max: 3600 },
+  connectorsPerKind: 8,
+  maxAliases: 64,
+  aliasPattern: /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,23}$/,
+  maxSenders: 8,
+  senderIdPattern: /^[A-Za-z0-9_@.:-]{1,64}$/,
+} as const;
+
 /** Bounds on the fields of one review gate entry (`pushGuard.reviewPaths`). */
 export const REVIEW_PATH_LIMITS = {
   globMaxLength: 200,
