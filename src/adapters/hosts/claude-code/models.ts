@@ -1,4 +1,4 @@
-import type { HostModels } from '../../../plugin-api/index.ts';
+import type { HostModels, ModelLadder, ModelPlace } from '../../../plugin-api/index.ts';
 
 /** Leaves the model to Claude Code: a launch passes no `--model` for it. */
 const DEFAULT_NAME = 'default';
@@ -52,6 +52,37 @@ function isOtherModel(wanted: string, running: string): boolean {
   return !run.includes(want) && !want.includes(run);
 }
 
+/** Cheapest first: each family's rank is its place here, plus one. */
+const LADDER_ORDER: readonly Family[] = ['haiku', 'sonnet', 'opus', 'fable'];
+
+/**
+ * `opusplan` plans on Opus and works on Sonnet, so it counts as Sonnet against a range's lowest end and as Opus
+ * against its highest; `best` is Fable where the account has it, else Opus. The default name moves on Claude Code's
+ * own terms, so it is unplaced.
+ */
+function placeOf(model: string): ModelPlace | undefined {
+  const name = bare(model);
+  if (name === 'opusplan') {
+    return { floor: 'sonnet', ceiling: 'opus' };
+  }
+  if (name === 'best') {
+    return { floor: 'opus', ceiling: 'fable' };
+  }
+  const family = name === DEFAULT_NAME ? undefined : familyOf(name);
+  return family === undefined ? undefined : { floor: family, ceiling: family };
+}
+
+/**
+ * Claude Code's model families, cheapest first. The family alias is what a launch passes, so a new release of a
+ * family needs no edit. Which effort levels a model has, Claude Code learns from the model list it is served, so
+ * it cannot be told before the model runs.
+ */
+const ladder: ModelLadder = {
+  families: LADDER_ORDER.map((family, index) => ({ name: family, rank: index + 1, launchName: family })),
+  placeOf,
+  effortsOf: () => undefined,
+};
+
 /**
  * Claude Code's models. The lead starts on Opus (the `opus` alias, its newest Opus) at xhigh effort, since it plans,
  * splits and judges the whole team's work. Not `best`: in a lead A/B, Fable at xhigh judged no better than Opus and
@@ -70,6 +101,7 @@ export const hostModels: HostModels = {
       effect: () => 'set to 1 it beats every per-call Agent model, so a helper that gets it never runs on the model its caller gives it',
     },
   ],
+  ladder,
   defaultName: DEFAULT_NAME,
   aliases: ALIASES,
   problemOf: (model) =>

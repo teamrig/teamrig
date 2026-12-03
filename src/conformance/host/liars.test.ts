@@ -34,6 +34,17 @@ describe('the models liars', () => {
     assert.deepEqual(port.routingOverrides.map(({ variable }) => variable), ['ANY', 'ANY']);
     assert.deepEqual(port.routingOverrides.map(({ effect }) => effect('high')), ['always', 'always']);
   });
+
+  it('yesModels ranks two families alike and places every name, its default among them, in one', () => {
+    const { port } = yesModels();
+    assert.deepEqual(port.ladder?.families.map(({ rank }) => rank), [1, 1]);
+    assert.deepEqual(port.ladder?.placeOf(port.defaultName), { floor: 'any', ceiling: 'any' });
+    assert.deepEqual(port.ladder?.effortsOf('any'), ['any']);
+  });
+
+  it('nothingModels has no ladder', () => {
+    assert.equal(nothingModels().port.ladder, undefined);
+  });
 });
 
 describe('the steps liars', () => {

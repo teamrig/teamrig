@@ -11,12 +11,53 @@ export interface RoutingOverride {
   effect(value: string): string;
 }
 
+/** One family of a host's models on its ladder, such as every release of one model line. */
+export interface ModelFamily {
+  /** The name a user's model range gives the family. */
+  readonly name: string;
+  /** Its place on the ladder: a higher rank is abler and dearer; no two families share one. */
+  readonly rank: number;
+  /** The model name a launch passes for the family, so the host runs its newest release. */
+  readonly launchName: string;
+}
+
+/**
+ * Where a model sits on the ladder: the family it counts as against a range's lowest end, and the one against its
+ * highest. Both are the model's own family, except for a name that runs on two, such as one that plans on a dearer
+ * family and works on a cheaper one.
+ */
+export interface ModelPlace {
+  readonly floor: string;
+  readonly ceiling: string;
+}
+
+/**
+ * A host's model families, ranked, so a user's model range can name families instead of model ids and a new release
+ * of a known family needs no edit. A model of no family on the ladder is unplaced: no range ever holds it.
+ */
+export interface ModelLadder {
+  /** Every family, any order. */
+  readonly families: readonly ModelFamily[];
+  /** Where the model sits; undefined for a model of no family on the ladder, the host's default name among them. */
+  placeOf(model: string): ModelPlace | undefined;
+  /**
+   * The effort levels (teamrig's scale, `low` to `max`) the model has, lowest first; undefined when the host cannot
+   * tell before it runs, so every level counts as present.
+   */
+  effortsOf(model: string): readonly string[] | undefined;
+}
+
 /**
  * The models a host runs and how a person switches between them: the names a session's `launch.<id>.model` may
  * hold, the model and effort the lead starts on, whether a running model is the one asked for, and the steps a
  * person types to change either. Effort levels are teamrig's own scale (`low` to `max`), which the core keeps.
  */
 export interface HostModels {
+  /**
+   * The host's model families, ranked, for a user's model range; absent on a host whose models have no ranked
+   * families, where a range bounds the effort only (plugin API 2.3.0).
+   */
+  readonly ladder?: ModelLadder;
   /** The host's variables that override an effort or helper model; none on a host that has no such variable. */
   readonly routingOverrides: readonly RoutingOverride[];
   /** The name that leaves the model to the host: a launch passes no model for it. */

@@ -50,7 +50,7 @@ export { PERMISSION_MODES, effectiveOf, observedPermission, type EffectiveConfig
 export type { HostAllowGrammar, HostBypassFiles, HostBypassPlace, HostDenyRules, HostPermissions, HostRulesPlace, HostProgramPins, HostTrustedRoutes, PermissionsAnswer, PermissionsDocument, PermissionsReading, TrustedRoutesPlan } from './permissions.ts';
 export { NOT_A_JSON_OBJECT, formatJsonObject, jsonSettingsDenyRules, jsonSettingsDocument, parseJsonObject } from './json-document.ts';
 export type { ChannelAnswer, ChannelPlan, HostPlugin, InstallReach, MarketplaceRef, MarketplaceSource, PluginInstall } from './plugin.ts';
-export type { HostModels, RoutingOverride } from './models.ts';
+export type { HostModels, ModelFamily, ModelLadder, ModelPlace, RoutingOverride } from './models.ts';
 export type { HostPluginSkills, HostSkillsMarker } from './plugin-skills.ts';
 export type { HostSteps } from './steps.ts';
 export type { StatusLine, StatusLineAnswer, StatusLinePlan, StatusReading } from './status-line.ts';
