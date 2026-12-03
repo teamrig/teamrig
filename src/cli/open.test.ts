@@ -465,7 +465,7 @@ describe('teamrig open', () => {
   it('refuses a session while the system cannot tell whether its recorded Claude Code still runs, so it gets no second tab (T4041)', async () => {
     const undescribed = new FakeSessionProcesses().add({ pid: 6900, parentPid: 1, name: 'claude.exe', commandLine: 'claude' }).failLookups(1);
     for (const [cause, unsure] of [
-      ['the system would not describe process 6900', { ...claudeRuns(6900), sessionProcesses: undescribed }],
+      ['the system would not describe it', { ...claudeRuns(6900), sessionProcesses: undescribed }],
       ["the host's processes could not be listed", { ...claudeRuns(6900), memory: new FakeHostMemory().lists(undefined) }],
     ] as const) {
       const kit = new CliHarness(TEAM);
