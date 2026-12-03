@@ -98,7 +98,7 @@ function uiWindowTitle(start: UiTeam): string {
 
 /**
  * The window the UI opens in, of its own, apart from any team's session window (`open.teamWindow`): a tab added to a
- * team's window, behind its sessions' tabs, read as no window at all (T5249). Only Windows Terminal names windows.
+ * team's window, behind its sessions' tabs, read as no window at all (T5249). Only a terminal whose adapter supports `pane.window` names one.
  */
 export const UI_WINDOW = 'teamrig-ui';
 

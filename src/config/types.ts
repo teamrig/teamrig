@@ -1766,7 +1766,7 @@ export interface IdleConfig {
 
 export interface OpenConfig {
   readonly terminal: TerminalChoice;
-  /** Each tab of the team's sessions opens in a window of the team's own, apart from other teams' (Windows Terminal). */
+  /** Each tab of the team's sessions opens in a window of the team's own, apart from other teams', where the terminal's adapter names windows (`pane.window`). */
   readonly teamWindow: boolean;
   readonly headroom: HeadroomConfig;
   readonly idle: IdleConfig;
@@ -1991,7 +1991,8 @@ export interface MeetingConfig {
    */
   readonly panel: { readonly enabled: boolean };
   /**
-   * The spotlight while a meeting is open, Windows Terminal on Windows only: every screen dimmed by `dim` (the overlay's
+   * The spotlight while a meeting is open, on Windows in a terminal that declares its window class (`place.windowClass`,
+   * Windows Terminal's today): every screen dimmed by `dim` (the overlay's
    * opacity) but the window holding the lead's tab, click-through and never taking the focus (src/meeting/spotlight.ts).
    * A CRITICAL message the meeting hold lets through to the lead lifts the dimming for `breakthroughSeconds`, so the
    * owner sees the break-through at once; it comes back by itself after that (T2524).

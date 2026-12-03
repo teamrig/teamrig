@@ -14,7 +14,7 @@ export interface TabRequest {
   readonly title: string;
   readonly folder: string;
   readonly argv: readonly string[];
-  /** The named window the tab opens in, made when none of that name is open (`teamWindowOf`); undefined: the most recent one. Windows Terminal alone names windows; the others open as before. */
+  /** The named window the tab opens in, made when none of that name is open (`teamWindowOf`); undefined: the most recent one. Only a terminal whose adapter supports `pane.window` names one; the others open as before. */
   readonly window: string | undefined;
   /** How each terminal keeps the focus is its adapter's own; the Linux terminals have no call for it. */
   readonly focus: TabFocus;

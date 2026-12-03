@@ -1,7 +1,6 @@
 {
   "$comment": "The terminal-word check (tools/ci/terminal-words-cli.ts): how many times each source file outside the terminal adapters names a terminal in its code, comments aside. A count may fall, never rise, and a file not listed may name none; `--write` records a fall and refuses a rise.",
   "files": {
-    "src/cli/run.ts": 3,
     "src/features/host/os.ts": 1,
     "src/push-guard/invocations.ts": 3
   }

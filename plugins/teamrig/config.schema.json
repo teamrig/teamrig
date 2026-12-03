@@ -1979,7 +1979,7 @@
           }
         },
         "spotlight": {
-          "description": "The spotlight while a meeting is open: every screen dimmed but the window holding the lead's tab. Windows Terminal on Windows only.",
+          "description": "The spotlight while a meeting is open: every screen dimmed but the window holding the lead's tab. On Windows only, in a terminal that declares its window class (Windows Terminal today).",
           "type": "object",
           "properties": {
             "enabled": {

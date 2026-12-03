@@ -807,7 +807,7 @@ The owner's daily meeting with the lead, in the lead's tab.
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `panel` | [object](#meetingpanel) |  | The agenda panel beside the chat of the session the owner meets while a meeting is open (the lead's daily one, or a started M\<n>). |
-| `spotlight` | [object](#meetingspotlight) |  | The spotlight while a meeting is open: every screen dimmed but the window holding the lead's tab. Windows Terminal on Windows only. |
+| `spotlight` | [object](#meetingspotlight) |  | The spotlight while a meeting is open: every screen dimmed but the window holding the lead's tab. On Windows only, in a terminal that declares its window class (Windows Terminal today). |
 | `statusLine` | [object](#meetingstatusline) |  | The status line while a meeting is open: the lead's tab shows its line in the meeting colour, every other tab adds the held text and the meeting's title, so a glance at any tab tells which meeting is on. |
 
 ## `meeting.panel`
@@ -820,7 +820,7 @@ The agenda panel beside the chat of the session the owner meets while a meeting 
 
 ## `meeting.spotlight`
 
-The spotlight while a meeting is open: every screen dimmed but the window holding the lead's tab. Windows Terminal on Windows only.
+The spotlight while a meeting is open: every screen dimmed but the window holding the lead's tab. On Windows only, in a terminal that declares its window class (Windows Terminal today).
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
