@@ -38,8 +38,10 @@ a pseudo-terminal teamrig owns, behind an internal overlay port (`src/overlay`) 
    unchanged.
 2. **A screen model.** A headless terminal emulator is fed the same bytes, so teamrig always knows what the screen
    shows.
-3. **The overlay key.** One key (default Ctrl+G, a config key) is the only one teamrig reads; every other key goes to
-   the AI CLI. It draws the task view as a box over the right of the screen, from the register files the way
+3. **The overlay key.** One key (default Ctrl+], a config key) is the only one teamrig reads; every other key goes to
+   the AI CLI, and the key counts only outside escape sequences, terminal replies and bracketed paste. No AI CLI binds
+   Ctrl+], and no terminal reply carries its byte (Ctrl+G was rejected: it is BEL, which ends OSC replies, and Claude
+   Code binds it). It draws the task view as a box over the right of the screen, from the register files the way
    `teamrig ui` reads them, with no model calls. Esc or the key again closes it and repaints the screen from the model.
 4. **The version notice.** The machine-wide 6 h update check (`src/update/check.ts`) feeds a one-line band in the
    overlay with Update and Dismiss, as the Claude Code band does today.
