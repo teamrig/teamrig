@@ -5,7 +5,8 @@ import type { JsonRecord } from '../core/guards.ts';
 import { withStampFooter } from '../core/stamp.ts';
 import { isAreaLabelCreate, isIssueAssign, isIssueAssigneeRead, isIssueBodyEdit, isIssueClose, isIssueComment, isIssueCreate, isIssueRead, isIssueReopen, isIssueSearch, isIssueUnassign, issueSearchArgs, isLabelAdd, isLabelFileRead, isLabelRead, isLabelRemove, isUserRead, labelCreateArgs } from '../adapters/connectors/github/gh.ts';
 import { areaLabelSpec } from '../issues/managed-labels.ts';
-import { APP, CliHarness, EVENTS_PATH, TEAM } from '../testing/cli-harness.ts';
+import { APP, CliHarness, EVENTS_PATH, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { formatClocks, parseClocks, type Clock } from '../sync/clock.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { commentNode, FakeGh, ghIssue, sentBody, sentOf } from '../testing/fake-gh.ts';
 import { rotateRegister } from '../testing/rotation.ts';
@@ -15,17 +16,30 @@ const DAY_MS = 86_400_000;
 const GITHUB_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web'] } };
 const AS_LEAD = { env: { TEAMRIG_SESSION: 'lead' } };
 const LOGIN = 'ACCESS acme: writes with the token saved as teamrig-gh-acme';
+const CLOCKS = join(TEAM_HOME, 'state', 'replies.json');
 
 /** A gh whose acme/web holds open issues `numbers`, as ghIssue builds them. */
 function holding(...numbers: number[]): FakeGh {
   return new FakeGh().holds('acme/web', numbers.map((number) => ghIssue('acme/web', number)));
 }
 
+/** A wait on `target`'s reply that the lead owes, so the thread is the lead's to write on (T2705). */
+function leadOwes(target: string): Clock {
+  const repo = target.slice(0, target.indexOf('#'));
+  return { tracker: 'github', repo, ref: `gh:${target}`, kind: 'bug', owner: 'lead', title: 'Waiting', author: 'ada', contributor: false, assignedTo: '', since: 0, remindedAt: undefined };
+}
+
 /**
- * Runs `issue read` as the lead on each of `targets`, so the lead's writes there pass the stale-write gate, then drops
- * those reads from what `gh` recorded.
+ * Makes the lead owe each of `targets`' reply, so its writes there pass the write right, and runs `issue read` as the
+ * lead on each, so they pass the stale-write gate; then drops those reads from what `gh` recorded.
  */
 async function readFirst(kit: CliHarness, gh: FakeGh, ...targets: string[]): Promise<void> {
+  const clocks = parseClocks((await kit.files.read(CLOCKS)) ?? '');
+  for (const target of targets) {
+    const clock = leadOwes(target);
+    clocks.set(clock.ref, clock);
+  }
+  await kit.files.write(CLOCKS, formatClocks(clocks));
   for (const target of targets) {
     const read = await kit.run(['issue', 'read', target], { ...AS_LEAD, gh });
     assert.equal(read.code, EXIT.ok, [...read.stdout, ...read.stderr].join('\n'));
@@ -831,5 +845,64 @@ describe('teamrig issue read and the stale-write gate (T3211)', () => {
     assert.equal(failed.code, EXIT.failed);
     assert.match(failed.stdout.join('\n'), /^FAILED acme\/web#7: could not read acme\/web#7 to check it is as you read it: .*HTTP 502.*; nothing was written$/mu);
     assert.deepEqual(kit.files.paths().filter((path) => path.includes('seen')), []);
+  });
+});
+
+describe('teamrig issue writes and who may write them (T2705)', () => {
+  const PULL = { head: 'b'.repeat(40), base: 'main', commits: 1, reviews: 0, reviewComments: 0 };
+
+  /** Runs `issue read` as the lead on `target` alone, so only the write right can stop its write. */
+  async function readOnly(kit: CliHarness, gh: FakeGh, target: string): Promise<void> {
+    const read = await kit.run(['issue', 'read', target], { ...AS_LEAD, gh });
+    assert.equal(read.code, EXIT.ok, [...read.stdout, ...read.stderr].join('\n'));
+    gh.forget();
+  }
+
+  /** Adds a lead task, T1 in a fresh team, mirroring `ref` when given. */
+  async function leadTask(kit: CliHarness, ref?: string): Promise<void> {
+    const added = await kit.run(['add', '--title', 'Lead work', '--description', 'Work the lead owns.', '--priority', 'p2', ...(ref === undefined ? [] : ['--ref', ref])], AS_LEAD);
+    assert.equal(added.code, EXIT.ok, [...added.stdout, ...added.stderr].join('\n'));
+  }
+
+  it('refuses, writing nothing, a write on a thread the session read but neither owns, owes a reply on, nor admins', async () => {
+    const gh = holding(7);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readOnly(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'close', 'acme/web#7', '--comment', 'Done'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.refused);
+    assert.match(
+      result.stdout.join('\n'),
+      /^REFUSED lead writes only on its own issues and pull requests, and acme\/web#7 is not one: no task of lead has it as its ref, lead owes no reply on it; the issue admin writes on the rest, and none is set: .* owner issue-admin <session>; nothing was written$/mu,
+    );
+    assert.ok(gh.ran.every((request) => isIssueRead(request.args)));
+  });
+
+  it("writes on a thread one of the caller's own tasks has as its ref", async () => {
+    const gh = holding(7);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await leadTask(kit, 'gh:acme/web#7');
+    await readOnly(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'close', 'acme/web#7'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.deepEqual(result.stdout, [LOGIN, 'CLOSED acme/web#7']);
+  });
+
+  it("writes on the team's own pull request whose branch names the caller's task, and refuses a fork's of the same name", async () => {
+    const own = holding(9).holdsPullRead('acme/web', 9, PULL, { head: 'feat/t1-x', fork: false, author: 'maintainer', authorAssociation: 'OWNER' });
+    const kit = new CliHarness(GITHUB_TEAM);
+    await leadTask(kit);
+    await readOnly(kit, own, 'acme/web#9');
+    const allowed = await kit.run(['issue', 'close', 'acme/web#9'], { ...AS_LEAD, gh: own });
+    assert.equal(allowed.code, EXIT.ok, [...allowed.stdout, ...allowed.stderr].join('\n'));
+    assert.deepEqual(allowed.stdout, [LOGIN, 'CLOSED acme/web#9']);
+
+    const fork = holding(9).holdsPullRead('acme/web', 9, PULL, { head: 'feat/t1-x', fork: true, author: 'outsider', authorAssociation: 'NONE' });
+    const other = new CliHarness(GITHUB_TEAM);
+    await leadTask(other);
+    await readOnly(other, fork, 'acme/web#9');
+    const refused = await other.run(['issue', 'close', 'acme/web#9'], { ...AS_LEAD, gh: fork });
+    assert.equal(refused.code, EXIT.refused);
+    assert.match(refused.stdout.join('\n'), /^REFUSED lead writes only on its own issues and pull requests, and acme\/web#9 is not one: .*; nothing was written$/mu);
+    assert.ok(fork.ran.every((request) => !isIssueClose(request.args)));
   });
 });
