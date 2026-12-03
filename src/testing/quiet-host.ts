@@ -9,6 +9,9 @@ import { FakeSessionProcesses } from './fake-session-processes.ts';
 import { FakeShell } from './fake-shell.ts';
 import { FakeStepHandoff } from './fake-step-handoff.ts';
 import { MemoryTranscripts } from './memory-transcripts.ts';
+import { PACKAGES_NOT_INSTALLED } from '../overlay/overlay-ports.ts';
+import { FakeHostTerminal } from './fake-pty.ts';
+import { FakeTerminal } from './fake-terminal.ts';
 
 /** The machine a run works on: the AI CLI host and its sessions, the operating system, its programs and stdin. */
 export type HostWorld = Pick<
@@ -20,6 +23,7 @@ export type HostWorld = Pick<
   | 'shippedHosts'
   | 'processes'
   | 'stepHandoff'
+  | 'overlay'
   | 'sessionProcesses'
   | 'shell'
   | 'probe'
@@ -55,6 +59,8 @@ export function quietHost(stdin: string): HostWorld {
       startHidden: async () => ({ kind: 'missing' }),
     },
     stepHandoff: new FakeStepHandoff({ kind: 'none' }),
+    // As shipped until the delivery step: no packages, so a run goes plain, and its terminal exits 0.
+    overlay: { packages: async () => PACKAGES_NOT_INSTALLED, host: new FakeHostTerminal(), plain: new FakeTerminal(true) },
     sessionProcesses: new FakeSessionProcesses(),
     shell: new FakeShell(),
     probe: { kind: async () => 'none' },

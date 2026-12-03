@@ -36,6 +36,7 @@ import type { InstallMark } from '../kit/install-mark.ts';
 import type { Processes } from '../open/processes.ts';
 import type { SessionProcesses } from '../open/session-processes.ts';
 import type { StepHandoff } from '../open/step-handoff.ts';
+import type { OverlayPorts } from '../overlay/overlay-ports.ts';
 import type { CommitLog } from '../push-guard/commit-size.ts';
 import type { ChangeGit } from '../changes/source.ts';
 import type { RepoState } from '../push-guard/push.ts';
@@ -115,6 +116,8 @@ export interface CliRuntime {
   readonly processes: Processes;
   /** The session launcher that started a `launch --step`, which runs the program the step hands it (T5757). */
   readonly stepHandoff: StepHandoff;
+  /** What `teamrig run` starts an AI CLI through: the task view's packages and the person's terminal (T6118). */
+  readonly overlay: OverlayPorts;
   /** The running session's Claude Code process and its tab, which the automatic context refresh ends. */
   readonly sessionProcesses: SessionProcesses;
   /** The shell `teamrig test` runs its command line in. */

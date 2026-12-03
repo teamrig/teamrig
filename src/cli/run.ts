@@ -114,6 +114,7 @@ const permissionsCommands = () => import('./commands/permissions.ts');
 const setupScanCommand = () => import('./commands/setup-scan.ts');
 const testCommand = () => import('./commands/test.ts');
 const redactExecCommand = () => import('./commands/redact-exec.ts');
+const runOverlayCommand = () => import('./commands/run-overlay.ts');
 const ghCommand = () => import('./commands/gh.ts');
 const conformanceCommand = () => import('./commands/conformance.ts');
 const conformanceClientCommand = () => import('./commands/conformance-client.ts');
@@ -376,6 +377,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'branch prune': { effect: 'write', flags: ['repo', 'base'], switches: ['yes'], load: async () => (await branchCommands()).prune },
   test: { effect: 'write', flags: ['session'], rest: true, load: async () => (await testCommand()).test },
   'redact-exec': { effect: 'write', flags: ['session', 'shell', 'encoded-command'], rest: true, load: async () => (await redactExecCommand()).redactExec },
+  run: { effect: 'write', flags: ['session'], rest: true, load: async () => (await runOverlayCommand()).runOverlay },
   gh: { effect: 'write', flags: [], rest: true, load: async () => (await ghCommand()).gh },
   'conformance terminal': { effect: 'write', flags: ['program', 'sha256', 'args'], load: async () => (await conformanceCommand()).conformanceTerminal },
   'conformance client': { effect: 'write', flags: ['script', 'home', 'steps'], load: async () => (await conformanceClientCommand()).conformanceClient },
@@ -1482,6 +1484,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   redact-exec [--session <id|name>] [--shell <cmd|sh|bash|powershell>] (--encoded-command <text> | -- <command ...>)
       runs a shell command after loading secretGuard config, redacts secret shapes and secret variables from
       merged stdout/stderr before printing, files rotation tasks on a leak, and returns the command's exit code
+  run [--session <id|name>] -- <program> [args ...]   runs an AI CLI (any program found on PATH) in this
+      terminal with the session's task view one key away (Ctrl+] opens and closes it over the program);
+      where the view cannot run (its packages are not installed, or this is no terminal a person types
+      in) the program runs as usual after a one-line note; exit code is the program's own, 128 + n on
+      signal n, 1 when the program is not found on PATH
   gh -- <gh args ...>          runs one gh call with the key saved for the owner of the repository it
       reaches (-R, a gh api repos/, orgs/ or users/ path, a gh repo command's repository, else GH_REPO,
       else the folder's git remotes), never the machine's gh login; REFUSED when it reaches more than
