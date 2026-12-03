@@ -59,6 +59,10 @@ These headings, in this order. Leave one out only when it has nothing to say, ne
   a command and its expected output, a page that renders, a test that passes.
 - **Risks**: what could go wrong (a break for a caller, a security or data risk, a cost, a migration) and how each
   is softened, or `none foreseen` and why.
+- **Regressions considered**: in a bug or a change of behaviour, who depends on what it changes (callers, files and
+  contracts, other installs, update and uninstall paths, each OS, each AI CLI, other users, config defaults), what
+  could break for each, and the test or the one-line reason per item, by the
+  [regression-check skill](../regression-check/SKILL.md).
 - **What the maintainer decides**: the choices left open (an option to pick, a design to approve), and what the
   taker proposes for each.
 - **Review and dates**: when a draft or the options are due, how long a review takes, and the date it is wanted by,

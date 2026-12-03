@@ -34,7 +34,8 @@ The reviewer sees only the change request. Write its text in a file first, read 
   guide asks), keeping every section, filled or marked "none".
 - With no template, give these: what changes and why; its reach (who it touches: every user, one team, only the
   repository's own tooling); how it was tested, naming the test that fails on the old code; the risks and how each is
-  held; the alternatives weighed when it settles a design question; and the issue it closes or refers to, by the code
+  held; the regressions considered, each item with the test that covers it or the reason none is needed
+  ([regression-check skill](../regression-check/SKILL.md)); the alternatives weighed when it settles a design question; and the issue it closes or refers to, by the code
   host's own link words.
 - Nothing private: no home paths, e-mail addresses, host names, internal ids, logs or secrets. A public repository's
   security fix names the hardening, never how to get past the old code ([security skill](../security/SKILL.md)).

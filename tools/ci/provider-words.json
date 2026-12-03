@@ -14,6 +14,7 @@
     "plugins/teamrig/skills/daily-meeting": 0,
     "plugins/teamrig/skills/hand-step": 1,
     "plugins/teamrig/skills/hire": 1,
+    "plugins/teamrig/skills/regression-check": 0,
     "plugins/teamrig/skills/security": 4,
     "plugins/teamrig/skills/ship-change": 0,
     "plugins/teamrig/skills/team-setup": 17,

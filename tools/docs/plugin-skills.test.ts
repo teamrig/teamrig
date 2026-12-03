@@ -115,6 +115,45 @@ describe('the close-bug skill', () => {
   });
 });
 
+describe('the regression-check skill', () => {
+  const skill = read(`${SKILLS}/regression-check/SKILL.md`);
+  const steps = [...skill.matchAll(/^\d\. \*\*(.+?)\*\*/gmu)].map((match) => match[1]);
+
+  it('names the thing, lists its dependants, what could break, a test or reason each, and carries the list', () => {
+    assert.deepEqual(steps, [
+      'Name the thing you change.',
+      'List who depends on it.',
+      'Say what could break for each.',
+      'Give each a test or a reason.',
+      'Carry the list with the change.',
+    ]);
+  });
+
+  it('walks every kind of dependant, each AI CLI and other installs included', () => {
+    for (const row of [
+      'Callers',
+      'Files and contracts',
+      'Other installs and instances',
+      'Lifecycle paths',
+      'Each OS',
+      'Each AI CLI',
+      'Other teams and users',
+      'Config defaults',
+    ]) {
+      assert.ok(skill.includes(`   - **${row}**`), row);
+    }
+  });
+
+  it('is asked for by the issue, the change request and the approval, and linked from the guide', () => {
+    const link = '[regression-check skill](../regression-check/SKILL.md)';
+    assert.ok(read(`${SKILLS}/write-issue/SKILL.md`).includes('- **Regressions considered**:'));
+    for (const path of ['write-issue', 'ship-change', 'approvals', 'teamrig-guide/tasks.md']) {
+      const file = path.endsWith('.md') ? `${SKILLS}/${path}` : `${SKILLS}/${path}/SKILL.md`;
+      assert.ok(read(file).replace(/\n\s*/gu, ' ').includes(link), path);
+    }
+  });
+});
+
 describe('the write-issue skill', () => {
   const skill = read(`${SKILLS}/write-issue/SKILL.md`);
 
