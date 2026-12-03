@@ -104,7 +104,7 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
     ]);
   });
 
-  it('builds every shipped declaration on plugin API 2.0.0, the major whose session transcripts answer the file a resume reads, all loading on this teamrig, while one built for 1.x is refused', async () => {
+  it('builds every shipped declaration on plugin API 2.x, the major whose session transcripts answer the file a resume reads, GitHub on 2.1.0 as its thread read names a pull request author, all loading on this teamrig, while one built for 1.x is refused', async () => {
     assert.equal(apiVersionNotice('2.0.0', API_VERSION), undefined);
     assert.notEqual(apiVersionNotice('1.1.0', API_VERSION), undefined);
     const { hosts, connectors, terminals } = await readDeclarations();
@@ -118,7 +118,7 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
       ['claude-code', '2.0.0'],
       ['codex-cli', '2.0.0'],
       ['antigravity-cli', '2.0.0'],
-      ['github', '2.0.0'],
+      ['github', '2.1.0'],
       ['jira', '2.0.0'],
     ]);
   });

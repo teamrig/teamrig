@@ -52,7 +52,7 @@ import {
   type GhResult,
   type GhRunner,
 } from './gh.ts';
-import { fullNameIn, GitHubIssueHost, issueIdIn, labelNamesIn, loginIn, pullMarkIn, threadIn, threadReadIn } from './host.ts';
+import { fullNameIn, GitHubIssueHost, issueIdIn, labelNamesIn, loginIn, pullAuthorIn, pullMarkIn, threadIn, threadReadIn } from './host.ts';
 import { ISSUE_LIMIT, issuePageArgs } from './issues.ts';
 import { CLOSED_ISSUES_QUERY, PULL_PAGE_SIZE } from './queries.ts';
 import { PULL_LIMIT } from './pulls.ts';
@@ -99,7 +99,14 @@ class ClosedFails implements GhRunner {
 const REST_PULL = { state: 'open', title: 'Fix it', body: 'Closes #4', labels: [{ name: 'bug' }], assignees: [], comments: 3, pull_request: { url: 'x' } };
 
 /** The fields GitHub's REST pull request read prints that its mark takes. */
-const PULL_FIELDS = { head: { sha: 'f'.repeat(40), ref: 't1' }, base: { ref: 'main', sha: 'e'.repeat(40) }, commits: 2, review_comments: 5 };
+const PULL_FIELDS = {
+  head: { sha: 'f'.repeat(40), ref: 't1', repo: { full_name: 'acme/web' } },
+  base: { ref: 'main', sha: 'e'.repeat(40), repo: { full_name: 'acme/web' } },
+  user: { login: 'octo' },
+  author_association: 'MEMBER',
+  commits: 2,
+  review_comments: 5,
+};
 
 /** The path of the one page of #7's reviews the whole read takes. */
 const REVIEWS_PATH = 'repos/acme/web/pulls/7/reviews?per_page=100';
@@ -636,6 +643,7 @@ describe('GitHubIssueHost', () => {
     assert.deepEqual(await hostWith(gh).threadReads.threadRead(TARGET), {
       kind: 'read',
       read: { state: 'open', title: 'Fix it', body: 'Closes #4', labels: ['bug'], assignees: [], comments: 3, pull: { head: 'f'.repeat(40), base: 'main', commits: 2, reviews: 2, reviewComments: 5 } },
+      author: { head: 't1', fork: false, author: 'octo', authorAssociation: 'MEMBER' },
     });
     assert.deepEqual(gh.paths, ['repos/acme/web/issues/7', 'repos/acme/web/pulls/7', REVIEWS_PATH]);
     assert.ok(gh.ran.every((args) => isIssueRead(args) || isPullRead(args) || isReviewRead(args)));
@@ -668,6 +676,18 @@ describe('GitHubIssueHost', () => {
     }
     assert.equal(pullMarkIn(JSON.stringify(PULL_FIELDS), '{}'), undefined);
     assert.equal(pullMarkIn('not json', reviews), undefined);
+  });
+
+  it("takes a pull request's author and branch from its REST read, a head repository other than the base's or gone as a fork (T2705)", () => {
+    const own = { head: { ref: 'feat/t12-x', repo: { full_name: 'acme/web' } }, base: { ref: 'main', repo: { full_name: 'Acme/Web' } }, user: { login: 'octo' }, author_association: 'MEMBER' };
+    assert.deepEqual(pullAuthorIn(JSON.stringify(own)), { head: 'feat/t12-x', fork: false, author: 'octo', authorAssociation: 'MEMBER' });
+    assert.equal(pullAuthorIn(JSON.stringify({ ...own, head: { ref: 'feat/t12-x', repo: { full_name: 'mallory/web' } } }))?.fork, true);
+    assert.equal(pullAuthorIn(JSON.stringify({ ...own, head: { ref: 'feat/t12-x', repo: null } }))?.fork, true);
+    assert.deepEqual(pullAuthorIn(JSON.stringify({ ...own, user: null, author_association: undefined })), { head: 'feat/t12-x', fork: false, author: '', authorAssociation: '' });
+    for (const odd of [{ ...own, head: { repo: { full_name: 'acme/web' } } }, { ...own, base: { ref: 'main' } }, { ...own, user: { login: 4 } }, { ...own, author_association: 1 }, { ...own, head: 'x' }]) {
+      assert.equal(pullAuthorIn(JSON.stringify(odd)), undefined, JSON.stringify(odd));
+    }
+    assert.equal(pullAuthorIn('not json'), undefined);
   });
 
   it('takes a printed issue only in the REST shape, telling a pull request by its pull_request field, with its title when it is text', () => {

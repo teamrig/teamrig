@@ -9,7 +9,7 @@ import type { IssueFields } from './fields.ts';
 import type { HostIssue, IssueComment, IssueState, IssueThread, LinkedIssue, ReadComment } from './issue.ts';
 import type { HostPosts } from './post.ts';
 import type { HostPull, PullChecks, PullState } from './pull.ts';
-import type { ThreadRead } from './thread-read.ts';
+import type { PullAuthor, ThreadRead } from './thread-read.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 
 /** One issue or pull request: its repository (`owner/name`, in lowercase) and its number. */
@@ -74,8 +74,12 @@ export type HostIssueId = { readonly kind: 'found'; readonly id: number } | { re
 /** One read of an issue or pull request: read, missing (none the access can see), or the read failed. */
 export type HostThread = { readonly kind: 'read'; readonly thread: IssueThread } | { readonly kind: 'missing' } | { readonly kind: 'failed'; readonly reason: string };
 
-/** One whole read of an issue or pull request, which the stale-write check marks: read, missing, or the read failed. */
-export type HostThreadRead = { readonly kind: 'read'; readonly read: ThreadRead } | { readonly kind: 'missing' } | { readonly kind: 'failed'; readonly reason: string };
+/**
+ * One whole read of an issue or pull request, which the stale-write check marks: read, missing, or the read failed.
+ * A read pull request may carry its `author` and branch (plugin API 2.1.0), which tell whether a session may write on it
+ * as its own (issues/ownership.ts); a connector without it leaves that to the thread's other ties.
+ */
+export type HostThreadRead = { readonly kind: 'read'; readonly read: ThreadRead; readonly author?: PullAuthor } | { readonly kind: 'missing' } | { readonly kind: 'failed'; readonly reason: string };
 
 /** A label to make on a host: its name, its colour as six hex digits with no `#`, and the line describing it. */
 export interface LabelSpec {
