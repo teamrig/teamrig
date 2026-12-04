@@ -38,7 +38,7 @@ DONE exit 0
 Waiting steps go in admission order, each told its place in line: a step of the task the lead put at the front
 (`teamrig pipeline front <task>`, say a blocker's fix) first, then a `blocker` task's step, then an incident's (p0)
 step, then the
-work class whose turn it is, so each class gets its `focus.allocation` share of the host's run time, then the task's
+work class whose turn it is, so each class gets its `priorities.allocation` share of the host's run time, then the task's
 priority, raised a level for each `delivery.queue.agingMinutes` (15) waited, then arrival. A step taking back the
 share it set aside (`teamrig step-back`, a merge whose checks passed) already ran in its turn, so it keeps its arrival
 place ahead of every later step but a fronted or more urgent one. A small step waits only behind
