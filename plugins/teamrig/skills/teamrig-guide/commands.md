@@ -4961,6 +4961,10 @@ Flags:
   folder it ran in when that was not the team's. It measures that session as `hire` does and refuses, with why, when
   it is gone, over `hiring.resumeMaxTokens` or idle over `hiring.resumeMaxIdleDays`. A closed session needs no
   `--resume`; with it, it refuses rather than open fresh.
+- `--fresh`: a new AI CLI session whatever the session's state, never a resume, started in your environment: the
+  way out of a mode its last session ran in (Code Mode), which a resume keeps, or of a context too big to go on in.
+  A closed session still takes its handover while its refresh is ready, and its reopen is logged. Refused (usage)
+  with `--resume`.
 - `--terminal <name>`: `auto`, `tmux`, `windows-terminal`, `macos-terminal`, `iterm2`, `gnome-terminal`, `konsole`,
   `x-terminal-emulator`, `headless` or `print`; default the session's [launch.<id>.terminal], else the config's
   `open.terminal` (`auto`), which every reopen (a refresh restart, the idle pass, a meeting, a restore) reads too. With [open.teamWindow]

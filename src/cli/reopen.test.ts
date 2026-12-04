@@ -193,6 +193,28 @@ describe('opening a session teamrig closed', () => {
     assert.equal(promptOf(argv), reopenPrompt('app', 'alpha', SHIPPED_HOST_NAME));
   });
 
+  it('opens it fresh with --fresh though its last session would resume, so no mode that one ran in comes back (T6420)', async () => {
+    const alpha = await closedAlpha(40_000);
+    const both = await open(alpha, ['--fresh', '--resume']);
+    assert.equal(both.result.code, EXIT.usage);
+    assert.deepEqual(both.argv, [], 'a usage error opens no tab');
+
+    const { result, argv } = await open(alpha, ['--fresh']);
+    assert.ok(ok(result).stdout[0]?.endsWith(', fresh (asked fresh: it resumes no earlier session, nor the modes that one ran in)'), result.stdout[0]);
+    assert.equal(resumedOf(argv), undefined, 'launch applies the recorded modes only to a resume of that session');
+    assert.equal(promptOf(argv), defaultPrompt('app', 'alpha'));
+    assert.deepEqual(await logOf(alpha), [CLOSED, { kind: 'reopen', session: 'alpha', at: new Date(alpha.kit.clock.now()).toISOString() }]);
+  });
+
+  it('opens it with --fresh on its handover while its refresh is ready (T6420)', async () => {
+    const alpha = await closedAlpha(40_000);
+    const store = refreshStoreOf(alpha);
+    await store.setState('alpha', { phase: 'ready', task: 'T3', at: new Date(alpha.kit.clock.now()).toISOString(), tokens: null, noticed: true, transcript: null, claudePid: null });
+    const { argv } = await open(alpha, ['--fresh']);
+    assert.equal(resumedOf(argv), undefined);
+    assert.equal(promptOf(argv), refreshPrompt('app', 'alpha', store.handoverPath('alpha')));
+  });
+
   it('logs no reopen when no terminal opens', async () => {
     const alpha = await closedAlpha(40_000);
     const result = await alpha.kit.run(['open', 'alpha', '--terminal', 'print'], alpha.options);
