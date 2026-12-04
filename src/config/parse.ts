@@ -124,6 +124,7 @@ import {
   isPackageInstalls,
   isBurstPolicy,
   isCommitGate,
+  isCoAuthorChoice,
   isConflictWinner,
   isEffortLevel,
   isEscalation,
@@ -2522,6 +2523,7 @@ function parseCommits(read: ConfigReader, raw: JsonRecord): CommitsConfig {
   const path = 'commits';
   const defaults = DEFAULT_COMMITS;
   const gate = read.string(raw, 'gate', path, defaults.gate, (value) => (isCommitGate(value) ? undefined : 'expected off, warn or refuse'));
+  const coAuthor = read.string(raw, 'coAuthor', path, defaults.coAuthor, (value) => (isCoAuthorChoice(value) ? undefined : 'expected keep or drop'));
   return {
     maxLines: read.integer(raw, 'maxLines', path, defaults.maxLines, CONFIG_LIMITS.commitMaxLines),
     maxFiles: read.integer(raw, 'maxFiles', path, defaults.maxFiles, CONFIG_LIMITS.commitMaxFiles),
@@ -2544,6 +2546,7 @@ function parseCommits(read: ConfigReader, raw: JsonRecord): CommitsConfig {
     ),
     gate: isCommitGate(gate) ? gate : defaults.gate,
     stamp: read.boolean(raw, 'stamp', path, defaults.stamp),
+    coAuthor: isCoAuthorChoice(coAuthor) ? coAuthor : defaults.coAuthor,
   };
 }
 

@@ -223,7 +223,7 @@ export interface TeamPaths {
   readonly wakeLog: string;
   /** Each mod hand's tick that threw or stayed unsettled past its limit (src/mod/hand-watch.ts), an append-only log. */
   readonly handTraceLog: string;
-  /** The settings `teamrig launch` passes each session's Claude Code (src/cli/skill-listing.ts), `<id>.settings.json` each. */
+  /** The settings `teamrig launch` passes each session's Claude Code (src/cli/skill-listing.ts): its attribution and skill listing, `<id>.settings.json` each. */
   readonly launchSettings: string;
   /** Each permission prompt the prompt refusal answered and how (hooks/prompt-refuse.ts); records over a week old move to the archive. */
   readonly promptAnswers: string;

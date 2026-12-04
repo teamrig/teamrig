@@ -7075,7 +7075,8 @@ For a git commit-msg hook: adds teamrig's stamp to the commit message file, in g
 effort <effort>`, read from the host and the session's last status line snapshot, `unknown` for a part the host does
 not tell, and an effort the host forces on every session over the one the session picked. A rerun or an amend keeps one
 of each, with the last run's values; a commit made outside a session drops an old `Made-by`. The team's
-`[commits.stamp]` set to false leaves the message as written.
+`[commits.stamp]` set to false leaves the message as written. `[commits.coAuthor]` drop launches each session with an
+empty commit attribution, so the AI program adds no credit line of its own and these trailers are the only credit.
 
 Flags: none.
 

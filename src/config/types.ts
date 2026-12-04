@@ -609,6 +609,14 @@ export function isCommitGate(value: unknown): value is CommitGate {
   return COMMIT_GATES.some((gate) => gate === value);
 }
 
+export const CO_AUTHOR_CHOICES = ['keep', 'drop'] as const;
+/** Whether a session's commits keep the host's own credit line (Claude Code's Co-Authored-By) or drop it. */
+export type CoAuthorChoice = (typeof CO_AUTHOR_CHOICES)[number];
+
+export function isCoAuthorChoice(value: unknown): value is CoAuthorChoice {
+  return CO_AUTHOR_CHOICES.some((choice) => choice === value);
+}
+
 /** How long a message between sessions may be, and when a send to an idle session is held as a cold wake. */
 export interface MessagesConfig {
   /** The longest message one session may send another. */
@@ -935,6 +943,12 @@ export interface CommitsConfig {
    * Made-with one (core/stamp.ts). On by default; false leaves the message as written.
    */
   readonly stamp: boolean;
+  /**
+   * `drop` launches each session with an empty commit attribution, so the host adds no credit line of its own
+   * (Claude Code's Co-Authored-By); the Made-with and Made-by trailers stay, as the commit-msg hook adds them.
+   * `keep`, the default, leaves the host's line as it is.
+   */
+  readonly coAuthor: CoAuthorChoice;
 }
 
 export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;

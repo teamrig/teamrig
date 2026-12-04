@@ -735,6 +735,13 @@
           "description": "The commit-msg hook adds a Made-by trailer naming the program, model and effort that made the commit, beside the Made-with trailer naming teamrig's version. false leaves the message as written.",
           "type": "boolean",
           "default": true
+        },
+        "coAuthor": {
+          "x-teamrig-served": "value",
+          "description": "Whether a session's commits keep the AI program's own credit line (Claude Code's Co-Authored-By): drop launches each session with an empty commit attribution, so only teamrig's Made-with and Made-by trailers remain; keep leaves the program's line as it is.",
+          "type": "string",
+          "enum": ["keep", "drop"],
+          "default": "keep"
         }
       }
     },
@@ -1584,7 +1591,7 @@
           "default": false
         },
         "stamp": {
-          "description": "Whether each text teamrig posts to GitHub (a comment, a close comment, a claim reply, a migrated issue, a replaced body) ends with a one-line footer naming teamrig, its version and a link to the project, then a hidden marker that keeps a rerun or an edit to one footer. On by default; false posts the text as given.",
+          "description": "Whether each text teamrig posts to GitHub (a comment, a close comment, a claim reply, a migrated issue, a replaced body) ends with a one-line footer naming teamrig, its version and a link to the project, then a hidden marker that keeps a rerun or an edit to one footer; a pull request a session teamrig launches opens ends with the same footer, in place of the AI program's own line. On by default; false posts the text as given and leaves the program's pull request line.",
           "type": "boolean",
           "default": true
         },
