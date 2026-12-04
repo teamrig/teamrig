@@ -1,6 +1,6 @@
 import { ACT_LOG_AGE } from '../acts/act-log.ts';
 import { DEFAULT_LOCK } from '../config/defaults.ts';
-import { AgedLogFile, HOOK_LOG_AGE, type AgePolicy, type RecordKey } from '../core/aged-log.ts';
+import { AgedLogFile, HOOK_LOG_AGE, STATE_LOG_AGE, type AgePolicy, type RecordKey } from '../core/aged-log.ts';
 import { stringField } from '../core/guards.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { markHostSessionOf } from '../inbox/marks.ts';
@@ -12,10 +12,13 @@ import { fileLockOf } from './file-locks.ts';
  * (inbox-shown, bind-hints), how the prompt refusal answered each prompt (prompt-answers), and each mod hand's tick
  * that threw or stalled (hand-trace, #1818).
  */
-export const HOOK_LOGS = ['inbox-shown', 'bind-hints', 'prompt-answers', 'hand-trace'] as const;
+const HOOK_LOGS = ['inbox-shown', 'bind-hints', 'prompt-answers', 'hand-trace'] as const;
 
-/** The team's logs whose writes move their old records to the state archive: the hooks' and the act log. */
-export const AGED_LOGS = [...HOOK_LOGS, 'acts'] as const;
+/**
+ * The team's logs whose writes move their old records to the state archive: the hooks', the act log, and the wake and
+ * idle-pass logs (T4689).
+ */
+export const AGED_LOGS = [...HOOK_LOGS, 'acts', 'wakes', 'idle-pass'] as const;
 export type AgedLog = (typeof AGED_LOGS)[number];
 
 /** The team paths the aged logs live at. */
@@ -32,6 +35,10 @@ export type AgedLogTeamPaths = Pick<
   | 'handTraceLock'
   | 'acts'
   | 'actsLock'
+  | 'wakeLog'
+  | 'wakeLogLock'
+  | 'idlePassLog'
+  | 'idlePassLogLock'
 >;
 
 /**
@@ -67,6 +74,10 @@ export function agedLogSpec(paths: AgedLogTeamPaths, log: AgedLog): AgedLogSpec 
       return { live: paths.handTraceLog, lock: paths.handTraceLock, policy: HOOK_LOG_AGE };
     case 'acts':
       return { live: paths.acts, lock: paths.actsLock, policy: ACT_LOG_AGE };
+    case 'wakes':
+      return { live: paths.wakeLog, lock: paths.wakeLogLock, policy: STATE_LOG_AGE };
+    case 'idle-pass':
+      return { live: paths.idlePassLog, lock: paths.idlePassLogLock, policy: STATE_LOG_AGE };
   }
 }
 

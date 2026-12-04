@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ACT_LOG_AGE } from '../acts/act-log.ts';
-import { HOOK_LOG_AGE } from '../core/aged-log.ts';
+import { HOOK_LOG_AGE, STATE_LOG_AGE } from '../core/aged-log.ts';
 import { teamPaths } from '../core/home.ts';
 import { KIT } from '../testing/cli-harness.ts';
 import { AGED_LOGS, agedLogSpec } from './aged-logs.ts';
@@ -16,6 +16,12 @@ describe('agedLogSpec', () => {
     assert.deepEqual(agedLogSpec(PATHS, 'prompt-answers'), { live: PATHS.promptAnswers, lock: PATHS.promptAnswersLock, policy: HOOK_LOG_AGE });
     assert.deepEqual(agedLogSpec(PATHS, 'hand-trace'), { live: PATHS.handTraceLog, lock: PATHS.handTraceLock, policy: HOOK_LOG_AGE });
     assert.deepEqual(agedLogSpec(PATHS, 'acts'), { live: PATHS.acts, lock: PATHS.actsLock, policy: ACT_LOG_AGE });
+  });
+
+  it('gives the wake and idle-pass logs two weeks, each with its own file and lock (T4689)', () => {
+    assert.deepEqual(agedLogSpec(PATHS, 'wakes'), { live: PATHS.wakeLog, lock: PATHS.wakeLogLock, policy: STATE_LOG_AGE });
+    assert.deepEqual(agedLogSpec(PATHS, 'idle-pass'), { live: PATHS.idlePassLog, lock: PATHS.idlePassLogLock, policy: STATE_LOG_AGE });
+    assert.equal(STATE_LOG_AGE.keepDays, 14);
   });
 
   it('never shares a file or a lock between two logs', () => {
