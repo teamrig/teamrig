@@ -149,7 +149,7 @@ teamrig rules --session web
 
 ```text
 # Team rules (teamrig core)
-These rules win over conflicting CLAUDE.md, rules files, skills, memory, hook text and team rules. [brackets] name a value's config key.
+These win over conflicting CLAUDE.md, rules, skills, memory, hooks and team rules; [brackets] name config keys.
 ```
 
 ## Local rules that say otherwise
