@@ -165,4 +165,16 @@ describe('toolCodeAt reads the code a ship tool runs at a commit (T3419)', () =>
       assert.ok(code.includes(file), file);
     }
   });
+
+  it('holds every module run.ts loads by an inline import(), outside its command table, which may run for any command the ship spawns (T4593)', () => {
+    const top = join(import.meta.dirname, '..', '..');
+    const code = toolCodeAt(GIT_MERGE, top, 'HEAD', 'tools/ship/ship.ts') ?? [];
+    const run = GIT_MERGE.filesAt(top, 'HEAD', ['src/cli/run.ts'])?.get('src/cli/run.ts') ?? '';
+    // run.ts is staticOnly, so the closure follows none of its import() calls: one written inline (not a command
+    // table loader, which the spec above holds) runs in runCli's own path, for step-away and step-back too.
+    const inline = [...run.matchAll(/import\('(\.\/[^']+)'\)/g)].filter((match) => !/const \w+ = \(\) => $/.test(run.slice(run.lastIndexOf('\n', match.index) + 1, match.index)));
+    assert.ok(inline.length > 0, "runCli's inline imports");
+    const missing = inline.map(([, specifier = '']) => `src/cli/${specifier.slice('./'.length)}`).filter((file) => !code.includes(file));
+    assert.deepEqual(missing, []);
+  });
 });
