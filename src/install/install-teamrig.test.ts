@@ -85,6 +85,8 @@ function input(overrides: Partial<InstallInput> = {}, present: readonly string[]
     cwd: '/home/user',
     stamp: STAMP,
     pinned: undefined,
+    channel: 'stable',
+    attestation: true,
     readText: () => undefined,
     ...overrides,
   };
@@ -341,6 +343,36 @@ describe('installTeamrig', () => {
     }
   });
 
+  it("moves a fresh install to the preview channel through the clone's own kit update, before the hosts", () => {
+    const preview = fakeRunner();
+    installTeamrig(input({ channel: 'preview' }), preview.run);
+    assert.deepEqual(preview.calls.slice(4).map(words), [
+      `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA}`,
+      `/usr/bin/node ${CLI} kit update --channel preview`,
+      `/usr/bin/node ${CLI} setup hosts`,
+    ]);
+    const written = fakeRunner();
+    installTeamrig(input({ channel: 'preview', attestation: false, write: true }), written.run);
+    assert.equal(words(written.calls[5] ?? { command: '', args: [] }), `/usr/bin/node ${CLI} kit update --channel preview --no-attestation --yes`);
+  });
+
+  it('updates a kit home at or past the pinned release to preview through its launcher, cloning nothing', () => {
+    for (const current of ['1.2.3', '1.10.0']) {
+      const { calls, run } = fakeRunner();
+      const report = installTeamrig(input({ pinned: '1.2.3', channel: 'preview', readText: () => current }, [LAUNCHER]), run);
+      assert.equal(report.ok, true, current);
+      assert.deepEqual(calls.map(words), [`/usr/bin/node ${LAUNCHER} kit update --channel preview`, `/usr/bin/node ${LAUNCHER} setup hosts`], current);
+    }
+  });
+
+  it('sets up no host when the preview update fails', () => {
+    const { calls, run } = fakeRunner([{ when: (call) => call.args.includes('update'), give: { code: 1, out: 'REFUSED gh is not on PATH' } }]);
+    const report = installTeamrig(input({ channel: 'preview', write: true }), run);
+    assert.equal(report.ok, false);
+    assert.equal(report.lines.at(-1), 'FAILED kit update --channel preview (exit 1):\nREFUSED gh is not on PATH');
+    assert.equal(calls.some((call) => call.args.includes('setup')), false);
+  });
+
   it('stops naming setup hosts when a CLI it found failed, after the kit install', () => {
     const { run } = fakeRunner([{ when: (call) => call.args.includes('hosts'), give: { code: 1, out: 'FAILED one: plugin install exited 1' } }]);
     const report = installTeamrig(input({ write: true }), run);
@@ -392,12 +424,12 @@ describe('folderStamp', () => {
 
 describe('parseInstallArgs', () => {
   it('takes repeated --host and --yes', () => {
-    assert.deepEqual(parseInstallArgs(['--host', 'one', '--yes', '--host', 'two']), { kind: 'args', hosts: ['one', 'two'], write: true });
+    assert.deepEqual(parseInstallArgs(['--host', 'one', '--yes', '--host', 'two']), { kind: 'args', hosts: ['one', 'two'], write: true, channel: 'stable', attestation: true });
   });
 
   it('takes a first word install, as npx teamrig install gives it', () => {
-    assert.deepEqual(parseInstallArgs(['install', '--yes']), { kind: 'args', hosts: [], write: true });
-    assert.deepEqual(parseInstallArgs(['install']), { kind: 'args', hosts: [], write: false });
+    assert.deepEqual(parseInstallArgs(['install', '--yes']), { kind: 'args', hosts: [], write: true, channel: 'stable', attestation: true });
+    assert.deepEqual(parseInstallArgs(['install']), { kind: 'args', hosts: [], write: false, channel: 'stable', attestation: true });
   });
 
   it('gives any other first word to the installed teamrig, and install past the first word is a usage problem', () => {
@@ -409,6 +441,14 @@ describe('parseInstallArgs', () => {
     assert.deepEqual(parseInstallArgs(['--host']), { kind: 'usage', problem: '--host needs a host name' });
     assert.deepEqual(parseInstallArgs(['--host', '--yes']), { kind: 'usage', problem: '--host needs a host name' });
     assert.deepEqual(parseInstallArgs(['--force']), { kind: 'usage', problem: 'unknown argument --force' });
+  });
+
+  it('takes --channel stable or preview, and --no-attestation only with preview', () => {
+    assert.deepEqual(parseInstallArgs(['install', '--channel', 'preview', '--no-attestation', '--yes']), { kind: 'args', hosts: [], write: true, channel: 'preview', attestation: false });
+    assert.deepEqual(parseInstallArgs(['--channel', 'stable']), { kind: 'args', hosts: [], write: false, channel: 'stable', attestation: true });
+    const channelProblem = { kind: 'usage', problem: '--channel takes stable or preview' };
+    assert.deepEqual([parseInstallArgs(['--channel']), parseInstallArgs(['--channel', 'nightly'])], [channelProblem, channelProblem]);
+    assert.deepEqual(parseInstallArgs(['--no-attestation']), { kind: 'usage', problem: '--no-attestation goes only with --channel preview, whose update checks the attestation' });
   });
 });
 
@@ -439,7 +479,7 @@ describe('runInstall', () => {
     const { env, out, err } = environment(run);
     assert.equal(runInstall(['--force'], env), 2);
     assert.deepEqual(err, [`unknown argument --force\n${USAGE}`]);
-    assert.match(USAGE, /^usage: npx teamrig install \[--host <name>\]\.\.\. \[--yes\]/);
+    assert.match(USAGE, /^usage: npx teamrig install \[--host <name>\]\.\.\. \[--yes\] \[--channel stable\|preview \[--no-attestation\]\]/);
     assert.deepEqual([out, calls], [[], []]);
   });
 
@@ -468,6 +508,13 @@ describe('runInstall', () => {
     const { env } = environment(run);
     assert.equal(runInstall(['install'], { ...env, packageText: '{"name":"teamrig","version":"1.2.3"}' }), 0);
     assert.equal(calls[1]?.args.join(' '), `ls-remote ${RELEASE_REPO} refs/tags/v1.2.3`);
+  });
+
+  it('passes the channel asked for on to the install', () => {
+    const { calls, run } = fakeRunner();
+    const { env } = environment(run);
+    assert.equal(runInstall(['install', '--channel', 'preview', '--no-attestation'], env), 0);
+    assert.ok(calls.some((call) => call.args.join(' ').endsWith('kit update --channel preview --no-attestation')));
   });
 
   it("reads the kit home's current version, cloning nothing when it is the pinned release", () => {
