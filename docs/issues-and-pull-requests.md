@@ -69,8 +69,10 @@ you seven days to link a pull request to it ([Claims](github-sync.md#claims-a-co
 - **Typed code with no casts**, **small commits**, each **signed off** (`git commit -s`, [Sign-off](../CONTRIBUTING.md#sign-off-dco))
   with GitHub's no-reply address as your commit e-mail.
 - **Docs in the same pull request** as the change they describe.
-- **Leave the version and the dist to us**: the maintainer raises the plugin version and rebuilds `plugins/teamrig/dist`
-  when it lands.
+- **No version raise, no dist**: `main` holds no `plugins/teamrig/dist`, and the release pull request sets the version
+  from the commit subjects, so leave both out.
+- **Keep it current yourself**: rebase your branch onto `main` when it falls behind or conflicts, and push the fixes
+  a review asks for. The maintainers review your pull request; they add no commits to it.
 - **Fill in the template**: what, why, its reach, its risks, the old-code proof and `Fixes #<n>`.
 - **Built to the house standard**: it fits the design, reuses what exists and keeps to SOLID
   ([What a change is held to](../CONTRIBUTING.md#what-a-change-is-held-to)); the review holds it to that list and may
@@ -85,6 +87,8 @@ step and its date:
 - **Needs more**: an issue missing a section of its form is labelled `needs-format`, with a comment naming what is
   missing.
 - **Taken**: a sound report gets its labels and the `teamrig` label, which makes it a task on the maintainer's list.
+- **Changes requested**: the review names each fix or improvement and why; push them to your branch, rebased onto
+  `main`, and it is reviewed again.
 - **Your pull request landed**: auto-merge is switched on for it once it is not a draft, so once its review and CI
   pass (on ubuntu, windows and macos) the merge queue lands its commits on `main` with your name and your sign-off,
   and the pull request is closed with a comment naming the landed commit.
