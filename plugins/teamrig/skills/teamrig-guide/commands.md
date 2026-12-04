@@ -4951,6 +4951,23 @@ reader cannot read, or a project hooks file of any content (`<AI CLI> would load
 open.restriction sets for <id>: it sets <setting>, which this restricted start does not allow there (only ...)`).
 Remove the setting or the file, or open the session without the key.
 
+Codex CLI pins those settings with `-c` flags, and a tab started with any `-c` runs outside the shared background
+server `codex queue` reaches, so teamrig cannot wake it. A workspace-write start passes none of them when the person's
+own Codex `config.toml` (in `CODEX_HOME`, else `~/.codex`) already holds them, with no root `profile` line:
+
+```toml
+[sandbox_workspace_write]
+writable_roots = []
+network_access = false
+exclude_tmpdir_env_var = true
+exclude_slash_tmp = true
+```
+
+`network_access` matches the key's network part (`true` when it says true). These lines change every Codex session
+the person runs, inside a team or not: no write root past the workspace, neither temp folder, the network as written.
+Holding them is the person's choice; teamrig only reads the file and never writes it. When the file lacks any of them,
+holds another key in that table, or a project file would loosen it, the start passes the pins as before.
+
 A `read-only` or `workspace-write` sandbox refuses a write outside the workspace, the team folder too unless the AI
 CLI's hooks grant it. A command whose write still ends `EPERM` or `EACCES` after its retry, run as a session the key
 puts under either, says so after its `FAILED` line: `<id> runs under the read-only sandbox open.restriction sets, which

@@ -66,7 +66,8 @@ export const declaration: HostDeclaration = {
     'sessions.identity': partial("only the session's id is told, by its mark: no start folder, start word, kind or forced effort"),
     // codex queue reaches only a tab on Codex's shared background server; any -c key but a feature switch starts it on
     // an embedded one, and Codex has no typed effort flag (T6195 slice 4; own server driver T6463).
-    'sessions.wake': partial("a tab started with an effort other than the person's own Codex config's, or under workspace-write (its -c sandbox pins), runs outside the shared server codex queue reaches"),
+    // The person's own config.toml can hold the pins instead, so a workspace-write start passes none (T6512).
+    'sessions.wake': partial("a tab started with an effort other than the person's own Codex config's, or under workspace-write while that config.toml lacks its four [sandbox_workspace_write] lines (writable_roots = [], network_access as the team sets it, exclude_tmpdir_env_var = true, exclude_slash_tmp = true), runs outside the shared server codex queue reaches"),
     'sessions.turn-end': partial("Codex CLI writes a reply's text and each call as lines of their own, so the kit's one-line reply case is left out"),
     'sessions.process': partial("a background job's session is not read: Codex starts one with no session on its command line"),
     // Codex loads no mod into its tab, so teamrig has nothing to run there; the steps port's reload is the refresh (T6195).
