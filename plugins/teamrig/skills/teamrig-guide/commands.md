@@ -2990,8 +2990,10 @@ stops it. Each team keeps its bundle parent when that parent came along, else it
 above are appended); `--layout` chooses another place. Each token gets this machine's path: `--map` first, then the
 kit home, your home and each team's new folder. Each team config is read as this teamrig reads it: a key it does not
 describe or a value it cannot read stops it, and the owner-gated keys a config sets are listed for your check. Audits,
-open owner cards and approvals not yet used were given on the old machine, so none crosses; each is listed. It stops
-with exit 2, naming each refusal.
+open owner cards and approvals not yet used were given on the old machine, so none crosses; each is listed. A team
+hung under a new parent lists each key of the account's week (`budget.weeklyLimitW` and the like) it sets that the
+new parent would supply, with both values: it keeps its own unless `--drop-keys` drops it, so the parent's applies.
+It stops with exit 2, naming each refusal.
 
 The write is the owner's step: `--yes` is refused where an agent runs it, so the owner types `/teamrig team import ...
 --yes --manifest-sha <sha256>` in a tab or runs it in their own terminal, with the sha256 `team export --yes`
@@ -3011,6 +3013,8 @@ Flags:
 - `--session <id|name>`: the caller; it must be the lead.
 - `--layout <team>=root|<parent>,...`: a team's new place: a root team, or under a bundled team or one already here.
 - `--map <token>=<path>,...`: a token's path on this machine; a `project:*` token always needs one.
+- `--drop-keys <team>=<key>+<key>,...`: the week keys a team hung under a new parent drops, so the parent's apply;
+  each must be one the dry run listed as `SUPPLIED`.
 - `--yes`: write the teams (the owner's alone); it needs `--manifest-sha`.
 - `--manifest-sha <sha256>`: the manifest's sha256 `team export` printed; the import refuses any other bundle.
 - `--undo <team>`: take the import of that team back by its record, in place of `<dir>`; `--yes` removes.

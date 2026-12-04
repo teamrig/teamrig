@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { loadConfig } from '../../config/load.ts';
+import type { JsonRecord } from '../../core/guards.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import { sha256Of } from '../../setup/backup.ts';
 import { BUNDLE_MANIFEST, bundleFilePath } from '../../team-move/bundle-format.ts';
@@ -19,9 +20,9 @@ const SCHEMA_TEXT = await readFile(new URL('../../../plugins/teamrig/config.sche
 const BUNDLE = resolve('/', 'bundle');
 
 /** Team `shop`'s config text, a root team or one under `parent`, with `project` as its team.project when given. */
-function shopConfig(parent?: string, project?: string): string {
+function shopConfig(parent?: string, project?: string, budget?: JsonRecord): string {
   const team = { id: 'shop', ...(parent === undefined ? {} : { parent }), ...(project === undefined ? {} : { project }) };
-  return `${JSON.stringify({ configVersion: 1, team, sessions: ['lead'], roles: { lead: 'lead', deliveryOwner: 'lead' } })}\n`;
+  return `${JSON.stringify({ configVersion: 1, team, sessions: ['lead'], roles: { lead: 'lead', deliveryOwner: 'lead' }, ...(budget === undefined ? {} : { budget }) })}\n`;
 }
 
 /** A file of team `shop` in the bundle: its text as the manifest names it, and as the folder holds it. */
@@ -35,6 +36,10 @@ interface BundleShape {
   readonly onDisk?: string;
   readonly parent?: string;
   readonly project?: string;
+  /** Team `shop`'s budget block, when it sets one. */
+  readonly budget?: JsonRecord;
+  /** What the tree's root team `app`, already here, adds to its config. */
+  readonly root?: JsonRecord;
   readonly tokens?: readonly string[];
   readonly extra?: readonly Bundled[];
 }
@@ -45,9 +50,9 @@ function onDiskOf(path: string): string {
 
 /** A tree with the schema beside the CLI and a bundle of team `shop`, each file as the manifest names it. */
 async function withBundle(shape: BundleShape = {}): Promise<CliHarness> {
-  const kit = await treeHarness();
+  const kit = await treeHarness(shape.root);
   await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
-  const files: Bundled[] = [{ path: 'config.json', text: shopConfig(shape.parent, shape.project), onDisk: shape.onDisk }, ...(shape.extra ?? [])];
+  const files: Bundled[] = [{ path: 'config.json', text: shopConfig(shape.parent, shape.project, shape.budget), onDisk: shape.onDisk }, ...(shape.extra ?? [])];
   const manifest = {
     v: 1,
     teamrig: '1.2.3',
@@ -121,6 +126,24 @@ describe('teamrig team import', () => {
     const result = await importOf(await withBundle(), ['--layout', 'shop=app']);
     assert.equal(result.code, EXIT.ok, printed(result));
     assert.deepEqual(startingWith(result, 'TEAM '), [`TEAM shop: under app (a root in the bundle), into ${teamHomeOf('shop')}`]);
+  });
+
+  it('lists the week keys a team hung under a parent already here sets that the parent would supply, kept by default (T6035)', async () => {
+    const kit = await withBundle({ budget: { weeklyLimitW: 2_000_000, targetPct: 90 }, root: { budget: { weeklyLimitW: 5_000_000 } } });
+    const result = await importOf(kit, ['--layout', 'shop=app']);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'SUPPLIED '), ['SUPPLIED shop: budget.weeklyLimitW 2000000, which app would supply as 5000000: kept; --drop-keys drops it']);
+  });
+
+  it('marks a key --drop-keys names as dropped, and refuses one the new parent would not supply', async () => {
+    const shape = { budget: { weeklyLimitW: 2_000_000 }, root: { budget: { weeklyLimitW: 5_000_000 } } };
+    const dropped = await importOf(await withBundle(shape), ['--layout', 'shop=app', '--drop-keys', 'shop=budget.weeklyLimitW']);
+    assert.equal(dropped.code, EXIT.ok, printed(dropped));
+    assert.deepEqual(startingWith(dropped, 'SUPPLIED '), ["SUPPLIED shop: budget.weeklyLimitW 2000000, which app would supply as 5000000: dropped, so the parent's applies"]);
+    const unknown = await importOf(await withBundle(shape), ['--layout', 'shop=app', '--drop-keys', 'shop=budget.reset+budget.nope']);
+    assert.equal(unknown.code, EXIT.refused, printed(unknown));
+    assert.ok(startingWith(unknown, 'REFUSED --drop-keys shop=budget.nope: is no key of the account').length === 1, printed(unknown));
+    assert.ok(startingWith(unknown, 'REFUSED --drop-keys shop=budget.reset: is no key shop sets that app would supply').length === 1, printed(unknown));
   });
 
   it('names each token with the path it takes here, and the owner-gated keys a config sets', async () => {
