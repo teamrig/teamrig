@@ -1691,8 +1691,12 @@ export async function runCli(given: readonly string[], runtime: CliRuntime): Pro
       return await execute(hosted);
     }
     // Every write is an act the team's log keeps, its refusals too (T4813); loaded only for a write, so a hook or a
-    // read loads none of the log's code.
-    return await (await import('./act-record.ts')).recordedRun(argv, args, hosted, execute);
+    // read loads none of the log's code. A team moved to another machine takes no write here (T6037), logged as refused.
+    const guarded = async (run: CliRuntime): Promise<ProcessExit> => {
+      await (await import('./moved-guard.ts')).refuseMovedTeam(args, run);
+      return await execute(run);
+    };
+    return await (await import('./act-record.ts')).recordedRun(argv, args, hosted, guarded);
   } catch (error) {
     if (error instanceof UsageError) {
       runtime.out.stderr(COMMAND_HELP.usageError(error.message, error.command ?? named));
