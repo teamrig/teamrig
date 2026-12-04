@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.536.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.535.0...teamrig-v0.536.0) (2026-12-04)
+
+
+### Features
+
+* **issues:** the status push takes its own assignee off an issue whose task lets it go (T4578) ([248fc91](https://github.com/teamrig/teamrig/commit/248fc913372d5cb460986b6ea451f1cd70a2d2ce))
+
+
+### Bug Fixes
+
+* **budget:** a home's stop is its part of what the week has left, so a part set mid-week paces right (T6520) ([3adb618](https://github.com/teamrig/teamrig/commit/3adb618bb413db0d96d07034fcfc303d2f1388b0))
+
 ## [0.535.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.534.0...teamrig-v0.535.0) (2026-12-04)
 
 
