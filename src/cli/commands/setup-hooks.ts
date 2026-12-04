@@ -38,7 +38,7 @@ const CONFIG_BACKUP_EXTENSION = '.bak';
 export async function hooks(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
   const port = userHooksOf(runtime, requiredFlag(args.flags, 'host'));
-  const pluginRoot = pluginRootOf(runtime.self.script, pathOf(runtime), 'setup hooks');
+  const pluginRoot = pluginRootOf(runtime, 'setup hooks');
   const lines = await hooksSetupLines(runtime, port, pluginRoot, args.switches.has('yes'), args.flags.get('team') ?? args.common.get('team'));
   lines.forEach((line) => runtime.out.stdout(line));
   return EXIT.ok;
