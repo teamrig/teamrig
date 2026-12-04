@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * teamrig's host-neutral install, for an AI CLI that loads no teamrig plugin: a person downloads this one file from the
  * release branch and runs `node install-teamrig.ts [--host <name>]... [--yes]`, or runs `npx teamrig install`, whose

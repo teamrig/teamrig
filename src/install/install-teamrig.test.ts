@@ -615,3 +615,10 @@ describe('kitHomeOf', () => {
     assert.equal(kitHomeOf(undefined, 'win32', 'D:\\people\\you'), 'D:\\people\\you\\.teamrig');
   });
 });
+
+describe('the script file', () => {
+  it('starts with a node line, so the npm package\'s bin runs where a shell starts it (Linux and macOS)', () => {
+    const source = textOrNone(fileURLToPath(new URL('./install-teamrig.ts', import.meta.url))) ?? '';
+    assert.equal(source.split('\n')[0], '#!/usr/bin/env node');
+  });
+});
