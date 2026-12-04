@@ -5,10 +5,10 @@ import type { Task } from '../register/fold.ts';
 import type { ParkRules } from '../register/park.ts';
 import type { TasksElsewhere } from '../register/tree.ts';
 import { waitContext, waitsText } from '../register/waits.ts';
-import { wipHold, type WipFocus } from '../register/wip.ts';
 import { startableTasks } from './day-start.ts';
 import { taskListText, type WakeRest } from './decide.ts';
 import { isExemptFromRest, restExemptionOf } from './exempt.ts';
+import { startsNow, type StartGate } from './start-gate.ts';
 
 /**
  * A session whose task goes waiting keeps working its other tasks. `set` to waiting records a keep-working ask
@@ -18,7 +18,7 @@ import { isExemptFromRest, restExemptionOf } from './exempt.ts';
  * to its work). Work it can start
  * is its own task it can go on with besides the waiting one (`startableTasks`), so a task not started yet that comes
  * after the waiting one, directly or through another unfinished task, stays untouched, and so does one the WIP rule
- * would hold at its start (`wipHold`): a push to work the rule holds behind ranked work, or behind a class's spent
+ * would hold at its start (`startsNow`): a push to work the rule holds behind ranked work, or behind a class's spent
  * share of the week, leaves the session either breaking that order or looping on the hook (T2822). With nothing it
  * can start, the turn ends as it would. A session pushed once is not pushed again within {@link KEEP_WORKING_GAP_MS}
  * of that push (T2538, T2217 F4): a second push that hour mostly met a session already on that work, and woke a short
@@ -46,10 +46,8 @@ export interface KeepWorkingInput {
   /** Where the session stands against its budget (`wakeRestOf`). */
   readonly rest: WakeRest;
   readonly parking: ParkRules;
-  /** The WIP rule's focus config, its exempt owner source and the classes past their share of the week. */
-  readonly focus: WipFocus;
-  readonly ownerSource: string;
-  readonly spentClasses: ReadonlySet<string>;
+  /** The WIP rule's start gate, as a start judges it (`readStartGate`). */
+  readonly startGate: StartGate;
   /** When the session was last pushed to keep working, in ms; undefined when it never was or the record is unreadable. */
   readonly lastPushAt: number | undefined;
 }
@@ -60,7 +58,7 @@ export interface KeepWorkingInput {
  * A hold that yields still sends it to the work another session waits on, and to that alone (`restExemptionOf`, T4948).
  */
 export function keepWorkingOf(input: KeepWorkingInput): KeepWorking | undefined {
-  const { tasks, elsewhere, session, ask, now, zone, rest, parking, focus, ownerSource, spentClasses, lastPushAt } = input;
+  const { tasks, elsewhere, session, ask, now, zone, rest, parking, startGate, lastPushAt } = input;
   if (lastPushAt !== undefined && now - lastPushAt < KEEP_WORKING_GAP_MS) {
     return undefined;
   }
@@ -70,9 +68,8 @@ export function keepWorkingOf(input: KeepWorkingInput): KeepWorking | undefined 
     return undefined;
   }
   const context = waitContext(tasks, new Date(now), zone, elsewhere);
-  const startsNow = (task: Task): boolean => wipHold({ task, status: 'in-progress', spentClasses }, tasks.values(), context, focus, ownerSource) === undefined;
   const allowed = (task: Task): boolean => !rest.held || isExemptFromRest(task, exemption);
-  const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => task.id !== waiting.id && allowed(task) && startsNow(task));
+  const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => task.id !== waiting.id && allowed(task) && startsNow(task, tasks, context, startGate));
   return startable.length === 0 ? undefined : { waiting, startable };
 }
 
