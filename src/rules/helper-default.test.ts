@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatWeight, helperDefaultClause, helperLaunchReminder } from './helper-default.ts';
+import { formatWeight, helperDefaultClause, helperLaunchReminder, helperPackClause } from './helper-default.ts';
 
 describe('helper default', () => {
   it('prints the weight with at most two decimals', () => {
@@ -24,6 +24,20 @@ describe('helper default', () => {
       const clause = helperDefaultClause(weight);
       assert.match(clause, /^start a helper only when it keeps far more tokens out of your context than it uses or truly runs in parallel/);
       assert.doesNotMatch(clause, /subagentWeight/);
+    }
+  });
+
+  it("gives the pack a shorter clause that leaves what a helper is never for to the launch reminder (T2539)", () => {
+    assert.equal(
+      helperPackClause(2.15),
+      'a helper costs 2.15x your tokens [budget.subagentWeight]: start one only for parallel work or an independent review',
+    );
+    for (const weight of [1, 0.5]) {
+      assert.equal(helperPackClause(weight), 'start a helper only when it keeps far more tokens out of your context than it uses or truly runs in parallel');
+    }
+    for (const weight of [2.15, 1]) {
+      assert.doesNotMatch(helperPackClause(weight), /never/);
+      assert.match(helperLaunchReminder(weight), /never .*for a build or test you wait on/);
     }
   });
 
