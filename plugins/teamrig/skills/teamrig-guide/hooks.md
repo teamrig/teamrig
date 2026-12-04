@@ -993,7 +993,9 @@ tool: while sessions and the runner share one account, it stops a slip, not a de
 
 Every session's guards run from teamrig's own install in the kit home (`versions`, `bin`, `current`, `current.json`
 and `installs.json`), and a host other than Claude Code starts them from its hook files (`teamrig skills step
-host.hooks-file` names them). A session that rewrote one would turn every guard off for the whole team. Before Claude runs a
+host.hooks-file` names them). A session that rewrote one would turn every guard off for the whole team. The kit home's
+`overlay` folder holds the task view overlay's packages, code every wrapped AI CLI session loads, so it is guarded
+the same way; only `teamrig overlay install --yes` writes it. Before Claude runs a
 Write, Edit, MultiEdit or NotebookEdit call, `hook install-guard` refuses one whose file reaches a guarded place by any
 spelling (an 8.3 short name, trailing dots, a Git Bash drive, a link); before a Bash or PowerShell call, one whose line
 names a guarded place at all, its reads too, since a shell line's writes cannot be told from its reads. The kit's
