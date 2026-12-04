@@ -236,6 +236,15 @@ describe('nodeFiles', () => {
     assert.equal(await files.read(path), undefined);
   });
 
+  it('removes an empty folder, telling that it did, and leaves a missing one or one that holds an entry', async () => {
+    const full = join(root, 'full');
+    const empty = join(full, 'empty');
+    await files.makeFolder(empty);
+    await files.write(join(full, 'kept.txt'), 'x');
+    assert.deepEqual([await files.removeFolder(full), await files.removeFolder(empty), await files.removeFolder(empty)], [false, true, false]);
+    assert.deepEqual(await files.list(full), ['kept.txt']);
+  });
+
   it('makes a folder with the folders above it, again without harm, and throws when a file is in the way', async () => {
     const folder = join(root, 'made', 'T12');
     await files.makeFolder(folder);

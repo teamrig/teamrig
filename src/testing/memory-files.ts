@@ -114,6 +114,15 @@ export class MemoryFiles implements Files {
     return this.contents.delete(key);
   }
 
+  /** Removes a made folder nothing is below; a folder with files below it is not empty, so it stays. */
+  async removeFolder(path: string): Promise<boolean> {
+    const key = normalisePath(path).replace(/\/$/, '');
+    if ([...this.contents.keys(), ...this.folders].some((held) => held.startsWith(`${key}/`))) {
+      return false;
+    }
+    return this.folders.delete(key);
+  }
+
   /** Removes a folder with every file and folder below it, as a recursive removal on disk would; for a fake tree port. */
   removeAll(path: string): void {
     const root = normalisePath(path);

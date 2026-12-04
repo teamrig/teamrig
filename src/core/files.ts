@@ -1,5 +1,5 @@
 import { constants, type Stats } from 'node:fs';
-import { appendFile, link, lstat, mkdir, open, readdir, readFile, realpath, rename, stat, unlink, writeFile, type FileHandle } from 'node:fs/promises';
+import { appendFile, link, lstat, mkdir, open, readdir, readFile, realpath, rename, rmdir, stat, unlink, writeFile, type FileHandle } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { errorCode } from './guards.ts';
 import type { Sleep } from './lock.ts';
@@ -152,6 +152,11 @@ export interface Files {
    */
   remove(path: string): Promise<boolean>;
   /**
+   * Removes an empty folder: true when this call removed it, false when nothing was there or it still holds an
+   * entry, which no call removes along with it. For an owner's undo that clears only the folders its files emptied.
+   */
+  removeFolder(path: string): Promise<boolean>;
+  /**
    * Moves a file, or a folder with all it holds, to `to`, creating the folders above it: true when it moved, false
    * when nothing was at `from`. Throws when something is at `to` already, which a move never replaces.
    */
@@ -246,6 +251,19 @@ export function nodeFiles(sleep: Sleep): Files {
     async remove(path) {
       return removeFile(path, sleep);
     },
+    async removeFolder(path) {
+      return retryTransient(async () => {
+        try {
+          await rmdir(path);
+          return true;
+        } catch (error) {
+          if (FOLDER_KEPT_CODES.has(errorCode(error) ?? '')) {
+            return false;
+          }
+          throw error;
+        }
+      }, sleep);
+    },
     async move(from, to) {
       if (!(await pathExists(from))) {
         return false;
@@ -289,6 +307,9 @@ export function nodeFiles(sleep: Sleep): Files {
     },
   };
 }
+
+/** What `rmdir` throws for a folder it leaves: nothing there, or one that holds an entry (EEXIST on some systems). */
+const FOLDER_KEPT_CODES: ReadonlySet<string> = new Set(['ENOENT', 'ENOTEMPTY', 'EEXIST']);
 
 /** What `fs` throws for a path with nothing there: missing, or a file where a folder in it should be. */
 const MISSING_PATH_CODES: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR']);

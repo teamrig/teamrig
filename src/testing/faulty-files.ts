@@ -86,6 +86,11 @@ export class FaultyFiles implements Files {
     return this.inner.remove(path);
   }
 
+  async removeFolder(path: string): Promise<boolean> {
+    await this.check('removeFolder', path);
+    return this.inner.removeFolder(path);
+  }
+
   async move(from: string, to: string): Promise<boolean> {
     await this.check('move', from);
     return this.inner.move(from, to);

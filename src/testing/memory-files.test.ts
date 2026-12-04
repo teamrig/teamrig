@@ -21,6 +21,16 @@ describe('MemoryFiles folders', () => {
     assert.equal(files.madeFolder('\\kit\\teams\\a\\tasks\\T12'), true);
   });
 
+  it('removes an empty made folder, and leaves a missing one or one with a file or folder below it', async () => {
+    const files = new MemoryFiles({ '/t/full/kept.txt': 'x' });
+    await files.makeFolder('/t/empty/inner');
+    assert.deepEqual(
+      [await files.removeFolder('/t/full'), await files.removeFolder('/t/empty'), await files.removeFolder('/t/empty/inner'), await files.removeFolder('/t/empty/inner')],
+      [false, false, true, false],
+    );
+    assert.deepEqual([files.madeFolder('/t/empty/inner'), await files.list('/t/full')], [false, ['kept.txt']]);
+  });
+
   it('refuses a folder where a file is, or below one', async () => {
     const files = new MemoryFiles({ '/kit/notes.md': 'x' });
     await assert.rejects(files.makeFolder('/kit/notes.md'), /\/kit\/notes\.md is a file/);

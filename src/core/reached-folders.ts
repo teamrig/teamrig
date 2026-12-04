@@ -62,6 +62,10 @@ export class ReachedFolders implements Files {
     return this.inner.remove(path);
   }
 
+  removeFolder(path: string): Promise<boolean> {
+    return this.inner.removeFolder(path);
+  }
+
   move(from: string, to: string): Promise<boolean> {
     return this.inner.move(from, to);
   }

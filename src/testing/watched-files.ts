@@ -76,6 +76,10 @@ export class WatchedFiles implements Files {
     return this.inner.remove(this.note(path, 'written'));
   }
 
+  removeFolder(path: string): Promise<boolean> {
+    return this.inner.removeFolder(this.note(path, 'written'));
+  }
+
   move(from: string, to: string): Promise<boolean> {
     return this.inner.move(this.note(from, 'written'), this.note(to, 'written'));
   }
