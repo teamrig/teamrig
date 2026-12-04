@@ -106,6 +106,13 @@ describe("Codex CLI's project config.toml: only the keys a restricted start allo
       }
     });
 
+    it("refuses them under workspace-write too when the person's own config holds the pins, as nothing passed beats them then (T6462 C2)", () => {
+      const pinned: PinnedStart = { ...WIDEST, pinsInConfig: true };
+      assert.equal(found('[sandbox_workspace_write]\nwritable_roots = []\n', pinned), 'it sets the table [sandbox_workspace_write]');
+      assert.equal(found('sandbox_workspace_write.network_access = false\n', pinned), 'it sets sandbox_workspace_write.network_access');
+      assert.equal(projectConfigProblem('sandbox_mode = "read-only"\nmodel = "m"\n', pinned), undefined);
+    });
+
     it('lists only the keys this start lets stay, and passes the model keys under any start', () => {
       assert.match(projectConfigProblem('approval_policy = "never"\n', { ...UNSET, sandbox: 'read-only' }) ?? '', /\(only sandbox_mode, model, model_reasoning_effort\): /u);
       assert.equal(projectConfigProblem('model = "gpt-5"\nmodel_reasoning_effort = "high"\n', { ...UNSET, approval: 'never' }), undefined);

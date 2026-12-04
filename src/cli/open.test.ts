@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
+import { projectLoosening } from '../adapters/hosts/codex-cli/project-config.ts';
 import { loadShippedHosts } from '../composition/host-ports.ts';
 import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
@@ -1123,6 +1124,28 @@ describe('teamrig launch', () => {
       const result = await new CliHarness({ ...RESTRICTED, hosts: ['claude-code', 'codex-cli'] }).run(argv, { probe: new FakePathProbe({ folders: [APP], files: [codex] }), processes, env: { PATH: '/usr/local/bin' }, shippedHosts });
       assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
       assert.deepEqual(processes.ran.map((run) => run.args), [['-c', 'features.unified_exec_tty=false', '--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.writable_roots=[]', '-c', 'sandbox_workspace_write.network_access=false', '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true', '--add-dir', join(TEAM_HOME, 'tasks'), '--ask-for-approval', 'never']]);
+    });
+
+    it("passes no Codex CLI workspace-write pin the person's own config holds, and every pin while a project file sets one (T6512, T6462 C2)", async () => {
+      const codex = '/usr/local/bin/codex';
+      const own = join(USER_HOME, '.codex', 'config.toml');
+      // The project file as the shipped adapter, built for linux in this harness, names it.
+      const [project = ''] = projectLoosening({}, 'linux').files(APP, USER_HOME);
+      const holding = ['[sandbox_workspace_write]', 'writable_roots = []', 'network_access = false', 'exclude_tmpdir_env_var = true', 'exclude_slash_tmp = true', ''].join('\n');
+      const shippedHosts = await loadShippedHosts(hostDeps().run);
+      const started = async (files: Readonly<Record<string, string>>): Promise<readonly (readonly string[])[]> => {
+        const kit = new CliHarness({ ...RESTRICTED, hosts: ['claude-code', 'codex-cli'] });
+        for (const [file, text] of Object.entries(files)) await kit.files.write(file, text);
+        const processes = new FakeProcesses();
+        const result = await kit.run([...LAUNCH, '--host', 'codex-cli', '--no-prompt'], { probe: new FakePathProbe({ folders: [APP], files: [codex] }), processes, env: { PATH: '/usr/local/bin' }, shippedHosts });
+        assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+        return processes.ran.map((run) => run.args);
+      };
+      const unpinned = ['-c', 'features.unified_exec_tty=false', '--sandbox', 'workspace-write', '--add-dir', join(TEAM_HOME, 'tasks'), '--ask-for-approval', 'never'];
+      assert.deepEqual(await started({ [own]: holding }), [unpinned]);
+      const pins = (args: readonly string[]): number => args.filter((arg) => arg.startsWith('sandbox_workspace_write.')).length;
+      assert.deepEqual((await started({ [own]: holding.replace('network_access = false', 'network_access = true') })).map(pins), [4]);
+      assert.deepEqual((await started({ [own]: holding, [project]: '[sandbox_workspace_write]\nwritable_roots = []\n' })).map(pins), [4]);
     });
 
     it('refuses a start on a host that cannot pass a part it sets, and runs nothing, so the session never runs looser', async () => {

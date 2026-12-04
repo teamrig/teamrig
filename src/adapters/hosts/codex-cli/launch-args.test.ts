@@ -94,6 +94,10 @@ describe("Codex CLI's launch arguments", () => {
     }
   });
 
+  it("passes none of workspace-write's pins when the person's own config holds them, and still the sandbox (T6512)", () => {
+    assert.deepEqual(launchArgs({ ...NEW, sandbox: 'workspace-write', network: true, pinsInConfig: true }), [...NO_TTY, '--sandbox', 'workspace-write']);
+  });
+
   it('passes the approval with --ask-for-approval, on a resume too, before the prompt (T6012)', () => {
     assert.deepEqual(launchArgs({ ...NEW, resume: 't', sandbox: 'workspace-write', approval: 'on-request', prompt: 'go' }), [
       'resume',
