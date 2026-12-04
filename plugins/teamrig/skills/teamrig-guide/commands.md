@@ -2003,7 +2003,8 @@ SIMILAR acme/web#31 (T412): 2 of 18 mirrored issues at or above 0.35 (github.sim
 ### teamrig issue intake
 
 Takes in a change request from outside the team, named as `owner/name#number`, so each session that owns what it
-changes judges it before anyone answers its author. It reads the paths it changes once (the first 100 files; the
+changes judges it before anyone answers its author. Run it once every check on the request's head passed: until
+then each push gets only a safety read of its diff, and a failing check one line to its author naming it. It reads the paths it changes once (the first 100 files; the
 reply task says when there are more), a renamed file's earlier path among them, and writes nothing to the host.
 Each session owning an area whose paths it changes (`[github.areaPaths]`, each area label's session in
 `[github.areaOwners]`) gets a task, "Best-fix and overlap review of outside PR <owner/name#number> for <session>",
