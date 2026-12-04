@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import { nodeFolderRunner } from './folder-runner.ts';
 
@@ -37,5 +39,19 @@ describe('nodeFolderRunner', () => {
 
   it('rejects when the program cannot start', async () => {
     await assert.rejects(nodeFolderRunner()({ program: join(folder, 'not-there'), args: [], cwd: folder, env: process.env }));
+  });
+
+  it('stops a program past its time limit and reads its end as the signal', async () => {
+    const result = await nodeFolderRunner(200)({ program: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'], cwd: folder, env: process.env });
+    assert.equal(result.end.kind, 'signal');
+  });
+
+  it('leaves nothing holding the process open once a program could not start', () => {
+    const runner = pathToFileURL(join(import.meta.dirname, 'folder-runner.ts')).href;
+    const script = `const { nodeFolderRunner } = await import(${JSON.stringify(runner)});
+await nodeFolderRunner()({ program: ${JSON.stringify(join(folder, 'not-there'))}, args: [], cwd: ${JSON.stringify(folder)}, env: {} }).catch(() => {});`;
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 20_000, windowsHide: true });
+    assert.equal(child.signal, null, 'the process was still open at 20 s');
+    assert.equal(child.status, 0);
   });
 });

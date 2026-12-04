@@ -54,17 +54,27 @@ class Tail {
   }
 }
 
-/** The real runner: `spawn` with no shell and no stdin, in the run's folder, hidden on Windows, stopped past `timeoutMs`. */
+/**
+ * The real runner: `spawn` with no shell and no stdin, in the run's folder, hidden on Windows, stopped past `timeoutMs`.
+ * The stop timer is our own, cleared on either end: spawn's `timeout` option clears its timer only on 'exit', which a
+ * program that never started does not emit on Node 22 for Windows, so that timer held the process open for the whole
+ * timeout after the run had already failed.
+ */
 export function nodeFolderRunner(timeoutMs: number = FOLDER_RUN_TIMEOUT_MS, keptBytes: number = FOLDER_RUN_KEPT_BYTES): FolderRunner {
   return (run) =>
     new Promise((resolve, reject) => {
-      const child = spawn(run.program, [...run.args], { cwd: run.cwd, env: run.env, stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, windowsHide: true });
+      const child = spawn(run.program, [...run.args], { cwd: run.cwd, env: run.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const stop = setTimeout(() => child.kill(), timeoutMs);
       const stdout = new Tail(keptBytes);
       const stderr = new Tail(keptBytes);
       child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
       child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
-      child.once('error', reject);
+      child.once('error', (error) => {
+        clearTimeout(stop);
+        reject(error);
+      });
       child.once('close', (code, signal) => {
+        clearTimeout(stop);
         resolve({ end: endOf(code, signal), stdout: stdout.text(), stderr: stderr.text() });
       });
     });
