@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { testHostIssue } from '../testing/host-issue.ts';
 import { TimeZone } from '../core/zone.ts';
 import { DEFAULT_REPLIES } from '../config/defaults.ts';
-import { answererOf, formatClocks, isLate, remindWakes, targetHoursOf, issueThread, lateGroupText, lateText, parseClocks, remindersText, reminderText, REMIND_SHARE, stepClocks, waitingSince, type Clock, type MarkPost, type Thread, type ThreadPost } from './clock.ts';
+import { answererOf, formatClocks, isLate, remindWakes, targetHoursOf, issueThread, lateGroupText, lateText, parseClocks, readClocks, remindersText, reminderText, REMIND_SHARE, stepClocks, waitingSince, type Clock, type MarkPost, type Thread, type ThreadPost } from './clock.ts';
 
 const HOUR = 3_600_000;
 /** A team that set no `replies.targetHours`: the design table. */
@@ -212,6 +212,18 @@ describe('the clocks file', () => {
     assert.equal(parseClocks('{"v":3,"clocks":[]}').size, 0);
     assert.deepEqual([...parseClocks('{"v":2,"clocks":[{"repo":"a","ref":"a#1","kind":"bug","owner":"x","since":1}]}').keys()], [], 'a format 2 row naming no tracker is damaged');
     assert.deepEqual([...parseClocks('{"v":1,"clocks":[{"repo":"a","ref":"a#1","kind":"urgent","owner":"x","since":1},{"repo":"a","ref":"a#2","kind":"bug","owner":"x","since":1}]}').keys()], ['a#2']);
+  });
+
+  it('says what a read left out: a damaged file, a newer format, and each damaged row (T6504)', () => {
+    const stateOf = (text: string): [string, number, number] => {
+      const read = readClocks(text);
+      return [read.state, read.leftOut, read.clocks.size];
+    };
+    assert.deepEqual(
+      ['not json', '{"v":3,"clocks":[]}', '{"v":0,"clocks":[]}', '{"v":2}', '{"v":2,"clocks":[]}'].map(stateOf),
+      [['unreadable', 0, 0], ['newer', 0, 0], ['unreadable', 0, 0], ['unreadable', 0, 0], ['read', 0, 0]],
+    );
+    assert.deepEqual(stateOf('{"v":1,"clocks":[{"repo":"a","ref":"a#1","kind":"urgent","owner":"x","since":1},{"repo":"a","ref":"a#2","kind":"bug","owner":"x","since":1},7]}'), ['read', 2, 1]);
   });
 });
 
