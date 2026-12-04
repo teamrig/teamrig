@@ -8,6 +8,7 @@ import { FakePathProbe } from '../../testing/fake-processes.ts';
 import { FakeHostTerminal, FakePtyStarter } from '../../testing/fake-pty.ts';
 import { FakeScreenMaker } from '../../testing/fake-screen.ts';
 import { FakeTerminal } from '../../testing/fake-terminal.ts';
+import { FakeFolderRunner } from '../../testing/fake-folder-runner.ts';
 
 const AI_CLI = '/usr/local/bin/ai-cli';
 const ON_PATH = new FakePathProbe({ folders: [], files: [AI_CLI] });
@@ -29,7 +30,7 @@ function rig(load?: PackagesLoad): Rig {
   const host = new FakeHostTerminal();
   const plain = new FakeTerminal(true);
   const answer: PackagesLoad = load ?? { kind: 'loaded', packages: { pty, screens: new FakeScreenMaker() } };
-  return { ports: { packages: async () => answer, host, plain }, pty, host, plain };
+  return { ports: { packages: async () => answer, host, plain, runner: new FakeFolderRunner().run }, pty, host, plain };
 }
 
 function optionsOf(ports: OverlayPorts, env: Record<string, string> = ENV): RunOptions {
@@ -52,7 +53,7 @@ describe('teamrig run', () => {
     const kit = new CliHarness();
     let asked = 0;
     const { plain, host } = rig();
-    const ports: OverlayPorts = { packages: async () => { asked += 1; return PACKAGES_NOT_INSTALLED; }, host, plain };
+    const ports: OverlayPorts = { packages: async () => { asked += 1; return PACKAGES_NOT_INSTALLED; }, host, plain, runner: new FakeFolderRunner().run };
     const result = await kit.run(['run', '--', 'ai-cli'], { ...optionsOf(ports), interactive: false });
     assert.equal(result.code, 0);
     assert.deepEqual(result.stderr, ['teamrig run: the task view is off (this is no terminal a person types in); ai-cli runs as usual.']);

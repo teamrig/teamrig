@@ -1,6 +1,8 @@
 // What `teamrig run` starts an AI CLI through (docs/design/overlay.md, T6118): the overlay's packages, the person's
-// terminal it draws over, and the plain terminal the AI CLI runs in when the overlay is off.
+// terminal it draws over, and the plain terminal the AI CLI runs in when the overlay is off; and the runner
+// `teamrig overlay install` installs those packages with.
 import type { Terminal } from '../core/terminal.ts';
+import type { FolderRunner } from './folder-runner.ts';
 import type { PackagesLoad } from './packages.ts';
 import type { HostTerminal } from './pass-through.ts';
 
@@ -11,6 +13,8 @@ export interface OverlayPorts {
   readonly host: HostTerminal;
   /** The person's own terminal as a plain program runs in it, for a run with the overlay off. */
   readonly plain: Terminal;
+  /** Runs npm and the load check in the install's staging folder, for `teamrig overlay install`. */
+  readonly runner: FolderRunner;
 }
 
 /** Why the overlay is off where nothing is installed. */
