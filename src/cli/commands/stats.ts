@@ -54,7 +54,7 @@ export async function stats(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const scope: StatsScope | undefined = tree || !args.flags.has('session') ? undefined : { team: rolled.own.team, session: sessionIdOf(rolled.own.roster, callerOf(args.flags, runtime.env)) };
   const histories = await historiesOf(runtime, rolled);
   const folded = await foldHistories(runtime, rolled, histories, range, scope);
-  const use = await useLines(runtime, { teams: histories, focus: rolled.own.config.focus, days: folded.stats.days.map((day) => day.day), ...(scope === undefined ? {} : { scope }) });
+  const use = await useLines(runtime, { teams: histories, focus: rolled.own.config.priorities, days: folded.stats.days.map((day) => day.day), ...(scope === undefined ? {} : { scope }) });
   const own = histories.find((read) => read.rolled.team === rolled.own.team);
   const github = own === undefined ? [] : await githubUseLines(runtime, rolled.own, own.history.state.tasks.values(), scope?.session);
   const name = scope === undefined ? rolled.own.team : formatAddress({ team: scope.team, id: scope.session });
