@@ -1,10 +1,13 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { nodeFiles } from '../../src/core/files.ts';
 import { ENV } from '../../src/core/home.ts';
-import { gitSyncIn } from '../lib/git.ts';
+import { createGit, gitSyncIn } from '../lib/git.ts';
+import type { ScrubRule } from '../scrub/rules.ts';
+import { scrubRules } from '../scrub/run.ts';
 import { realSleep, systemClock } from '../../src/core/lock.ts';
 import { landedRun, type WorkCommit } from '../../src/merge/work-commits.ts';
 import { clearanceText } from '../../src/cli/approval-clearance.ts';
@@ -26,6 +29,7 @@ import { realRenamedCallersDeps, renamedCallersRefusal } from './renamed-callers
 import { type LocalChecks, type ReleasePull, type RepoProfile, profileFor, readProfiles, slugOf } from './repos.ts';
 import { APPROVED_SHA } from './ship-plan.ts';
 import { type PullTaskRead, labelPull, pullFaceOf, pullTaskFrom } from './pull-task.ts';
+import { postedTextRefusal, postedTextsOf } from './pull-scrub.ts';
 import { type Supersede, pullCommitsOf, supersedeFrom } from './superseded.ts';
 import { describeCredential } from './token-check.ts';
 
@@ -696,6 +700,8 @@ export interface MergeDeps {
   share: StepShare;
   /** This merge's place in the repo's line: once its checks pass, it waits for older merges to land (landing-turn.ts, T4196). */
   turn: LandingTurn;
+  /** The scrub's generic rules and the repo's private denylist, or why they cannot be loaded (scrub/run.ts, T3442). */
+  scrubRules: () => Promise<readonly ScrubRule[] | string>;
   out: (line: string) => void;
   err: (line: string) => void;
 }
@@ -998,6 +1004,14 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
   if (subjects.length === 0) throw new Error(`${head} has nothing that ${profile.main} lacks`);
   const note = args.noteFile === null ? null : deps.gate.readText(args.noteFile);
   if (args.noteFile !== null && note === null) throw new Error(`--note-file ${args.noteFile}: no such file`);
+  // Only an opening run posts the text; a release pull request opens nothing (the release tool wrote it).
+  if (opens) {
+    const unscrubbed = postedTextRefusal(postedTextsOf(subjects, args.noteFile, note), await deps.scrubRules());
+    if (unscrubbed !== null) {
+      deps.err(`REFUSED ${unscrubbed}`);
+      return done(1);
+    }
+  }
   if (refusal !== null) {
     deps.err(`REFUSED ${refusal}`);
     return done(1);
@@ -1100,6 +1114,7 @@ export function realMergeDeps(dir: string): MergeDeps {
     ghFor: token => ghWithToken(token),
     waiter: { now: () => Date.now(), sleep: ms => new Promise(done => setTimeout(done, ms)) },
     gate: realGateDeps(dir, out),
+    scrubRules: () => scrubRules(undefined, { git: createGit(dir), readFile: path => readFile(path) }),
     renamedCallers: (base, tip, repo) => renamedCallersRefusal({ base, tip, repo }, { env: process.env, userHome: homedir() }, realRenamedCallersDeps(dir, out)),
     sweep: (merged, profile, gh) => sweepAfterMerge(merged, profile, { git, pullsOf: pullsOfHead(gh, merged.repo), out, err }),
     clearMerge: clearMergeFrom(process.env, kitReader, changes, hostGlobs),

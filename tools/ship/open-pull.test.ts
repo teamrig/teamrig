@@ -7,6 +7,8 @@ import type { Credential } from './keychain.ts';
 import { type OpenPullArgs, type OpenPullDeps, openPullCommand, parseOpenPullArgs, realOpenPullDeps, runOpenPull } from './open-pull.ts';
 import type { PullTask } from './pull-task.ts';
 import { parseProfiles } from './repos.ts';
+import { parseDenylist } from '../scrub/denylist.ts';
+import { GENERIC_RULES, type ScrubRule } from '../scrub/rules.ts';
 import { TempRepo } from '../lib/temp-repo.ts';
 
 const REPO = 'Owner/repo';
@@ -40,6 +42,8 @@ interface Fixture {
   repoLabels?: readonly string[];
   /** The files the head changes against main (T3417); one source file unless given. */
   files?: readonly string[];
+  /** The scrub's rules for the repo, or why they could not be loaded (T3442); the generic rules unless given. */
+  scrubRules?: readonly ScrubRule[] | string;
 }
 
 /** The branch's task in the register, linked to issue #9 of REPO (whose name GitHub reads lower-cased). */
@@ -105,6 +109,7 @@ function fixture(options: Fixture = {}): {
     clearMerge,
     pullTask,
     readText: path => (path === NOTE_FILE ? (options.note === undefined ? NOTE : options.note) : null),
+    scrubRules: () => Promise.resolve(options.scrubRules ?? GENERIC_RULES),
     out: line => out.push(line),
     err: line => err.push(line),
   };
@@ -126,6 +131,28 @@ test('opens the pull request of the approved pushed head with the ship token and
   assert.equal(fieldOf(write, 'base'), 'main');
   assert.match(fieldOf(write, 'body') ?? '', /^## What\n\nA thing\.\n\n## Reach\n\nplugin\.\n\nCloses #9\n\n## Commits\n- cli: a\n- docs: b\n/);
   assert.deepEqual(out, [`opened pull request #7 https://github.com/${REPO}/pull/7`]);
+});
+
+test('private data in the note or the commit subjects is refused before the approval, the token or any GitHub call (T3442)', async () => {
+  const denylist = [...GENERIC_RULES, ...parseDenylist('acme-internal\n')];
+  const cases: readonly { options: Fixture; refusal: RegExp }[] = [
+    {
+      options: { note: '## What\n\nThe acme-internal feed.\n\n## Reach\n\nplugin.', scrubRules: denylist },
+      refusal: /^REFUSED the pull request text fails the private-data scrub, 1 finding\(s\): C:\/notes\/pr\.md:3:5 denylist:1: private denylist term "acme-internal"; take each out/,
+    },
+    { options: { subjects: 'cli: a\nfix: the Acme-Internal feed', scrubRules: denylist }, refusal: /^REFUSED the pull request text fails the private-data scrub, 1 finding\(s\): the commit subjects:2:10 denylist:1: / },
+    { options: { scrubRules: 'cannot read the private denylist (gone); refusing to scan without it' }, refusal: /^REFUSED the pull request text was not scrubbed for private data: cannot read the private denylist \(gone\)/ },
+  ];
+  for (const { options, refusal } of cases) {
+    const { deps, out, err, writes, ghFor, clearMerge } = fixture(options);
+    assert.equal(await runOpenPull(ARGS, deps), 1);
+    assert.deepEqual(out, []);
+    assert.equal(err.length, 1, err.join('\n'));
+    assert.match(err[0] ?? '', refusal);
+    assert.equal(clearMerge.mock.callCount(), 0);
+    assert.equal(ghFor.mock.callCount(), 0);
+    assert.deepEqual(writes, []);
+  }
 });
 
 test('opens no pull request whose note states no allowed reach, or is dev-only on tooling with no carrier (T3417)', async () => {

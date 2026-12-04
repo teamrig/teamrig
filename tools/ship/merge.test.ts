@@ -10,6 +10,8 @@ import type { GateDeps } from './local-gate.ts';
 import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, NO_CI_MINUTES, noCiRefusal, parseArgs, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
 import type { PullTask } from './pull-task.ts';
 import { parseProfiles } from './repos.ts';
+import { parseDenylist } from '../scrub/denylist.ts';
+import { GENERIC_RULES, type ScrubRule } from '../scrub/rules.ts';
 import type { Supersede } from './superseded.ts';
 import { TempRepo } from '../lib/temp-repo.ts';
 
@@ -684,6 +686,8 @@ interface RunFixture {
   local?: { checkedOut?: string; status?: string; record?: string; exit?: number };
   /** What the renamed-callers gate refuses with; null (the default) lets the merge go on. */
   renamedCallers?: string;
+  /** The scrub's rules for the repo, or why they could not be loaded (T3442); the generic rules unless given. */
+  scrubRules?: readonly ScrubRule[] | string;
   /** What the merge's clearance finds (T2788); the lead's approval by default. */
   clearance?: MergeClearance;
   /** What catching up a head main moved past answers, in turn (the last repeats); CAUGHT_UP_REFUSED unless given. */
@@ -990,6 +994,7 @@ function runFixture(fixture: RunFixture = {}): {
       beat: () => undefined,
       end: () => undefined,
     },
+    scrubRules: () => Promise.resolve(fixture.scrubRules ?? GENERIC_RULES),
     out: line => out.push(line),
     err: line => err.push(line),
   };
@@ -1675,6 +1680,38 @@ test('--note-file opens the body of the pull request it opens, and a missing not
   const missing = runFixture();
   await assert.rejects(runMerge({ ...ARGS, noteFile: 'C:/notes/none.md' }, missing.deps), /--note-file C:\/notes\/none\.md: no such file/);
   assert.equal(missing.ghFor.mock.callCount(), 0);
+});
+
+test('private data in the note or the commit subjects a merge posts is refused before the approval, the token or any GitHub call (T3442)', async () => {
+  const denylist = [...GENERIC_RULES, ...parseDenylist('acme-internal\n')];
+  const NOTE_PATH = 'C:/notes/pr.md';
+  const cases: readonly { fixture: RunFixture; note?: string; refusal: RegExp }[] = [
+    {
+      fixture: { scrubRules: denylist },
+      note: '## What\nThe acme-internal feed.\n',
+      refusal: /^REFUSED the pull request text fails the private-data scrub, 1 finding\(s\): C:\/notes\/pr\.md:2:5 denylist:1: private denylist term "acme-internal"; take each out/,
+    },
+    { fixture: { subjects: 'cli: a\nfix: the Acme-Internal feed', scrubRules: denylist }, refusal: /^REFUSED the pull request text fails the private-data scrub, 1 finding\(s\): the commit subjects:2:10 denylist:1: / },
+    { fixture: { scrubRules: 'cannot read the private denylist (gone); refusing to scan without it' }, refusal: /^REFUSED the pull request text was not scrubbed for private data: cannot read the private denylist \(gone\)/ },
+  ];
+  for (const { fixture, note, refusal } of cases) {
+    const { deps, gitCalls, out, err, ghFor, clearMerge, catchUp } = runFixture(fixture);
+    const gate: GateDeps = { ...deps.gate, readText: path => (path === NOTE_PATH ? (note ?? null) : null) };
+    const args: MergeArgs = note === undefined ? ARGS : { ...ARGS, noteFile: NOTE_PATH };
+    assert.equal(await runMerge(args, { ...deps, gate }), 1);
+    assert.deepEqual(out, []);
+    assert.equal(err.length, 1, err.join('\n'));
+    assert.match(err[0] ?? '', refusal);
+    assert.equal(clearMerge.mock.callCount(), 0);
+    assert.equal(catchUp.mock.callCount(), 0);
+    assert.deepEqual(gitCalls.filter(call => call.startsWith('push')), []);
+    assert.equal(ghFor.mock.callCount(), 0);
+  }
+});
+
+test('the release pull request, which a merge opens with no text of its own, is not held by the pull request scrub (T3442)', async () => {
+  const release = runFixture({ release: {}, scrubRules: 'cannot read the private denylist (gone); refusing to scan without it' });
+  assert.equal(await runMerge(RELEASE_ARGS, release.deps), 0, release.err.join('\n'));
 });
 
 test("a repo asking for ## Reach opens no pull request for a dev-only tooling change naming no carrier, reading the head's files (T3417)", async () => {
