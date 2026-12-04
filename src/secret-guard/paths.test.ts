@@ -190,6 +190,15 @@ describe('SecretPaths.mayName', () => {
     assert.equal(secrets.mayName(`${REPO}/src/*.json`, ANY_WORD), false);
   });
 
+  it("counts a word whose folder name crosses the login's glob one way and whose file name crosses it the other (T5446)", () => {
+    assert.equal(secrets.mayName(`${HOME}/.claude-x/*.json`, ANY_WORD), true, 'the folder fits .claude*, and *.json covers .credentials.json');
+    assert.equal(secrets.mayName(`${HOME}/.claude-x/.cred*`, BASH_WORD), true, 'the folder fits .claude*, and .cred* covers .credentials.json');
+    assert.equal(secrets.mayName(`${REPO}/vendor/agent/*.json`, ANY_WORD), false);
+    assert.equal(secrets.mayName(`${REPO}/src/*.json`, ANY_WORD), false);
+    assert.equal(secrets.mayName(`${REPO}/*.ts`, ANY_WORD), false);
+    assert.equal(secrets.mayName(`${REPO}/src/*.txt`, ANY_WORD), false);
+  });
+
   it("counts a word that spells the login's name out as naming it in any folder, and none whose name has wildcards (T4870)", () => {
     assert.equal(secrets.mayName(`${REPO}/vendor/agent/.credentials.json`, BASH_WORD), true);
     assert.equal(secrets.mayName(`${REPO}/*/.credentials.json`, BASH_WORD), true);

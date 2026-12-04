@@ -35,6 +35,22 @@ describe('fitsSecret', () => {
     assert.equal(fits('*.pem', ['*.pem']), true, 'the * over the glob’s * crosses nothing');
   });
 
+  it('counts the crossings per name: one way in one name and the other way in the next still count (T5446)', () => {
+    const login = ['**/.claude*/.credentials.json'];
+    assert.equal(fits('.claude-x/*.json', login), true, 'the glob’s * covers -x in the folder, the word’s * covers .credentials in the file');
+    assert.equal(fits('.claude-x/.cred*', login), true, 'the folder crosses one way, the file the other');
+    assert.equal(fits('.claude-x/*', login), true, 'the word’s * covers the whole file name');
+  });
+
+  it('still drops a name that crosses both ways by itself, in any folder (T5446)', () => {
+    assert.equal(fits('deploy/*.ts', ['deploy/.env.*']), false, '*.ts fits .env.* only as .env.ts, in the second name too');
+    assert.equal(fits('a/*.ts', ['**/.env.*']), false, 'a ** before the name changes nothing');
+  });
+
+  it('keeps adding up the crossings over a slash a word’s ripgrep set reads, where the names do not line up (T5446)', () => {
+    assert.equal(fits('ab[./]*', ['a*/b']), false, 'ab/b only: the glob’s * covers b, then the word’s * covers the b after the slash its set read');
+  });
+
   it('lets the last glob that accepts decide: a later !glob keeps, a secret glob after it does not', () => {
     assert.equal(fits('.env.exampl[e]', ['.env.*', '!.env.example']), false);
     assert.equal(fits('.env.exampl[e]', ['.env.*', '!.env.example', '*.example']), true);
