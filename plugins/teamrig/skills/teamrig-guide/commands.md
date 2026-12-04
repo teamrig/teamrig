@@ -7124,6 +7124,37 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
   NOTE The host reads its skills when a session starts: start a new session to load the new ones
 ```
 
+### teamrig setup hosts
+
+Sets teamrig up in every AI CLI teamrig ships an adapter for and finds on this machine's PATH, one line per CLI. A CLI
+that installs plugins gets teamrig's plugin through its own program: the teamrig marketplace is added when its list
+lacks it, then the plugin is installed (`PREVIEW` names each `RUN` line; `INSTALLED` once done); where teamrig is
+already installed it prints `UNCHANGED` and a `NOTE` naming the update step, and runs nothing. A CLI that loads no
+plugin gets `setup hooks` and `setup skills` for it, their lines indented under a `SETUP` line, so their refusals and
+notes hold here too, and the run must come from the installed plugin. A CLI not on PATH, or one whose sessions teamrig
+is not told of, prints `SKIPPED` with why. A CLI whose step fails prints `FAILED` with the step and what it said; the
+others still run, and the run exits 1.
+
+Flags:
+
+- `--yes`: run the install steps and write the files; without it, only show them.
+
+Example:
+
+```sh
+teamrig setup hosts --yes
+```
+
+Output:
+
+```text
+INSTALLED <plugin-loading CLI>: teamrig from the teamrig marketplace (teamrig/teamrig); a new session runs it
+SETUP <CLI with no plugins>: teamrig's hooks and skills in your own files
+  WROTE /home/me/<host home>/hooks.json: inserted 42, unchanged 0, changed 0, removed 0
+  WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, removed 0
+SKIPPED <another CLI>: <its program> is not on PATH
+```
+
 ### teamrig commits check
 
 Checks the commits in `base..tip` against the small-commits rule: a commit over 400 changed non-test lines or 15

@@ -856,6 +856,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       loads no plugin's skills (an unknown name lists those that do), a folder teamrig alone writes, so run
       it again after every teamrig update; without --yes it counts the files it would insert, keep, change
       and remove and writes nothing; --yes moves the old folder into the backups folder first
+  setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
+      installs plugins gets teamrig's plugin through its own program (one where teamrig is installed is left
+      as it is), one that loads none gets setup hooks and setup skills; a CLI not on PATH is skipped; without
+      --yes it shows what it would run and write; a CLI whose setup fails is named and the run exits 1
   setup scan [--project <dir>] [--days <n>] [--max-mb <n>]   what the Claude Code setup costs every turn
       in the project (default: the team's, else the working folder) and what to slim: each file and the
       skill and agent type listings a session loads, with chars and tokens; files over 6,000 chars, skill
