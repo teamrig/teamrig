@@ -5,9 +5,10 @@
  * swaps the new clone in, keeping the old one aside, and a folder there that is no git clone is refused. Then it runs
  * that install's own `teamrig kit install`, which copies it into the kit home as the release its tag and commit name
  * (the kit home a host's hook lines run from) and puts `teamrig` on the user's PATH as a plugin's session start does
- * (the kit home's bin folder added, every entry kept), and for each `--host` its `teamrig setup hooks --host <name>`
- * and then `teamrig setup skills --host <name>`, so a host that loads no teamrig plugin also reads teamrig's skills,
- * the guided team setup among them (T5641); each previews and, with --yes, writes.
+ * (the kit home's bin folder added, every entry kept), then its `teamrig setup hosts`, which sets up the hooks and
+ * skills of every AI CLI found on PATH, or for each `--host` its `teamrig setup hooks --host <name>` and then
+ * `teamrig setup skills --host <name>`, so a host that loads no teamrig plugin also reads teamrig's skills, the guided
+ * team setup among them (T5641); each previews and, with --yes, writes.
  *
  * The file imports only Node's own modules, since it runs before any teamrig is on the machine; for the same reason it
  * names no host: each host's words come from its adapter, through `setup hooks` and `setup skills`.
@@ -35,7 +36,10 @@ export interface InstallInput {
   readonly platform: NodeJS.Platform;
   /** The node program running this script, which also runs the installed teamrig. */
   readonly nodePath: string;
-  /** The hosts to connect, as `setup hooks --host` and `setup skills --host` take them. */
+  /**
+   * The hosts to connect, as `setup hooks --host` and `setup skills --host` take them; none sets up every AI CLI found,
+   * through `setup hosts`.
+   */
   readonly hosts: readonly string[];
   readonly write: boolean;
   /** Whether a path exists. */
@@ -148,9 +152,14 @@ export function installTeamrig(input: InstallInput, run: InstallRunner): Install
     const cli = cliIn(clone);
     // Before any host's hooks: a host whose lines run the kit launcher needs the kit home to hold this teamrig first.
     lines.push(must('kit install', input.nodePath, [cli, 'kit', 'install', '--tag', tag, '--commit', commit, ...(input.write ? ['--yes'] : [])]));
+    const yes = input.write ? ['--yes'] : [];
+    if (input.hosts.length === 0) {
+      // Every AI CLI found on PATH, each set up the way its own adapter says; one line per CLI, a missing one skipped.
+      lines.push(must('setup hosts', input.nodePath, [cli, 'setup', 'hosts', ...yes]));
+    }
     for (const host of input.hosts) {
       for (const step of ['hooks', 'skills']) {
-        lines.push(must(`setup ${step} --host ${host}`, input.nodePath, [cli, 'setup', step, '--host', host, ...(input.write ? ['--yes'] : [])]));
+        lines.push(must(`setup ${step} --host ${host}`, input.nodePath, [cli, 'setup', step, '--host', host, ...yes]));
       }
     }
     lines.push('', `teamrig is installed at ${plugin}.`, nextStep(input));
@@ -185,9 +194,6 @@ export function folderStamp(now: Date): string {
 }
 
 function nextStep(input: InstallInput): string {
-  if (input.hosts.length === 0) {
-    return 'Connect your AI CLI: run this again with --host <name> (teamrig setup hooks names the hosts it knows).';
-  }
   return input.write
     ? 'Then open each host and trust teamrig\'s hooks where it asks. Run this script again after each teamrig release.'
     : 'Nothing was written to the kit home or the hosts yet: run it again with --yes to write them.';
