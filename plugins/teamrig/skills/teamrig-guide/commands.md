@@ -823,7 +823,7 @@ session stalls until that reset; it is raised once a window, and a plan with no 
 RESET-EXPIRING: a reset grant in [budget.resets] with uses left expires within 14 days, and one not spent by then is
 lost; it is raised once a grant and again after each use, LOG-SIZE: a file of the team's `state` or `inbox` folder
 has reached 3 MiB, near the 4 MiB the task pane reads of a file at once, past which the pane stops reading it, with
-that file's remedy (compact for the register and the hooks' aged logs, none yet for an inbox); it is raised once a
+that file's remedy (compact for the register and the aged logs, none yet for an inbox); it is raised once a
 file, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming the sessions `teamrig close` closes
 first, lowest-ranked work first; it is raised once while the team stands over its cap, and a team with no cap never
 shows it, HOST-CHANGED: the files of an outside terminal host pinned in [terminalHosts] no longer match its pin, naming
@@ -6195,13 +6195,13 @@ leaves the log over 512 KiB archives it the same way, the first time too, and pr
 `NOTE the task list's log is archived as segment N; ...`, naming the switch that turns this off:
 `register.autoArchive: false` in the team's `config.json`. With it off, only `teamrig compact` archives.
 
-It also moves the hooks' records over 7 days old, from `state/inbox-shown.jsonl`, `state/bind-hints.jsonl` and
-`state/prompt-answers.jsonl`, to `state/archive/inbox-shown-YYYYMMDD.jsonl`, `state/archive/bind-hints-YYYYMMDD.jsonl`
-and `state/archive/prompt-answers-YYYYMMDD.jsonl` (the run's UTC day), never deleted. Those logs' own writes do the
-same once their oldest record is over 8 days old, so a run by hand is rarely needed. Only the oldest lines move, up to
-the first record of the last 7 days.
+It also moves each aged log's records past its keep window to `state/archive/<name>-YYYYMMDD.jsonl` (the run's UTC
+day), never deleted: the hooks' `state/inbox-shown.jsonl`, `state/bind-hints.jsonl` and `state/prompt-answers.jsonl`
+after 7 days, the wake log `state/wakes.jsonl` and the idle pass's `state/idle-pass.jsonl` after 14, and the act log
+`state/acts.jsonl` after 30. Those logs' own writes do the same once their oldest record is a day past the window, so
+a run by hand is rarely needed. Only the oldest lines move, up to the first record inside the window.
 
-Before a run replaces a file (the log, the snapshot, a segment a stopped run left, a hook log it trims), it copies
+Before a run replaces a file (the log, the snapshot, a segment a stopped run left, an aged log it trims), it copies
 it into the team's `backups/compact-<UTC time>/` (`-1`, `-2` when a run that second took the name), reads the copy
 back, and prints `BACKUP N file(s) as they were before this run: <folder>`. A copy that fails refuses the run with
 nothing written: `FAILED the copy of <file> could not be kept, so nothing was written: <reason>`.
@@ -6234,12 +6234,15 @@ TAIL events.jsonl starts again with the rotation marker (67 B)
 AGED inbox-shown: 120 line(s) older than 7 days to archive/inbox-shown-20301020.jsonl, 283 kept
 AGED bind-hints: no line older than 7 days, 7 kept
 AGED prompt-answers: 12 line(s) older than 7 days to archive/prompt-answers-20301020.jsonl, 40 kept
+AGED acts: no line older than 30 days, 512 kept
+AGED wakes: 96 line(s) older than 14 days to archive/wakes-20301020.jsonl, 1104 kept
+AGED idle-pass: no line older than 14 days, 310 kept
 DRY RUN: nothing was written; teamrig compact writes the above
 ```
 
 A run prints the same lines, then `DONE the tail is archived as archive/events-000001.jsonl; ...`,
-`DONE the hook records over 7 days old are archived; ...` when only those moved, or `NOTHING TO DO` when nothing came
-since the last run and no hook record is over 7 days old. On any difference it prints
+`DONE the aged log records past their keep window are archived; ...` when only those moved, or `NOTHING TO DO` when
+nothing came since the last run and no aged log holds a record past its keep window. On any difference it prints
 `FAILED the rotation is refused, nothing was written: <each problem>` and exits 1.
 
 ### teamrig config validate

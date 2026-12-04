@@ -215,7 +215,7 @@ sequenceDiagram
   Code's cache is warm and about 210k W once the session has been idle `messages.coldAfterMinutes` (60) or more, or
   when its transcript is not found. The prompt and a toast give the cost and its share of the week
   (`budget.weeklyLimitW`). Each wake is a line in `state/wakes.jsonl` (session, tab, tasks, W, cold or not); a wake
-  a prompt hook refused is logged there with its reason.
+  a prompt hook refused is logged there with its reason. Records over 14 days old move to `state/archive/`.
 - When it looks: every 15 s while no turn runs (a subagent's included), the mod runs `teamrig hook wake-check` once
   the task log (`state/events.jsonl`) or the session's asks folder (`state/wake-asks/<id>`, where an urgent or
   `inbox add --wake now` line posts) changed, a batch fell due, or 10 minutes passed. Each check holds a lock of the
