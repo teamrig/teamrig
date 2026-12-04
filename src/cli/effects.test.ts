@@ -185,6 +185,7 @@ const EXPECTED = {
   test: 'write',
   'redact-exec': 'write',
   run: 'write',
+  'overlay install': 'write',
   gh: 'write',
   'conformance client': 'write',
   'conformance terminal': 'write',

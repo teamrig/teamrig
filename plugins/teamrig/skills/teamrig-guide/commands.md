@@ -8430,7 +8430,36 @@ teamrig run --session web -- my-ai-cli --resume
 Output, before the view's packages are installed (the program then runs as usual):
 
 ```text
-teamrig run: the task view is off (its packages are not installed yet); my-ai-cli runs as usual.
+teamrig run: the task view is off (its packages are not installed; run `teamrig overlay install --yes`); my-ai-cli runs as usual.
+```
+
+### teamrig overlay install
+
+Installs the packages the task view of `teamrig run` needs (node-pty, @xterm/headless and node-addon-api, the exact
+versions and integrity hashes this teamrig pins) into the `overlay` folder of the kit home, where `teamrig run`
+loads them from. Without `--yes` it only says what it would fetch, about how large it is unpacked, the folder it goes
+into and the npm command it runs; nothing is fetched. With `--yes` it runs the npm that ships beside the Node.js
+running teamrig, with your own npm settings (registry, proxy, certificates), as `npm ci` with no package's install
+script and, on Linux only, `npm rebuild node-pty` (which needs a C++ build toolchain). The install runs in a staging
+folder, is checked to hold exactly the pinned packages and to load, and only then is moved into place, so `teamrig run`
+never loads a half install; a staging folder a stopped install left is removed first. An install already in place is
+left as it is. Exit 0 when the packages are installed, 1 when a step failed (its last lines shown), 2 when no npm is
+found beside Node.js or on PATH.
+
+Flags:
+
+- `--yes`: installs; without it the command only previews.
+
+Example:
+
+```sh
+teamrig overlay install --yes
+```
+
+Output:
+
+```text
+INSTALLED <kit home>/overlay/<lock hash>: teamrig run now shows the task view
 ```
 
 ### teamrig gh
