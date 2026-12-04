@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   folderStamp,
   installTeamrig,
@@ -11,6 +12,9 @@ import {
   runProgram,
   USAGE,
   elsewhereText,
+  pinnedVersionOf,
+  tagCommitOf,
+  textOrNone,
   type InstallEnvironment,
   type InstallInput,
   type InstallRun,
@@ -76,9 +80,12 @@ function input(overrides: Partial<InstallInput> = {}, present: readonly string[]
     rename: fakeRename().rename,
     cwd: '/home/user',
     stamp: STAMP,
+    pinned: undefined,
     ...overrides,
   };
 }
+
+const TAG_LISTING: Rule = { when: (call) => call.args[0] === 'ls-remote', give: { code: 0, out: `${SHA}\trefs/tags/v1.2.3` } };
 
 const words = (call: Call): string => [call.command, ...call.args].join(' ');
 
@@ -241,6 +248,54 @@ describe('installTeamrig', () => {
     assert.equal(written.calls.some((call) => call.args.includes('hooks')), false);
   });
 
+  it("clones the release a package was cut from by its tag, never the branch head, checking the clone is the tag's commit", () => {
+    const { calls, run } = fakeRunner([TAG_LISTING]);
+    const report = installTeamrig(input({ pinned: '1.2.3' }), run);
+    assert.equal(report.ok, true, report.lines.join('\n'));
+    assert.deepEqual(calls.map(words), [
+      'git --version',
+      `git ls-remote ${RELEASE_REPO} refs/tags/v1.2.3`,
+      `git -c advice.detachedHead=false clone -q --depth 1 --branch v1.2.3 ${RELEASE_REPO} ${FRESH}`,
+      `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
+      `git -C ${FRESH} rev-parse HEAD`,
+      `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA}`,
+      `/usr/bin/node ${CLI} setup hosts`,
+    ]);
+    assert.ok(report.lines.includes(`CLONED ${RELEASE_REPO} (v1.2.3) into ${CLONE}`));
+  });
+
+  it('refuses a pinned release the repository has no tag for, cloning nothing', () => {
+    const { calls, run } = fakeRunner([{ when: (call) => call.args[0] === 'ls-remote', give: { code: 0, out: '' } }]);
+    const report = installTeamrig(input({ pinned: '1.2.3' }), run);
+    assert.equal(report.ok, false);
+    assert.equal(report.lines.at(-1), `FAILED ${RELEASE_REPO} has no tag v1.2.3, the release this installer was cut from; nothing changed`);
+    assert.equal(calls.some((call) => call.args.includes('clone')), false);
+  });
+
+  it('refuses a pinned clone whose teamrig or commit is not the release, moving nothing', () => {
+    const cases: readonly { readonly name: string; readonly rule: Rule; readonly line: string }[] = [
+      {
+        name: 'version',
+        rule: { when: (call) => call.command === '/usr/bin/node' && call.args.at(-1) === '--version', give: { code: 0, out: 'teamrig 1.2.4' } },
+        line: `FAILED the new teamrig printed teamrig 1.2.4, not v1.2.3, the release this installer was cut from; it stays in ${FRESH}; the install in use is unchanged`,
+      },
+      {
+        name: 'commit',
+        rule: { when: (call) => call.args.includes('rev-parse'), give: { code: 0, out: 'b'.repeat(40) } },
+        line: `FAILED the clone of v1.2.3 is at ${'b'.repeat(40)}, not the tag's commit ${SHA}; it stays in ${FRESH}; the install in use is unchanged`,
+      },
+    ];
+    for (const { name, rule, line } of cases) {
+      const { calls, run } = fakeRunner([TAG_LISTING, rule]);
+      const { moves, rename } = fakeRename();
+      const report = installTeamrig(input({ pinned: '1.2.3', rename }, [CLONE, `${CLONE}/.git`]), run);
+      assert.equal(report.ok, false, name);
+      assert.equal(report.lines.at(-1), line, name);
+      assert.deepEqual(moves, [], name);
+      assert.equal(calls.some((call) => call.args.includes('kit')), false, name);
+    }
+  });
+
   it('stops naming setup hosts when a CLI it found failed, after the kit install', () => {
     const { run } = fakeRunner([{ when: (call) => call.args.includes('hosts'), give: { code: 1, out: 'FAILED one: plugin install exited 1' } }]);
     const report = installTeamrig(input({ write: true }), run);
@@ -302,6 +357,7 @@ function environment(run: InstallEnvironment['run']) {
     run,
     print: (line) => out.push(line),
     printError: (line) => err.push(line),
+    packageText: undefined,
   };
   return { env, out, err };
 }
@@ -336,6 +392,13 @@ describe('runInstall', () => {
     assert.deepEqual(err, []);
   });
 
+  it('pins the release the package.json beside it names', () => {
+    const { calls, run } = fakeRunner([TAG_LISTING]);
+    const { env } = environment(run);
+    assert.equal(runInstall(['install'], { ...env, packageText: '{"name":"teamrig","version":"1.2.3"}' }), 0);
+    assert.equal(calls[1]?.args.join(' '), `ls-remote ${RELEASE_REPO} refs/tags/v1.2.3`);
+  });
+
   it('prints a failed step to err and gives 1', () => {
     const { run } = fakeRunner([{ when: (call) => call.args.includes('clone'), give: { code: 128, out: 'fatal' } }]);
     const { env, out, err } = environment(run);
@@ -355,6 +418,39 @@ describe('runProgram', () => {
     const result = runProgram('teamrig-install-no-such-program', []);
     assert.equal(result.code, -1);
     assert.match(result.out, /ENOENT/);
+  });
+});
+
+describe('tagCommitOf', () => {
+  it("takes an annotated tag's peeled commit over the tag object's, in either order", () => {
+    const peeled = 'c'.repeat(40);
+    assert.equal(tagCommitOf(`${SHA}\trefs/tags/v1.2.3\n${peeled}\trefs/tags/v1.2.3^{}\n`, 'v1.2.3'), peeled);
+    assert.equal(tagCommitOf(`${peeled}\trefs/tags/v1.2.3^{}\r\n${SHA}\trefs/tags/v1.2.3`, 'v1.2.3'), peeled);
+  });
+
+  it("gives a lightweight tag's own commit, and none for another tag or a malformed line", () => {
+    assert.equal(tagCommitOf(`${SHA}\trefs/tags/v1.2.3`, 'v1.2.3'), SHA);
+    assert.equal(tagCommitOf(`${SHA}\trefs/tags/v1.2.30`, 'v1.2.3'), undefined);
+    assert.equal(tagCommitOf(`abc\trefs/tags/v1.2.3`, 'v1.2.3'), undefined);
+  });
+});
+
+describe('pinnedVersionOf', () => {
+  it("gives the teamrig package's release version", () => {
+    assert.equal(pinnedVersionOf('{"name":"teamrig","version":"0.540.0"}'), '0.540.0');
+    assert.equal(pinnedVersionOf('{"name":"teamrig","version":"0.540.0-preview.1"}'), '0.540.0-preview.1');
+  });
+
+  it('pins nothing for no file, text that does not parse, another package, or no release version', () => {
+    const texts = [undefined, '{', '[]', 'null', '{"name":"other","version":"1.0.0"}', '{"name":"teamrig"}', '{"name":"teamrig","version":1}', '{"name":"teamrig","version":"0.0.0 x"}'];
+    assert.deepEqual(texts.map(pinnedVersionOf), texts.map(() => undefined));
+  });
+});
+
+describe('textOrNone', () => {
+  it("gives a file's text, and none for a missing file", () => {
+    assert.match(textOrNone(fileURLToPath(import.meta.url)) ?? '', /describe\('textOrNone'/);
+    assert.equal(textOrNone('teamrig-install-no-such-file.json'), undefined);
   });
 });
 
