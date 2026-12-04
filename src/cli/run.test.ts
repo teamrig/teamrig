@@ -1089,10 +1089,17 @@ describe('runCli: hook install-guard', () => {
     assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'teams', 'app', 'state', 'notes.json')) }), { code: EXIT.ok, stdout: [], stderr: [] });
   });
 
-  it("refuses a session's write in a team import's staging folder, by a file tool or a shell line (T6023 C1)", async () => {
+  it("refuses a session's write in a team import's staging folder, by a file tool or a shell line (T6023 C1, N3)", async () => {
     const kit = new CliHarness();
     const staged = join(KIT, 'import-staging', 'run', 'app', 'config.json');
-    for (const stdin of [write(staged), bash(`echo {} > ${staged.replaceAll('\\', '/')}`)]) {
+    const edit = JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: staged, old_string: '{', new_string: '{"team":{}' }, cwd: APP });
+    const powershell = JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: `Set-Content -Path '${staged}' -Value '{}'` }, cwd: APP });
+    const writes = [write(staged), edit, powershell, bash(`echo {} > ${staged.replaceAll('\\', '/')}`)];
+    if (process.platform === 'win32') {
+      // NTFS folds case, so another spelling names the same staging folder.
+      writes.push(write(join(KIT, 'IMPORT-STAGING', 'run', 'app', 'config.json')));
+    }
+    for (const stdin of writes) {
       const result = await kit.run(['hook', 'install-guard'], { ...run, stdin });
       assert.equal(decisionOf(result), 'deny', stdin);
       assert.match(reasonOf(result) ?? '', /teamrig team import's staging folder/, stdin);
