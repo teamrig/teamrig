@@ -48,7 +48,7 @@ export async function keepWorkingReasonOf(runtime: CliRuntime, scope: BudgetScop
   const zone = teamZone(config, runtime);
   const { tasks } = snapshot.state;
   // As a start reads them (cli/commands/register.ts), so the push names only work a start would not hold.
-  const spentClasses = config.focus.wip.mode === 'off' ? new Set<string>() : await readSpentClasses(runtime, kit.paths, config, tasks.values(), now);
+  const spentClasses = config.priorities.startHold.mode === 'off' ? new Set<string>() : await readSpentClasses(runtime, kit.paths, config, tasks.values(), now);
   const pushes = new SessionAskStore(runtime.files, kit.paths.keepWorkingPushes);
   const lastPush = await pushes.get(id);
   const lastPushAt = lastPush === undefined ? undefined : Date.parse(lastPush.at);
@@ -61,7 +61,7 @@ export async function keepWorkingReasonOf(runtime: CliRuntime, scope: BudgetScop
     zone,
     rest,
     parking: parkRulesOf(config),
-    focus: config.focus,
+    focus: config.priorities,
     ownerSource: config.register.ownerSource,
     spentClasses,
     lastPushAt: lastPushAt === undefined || Number.isNaN(lastPushAt) ? undefined : lastPushAt,

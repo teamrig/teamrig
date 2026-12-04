@@ -186,14 +186,14 @@ describe('freezesLockOf (T2192)', () => {
 });
 
 describe('teamAdmissionOf (T2942)', () => {
-  const launched = testConfig({ delivery: { queue: { maxHeavyParallel: 1 } }, focus: { defaultClass: 'Maintenance' } });
+  const launched = testConfig({ delivery: { queue: { maxHeavyParallel: 1 } }, priorities: { defaultClass: 'Maintenance' } });
 
   it('gives the rules of the config as each look reads it, so a raised cap reaches a step already waiting', async () => {
     let current = launched;
     const source = teamAdmissionOf(launched, () => Promise.resolve({ status: 'loaded', config: current, issues: [], warnings: [], path: '/kit/config.json' }));
-    assert.deepEqual(await source.rules(), admissionRulesOf(launched.delivery.queue, launched.focus));
-    current = testConfig({ delivery: { queue: { maxHeavyParallel: 3, admission: 'serial' } }, focus: { defaultClass: 'Improvements' } });
-    assert.deepEqual(await source.rules(), { ...admissionRulesOf(launched.delivery.queue, launched.focus), mode: 'serial', maxHeavyParallel: 3, defaultClass: 'Improvements' });
+    assert.deepEqual(await source.rules(), admissionRulesOf(launched.delivery.queue, launched.priorities));
+    current = testConfig({ delivery: { queue: { maxHeavyParallel: 3, admission: 'serial' } }, priorities: { defaultClass: 'Improvements' } });
+    assert.deepEqual(await source.rules(), { ...admissionRulesOf(launched.delivery.queue, launched.priorities), mode: 'serial', maxHeavyParallel: 3, defaultClass: 'Improvements' });
   });
 
   it('keeps the last rules read while the config is missing, so an edit in progress never reorders the line', async () => {

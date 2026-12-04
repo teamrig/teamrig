@@ -304,6 +304,22 @@ export const DROP_LARGE_WINDOW: ConfigMigration = {
   },
 };
 
+/**
+ * The keys v11 renamed (owner order 11-14, T2851): `focus` ranks the work, so it became `priorities`, and its `wip`
+ * block, which holds a start back, became `startHold`. The block's own rename goes first, under its old parent.
+ */
+const PRIORITIES_RENAMES: readonly KeyRename[] = [
+  { at: ['focus'], from: 'wip', to: 'startHold' },
+  { at: [], from: 'focus', to: 'priorities' },
+];
+
+/** v10 to v11: `focus` became `priorities` and `focus.wip` `priorities.startHold`, PRIORITIES_RENAMES; values kept. */
+export const RENAME_TO_PRIORITIES: ConfigMigration = {
+  from: 10,
+  firstRelease: '0.533.0',
+  apply: (config) => renameKeys(config, PRIORITIES_RENAMES, 10),
+};
+
 /** The shipped chain, in order: each step reads `from` and produces `from + 1`. */
 export const CONFIG_MIGRATIONS: readonly ConfigMigration[] = [
   RENAME_TIERS_TO_PRIORITIES,
@@ -315,6 +331,7 @@ export const CONFIG_MIGRATIONS: readonly ConfigMigration[] = [
   RENAME_TO_DELIVERY,
   DROP_ROLE_COMMENT,
   DROP_LARGE_WINDOW,
+  RENAME_TO_PRIORITIES,
 ];
 
 /** The config format a release reads and writes: its version and the migration chain that reaches it. */

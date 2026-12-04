@@ -2,7 +2,7 @@ import { resolveReset } from '../budget/pace.ts';
 import { weekUseAt } from '../budget/snapshot.ts';
 import { readFolderWeek } from '../budget/week-summary.ts';
 import type { ConfigLoad } from '../config/load.ts';
-import type { BudgetConfig, FocusConfig, HeadroomConfig, KitConfig, QueueConfig } from '../config/types.ts';
+import type { BudgetConfig, PrioritiesConfig, HeadroomConfig, KitConfig, QueueConfig } from '../config/types.ts';
 import type { AdmissionRules, AdmissionSource } from '../delivery/admission.ts';
 import { CpuGate } from '../delivery/cpu.ts';
 import { FREEZES_LOCK_TTL_MS } from '../delivery/freeze-store.ts';
@@ -59,8 +59,8 @@ export function hostLockOf(
 /** The `delivery.queue` keys that order the host lock's line. */
 type AdmissionQueue = Pick<QueueConfig, 'admission' | 'agingMinutes' | 'memoryPassMinutes' | 'perSessionRunning' | 'maxHeavyParallel' | 'maxSmallParallel'>;
 
-/** The rules the host lock's line is ordered by: `delivery.queue.admission` and its keys, a ticket naming no class counting as `focus.defaultClass`. */
-export function admissionRulesOf(queue: AdmissionQueue, focus: Pick<FocusConfig, 'defaultClass'>): AdmissionRules {
+/** The rules the host lock's line is ordered by: `delivery.queue.admission` and its keys, a ticket naming no class counting as `priorities.defaultClass`. */
+export function admissionRulesOf(queue: AdmissionQueue, focus: Pick<PrioritiesConfig, 'defaultClass'>): AdmissionRules {
   return {
     mode: queue.admission,
     agingMinutes: queue.agingMinutes,
@@ -78,13 +78,13 @@ export function admissionRulesOf(queue: AdmissionQueue, focus: Pick<FocusConfig,
  * raised `maxHeavyParallel`. A read that finds no config, or one that does not parse (mid-edit), keeps the last rules
  * read, so a bad edit never reorders the line.
  */
-export function teamAdmissionOf(config: Pick<KitConfig, 'delivery' | 'focus'>, reload: () => Promise<ConfigLoad>): AdmissionSource {
-  let last = admissionRulesOf(config.delivery.queue, config.focus);
+export function teamAdmissionOf(config: Pick<KitConfig, 'delivery' | 'priorities'>, reload: () => Promise<ConfigLoad>): AdmissionSource {
+  let last = admissionRulesOf(config.delivery.queue, config.priorities);
   return {
     async rules() {
       const load = await reload();
       if (load.status === 'loaded') {
-        last = admissionRulesOf(load.config.delivery.queue, load.config.focus);
+        last = admissionRulesOf(load.config.delivery.queue, load.config.priorities);
       }
       return last;
     },

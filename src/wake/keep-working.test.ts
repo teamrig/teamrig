@@ -19,7 +19,7 @@ function tasksOf(...tasks: readonly Task[]): ReadonlyMap<string, Task> {
 
 const AWAKE: WakeRest = { quiet: false, held: false };
 
-const { focus, register } = testConfig();
+const { priorities, register } = testConfig();
 const NONE_SPENT: ReadonlySet<string> = new Set();
 
 function workOf(
@@ -29,7 +29,7 @@ function workOf(
   spentClasses = NONE_SPENT,
   lastPushAt: number | undefined = undefined,
 ): KeepWorking | undefined {
-  return keepWorkingOf({ tasks, elsewhere, session: 'alpha', ask: ASK, now: NOW, zone: TimeZone.UTC, rest, parking: TEST_PARKING, focus, ownerSource: register.ownerSource, spentClasses, lastPushAt });
+  return keepWorkingOf({ tasks, elsewhere, session: 'alpha', ask: ASK, now: NOW, zone: TimeZone.UTC, rest, parking: TEST_PARKING, focus: priorities, ownerSource: register.ownerSource, spentClasses, lastPushAt });
 }
 
 function idsOf(tasks: ReadonlyMap<string, Task>, elsewhere: TasksElsewhere = NO_TASKS_ELSEWHERE): readonly string[] | undefined {

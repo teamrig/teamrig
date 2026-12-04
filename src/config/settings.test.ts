@@ -31,11 +31,11 @@ const SCHEMA: JsonRecord = {
       },
     },
     budget: { type: 'object', properties: { targetPct: { description: 'The week target.', type: 'number', default: 99.5 } } },
-    focus: {
+    priorities: {
       type: 'object',
       properties: {
         allocation: { description: 'Shares.', type: 'object', additionalProperties: { type: 'number' } },
-        wip: { description: 'The WIP limit.', type: 'integer', default: 1 },
+        startHold: { description: 'The WIP limit.', type: 'integer', default: 1 },
       },
     },
   },
@@ -57,7 +57,7 @@ function rowAt(rows: readonly SettingRow[], path: string): SettingRow {
 }
 
 /** The synthetic schema's lead list: register.unset is left off it, as a key added later would be. */
-const LEAD_LIST: ReadonlySet<string> = new Set(['messages.maxLines', 'messages.mode', 'messages.tags', 'focus.wip', 'budget.targetPct']);
+const LEAD_LIST: ReadonlySet<string> = new Set(['messages.maxLines', 'messages.mode', 'messages.tags', 'priorities.startHold', 'budget.targetPct']);
 
 describe('settingRows', () => {
   const rows = settingRows(SCHEMA, RAW, [{ path: 'register.priorities[1].name', message: 'expected a name' }], LEAD_LIST);
@@ -76,8 +76,8 @@ describe('settingRows', () => {
         'register.aliases',
         'register.unset',
         'budget.targetPct',
-        'focus.allocation',
-        'focus.wip',
+        'priorities.allocation',
+        'priorities.startHold',
       ],
     );
     assert.equal(rowAt(rows, 'messages.maxLines').group, 'messages');
@@ -132,8 +132,8 @@ describe('settingRows', () => {
 
   it('marks owner-gated keys with their gate, a sibling of a gated key left editable', () => {
     assert.deepEqual([rowAt(rows, 'budget.targetPct').gatedBy, rowAt(rows, 'budget.targetPct').readOnly, rowAt(rows, 'budget.targetPct').editable], ['budget', 'owner gate: budget', false]);
-    assert.equal(rowAt(rows, 'focus.allocation').gatedBy, 'budget');
-    assert.deepEqual([rowAt(rows, 'focus.wip').gatedBy, rowAt(rows, 'focus.wip').editable], [undefined, true]);
+    assert.equal(rowAt(rows, 'priorities.allocation').gatedBy, 'budget');
+    assert.deepEqual([rowAt(rows, 'priorities.startHold').gatedBy, rowAt(rows, 'priorities.startHold').editable], [undefined, true]);
   });
 
   it('lets the owner set a gated key of one value, never a structure, an ungated key or a key read-only for another reason', () => {
@@ -143,7 +143,7 @@ describe('settingRows', () => {
     assert.equal(isOwnerSettable({ ...base, type: 'array', items: 'object' }), false);
     assert.equal(isOwnerSettable({ ...base, type: 'array', items: 'string' }), true);
     assert.equal(isOwnerSettable({ ...base, readOnly: 'the roster: changed only by teamrig hire' }), false);
-    assert.equal(isOwnerSettable(rowAt(rows, 'focus.wip')), false);
+    assert.equal(isOwnerSettable(rowAt(rows, 'priorities.startHold')), false);
     assert.equal(isOwnerSettable(rowAt(rows, 'register.priorities')), false);
   });
 
@@ -262,7 +262,7 @@ describe('settingRows over the shipped schema', async () => {
     const gated = rows.filter((row) => gatedGroups.includes(row.group) || row.group.endsWith('Guard'));
     assert.ok(gated.some((row) => row.group === 'dbWriteGuard'));
     assert.deepEqual(gated.filter((row) => row.editable || row.gatedBy === undefined).map((row) => row.path), []);
-    assert.equal(rowAt(rows, 'focus.allocation').gatedBy, 'budget');
+    assert.equal(rowAt(rows, 'priorities.allocation').gatedBy, 'budget');
   });
 
   it('leaves a plain key editable at its default', () => {

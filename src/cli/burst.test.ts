@@ -209,7 +209,7 @@ describe('burst start rush', () => {
     ok(await lead(kit, ...RUSH, '--yes'));
     const rushed = await openKit(kit.runtime(), 'app');
     assert.equal(rushed.rush?.goal, 'PROD');
-    assert.ok(rushed.load.status === 'loaded' && rushed.load.config.budget.overAction === 'warn' && rushed.load.config.focus.wip.mode === 'warn');
+    assert.ok(rushed.load.status === 'loaded' && rushed.load.config.budget.overAction === 'warn' && rushed.load.config.priorities.startHold.mode === 'warn');
     assert.equal(kit.files.get(teamConfigOf('app')), configFile, 'the rush never writes the config file');
     assert.match(ok(await kit.run(['burst'])).stdout.join('\n'), /a rush burst for goal PROD/);
     assert.match(ok(await kit.run(['budget'])).stdout[0] ?? '', /^RUSH goal PROD until Fri 01-11 16:00 UTC or 90\.0% of the week: the budget's holds only report/);
