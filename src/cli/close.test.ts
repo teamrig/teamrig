@@ -613,6 +613,30 @@ describe('teamrig idle-close', () => {
     assert.match(kept.stdout.join('\n'), /^KEPT app-alpha \(session alpha\) has been quiet 0 min; it closes after 60 \(open\.headroom\.closeIdleMinutes\)/);
     assert.deepEqual(ready.processes.ends, []);
   });
+
+  it("restarts by the lead's close a ready session with urgent lines and work it can start, which its fresh start takes; the pass keeps it (T6550)", async () => {
+    const busy = await runningAlpha(75, reply(40_000), undefined, WAKES_P1);
+    ok(await busy.kit.run(['add', '--title', 'Ship the release', '--description', 'what and why', '--priority', 'p1', '--owner', 'alpha', '--session', 'lead']));
+    const asks = new WakeAsks(busy.kit.files, ASKS);
+    await asks.post('alpha', { from: 'bravo', text: 'the build broke', at: NOW - MINUTE_MS });
+    assertRefused(await close(busy, ['alpha', '--yes', '--session', 'lead']), /alpha \(session alpha\) has an urgent line from bravo waiting to wake it/);
+    await asks.remove('alpha', await asks.read('alpha'));
+    assertRefused(await close(busy, ['alpha', '--yes', '--session', 'lead']), /alpha \(session alpha\) has work it can start \(T1\)/);
+    assert.deepEqual(busy.processes.ends, [], 'with no refresh ready, the lines and the work keep it open');
+
+    await asks.post('alpha', { from: 'bravo', text: 'the build broke', at: NOW - MINUTE_MS });
+    const store = new RefreshStore(busy.kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') });
+    await store.setState('alpha', { phase: 'ready', task: 'T1', at: new Date(busy.kit.clock.now()).toISOString(), tokens: 40_000, noticed: true, transcript: null, claudePid: CLAUDE.pid });
+    const kept = await idleClose(busy);
+    assert.match(kept.stdout.join('\n'), /^KEPT \S+ \(session alpha\) has an urgent line from bravo waiting to wake it$/, 'the idle pass wakes it instead');
+    assert.deepEqual(busy.processes.ends, []);
+
+    const closed = await close(busy, ['alpha', '--yes', '--session', 'lead']);
+    assert.equal(closed.code, 0, [...closed.stdout, ...closed.stderr].join('\n'));
+    assert.match(closed.stdout.join('\n'), /^CLOSED app-alpha \(session alpha\): quiet 75 min, .+; teamrig open app-alpha starts it fresh on its handover$/m);
+    assert.deepEqual(busy.processes.ends, [{ pid: TAB.pid, how: 'ask' }]);
+    assert.equal((await asks.read('alpha')).length, 1, 'the line stays to wake its fresh start');
+  });
 });
 
 const PASS_STATE = join(TEAM_HOME, 'state', 'idle-pass.json');

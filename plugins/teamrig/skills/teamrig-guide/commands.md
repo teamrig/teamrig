@@ -3754,13 +3754,15 @@ It refuses the lead of the tree's root team (every team's lead with [open.idle.l
 session listed in `open.idle.keepOpen`, one in the owner's open booked
 meeting (started, under 4 hours, neither ended nor dropped: the owner talks to its tab), a lead or sub-lead that a
 live task's approval or decision waits on (the team's lead for the owner's too) or one of whose sessions runs, a session not running, one
-with work it can start (unless the idle pass woke it for that work `open.headroom.closeIdleMinutes` ago and it stayed
+with an urgent line waiting to wake it or work it can start (unless the idle pass woke it for that work
+`open.headroom.closeIdleMinutes` ago and it stayed
 quiet; a task whose own run waits in the host queue does not count) or a time wait of its own ending within 30
 minutes, one quiet under
 `open.headroom.closeIdleMinutes` (60) since its transcript's last entry of the person or the model (a slash command,
-an away summary or a file change with no entry is no activity) unless its refresh is ready (its context is in its
-handover, and the close says `teamrig open <name> starts it fresh on its handover`; the idle pass still waits the
-quiet minutes), in a turn, at a tool call (running, or waiting on a permission or an answer), waiting on a decision it put to the
+an away summary or a file change with no entry is no activity). Once its refresh is ready (its context is in its
+handover, and the close says `teamrig open <name> starts it fresh on its handover`), the lead's close skips the urgent
+line, the work and the quiet minutes, a restart that loses nothing: the line wakes its fresh start and the work stays
+in the register; the idle pass still holds all three. It refuses any session in a turn, at a tool call (running, or waiting on a permission or an answer), waiting on a decision it put to the
 person (a `Decision needed:` line) or still running background work, one whose Claude Code runs shells the end
 would cut off, and one too big or idle to resume (`hiring.resumeMaxTokens`,
 `hiring.resumeMaxIdleDays`): retire that one with its handover instead, unless its refresh is ready, as its reopen then

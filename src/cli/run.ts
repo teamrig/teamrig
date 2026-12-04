@@ -981,9 +981,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       leaves each other session; it changes nothing
   close <id|name> [--project <dir>] [--yes]   (the lead) ends an idle session's AI CLI and its tab
       to free the host, logged, so teamrig open resumes it; it refuses the lead, the delivery owner,
-      a session with work it can start (until a wake by the idle pass went unanswered) or a time
-      wait ending within 30 min, quiet under open.headroom.closeIdleMinutes (unless its refresh is
-      ready: its reopen starts fresh on its handover), in a turn, at a tool call or waiting on a decision it put to the
+      a session with an urgent line waiting to wake it or work it can start (until a wake by the
+      idle pass went unanswered) or a time wait ending within 30 min, quiet under
+      open.headroom.closeIdleMinutes (the line, the work and the quiet minutes skipped once its
+      refresh is ready: its reopen starts fresh on its handover and takes them), in a turn, at a tool call or waiting on a decision it put to the
       person, running background work or shells, or too big or old to resume with no refresh ready;
       without --yes it shows the close and ends nothing
   cleanup launchers [--yes]    lists each teamrig launch process on this host (a tab's root, which runs
