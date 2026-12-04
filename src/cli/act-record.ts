@@ -1,12 +1,10 @@
-import { ACT_LOG_AGE, ActLog, type Act, type ActBy, type ActOutcome } from '../acts/act-log.ts';
-import { DEFAULT_LOCK } from '../config/defaults.ts';
-import { AgedLogFile } from '../core/aged-log.ts';
+import { ActLog, type Act, type ActBy, type ActOutcome } from '../acts/act-log.ts';
 import { errorMessage } from '../core/guards.ts';
 import { ENV } from '../core/home.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { runBy } from './agent-run.ts';
 import { UsageError, type ParsedArgs } from './args.ts';
-import { fileLockOf } from './file-locks.ts';
+import { agedLogOf } from './aged-logs.ts';
 import { lookForTeam, openKit } from './kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode, type Output, type ProcessExit } from './runtime.ts';
 
@@ -106,9 +104,7 @@ async function logAct(act: Act, args: ParsedArgs, runtime: CliRuntime): Promise<
   if (team === undefined) return;
   const { load, paths } = await openKit(runtime, team);
   if (load.status === 'missing') return;
-  const { files, clock } = runtime;
-  // Default lock timings, as the hook logs: every writer of one lock must agree on when it is stale, config or none.
-  const log = new AgedLogFile({ files, clock, mutex: fileLockOf(runtime, paths.actsLock, DEFAULT_LOCK) }, { live: paths.acts, archive: paths.archive, name: 'acts' }, ACT_LOG_AGE);
+  const log = agedLogOf(runtime, paths, 'acts');
   const scanner = new SecretScanner(load.status === 'loaded' ? load.config.register.secretPatterns : []);
   await new ActLog(log, scanner).append(act);
 }

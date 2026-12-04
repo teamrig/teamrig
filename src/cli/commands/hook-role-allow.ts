@@ -9,7 +9,7 @@ import type { HookEvent, HookReply, ShellCall } from '../../ports/host/index.ts'
 import { migrateRowsFileOf, migrateWeightOf } from '../migrate-role-check.ts';
 import { shipBranchOf, shipToolTest } from '../ship-role-check.ts';
 import type { CommandTable } from '../../slash/plan.ts';
-import { hookLogOf } from '../hook-logs.ts';
+import { agedLogOf } from '../aged-logs.ts';
 import { rosterOf, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { tabSessionOf } from '../tab-session.ts';
@@ -76,7 +76,7 @@ export async function roleAllowReplyOf(runtime: CliRuntime, kit: Kit, event: Hoo
   if (target === undefined || (migrates && count === undefined) || !(await guardsPass())) {
     return undefined;
   }
-  const log = hookLogOf(runtime, kit.paths, 'prompt-answers');
+  const log = agedLogOf(runtime, kit.paths, 'prompt-answers');
   const now = runtime.clock.now();
   const cap = config.prompts.serviceRoleDailyCap;
   const weight = count ?? 1;
