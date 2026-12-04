@@ -5,7 +5,7 @@ import { settingAt, settingValueOf, withSetting, type SettingShape } from './set
 const MAX_LINES: SettingShape = { path: 'messages.maxLines', type: 'integer', min: 3, max: 50 };
 const MODE: SettingShape = { path: 'messages.mode', type: 'string', enum: ['hold', 'send'] };
 const TAGS: SettingShape = { path: 'messages.tags', type: 'array', items: 'string' };
-const SIZES: SettingShape = { path: 'focus.sizes', type: 'array', items: 'integer' };
+const SIZES: SettingShape = { path: 'priorities.sizes', type: 'array', items: 'integer' };
 
 describe('settingValueOf', () => {
   it('reads each type a key takes from its text', () => {
@@ -33,8 +33,8 @@ describe('settingValueOf', () => {
     assert.deepEqual(settingValueOf({ path: 'p', type: 'number' }, ''), { ok: false, problem: 'p takes a number, not ""' });
     assert.deepEqual(settingValueOf({ path: 'p', type: 'boolean' }, 'yes'), { ok: false, problem: 'p takes a boolean, not "yes"' });
     assert.deepEqual(settingValueOf(MODE, 'drop'), { ok: false, problem: 'messages.mode takes one of "hold", "send", not "drop"' });
-    assert.deepEqual(settingValueOf(SIZES, '[2, "x"]'), { ok: false, problem: 'focus.sizes takes an integer, not "x"' });
-    assert.deepEqual(settingValueOf(SIZES, '[1'), { ok: false, problem: 'focus.sizes takes a list: [1 is not a JSON array' });  });
+    assert.deepEqual(settingValueOf(SIZES, '[2, "x"]'), { ok: false, problem: 'priorities.sizes takes an integer, not "x"' });
+    assert.deepEqual(settingValueOf(SIZES, '[1'), { ok: false, problem: 'priorities.sizes takes a list: [1 is not a JSON array' });  });
 });
 
 describe('withSetting', () => {
@@ -42,19 +42,19 @@ describe('withSetting', () => {
 
   it('sets a nested key, making its object when the file has none, and keeps every other key', () => {
     assert.deepEqual(withSetting(FILE, 'messages.maxLines', 20), { team: 'x', messages: { maxLines: 20, mode: 'hold' } });
-    assert.deepEqual(withSetting(FILE, 'focus.wip', 2), { ...FILE, focus: { wip: 2 } });
+    assert.deepEqual(withSetting(FILE, 'priorities.startHold', 2), { ...FILE, priorities: { startHold: 2 } });
     assert.deepEqual(withSetting(FILE, 'timeZone', 'UTC'), { ...FILE, timeZone: 'UTC' });
   });
 
   it('removes a key to read its default, and the object it leaves empty', () => {
     assert.deepEqual(withSetting(FILE, 'messages.maxLines', undefined), { team: 'x', messages: { mode: 'hold' } });
     assert.deepEqual(withSetting({ team: 'x', messages: { maxLines: 12 } }, 'messages.maxLines', undefined), { team: 'x' });
-    assert.deepEqual(withSetting(FILE, 'focus.wip', undefined), FILE);
+    assert.deepEqual(withSetting(FILE, 'priorities.startHold', undefined), FILE);
   });
 
   it('reads the value a dotted path holds', () => {
     assert.equal(settingAt(FILE, 'messages.maxLines'), 12);
     assert.equal(settingAt(FILE, 'messages.maxLines.deeper'), undefined);
-    assert.equal(settingAt(FILE, 'focus.wip'), undefined);
+    assert.equal(settingAt(FILE, 'priorities.startHold'), undefined);
   });
 });

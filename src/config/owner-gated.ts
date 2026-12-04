@@ -36,7 +36,7 @@ export const OWNER_GATED_KEYS: readonly (readonly string[])[] = [
   // Which keys prove the owner's own acts, and how: a session that could change them could sign as the owner (T4758).
   ['owner', 'proof'],
   // Whether a class past its share of the week may borrow the share the others leave: it decides which class starts.
-  ['focus', 'allocationPolicy'],
+  ['priorities', 'allocationPolicy'],
   // The mark that freezes a team moved to another machine: a session that could drop it could thaw a copy beside the
   // live one, the choice `team unmove` leaves to the owner (T6037).
   ['team', 'moved'],
@@ -46,9 +46,10 @@ export const OWNER_GATED_KEYS: readonly (readonly string[])[] = [
  * Keys this teamrig no longer reads that an older teamrig still acts on, so the config guard alone keeps refusing a
  * session's write of them: after a rollback, the older teamrig would act on the value a session wrote. `teamrig config
  * get` does not list them, as they are no setting of this teamrig. `ui.path` named the UI entry script an older
- * `teamrig ui` runs in the person's own terminal, outside every guard (T5129).
+ * `teamrig ui` runs in the person's own terminal, outside every guard (T5129). `focus.allocationPolicy` is the name
+ * `priorities.allocationPolicy` had before v11 (T2851).
  */
-export const RETIRED_GUARDED_KEYS: readonly (readonly string[])[] = [['ui', 'path']];
+export const RETIRED_GUARDED_KEYS: readonly (readonly string[])[] = [['ui', 'path'], ['focus', 'allocationPolicy']];
 
 /** Every key the config guard refuses a session's write of: the owner-gated keys and the retired ones. */
 export const CONFIG_GUARD_KEYS: readonly (readonly string[])[] = [...OWNER_GATED_KEYS, ...RETIRED_GUARDED_KEYS];

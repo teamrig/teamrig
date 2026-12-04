@@ -748,7 +748,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       decisions prints the waits on the owner not yet asked and the asked ones past due, as card facts,
       and whether a batch is due (a wait due before the next batch, decisions.batchAt not yet asked, or a
       decisions.batchTimesUtc time passed) or when the next is; a wait that frees only Improvements work
-      is held, on an IMPROVEMENTS line, until focus.improvementsDay; decisions asked (the lead's) records
+      is held, on an IMPROVEMENTS line, until priorities.improvementsDay; decisions asked (the lead's) records
       the batch asked, as a meeting start does; in a tree of teams the root lead's batch holds every
       team's waits under it, and a child team's decisions prints its own and its teams' waits, naming
       that lead
@@ -767,8 +767,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       problem design; --critical marks a bug in a critical area; its line shows "bug" or "critical bug";
       a task with no type whose title or description matches register.review.hintPattern prints a hint
       to mark it, here and when it starts
-      --class: the work class, one of focus.classes in any case, stored as configured (Roadmap, Maintenance,
-      Improvements by default); a task without one counts as focus.defaultClass
+      --class: the work class, one of priorities.classes in any case, stored as configured (Roadmap, Maintenance,
+      Improvements by default); a task without one counts as priorities.defaultClass
       --level feature: a feature, the whole its parts make: its parts are the tasks it is planned after
       (--after); it is never next work nor STALE for itself, and is ready to close once its parts are done;
       list prints its listed parts under it, show each part's status
@@ -800,10 +800,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       proof is a sighting to come; verify lists it until you set it done again without --watch, or reopen it
       a start that a verifying task it needs holds goes through with --met: what shows that task's proof
       exists; its owner gets an inbox line to set it done or reopen it
-      the WIP rule (focus.wip) holds a start of work outside the Roadmap and Maintenance classes while its
-      owner holds Roadmap work that can move, or once its class has spent its share (focus.allocation):
-      while its owner holds work under its class's share that can move (focus.allocationPolicy
-      work-conserving), or until the week resets (fixed); and any start past focus.wip.maxInProgress tasks
+      the WIP rule (priorities.startHold) holds a start of work outside the Roadmap and Maintenance classes while its
+      owner holds Roadmap work that can move, or once its class has spent its share (priorities.allocation):
+      while its owner holds work under its class's share that can move (priorities.allocationPolicy
+      work-conserving), or until the week resets (fixed); and any start past priorities.startHold.maxInProgress tasks
       in progress;
       the share holds no task another session waits on, and nothing holds a reopen of a verifying or done
       task; --one-commit starts a one-commit fix all the same, and show keeps the mark on its status line
@@ -927,7 +927,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   goal add <tag> --title "<title>" --target <YYYY-MM-DD> [--start <YYYY-MM-DD>] [--parent <tag>]
       the lead adds one of the team's goals: a tag (A1, A2.1), a title and its planned window from
       --start (default today) to --target; --parent: the goal it is part of (a key result, refused past
-      focus.maxActiveKeyResults ones with a target of today or later)
+      priorities.maxActiveKeyResults ones with a target of today or later)
   goal set <tag> [--target <YYYY-MM-DD>] [--title "<title>"] [--slice <n>] --note "<why>"   the lead
       moves a goal's target (a slip, kept with its note), renames it or opens its next slice (1 first)
   goal slice <tag> <n> [--title "<title>"] [--owner <session>] [--ship <YYYY-MM-DD>] [--proof "<proof>"]
@@ -1262,7 +1262,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       any other failure stops a repository, and a rerun adds only what is still missing
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
-      the team's spend by class against focus.allocation, and the use outside the team by folder;
+      the team's spend by class against priorities.allocation, and the use outside the team by folder;
       <id|name>: that session by day; --loops: the loop patterns by day; --burn: what started the
       turns, cold calls and compactions by day, and the outside use on the day by folder; --misses:
       rule misses out of their chances, per session, or by day for one; --day: a past day recounted

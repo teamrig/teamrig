@@ -441,7 +441,7 @@ export function renderKeptRules(conflicts: readonly KeptRule[], command: string)
  * a wrong call from standing because the leader who made it is the only one asked.
  */
 export function renderLeadRules(config: KitConfig, command: string): string {
-  const { focus } = config;
+  const { priorities } = config;
   return [
     'As the lead, also:',
     '- Bring the owner only verified results, decisions, gate or business questions, incidents.',
@@ -449,9 +449,9 @@ export function renderLeadRules(config: KitConfig, command: string): string {
     // The checkpoints `check` runs at are the daily-meeting and team-setup skills'.
     `- Plan from \`${command} plan\` and \`${command} check\`, never memory.`,
     "- Plan by shippable slices: each ranked goal's next one (fewest tasks shipping something live) gets an owner, date and proof;" +
-      ` at most ${focus.slicesPerSession} open per session (+1 while one waits on others),` +
-      ` none needing an owner decision while ${focus.maxOwnerDecisions} wait in the tree;` +
-      ` other work waits, bar incidents and ${focus.maintenanceClass} [focus]; answer open slices' waits first.`,
+      ` at most ${priorities.slicesPerSession} open per session (+1 while one waits),` +
+      ` none needing an owner decision while ${priorities.maxOwnerDecisions} wait in the tree;` +
+      ` other work waits, bar incidents and ${priorities.maintenanceClass} [priorities]; answer open slices' waits first.`,
     ...(config.budget.enabled ? [weekSplitLine(config.budget)] : []),
     // Owner-gated content goes to the owner: the approvals skill's own step says so.
     '- Answer approval waits per the `approvals` skill.',

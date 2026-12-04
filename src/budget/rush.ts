@@ -16,7 +16,7 @@ import { formatPct } from './format.ts';
  * priority, and the WIP rule warns (left off when the team turned it off).
  */
 export function rushOverlay(config: KitConfig): KitConfig {
-  const { budget, focus } = config;
+  const { budget, priorities } = config;
   return {
     ...config,
     budget: {
@@ -25,7 +25,7 @@ export function rushOverlay(config: KitConfig): KitConfig {
       pauseByPriority: false,
       ...(budget.quietHours === undefined ? {} : { quietHours: { ...budget.quietHours, action: 'warn' } }),
     },
-    focus: { ...focus, wip: { ...focus.wip, mode: focus.wip.mode === 'off' ? 'off' : 'warn' } },
+    priorities: { ...priorities, startHold: { ...priorities.startHold, mode: priorities.startHold.mode === 'off' ? 'off' : 'warn' } },
   };
 }
 

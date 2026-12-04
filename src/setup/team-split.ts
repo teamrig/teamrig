@@ -119,7 +119,7 @@ const CHILD_TAKES: Readonly<Record<Exclude<keyof KitConfig, keyof typeof REWORKE
   rush: 'copy',
   replies: 'copy',
   statusLine: 'copy',
-  focus: 'copy',
+  priorities: 'copy',
   levels: 'copy',
 };
 

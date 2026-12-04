@@ -53,14 +53,14 @@ describe('renderLeadRules', () => {
 
   it("plans by shippable slices, each session's cap, the owner decisions and the exempt class read from the team's focus config (T2201, T2215)", () => {
     const lines = renderLeadRules(
-      testConfig({ focus: { classes: ['Product', 'Upkeep', 'Tooling'], roadmapClass: 'Product', maintenanceClass: 'Upkeep', defaultClass: 'Tooling', allocation: { Product: 70, Upkeep: 20, Tooling: 10 }, slicesPerSession: 2, maxOwnerDecisions: 8 } }),
+      testConfig({ priorities: { classes: ['Product', 'Upkeep', 'Tooling'], roadmapClass: 'Product', maintenanceClass: 'Upkeep', defaultClass: 'Tooling', allocation: { Product: 70, Upkeep: 20, Tooling: 10 }, slicesPerSession: 2, maxOwnerDecisions: 8 } }),
       COMMAND,
     );
     assert.match(
       lines,
-      /\n- Plan by shippable slices: each ranked goal's next one \(fewest tasks shipping something live\) gets an owner, date and proof; at most 2 open per session \(\+1 while one waits on others\), none needing an owner decision while 8 wait in the tree; other work waits, bar incidents and Upkeep \[focus\]; answer open slices' waits first\.\n/,
+      /\n- Plan by shippable slices: each ranked goal's next one \(fewest tasks shipping something live\) gets an owner, date and proof; at most 2 open per session \(\+1 while one waits\), none needing an owner decision while 8 wait in the tree; other work waits, bar incidents and Upkeep \[priorities\]; answer open slices' waits first\.\n/,
     );
-    assert.match(renderLeadRules(testConfig(), COMMAND), /at most 1 open per session \(\+1 while one waits on others\), none needing an owner decision while 5 wait in the tree; other work waits, bar incidents and Maintenance \[focus\]/);
+    assert.match(renderLeadRules(testConfig(), COMMAND), /at most 1 open per session \(\+1 while one waits\), none needing an owner decision while 5 wait in the tree; other work waits, bar incidents and Maintenance \[priorities\]/);
   });
 
   it('caps slices per session, never across the tree, so no lead fills the slots with its own team (T2215)', () => {

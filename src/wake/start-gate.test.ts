@@ -8,7 +8,7 @@ import { testConfig } from '../testing/config.ts';
 import { testTask } from '../testing/task.ts';
 import { startsNow, type StartGate } from './start-gate.ts';
 
-const { focus, register } = testConfig();
+const { priorities: focus, register } = testConfig();
 const OPEN: StartGate = { focus, ownerSource: register.ownerSource, spentClasses: new Set(), goals: undefined };
 const NONE_WAITED_ON: ReadonlySet<string> = new Set();
 const CONTEXT = waitContext(new Map(), new Date('2030-01-08T10:00:00.000Z'), TimeZone.UTC, NO_TASKS_ELSEWHERE);
@@ -56,7 +56,7 @@ describe('startsNow', () => {
   });
 
   it('holds nothing while the rule is off', () => {
-    const off: StartGate = { ...OPEN, focus: { ...focus, wip: { ...focus.wip, mode: 'off' } }, spentClasses: new Set(['Improvements']) };
+    const off: StartGate = { ...OPEN, focus: { ...focus, startHold: { ...focus.startHold, mode: 'off' } }, spentClasses: new Set(['Improvements']) };
     const improvement = testTask({ workClass: 'Improvements' });
     assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, off, NONE_WAITED_ON), true);
   });

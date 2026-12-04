@@ -218,9 +218,9 @@ describe("config set of an owner-gated key with the owner's proof (T5900 S4)", (
   it('keeps a gated structure read-only, and an unchanged value asks no gesture', async () => {
     const world = ownerProofWorld();
     const { kit, options } = await provedTeam(world);
-    const structure = await kit.run(['config', 'set', 'focus.allocation', '{}', '--yes'], options);
+    const structure = await kit.run(['config', 'set', 'priorities.allocation', '{}', '--yes'], options);
     assert.equal(structure.code, EXIT.refused);
-    assert.match(structure.stdout[0] ?? '', /^REFUSED focus\.allocation is read-only: [^;]*$/);
+    assert.match(structure.stdout[0] ?? '', /^REFUSED priorities\.allocation is read-only: [^;]*$/);
     const same = await kit.run(['config', 'set', 'budget.targetPct', '95', '--yes'], options);
     assert.deepEqual([same.code, same.stdout], [EXIT.ok, ['UNCHANGED budget.targetPct 95']]);
     assert.deepEqual(world.prompts, []);

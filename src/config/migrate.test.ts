@@ -14,7 +14,7 @@ import {
   migrateConfig,
   RENAME_BLOCKED_TO_WAITING,
   RENAME_TIERS_TO_PRIORITIES,
-  RENAME_TO_DELIVERY, RENAME_TO_PLAIN_WORDS,
+  RENAME_TO_DELIVERY, RENAME_TO_PLAIN_WORDS, RENAME_TO_PRIORITIES,
   type ConfigMigration,
 } from './migrate.ts';
 import { CONFIG_VERSION } from './types.ts';
@@ -341,6 +341,43 @@ describe('the shipped migrations', () => {
       assert.deepEqual(DROP_LARGE_WINDOW.apply(config), { config, changes: [] }, JSON.stringify(config));
     }
     assert.equal(DROP_LARGE_WINDOW.from, 9);
+  });
+
+  it('v10 to v11 renames focus to priorities and its wip to startHold, each key in its place and every value kept (T2851)', () => {
+    const focus = { classes: ['Roadmap', 'Other'], wip: { mode: 'warn', maxInProgress: 2 }, allocation: { Roadmap: 70, Other: 30 } };
+    const raw: JsonRecord = { configVersion: 10, roles: { lead: 'lead' }, focus, custom: true };
+    const result = migrateConfig(raw, 11);
+    assert.deepEqual(result, {
+      kind: 'migrated',
+      fromVersion: 10,
+      version: 11,
+      config: {
+        configVersion: 11,
+        roles: { lead: 'lead' },
+        priorities: { classes: ['Roadmap', 'Other'], startHold: { mode: 'warn', maxInProgress: 2 }, allocation: { Roadmap: 70, Other: 30 } },
+        custom: true,
+      },
+      changes: ['v10→v11: focus.wip → focus.startHold', 'v10→v11: focus → priorities'],
+      firstRelease: RENAME_TO_PRIORITIES.firstRelease,
+    });
+    const written: JsonRecord = result.kind === 'migrated' ? result.config : {};
+    assert.deepEqual(Object.keys(written), ['configVersion', 'roles', 'priorities', 'custom'], 'a renamed key keeps its place');
+    assert.deepEqual(raw['focus'], focus, 'the input is not mutated');
+  });
+
+  it('v10 to v11 keeps the old key where both are set, as version 10 read only it, and changes nothing without one', () => {
+    assert.deepEqual(RENAME_TO_PRIORITIES.apply({ focus: { wip: { mode: 'off' }, startHold: { mode: 'warn' } }, priorities: { unread: true } }), {
+      config: { priorities: { startHold: { mode: 'off' } } },
+      changes: [
+        'focus.wip → focus.startHold, replacing the focus.startHold version 10 did not read',
+        'focus → priorities, replacing the priorities version 10 did not read',
+      ],
+    });
+    for (const config of [{}, { focus: 'not an object' }, { priorities: { startHold: {} } }, { wip: {} }] satisfies JsonRecord[]) {
+      const changes = RENAME_TO_PRIORITIES.apply(config).changes;
+      assert.deepEqual(changes, 'focus' in config ? ['focus → priorities'] : [], JSON.stringify(config));
+    }
+    assert.equal(RENAME_TO_PRIORITIES.from, 10);
   });
 
   it('v7 to v8 renames the delivery keys into plain words, each in its place, and keeps every value', () => {

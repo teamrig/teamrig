@@ -73,7 +73,7 @@ export function planSource(scope: ReadScope): DocumentSource {
         tasks: readable ? register.tasks.values() : [],
         owner: scope.owner,
         now,
-        turns: { dueSoonDays: config.focus.score.dueSoonDays, parkAfterDays: config.focus.parkAfterDays },
+        turns: { dueSoonDays: config.priorities.score.dueSoonDays, parkAfterDays: config.priorities.parkAfterDays },
         ownerMarker: config.register.ownerSource,
         requireGate: config.register.requireDecisionCard,
       });

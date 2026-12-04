@@ -26,18 +26,18 @@ const QUIET = { startUtc: '22:00', endUtc: '06:00', action: 'block' };
 
 describe('rushOverlay', () => {
   it('turns every budget hold to report only: over-budget action, pause by priority, quiet hours, the WIP rule', () => {
-    const config = testConfig({ budget: { enabled: true, overAction: 'ask-lead', pauseByPriority: true, quietHours: QUIET }, focus: { wip: { mode: 'refuse' } } });
+    const config = testConfig({ budget: { enabled: true, overAction: 'ask-lead', pauseByPriority: true, quietHours: QUIET }, priorities: { startHold: { mode: 'refuse' } } });
     const rushed = rushOverlay(config);
     assert.equal(rushed.budget.overAction, 'warn');
     assert.equal(rushed.budget.pauseByPriority, false);
     assert.deepEqual(rushed.budget.quietHours, { ...config.budget.quietHours, action: 'warn' });
-    assert.equal(rushed.focus.wip.mode, 'warn');
+    assert.equal(rushed.priorities.startHold.mode, 'warn');
     assert.equal(config.budget.overAction, 'ask-lead', 'the config read stays as it was');
   });
 
   it('keeps a WIP rule the team turned off off, and adds no quiet hours a team has none of', () => {
-    const rushed = rushOverlay(testConfig({ focus: { wip: { mode: 'off' } } }));
-    assert.equal(rushed.focus.wip.mode, 'off');
+    const rushed = rushOverlay(testConfig({ priorities: { startHold: { mode: 'off' } } }));
+    assert.equal(rushed.priorities.startHold.mode, 'off');
     assert.equal(rushed.budget.quietHours, undefined);
   });
 });

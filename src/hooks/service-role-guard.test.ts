@@ -409,16 +409,20 @@ describe('config guard: every owner-gated key (T3083)', () => {
     assert.equal(await decide(call('Write', { file_path: CONFIG, content: other }), env({ text })), undefined);
   });
 
-  it('refuses an Edit of focus.allocationPolicy alone, and passes one of a focus key beside it (#2769)', async () => {
-    const focused = JSON.stringify({ ...base, focus: { allocationPolicy: 'fixed', wip: { mode: 'refuse' } } }, null, 2);
+  it('refuses an Edit of priorities.allocationPolicy alone, and passes one of a priorities key beside it (#2769)', async () => {
+    const ranked = JSON.stringify({ ...base, priorities: { allocationPolicy: 'fixed', startHold: { mode: 'refuse' } } }, null, 2);
     const flip = { old_string: '"allocationPolicy": "fixed"', new_string: '"allocationPolicy": "work-conserving"' };
-    const output = decisionOf(await outputOf(call('Edit', { file_path: CONFIG, ...flip }), env({ text: focused })));
+    const output = decisionOf(await outputOf(call('Edit', { file_path: CONFIG, ...flip }), env({ text: ranked })));
     assert.equal(output?.decision, 'deny');
-    assert.ok(output?.reason.includes('changes focus.allocationPolicy in the team config'), output?.reason ?? '');
-    const wip = { old_string: '"mode": "refuse"', new_string: '"mode": "warn"' };
-    assert.equal(await decide(call('Edit', { file_path: CONFIG, ...wip }), env({ text: focused })), undefined);
-    assert.deepEqual(changedGatedKeys(focused, JSON.stringify({ ...base, focus: { wip: { mode: 'refuse' } } })), ['focus.allocationPolicy']);
-    assert.deepEqual(changedGatedKeys(text, JSON.stringify({ ...base, focus: { allocationPolicy: 'work-conserving' } })), ['focus.allocationPolicy'], 'adding it is a change too');
+    assert.ok(output?.reason.includes('changes priorities.allocationPolicy in the team config'), output?.reason ?? '');
+    const hold = { old_string: '"mode": "refuse"', new_string: '"mode": "warn"' };
+    assert.equal(await decide(call('Edit', { file_path: CONFIG, ...hold }), env({ text: ranked })), undefined);
+    assert.deepEqual(changedGatedKeys(ranked, JSON.stringify({ ...base, priorities: { startHold: { mode: 'refuse' } } })), ['priorities.allocationPolicy']);
+    assert.deepEqual(changedGatedKeys(text, JSON.stringify({ ...base, priorities: { allocationPolicy: 'work-conserving' } })), ['priorities.allocationPolicy'], 'adding it is a change too');
+  });
+
+  it('still refuses a change of focus.allocationPolicy, which an older teamrig reads after a rollback (T2851)', () => {
+    assert.deepEqual(changedGatedKeys(text, JSON.stringify({ ...base, focus: { allocationPolicy: 'work-conserving' } })), ['focus.allocationPolicy']);
   });
 
   it("refuses a session's write that drops, changes or sets a team's moved mark, by any tool (T6037)", async () => {

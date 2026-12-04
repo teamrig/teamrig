@@ -20,7 +20,7 @@ function tasksOf(...tasks: readonly Task[]): ReadonlyMap<string, Task> {
 
 const AWAKE: WakeRest = { quiet: false, held: false };
 
-const { focus, register } = testConfig();
+const { priorities: focus, register } = testConfig();
 /** The WIP rule as a start judges it, no class past its share and no goal records read. */
 const OPEN_GATE: StartGate = { focus, ownerSource: register.ownerSource, spentClasses: new Set(), goals: undefined };
 

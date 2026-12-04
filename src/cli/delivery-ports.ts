@@ -1,7 +1,7 @@
 import { resolveReset } from '../budget/pace.ts';
 import { weekUseAt } from '../budget/snapshot.ts';
 import { readFolderWeek } from '../budget/week-summary.ts';
-import type { BudgetConfig, FocusConfig, HeadroomConfig, KitConfig, QueueConfig } from '../config/types.ts';
+import type { BudgetConfig, PrioritiesConfig, HeadroomConfig, KitConfig, QueueConfig } from '../config/types.ts';
 import type { AdmissionRules, AdmissionSource } from '../delivery/admission.ts';
 import { CpuGate } from '../delivery/cpu.ts';
 import { FREEZES_LOCK_TTL_MS } from '../delivery/freeze-store.ts';
@@ -58,8 +58,8 @@ export function hostLockOf(
 /** The `delivery.queue` keys that order the host lock's line. */
 type AdmissionQueue = Pick<QueueConfig, 'admission' | 'agingMinutes' | 'memoryPassMinutes' | 'perSessionRunning' | 'maxHeavyParallel' | 'maxSmallParallel'>;
 
-/** The rules the host lock's line is ordered by: `delivery.queue.admission` and its keys, a ticket naming no class counting as `focus.defaultClass`. */
-export function admissionRulesOf(queue: AdmissionQueue, focus: Pick<FocusConfig, 'defaultClass'>): AdmissionRules {
+/** The rules the host lock's line is ordered by: `delivery.queue.admission` and its keys, a ticket naming no class counting as `priorities.defaultClass`. */
+export function admissionRulesOf(queue: AdmissionQueue, focus: Pick<PrioritiesConfig, 'defaultClass'>): AdmissionRules {
   return {
     mode: queue.admission,
     agingMinutes: queue.agingMinutes,
@@ -72,7 +72,7 @@ export function admissionRulesOf(queue: AdmissionQueue, focus: Pick<FocusConfig,
 }
 
 /** The config keys the host lock's line is ordered by. */
-export type LineConfig = Pick<KitConfig, 'delivery' | 'focus'>;
+export type LineConfig = Pick<KitConfig, 'delivery' | 'priorities'>;
 
 /**
  * The admission rules of the config `reload` reads at each look, starting from `config`'s, the one the command
@@ -81,12 +81,12 @@ export type LineConfig = Pick<KitConfig, 'delivery' | 'focus'>;
  * rules read, so a bad edit never reorders the line.
  */
 export function teamAdmissionOf(config: LineConfig, reload: () => Promise<LineConfig | undefined>): AdmissionSource {
-  let last = admissionRulesOf(config.delivery.queue, config.focus);
+  let last = admissionRulesOf(config.delivery.queue, config.priorities);
   return {
     async rules() {
       const read = await reload();
       if (read !== undefined) {
-        last = admissionRulesOf(read.delivery.queue, read.focus);
+        last = admissionRulesOf(read.delivery.queue, read.priorities);
       }
       return last;
     },

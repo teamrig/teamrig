@@ -31,7 +31,7 @@ describe('readStartGate', () => {
     const gate = await gateOf(LIMITED, tasksOf(IMPROVEMENT));
     assert.deepEqual([...gate.spentClasses], ['Improvements']);
     assert.equal(gate.goals, undefined);
-    assert.equal(gate.focus.wip.mode, 'refuse');
+    assert.equal(gate.focus.startHold.mode, 'refuse');
   });
 
   it("reads the tree's goal records once a task carries a prep marker", async () => {
@@ -40,7 +40,7 @@ describe('readStartGate', () => {
   });
 
   it('reads neither the spend nor the goals while the WIP rule is off', async () => {
-    const gate = await gateOf({ ...LIMITED, focus: { wip: { mode: 'off' } } }, tasksOf(IMPROVEMENT, testTask({ id: 'T3', prepares: { goal: 'G', slice: 1 } })));
+    const gate = await gateOf({ ...LIMITED, priorities: { startHold: { mode: 'off' } } }, tasksOf(IMPROVEMENT, testTask({ id: 'T3', prepares: { goal: 'G', slice: 1 } })));
     assert.deepEqual([...gate.spentClasses], []);
     assert.equal(gate.goals, undefined);
   });

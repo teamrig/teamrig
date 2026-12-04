@@ -147,9 +147,9 @@ export interface PlanBody {
 
 /** The settings whose days turn an answer of the plan with no file moving. */
 export interface PlanTurns {
-  /** A due this near raises the score (`focus.score.dueSoonDays`). */
+  /** A due this near raises the score (`priorities.score.dueSoonDays`). */
   readonly dueSoonDays: number;
-  /** An open task this long untouched may park (`focus.parkAfterDays`). */
+  /** An open task this long untouched may park (`priorities.parkAfterDays`). */
   readonly parkAfterDays: number;
 }
 

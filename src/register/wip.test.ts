@@ -14,7 +14,7 @@ const FOCUS: WipFocus = {
   maintenanceClass: 'Maintenance',
   defaultClass: 'Improvements',
   expedite: { critical: true, ownerP1: true },
-  wip: { mode: 'refuse', maxInProgress: 3 },
+  startHold: { mode: 'refuse', maxInProgress: 3 },
   allocation: { Roadmap: 60, Maintenance: 25, Improvements: 15 },
   allocationPolicy: 'work-conserving',
 };
@@ -48,7 +48,7 @@ describe('wipHold: a class that has spent its share of the week, under allocatio
   it('holds the start with no Roadmap work to go first, naming the share, the reset and the way past', () => {
     assert.equal(
       spentHoldOf(TOOLING),
-      "T9 is Improvements work and Improvements has spent its share of the week [focus.allocation]: it waits for the week's reset, or, for a one-commit fix, start it with --one-commit",
+      "T9 is Improvements work and Improvements has spent its share of the week [priorities.allocation]: it waits for the week's reset, or, for a one-commit fix, start it with --one-commit",
     );
   });
 
@@ -89,7 +89,7 @@ describe('wipHold: a class that has spent its share of the week, under allocatio
   });
 
   it('holds nothing with the rule off', () => {
-    assert.equal(spentHoldOf(TOOLING, { ...FIXED, wip: { mode: 'off', maxInProgress: 3 } }), undefined);
+    assert.equal(spentHoldOf(TOOLING, { ...FIXED, startHold: { mode: 'off', maxInProgress: 3 } }), undefined);
   });
 
   it('holds it whatever else its owner can do, in the same words: the 11-29 case stays held', () => {
@@ -101,7 +101,7 @@ describe('wipHold: a class that has spent its share of the week, under allocatio
   it("holds a class allocated 0 from the week's start, and never one the allocation leaves out", () => {
     const zero: WipFocus = { ...FIXED, allocation: { Roadmap: 60, Maintenance: 25, Improvements: 15, Research: 0 } };
     const research = testTask({ id: 'T9', workClass: 'Research' });
-    assert.match(holdOf(research, [], zero, false, new Set(['Research'])) ?? '', /^T9 is Research work and Research has spent its share of the week \[focus\.allocation\]: it waits/);
+    assert.match(holdOf(research, [], zero, false, new Set(['Research'])) ?? '', /^T9 is Research work and Research has spent its share of the week \[priorities\.allocation\]: it waits/);
     assert.equal(holdOf(research, [], FIXED, false, SPENT), undefined);
   });
 });
@@ -125,7 +125,7 @@ describe('wipHold: a class past its share, under allocationPolicy work-conservin
   it('holds it while its owner has work of a class under its share that can move, naming the task and its class', () => {
     assert.equal(
       spentHoldOf(TOOLING, [FIX]),
-      "T9 is Improvements work and Improvements has spent its share of the week, and alpha holds work under its class's share that can move: T5 (Maintenance); work that first [focus.allocationPolicy], or, for a one-commit fix, start it with --one-commit",
+      "T9 is Improvements work and Improvements has spent its share of the week, and alpha holds work under its class's share that can move: T5 (Maintenance); work that first [priorities.allocationPolicy], or, for a one-commit fix, start it with --one-commit",
     );
   });
 
@@ -165,7 +165,7 @@ describe('wipHold: a class past its share, under allocationPolicy work-conservin
     const zero: WipFocus = { ...FOCUS, allocation: { Roadmap: 60, Maintenance: 25, Improvements: 15, Research: 0 } };
     const research = testTask({ id: 'T9', workClass: 'Research' });
     const spent = new Set(['Research']);
-    const never = "T9 is Research work and Research has spent its share of the week [focus.allocation]: it waits for the week's reset, or, for a one-commit fix, start it with --one-commit";
+    const never = "T9 is Research work and Research has spent its share of the week [priorities.allocation]: it waits for the week's reset, or, for a one-commit fix, start it with --one-commit";
     assert.equal(spentHoldOf(research, [], zero, false, spent), never);
     assert.equal(spentHoldOf(research, [FIX], zero, false, spent), never);
     assert.equal(spentHoldOf(research, [], { ...zero, allocationPolicy: 'fixed' }, false, spent), never);
@@ -196,8 +196,8 @@ describe('wipHold: a class past its share, under allocationPolicy work-conservin
   });
 
   it('says the same in warn mode, and nothing with the rule off', () => {
-    assert.equal(spentHoldOf(TOOLING, [FIX], { ...FOCUS, wip: { mode: 'warn', maxInProgress: 3 } }), spentHoldOf(TOOLING, [FIX]));
-    assert.equal(spentHoldOf(TOOLING, [FIX], { ...FOCUS, wip: { mode: 'off', maxInProgress: 3 } }), undefined);
+    assert.equal(spentHoldOf(TOOLING, [FIX], { ...FOCUS, startHold: { mode: 'warn', maxInProgress: 3 } }), spentHoldOf(TOOLING, [FIX]));
+    assert.equal(spentHoldOf(TOOLING, [FIX], { ...FOCUS, startHold: { mode: 'off', maxInProgress: 3 } }), undefined);
   });
 
   it('holds no Roadmap or Maintenance start past its share, as under fixed', () => {
@@ -207,7 +207,7 @@ describe('wipHold: a class past its share, under allocationPolicy work-conservin
   });
 
   it('still holds behind Roadmap work that can move once its share is past, by the Roadmap-first rule', () => {
-    assert.match(spentHoldOf(TOOLING, [ROADMAP], FOCUS, false, new Set(['Improvements', 'Roadmap'])) ?? '', /^T9 is Improvements work and alpha holds Roadmap work that can move: T1; work that first \[focus\.wip\]/);
+    assert.match(spentHoldOf(TOOLING, [ROADMAP], FOCUS, false, new Set(['Improvements', 'Roadmap'])) ?? '', /^T9 is Improvements work and alpha holds Roadmap work that can move: T1; work that first \[priorities\.startHold\]/);
   });
 
   it('holds nothing when the caller gave no spent classes', () => {
@@ -244,7 +244,7 @@ describe('wipHold: Improvements work behind Roadmap work that can move', () => {
   it('holds the start, naming the Roadmap task and the way past', () => {
     assert.equal(
       holdOf(TOOLING, [ROADMAP]),
-      'T9 is Improvements work and alpha holds Roadmap work that can move: T1; work that first [focus.wip], or, for a one-commit fix, start it with --one-commit',
+      'T9 is Improvements work and alpha holds Roadmap work that can move: T1; work that first [priorities.startHold], or, for a one-commit fix, start it with --one-commit',
     );
   });
 
@@ -302,7 +302,7 @@ describe('wipHold: the in-progress limit', () => {
   it('holds a start at the limit, naming what to finish or put back', () => {
     assert.equal(
       holdOf(ROADMAP, inProgress(3)),
-      'alpha already has 3 tasks in progress, at the limit of 3 [focus.wip.maxInProgress]: finish T101, T102, T103 or put one back (--status open) before T1, or, for a one-commit fix, start it with --one-commit',
+      'alpha already has 3 tasks in progress, at the limit of 3 [priorities.startHold.maxInProgress]: finish T101, T102, T103 or put one back (--status open) before T1, or, for a one-commit fix, start it with --one-commit',
     );
   });
 
@@ -324,8 +324,8 @@ describe('wipHold: the in-progress limit', () => {
   });
 
   it('reads the limit from the config', () => {
-    assert.equal(holdOf(ROADMAP, inProgress(3), { ...FOCUS, wip: { mode: 'refuse', maxInProgress: 4 } }), undefined);
-    assert.match(holdOf(ROADMAP, inProgress(1), { ...FOCUS, wip: { mode: 'refuse', maxInProgress: 1 } }) ?? '', /^alpha already has 1 tasks in progress, at the limit of 1/);
+    assert.equal(holdOf(ROADMAP, inProgress(3), { ...FOCUS, startHold: { mode: 'refuse', maxInProgress: 4 } }), undefined);
+    assert.match(holdOf(ROADMAP, inProgress(1), { ...FOCUS, startHold: { mode: 'refuse', maxInProgress: 1 } }) ?? '', /^alpha already has 1 tasks in progress, at the limit of 1/);
   });
 
   it('names three tasks past a long list, then counts the rest', () => {
@@ -398,11 +398,11 @@ describe('wipHold: what it never judges', () => {
   const heldBoth = [ROADMAP, ...inProgress(3)];
 
   it('holds nothing with the rule off', () => {
-    assert.equal(holdOf(TOOLING, heldBoth, { ...FOCUS, wip: { mode: 'off', maxInProgress: 3 } }), undefined);
+    assert.equal(holdOf(TOOLING, heldBoth, { ...FOCUS, startHold: { mode: 'off', maxInProgress: 3 } }), undefined);
   });
 
   it('says the same in warn mode as in refuse mode: the caller decides what a hold does', () => {
-    assert.equal(holdOf(TOOLING, heldBoth, { ...FOCUS, wip: { mode: 'warn', maxInProgress: 3 } }), holdOf(TOOLING, heldBoth));
+    assert.equal(holdOf(TOOLING, heldBoth, { ...FOCUS, startHold: { mode: 'warn', maxInProgress: 3 } }), holdOf(TOOLING, heldBoth));
   });
 
   it('never holds setting a task in progress again', () => {
