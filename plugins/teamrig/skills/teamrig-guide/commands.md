@@ -5832,7 +5832,7 @@ session start does: the `teamrig` and `teamrig.cmd` launchers in that `bin` fold
 (on Windows the user `Path` value, elsewhere a block in `~/.profile` and the shells' start files), every entry kept;
 only terminals opened after it find `teamrig`. A session start of the teamrig plugin does the same on
 its own; this is that install for a host with no teamrig plugin, and the install script (`install-teamrig.ts`) runs it
-before `teamrig setup hooks`, so you rarely type it. Without `--yes` it shows the copy and the PATH steps and writes
+before `teamrig setup hosts` or `teamrig setup hooks`, so you rarely type it. Without `--yes` it shows the copy and the PATH steps and writes
 nothing. It moves the
 code every host's guards run, so only the person writes it: `--yes` is refused where an agent runs it. Like `kit use`,
 it waits up to 30 s while a session start copies a release and is `REFUSED` past that.
@@ -7077,7 +7077,8 @@ to make, so it is refused where an agent runs it; the preview stays open.
 On a host with no teamrig plugin, the person installs teamrig with the one file `install-teamrig.ts` from the release
 branch (`node install-teamrig.ts --host <name> --yes`, README "An AI CLI with no teamrig plugin"): it clones the
 release into `~/.teamrig/install/teamrig`, runs its `teamrig kit install` (the kit home a host's lines run from) and then
-this command from there for each `--host`. A host whose lines run the kit launcher previews them before the kit home
+this command from there for each `--host`; with no `--host` it runs `teamrig setup hosts` instead, for every AI CLI
+found on PATH. With `--channel preview` it first moves the kit on through `teamrig kit update --channel preview`. A host whose lines run the kit launcher previews them before the kit home
 holds teamrig, with a `NOTE` naming why `--yes` would be refused; `--yes` is refused until it does.
 
 Flags:
