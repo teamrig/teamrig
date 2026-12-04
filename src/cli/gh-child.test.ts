@@ -88,10 +88,15 @@ describe('programOutsideCheckout: gh and git by an absolute path outside the che
     assert.deepEqual(await programOutsideCheckout('gh', 'C:\\w', windows), { kind: 'found', path: 'C:\\Tools\\gh.exe' });
   });
 
-  it('refuses a program missing from PATH or found by a relative folder', async () => {
+  it('refuses a program missing from PATH, or found only in a relative folder, which the search skips', async () => {
     assert.match((await refusal(programOutsideCheckout('gh', '/w', posixSearch([])))), /gh is not on PATH/u);
     const relative: PathSearchDeps = { env: { PATH: 'bin' }, platform: 'linux', probe: { kind: async (path) => (path === 'bin/gh' ? 'file' : 'none') } };
-    assert.match(await refusal(programOutsideCheckout('gh', '/w', relative)), /relative folder/u);
+    assert.match(await refusal(programOutsideCheckout('gh', '/w', relative)), /gh is not on PATH/u);
+  });
+
+  it('passes over a relative folder to the absolute one after it', async () => {
+    const both: PathSearchDeps = { env: { PATH: 'bin:/usr/bin' }, platform: 'linux', probe: { kind: async (path) => (path === 'bin/gh' || path === '/usr/bin/gh' ? 'file' : 'none') } };
+    assert.deepEqual(await programOutsideCheckout('gh', '/w', both), { kind: 'found', path: '/usr/bin/gh' });
   });
 
   it('refuses a program inside the folder or the checkout it is in', async () => {

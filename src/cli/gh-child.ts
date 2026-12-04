@@ -135,17 +135,14 @@ async function checkoutTopOf(cwd: string, search: PathSearchDeps): Promise<strin
 
 /**
  * `name` found on the caller's PATH by an absolute path, as the program teamrig starts in its place: a bare name would
- * be looked up in the current folder first on Windows. Refused when PATH lacks it, finds it by a relative folder, or
- * finds it in `cwd` or the checkout `cwd` is in, where a repository's own file would run instead of the installed one.
+ * be looked up in the current folder first on Windows. findProgram skips PATH's relative folders, so the path is
+ * absolute. Refused when PATH lacks it, or finds it in `cwd` or the checkout `cwd` is in, where a repository's own file
+ * would run instead of the installed one.
  */
 export async function programOutsideCheckout(name: string, cwd: string, search: PathSearchDeps): Promise<FoundProgram> {
   const path = await findProgram(name, search);
-  const paths = search.platform === 'win32' ? win32 : posix;
   if (path === undefined) {
     return { kind: 'refused', why: `${name} is not on PATH` };
-  }
-  if (!paths.isAbsolute(path)) {
-    return { kind: 'refused', why: `PATH finds ${name} as ${path}, by a relative folder; give PATH absolute folders` };
   }
   const top = await checkoutTopOf(cwd, search);
   const inside = [cwd, ...(top === undefined ? [] : [top])].find((folder) => isInside(path, folder, search.platform));
