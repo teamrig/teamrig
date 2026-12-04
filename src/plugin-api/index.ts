@@ -111,6 +111,7 @@ export {
   type ChildEnvironment,
   type CompactEntry,
   type ConfigEffort,
+  type ConfigPins,
   type ContinuedEntry,
   type EditCall,
   type EditedFile,

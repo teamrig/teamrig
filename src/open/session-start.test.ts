@@ -1,9 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort } from './session-start.ts';
+import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort, withConfigPins } from './session-start.ts';
 import type { RestrictionConfig } from '../config/types.ts';
-import type { ConfigEffort, PinnedStart, ProjectLoosening, SessionStart, StartRestrictions } from '../ports/host/index.ts';
+import type { ConfigEffort, ConfigPins, PinnedStart, ProjectLoosening, SessionStart, StartRestrictions } from '../ports/host/index.ts';
 
 describe('restrictionIssueOf', () => {
   const issue = (path: string) => ({ path, message: 'is wrong' });
@@ -22,7 +22,7 @@ describe('restrictionIssueOf', () => {
 
 const REST = { name: 'app-alpha', resume: undefined, settingsFile: undefined, prompt: 'Go on', writeFolders: ['/kit/teams/app/tasks'] };
 
-const UNSET = { sandbox: undefined, approval: undefined, network: undefined };
+const UNSET = { sandbox: undefined, approval: undefined, network: undefined, pinsInConfig: false };
 
 describe('sessionStartOf', () => {
   it('names the model and the effort that are set, with what the start adds', () => {
@@ -45,8 +45,9 @@ describe('sessionStartOf', () => {
       sandbox: 'workspace-write',
       approval: 'on-request',
       network: undefined,
+      pinsInConfig: false,
     });
-    assert.deepEqual(sessionStartOf({}, { approval: 'never' }, REST), { ...REST, model: undefined, effort: undefined, sandbox: undefined, approval: 'never', network: undefined });
+    assert.deepEqual(sessionStartOf({}, { approval: 'never' }, REST), { ...REST, model: undefined, effort: undefined, sandbox: undefined, approval: 'never', network: undefined, pinsInConfig: false });
     assert.deepEqual(sessionStartOf({}, { sandbox: 'workspace-write', network: false }, REST), { ...REST, ...UNSET, model: undefined, effort: undefined, sandbox: 'workspace-write', network: false });
   });
 });
@@ -150,7 +151,7 @@ describe('looseningFileOf', () => {
     const seeing: ProjectLoosening = { files: () => ['/work/.host/config'], problem: (_file, _text, start) => (pinned.push(start), undefined) };
     const team: RestrictionConfig = { approval: 'never', sessions: { alpha: { sandbox: 'none' } } };
     await looseningFileOf(team, seeing, WHERE, () => Promise.resolve(''));
-    assert.deepEqual(pinned, [{ sandbox: undefined, approval: 'never', network: undefined }]);
+    assert.deepEqual(pinned, [{ sandbox: undefined, approval: 'never', network: undefined, pinsInConfig: false }]);
   });
 
   it('reads each file for a network alone, and answers undefined when none loosens it', async () => {
@@ -194,6 +195,59 @@ describe('withConfigEffort', () => {
     const none: SessionStart = { ...START, effort: undefined };
     assert.equal(await withConfigEffort(none, CONFIG_EFFORT, WHERE, reading), none);
     assert.equal(await withConfigEffort(START, undefined, WHERE, reading), START);
+    assert.deepEqual(asked, []);
+  });
+});
+
+describe('withConfigPins', () => {
+  const WHERE = { project: '/work/app', userHome: '/u' };
+  const START: SessionStart = { ...REST, ...UNSET, model: undefined, effort: undefined, sandbox: 'workspace-write', network: false };
+  /** A host whose own config holds the pins when it reads `pins=<network>`, matching the start's network. */
+  const CONFIG_PINS: ConfigPins = {
+    ownFile: (userHome) => `${userHome}/.host/config`,
+    holds: (text, pinned) => pinned.sandbox === 'workspace-write' && text === `pins=${pinned.network === true}`,
+  };
+  /** A project file loosens a start when it sets a pinned key the start leaves to the person's config. */
+  const LOOSENING: ProjectLoosening = {
+    files: (project) => [`${project}/.host/project`, '/work/.host/project'],
+    problem: (_file, text, pinned) => (pinned.pinsInConfig && text.includes('roots') ? 'it sets roots' : undefined),
+  };
+  const read = (files: Readonly<Record<string, string>>) => (file: string) => Promise.resolve(files[file]);
+
+  it("leaves the pins to the person's own config when it holds them and no project file sets one (T6195, T6462 C1)", async () => {
+    const files = { '/u/.host/config': 'pins=false', '/work/app/.host/project': 'model=best' };
+    assert.deepEqual(await withConfigPins(START, CONFIG_PINS, LOOSENING, WHERE, read(files)), { ...START, pinsInConfig: true });
+  });
+
+  it("passes the pins when the person's config holds another network, none, or is not there", async () => {
+    for (const own of ['pins=true', 'model=best', undefined]) {
+      const files: Record<string, string> = own === undefined ? {} : { '/u/.host/config': own };
+      assert.deepEqual(await withConfigPins(START, CONFIG_PINS, LOOSENING, WHERE, read(files)), START, own);
+    }
+    const on: SessionStart = { ...START, network: true };
+    assert.deepEqual(await withConfigPins(on, CONFIG_PINS, LOOSENING, WHERE, read({ '/u/.host/config': 'pins=false' })), on);
+  });
+
+  it('passes the pins when a project file sets one of them, wherever it sits, rather than refusing the start (T6462 C2)', async () => {
+    for (const over of ['/work/app/.host/project', '/work/.host/project']) {
+      const files = { '/u/.host/config': 'pins=false', [over]: 'roots=/' };
+      assert.deepEqual(await withConfigPins(START, CONFIG_PINS, LOOSENING, WHERE, read(files)), START, over);
+    }
+  });
+
+  it('asks the host about the start as it would run, its pins left to the config', async () => {
+    const seen: PinnedStart[] = [];
+    const seeing: ConfigPins = { ownFile: CONFIG_PINS.ownFile, holds: (_text, pinned) => (seen.push(pinned), false) };
+    await withConfigPins({ ...START, approval: 'never' }, seeing, LOOSENING, WHERE, read({ '/u/.host/config': '' }));
+    assert.deepEqual(seen, [{ sandbox: 'workspace-write', approval: 'never', network: false, pinsInConfig: true }]);
+  });
+
+  it('leaves an unrestricted start, or a host that names no config pins, as it is, reading nothing', async () => {
+    const asked: string[] = [];
+    const reading = (file: string) => (asked.push(file), Promise.resolve('pins=false'));
+    const free: SessionStart = { ...START, sandbox: undefined, network: undefined };
+    assert.equal(await withConfigPins(free, CONFIG_PINS, LOOSENING, WHERE, reading), free);
+    assert.equal(await withConfigPins(START, undefined, LOOSENING, WHERE, reading), START);
     assert.deepEqual(asked, []);
   });
 });

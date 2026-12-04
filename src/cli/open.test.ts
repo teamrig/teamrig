@@ -1073,7 +1073,7 @@ describe('teamrig launch', () => {
     const settingsFile = join(TEAM_HOME, 'state', 'launch', 'alpha.settings.json');
     // The team's task folder, which the session edits outside its project; never the handover folder (T5989, T6381).
     const writeFolders = [join(TEAM_HOME, 'tasks')];
-    assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders }]);
+    assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders, pinsInConfig: false }]);
   });
 
   it("passes no effort the host's config already gives the session, and one it does not, or one a project file overrides (T6195)", async () => {

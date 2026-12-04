@@ -55,6 +55,7 @@ const FULL: SessionStart = {
   sandbox: undefined,
   approval: undefined,
   network: undefined,
+  pinsInConfig: false,
   writeFolders: [],
 };
 
@@ -68,6 +69,7 @@ const EMPTY: SessionStart = {
   sandbox: undefined,
   approval: undefined,
   network: undefined,
+  pinsInConfig: false,
   writeFolders: [],
 };
 

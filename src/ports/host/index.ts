@@ -61,6 +61,7 @@ export type { HostSecrets } from './secrets.ts';
 export type {
   ChildEnvironment,
   ConfigEffort,
+  ConfigPins,
   PinnedStart,
   ProjectLoosening,
   RunningProgram,

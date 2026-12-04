@@ -121,6 +121,13 @@ export interface SessionStart {
    */
   readonly network: boolean | undefined;
   /**
+   * Whether the person's own config of the host already holds every setting `launchArgs` would pin for this start's
+   * sandbox, as the launcher's `configPins` reads it: the launcher then passes none of those pins, and a project
+   * file's keys for them loosen the start. The core sets it only when no project file sets one of them; false passes
+   * every pin.
+   */
+  readonly pinsInConfig: boolean;
+  /**
    * Folders outside the project that the session's own edits need, such as its team's task files, as
    * absolute paths; empty when it needs none. A host whose sandbox would refuse a write there grants each for this
    * session alone; a host whose sandbox does not hold the session's file edits passes nothing.
@@ -166,8 +173,27 @@ export interface ProjectLoosening {
   problem(file: string, text: string, pinned: PinnedStart): string | undefined;
 }
 
-/** The parts of a start that `launchArgs` pins over the host's config: each one undefined is left to that config. */
-export type PinnedStart = Pick<SessionStart, 'sandbox' | 'approval' | 'network'>;
+/**
+ * The parts of a start that `launchArgs` pins over the host's config: each one undefined is left to that config, and
+ * under `pinsInConfig` the sandbox's settings are left to the person's own config, which holds them.
+ */
+export type PinnedStart = Pick<SessionStart, 'sandbox' | 'approval' | 'network' | 'pinsInConfig'>;
+
+/**
+ * The person's own config file of the host, and whether it already holds the settings `launchArgs` pins for a start's
+ * sandbox, for a host where passing them costs the session a feature: a Codex CLI tab started with its workspace-write
+ * pins runs outside the shared server its wake reaches. teamrig only reads the file, and writes none: the settings
+ * change every session of the person's, so holding them is the person's choice.
+ */
+export interface ConfigPins {
+  /** The person's own config file of the host, their home folder being `userHome`. */
+  ownFile(userHome: string): string;
+  /**
+   * Whether `text`, that file's, gives a start under `pinned` each setting `launchArgs` would pin, exactly as the pin
+   * sets it, with nothing teamrig cannot read that could set another; false when in doubt, so the start passes its pins.
+   */
+  holds(text: string, pinned: PinnedStart): boolean;
+}
 
 /**
  * Where the effort a session starts at with none passed comes from: the person's own config file of the host, and the
@@ -218,6 +244,12 @@ export interface SessionLauncher {
    * passes no effort a start's config already gives. Left out, a start passes every effort it sets.
    */
   readonly configEffort?: ConfigEffort;
+  /**
+   * The person's own config that may already hold a start's sandbox pins, for a host where passing them costs the
+   * session a feature. teamrig passes no pin that config holds while no project file sets one. Left out, a start
+   * passes every pin.
+   */
+  readonly configPins?: ConfigPins;
   /** The variables the host tells a run about its session by, the ones its declaration names. */
   readonly variables: SessionVariables;
   /** The variables the host sets for a session, by what a new session or a queued step may inherit of them. */

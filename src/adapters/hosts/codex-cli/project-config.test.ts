@@ -9,7 +9,7 @@ const CONFIG = win32.join('.codex', 'config.toml');
 const HOOKS = win32.join('.codex', 'hooks.json');
 
 /** A start pinning every part, so a project config may hold each key that yields to a pin. */
-const WIDEST: PinnedStart = { sandbox: 'workspace-write', approval: 'never', network: false };
+const WIDEST: PinnedStart = { sandbox: 'workspace-write', approval: 'never', network: false, pinsInConfig: false };
 
 /** The part of a refusal before its list or fix, naming what it found. */
 function found(text: string, pinned: PinnedStart = WIDEST): string | undefined {
@@ -85,7 +85,7 @@ describe("Codex CLI's project config.toml: only the keys a restricted start allo
   });
 
   describe('a key of a part the start leaves to the config (T6085 F4)', () => {
-    const UNSET: PinnedStart = { sandbox: undefined, approval: undefined, network: undefined };
+    const UNSET: PinnedStart = { sandbox: undefined, approval: undefined, network: undefined, pinsInConfig: false };
 
     it('refuses sandbox_mode when the start pins no sandbox, an approval alone or a network alone', () => {
       const wide = 'sandbox_mode = "danger-full-access"\n';
@@ -142,7 +142,7 @@ describe("Codex CLI's project files", () => {
     assert.match(problem('/work/.codex/hooks.json', '', WIDEST) ?? '', /^it is a project hooks file, whose commands Codex runs outside the start's sandbox: remove the project's \.codex\/hooks\.json/u);
     assert.equal(problem('/work/.codex/config.toml', 'model = "x"\n', WIDEST), undefined);
     assert.equal(problem('/work/.codex/config.toml', '[mcp_servers.x]\n', WIDEST), projectConfigProblem('[mcp_servers.x]\n', WIDEST));
-    const approvalOnly: PinnedStart = { sandbox: undefined, approval: 'never', network: undefined };
+    const approvalOnly: PinnedStart = { sandbox: undefined, approval: 'never', network: undefined, pinsInConfig: false };
     assert.equal(problem('/work/.codex/config.toml', 'sandbox_mode = "danger-full-access"\n', approvalOnly), projectConfigProblem('sandbox_mode = "danger-full-access"\n', approvalOnly));
   });
 });
