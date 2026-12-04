@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.533.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.532.1...teamrig-v0.533.0) (2026-12-04)
+
+
+### Features
+
+* **open:** teamrig open --fresh starts a new session, never a resume, out of its last one's host modes (T6420) ([973240e](https://github.com/teamrig/teamrig/commit/973240e45536d0156c99e79ec10ae0c7fe68817a))
+
 ## [0.532.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.532.0...teamrig-v0.532.1) (2026-12-03)
 
 
