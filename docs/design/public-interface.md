@@ -107,7 +107,7 @@ event, a team import that carried the task to this machine and cleared what was 
 the published index's `at` for each document, when its file was built, since the publisher builds a document past its
 `validUntil` again with no revision moved; 1.17 added `tasks`' `decided.of` and `history`'s update `decidedOf`, the
 leader whose own decision wait a Decided answered, absent on the owner's; 1.18 added `tasks`' `card.securityVerdict`,
-the security reviewer's verdict, who gave it, when, and whether the card still asks what it read); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
+the security reviewer's verdict, who gave it, when, and whether the card still asks what it read; 1.19: `replies`); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
 the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and
@@ -183,6 +183,12 @@ the design above left open is settled this way:
   person's own tab; it never runs the step itself, since a step changes the person's files and only they approve
   it. The config format this teamrig writes is part of `revision`, so an update that brings a new format makes a
   step pending with no file changed and is never answered `unchanged`.
+- **`replies` (1.19).** The replies the team owes on its trackers were only printed by `teamrig replies` and the
+  start's `REPLIES OWED` line, so a reader could not list them. `replies` serves each owed reply as `teamrig replies`
+  lists it, first due first, with its tracker page from the connector that knows its ref; the tracker's title and
+  author are served as outside text. Whether a reply is late is left out, as `revision` leaves out the clock: the
+  reader compares `due` with its own clock. A replies file missing, damaged or from a newer teamrig serves no reply
+  and says why in `problems`, never a refusal.
 
 ## Act
 

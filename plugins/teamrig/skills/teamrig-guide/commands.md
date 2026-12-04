@@ -3171,11 +3171,12 @@ Nothing else is written to stdout, so every line there parses; a refusal is one 
 and no document, where other commands print it to stdout. It writes no file, marks nothing read and takes no lock.
 
 The five documents of interface 1.0 are served, and `plan`, which 1.1 added, `goals`, which 1.2 added, `history`,
-which 1.3 added, `stats`, which 1.4 added, and `steps`, which 1.9 added. `tasks` is the register's working set, the active tasks and the
+which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, and `replies`, which 1.19 added. `tasks` is the register's working set, the active tasks and the
 finished ones not yet archived. `plan` is the team's active tasks in plan order, each as teamrig's own lists place
 it. `goals` is the goals a task of the team may serve. `history` is every event of the one task `--task` names.
 `stats` is the register's numbers over `--range`, as `teamrig stats` counts them. `steps` is the one-time steps
-teamrig needs its person to take, as `teamrig steps` lists them. `inbox` is the asking
+teamrig needs its person to take, as `teamrig steps` lists them. `replies` is the replies the team owes on its
+trackers, as `teamrig replies` lists them. `inbox` is the asking
 session's own inbox. `sessions` is every session of your tree of teams. `meetings` is the team's meetings still
 scheduled or started. `config` is the team's config key by key, and the one document a run with no team is
 answered.
@@ -3397,6 +3398,18 @@ steps run` takes; `title` and `why` plain words for the person; `preview` what t
 `teamrig steps` prints them; `command` what the person types in a tab to take it. Show the step and offer to type
 its `command` in the person's own tab; never run it yourself, since it changes their files. An empty `steps` means
 none is pending. A teamrig update that brings a new config format changes `revision` with no file moving.
+
+`replies` (since interface 1.19) holds `replies` and `cuts`: each tracker thread an outsider waits on for an answer
+of ours, as `teamrig replies` lists them, the first due first and the oldest wait first on a tie; `--owner` keeps the
+ones one session answers, none serves the team's. Each reply is `{ "ref", "kind", "title", "author", "active",
+"owner", "assignedTo", "answerer", "waitingSince", "due" }`: `ref` as a task's ref is served (its `text`, and its
+tracker's `url` when a connector knows it); `kind` one of `security`, `bug`, `pull`, `comment`, `feature`; `title` and
+`author` the tracker's words, marked as outside text, empty for a wait an older teamrig started; `active` whether the
+author is an active contributor, on the faster target; `owner` the session the routing gives it; `assignedTo` the
+session `teamrig replies assign` gave it, else `null`; `answerer` the one that answers it; `waitingSince` and `due`
+UTC times. Whether a reply is late is not served, since it moves with the clock alone: compare `due` with your own
+clock. With no replies file yet, an unreadable one or one a newer teamrig wrote, no reply is served and `problems`
+says why; damaged rows are left out and counted there.
 
 `inbox` adds `session` (`{ "id", "name" }`), `unread` (how many lines the session has not read; `null` when it never
 ran `teamrig inbox read`, and then every line counts as unread), `lines` and `cuts`. `lines` holds every unread line
