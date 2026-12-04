@@ -177,6 +177,30 @@ describe('installOverlay', () => {
   });
 });
 
+describe('installOverlay with a staging folder Windows holds', () => {
+  it('still reports the failed step, leaving the held staging folder for the next install to remove', async () => {
+    const { files, tree, ports } = rig(recordOf(), () => failedWith(1, 'Error: load failed'));
+    tree.heldFolders.add(STAGING);
+    const report = await installOverlay(ports, request('win32'));
+    assert.equal(report.outcome.kind === 'failed' ? report.outcome.step : '', 'the load check');
+    assert.deepEqual(await files.list(HOME), [STAGING.slice(HOME.length + 1)]);
+    tree.heldFolders.delete(STAGING);
+    const next = await installOverlay({ ...ports, stagingName: () => 's2' }, request('win32'));
+    assert.deepEqual(next.cleared, [STAGING]);
+    assert.ok(!(await files.list(HOME)).includes(STAGING.slice(HOME.length + 1)));
+  });
+
+  it('still reports the failed move when neither the install path nor the staging folder can be removed', async () => {
+    const { files, tree, ports } = rig();
+    await files.write(join(FOLDER, 'node_modules', 'stray.js'), 'x');
+    tree.heldFolders.add(FOLDER);
+    tree.heldFolders.add(STAGING);
+    const report = await installOverlay(ports, request('win32'));
+    assert.equal(report.outcome.kind === 'failed' ? report.outcome.step : '', `the move into ${FOLDER}`);
+    assert.deepEqual((await files.list(HOME)).sort(), [FOLDER.slice(HOME.length + 1), STAGING.slice(HOME.length + 1)].sort());
+  });
+});
+
 describe('lastLines', () => {
   it("reads stderr, else stdout, dropping blank lines", () => {
     assert.deepEqual(lastLines({ stdout: 'out', stderr: 'a\r\n\nb\n' }), ['a', 'b']);
