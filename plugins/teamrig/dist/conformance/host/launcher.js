@@ -21,6 +21,7 @@ const FULL = {
     sandbox: undefined,
     approval: undefined,
     network: undefined,
+    pinsInConfig: false,
     writeFolders: [],
 };
 const EMPTY = {
@@ -33,6 +34,7 @@ const EMPTY = {
     sandbox: undefined,
     approval: undefined,
     network: undefined,
+    pinsInConfig: false,
     writeFolders: [],
 };
 /** Processes of the system's own and of other programs, a runtime among them running a script of no host. */

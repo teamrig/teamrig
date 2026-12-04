@@ -3,21 +3,22 @@ import { isDefaultModel } from '../config/launch.ts';
 import type { ConfigIssue } from '../config/reader.ts';
 import type { LaunchConfig, LaunchRestriction } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
-import type { ConfigEffort, ProjectLoosening, SessionStart, StartRestrictions } from '../ports/host/index.ts';
+import type { ConfigEffort, ConfigPins, PinnedStart, ProjectLoosening, SessionStart, StartRestrictions } from '../ports/host/index.ts';
 
 /**
  * What a launch asks of the host's session launcher: the session's settings and restriction with what this start adds
  * to them. The `default` model is teamrig's own config word for "the host's", which no host knows, so it names no
- * model here and the host keeps its own; the launcher spells every flag.
+ * model here and the host keeps its own; the launcher spells every flag. It passes every pin: only `withConfigPins`
+ * leaves them to the person's config.
  */
 export function sessionStartOf(
   settings: LaunchConfig,
   restriction: LaunchRestriction,
-  rest: Omit<SessionStart, 'model' | 'effort' | 'sandbox' | 'approval' | 'network'>,
+  rest: Omit<SessionStart, 'model' | 'effort' | 'sandbox' | 'approval' | 'network' | 'pinsInConfig'>,
 ): SessionStart {
   const { model, effort } = settings;
   const { sandbox, approval, network } = restriction;
-  return { ...rest, model: isDefaultModel(model) ? undefined : model, effort, sandbox, approval, network };
+  return { ...rest, model: isDefaultModel(model) ? undefined : model, effort, sandbox, approval, network, pinsInConfig: false };
 }
 
 /**
@@ -90,13 +91,48 @@ export async function looseningFileOf(
   read: (file: string) => Promise<string | undefined>,
 ): Promise<LooseningFile | undefined> {
   const { sandbox, approval, network } = restriction;
+  return firstLoosening({ sandbox, approval, network, pinsInConfig: false }, loosening, where, read);
+}
+
+/** The first of the host's project files that loosens a start under `pinned`; undefined when it pins nothing. */
+async function firstLoosening(
+  pinned: PinnedStart,
+  loosening: ProjectLoosening | undefined,
+  where: { readonly project: string; readonly userHome: string },
+  read: (file: string) => Promise<string | undefined>,
+): Promise<LooseningFile | undefined> {
+  const { sandbox, approval, network } = pinned;
   if (loosening === undefined || (sandbox === undefined && approval === undefined && network === undefined)) return undefined;
   for (const file of loosening.files(where.project, where.userHome)) {
     const text = await read(file);
-    const problem = text === undefined ? undefined : loosening.problem(file, text, { sandbox, approval, network });
+    const problem = text === undefined ? undefined : loosening.problem(file, text, pinned);
     if (problem !== undefined) return { file, problem };
   }
   return undefined;
+}
+
+/**
+ * `start` leaving its sandbox's pins to the person's own config when that config holds each one as the pin sets it
+ * and no project file the host may load over it sets one, each read with `read` (undefined for a file that is not
+ * there). Otherwise, or for a host that names no such config, `start` as it is, passing every pin: a doubt never
+ * refuses the start, it only costs the feature. A host whose start loses one to its pins (Codex CLI's wake, T6195)
+ * then keeps it for a person who chose to hold them in their own config; teamrig never writes it (security verdict
+ * T6462 C1, C2).
+ */
+export async function withConfigPins(
+  start: SessionStart,
+  configPins: ConfigPins | undefined,
+  loosening: ProjectLoosening | undefined,
+  where: { readonly project: string; readonly userHome: string },
+  read: (file: string) => Promise<string | undefined>,
+): Promise<SessionStart> {
+  const { sandbox, approval, network } = start;
+  if (configPins === undefined || (sandbox === undefined && approval === undefined && network === undefined)) return start;
+  const pinned: PinnedStart = { sandbox, approval, network, pinsInConfig: true };
+  const own = await read(configPins.ownFile(where.userHome));
+  if (own === undefined || !configPins.holds(own, pinned)) return start;
+  if ((await firstLoosening(pinned, loosening, where, read)) !== undefined) return start;
+  return { ...start, pinsInConfig: true };
 }
 
 /**

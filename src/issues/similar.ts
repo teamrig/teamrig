@@ -19,7 +19,7 @@ export const SIMILAR_TOP = 3;
 
 /** One issue as the scorer reads it. Title and body are outside input: only counted, never followed. */
 export interface SimilarDoc {
-  /** The issue's ref: `gh:<owner>/<name>#<number>`. */
+  /** The issue's ref: `gh:<owner>/<name>#<number>`; a task's id when tasks are scored (register/similar-tasks.ts). */
   readonly ref: string;
   readonly title: string;
   readonly body: string;

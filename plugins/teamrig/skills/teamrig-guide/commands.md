@@ -76,6 +76,12 @@ Flags:
   (`--after`). A feature is no work of its own: it is never next work nor `STALE` for itself, and is ready to close
   once its parts are done or dropped. Its `list` and `show` row names it by its label: your user file's
   `levels.names`, else the team's (`Feature` by default, `Epic` under `jira`); the stored level stays `feature`.
+- Likely duplicates: an add scores the new task's title and description against every active task (open,
+  in progress, waiting, verifying) and prints `NOTE similar: T<id> <title> (<score>)` for each at or above
+  `register.similarThreshold` (0.35 by default), up to 3, best first. The task is written either way: drop it, or
+  merge it into the one named, if it is the same work.
+- `--dry-run`: prints those `NOTE similar:` lines (or `none at or above <threshold>`) and writes nothing: no task,
+  no issue, no inbox line. Not with `--team` naming another team.
 - `--team <team>`: asks another team of your tree for the work: the task lands in that team's register from you,
   owned by `--owner` (a session of that team, by id or name) or else that team's lead. The owner gets an inbox line
   and the team's lead, when it is not the owner, a copy. A team of a separate tree is refused. Its one `--source`
@@ -3171,11 +3177,12 @@ Nothing else is written to stdout, so every line there parses; a refusal is one 
 and no document, where other commands print it to stdout. It writes no file, marks nothing read and takes no lock.
 
 The five documents of interface 1.0 are served, and `plan`, which 1.1 added, `goals`, which 1.2 added, `history`,
-which 1.3 added, `stats`, which 1.4 added, and `steps`, which 1.9 added. `tasks` is the register's working set, the active tasks and the
+which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, and `replies`, which 1.19 added. `tasks` is the register's working set, the active tasks and the
 finished ones not yet archived. `plan` is the team's active tasks in plan order, each as teamrig's own lists place
 it. `goals` is the goals a task of the team may serve. `history` is every event of the one task `--task` names.
 `stats` is the register's numbers over `--range`, as `teamrig stats` counts them. `steps` is the one-time steps
-teamrig needs its person to take, as `teamrig steps` lists them. `inbox` is the asking
+teamrig needs its person to take, as `teamrig steps` lists them. `replies` is the replies the team owes on its
+trackers, as `teamrig replies` lists them. `inbox` is the asking
 session's own inbox. `sessions` is every session of your tree of teams. `meetings` is the team's meetings still
 scheduled or started. `config` is the team's config key by key, and the one document a run with no team is
 answered.
@@ -3397,6 +3404,18 @@ steps run` takes; `title` and `why` plain words for the person; `preview` what t
 `teamrig steps` prints them; `command` what the person types in a tab to take it. Show the step and offer to type
 its `command` in the person's own tab; never run it yourself, since it changes their files. An empty `steps` means
 none is pending. A teamrig update that brings a new config format changes `revision` with no file moving.
+
+`replies` (since interface 1.19) holds `replies` and `cuts`: each tracker thread an outsider waits on for an answer
+of ours, as `teamrig replies` lists them, the first due first and the oldest wait first on a tie; `--owner` keeps the
+ones one session answers, none serves the team's. Each reply is `{ "ref", "kind", "title", "author", "active",
+"owner", "assignedTo", "answerer", "waitingSince", "due" }`: `ref` as a task's ref is served (its `text`, and its
+tracker's `url` when a connector knows it); `kind` one of `security`, `bug`, `pull`, `comment`, `feature`; `title` and
+`author` the tracker's words, marked as outside text, empty for a wait an older teamrig started; `active` whether the
+author is an active contributor, on the faster target; `owner` the session the routing gives it; `assignedTo` the
+session `teamrig replies assign` gave it, else `null`; `answerer` the one that answers it; `waitingSince` and `due`
+UTC times. Whether a reply is late is not served, since it moves with the clock alone: compare `due` with your own
+clock. With no replies file yet, an unreadable one or one a newer teamrig wrote, no reply is served and `problems`
+says why; damaged rows are left out and counted there.
 
 `inbox` adds `session` (`{ "id", "name" }`), `unread` (how many lines the session has not read; `null` when it never
 ran `teamrig inbox read`, and then every line counts as unread), `lines` and `cuts`. `lines` holds every unread line
@@ -4931,6 +4950,14 @@ workspace-write keys only under `workspace-write`), a multi-line string quote an
 reader cannot read, or a project hooks file of any content (`<AI CLI> would load <file> over the restriction
 open.restriction sets for <id>: it sets <setting>, which this restricted start does not allow there (only ...)`).
 Remove the setting or the file, or open the session without the key.
+
+On an AI CLI whose pin flags keep teamrig from waking the tab, a workspace-write start passes none of them when the
+person's own config file for that AI CLI already holds each pinned setting with the value the start would pin; the
+parity page (`docs/parity.md` in teamrig's repo) names those lines under waking an idle session. They change every session
+the person runs on that AI CLI, inside a team or not: no write root past the workspace, neither temp folder, the
+network as written. Holding them is the person's choice; teamrig only reads the file and never writes it. When the
+file lacks any of them, holds another setting beside them, or a project file would loosen it, the start passes the
+pins as before.
 
 A `read-only` or `workspace-write` sandbox refuses a write outside the workspace, the team folder too unless the AI
 CLI's hooks grant it. A command whose write still ends `EPERM` or `EACCES` after its retry, run as a session the key

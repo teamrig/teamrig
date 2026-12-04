@@ -1,9 +1,10 @@
 import { posix, win32 } from 'node:path';
 import { CODEX_CONFIG_FILE as CONFIG_FILE, CODEX_PROJECT_FOLDER as CONFIG_FOLDER, codexHomeOf } from "./codex-home.js";
 import { tomlEntries, tomlUnreadLines } from "./config-toml.js";
+import { WORKSPACE_WRITE_TABLE } from "./launch-args.js";
 const HOOKS_FILE = 'hooks.json';
 /** The one table a workspace-write start lets a project config hold: the start pins each of its keys with `-c`. */
-const PINNED_TABLE = 'sandbox_workspace_write';
+const PINNED_TABLE = WORKSPACE_WRITE_TABLE;
 /** The keys that pick no permission, so any restricted start lets a project config set them. */
 const MODEL_KEYS = ['model', 'model_reasoning_effort'];
 /** The `[sandbox_workspace_write]` keys a workspace-write start pins with `-c` (`launchArgs`), by whole dotted path. */
@@ -13,15 +14,17 @@ const WORKSPACE_WRITE_KEYS = ['writable_roots', 'network_access', 'exclude_tmpdi
  * project's file loads every key but a few Codex names, `[mcp_servers.*]` (programs started outside the sandbox),
  * inline `[hooks]` and permissions profiles among them, so the list says what may stay and refuses all else, a key
  * added in a later Codex too (security verdict T6085 F1). A sandbox or approval key yields only to a flag the start
- * passes, and the `[sandbox_workspace_write]` keys only to a workspace-write start's pins: a start that leaves a part to
- * the host's config lets the project's file set it, so its key is refused there (F4). The model keys pick no permission.
+ * passes, and the `[sandbox_workspace_write]` keys only to a workspace-write start's pins, never under `pinsInConfig`,
+ * where the person's own config holds them and a project's would load over it (security verdict T6462 C2): a start
+ * that leaves a part to the host's config lets the project's file set it, so its key is refused there (F4). The model
+ * keys pick no permission.
  */
 export function allowedProjectKeys(pinned) {
     return [
         ...(pinned.sandbox === undefined ? [] : ['sandbox_mode']),
         ...(pinned.approval === undefined ? [] : ['approval_policy']),
         ...MODEL_KEYS,
-        ...(pinned.sandbox === 'workspace-write' ? WORKSPACE_WRITE_KEYS : []),
+        ...(pinned.sandbox === 'workspace-write' && !pinned.pinsInConfig ? WORKSPACE_WRITE_KEYS : []),
     ];
 }
 /** Whether the start may load the entry: a key on `keys` with no inline table, or the pinned table's header with its keys. */

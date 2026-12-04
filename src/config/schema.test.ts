@@ -208,6 +208,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   closedDays: 'github.closedDays',
   githubProbeSeconds: 'github.probeSeconds',
   similarThreshold: 'github.similarThreshold',
+  registerSimilarThreshold: 'register.similarThreshold',
   githubFollowMax: 'github.followMax',
   githubDesignAssignees: 'github.designAssignees',
   syncScopeLabels: 'sync.scope.labels',

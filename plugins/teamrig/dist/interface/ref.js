@@ -15,9 +15,10 @@ function pageOf(url) {
  * and page would repeat the text that was cut.
  */
 export function refOf(served, record, ref, connectors) {
-    if (ref === null) {
-        return null;
-    }
+    return ref === null ? null : servedRefOf(served, record, ref, connectors);
+}
+/** {@link refOf} for a record that always has a ref, such as an owed reply's thread. */
+export function servedRefOf(served, record, ref, connectors) {
     const text = served.plain(record, 'ref', ref);
     if (text !== ref) {
         return { text, connector: null, id: null, label: null, url: null };

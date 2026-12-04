@@ -12,7 +12,7 @@ import { HiringLog } from "../../hiring/log.js";
 import { rehiredFrom } from "../../hiring/record.js";
 import { withModes } from "../../open/host-modes.js";
 import { findProgram } from "../../open/host-program.js";
-import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort } from "../../open/session-start.js";
+import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort, withConfigPins } from "../../open/session-start.js";
 import { openTab } from "../../open/open-tab.js";
 import { decodePrompt, defaultPrompt, encodePrompt, PROMPT_MAX, promptProblem, recoverPrompt, refreshPrompt, rehirePrompt, reopenPrompt, resumePrompt } from "../../open/prompt.js";
 import { shellCommand } from "../../open/quote.js";
@@ -522,20 +522,22 @@ async function runOf(ctx, start) {
     if (unpassed.length > 0) {
         throw new RefusedError(`${ctx.launcher.programName} cannot start a session under ${unpassed.join(' and ')}, which open.restriction sets for ${id}; change open.restriction in the team config, or open it on a host that passes it`);
     }
-    const loosening = await looseningFileOf(start.restriction, ctx.launcher.projectLoosening, { project: ctx.project, userHome: ctx.runtime.userHome }, (file) => ctx.runtime.files.read(file));
+    const where = { project: ctx.project, userHome: ctx.runtime.userHome };
+    const read = (file) => ctx.runtime.files.read(file);
+    const loosening = await looseningFileOf(start.restriction, ctx.launcher.projectLoosening, where, read);
     if (loosening !== undefined) {
         throw new RefusedError(`${ctx.launcher.programName} would load ${loosening.file} over the restriction open.restriction sets for ${id}: ${loosening.problem}`);
     }
     await refuseLiveRun(ctx.runtime, ctx.kit, ctx.roster, id, ctx.name);
-    // The host spells its own flags: this start only says what the session is to be, less an effort the host's config
-    // already gives it, as a passed one can cost the session a feature (Codex CLI's wake, T6195).
-    const session = await withConfigEffort(sessionStartOf(start.settings, start.restriction, {
+    // The host spells its own flags: this start only says what the session is to be, less an effort or sandbox pins the
+    // person's config already gives it, as a passed one can cost the session a feature (Codex CLI's wake, T6195).
+    const session = await withConfigPins(await withConfigEffort(sessionStartOf(start.settings, start.restriction, {
         name: ctx.name,
         resume: start.resuming,
         settingsFile: start.listing.settingsFile,
         prompt: start.first,
         writeFolders: teamWriteFoldersOf(ctx.kit.paths),
-    }), ctx.launcher.configEffort, { project: ctx.project, userHome: ctx.runtime.userHome }, (file) => ctx.runtime.files.read(file));
+    }), ctx.launcher.configEffort, where, read), ctx.launcher.configPins, ctx.launcher.projectLoosening, where, read);
     // teamrig wrote this first prompt, not the person: kept like a wake's text, so the turn log marks it teamrig's and
     // the UI does not follow it (T5388). A fresh start's tab id is unknown until Claude Code starts, so any tab matches.
     if (start.first !== undefined) {

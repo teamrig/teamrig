@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { parseClocks } from "../sync/clock.js";
+import { readClocks } from "../sync/clock.js";
 import { owedLine, owedReplies } from "../sync/replies.js";
 import { githubState } from "./github-state.js";
 /**
@@ -15,13 +15,21 @@ export function earlierReplies(paths) {
  * teamrig may write it until it restarts, and nothing newer reads it once the replies file exists.
  */
 export async function readReplies(files, paths) {
-    for (const path of [paths.replies, ...earlierReplies(paths)]) {
+    return (await readRepliesFile(files, paths))?.read.clocks ?? new Map();
+}
+/** {@link readReplies} with the file it read and what was left out, for a reader that must say so. */
+export async function readRepliesFile(files, paths) {
+    for (const path of repliesFilesOf(paths)) {
         const text = await files.read(path);
         if (text !== undefined) {
-            return parseClocks(text);
+            return { path, read: readClocks(text) };
         }
     }
-    return new Map();
+    return undefined;
+}
+/** Every file {@link readReplies} may read, in the order it tries them: a revision's stamps are taken of these. */
+export function repliesFilesOf(paths) {
+    return [paths.replies, ...earlierReplies(paths)];
 }
 /**
  * The start's one `REPLIES OWED` line for session `id` (sync/replies.ts owedLine), undefined when it owes none or the

@@ -32,6 +32,9 @@ export const RESTRICTIONS: StartRestrictions = {
   network: true,
 };
 
+/** The Codex config table that holds the workspace-write sandbox's settings. */
+export const WORKSPACE_WRITE_TABLE = 'sandbox_workspace_write';
+
 /**
  * The `[sandbox_workspace_write]` keys a workspace-write start pins, so a trusted project's `.codex/config.toml`, which
  * sits in the model's own workspace, cannot widen the sandbox for the next session: no write root past the
@@ -41,13 +44,13 @@ export const RESTRICTIONS: StartRestrictions = {
 function workspaceWriteArgs(network: boolean | undefined): readonly string[] {
   return [
     '-c',
-    'sandbox_workspace_write.writable_roots=[]',
+    `${WORKSPACE_WRITE_TABLE}.writable_roots=[]`,
     '-c',
-    `sandbox_workspace_write.network_access=${network === true}`,
+    `${WORKSPACE_WRITE_TABLE}.network_access=${network === true}`,
     '-c',
-    'sandbox_workspace_write.exclude_tmpdir_env_var=true',
+    `${WORKSPACE_WRITE_TABLE}.exclude_tmpdir_env_var=true`,
     '-c',
-    'sandbox_workspace_write.exclude_slash_tmp=true',
+    `${WORKSPACE_WRITE_TABLE}.exclude_slash_tmp=true`,
   ];
 }
 
@@ -108,7 +111,7 @@ function resumeArgs(resume: string | undefined): readonly string[] {
  *
  * The sandbox is `--sandbox` in Codex's word for it, the approval `--ask-for-approval`; both beat the person's
  * config.toml and a profile's for this session. Under workspace-write the network, write roots and temp folders are
- * pinned too (`workspaceWriteArgs`). The start's write folders are added as write roots (`addDirArgs`) to a sandbox
+ * pinned too (`workspaceWriteArgs`), unless the person's own config already holds them (`pinsInConfig`, config-pins.ts). The start's write folders are added as write roots (`addDirArgs`) to a sandbox
  * that takes them (`takesWriteRoots`).
  *
  * Codex has no flag for a session's shown name or for a settings file loaded over the person's own, so `name` and
@@ -121,7 +124,7 @@ export function launchArgs(start: SessionStart): readonly string[] {
     ...flag('--model', start.model),
     ...(start.effort === undefined ? [] : ['-c', `model_reasoning_effort=${start.effort}`]),
     ...flag('--sandbox', start.sandbox === undefined ? undefined : CODEX_SANDBOX[start.sandbox]),
-    ...(start.sandbox === 'workspace-write' ? workspaceWriteArgs(start.network) : []),
+    ...(start.sandbox === 'workspace-write' && !start.pinsInConfig ? workspaceWriteArgs(start.network) : []),
     ...(takesWriteRoots(start.sandbox) ? addDirArgs(start.writeFolders) : []),
     ...flag('--ask-for-approval', start.approval),
     ...(start.prompt === undefined ? [] : ['--', start.prompt]),

@@ -13,9 +13,9 @@
  * terminal's `place`; 1.2.0: its place's `windowClass`. 2.0.0 broke: a host's session transcripts answer
  * `resumeFileOf`, the transcript a resume reads or undefined, in place of `fileIn`, a path whether or not the host
  * wrote it, which a 1.x adapter still offers. 2.1.0: a hook bridge's `hookParent`; 2.2.0: a session launcher's
- * `configEffort`.
+ * `configEffort`; 2.3.0: a session launcher's `configPins`.
  */
-export const API_VERSION = '2.2.0';
+export const API_VERSION = '2.3.0';
 const SEMVER = /^(\d+)\.\d+\.\d+$/;
 function majorOf(version) {
     return SEMVER.exec(version)?.[1];

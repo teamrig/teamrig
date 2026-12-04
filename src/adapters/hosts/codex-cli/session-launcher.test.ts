@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { codexHoldsPins } from './config-pins.ts';
 import { declaration } from './declaration.ts';
 import { launchArgs, PROGRAM } from './launch-args.ts';
 import { backgroundJobSession, isForkOf, sessionPlaceOf } from './session-command-lines.ts';
@@ -37,6 +38,12 @@ describe("Codex CLI's session launcher", () => {
     assert.equal(launcher.isForkOf, isForkOf);
     assert.equal(launcher.backgroundJobSession, backgroundJobSession);
     assert.equal(launcher.sessionPlaceOf, sessionPlaceOf);
+  });
+
+  it("reads the workspace-write pins from the person's own config.toml in Codex's folder (T6512)", () => {
+    const pins = sessionLauncher({ CODEX_HOME: '/codex' }, 'linux').configPins;
+    assert.equal(pins?.ownFile('/u'), '/codex/config.toml');
+    assert.equal(pins?.holds, codexHoldsPins);
   });
 
   it('wakes a session through codex queue', () => {

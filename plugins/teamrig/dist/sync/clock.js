@@ -137,11 +137,18 @@ export const CLOCK_STATE_FORMAT = 2;
 const FORMAT_1_TRACKER = 'github';
 /** The clocks a file holds by ref; a damaged entry is left out, a damaged file reads as none. */
 export function parseClocks(text) {
+    return readClocks(text).clocks;
+}
+export function readClocks(text) {
     const record = parseObject(text.trim());
     const format = record?.[VERSION_FIELD];
     const list = format === 1 || format === CLOCK_STATE_FORMAT ? record?.['clocks'] : undefined;
-    const clocks = Array.isArray(list) ? list.flatMap((value) => clockOf(value, format === 1)) : [];
-    return new Map(clocks.map((clock) => [clock.ref, clock]));
+    if (!Array.isArray(list)) {
+        const newer = typeof format === 'number' && format > CLOCK_STATE_FORMAT;
+        return { clocks: new Map(), state: newer ? 'newer' : 'unreadable', leftOut: 0 };
+    }
+    const clocks = list.flatMap((value) => clockOf(value, format === 1));
+    return { clocks: new Map(clocks.map((clock) => [clock.ref, clock])), state: 'read', leftOut: list.length - clocks.length };
 }
 function clockOf(value, formatOne) {
     if (!isRecord(value)) {

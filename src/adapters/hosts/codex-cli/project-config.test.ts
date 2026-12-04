@@ -9,7 +9,7 @@ const CONFIG = win32.join('.codex', 'config.toml');
 const HOOKS = win32.join('.codex', 'hooks.json');
 
 /** A start pinning every part, so a project config may hold each key that yields to a pin. */
-const WIDEST: PinnedStart = { sandbox: 'workspace-write', approval: 'never', network: false };
+const WIDEST: PinnedStart = { sandbox: 'workspace-write', approval: 'never', network: false, pinsInConfig: false };
 
 /** The part of a refusal before its list or fix, naming what it found. */
 function found(text: string, pinned: PinnedStart = WIDEST): string | undefined {
@@ -85,7 +85,7 @@ describe("Codex CLI's project config.toml: only the keys a restricted start allo
   });
 
   describe('a key of a part the start leaves to the config (T6085 F4)', () => {
-    const UNSET: PinnedStart = { sandbox: undefined, approval: undefined, network: undefined };
+    const UNSET: PinnedStart = { sandbox: undefined, approval: undefined, network: undefined, pinsInConfig: false };
 
     it('refuses sandbox_mode when the start pins no sandbox, an approval alone or a network alone', () => {
       const wide = 'sandbox_mode = "danger-full-access"\n';
@@ -104,6 +104,13 @@ describe("Codex CLI's project config.toml: only the keys a restricted start allo
         assert.equal(found(table, pinned), 'it sets the table [sandbox_workspace_write]', String(sandbox));
         assert.equal(found('sandbox_workspace_write.network_access = true\n', pinned), 'it sets sandbox_workspace_write.network_access', String(sandbox));
       }
+    });
+
+    it("refuses them under workspace-write too when the person's own config holds the pins, as nothing passed beats them then (T6462 C2)", () => {
+      const pinned: PinnedStart = { ...WIDEST, pinsInConfig: true };
+      assert.equal(found('[sandbox_workspace_write]\nwritable_roots = []\n', pinned), 'it sets the table [sandbox_workspace_write]');
+      assert.equal(found('sandbox_workspace_write.network_access = false\n', pinned), 'it sets sandbox_workspace_write.network_access');
+      assert.equal(projectConfigProblem('sandbox_mode = "read-only"\nmodel = "m"\n', pinned), undefined);
     });
 
     it('lists only the keys this start lets stay, and passes the model keys under any start', () => {
@@ -142,7 +149,7 @@ describe("Codex CLI's project files", () => {
     assert.match(problem('/work/.codex/hooks.json', '', WIDEST) ?? '', /^it is a project hooks file, whose commands Codex runs outside the start's sandbox: remove the project's \.codex\/hooks\.json/u);
     assert.equal(problem('/work/.codex/config.toml', 'model = "x"\n', WIDEST), undefined);
     assert.equal(problem('/work/.codex/config.toml', '[mcp_servers.x]\n', WIDEST), projectConfigProblem('[mcp_servers.x]\n', WIDEST));
-    const approvalOnly: PinnedStart = { sandbox: undefined, approval: 'never', network: undefined };
+    const approvalOnly: PinnedStart = { sandbox: undefined, approval: 'never', network: undefined, pinsInConfig: false };
     assert.equal(problem('/work/.codex/config.toml', 'sandbox_mode = "danger-full-access"\n', approvalOnly), projectConfigProblem('sandbox_mode = "danger-full-access"\n', approvalOnly));
   });
 });

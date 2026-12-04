@@ -79,6 +79,7 @@ export const CONFIG_LIMITS = {
     closedDays: { min: 1, max: 365 },
     githubProbeSeconds: { min: 0, max: 3600 },
     similarThreshold: { min: 0, max: 1 },
+    registerSimilarThreshold: { min: 0, max: 1 },
     githubFollowMax: { min: 0, max: 100 },
     /** A few people own design talk; a GitHub login is at most 39 characters. */
     githubDesignAssignees: { maxItems: 10, maxLength: 39 },

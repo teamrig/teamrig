@@ -13,6 +13,7 @@ const NEW: SessionStart = {
   sandbox: undefined,
   approval: undefined,
   network: undefined,
+  pinsInConfig: false,
   writeFolders: [],
 };
 /** The override every start carries, so no guard is passed by a line sent into an interactive shell (T5270 C2). */
@@ -91,6 +92,10 @@ describe("Codex CLI's launch arguments", () => {
       const args = launchArgs({ ...NEW, sandbox, network: true });
       assert.ok(!args.some((arg) => arg.startsWith('sandbox_workspace_write.')), JSON.stringify(args));
     }
+  });
+
+  it("passes none of workspace-write's pins when the person's own config holds them, and still the sandbox (T6512)", () => {
+    assert.deepEqual(launchArgs({ ...NEW, sandbox: 'workspace-write', network: true, pinsInConfig: true }), [...NO_TTY, '--sandbox', 'workspace-write']);
   });
 
   it('passes the approval with --ask-for-approval, on a resume too, before the prompt (T6012)', () => {

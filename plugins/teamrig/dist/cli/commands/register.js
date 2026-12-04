@@ -22,6 +22,9 @@ import { currentWeekOf } from "../../register/week.js";
 import { fitLines, leftOfWeek, overLimitFlag, weekFit } from "../../register/fit.js";
 import { heldFirst } from "../../register/leader-wait.js";
 import { bugHint } from "../../register/bug-hint.js";
+import { similarTasks } from "../../register/similar-tasks.js";
+import { clipEnd } from "../../core/clip.js";
+import { withDescriptions } from "../card-texts.js";
 import { reviewGap, reviewGapText } from "../../register/review.js";
 import { renderPlan } from "../../register/plan.js";
 import { readGoals } from "../../register/goals.js";
@@ -195,6 +198,9 @@ async function addToTeam(args, runtime, caller, asked) {
     if (issueFlag !== undefined) {
         throw new UsageError(`--${issueFlag} works on an add to your own team: on team ${asked} the task's owner gives it its issue`);
     }
+    if (args.switches.has('dry-run')) {
+        throw new UsageError(`--dry-run works on an add to your own team: team ${asked}'s tasks are read by its own sessions`);
+    }
     const from = await treeCallerOf(runtime, team, caller, asked);
     const source = args.flags.get('source');
     const { ownerSource } = from.config.register;
@@ -226,6 +232,11 @@ async function addHere(args, runtime, caller) {
     }
     const by = sessionIdOf(team.roster, caller);
     const ids = addInputIds(team, issue.value.kind === 'local' || issue.value.kind === 'later' ? { ...input, ref: issue.value.ref } : input);
+    if (args.switches.has('dry-run')) {
+        await noteSimilar(runtime, team, { id: '', title: input.title, description: input.description }, true);
+        runtime.out.stdout('DRY-RUN nothing written: no task added, no issue opened, no one told');
+        return EXIT.ok;
+    }
     const end = issue.value.kind === 'open'
         ? await addWithIssue((line) => runtime.out.stdout(line), team.register, await addIssueHost(runtime, scanner, team.config.github.stamp, team.config.connectors), by, ids, issue.value.draft)
         : { kind: 'written', verdict: await team.register.add(by, ids), ref: undefined };
@@ -235,6 +246,8 @@ async function addHere(args, runtime, caller) {
     const code = report(runtime, end.verdict, 'ADDED', team);
     if (end.verdict.ok) {
         noteBugHint(runtime, team, end.verdict.value.task);
+        const { task } = end.verdict.value;
+        await noteSimilar(runtime, team, { id: task.id, title: task.title, description: input.description }, false);
         if (end.ref !== undefined) {
             runtime.out.stdout(`OPENED ${end.verdict.value.task.id} ${end.ref}`);
         }
@@ -248,6 +261,23 @@ function noteBugHint(runtime, team, task) {
     const hint = bugHint(task, team.config.register.review.hintPattern);
     if (hint !== undefined) {
         runtime.out.stderr(`NOTE ${hint}`);
+    }
+}
+/**
+ * A NOTE for each active task most like the one added, at or above `register.similarThreshold` (register/similar-tasks.ts),
+ * so a duplicate is dropped or merged before two sessions do the same work (T4601). Cut descriptions are read from the
+ * history only for active tasks. `sayNone` (a dry run) also says when none is that close.
+ */
+async function noteSimilar(runtime, team, target, sayNone) {
+    const active = (task) => ACTIVE_STATUSES.includes(task.status);
+    const read = await withDescriptions(await team.register.snapshot(), () => team.register.history(), active);
+    const threshold = team.config.register.similarThreshold;
+    const found = similarTasks(target, read.state.tasks.values(), threshold);
+    for (const match of found) {
+        runtime.out.stderr(`NOTE similar: ${match.ref} ${clipEnd(match.title, SHORT_TITLE_CHARS)} (${match.score.toFixed(2)}): drop or merge the new task if it is the same work`);
+    }
+    if (found.length === 0 && sayNone) {
+        runtime.out.stderr(`NOTE similar: none at or above ${threshold} (register.similarThreshold)`);
     }
 }
 /**
