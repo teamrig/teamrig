@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { sha256Of } from '../setup/backup.ts';
+import { FaultyFiles } from '../testing/faulty-files.ts';
+import { MemoryFiles, normalisePath } from '../testing/memory-files.ts';
+import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH } from './import-writes.ts';
+import { applyUndo, planUndo, type UndoPlan } from './import-undo.ts';
+
+const HOME = join('/', 'w', '.teamrig');
+const TEAMS = join(HOME, 'teams');
+const SHOP = join(TEAMS, 'shop');
+const MANIFEST_SHA = 'a'.repeat(64);
+
+const WRITTEN: Readonly<Record<string, string>> = { 'config.json': '{"team":{"id":"shop"}}\n', 'notes/board.md': 'the board\n', 'state/events.jsonl': '{"id":"T1"}\n' };
+
+function shaOf(text: string): string {
+  return sha256Of(Buffer.from(text, 'utf8'));
+}
+
+function recordText(files: readonly { path: string; sha256: string }[], overrides: Readonly<Record<string, unknown>> = {}): string {
+  return `${JSON.stringify({ format: IMPORT_RECORD_FORMAT, team: 'shop', at: '2026-12-04T10:00:00.000Z', manifestSha256: MANIFEST_SHA, files, ...overrides }, null, 2)}\n`;
+}
+
+/** Team shop's folder as an import wrote it, with its record listing every file. */
+function imported(extra: Readonly<Record<string, string>> = {}): MemoryFiles {
+  const disk = new MemoryFiles();
+  const listed = Object.entries(WRITTEN).map(([path, text]) => ({ path, sha256: shaOf(text) }));
+  for (const [path, text] of Object.entries({ ...WRITTEN, [IMPORT_RECORD_PATH]: recordText(listed), ...extra })) {
+    void disk.write(join(SHOP, ...path.split('/')), text);
+  }
+  return disk;
+}
+
+async function planOf(disk: MemoryFiles | FaultyFiles, team = 'shop'): Promise<UndoPlan> {
+  return planUndo({ files: disk, home: HOME, teamsFolder: TEAMS, team });
+}
+
+function planned(plan: UndoPlan): Extract<UndoPlan, { kind: 'planned' }> {
+  assert.equal(plan.kind, 'planned', plan.kind === 'refused' ? plan.reason : '');
+  if (plan.kind !== 'planned') {
+    throw new Error('not planned');
+  }
+  return plan;
+}
+
+function refusal(plan: UndoPlan): string {
+  return plan.kind === 'refused' ? plan.reason : `planned: ${JSON.stringify(plan)}`;
+}
+
+describe('planUndo', () => {
+  it('plans the removal of every file the record lists that still holds what the import wrote', async () => {
+    const plan = planned(await planOf(imported()));
+    assert.deepEqual(plan.files, Object.keys(WRITTEN).map((path) => ({ path, state: 'remove' })));
+    assert.deepEqual([plan.extras, plan.at, plan.manifestSha256], [[], '2026-12-04T10:00:00.000Z', MANIFEST_SHA]);
+  });
+
+  it('marks a changed file and a removed one, and lists what the import did not write', async () => {
+    const disk = imported({ 'notes/new.md': 'added since\n', 'inbox/lead.md': 'a line\n' });
+    await disk.write(join(SHOP, 'state', 'events.jsonl'), '{"id":"T1"}\n{"id":"T2"}\n');
+    await disk.remove(join(SHOP, 'notes', 'board.md'));
+    const plan = planned(await planOf(disk));
+    assert.deepEqual(plan.files, [
+      { path: 'config.json', state: 'remove' },
+      { path: 'notes/board.md', state: 'gone' },
+      { path: 'state/events.jsonl', state: 'changed' },
+    ]);
+    assert.deepEqual([...plan.extras].sort(), ['inbox', 'notes/new.md']);
+  });
+
+  it('refuses a team with no record, a name that is no team, and a record of another team or format', async () => {
+    assert.match(refusal(await planOf(new MemoryFiles({ [join(SHOP, 'config.json')]: '{}' }))), /has no import record/);
+    assert.match(refusal(await planOf(imported(), '../shop')), /is no team name/);
+    for (const [overrides, said] of [
+      [{ team: 'web' }, /names another team than shop/],
+      [{ format: IMPORT_RECORD_FORMAT + 1 }, /its format is not/],
+      [{ at: 3 }, /has no at, manifestSha256 and files/],
+    ] as const) {
+      const disk = imported({ [IMPORT_RECORD_PATH]: recordText([], overrides) });
+      assert.match(refusal(await planOf(disk)), said);
+    }
+  });
+
+  it('refuses a record path that is no bundle path, the record itself, a bad sha256 and a path listed twice (T6023 C3)', async () => {
+    const sha = shaOf('x');
+    for (const [files, said] of [
+      [[{ path: '../web/config.json', sha256: sha }], /holds a \.\. segment/],
+      [[{ path: '/etc/passwd', sha256: sha }], /is absolute/],
+      [[{ path: 'C:/x', sha256: sha }], /holds a colon/],
+      [[{ path: 'notes\\a.md', sha256: sha }], /holds a backslash/],
+      [[{ path: 'STATE/imported.json', sha256: sha }], /it lists itself/],
+      [[{ path: 'config.json', sha256: 'nope' }], /has no path and sha256/],
+      [[{ path: 'Config.json', sha256: sha }, { path: 'config.json', sha256: sha }], /lists config\.json twice/],
+    ] as const) {
+      const disk = imported({ [IMPORT_RECORD_PATH]: recordText(files) });
+      assert.match(refusal(await planOf(disk)), said, JSON.stringify(files));
+    }
+  });
+
+  it('refuses a link on the way to a listed file, a linked file, and a linked team folder (T6023 C3)', async () => {
+    const outside = join('/', 'elsewhere');
+    const linkedNotes = imported();
+    await linkedNotes.write(join(outside, 'board.md'), 'the board\n');
+    linkedNotes.link(join(SHOP, 'notes'), outside);
+    assert.match(refusal(await planOf(linkedNotes)), /notes is a link, so notes\/board\.md may lie outside team shop's folder/);
+
+    const linkedFile = imported();
+    await linkedFile.write(join(outside, 'board.md'), 'the board\n');
+    linkedFile.link(join(SHOP, 'notes', 'board.md'), join(outside, 'board.md'));
+    assert.match(refusal(await planOf(linkedFile)), /board\.md is a link or a folder, not the file the import wrote/);
+
+    const linkedTeam = imported();
+    await linkedTeam.write(join(outside, 'shop', ...IMPORT_RECORD_PATH.split('/')), recordText([]));
+    linkedTeam.link(SHOP, join(outside, 'shop'));
+    assert.match(refusal(await planOf(linkedTeam)), /shop is a link or is missing/);
+  });
+});
+
+describe('applyUndo', () => {
+  it('removes every file, the record and the folders they leave empty, then the team folder', async () => {
+    const disk = imported();
+    const applied = await applyUndo(disk, HOME, planned(await planOf(disk)));
+    assert.deepEqual(applied, { removed: Object.keys(WRITTEN), kept: [], folderRemoved: true });
+    assert.deepEqual([disk.paths(), await disk.list(TEAMS)], [[], []]);
+  });
+
+  it('keeps a changed file, an extra one and the record, so the undo can run again', async () => {
+    const disk = imported({ 'notes/new.md': 'added since\n' });
+    await disk.write(join(SHOP, 'config.json'), '{"changed":true}\n');
+    const applied = await applyUndo(disk, HOME, planned(await planOf(disk)));
+    assert.deepEqual(applied, { removed: ['notes/board.md', 'state/events.jsonl'], kept: ['config.json', 'notes/new.md'], folderRemoved: false });
+    assert.deepEqual(disk.paths().map((path) => path.slice(normalisePath(SHOP).length + 1)), ['config.json', 'notes/new.md', IMPORT_RECORD_PATH]);
+    assert.equal(planned(await planOf(disk)).files.filter((file) => file.state === 'gone').length, 2, 'a second run finds the removed files gone');
+  });
+
+  it('keeps a file changed between the plan and its removal', async () => {
+    const disk = imported();
+    const plan = planned(await planOf(disk));
+    await disk.write(join(SHOP, 'notes', 'board.md'), 'rewritten\n');
+    const applied = await applyUndo(disk, HOME, plan);
+    assert.deepEqual([applied.kept, applied.folderRemoved], [['notes/board.md'], false]);
+    assert.equal(await disk.read(join(SHOP, 'notes', 'board.md')), 'rewritten\n');
+    assert.notEqual(await disk.read(join(SHOP, IMPORT_RECORD_PATH)), undefined);
+  });
+
+  it('keeps a file whose folder became a link after the plan', async () => {
+    const disk = imported();
+    const plan = planned(await planOf(disk));
+    await disk.write(join('/', 'elsewhere', 'board.md'), 'the board\n');
+    disk.link(join(SHOP, 'notes'), join('/', 'elsewhere'));
+    const applied = await applyUndo(disk, HOME, plan);
+    assert.deepEqual(applied.kept, ['notes/board.md']);
+    assert.equal(await disk.read(join('/', 'elsewhere', 'board.md')), 'the board\n', 'nothing outside the team folder is removed');
+  });
+});
