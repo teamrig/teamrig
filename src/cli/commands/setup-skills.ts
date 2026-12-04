@@ -32,7 +32,7 @@ interface SkillFileCounts {
 export async function skills(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
   const port = pluginSkillsOf(runtime, requiredFlag(args.flags, 'host'));
-  const pluginRoot = pluginRootOf(runtime.self.script, pathOf(runtime), 'setup skills');
+  const pluginRoot = pluginRootOf(runtime, 'setup skills');
   const lines = await skillsSetupLines(runtime, port, pluginRoot, args.switches.has('yes'));
   lines.forEach((line) => runtime.out.stdout(line));
   return EXIT.ok;

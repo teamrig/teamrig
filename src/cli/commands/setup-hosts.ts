@@ -1,4 +1,4 @@
-import { join, posix, win32 } from 'node:path';
+import { join } from 'node:path';
 import { KIT_NAME } from '../../core/home.ts';
 import { KIT_MARKETPLACE } from '../../kit/kit-marketplace.ts';
 import { findProgram, type HostProgram } from '../../open/host-program.ts';
@@ -99,7 +99,7 @@ async function ownFilesSetup(runtime: CliRuntime, name: string, ports: HostPorts
   // The hooks' lines stay when the skills then refuse, as what was written by then stays written.
   const done: string[] = [];
   try {
-    const pluginRoot = pluginRootOf(runtime.self.script, runtime.platform === 'win32' ? win32 : posix, 'setup hosts');
+    const pluginRoot = pluginRootOf(runtime, 'setup hosts');
     if (!isUnsupported(userHooks)) {
       done.push(...(await hooksSetupLines(runtime, userHooks, pluginRoot, write, team)));
     }
