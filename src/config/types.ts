@@ -1725,7 +1725,7 @@ export interface HeadroomConfig {
    * limit its page files can grow to.
    */
   readonly commitMaxPct: number;
-  /** How long, in minutes, a session stays quiet before `teamrig close` may end it. */
+  /** How long, in minutes, a session stays quiet before `teamrig close` may end it, unless its refresh is ready. */
   readonly closeIdleMinutes: number;
   /**
    * The MB free memory must keep with a new tab and the tabs still loading counted; unset, what queued steps keep free

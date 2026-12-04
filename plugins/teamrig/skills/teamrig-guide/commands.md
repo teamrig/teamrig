@@ -3717,7 +3717,9 @@ with work it can start (unless the idle pass woke it for that work `open.headroo
 quiet; a task whose own run waits in the host queue does not count) or a time wait of its own ending within 30
 minutes, one quiet under
 `open.headroom.closeIdleMinutes` (60) since its transcript's last entry of the person or the model (a slash command,
-an away summary or a file change with no entry is no activity), in a turn, at a tool call (running, or waiting on a permission or an answer), waiting on a decision it put to the
+an away summary or a file change with no entry is no activity) unless its refresh is ready (its context is in its
+handover, and the close says `teamrig open <name> starts it fresh on its handover`; the idle pass still waits the
+quiet minutes), in a turn, at a tool call (running, or waiting on a permission or an answer), waiting on a decision it put to the
 person (a `Decision needed:` line) or still running background work, one whose Claude Code runs shells the end
 would cut off, and one too big or idle to resume (`hiring.resumeMaxTokens`,
 `hiring.resumeMaxIdleDays`): retire that one with its handover instead, unless its refresh is ready, as its reopen then

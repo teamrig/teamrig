@@ -192,7 +192,7 @@ sequenceDiagram
   the `teamrig-` ones; detach again with Ctrl+B D); on Windows read its conversation in the pane's Conversations
   view. `meeting start` and the needs-you band's Focus cannot bring it forward and say how to watch it instead. To
   take one back into a tab, end it (`teamrig close <session> --yes` once it has been quiet
-  `open.headroom.closeIdleMinutes`, 60 by default; sooner, or a stalled one, with `tmux kill-session -t <its
+  `open.headroom.closeIdleMinutes`, 60 by default, or at once when its refresh is ready; sooner, or a stalled one, with `tmux kill-session -t <its
   session>`, or on Windows by ending its process), then run `teamrig open <session> --terminal <a tab terminal>`.
   With `open.teamWindow: true`, each tab of the team's sessions opens in a Windows Terminal window of the team's
   own (`teamrig-<team>`), apart from other teams' tabs, a restore after a reboot included.
@@ -207,7 +207,7 @@ sequenceDiagram
   is small and recent enough, else opens fresh, on its handover while its refresh is ready (a resume would never take
   it); `state/session-log.jsonl` logs each close and reopen, and a reboot's
   restore leaves a closed session closed. `teamrig close` (the lead) ends only a session
-  quiet `open.headroom.closeIdleMinutes` (60) or more, with no work it can start (the idle pass wakes a session for
+  quiet `open.headroom.closeIdleMinutes` (60) or more (any time once its refresh is ready), with no work it can start (the idle pass wakes a session for
   such work first, and closes it if it stays that quiet after) and no time wait of its own ending
   within 30 minutes, its last turn ended (not at a tool call or a decision put to the person), no background work
   or shells, and
