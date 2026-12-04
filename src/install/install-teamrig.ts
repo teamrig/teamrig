@@ -1,7 +1,9 @@
 /**
  * teamrig's host-neutral install, for an AI CLI that loads no teamrig plugin: a person downloads this one file from the
- * release branch and runs `node install-teamrig.ts [--host <name>]... [--yes]`. It keeps a shallow clone of the public
- * release branch at `<teamrig home>/install/teamrig` (TEAMRIG_HOME, else ~/.teamrig); a later run clones afresh and
+ * release branch and runs `node install-teamrig.ts [--host <name>]... [--yes]`, or runs `npx teamrig install`, whose
+ * npm package holds this file beside a package.json naming the release it was cut from. It keeps a shallow clone of the
+ * public release branch at `<teamrig home>/install/teamrig` (TEAMRIG_HOME, else ~/.teamrig), the package's release by
+ * its tag, the commit checked against the tag's, else the branch's head; a later run clones afresh and
  * swaps the new clone in, keeping the old one aside, and a folder there that is no git clone is refused. Then it runs
  * that install's own `teamrig kit install`, which copies it into the kit home as the release its tag and commit name
  * (the kit home a host's hook lines run from) and puts `teamrig` on the user's PATH as a plugin's session start does
@@ -14,9 +16,9 @@
  * names no host: each host's words come from its adapter, through `setup hooks` and `setup skills`.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, realpathSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { posix, win32 } from 'node:path';
+import { dirname, join, posix, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** The public repository and the branch the release workflow publishes, with its built dist. */
@@ -50,6 +52,11 @@ export interface InstallInput {
   readonly cwd: string;
   /** A name-safe time stamp for this run's new and old folders. */
   readonly stamp: string;
+  /**
+   * The release this script was cut from, when it runs from the npm package (its package.json beside it names the
+   * version): the clone is that release's tag, not the branch's moving head. Undefined for the script run by its path.
+   */
+  readonly pinned: string | undefined;
 }
 
 /** The names Windows would start for a bare `git` found in the current folder. */
@@ -142,11 +149,27 @@ export function installTeamrig(input: InstallInput, run: InstallRunner): Install
     if (present && !input.exists(path.join(clone, '.git'))) {
       refuse(`REFUSED ${clone} exists and is not a teamrig install; move it away and run this again`);
     }
-    must('clone the release branch', 'git', ['clone', '-q', '--depth', '1', '--branch', RELEASE_BRANCH, RELEASE_REPO, fresh]);
-    const version = must(`run the new teamrig (it stays in ${fresh}; the install in use is unchanged)`, input.nodePath, [cliIn(fresh), '--version']);
-    const tag = releaseTagOf(version) ?? refuse(`FAILED the new teamrig printed no version (${version}); it stays in ${fresh}; the install in use is unchanged`);
+    const kept = `it stays in ${fresh}; the install in use is unchanged`;
+    const pinnedTag = input.pinned === undefined ? undefined : `v${input.pinned}`;
+    let tagCommit: string | undefined;
+    if (pinnedTag === undefined) {
+      must('clone the release branch', 'git', ['clone', '-q', '--depth', '1', '--branch', RELEASE_BRANCH, RELEASE_REPO, fresh]);
+    } else {
+      const listing = must(`list the release tag ${pinnedTag}`, 'git', ['ls-remote', RELEASE_REPO, `refs/tags/${pinnedTag}`]);
+      tagCommit = tagCommitOf(listing, pinnedTag) ?? refuse(`FAILED ${RELEASE_REPO} has no tag ${pinnedTag}, the release this installer was cut from; nothing changed`);
+      must(`clone the release ${pinnedTag}`, 'git', ['-c', 'advice.detachedHead=false', 'clone', '-q', '--depth', '1', '--branch', pinnedTag, RELEASE_REPO, fresh]);
+    }
+    const version = must(`run the new teamrig (${kept})`, input.nodePath, [cliIn(fresh), '--version']);
+    const tag = releaseTagOf(version) ?? refuse(`FAILED the new teamrig printed no version (${version}); ${kept}`);
+    if (pinnedTag !== undefined && tag !== pinnedTag) {
+      refuse(`FAILED the new teamrig printed ${version.trim()}, not ${pinnedTag}, the release this installer was cut from; ${kept}`);
+    }
     // The new clone is this run's own, so git runs in it; never in an install already there.
-    const commit = must(`read the new clone's commit (it stays in ${fresh}; the install in use is unchanged)`, 'git', ['-C', fresh, 'rev-parse', 'HEAD']);
+    const commit = must(`read the new clone's commit (${kept})`, 'git', ['-C', fresh, 'rev-parse', 'HEAD']).trim();
+    if (tagCommit !== undefined && commit !== tagCommit) {
+      // The tag moved between the listing and the clone: what was cloned is not the release the listing named.
+      refuse(`FAILED the clone of ${pinnedTag ?? ''} is at ${commit}, not the tag's commit ${tagCommit}; ${kept}`);
+    }
     if (present) {
       moveOrStop(input, clone, aside, lines);
     }
@@ -158,7 +181,7 @@ export function installTeamrig(input: InstallInput, run: InstallRunner): Install
       }
       refuse(`FAILED move ${fresh} to ${clone}: ${String(error)}; the install in use is unchanged`);
     }
-    lines.push(`${present ? 'UPDATED' : 'CLONED'} ${RELEASE_REPO} (${RELEASE_BRANCH}) into ${clone}`, version);
+    lines.push(`${present ? 'UPDATED' : 'CLONED'} ${RELEASE_REPO} (${pinnedTag ?? RELEASE_BRANCH}) into ${clone}`, version);
     if (present) {
       lines.push(`KEPT the old install at ${aside}: delete it once this one works`);
     }
@@ -190,6 +213,42 @@ export function installTeamrig(input: InstallInput, run: InstallRunner): Install
 export function releaseTagOf(printed: string): string | undefined {
   const version = /^teamrig (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/u.exec(printed.trim())?.[1];
   return version === undefined ? undefined : `v${version}`;
+}
+
+/**
+ * The commit `tag` names in a `git ls-remote` listing: an annotated tag's peeled `^{}` line, else the tag's own line;
+ * undefined when the listing names no such tag.
+ */
+export function tagCommitOf(listing: string, tag: string): string | undefined {
+  const commits = new Map<string, string>();
+  for (const line of listing.split(/\r?\n/u)) {
+    const match = /^([0-9a-f]{40})\s+(\S+)$/u.exec(line.trim());
+    if (match?.[1] !== undefined && match[2] !== undefined) {
+      commits.set(match[2], match[1]);
+    }
+  }
+  return commits.get(`refs/tags/${tag}^{}`) ?? commits.get(`refs/tags/${tag}`);
+}
+
+/** The package name whose package.json, beside the script, pins the release it installs. */
+export const PACKAGE_NAME = 'teamrig';
+
+/**
+ * The version a package.json text names when it is this npm package's (named `teamrig`, a release version), else
+ * undefined: a file that does not parse or names another package pins nothing.
+ */
+export function pinnedVersionOf(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== 'object' || parsed === null || !('name' in parsed) || !('version' in parsed)) return undefined;
+  const { name, version } = parsed;
+  if (name !== PACKAGE_NAME || typeof version !== 'string') return undefined;
+  return releaseTagOf(`teamrig ${version}`) === undefined ? undefined : version;
 }
 
 /** Moves a folder, or stops the install naming the move that failed. */
@@ -239,6 +298,15 @@ export function elsewhereText(word: string, kitHome: string, platform: NodeJS.Pl
   ].join('\n');
 }
 
+/** A file's text, or undefined when it cannot be read (most often: there is none). */
+export function textOrNone(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
 function isEntry(): boolean {
   const started = process.argv[1];
   return started !== undefined && existsSync(started) && realpathSync(started) === realpathSync(fileURLToPath(import.meta.url));
@@ -257,6 +325,8 @@ export interface InstallEnvironment {
   readonly run: InstallRunner;
   readonly print: (line: string) => void;
   readonly printError: (line: string) => void;
+  /** The text of the package.json beside the script, the npm package's; undefined when there is none. */
+  readonly packageText: string | undefined;
 }
 
 /** The script's whole run from its arguments: 0 installed, 1 a step failed or was refused, 2 a usage problem. */
@@ -282,6 +352,7 @@ export function runInstall(argv: readonly string[], env: InstallEnvironment): nu
       rename: env.rename,
       cwd: env.cwd,
       stamp: folderStamp(env.now),
+      pinned: pinnedVersionOf(env.packageText),
     },
     env.run,
   );
@@ -303,6 +374,7 @@ if (isEntry()) {
       run: runProgram,
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
+      packageText: textOrNone(join(dirname(fileURLToPath(import.meta.url)), 'package.json')),
     }),
   );
 }
