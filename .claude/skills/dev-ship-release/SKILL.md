@@ -35,7 +35,8 @@ opened: one the job token opened is closed once, so the next release run opens i
 4. The next run of the release workflow tags main and publishes the plugin to the `preview` branch: check that the
    new tag and release exist before you set the task done. Stable takes it at its next daily move
    (`release-promote.yml`); a hotfix goes at once when you approve its preview tag and sha and the workflow runs by
-   hand with both.
+   hand with both. The same run's `npm` job then publishes that stable's installer to npm; a bad npm version is fixed
+   forward the same way, or deprecated, never unpublished.
 
 ## Traps
 
