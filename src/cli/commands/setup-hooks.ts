@@ -39,8 +39,18 @@ export async function hooks(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   noPositionals(args);
   const port = userHooksOf(runtime, requiredFlag(args.flags, 'host'));
   const pluginRoot = pluginRootOf(runtime.self.script, pathOf(runtime), 'setup hooks');
-  const write = args.switches.has('yes');
-  const plan = await planHooksSetup(runtime, port, pluginRoot, args.flags.get('team') ?? args.common.get('team'));
+  const lines = await hooksSetupLines(runtime, port, pluginRoot, args.switches.has('yes'), args.flags.get('team') ?? args.common.get('team'));
+  lines.forEach((line) => runtime.out.stdout(line));
+  return EXIT.ok;
+}
+
+/**
+ * Sets teamrig's hooks into the host's hooks file `port` names (with `write`; else previews), and returns the lines
+ * saying what it found or did, so `setup hosts` can show them under the host's own line. Throws RefusedError, nothing
+ * written, as `setup hooks` refuses.
+ */
+export async function hooksSetupLines(runtime: CliRuntime, port: HostUserHooks, pluginRoot: string, write: boolean, team: string | undefined): Promise<readonly string[]> {
+  const plan = await planHooksSetup(runtime, port, pluginRoot, team);
   const { target, kit, unlisted, answer, configs } = plan;
   if (write && kit.problem !== undefined) {
     throw new RefusedError(`${kit.problem}; nothing written`);
@@ -57,28 +67,29 @@ export async function hooks(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   }
   const { file, counts, skipped } = answer.value;
   const counted = `inserted ${counts.inserted}, unchanged ${counts.unchanged}, changed ${counts.changed}, removed ${counts.removed}`;
+  const lines: string[] = [];
   if (file === undefined) {
-    runtime.out.stdout(`UNCHANGED ${target}: teamrig's hooks are already in it (${counted})`);
+    lines.push(`UNCHANGED ${target}: teamrig's hooks are already in it (${counted})`);
   } else if (!write) {
-    runtime.out.stdout(`PREVIEW nothing written (add --yes to write) ${target}: ${counted}`);
+    lines.push(`PREVIEW nothing written (add --yes to write) ${target}: ${counted}`);
   } else {
     const backup = await written(runtime, target, plan.existed, port.host, file);
-    runtime.out.stdout(`WROTE ${target}: ${counted}${backup === undefined ? '' : `; the old file is at ${backup}`}`);
+    lines.push(`WROTE ${target}: ${counted}${backup === undefined ? '' : `; the old file is at ${backup}`}`);
   }
   for (const config of configs.plans) {
-    runtime.out.stdout(await configWritten(runtime, config, port.host, write));
+    lines.push(await configWritten(runtime, config, port.host, write));
   }
-  [...skipped, ...configs.skipped].forEach((line) => runtime.out.stdout(`  SKIPPED ${line}`));
+  lines.push(...[...skipped, ...configs.skipped].map((line) => `  SKIPPED ${line}`));
   if (kit.problem !== undefined) {
-    runtime.out.stdout(`  NOTE --yes is refused until the kit home can run these lines: ${kit.problem}`);
+    lines.push(`  NOTE --yes is refused until the kit home can run these lines: ${kit.problem}`);
   }
   if (unlisted !== undefined) {
-    runtime.out.stdout(`  NOTE --yes is refused until the team lists the host: ${unlisted}`);
+    lines.push(`  NOTE --yes is refused until the team lists the host: ${unlisted}`);
   }
   if (file !== undefined) {
-    port.afterWrite.forEach((line) => runtime.out.stdout(`  NOTE ${line}`));
+    lines.push(...port.afterWrite.map((line) => `  NOTE ${line}`));
   }
-  return EXIT.ok;
+  return lines;
 }
 
 function pathOf(runtime: Pick<CliRuntime, 'platform'>): typeof posix {
