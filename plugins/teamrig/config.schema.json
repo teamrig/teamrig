@@ -27,7 +27,7 @@
           "$ref": "#/$defs/sessionName"
         },
         "project": {
-          "description": "The team's project folder, an absolute path or one from ~/ (the user's home folder): where its CLAUDE.md and rule files sit (teamrig check, doctor and rule-conflicts read them there), and where teamrig open starts its sessions unless a session's launch.<id>.project names another. Unset, the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist.",
+          "description": "The team's project folder, an absolute path, one from ~/ (the user's home folder), or the name of a repository in delivery.repos (read as its mainCheckout): where its CLAUDE.md and rule files sit (teamrig check, doctor and rule-conflicts read them there), and where teamrig open starts its sessions unless a session's launch.<id>.project names another. Unset, the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist.",
           "type": "string"
         },
         "detached": {
@@ -2433,7 +2433,7 @@
             "enum": ["low", "medium", "high", "xhigh", "max"]
           },
           "project": {
-            "description": "The session's project folder, an absolute path or one from ~/ (the user's home folder): teamrig open starts it there, and close and hire look for its Claude Code sessions there. Unset, team.project, else the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist.",
+            "description": "The session's project folder, an absolute path, one from ~/ (the user's home folder), or the name of a repository in delivery.repos (read as its mainCheckout): teamrig open starts it there, and close and hire look for its Claude Code sessions there. Unset, team.project, else the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist.",
             "type": "string"
           },
           "terminal": {

@@ -82,7 +82,7 @@ Where the team sits in a tree of teams. A team with no parent is the root of its
 | --- | --- | --- | --- |
 | `id` (required) | [session name](#shared-types) |  | The team's id: the name of its folder under \<kit home>/teams/. |
 | `parent` | [session name](#shared-types) |  | The parent team: this team's lead reports to that team's lead. A tree has at most 3 levels, and a team at most 8 child teams. |
-| `project` | string |  | The team's project folder, an absolute path or one from \~/ (the user's home folder): where its CLAUDE.md and rule files sit (teamrig check, doctor and rule-conflicts read them there), and where teamrig open starts its sessions unless a session's launch.\<id>.project names another. Unset, the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist. |
+| `project` | string |  | The team's project folder, an absolute path, one from \~/ (the user's home folder), or the name of a repository in delivery.repos (read as its mainCheckout): where its CLAUDE.md and rule files sit (teamrig check, doctor and rule-conflicts read them there), and where teamrig open starts its sessions unless a session's launch.\<id>.project names another. Unset, the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist. |
 | `detached` | [object](#teamdetached) |  | Set by teamrig team detach when the team left its tree and became a root team, never beside parent. The team's new task ids start at firstId, past every id the tree had issued, and a wait on a task in away reads as unknown, never done, as this home no longer holds that task's register. |
 
 ## `team.detached`
@@ -1052,7 +1052,7 @@ Each session's Claude Code model and effort, and the folder it works in, by id: 
 | --- | --- | --- | --- |
 | `model` | string (at most 100 characters, matching `^[A-Za-z0-9][A-Za-z0-9._@:/-]*(?:\[[a-z0-9]+\])?$`) |  | A Claude Code model alias or a full model id such as claude-opus-5-5. best is Fable where the account has it, else Opus; default leaves the model to Claude Code. |
 | `effort` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  | The effort level; a model that lacks it runs at the highest level it has below it. An /effort the user types in the session's tab is written here. |
-| `project` | string |  | The session's project folder, an absolute path or one from \~/ (the user's home folder): teamrig open starts it there, and close and hire look for its Claude Code sessions there. Unset, team.project, else the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist. |
+| `project` | string |  | The session's project folder, an absolute path, one from \~/ (the user's home folder), or the name of a repository in delivery.repos (read as its mainCheckout): teamrig open starts it there, and close and hire look for its Claude Code sessions there. Unset, team.project, else the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist. |
 | `terminal` | one of `"auto"`, `"tmux"`, `"windows-terminal"`, `"macos-terminal"`, `"iterm2"`, `"gnome-terminal"`, `"konsole"`, `"x-terminal-emulator"`, `"headless"`, `"print"` |  | The terminal the session opens and reopens in (teamrig open, a refresh restart, the idle pass's reopen, a meeting's, a restore after a reboot), such as headless for a session no one watches; the values are open.terminal's. Unset, open.terminal; teamrig open --terminal wins over it. |
 
 ## `refresh`
