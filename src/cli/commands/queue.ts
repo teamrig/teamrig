@@ -644,7 +644,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     await refuseUnstartable(runtime, gate);
     // The register and the front are read only for a step that queues: a nested step or one refused at once records nothing.
     const shipped = withShipTask(request, () => shipTaskOfWords(runtime.mergeGit, kit, config, words, runtime.cwd));
-    const line = withRepo(await requests.current(shipped), () => shipSlotRepoOf(runtime.mergeGit, kit, config, words, runtime.cwd));
+    const line = withRepo(await requests.current(shipped), () => shipSlotRepoOf(runtime.mergeGit, kit, config, words, runtime.cwd, runtime.platform));
     // Only the ticket carries the class for now: the ledger's start and refusal records keep the fields their readers take.
     const owner: StepOwner = { session, ...processRequest(line.kind, line.task, line.priority) };
     const waits = new WaitLog(runtime.clock, runtime.memory.freeMb());

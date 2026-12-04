@@ -8,6 +8,7 @@ import { lineFrontPath, LineFrontStore } from '../delivery/line-front-store.ts';
 import { isLineSample } from '../delivery/line-sample.ts';
 import { LINE_SAMPLE_EVERY_MS } from './commands/queue-dispatch.ts';
 import { isRecord } from '../core/guards.ts';
+import { pathKey } from '../core/paths.ts';
 import { recordPass } from '../delivery/push-pass.ts';
 import { parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
 import { KIT_VERSION } from '../core/version.ts';
@@ -1810,7 +1811,7 @@ describe("teamrig queue gives a ship step the task its worktree's branch names (
   }
 
   /** The repository the share of a step queued with `args` records, its folder APP read through `git`. */
-  async function heldRepo(team: Readonly<Record<string, unknown>>, args: readonly string[], git: FakeMergeGit): Promise<unknown> {
+  async function heldRepo(team: Readonly<Record<string, unknown>>, args: readonly string[], git: FakeMergeGit, platform: NodeJS.Platform = 'linux'): Promise<unknown> {
     const { kit, steps } = harness(team);
     let held: unknown;
     steps.ends(0, MINUTE).whileRunning(async () => {
@@ -1818,7 +1819,7 @@ describe("teamrig queue gives a ship step the task its worktree's branch names (
       const request = isRecord(share) ? share['request'] : undefined;
       held = isRecord(request) ? request['repo'] : 'no request';
     });
-    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'step', ...args], { steps, mergeGit: git });
+    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'step', ...args], { steps, mergeGit: git, platform });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     return held;
   }
@@ -1878,6 +1879,24 @@ describe("teamrig queue gives a ship step the task its worktree's branch names (
     assert.equal(await heldRepo(team, ['--kind', 'ship', '--', 'node', SHIP_TOOL, 'merge', worktree], git), '/repo/b/.git');
     assert.equal(await heldRepo(team, ['--kind', 'ship', '--', 'node', SHIP_TOOL, worktree, '/tasks/T1/plan.json', '--merge'], git), '/repo/b/.git');
     assert.equal(await heldRepo(team, ['--kind', 'ship', '--', 'node', SHIP_TOOL, '/repo/none', '--merge'], git), undefined, 'a worktree in no repository');
+  });
+
+  it('records one repository for two spellings of its git folder where the filesystem ignores case, two where it does not (T4593)', async () => {
+    const git = shipGit();
+    const upper = '/repo/b/.claude/worktrees/t1-cli';
+    const lower = '/repo/b/.claude/worktrees/t2-cli';
+    git.checkouts.set(APP, { top: APP, branch: 'main', mainCheckout: '/repo/a', linked: true });
+    git.checkouts.set(upper, { top: upper, branch: 'feat/t1-cli', mainCheckout: '/Repo/B', linked: true });
+    git.checkouts.set(lower, { top: lower, branch: 'feat/t2-cli', mainCheckout: '/repo/b', linked: true });
+    const team = { ...SHIPPING, delivery: { ...SHIPPING.delivery, queue: { maxHeavyParallel: 3 } } };
+    const repoOn = async (platform: NodeJS.Platform): Promise<readonly unknown[]> => [
+      await heldRepo(team, ['--kind', 'ship', '--', 'node', SHIP_TOOL, 'merge', upper], git, platform),
+      await heldRepo(team, ['--kind', 'ship', '--', 'node', SHIP_TOOL, 'merge', lower], git, platform),
+    ];
+    const [first, second] = await repoOn('win32');
+    assert.equal(first, pathKey('/repo/b/.git', 'win32'));
+    assert.equal(second, first, 'one slot for both spellings');
+    assert.deepEqual(await repoOn('linux'), ['/Repo/B/.git', '/repo/b/.git']);
   });
 
   it('names no task for a step that runs no ship tool, whatever the branch of a folder it names', async () => {

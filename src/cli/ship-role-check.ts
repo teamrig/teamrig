@@ -1,7 +1,7 @@
 import { dirname, isAbsolute, posix, resolve } from 'node:path';
 import type { DeliveryRepoConfig, KitConfig } from '../config/types.ts';
 import { taskFolder } from '../core/home.ts';
-import { isAtOrBelow, samePath } from '../core/paths.ts';
+import { isAtOrBelow, pathKey, samePath } from '../core/paths.ts';
 import { teamPlace } from '../delivery/places.ts';
 import { takesShipSlot, type StepKind } from '../delivery/process-request.ts';
 import type { Sleep } from '../core/lock.ts';
@@ -188,9 +188,16 @@ function pointsElsewhere(git: Pick<MergeGit, 'commonDir'>, word: string, cwd: st
  * other, the step's folder's, unless a word after the program may point it elsewhere (`pointsElsewhere`), the
  * program is a path in another repository, or the program word is a whole shell line (a step of one word runs as one,
  * `commandLine`), whose words are not read. Undefined when that is in doubt, so the step holds the slot of every
- * repository, as before.
+ * repository, as before. The folder is given as its `pathKey` on `platform`, so two spellings of one folder (a case
+ * git does not settle on a filesystem that ignores it) name one slot when `sharesShipSlot` compares them (T4593).
  */
-export function shipSlotRepoOf(git: Pick<MergeGit, 'commonDir'>, kit: Kit, config: KitConfig, words: readonly string[], cwd: string): string | undefined {
+export function shipSlotRepoOf(git: Pick<MergeGit, 'commonDir'>, kit: Kit, config: KitConfig, words: readonly string[], cwd: string, platform: NodeJS.Platform): string | undefined {
+  const repo = shipSlotFolderOf(git, kit, config, words, cwd);
+  return repo === undefined ? undefined : pathKey(repo, platform);
+}
+
+/** `shipSlotRepoOf`'s folder as git prints it. */
+function shipSlotFolderOf(git: Pick<MergeGit, 'commonDir'>, kit: Kit, config: KitConfig, words: readonly string[], cwd: string): string | undefined {
   const args = shipToolArgsOf(kit, config, words, cwd);
   if (args !== undefined) {
     const worktree = args[0] === 'merge' ? args[1] : args[0];
