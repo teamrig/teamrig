@@ -128,6 +128,49 @@ async function changedSince(files: Files, folder: string, writes: TeamImportWrit
   return undefined;
 }
 
+/** Each folder a team's writes sit in, as its path from the team's folder with `/` between names. */
+function foldersOf(paths: readonly string[]): Set<string> {
+  const folders = new Set<string>();
+  for (const path of paths) {
+    const names = path.split('/');
+    for (let depth = 1; depth < names.length; depth += 1) {
+      folders.add(names.slice(0, depth).join('/'));
+    }
+  }
+  return folders;
+}
+
+/**
+ * The first entry in a staged team's folder that is none of the files the import wrote, nor a plain folder on their
+ * way, else undefined (T6023 N2): a file or link added there since staging would otherwise move into the teams folder
+ * with it, unread.
+ */
+async function strayIn(files: Files, folder: string, writes: TeamImportWrites): Promise<string | undefined> {
+  const written = [...writes.files, writes.record].map((write) => write.path);
+  const expected = new Set(written);
+  const folders = foldersOf(written);
+  const walk = async (from: string, path: string, real: string): Promise<string | undefined> => {
+    for (const name of await files.list(path)) {
+      const at = from === '' ? name : `${from}/${name}`;
+      const entry = join(path, name);
+      if (expected.has(at) && (await files.isPlainFile(entry))) {
+        continue;
+      }
+      const entryReal = folders.has(at) ? await files.realPath(entry) : undefined;
+      if (entryReal === undefined || !isStepOf(entryReal, real, name)) {
+        return entry;
+      }
+      const stray = await walk(at, entry, entryReal);
+      if (stray !== undefined) {
+        return stray;
+      }
+    }
+    return undefined;
+  };
+  const real = await files.realPath(folder);
+  return real === undefined ? folder : walk('', folder, real);
+}
+
 /** Stages every team, then moves each into place in the targets' order. */
 export async function applyImport(input: ImportApplyInput): Promise<ImportApplied> {
   const { files, home, staging } = input;
@@ -172,6 +215,10 @@ export async function applyImport(input: ImportApplyInput): Promise<ImportApplie
     const changed = moving === undefined ? `the import has no writes for team ${target.team}` : await changedSince(files, staged, moving);
     if (changed !== undefined) {
       return stopped(changed);
+    }
+    const stray = moving === undefined ? undefined : await strayIn(files, staged, moving);
+    if (stray !== undefined) {
+      return stopped(`${stray} is no file the import staged`);
     }
     try {
       if (!(await files.move(staged, target.folder))) {
