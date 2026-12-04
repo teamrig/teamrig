@@ -132,14 +132,16 @@ export async function openSessionTab(runtime, tab) {
     return { outcome: await openTab(runtime, tab.terminal, { title: sessionDisplay(tab.team, tab.name), folder: tab.project, argv, window, focus: tab.focus }), argv };
 }
 /**
- * `open <id|name> [--prompt <text>] [--terminal <name>] [--project <dir>] [--resume]`: a new terminal tab in
+ * `open <id|name> [--prompt <text>] [--terminal <name>] [--project <dir>] [--resume|--fresh]`: a new terminal tab in
  * the session's project folder (by default its `launch.<id>.project`, else the team's `team.project`, else the
  * folder holding the team's pointer) that runs `launch`, so Claude Code starts there as the session. The command
  * runs by absolute paths, since the plugin's bin folder is on PATH only inside Claude Code. When no terminal opens it prints the command to run instead and exits 3. A rehired session opens
  * on the handover its retire left, or, with --resume, in its last Claude Code session when that is small and
  * recent enough (`hiring.resumeMaxTokens`, `hiring.resumeMaxIdleDays`). It refuses any session but the lead when
  * the host has no room for one more (`open.headroom`, src/sessions/headroom.ts). A session `teamrig close` ended
- * goes on in its last Claude Code session by the same limits, else opens fresh, and the reopen is logged.
+ * goes on in its last Claude Code session by the same limits, else opens fresh, and the reopen is logged. With
+ * --fresh it opens fresh whatever its state, in the opener's environment, so a session leaves the host modes its last
+ * session ran in (Code Mode) or a context too big to go on in.
  */
 export async function open(args, runtime) {
     const target = onePositional(args, 'id|name');
@@ -154,7 +156,11 @@ export async function open(args, runtime) {
     const project = await sessionProjectOf(runtime, config, id, args.flags.get('project'), found.from);
     const prompt = args.flags.get('prompt');
     const given = args.flags.get('project') !== undefined;
-    const opened = await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: args.switches.has('resume'), focus: await tabFocusOf(runtime), ...(prompt === undefined ? {} : { prompt }), ...(given ? { projectGiven: true } : {}) });
+    const fresh = args.switches.has('fresh');
+    if (fresh && args.switches.has('resume')) {
+        throw new UsageError('--fresh starts a new session and --resume goes on in the last one: give one of them');
+    }
+    const opened = await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: args.switches.has('resume'), focus: await tabFocusOf(runtime), ...(prompt === undefined ? {} : { prompt }), ...(given ? { projectGiven: true } : {}), ...(fresh ? { fresh } : {}) });
     return printOpenResult(runtime, opened);
 }
 /** Prints what an open did: its OPENED line, or, when no terminal opened, why and the command to run in its folder (exit 3). */
@@ -206,8 +212,9 @@ export async function openSession(caller, kit, config, roster, request) {
     const closed = closedOf((await sessionLog.read()).records, id);
     const fresh = request.fresh === true;
     // A closed session whose refresh is ready starts from its handover: a resume keeps the old context, and a start
-    // takes a ready handover only when fresh, so a resume would lose it (T2354).
-    const handover = closed === undefined || fresh ? undefined : await new RefreshStore(runtime.files, kit.paths).readyHandover(id);
+    // takes a ready handover only when fresh, so a resume would lose it (T2354). An asked fresh start takes it too, as
+    // the first prompt unless the opener gives its own (meet's).
+    const handover = closed === undefined ? undefined : await new RefreshStore(runtime.files, kit.paths).readyHandover(id);
     const closedIn = closed?.hostSession === undefined || fresh ? undefined : handover === undefined ? await reopenOf(runtime, config, closed, project, request.projectGiven === true) : { verdict: READY_FRESH, folder: project };
     const reopen = closedIn?.verdict;
     // A closed session opened fresh still logs its reopen below, so the idle pass knows it runs again.
@@ -240,8 +247,13 @@ export async function openSession(caller, kit, config, roster, request) {
     // teamrig's own first prompt has a resumed session read its list; a --prompt one may not, so its wake check decides.
     const unnoted = resume !== undefined && request.prompt === undefined ? await noteResumedTab(runtime, kit, config, id, resume) : undefined;
     const wakeNote = unnoted === undefined ? '' : `; its wake state was not written, so its tab may wake once more for work it reads now: ${unnoted}`;
-    return { kind: 'opened', line: `OPENED ${name} (session ${id}) in a new ${outcome.label} in ${folder}, on ${describeLaunch(launchOf(config, id, launchHostOf(runtime).leadDefault))}${startNoteOf(hostNameOf(runtime), resume, reopen)}${wakeNote}` };
+    return { kind: 'opened', line: `OPENED ${name} (session ${id}) in a new ${outcome.label} in ${folder}, on ${describeLaunch(launchOf(config, id, launchHostOf(runtime).leadDefault))}${startNoteOf(hostNameOf(runtime), resume, fresh ? ASKED_FRESH : reopen)}${wakeNote}` };
 }
+/**
+ * A start asked fresh (`open --fresh`, meet): no earlier session resumes, so none of the modes it ran in is applied
+ * again either (startEnvOf), the one way to leave a host mode such as Code Mode (T6420).
+ */
+const ASKED_FRESH = { kind: 'fresh', detail: 'asked fresh: it resumes no earlier session, nor the modes that one ran in' };
 /** A closed session's reopen while its refresh is ready: fresh, so its start takes the handover (T2354). */
 const READY_FRESH = { kind: 'fresh', detail: 'its refresh is ready: it starts from its handover' };
 /**

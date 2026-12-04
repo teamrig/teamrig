@@ -219,7 +219,7 @@ const COMMANDS = {
     'meeting drop': { effect: 'write', flags: ['session', 'note'], load: async () => (await meetingsCommands()).meetingDrop },
     decisions: { effect: 'read', flags: ['session'], load: async () => (await decisionsCommands()).decisions },
     'decisions asked': { effect: 'write', flags: ['session'], load: async () => (await decisionsCommands()).decisionsAsked },
-    open: { effect: 'write', flags: ['prompt', 'terminal', 'project'], switches: ['resume'], load: async () => (await openCommands()).open },
+    open: { effect: 'write', flags: ['prompt', 'terminal', 'project'], switches: ['resume', 'fresh'], load: async () => (await openCommands()).open },
     meet: { effect: 'write', flags: ['session', 'terminal', 'project'], switches: ['cards'], load: async () => (await meetCommands()).meet },
     // No --session: the owner's actions are always written as register.ownerSource; a hook refuses them from an agent's
     // tool call (src/hooks/exec-guard.ts), and their writes refuse themselves in an agent's run (commands/owner.ts).
@@ -476,7 +476,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       while a moved session's AI CLI runs or a staying task waits on a moved session's decision
       or approval; --dry-run prints the plan, with what crosses the new border, and writes nothing
   team tree                    the tree of teams this team is in, with each team's lead and sessions
-  open <id|name|team/id> [--prompt "<first prompt>"] [--terminal <name>] [--project <dir>] [--resume]
+  open <id|name|team/id> [--prompt "<first prompt>"] [--terminal <name>] [--project <dir>] [--resume|--fresh]
       a new terminal tab running that session (team/id: another team of the tree) in the host it last
       started in, a Codex CLI session in Codex CLI, unless --host names one;
       it takes no --session, as the session it opens is its argument; --terminal print opens no tab
@@ -485,7 +485,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       with --resume, goes on in its last AI CLI session when that is small and recent enough,
       as does one whose tab ended outside teamrig (a crash or reboot), on a prompt to re-read its list;
       a session teamrig close ended goes on in its last one by those limits, else opens fresh (on its
-      handover while its refresh is ready, as a resume never takes it); any
+      handover while its refresh is ready, as a resume never takes it); --fresh opens it fresh whatever
+      its state, in your environment, so it leaves the host modes its last session ran in (Code Mode)
+      or a context too big to go on in; any
       session but the lead is refused while the host has no room for one more (open.headroom), and each
       tab opened holds its MB for open.headroom.loadMinutes while it loads, counted by every team's next
       open and queued step
