@@ -10,7 +10,9 @@
  * (the kit home's bin folder added, every entry kept), then its `teamrig setup hosts`, which sets up the hooks and
  * skills of every AI CLI found on PATH, or for each `--host` its `teamrig setup hooks --host <name>` and then
  * `teamrig setup skills --host <name>`, so a host that loads no teamrig plugin also reads teamrig's skills, the guided
- * team setup among them (T5641); each previews and, with --yes, writes.
+ * team setup among them (T5641); each previews and, with --yes, writes. The npm package's run clones nothing when the
+ * kit home runs its release already (it only sets up the hosts, through the kit's own launcher), and refuses a kit home
+ * running a newer one: an install never moves the kit down.
  *
  * The file imports only Node's own modules, since it runs before any teamrig is on the machine; for the same reason it
  * names no host: each host's words come from its adapter, through `setup hooks` and `setup skills`.
@@ -57,6 +59,8 @@ export interface InstallInput {
    * version): the clone is that release's tag, not the branch's moving head. Undefined for the script run by its path.
    */
   readonly pinned: string | undefined;
+  /** A file's text, undefined when it cannot be read: the kit home's `current` names the version in use. */
+  readonly readText: (path: string) => string | undefined;
 }
 
 /** The names Windows would start for a bare `git` found in the current folder. */
@@ -136,12 +140,39 @@ export function installTeamrig(input: InstallInput, run: InstallRunner): Install
   const fresh = `${clone}.new-${input.stamp}`;
   const aside = `${clone}.old-${input.stamp}`;
   const cliIn = (folder: string): string => path.join(folder, 'plugins', 'teamrig', 'dist', 'cli', 'main.js');
+  const yes = input.write ? ['--yes'] : [];
+  const setUpHosts = (cli: readonly string[]): void => {
+    if (input.hosts.length === 0) {
+      // Every AI CLI found on PATH, each set up the way its own adapter says; one line per CLI, a missing one skipped.
+      lines.push(must('setup hosts', input.nodePath, [...cli, 'setup', 'hosts', ...yes]));
+    }
+    for (const host of input.hosts) {
+      for (const step of ['hooks', 'skills']) {
+        lines.push(must(`setup ${step} --host ${host}`, input.nodePath, [...cli, 'setup', step, '--host', host, ...yes]));
+      }
+    }
+  };
   try {
     if (input.platform === 'win32') {
       // Windows starts a bare program from the current folder before PATH, so a downloaded git.exe would run.
       const planted = WINDOWS_PROGRAM_SUFFIXES.map((suffix) => path.join(input.cwd, `git${suffix}`)).find(input.exists);
       if (planted !== undefined) {
         refuse(`REFUSED ${planted} would run as git; run this from your home folder (cd ~) instead`);
+      }
+    }
+    const launcher = path.join(input.kitHome, 'bin', 'teamrig.mjs');
+    const inUse = input.pinned === undefined || !input.exists(launcher) ? undefined : kitVersionOf(input.readText(path.join(input.kitHome, 'current')));
+    if (input.pinned !== undefined && inUse !== undefined) {
+      const order = compareReleases(inUse, input.pinned);
+      if (order > 0) {
+        refuse(`REFUSED the kit home runs teamrig ${inUse}, newer than this installer's ${input.pinned}; an install never moves it down (teamrig kit use <version> does); nothing changed`);
+      }
+      if (order === 0) {
+        // The release is in the kit home already: no clone, only the hosts, so a CLI installed since is set up too.
+        lines.push(`UNCHANGED teamrig ${inUse} is installed in ${input.kitHome} already; nothing cloned`);
+        setUpHosts([launcher]);
+        lines.push('', nextStep(input));
+        return { ok: true, lines };
       }
     }
     must('git is needed: install it from https://git-scm.com', 'git', ['--version']);
@@ -189,16 +220,7 @@ export function installTeamrig(input: InstallInput, run: InstallRunner): Install
     const cli = cliIn(clone);
     // Before any host's hooks: a host whose lines run the kit launcher needs the kit home to hold this teamrig first.
     lines.push(must('kit install', input.nodePath, [cli, 'kit', 'install', '--tag', tag, '--commit', commit, ...(input.write ? ['--yes'] : [])]));
-    const yes = input.write ? ['--yes'] : [];
-    if (input.hosts.length === 0) {
-      // Every AI CLI found on PATH, each set up the way its own adapter says; one line per CLI, a missing one skipped.
-      lines.push(must('setup hosts', input.nodePath, [cli, 'setup', 'hosts', ...yes]));
-    }
-    for (const host of input.hosts) {
-      for (const step of ['hooks', 'skills']) {
-        lines.push(must(`setup ${step} --host ${host}`, input.nodePath, [cli, 'setup', step, '--host', host, ...yes]));
-      }
-    }
+    setUpHosts([cli]);
     lines.push('', `teamrig is installed at ${plugin}.`, nextStep(input));
     return { ok: true, lines };
   } catch (error) {
@@ -228,6 +250,34 @@ export function tagCommitOf(listing: string, tag: string): string | undefined {
     }
   }
   return commits.get(`refs/tags/${tag}^{}`) ?? commits.get(`refs/tags/${tag}`);
+}
+
+/** The release version a kit home's `current` line names (MAJOR.MINOR.PATCH, as the kit writes it), else undefined. */
+export function kitVersionOf(text: string | undefined): string | undefined {
+  const line = text?.trim();
+  return line !== undefined && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(line) ? line : undefined;
+}
+
+/**
+ * Negative when release `a` comes before `b`, zero when the same, positive after: MAJOR.MINOR.PATCH compared as numbers,
+ * a prerelease before its release, two prereleases of one release by their dot-separated parts (numbers as numbers).
+ */
+export function compareReleases(a: string, b: string): number {
+  const split = (version: string): { readonly core: readonly number[]; readonly pre: string | undefined } => {
+    const dash = version.indexOf('-');
+    const core = (dash === -1 ? version : version.slice(0, dash)).split('.').map(Number);
+    return { core, pre: dash === -1 ? undefined : version.slice(dash + 1) };
+  };
+  const left = split(a);
+  const right = split(b);
+  for (let index = 0; index < 3; index += 1) {
+    const step = (left.core[index] ?? 0) - (right.core[index] ?? 0);
+    if (step !== 0) return step;
+  }
+  if (left.pre === right.pre) return 0;
+  if (left.pre === undefined) return 1;
+  if (right.pre === undefined) return -1;
+  return left.pre.localeCompare(right.pre, 'en', { numeric: true });
 }
 
 /** The package name whose package.json, beside the script, pins the release it installs. */
@@ -327,6 +377,7 @@ export interface InstallEnvironment {
   readonly printError: (line: string) => void;
   /** The text of the package.json beside the script, the npm package's; undefined when there is none. */
   readonly packageText: string | undefined;
+  readonly readText: (path: string) => string | undefined;
 }
 
 /** The script's whole run from its arguments: 0 installed, 1 a step failed or was refused, 2 a usage problem. */
@@ -353,6 +404,7 @@ export function runInstall(argv: readonly string[], env: InstallEnvironment): nu
       cwd: env.cwd,
       stamp: folderStamp(env.now),
       pinned: pinnedVersionOf(env.packageText),
+      readText: env.readText,
     },
     env.run,
   );
@@ -375,6 +427,7 @@ if (isEntry()) {
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
       packageText: textOrNone(join(dirname(fileURLToPath(import.meta.url)), 'package.json')),
+      readText: textOrNone,
     }),
   );
 }
