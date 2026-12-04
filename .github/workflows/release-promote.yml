@@ -53,3 +53,38 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
           SHA: ${{ inputs.sha }}
+
+  npm:
+    name: publish to npm
+    # After each promote run, moved or not, publishes stable's installer as the npm package teamrig when the registry's
+    # latest is older (tools/release/npm-publish.ts): equal is done already, so a failed hour heals on the next run.
+    if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' }}
+    needs: promote
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # npm's trusted publisher names this file and the environment npm, which only main may use and which holds no
+    # secret: the OIDC token this job may mint is the one credential that publishes, and no other job's can.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+      attestations: read
+    steps:
+      # Every step here can mint the publish token, so the only code run is main's tools at this run's commit, the
+      # pinned actions and the runner's own node, npm, gh and git. Stable is checked out apart as data, never run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: release
+          path: stable
+          persist-credentials: false
+      # An exact Node whose bundled npm (11.19.1) publishes through trusted publishing; the tool refuses an older npm.
+      # No package install and no Node cache, so nothing is fetched that could run here.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.3
+      - run: node tools/release/npm-publish-cli.ts --stable stable
+        env:
+          GH_TOKEN: ${{ github.token }}
