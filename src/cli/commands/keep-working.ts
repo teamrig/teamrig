@@ -2,12 +2,12 @@ import { errorMessage } from '../../core/guards.ts';
 import type { TeamPaths } from '../../core/home.ts';
 import { SessionAskStore } from '../../core/session-asks.ts';
 import { parkRulesOf } from '../../register/park.ts';
-import { readSpentClasses } from '../class-share.ts';
 import type { WriteResult } from '../../register/register.ts';
 import { WARM_WAKE_W, wakeRestOf } from '../../wake/decide.ts';
 import { keepWorkingOf, keepWorkingReason } from '../../wake/keep-working.ts';
 import { teamZone } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
+import { readStartGate } from '../start-gate.ts';
 import { teamRegister } from '../team-register.ts';
 import { budgetFactsOf, type BudgetScope } from './hook-budget.ts';
 
@@ -48,7 +48,7 @@ export async function keepWorkingReasonOf(runtime: CliRuntime, scope: BudgetScop
   const zone = teamZone(config, runtime);
   const { tasks } = snapshot.state;
   // As a start reads them (cli/commands/register.ts), so the push names only work a start would not hold.
-  const spentClasses = config.focus.wip.mode === 'off' ? new Set<string>() : await readSpentClasses(runtime, kit.paths, config, tasks.values(), now);
+  const startGate = await readStartGate(runtime, kit.paths, config, tasks, now);
   const pushes = new SessionAskStore(runtime.files, kit.paths.keepWorkingPushes);
   const lastPush = await pushes.get(id);
   const lastPushAt = lastPush === undefined ? undefined : Date.parse(lastPush.at);
@@ -61,9 +61,7 @@ export async function keepWorkingReasonOf(runtime: CliRuntime, scope: BudgetScop
     zone,
     rest,
     parking: parkRulesOf(config),
-    focus: config.focus,
-    ownerSource: config.register.ownerSource,
-    spentClasses,
+    startGate,
     lastPushAt: lastPushAt === undefined || Number.isNaN(lastPushAt) ? undefined : lastPushAt,
   });
   if (work === undefined) {

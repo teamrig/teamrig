@@ -38,6 +38,14 @@ describe('startsNow', () => {
     assert.equal(startsNow(improvement, tasksOf(roadmap, improvement), CONTEXT, OPEN), false);
   });
 
+  it("lets near-term prep of a ranked goal's open slice start past a spent share, once the goal records were read", () => {
+    const prep = testTask({ workClass: 'Improvements', prepares: { goal: 'G', slice: 2 } });
+    const spent: StartGate = { ...OPEN, spentClasses: new Set(['Improvements']) };
+    assert.equal(startsNow(prep, tasksOf(prep), CONTEXT, spent), false, 'no goal records read: the marker counts for nothing');
+    const goals = new Map([['G', { parent: null, rank: 1, slice: 2 }]]);
+    assert.equal(startsNow(prep, tasksOf(prep), CONTEXT, { ...spent, goals }), true);
+  });
+
   it('holds nothing while the rule is off', () => {
     const off: StartGate = { ...OPEN, focus: { ...focus, wip: { ...focus.wip, mode: 'off' } }, spentClasses: new Set(['Improvements']) };
     const improvement = testTask({ workClass: 'Improvements' });
