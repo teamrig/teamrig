@@ -55,6 +55,16 @@ class RacedFiles extends FaultyFiles {
   }
 }
 
+/** Files that note each folder the import makes, so a spec sees whether one was made before a refusal. */
+class FolderNotingFiles extends FaultyFiles {
+  readonly made: string[] = [];
+
+  override async makeFolder(path: string): Promise<void> {
+    this.made.push(path);
+    return super.makeFolder(path);
+  }
+}
+
 /** Files whose read of `path` gives other text than was written, as a disk another process rewrites would. */
 class RewrittenFiles extends FaultyFiles {
   private readonly path: string;
@@ -144,12 +154,15 @@ describe('applyImport', () => {
     const disk = new MemoryFiles();
     const elsewhere = join('/', 'elsewhere');
     await disk.makeFolder(elsewhere);
+    await disk.makeFolder(HOME);
     disk.link(join(HOME, 'import-staging'), elsewhere);
-    const applied = await applyImport({ files: disk, home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
+    const noting = new FolderNotingFiles(disk);
+    const applied = await applyImport({ files: noting, home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
     assert.equal(applied.kind, 'stopped');
     assert.match(applied.kind === 'stopped' ? applied.reason : '', /import-staging is a link or is missing, so the import would stage outside the kit home; nothing was written/);
     assert.deepEqual(await disk.list(STAGING), [], 'no team was staged');
     assert.deepEqual(await disk.list(TEAMS), []);
+    assert.deepEqual(noting.made, [], 'no folder is made through the link before the refusal (T6023 N1)');
   });
 
   it('stops before moving a staged team folder that is a link, keeping the teams moved before it', async () => {

@@ -84,15 +84,31 @@ function isStepOf(real: string, parentReal: string, name: string): boolean {
  * folder, somewhere the import never checked. The kit home itself is the user's to place, so it may be one.
  */
 async function linkOnPath(files: Files, home: string, folder: string): Promise<string | undefined> {
+  return walkPath(files, home, folder, 'refuse');
+}
+
+/**
+ * The first folder from below `home` down to `folder` that is a link, before any folder is made there (T6023 N1): a
+ * missing step ends the walk, as the import makes it and all below it, so no folder is ever made through a link.
+ */
+async function linkAbove(files: Files, home: string, folder: string): Promise<string | undefined> {
+  return walkPath(files, home, folder, 'stop');
+}
+
+/** `linkOnPath`'s walk: a missing step is returned (`refuse`) or ends the walk with no link found (`stop`). */
+async function walkPath(files: Files, home: string, folder: string, missing: 'refuse' | 'stop'): Promise<string | undefined> {
   let parentReal = await files.realPath(home);
   if (parentReal === undefined) {
-    return home;
+    return missing === 'refuse' ? home : undefined;
   }
   let path = home;
   for (const name of relative(home, folder).split(/[\\/]+/).filter((part) => part !== '')) {
     path = join(path, name);
     const real = await files.realPath(path);
-    if (real === undefined || !isStepOf(real, parentReal, name)) {
+    if (real === undefined) {
+      return missing === 'refuse' ? path : undefined;
+    }
+    if (!isStepOf(real, parentReal, name)) {
       return path;
     }
     parentReal = real;
@@ -115,10 +131,20 @@ async function changedSince(files: Files, folder: string, writes: TeamImportWrit
 /** Stages every team, then moves each into place in the targets' order. */
 export async function applyImport(input: ImportApplyInput): Promise<ImportApplied> {
   const { files, home, staging } = input;
+  const outside = (linked: string): ImportApplied => ({
+    kind: 'stopped',
+    reason: `${linked} is a link or is missing, so the import would stage outside the kit home; nothing was written`,
+    moved: [],
+  });
+  const linkedAbove = await linkAbove(files, home, staging);
+  if (linkedAbove !== undefined) {
+    return outside(linkedAbove);
+  }
   await files.makeFolder(staging);
+  // Checked again once made: a link planted between the two checks is refused before anything is staged.
   const linked = await linkOnPath(files, home, staging);
   if (linked !== undefined) {
-    return { kind: 'stopped', reason: `${linked} is a link or is missing, so the import would stage outside the kit home; nothing was written`, moved: [] };
+    return outside(linked);
   }
   for (const target of input.targets) {
     const writes = input.writes.find((planned) => planned.team === target.team);
