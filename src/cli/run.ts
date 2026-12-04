@@ -221,7 +221,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'exec node-pin': { effect: 'write', flags: ['session'], load: async () => (await execCommands()).nodePin },
   'team create': { effect: 'write', flags: ['sessions', 'lead', 'parent', 'project', 'sandbox', 'approval', 'network'], switches: ['new', 'dry-run'], load: async () => (await setupCommands()).teamCreate },
   'team export': { effect: 'write', flags: ['session', 'out', 'skip'], switches: ['subtree', 'include-private', 'yes'], load: async () => (await teamExportCommand()).teamExport },
-  'team import': { effect: 'write', flags: ['session', 'layout', 'map', 'manifest-sha'], switches: ['yes'], load: async () => (await teamImportCommand()).teamImport },
+  'team import': { effect: 'write', flags: ['session', 'layout', 'map', 'manifest-sha', 'undo'], switches: ['yes'], load: async () => (await teamImportCommand()).teamImport },
   'team detach': { effect: 'write', flags: ['session', 'role'], switches: ['yes'], load: async () => (await teamDetachCommand()).teamDetach },
   'team moved': { effect: 'write', flags: ['session', 'to'], switches: ['yes'], load: async () => (await teamMovedCommands()).teamMoved },
   'team unmove': { effect: 'write', flags: ['session'], switches: ['yes'], load: async () => (await teamMovedCommands()).teamUnmove },
@@ -500,6 +500,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       not cross; exit 2 on any refusal; --yes, the owner's alone, writes the teams of the bundle
       whose manifest has the sha256 team export printed, each staged first, then moved into place
       with its import record
+  team import --undo <team> [--yes]
+      the lead's dry run of taking an import back by the record it left in the team's folder: lists
+      each file it wrote, to remove, changed since (kept) or gone, and what it did not write (kept);
+      --yes, the owner's alone, removes the unchanged ones, then the record and the emptied folders
+      when nothing was kept
   team detach <team> [--role <role>=<session>,...] [--yes]
       the lead's dry run of making its team, or one below it with no team below, a root team of
       its own: the roles a team above held go to its lead or the --role session, the week keys it

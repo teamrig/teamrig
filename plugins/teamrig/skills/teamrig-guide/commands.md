@@ -2999,6 +2999,13 @@ printed; a bundle whose `bundle.json` has another sha256 is refused before anyth
 team into a staging folder under the kit home first, each file read back against its sha256, then moves each team's
 folder into place, never over a folder already there, each with `state/imported.json`, the record of what it wrote.
 
+`--undo <team>` takes an import back by that record, with no bundle: its dry run lists each file the import wrote,
+to remove when it still holds what was written, changed since (kept) or gone, and each entry the import did not
+write (kept). With the owner's `--yes` it removes the unchanged files, then the record and the folders that leaves
+empty; when anything was kept, the folder and the record stay, so the undo can run again. A record that is not
+one this teamrig wrote for that team, a path outside the team's folder or a link on the way refuses it, exit 2.
+Tasks the team added after the import are not listed apart: `tasks.jsonl` shows as changed and is kept.
+
 Flags:
 
 - `--session <id|name>`: the caller; it must be the lead.
@@ -3006,6 +3013,7 @@ Flags:
 - `--map <token>=<path>,...`: a token's path on this machine; a `project:*` token always needs one.
 - `--yes`: write the teams (the owner's alone); it needs `--manifest-sha`.
 - `--manifest-sha <sha256>`: the manifest's sha256 `team export` printed; the import refuses any other bundle.
+- `--undo <team>`: take the import of that team back by its record, in place of `<dir>`; `--yes` removes.
 
 Example:
 

@@ -10,6 +10,7 @@ import { parseBundleManifest, type BundleManifest } from '../../team-move/bundle
 import { applyImport, STAGING_FOLDER } from '../../team-move/import-apply.ts';
 import { checkImport, type ImportChecks } from '../../team-move/import-checks.ts';
 import { planImport, type BundleEntry, type ImportPlan, type PlannedTeam } from '../../team-move/import-plan.ts';
+import { applyUndo, planUndo, type UndoApplied, type UndoPlan } from '../../team-move/import-undo.ts';
 import { IMPORT_RECORD_PATH, importWrites, type TeamImportWrites } from '../../team-move/import-writes.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { callerOf, pairsOf } from '../inputs.ts';
@@ -26,6 +27,8 @@ import { configSchemaPathOf } from './config.ts';
  * that stops it. With `--yes --manifest-sha <sha256>` (slice I2) it writes the teams, staged first and moved into
  * place (src/team-move/import-apply.ts); that write is the owner's step, refused where an agent runs it
  * (src/core/settings-writers.ts), and only of the bundle whose manifest the export's printed sha256 pins.
+ * `team import --undo <team> [--yes]` (T6036) takes an import back by the record it left in the team's folder
+ * (src/team-move/import-undo.ts): a dry run first, the owner's `--yes` to remove.
  */
 
 /** A bundled file bigger than this is not read: the plan counts it as unreadable, which refuses the import. */
@@ -128,7 +131,57 @@ export function importLines(dir: string, manifest: BundleManifest, plan: ImportP
   ];
 }
 
+/** The import flags an undo has no use for: it reads the record, never a bundle. */
+const BUNDLE_FLAGS = ['layout', 'map', 'manifest-sha'] as const;
+
+export function undoLines(plan: Extract<UndoPlan, { kind: 'planned' }>): string[] {
+  const of = (state: string): string[] => plan.files.filter((file) => file.state === state).map((file) => file.path);
+  return [
+    `UNDO ${plan.team}: import of ${plan.at}, manifest ${plan.manifestSha256}, in ${plan.folder}`,
+    ...of('remove').map((path) => `REMOVE ${path}`),
+    ...of('changed').map((path) => `CHANGED ${path}: changed since the import, kept`),
+    ...of('gone').map((path) => `GONE ${path}`),
+    ...plan.extras.map((path) => `EXTRA ${path}: not written by the import, kept`),
+  ];
+}
+
+export function undoneLines(team: string, applied: UndoApplied): string[] {
+  const folder = applied.folderRemoved
+    ? `UNDONE ${team}: its folder is gone`
+    : `UNDONE ${team}: ${applied.kept.length} kept, so the folder and its import record stay; run the undo again once they are dealt with`;
+  return [...applied.removed.map((path) => `REMOVED ${path}`), ...applied.kept.map((path) => `KEPT ${path}`), folder];
+}
+
+async function undoImport(args: ParsedArgs, runtime: CliRuntime, team: string): Promise<ExitCode> {
+  if (args.positionals.length > 0) {
+    throw new UsageError(`--undo reads the team's import record, so it takes no <dir>: unexpected "${args.positionals[0]}"`);
+  }
+  const bundleFlag = BUNDLE_FLAGS.find((flag) => args.flags.has(flag));
+  if (bundleFlag !== undefined) {
+    throw new UsageError(`--undo reads no bundle, so --${bundleFlag} has no use with it`);
+  }
+  const kit = await openTeamKit(runtime);
+  const config = requireConfig(kit, runtime, 'read');
+  const roster = await rosterOf(runtime, kit, config);
+  leadOnly(roster, callerOf(args.flags, runtime.env), 'undoes a team import');
+  const writes = args.switches.has(WRITE_SWITCH);
+  const home = resolveKitHome(runtime.env, runtime.userHome);
+  const plan = await planUndo({ files: runtime.files, home, teamsFolder: teamsFolderOf(runtime), team });
+  if (plan.kind === 'refused') {
+    throw new RefusedError(`the undo stops: ${plan.reason}`);
+  }
+  [...(writes ? [] : ['DRY RUN nothing is removed']), ...undoLines(plan)].forEach((line) => runtime.out.stdout(line));
+  if (writes) {
+    undoneLines(team, await applyUndo(runtime.files, home, plan)).forEach((line) => runtime.out.stdout(line));
+  }
+  return EXIT.ok;
+}
+
 export async function teamImport(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  const undo = args.flags.get('undo');
+  if (undo !== undefined) {
+    return undoImport(args, runtime, undo.trim());
+  }
   const dir = resolve(runtime.cwd, onePositional(args, 'dir'));
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');

@@ -224,6 +224,84 @@ describe('teamrig team import', () => {
   });
 });
 
+/** Team `shop` imported from a bundle holding a board note, as the owner's `--yes` writes it. */
+async function imported(): Promise<CliHarness> {
+  const kit = await withBundle({ extra: [{ path: 'notes/board.md', text: 'the board\n' }] });
+  const result = await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)]);
+  assert.equal(result.code, EXIT.ok, printed(result));
+  return kit;
+}
+
+function undoOf(kit: CliHarness, argv: readonly string[] = [], session = 'lead'): Promise<CliResult> {
+  return kit.run(['team', 'import', '--undo', 'shop', ...argv, '--session', session], { self: SELF });
+}
+
+describe('teamrig team import --undo', () => {
+  it('prints the dry run of the undo and removes nothing', async () => {
+    const kit = await imported();
+    const result = await undoOf(kit);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.equal(result.stdout[0], 'DRY RUN nothing is removed');
+    assert.match(result.stdout[1] ?? '', /^UNDO shop: import of \S+, manifest [0-9a-f]{64}, in /);
+    assert.deepEqual(startingWith(result, 'REMOVE '), ['REMOVE config.json', 'REMOVE notes/board.md']);
+    assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'notes', 'board.md')), 'the board\n');
+  });
+
+  it('removes the team the import wrote with --yes, its record and folder too', async () => {
+    const kit = await imported();
+    const result = await undoOf(kit, ['--yes']);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.equal(result.stdout.includes('DRY RUN nothing is removed'), false, printed(result));
+    assert.deepEqual(startingWith(result, 'REMOVED '), ['REMOVED config.json', 'REMOVED notes/board.md']);
+    assert.deepEqual(startingWith(result, 'UNDONE '), ['UNDONE shop: its folder is gone']);
+    assert.equal(await kit.files.realPath(teamHomeOf('shop')), undefined);
+  });
+
+  it('keeps a file changed since the import and anything it did not write, with the record', async () => {
+    const kit = await imported();
+    await kit.files.write(join(teamHomeOf('shop'), 'notes', 'board.md'), 'edited here\n');
+    await kit.files.write(join(teamHomeOf('shop'), 'notes', 'new.md'), 'made here\n');
+    const dry = await undoOf(kit);
+    assert.deepEqual(startingWith(dry, 'CHANGED '), ['CHANGED notes/board.md: changed since the import, kept']);
+    assert.deepEqual(startingWith(dry, 'EXTRA '), ['EXTRA notes/new.md: not written by the import, kept']);
+    const result = await undoOf(kit, ['--yes']);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'REMOVED '), ['REMOVED config.json']);
+    assert.deepEqual(startingWith(result, 'KEPT '), ['KEPT notes/board.md', 'KEPT notes/new.md']);
+    assert.match(startingWith(result, 'UNDONE ')[0] ?? '', /2 kept, so the folder and its import record stay/);
+    assert.notEqual(await kit.files.read(join(teamHomeOf('shop'), 'state', 'imported.json')), undefined);
+  });
+
+  it('refuses a team with no import record, exit 2', async () => {
+    const result = await undoOf(await withBundle());
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.match(printed(result), /the undo stops: team shop has no import record/);
+  });
+
+  it('refuses a <dir> or a bundle flag beside --undo as usage errors', async () => {
+    const kit = await imported();
+    const withDir = await kit.run(['team', 'import', BUNDLE, '--undo', 'shop', '--session', 'lead'], { self: SELF });
+    assert.equal(withDir.code, EXIT.usage, printed(withDir));
+    assert.match(printed(withDir), /--undo reads the team's import record, so it takes no <dir>/);
+    const withMap = await undoOf(kit, ['--map', 'userHome=/u']);
+    assert.equal(withMap.code, EXIT.usage, printed(withMap));
+    assert.match(printed(withMap), /--undo reads no bundle, so --map has no use with it/);
+  });
+
+  it('refuses a session that is not the lead', async () => {
+    const result = await undoOf(await imported(), [], 'alpha');
+    assert.equal(result.code, EXIT.refused, printed(result));
+  });
+
+  it('refuses --undo --yes where an agent runs it, removing nothing', async () => {
+    const kit = await imported();
+    const result = await kit.run(['team', 'import', '--undo', 'shop', '--yes', '--session', 'lead'], { self: SELF, env: { CLAUDECODE: '1' } });
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.deepEqual(result.stdout, [`REFUSED ${settingsWriteRefusal('team import', 'CLAUDECODE')}`]);
+    assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'notes', 'board.md')), 'the board\n');
+  });
+});
+
 /** The sha256 of the bundle's manifest bytes, as team export prints it. */
 async function manifestShaOf(kit: CliHarness): Promise<string> {
   return sha256Of(Buffer.from((await kit.files.read(join(BUNDLE, BUNDLE_MANIFEST))) ?? '', 'utf8'));
