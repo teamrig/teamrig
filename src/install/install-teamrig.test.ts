@@ -91,6 +91,7 @@ describe('installTeamrig', () => {
       `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
       `git -C ${FRESH} rev-parse HEAD`,
       `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA}`,
+      `/usr/bin/node ${CLI} setup hosts`,
     ]);
     assert.ok(report.lines.includes('teamrig 1.2.3'));
     assert.ok(report.lines.includes(`CLONED ${RELEASE_REPO} (release) into ${CLONE}`));
@@ -225,8 +226,24 @@ describe('installTeamrig', () => {
     assert.ok(report.lines.includes('teamrig is installed at D:\\people\\you\\.teamrig\\install\\teamrig\\plugins\\teamrig.'), report.lines.join('\n'));
   });
 
-  it('tells a run with no --host how to connect one', () => {
-    assert.match(installTeamrig(input(), fakeRunner().run).lines.at(-1) ?? '', /run this again with --host <name>/);
+  it('sets up every AI CLI found through setup hosts when no --host is named, writing only with --yes', () => {
+    const hosts = 'INSTALLED one: teamrig plugin\nSKIPPED two: two not found on PATH';
+    const preview = fakeRunner([{ when: (call) => call.args.includes('hosts'), give: { code: 0, out: hosts } }]);
+    const previewed = installTeamrig(input(), preview.run);
+    assert.equal(words(preview.calls.at(-1) ?? { command: '', args: [] }), `/usr/bin/node ${CLI} setup hosts`);
+    assert.ok(previewed.lines.includes(hosts));
+    assert.match(previewed.lines.at(-1) ?? '', /run it again with --yes/);
+    const written = fakeRunner();
+    installTeamrig(input({ write: true }), written.run);
+    assert.equal(words(written.calls.at(-1) ?? { command: '', args: [] }), `/usr/bin/node ${CLI} setup hosts --yes`);
+    assert.equal(written.calls.some((call) => call.args.includes('hooks')), false);
+  });
+
+  it('stops naming setup hosts when a CLI it found failed, after the kit install', () => {
+    const { run } = fakeRunner([{ when: (call) => call.args.includes('hosts'), give: { code: 1, out: 'FAILED one: plugin install exited 1' } }]);
+    const report = installTeamrig(input({ write: true }), run);
+    assert.equal(report.ok, false);
+    assert.equal(report.lines.at(-1), 'FAILED setup hosts (exit 1):\nFAILED one: plugin install exited 1');
   });
 });
 
