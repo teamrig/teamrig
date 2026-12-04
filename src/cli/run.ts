@@ -163,6 +163,7 @@ const sweepCommands = () => import('./commands/sweep.ts');
 const setupBackupCommands = () => import('./commands/setup-backup.ts');
 const setupHooksCommand = () => import('./commands/setup-hooks.ts');
 const setupSkillsCommand = () => import('./commands/setup-skills.ts');
+const setupHostsCommand = () => import('./commands/setup-hosts.ts');
 const auditCommand = () => import('./commands/audit.ts');
 const readCommand = () => import('./commands/read.ts');
 const eventsCommand = () => import('./commands/events.ts');
@@ -363,6 +364,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'setup scan': { effect: 'read', flags: ['project', 'days', 'max-mb'], switches: [], load: async () => (await setupScanCommand()).scan },
   'setup hooks': { effect: 'write', flags: ['host'], switches: ['yes'], load: async () => (await setupHooksCommand()).hooks },
   'setup skills': { effect: 'write', flags: ['host'], switches: ['yes'], load: async () => (await setupSkillsCommand()).skills },
+  'setup hosts': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await setupHostsCommand()).hosts },
   'config get': { effect: 'read', flags: ['team'], switches: ['json'], load: async () => (await configCommands()).get },
   'config set': { effect: 'write', flags: ['session'], switches: ['unset', 'yes'], load: async () => (await configCommands()).set },
   'config validate': { effect: 'read', flags: ['team'], load: async () => (await configCommands()).validate },
@@ -1280,6 +1282,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       loads no plugin's skills (an unknown name lists those that do), a folder teamrig alone writes, so run
       it again after every teamrig update; without --yes it counts the files it would insert, keep, change
       and remove and writes nothing; --yes moves the old folder into the backups folder first
+  setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
+      installs plugins gets teamrig's plugin through its own program (one where teamrig is installed is left
+      as it is), one that loads none gets setup hooks and setup skills; a CLI not on PATH is skipped; without
+      --yes it shows what it would run and write; a CLI whose setup fails is named and the run exits 1
   setup scan [--project <dir>] [--days <n>] [--max-mb <n>]   what the Claude Code setup costs every turn
       in the project (default: the team's, else the working folder) and what to slim: each file and the
       skill and agent type listings a session loads, with chars and tokens; files over 6,000 chars, skill

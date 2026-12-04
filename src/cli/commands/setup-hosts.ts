@@ -1,0 +1,120 @@
+import { join, posix, win32 } from 'node:path';
+import { KIT_NAME } from '../../core/home.ts';
+import { KIT_MARKETPLACE } from '../../kit/kit-marketplace.ts';
+import { findProgram, type HostProgram } from '../../open/host-program.ts';
+import { isUnsupported, type HostPlugin, type HostPorts } from '../../ports/host/index.ts';
+import { runSteps } from '../../update/runner.ts';
+import { noPositionals, type ParsedArgs } from '../args.ts';
+import { hostPortsById } from '../host.ts';
+import { pluginRootOf } from '../plugin-root.ts';
+import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { hooksSetupLines } from './setup-hooks.ts';
+import { skillsSetupLines } from './setup-skills.ts';
+
+/**
+ * `setup hosts [--yes]`: sets teamrig up in every AI CLI teamrig ships an adapter for and finds on this machine, so
+ * one command serves a person whatever CLI they run. A host that loads plugins and names the steps that install one
+ * (`HostPlugin.installSteps`) gets teamrig's plugin from its marketplace through its own program; a host that loads
+ * none gets teamrig's hooks and skills in the person's own files, as `setup hooks` and `setup skills` put them. A host
+ * whose program is not on PATH, or whose sessions teamrig is not told of, is skipped and said so. Without --yes it
+ * only shows what it would run and write; a host whose setup fails is named, the others still set up, and the run
+ * exits failed.
+ */
+
+/** What one host's setup came to: its lines, and whether it failed. */
+interface HostOutcome {
+  readonly lines: readonly string[];
+  readonly failed: boolean;
+}
+
+/** `setup hosts [--yes]`. */
+export async function hosts(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  noPositionals(args);
+  const write = args.switches.has('yes');
+  const team = args.common.get('team');
+  let failed = false;
+  for (const [id, shipped] of Object.entries(runtime.shippedHosts)) {
+    const ports = hostPortsById(runtime, id);
+    const outcome = ports === undefined ? skipped(shipped.name, 'teamrig ships no adapter for it') : await hostSetup(runtime, shipped.name, ports, write, team);
+    outcome.lines.forEach((line) => runtime.out.stdout(line));
+    failed ||= outcome.failed;
+  }
+  return failed ? EXIT.failed : EXIT.ok;
+}
+
+function skipped(name: string, why: string): HostOutcome {
+  return { lines: [`SKIPPED ${name}: ${why}`], failed: false };
+}
+
+async function hostSetup(runtime: CliRuntime, name: string, ports: HostPorts, write: boolean, team: string | undefined): Promise<HostOutcome> {
+  const { launcher, plugin } = ports;
+  if (isUnsupported(launcher)) {
+    return skipped(name, `${launcher.notice}; set it up by hand with setup hooks --host and setup skills --host where it keeps those files`);
+  }
+  const found = await findProgram({ env: runtime.env, platform: runtime.platform, probe: runtime.probe, files: runtime.files, node: runtime.self.node }, launcher.program);
+  if (found.kind === 'missing') {
+    return skipped(name, `${launcher.program} is not on PATH`);
+  }
+  const program: FoundProgram = { found: found.program, name: launcher.program };
+  if (!isUnsupported(plugin) && plugin.installSteps !== undefined) {
+    return pluginSetup(runtime, name, ports, plugin, program, write);
+  }
+  return ownFilesSetup(runtime, name, ports, write, team);
+}
+
+/** The host's program as this machine runs it, and its name as a person types it. */
+interface FoundProgram {
+  readonly found: HostProgram;
+  readonly name: string;
+}
+
+/** Installs teamrig's plugin through the host's own program, unless its plugin list already holds teamrig. */
+async function pluginSetup(runtime: CliRuntime, name: string, ports: HostPorts, plugin: HostPlugin, program: FoundProgram, write: boolean): Promise<HostOutcome> {
+  const folder = isUnsupported(ports.paths) ? undefined : ports.paths.pluginsFolder(runtime.userHome);
+  const read = async (file: string): Promise<string> => (folder === undefined ? '' : ((await runtime.files.read(join(folder, file))) ?? ''));
+  const install = (plugin.installs(await read(plugin.listFile)) ?? []).find((each) => each.plugin === KIT_NAME);
+  const runLine = (step: readonly string[]): string => [program.name, ...step].join(' ');
+  if (install !== undefined) {
+    const update = plugin.updateSteps(install.plugin, install.marketplace).map((step) => `  NOTE to update it: ${runLine(step)}`);
+    return { lines: [`UNCHANGED ${name}: ${KIT_NAME} ${install.version} is installed`, ...update], failed: false };
+  }
+  const steps = plugin.installSteps?.(await read(plugin.marketplacesFile), KIT_NAME, KIT_MARKETPLACE.name, KIT_MARKETPLACE.repository) ?? [];
+  const source = `from the ${KIT_MARKETPLACE.name} marketplace (${KIT_MARKETPLACE.repository})`;
+  if (!write) {
+    return { lines: [`PREVIEW nothing run (add --yes to run) ${name}: installs ${KIT_NAME} ${source}`, ...steps.map((step) => `  RUN ${runLine(step)}`)], failed: false };
+  }
+  const outcome = await runSteps({ hooks: runtime.hooks, env: runtime.env, program: program.found, name: program.name, cwd: runtime.userHome }, steps);
+  if (!outcome.ok) {
+    return { lines: [`FAILED ${name}: ${outcome.step}${outcome.said === '' ? '' : `: ${outcome.said.slice(0, 300)}`}`], failed: true };
+  }
+  return { lines: [`INSTALLED ${name}: ${KIT_NAME} ${source}; a new session runs it`], failed: false };
+}
+
+/** Puts teamrig's hooks and skills into the person's own files of a host that loads no plugin, as far as it keeps them. */
+async function ownFilesSetup(runtime: CliRuntime, name: string, ports: HostPorts, write: boolean, team: string | undefined): Promise<HostOutcome> {
+  const { userHooks, pluginSkills } = ports;
+  if (isUnsupported(userHooks) && isUnsupported(pluginSkills)) {
+    return skipped(name, 'it installs no plugin teamrig can name, and keeps no hooks file or skills folder of yours teamrig writes into');
+  }
+  // The hooks' lines stay when the skills then refuse, as what was written by then stays written.
+  const done: string[] = [];
+  try {
+    const pluginRoot = pluginRootOf(runtime.self.script, runtime.platform === 'win32' ? win32 : posix, 'setup hosts');
+    if (!isUnsupported(userHooks)) {
+      done.push(...(await hooksSetupLines(runtime, userHooks, pluginRoot, write, team)));
+    }
+    if (!isUnsupported(pluginSkills)) {
+      done.push(...(await skillsSetupLines(runtime, pluginSkills, pluginRoot, write)));
+    }
+    return { lines: [`SETUP ${name}: teamrig's hooks and skills in your own files`, ...indented(done)], failed: false };
+  } catch (error) {
+    if (error instanceof RefusedError) {
+      return { lines: [`FAILED ${name}: ${error.message}`, ...indented(done)], failed: true };
+    }
+    throw error;
+  }
+}
+
+function indented(lines: readonly string[]): readonly string[] {
+  return lines.map((line) => `  ${line}`);
+}

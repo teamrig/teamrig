@@ -167,6 +167,7 @@ const EXPECTED = {
   'setup backup': 'write',
   'setup hooks': 'write',
   'setup skills': 'write',
+  'setup hosts': 'write',
   'setup restore': 'write',
   'setup scan': 'read',
   'config get': 'read',
