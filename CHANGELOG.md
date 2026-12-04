@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.534.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.533.0...teamrig-v0.534.0) (2026-12-04)
+
+
+### Features
+
+* **codex:** a workspace-write start passes no sandbox pin the person's own config.toml holds (T6512) ([208134e](https://github.com/teamrig/teamrig/commit/208134ef4ed5b85e0ceab47cbb51d947bf9f1365))
+* **config:** register.similarThreshold, the score at which an active task is like a new one (T4601) ([6d0f2c9](https://github.com/teamrig/teamrig/commit/6d0f2c9cf8c514442bcd0d3c4f1f4fcbd6de04da))
+* **interface:** teamrig read serves the owed replies as a replies document, interface 1.19 (T6504) ([1e8950e](https://github.com/teamrig/teamrig/commit/1e8950ece6e34f140b584c4b91408d9fa8287a13))
+* **open:** a session start can take its workspace-write pins from the person's own host config (T6512) ([282f480](https://github.com/teamrig/teamrig/commit/282f480c0317da669e7b6b57df3b5e5496c4435a))
+* **register:** teamrig add prints the active tasks most like the new one, and --dry-run (T4601) ([66dee85](https://github.com/teamrig/teamrig/commit/66dee85b4faa2fe90c348867f3ed71ba0a56472a))
+* **sync:** a replies file's read says which file it read and what it left out (T6504) ([1ace9b3](https://github.com/teamrig/teamrig/commit/1ace9b3a6daf64509bc3bbf8ba05f856180016e5))
+
+
+### Bug Fixes
+
+* **register:** a new task's description may be absent under exact optional types (T4601) ([b050e4c](https://github.com/teamrig/teamrig/commit/b050e4c987c9a88bd5da3b27638398f2b85c209b))
+* **ship:** a chunk body that ends in its own Claude co-author trailers gets only the stamp, in that block (T2181) ([8124aff](https://github.com/teamrig/teamrig/commit/8124aff556d59ee857fcc89f4d7b31eab2194724))
+
 ## [0.533.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.532.1...teamrig-v0.533.0) (2026-12-04)
 
 
