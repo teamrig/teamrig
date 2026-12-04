@@ -109,7 +109,19 @@ export const declaration: HostDeclaration = {
     'hooks.readonly-allow': NO_HOST_SUPPORT('PreToolUse allow bypassing permission prompt'),
     'hooks.ask-refuse': UNPROVED,
     'hooks.permission-refuse': NO_HOST_SUPPORT('PermissionRequest hook'),
-    'hooks.output-redact': NO_HOST_SUPPORT('PreToolUse input rewrite or PostToolUse output rewrite'),
+    'hooks.output-redact': {
+      kind: 'partial',
+      missing: 'redaction of an MCP tool answer, and any redaction on agy older than 1.5.22',
+      notice: 'agy 1.5.22 replaces a built-in tool result through PostToolUse overwriteResult; an MCP tool answer is not proved, and agy 1.5.14 redacted nothing',
+      proofs: [
+        {
+          os: 'windows',
+          toolVersion: '1.5.22',
+          date: '2026-12-04',
+          evidence: 'proofs/antigravity-cli.md#hooksoutput-redact',
+        },
+      ],
+    },
     'hooks.prompt-secret': {
       kind: 'partial',
       missing: 'PreInvocation cannot take back a prompt that was already typed',

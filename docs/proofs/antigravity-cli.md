@@ -124,6 +124,18 @@ Scope note: `antigravityUserHooks` writes `~/.gemini/config/hooks.json`. The `1.
   1. `PreToolUse` failed to unmarshal via `protojson`: `proto: (line 1:21): unknown field "updatedInput"`.
   2. `PostToolUse` did not alter the tool output; the model still received `RAW_OUT`.
 
+Second run, on a newer `agy`:
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `agy` `1.5.22`
+- **Date:** `2026-12-04`
+- **What was run:** A `PostToolUse` probe hook in the project's `.agents/hooks.json` that answers `{"overwriteResult": "<result>"}`, the tool's `result` string with a marker replaced by `[REDACTED-BY-PROBE]`, for a prompt that reads a file holding the marker with `read_file` and echoes it with `run_command`.
+- **What was seen:**
+  1. The `PostToolUse` input carries `result`, a string: `agy`'s own text (`Created At`, `Completed At`) then the tool's output.
+  2. The model quoted `[REDACTED-BY-PROBE]` for both `read_file` and `run_command`, never the marker.
+  3. Every tool result in `transcript.jsonl`, `transcript_full.jsonl` and `chunks/` is the redacted one; the marker stays only where it was typed (the prompt and the `run_command` command line).
+  4. An MCP tool's answer was not probed.
+
 ## `hooks.prompt-secret`
 
 - **OS:** Windows (`win32`)
