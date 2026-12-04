@@ -18,6 +18,8 @@ import {
   planPush,
   PUSH_WRITES_PER_HOUR,
   PUSH_WRITES_PER_RUN,
+  pushedAssignees,
+  releases,
   scheduled,
   SESSION_PUSH,
   STATUS_LABELS,
@@ -415,7 +417,8 @@ describe('planIssue (T3169)', () => {
   });
 
   it('makes a plan of the one issue as its repository plan: its change alone, nothing for an unchanged or a closed-active one', () => {
-    const who = pushAssignees(sessionLogins({ octocat: 'bravo' }), VIEWER_UNREAD);
+    // A read viewer: unread, it may be the assignee an unscheduled task's push takes off, so the plan would want it.
+    const who = pushAssignees(sessionLogins({ octocat: 'bravo' }), viewerRead('syncbot'));
     const none = { repo: REPO, deferred: [], heldCloses: [], closedActive: [], keptOpen: [], unlisted: [], shared: [], openPulls: [], wantsViewer: false };
     const open = holding('T1', 922, { owner: 'bravo', status: 'open' });
     // An open task whose issue has an assignee shows claimed, as in the repository push.
@@ -569,6 +572,95 @@ describe('the assignee (T2999)', () => {
   });
 });
 
+describe('the push takes off its own assignee when the task lets the issue go (T4578)', () => {
+  const logins = sessionLogins({ octocat: 'bravo', hubot: 'bravo', monalisa: 'alpha' });
+  const who = pushAssignees(logins, viewerRead('syncbot'));
+  /** When a task first went in progress: one open again with no due date after it was let go of its issue. */
+  const STARTED = '2030-01-02T09:00:00.000Z';
+
+  it('lets go of a dropped task or one open unscheduled again after a start, and keeps every other task', () => {
+    assert.equal(releases({ status: 'dropped', due: null, startedAt: null }), true);
+    assert.equal(releases({ status: 'open', due: null, startedAt: STARTED }), true);
+    // Never started: an issue the sync imported because a person assigned it to a team login keeps that assignee.
+    assert.equal(releases({ status: 'open', due: null, startedAt: null }), false);
+    assert.equal(releases({ status: 'open', due: '2030-01-09', startedAt: STARTED }), false);
+    assert.equal(releases({ status: 'in-progress', due: null, startedAt: STARTED }), false);
+    assert.equal(releases({ status: 'done', due: null, startedAt: STARTED }), false);
+  });
+
+  it("keeps the session's login on the issue of an open task never started, as a person assigned it", () => {
+    const issues = [testHostIssue(7, { labels: ['status:claimed'], assignees: ['octocat'] })];
+    const plan = planPush(REPO, issues, [holding('T1', 7, { owner: 'bravo' })], undefined, who);
+    assert.deepEqual([plan.changes, plan.unchanged], [[], 1]);
+  });
+
+  it("names only the assignees the push would have set, as the host spells them: the session's login or the sync's", () => {
+    const issue = testHostIssue(7, { assignees: ['Octocat', 'hubot', 'ACME', 'someone', 'monalisa', 'SyncBot'] });
+    assert.deepEqual(pushedAssignees('bravo', issue, who), ['Octocat', 'SyncBot']);
+    assert.deepEqual(pushedAssignees('alpha', issue, who), ['monalisa', 'SyncBot']);
+    // A session with no login of its own is assigned the login the sync runs as (T4581), so that one is the push's.
+    assert.deepEqual(pushedAssignees('lead', issue, who), ['SyncBot']);
+    // The viewer counts only once read.
+    assert.deepEqual(pushedAssignees('bravo', issue, pushAssignees(logins, VIEWER_UNREAD)), ['Octocat']);
+  });
+
+  it("closes a dropped task's issue and takes its own assignee off, leaving a person's", () => {
+    const issues = [testHostIssue(7, { labels: ['status:waiting'], assignees: ['octocat', 'someone'] })];
+    const plan = planPush(REPO, issues, [holding('T1', 7, { owner: 'bravo', status: 'dropped' })], undefined, who);
+    assert.deepEqual(plan.changes.map(changeLine), ['CLOSE acme/web#7 T1 dropped: close as not-planned, take off status:waiting, unassign octocat']);
+    assert.equal(changeWrites(plan.changes[0] ?? assert.fail('no change')), 3);
+  });
+
+  it('opens an unscheduled task\'s issue to anyone again: status:open, and its own assignee taken off', () => {
+    const issues = [testHostIssue(7, { labels: ['status:claimed'], assignees: ['Octocat'] })];
+    const plan = planPush(REPO, issues, [holding('T1', 7, { owner: 'bravo', startedAt: STARTED })], undefined, who);
+    assert.deepEqual(plan.changes.map(changeLine), ['LABEL acme/web#7 T1 open: add status:open, take off status:claimed, unassign Octocat']);
+    assert.equal(changeWrites(plan.changes[0] ?? assert.fail('no change')), 3);
+  });
+
+  it('takes the login the sync runs as off the issue of a session with no login', () => {
+    const issues = [testHostIssue(7, { labels: ['status:claimed'], assignees: ['syncbot'] })];
+    const plan = planPush(REPO, issues, [holding('T1', 7, { owner: 'lead', startedAt: STARTED })], undefined, who);
+    assert.deepEqual(plan.changes.map(changeLine), ['LABEL acme/web#7 T1 open: add status:open, take off status:claimed, unassign syncbot']);
+  });
+
+  it("leaves the repository's owner, which a person may have assigned, and asks for the unread viewer an assignee may be", () => {
+    const issues = [testHostIssue(7, { labels: ['status:claimed'], assignees: ['acme'] })];
+    const released = holding('T1', 7, { owner: 'lead', startedAt: STARTED });
+    const owner = planPush(REPO, issues, [released], undefined, who);
+    assert.deepEqual([owner.changes, owner.unchanged, owner.wantsViewer], [[], 1, false]);
+    const unread = planPush(REPO, issues, [released], undefined, pushAssignees(logins, VIEWER_UNREAD));
+    assert.equal(unread.wantsViewer, true);
+  });
+
+  it('keeps the assignee of a design issue, of a done task, of a scheduled task, and every assignee without logins', () => {
+    const issues = [
+      testHostIssue(7, { labels: ['design'], assignees: ['octocat'] }),
+      testHostIssue(8, { labels: ['status:in progress'], assignees: ['octocat'] }),
+      testHostIssue(9, { labels: ['status:claimed'], assignees: ['octocat'] }),
+    ];
+    const tasks = [holding('T1', 7, { owner: 'bravo', status: 'dropped' }), holding('T2', 8, { owner: 'bravo', status: 'done' }), holding('T3', 9, { owner: 'bravo', due: '2030-01-09' })];
+    const plan = planPush(REPO, issues, tasks, undefined, who);
+    assert.deepEqual(plan.changes.map(changeLine), ['CLOSE acme/web#8 T2 done: close as completed, take off status:in progress']);
+    assert.deepEqual(plan.keptOpen.map((kept) => [kept.task, kept.why.kind]), [['T1', 'design']]);
+    const unscheduled = planPush(REPO, [testHostIssue(7, { labels: ['status:claimed'], assignees: ['octocat'] })], [holding('T1', 7, { owner: 'bravo' })]);
+    assert.equal(unscheduled.unchanged, 1);
+  });
+
+  it("takes its own assignee off the closed issue of a dropped task, alone", () => {
+    const issues = [testHostIssue(7, { state: 'closed', stateReason: 'not_planned', assignees: ['octocat'] })];
+    const plan = planPush(REPO, issues, [holding('T1', 7, { owner: 'bravo', status: 'dropped' })], undefined, who);
+    assert.deepEqual(plan.changes.map(changeLine), ['ASSIGN acme/web#7 T1 dropped: unassign octocat']);
+  });
+
+  it('holds the whole change of a dropped task in the automatic push, which sends no close', () => {
+    const issues = [testHostIssue(7, { labels: ['status:waiting'], assignees: ['octocat'] })];
+    const plan = planPush(REPO, issues, [holding('T1', 7, { owner: 'bravo', status: 'dropped' })], { writesPerRun: PUSH_WRITES_PER_RUN, closes: false }, who);
+    assert.deepEqual(plan.changes, []);
+    assert.deepEqual(plan.heldCloses.map(changeLine), ['CLOSE acme/web#7 T1 dropped: close as not-planned, take off status:waiting, unassign octocat']);
+  });
+});
+
 describe('autoPushWrites (T2876)', () => {
   it('keeps the run writes when the hour holds them, and lowers them so an hour of runs stays within the hourly writes', () => {
     assert.equal(autoPushWrites(900), PUSH_WRITES_PER_RUN);
@@ -612,5 +704,11 @@ describe('changeLine (T2682)', () => {
   it('prints a close first', () => {
     const change: IssueChange = { target, task: 'T1', status: 'dropped', add: [], remove: ['status:waiting'], close: 'not-planned' };
     assert.equal(changeLine(change), 'CLOSE acme/web#7 T1 dropped: close as not-planned, take off status:waiting');
+  });
+
+  it('prints assignees taken off alone as ASSIGN (T4578)', () => {
+    const change: IssueChange = { target, task: 'T1', status: 'open', add: [], remove: [], close: undefined, unassign: ['octocat', 'acme'] };
+    assert.equal(changeLine(change), 'ASSIGN acme/web#7 T1 open: unassign octocat, unassign acme');
+    assert.equal(changeWrites(change), 2);
   });
 });

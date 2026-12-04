@@ -8,9 +8,9 @@ import { STATUS_LABEL_SPECS, type IssueChange, type PushPlan } from './status-pu
 const REPO = 'acme/web';
 
 /** A change on acme/web issue `number` for task T<number>. */
-function change(number: number, writes: Partial<Pick<IssueChange, 'add' | 'remove' | 'close' | 'status' | 'assign'>>): IssueChange {
+function change(number: number, writes: Partial<Pick<IssueChange, 'add' | 'remove' | 'close' | 'status' | 'assign' | 'unassign'>>): IssueChange {
   const base = { target: { repo: REPO, number }, task: `T${number}`, status: writes.status ?? 'in-progress', add: writes.add ?? [], remove: writes.remove ?? [], close: writes.close };
-  return writes.assign === undefined ? base : { ...base, assign: writes.assign };
+  return { ...base, ...(writes.assign === undefined ? {} : { assign: writes.assign }), ...(writes.unassign === undefined ? {} : { unassign: writes.unassign }) };
 }
 
 function plan(...changes: IssueChange[]): PushPlan {
@@ -61,6 +61,24 @@ describe('applyPush', () => {
       { kind: 'label-remove', target: { repo: REPO, number: 8 }, label: 'status:waiting' },
       { kind: 'close', target: { repo: REPO, number: 8 }, reason: 'completed' },
     ]);
+  });
+
+  it('takes its own assignees off after the labels and before the close, and stops at a failed unassign (T4578)', async () => {
+    const host = new FakeIssueHost();
+    const dropped = change(7, { status: 'dropped', remove: ['status:waiting'], unassign: ['octocat'], close: 'not-planned' });
+    const { outcome, lines } = await push(host, plan(dropped));
+    assert.deepEqual(outcome, { sent: 1, writes: 3, held: 0, failed: undefined });
+    assert.deepEqual(lines, ['SET acme/web#7 T7 dropped: close as not-planned, take off status:waiting, unassign octocat']);
+    assert.deepEqual(host.calls, [
+      { kind: 'label-remove', target: { repo: REPO, number: 7 }, label: 'status:waiting' },
+      { kind: 'unassign', target: { repo: REPO, number: 7 }, login: 'octocat' },
+      { kind: 'close', target: { repo: REPO, number: 7 }, reason: 'not-planned' },
+    ]);
+    const failing = new FakeIssueHost().failsUnassign('HTTP 403');
+    const failed = await push(failing, plan(dropped, change(8, { unassign: ['octocat'] })));
+    assert.deepEqual(failed.outcome, { sent: 0, writes: 0, held: 0, failed: 'HTTP 403' });
+    assert.deepEqual(failed.lines, ['FAILED acme/web#7 T7: HTTP 403; the rest of acme/web waits for the next run']);
+    assert.ok(failing.calls.every((call) => call.kind !== 'close'));
   });
 
   it('holds the changes adding a label the repository lacks and the push does not own, and sends the rest', async () => {

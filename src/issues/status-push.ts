@@ -15,8 +15,10 @@ import { parseRef } from './ref.ts';
  * edited by hand is set back. A person's close is never undone here: the issue stays closed and the plan names it.
  * An open issue with no assignee gets one (T2999): the login of the task's owning session, else the login the sync runs
  * as (T4581), else none; never the repository's owner, which may be an organization no one can be assigned as. An
- * issue a person assigned keeps its assignees, and the push takes none off. An open design issue with no assignee gets
- * every design assignee the team names that the repository may assign (#1491), else none.
+ * issue a person assigned keeps its assignees. When the task lets the issue go, dropped or open again with no due date
+ * after a start (releases), the push takes off only the assignees it would have set itself (pushedAssignees, T4578):
+ * a person's or an outside taker's stay. An open design issue with no assignee gets every design assignee the team names that the repository
+ * may assign (#1491), else none; the push takes none off it.
  * An open task no session has scheduled leaves its issue open to anyone (T3021): `status:open` and no assignee, so a
  * contributor sees what is free to take. A scheduled one, or one a person took, shows `status:claimed`. A goal, a
  * task planned after its parts, shows no status label: its parts' issues carry theirs (T3056).
@@ -166,6 +168,8 @@ export interface IssueChange {
   readonly close: CloseReason | undefined;
   /** Set when the open issue has no assignee: the logins to assign it to, never none. */
   readonly assign?: readonly string[];
+  /** Set when the task let the issue go (releases): the push's own assignees to take off, never none. */
+  readonly unassign?: readonly string[];
 }
 
 /**
@@ -251,6 +255,27 @@ export function designAssigneesOf(who: PushAssignees): readonly string[] | undef
   return logins.length === 0 ? undefined : logins;
 }
 
+/**
+ * Whether the task lets its issue go: dropped, or open again with no due date after it was started, so no session
+ * plans it now (T4578). A task never started is not let go: the sync imports an issue a person assigned to a team login
+ * as an open task with no due date, and that assignee is the person's. A done task keeps its assignee, who did the work.
+ */
+export function releases(task: Pick<Task, 'status' | 'due' | 'startedAt'>): boolean {
+  return task.status === 'dropped' || (!scheduled(task) && task.startedAt !== null);
+}
+
+/**
+ * The assignees of `issue` the push itself would have set for a task `session` owns, as the host spells them: the
+ * session's login or the login the sync runs as, the two assigneeOf picks from (the viewer only once read). Any other
+ * assignee is a person's or an outside taker's, and stays; so does the repository's owner, which pushes before T4581
+ * assigned, as a person may have assigned it too. GitHub logins match whatever their case. The push keeps no record of
+ * its writes, so a person who assigned one of those same logins reads as the push.
+ */
+export function pushedAssignees(session: string, issue: Pick<HostIssue, 'assignees'>, who: PushAssignees): string[] {
+  const own = new Set([who.logins.get(session), viewerLogin(who.viewer)].flatMap((login) => (login === undefined ? [] : [login.toLowerCase()])));
+  return issue.assignees.filter((login) => own.has(login.toLowerCase()));
+}
+
 /** A closed issue whose task is still active: closed by a person, so it stays closed, and the task's owner decides. */
 export interface ClosedActive {
   readonly target: IssueTarget;
@@ -319,9 +344,9 @@ export interface PushPlan {
   readonly wantsViewer: boolean;
 }
 
-/** The writes one change sends: one per label added or taken off, one for the assign, and one for the close. */
+/** The writes one change sends: one per label added or taken off, one for the assign, one per assignee taken off, and one for the close. */
 export function changeWrites(change: IssueChange): number {
-  return change.add.length + change.remove.length + (change.assign === undefined ? 0 : 1) + (change.close === undefined ? 0 : 1);
+  return change.add.length + change.remove.length + (change.assign === undefined ? 0 : 1) + (change.unassign?.length ?? 0) + (change.close === undefined ? 0 : 1);
 }
 
 /** What one push may send. */
@@ -471,7 +496,11 @@ export type IssuePlan =
  */
 export function planIssue(target: IssueTarget, task: Task, issue: IssueNow, who?: PushAssignees, labelName: LabelNaming = (label) => label): IssuePlan {
   const design = issue.labels.includes(DESIGN_LABEL);
-  const goal = heldGoal(issueGoal(task, { assigned: issue.assignees.length > 0, design, closingPull: issue.closingPull === true }), labelName);
+  const releasing = who !== undefined && !design && releases(task);
+  const unassign = releasing ? pushedAssignees(task.owner, issue, who) : [];
+  // An unread viewer may be one of the assignees left: the push would take it off too once it is read.
+  const unassignWantsViewer = releasing && who.viewer.kind === 'unread' && issue.assignees.length > unassign.length;
+  const goal = heldGoal(issueGoal(task, { assigned: issue.assignees.length > unassign.length, design, closingPull: issue.closingPull === true }), labelName);
   if (issue.state === 'closed' && goal.open) {
     return { kind: 'closed-active' };
   }
@@ -483,8 +512,8 @@ export function planIssue(target: IssueTarget, task: Task, issue: IssueNow, who?
   const assigns = unassigned && goal.claim;
   const sessionLogin = assigns ? assigneeOf(task.owner, who) : undefined;
   const assign = design ? (unassigned ? designAssigneesOf(who) : undefined) : sessionLogin === undefined ? undefined : [sessionLogin];
-  const wantsViewer = assigns && assign === undefined && who.viewer.kind === 'unread';
-  const change = changeFor(target, task, issue, goal, assign);
+  const wantsViewer = (assigns && assign === undefined && who.viewer.kind === 'unread') || unassignWantsViewer;
+  const change = changeFor(target, task, issue, goal, { assign, unassign });
   return change === undefined ? { kind: 'unchanged', wantsViewer } : { kind: 'change', change, wantsViewer };
 }
 
@@ -578,23 +607,31 @@ export function heldIssue(task: Task): IssueTarget | undefined {
 /**
  * The writes for one listed issue, or undefined when it already shows its task's status. A closing issue loses its
  * status labels too, so a closed issue never shows work as still going on. `assign`, set for an open issue with no
- * assignee, is the logins it gets.
+ * assignee, is the logins it gets; `unassign` the push's own assignees taken off an issue its task let go, closed or not.
  */
-function changeFor(target: IssueTarget, task: Task, issue: IssueNow, goal: IssueGoal, assign: readonly string[] | undefined): IssueChange | undefined {
+function changeFor(
+  target: IssueTarget,
+  task: Task,
+  issue: IssueNow,
+  goal: IssueGoal,
+  assignees: { readonly assign: readonly string[] | undefined; readonly unassign: readonly string[] },
+): IssueChange | undefined {
+  const { assign, unassign } = assignees;
+  const assigneeWrites = { ...(assign === undefined ? {} : { assign }), ...(unassign.length === 0 ? {} : { unassign }) };
   const statusLabels = issue.labels.filter((label) => label.startsWith(STATUS_LABEL_PREFIX));
   if (!goal.open) {
     if (issue.state === 'closed') {
-      return undefined;
+      return unassign.length === 0 ? undefined : { target, task: task.id, status: task.status, add: [], remove: [], close: undefined, unassign };
     }
-    return { target, task: task.id, status: task.status, add: [], remove: statusLabels, close: goal.reason };
+    return { target, task: task.id, status: task.status, add: [], remove: statusLabels, close: goal.reason, ...assigneeWrites };
   }
   const wanted = goal.label === undefined ? [] : [goal.label];
   const add = wanted.filter((label) => !statusLabels.includes(label));
   const remove = statusLabels.filter((label) => !wanted.includes(label));
-  if (add.length === 0 && remove.length === 0 && assign === undefined) {
+  if (add.length === 0 && remove.length === 0 && assign === undefined && unassign.length === 0) {
     return undefined;
   }
-  return { target, task: task.id, status: task.status, add, remove, close: undefined, ...(assign === undefined ? {} : { assign }) };
+  return { target, task: task.id, status: task.status, add, remove, close: undefined, ...assigneeWrites };
 }
 
 /** The whole changes that fit in one run's writes, in order, and the rest. A change is never split across runs. */
@@ -614,13 +651,14 @@ function withinRun(planned: readonly IssueChange[], writesPerRun: number): { cha
   return { changes, deferred };
 }
 
-/** One change on one line: CLOSE, LABEL or, for an assign alone, ASSIGN; the issue, its task and status, then each write. */
+/** One change on one line: CLOSE, LABEL or, for assignees alone, ASSIGN; the issue, its task and status, then each write. */
 export function changeLine(change: IssueChange): string {
   const writes = [
     ...(change.close === undefined ? [] : [`close as ${change.close}`]),
     ...change.add.map((label) => `add ${label}`),
     ...change.remove.map((label) => `take off ${label}`),
     ...(change.assign === undefined ? [] : [`assign ${change.assign.join(', ')}`]),
+    ...(change.unassign ?? []).map((login) => `unassign ${login}`),
   ];
   return `${changeTag(change)} ${targetText(change.target)} ${change.task} ${change.status}: ${writes.join(', ')}`;
 }

@@ -204,7 +204,7 @@ test('a body ending in its own Claude co-author trailers gets only the stamp, in
   const trailers = execFileSync('git', ['interpret-trailers', '--parse'], { input: paragraphs.join('\n\n'), encoding: 'utf8' });
   assert.equal(trailers.match(/^Co-Authored-By:/gimu)?.length, 1, trailers);
   assert.match(trailers, /^Claude-Session: https:\/\/claude\.ai\/code\/s1$/mu);
-  assert.match(trailers, new RegExp(`^${STAMP.replace(/[.]/gu, '\\.')}$`, 'mu'));
+  assert.ok(trailers.split('\n').includes(STAMP), trailers);
 
   // Any case and any model; a body that is the trailers alone keeps no empty paragraph.
   assert.deepEqual(messageOf('s', 'co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>'), ['s', `co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>\n${STAMP}`]);

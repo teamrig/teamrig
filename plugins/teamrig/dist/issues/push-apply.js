@@ -57,7 +57,10 @@ export async function applyPush(host, plan, say) {
     }
     return { sent, writes, held: held.length, failed: undefined };
 }
-/** Sends one change: its labels added, then each taken off, then the assign, then the close; the reason of the first failure, if any. */
+/**
+ * Sends one change: its labels added, then each taken off, then the assign, then each assignee taken off, then the
+ * close; the reason of the first failure, if any.
+ */
 async function sendChange(host, change) {
     if (change.add.length > 0) {
         const added = await host.addLabels(change.target, change.add);
@@ -75,6 +78,12 @@ async function sendChange(host, change) {
         const assigned = await host.assign(change.target, change.assign);
         if (assigned.kind === 'failed') {
             return assigned.reason;
+        }
+    }
+    for (const login of change.unassign ?? []) {
+        const unassigned = await host.unassign(change.target, login);
+        if (unassigned.kind === 'failed') {
+            return unassigned.reason;
         }
     }
     if (change.close !== undefined) {

@@ -1585,7 +1585,8 @@ Flags:
   carry theirs, and so does a design issue (labelled `design`: talk, not work to take until agreed), which is
   assigned to every login of `[github.designAssignees]` while it is open and no one is assigned (one write; none
   by default, and an assignee a person set stays); a done task closes it as completed, a
-  dropped one as not planned. It plans against the issues as the host lists them now, so a label someone changed by
+  dropped one as not planned. A task that lets its issue go (dropped, or open again with no due date after a start) loses only the
+  assignees the push would have set itself, each an `unassign <login>`; a person's stay. It plans against the issues as the host lists them now, so a label someone changed by
   hand is set back and a run that stopped half way is planned again whole. It never reopens an issue a person
   closed: a `KEPT` line names it, an `UNLISTED` line an active task's issue that is not open on GitHub, and a `PULL`
   line a task on an open pull request, which the push leaves as it is. A run
@@ -8778,9 +8779,10 @@ Two homes (teamrig on two machines) on one Claude account need two more keys. Th
 use and this home's meter only its own, so a W per percent read from the two comes out too low. [budget.pinRateToLimit]
 (default off) prices the week at `budget.weeklyLimitW` ahead of the learned rate, and prices today's use and the
 week's used W at it too; it needs `budget.weeklyLimitW`, and a pin without one is a config issue and stays off.
-[budget.homePartPct] (1 to 100, default 100) is this home's fixed part of the account's week, which the account's main
-lead sets each week: the home's allowance runs to `budget.targetPct` of that part, read from its own W, and its day,
-spare W for helpers and the week left are read against that part, never against what the other home leaves. Below
+[budget.homePartPct] (1 to 100, default 100) is this home's part of what the account has left of the week, which the
+account's main lead sets: the home's allowance runs to its own use so far plus that part of what the account has left
+to `budget.targetPct`, read from its own W, so a part set mid-week (a machine move) paces from then on; its day, spare
+W for helpers and the week left are read against that, never against what the other home leaves. Below
 100 it needs `budget.pinRateToLimit`, else it is a config issue and the whole week counts.
 
 ### teamrig budget

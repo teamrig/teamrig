@@ -19,7 +19,7 @@ export interface TeamWeekInput {
   /** W per percent of the week's use so far (src/budget/week.ts `WeekReading.usedWPerPct`), so the teams' parts add up to the account's use. */
   readonly wPerPct: number | undefined;
   readonly targetPct: number;
-  /** This home's fixed part of the account's week, in % (`budget.homePartPct`): the teams split only that part of what is left. */
+  /** This home's part of what the account has left of the week, in % (`budget.homePartPct`): the teams split only that part of what is left. */
   readonly homePartPct: number;
   /** The team's sessions' usage stores only, never the outside one. */
   readonly states: readonly UsageState[];
