@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.536.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.536.0...teamrig-v0.536.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **inbox:** a no-ask line keeps its wake for a verdict, an audit order or a wait on it (T6499) ([4598139](https://github.com/teamrig/teamrig/commit/459813982e707c49adab6f26c41c7b4ce07f895b))
+* **ship:** the catch-up compares own diffs of the stored bytes, never a textconv's text (T3358) ([2993722](https://github.com/teamrig/teamrig/commit/2993722432ea0d1f11171c493226f42712c175b9))
+
 ## [0.536.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.535.0...teamrig-v0.536.0) (2026-12-04)
 
 
