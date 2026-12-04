@@ -105,7 +105,7 @@ async function move(args: ParsedArgs, runtime: CliRuntime, channel: Channel): Pr
     throw new RefusedError(`${launcher.program} is not on PATH; nothing written`);
   }
   const backup = plan.settings === undefined ? undefined : await writeUserSettings(runtime, target, settings, plan.settings);
-  const outcome = await runSteps({ hooks: runtime.hooks, env: runtime.env, claude: found.program, cwd: runtime.userHome }, plan.steps);
+  const outcome = await runSteps({ hooks: runtime.hooks, env: runtime.env, program: found.program, name: launcher.program, cwd: runtime.userHome }, plan.steps);
   const kept = backup === undefined ? '' : `; the old settings file is at ${backup}`;
   if (!outcome.ok) {
     runtime.out.stderr(`FAILED ${outcome.step}${outcome.said === '' ? '' : `: ${outcome.said.slice(0, 300)}`}${kept}`);
