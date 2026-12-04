@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.535.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.534.0...teamrig-v0.535.0) (2026-12-04)
+
+
+### Features
+
+* **hooks:** the install guard keeps the overlay's packages in the kit home from sessions (T6118) ([0e0b07c](https://github.com/teamrig/teamrig/commit/0e0b07c73245d422bb1d50d56e65b6e0bff59d64))
+* **overlay:** a folder runner that starts a program in a folder of its own, no shell, for the overlay install (T6118) ([7a8a46d](https://github.com/teamrig/teamrig/commit/7a8a46d555c556f5a4dfc7c21704c8e8bf5c3a1e))
+* **overlay:** find the npm that ships beside the running Node.js, started with node and no shell (T6118) ([68bc662](https://github.com/teamrig/teamrig/commit/68bc6621004a01a3c84f1f1095d9af19c1462c2f))
+* **overlay:** install the pinned overlay packages through a staging folder, checked before it is moved into place (T6118) ([280afbe](https://github.com/teamrig/teamrig/commit/280afbe6bccbf70a8129ebea3ac6a6eced2133e6))
+* **overlay:** teamrig overlay install previews, or with --yes installs, the task view's pinned packages (T6118) ([c5f1041](https://github.com/teamrig/teamrig/commit/c5f10415a812dda1f6218b37f78d5ae25bcbea8e))
+* **overlay:** teamrig run loads the overlay's packages from their install folder once its record matches the pins (T6118) ([c44ab2a](https://github.com/teamrig/teamrig/commit/c44ab2a6f52841020b30c83aad24d98dce645ae2))
+* **overlay:** the overlay packages' lock, three exact pins with the checked integrity hashes (T6118) ([a00335a](https://github.com/teamrig/teamrig/commit/a00335abfeb03d12501389c45210695b3bbbb6cb))
+
+
+### Bug Fixes
+
+* **overlay:** an install removes only staging folders older than any live install (T6118) ([b9011b2](https://github.com/teamrig/teamrig/commit/b9011b2fc1bb327ce85dc6bd2c717e1092810317))
+* **overlay:** the folder runner clears its stop timer when a program cannot start (T6118) ([1421569](https://github.com/teamrig/teamrig/commit/1421569302fc59a2fbca0e882080152be92bb925))
+
 ## [0.534.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.533.0...teamrig-v0.534.0) (2026-12-04)
 
 
