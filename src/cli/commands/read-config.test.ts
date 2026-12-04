@@ -113,7 +113,7 @@ describe('teamrig read config', () => {
     assert.deepEqual([settingOf(answer, 'register.ownerSource')['value'], settingOf(answer, 'register.requireDecisionCard')['value']], ['owner', true]);
     const pickedUp = settingOf(answer, 'register.check.notPickedUpAfterHours');
     assert.deepEqual([typeof pickedUp['value'], pickedUp['value'], pickedUp['isDefault']], ['number', pickedUp['default'], true]);
-    assert.ok(settingsOf(answer).some((setting) => String(setting['path']).startsWith('focus.')));
+    assert.ok(settingsOf(answer).some((setting) => String(setting['path']).startsWith('priorities.')));
   });
 
   it('serves the config\'s zone, else the machine\'s, a change of either moving the revision', async () => {
