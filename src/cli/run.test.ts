@@ -1099,6 +1099,18 @@ describe('runCli: hook install-guard', () => {
     }
   });
 
+  it("refuses a session's write of the overlay's packages, by a file tool or a shell line (T6118 D6)", async () => {
+    const kit = new CliHarness();
+    const loaded = join(KIT, 'overlay', 'lock-0123', 'node_modules', 'node-pty', 'package.json');
+    for (const stdin of [write(loaded), bash(`echo {} > ${loaded.replaceAll('\\', '/')}`), bash(`rm -rf ${join(KIT, 'overlay').replaceAll('\\', '/')}`)]) {
+      const result = await kit.run(['hook', 'install-guard'], { ...run, stdin });
+      assert.equal(decisionOf(result), 'deny', stdin);
+      assert.match(reasonOf(result) ?? '', /the task view overlay's packages .+ `teamrig overlay install --yes` writes it/, stdin);
+    }
+    const read = JSON.stringify({ tool_name: 'Read', tool_input: { file_path: loaded }, cwd: APP });
+    assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: read }), { code: EXIT.ok, stdout: [], stderr: [] }, 'a read of the overlay runs');
+  });
+
   it("lets a team's own files in the kit home and a plain file run", async () => {
     const kit = new CliHarness();
     assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'teams', 'app', 'notes.md')) }), { code: EXIT.ok, stdout: [], stderr: [] });
