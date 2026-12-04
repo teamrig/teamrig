@@ -1,3 +1,4 @@
+import { CHAT_FEATURES } from './connector/chat.ts';
 import { CODEHOST_FEATURES } from './connector/codehost.ts';
 import { TRACKER_FEATURES } from './connector/tracker.ts';
 import type { ConnectorFeature, FeatureSide, HostFeature, TerminalFeature, Toggle } from './feature.ts';
@@ -49,6 +50,7 @@ export const HOST_FEATURES = {
 export const CONNECTOR_FEATURES = {
   ...TRACKER_FEATURES,
   ...CODEHOST_FEATURES,
+  ...CHAT_FEATURES,
 } as const satisfies Readonly<Record<string, ConnectorFeature>>;
 
 /**

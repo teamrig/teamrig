@@ -1,0 +1,148 @@
+import type { CredentialRead, CredentialStore } from '../core/credentials.ts';
+import type { Env } from '../core/home.ts';
+import type { HttpClient, HttpRequest, HttpResult } from '../core/http.ts';
+import type { SecretScanner } from '../core/secrets.ts';
+
+/**
+ * The `chat` connector kind (#2473, slice 1): a chat app the user reads on the phone. The app's connector moves text
+ * and reports facts; it decides nothing. What is sent, to which app, the redaction, the first line, digests, caps and
+ * every rule a reply keeps are core's (`src/chat/`), written once for every app.
+ */
+
+/** A mark on a run of a body's text, in UTF-16 code units from `start` up to `end`. */
+export interface ChatMark {
+  readonly kind: 'bold' | 'code' | 'link' | 'list';
+  readonly start: number;
+  readonly end: number;
+  /** A link's target: only on a `link`. */
+  readonly target?: string;
+}
+
+/**
+ * What core hands a connector to send: text that reads well with no marks, and app-neutral marks on it. The connector
+ * splits a body past its app's length (at a section, else between list items, else at a line, else at a space, a hard
+ * cut last), moves each mark with its text, and never changes the text.
+ */
+export interface ChatBody {
+  readonly text: string;
+  readonly marks: readonly ChatMark[];
+}
+
+/** What `start` found. Only a refused credential ends the connector; a missing or locked one waits and is read again. */
+export type ChatStart =
+  | { readonly kind: 'ready' }
+  /** Another reader holds the same credential (Telegram's 409): a real alarm, the credential may have leaked. */
+  | { readonly kind: 'conflict'; readonly reason: string }
+  | { readonly kind: 'credential-missing'; readonly name: string }
+  | { readonly kind: 'credential-locked'; readonly reason: string }
+  | { readonly kind: 'credential-refused'; readonly reason: string };
+
+/**
+ * What one send came to. `failed` did not reach the app: the request never left, or the app answered an error.
+ * `unknown` left and got no answer (a timeout after the request was written), so it may have arrived: core reports it
+ * once and never sends it again. `refused` is the app's no; `marks` is true only when the app definitely refused the
+ * body's formatting, and then core sends one plain-text resend and no other.
+ */
+export type ChatSend =
+  | { readonly kind: 'sent'; readonly messageIds: readonly string[] }
+  | { readonly kind: 'retry-after'; readonly seconds: number }
+  | { readonly kind: 'refused'; readonly reason: string; readonly marks: boolean }
+  | { readonly kind: 'unknown'; readonly reason: string }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+/** One message the user sent the app, as the app tells it. Read in slice 3; typed now so the plugin API moves once. */
+export interface ChatReply {
+  /** The app's own ids, as text. */
+  readonly chat: string;
+  readonly sender: string;
+  readonly message: string;
+  readonly sentAt: number;
+  readonly text: string;
+  /** The app's id of the message it quotes, if any. */
+  readonly quotes?: string;
+  readonly edit: boolean;
+  readonly forwarded: boolean;
+  readonly kind: 'text' | 'photo' | 'file' | 'other';
+}
+
+/** A page of replies in the app's own order, and the cursor past them. */
+export interface ChatPage {
+  readonly replies: readonly ChatReply[];
+  readonly cursor: string;
+}
+
+/** The port a chat connector builds. */
+export interface ChatPort {
+  /** Makes the app ready (Telegram: drops any webhook) and says whether another reader holds its credential. */
+  readonly start: () => Promise<ChatStart>;
+  readonly send: (body: ChatBody) => Promise<ChatSend>;
+  /** The replies past `cursor` (undefined: from now). Core wires it in slice 3. */
+  readonly poll: (cursor: string | undefined) => Promise<ChatPage>;
+}
+
+/**
+ * What a chat connector is handed (C2 of #2473's review): less than a tracker's. An https client held to the hosts
+ * its declaration names, a credential handle that reads only its own keys, the secret scanner and the environment. No
+ * program runner and no other connector's keys: a chat connector is an outbound channel, so it holds nothing more.
+ */
+export interface ChatDeps {
+  readonly http: HttpClient;
+  readonly credentials: ChatCredentials;
+  readonly env: Env;
+  readonly scanner: SecretScanner;
+}
+
+/** A credential store that reads only the connector's own names. */
+export interface ChatCredentials {
+  readonly label: string;
+  /** The name of the connector's key, and the start of its others before a `.`: `teamrig-chat-<connector id>`. */
+  readonly prefix: string;
+  saveCommand(name: string): string;
+  read(name: string): Promise<CredentialRead>;
+}
+
+/** The name of the chat connector `id`'s key; its other keys add `.` and a suffix. */
+export function chatCredentialPrefix(id: string): string {
+  return `teamrig-chat-${id}`;
+}
+
+/**
+ * Whether `name` is one of the chat connector `id`'s own keys: the prefix, or the prefix, a `.` and more. The
+ * separator is one no connector id can hold (ids are lower-case words joined by `-`), so no two connectors' key names
+ * overlap.
+ */
+export function isChatCredentialName(id: string, name: string): boolean {
+  const prefix = chatCredentialPrefix(id);
+  return name === prefix || (name.startsWith(`${prefix}.`) && name.length > prefix.length + 1);
+}
+
+/** The lower-case host of `url`, or undefined when it does not parse. */
+function hostOf(url: string): string | undefined {
+  return URL.canParse(url) ? new URL(url).hostname.toLowerCase() : undefined;
+}
+
+/** `http` held to `hosts`: a request to any other host is a failed result, sent nowhere. */
+export function hostLimitedHttp(http: HttpClient, hosts: readonly string[]): HttpClient {
+  const allowed = new Set(hosts.map((host) => host.toLowerCase()));
+  return {
+    send(request: HttpRequest): Promise<HttpResult> {
+      const host = hostOf(request.url);
+      if (host === undefined || !allowed.has(host)) {
+        return Promise.resolve({ kind: 'failed', reason: `the chat connector may reach only ${[...allowed].join(', ')}` });
+      }
+      return http.send(request);
+    },
+  };
+}
+
+/** `store` read only by the chat connector `id`'s own names; any other name reads as failed, never looked up. */
+export function ownKeyCredentials(store: CredentialStore, id: string): ChatCredentials {
+  const prefix = chatCredentialPrefix(id);
+  const refused = (name: string): CredentialRead => ({ kind: 'failed', reason: `${name} is not one of the chat connector ${id}'s keys (${prefix}, or ${prefix}.<name>)` });
+  return {
+    label: store.label,
+    prefix,
+    saveCommand: (name) => store.saveCommand(name),
+    read: (name) => (isChatCredentialName(id, name) ? store.read(name) : Promise.resolve(refused(name))),
+  };
+}

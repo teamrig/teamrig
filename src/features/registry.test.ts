@@ -69,7 +69,7 @@ describe('the feature registry', () => {
   });
 
   it('starts a connector id with the kind of connector it needs', () => {
-    assert.deepEqual([...new Set(featuresOf('connector').map((row) => row.group))], ['tracker', 'codehost']);
+    assert.deepEqual([...new Set(featuresOf('connector').map((row) => row.group))], ['tracker', 'codehost', 'chat']);
     for (const row of featuresOf('connector')) {
       assert.ok(row.id.startsWith(`${row.group}.`), row.id);
     }
