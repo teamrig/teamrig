@@ -85,37 +85,6 @@ export async function revisionsFromGithubEnv(
   return revisionsFromGithubEvent(event.name, event.payload, event.headSha);
 }
 
-/** What a fork pull request's head repository is called when GitHub no longer has it. */
-export const DELETED_FORK = 'a deleted fork';
-
-const repoNameOf = (side: JsonRecord): string | undefined => stringField(recordField(side, 'repo') ?? {}, 'full_name');
-
-/**
- * The fork a pull request comes from: its head repository's full name when that is not the base repository
- * (DELETED_FORK when GitHub no longer has it); null for a pull request from a branch of the repository itself and
- * for any other event. A contributor's fork pull request is merged as it is: the release pull request raises the
- * plugin version later, and the release workflow builds the dist.
- */
-export function forkOfPull({ name, payload }: GithubEvent): string | null {
-  // Only `pull_request`: a `pull_request_target` run checks out the base, not the merge, so the gates must never skip
-  // on it (ci.yml uses none; security verdict T3052 N2).
-  if (name !== 'pull_request') {
-    return null;
-  }
-  const pullRequest = recordField(isRecord(payload) ? payload : {}, 'pull_request') ?? {};
-  const base = repoNameOf(recordField(pullRequest, 'base') ?? {});
-  if (base === undefined) {
-    throw new Error(`${name} event without the base repository's name`);
-  }
-  const head = recordField(pullRequest, 'head') ?? {};
-  // GitHub sends a null head repository once the fork is deleted.
-  const fork = recordField(head, 'repo') === undefined ? DELETED_FORK : repoNameOf(head);
-  if (fork === undefined) {
-    throw new Error(`${name} event without the head repository's name`);
-  }
-  return fork === base ? null : fork;
-}
-
 /** Reads the event's range from the GitHub Actions environment (GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_SHA). */
 export async function rangeFromGithubEnv(
   env: Readonly<Record<string, string | undefined>>,
