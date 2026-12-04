@@ -55,15 +55,29 @@ export interface InstallReport {
   readonly lines: readonly string[];
 }
 
-export type InstallArgs = { readonly kind: 'args'; readonly hosts: readonly string[]; readonly write: boolean } | { readonly kind: 'usage'; readonly problem: string };
+export type InstallArgs =
+  | { readonly kind: 'args'; readonly hosts: readonly string[]; readonly write: boolean }
+  | { readonly kind: 'usage'; readonly problem: string }
+  /** A first word other than `install`: a teamrig command, which the installed teamrig runs, not this script. */
+  | { readonly kind: 'elsewhere'; readonly word: string };
 
-export const USAGE = 'usage: node install-teamrig.ts [--host <name>]... [--yes]';
+/** The word the npm package's `npx teamrig install` puts first; the script run by its path takes it too. */
+export const INSTALL_WORD = 'install';
 
-/** The script's arguments: each `--host <name>`, and `--yes`; anything else is a usage problem. */
+export const USAGE = 'usage: npx teamrig install [--host <name>]... [--yes]   (or: node install-teamrig.ts [--host <name>]... [--yes])';
+
+/**
+ * The script's arguments: an optional first word `install`, each `--host <name>`, and `--yes`. Any other first word is
+ * a teamrig command the installed teamrig runs; anything else is a usage problem.
+ */
 export function parseInstallArgs(argv: readonly string[]): InstallArgs {
   const hosts: string[] = [];
   let write = false;
-  for (let index = 0; index < argv.length; index += 1) {
+  const first = argv[0];
+  if (first !== undefined && !first.startsWith('-') && first !== INSTALL_WORD) {
+    return { kind: 'elsewhere', word: first };
+  }
+  for (let index = first === INSTALL_WORD ? 1 : 0; index < argv.length; index += 1) {
     const word = argv[index];
     if (word === '--yes') {
       write = true;
@@ -204,6 +218,20 @@ export function kitHomeOf(named: string | undefined, platform: NodeJS.Platform, 
   return named !== undefined && named.trim() !== '' ? named : (platform === 'win32' ? win32 : posix).join(home, '.teamrig');
 }
 
+/**
+ * What a run naming a teamrig command prints: this script only installs, and the installed teamrig, on PATH from the kit
+ * home's bin folder, runs the command. A package installed globally puts this script on PATH as `teamrig` too, where
+ * it can come before the kit home's, so the text names the real one's folder.
+ */
+export function elsewhereText(word: string, kitHome: string, platform: NodeJS.Platform): string {
+  const bin = (platform === 'win32' ? win32 : posix).join(kitHome, 'bin');
+  return [
+    `teamrig ${word}: this is teamrig's installer, which runs no teamrig command; it only installs (npx teamrig ${INSTALL_WORD}).`,
+    `The installed teamrig runs ${word}: it is in ${bin}, which the install puts on your PATH; open a new terminal and run teamrig ${word}.`,
+    `If this installer comes first on your PATH (a global npm install of teamrig), remove it with npm uninstall -g teamrig.`,
+  ].join('\n');
+}
+
 function isEntry(): boolean {
   const started = process.argv[1];
   return started !== undefined && existsSync(started) && realpathSync(started) === realpathSync(fileURLToPath(import.meta.url));
@@ -231,9 +259,14 @@ export function runInstall(argv: readonly string[], env: InstallEnvironment): nu
     env.printError(`${parsed.problem}\n${USAGE}`);
     return 2;
   }
+  const kitHome = kitHomeOf(env.teamrigHome, env.platform, env.home);
+  if (parsed.kind === 'elsewhere') {
+    env.printError(elsewhereText(parsed.word, kitHome, env.platform));
+    return 2;
+  }
   const report = installTeamrig(
     {
-      kitHome: kitHomeOf(env.teamrigHome, env.platform, env.home),
+      kitHome,
       platform: env.platform,
       nodePath: env.nodePath,
       hosts: parsed.hosts,
