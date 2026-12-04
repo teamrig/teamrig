@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
+import type { LogFile } from '../core/log-file.ts';
 import { isRecord, isStringArray, stringField, type JsonRecord } from '../core/guards.ts';
 import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 import type { DayMomentKind } from './day-start.ts';
@@ -180,7 +181,7 @@ export function formatWakeRecord(record: WakeRecord): string {
   });
 }
 
-/** Appends a record to the team's wake log, an append-only file the person reads to see each wake and its cost. */
-export async function logWake(files: Files, path: string, record: WakeRecord): Promise<void> {
-  await files.append(path, formatWakeRecord(record));
+/** Appends a record to the team's wake log, which the person reads to see each wake and its cost. */
+export async function logWake(log: LogFile, record: WakeRecord): Promise<void> {
+  await log.append(formatWakeRecord(record));
 }

@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { layoutPaths } from '../register/layout.ts';
+import { AGED_LOGS, agedLogSpec, type AgedLogTeamPaths } from './aged-logs.ts';
 import type { UnownedWarning } from './unowned.ts';
 
 const MIB = 1024 * 1024;
@@ -13,7 +14,7 @@ export const PANE_READ_LIMIT_BYTES = 4 * MIB;
 export const LOG_SIZE_WARN_BYTES = (PANE_READ_LIMIT_BYTES * 3) / 4;
 
 /** The folders LOG-SIZE reads, and the files in them `teamrig compact` shrinks. */
-export type LogSizePaths = Pick<TeamPaths, 'state' | 'inbox' | 'events' | 'inboxShown' | 'bindHints' | 'promptAnswers'>;
+export type LogSizePaths = Pick<TeamPaths, 'state' | 'inbox' | 'events'> & AgedLogTeamPaths;
 
 function mib(bytes: number): string {
   return (bytes / MIB).toFixed(1);
@@ -21,11 +22,12 @@ function mib(bytes: number): string {
 
 /**
  * What shrinks the file, as `teamrig compact` does it (cli/commands/compact.ts): it archives the register's tail
- * whole, rewrites the snapshot one line per kept task with the tasks done longest ago retired, and moves the hooks'
- * aged logs' records older than a week to the archive. No command trims any other file of the two folders, so the
- * warning says so rather than send the lead to a compact that leaves the file as it is.
+ * whole, rewrites the snapshot one line per kept task with the tasks done longest ago retired, and moves each aged
+ * log's records past its keep window to the archive (cli/aged-logs.ts). No command trims any other file of the two
+ * folders, so the warning says so rather than send the lead to a compact that leaves the file as it is.
  */
 function remedyOf(path: string, paths: LogSizePaths): string {
+  const aged = AGED_LOGS.map((log) => agedLogSpec(paths, log)).find((spec) => spec.live === path);
   const register = layoutPaths(paths.events);
   if (path === register.snapshot) {
     return 'teamrig compact rewrites it one line per kept task, the tasks done longest ago retired to the archive';
@@ -33,8 +35,8 @@ function remedyOf(path: string, paths: LogSizePaths): string {
   if (path === register.tail) {
     return 'teamrig compact archives it whole and folds it into the snapshot';
   }
-  if (path === paths.inboxShown || path === paths.bindHints || path === paths.promptAnswers) {
-    return 'teamrig compact moves its records older than a week to the archive';
+  if (aged !== undefined) {
+    return `teamrig compact moves its records older than ${aged.policy.keepDays} days to the archive`;
   }
   return 'no teamrig command trims it yet, so archive or trim it by hand';
 }

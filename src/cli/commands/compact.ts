@@ -1,12 +1,12 @@
 import { basename } from 'node:path';
-import { HOOK_LOG_AGE, type AgeArchivePlan } from '../../core/aged-log.ts';
+import type { AgeArchivePlan } from '../../core/aged-log.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { RETAIN_DAYS } from '../../register/compaction.ts';
 import { CompactBackup } from '../../register/compact-backup.ts';
 import { layoutPaths, segmentName, ARCHIVE_DIR, SNAPSHOT_FILE, type LayoutPaths } from '../../register/layout.ts';
 import { applyRotation, planRotation, RotationRefusedError, type Rebuild, type RotationOptions, type RotationPlan } from '../../register/rotate.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { agedLogOf, HOOK_LOGS } from '../aged-logs.ts';
+import { AGED_LOGS, agedLogOf, agedLogSpec } from '../aged-logs.ts';
 import { openTeamKit, requireConfig, teamZone } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { fileLockOf } from '../file-locks.ts';
@@ -60,8 +60,8 @@ export function agedLine(plan: AgeArchivePlan, keepDays: number): string {
  * archived whole, the snapshot rewritten, and tasks finished over RETAIN_DAYS ago leave the working set for the
  * archive. Every run first reads the new files back and holds the working set against the whole history;
  * any difference refuses it with nothing written, and one the history check found points to `--from-history`,
- * which folds the new snapshot from the whole history instead of the old snapshot. Then the hooks' aged logs
- * move their records older than a week to the archive, as their writes do when due (cli/aged-logs.ts).
+ * which folds the new snapshot from the whole history instead of the old snapshot. Then each aged log moves its
+ * records past its keep window to the archive, as its writes do when due (cli/aged-logs.ts).
  * Before it replaces a file, a run keeps a copy of it in a dated folder of the team's backups and prints that
  * folder; a copy that fails refuses the write it guards (register/compact-backup.ts, T6072).
  * `--dry-run` takes no lock and writes nothing.
@@ -94,27 +94,27 @@ export async function compact(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
     }
     throw new RotationRefusedError(plan.problems);
   }
-  const { keepDays } = HOOK_LOG_AGE;
   const aged: AgeArchivePlan[] = [];
-  for (const name of HOOK_LOGS) {
+  for (const name of AGED_LOGS) {
     const log = agedLogOf(runtime, kit.paths, name);
     const planned = await log.plan();
     if (!dryRun && planned.split.moved !== '') {
       await backup.keep([log.livePath]);
     }
-    aged.push(dryRun ? planned : await log.archive());
+    const done = dryRun ? planned : await log.archive();
+    aged.push(done);
+    runtime.out.stdout(agedLine(done, agedLogSpec(kit.paths, name).policy.keepDays));
   }
-  aged.forEach((agedPlan) => runtime.out.stdout(agedLine(agedPlan, keepDays)));
   if (backup.folder !== undefined) {
     runtime.out.stdout(`BACKUP ${backup.copied.length} file(s) as they were before this run: ${backup.folder}`);
   }
   const agedIdle = aged.every((agedPlan) => agedPlan.split.moved === '');
   if (plan.idle && agedIdle) {
-    runtime.out.stdout(`NOTHING TO DO: no event since the last rotation, no task to retire and no hook record over ${keepDays} days old; nothing was written`);
+    runtime.out.stdout('NOTHING TO DO: no event since the last rotation, no task to retire and no aged log record past its keep window; nothing was written');
   } else if (dryRun) {
     runtime.out.stdout(`DRY RUN: nothing was written; ${KIT_NAME} compact writes the above`);
   } else if (plan.idle) {
-    runtime.out.stdout(`DONE the hook records over ${keepDays} days old are archived; the register had nothing to rotate`);
+    runtime.out.stdout('DONE the aged log records past their keep window are archived; the register had nothing to rotate');
   } else {
     runtime.out.stdout(`DONE the tail is archived as ${ARCHIVE_DIR}/${segmentName(plan.segment)}; reads start from the new snapshot`);
   }

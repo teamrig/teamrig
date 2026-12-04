@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { HOOK_LOG_AGE } from '../core/aged-log.ts';
+import { ACT_LOG_AGE } from '../acts/act-log.ts';
+import { HOOK_LOG_AGE, STATE_LOG_AGE } from '../core/aged-log.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { toJsonlLine } from '../core/jsonl.ts';
 import { MS_PER_DAY } from '../core/time.ts';
@@ -58,12 +59,22 @@ const PLAN = [
   'TAIL events.jsonl starts again with the rotation marker (67 B)',
 ];
 
-/** The hooks' aged logs, with nothing to archive. */
-const NO_AGED = [
-  'AGED inbox-shown: no line older than 7 days, 0 kept',
-  'AGED bind-hints: no line older than 7 days, 0 kept',
-  'AGED prompt-answers: no line older than 7 days, 0 kept',
-];
+/** The aged logs with nothing to archive; the act log keeps a record of each command the test ran before. */
+function noAged(acts: number): string[] {
+  return [
+    'AGED inbox-shown: no line older than 7 days, 0 kept',
+    'AGED bind-hints: no line older than 7 days, 0 kept',
+    'AGED prompt-answers: no line older than 7 days, 0 kept',
+    `AGED acts: no line older than 30 days, ${acts} kept`,
+    'AGED wakes: no line older than 14 days, 0 kept',
+    'AGED idle-pass: no line older than 14 days, 0 kept',
+  ];
+}
+/** The commands `twoTasks` runs, each with its act record. */
+const SETUP_ACTS = 3;
+const WAKES_PATH = join(TEAM_HOME, 'state', 'wakes.jsonl');
+const IDLE_PASS_PATH = join(TEAM_HOME, 'state', 'idle-pass.jsonl');
+const ACTS_PATH = join(TEAM_HOME, 'state', 'acts.jsonl');
 const SHOWN_PATH = join(TEAM_HOME, 'state', 'inbox-shown.jsonl');
 const HINTS_PATH = join(TEAM_HOME, 'state', 'bind-hints.jsonl');
 const ANSWERS_PATH = join(TEAM_HOME, 'state', 'prompt-answers.jsonl');
@@ -75,7 +86,7 @@ describe('teamrig compact', () => {
     const kit = await twoTasks();
     const before = contents(kit);
     const dry = await kit.run(['compact', '--dry-run'], AS_ALPHA);
-    assert.deepEqual([dry.code, dry.stdout, dry.stderr], [EXIT.ok, [...PLAN, ...NO_AGED, 'DRY RUN: nothing was written; teamrig compact writes the above'], []]);
+    assert.deepEqual([dry.code, dry.stdout, dry.stderr], [EXIT.ok, [...PLAN, ...noAged(SETUP_ACTS), 'DRY RUN: nothing was written; teamrig compact writes the above'], []]);
     assert.deepEqual(contents(kit), before);
   });
 
@@ -85,13 +96,13 @@ describe('teamrig compact', () => {
     const done = await kit.run(['compact'], AS_ALPHA);
     assert.deepEqual(
       [done.code, done.stdout, done.stderr],
-      [EXIT.ok, [...PLAN, ...NO_AGED, `BACKUP 1 file(s) as they were before this run: ${BACKUP}`, 'DONE the tail is archived as archive/events-000001.jsonl; reads start from the new snapshot'], []],
+      [EXIT.ok, [...PLAN, ...noAged(SETUP_ACTS), `BACKUP 1 file(s) as they were before this run: ${BACKUP}`, 'DONE the tail is archived as archive/events-000001.jsonl; reads start from the new snapshot'], []],
     );
     assert.equal(kit.files.get(PATHS.segment(1)), log);
     assert.deepEqual(ids((await kit.run(['list'], AS_ALPHA)).stdout), ['T2']);
     const after = contents(kit);
     const again = await kit.run(['compact'], AS_ALPHA);
-    assert.deepEqual([again.code, again.stdout.at(-1)], [EXIT.ok, 'NOTHING TO DO: no event since the last rotation, no task to retire and no hook record over 7 days old; nothing was written']);
+    assert.deepEqual([again.code, again.stdout.at(-1)], [EXIT.ok, 'NOTHING TO DO: no event since the last rotation, no task to retire and no aged log record past its keep window; nothing was written']);
     assert.deepEqual(contents(kit), after);
   });
 
@@ -184,7 +195,36 @@ describe('teamrig compact', () => {
 
   it('names the retain days its help gives', () => {
     assert.ok(USAGE.includes(`finished tasks over ${RETAIN_DAYS} days old leave the working set`));
-    assert.ok(USAGE.includes(`records over ${HOOK_LOG_AGE.keepDays} days old to the archive`));
+    assert.ok(USAGE.includes(`prompt-answer records over ${HOOK_LOG_AGE.keepDays} days old, wake and idle-pass records over ${STATE_LOG_AGE.keepDays} days old`));
+    assert.ok(USAGE.includes(`act records\n      over ${ACT_LOG_AGE.keepDays} days old to the archive`));
+  });
+
+  it('archives the wake, idle-pass and act records past their own keep windows (T4689)', async () => {
+    const kit = await twoTasks();
+    assert.equal((await kit.run(['compact'], AS_ALPHA)).code, EXIT.ok);
+    const record = (at: string): string => toJsonlLine({ v: 1, at, kind: 'note' });
+    const wakeOld = record('2029-12-24T09:00:00.000Z');
+    const wakeNew = record('2029-12-26T09:00:00.000Z');
+    const idleOld = record('2029-12-23T09:00:00.000Z');
+    const actOld = record('2029-12-08T09:00:00.000Z');
+    const actNew = record('2029-12-10T09:00:00.000Z');
+    await kit.files.write(WAKES_PATH, wakeOld + wakeNew);
+    await kit.files.write(IDLE_PASS_PATH, idleOld);
+    await kit.files.write(ACTS_PATH, actOld + actNew);
+    const done = await kit.run(['compact'], AS_ALPHA);
+    assert.equal(done.code, EXIT.ok, done.stderr.join('\n'));
+    assert.deepEqual(done.stdout.filter((line) => /^AGED (acts|wakes|idle-pass):/.test(line)), [
+      'AGED acts: 1 line(s) older than 30 days to archive/acts-20300108.jsonl, 1 kept',
+      'AGED wakes: 1 line(s) older than 14 days to archive/wakes-20300108.jsonl, 1 kept',
+      'AGED idle-pass: 1 line(s) older than 14 days to archive/idle-pass-20300108.jsonl, 0 kept',
+    ]);
+    assert.deepEqual([kit.files.get(WAKES_PATH), kit.files.get(join(TEAM_HOME, 'state', 'archive', 'wakes-20300108.jsonl'))], [wakeNew, wakeOld]);
+    assert.deepEqual([kit.files.get(IDLE_PASS_PATH), kit.files.get(join(TEAM_HOME, 'state', 'archive', 'idle-pass-20300108.jsonl'))], ['', idleOld]);
+    assert.deepEqual(
+      [kit.files.get(ACTS_PATH)?.startsWith(actNew), kit.files.get(join(TEAM_HOME, 'state', 'archive', 'acts-20300108.jsonl'))],
+      [true, actOld],
+      'the act log keeps its new record, followed by the record of this compact run',
+    );
   });
 
   it("plans, then archives, the hooks' records over a week old when the register has nothing to rotate (T336)", async () => {
@@ -204,16 +244,17 @@ describe('teamrig compact', () => {
       'AGED inbox-shown: 1 line(s) older than 7 days to archive/inbox-shown-20300108.jsonl, 1 kept',
       'AGED bind-hints: 1 line(s) older than 7 days to archive/bind-hints-20300108.jsonl, 0 kept',
       'AGED prompt-answers: 1 line(s) older than 7 days to archive/prompt-answers-20300108.jsonl, 0 kept',
+      ...noAged(SETUP_ACTS + 1).slice(3),
     ];
     const before = contents(kit);
     const dry = await kit.run(['compact', '--dry-run'], AS_ALPHA);
-    assert.deepEqual(dry.stdout.slice(-4), [...aged, 'DRY RUN: nothing was written; teamrig compact writes the above']);
+    assert.deepEqual(dry.stdout.slice(-7), [...aged, 'DRY RUN: nothing was written; teamrig compact writes the above']);
     assert.deepEqual(contents(kit), before);
 
     const done = await kit.run(['compact'], AS_ALPHA);
     assert.deepEqual(
-      [done.code, done.stdout.slice(-5)],
-      [EXIT.ok, [...aged, `BACKUP 3 file(s) as they were before this run: ${BACKUP}-1`, 'DONE the hook records over 7 days old are archived; the register had nothing to rotate']],
+      [done.code, done.stdout.slice(-8)],
+      [EXIT.ok, [...aged, `BACKUP 3 file(s) as they were before this run: ${BACKUP}-1`, 'DONE the aged log records past their keep window are archived; the register had nothing to rotate']],
     );
     assert.deepEqual(
       ['inbox-shown.jsonl', 'bind-hints.jsonl', 'prompt-answers.jsonl'].map((name) => kit.files.get(join(`${BACKUP}-1`, name))),

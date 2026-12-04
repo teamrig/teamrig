@@ -33,6 +33,7 @@ import { MS_PER_MINUTE } from '../../core/time.ts';
 import { teamZone, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { postUrgentLine } from '../urgent-line.ts';
+import { agedLogOf } from '../aged-logs.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { sweepDeadDetachedRuns } from '../detached-sweep.ts';
 import { pagePromptHolds } from '../prompt-hold-page.ts';
@@ -86,7 +87,7 @@ async function tellHookless(runtime: CliRuntime, kit: Kit, config: KitConfig, ro
     const to = hooklessReader({ session: reopen.id }, config.roles, kit.paths.team);
     const line = hooklessReopenLine(reopen, sessionNameOn(to.team, kit.paths.team, reopen.id), roster, steps, zone, now);
     const problem = mode === 'on' ? await postToHolder(runtime, { kit, config }, to, { from: KIT_NAME, text: line }, postUrgentLine) : undefined;
-    await runtime.files.append(kit.paths.idlePassLog, formatIdlePassRecord({ kind: 'hookless', at: now, mode, id: reopen.id, line, problem }));
+    await agedLogOf(runtime, kit.paths, 'idle-pass').append(formatIdlePassRecord({ kind: 'hookless', at: now, mode, id: reopen.id, line, problem }));
   }
   return told;
 }
@@ -120,7 +121,7 @@ async function wakeQuiet(runtime: CliRuntime, kit: Kit, config: KitConfig, steps
     if (mode === 'on' && problem === undefined) {
       posted.add(step.id);
     }
-    await runtime.files.append(kit.paths.idlePassLog, formatIdlePassRecord({ kind: 'wake', at: now, mode, id: step.id, line, problem }));
+    await agedLogOf(runtime, kit.paths, 'idle-pass').append(formatIdlePassRecord({ kind: 'wake', at: now, mode, id: step.id, line, problem }));
   }
   return posted;
 }
@@ -157,7 +158,7 @@ async function startActs(runtime: CliRuntime, kit: Kit, roster: Roster, acts: re
     pending[id] = { act, at: now };
     if (problem !== undefined) {
       const line = `FAILED to start the ${act} of ${roster.nameOf(id) ?? id} (session ${id}): ${problem}`;
-      await runtime.files.append(kit.paths.idlePassLog, formatIdlePassRecord({ kind: 'act', at: now, mode: 'on', act, id, outcome: 'failed', line, before: undefined, after: undefined }));
+      await agedLogOf(runtime, kit.paths, 'idle-pass').append(formatIdlePassRecord({ kind: 'act', at: now, mode: 'on', act, id, outcome: 'failed', line, before: undefined, after: undefined }));
     }
   }
   return pending;
@@ -171,11 +172,10 @@ async function startActs(runtime: CliRuntime, kit: Kit, roster: Roster, acts: re
  */
 async function passOnce(runtime: CliRuntime, kit: Kit, config: KitConfig, roster: Roster, folderOf: SessionFolderOf, previous: IdlePassState | undefined, now: number): Promise<IdlePassState> {
   const { mode } = config.open.idle;
-  const { files } = runtime;
   const run = await runPass(runtime, kit, config, roster, folderOf, now);
   if (run.kind === 'failed') {
     if (previous?.failed !== run.error) {
-      await files.append(kit.paths.idlePassLog, formatIdlePassRecord({ kind: 'failed', at: now, mode, error: run.error }));
+      await agedLogOf(runtime, kit.paths, 'idle-pass').append(formatIdlePassRecord({ kind: 'failed', at: now, mode, error: run.error }));
     }
     return failedState(previous, now, run.error);
   }
@@ -184,7 +184,7 @@ async function passOnce(runtime: CliRuntime, kit: Kit, config: KitConfig, roster
     const zone = teamZone(config, runtime);
     const steps = toLog.map((step) => ({ kind: step.kind, id: step.id, line: passLineOf(step, roster, zone) }));
     const record: IdlePassRecord = { kind: 'pass', at: now, mode, commit: await runtime.memory.commit(), steps };
-    await files.append(kit.paths.idlePassLog, formatIdlePassRecord(record));
+    await agedLogOf(runtime, kit.paths, 'idle-pass').append(formatIdlePassRecord(record));
   }
   const held = heldActs(previous?.pending, run.steps, now);
   const started = mode === 'on' ? await startActs(runtime, kit, roster, actsToStart(run.steps, held), now) : {};

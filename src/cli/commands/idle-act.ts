@@ -11,6 +11,7 @@ import { closeSession } from '../close-session.ts';
 import { closableText, idleFactsOf, type IdleVerdict } from '../idle-check.ts';
 import { judgeSession, reopeningText, runningVerdictOf, type JudgedStep, type ReopenWish } from '../idle-pass.ts';
 import { formatIdlePassRecord, type IdleActRecord } from '../idle-pass-log.ts';
+import { agedLogOf } from '../aged-logs.ts';
 import { openKit, requireConfig, rosterOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { installStateOf, settleWaitText } from '../settled-install.ts';
@@ -175,7 +176,7 @@ async function untakenText(asks: WakeAsks, id: string, stored: readonly StoredWa
  */
 async function report(runtime: CliRuntime, kit: Kit, record: IdleActRecord): Promise<ExitCode> {
   try {
-    await runtime.files.append(kit.paths.idlePassLog, formatIdlePassRecord(record));
+    await agedLogOf(runtime, kit.paths, 'idle-pass').append(formatIdlePassRecord(record));
   } catch (error) {
     runtime.out.stderr(`WARN the idle pass log was not written: ${errorMessage(error)}`);
   }

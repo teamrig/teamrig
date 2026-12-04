@@ -23,6 +23,12 @@ export interface AgePolicy {
  */
 export const HOOK_LOG_AGE: AgePolicy = { keepDays: 7, slackDays: 1 };
 
+/**
+ * The state logs a person or a proof reads back (wakes, idle-pass, cli/aged-logs.ts). Two weeks cover the 7-day
+ * average of a wake's cost and a week of proofs twice over; older records stay readable in the archive.
+ */
+export const STATE_LOG_AGE: AgePolicy = { keepDays: 14, slackDays: 1 };
+
 export interface AgeSplit {
   /** The leading lines to archive, as written: records dated before the cutoff and undated lines among them. */
   readonly moved: string;

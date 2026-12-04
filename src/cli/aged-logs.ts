@@ -1,6 +1,6 @@
 import { ACT_LOG_AGE } from '../acts/act-log.ts';
 import { DEFAULT_LOCK } from '../config/defaults.ts';
-import { AgedLogFile, HOOK_LOG_AGE, type AgePolicy } from '../core/aged-log.ts';
+import { AgedLogFile, HOOK_LOG_AGE, STATE_LOG_AGE, type AgePolicy } from '../core/aged-log.ts';
 import type { TeamPaths } from '../core/home.ts';
 import type { CliRuntime } from './runtime.ts';
 import { fileLockOf } from './file-locks.ts';
@@ -9,16 +9,31 @@ import { fileLockOf } from './file-locks.ts';
  * The hooks' aged logs: what they showed each Claude Code session, so each inbox line or hint is shown once
  * (inbox-shown, bind-hints), and how the prompt refusal answered each prompt (prompt-answers).
  */
-export const HOOK_LOGS = ['inbox-shown', 'bind-hints', 'prompt-answers'] as const;
+const HOOK_LOGS = ['inbox-shown', 'bind-hints', 'prompt-answers'] as const;
 
-/** The team's logs whose writes move their old records to the state archive: the hooks' and the act log. */
-export const AGED_LOGS = [...HOOK_LOGS, 'acts'] as const;
+/**
+ * The team's logs whose writes move their old records to the state archive: the hooks', the act log, and the wake and
+ * idle-pass logs (T4689).
+ */
+export const AGED_LOGS = [...HOOK_LOGS, 'acts', 'wakes', 'idle-pass'] as const;
 export type AgedLog = (typeof AGED_LOGS)[number];
 
 /** The team paths the aged logs live at. */
 export type AgedLogTeamPaths = Pick<
   TeamPaths,
-  'archive' | 'inboxShown' | 'inboxShownLock' | 'bindHints' | 'bindHintsLock' | 'promptAnswers' | 'promptAnswersLock' | 'acts' | 'actsLock'
+  | 'archive'
+  | 'inboxShown'
+  | 'inboxShownLock'
+  | 'bindHints'
+  | 'bindHintsLock'
+  | 'promptAnswers'
+  | 'promptAnswersLock'
+  | 'acts'
+  | 'actsLock'
+  | 'wakeLog'
+  | 'wakeLogLock'
+  | 'idlePassLog'
+  | 'idlePassLogLock'
 >;
 
 /** Where an aged log lives, the lock every write of it takes, and how long it keeps a record in place. */
@@ -38,6 +53,10 @@ export function agedLogSpec(paths: AgedLogTeamPaths, log: AgedLog): AgedLogSpec 
       return { live: paths.promptAnswers, lock: paths.promptAnswersLock, policy: HOOK_LOG_AGE };
     case 'acts':
       return { live: paths.acts, lock: paths.actsLock, policy: ACT_LOG_AGE };
+    case 'wakes':
+      return { live: paths.wakeLog, lock: paths.wakeLogLock, policy: STATE_LOG_AGE };
+    case 'idle-pass':
+      return { live: paths.idlePassLog, lock: paths.idlePassLogLock, policy: STATE_LOG_AGE };
   }
 }
 

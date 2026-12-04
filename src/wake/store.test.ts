@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { PlainLogFile } from '../core/log-file.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { NO_SETTLED_MOMENTS, type WakeState } from './decide.ts';
 import { formatWakeRecord, formatWakeState, logWake, parseWakeState, WakeStore } from './store.ts';
@@ -73,14 +74,15 @@ describe('wake log', () => {
   it('appends each wake with its cost and each dropped wake with its reason', async () => {
     const files = new MemoryFiles();
     const path = join('team', 'state', 'wakes.jsonl');
+    const log = new PlainLogFile(files, path);
     const at = Date.parse('2030-01-08T10:00:00.000Z');
-    await logWake(files, path, { kind: 'wake', at, session: 'alpha', tab: 'tab-1', ids: ['T1'], cost: { w: 27_000, cold: false, weekPct: 0.003 } });
-    await logWake(files, path, { kind: 'wake', at, session: 'alpha', tab: 'tab-1', ids: ['T2'], cost: { w: 210_000, cold: true, weekPct: undefined } });
-    await logWake(files, path, { kind: 'dropped', at, session: 'alpha', tab: 'tab-1', reason: 'blocked by a hook' });
+    await logWake(log, { kind: 'wake', at, session: 'alpha', tab: 'tab-1', ids: ['T1'], cost: { w: 27_000, cold: false, weekPct: 0.003 } });
+    await logWake(log, { kind: 'wake', at, session: 'alpha', tab: 'tab-1', ids: ['T2'], cost: { w: 210_000, cold: true, weekPct: undefined } });
+    await logWake(log, { kind: 'dropped', at, session: 'alpha', tab: 'tab-1', reason: 'blocked by a hook' });
     const cold = { w: 210_000, cold: true, weekPct: undefined };
-    await logWake(files, path, { kind: 'wake', at, session: 'alpha', tab: 'tab-1', ids: ['T3'], cost: cold, moments: ['day-start', 'burst'] });
-    await logWake(files, path, { kind: 'wake', at, session: 'alpha', tab: 'tab-1', ids: [], cost: cold, retry: 'login' });
-    await logWake(files, path, { kind: 'wake', at, session: 'alpha', tab: 'tab-1', ids: ['T4'], cost: cold, poke: true });
+    await logWake(log, { kind: 'wake', at, session: 'alpha', tab: 'tab-1', ids: ['T3'], cost: cold, moments: ['day-start', 'burst'] });
+    await logWake(log, { kind: 'wake', at, session: 'alpha', tab: 'tab-1', ids: [], cost: cold, retry: 'login' });
+    await logWake(log, { kind: 'wake', at, session: 'alpha', tab: 'tab-1', ids: ['T4'], cost: cold, poke: true });
     const lines = (await files.read(path))?.trimEnd().split('\n').map((line): unknown => JSON.parse(line));
     assert.deepEqual(lines, [
       { v: 1, at: '2030-01-08T10:00:00.000Z', kind: 'wake', session: 'alpha', tab: 'tab-1', ids: ['T1'], w: 27_000, cold: false, weekPct: 0.003 },

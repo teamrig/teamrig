@@ -13,9 +13,19 @@ const PATHS: LogSizePaths = {
   state: STATE,
   inbox: INBOX,
   events: join(STATE, 'events.jsonl'),
+  archive: join(STATE, 'archive'),
   inboxShown: join(STATE, 'inbox-shown.jsonl'),
+  inboxShownLock: join(STATE, 'inbox-shown.lock'),
   bindHints: join(STATE, 'bind-hints.jsonl'),
+  bindHintsLock: join(STATE, 'bind-hints.lock'),
   promptAnswers: join(STATE, 'prompt-answers.jsonl'),
+  promptAnswersLock: join(STATE, 'prompt-answers.lock'),
+  acts: join(STATE, 'acts.jsonl'),
+  actsLock: join(STATE, 'acts.lock'),
+  wakeLog: join(STATE, 'wakes.jsonl'),
+  wakeLogLock: join(STATE, 'wakes.lock'),
+  idlePassLog: join(STATE, 'idle-pass.jsonl'),
+  idlePassLogLock: join(STATE, 'idle-pass-log.lock'),
 };
 
 /** A text of `bytes` bytes. */
@@ -65,14 +75,18 @@ describe("logSizeWarnings: each file's own remedy, as teamrig compact really shr
     assert.equal(await remedyFor(PATHS.events), 'teamrig compact archives it whole and folds it into the snapshot');
   });
 
-  it("sends each hook's aged log to compact, which archives its records older than a week", async () => {
+  it("sends each aged log to compact, which archives its records past that log's keep window", async () => {
     for (const path of [PATHS.inboxShown, PATHS.bindHints, PATHS.promptAnswers]) {
-      assert.equal(await remedyFor(path), 'teamrig compact moves its records older than a week to the archive', path);
+      assert.equal(await remedyFor(path), 'teamrig compact moves its records older than 7 days to the archive', path);
     }
+    for (const path of [PATHS.wakeLog, PATHS.idlePassLog]) {
+      assert.equal(await remedyFor(path), 'teamrig compact moves its records older than 14 days to the archive', path);
+    }
+    assert.equal(await remedyFor(PATHS.acts), 'teamrig compact moves its records older than 30 days to the archive');
   });
 
   it('says no command trims an inbox or another state log, never compact, which leaves them as they are', async () => {
-    for (const path of [join(INBOX, 'lead.md'), join(STATE, 'inbox-marks.jsonl'), join(STATE, 'wakes.jsonl')]) {
+    for (const path of [join(INBOX, 'lead.md'), join(STATE, 'inbox-marks.jsonl')]) {
       assert.equal(await remedyFor(path), 'no teamrig command trims it yet, so archive or trim it by hand', path);
     }
   });

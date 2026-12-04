@@ -1035,7 +1035,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   compact [--dry-run] [--from-history]   archives the task list's log and rewrites its snapshot, so reads
       stay small; finished tasks over 8 days old leave the working set (show, list --status done read them);
       checks every task first and writes nothing on a difference; also moves the hooks' shown, hint and
-      prompt-answer records over 7 days old to the archive, as their writes do once a day. --from-history
+      prompt-answer records over 7 days old, wake and idle-pass records over 14 days old and act records
+      over 30 days old to the archive, as their writes do once a day. --from-history
       folds the snapshot from the whole archive, not the old snapshot: the repair for one that lost fields;
       a run first copies each file it replaces to backups/compact-<UTC time>/ and prints it, else writes nothing
   issue sync [--repo <owner/name>] [--yes] [--auto]   adds a task for each open issue of github.repos
