@@ -43,8 +43,8 @@ function planOf(teams: readonly PlannedTeam[], files: readonly PlannedImportFile
   return { teams, files, tokens: [], refusals: [], highestId: 41 };
 }
 
-async function writesOf(plan: ImportPlan): Promise<TeamImportWrites[]> {
-  const checks = await checkImport({ day: '2030-01-08', plan, schema: await schemaOf() });
+async function writesOf(plan: ImportPlan, drops: ReadonlyMap<string, readonly string[]> = new Map()): Promise<TeamImportWrites[]> {
+  const checks = await checkImport({ day: '2030-01-08', plan, schema: await schemaOf(), drops });
   assert.deepEqual(checks.refusals, []);
   return importWrites({ plan, checks, manifestSha256: SHA, at: AT, by: BY });
 }
@@ -112,6 +112,17 @@ describe('importWrites', () => {
     const plan = planOf([teamOf('app', undefined), teamOf('web', 'ops', 'app')], [configOf('app', APP), configOf('web', WEB)]);
     const link = parseObject(fileIn(await writesOf(plan), 'web', 'config.json') ?? '')?.['team'];
     assert.deepEqual(link, { id: 'web', parent: 'ops' });
+  });
+
+  it('writes a team hung under a new parent without the week keys --drop-keys dropped, keeping the rest (T6035)', async () => {
+    const ops: JsonRecord = { team: { id: 'ops' }, sessions: ['run'], roles: { lead: 'run' }, budget: { weeklyLimitW: 2_000_000 } };
+    const web: JsonRecord = { ...WEB, roles: { lead: 'ann' }, budget: { weeklyLimitW: 3_000_000, targetPct: 80 } };
+    const plan = planOf([teamOf('ops', undefined), teamOf('web', 'ops', 'app')], [configOf('ops', ops), configOf('web', web)]);
+    const kept = parseObject(fileIn(await writesOf(plan), 'web', 'config.json') ?? '');
+    assert.deepEqual(kept?.['budget'], { weeklyLimitW: 3_000_000, targetPct: 80 }, 'a key is kept unless dropped');
+    const dropped = parseObject(fileIn(await writesOf(plan, new Map([['web', ['budget.weeklyLimitW']]])), 'web', 'config.json') ?? '');
+    assert.deepEqual(dropped?.['budget'], { targetPct: 80 });
+    assert.deepEqual(dropped?.['team'], { id: 'web', parent: 'ops' });
   });
 
   it('appends one imported event to each task that leaves an audit behind, and records the written sha256', async () => {

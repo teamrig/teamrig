@@ -14,6 +14,7 @@ import type { KeptRule, TeamRules } from '../rules/pack.ts';
 import { planTeamDetach, type DetachingTeam, type DetachPlan, type DetachTree } from '../setup/team-detach.ts';
 import { bundleFilePath } from './bundle-format.ts';
 import type { ImportPlan, ImportRefusal, PlannedTeam } from './import-plan.ts';
+import { checkParentSupplies, type ParentSupply } from './parent-supply.ts';
 
 /**
  * The checks a team import runs on what its plan would write (T5476 design, section 2; T5950 slice I1): each team's
@@ -41,6 +42,8 @@ export interface ImportChecks {
   readonly configs: readonly ImportedConfig[];
   /** The detach of each team the import makes a root team, which the import writes in place of its config. */
   readonly detaches: readonly DetachPlan[];
+  /** The keys of the account's week each team hung under a new parent sets that the parent would supply, kept or dropped. */
+  readonly supplies: readonly ParentSupply[];
   /** The audits, open owner cards and approvals the import leaves behind, by task. */
   readonly uncarried: readonly UncarriedMark[];
   readonly refusals: readonly ImportRefusal[];
@@ -61,6 +64,10 @@ export interface ImportCheckInput {
   readonly schema: JsonRecord;
   /** The day of the import, YYYY-MM-DD on the team's clock, for the heading of the rules a detach copies. */
   readonly day: string;
+  /** The week keys of each team already in this home that the import names as a parent; none when absent. */
+  readonly budgetsHere?: ReadonlyMap<string, AccountBudget>;
+  /** The owner's `--drop-keys`: each team's dotted key names to drop; none when absent. */
+  readonly drops?: ReadonlyMap<string, readonly string[]>;
 }
 
 type Refuse = (subject: string, reason: string) => void;
@@ -255,7 +262,17 @@ export async function checkImport(input: ImportCheckInput): Promise<ImportChecks
   const configs = checkConfigs(input, refuse);
   const tasks = await tasksOf(input.plan, configs, refuse);
   const detaches = checkDetaches(input, configs, tasks, refuse);
-  return { configs, detaches, uncarried: uncarriedOf(tasks), refusals };
+  const supplies = checkParentSupplies(
+    {
+      plan: input.plan,
+      records: new Map(configs.map((config) => [config.team, config.record])),
+      detaches,
+      budgetsHere: input.budgetsHere ?? new Map(),
+      drops: input.drops ?? new Map(),
+    },
+    refuse,
+  );
+  return { configs, detaches, supplies, uncarried: uncarriedOf(tasks), refusals };
 }
 
 /**
