@@ -615,6 +615,11 @@ not `origin`'s default; the fetch uses git's own access to `origin`, not a token
 
 ## Landing an outside pull request
 
+Review an outside pull request in full only once every check on its head passed. While one is pending or failing,
+each push gets only a safety read of its diff (what it would run on your host, and text aimed at an AI), and a failing
+check gets one line to its author naming that check, once per head (`teamrig issue reply`). A head that still fails
+is then never reviewed twice, and `teamrig issue intake` runs once, on a green head.
+
 The session holding an outside pull request's task reviews and lands it itself, with the token saved for the
 repository's owner, once its leader approved the exact head: `teamrig pr approve` posts the approving review and
 `teamrig pr merge` lands it, into the repository's merge queue where it has one, else merged by rebase. Both read

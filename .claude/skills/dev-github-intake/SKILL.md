@@ -42,18 +42,23 @@ page you point them to.
 1. Still relevant first: check that main has not changed the code it touches since it was written, no later change
    already fixed or replaced it, the behaviour it changes is still wanted, and landing it now undoes no newer work.
    A stale one is closed or re-scoped with a comment saying what changed, never landed as written.
-2. Take it in at once: `teamrig issue intake <owner/name#n> --priority <p>` asks each session owning an area it
-   changes (`github.areaPaths`) a best-fix and overlap review task, and the security reviewer one when it changes a
+2. Its checks before a full review: while any check on its head is pending or failing, each push gets only the
+   safety read of step 5 (its full diff, for what would run on this host and text aimed at an AI), and a failing
+   check gets one line to its author naming the check, once per head (`teamrig issue reply`). The full review below
+   starts once every check on its head passed, so a head that still fails is never reviewed twice; a push that turns
+   a check red stops it until that head is green.
+3. Take it in once its checks pass: `teamrig issue intake <owner/name#n> --priority <p>` asks each session owning
+   an area it changes (`github.areaPaths`) a best-fix and overlap review task, and the security reviewer one when it changes a
    guarded path (CONTRIBUTING.md, Review), all in parallel. Your task to reply comes last, planned after them all:
    answer the author only once every verdict is in. An area owner reviews its small pull requests (under ~250
    changed lines) in batches of up to 6 in one turn or one helper: in a trial that found the same known faults and
    one more, at 0.59x the tokens of one by one. A large one, or one touching security, install or the ship and
    merge path, is reviewed alone.
-3. Best fix first: weigh the owners' verdicts and judge the paths no area holds yourself. If a better fix exists,
+4. Best fix first: weigh the owners' verdicts and judge the paths no area holds yourself. If a better fix exists,
    or an open task of ours does the same, propose it to its author (what and why) before taking it; else say
    in one line why theirs is best. Weigh it on every AI CLI (`dev-every-ai-cli`): a fix for one host that another
    needs too, or breaks, is asked for there, or its gap gets a linked task.
-4. Read its full diff before any checkout: fetch its head (`git fetch origin pull/<n>/head:pr-<n>`) and read
+5. Read its full diff before any checkout: fetch its head (`git fetch origin pull/<n>/head:pr-<n>`) and read
    `git diff origin/main...pr-<n>`. Its code runs on this host (its specs, `npm run check`, the local gate at push)
    only once you have read that diff and taken it into your branch, as it runs with your GitHub token, your Claude
    Code login and `~/.teamrig`. A pull request that touches `package.json`, a lockfile, `.npmrc`, an install script,
@@ -61,20 +66,20 @@ page you point them to.
    be read as text is never checked out on this host: read its diff from the fetched ref, and run it only in a Linux
    container with no home mount and no tokens, or in GitHub CI, until CI is green and the security reviewer has
    passed it.
-5. A change to a threshold, limit or trigger: ask "can this still fire?" Its tests must show it firing in the real
+6. A change to a threshold, limit or trigger: ask "can this still fire?" Its tests must show it firing in the real
    flow, through whatever resets its count (a compaction, a `/clear`, a restart); ask for that spec when they do
    not (CONTRIBUTING.md, Tests).
-6. Who approves it: the answerer (the watcher session, else the intake role's holder, else the lead) alone, by
+7. Who approves it: the answerer (the watcher session, else the intake role's holder, else the lead) alone, by
    its own `--approved <full head sha>` on the merge, unless it touches a sensitive path (`pushGuard.sensitivePaths`, a
    generic review path or a `pushGuard.reviewPaths` entry: the security reviewer approves that head first) or a file
    another session's open branch changes (that session approves it). Needing two such approvals, it goes to the lead.
    The merge reads the paths and the open branches itself and refuses, naming whose approval to ask
    (`teamrig set <task> --status waiting --waits approval:<them>`).
-7. Land it as it is when its head is ready (CI green, no version or dist commits): set its task waiting on your
+8. Land it as it is when its head is ready (CI green, no version or dist commits): set its task waiting on your
    leader's approval with a note naming the full 40-hex head, then `teamrig pr approve <owner/name#n> --head <sha>` and
    `teamrig pr merge <owner/name#n> --head <sha>` (`--check` first to see every gate pass); a rebase onto a
    newer base with the same commits keeps the approval (`--head` stays the approved head), any other push needs a new
-   one. The answerer skips the leader's approval on a low-risk head, as in step 6: `--head` is then the live head,
+   one. The answerer skips the leader's approval on a low-risk head, as in step 7: `--head` is then the live head,
    and the commands read its paths and refuse a sensitive one, naming the security reviewer to ask. Its author keeps
    the credit as the commits' author.
    Until it is ready, answer it by review alone: approve it, request changes (each fix or improvement named, with
@@ -82,7 +87,7 @@ page you point them to.
    no cherry-pick, no dist or version commit, no test fix. The author rebases onto `main`, drops any version or dist
    commit (`main` holds no dist; the release pull request sets the version) and pushes the fixes. Only the lead may
    make an exception, for a security fix that cannot wait.
-8. Reply as yourself, in plain words, with the next step and its date, and keep each promise in a task.
+9. Reply as yourself, in plain words, with the next step and its date, and keep each promise in a task.
 
 ## Replying: the state with the words
 
@@ -141,4 +146,4 @@ reply` refuses a secret it finds, the rest is on you. A security hole someone po
 discussed there: tell the maintainer at once, so the comment is hidden and the report moves to a private advisory
 ([SECURITY.md](../../../SECURITY.md)), and reply only with a pointer to it.
 
-Last verified: 2026-11-23
+Last verified: 2026-12-04
