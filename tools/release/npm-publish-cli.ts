@@ -44,7 +44,7 @@ async function main(): Promise<number> {
     git: values.git,
     files: nodeFiles(realSleep),
     wait: realSleep,
-    print: (line: string) => console.log(line),
+    print: console.log,
   };
   const report = reportOf(await publishToNpm(ports, { mainRoot, stableRoot, scratch, dryRun: values['dry-run'] }));
   console.log(report.line);
