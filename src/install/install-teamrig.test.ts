@@ -9,6 +9,8 @@ import {
   RELEASE_REPO,
   runInstall,
   runProgram,
+  USAGE,
+  elsewhereText,
   type InstallEnvironment,
   type InstallInput,
   type InstallRun,
@@ -285,6 +287,16 @@ describe('parseInstallArgs', () => {
     assert.deepEqual(parseInstallArgs(['--host', 'one', '--yes', '--host', 'two']), { kind: 'args', hosts: ['one', 'two'], write: true });
   });
 
+  it('takes a first word install, as npx teamrig install gives it', () => {
+    assert.deepEqual(parseInstallArgs(['install', '--yes']), { kind: 'args', hosts: [], write: true });
+    assert.deepEqual(parseInstallArgs(['install']), { kind: 'args', hosts: [], write: false });
+  });
+
+  it('gives any other first word to the installed teamrig, and install past the first word is a usage problem', () => {
+    assert.deepEqual(parseInstallArgs(['list', '--session', 'x']), { kind: 'elsewhere', word: 'list' });
+    assert.deepEqual(parseInstallArgs(['--yes', 'install']), { kind: 'usage', problem: 'unknown argument install' });
+  });
+
   it('refuses --host with no name and an unknown word', () => {
     assert.deepEqual(parseInstallArgs(['--host']), { kind: 'usage', problem: '--host needs a host name' });
     assert.deepEqual(parseInstallArgs(['--host', '--yes']), { kind: 'usage', problem: '--host needs a host name' });
@@ -316,8 +328,20 @@ describe('runInstall', () => {
     const { calls, run } = fakeRunner();
     const { env, out, err } = environment(run);
     assert.equal(runInstall(['--force'], env), 2);
-    assert.deepEqual(err, ['unknown argument --force\nusage: node install-teamrig.ts [--host <name>]... [--yes]']);
+    assert.deepEqual(err, [`unknown argument --force\n${USAGE}`]);
+    assert.match(USAGE, /^usage: npx teamrig install \[--host <name>\]\.\.\. \[--yes\]/);
     assert.deepEqual([out, calls], [[], []]);
+  });
+
+  it('points a teamrig command at the installed teamrig in the kit home, giving 2 and running nothing', () => {
+    const { calls, run } = fakeRunner();
+    const { env, out, err } = environment(run);
+    assert.equal(runInstall(['list'], { ...env, teamrigHome: '/kits/mine' }), 2);
+    assert.deepEqual([out, calls], [[], []]);
+    assert.equal(err.length, 1);
+    assert.match(err[0] ?? '', /^teamrig list: this is teamrig's installer, which runs no teamrig command/);
+    assert.match(err[0] ?? '', /The installed teamrig runs list: it is in \/kits\/mine\/bin,/);
+    assert.match(err[0] ?? '', /npm uninstall -g teamrig/);
   });
 
   it('installs under the home folder\'s .teamrig, printing to out and giving 0', () => {
@@ -348,6 +372,12 @@ describe('runProgram', () => {
     const result = runProgram('teamrig-install-no-such-program', []);
     assert.equal(result.code, -1);
     assert.match(result.out, /ENOENT/);
+  });
+});
+
+describe('elsewhereText', () => {
+  it("names the kit home's bin folder with the platform's own separators", () => {
+    assert.match(elsewhereText('start', 'D:\\people\\you\\.teamrig', 'win32'), /it is in D:\\people\\you\\\.teamrig\\bin,/);
   });
 });
 
