@@ -61,6 +61,10 @@ export interface InstallInput {
   readonly pinned: string | undefined;
   /** A file's text, undefined when it cannot be read: the kit home's `current` names the version in use. */
   readonly readText: (path: string) => string | undefined;
+  /** Preview: after the stable install, the kit's own `kit update --channel preview` moves it to the preview release. */
+  readonly channel: InstallChannel;
+  /** False under --no-attestation, passed on to the preview update. */
+  readonly attestation: boolean;
 }
 
 /** The names Windows would start for a bare `git` found in the current folder. */
@@ -71,8 +75,24 @@ export interface InstallReport {
   readonly lines: readonly string[];
 }
 
+/** The release channels the kit follows: stable is the release branch's, preview the one `kit update` reaches. */
+export const INSTALL_CHANNELS = ['stable', 'preview'] as const;
+
+export type InstallChannel = (typeof INSTALL_CHANNELS)[number];
+
+function isInstallChannel(name: string): name is InstallChannel {
+  return INSTALL_CHANNELS.some((channel) => channel === name);
+}
+
 export type InstallArgs =
-  | { readonly kind: 'args'; readonly hosts: readonly string[]; readonly write: boolean }
+  | {
+      readonly kind: 'args';
+      readonly hosts: readonly string[];
+      readonly write: boolean;
+      readonly channel: InstallChannel;
+      /** False under --no-attestation, which only the preview channel's `kit update` takes. */
+      readonly attestation: boolean;
+    }
   | { readonly kind: 'usage'; readonly problem: string }
   /** A first word other than `install`: a teamrig command, which the installed teamrig runs, not this script. */
   | { readonly kind: 'elsewhere'; readonly word: string };
@@ -80,15 +100,19 @@ export type InstallArgs =
 /** The word the npm package's `npx teamrig install` puts first; the script run by its path takes it too. */
 export const INSTALL_WORD = 'install';
 
-export const USAGE = 'usage: npx teamrig install [--host <name>]... [--yes]   (or: node install-teamrig.ts [--host <name>]... [--yes])';
+export const USAGE =
+  'usage: npx teamrig install [--host <name>]... [--yes] [--channel stable|preview [--no-attestation]]   (or: node install-teamrig.ts with the same arguments)';
 
 /**
- * The script's arguments: an optional first word `install`, each `--host <name>`, and `--yes`. Any other first word is
- * a teamrig command the installed teamrig runs; anything else is a usage problem.
+ * The script's arguments: an optional first word `install`, each `--host <name>`, `--yes`, `--channel <name>` and, with
+ * the preview channel, `--no-attestation`. Any other first word is a teamrig command the installed teamrig runs;
+ * anything else is a usage problem.
  */
 export function parseInstallArgs(argv: readonly string[]): InstallArgs {
   const hosts: string[] = [];
   let write = false;
+  let channel: InstallChannel = 'stable';
+  let attestation = true;
   const first = argv[0];
   if (first !== undefined && !first.startsWith('-') && first !== INSTALL_WORD) {
     return { kind: 'elsewhere', word: first };
@@ -104,11 +128,23 @@ export function parseInstallArgs(argv: readonly string[]): InstallArgs {
       }
       hosts.push(name);
       index += 1;
+    } else if (word === '--channel') {
+      const name = argv[index + 1];
+      if (name === undefined || !isInstallChannel(name)) {
+        return { kind: 'usage', problem: `--channel takes ${INSTALL_CHANNELS.join(' or ')}` };
+      }
+      channel = name;
+      index += 1;
+    } else if (word === '--no-attestation') {
+      attestation = false;
     } else {
       return { kind: 'usage', problem: `unknown argument ${word ?? ''}` };
     }
   }
-  return { kind: 'args', hosts, write };
+  if (!attestation && channel !== 'preview') {
+    return { kind: 'usage', problem: '--no-attestation goes only with --channel preview, whose update checks the attestation' };
+  }
+  return { kind: 'args', hosts, write, channel, attestation };
 }
 
 class InstallStop extends Error {}
@@ -152,6 +188,14 @@ export function installTeamrig(input: InstallInput, run: InstallRunner): Install
       }
     }
   };
+  const updateToPreview = (cli: readonly string[]): void => {
+    if (input.channel === 'preview') {
+      // The kit's own update finds the preview release, checks its attestation unless the person turned that off, and
+      // never moves the kit down.
+      const unchecked = input.attestation ? [] : ['--no-attestation'];
+      lines.push(must('kit update --channel preview', input.nodePath, [...cli, 'kit', 'update', '--channel', 'preview', ...unchecked, ...yes]));
+    }
+  };
   try {
     if (input.platform === 'win32') {
       // Windows starts a bare program from the current folder before PATH, so a downloaded git.exe would run.
@@ -164,12 +208,14 @@ export function installTeamrig(input: InstallInput, run: InstallRunner): Install
     const inUse = input.pinned === undefined || !input.exists(launcher) ? undefined : kitVersionOf(input.readText(path.join(input.kitHome, 'current')));
     if (input.pinned !== undefined && inUse !== undefined) {
       const order = compareReleases(inUse, input.pinned);
-      if (order > 0) {
+      if (order > 0 && input.channel === 'stable') {
         refuse(`REFUSED the kit home runs teamrig ${inUse}, newer than this installer's ${input.pinned}; an install never moves it down (teamrig kit use <version> does); nothing changed`);
       }
-      if (order === 0) {
-        // The release is in the kit home already: no clone, only the hosts, so a CLI installed since is set up too.
+      if (order >= 0) {
+        // The release is in the kit home already: no clone, only the hosts (so a CLI installed since is set up too),
+        // after the kit's own preview update when that channel is asked for.
         lines.push(`UNCHANGED teamrig ${inUse} is installed in ${input.kitHome} already; nothing cloned`);
+        updateToPreview([launcher]);
         setUpHosts([launcher]);
         lines.push('', nextStep(input));
         return { ok: true, lines };
@@ -220,6 +266,7 @@ export function installTeamrig(input: InstallInput, run: InstallRunner): Install
     const cli = cliIn(clone);
     // Before any host's hooks: a host whose lines run the kit launcher needs the kit home to hold this teamrig first.
     lines.push(must('kit install', input.nodePath, [cli, 'kit', 'install', '--tag', tag, '--commit', commit, ...(input.write ? ['--yes'] : [])]));
+    updateToPreview([cli]);
     setUpHosts([cli]);
     lines.push('', `teamrig is installed at ${plugin}.`, nextStep(input));
     return { ok: true, lines };
@@ -405,6 +452,8 @@ export function runInstall(argv: readonly string[], env: InstallEnvironment): nu
       stamp: folderStamp(env.now),
       pinned: pinnedVersionOf(env.packageText),
       readText: env.readText,
+      channel: parsed.channel,
+      attestation: parsed.attestation,
     },
     env.run,
   );
