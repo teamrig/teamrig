@@ -94,6 +94,7 @@ const setupScanCommand = () => import("./commands/setup-scan.js");
 const testCommand = () => import("./commands/test.js");
 const redactExecCommand = () => import("./commands/redact-exec.js");
 const runOverlayCommand = () => import("./commands/run-overlay.js");
+const overlayInstallCommand = () => import("./commands/overlay-install.js");
 const ghCommand = () => import("./commands/gh.js");
 const conformanceCommand = () => import("./commands/conformance.js");
 const conformanceClientCommand = () => import("./commands/conformance-client.js");
@@ -355,6 +356,7 @@ const COMMANDS = {
     test: { effect: 'write', flags: ['session'], rest: true, load: async () => (await testCommand()).test },
     'redact-exec': { effect: 'write', flags: ['session', 'shell', 'encoded-command'], rest: true, load: async () => (await redactExecCommand()).redactExec },
     run: { effect: 'write', flags: ['session'], rest: true, load: async () => (await runOverlayCommand()).runOverlay },
+    'overlay install': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await overlayInstallCommand()).overlayInstall },
     gh: { effect: 'write', flags: [], rest: true, load: async () => (await ghCommand()).gh },
     'conformance terminal': { effect: 'write', flags: ['program', 'sha256', 'args'], load: async () => (await conformanceCommand()).conformanceTerminal },
     'conformance client': { effect: 'write', flags: ['script', 'home', 'steps'], load: async () => (await conformanceClientCommand()).conformanceClient },
@@ -1474,6 +1476,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       where the view cannot run (its packages are not installed, or this is no terminal a person types
       in) the program runs as usual after a one-line note; exit code is the program's own, 128 + n on
       signal n, 1 when the program is not found on PATH
+  overlay install [--yes]      installs the task view's packages (node-pty, @xterm/headless and node-addon-api,
+      the exact versions and hashes this teamrig pins) under the kit home's overlay folder, where teamrig
+      run loads them; by default only says what it would fetch, its unpacked size, the folder and the npm
+      command; --yes runs npm ci (no install scripts; on Linux then npm rebuild node-pty) with the npm
+      beside the running Node.js in a staging folder, checks both packages load, then moves it into
+      place; exit 0 when installed, 1 when a step failed (its last lines shown), 2 when no npm is found
   gh -- <gh args ...>          runs one gh call with the key saved for the owner of the repository it
       reaches (-R, a gh api repos/, orgs/ or users/ path, a gh repo command's repository, else GH_REPO,
       else the folder's git remotes), never the machine's gh login; REFUSED when it reaches more than

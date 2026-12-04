@@ -27,7 +27,9 @@ import { nodeHttpClient } from "../core/http.js";
 import { nodeProgramRunner } from "../core/program-runner.js";
 import { nodeTerminal } from "../core/terminal.js";
 import { nodeHostTerminal } from "../overlay/node-terminal.js";
-import { packagesNotInstalled } from "../overlay/overlay-ports.js";
+import { installedPackagesSource } from "../overlay/installed.js";
+import { loadOverlayPackages } from "../overlay/packages.js";
+import { nodeFolderRunner } from "../overlay/folder-runner.js";
 import { GIT_CHECKOUT } from "../exec/binding.js";
 import { nodeExecSpawner } from "../exec/runner.js";
 import { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS } from "../plugin-api/index.js";
@@ -122,9 +124,10 @@ export async function runWithNode(argv, entry) {
         processes: nodeProcesses(),
         stepHandoff: nodeStepHandoff(process.env),
         overlay: {
-            packages: packagesNotInstalled,
+            packages: installedPackagesSource(nodeFiles(realSleep), resolveKitHome(process.env, homedir()), loadOverlayPackages),
             host: nodeHostTerminal(process.stdin, process.stdout),
             plain: nodeTerminal(process.stdin, process.stdout),
+            runner: nodeFolderRunner(),
         },
         sessionProcesses,
         starters: starterWatch(sessionProcesses, { pid: process.pid, shells: launchingShellsOf(process.env, process.ppid) }, isSessionProcess, nodeEvery),

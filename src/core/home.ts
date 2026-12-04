@@ -50,6 +50,12 @@ export function resolveKitHome(env: Env, userHome: string): string {
 export const KIT_INSTALL_ENTRIES: readonly string[] = ['versions', 'bin', 'current', 'current.json', 'installs.json'];
 
 /**
+ * The kit home's folder of the task view overlay's native packages (T6118): code every session a wrapped AI CLI
+ * runs loads, so only `teamrig overlay install` writes it and the install guard keeps it from sessions.
+ */
+export const KIT_OVERLAY_FOLDER = 'overlay';
+
+/**
  * Folders a team may move in the config: `paths`, and `refresh.handoverDir` for the handover. A
  * relative path is resolved against the team home; unset, state, inbox and handover stay under the
  * team home and skills is the host's skills folder (`teamPaths`).

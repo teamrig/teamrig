@@ -42,6 +42,11 @@ export function resolveKitHome(env, userHome) {
  * guards run from them (the install guard, src/hooks/install-guard.ts); `teams/` and the rest stay the teams' own.
  */
 export const KIT_INSTALL_ENTRIES = ['versions', 'bin', 'current', 'current.json', 'installs.json'];
+/**
+ * The kit home's folder of the task view overlay's native packages (T6118): code every session a wrapped AI CLI
+ * runs loads, so only `teamrig overlay install` writes it and the install guard keeps it from sessions.
+ */
+export const KIT_OVERLAY_FOLDER = 'overlay';
 /** The team's folder. The id is checked here too, since it becomes part of a path. */
 export function teamHome(kitHome, team) {
     if (!ID_PATTERN.test(team)) {

@@ -1043,6 +1043,12 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       where the view cannot run (its packages are not installed, or this is no terminal a person types
       in) the program runs as usual after a one-line note; exit code is the program's own, 128 + n on
       signal n, 1 when the program is not found on PATH
+  overlay install [--yes]      installs the task view's packages (node-pty, @xterm/headless and node-addon-api,
+      the exact versions and hashes this teamrig pins) under the kit home's overlay folder, where teamrig
+      run loads them; by default only says what it would fetch, its unpacked size, the folder and the npm
+      command; --yes runs npm ci (no install scripts; on Linux then npm rebuild node-pty) with the npm
+      beside the running Node.js in a staging folder, checks both packages load, then moves it into
+      place; exit 0 when installed, 1 when a step failed (its last lines shown), 2 when no npm is found
   gh -- <gh args ...>          runs one gh call with the key saved for the owner of the repository it
       reaches (-R, a gh api repos/, orgs/ or users/ path, a gh repo command's repository, else GH_REPO,
       else the folder's git remotes), never the machine's gh login; REFUSED when it reaches more than

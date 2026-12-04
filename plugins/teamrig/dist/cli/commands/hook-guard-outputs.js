@@ -3,7 +3,7 @@ import { LeadTree } from "../../config/lead-tree.js";
 import { formatAddress } from "../../core/address.js";
 import { query } from "../../core/git-run.js";
 import { errorMessage } from "../../core/guards.js";
-import { KIT_INSTALL_ENTRIES, resolveKitHome } from "../../core/home.js";
+import { KIT_INSTALL_ENTRIES, KIT_OVERLAY_FOLDER, resolveKitHome } from "../../core/home.js";
 import { checkClient, clientRootOf } from "../../exec/client-integrity.js";
 import { ClientInstalls, ShellPathSearch } from "../../exec/client-launch.js";
 import { dbWriteGuardOf, dbWriteGuardReply } from "../../hooks/db-write-guard.js";
@@ -246,7 +246,8 @@ async function importRecordPlacesOf(runtime) {
 }
 /**
  * The install guard's reply (T5278): a refusal of a session's own write of teamrig's install in the kit home (its
- * versions, `current`, bin and records), of a shipped host's hook files or of a team's import record; none when it
+ * versions, `current`, bin and records, and the overlay's packages), of a shipped host's hook files or of a team's
+ * import record; none when it
  * lets the call go. It reads no team config, so a broken or missing one is no way around it.
  */
 export async function installGuardReplyOf(runtime, event) {
@@ -264,12 +265,19 @@ export async function installGuardReplyOf(runtime, event) {
         what: "teamrig team import's staging folder",
         writer: '`teamrig team import --write` writes it',
     };
+    // Every wrapped AI CLI session loads the overlay's native packages from there (T6118 D6).
+    const overlay = {
+        folder: kitHome,
+        entries: [KIT_OVERLAY_FOLDER],
+        what: "the task view overlay's packages",
+        writer: '`teamrig overlay install --yes` writes it',
+    };
     return installGuardReply(event, {
         cwd: runtime.cwd,
         home: runtime.userHome,
         platform: runtime.platform,
         variables: runtime.env,
-        places: [install, staging, ...hookFilePlacesOf(runtime), ...(await importRecordPlacesOf(runtime))],
+        places: [install, staging, overlay, ...hookFilePlacesOf(runtime), ...(await importRecordPlacesOf(runtime))],
         canonical: (path) => runtime.worktrees.files.canonical(path),
     });
 }
