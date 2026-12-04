@@ -6,7 +6,7 @@ import { CompactBackup } from '../../register/compact-backup.ts';
 import { layoutPaths, segmentName, ARCHIVE_DIR, SNAPSHOT_FILE, type LayoutPaths } from '../../register/layout.ts';
 import { applyRotation, planRotation, RotationRefusedError, type Rebuild, type RotationOptions, type RotationPlan } from '../../register/rotate.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { HOOK_LOGS, hookLogOf } from '../hook-logs.ts';
+import { agedLogOf, HOOK_LOGS } from '../aged-logs.ts';
 import { openTeamKit, requireConfig, teamZone } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { fileLockOf } from '../file-locks.ts';
@@ -63,7 +63,7 @@ export function agedLine(plan: AgeArchivePlan, keepDays: number): string {
  * archive. Every run first reads the new files back and holds the working set against the whole history;
  * any difference refuses it with nothing written, and one the history check found points to `--from-history`,
  * which folds the new snapshot from the whole history instead of the old snapshot. Then the hooks' aged logs
- * move their records older than a week to the archive, as their writes do when due (cli/hook-logs.ts).
+ * move their records older than a week to the archive, as their writes do when due (cli/aged-logs.ts).
  * Before it replaces a file, a run keeps a copy of it in a dated folder of the team's backups and prints that
  * folder; a copy that fails refuses the write it guards (register/compact-backup.ts, T6072).
  * `--dry-run` takes no lock and writes nothing.
@@ -99,7 +99,7 @@ export async function compact(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   const { keepDays } = HOOK_LOG_AGE;
   const aged: AgeArchivePlan[] = [];
   for (const name of HOOK_LOGS) {
-    const log = hookLogOf(runtime, kit.paths, name);
+    const log = agedLogOf(runtime, kit.paths, name);
     const planned = await log.plan();
     if (!dryRun && planned.split.moved !== '') {
       await backup.keep([log.livePath]);

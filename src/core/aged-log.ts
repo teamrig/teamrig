@@ -17,7 +17,7 @@ export interface AgePolicy {
 }
 
 /**
- * The hooks' aged logs (cli/hook-logs.ts). A dedup record (inbox-shown, bind-hints) older than a week belongs to a
+ * The hooks' aged logs (cli/aged-logs.ts). A dedup record (inbox-shown, bind-hints) older than a week belongs to a
  * Claude Code session that has almost always ended; one still running past it is shown an unread line or a hint once
  * more. The prompt answers feed a daily triage, which a week of them covers.
  */

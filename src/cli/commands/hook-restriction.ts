@@ -1,7 +1,7 @@
 import type { TeamPaths } from '../../core/home.ts';
 import { firstHint, JsonlHintLog } from '../../hooks/hint-log.ts';
 import type { HookEvent, SessionRestriction } from '../../ports/host/index.ts';
-import { hookLogOf } from '../hook-logs.ts';
+import { agedLogOf } from '../aged-logs.ts';
 import { launcherIfTold } from '../host.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { WEEK_TAIL_BYTES } from './hook-turn-end-week.ts';
@@ -67,6 +67,6 @@ export async function restrictionStopLines(runtime: CliRuntime, paths: TeamPaths
     return [];
   }
   const line = restrictionLine(restriction, command);
-  const log = new JsonlHintLog(hookLogOf(runtime, paths, 'bind-hints'));
+  const log = new JsonlHintLog(agedLogOf(runtime, paths, 'bind-hints'));
   return (await firstHint(log, event.session, `restriction ${line}`, new Date(runtime.clock.now()))) ? [line] : [];
 }
