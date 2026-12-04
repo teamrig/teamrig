@@ -5,7 +5,8 @@ import { KIT_NAME } from './home.ts';
  * status line), the settings a backup restores, a host's hooks file the person keeps (one whose host runs each
  * handler it lists), the team config's own format, which teamrig version every host's hooks run, or what runs at
  * login (T3083; core rule 6 makes permissions an owner gate), or that moves a team's data out or in or out of its tree
- * (`team export`, `team import`, `team detach`, T5950).
+ * (`team export`, `team import`, `team detach`, T5950), or freezes or thaws the copy a move left (`team moved`,
+ * `team unmove`, T6037).
  * Each previews without `--yes` and writes with it. Their write is refused where an agent's host runs it (a mark of the host's is set: an agent's tool call, a script it runs, a hook)
  * and on a host that tells no such run from the person's, and the exec guard refuses a tool call that runs one; a
  * typed `/teamrig <command> --yes`, which the plugin's mod runs with the host's own environment, and the owner's own
@@ -24,8 +25,9 @@ export const SETTINGS_WRITERS: ReadonlyMap<string, ReadonlySet<string>> = new Ma
   ['steps', new Set(['run'])],
   // Export copies whole registers, notes and memory to any folder, so a session could carry a team's data off the
   // machine in one line; import writes whole teams, configs and roles included, from one (T5476 design, owner-run verbs);
-  // detach rewrites a team's roles and rules, so its work is approved by its own sessions from then on (T5469).
-  ['team', new Set(['export', 'import', 'detach'])],
+  // detach rewrites a team's roles and rules, so its work is approved by its own sessions from then on (T5469); moved
+  // and unmove decide which machine's copy of a team works (T6037), so a session could thaw a frozen copy beside the live one.
+  ['team', new Set(['export', 'import', 'detach', 'moved', 'unmove'])],
 ]);
 
 const TEAM_MOVE_EFFECT = "copies whole teams' registers, notes and memory out to a bundle folder or in from one, a move of team data only the owner makes";
@@ -36,6 +38,8 @@ const TEAM_MOVE_EFFECT = "copies whole teams' registers, notes and memory out to
  */
 const WRITE_EFFECTS: ReadonlyMap<string, string> = new Map([
   ['team detach', "writes a team's config, roles and rules as a root team of its own, a change of who approves its work only the owner makes"],
+  ['team moved', "freezes a team's copy on this machine so its writes are refused, a choice of which machine's copy works only the owner makes"],
+  ['team unmove', "thaws a team's frozen copy so it takes writes beside the copy it moved to, a choice of which machine's copy works only the owner makes"],
   ['team', TEAM_MOVE_EFFECT],
 ]);
 

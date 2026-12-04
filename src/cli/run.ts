@@ -92,6 +92,7 @@ const teamSplitCommand = () => import('./commands/team-split.ts');
 const teamExportCommand = () => import('./commands/team-export.ts');
 const teamImportCommand = () => import('./commands/team-import.ts');
 const teamDetachCommand = () => import('./commands/team-detach.ts');
+const teamMovedCommands = () => import('./commands/team-moved.ts');
 const compactCommands = () => import('./commands/compact.ts');
 const rulesCommands = () => import('./commands/rules.ts');
 const ruleConflictCommands = () => import('./commands/rule-conflicts.ts');
@@ -222,6 +223,8 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'team export': { effect: 'write', flags: ['session', 'out', 'skip'], switches: ['subtree', 'include-private', 'yes'], load: async () => (await teamExportCommand()).teamExport },
   'team import': { effect: 'write', flags: ['session', 'layout', 'map', 'manifest-sha'], switches: ['yes'], load: async () => (await teamImportCommand()).teamImport },
   'team detach': { effect: 'write', flags: ['session', 'role'], switches: ['yes'], load: async () => (await teamDetachCommand()).teamDetach },
+  'team moved': { effect: 'write', flags: ['session', 'to'], switches: ['yes'], load: async () => (await teamMovedCommands()).teamMoved },
+  'team unmove': { effect: 'write', flags: ['session'], switches: ['yes'], load: async () => (await teamMovedCommands()).teamUnmove },
   'team split': { effect: 'write', flags: ['session', 'lead', 'sessions'], switches: ['dry-run'], load: async () => (await teamSplitCommand()).teamSplit },
   'team tree': { effect: 'read', flags: [], load: async () => (await teamCommands()).teamTree },
   rules: { effect: 'read', flags: ['session'], load: async () => (await rulesCommands()).rules },
@@ -502,6 +505,14 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       its own: the roles a team above held go to its lead or the --role session, the week keys it
       inherited and the rules above it are written into it, its ids go on past the tree's; exit 2
       on a refusal; --yes, the owner's alone, writes its rules.md and then its config
+  team moved <team> --to <machine> [--yes]
+      the lead's dry run of freezing its team, or one below it with no team below, once it was
+      imported on another machine: every write of the team here is then refused, naming the
+      machine, while its files stay for a rollback; exit 2 on a refusal; --yes, the owner's alone,
+      writes team.moved into its config
+  team unmove <team> [--yes]
+      the lead's dry run of thawing a team marked moved, so it takes writes here again; exit 2 on
+      a refusal; --yes, the owner's alone, drops team.moved from its config
   team split <team> --lead <id> --sessions <id,id> [--dry-run]
       moves sessions of the lead's team, with the tasks they own, into a new child team under it:
       the child's config and register, their files and renames, the parent's config trimmed; refused

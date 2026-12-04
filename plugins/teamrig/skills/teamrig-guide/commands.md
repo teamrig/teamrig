@@ -3065,6 +3065,67 @@ DETACH   rules of the teams above appended to its rules.md (812 characters)
 DETACH   left behind: team acme's T88 waits on T97
 ```
 
+### teamrig team moved
+
+Prints what freezing a team of your tree here would do, once the team was imported on another machine; it writes
+nothing yet. The team is yours or one below it, and it has no team below it: mark each team below first, so no team
+below a frozen one still works. Once marked, every write of the team on this machine is refused, naming the machine it
+moved to, while its files stay here for a rollback. Marking a team marked before names the mark it replaces.
+
+It is refused, exit 2, when the caller is not the lead, for a team that is neither the caller's nor below it, and for a
+team with teams below it; a missing or malformed `--to` is a usage error. The write is the owner's step: `--yes` is
+refused where an agent runs it, so the owner types `/teamrig team moved <team> --to <machine> --yes` in a tab or runs
+it in their own terminal. It writes `team.moved` into the team's config under the config's lock, keeping the old
+config in the team's backups; then close the team's sessions here and work it on the other machine.
+
+Flags:
+
+- `--session <id|name>`: the caller; it must be the lead.
+- `--to <machine>`: the machine the team moved to.
+- `--yes`: write the mark (the owner's alone).
+
+Example:
+
+```sh
+teamrig team moved shop --to office-pc --session lead
+```
+
+Output:
+
+```text
+DRY RUN nothing is written
+MOVED team shop is frozen here, moved to office-pc: its writes are refused, its files stay for a rollback
+```
+
+### teamrig team unmove
+
+Prints what thawing a team marked moved would do, so it takes writes on this machine again; it writes nothing yet. The
+team is yours or one below it, with no team below it.
+
+It is refused, exit 2, when the caller is not the lead, for a team that is neither the caller's nor below it, a team
+with teams below it, and a team not marked moved. The write is the owner's step: `--yes` is refused where an agent runs
+it, so the owner types `/teamrig team unmove <team> --yes` in a tab or runs it in their own terminal. It drops
+`team.moved` from the team's config under the config's lock, keeping the old config in the team's backups; if the
+team was imported on the other machine, remove that import there, so only one copy works.
+
+Flags:
+
+- `--session <id|name>`: the caller; it must be the lead.
+- `--yes`: write the thaw (the owner's alone).
+
+Example:
+
+```sh
+teamrig team unmove shop --session lead
+```
+
+Output:
+
+```text
+DRY RUN nothing is written
+UNMOVE team shop, moved to office-pc on 2030-01-08 12:00 IST, takes writes here again
+```
+
 ### teamrig team split
 
 Moves sessions of your team, with the tasks they own, into a new child team under you, the lead. Run it with
