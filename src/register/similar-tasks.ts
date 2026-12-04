@@ -16,7 +16,7 @@ import { ACTIVE_STATUSES } from './model.ts';
 export interface NewTaskText {
   readonly id: string;
   readonly title: string;
-  readonly description?: string;
+  readonly description?: string | undefined;
 }
 
 /**
