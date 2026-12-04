@@ -29,7 +29,7 @@ import { formatLoginMarker, LOGIN_PROBE_STALE_MS, LOGIN_RETRY_GAP_MS, loginMarke
 import { dayProbePath, formatDayProbe, parseDayProbe, type DayProbe } from '../restore/day-probe.ts';
 import type { RestoreEntry } from '../restore/entry.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../restore/registry.ts';
-import { HOLDING_BUDGET, holdAlpha, meterDearDay, meterToday, stopTheWeek } from '../testing/budget-hold.ts';
+import { HOLDING_BUDGET, holdAlpha, meterDearDay, meterToday, stopTheWeek, storeTaskSpend } from '../testing/budget-hold.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { APP, AUTO_RESTART_TEAM, CliHarness, EVENTS_PATH, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { holdFileLock } from '../testing/held-file-lock.ts';
@@ -1180,6 +1180,15 @@ describe('hook wake-check runs the idle pass', () => {
     await pass(processes);
     assert.match((await bravoLines(kit))[3] ?? '', /^CLOSE app-bravo \(session bravo\): quiet 135 min/);
     assert.deepEqual(processes.hidden, [], 'and dry-run starts no close');
+  });
+
+  it('wakes no quiet session for work the WIP rule holds at its start, a class past its share of the week (T6534)', async () => {
+    const kit = await idleTeam({ ...ON, budget: { weeklyLimitW: 1_000_000_000 } });
+    const pass = await quietBravo(kit, kit.clock.now() - 75 * MINUTE);
+    await storeTaskSpend(kit, 'bravo', 'T1', 150_000_000);
+    await pass(new FakeProcesses());
+    assert.deepEqual((await bravoLines(kit)).filter((line) => /^(WAKE|wake:)/.test(line)), [], 'T1 is Improvements work, and Improvements has spent its 15%');
+    assert.deepEqual(await new WakeAsks(kit.files, ASKS).read('bravo'), []);
   });
 
   it('in mode on posts the wake as an urgent line from teamrig to the session (T1247)', async () => {

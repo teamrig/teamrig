@@ -4,6 +4,7 @@ import type { EntryKind, InputEntry, ReplyEntry, TranscriptReader } from '../por
 import type { Task } from '../register/fold.ts';
 import type { ParkRules } from '../register/park.ts';
 import { TaskTree, type TasksElsewhere, type WaitingOnYou } from '../register/tree.ts';
+import { waitContext } from '../register/waits.ts';
 import { isRightNow } from '../config/priorities.ts';
 import { asksDecision, inputTextOf } from '../tabs/status.ts';
 import { replyOf } from '../turn-log/reply.ts';
@@ -11,6 +12,7 @@ import type { WakeAsk } from '../wake/asks.ts';
 import { startableTasks } from '../wake/day-start.ts';
 import { isNews, type WakeRest } from '../wake/decide.ts';
 import type { RestExemption } from '../wake/exempt.ts';
+import { startsNow, type StartGate } from '../wake/start-gate.ts';
 
 /**
  * Whether an idle session closes and a closed one reopens, pure (T1100). One rule serves both: a session closes when
@@ -145,6 +147,8 @@ export interface ReopenInput {
   /** The waited-on work past `maxPriority` its rest still reopens it for (`restExemptionOf`); absent: none. */
   readonly exemption?: RestExemption | undefined;
   readonly parking: ParkRules;
+  /** The WIP rule's start gate: work it would refuse at its start reopens no session for it (T6534). */
+  readonly startGate: StartGate;
   readonly rest: WakeRest;
   /**
    * Its latest day start at or before `now`, epoch ms (src/cli/day-schedule.ts: the tree's schedule, else
@@ -208,7 +212,9 @@ export function reopenVerdict(input: ReopenInput): ReopenVerdict {
   if (waiting.length > 0) {
     return { kind: 'needed', waiting };
   }
-  const handed = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption).filter((task) => isNews(task, session, tasks, elsewhere, zone));
+  const context = waitContext(tasks, new Date(now), zone, elsewhere);
+  const starts = (task: Task): boolean => startsNow(task, tasks, context, input.startGate);
+  const handed = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption).filter((task) => isNews(task, session, tasks, elsewhere, zone) && starts(task));
   if (handed.length > 0) {
     return { kind: 'handed', tasks: handed };
   }
@@ -223,6 +229,6 @@ export function reopenVerdict(input: ReopenInput): ReopenVerdict {
   if (dayStart === undefined || dayStart > now || dayStart <= input.closedAt) {
     return { kind: 'stay' };
   }
-  const startable = startableTasks(tasks, elsewhere, session, now, zone, parking);
+  const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter(starts);
   return startable.length === 0 ? { kind: 'stay' } : { kind: 'day-start', at: dayStart, tasks: startable };
 }

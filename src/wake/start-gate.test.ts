@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { TimeZone } from '../core/zone.ts';
+import type { Task } from '../register/fold.ts';
+import { NO_TASKS_ELSEWHERE } from '../register/tree.ts';
+import { waitContext } from '../register/waits.ts';
+import { testConfig } from '../testing/config.ts';
+import { testTask } from '../testing/task.ts';
+import { startsNow, type StartGate } from './start-gate.ts';
+
+const { focus, register } = testConfig();
+const OPEN: StartGate = { focus, ownerSource: register.ownerSource, spentClasses: new Set(), goals: undefined };
+const CONTEXT = waitContext(new Map(), new Date('2030-01-08T10:00:00.000Z'), TimeZone.UTC, NO_TASKS_ELSEWHERE);
+
+function tasksOf(...tasks: Task[]): ReadonlyMap<string, Task> {
+  return new Map(tasks.map((task) => [task.id, task]));
+}
+
+describe('startsNow', () => {
+  it('lets open work start with no hold', () => {
+    const task = testTask({ workClass: 'Improvements' });
+    assert.equal(startsNow(task, tasksOf(task), CONTEXT, OPEN), true);
+  });
+
+  it('holds work of a class past its share, but not Roadmap work or an owner order', () => {
+    const spent: StartGate = { ...OPEN, spentClasses: new Set(['Improvements']) };
+    const improvement = testTask({ workClass: 'Improvements' });
+    assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, spent), false);
+    const roadmap = testTask({ workClass: focus.roadmapClass });
+    assert.equal(startsNow(roadmap, tasksOf(roadmap), CONTEXT, spent), true);
+    const ordered = testTask({ workClass: 'Improvements', source: register.ownerSource });
+    assert.equal(startsNow(ordered, tasksOf(ordered), CONTEXT, spent), true);
+  });
+
+  it("holds other work behind its owner's Roadmap work that can move", () => {
+    const roadmap = testTask({ id: 'T5', workClass: focus.roadmapClass });
+    const improvement = testTask({ id: 'T4', workClass: 'Improvements' });
+    assert.equal(startsNow(improvement, tasksOf(roadmap, improvement), CONTEXT, OPEN), false);
+  });
+
+  it('holds nothing while the rule is off', () => {
+    const off: StartGate = { ...OPEN, focus: { ...focus, wip: { ...focus.wip, mode: 'off' } }, spentClasses: new Set(['Improvements']) };
+    const improvement = testTask({ workClass: 'Improvements' });
+    assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, off), true);
+  });
+});
