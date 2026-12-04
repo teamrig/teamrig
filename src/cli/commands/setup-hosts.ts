@@ -5,7 +5,6 @@ import { findProgram, type HostProgram } from '../../open/host-program.ts';
 import { isUnsupported, type HostPlugin, type HostPorts } from '../../ports/host/index.ts';
 import { runSteps } from '../../update/runner.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { hostPortsById } from '../host.ts';
 import { pluginRootOf } from '../plugin-root.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hooksSetupLines } from './setup-hooks.ts';
@@ -33,9 +32,9 @@ export async function hosts(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const write = args.switches.has('yes');
   const team = args.common.get('team');
   let failed = false;
-  for (const [id, shipped] of Object.entries(runtime.shippedHosts)) {
-    const ports = hostPortsById(runtime, id);
-    const outcome = ports === undefined ? skipped(shipped.name, 'teamrig ships no adapter for it') : await hostSetup(runtime, shipped.name, ports, write, team);
+  for (const shipped of Object.values(runtime.shippedHosts)) {
+    const ports = shipped.ports({ env: runtime.env, platform: runtime.platform });
+    const outcome = await hostSetup(runtime, shipped.name, ports, write, team);
     outcome.lines.forEach((line) => runtime.out.stdout(line));
     failed ||= outcome.failed;
   }
