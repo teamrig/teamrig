@@ -131,6 +131,15 @@ function updateSteps(plugin: string, marketplace: string): readonly (readonly st
   ];
 }
 
+/**
+ * The marketplace added from its GitHub repository unless Claude Code already lists it, then the plugin installed at
+ * Claude Code's default user scope, which serves every project: the way `/plugin` lands a first install.
+ */
+function installSteps(marketplacesText: string, plugin: string, marketplace: string, repository: string): readonly (readonly string[])[] {
+  const install = ['plugin', 'install', `${plugin}@${marketplace}`];
+  return marketplaceSource(marketplacesText, marketplace) === undefined ? [['plugin', 'marketplace', 'add', repository], install] : [install];
+}
+
 /** A cloned marketplace's `source` record: `github` names its `repo`, `git` its `url`; others are not a git clone. */
 interface CloneSource {
   readonly fields: Fields;
@@ -213,6 +222,7 @@ export const hostPlugin: HostPlugin = {
   pluginsFolderOf,
   isCacheBin,
   updateSteps,
+  installSteps,
   marketplaceRef,
   channelPlan,
 };
