@@ -224,7 +224,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   add --title "<one line>" --description "<what and why>" --priority p<n>|blocker [--ref <where it was asked>]
       [--owner <session>] [--source <session>|<owner source>] [--due <date>] [--goals a,b|none]
       [--week <date>] [--after T5,T6] [--size <pct>] [--type task|bug] [--critical] [--class <name>]
-      [--level feature]
+      [--level feature] [--dry-run]
       --priority: p0 (urgent, right now), a level of register.priorities, or blocker, above p0: its owner
       drops everything and fixes it now; a blocker says why in its description and follows no task but a blocker
       --description: what the task is and why, in plain words for a person (newlines kept, at most 2,000
@@ -252,6 +252,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       service role giving issue migrate may open it and link it, and check flags NO-ISSUE until then
       while github.issueAtAdd is set, an add gives --issue, --local or --issue-later (or a --ref to an issue),
       else it is refused
+      an add prints a NOTE for each active task (up to 3) whose title and description score at or above
+      register.similarThreshold against the new one: drop or merge the new task if it is the same work
+      --dry-run: prints those NOTE lines (or that none is that close) and writes nothing: no task, no issue,
+      no inbox line; not with --team
   add --team <team> [--owner <s>] [--source owner] --title .. --description .. --priority p<n>|blocker [...]   asks a team of your tree for work
       --source owner: the lead of a team above <team> relays the owner's order, sourced owner there
   set <id> --status open|in-progress|verifying|waiting|done|dropped [--note "<what/why>"] [--evidence <proof>]

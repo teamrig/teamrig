@@ -76,6 +76,12 @@ Flags:
   (`--after`). A feature is no work of its own: it is never next work nor `STALE` for itself, and is ready to close
   once its parts are done or dropped. Its `list` and `show` row names it by its label: your user file's
   `levels.names`, else the team's (`Feature` by default, `Epic` under `jira`); the stored level stays `feature`.
+- Likely duplicates: an add scores the new task's title and description against every active task (open,
+  in progress, waiting, verifying) and prints `NOTE similar: T<id> <title> (<score>)` for each at or above
+  `register.similarThreshold` (0.35 by default), up to 3, best first. The task is written either way: drop it, or
+  merge it into the one named, if it is the same work.
+- `--dry-run`: prints those `NOTE similar:` lines (or `none at or above <threshold>`) and writes nothing: no task,
+  no issue, no inbox line. Not with `--team` naming another team.
 - `--team <team>`: asks another team of your tree for the work: the task lands in that team's register from you,
   owned by `--owner` (a session of that team, by id or name) or else that team's lead. The owner gets an inbox line
   and the team's lead, when it is not the owner, a copy. A team of a separate tree is refused. Its one `--source`
