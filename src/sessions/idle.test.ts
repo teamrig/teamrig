@@ -7,7 +7,9 @@ import { NO_TASKS_ELSEWHERE, type TasksElsewhere } from '../register/tree.ts';
 import { DECISION_MARKER } from '../tabs/status.ts';
 import { parkedFacts, TEST_PARKING } from '../testing/ranking.ts';
 import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
+import { testConfig } from '../testing/config.ts';
 import { testTask } from '../testing/task.ts';
+import type { StartGate } from '../wake/start-gate.ts';
 import { restExemptionOf } from '../wake/exempt.ts';
 import { lastTurnAtOf, reopenVerdict, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES, type ReopenInput, type ReopenVerdict } from './idle.ts';
 
@@ -17,6 +19,9 @@ const HOUR = 60 * MINUTE;
 const NOW = Date.parse('2030-01-08T10:00:00.000Z');
 const UTC = TimeZone.UTC;
 const AWAKE = { held: false, quiet: false };
+const { focus, register } = testConfig();
+/** The WIP rule as a start judges it, no class past its share. */
+const OPEN_GATE: StartGate = { focus, ownerSource: register.ownerSource, spentClasses: new Set(), goals: undefined };
 /** After every change `testTask` makes, so a task carrying it is no news to its owner. */
 const SEEN = '2030-01-07T10:00:00.000Z';
 
@@ -57,6 +62,7 @@ function reopen(overrides: Partial<ReopenInput>): ReopenVerdict {
     closedAt: NOW - 2 * HOUR,
     maxPriority: 2,
     parking: TEST_PARKING,
+    startGate: OPEN_GATE,
     rest: AWAKE,
     dayStart: undefined,
     unseenLines: 0,
@@ -243,6 +249,32 @@ describe('reopenVerdict', () => {
     assert.deepEqual(reopen({ tasks: tasksOf(parked) }), { kind: 'stay' });
     assert.deepEqual(reopen({ tasks: tasksOf(parked), ...morning }), { kind: 'stay' });
     assert.equal(reopen({ tasks: tasksOf({ ...parked, updatedAt: new Date(NOW).toISOString() }) }).kind, 'handed');
+  });
+
+  describe('for work the WIP rule refuses at its start (T6534)', () => {
+    const SPENT: StartGate = { ...OPEN_GATE, spentClasses: new Set(['Improvements']) };
+    const morning = { dayStart: Date.parse('2030-01-08T06:00:00.000Z'), closedAt: Date.parse('2030-01-08T05:00:00.000Z') };
+
+    it('stays closed for news of a class past its share of the week, as news and at a day start alike', () => {
+      const tasks = tasksOf(testTask({ id: 'T4', priority: 1, workClass: 'Improvements' }));
+      assert.deepEqual(reopen({ tasks, startGate: SPENT }), { kind: 'stay' });
+      assert.deepEqual(reopen({ tasks, startGate: SPENT, ...morning }), { kind: 'stay' });
+      assert.equal(reopen({ tasks }).kind, 'handed', 'the same news reopens it while the class has share left');
+    });
+
+    it("reopens for an owner's order of a spent class, which the rule lets start", () => {
+      const tasks = tasksOf(testTask({ id: 'T4', priority: 1, workClass: 'Improvements', source: register.ownerSource }));
+      assert.deepEqual(idsOf(reopen({ tasks, startGate: SPENT })), ['T4']);
+    });
+
+    it('names at a day start only the Roadmap work, not the work held behind it', () => {
+      const roadmap = testTask({ id: 'T5', priority: 2, workClass: focus.roadmapClass, ownerSeenAt: SEEN });
+      const behind = testTask({ id: 'T4', priority: 1, workClass: 'Improvements', ownerSeenAt: SEEN });
+      const verdict = reopen({ tasks: tasksOf(roadmap, behind), ...morning });
+      assert.equal(verdict.kind, 'day-start');
+      assert.deepEqual(idsOf(verdict), ['T5']);
+      assert.deepEqual(reopen({ tasks: tasksOf(roadmap, testTask({ id: 'T4', priority: 1, workClass: 'Improvements' })) }), { kind: 'stay' }, 'nor is the held work news that reopens it');
+    });
   });
 
   it('reopens at a day start after its close for any work it can start, less urgent work too', () => {

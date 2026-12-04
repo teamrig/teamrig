@@ -212,7 +212,7 @@ export async function judgeSession(runtime: CliRuntime, kit: Kit, config: KitCon
   // The inbox is read only when a pile can reopen it.
   const unseenLines = reopenUnreadLines === 0 ? 0 : (await unseenLinesOf(inboxDepsOf(runtime, kit.paths), id)).size;
   const dayStart = (await dayStartFor(runtime, { kit, config }, id, now)).at;
-  const input: ReopenInput = { tasks, elsewhere, session: id, asks, closedAt: Date.parse(closed.at), ...awake, parking: parkRulesOf(config), dayStart, unseenLines, reopenUnreadLines, now, zone };
+  const input: ReopenInput = { tasks, elsewhere, session: id, asks, closedAt: Date.parse(closed.at), ...awake, parking: parkRulesOf(config), startGate: facts.startGate, dayStart, unseenLines, reopenUnreadLines, now, zone };
   const asAwake = reopenVerdict(input);
   if (asAwake.kind === 'asked') {
     return wishOf(folderOf, id, asAwake, rightNowTopOf(facts, id));
