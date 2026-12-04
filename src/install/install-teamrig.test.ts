@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  compareReleases,
   folderStamp,
   installTeamrig,
+  kitVersionOf,
   kitHomeOf,
   parseInstallArgs,
   releaseTagOf,
@@ -53,6 +55,8 @@ const KIT = '/home/user/.teamrig';
 const CLONE = '/home/user/.teamrig/install/teamrig';
 const CLI = `${CLONE}/plugins/teamrig/dist/cli/main.js`;
 
+const LAUNCHER = `${KIT}/bin/teamrig.mjs`;
+
 const STAMP = '20261125T183005Z';
 const FRESH = `${CLONE}.new-${STAMP}`;
 const ASIDE = `${CLONE}.old-${STAMP}`;
@@ -81,6 +85,7 @@ function input(overrides: Partial<InstallInput> = {}, present: readonly string[]
     cwd: '/home/user',
     stamp: STAMP,
     pinned: undefined,
+    readText: () => undefined,
     ...overrides,
   };
 }
@@ -296,11 +301,76 @@ describe('installTeamrig', () => {
     }
   });
 
+  it("clones nothing when the kit home runs the package's release already, setting up the hosts through the kit launcher", () => {
+    const current = (path: string): string | undefined => (path === `${KIT}/current` ? '1.2.3\n' : undefined);
+    const preview = fakeRunner();
+    const previewed = installTeamrig(input({ pinned: '1.2.3', readText: current }, [LAUNCHER]), preview.run);
+    assert.equal(previewed.ok, true, previewed.lines.join('\n'));
+    assert.deepEqual(preview.calls.map(words), [`/usr/bin/node ${LAUNCHER} setup hosts`]);
+    assert.equal(previewed.lines[0], `UNCHANGED teamrig 1.2.3 is installed in ${KIT} already; nothing cloned`);
+    assert.match(previewed.lines.at(-1) ?? '', /run it again with --yes/);
+    const written = fakeRunner();
+    installTeamrig(input({ pinned: '1.2.3', readText: current, hosts: ['one'], write: true }, [LAUNCHER]), written.run);
+    assert.deepEqual(written.calls.map(words), [`/usr/bin/node ${LAUNCHER} setup hooks --host one --yes`]);
+  });
+
+  it('refuses a kit home running a newer release than the package, running nothing', () => {
+    const { calls, run } = fakeRunner();
+    const report = installTeamrig(input({ pinned: '1.2.3', readText: () => '1.10.0' }, [LAUNCHER]), run);
+    assert.equal(report.ok, false);
+    assert.deepEqual(calls, []);
+    assert.equal(
+      report.lines.at(-1),
+      "REFUSED the kit home runs teamrig 1.10.0, newer than this installer's 1.2.3; an install never moves it down (teamrig kit use <version> does); nothing changed",
+    );
+  });
+
+  it('clones the release when the kit home runs an older one, has no launcher, names no version, or the run pins nothing', () => {
+    const cases: readonly { readonly name: string; readonly pinned: string | undefined; readonly current: string; readonly present: readonly string[] }[] = [
+      { name: 'older', pinned: '1.2.3', current: '1.2.2', present: [LAUNCHER] },
+      { name: 'no launcher', pinned: '1.2.3', current: '1.2.3', present: [] },
+      { name: 'no version', pinned: '1.2.3', current: 'garbage', present: [LAUNCHER] },
+      { name: 'not pinned', pinned: undefined, current: '1.2.3', present: [LAUNCHER] },
+    ];
+    for (const { name, pinned, current, present } of cases) {
+      const { calls, run } = fakeRunner([TAG_LISTING]);
+      const report = installTeamrig(input({ pinned, readText: () => current }, present), run);
+      assert.equal(report.ok, true, name);
+      assert.ok(calls.some((call) => call.args.includes('clone')), name);
+      assert.equal(report.lines.some((line) => line.startsWith('UNCHANGED')), false, name);
+    }
+  });
+
   it('stops naming setup hosts when a CLI it found failed, after the kit install', () => {
     const { run } = fakeRunner([{ when: (call) => call.args.includes('hosts'), give: { code: 1, out: 'FAILED one: plugin install exited 1' } }]);
     const report = installTeamrig(input({ write: true }), run);
     assert.equal(report.ok, false);
     assert.equal(report.lines.at(-1), 'FAILED setup hosts (exit 1):\nFAILED one: plugin install exited 1');
+  });
+});
+
+describe('kitVersionOf', () => {
+  it("gives the release a kit home's current line names, and none for no file or any other text", () => {
+    assert.deepEqual(
+      [kitVersionOf('0.535.0\r\n'), kitVersionOf(undefined), kitVersionOf('0.535.0-preview.1'), kitVersionOf('../1.2.3'), kitVersionOf('01.2.3')],
+      ['0.535.0', undefined, undefined, undefined, undefined],
+    );
+  });
+});
+
+describe('compareReleases', () => {
+  it('orders releases by number, a prerelease before its release, prereleases by their numbered parts', () => {
+    assert.deepEqual(
+      [
+        Math.sign(compareReleases('1.10.0', '1.9.9')),
+        compareReleases('1.2.3', '1.2.3'),
+        Math.sign(compareReleases('1.2.3-preview.1', '1.2.3')),
+        Math.sign(compareReleases('1.2.3', '1.2.3-preview.1')),
+        Math.sign(compareReleases('1.2.3-preview.10', '1.2.3-preview.2')),
+        Math.sign(compareReleases('0.9.0', '1.0.0')),
+      ],
+      [1, 0, -1, 1, 1, -1],
+    );
   });
 });
 
@@ -358,6 +428,7 @@ function environment(run: InstallEnvironment['run']) {
     print: (line) => out.push(line),
     printError: (line) => err.push(line),
     packageText: undefined,
+    readText: () => undefined,
   };
   return { env, out, err };
 }
@@ -397,6 +468,16 @@ describe('runInstall', () => {
     const { env } = environment(run);
     assert.equal(runInstall(['install'], { ...env, packageText: '{"name":"teamrig","version":"1.2.3"}' }), 0);
     assert.equal(calls[1]?.args.join(' '), `ls-remote ${RELEASE_REPO} refs/tags/v1.2.3`);
+  });
+
+  it("reads the kit home's current version, cloning nothing when it is the pinned release", () => {
+    const { calls, run } = fakeRunner();
+    const { env, out } = environment(run);
+    const kit = '/home/user/.teamrig';
+    const pinned = { packageText: '{"name":"teamrig","version":"1.2.3"}', exists: (path: string) => path === `${kit}/bin/teamrig.mjs` };
+    assert.equal(runInstall([], { ...env, ...pinned, readText: (path) => (path === `${kit}/current` ? '1.2.3' : undefined) }), 0);
+    assert.deepEqual(calls.map(words), [`/usr/bin/node ${kit}/bin/teamrig.mjs setup hosts`]);
+    assert.match(out[0] ?? '', /^UNCHANGED teamrig 1\.2\.3/);
   });
 
   it('prints a failed step to err and gives 1', () => {
