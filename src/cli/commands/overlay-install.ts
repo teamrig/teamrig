@@ -55,7 +55,7 @@ export async function overlayInstall(args: ParsedArgs, runtime: CliRuntime): Pro
     throw new RefusedError(`${COMMAND}: npm was found neither beside the Node.js running ${KIT_NAME} (${runtime.self.node}) nor on PATH; install npm, then run this again`);
   }
   const report = await installOverlay(
-    { files: runtime.files, tree: runtime.kitTree, runner: runtime.overlay.runner, stagingName: () => runtime.newId() },
+    { files: runtime.files, tree: runtime.kitTree, runner: runtime.overlay.runner, stagingName: () => runtime.newId(), clock: runtime.clock },
     { kitHome, npm: npm.program, node: runtime.self.node, platform: runtime.platform, env: runtime.env },
   );
   for (const leftover of report.cleared) {

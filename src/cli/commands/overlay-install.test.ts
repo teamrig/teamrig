@@ -18,7 +18,8 @@ import { npmLinesOf } from './overlay-install.ts';
 const NODE = '/usr/bin/node';
 const FOLDER = overlayFolderOf(KIT);
 const HOME = overlayHomeOf(KIT);
-const STAGING = join(HOME, `${STAGING_PREFIX}id-1`);
+/** The staging folder the harness's first install makes: stamped with its clock's start, then its first id. */
+const stagingOf = (kit: CliHarness): string => join(HOME, `${STAGING_PREFIX}${kit.clock.now()}-id-1`);
 
 /** npm's record of the pinned install, as npm ci leaves it. */
 function record(): string {
@@ -88,8 +89,8 @@ describe('teamrig overlay install', () => {
     assert.deepEqual(
       runner.runs.map((run) => [run.program, run.args[0], run.cwd]),
       [
-        [NODE, npmCliOf('win32'), STAGING],
-        [NODE, '-e', STAGING],
+        [NODE, npmCliOf('win32'), stagingOf(kit)],
+        [NODE, '-e', stagingOf(kit)],
       ],
     );
     assert.equal(runner.runs[1]?.args[1], LOAD_CHECK_SCRIPT);

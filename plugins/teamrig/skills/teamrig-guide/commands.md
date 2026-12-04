@@ -8442,7 +8442,8 @@ into and the npm command it runs; nothing is fetched. With `--yes` it runs the n
 running teamrig, with your own npm settings (registry, proxy, certificates), as `npm ci` with no package's install
 script and, on Linux only, `npm rebuild node-pty` (which needs a C++ build toolchain). The install runs in a staging
 folder, is checked to hold exactly the pinned packages and to load, and only then is moved into place, so `teamrig run`
-never loads a half install; a staging folder a stopped install left is removed first. An install already in place is
+never loads a half install; a staging folder a stopped install left is removed first once it is over 40 minutes old,
+longer than any install runs, so two installs at once never remove each other's. An install already in place is
 left as it is. Exit 0 when the packages are installed, 1 when a step failed (its last lines shown), 2 when no npm is
 found beside Node.js or on PATH.
 

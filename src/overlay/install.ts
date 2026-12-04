@@ -1,16 +1,17 @@
 // `teamrig overlay install`'s work (docs/design/overlay.md, T6118, the security read's D2-D4): npm installs the
 // shipped lock into a staging folder beside the install folder, the install is checked there, and only then is it
 // renamed to the folder `teamrig run` loads from, so a run never sees a half tree. A failure removes the staging
-// folder; a crash leaves one, which the next install removes first.
+// folder; a crash leaves one, which a later install removes once it is older than any live install can be.
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
 import { errorMessage } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
+import type { Clock } from '../core/lock.ts';
 import type { ShellEnd } from '../core/shell-end.ts';
 import type { KitTree } from '../kit/kit-tree.ts';
 import type { HostProgram } from '../open/host-program.ts';
 import { overlayLockText, overlayPackageText } from './delivery-lock.ts';
-import type { FolderRunner, FolderRunResult } from './folder-runner.ts';
+import { FOLDER_RUN_TIMEOUT_MS, type FolderRunner, type FolderRunResult } from './folder-runner.ts';
 import { installedRecordOf, installProblem, overlayFolderOf, overlayHomeOf, recordProblem } from './installed.ts';
 import { NODE_PTY, XTERM_HEADLESS } from './packages.ts';
 
@@ -28,6 +29,13 @@ export const FAILURE_TAIL_LINES = 20;
 
 /** What a staging folder's name starts with, so a later install knows a crashed one's leftovers. */
 export const STAGING_PREFIX = '.staging-';
+
+/**
+ * How old a staging folder must be before another install removes it: an install runs at most three steps (npm ci,
+ * the Linux rebuild, the load check), each stopped at the runner's limit, plus one limit's margin for its writes and
+ * the move. A younger one may be a live install's, which a removal would break mid-check.
+ */
+export const STAGING_STALE_MS = 4 * FOLDER_RUN_TIMEOUT_MS;
 
 /**
  * Loads both packages from the folder given as its argument, by absolute path as `teamrig run` does, and checks
@@ -52,6 +60,8 @@ export interface OverlayInstallPorts {
   readonly runner: FolderRunner;
   /** A name no other install picks, for this install's staging folder. */
   readonly stagingName: () => string;
+  /** Stamps a staging folder's start in its name, and tells a crashed install's leftover from a live one. */
+  readonly clock: Clock;
 }
 
 export interface OverlayInstallRequest {
@@ -106,9 +116,30 @@ async function runStep(ports: OverlayInstallPorts, step: string, program: string
   return { kind: 'failed', step, why: endText(result.end), tail: lastLines(result) };
 }
 
-/** Removes the staging folders a stopped install left under `home`. */
+/** A staging folder's name: the prefix, the install's start in epoch milliseconds, then its own name. */
+function stagingFolderName(startedAt: number, name: string): string {
+  return `${STAGING_PREFIX}${startedAt}-${name}`;
+}
+
+/** The start stamped in a staging folder's name; undefined for a name with no stamp, which no live install makes. */
+function startOfStaging(name: string): number | undefined {
+  const stamp = /^(\d+)-/.exec(name.slice(STAGING_PREFIX.length))?.[1];
+  return stamp === undefined ? undefined : Number(stamp);
+}
+
+/** A leftover staging folder: one with no start stamp, or one started longer ago than any live install runs. */
+function isStaleStaging(name: string, now: number): boolean {
+  if (!name.startsWith(STAGING_PREFIX)) {
+    return false;
+  }
+  const startedAt = startOfStaging(name);
+  return startedAt === undefined || now - startedAt > STAGING_STALE_MS;
+}
+
+/** Removes the staging folders a stopped install left under `home`, never a live install's. */
 async function clearStaging(ports: OverlayInstallPorts, home: string): Promise<readonly string[]> {
-  const leftovers = (await ports.files.list(home)).filter((name) => name.startsWith(STAGING_PREFIX)).map((name) => join(home, name));
+  const now = ports.clock.now();
+  const leftovers = (await ports.files.list(home)).filter((name) => isStaleStaging(name, now)).map((name) => join(home, name));
   for (const leftover of leftovers) {
     await ports.tree.removeFolder(leftover);
   }
@@ -166,7 +197,7 @@ export async function installOverlay(ports: OverlayInstallPorts, request: Overla
   if ((await installProblem(ports.files, folder)) === undefined) {
     return { cleared, outcome: { kind: 'present', folder } };
   }
-  const staging = join(home, `${STAGING_PREFIX}${ports.stagingName()}`);
+  const staging = join(home, stagingFolderName(ports.clock.now(), ports.stagingName()));
   let failed: Failed | undefined;
   try {
     failed = await buildIn(ports, request, staging);

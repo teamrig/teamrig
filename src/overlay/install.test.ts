@@ -6,13 +6,15 @@ import { MemoryFiles } from '../testing/memory-files.ts';
 import { MemoryKitTree } from '../testing/memory-kit-tree.ts';
 import { OVERLAY_PINS, overlayLockText, overlayPackageText } from './delivery-lock.ts';
 import type { FolderRun } from './folder-runner.ts';
-import { installOverlay, lastLines, LOAD_CHECK_SCRIPT, NPM_CI_ARGS, type OverlayInstallRequest } from './install.ts';
+import { installOverlay, lastLines, LOAD_CHECK_SCRIPT, NPM_CI_ARGS, STAGING_STALE_MS, type OverlayInstallRequest } from './install.ts';
 import { installedRecordOf, overlayFolderOf, overlayHomeOf } from './installed.ts';
 
 const KIT = '/kit';
 const HOME = overlayHomeOf(KIT);
 const FOLDER = overlayFolderOf(KIT);
-const STAGING = join(HOME, '.staging-s1');
+/** The install's start, as its clock reads it. */
+const T0 = 1_800_000_000_000;
+const STAGING = join(HOME, `.staging-${T0}-s1`);
 const NODE = '/usr/bin/node';
 const NPM_CLI = '/usr/lib/node_modules/npm/bin/npm-cli.js';
 const ENV = { PATH: '/usr/bin', LANG: 'C.UTF-8' };
@@ -44,8 +46,9 @@ function rig(record: string | null = recordOf(), other: FolderAnswer = () => FOL
     }
     return answer;
   });
-  const ports = { files, tree, runner: runner.run, stagingName: () => 's1' };
-  return { files, tree, runner, ports };
+  const clock = { at: T0, now(): number { return this.at; } };
+  const ports = { files, tree, runner: runner.run, stagingName: () => 's1', clock };
+  return { files, tree, runner, ports, clock };
 }
 
 const failedWith = (code: number, stderr: string) => ({ end: { kind: 'exited' as const, code }, stdout: '', stderr });
@@ -89,11 +92,22 @@ describe('installOverlay', () => {
 
   it('removes the staging folders a stopped install left, and no other folder', async () => {
     const { files, ports } = rig();
-    await files.write(join(HOME, '.staging-old', 'package.json'), '{}');
+    const stale = `.staging-${T0 - STAGING_STALE_MS - 1}-crashed`;
+    await files.write(join(HOME, stale, 'package.json'), '{}');
+    await files.write(join(HOME, '.staging-unstamped', 'package.json'), '{}');
     await files.write(join(HOME, 'an-older-lock', 'package.json'), '{}');
     const report = await installOverlay(ports, request());
-    assert.deepEqual(report.cleared, [join(HOME, '.staging-old')]);
+    assert.deepEqual([...report.cleared].sort(), [join(HOME, stale), join(HOME, '.staging-unstamped')].sort());
     assert.ok((await files.list(HOME)).includes('an-older-lock'));
+  });
+
+  it("keeps a staging folder young enough to be another install's live one", async () => {
+    const { files, ports } = rig();
+    const live = `.staging-${T0 - STAGING_STALE_MS}-live`;
+    await files.write(join(HOME, live, 'package.json'), '{}');
+    const report = await installOverlay(ports, request());
+    assert.deepEqual(report.cleared, []);
+    assert.equal(files.get(join(HOME, live, 'package.json')), '{}');
   });
 
   it("fails on npm's own exit, with the last 20 lines of its message, and leaves no folder", async () => {
@@ -179,12 +193,13 @@ describe('installOverlay', () => {
 
 describe('installOverlay with a staging folder Windows holds', () => {
   it('still reports the failed step, leaving the held staging folder for the next install to remove', async () => {
-    const { files, tree, ports } = rig(recordOf(), () => failedWith(1, 'Error: load failed'));
+    const { files, tree, ports, clock } = rig(recordOf(), () => failedWith(1, 'Error: load failed'));
     tree.heldFolders.add(STAGING);
     const report = await installOverlay(ports, request('win32'));
     assert.equal(report.outcome.kind === 'failed' ? report.outcome.step : '', 'the load check');
     assert.deepEqual(await files.list(HOME), [STAGING.slice(HOME.length + 1)]);
     tree.heldFolders.delete(STAGING);
+    clock.at = T0 + STAGING_STALE_MS + 1;
     const next = await installOverlay({ ...ports, stagingName: () => 's2' }, request('win32'));
     assert.deepEqual(next.cleared, [STAGING]);
     assert.ok(!(await files.list(HOME)).includes(STAGING.slice(HOME.length + 1)));
