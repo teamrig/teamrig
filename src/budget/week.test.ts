@@ -181,19 +181,35 @@ describe('readWeek', () => {
   it("reads a home's day against its fixed part of the week from its own W, never the status line's points (T5468)", () => {
     const budget: BudgetConfig = { ...DEFAULT_BUDGET, weeklyLimitW: 3_000, pinRateToLimit: true, homePartPct: 80 };
     const week = readWeek({ readings: [], calibration: LEARNED, budget, now: NOW, statusUse: STATUS, period: PERIOD, states: COVERED });
-    // The account is at 57%; this home's 1,500 W are 50% at 30 W per percent, of its 79.6% (80% of the target).
+    // The account is at 57%; this home's 1,500 W are 50% at 30 W per percent, and it holds 80% of the 42.5 points
+    // left to the target: 34.
     assert.equal(week.usedPct, 57, 'the week stays the account\'s');
-    assert.equal(round(week.allowancePct), round((29.6 * 24) / 132));
+    assert.equal(round(week.allowancePct), round((34 * 24) / 132));
     assert.equal(round(week.teamDay?.usedPct), round(500 / 30));
     assert.equal(round(week.plannedPct), round(((99.5 * 24) / 167) * 0.8));
     const whole = readWeek({ readings: [], calibration: LEARNED, budget: { ...budget, homePartPct: 100 }, now: NOW, statusUse: STATUS, period: PERIOD, states: COVERED });
     assert.equal(round(whole.allowancePct), round((42.5 * 24) / 132), 'the whole week is the account\'s day');
   });
 
+  it("gives a home its part of what is left when the part is set mid-week, never a stop for spending the week's start (T6520)", () => {
+    // Cut-over: this home spent all of the account's 50% (1,500 W at 30 W per percent) before its part dropped to 25.
+    const budget: BudgetConfig = { ...DEFAULT_BUDGET, weeklyLimitW: 3_000, pinRateToLimit: true, homePartPct: 25 };
+    const statusUse: WeekUse = { ...STATUS, usedPct: 50 };
+    const old = readWeek({ readings: [], calibration: LEARNED, budget, now: NOW, statusUse, period: PERIOD, states: COVERED });
+    // 25% of the 49.5 points left: 12.375, where 25% of the whole week (24.875%) sat below its 50% and read 0.
+    assert.equal(round(old.allowancePct), round((12.375 * 24) / 132));
+    // The new home, its stores starting mid-week, holds 75% of the same points left.
+    const fresh = readWeek({ readings: [], calibration: NONE, budget: { ...budget, homePartPct: 75 }, now: NOW, statusUse, period: PERIOD, states: [state({ '2026-10-15': 500 })] });
+    assert.equal(round(fresh.allowancePct), round((37.125 * 24) / 132));
+    // Past the target the home has nothing left.
+    const past = readWeek({ readings: [], calibration: LEARNED, budget, now: NOW, statusUse: { ...STATUS, usedPct: 99.6 }, period: PERIOD, states: COVERED });
+    assert.equal(past.allowancePct, 0);
+  });
+
   it("takes the account's use times the home's part while its stores miss the week's start (T5468)", () => {
     const budget: BudgetConfig = { ...DEFAULT_BUDGET, weeklyLimitW: 3_000, pinRateToLimit: true, homePartPct: 80 };
     const week = readWeek({ readings: [], calibration: NONE, budget, now: NOW, statusUse: STATUS, period: PERIOD, states: [state({ '2026-10-15': 500 })] });
-    // 57% × 0.8 = 45.6% of the 79.6% this home holds.
+    // 57% × 0.8 = 45.6% used, plus 80% of the 42.5 points left.
     assert.equal(round(week.allowancePct), round((34 * 24) / 132));
   });
 

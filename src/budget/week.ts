@@ -356,7 +356,7 @@ function teamAllowancePct(input: AllowanceInput, pool: ExtraPool | undefined, wP
   return spanAllowancePct({ start: window.start, end: window.paceEnd, stopPct: usedPct + leftW / wPerPct, now, usedPct, todayPct, profile });
 }
 
-/** This home's own use against its fixed part of the account's week (`budget.homePartPct`), in percent of the week. */
+/** This home's own use against its part of what the account has left of the week (`budget.homePartPct`), in percent of the week. */
 interface HomeUse {
   /** The part, as a fraction of the week. */
   readonly part: number;
@@ -382,6 +382,15 @@ function homeUseOf(
   }
   const usedPct = use.weekW === undefined ? use.usedPct * part : use.weekW / use.wPerPct;
   return { part, usedPct, todayPct: use.todayW / use.wPerPct };
+}
+
+/**
+ * Where this home stops: its own use so far plus its part of what the account has left to the target, the split the
+ * team-week summary and burst spare read too. A part set mid-week (a machine move) so paces from then on, where its
+ * part of the whole week would stop a home that spent the week's start at once.
+ */
+function homeStopPct(home: HomeUse, targetPct: number, accountUsedPct: number): number {
+  return home.usedPct + home.part * Math.max(0, targetPct - accountUsedPct);
 }
 
 export function readWeek(input: WeekInput): WeekReading {
@@ -419,7 +428,7 @@ export function readWeek(input: WeekInput): WeekReading {
       ? undefined
       : home === undefined
         ? teamAllowancePct({ window, budget, now, usedPct, todayPct, profile }, pool, wPerPct)
-        : spanAllowancePct({ start: window.start, end: window.paceEnd, stopPct: budget.targetPct * home.part, now, usedPct: home.usedPct, todayPct: home.todayPct, profile });
+        : spanAllowancePct({ start: window.start, end: window.paceEnd, stopPct: homeStopPct(home, budget.targetPct, usedPct), now, usedPct: home.usedPct, todayPct: home.todayPct, profile });
   const pastLimit = usedPct === undefined ? undefined : pastLimitOf(usedPct, pool);
   const teamDay =
     window === undefined || todayPct === undefined || todayWPerPct === undefined || allowancePct === undefined

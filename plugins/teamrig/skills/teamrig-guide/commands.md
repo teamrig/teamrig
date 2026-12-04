@@ -8778,9 +8778,10 @@ Two homes (teamrig on two machines) on one Claude account need two more keys. Th
 use and this home's meter only its own, so a W per percent read from the two comes out too low. [budget.pinRateToLimit]
 (default off) prices the week at `budget.weeklyLimitW` ahead of the learned rate, and prices today's use and the
 week's used W at it too; it needs `budget.weeklyLimitW`, and a pin without one is a config issue and stays off.
-[budget.homePartPct] (1 to 100, default 100) is this home's fixed part of the account's week, which the account's main
-lead sets each week: the home's allowance runs to `budget.targetPct` of that part, read from its own W, and its day,
-spare W for helpers and the week left are read against that part, never against what the other home leaves. Below
+[budget.homePartPct] (1 to 100, default 100) is this home's part of what the account has left of the week, which the
+account's main lead sets: the home's allowance runs to its own use so far plus that part of what the account has left
+to `budget.targetPct`, read from its own W, so a part set mid-week (a machine move) paces from then on; its day, spare
+W for helpers and the week left are read against that, never against what the other home leaves. Below
 100 it needs `budget.pinRateToLimit`, else it is a config issue and the whole week counts.
 
 ### teamrig budget

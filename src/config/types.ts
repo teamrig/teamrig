@@ -1108,10 +1108,11 @@ export interface BudgetConfig {
    */
   readonly pinRateToLimit: boolean;
   /**
-   * This home's fixed part of the account's week, in %, when two homes share one Claude account: the account's main
-   * lead sets it each week, and this home's day, its spare and the week left are read against that part, never
-   * against what the other home leaves. Below 100 needs `pinRateToLimit`. Unset: the team above's (`AccountBudget`),
-   * else 100, the whole week.
+   * This home's part of what the account has left of the week, in %, when two homes share one Claude account: the
+   * account's main lead sets it. This home's day, its spare and the week left are its own use so far plus that part of
+   * what the account has left to `targetPct`, never what the other home leaves, so a part set mid-week (a machine
+   * move) paces from then on. Below 100 needs `pinRateToLimit`. Unset: the team above's (`AccountBudget`), else 100,
+   * the whole week.
    */
   readonly homePartPct: number;
   /**

@@ -108,7 +108,7 @@ export interface SurplusInput {
   readonly config: Pick<BurstConfig, 'surplusHours' | 'minSparePct'>;
   /** The team and the other teams on its account, whose weights split the spare. */
   readonly teams: TeamsOnAccount;
-  /** This home's fixed part of the account's week, in % (`budget.homePartPct`): the teams split only that part of the spare. */
+  /** This home's part of what the account has left of the week, in % (`budget.homePartPct`): the teams split only that part of the spare. */
   readonly homePartPct: number;
 }
 
@@ -186,7 +186,7 @@ export interface BurstContext {
   readonly sessionsTodayPct: number | undefined;
   /** The team and the other teams on its account, which a surplus burst's spare is split among (`surplusOf`). */
   readonly teams: TeamsOnAccount;
-  /** This home's fixed part of the account's week, in % (`budget.homePartPct`), which bounds that spare. */
+  /** This home's part of what the account has left of the week, in % (`budget.homePartPct`), which bounds that spare. */
   readonly homePartPct: number;
   /** Whom the lead asks to approve a burst under `burst.policy` owner: the owner, or a child team's parent lead. */
   readonly ownerAsk: string;

@@ -39,7 +39,7 @@ export interface SurplusHintInput {
   readonly targetPct: number;
   /** The team and the other teams on its account, which split the spare (`surplusOf`). */
   readonly teams: TeamsOnAccount;
-  /** This home's fixed part of the account's week, in % (`budget.homePartPct`), which bounds the spare. */
+  /** This home's part of what the account has left of the week, in % (`budget.homePartPct`), which bounds the spare. */
   readonly homePartPct: number;
   /** Whom the lead asks to approve a burst under `burst.policy` owner: the owner, or a child team's parent lead. */
   readonly ownerAsk: string;
