@@ -51,6 +51,22 @@
               "maxItems": 1000
             }
           }
+        },
+        "moved": {
+          "description": "Set by teamrig team moved when the team moved to another machine, and dropped by teamrig team unmove. While it is set the team is frozen here: its files stay for a rollback, and every write of it is refused, so two copies of one team never both work.",
+          "type": "object",
+          "required": ["to", "at"],
+          "properties": {
+            "to": {
+              "description": "The machine the team moved to, as the owner named it.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "at": {
+              "description": "When the owner froze the team here, a UTC time.",
+              "type": "string"
+            }
+          }
         }
       }
     },

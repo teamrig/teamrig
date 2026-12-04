@@ -1999,6 +1999,8 @@ export interface TeamLink {
   readonly project?: string;
   /** Set when the team left a tree and became a root team (`teamrig team detach`, T5469); never beside a parent. */
   readonly detached?: TeamDetached;
+  /** Set while the team is frozen here, moved to another machine (`teamrig team moved`, T6037); `team unmove` drops it. */
+  readonly moved?: TeamMoved;
 }
 
 /**
@@ -2012,6 +2014,17 @@ export interface TeamDetached {
   readonly firstId: number;
   /** Task ids its waits and after lists named that another team's register held, as `T<n>`. */
   readonly away: readonly string[];
+}
+
+/**
+ * A team moved to another machine (T5476 design, close the old side; T6037): its files stay here for a rollback, but
+ * every write of it is refused until `team unmove` thaws it, so two copies of one team never both work.
+ */
+export interface TeamMoved {
+  /** The machine the team moved to, as the owner named it. */
+  readonly to: string;
+  /** When the owner froze it, an ISO 8601 time in UTC. */
+  readonly at: string;
 }
 
 /** The owner's daily meeting in the lead's tab (T2512). */

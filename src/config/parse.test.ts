@@ -2616,6 +2616,24 @@ describe('parseConfig', () => {
     assert.deepEqual(paths(notObject.issues), ['team.detached']);
   });
 
+  it('reads team.moved: the machine the team moved to and when (T6037)', () => {
+    const read = parseConfig({ ...ROSTER, team: { id: 'web', moved: { to: 'new-laptop', at: '2026-12-04T13:00:00.000Z' } } });
+    assert.deepEqual(read.issues, []);
+    assert.deepEqual(read.config.team, { id: 'web', moved: { to: 'new-laptop', at: '2026-12-04T13:00:00.000Z' } });
+  });
+
+  it('refuses a team.moved with no machine, a machine name that breaks a line, or a time that is no UTC time (T6037)', () => {
+    const at = '2026-12-04T13:00:00Z';
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, team: { id: 'web', moved: { at } } }).issues), ['team.moved.to']);
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, team: { id: 'web', moved: { to: 'box\nREFUSED', at } } }).issues), ['team.moved.to']);
+    for (const bad of ['yesterday', '2026-12-04', '2026-12-04T13:00:00+02:00', '2026-13-45T99:00:00Z']) {
+      const read = parseConfig({ ...ROSTER, team: { id: 'web', moved: { to: 'box', at: bad } } });
+      assert.deepEqual(paths(read.issues), ['team.moved.at'], bad);
+      assert.equal(read.config.team?.moved, undefined, bad);
+    }
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, team: { id: 'web', moved: 'box' } }).issues), ['team.moved']);
+  });
+
   it('ignores keys it does not know, including $schema', () => {
     const { issues } = parseConfig({ ...ROSTER, $schema: './config.schema.json', futureKey: { any: 1 } });
     assert.deepEqual(issues, []);

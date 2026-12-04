@@ -84,6 +84,7 @@ Where the team sits in a tree of teams. A team with no parent is the root of its
 | `parent` | [session name](#shared-types) |  | The parent team: this team's lead reports to that team's lead. A tree has at most 3 levels, and a team at most 8 child teams. |
 | `project` | string |  | The team's project folder, an absolute path, one from \~/ (the user's home folder), or the name of a repository in delivery.repos (read as its mainCheckout): where its CLAUDE.md and rule files sit (teamrig check, doctor and rule-conflicts read them there), and where teamrig open starts its sessions unless a session's launch.\<id>.project names another. Unset, the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist. |
 | `detached` | [object](#teamdetached) |  | Set by teamrig team detach when the team left its tree and became a root team, never beside parent. The team's new task ids start at firstId, past every id the tree had issued, and a wait on a task in away reads as unknown, never done, as this home no longer holds that task's register. |
+| `moved` | [object](#teammoved) |  | Set by teamrig team moved when the team moved to another machine, and dropped by teamrig team unmove. While it is set the team is frozen here: its files stay for a rollback, and every write of it is refused, so two copies of one team never both work. |
 
 ## `team.detached`
 
@@ -94,6 +95,15 @@ Set by teamrig team detach when the team left its tree and became a root team, n
 | `from` (required) | [session name](#shared-types) |  | The parent team the team left. |
 | `firstId` (required) | integer (at least 1) |  | The lowest task number the team issues: one past the tree's highest when it left. |
 | `away` | array (at most 1000 items) of string (matching `^T[1-9][0-9]*$`) |  | Task ids (T\<n>) the team's waits and after lists named that another team's register held when it left. |
+
+## `team.moved`
+
+Set by teamrig team moved when the team moved to another machine, and dropped by teamrig team unmove. While it is set the team is frozen here: its files stay for a rollback, and every write of it is refused, so two copies of one team never both work.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `to` (required) | string (matching `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`) |  | The machine the team moved to, as the owner named it. |
+| `at` (required) | string |  | When the owner froze the team here, a UTC time. |
 
 ## `roles`
 
