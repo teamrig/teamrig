@@ -921,8 +921,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       as teamrig stats counts them, with their Health levels, each count's tasks by id; --owner keeps
       one session's; validUntil says when a number counted in days of age next goes stale), steps
       (the steps teamrig needs its person to take, as teamrig steps lists them: each one's title, why,
-      what it changes and what the person types), inbox (--session's own lines, marking none read: the
-      unread ones and the read ones of the last --since hours, 24 unless given), sessions (every
+      what it changes and what the person types), replies (the replies the team owes on its trackers,
+      as teamrig replies lists them, first due first: each thread's ref and page, title, author, owner,
+      assignee and due time; --owner keeps the ones one session answers), inbox (--session's own
+      lines, marking none read: the unread ones and the read ones of the last --since hours, 24
+      unless given), sessions (every
       session of your tree of teams: its place, hire, state and unread count; a hire's and a
       retirement's words only for your own team and the teams above it), meetings (the team's
       scheduled and started meetings by time, as meeting list --json prints them), config (the team,

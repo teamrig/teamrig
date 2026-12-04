@@ -51,6 +51,7 @@ export {
   type ServedUnblocks,
 } from './plan.ts';
 export { refOf, type ServedRef } from './ref.ts';
+export { repliesBody, type RepliesBody, type RepliesInput, type ReplyInput, type ServedReply, type ServedThreadKind } from './replies.ts';
 export { revisionText, type RevisionParts } from './revision.ts';
 export {
   sessionsBody,
