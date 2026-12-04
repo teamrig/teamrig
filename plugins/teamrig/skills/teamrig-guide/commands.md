@@ -1585,7 +1585,8 @@ Flags:
   carry theirs, and so does a design issue (labelled `design`: talk, not work to take until agreed), which is
   assigned to every login of `[github.designAssignees]` while it is open and no one is assigned (one write; none
   by default, and an assignee a person set stays); a done task closes it as completed, a
-  dropped one as not planned. It plans against the issues as the host lists them now, so a label someone changed by
+  dropped one as not planned. A task that lets its issue go (dropped, or open again with no due date after a start) loses only the
+  assignees the push would have set itself, each an `unassign <login>`; a person's stay. It plans against the issues as the host lists them now, so a label someone changed by
   hand is set back and a run that stopped half way is planned again whole. It never reopens an issue a person
   closed: a `KEPT` line names it, an `UNLISTED` line an active task's issue that is not open on GitHub, and a `PULL`
   line a task on an open pull request, which the push leaves as it is. A run

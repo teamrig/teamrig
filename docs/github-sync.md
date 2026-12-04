@@ -718,7 +718,12 @@ PREVIEW nothing was written; a push would send 7 write(s) now, at most 40 a run,
   the sync runs as (the one its token belongs to, read once a run), else none (sessions are not GitHub users). It is
   never the account that owns the repository, which for an organization's repository no one can be assigned as. An
   open design issue no one is assigned to gets every login of `github.designAssignees` in one write, and never the
-  login the sync runs as. An issue a person assigned keeps its assignees; the push takes none off. Each login, a
+  login the sync runs as. An issue a person assigned keeps its assignees. When the task lets the issue go, dropped or
+  open again with no due date after it was started, the push takes off only the logins it would have set itself (the
+  owning session's login and the login the sync runs as), each an `unassign <login>` on the issue's line; a person's
+  or an outside taker's stay, a done task keeps its assignee, and a design issue keeps all of its. A task never
+  started lets nothing go, as the sync imports an issue a person assigned to a team login as just such a task. The push keeps no record of its
+  writes, so a person who assigned one of those same logins reads as the push. Each login, a
   design assignee's too, is read before the run's plan is kept: one the repository may not assign (not a person with
   access to it) gets an `UNASSIGNED` line and takes none of the run's writes, where GitHub would drop it silently and
   every run would send it again. A session's issues then go to the next login in line, or stay unassigned; a design

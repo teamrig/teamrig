@@ -840,7 +840,9 @@ export interface GithubConfig {
   readonly probeSeconds: number;
   /**
    * Whether the automatic sync also sends the status push (`issue sync --push --yes`), so each issue a task holds
-   * shows the task's status without a session running it. It sends labels and assignees only: a close waits
+   * shows the task's status without a session running it. A due date or a start claims the issue for the session's
+   * login; a drop, or open again with no due date after a start, takes off only the assignees the push set (T4578). It sends
+   * labels and assignees only: a close waits
    * for a session's `issue sync --push --yes` (security verdict F1 on T2876).
    * Off by default: read the push's dry run first.
    */
