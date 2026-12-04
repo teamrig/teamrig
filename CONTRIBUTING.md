@@ -47,7 +47,7 @@ the rules that apply on every turn, and the project skills in `.claude/skills/` 
 | [`dev-ship-change`](.claude/skills/dev-ship-change/SKILL.md) | from the last commit to the merge: checks, push, pull request |
 | [`dev-ship-release`](.claude/skills/dev-ship-release/SKILL.md) | merging the release pull request: the lead's approval of its head, then `ship.ts merge --release` |
 | [`dev-design-issue`](.claude/skills/dev-design-issue/SKILL.md) | joining a design issue: a reasoned comment, nothing taken until it is agreed, no sensitive data |
-| [`dev-github-intake`](.claude/skills/dev-github-intake/SKILL.md) | a maintainer taking in issues and pull requests: labels, best fix first, landing with credit, design issues |
+| [`dev-github-intake`](.claude/skills/dev-github-intake/SKILL.md) | a maintainer taking in issues and pull requests: labels, best fix first, outside pull requests answered by review alone, design issues |
 
 - **One branch per change**, cut from the newest `origin/main` (see [Branches and releases](#branches-and-releases)).
 - **One logical change per commit**: a fix with its tests, a refactor apart from what it enables, a mechanical change
@@ -467,7 +467,9 @@ as how teamrig works today.
   on the old code), Tests and Issue (`Fixes #<n>` or `Refs #<n>`), then the checklist.
 - **From a fork**: fork the repository, branch off its `main`, and open the pull request against this repository's
   `main`. CI runs it with no secrets and a read-only token, and an outside contributor's run waits for the
-  maintainer to approve it.
+  maintainer to approve it. The maintainers answer it by review alone (approved, changes requested with each fix
+  named, or rejected with the reason) and add no commits to it: you rebase it onto `main` when it falls behind and
+  push the fixes a review asks for.
 - **Your commit e-mail**: the `Signed-off-by:` line carries your commit e-mail, and the scrub refuses an e-mail
   address in a commit message unless it is one of GitHub's no-reply addresses. Before your first commit, set the
   no-reply address GitHub shows under Settings, Emails: `git config user.email <id>+<user>@users.noreply.github.com`.

@@ -93,8 +93,8 @@ const repoNameOf = (side: JsonRecord): string | undefined => stringField(recordF
 /**
  * The fork a pull request comes from: its head repository's full name when that is not the base repository
  * (DELETED_FORK when GitHub no longer has it); null for a pull request from a branch of the repository itself and
- * for any other event. A contributor's fork pull request is merged as it is, and the maintainer's release pull
- * request after the merge raises the plugin version and rebuilds the dist (tools/ship/merge-pr.ts).
+ * for any other event. A contributor's fork pull request is merged as it is: the release pull request raises the
+ * plugin version later, and the release workflow builds the dist.
  */
 export function forkOfPull({ name, payload }: GithubEvent): string | null {
   // Only `pull_request`: a `pull_request_target` run checks out the base, not the merge, so the gates must never skip

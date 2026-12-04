@@ -52,4 +52,4 @@ CLIs that read only it (`npm run docs:agents`): edit this file, never that one.
 | `dev-ship-change` | from the last commit to the merge: checks, push, pull request |
 | `dev-ship-release` | merging the release pull request: the lead's approval of its head, then `ship.ts merge --release` |
 | `dev-design-issue` | joining a design issue: a reasoned comment, nothing taken until it is agreed, no sensitive data |
-| `dev-github-intake` | a maintainer taking in issues and pull requests: labels, best fix first, landing with credit, design issues |
+| `dev-github-intake` | a maintainer taking in issues and pull requests: labels, best fix first, outside pull requests answered by review alone, design issues |

@@ -60,10 +60,12 @@ const HUNK_LINES = /^@@ -\d+(,\d+)? \+\d+(,\d+)? @@/;
  * sits on a newer main: two equal diffs add and remove the same lines in the same files, among the same lines
  * around them. The context is git's default 3 lines, as the reviewer and the lead saw the change: with none, a main
  * edit right above an added check (`parse(cmd)` becoming `parse(cmd).slice(1)`) left the diff equal while the check
- * now tests another value (the security review's F1). `pathspec`, when given, limits it to those paths.
+ * now tests another value (the security review's F1). `--no-textconv` diffs the stored bytes: a repo's attributes
+ * can name a textconv that prints the same text for two different contents, which made two changes read equal
+ * (T3358). `pathspec`, when given, limits it to those paths.
  */
 export function ownDiff(git: CatchUpDeps['git'], from: string, to: string, pathspec: readonly string[] = []): string {
-  return git('diff', '--unified=3', '--no-color', '--no-ext-diff', '--no-renames', from, to, ...(pathspec.length > 0 ? ['--', ...pathspec] : []))
+  return git('diff', '--unified=3', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', from, to, ...(pathspec.length > 0 ? ['--', ...pathspec] : []))
     .split('\n')
     .filter((line) => !line.startsWith('index '))
     .map((line) => line.replace(HUNK_LINES, (_header, old: string | undefined, now: string | undefined) => `@@ -${old ?? ''} +${now ?? ''} @@`))

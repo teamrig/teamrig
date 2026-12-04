@@ -74,10 +74,11 @@ page you point them to.
    one. The answerer skips the leader's approval on a low-risk head, as in step 6: `--head` is then the live head,
    and the commands read its paths and refuse a sensitive one, naming the security reviewer to ask. Its author keeps
    the credit as the commits' author.
-   Otherwise land it with credit by hand: cherry-pick its source commits (`git cherry-pick -s <sha>` keeps the author), leave out its
-   version and dist commits, which the release workflow makes, and land the rest with `dev-ship-change` and the plan
-   `{ "chunks": [] }`, which lands the picked commits as they are; a chunk naming them would commit them again under
-   our name. Comment on the pull request naming the landed commit, and close it.
+   Until it is ready, answer it by review alone: approve it, request changes (each fix or improvement named, with
+   why), or reject it with the reason. Never build a landing branch for it or add a commit of ours to it: no rebase,
+   no cherry-pick, no dist or version commit, no test fix. The author rebases onto `main`, drops any version or dist
+   commit (`main` holds no dist; the release pull request sets the version) and pushes the fixes. Only the lead may
+   make an exception, for a security fix that cannot wait.
 8. Reply as yourself, in plain words, with the next step and its date, and keep each promise in a task.
 
 ## Replying: the state with the words
