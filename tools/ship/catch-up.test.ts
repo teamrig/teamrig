@@ -45,7 +45,7 @@ interface Fixture {
 /** git in a repo dir whose `HEAD` main moved past; every call is kept, and one it does not expect throws. */
 function fakeGit(fixture: Fixture = {}): { git: (...args: string[]) => string; calls: string[] } {
   const calls: string[] = [];
-  const diff = (from: string, to: string): string => ['diff', '--unified=3', '--no-color', '--no-ext-diff', '--no-renames', from, to].join(' ');
+  const diff = (from: string, to: string): string => ['diff', '--unified=3', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', from, to].join(' ');
   const answers: Record<string, string> = {
     [`rev-parse refs/heads/${HEAD}`]: SHA,
     'rev-parse --abbrev-ref HEAD': fixture.checkedOut ?? HEAD,
@@ -176,6 +176,27 @@ test("a main edit within git's 3 context lines of the change changes its own dif
   };
   assert.notEqual(onMain('  const c = parse(cmd);', '  const c = parse(cmd).slice(1);'), own, 'the added check now tests another value');
   assert.equal(onMain('export const far = 1;', 'export const far = 2;'), own);
+});
+
+test("two different changes have different own diffs even where the repo's attributes filter the file's diff through a textconv (T3358)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'catch-up-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args: string[]): string => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  const commit = (content: string): string => {
+    writeFileSync(join(dir, 'a.txt'), content);
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'x');
+    return git('rev-parse', 'HEAD');
+  };
+  git('init', '-q');
+  // A textconv that prints nothing makes every version of a.txt read alike, so a diff through it shows no change.
+  git('config', 'diff.same.textconv', 'true');
+  writeFileSync(join(dir, '.gitattributes'), '*.txt diff=same\n');
+  const base = commit('base\n');
+  const allowed = commit('allow\n');
+  git('checkout', '-q', base);
+  const denied = commit('deny\n');
+  assert.notEqual(ownDiff(git, base, allowed), ownDiff(git, base, denied));
 });
 
 test('regenerationFor makes teamrig\'s version files and dist again only for exactly that list (T2988)', () => {
