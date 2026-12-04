@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { DOCS_BUILT_HOOK_INPUTS } from '../adapters/hosts/antigravity-cli/testing/hook-inputs.ts';
 import { loadShippedHosts } from '../composition/host-ports.ts';
 import { formatConfig } from '../config/load.ts';
 import { isRecord } from '../core/guards.ts';
@@ -245,5 +246,35 @@ describe('teamrig hook secret-redact: a host that takes no replaced answer (T556
     assert.equal(reply['decision'], 'block');
     assert.match(String(reply['reason']), /withheld whole before you saw it/u);
     assert.ok(!(result.stdout[0] ?? '').includes(TOKEN), 'the reply holds the token');
+  });
+});
+
+describe("teamrig hook secret-redact: Antigravity CLI's text result (T6334)", () => {
+  const LISTED = { ...REVIEWED, hosts: ['claude-code', 'antigravity-cli'] };
+  const { postToolUseShellResult } = DOCS_BUILT_HOOK_INPUTS;
+  const POST_TOOL_USE = ['--host', 'antigravity-cli', '--host-event', 'PostToolUse'];
+
+  /** A run_command call's PostToolUse input from agy 1.5.22 in the project folder, `output` the command's output. */
+  function ranOnAgy(output: string): string {
+    return JSON.stringify({ ...postToolUseShellResult.input, cwd: APP, workspacePaths: [APP], result: `Command exited with code 0.\n\nCommand output:\n${output}` });
+  }
+
+  it("replaces the text the model reads with the redacted one, in agy's one reply field, and files the rotation", async () => {
+    const kit = new CliHarness(LISTED);
+    const result = await kit.run(['hook', 'after', 'secret-redact', 'loop-nudge', ...POST_TOOL_USE], { stdin: ranOnAgy(`token ${TOKEN}\n`), shippedHosts: shipped, ...AS_ALPHA });
+    assert.equal(result.code, EXIT.ok);
+    assert.deepEqual(JSON.parse(result.stdout[0] ?? ''), { overwriteResult: 'Command exited with code 0.\n\nCommand output:\ntoken [redacted GitHub token]\n' });
+    assert.deepEqual(createdIn(kit.files.get(EVENTS_PATH)).map(([id, owner]) => [id, owner]), [['T1', 'bravo']]);
+    assert.deepEqual(incidentsIn(kit.files.get(INCIDENTS)).map((line) => (isRecord(line) ? line['tool'] : undefined)), ['run_command']);
+  });
+
+  it('leaves a result with no secret, and an older agy that sends no result, alone', async () => {
+    const kit = new CliHarness(LISTED);
+    const clean = await kit.run(['hook', 'secret-redact', ...POST_TOOL_USE], { stdin: ranOnAgy(' M src/app.ts\n'), shippedHosts: shipped, ...AS_ALPHA });
+    assert.deepEqual([clean.code, clean.stdout], [EXIT.ok, []]);
+    const older = JSON.stringify({ ...postToolUseShellResult.input, result: undefined, cwd: APP, workspacePaths: [APP] });
+    const unread = await kit.run(['hook', 'secret-redact', ...POST_TOOL_USE], { stdin: older, shippedHosts: shipped, ...AS_ALPHA });
+    assert.deepEqual([unread.code, unread.stdout], [EXIT.ok, []]);
+    assert.equal(kit.files.get(INCIDENTS), undefined);
   });
 });

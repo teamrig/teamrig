@@ -92,6 +92,19 @@ describe("Antigravity's hook bridge", () => {
     assert.equal(stopped?.reason, 'NO_TOOL_CALL');
   });
 
+  it("takes a PostToolUse's text result as the call's replaceable answer, and none from an agy that sends none (T6334)", () => {
+    const { postToolUseShellResult, postToolUseShell, preToolUseShell } = DOCS_BUILT_HOOK_INPUTS;
+    const { result } = postToolUseShellResult.input;
+    const end = bridge.parse(JSON.stringify(postToolUseShellResult.input), 'PostToolUse');
+    assert.equal(end?.call?.response, result);
+    assert.equal(end?.call?.replaceable, result);
+
+    for (const input of [postToolUseShell.input, preToolUseShell.input]) {
+      const call = bridge.parse(JSON.stringify(input))?.call;
+      assert.equal(call !== undefined && (Object.hasOwn(call, 'replaceable') || Object.hasOwn(call, 'response')), false);
+    }
+  });
+
   it('refuses a rewritten tool call, which Antigravity cannot run, and declares no input rewrite (T6012)', () => {
     assert.deepEqual(JSON.parse(bridge.reply('tool-start', { verdict: { kind: 'rewrite', input: { command: 'teamrig result 7' } } })), {
       decision: 'deny',
@@ -132,6 +145,9 @@ describe("Antigravity's hook bridge", () => {
 
     assert.deepEqual(JSON.parse(bridge.reply('tool-end', { context: 'ignored' })), {});
     assert.deepEqual(JSON.parse(bridge.reply('tool-failed', { context: 'carried', notice: 'carried' })), {});
+    assert.deepEqual(JSON.parse(bridge.reply('tool-end', { toolOutput: 'token [redacted]', context: 'carried' })), { overwriteResult: 'token [redacted]' });
+    assert.deepEqual(JSON.parse(bridge.reply('tool-end', { toolOutput: { stdout: 'no text answer' } })), {});
+    assert.deepEqual(JSON.parse(bridge.reply('tool-end', { toolOutput: '' })), { overwriteResult: '' });
     assert.equal(bridge.toolEndText, 'next-prompt');
     assert.deepEqual(JSON.parse(bridge.reply('stop', {})), {});
     assert.deepEqual(JSON.parse(bridge.reply('stop', { verdict: { kind: 'block', reason: 'keep going' } })), {
