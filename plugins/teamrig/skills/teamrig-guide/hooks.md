@@ -1593,7 +1593,8 @@ plugin, so the session takes a turn of its own: nothing is typed into the termin
 in it are left alone. The prompt and a toast name the tasks and the cost: about 27k W while the cache is warm, about
 210k W once idle `messages.coldAfterMinutes` (60) or more, with its share of the week. Each wake is a line in
 `state/wakes.jsonl`; a wake a prompt hook refused is logged there with its reason
-([`hook wake-dropped`](commands.md#teamrig-hook-wake-dropped)). `wake.enabled: false` turns it off. A session open
+([`hook wake-dropped`](commands.md#teamrig-hook-wake-dropped)); records over 14 days old move to `state/archive/`
+([`teamrig compact`](commands.md#teamrig-compact)). `wake.enabled: false` turns it off. A session open
 in two tabs at once is not woken (each tab's first check starts the count over), nor is a Claude Code that does not
 load mods.
 
@@ -1673,7 +1674,7 @@ tab's mod asks every 10 minutes, so a quiet team's pass runs that often and its 
 [`teamrig sessions --pass`](commands.md#teamrig-sessions) prints, keeps the pass's time and each session's step kind in
 `state/idle-pass.json`, and appends to `state/idle-pass.jsonl` the steps whose kind changed, and every step once its
 last pass record is an hour old (so a log silent for longer means the pass stopped), with the host's commit charge,
-and a failure once until its error changes. In `dry-run` it closes and reopens no one. In `on` it also
+and a failure once until its error changes; records over 14 days old move to `state/archive/`. In `dry-run` it closes and reopens no one. In `on` it also
 starts, hidden, the [`idle-close`](commands.md#teamrig-idle-close) of each session it would close and the
 [`idle-open`](commands.md#teamrig-idle-open) of the one it would reopen (urgent lines first); each weighs its session again and logs its
 own outcome; a close tells no one. A session in the owner's open booked meeting stays open however long it is
