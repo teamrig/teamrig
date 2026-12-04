@@ -6,6 +6,7 @@ import { deployTargetsOf } from '../delivery/targets.ts';
 import { ADDRESS_PATTERN, splitAddress } from '../core/address.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { isHomePath } from './home-path.ts';
+import { DELIVERY_NAME, isProjectName } from './project-name.ts';
 import { isReservedName, NAME_PATTERN, NAME_RULE, RESERVED_NAMES } from '../core/ids.ts';
 import { isMinuteInSpan, parseUtcDeadline, utcMinuteOf } from '../core/time.ts';
 import { TimeZone } from '../core/zone.ts';
@@ -417,11 +418,15 @@ function isFullPathLine(text: string): boolean {
   return !/[\r\n]/.test(text) && (ABSOLUTE_PATH.test(text) || isHomePath(text));
 }
 
-/** A folder named in full, on one line: a relative one would turn on whichever folder a command runs in. */
-const isAbsoluteFolder: Check<string> = (text) => (isFullPathLine(text) ? undefined : 'expected an absolute folder path, or one from ~/, on one line');
-
 /** A file named in full, on one line: a hook reads it from whichever folder its session runs in. */
 const isAbsoluteFile: Check<string> = (text) => (isFullPathLine(text) ? undefined : 'expected an absolute file path, or one from ~/, on one line');
+
+/**
+ * A project folder named in full, on one line (a relative one would turn on whichever folder a command runs in), or by
+ * its repository's name in `delivery.repos` (`resolveProjectNames`, T5943).
+ */
+const isProjectFolder: Check<string> = (text) =>
+  isFullPathLine(text) || isProjectName(text) ? undefined : 'expected an absolute folder path, one from ~/, or the name of a repository in delivery.repos, on one line';
 
 /** The owner gate `typed` names, as `ownerGates` spells it, case aside; undefined when it names none. */
 function ownerGateNamed(typed: string, ownerGates: readonly string[]): string | undefined {
@@ -509,7 +514,7 @@ function readLaunch(read: ConfigReader, raw: JsonRecord, sessions: readonly stri
     }
     const model = read.optionalString(entry, 'model', path, isModel);
     const effort = read.optionalString(entry, 'effort', path, isEffort);
-    const project = read.optionalString(entry, 'project', path, isAbsoluteFolder);
+    const project = read.optionalString(entry, 'project', path, isProjectFolder);
     const terminal = read.optionalString(entry, 'terminal', path, isTerminalName);
     launch[id] = {
       ...(model === undefined ? {} : { model }),
@@ -534,7 +539,7 @@ function readTeam(read: ConfigReader, raw: JsonRecord): TeamLink | undefined {
   }
   const id = read.requiredString(section, 'id', 'team', isSessionName);
   const parent = read.optionalString(section, 'parent', 'team', isSessionName);
-  const project = read.optionalString(section, 'project', 'team', isAbsoluteFolder);
+  const project = read.optionalString(section, 'project', 'team', isProjectFolder);
   if (id === '') {
     return undefined;
   }
@@ -756,7 +761,29 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     launch,
     paths: parsePaths(read, read.section(raw, 'paths', '')),
   };
-  return { config, issues: read.issues, warnings: read.warnings };
+  return { config: withKnownProjectNames(read, config), issues: read.issues, warnings: read.warnings };
+}
+
+/**
+ * `config` with each project key that names no repository of `delivery.repos` reported and left out, so no reader
+ * takes the name for a folder under the one it runs in (T5943).
+ */
+function withKnownProjectNames(read: ConfigReader, config: KitConfig): KitConfig {
+  const known = Object.keys(config.delivery.repos);
+  const unknown = (project: string | undefined, path: string): boolean => {
+    if (project === undefined || !isProjectName(project) || known.includes(project)) {
+      return false;
+    }
+    read.report(path, `names no repository in delivery.repos (${known.length === 0 ? 'none is set' : known.join(', ')})`);
+    return true;
+  };
+  const withoutProject = <T extends { readonly project?: string }>(entry: T): Omit<T, 'project'> => {
+    const { project: _dropped, ...rest } = entry;
+    return rest;
+  };
+  const team = config.team === undefined || !unknown(config.team.project, 'team.project') ? config.team : withoutProject(config.team);
+  const launch = Object.fromEntries(Object.entries(config.launch).map(([id, entry]) => [id, unknown(entry.project, `launch.${id}.project`) ? withoutProject(entry) : entry]));
+  return { ...config, ...(team === undefined ? {} : { team }), launch };
 }
 
 /**
@@ -1346,7 +1373,7 @@ const isPathText: Check<string> = (text) => (text.trim() === '' ? 'expected a pa
 
 /** A repository's or a deploy target's name in the delivery block. */
 const isDeliveryName: Check<string> = (name) =>
-  /^[a-z0-9][a-z0-9._-]*$/.test(name) ? undefined : 'expected a name: lowercase letters, digits, ., _ or -, from a letter or digit';
+  DELIVERY_NAME.test(name) ? undefined : 'expected a name: lowercase letters, digits, ., _ or -, from a letter or digit';
 
 function parseDelivery(read: ConfigReader, raw: JsonRecord): DeliveryConfig {
   const path = 'delivery';
