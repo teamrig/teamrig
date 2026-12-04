@@ -397,6 +397,13 @@ matrix.
   one. A hotfix goes to stable at once, with no soak: once the lead approves its preview tag and sha on the release
   task, run the workflow by hand with both; it refuses a tag that names another commit, a held one and anything but a
   fast-forward.
+- npm carries only the installer: after each promote run, the workflow's `npm` job publishes stable's
+  `install-teamrig.js` as the package `teamrig` when the registry's `latest` is older (`tools/release/npm-publish.ts`;
+  equal is done, newer refused). It runs main's tools on the runner's own Node with stable checked out apart as data,
+  checks the script against stable's attested `dist/integrity.json`, and publishes with npm trusted publishing from
+  the GitHub environment `npm`: no npm token exists, and the package refuses tokens. A bad version on npm is fixed
+  forward, by a hotfix promote that publishes a newer one, or deprecated (`npm deprecate`); never unpublished, which
+  burns the version anyway.
 - Installs take the version in `plugins/teamrig/.claude-plugin/plugin.json`, not the newest commit:
   `claude plugin update` moves an install only when that version rises. A pull request never raises it: the release
   pull request does, from the commit subjects since the last release. While it is 0.x, a `feat` or a breaking
