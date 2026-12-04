@@ -1,6 +1,24 @@
 import type { KitConfig } from '../../config/types.ts';
+import { writableObject } from '../../core/jsonl.ts';
 import { SecretScanner } from '../../core/secrets.ts';
-import { answererOf, formatClocks, issueThread, pullThread, remindersText, remindWakes, stepClocks, type Clock, type MarkPost, type Thread } from '../../sync/clock.ts';
+import {
+  answererOf,
+  CLOCK_STATE_FORMAT,
+  firstToldOf,
+  formatClocks,
+  issueThread,
+  ownerFirstOf,
+  pullThread,
+  remindersText,
+  remindWakes,
+  stepClocks,
+  toldsText,
+  type Clock,
+  type ClockStep,
+  type MarkPost,
+  type OwnerFirst,
+  type Thread,
+} from '../../sync/clock.ts';
 import { formatAuthors, isActiveContributor, parseAuthors, recordAuthors } from '../../sync/contributors.ts';
 import type { Clocked } from '../../issues/host.ts';
 import { issueOwner, issueRef, type ImportRules } from '../../sync/map.ts';
@@ -21,7 +39,8 @@ import { postUrgentLine } from '../urgent-line.ts';
 /**
  * The response clock's part of a sync that writes (T3028, sync/clock.ts): from each repository it read, the open
  * threads (issues and pull requests) and who answers each, then the clocks kept in the team's replies file under the sync's lock, and one inbox
- * line to each owner whose thread reached 75% of its answer target, woken for an active contributor's (T5798). GH-LATE at 100% is `check`'s (issue-clock-check.ts).
+ * line to each owner whose thread reached 75% of its answer target, woken for an active contributor's (T5798), and one GH-LATE line at 100%
+ * to the session told before the lead (sync/clock.ts firstToldOf): the one the wait is assigned to, else its owner. The lead's GH-LATE is `check`'s (src/cli/github-late-check.ts), read from the same replies file.
  */
 
 /** How the response clock reads a tracker's posts: by its marking, or not at all, with the line a writing sync says. */
@@ -81,40 +100,63 @@ export interface AuthorRead {
   readonly ours: OurLogins;
 }
 
+/** Whose threads' owners are told GH-LATE before the lead: the team's sessions but the lead (sync/clock.ts). */
+export function teamOwnerFirst(config: KitConfig): OwnerFirst {
+  return ownerFirstOf(config.sessions, config.roles.lead);
+}
+
 /**
- * Steps the clocks over the repositories in `read` and posts the reminders due now: one line per owner, naming its
- * count and first few when several fall due at once (#1475). The line wakes its owner when one of its clocks runs on
- * the active contributor clock (sync/clock.ts remindWakes) and the team wakes at all, else it is unwoken. The
- * contributors file takes the authors of `authors.pulls` first, under the same lock. Gives one line per owner
- * reminded and per one the inbox refused.
+ * Steps the clocks over the repositories in `read` and posts the reminders and the owners' GH-LATE lines due now: one
+ * line of each per owner, naming its count and first few when several fall due at once (#1475). Either line wakes its
+ * owner when one of its clocks runs on the active contributor clock (sync/clock.ts remindWakes) and the team wakes at
+ * all, else it is unwoken: a GH-LATE line told at the target stands in for a reminder a wait first read past it never
+ * got. The contributors file takes the authors of `authors.pulls` first, under the same lock. Gives one line per owner
+ * reminded or told and per one the inbox refused. A replies file a newer teamrig wrote is refused before the write
+ * (`NewerDataError`), so its fields are never dropped.
  */
 export async function recordClocks(runtime: CliRuntime, kit: Kit, config: KitConfig, read: ReadonlySet<string>, threads: readonly Thread[], authors: AuthorRead): Promise<string[]> {
   const now = runtime.clock.now();
   const state = githubState(kit.paths);
-  const remind = await fileLockOf(runtime, state.syncLock, config.lock).run(async (): Promise<readonly Clock[]> => {
+  const ownerFirst = teamOwnerFirst(config);
+  const file = kit.paths.replies;
+  const step = await fileLockOf(runtime, state.syncLock, config.lock).run(async (): Promise<ClockStep> => {
+    writableObject(file, await runtime.files.read(file), CLOCK_STATE_FORMAT);
     const record = recordAuthors(parseAuthors((await runtime.files.read(state.contributors)) ?? ''), authors.pulls, authors.ours, now, config.replies.activeDays);
     await runtime.files.write(state.contributors, formatAuthors(record));
     const isContributor = (login: string): boolean => isActiveContributor(login, record, config.replies, now);
-    const step = stepClocks(await readReplies(runtime.files, kit.paths), read, threads, now, config.replies, isContributor);
-    await runtime.files.write(kit.paths.replies, formatClocks(step.clocks));
-    return step.remind;
+    const next = stepClocks(await readReplies(runtime.files, kit.paths), read, threads, now, config.replies, ownerFirst, isContributor);
+    await runtime.files.write(file, formatClocks(next.clocks));
+    return next;
   });
   const inboxes = inboxDepsOf(runtime, kit.paths).inboxes;
   const secrets = new SecretScanner(config.register.secretPatterns);
   const zone = teamZone(config, runtime);
   const lines: string[] = [];
-  const byOwner = new Map<string, Clock[]>();
-  for (const clock of remind) {
-    const answerer = answererOf(clock);
-    byOwner.set(answerer, [...(byOwner.get(answerer) ?? []), clock]);
-  }
-  for (const [owner, clocks] of byOwner) {
-    const text = remindersText(clocks, now, zone, config.replies);
+  const post = async (owner: string, clocks: readonly Clock[], text: string): Promise<{ problem: string | undefined; wakes: boolean }> => {
     const wakes = config.wake.enabled && clocks.some((clock) => remindWakes(clock, config.replies));
     const line = { to: owner, from: GITHUB_ACTOR, text };
-    const problem = wakes ? await postUrgentLine(runtime, kit, config, line) : await postLine(inboxes, secrets, { ...line, now: new Date(now) });
+    return { problem: wakes ? await postUrgentLine(runtime, kit, config, line) : await postLine(inboxes, secrets, { ...line, now: new Date(now) }), wakes };
+  };
+  for (const [owner, clocks] of bySession(step.remind, answererOf)) {
+    const { problem, wakes } = await post(owner, clocks, remindersText(clocks, now, zone, config.replies, ownerFirst));
     const what = clocks.length === 1 ? `${clocks[0]?.ref} waits` : `${clocks.length} GitHub threads wait`;
     lines.push(problem === undefined ? `REMINDED ${owner}${wakes ? ' (wakes)' : ''}: ${what} on an answer` : `INBOX ${owner}: not posted: ${problem}`);
   }
+  // A told clock has a session told first (sync/clock.ts stepClocks); the owner stands in only to keep the type whole.
+  for (const [owner, clocks] of bySession(step.tell, (clock) => firstToldOf(clock, ownerFirst) ?? clock.owner)) {
+    const { problem, wakes } = await post(owner, clocks, toldsText(clocks, now, zone, config.replies, ownerFirst));
+    const what = clocks.length === 1 ? `${clocks[0]?.ref} is past its` : `${clocks.length} GitHub threads are past their`;
+    lines.push(problem === undefined ? `TOLD ${owner}${wakes ? ' (wakes)' : ''}: ${what} answer target` : `INBOX ${owner}: not posted: ${problem}`);
+  }
   return lines;
+}
+
+/** Clocks by the session `of` names for each, in the order each session first comes. */
+function bySession(clocks: readonly Clock[], of: (clock: Clock) => string): Map<string, Clock[]> {
+  const sessions = new Map<string, Clock[]>();
+  for (const clock of clocks) {
+    const session = of(clock);
+    sessions.set(session, [...(sessions.get(session) ?? []), clock]);
+  }
+  return sessions;
 }

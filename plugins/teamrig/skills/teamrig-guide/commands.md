@@ -824,9 +824,11 @@ shows it, HOST-CHANGED: the files of an outside terminal host pinned in [termina
 the pinned and the found version and hash and the changed files where they are known; teamrig does not run that host, so
 it gets no requests and its sessions no wakes until the owner pins it again; it is raised once a host, GH-LATE: a GitHub issue or pull request has waited past its answer target
 in [replies.targetHours] (by default security 4 h, bug, pull request or a comment on an issue a task tracks 24 h,
-else 72 h; an active contributor's the shorter of that and [replies.activeTargetHours]) for an answer of ours, by the clocks the
-last writing `teamrig issue sync` kept; one GH-LATE names every late thread, with their count and the oldest three,
-and is raised once, and again only when a newer wait goes late, AREA-UNMAPPED: an `area:` label on open
+else 72 h; an active contributor's the shorter of that and [replies.activeTargetHours]) for an answer of ours, and
+its session, told at the target, a second window as long as the target and at most 24 h (at once when the lead
+answers it or its session is not on the team), by the clocks the last writing `teamrig issue sync` kept; one GH-LATE
+names every late thread, with their count and the oldest three, and is raised once, and again only when a newer wait
+comes to the lead, AREA-UNMAPPED: an `area:` label on open
 issues that [github.areaOwners] maps to no session, by the labels the last writing `teamrig issue sync` kept, so each
 such issue goes to its repository's session or the lead; it is raised once a label and ends once the map names it or
 no open issue carries it, and from
@@ -1507,8 +1509,10 @@ A run that writes also times each open issue's and pull request's wait for an an
 [GitHub sync](https://github.com/teamrig/teamrig/blob/main/docs/github-sync.md#answer-times)): at 75% of its target
 the session that answers it gets one unwoken inbox line from `github` (a `REMINDED` line), woken once when the wait
 is an active contributor's (a recent outside pull request author or a login in [replies.contributors]) on the faster
-[replies.activeTargetHours] clock (`REMINDED <session> (wakes)`), and past it `teamrig check` shows the lead GH-LATE. A
-preview times nothing.
+[replies.activeTargetHours] clock (`REMINDED <session> (wakes)`), at its target one GH-LATE line (a `TOLD` line),
+woken as its reminder would be, and a second window later (as long as the target, at most 24 h) `teamrig check` shows
+it to the lead; at the target already when the lead answers it or its session is not on the team. A preview times
+nothing.
 Pull requests: each run also reads every open pull request of each repository, and those changed since the last
 `--auto` read, and compares them with what that read kept. The news is a pull request opened, merged or closed
 unmerged, or one that starts to conflict with its base, to fail its checks, or gets approved or changes requested,

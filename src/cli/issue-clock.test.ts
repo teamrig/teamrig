@@ -61,6 +61,62 @@ describe('the response clock in issue sync (T3028)', () => {
     assert.equal(parseClocks(kit.files.get(CLOCKS) ?? '').size, 0, 'answered: the clock stops');
   });
 
+  it('leaves a format 1 clock past its target with the lead at that target over every sync, its owner told nothing (#1507)', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const since = kit.clock.now() - 30 * HOUR;
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 9, { labels: ['bug'], assignees: ['octocat'], authorAssociation: 'NONE', author: 'stranger', createdAt: new Date(since).toISOString() })]);
+    await kit.files.write(CLOCKS, `${JSON.stringify({ v: 1, clocks: [{ repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'bravo', since }] })}\n`);
+    const lead = async (): Promise<readonly string[]> => (await kit.run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' } })).stdout.filter((line) => line.includes('GH-LATE gh:acme/web#9'));
+    assert.equal((await lead()).length, 1, 'before the first sync, as format 1 had it');
+    for (const hours of [0, 1, 24]) {
+      kit.clock.advance(hours * HOUR);
+      const out = await sync(kit, gh);
+      assert.deepEqual(out.filter((line) => /^(REMINDED|TOLD) /.test(line)), [], `${hours} h on`);
+      assert.deepEqual(githubLines(kit, 'bravo').filter((line) => line.includes('(bug)')), [], `${hours} h on`);
+      assert.equal((await lead()).length, 1, `${hours} h on, read back from the file the last sync wrote`);
+      assert.equal(parseClocks(kit.files.get(CLOCKS) ?? '').get('gh:acme/web#9')?.leadAtTarget, true, `${hours} h on`);
+    }
+    assert.equal(JSON.parse(kit.files.get(CLOCKS) ?? '').v, 3);
+  });
+
+  it("tells a session owner GH-LATE once at the target, unwoken, and the lead only a second window later (#1507)", async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 9, { labels: ['bug'], assignees: ['octocat'], authorAssociation: 'NONE', author: 'stranger', createdAt: new Date(kit.clock.now()).toISOString() })]);
+    const leadRows = async (): Promise<readonly string[]> => (await kit.run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' } })).stdout.filter((line) => line.includes('GH-LATE'));
+    await sync(kit, gh);
+    kit.clock.advance(24 * HOUR - 1);
+    await sync(kit, gh);
+    assert.deepEqual(githubLines(kit, 'bravo').filter((text) => text.startsWith('GH-LATE')), [], 'not before the target');
+
+    kit.clock.advance(1);
+    const out = await sync(kit, gh);
+    assert.ok(out.includes('TOLD bravo: gh:acme/web#9 is past its answer target'), out.join('\n'));
+    const told = githubLines(kit, 'bravo').filter((text) => text.startsWith('GH-LATE'));
+    assert.equal(told.length, 1);
+    assert.match(told[0] ?? '', /^GH-LATE gh:acme\/web#9 \(bug\) has waited 24 h for an answer of ours since .+, past its 24 h target: answer it in words on GitHub by .+, or it goes to the lead$/);
+    assert.equal(kit.files.get(join(TEAM_HOME, 'state', 'inbox', 'bravo.md'))?.includes('GH-LATE'), true);
+    assert.deepEqual(await leadRows(), [], "the owner's window first");
+
+    kit.clock.advance(HOUR);
+    await sync(kit, gh);
+    assert.equal(githubLines(kit, 'bravo').filter((text) => text.startsWith('GH-LATE')).length, 1, 'told once a wait');
+    kit.clock.advance(23 * HOUR);
+    const rows = await leadRows();
+    assert.equal(rows.length, 1, rows.join('\n'));
+    assert.match(rows[0] ?? '', /GH-LATE gh:acme\/web#9 \(bug, bravo\) has waited 48 h .+; bravo was told at .+: have bravo answer it on GitHub/);
+  });
+
+  it('refuses a clocks file a newer teamrig wrote before it writes, and leaves it as it was (#1507)', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const newer = '{"v":4,"clocks":[]}\n';
+    await kit.files.write(CLOCKS, newer);
+    const issue = ghIssue('acme/web', 9, { authorAssociation: 'NONE', createdAt: new Date(kit.clock.now()).toISOString() });
+    const result = await kit.run(['issue', 'sync', '--yes'], { gh: new FakeGh().holds('acme/web', [issue]) });
+    assert.notEqual(result.code, EXIT.ok);
+    assert.match(result.stderr.join('\n'), /holds format v4 records; this version writes v3/);
+    assert.equal(kit.files.get(CLOCKS), newer);
+  });
+
   it('times an outside collaborator as an outsider: their issue starts a clock and their follow-up is no answer (T3380)', async () => {
     const kit = new CliHarness(GITHUB_TEAM);
     const opened = new Date(kit.clock.now()).toISOString();
@@ -167,7 +223,7 @@ describe('the response clock in issue sync (T3028)', () => {
     assert.deepEqual([...parseClocks(kit.files.get(CLOCKS) ?? '').keys()].sort(), ['gh:acme/web#12', 'gh:acme/web#9']);
   });
 
-  it("keeps every clock of an older teamrig's format 1 file, and writes the replies file in format 2 (T5796)", async () => {
+  it("keeps every clock of an older teamrig's format 1 file, and writes the replies file in its format, 3 since #1507 (T5796)", async () => {
     const kit = new CliHarness(GITHUB_TEAM);
     const since = kit.clock.now();
     kit.clock.advance(18 * HOUR);
@@ -176,7 +232,7 @@ describe('the response clock in issue sync (T3028)', () => {
     const out = await sync(kit, new FakeGh().holds('acme/web', [issue]));
     assert.deepEqual(out.filter((line) => line.startsWith('REMINDED')), [], 'its reminder was kept, so it is not reminded again');
     const text = kit.files.get(CLOCKS) ?? '';
-    assert.match(text, /"v":2/);
+    assert.match(text, /"v":3/);
     const row = parseClocks(text).get('gh:acme/web#9');
     assert.deepEqual(row && { since: row.since, remindedAt: row.remindedAt, tracker: row.tracker, author: row.author }, { since, remindedAt: since + HOUR, tracker: 'github', author: 'stranger' });
   });
@@ -191,6 +247,25 @@ describe('the response clock in issue sync (T3028)', () => {
     assert.deepEqual(out.filter((line) => line.startsWith('REMINDED')), ['REMINDED bravo: gh:acme/web#9 waits on an answer']);
     assert.equal(githubLines(kit, 'bravo').filter((text) => text.includes('gh:acme/web#9 (bug)')).length, 1);
     assert.deepEqual(githubLines(kit, 'lead').filter((text) => text.includes('gh:acme/web#9')), []);
+  });
+
+  it('tells the session a wait is assigned to GH-LATE at the target, not the routed owner, and the lead only after its window (#1507)', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const since = kit.clock.now();
+    const row = { tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'bug', owner: 'lead', title: 'Crash', author: 'stranger', contributor: false, assignedTo: 'bravo', since };
+    await kit.files.write(CLOCKS, JSON.stringify({ v: 3, clocks: [row] }));
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 9, { labels: ['bug'], authorAssociation: 'NONE', author: 'stranger', createdAt: new Date(since).toISOString() })]);
+    const leadRows = async (): Promise<readonly string[]> => (await kit.run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' } })).stdout.filter((line) => line.includes('GH-LATE'));
+    kit.clock.advance(24 * HOUR);
+    const out = await sync(kit, gh);
+    assert.ok(out.includes('TOLD bravo: gh:acme/web#9 is past its answer target'), out.join('\n'));
+    assert.equal(githubLines(kit, 'bravo').filter((text) => text.startsWith('GH-LATE gh:acme/web#9 (bug)')).length, 1);
+    assert.deepEqual(githubLines(kit, 'lead').filter((text) => text.includes('gh:acme/web#9')), []);
+    assert.deepEqual(await leadRows(), [], "the assigned session's window first");
+    kit.clock.advance(24 * HOUR);
+    const rows = await leadRows();
+    assert.equal(rows.length, 1, rows.join('\n'));
+    assert.match(rows[0] ?? '', /GH-LATE gh:acme\/web#9 \(bug, bravo\) has waited 48 h .+; bravo was told at .+: have bravo answer it on GitHub/);
   });
 
   it('keeps no clock on a preview, nor for a repository it could not read', async () => {

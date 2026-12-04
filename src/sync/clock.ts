@@ -1,8 +1,9 @@
 /**
  * The response clock on a tracker's threads (T3021 section 4, slice E; tracker-neutral since T5796): how long an outsider has waited for an answer of
  * ours in words, against the team's target per kind of thread [replies.targetHours]. Code keeps it at 0 tokens: at
- * REMIND_SHARE of the target the session answering it gets one unwoken inbox line, at the target `teamrig check` raises
- * GH-LATE for the lead. Pure: the sync reads the threads and keeps the clocks in their own state file
+ * REMIND_SHARE of the target the session answering it gets one unwoken inbox line, at the target the thread's owner an
+ * unwoken GH-LATE line, and `teamrig check` raises GH-LATE for the lead a second window later (leadTurnAt), or at the
+ * target when the owner is told nothing. Pure: the sync reads the threads and keeps the clocks in their own state file
  * (src/cli/commands/issue-clock.ts, src/cli/replies-state.ts). The targets are read at each step, not kept on a clock, so a changed target
  * moves the clocks already running.
  */
@@ -69,6 +70,10 @@ export interface Clock {
   readonly since: number;
   /** When its owner was reminded; undefined until then. */
   readonly remindedAt: number | undefined;
+  /** When its owner was told GH-LATE at the target; undefined until then, and always for an owner not told first. */
+  readonly toldAt: number | undefined;
+  /** Whether it is the lead's at its target with its owner told nothing: a wait already past it when an older format was read. */
+  readonly leadAtTarget: boolean;
 }
 
 /**
@@ -126,19 +131,73 @@ export function isLate(clock: TimedClock & Pick<Clock, 'since'>, now: number, ta
   return now - clock.since >= targetMs(clock, targets);
 }
 
-/** What one sync's read does to the clocks: the clocks kept, and those whose owner is reminded now. */
+/**
+ * Whether a thread's owner is told GH-LATE at the target before the lead is (#1507): a session of the team other
+ * than the lead. The lead's own threads, and those of an owner off the team, go to the lead at the target.
+ */
+export type OwnerFirst = (owner: string) => boolean;
+
+export function ownerFirstOf(sessions: readonly string[], lead: string): OwnerFirst {
+  const first = new Set(sessions.filter((id) => id !== lead));
+  return (owner) => first.has(owner);
+}
+
+/**
+ * The session a clock tells GH-LATE before the lead, undefined when the lead is told at the target: the session the
+ * wait is assigned to (`assignedTo`) when it is one told first, as it answers in place of the routed owner, else the
+ * routed owner when it is one. So an assignment to the lead or off the team leaves the routed owner told first.
+ */
+export function firstToldOf(clock: Pick<Clock, 'owner' | 'assignedTo'>, ownerFirst: OwnerFirst): string | undefined {
+  if (clock.assignedTo !== '' && ownerFirst(clock.assignedTo)) {
+    return clock.assignedTo;
+  }
+  return ownerFirst(clock.owner) ? clock.owner : undefined;
+}
+
+/** The longest the lead waits after a thread's owner was told GH-LATE; shorter targets wait their own length. */
+export const LEAD_WINDOW_MAX_HOURS = 24;
+
+/**
+ * When `teamrig check` shows the lead GH-LATE: at the target for a clock with no session told first (firstToldOf) or
+ * one the lead had already (`leadAtTarget`), else a second window after that session was told (from the target while
+ * not told yet), as long as the target and at most LEAD_WINDOW_MAX_HOURS: with the default targets a security report
+ * 8 h in all, a bug 48 h, a feature ask 96 h.
+ */
+export function leadTurnAt(
+  clock: TimedClock & Pick<Clock, 'owner' | 'assignedTo' | 'since' | 'toldAt' | 'leadAtTarget'>,
+  targets: ReplyTargets,
+  ownerFirst: OwnerFirst,
+): number {
+  const target = dueAt(clock, targets);
+  if (clock.leadAtTarget || firstToldOf(clock, ownerFirst) === undefined) {
+    return target;
+  }
+  return (clock.toldAt ?? target) + Math.min(targetMs(clock, targets), LEAD_WINDOW_MAX_HOURS * HOUR_MS);
+}
+
+/** What one sync's read does to the clocks: the clocks kept, those whose owner is reminded now, and those whose owner is told GH-LATE now. */
 export interface ClockStep {
   readonly clocks: ReadonlyMap<string, Clock>;
   readonly remind: readonly Clock[];
+  readonly tell: readonly Clock[];
+}
+
+/** `clock` with the lead's turn at its target dropped while that target is still ahead at `now`: an older format's wait not late yet, whose owner is told first. */
+function withTurnCome(clock: Clock, now: number, targets: ReplyTargets): Clock {
+  return clock.leadAtTarget && !isLate(clock, now, targets) ? { ...clock, leadAtTarget: false } : clock;
 }
 
 /**
  * The clocks after a read of the repositories in `read`: each open thread waiting on us keeps its clock (and whether
- * it was reminded) while the wait it times is the same one, else starts a fresh one; a thread answered, closed or
- * gone stops its clock. A repository not read this time (it failed) keeps its clocks as they were. A clock past
- * REMIND_SHARE of its target that was never reminded is reminded now, once. Whom it is assigned to is kept while the
- * same wait runs, and cleared with a fresh one. Whether its author is an active contributor (`isContributor`) is read
- * at each step, so an author who becomes one mid-wait moves the target.
+ * its sessions were reminded and told) while the wait it times and the sessions it reminds and tells are the same,
+ * else starts a fresh one; a thread answered, closed or gone stops its clock. A new owner who takes a thread over gets
+ * a fresh window on purpose, even once the lead's turn had come: the new owner gets its chance before the lead is
+ * asked again. A repository not read this time (it failed) keeps its clocks as they were. A clock the lead has already
+ * (`leadAtTarget`) tells its owner nothing more. A clock past its target with a session told first (firstToldOf) not
+ * told yet tells it now, once, with no reminder; else a clock past REMIND_SHARE of its target that was never
+ * reminded is reminded now, once. Whom it is assigned to is kept while the same wait runs, and cleared with a fresh
+ * one. Whether its author is an active contributor (`isContributor`) is read at each step, so an author who becomes
+ * one mid-wait moves the target.
  */
 export function stepClocks(
   before: ReadonlyMap<string, Clock>,
@@ -146,29 +205,55 @@ export function stepClocks(
   threads: readonly Thread[],
   now: number,
   targets: ReplyTargets,
+  ownerFirst: OwnerFirst,
   isContributor: (login: string) => boolean = () => false,
 ): ClockStep {
-  const clocks = new Map([...before].filter(([, clock]) => !read.has(clock.repo)));
+  const held = new Map([...before].map(([ref, clock]) => [ref, withTurnCome(clock, now, targets)]));
+  const clocks = new Map([...held].filter(([, clock]) => !read.has(clock.repo)));
   const remind: Clock[] = [];
+  const tell: Clock[] = [];
   for (const thread of threads) {
     const waiting = waitingPost(thread.posts);
     if (waiting === undefined) {
       continue;
     }
     const since = waiting.at;
-    const kept = before.get(thread.ref);
-    const same = kept?.since === since ? kept : undefined;
+    const last = held.get(thread.ref);
+    const same = last?.since === since ? last : undefined;
+    // A reminder went to the answerer then and GH-LATE to the session told first: one who takes the thread over
+    // mid-wait was told nothing yet. An assignment kept over a new routed owner keeps them both, so nothing is told twice.
+    const next = { owner: thread.owner, assignedTo: same?.assignedTo ?? '' };
+    const kept = same !== undefined && answererOf(same) === answererOf(next) && firstToldOf(same, ownerFirst) === firstToldOf(next, ownerFirst) ? same : undefined;
     const { tracker, repo, ref, kind, owner, title } = thread;
-    const clock: Clock = { tracker, repo, ref, kind, owner, title, author: waiting.login, contributor: isContributor(waiting.login), assignedTo: same?.assignedTo ?? '', since, remindedAt: same?.remindedAt };
-    if (clock.remindedAt === undefined && now - since >= targetMs(clock, targets) * REMIND_SHARE) {
-      const reminded = { ...clock, remindedAt: now };
-      remind.push(reminded);
-      clocks.set(thread.ref, reminded);
-    } else {
+    let clock: Clock = {
+      tracker,
+      repo,
+      ref,
+      kind,
+      owner,
+      title,
+      author: waiting.login,
+      contributor: isContributor(waiting.login),
+      assignedTo: next.assignedTo,
+      since,
+      remindedAt: kept?.remindedAt,
+      toldAt: kept?.toldAt,
+      leadAtTarget: kept?.leadAtTarget ?? false,
+    };
+    if (clock.leadAtTarget) {
       clocks.set(thread.ref, clock);
+      continue;
     }
+    if (clock.toldAt === undefined && firstToldOf(clock, ownerFirst) !== undefined && isLate(clock, now, targets)) {
+      clock = { ...clock, remindedAt: clock.remindedAt ?? now, toldAt: now };
+      tell.push(clock);
+    } else if (clock.remindedAt === undefined && now - since >= targetMs(clock, targets) * REMIND_SHARE) {
+      clock = { ...clock, remindedAt: now };
+      remind.push(clock);
+    }
+    clocks.set(thread.ref, clock);
   }
-  return { clocks, remind };
+  return { clocks, remind, tell };
 }
 
 /** What a post is to the clock, as the tracker that read it marks it (issues/host.ts PostMarks), the team's logins bound. */
@@ -220,11 +305,14 @@ function issueKind(labels: readonly string[], held: boolean): ThreadKind {
 }
 
 /**
- * The format of the replies file this code writes: 2, each row naming its tracker, title, waiting author and
- * assignee (T5796). Format 1 was GitHub's clocks file: its rows read as GitHub's with those left empty, so an upgrade
- * keeps every running clock. A file in another format, or damaged, reads as no clock running.
+ * The format of the replies file this code writes: 3, each row adding when its owner was told GH-LATE (`toldAt`) and
+ * whether the lead has it at its target (`leadAtTarget`, #1507). Format 2 named each row's tracker, title, waiting
+ * author and assignee (T5796); format 1 was GitHub's clocks file, its rows read as GitHub's with those left empty.
+ * Both still read, each clock as the lead's at its target, as it was then; the first sync keeps that turn only for a
+ * wait already past it (stepClocks), so an upgrade keeps every running clock. A file in a newer format, or damaged,
+ * reads as no clock running; a write refuses a newer one (src/cli/commands/issue-clock.ts).
  */
-export const CLOCK_STATE_FORMAT = 2;
+export const CLOCK_STATE_FORMAT = 3;
 
 /** The only tracker format 1 ever kept clocks for. */
 const FORMAT_1_TRACKER = 'github';
@@ -233,16 +321,17 @@ const FORMAT_1_TRACKER = 'github';
 export function parseClocks(text: string): Map<string, Clock> {
   const record = parseObject(text.trim());
   const format = record?.[VERSION_FIELD];
-  const list = format === 1 || format === CLOCK_STATE_FORMAT ? record?.['clocks'] : undefined;
-  const clocks = Array.isArray(list) ? list.flatMap((value) => clockOf(value, format === 1)) : [];
+  const list = format === 1 || format === 2 || format === CLOCK_STATE_FORMAT ? record?.['clocks'] : undefined;
+  const clocks = Array.isArray(list) ? list.flatMap((value) => clockOf(value, format)) : [];
   return new Map(clocks.map((clock) => [clock.ref, clock]));
 }
 
-function clockOf(value: unknown, formatOne: boolean): Clock[] {
+function clockOf(value: unknown, format: unknown): Clock[] {
   if (!isRecord(value)) {
     return [];
   }
-  const { repo, ref, kind, owner, since, remindedAt, contributor } = value;
+  const formatOne = format === 1;
+  const { repo, ref, kind, owner, since, remindedAt, contributor, toldAt, leadAtTarget } = value;
   const time = (at: unknown): at is number => typeof at === 'number' && Number.isFinite(at);
   if (typeof repo !== 'string' || typeof ref !== 'string' || typeof owner !== 'string' || !isThreadKind(kind) || !time(since)) {
     return [];
@@ -258,8 +347,25 @@ function clockOf(value: unknown, formatOne: boolean): Clock[] {
   if (tracker === undefined || title === undefined || author === undefined || assignedTo === undefined) {
     return [];
   }
+  const older = format !== CLOCK_STATE_FORMAT;
   // An older teamrig wrote no contributor field: its clocks run on their kind's target until the next step reads it.
-  return [{ tracker, repo, ref, kind, owner, title, author, contributor: contributor === true, assignedTo, since, remindedAt: time(remindedAt) ? remindedAt : undefined }];
+  return [
+    {
+      tracker,
+      repo,
+      ref,
+      kind,
+      owner,
+      title,
+      author,
+      contributor: contributor === true,
+      assignedTo,
+      since,
+      remindedAt: time(remindedAt) ? remindedAt : undefined,
+      toldAt: !older && time(toldAt) ? toldAt : undefined,
+      leadAtTarget: older || leadAtTarget === true,
+    },
+  ];
 }
 
 function isThreadKind(value: unknown): value is ThreadKind {
@@ -269,7 +375,7 @@ function isThreadKind(value: unknown): value is ThreadKind {
 export function formatClocks(clocks: ReadonlyMap<string, Clock>): string {
   return toJsonlLine({
     [VERSION_FIELD]: CLOCK_STATE_FORMAT,
-    clocks: [...clocks.values()].map(({ tracker, repo, ref, kind, owner, title, author, contributor, assignedTo, since, remindedAt }) => ({
+    clocks: [...clocks.values()].map(({ tracker, repo, ref, kind, owner, title, author, contributor, assignedTo, since, remindedAt, toldAt, leadAtTarget }) => ({
       tracker,
       repo,
       ref,
@@ -281,6 +387,8 @@ export function formatClocks(clocks: ReadonlyMap<string, Clock>): string {
       assignedTo,
       since,
       ...(remindedAt === undefined ? {} : { remindedAt }),
+      ...(toldAt === undefined ? {} : { toldAt }),
+      ...(leadAtTarget ? { leadAtTarget } : {}),
     })),
   });
 }
@@ -290,20 +398,37 @@ export function waitedHours(clock: Pick<Clock, 'since'>, now: number): number {
   return Math.floor((now - clock.since) / HOUR_MS);
 }
 
+/** The ask an owner's line ends with: answer `what` (one thread, or each of several) in words on the thread by `by`. */
+function answerBy(what: 'it' | 'each', by: string): string {
+  return `answer ${what} in words on GitHub by ${by}`;
+}
+
 /** The answerer's unwoken reminder at REMIND_SHARE of the target. */
-export function reminderText(clock: Clock, now: number, zone: TimeZone, targets: ReplyTargets): string {
+export function reminderText(clock: Clock, now: number, zone: TimeZone, targets: ReplyTargets, ownerFirst: OwnerFirst): string {
   const due = new Date(dueAt(clock, targets));
+  const first = firstToldOf(clock, ownerFirst);
+  const told = first === answererOf(clock) ? 'you' : first;
+  const after = told === undefined ? 'GH-LATE goes to the lead' : `GH-LATE goes to ${told}, and to the lead from ${zone.shortMinute(new Date(leadTurnAt(clock, targets, ownerFirst)))}`;
   return (
     `GitHub ${clock.ref} (${kindWords(clock, targets)}) has waited ${waitedHours(clock, now)} h for an answer of ours, since ${zone.shortMinute(new Date(clock.since))}; ` +
-    `answer it in words on GitHub by ${zone.shortMinute(due)}, its ${targetHoursOf(clock, targets)} h target, or GH-LATE goes to the lead`
+    `${answerBy('it', zone.shortMinute(due))}, its ${targetHoursOf(clock, targets)} h target, or ${after}`
   );
 }
 
-/** The lead's GH-LATE line for a clock past its target. */
-export function lateText(clock: Clock, now: number, zone: TimeZone, targets: ReplyTargets): string {
+/** The owner's unwoken GH-LATE line at the target, saying by when the lead is told. */
+export function toldText(clock: Clock, now: number, zone: TimeZone, targets: ReplyTargets, ownerFirst: OwnerFirst): string {
+  return (
+    `GH-LATE ${clock.ref} (${kindWords(clock, targets)}) has waited ${waitedHours(clock, now)} h for an answer of ours since ${zone.shortMinute(new Date(clock.since))}, ` +
+    `past its ${targetHoursOf(clock, targets)} h target: ${answerBy('it', zone.shortMinute(new Date(leadTurnAt(clock, targets, ownerFirst))))}, or it goes to the lead`
+  );
+}
+
+/** The lead's GH-LATE line for a clock at the lead's turn, saying when the session told first was told, if it was. */
+export function lateText(clock: Clock, now: number, zone: TimeZone, targets: ReplyTargets, ownerFirst: OwnerFirst): string {
+  const told = clock.toldAt === undefined ? '' : `; ${firstToldOf(clock, ownerFirst) ?? clock.owner} was told at ${zone.shortMinute(new Date(clock.toldAt))}`;
   return (
     `GH-LATE ${clock.ref} (${kindWords(clock, targets)}, ${answererOf(clock)}) has waited ${waitedHours(clock, now)} h for an answer of ours since ` +
-    `${zone.shortMinute(new Date(clock.since))}, past its ${targetHoursOf(clock, targets)} h target: have ${answererOf(clock)} answer it on GitHub`
+    `${zone.shortMinute(new Date(clock.since))}, past its ${targetHoursOf(clock, targets)} h target${told}: have ${answererOf(clock)} answer it on GitHub`
   );
 }
 
@@ -325,23 +450,43 @@ export function namedRefs(clocks: readonly Clock[], named: (clock: Clock) => str
  * One owner's reminders of one sync as one unwoken line (#1475): a thread alone as `reminderText` words it, several
  * as their count and the first few by when each falls due, so many open threads never flood the owner's inbox.
  */
-export function remindersText(clocks: readonly Clock[], now: number, zone: TimeZone, targets: ReplyTargets): string {
+export function remindersText(clocks: readonly Clock[], now: number, zone: TimeZone, targets: ReplyTargets, ownerFirst: OwnerFirst): string {
   const [only] = clocks;
   if (only !== undefined && clocks.length === 1) {
-    return reminderText(only, now, zone, targets);
+    return reminderText(only, now, zone, targets, ownerFirst);
   }
   const byDue = [...clocks].sort((a, b) => dueAt(a, targets) - dueAt(b, targets));
+  // One line goes to one answerer: "you" only when it is the session each of its threads tells first.
+  const toYou = clocks.every((clock) => firstToldOf(clock, ownerFirst) === answererOf(clock));
+  const after = toYou ? 'GH-LATE goes to you, and to the lead a second window later' : 'GH-LATE goes to the lead';
   return (
     `${clocks.length} GitHub threads wait for an answer of ours: ${namedRefs(byDue, (clock) => `${clock.ref} (${kindWords(clock, targets)}, by ${zone.shortMinute(new Date(dueAt(clock, targets)))})`)}; ` +
-    'answer each in words on GitHub by its target, or GH-LATE goes to the lead'
+    `${answerBy('each', 'its target')}, or ${after}`
+  );
+}
+
+/**
+ * One owner's GH-LATE lines of one sync as one unwoken line, as `remindersText` groups reminders (#1475): a thread
+ * alone as `toldText` words it, several as their count and the first few by when each goes to the lead.
+ */
+export function toldsText(clocks: readonly Clock[], now: number, zone: TimeZone, targets: ReplyTargets, ownerFirst: OwnerFirst): string {
+  const [only] = clocks;
+  if (only !== undefined && clocks.length === 1) {
+    return toldText(only, now, zone, targets, ownerFirst);
+  }
+  const turn = (clock: Clock): number => leadTurnAt(clock, targets, ownerFirst);
+  const byTurn = [...clocks].sort((a, b) => turn(a) - turn(b));
+  return (
+    `GH-LATE ${clocks.length} GitHub threads waited past their answer target for an answer of ours: ` +
+    `${namedRefs(byTurn, (clock) => `${clock.ref} (${kindWords(clock, targets)}, by ${zone.shortMinute(new Date(turn(clock)))})`)}; ${answerBy('each', 'then')}, or it goes to the lead`
   );
 }
 
 /** The lead's one GH-LATE line for every late clock (#1475): one as `lateText` words it, several as their count and the oldest few. */
-export function lateGroupText(clocks: readonly Clock[], now: number, zone: TimeZone, targets: ReplyTargets): string {
+export function lateGroupText(clocks: readonly Clock[], now: number, zone: TimeZone, targets: ReplyTargets, ownerFirst: OwnerFirst): string {
   const [only] = clocks;
   if (only !== undefined && clocks.length === 1) {
-    return lateText(only, now, zone, targets);
+    return lateText(only, now, zone, targets, ownerFirst);
   }
   const oldest = [...clocks].sort((a, b) => a.since - b.since);
   return (
@@ -350,7 +495,10 @@ export function lateGroupText(clocks: readonly Clock[], now: number, zone: TimeZ
   );
 }
 
-/** The late clock whose target passed last: a grouped GH-LATE is told again only when a newer wait goes late (#1475). */
-export function newestLate(clocks: readonly Clock[], targets: ReplyTargets): Clock | undefined {
-  return clocks.reduce<Clock | undefined>((newest, clock) => (newest === undefined || dueAt(clock, targets) > dueAt(newest, targets) ? clock : newest), undefined);
+/**
+ * The late clock that came to the lead last, by `turnAt` (the lead's turn, leadTurnAt, #1507): a grouped GH-LATE is
+ * told again only when a newer wait goes late (#1475).
+ */
+export function newestLate(clocks: readonly Clock[], turnAt: (clock: Clock) => number): Clock | undefined {
+  return clocks.reduce<Clock | undefined>((newest, clock) => (newest === undefined || turnAt(clock) > turnAt(newest) ? clock : newest), undefined);
 }
