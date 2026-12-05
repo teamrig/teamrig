@@ -3726,7 +3726,9 @@ would cut off, and one too big or idle to resume (`hiring.resumeMaxTokens`,
 starts fresh on its handover. Claude Code resumes a session only from the
 folder it started in, whose project folder holds its transcript: the project, or a worktree or subfolder its
 transcript's entries ran in. The close logs that folder for the reopen, and refuses a session whose transcript is
-filed under no such folder. Work its budget holds is not work it can start (p0 only while the budget holds it).
+filed under no such folder. Work its budget holds is not work it can start (p0 only while the budget holds it), nor is
+work the WIP rule would refuse at its start ([focus.wip]: held behind the session's Roadmap work, or its class past its
+share of the week by [focus.allocation]), so the pass neither wakes nor reopens a session for it.
 A team past [open.headroom.maxTabs] (its sessions running and its tabs still loading, the lead's too) lets the
 lowest-ranked sessions close with work they could start, as many as it has tabs over the cap: first one with no work,
 then the least urgent top task, the newest of equals; the line says so (`its work held: the team has 8 tabs open, over

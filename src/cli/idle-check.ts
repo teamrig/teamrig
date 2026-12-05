@@ -16,7 +16,7 @@ import type { Task } from '../register/fold.ts';
 import { parkRulesOf } from '../register/park.ts';
 import type { TasksElsewhere } from '../register/tree.ts';
 import type { SessionTranscripts } from '../ports/host/index.ts';
-import { waitSpelling } from '../register/waits.ts';
+import { waitContext, waitSpelling } from '../register/waits.ts';
 import { lastTurnAtOf, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES, type TabActivity } from '../sessions/idle.ts';
 import { leaderHoldOf, leadNeverCloses } from '../sessions/leader-hold.ts';
 import { measureSessions, runningPlaces, type SessionPlace } from '../sessions/measure.ts';
@@ -26,8 +26,10 @@ import { seenLinesOf, unseenLinesOf } from '../inbox/inbox.ts';
 import { asksNowOf, urgentLinesText, WakeAsks, type WakeAsk } from '../wake/asks.ts';
 import { startableTasks } from '../wake/day-start.ts';
 import type { RestExemption } from '../wake/exempt.ts';
+import { startsNow, type StartGate } from '../wake/start-gate.ts';
 import { queuedTasksOf } from '../wake/rush-poke.ts';
 import { inboxDepsOf } from './commands/inbox.ts';
+import { readStartGate } from './start-gate.ts';
 import { readIdlePassState } from './idle-pass-check.ts';
 import type { WokenMark } from './idle-pass-log.ts';
 import { measureTranscript, type LastSession } from './commands/rehire.ts';
@@ -83,6 +85,8 @@ export interface IdleFacts {
   readonly queued: ReadonlyMap<string, ReadonlySet<string>>;
   /** Each session's last wake by the idle pass for work it could start (`wokenAfter` in src/cli/idle-pass-log.ts). */
   readonly woken: Readonly<Record<string, WokenMark>>;
+  /** The WIP rule's start gate (`readStartGate`): work it holds is no work a session can start. */
+  readonly startGate: StartGate;
   readonly now: number;
   readonly zone: TimeZone;
 }
@@ -142,7 +146,8 @@ export async function idleFactsOf(runtime: CliRuntime, kit: Kit, config: KitConf
   const runs = await liveRunsOf({ files: runtime.files, alive: (pid) => runtime.sessionProcesses.alive(pid) }, detachedDirOf(config.delivery, kit.paths), kit.paths.team);
   const queued = new Map(roster.ids.map((id) => [id, queuedTasksOf(runs, id)]));
   const woken = (await readIdlePassState(runtime.files, kit.paths))?.woken ?? {};
-  return { records, places: measureSessions(records, rows), tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, now, zone: teamZone(config, runtime) };
+  const startGate = await readStartGate(runtime, kit.paths, config, snapshot.state.tasks, now);
+  return { records, places: measureSessions(records, rows), tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, startGate, now, zone: teamZone(config, runtime) };
 }
 
 /** A session's transcript measured, with its last change known. */
@@ -243,9 +248,14 @@ export function neverClosedWhy(config: KitConfig, roster: Roster, facts: Pick<Id
   return meeting === undefined ? undefined : `is in the owner's open meeting ${meeting.id}: ${KIT_NAME} keeps it open until the meeting ends`;
 }
 
-/** The work `id` can start within `maxPriority` and its rest's exemption, most urgent first (`startableTasks`). */
-export function startableOf(config: KitConfig, facts: Pick<IdleFacts, 'tasks' | 'elsewhere' | 'now' | 'zone'>, id: string, cap: Pick<IdleOptions, 'maxPriority' | 'exemption'>): readonly Task[] {
-  return startableTasks(facts.tasks, facts.elsewhere, id, facts.now, facts.zone, parkRulesOf(config), cap.maxPriority, cap.exemption);
+/**
+ * The work `id` can start within `maxPriority` and its rest's exemption, most urgent first (`startableTasks`), less the
+ * work the WIP rule would refuse at its start (`startsNow`, T6534).
+ */
+export function startableOf(config: KitConfig, facts: Pick<IdleFacts, 'tasks' | 'elsewhere' | 'now' | 'zone' | 'startGate'>, id: string, cap: Pick<IdleOptions, 'maxPriority' | 'exemption'>): readonly Task[] {
+  const { tasks, elsewhere, now, zone, startGate } = facts;
+  const context = waitContext(tasks, new Date(now), zone, elsewhere);
+  return startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption).filter((task) => startsNow(task, tasks, context, startGate));
 }
 
 /**
