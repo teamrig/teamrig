@@ -33,8 +33,20 @@ describe('endpointMatchIn: a port on any host', () => {
     assert.equal(formOf('nc [::1] 7300', '7300'), 'host then port');
   });
 
+  it('matches a host ending in a dot, a port with leading zeros and a socket path', () => {
+    assert.equal(formOf('curl http://localhost.:7300/', '7300'), 'host and port');
+    assert.equal(formOf('curl http://127.0.0.1.:7300/', '7300'), 'host and port');
+    assert.equal(formOf('nc localhost. 7300', '7300'), 'host then port');
+    assert.equal(formOf('curl http://localhost:07300/', '7300'), 'host and port');
+    assert.equal(formOf('PORT=007300 node x.js', '7300'), 'port argument');
+    assert.equal(formOf('exec 3<>/dev/tcp/localhost/7300', '7300'), 'socket path');
+    assert.equal(formOf('echo hi > /dev/udp/192.0.2.10/07300', '7300'), 'socket path');
+  });
+
   it('passes a longer number, a number with no host or port word, and another port', () => {
     assert.equal(formOf('curl http://localhost:73001/', '7300'), undefined);
+    assert.equal(formOf('curl http://localhost:17300/', '7300'), undefined);
+    assert.equal(formOf('exec 3<>/dev/tcp/localhost/17300', '7300'), undefined);
     assert.equal(formOf('sleep 7300; echo 7300 rows', '7300'), undefined);
     assert.equal(formOf('curl http://localhost:7301/', '7300'), undefined);
     assert.equal(formOf('git log -n 7300', '7300'), undefined);
@@ -49,6 +61,13 @@ describe('endpointMatchIn: a port on one host', () => {
     }
     assert.equal(formOf('nc 192.0.2.10 7302', '192.0.2.10:7302'), 'host then port');
     assert.equal(formOf('PORT=7302 node proxy.js', '192.0.2.10:7302'), 'port argument');
+    assert.equal(formOf('curl http://localhost.:07300/', 'localhost:7300'), 'host and port');
+    assert.equal(formOf('nc 192.0.2.10. 7302', '192.0.2.10:7302'), 'host then port');
+    assert.equal(formOf('exec 3<>/dev/tcp/127.0.0.1/7300', 'localhost:7300'), 'socket path');
+  });
+
+  it('passes a socket path to another host on that port', () => {
+    assert.equal(formOf('exec 3<>/dev/tcp/192.0.2.11/7302', '192.0.2.10:7302'), undefined);
   });
 
   it('passes another host on that port, a host that only ends in the name, and any other host for a loopback-name endpoint', () => {
@@ -67,6 +86,19 @@ describe('endpointMatchIn: a Kubernetes resource', () => {
     assert.equal(formOf('kubectl -n ops port-forward svc/admin-proxy 8080:80', 'admin-proxy'), 'kubectl port-forward or exec');
     assert.equal(formOf('kubectl exec -it admin-proxy -- sh', 'admin-proxy'), 'kubectl port-forward or exec');
     assert.equal(formOf('kubectl cp admin-proxy:/etc/keys ./keys', 'admin-proxy'), 'kubectl port-forward or exec');
+  });
+
+  it('matches the API server proxy path to its Service or pod, with no port, a named port or a scheme', () => {
+    assert.equal(formOf('kubectl get --raw /api/v1/namespaces/ops/services/admin-proxy/proxy/keys', 'admin-proxy'), 'API server proxy');
+    assert.equal(formOf('curl http://127.0.0.1:8001/api/v1/namespaces/ops/services/admin-proxy:http/proxy/', 'admin-proxy'), 'API server proxy');
+    assert.equal(formOf('kubectl get --raw /api/v1/namespaces/ops/services/https:admin-proxy:web/proxy/', 'admin-proxy'), 'API server proxy');
+    assert.equal(formOf('kubectl get --raw /api/v1/namespaces/ops/pods/admin-proxy/proxy', 'admin-proxy'), 'API server proxy');
+  });
+
+  it('passes the proxy path to a longer name and the resource read without its proxy', () => {
+    assert.equal(formOf('kubectl get --raw /api/v1/namespaces/ops/services/admin-proxy-old/proxy/', 'admin-proxy'), undefined);
+    assert.equal(formOf('kubectl get --raw /api/v1/namespaces/ops/services/my-admin-proxy/proxy/', 'admin-proxy'), undefined);
+    assert.equal(formOf('kubectl get --raw /api/v1/namespaces/ops/services/admin-proxy', 'admin-proxy'), undefined);
   });
 
   it('passes a longer name, a kubectl call on another resource, and the name in prose', () => {
