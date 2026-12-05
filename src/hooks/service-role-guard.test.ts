@@ -29,6 +29,7 @@ const REAL: Readonly<Record<string, string>> = {
   [fileKey('C:/u/.teamrig')]: 'C:/u/.teamrig',
   [fileKey(CONFIG)]: CONFIG,
   [fileKey('C:/w/link.json')]: CONFIG,
+  [fileKey('C:/u/.teamrig/link/config.json')]: CONFIG,
   [fileKey('C:/u/.teamrig/teams/shop/CONFIG~1.JSO')]: 'C:/u/.teamrig/teams/shop/CONFIG~1.JSO',
   [fileKey('C:/u/.teamrig/teams/other/CONFIG~1.JSO')]: 'C:/u/.teamrig/teams/other/CONFIG~1.JSO',
   [fileKey('C:/u/TEAMRI~1/teams/shop/config.json')]: 'C:/u/TEAMRI~1/teams/shop/config.json',
@@ -268,6 +269,81 @@ describe('service-role guard: the team config', () => {
     for (const command of ['cat tsconfig.json', 'cat src/testing/config.json', 'node -e "require(\'./config.json5\')"']) {
       assert.equal(await decide(call('Bash', { command })), undefined, command);
     }
+  });
+});
+
+describe('config guard: a config.json in the kit home that reaches no team config (#2199)', () => {
+  const KIT = 'C:/u/.teamrig';
+
+  it('passes another folder\'s config.json, a URL, and search or body text, run from the kit home', async () => {
+    const passed = [
+      'cat other-repo/some/dir/config.json',
+      'gh issue list --search "config.json guard"',
+      'curl -s https://example.invalid/config.json',
+      'gh issue create --title t --body "x config.json y"',
+      'gh issue create --title t --body "see config.json"',
+      'curl -O https://git.example.com/config.json',
+    ];
+    for (const command of passed) {
+      assert.equal(await decide(call('Bash', { command }, KIT)), undefined, command);
+    }
+    assert.equal(await decide(call('PowerShell', { command: 'Get-Content -Path:other\\config.json' }, KIT)), undefined);
+  });
+
+  it('still refuses every config.json on a line run in a team folder or below it, or in the teams folder', async () => {
+    const rows: readonly (readonly [string, string])[] = [
+      ['cat config.json', `${KIT}/teams/shop`],
+      ['curl -O https://git.example.com/config.json', `${KIT}/teams/shop`],
+      ['cat "config.json guard"', `${KIT}/teams/shop`],
+      ['tar -C .. -xf a.tar config.json', `${KIT}/teams/shop/state`],
+      ['cat ../config.json', `${KIT}/teams/shop/state`],
+      ['tar -C shop -xf a.tar config.json', `${KIT}/teams`],
+    ];
+    for (const [command, cwd] of rows) {
+      assert.equal(await decide(call('Bash', { command }, cwd)), 'deny', `${command} in ${cwd}`);
+    }
+  });
+
+  it('refuses a line from the kit home that names a teams folder, moves, or has a word only known when it runs', async () => {
+    const refused = [
+      'tar -C teams/shop -xf a.tar config.json',
+      "tar -C tea''ms/shop -xf a.tar config.json",
+      'cd shop && cat config.json',
+      'cat $D/config.json',
+      'cat */config.json',
+      'node -e "p=path.join(\'teams\',\'shop\',\'config.json\')"',
+      'bash x.sh config.json',
+      'echo x | bash -s config.json',
+    ];
+    for (const command of refused) {
+      assert.equal(await decide(call('Bash', { command }, KIT)), 'deny', command);
+    }
+    assert.equal(await decide(call('PowerShell', { command: 'Set-Location x; Get-Content config.json' }, KIT)), 'deny');
+  });
+
+  it('refuses a name a folder walker matches at any depth, a pattern, and a spelling it cannot hold to one file', async () => {
+    const refused = [
+      'find . -name config.json -exec sed -i s/a/b/ {} +',
+      "find . -path '*/shop/config.json' -delete",
+      'grep -rl x --include=config.json .',
+      'cat D:config.json',
+      'cat "\\\\?\\C:\\x\\config.json"',
+    ];
+    for (const command of refused) {
+      assert.equal(await decide(call('Bash', { command }, KIT)), 'deny', command);
+    }
+    assert.equal(await decide(call('PowerShell', { command: 'Get-ChildItem -Recurse -Filter:config.json' }, KIT)), 'deny');
+  });
+
+  it('refuses a path that reaches a team config through a link', async () => {
+    assert.equal(await decide(call('Bash', { command: 'cat link/config.json' }, KIT)), 'deny');
+  });
+
+  it('reads a POSIX kit home the same way', async () => {
+    const posixEnv = env({ platform: 'linux', configPath: '/srv/kit/teams/shop/config.json' });
+    assert.equal(await decide(call('Bash', { command: 'cat notes/config.json' }, '/srv/kit'), posixEnv), undefined);
+    assert.equal(await decide(call('Bash', { command: 'cat config.json' }, '/srv/kit/teams/shop'), posixEnv), 'deny');
+    assert.equal(await decide(call('Bash', { command: 'tar -C teams/shop -xf a.tar config.json' }, '/srv/kit'), posixEnv), 'deny');
   });
 });
 
