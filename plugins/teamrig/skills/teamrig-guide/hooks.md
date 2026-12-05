@@ -347,13 +347,17 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
   reads it again, in any word, though not quoted backticks that never close, which run nothing; other quoted text
   it cannot read counts only where bash may read it again: an assignment, a builtin's argument, a word a redirection
   other than to `/dev/null`, a pipe into `tee` or an in-place edit (`sed -i`) writes for a later line, never a plain
-  argument of another program such as a perl or sed pattern; a bash variable counts as known when the line set it earlier to text and other known variables,
+  argument of another program such as a perl or sed pattern, nor the value of a text flag of a command headed by
+  a bare `teamrig` (`--note`, `--description`, `--title`, `--text` or `--question`, before any `--`), which is data; a bash variable counts as known when the line set it earlier to text and other known variables,
   as in `B=feat; git push -u origin $B` or `G="git -C /w"; $G push`, and never set it otherwise, in a command or a
-  file it writes to (`cat > $S/x`); from a command that may set variables unseen (`read B`, `eval`, a program held
+  file it writes to (`cat > $S/x`); a `for` loop over literal words is read once per word, as in
+  `for b in feat fix; do git push origin $b; done`; from a command that may set variables unseen (`read B`, `eval`, a program held
   in an unknown variable), or from the start of a loop or group that holds one, no variable counts as known; `$HOME` and a
   value's leading `~` count as your home folder in the line's own shell, as in `T=~/bin/teamrig; $T list`): "The guard
   cannot tell whether this command pushes to a protected branch (...): <why>. Write the push out plainly, a branch
-  named and no command built at run time." A line whose words depend on the shell's version, its host or how it is started (a NUL or a `` `u{2d} ``
+  named and no command built at run time." A git config value it cannot read gives git's exit code and first error
+  line in `<why>`, and a doubt found in quoted text the line writes for a later read (a `perl -pi` or `sed -i` edit's
+  text) says so, naming that text. A line whose words depend on the shell's version, its host or how it is started (a NUL or a `` `u{2d} ``
   in PowerShell, a CR in bash, a caret before a line end in cmd, or a `"`, a `\`, an empty value, a bare comma or a
   `--%` handed to a program from PowerShell, as Windows PowerShell 5.1 rebuilds that program's line) is a doubt too,
   and every reading of it is judged, so a refusal in any one of them stands. Some doubts, such as an unclosed quote, a
@@ -362,7 +366,9 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
   a path such as `src/push-guard`.
 
 What to do: push your own branch and merge through a pull request, or write the push out plainly so the guard
-can read it. Never route around a refusal; report it to the lead. On Windows a Git Bash drive folder (`cd /c/work`,
+can read it. To keep it from refusing a line that pushes nothing, change files with the agent's file tools rather
+than a `perl` or `sed` line holding prose, and keep a long script in a file run by its path. Never route around a
+refusal; report it to the lead. On Windows a Git Bash drive folder (`cd /c/work`,
 `git -C /c/work`) is read as `C:\work`. The guard reads chains, subshells, nested shells,
 wrappers (`su -c`, `flock`, `find -exec`, `trap`, `entr`, `systemd-run` and the like included) and git aliases (an `env -S` string and an alias value split by env's and git's own rules, a CR a plain
 space in both) and the command `teamrig queue` or `teamrig test` runs after its `--` (a word only known when it runs
