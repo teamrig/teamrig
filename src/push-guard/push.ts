@@ -2,6 +2,7 @@ import type { PushToProtected } from '../config/types.ts';
 import type { GitRead } from '../core/git-run.ts';
 import { BranchMoves, type BranchView } from './branch-moves.ts';
 import { findGitInvocations, type FinderContext, type GitConfigReader, type GitInvocation, type GitInvocations, type ReadingSpan } from './invocations.ts';
+import { bareMirror, type MirrorReading } from './mirror-remote.ts';
 import { namedPushTarget, type MapChange, type NamedPushTarget } from './named-push.ts';
 import type { ShellDialect, ShellWord } from './tokenizer.ts';
 
@@ -338,7 +339,7 @@ class PushJudge {
       return DENY;
     }
     if (push.all || push.matching) {
-      return push.force || push.prune ? DENY : ASK_UNLISTED;
+      return this.everyBranch(push, view);
     }
     if (push.refspecs.length > 0) {
       return this.explicit(push, view, change);
@@ -373,12 +374,20 @@ class PushJudge {
     if (push.configOverride) {
       return askInDoubt(CONFIG_OVERRIDE);
     }
+    // A remote's mirror setting wins over push.default: git then pushes every ref, forced, and deletes the rest.
+    const mirror = this.mirrorOf(push, dir, view);
+    if (mirror.kind === 'mirror') {
+      return DENY;
+    }
     const pushDefault = this.repo.config(dir, 'push.default');
     if (pushDefault.kind === 'set' && pushDefault.value.trim().toLowerCase() === 'matching') {
       return push.force || push.prune ? DENY : ASK_UNLISTED;
     }
     if (view.kind === 'unknown' || (view.kind === 'branch' && view.target === 'unknown')) {
       return askInDoubt('an earlier command in the line changes the branch or its upstream');
+    }
+    if (mirror.kind === 'doubt') {
+      return askInDoubt(mirror.doubt);
     }
     const targetRead = view.kind === 'branch' && view.target === 'same' ? NO_TARGET : this.repo.pushTarget(dir, view.kind === 'branch' ? view.branch : undefined);
     if (!targetRead.ok) {
@@ -399,6 +408,39 @@ class PushJudge {
     const via = push.remote === undefined ? (pushTarget?.split('/')[0] ?? 'origin') : push.remote.dynamic ? undefined : push.remote.text;
     const source = this.headSource(view);
     return { decision: 'ask', updates: via === undefined || source === undefined ? [] : [{ dir, base: `${via}/${target}`, source }] };
+  }
+
+  /**
+   * `--all`, `--branches` or a send-pack with no refs: every branch goes, so a force or prune is refused. A `git push`
+   * of every branch to a remote set to mirror runs as `--mirror --force` too, deleting each remote branch the repository
+   * lacks. Every other such push asks, doubts included, so only a readable mirror setting changes the answer.
+   */
+  private everyBranch(push: PushCommand, view: BranchView): Judgement {
+    if (push.force || push.prune) {
+      return DENY;
+    }
+    const dir = push.mapsNamed && push.remote?.dynamic !== true && !push.configOverride ? push.dir : undefined;
+    return dir !== undefined && this.mirrorOf(push, dir, view).kind === 'mirror' ? DENY : ASK_UNLISTED;
+  }
+
+  /**
+   * Whether a push with no refspec mirrors by its remote's config. Only `git push` reads `remote.<name>.mirror` (a
+   * send-pack takes no remote name, a subtree push names its branch). With no remote named, the checked-out branch
+   * picks one; when an earlier command moved the branch, or git did not answer which branch it is (T3384), that is a
+   * doubt.
+   */
+  private mirrorOf(push: PushCommand, dir: string, view: BranchView): MirrorReading {
+    if (push.remote !== undefined) {
+      return bareMirror(this.repo, dir, push.remote.text, undefined);
+    }
+    if (view.kind === 'unknown') {
+      return { kind: 'doubt', doubt: 'an earlier command in the line changes the branch that picks the remote' };
+    }
+    if (view.kind === 'branch') {
+      return bareMirror(this.repo, dir, undefined, view.branch);
+    }
+    const read = this.repo.branch(dir);
+    return read.ok ? bareMirror(this.repo, dir, undefined, read.value) : { kind: 'doubt', doubt: unansweredDoubt(read.reason) };
   }
 
   /** A push with refspecs: each destination that is (or, as a glob, covers) a protected branch asks, or denies when forced or deleted. */
