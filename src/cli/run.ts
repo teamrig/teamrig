@@ -1524,7 +1524,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       runs a shell command after loading secretGuard config, redacts secret shapes and secret variables from
       merged stdout/stderr before printing, files rotation tasks on a leak, and returns the command's exit code
   run [--session <id|name>] -- <program> [args ...]   runs an AI CLI (any program found on PATH) in this
-      terminal with the session's task view one key away (Ctrl+] opens and closes it over the program);
+      terminal with the session's task view one key away (open.overlayKey, Ctrl+] by default, opens and closes it);
       where the view cannot run (its packages are not installed, or this is no terminal a person types
       in) the program runs as usual after a one-line note; exit code is the program's own, 128 + n on
       signal n, 1 when the program is not found on PATH

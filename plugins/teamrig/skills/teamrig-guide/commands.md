@@ -8543,7 +8543,7 @@ teamrig: this result held a secret (secret assignment); it was redacted before y
 ### teamrig run
 
 Starts an AI CLI (any program found on PATH, as a shell finds it) in the terminal you run it in, with the session's
-task view one key away: Ctrl+] draws the session's tasks over the program, and Ctrl+] or Esc closes them; while the
+task view one key away: the overlay key ([open.overlayKey], Ctrl+] by default) draws the session's tasks over the program, and the key or Esc closes them; while the
 view is open, what you type and what the program draws are held back from each other. Where the view cannot run (its
 packages are not installed yet, or no person types in this terminal), the program runs as usual after a one-line note
 saying why, so `teamrig run` is never the reason an AI CLI does not start. The exit code is the program's own,
