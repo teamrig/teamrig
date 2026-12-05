@@ -14,6 +14,7 @@ import { connectorOffBy, CONNECTOR_OFF } from "../connector-off.js";
 import { HostAdapterError, trackerPortsOf } from "../issue-hosts.js";
 import { RefusedError } from "../runtime.js";
 import { previewLines, refusedReason, resultLines, SHOWN_LEFT_OUT } from "./issue-sync-lines.js";
+import { clockMarking, repoThreads } from "./issue-clock.js";
 /** The scope store in each connector's state folder (connector-state.ts). */
 export function fileScopeStore(files, paths) {
     return {
@@ -29,7 +30,7 @@ export function fileReporterStore(files, paths) {
     };
 }
 /** The end of a run that reads no other tracker, as one given `--repo` does. */
-export const NO_TRACKER_SYNC = { ends: [], written: 0, added: [], failures: [], scopeHolds: [] };
+export const NO_TRACKER_SYNC = { ends: [], written: 0, added: [], failures: [], scopeHolds: [], threads: [], clocked: [] };
 /**
  * The ids of the connectors, other than GitHub, whose section the team wrote under `connectors` and whose issues the
  * register can hold as an import (register/model.ts): GitHub's import reads `github.repos` on its own.
@@ -51,6 +52,8 @@ export async function syncTrackers(run, say) {
     const added = [];
     const failures = [];
     const scopeHolds = [];
+    const threads = [];
+    const clocked = [];
     let written = 0;
     const write = run.kind !== 'preview';
     const rules = { ...run.rules, owners: new Map(), repoSessions: new Map() };
@@ -75,6 +78,11 @@ export async function syncTrackers(run, say) {
             continue;
         }
         const tracker = { source: id, name: ports.tracker.name, refOf: ports.refs.refOf, pageOf: ports.refs.pageOf };
+        // The tracker marks whose post is the team's answer (tracker.clocks); one that cannot keeps every clock as it was.
+        const marking = clockMarking(ports.tracker, new Set());
+        if (write && marking.kind === 'off') {
+            say(marking.line);
+        }
         const told = new Set();
         const planned = { adds: 0 };
         const taken = await run.scopes.read(id);
@@ -89,6 +97,10 @@ export async function syncTrackers(run, say) {
             failures.push(...end.failures);
             scopeHolds.push(...end.scopeHolds);
             wrote += end.written;
+            if (end.threads !== undefined) {
+                threads.push(...end.threads);
+                clocked.push(target);
+            }
         }
         if (write && formatScopeFile(places) !== formatScopeFile(taken)) {
             await run.scopes.write(id, places);
@@ -103,7 +115,7 @@ export async function syncTrackers(run, say) {
             ? `WROTE ${wrote} change(s) to the task list as ${id}; ${ports.tracker.name} was only read`
             : `PREVIEW nothing was written; ${KIT_NAME} issue sync --yes writes the above as ${id}`);
     }
-    return { ends, written, added, failures, scopeHolds };
+    return { ends, written, added, failures, scopeHolds, threads, clocked };
 }
 /**
  * One line per place that still holds open tasks imported from connector `id` but that its section no longer names
@@ -145,7 +157,7 @@ async function portsFor(run, id) {
 async function syncTarget(run, on, target, say) {
     const failed = (reason) => {
         say(`FAILED ${target}: ${reason}; its tasks stay as they are`);
-        return { end: 'failed', written: 0, added: [], failures: [{ repo: target, reason }], scopeHolds: [] };
+        return { end: 'failed', written: 0, added: [], failures: [{ repo: target, reason }], scopeHolds: [], threads: undefined };
     };
     const reach = await on.ports.tracker.reach(target, 'read');
     if (reach.kind === 'unreachable') {
@@ -184,18 +196,40 @@ async function syncTarget(run, on, target, say) {
     ];
     if (run.kind === 'preview') {
         [...previewLines(target, plan, read.cut === true), ...leftOut].forEach(say);
-        return { end: 'ok', written: 0, added: [], failures: [], scopeHolds };
+        return { end: 'ok', written: 0, added: [], failures: [], scopeHolds, threads: undefined };
     }
     const outcomes = await applySteps(run.register, on.tracker.source, plan.steps);
     [...resultLines(target, plan, outcomes), ...leftOut].forEach(say);
     const refused = refusedReason(outcomes);
+    const mark = await teamMarking(on, target, read.people ?? [], say);
+    // Against the tasks as written, so an issue the import just took is held by its new task.
+    const threads = mark === undefined ? undefined : repoThreads(on.tracker.source, read.issues, [...(await run.register.snapshot()).state.tasks.values()], on.rules, mark, refOf);
     return {
         end: refused === undefined ? 'ok' : 'refused',
         written: outcomes.filter((outcome) => outcome.result.ok).length,
         added: addedTasks(outcomes),
         failures: refused === undefined ? [] : [{ repo: target, reason: refused }],
         scopeHolds,
+        threads,
     };
+}
+/**
+ * The response clock's marking of the posts of `target` (clockMarking), undefined for a tracker that cannot tell the
+ * team's posts from others'. The team is the accounts the list named as its people and the signed-in account, read
+ * even when the list named none (a scope of `all`, or a place's own pick), since our answers are posted with it. When
+ * no account is the team's, a NOTE says every comment there waits on an answer.
+ */
+async function teamMarking(on, target, people, say) {
+    const marks = on.ports.tracker.clocks;
+    if (marks === undefined) {
+        return undefined;
+    }
+    const viewer = await on.ports.tracker.viewer(target);
+    const team = new Set([...people, ...(viewer.kind === 'found' ? [viewer.login] : [])].filter((login) => login !== '').map((login) => login.toLowerCase()));
+    if (team.size === 0) {
+        say(`NOTE ${target}: no account reads as the team's on ${on.ports.tracker.name}, so every comment there is an outsider's and waits on an answer`);
+    }
+    return (post) => marks.markPost(post, team);
 }
 /**
  * Why the tracker's own trust rule (sync/trust-rule.ts) let in or kept out each open issue of a place, one TRUST line

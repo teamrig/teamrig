@@ -1,15 +1,15 @@
-import { GH_PROGRAM } from "../adapters/connectors/github/gh.js";
 import { NoAccessError } from "../adapters/connectors/github/tokens.js";
 import { errorMessage } from "../core/guards.js";
 import { ghReachOf, repoHostRefusal, repoTarget } from "../hooks/gh-reach.js";
 import { ghRouteOf } from "../hooks/gh-routes.js";
 import { ghCallOf, remoteReposOf, repoValueOf } from "../hooks/gh-writes.js";
+import { configDirRefusal, programOutsideCheckout } from "./gh-child.js";
 /** The errors gh prints when the key it used lacks a right or is no longer good. */
 const KEY_FAILURE = /HTTP 40[13]\b|Bad credentials|Resource not accessible|requires authentication/iu;
 function refused(why) {
     return { kind: 'refused', why };
 }
-function folderReposOf(ports) {
+function folderReposOf(ports, git) {
     let read;
     return () => {
         read ??= (async () => {
@@ -18,7 +18,7 @@ function folderReposOf(ports) {
                 const value = repoValueOf(ghRepo);
                 return value === undefined || repoHostRefusal(value.host, 'GH_REPO') !== undefined ? undefined : [value.repo];
             }
-            const listing = await ports.run({ program: 'git', args: ['-C', ports.cwd, 'remote', '-v'] }).catch(() => undefined);
+            const listing = await ports.run({ program: git, args: ['-C', ports.cwd, 'remote', '-v'], env: ports.childEnv }).catch(() => undefined);
             return listing === undefined || listing.end.kind !== 'exited' || listing.end.code !== 0 ? [] : remoteReposOf(listing.stdout);
         })();
         return read;
@@ -90,8 +90,24 @@ export async function ghPass(args, ports) {
         return refused(`GH_HOST names ${host}, and the saved keys are for github.com`);
     }
     const words = args.map((text) => ({ text, dynamic: false }));
-    const folder = folderReposOf(ports);
-    const picked = await targetFor(ghReachOf(words), folder);
+    const reach = ghReachOf(words);
+    if (reach.kind === 'refused') {
+        return reach;
+    }
+    // Found once, before git reads the remotes, so neither program is ever started by a bare name.
+    const [gh, git] = await Promise.all([programOutsideCheckout('gh', ports.cwd, ports.search), programOutsideCheckout('git', ports.cwd, ports.search)]);
+    if (gh.kind === 'refused') {
+        return gh;
+    }
+    if (git.kind === 'refused') {
+        return git;
+    }
+    const config = await configDirRefusal(ports.configDir, ports.files, ports.search.platform);
+    if (config !== undefined) {
+        return refused(config);
+    }
+    const folder = folderReposOf(ports, git.path);
+    const picked = await targetFor(reach, folder);
     if (picked.kind === 'refused') {
         return picked;
     }
@@ -104,7 +120,7 @@ export async function ghPass(args, ports) {
         return refused(access.message);
     }
     try {
-        const result = await ports.run({ program: GH_PROGRAM, args, env: access.env });
+        const result = await ports.run({ program: gh.path, args, env: access.env });
         printLines(result.stdout, (line) => ports.out.stdout(line));
         printLines(result.stderr, (line) => ports.out.stderr(line));
         const ok = result.end.kind === 'exited' && result.end.code === 0;

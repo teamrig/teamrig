@@ -8,7 +8,10 @@ import { commentNode, FakeGh, ghIssue, ghPull, reviewNode } from '../testing/fak
 import { EXIT } from './runtime.ts';
 import { WakeAsks } from '../wake/asks.ts';
 import { parseAuthors } from '../sync/contributors.ts';
-import { clockMarking } from './commands/issue-clock.ts';
+import { clockMarking, repoThreads } from './commands/issue-clock.ts';
+import { testHostIssue } from '../testing/host-issue.ts';
+import { importRules } from '../sync/map.ts';
+import { testConfig } from '../testing/config.ts';
 import type { IssueComment } from '../issues/issue.ts';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
 
@@ -51,7 +54,7 @@ describe('the response clock in issue sync (T3028)', () => {
     const out = await sync(kit, bug());
     assert.ok(out.includes('REMINDED lead: gh:acme/web#9 waits on an answer'), out.join('\n'));
     const [line] = githubLines(kit, 'lead').filter((text) => text.includes('gh:acme/web#9 (bug)'));
-    assert.match(line ?? '', /^GitHub gh:acme\/web#9 \(bug\) has waited 18 h for an answer of ours, since .+; answer it in words on GitHub by .+, its 24 h target, or GH-LATE goes to the lead$/);
+    assert.match(line ?? '', /^gh:acme\/web#9 \(bug\) has waited 18 h for an answer of ours, since .+; answer it in words in its thread by .+, its 24 h target, or GH-LATE goes to the lead$/);
 
     kit.clock.advance(HOUR);
     await sync(kit, bug());
@@ -213,10 +216,10 @@ describe('the response clock in issue sync (T3028)', () => {
     assert.equal(parseClocks(kit.files.get(CLOCKS) ?? '').size, 50);
     kit.clock.advance(18 * HOUR);
     const out = await sync(kit, gh());
-    assert.deepEqual(out.filter((line) => line.startsWith('REMINDED')), ['REMINDED lead: 50 GitHub threads wait on an answer']);
+    assert.deepEqual(out.filter((line) => line.startsWith('REMINDED')), ['REMINDED lead: 50 threads wait on an answer']);
     const lines = githubLines(kit, 'lead');
     assert.equal(lines.length, 1, lines.join('\n'));
-    assert.match(lines[0] ?? '', /^50 GitHub threads wait for an answer of ours: gh:acme\/web#1 \(bug, by .+\), gh:acme\/web#2 \(bug, by .+\), gh:acme\/web#3 \(bug, by .+\) and 47 more; /);
+    assert.match(lines[0] ?? '', /^50 threads wait for an answer of ours: gh:acme\/web#1 \(bug, by .+\), gh:acme\/web#2 \(bug, by .+\), gh:acme\/web#3 \(bug, by .+\) and 47 more; /);
     await sync(kit, gh());
     assert.equal(githubLines(kit, 'lead').length, 1, 'reminded once');
   });
@@ -275,5 +278,14 @@ describe('clockMarking (T5796)', () => {
       kind: 'off',
       line: "OFF response clock: the test host cannot tell the team's posts from others', so no thread's wait is timed",
     });
+  });
+});
+
+describe('repoThreads (T5799)', () => {
+  it('makes no thread of an issue the ref namer cannot name, and names the rest by it', () => {
+    const opened = '2030-01-01T00:00:00Z';
+    const issues = [testHostIssue(1, { repo: 'acme/eng', createdAt: opened }), testHostIssue(2, { repo: 'acme/eng', createdAt: opened })];
+    const threads = repoThreads('jira', issues, [], importRules(testConfig()), () => 'theirs', (issue) => (issue.number === 1 ? 'jira:ENG-1' : undefined));
+    assert.deepEqual(threads.map((thread) => [thread.tracker, thread.ref]), [['jira', 'jira:ENG-1']]);
   });
 });

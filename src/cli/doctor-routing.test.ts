@@ -76,6 +76,16 @@ describe('teamrig doctor: the project folders the config names', () => {
     await kit.holdSecretDeny();
     assert.deepEqual(findingLines((await kit.run(['doctor'], { probe })).stdout), ['DOCTOR clean, team app']);
   });
+
+  it("probes a project named by its repository at that repository's main checkout, and names one matching no repository (T5943)", async () => {
+    const named = { ...TEAM, team: { id: 'app', project: 'web' }, launch: { alpha: { project: 'docs' } }, delivery: { repos: { web: { mainCheckout: web } } } };
+    const kit = new CliHarness(named);
+    await kit.holdSecretDeny();
+    const result = await kit.run(['doctor'], { probe: new FakePathProbe({ folders: [] }) });
+    assert.deepEqual(kinds(findingLines(result.stdout)), ['DOCTOR 1', 'WARN project-missing']);
+    assert.ok(findingLines(result.stdout)[1]?.startsWith(`WARN project-missing team.project names ${web}, which is missing on this machine`), findingLines(result.stdout)[1]);
+    assert.ok(result.stderr.join('\n').includes('launch.alpha.project: names no repository in delivery.repos (web)'), result.stderr.join('\n'));
+  });
 });
 
 describe('teamrig doctor: the lists a session holds in its context', () => {

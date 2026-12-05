@@ -7,7 +7,7 @@ import { projectTranscriptPath } from '../adapters/hosts/claude-code/transcript-
 import { MeterLog } from '../budget/calibration.ts';
 import { formatConfig } from '../config/load.ts';
 import type { Files } from '../core/files.ts';
-import { formatRunRecord, runRecordPathOf } from '../delivery/detached-runs.ts';
+import { formatRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from '../delivery/detached-runs.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { ENV } from '../core/home.ts';
 import { inboxLineOf } from '../inbox/inbox.ts';
@@ -800,7 +800,7 @@ describe('hook wake-check rush poke (T2865)', () => {
     const kit = await rushingAlpha();
     const idle = turnAt(kit.clock.now() - 30 * MINUTE);
     const dir = join(TEAM_HOME, 'state', 'deploys', 'detached');
-    const record = { v: 2, id: 'r1', team: 'app', session: 'alpha', what: 'T1 ship gate', log: join(dir, 'r1.log'), pid: 5150, startedAt: new Date(kit.clock.now()).toISOString() } as const;
+    const record = { v: RUN_RECORD_FORMAT, command: 'queue', id: 'r1', team: 'app', session: 'alpha', what: 'T1 ship gate', log: join(dir, 'r1.log'), pid: 5150, startedAt: new Date(kit.clock.now()).toISOString() } as const;
     await kit.files.write(runRecordPathOf(dir, 'r1'), formatRunRecord(record));
     kit.sessionProcesses.add({ pid: 5150, parentPid: 1, name: 'node.exe', commandLine: 'node teamrig queue --detached-run' });
     assert.deepEqual(answerOf(await check(kit, idle)), waitTill(null), 'its only task waits on its queued run');
@@ -1230,7 +1230,7 @@ describe('hook wake-check runs the idle pass', () => {
     const kit = await idleTeam();
     const dir = join(STATE, 'deploys', 'detached');
     const record = runRecordPathOf(dir, 'r1');
-    await kit.files.write(record, formatRunRecord({ v: 2, id: 'r1', team: 'app', session: 'bravo', what: 'build api', log: join(dir, 'r1.log'), pid: 5150, startedAt: '2030-01-08T09:30:00.000Z' }));
+    await kit.files.write(record, formatRunRecord({ v: RUN_RECORD_FORMAT, command: 'queue', id: 'r1', team: 'app', session: 'bravo', what: 'build api', log: join(dir, 'r1.log'), pid: 5150, startedAt: '2030-01-08T09:30:00.000Z' }));
     assert.deepEqual(answerOf(await passCheck(kit)), WAIT);
     const told = (await new WakeAsks(kit.files, ASKS).read('bravo')).map((stored) => stored.ask?.text);
     assert.equal(kit.files.get(record), undefined);

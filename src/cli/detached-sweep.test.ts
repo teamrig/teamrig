@@ -17,7 +17,7 @@ const LOG = join(DIR, `${ID}.log`);
 const RECORD = runRecordPathOf(DIR, ID);
 const AS_ALPHA: RunOptions = { env: { TEAMRIG_SESSION: 'alpha' } };
 /** A run of alpha's that began to wait at 09:30 UTC, its process 5150 not in the harness's process table. */
-const DEAD: DetachedRunRecord = { v: RUN_RECORD_FORMAT, id: ID, team: 'app', session: 'alpha', what: 'build api', log: LOG, pid: 5150, startedAt: '2030-01-08T09:30:00.000Z' };
+const DEAD: DetachedRunRecord = { v: RUN_RECORD_FORMAT, command: 'queue', id: ID, team: 'app', session: 'alpha', what: 'build api', log: LOG, pid: 5150, startedAt: '2030-01-08T09:30:00.000Z' };
 const DIED = `queue ${ID} died while it waited for its turn: build api: its process (pid 5150) ended with no end of its own, so nothing else reports it; re-run it; log ${LOG}`;
 const LEDGER = join(TEAM_HOME, 'state', 'deploys', 'ledger.jsonl');
 /** The ledger start record of the step a run began at 09:40 UTC, its end never written. */

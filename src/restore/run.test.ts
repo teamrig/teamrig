@@ -33,7 +33,8 @@ const UNREAD_HOST = 'other-cli';
 const UNREAD_WHY = 'other-cli keeps no transcript teamrig reads';
 const WORKTREE = '/work/app/.claude/worktrees/fix';
 const NOTHING_LOST: LostWork = { background: 0, crons: 0, wake: false };
-const KILLED: EndFacts = { cause: 'killed', apiError: undefined };
+/** The world's sessions recorded no end and were seen last before its clean shutdown: the restart ended them (T1745). */
+const SHUTDOWN_ENDED: EndFacts = { cause: 'shutdown', apiError: undefined };
 
 const turn = (effort: string): string => JSON.stringify({ type: 'assistant', effort, message: { model: 'claude-opus-5-5' } });
 
@@ -312,7 +313,7 @@ describe('runRestore', () => {
         folder: '/work/app',
         team: { team: 'app', session: 'lead', name: 'app-lead', isLead: true, terminal: 'auto', teamWindow: false, launched: true, effort: undefined },
         effort: 'high',
-        prompt: continuePrompt(KILLED, NOTHING_LOST, 'app-alpha continue (mid-turn)'),
+        prompt: continuePrompt(SHUTDOWN_ENDED, NOTHING_LOST, 'app-alpha continue (mid-turn)'),
       },
       {
         hostSession: ALPHA,
@@ -320,7 +321,7 @@ describe('runRestore', () => {
         folder: '/work/app',
         team: { team: 'app', session: 'alpha', name: 'app-alpha', isLead: false, terminal: 'auto', teamWindow: false, launched: true, effort: undefined },
         effort: 'max',
-        prompt: continuePrompt(KILLED, NOTHING_LOST, undefined),
+        prompt: continuePrompt(SHUTDOWN_ENDED, NOTHING_LOST, undefined),
       },
       { hostSession: LONE, title: 'notes', folder: '/work', team: undefined, effort: undefined, prompt: undefined },
     ]);

@@ -17,6 +17,11 @@ if ($null -ne $key) {
   } finally { $key.Close() }
 }
 `;
+/** Tells running programs the environment changed, so Explorer starts new terminals with the PATH just written. */
+const WINDOWS_ENVIRONMENT_BROADCAST = `Add-Type -Namespace Teamrig -Name EnvironmentBroadcast -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);'
+$result = [UIntPtr]::Zero
+[void][Teamrig.EnvironmentBroadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+`;
 /**
  * Adds `folder` at the end of the user's `Path` value unless an entry names it already (any case), keeping the value's
  * kind, so `%USERPROFILE%` entries stay ones Windows expands, then tells running programs the environment changed, so
@@ -36,10 +41,30 @@ try {
     $key.SetValue('Path', $joined, $kind)
   }
 } finally { $key.Close() }
-Add-Type -Namespace Teamrig -Name EnvironmentBroadcast -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);'
-$result = [UIntPtr]::Zero
-[void][Teamrig.EnvironmentBroadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
-`;
+${WINDOWS_ENVIRONMENT_BROADCAST}`;
+}
+/**
+ * Takes out of the user's `Path` value each entry equal to `folder` (any case, a trailing backslash or blanks aside,
+ * as `windowsPathHolds` matches), keeping every other entry where it stands and the value's kind, then tells running
+ * programs, as the add does. A value that names no such entry is not written.
+ */
+export function windowsRemovePathScript(folder) {
+    const encoded = Buffer.from(folder, 'utf8').toString('base64');
+    return `$ErrorActionPreference = 'Stop'
+$folder = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}'))
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+if ($null -ne $key) {
+  try {
+    if ($key.GetValueNames() -contains 'Path') {
+      $path = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      $kind = $key.GetValueKind('Path')
+      $wanted = $folder.TrimEnd('\\')
+      $joined = @($path.Split(';') | Where-Object { $_.Trim().TrimEnd('\\') -ne $wanted }) -join ';'
+      if ($joined -ne $path) { $key.SetValue('Path', $joined, $kind) }
+    }
+  } finally { $key.Close() }
+}
+${WINDOWS_ENVIRONMENT_BROADCAST}`;
 }
 /** Whether a Windows PATH value holds `folder`: an entry equal to it in any case, a trailing backslash aside. */
 export function windowsPathHolds(path, folder) {
@@ -47,14 +72,20 @@ export function windowsPathHolds(path, folder) {
     return path.split(';').some((entry) => entry.trim().replace(/\\+$/, '').toLowerCase() === wanted);
 }
 function windowsUserPath(run) {
+    const holds = async (folder) => {
+        const printed = powerShellOutput(await run(powerShellRequest(WINDOWS_READ_PATH_SCRIPT))).trim();
+        return printed !== '' && windowsPathHolds(Buffer.from(printed, 'base64').toString('utf8'), folder);
+    };
     return {
         where: `${WINDOWS_ENVIRONMENT_KEY} Path`,
-        async holds(folder) {
-            const printed = powerShellOutput(await run(powerShellRequest(WINDOWS_READ_PATH_SCRIPT))).trim();
-            return printed !== '' && windowsPathHolds(Buffer.from(printed, 'base64').toString('utf8'), folder);
-        },
+        holds,
         async add(folder) {
             powerShellOutput(await run(powerShellRequest(windowsAddPathScript(folder))));
+        },
+        // One value holds the PATH, so naming the folder anywhere is holding it.
+        names: holds,
+        async remove(folder) {
+            powerShellOutput(await run(powerShellRequest(windowsRemovePathScript(folder))));
         },
     };
 }
@@ -92,13 +123,28 @@ export function withShellBlock(text, block) {
     return `${text}${separator}${text === '' ? '' : '\n'}${block}\n`;
 }
 /**
+ * `text` with each copy of `block` taken out, with the line break after it, and, where it ended the file, the blank
+ * line `withShellBlock` put before it: the inverse of adding it at the end. The user's lines around it stay.
+ */
+export function withoutShellBlock(text, block) {
+    let rest = text;
+    for (let at = rest.indexOf(block); at !== -1; at = rest.indexOf(block)) {
+        const after = rest.slice(at + block.length).replace(/^\n/, '');
+        const before = rest.slice(0, at);
+        rest = (after === '' && before.endsWith('\n\n') ? before.slice(0, -1) : before) + after;
+    }
+    return rest;
+}
+/** Every start file the block may be in, `~/.profile` first. */
+const SHELL_START_FILES = ['.profile', '.bash_profile', '.bashrc', '.zshrc'];
+/**
  * The start files the block goes in: `~/.profile`, which login shells read, always; `~/.bash_profile`, which bash
  * reads in place of it, and `~/.bashrc`, which interactive bash reads, where they exist; `~/.zshrc`, which zsh reads,
  * where it exists, and always on macOS, whose default shell is zsh.
  */
 async function shellStartFiles(files, userHome, platform) {
     const wanted = [join(userHome, '.profile')];
-    for (const name of ['.bash_profile', '.bashrc', '.zshrc']) {
+    for (const name of SHELL_START_FILES.slice(1)) {
         const path = join(userHome, name);
         if ((await files.read(path)) !== undefined || (name === '.zshrc' && platform === 'darwin')) {
             wanted.push(path);
@@ -113,6 +159,18 @@ function shellUserPath(files, userHome, platform) {
         const texts = await Promise.all(paths.map(async (path) => ({ path, text: await files.read(path) })));
         return texts.filter(({ text }) => text === undefined || !text.includes(block)).map(({ path }) => path);
     };
+    /** Each start file that exists and holds `folder`'s block, with its text. */
+    const holding = async (folder) => {
+        const block = shellBlock(folder);
+        const found = [];
+        for (const name of SHELL_START_FILES) {
+            const path = join(userHome, name);
+            const text = await files.read(path);
+            if (text !== undefined && text.includes(block))
+                found.push({ path, text });
+        }
+        return found;
+    };
     return {
         where: join(userHome, '.profile'),
         async holds(folder) {
@@ -122,6 +180,15 @@ function shellUserPath(files, userHome, platform) {
             const block = shellBlock(folder);
             for (const path of await lacking(folder)) {
                 await files.write(path, withShellBlock((await files.read(path)) ?? '', block));
+            }
+        },
+        async names(folder) {
+            return (await holding(folder)).length > 0;
+        },
+        async remove(folder) {
+            const block = shellBlock(folder);
+            for (const { path, text } of await holding(folder)) {
+                await files.write(path, withoutShellBlock(text, block));
             }
         },
     };

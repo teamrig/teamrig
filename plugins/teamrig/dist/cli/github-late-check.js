@@ -30,7 +30,7 @@ function toldHighWater(told, now) {
     return best;
 }
 /**
- * GH-LATE (T3028, design T3021 section 4), for `check`: the GitHub threads that waited past their answer target for
+ * GH-LATE (T3028, design T3021 section 4), for `check`: the threads (GitHub, and any tracker whose posts the clock reads) that waited past their answer target for
  * an answer of ours. Each owner was reminded at 75% (src/cli/commands/issue-clock.ts); past 100% they are the lead's
  * to chase. Reads the clocks the last writing sync kept, so it costs no GitHub call. One warning for them all, with
  * their count and the oldest few (#1475), so many late threads never flood the lead. Its key only moves forward: it

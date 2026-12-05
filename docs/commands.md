@@ -141,10 +141,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       person writes it
   kit uninstall [--yes]        takes teamrig's handlers out of each hooks file of yours whose host runs the
       kit launcher, only those running this kit home's (your own and another kit home's stay, the old file is
-      backed up), then removes the launcher, the current records
-      and every kept version; teams, backups and the install clone stay; without --yes it counts what would
-      go and removes nothing; a hooks file it cannot edit refuses the run first; only the person runs it;
-      a file a running process holds stays (exit 1)
+      backed up), then removes the launcher, its shims, the current records and every kept version, and last
+      takes the bin folder off your PATH; teams, backups and the install clone stay; without --yes it counts
+      what would go and removes nothing; a hooks file it cannot edit refuses the run first; only the person
+      runs it; a file a running process holds stays (exit 1)
   kit sweep [--yes]            ends the task pane watchers and UIs an older teamrig version left running,
       each with every process it started; only the version the kit home names current ends any, never its
       own; hooks start it after an update; without --yes it names them and ends nothing; each end goes to
@@ -519,9 +519,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       leaves each other session; it changes nothing
   close <id|name> [--project <dir>] [--yes]   (the lead) ends an idle session's AI CLI and its tab
       to free the host, logged, so teamrig open resumes it; it refuses the lead, the delivery owner,
-      a session with work it can start (until a wake by the idle pass went unanswered) or a time
-      wait ending within 30 min, quiet under open.headroom.closeIdleMinutes (unless its refresh is
-      ready: its reopen starts fresh on its handover), in a turn, at a tool call or waiting on a decision it put to the
+      a session with an urgent line waiting to wake it or work it can start (until a wake by the
+      idle pass went unanswered) or a time wait ending within 30 min, quiet under
+      open.headroom.closeIdleMinutes (the line, the work and the quiet minutes skipped once its
+      refresh is ready: its reopen starts fresh on its handover and takes them), in a turn, at a tool call or waiting on a decision it put to the
       person, running background work or shells, or too big or old to resume with no refresh ready;
       without --yes it shows the close and ends nothing
   cleanup launchers [--yes]    lists each teamrig launch process on this host (a tab's root, which runs
@@ -969,7 +970,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       queued before them; a new front replaces the last, --off takes it off. Each team's lead fronts
       only its own team's tasks, two teams' fronts in the order they were put; serial admission
       ignores fronts. The lead only; REFUSED for a task the register lacks or not active
-  merge [--session <id|name>] [--keep-remote] [--no-delete-local]   merges the branch checked out
+  merge [--session <id|name>] [--keep-remote] [--no-delete-local] [--detach]   merges the branch checked out
       here into origin's default branch: REFUSED for a detached HEAD, the default branch, uncommitted
       changes, nothing new, a dependency change delivery.repos.<name>.dependencyGate holds and
       no dependencyCheck may clear or, where decisionRecordGate is on, a branch whose t<n> task has a
@@ -991,7 +992,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       pull request's checks: run merge again once it merged), records the merge as a deploy of deploysOnPush, deletes the branch on origin
       and here (--keep-remote, --no-delete-local keep them) and, where updateMainCheckout, fast-forwards
       the main checkout; once the shell that started it ends, it stops waiting, or kills the push
-      and frees the lock (exit 129); exit 0 merged, 1 failed or stopped, 2 refused, 75 the merge waits
+      and frees the lock (exit 129). --detach parks the merge for the queue's dispatcher and returns
+      QUEUED <id> at once, as queue --detach does: it runs as merge --detached-run <id>, set only by
+      --detach, with no shell to watch, its lines in a log and its start and end in the session's
+      inbox; exit 0 merged (or parked), 1 failed or stopped, 2 refused, 75 the merge waits
   deploy [--repo <name>] [--session <id|name>]   brings what was pushed to a repository's default
       branch to the running system: pulls its main checkout fast-forward to origin, runs its
       delivery.repos.<name>.deploy dependencyInstall for a dependency change (after its

@@ -105,6 +105,10 @@ describe('the Jira declaration', () => {
     );
   });
 
+  it("says only the signed-in account and connectors.jira.people answer a thread for the response clock (T5799)", () => {
+    assert.deepEqual(declaration.manifest['tracker.clocks'], { kind: 'partial', missing: "a commenter's tie to the project", notice: "Jira names no tie between a commenter and the project: only the signed-in account and the account ids connectors.jira.people names count as the team's, and every other comment is read as an outsider's", proofs: [] });
+  });
+
   it('says a comment and a description go to Jira as plain text', () => {
     assert.deepEqual(declaration.manifest['tracker.comment'], { kind: 'partial', missing: 'Markdown', notice: 'a comment is posted to Jira as plain paragraphs: its Markdown marks show as typed', proofs: [] });
     assert.equal(noticeOf('tracker.edit-body'), 'a description is written to Jira as plain paragraphs: its Markdown marks show as typed');

@@ -21,6 +21,8 @@ import { connectorOffBy, CONNECTOR_OFF } from '../connector-off.ts';
 import { HostAdapterError, trackerPortsOf, type ConnectorLoader, type HostRuntime, type TrackerPorts } from '../issue-hosts.ts';
 import { RefusedError } from '../runtime.ts';
 import { previewLines, refusedReason, resultLines, SHOWN_LEFT_OUT, type RepoEnd } from './issue-sync-lines.ts';
+import { clockMarking, repoThreads } from './issue-clock.ts';
+import type { MarkPost, Thread } from '../../sync/clock.ts';
 
 /** The register as the import of another tracker reads and writes it. */
 export type TrackerRegister = ImportWriter & Pick<Register, 'snapshot'>;
@@ -74,7 +76,8 @@ export function fileReporterStore(files: Pick<Files, 'read' | 'write'>, paths: T
 
 /**
  * How the import of the other trackers ended: each place's end, the writes made, the tasks it added, the places that
- * failed, and the lines for the lead about places whose adds an automatic run held for a new or wider scope.
+ * failed, the lines for the lead about places whose adds an automatic run held for a new or wider scope, and for the
+ * response clock (issue-clock.ts recordClocks) the open threads of the places a writing run read and those places.
  */
 export interface TrackerSyncEnd {
   readonly ends: readonly RepoEnd[];
@@ -82,10 +85,12 @@ export interface TrackerSyncEnd {
   readonly added: readonly AddedTask[];
   readonly failures: readonly RepoFailure[];
   readonly scopeHolds: readonly string[];
+  readonly threads: readonly Thread[];
+  readonly clocked: readonly string[];
 }
 
 /** The end of a run that reads no other tracker, as one given `--repo` does. */
-export const NO_TRACKER_SYNC: TrackerSyncEnd = { ends: [], written: 0, added: [], failures: [], scopeHolds: [] };
+export const NO_TRACKER_SYNC: TrackerSyncEnd = { ends: [], written: 0, added: [], failures: [], scopeHolds: [], threads: [], clocked: [] };
 
 /**
  * The ids of the connectors, other than GitHub, whose section the team wrote under `connectors` and whose issues the
@@ -109,6 +114,8 @@ export async function syncTrackers(run: TrackerSyncRun, say: (line: string) => v
   const added: AddedTask[] = [];
   const failures: RepoFailure[] = [];
   const scopeHolds: string[] = [];
+  const threads: Thread[] = [];
+  const clocked: string[] = [];
   let written = 0;
   const write = run.kind !== 'preview';
   const rules: ImportRules = { ...run.rules, owners: new Map(), repoSessions: new Map() };
@@ -133,6 +140,11 @@ export async function syncTrackers(run: TrackerSyncRun, say: (line: string) => v
       continue;
     }
     const tracker: ImportTracker = { source: id, name: ports.tracker.name, refOf: ports.refs.refOf, pageOf: ports.refs.pageOf };
+    // The tracker marks whose post is the team's answer (tracker.clocks); one that cannot keeps every clock as it was.
+    const marking = clockMarking(ports.tracker, new Set());
+    if (write && marking.kind === 'off') {
+      say(marking.line);
+    }
     const told = new Set<string>();
     const planned = { adds: 0 };
     const taken = await run.scopes.read(id);
@@ -147,6 +159,10 @@ export async function syncTrackers(run: TrackerSyncRun, say: (line: string) => v
       failures.push(...end.failures);
       scopeHolds.push(...end.scopeHolds);
       wrote += end.written;
+      if (end.threads !== undefined) {
+        threads.push(...end.threads);
+        clocked.push(target);
+      }
     }
     if (write && formatScopeFile(places) !== formatScopeFile(taken)) {
       await run.scopes.write(id, places);
@@ -163,7 +179,7 @@ export async function syncTrackers(run: TrackerSyncRun, say: (line: string) => v
         : `PREVIEW nothing was written; ${KIT_NAME} issue sync --yes writes the above as ${id}`,
     );
   }
-  return { ends, written, added, failures, scopeHolds };
+  return { ends, written, added, failures, scopeHolds, threads, clocked };
 }
 
 /**
@@ -223,19 +239,20 @@ interface TrackerRun {
   readonly reporters: Set<string>;
 }
 
-/** How one place's import ended, and what it wrote. */
+/** How one place's import ended, what it wrote, and its open threads for the response clock, undefined when none were timed. */
 interface TargetEnd {
   readonly end: RepoEnd;
   readonly written: number;
   readonly added: readonly AddedTask[];
   readonly failures: readonly RepoFailure[];
   readonly scopeHolds: readonly string[];
+  readonly threads: readonly Thread[] | undefined;
 }
 
 async function syncTarget(run: TrackerSyncRun, on: TrackerRun, target: string, say: (line: string) => void): Promise<TargetEnd> {
   const failed = (reason: string): TargetEnd => {
     say(`FAILED ${target}: ${reason}; its tasks stay as they are`);
-    return { end: 'failed', written: 0, added: [], failures: [{ repo: target, reason }], scopeHolds: [] };
+    return { end: 'failed', written: 0, added: [], failures: [{ repo: target, reason }], scopeHolds: [], threads: undefined };
   };
   const reach = await on.ports.tracker.reach(target, 'read');
   if (reach.kind === 'unreachable') {
@@ -278,18 +295,41 @@ async function syncTarget(run: TrackerSyncRun, on: TrackerRun, target: string, s
   ];
   if (run.kind === 'preview') {
     [...previewLines(target, plan, read.cut === true), ...leftOut].forEach(say);
-    return { end: 'ok', written: 0, added: [], failures: [], scopeHolds };
+    return { end: 'ok', written: 0, added: [], failures: [], scopeHolds, threads: undefined };
   }
   const outcomes = await applySteps(run.register, on.tracker.source, plan.steps);
   [...resultLines(target, plan, outcomes), ...leftOut].forEach(say);
   const refused = refusedReason(outcomes);
+  const mark = await teamMarking(on, target, read.people ?? [], say);
+  // Against the tasks as written, so an issue the import just took is held by its new task.
+  const threads = mark === undefined ? undefined : repoThreads(on.tracker.source, read.issues, [...(await run.register.snapshot()).state.tasks.values()], on.rules, mark, refOf);
   return {
     end: refused === undefined ? 'ok' : 'refused',
     written: outcomes.filter((outcome) => outcome.result.ok).length,
     added: addedTasks(outcomes),
     failures: refused === undefined ? [] : [{ repo: target, reason: refused }],
     scopeHolds,
+    threads,
   };
+}
+
+/**
+ * The response clock's marking of the posts of `target` (clockMarking), undefined for a tracker that cannot tell the
+ * team's posts from others'. The team is the accounts the list named as its people and the signed-in account, read
+ * even when the list named none (a scope of `all`, or a place's own pick), since our answers are posted with it. When
+ * no account is the team's, a NOTE says every comment there waits on an answer.
+ */
+async function teamMarking(on: TrackerRun, target: string, people: readonly string[], say: (line: string) => void): Promise<MarkPost | undefined> {
+  const marks = on.ports.tracker.clocks;
+  if (marks === undefined) {
+    return undefined;
+  }
+  const viewer = await on.ports.tracker.viewer(target);
+  const team: ReadonlySet<string> = new Set([...people, ...(viewer.kind === 'found' ? [viewer.login] : [])].filter((login) => login !== '').map((login) => login.toLowerCase()));
+  if (team.size === 0) {
+    say(`NOTE ${target}: no account reads as the team's on ${on.ports.tracker.name}, so every comment there is an outsider's and waits on an answer`);
+  }
+  return (post) => marks.markPost(post, team);
 }
 
 /**

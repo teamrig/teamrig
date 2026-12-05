@@ -5,7 +5,7 @@ import { busyText, holderText, isHeavyShare, underLock, waitText, type HostLockI
 import { parseLedger } from '../../delivery/ledger.ts';
 import { teamRequestsOf } from '../../delivery/line-requests.ts';
 import { pipelineFrozenRefusal } from '../../delivery/pipeline-freezes.ts';
-import { formatRunRecord, RUN_RECORD_FORMAT, runRecordPathOf, type DetachedRunRecord, type LedgerStep } from '../../delivery/detached-runs.ts';
+import { runRecordPathOf } from '../../delivery/detached-runs.ts';
 import { deliveryPlaces, detachedDirOf, detachedLogOf } from '../../delivery/places.ts';
 import { passOf, PRE_PUSH_MAX_WAIT_MS, recordPass, type CheckedTree, type CleanTree } from '../../delivery/push-pass.ts';
 import { isStepKind, kindOfCommand, processRequest, STEP_KINDS, takesShipSlot, taskOfLabel, type LineRequest, type ProcessRequest, type StepKind } from '../../delivery/process-request.ts';
@@ -20,20 +20,19 @@ import { endedText, startedByGit, type StarterWatching } from '../../delivery/st
 import { exitCodeOf, STOPPED_EXIT, TIMED_OUT_EXIT, type StepEnd } from '../../delivery/steps.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { errorMessage } from '../../core/guards.ts';
-import { heldBackCredentials, parkedEnvOf, withoutCredentials } from '../../core/child-env.ts';
-import { PARKED_FORMAT } from '../../delivery/parked.ts';
-import { DISPATCH_SWITCH, dispatch, parkStep } from './queue-dispatch.ts';
+import { heldBackCredentials, withoutCredentials } from '../../core/child-env.ts';
+import { MERGE_FLAGS, MERGE_SWITCHES } from './merge-args.ts';
+import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
+import { DISPATCH_SWITCH, dispatch, type DetachedRunners } from './queue-dispatch.ts';
 import { teamLineSampler } from './queue-line-sampler.ts';
 import { stepGuardRefusal } from './queue-step-guards.ts';
 import { ENV, type Env } from '../../core/home.ts';
-import { SecretScanner } from '../../core/secrets.ts';
-import { postLine } from '../../inbox/inbox.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import { TASK_ID } from '../../register/model.ts';
 import { commandLine } from '../../test-run/shell.ts';
 import { requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { hostLockOf, logLineOf, type Say, teamAdmissionOf } from '../delivery-ports.ts';
-import { childEnvOf, identityOf } from '../host.ts';
+import { identityOf } from '../host.ts';
 import { sessionRef, shellWordsOf } from '../inputs.ts';
 import { openTeamKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
 import { parentLockOf } from '../parent-lock.ts';
@@ -41,8 +40,8 @@ import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.t
 import { rerunAdvice, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
 import { shipKindRefusal, shipSlotRepoOf, shipTaskOfWords, shipToolOfWords, shipToolPinOf, shipToolStartRefusal } from '../ship-role-check.ts';
 import { postUrgentLine } from '../urgent-line.ts';
+import { detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, unwatched, UNREPORTED, type DetachedPlaces, type Reporting } from './detached-run.ts';
 import { envSession, markedSessionOf } from './hook-input.ts';
-import { inboxDepsOf } from './inbox.ts';
 
 const MINUTE_MS = 60_000;
 
@@ -256,18 +255,6 @@ async function report(runtime: CliRuntime, say: Say, end: StepEnd, step: Step): 
   return ended.code;
 }
 
-/** Who hears of a step besides its shell: a detached run's session, which no shell waits for; nobody otherwise. */
-interface Reporting {
-  /** The step got its turn and starts now. */
-  started(): Promise<void>;
-  /** Its start record is in the ledger, and the step runs now. */
-  opened(step: LedgerStep): Promise<void>;
-  /** The step ended, or never ran, as `last` says. */
-  ended(last: string): Promise<void>;
-}
-
-const UNREPORTED: Reporting = { started: async () => undefined, opened: async () => undefined, ended: async () => undefined };
-
 /**
  * The tree the step runs on, read as it starts, for its ledger record (#708). A detached run's log began with the tree
  * it was started on; one changed while it waited is said, so the log names the head that ran.
@@ -278,91 +265,6 @@ function runTree(runtime: CliRuntime, say: Say, folder: string, startTree: RunTr
     say(`the tree changed while it waited; it runs on ${treeText(tree)}`);
   }
   return tree;
-}
-
-/** A detached run (`--detached-run`) as `--detach` started it: its id, its session and its log. */
-interface DetachedRun {
-  readonly id: string;
-  readonly session: string;
-  readonly what: string;
-  readonly log: string;
-}
-
-/** Writes the detached run's record; a record that cannot be written is said in the log, never failing the step. */
-async function keepRunRecord(runtime: CliRuntime, say: Say, path: string, record: DetachedRunRecord): Promise<void> {
-  try {
-    await runtime.files.write(path, formatRunRecord(record));
-  } catch (error) {
-    say(`its run record was not written, so a death of this run goes untold: ${errorMessage(error)}`);
-  }
-}
-
-/**
- * A detached run's session hears in its inbox when its step starts, and, with a wake, when it ends or is refused, since
- * no shell waits for its last line; a line that cannot be posted is said in the log, never failing the step. The run
- * keeps its record (detached-runs.ts) from now until its end line, so a sweep tells its session if it dies before
- * then, and with its step's start record once that is in the ledger, so the sweep closes it too (T2942); it logs its
- * pid, so a death can be traced to what ended it.
- */
-async function detachedReporting(runtime: CliRuntime, kit: Kit, config: KitConfig, say: Say, run: DetachedRun & { readonly record: string }): Promise<Reporting> {
-  const { id, session, what, log, record: recordPath } = run;
-  const record: DetachedRunRecord = { v: RUN_RECORD_FORMAT, id, team: kit.paths.team, session, what, log, pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString() };
-  say(`detached run ${id}: pid ${runtime.pid}`);
-  await keepRunRecord(runtime, say, recordPath, record);
-  let running = record;
-  return {
-    started: async () => {
-      running = { ...record, runningAt: new Date(runtime.clock.now()).toISOString() };
-      await keepRunRecord(runtime, say, recordPath, running);
-      const text = `queue ${id} started: ${what}; log ${log}`;
-      let problem: string | undefined;
-      try {
-        problem = await postLine(inboxDepsOf(runtime, kit.paths).inboxes, new SecretScanner(config.register.secretPatterns), { to: session, from: session, text, now: new Date(runtime.clock.now()) });
-      } catch (error) {
-        problem = errorMessage(error);
-      }
-      if (problem !== undefined) {
-        say(`its start line was not posted to ${session}'s inbox: ${problem}`);
-      }
-    },
-    opened: async (step) => {
-      await keepRunRecord(runtime, say, recordPath, { ...running, step });
-    },
-    ended: async (last) => {
-      // Removed before the line: of this run and a sweep, only the one whose removal takes the record reports a death.
-      try {
-        await runtime.files.remove(recordPath);
-      } catch (error) {
-        say(`its run record was not removed: ${errorMessage(error)}`);
-      }
-      const problem = await postUrgentLine(runtime, kit, config, { to: session, from: session, text: `queue ${id} ended: ${what}: ${last}; log ${log}` });
-      if (problem !== undefined) {
-        say(`its end line was not posted to ${session}'s inbox: ${problem}`);
-      }
-    },
-  };
-}
-
-/** A detached run has no shell to watch: `--detach`'s returned at once, so nothing stops it but its time limit. */
-function unwatched(): StarterWatching {
-  return { starters: [], stop: new AbortController().signal, ended: () => undefined, tabAlive: () => false, close: () => undefined };
-}
-
-/** The id `--detach` gives its run: the UTC second it started and the caller's process id, so two starts differ. */
-export function detachedIdOf(now: number, pid: number): string {
-  const stamp = new Date(now).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-  return `${stamp}-${pid}`;
-}
-
-const DETACHED_ID = /^\d{8}-\d{6}-\d+$/;
-
-/** `--detached-run`: the id of the run `--detach` started; set only by it. */
-function detachedRunIdOf(args: ParsedArgs): string | undefined {
-  const id = args.flags.get('detached-run');
-  if (id !== undefined && !DETACHED_ID.test(id)) {
-    throw new UsageError('--detached-run is set by --detach: run the step with --detach');
-  }
-  return id;
 }
 
 /**
@@ -408,49 +310,33 @@ function detachedArgsOf(args: ParsedArgs, words: readonly string[], session: str
   return ['queue', '--detached-run', id, '--session', session, ...arrival, ...flags, ...switches, '--', ...words];
 }
 
-/** A detached run to start: its id, session, label and command, and for a hand-over when its step joined the line. */
-type DetachedStart = Omit<DetachedRun, 'log'> & { readonly words: readonly string[]; readonly arrivedAt?: number };
-
-/** Where a detached run goes: its team, the detached folder its step is parked in and its log. */
-interface DetachedPlaces {
-  readonly team: string;
-  readonly dir: string;
-  readonly log: string;
+/** A queued step to start detached: its id, session, label and command, and for a hand-over when it joined the line. */
+interface DetachedStart {
+  readonly id: string;
+  readonly session: string;
+  readonly what: string;
+  readonly words: readonly string[];
+  readonly arrivedAt?: number;
 }
 
-/**
- * Parks this step for the host's dispatcher (`queue --dispatch`, T4093), which runs it as a `queue --detached-run`
- * that outlives this command and its shell, its output and the queue's lines in its log, then prints QUEUED: a step
- * longer than a Bash tool's wait no longer holds one open, nor dies with the shell Claude Code's reaper ends, and
- * while it waits for its turn it holds a file, not a node process. Only allow-listed variables go on disk
- * (`parkedEnvOf`), so no secret does: the rest, credentials too, the step gets from the dispatcher's environment.
- */
-async function startDetached(runtime: CliRuntime, places: DetachedPlaces, args: ParsedArgs, run: DetachedStart): Promise<ExitCode> {
+/** Parks the queued step `run` as a `queue --detached-run` of this command's flags (`startDetached`). */
+function startQueueDetached(runtime: CliRuntime, places: DetachedPlaces, args: ParsedArgs, run: DetachedStart): Promise<ExitCode> {
   const { id, session, what, words, arrivedAt } = run;
-  await parkStep(runtime, places.dir, {
-    v: PARKED_FORMAT,
-    id,
-    team: places.team,
-    session,
-    what,
-    log: places.log,
-    argv: detachedArgsOf(args, words, session, id, arrivedAt),
-    cwd: runtime.cwd,
-    env: parkedEnvOf(runtime.env, childEnvOf(runtime).parked),
-    parkedAt: new Date(runtime.clock.now()).toISOString(),
-  });
-  runtime.out.stdout(`QUEUED ${id}: ${what} runs detached; log ${places.log}; ${session}'s inbox gets a line when it starts and when it ends`);
-  return EXIT.ok;
-}
-
-/** The detached places of run `id` of the team `kit`. */
-function detachedPlacesOf(kit: Kit, config: KitConfig, id: string): DetachedPlaces {
-  return { team: kit.paths.team, dir: detachedDirOf(config.delivery, kit.paths), log: detachedLogOf(config.delivery, kit.paths, id) };
+  return startDetached(runtime, places, { id, session, what, argv: detachedArgsOf(args, words, session, id, arrivedAt) });
 }
 
 /**
- * `queue --dispatch`: runs as the host's dispatcher of the team's detached folder; `queue --detach` starts it. It
- * takes no other flag or command: what it runs comes from the parked steps.
+ * What a parked step may run: a detached `queue`, and a detached `merge`, loaded only when one is parked, as a
+ * dispatcher that runs no merge needs none of its code.
+ */
+const DETACHED_RUNNERS: DetachedRunners = {
+  queue: { flags: QUEUE_FLAGS, switches: QUEUE_SWITCHES, run: (args, runtime) => queue(args, runtime) },
+  merge: { flags: MERGE_FLAGS, switches: MERGE_SWITCHES, run: async (args, runtime) => (await import('./merge.ts')).merge(args, runtime) },
+};
+
+/**
+ * `queue --dispatch`: runs as the host's dispatcher of the team's detached folder; `queue --detach` and
+ * `merge --detach` start it. It takes no other flag or command: what it runs comes from the parked steps.
  */
 async function dispatchParked(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   if (args.flags.size > 0 || args.switches.size > 1 || args.rest.length > 0 || args.positionals.length > 0) {
@@ -458,7 +344,7 @@ async function dispatchParked(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   }
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
-  return dispatch(runtime, detachedDirOf(config.delivery, kit.paths), queue, teamLineSampler(runtime, kit, config));
+  return dispatch(runtime, detachedDirOf(config.delivery, kit.paths), DETACHED_RUNNERS, teamLineSampler(runtime, kit, config));
 }
 
 /**
@@ -524,7 +410,7 @@ async function handOver(runtime: CliRuntime, context: HandOverContext, run: Omit
   const places = detachedPlacesOf(kit, config, id);
   const { log } = places;
   try {
-    await startDetached(runtime, places, args, { ...run, id });
+    await startQueueDetached(runtime, places, args, { ...run, id });
   } catch (error) {
     return { kind: 'failed', why: errorMessage(error) };
   }
@@ -671,12 +557,12 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     }
     await refuseUnstartable(runtime, gate);
     const id = detachedIdOf(runtime.clock.now(), runtime.pid);
-    return await startDetached(runtime, detachedPlacesOf(kit, config, id), args, { id, session, what, words });
+    return await startQueueDetached(runtime, detachedPlacesOf(kit, config, id), args, { id, session, what, words });
   }
   const reporting =
     detachedId === undefined
       ? UNREPORTED
-      : await detachedReporting(runtime, kit, config, say, { id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), record: runRecordPathOf(detachedDirOf(delivery, kit.paths), detachedId) });
+      : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), record: runRecordPathOf(detachedDirOf(delivery, kit.paths), detachedId) });
   const watching = detachedId === undefined ? await watchStarters(runtime, say) : unwatched();
   try {
     const step: Step = { what, words, maxRunMinutes, watching, reporting, env: withoutCredentials(runtime.env, delivery.passEnv) };

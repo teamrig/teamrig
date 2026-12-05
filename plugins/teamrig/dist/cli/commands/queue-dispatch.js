@@ -1,11 +1,11 @@
 import { join } from 'node:path';
 import { dispatchedEnvOf } from "../../core/child-env.js";
 import { errorMessage, isRecord, numberField, stringField } from "../../core/guards.js";
+import { DETACHED_COMMANDS, isDetachedCommand } from "../../delivery/detached-runs.js";
 import { claimParked, hasParked, park, parkedDirOf } from "../../delivery/parked.js";
 import { parseArgs, UsageError } from "../args.js";
 import { childEnvOf } from "../host.js";
 import { EXIT, RefusedError } from "../runtime.js";
-import { QUEUE_FLAGS, QUEUE_SWITCHES } from "./queue-args.js";
 /** The dispatcher's record in the detached folder: its pid, written only by the dispatcher that holds the folder. */
 export const DISPATCHER_RECORD = 'dispatcher.json';
 /**
@@ -178,16 +178,24 @@ function stepRuntimeOf(runtime, step, out) {
         steps: { run: (request) => runtime.steps.run({ ...request, log: request.log ?? step.log }) },
     };
 }
-/** Runs one parked step as its detached run would, every end of it in its log, never failing the dispatcher. */
-async function runParked(runtime, step, run) {
+/**
+ * Runs one parked step as its detached run would, every end of it in its log, never failing the dispatcher. Its
+ * arguments are read with its own command's flags and refused unless they are a detached run of a command in
+ * `runners`, as a parked step is a file anyone can write.
+ */
+async function runParked(runtime, step, runners) {
     const out = logOutput(runtime, step.log);
     try {
         const [command, ...rest] = step.argv;
-        const args = parseArgs([command ?? '', ...rest], { queue: QUEUE_FLAGS }, { queue: QUEUE_SWITCHES }, {}, new Set(['queue']));
-        if (args.command !== 'queue' || !args.flags.has('detached-run')) {
-            throw new UsageError(`a parked step runs only a detached queue run: ${step.argv.join(' ')}`);
+        if (!isDetachedCommand(command)) {
+            throw new UsageError(`a parked step runs only a detached ${DETACHED_COMMANDS.join(' or ')} run: ${step.argv.join(' ')}`);
         }
-        await run(args, stepRuntimeOf(runtime, step, out));
+        const runner = runners[command];
+        const args = parseArgs([command, ...rest], { [command]: runner.flags }, { [command]: runner.switches }, {}, new Set(['queue']));
+        if (!args.flags.has('detached-run')) {
+            throw new UsageError(`a parked step runs only a detached ${DETACHED_COMMANDS.join(' or ')} run: ${step.argv.join(' ')}`);
+        }
+        await runner.run(args, stepRuntimeOf(runtime, step, out));
     }
     catch (error) {
         out.stdout(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
@@ -243,7 +251,7 @@ async function dropOwnWait(runtime, dir) {
  * steps end, so a teamrig installed while the host stays busy still runs every step parked since. Given `sample`, it
  * samples the host lock's line once a minute while it holds the folder (T4266).
  */
-export async function dispatch(runtime, dir, run, sample) {
+export async function dispatch(runtime, dir, runners, sample) {
     if (!(await holdFolder(runtime, dir)) && !(await awaitHandOver(runtime, dir))) {
         runtime.out.stdout(`a dispatcher already runs for ${dir}`);
         return EXIT.ok;
@@ -265,7 +273,7 @@ export async function dispatch(runtime, dir, run, sample) {
         const claimed = handedTo === undefined ? await claimAndTell(runtime, dir, told, sampled) : { steps: [] };
         for (const step of claimed.steps) {
             runtime.out.stdout(`running parked step ${step.id}: ${step.what}`);
-            const done = runParked(runtime, step, run).finally(() => running.delete(done));
+            const done = runParked(runtime, step, runners).finally(() => running.delete(done));
             running.add(done);
         }
         if (claimed.steps.length === 0 && running.size === 0) {

@@ -839,7 +839,7 @@ file, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming
 first, lowest-ranked work first; it is raised once while the team stands over its cap, and a team with no cap never
 shows it, HOST-CHANGED: the files of an outside terminal host pinned in [terminalHosts] no longer match its pin, naming
 the pinned and the found version and hash and the changed files where they are known; teamrig does not run that host, so
-it gets no requests and its sessions no wakes until the owner pins it again; it is raised once a host, GH-LATE: a GitHub issue or pull request has waited past its answer target
+it gets no requests and its sessions no wakes until the owner pins it again; it is raised once a host, GH-LATE: an issue or pull request (on GitHub, or a Jira issue the import reads) has waited past its answer target
 in [replies.targetHours] (by default security 4 h, bug, pull request or a comment on an issue a task tracks 24 h,
 else 72 h; an active contributor's the shorter of that and [replies.activeTargetHours]) for an answer of ours, by the clocks the
 last writing `teamrig issue sync` kept; one GH-LATE names every late thread, with their count and the oldest three,
@@ -3754,13 +3754,15 @@ It refuses the lead of the tree's root team (every team's lead with [open.idle.l
 session listed in `open.idle.keepOpen`, one in the owner's open booked
 meeting (started, under 4 hours, neither ended nor dropped: the owner talks to its tab), a lead or sub-lead that a
 live task's approval or decision waits on (the team's lead for the owner's too) or one of whose sessions runs, a session not running, one
-with work it can start (unless the idle pass woke it for that work `open.headroom.closeIdleMinutes` ago and it stayed
+with an urgent line waiting to wake it or work it can start (unless the idle pass woke it for that work
+`open.headroom.closeIdleMinutes` ago and it stayed
 quiet; a task whose own run waits in the host queue does not count) or a time wait of its own ending within 30
 minutes, one quiet under
 `open.headroom.closeIdleMinutes` (60) since its transcript's last entry of the person or the model (a slash command,
-an away summary or a file change with no entry is no activity) unless its refresh is ready (its context is in its
-handover, and the close says `teamrig open <name> starts it fresh on its handover`; the idle pass still waits the
-quiet minutes), in a turn, at a tool call (running, or waiting on a permission or an answer), waiting on a decision it put to the
+an away summary or a file change with no entry is no activity). Once its refresh is ready (its context is in its
+handover, and the close says `teamrig open <name> starts it fresh on its handover`), the lead's close skips the urgent
+line, the work and the quiet minutes, a restart that loses nothing: the line wakes its fresh start and the work stays
+in the register; the idle pass still holds all three. It refuses any session in a turn, at a tool call (running, or waiting on a permission or an answer), waiting on a decision it put to the
 person (a `Decision needed:` line) or still running background work, one whose Claude Code runs shells the end
 would cut off, and one too big or idle to resume (`hiring.resumeMaxTokens`,
 `hiring.resumeMaxIdleDays`): retire that one with its handover instead, unless its refresh is ready, as its reopen then
@@ -5750,9 +5752,13 @@ under another release's name or naming more than one subject, and a failed listi
 Removes teamrig's own install from the kit home. First it takes teamrig's handlers out of each hooks file of yours
 whose host runs the kit launcher (`teamrig setup hooks` wrote them), only those whose line runs this kit home's
 launcher, keeping your own handlers, another kit home's (such as a scratch one) and the old file in the kit's backups
-folder; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH
-runs too), `current`, `current.json` and every kept version. Your teams, the backups and the install clone stay. Without
-`--yes` it counts what would go and removes nothing. A hooks file it cannot edit refuses the run before anything is
+folder; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH runs too), the
+`teamrig` and `teamrig.cmd` shims beside it, the `bin` folder once that leaves it empty, `current`, `current.json` and
+every kept version. Last it takes the `bin` folder back off your PATH (on Windows the user's `Path` in the registry,
+elsewhere the block a session start wrote in your shell start files), only that entry; terminals open already keep
+their PATH. Your teams, the backups and the install clone stay. Without `--yes` it counts what would go, names the PATH
+step, and removes nothing. A PATH it cannot change is named in a NOTE and exits 1, the rest removed; run it again. A
+hooks file it cannot edit refuses the run before anything is
 removed. It changes a host's hooks, so only the person runs it: `--yes` is refused where an agent runs it. A host's
 teamrig plugin copies teamrig back in at its next session start, so remove the plugin first. The install is read-only
 to your account (see `teamrig kit versions`), so deleting the kit home by hand is refused until this has run.
@@ -5771,7 +5777,8 @@ Output:
 
 ```text
 WROTE /srv/ada/.host/hooks.json: removed 9; the old file is at /srv/ada/.teamrig/backups/host-hooks.json
-REMOVED 4: /srv/ada/.teamrig/bin/teamrig.mjs, /srv/ada/.teamrig/current, /srv/ada/.teamrig/current.json, /srv/ada/.teamrig/versions
+REMOVED 6: /srv/ada/.teamrig/bin/teamrig.mjs, /srv/ada/.teamrig/bin/teamrig, /srv/ada/.teamrig/current, /srv/ada/.teamrig/current.json, /srv/ada/.teamrig/bin, /srv/ada/.teamrig/versions
+REMOVED /srv/ada/.teamrig/bin from the user's PATH (/srv/ada/.profile); terminals open already keep their PATH
 NOTE /srv/ada/.teamrig/teams, the backups and the install clone stay; a host's teamrig plugin installs teamrig again at its next session start, so remove the plugin first
 ```
 
@@ -7953,6 +7960,18 @@ Like `teamrig queue`, it watches the processes that started it. Once its launchi
 (`STOPPED before the host lock was free: nothing ran`, with the re-run advice `teamrig queue` gives), or kills the
 push it runs, records exit 129, frees the lock and pushes no more (FAILED). Either way its session runs the same
 merge again in the background, with no human's OK.
+
+Detached merges: a merge that waits long in the host lock's line holds a Bash tool's shell open the whole time, and
+the reaper may end it there. `teamrig merge --detach` makes the same checks before the wait (a live host lock above it
+is REFUSED, exit 2), parks the merge of the branch checked out here for the queue's one hidden dispatcher, as `teamrig
+queue --detach` does (see [teamrig queue](#teamrig-queue)), prints `QUEUED <id>: merge <branch> runs detached; log
+<path>; <session>'s inbox gets a line when it starts and when it ends` and returns (exit 0). The dispatcher runs it as
+`teamrig merge --detached-run <id>` with the same switches, in the same folder, with no shell to watch. Its session's
+inbox gets `merge <id> started: merge <branch>; log <path>` when it takes the host lock, and a waking line, `merge
+<id> ended: merge <branch>: <last line>; log <path>`, when it ends (`DONE`, `FAILED`, `WAITING`) or is refused
+(`REFUSED ...`). A detached merge whose process ended with no end of its own is told as a detached step's death is,
+`merge <id> died ...`; a push it was running keeps its ledger step open, as a killed merge's does.
+
 Exit 0 merged, 1 failed (FAILED and the reason; the branch is kept), 2 when the dependency check, the decision record
 gate, the owner-approval check, the review gate or a self-merge gate refused it, 75 when the merge command waits.
 
@@ -8069,6 +8088,10 @@ Flags:
 - `--session <id|name>`: the session merging it, as the ledger names it; default `$TEAMRIG_SESSION`.
 - `--keep-remote`: keep the branch on origin.
 - `--no-delete-local`: keep the local branch.
+- `--detach`: return at once with `QUEUED <id>` and merge hidden, as `teamrig queue --detach` does (see Detached
+  merges above); refused (exit 64) on a detached HEAD and with `--detached-run`.
+- `--detached-run <id>`: the hidden run `--detach` starts, `<id>` its `<UTC yyyymmdd-hhmmss>-<pid>`; set by
+  `--detach` only.
 
 Example:
 
@@ -8520,7 +8543,12 @@ or `users/`, a `repo` command's repository; else `GH_REPO`; else the folder's gi
 to the tool for that one run and never printed. No key saved for that owner prints the teamrig command that saves
 one; there is no fallback to the machine's login.
 
-REFUSED, before any key is read: a call that reaches more than one owner (one run uses one owner's key: name one
+The tool runs on an environment teamrig builds, not the session's own: only the variables it needs, its pager,
+prompts and update check off, and its own config folder in the teamrig home, which never holds a login. The
+tool and `git` (for the remotes) run by the absolute path PATH finds them at, outside the folder's checkout.
+
+REFUSED, before any key is read: the tool or `git` not on PATH, found by a relative folder or inside the checkout;
+that config folder holding a login (`hosts.yml`) or any setting but the format's version; a call that reaches more than one owner (one run uses one owner's key: name one
 repository with `-R`), or none teamrig can tell (a remote in a form it cannot read, such as an SSH alias); the
 `auth`, `config`, `alias` and `extension` groups and any alias or extension, which would change the tool or run
 code with the key; a `GH_HOST` other than the host the keys are for; and a write on one of the team's

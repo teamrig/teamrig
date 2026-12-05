@@ -218,6 +218,8 @@ function addRecorded(userPath, added) {
             await userPath.add(folder);
             added.push(folder);
         },
+        names: (folder) => userPath.names(folder),
+        remove: (folder) => userPath.remove(folder),
     };
 }
 /**

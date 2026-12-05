@@ -2,12 +2,14 @@ import { errorMessage, isRecord } from "../core/guards.js";
 import { CONFIG_MIGRATIONS, migrateConfig } from "./migrate.js";
 import { expandConfigHomePaths } from "./home-path.js";
 import { parseConfig } from "./parse.js";
+import { resolveProjectNames } from "./project-name.js";
 import { CONFIG_VERSION } from "./types.js";
 /**
  * Parses, migrates in memory and validates the text of a config file, the way every teamrig command reads it; `above`
  * is the team above's budget keys of the account's week, for those the file leaves unset (`AccountBudget`). Each path
  * key that starts with `~` comes back read from `home`, the user's home folder (`expandConfigHomePaths`), so no
- * reader ever sees the `~` and takes it for a relative folder.
+ * reader ever sees the `~` and takes it for a relative folder; a project key naming a `delivery.repos` repository comes
+ * back as its main checkout (`resolveProjectNames`).
  */
 export function parseConfigText(text, home, migrations = CONFIG_MIGRATIONS, target = CONFIG_VERSION, above) {
     let raw;
@@ -45,8 +47,8 @@ export function parseConfigText(text, home, migrations = CONFIG_MIGRATIONS, targ
         }
     }
 }
-/** `raw` validated (`parseConfig`), its path keys read from `home`. */
+/** `raw` validated (`parseConfig`), its path keys read from `home`, then its project names as their checkouts. */
 function parsedFrom(raw, home, above) {
     const parse = parseConfig(raw, above);
-    return { ...parse, config: expandConfigHomePaths(parse.config, home) };
+    return { ...parse, config: resolveProjectNames(expandConfigHomePaths(parse.config, home)) };
 }

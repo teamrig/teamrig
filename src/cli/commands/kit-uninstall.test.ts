@@ -8,9 +8,10 @@ import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import { kitInstallLockPath } from '../../kit/kit-self-install.ts';
 import { KIT_LOCK_BUSY, kitCurrentPath, kitCurrentRecordPath, kitVersionFolder, kitVersionsFolder } from '../../kit/kit-versions.ts';
 import { isUnsupported } from '../../ports/host/index.ts';
-import { cliLauncherPath } from '../../restore/cli-launcher.ts';
+import { CMD_SHIM_SCRIPT, cliLauncherFolder, cliLauncherPath, cmdShimPath, SH_SHIM_SCRIPT, shShimPath } from '../../restore/cli-launcher.ts';
 import { hostDeps } from '../../testing/adapter-deps.ts';
 import { CliHarness, type RunOptions } from '../../testing/cli-harness.ts';
+import { FakeUserPath, quietRestore } from '../../testing/fake-restore.ts';
 import { holdFileLock } from '../../testing/held-file-lock.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { MemoryKitTree } from '../../testing/memory-kit-tree.ts';
@@ -29,12 +30,20 @@ const PERSONS = { hooks: { Stop: [{ hooks: [PERSONS_HANDLER] }] } };
 const TEAM_FILE = join(KIT_HOME, 'teams', 'alpha', 'config.json');
 const PREVIEW = 'PREVIEW nothing removed (add --yes to remove)';
 const STAYS = `NOTE ${join(KIT_HOME, 'teams')}, the backups and the install clone stay; a host's teamrig plugin installs teamrig again at its next session start, so remove the plugin first`;
+const BIN = cliLauncherFolder(KIT_HOME);
+/** A folder of the person's own on the PATH, which the uninstall must keep. */
+const PERSONS_FOLDER = resolve('/', 'tools', 'bin');
 
 const shipped = Object.values(await loadShippedHosts(hostDeps().run)).map((entry) => entry.ports);
 const codex: HostSource | undefined = shipped.find((source) => {
   const { userHooks } = source(hostDeps());
   return !isUnsupported(userHooks) && userHooks.host === 'codex';
 });
+
+/** `text` matched as it is inside a pattern: a Windows path's backslashes and dots taken literally. */
+function escaped(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 /** The commands of every handler in a hooks file's text. */
 function handlerCommands(text: string | undefined): readonly string[] {
@@ -50,6 +59,7 @@ function handlerCommands(text: string | undefined): readonly string[] {
 describe('teamrig kit uninstall', () => {
   let kit: CliHarness;
   let tree: MemoryKitTree;
+  let userPath: FakeUserPath;
 
   function options(env: Readonly<Record<string, string>> = {}): RunOptions {
     assert.ok(codex, 'no shipped host keeps a hooks file of the person');
@@ -57,6 +67,7 @@ describe('teamrig kit uninstall', () => {
       shippedHosts: { 'codex-cli': { name: 'Some CLI', ports: codex, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] } },
       env: { CODEX_HOME, TEAMRIG_HOME: KIT_HOME, ...env },
       kitTree: tree,
+      restore: { ...quietRestore(), userPath },
     };
   }
 
@@ -64,6 +75,7 @@ describe('teamrig kit uninstall', () => {
   beforeEach(async () => {
     kit = new CliHarness();
     tree = new MemoryKitTree(kit.files);
+    userPath = new FakeUserPath([PERSONS_FOLDER, BIN]);
     await kit.files.write(PLUGIN_HOOKS, PLUGIN_HOOKS_TEXT);
     await seedKitHome(kit.files, KIT_HOME, VERSION);
     await kit.files.write(TEAM_FILE, '{}\n');
@@ -89,8 +101,19 @@ describe('teamrig kit uninstall', () => {
       result.stdout[1],
       `${PREVIEW} ${KIT_HOME}: versions 1: ${VERSION}; files 3: ${cliLauncherPath(KIT_HOME)}, ${kitCurrentPath(KIT_HOME)}, ${kitCurrentRecordPath(KIT_HOME)}`,
     );
+    assert.equal(result.stdout[2], `${PREVIEW} ${BIN} from the user's PATH (${userPath.where})`);
+    assert.equal(result.stdout[3], STAYS);
+    assert.deepEqual([kit.files.get(CODEX_HOOKS), installed(), userPath.folders], [hooks, before, [PERSONS_FOLDER, BIN]]);
+  });
+
+  it("names no PATH step where the user's PATH lacks the bin folder", async () => {
+    await userPath.remove(BIN);
+    const result = await kit.run(['kit', 'uninstall'], options());
     assert.equal(result.stdout[2], STAYS);
-    assert.deepEqual([kit.files.get(CODEX_HOOKS), installed()], [hooks, before]);
+    const removed = await kit.run(['kit', 'uninstall', '--yes'], options());
+    assert.equal(removed.code, EXIT.ok, removed.stdout.join('\n'));
+    assert.equal(removed.stdout[2], STAYS);
+    assert.deepEqual(userPath.folders, [PERSONS_FOLDER]);
   });
 
   it("takes teamrig's lines out first, keeping the person's own, then removes the kit home's install and keeps the teams", async () => {
@@ -99,19 +122,50 @@ describe('teamrig kit uninstall', () => {
     assert.match(result.stdout[0] ?? '', /^WROTE \/srv\/codex\/hooks\.json: removed [1-9]\d*; the old file is at .*codex-hooks.*\.json$/u);
     assert.equal(
       result.stdout[1],
-      `REMOVED 4: ${cliLauncherPath(KIT_HOME)}, ${kitCurrentPath(KIT_HOME)}, ${kitCurrentRecordPath(KIT_HOME)}, ${kitVersionsFolder(KIT_HOME)}`,
+      `REMOVED 5: ${cliLauncherPath(KIT_HOME)}, ${kitCurrentPath(KIT_HOME)}, ${kitCurrentRecordPath(KIT_HOME)}, ${BIN}, ${kitVersionsFolder(KIT_HOME)}`,
     );
+    assert.equal(result.stdout[2], `REMOVED ${BIN} from the user's PATH (${userPath.where}); terminals open already keep their PATH`);
+    assert.equal(result.stdout[3], STAYS);
     assert.deepEqual(handlerCommands(kit.files.get(CODEX_HOOKS)), ['echo done']);
     assert.deepEqual(installed(), [undefined, undefined, undefined]);
     assert.deepEqual(await kit.files.list(kitVersionsFolder(KIT_HOME)), []);
     assert.equal(kit.files.get(TEAM_FILE), '{}\n');
+    assert.deepEqual(userPath.folders, [PERSONS_FOLDER]);
+  });
+
+  it('removes the shims a terminal runs for teamrig with the launcher, and the bin folder they leave empty', async () => {
+    await kit.files.write(cmdShimPath(KIT_HOME), CMD_SHIM_SCRIPT);
+    await kit.files.write(shShimPath(KIT_HOME), SH_SHIM_SCRIPT);
+    const preview = await kit.run(['kit', 'uninstall'], options());
+    assert.match(preview.stdout[1] ?? '', new RegExp(`; files 5: .*${escaped(cmdShimPath(KIT_HOME))}, ${escaped(shShimPath(KIT_HOME))}, `, 'u'));
+    const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.match(result.stdout[1] ?? '', new RegExp(`^REMOVED 7: ${escaped(cliLauncherPath(KIT_HOME))}, ${escaped(cmdShimPath(KIT_HOME))}, ${escaped(shShimPath(KIT_HOME))}, .*, ${escaped(BIN)}, `, 'u'));
+    assert.deepEqual([kit.files.get(cmdShimPath(KIT_HOME)), kit.files.get(shShimPath(KIT_HOME))], [undefined, undefined]);
+  });
+
+  it("keeps the bin folder while it holds a file of the person's", async () => {
+    const own = join(BIN, 'notes.txt');
+    await kit.files.write(own, 'mine\n');
+    const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.ok(!(result.stdout[1] ?? '').includes(`${BIN},`), result.stdout[1]);
+    assert.equal(kit.files.get(own), 'mine\n');
+  });
+
+  it('fails naming the PATH it could not change, having removed the rest', async () => {
+    userPath.failWith = 'the registry refused the write';
+    const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+    assert.equal(result.code, EXIT.failed);
+    assert.equal(result.stdout.at(-1), `NOTE the user's PATH (${userPath.where}) still names ${BIN}: the registry refused the write; run it again`);
+    assert.deepEqual([installed(), userPath.folders], [[undefined, undefined, undefined], [PERSONS_FOLDER, BIN]]);
   });
 
   it('removes only the kit home where the person keeps no hooks file of a launcher host', async () => {
     await kit.files.remove(CODEX_HOOKS);
     const result = await kit.run(['kit', 'uninstall', '--yes'], options());
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
-    assert.match(result.stdout[0] ?? '', /^REMOVED 4: /u);
+    assert.match(result.stdout[0] ?? '', /^REMOVED 5: /u);
     assert.equal(kit.files.get(CODEX_HOOKS), undefined);
   });
 
@@ -127,7 +181,7 @@ describe('teamrig kit uninstall', () => {
     const hooks = kit.files.get(CODEX_HOOKS);
     const result = await kit.run(['kit', 'uninstall', '--yes'], options({ TEAMRIG_HOME: scratch }));
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
-    assert.match(result.stdout[0] ?? '', /^REMOVED 4: /u);
+    assert.match(result.stdout[0] ?? '', /^REMOVED 5: /u);
     assert.equal(kit.files.get(CODEX_HOOKS), hooks);
     assert.notDeepEqual(handlerCommands(hooks), ['echo done']);
   });
@@ -155,7 +209,7 @@ describe('teamrig kit uninstall', () => {
     assert.equal(result.code, EXIT.refused);
     assert.equal(result.stdout.at(-1), `REFUSED teamrig kit uninstall: ${KIT_LOCK_BUSY}; the hooks files above no longer run it: run this again to remove the kit home`);
     assert.deepEqual(handlerCommands(kit.files.get(CODEX_HOOKS)), ['echo done']);
-    assert.deepEqual(installed(), before);
+    assert.deepEqual([installed(), userPath.folders], [before, [PERSONS_FOLDER, BIN]]);
   });
 
   it('fails naming the versions folder a running process holds, having removed the rest', async () => {

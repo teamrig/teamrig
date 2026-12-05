@@ -158,7 +158,7 @@ describe('teamrig issue sync --auto', () => {
       assert.deepEqual(githubLines(kit, 'alpha'), [
         // The outsider's pull request waits on the watcher's answer from its opening (#1351); its own pull request makes its
         // author an active contributor, so the response clock's reminder runs on the 6 h clock and wakes (T5798).
-        'GitHub gh:acme/web#22 (pull, active contributor) has waited 130 h for an answer of ours, since 01-03 00:00 UTC; answer it in words on GitHub by 01-03 06:00 UTC, its 6 h target, or GH-LATE goes to the lead',
+        'gh:acme/web#22 (pull, active contributor) has waited 130 h for an answer of ours, since 01-03 00:00 UTC; answer it in words in its thread by 01-03 06:00 UTC, its 6 h target, or GH-LATE goes to the lead',
         'GitHub sync added 1 task(s) for you: T2 gh:acme/web#22 "Pull request acme/web#22 by stranger"',
         'GitHub pull requests: gh:acme/web#22 "Change 22": opened by stranger (outside, fork); gh:acme/web#21 "Change 21": merged',
       ]);
@@ -429,7 +429,7 @@ describe('teamrig issue sync --auto, the activity on a task\'s or a followed ite
    * The response clock's reminder for that pull request: it waits on its recipient from its opening (#1351), on the
    * active contributor clock its own pull request starts (T5798).
    */
-  const OUTSIDE_PULL_WAITS = 'GitHub gh:acme/web#9 (pull, active contributor) has waited 178 h for an answer of ours, since 01-01 00:00 UTC; answer it in words on GitHub by 01-01 06:00 UTC, its 6 h target, or GH-LATE goes to the lead';
+  const OUTSIDE_PULL_WAITS = 'gh:acme/web#9 (pull, active contributor) has waited 178 h for an answer of ours, since 01-01 00:00 UTC; answer it in words in its thread by 01-01 06:00 UTC, its 6 h target, or GH-LATE goes to the lead';
 
   /** An outsider's pull request #9, first with its checks running, then green with changes requested. */
   const outsidePull = (checks: 'PENDING' | 'SUCCESS', reviewDecision: 'CHANGES_REQUESTED' | null, updatedAt: string): JsonRecord =>

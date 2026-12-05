@@ -313,8 +313,8 @@ export function waitedHours(clock: Pick<Clock, 'since'>, now: number): number {
 export function reminderText(clock: Clock, now: number, zone: TimeZone, targets: ReplyTargets): string {
   const due = new Date(dueAt(clock, targets));
   return (
-    `GitHub ${clock.ref} (${kindWords(clock, targets)}) has waited ${waitedHours(clock, now)} h for an answer of ours, since ${zone.shortMinute(new Date(clock.since))}; ` +
-    `answer it in words on GitHub by ${zone.shortMinute(due)}, its ${targetHoursOf(clock, targets)} h target, or GH-LATE goes to the lead`
+    `${clock.ref} (${kindWords(clock, targets)}) has waited ${waitedHours(clock, now)} h for an answer of ours, since ${zone.shortMinute(new Date(clock.since))}; ` +
+    `answer it in words in its thread by ${zone.shortMinute(due)}, its ${targetHoursOf(clock, targets)} h target, or GH-LATE goes to the lead`
   );
 }
 
@@ -322,7 +322,7 @@ export function reminderText(clock: Clock, now: number, zone: TimeZone, targets:
 export function lateText(clock: Clock, now: number, zone: TimeZone, targets: ReplyTargets): string {
   return (
     `GH-LATE ${clock.ref} (${kindWords(clock, targets)}, ${answererOf(clock)}) has waited ${waitedHours(clock, now)} h for an answer of ours since ` +
-    `${zone.shortMinute(new Date(clock.since))}, past its ${targetHoursOf(clock, targets)} h target: have ${answererOf(clock)} answer it on GitHub`
+    `${zone.shortMinute(new Date(clock.since))}, past its ${targetHoursOf(clock, targets)} h target: have ${answererOf(clock)} answer it in its thread`
   );
 }
 
@@ -351,8 +351,8 @@ export function remindersText(clocks: readonly Clock[], now: number, zone: TimeZ
   }
   const byDue = [...clocks].sort((a, b) => dueAt(a, targets) - dueAt(b, targets));
   return (
-    `${clocks.length} GitHub threads wait for an answer of ours: ${namedRefs(byDue, (clock) => `${clock.ref} (${kindWords(clock, targets)}, by ${zone.shortMinute(new Date(dueAt(clock, targets)))})`)}; ` +
-    'answer each in words on GitHub by its target, or GH-LATE goes to the lead'
+    `${clocks.length} threads wait for an answer of ours: ${namedRefs(byDue, (clock) => `${clock.ref} (${kindWords(clock, targets)}, by ${zone.shortMinute(new Date(dueAt(clock, targets)))})`)}; ` +
+    'answer each in words in its thread by its target, or GH-LATE goes to the lead'
   );
 }
 
@@ -364,8 +364,8 @@ export function lateGroupText(clocks: readonly Clock[], now: number, zone: TimeZ
   }
   const oldest = [...clocks].sort((a, b) => a.since - b.since);
   return (
-    `GH-LATE ${clocks.length} GitHub threads waited past their answer target for an answer of ours, oldest first: ` +
-    `${namedRefs(oldest, (clock) => `${clock.ref} (${kindWords(clock, targets)}, ${answererOf(clock)}, ${waitedHours(clock, now)} h)`)}: have their owners answer them on GitHub`
+    `GH-LATE ${clocks.length} threads waited past their answer target for an answer of ours, oldest first: ` +
+    `${namedRefs(oldest, (clock) => `${clock.ref} (${kindWords(clock, targets)}, ${answererOf(clock)}, ${waitedHours(clock, now)} h)`)}: have their owners answer them in their threads`
   );
 }
 

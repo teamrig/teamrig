@@ -42,6 +42,23 @@ describe('parseConfigText', () => {
     }
   });
 
+  it("reads a project key naming a repository as that repository's main checkout, from ~ too (T5943)", () => {
+    const text = JSON.stringify({
+      ...ROSTER,
+      configVersion: CONFIG_VERSION,
+      team: { id: 'app', project: 'app' },
+      launch: { alpha: { project: 'web' } },
+      delivery: { repos: { app: { mainCheckout: '~/work/app' }, web: { mainCheckout: '/srv/web' } } },
+    });
+    const read = parseConfigText(text, HOME);
+    assert.equal(read.status, 'loaded');
+    if (read.status === 'loaded') {
+      assert.deepEqual(read.issues, []);
+      assert.equal(read.config.team?.project, '/u/work/app');
+      assert.equal(read.config.launch['alpha']?.project, '/srv/web');
+    }
+  });
+
   it('reports text it cannot read, with the reason', () => {
     assert.deepEqual(parseConfigText('{ not json', HOME).status, 'unreadable');
     assert.deepEqual(parseConfigText('[1]', HOME), { status: 'unreadable', issue: { path: '', message: 'expected a JSON object at the top level' } });

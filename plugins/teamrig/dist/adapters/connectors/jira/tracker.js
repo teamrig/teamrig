@@ -1,5 +1,6 @@
 import { isClaim, isRecord, isStringArray, NO_TRUST_RULE, recordField, resolveTrust, SEARCH_PAGE, stampCredit, stringField, } from "../../../plugin-api/index.js";
 import { adfText, textAdf } from "./adf.js";
+import { jiraPostMarks } from "./post-marks.js";
 import { pickText } from "./config.js";
 import { NOT_BUILT } from "./declaration.js";
 import { openableNames, openingType } from "./issue-type.js";
@@ -237,6 +238,11 @@ export class JiraTracker {
     site;
     /** The account ids the team's config counts as its people (`connectors.jira.people`), beside the signed-in account. */
     people;
+    /**
+     * The response clock's marking of a comment (feature `tracker.clocks`): Jira names no tie between a commenter and
+     * the project, so only the accounts the core counts as the team's and those `connectors.jira.people` names are ours.
+     */
+    clocks;
     /** The signed-in account's id by site, read once (`/myself`): a scoped list counts it among the team's people. */
     viewers = new Map();
     /** Whose issues become tasks as written (`connectors.jira.trust`); left out, the Jira defaults alone (trust.ts). */
@@ -251,6 +257,7 @@ export class JiraTracker {
         this.issueType = config.issueType;
         this.site = config.site;
         this.people = config.people ?? [];
+        this.clocks = jiraPostMarks(this.people);
         this.trust = config.trust ?? NO_TRUST_RULE;
         for (const { key, pick } of config.projects ?? []) {
             if (pick !== undefined) {

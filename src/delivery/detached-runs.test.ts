@@ -9,6 +9,7 @@ import type { QueuedStepRecord } from './ledger.ts';
 const DIR = resolve('/', 'deploys', 'detached');
 const WAITING: DetachedRunRecord = {
   v: RUN_RECORD_FORMAT,
+  command: 'queue',
   id: '20300108-100000-4242',
   team: 'app',
   session: 'alpha',
@@ -30,15 +31,27 @@ describe('the detached run record', () => {
     assert.equal(runRecordPathOf(DIR, WAITING.id), join(DIR, '20300108-100000-4242.run.json'));
   });
 
-  it('writes the fields of format 2: a field added is a new format (CONTRIBUTING, Stored files)', () => {
+  it('writes the fields of format 3: a field added is a new format (CONTRIBUTING, Stored files)', () => {
     const written: unknown = JSON.parse(formatRunRecord(OPENED));
     const start = ['endedAt', 'exitCode', 'id', 'kind', 'kit', 'session', 'startedAt', 'type', 'what'].map((field) => `step.start.${field}`);
-    assert.deepEqual(fieldPaths(written), ['id', 'log', 'pid', 'runningAt', 'session', 'startedAt', 'step.ledger', ...start, 'team', 'v', 'what']);
+    assert.deepEqual(fieldPaths(written), ['command', 'id', 'log', 'pid', 'runningAt', 'session', 'startedAt', 'step.ledger', ...start, 'team', 'v', 'what']);
   });
 
-  it('reads a format 1 record, which has no step, as format 2 (T2942)', () => {
-    assert.deepEqual(parseRunRecord(JSON.stringify({ ...RUNNING, v: 1 })), RUNNING);
-    assert.deepEqual(parseRunRecord(JSON.stringify({ ...OPENED, v: 1 })), RUNNING, 'a step belongs to format 2 only');
+  it('reads a format 1 record, which has no step, as a queue run with no step (T2942)', () => {
+    const { command: _queue, ...older } = RUNNING;
+    assert.deepEqual(parseRunRecord(JSON.stringify({ ...older, v: 1 })), RUNNING);
+    assert.deepEqual(parseRunRecord(JSON.stringify({ ...older, step: OPENED.step, v: 1 })), RUNNING, 'a step belongs to format 2 on');
+  });
+
+  it('reads a format 2 record, which has no command, as a queue run, step and all (T5419)', () => {
+    const { command: _queue, ...older } = OPENED;
+    assert.deepEqual(parseRunRecord(JSON.stringify({ ...older, v: 2 })), OPENED);
+    assert.deepEqual(parseRunRecord(JSON.stringify({ ...older, command: 'merge', v: 2 })), OPENED, 'only queue ran detached in format 2');
+  });
+
+  it('reads back a merge run (T5419)', () => {
+    const merge: DetachedRunRecord = { ...OPENED, command: 'merge', what: 'merge feat/x' };
+    assert.deepEqual(parseRunRecord(formatRunRecord(merge)), merge);
   });
 
   it('reads a record whose step is damaged as one with no step, so its death is still told', () => {
@@ -49,7 +62,7 @@ describe('the detached run record', () => {
   });
 
   it('reads a torn file, another format or a damaged field as no record', () => {
-    const damaged = ['', '{', '[]', '{"v":2}', JSON.stringify({ ...WAITING, v: 3 }), JSON.stringify({ ...WAITING, pid: '4242' }), JSON.stringify({ ...WAITING, pid: 4242.5 }), JSON.stringify({ ...WAITING, session: 7 })];
+    const damaged = ['', '{', '[]', '{"v":2}', JSON.stringify({ ...WAITING, v: 4 }), JSON.stringify({ ...WAITING, command: 'deploy' }), JSON.stringify({ ...WAITING, command: undefined }), JSON.stringify({ ...WAITING, pid: '4242' }), JSON.stringify({ ...WAITING, pid: 4242.5 }), JSON.stringify({ ...WAITING, session: 7 })];
     for (const text of damaged) {
       assert.equal(parseRunRecord(text), undefined, text);
     }
@@ -104,5 +117,9 @@ describe('diedText', () => {
       `queue ${WAITING.id} died while it waited for its turn: build api: its process (pid 4242) ended with no end of its own, so nothing else reports it; re-run it; log ${WAITING.log}`,
     );
     assert.match(diedText(RUNNING), /^queue 20300108-100000-4242 died while its step ran: build api: /);
+  });
+
+  it('names the command the run was, so a detached merge dies as a merge (T5419)', () => {
+    assert.match(diedText({ ...RUNNING, command: 'merge', what: 'merge feat/x' }), /^merge 20300108-100000-4242 died while its step ran: merge feat\/x: /);
   });
 });

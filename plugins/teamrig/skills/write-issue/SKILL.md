@@ -26,7 +26,9 @@ with its path:
   changes and why.
 - **What a change request is held to.** Tests, sign-off, commit size, the checks CI runs.
 - **What is there already.** Search the open and closed issues and change requests, so the issue is no
-  duplicate, and link the related ones by their number.
+  duplicate, and link the related ones by their title, as `[<its title> (#<n>)](<its full URL>)`: a bare number
+  says nothing until it is opened. The same holds for every comment that names other work; work with no issue
+  yet gets one before the text names it.
 
 A rule the issue does not state is one the taker will not know.
 

@@ -4,10 +4,16 @@ import { parseQueuedStep } from "./ledger.js";
 /** The suffix of a detached run's record, beside its log in the detached folder (`detachedDirOf`). */
 export const RUN_RECORD_SUFFIX = '.run.json';
 /**
- * The run record's format: 2 added `step` (T2942). Format 1 is still read, as it has the same fields less that one; an
- * older teamrig reads a format 2 record as none, so it leaves that run's death to a newer sweep: told late, never falsely.
+ * The run record's format: 2 added `step` (T2942), 3 added `command` (T5419). Formats 1 and 2 are still read, as they
+ * have the same fields less those, and only `queue` ran detached then; an older teamrig reads a newer record as none,
+ * so it leaves that run's death to a newer sweep: told late, never falsely.
  */
-export const RUN_RECORD_FORMAT = 2;
+export const RUN_RECORD_FORMAT = 3;
+/** The commands that run detached (`<command> --detach`), each parked for the host's dispatcher. */
+export const DETACHED_COMMANDS = ['queue', 'merge'];
+export function isDetachedCommand(word) {
+    return DETACHED_COMMANDS.some((command) => command === word);
+}
 /** The exit code a sweep records for a step whose run died, as `exitCodeOf` records one a signal stopped. */
 export const DIED_EXIT = 1;
 /**
@@ -33,7 +39,11 @@ export function parseRunRecord(text) {
     catch {
         return undefined;
     }
-    if (!isRecord(value) || (value['v'] !== 1 && value['v'] !== RUN_RECORD_FORMAT)) {
+    if (!isRecord(value) || (value['v'] !== 1 && value['v'] !== 2 && value['v'] !== RUN_RECORD_FORMAT)) {
+        return undefined;
+    }
+    const command = value['v'] === RUN_RECORD_FORMAT ? value['command'] : 'queue';
+    if (!isDetachedCommand(command)) {
         return undefined;
     }
     const [id, team, session, what, log, startedAt, pid] = [
@@ -49,8 +59,8 @@ export function parseRunRecord(text) {
         return undefined;
     }
     const runningAt = stringField(value, 'runningAt');
-    const step = value['v'] === RUN_RECORD_FORMAT ? ledgerStepOf(value['step']) : undefined;
-    return { v: RUN_RECORD_FORMAT, id, team, session, what, log, pid, startedAt, ...(runningAt === undefined ? {} : { runningAt }), ...(step === undefined ? {} : { step }) };
+    const step = value['v'] === 1 ? undefined : ledgerStepOf(value['step']);
+    return { v: RUN_RECORD_FORMAT, command, id, team, session, what, log, pid, startedAt, ...(runningAt === undefined ? {} : { runningAt }), ...(step === undefined ? {} : { step }) };
 }
 /** `value` as a ledger step, or undefined when it is not one: a run whose step is unreadable is still told, only not closed. */
 function ledgerStepOf(value) {
@@ -90,5 +100,5 @@ async function runsOf(ports, dir, team) {
 /** The line a dead run's session hears: what died, at which stage, and that nothing will report its end. */
 export function diedText(record) {
     const stage = record.runningAt === undefined ? 'while it waited for its turn' : 'while its step ran';
-    return `queue ${record.id} died ${stage}: ${record.what}: its process (pid ${record.pid}) ended with no end of its own, so nothing else reports it; re-run it; log ${record.log}`;
+    return `${record.command} ${record.id} died ${stage}: ${record.what}: its process (pid ${record.pid}) ended with no end of its own, so nothing else reports it; re-run it; log ${record.log}`;
 }

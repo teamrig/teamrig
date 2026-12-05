@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { isTemporaryName, type Files } from '../core/files.ts';
 import { errorMessage, isRecord, stringField } from '../core/guards.ts';
 import { parseObject, recordVersion, VERSION_FIELD } from '../core/jsonl.ts';
@@ -6,7 +6,7 @@ import { LockBusyError, type Mutex } from '../core/lock.ts';
 import { compareVersions, parseVersion, type Version } from '../core/release-version.ts';
 import { checkClient, CLIENT_MANIFEST, clientFileHash } from '../exec/client-integrity.ts';
 import type { KitTree } from './kit-tree.ts';
-import { cliLauncherPath } from '../restore/cli-launcher.ts';
+import { cliLauncherFolder, cliLauncherPath, cmdShimPath, shShimPath } from '../restore/cli-launcher.ts';
 
 /**
  * teamrig's own install under the kit home (T5278, design D): one full copy of each release in `versions/<v>/`, and
@@ -602,7 +602,8 @@ async function prunedUnderLock(ports: KitPorts): Promise<KitPruned> {
 
 /**
  * What `teamrig kit uninstall` removes from the kit home: the launcher every hook line and the CLI on PATH run, the
- * records naming the version in use, and the folder of every kept version. Teams, backups and the install clone stay.
+ * shims a terminal runs for `teamrig`, the records naming the version in use, and the folder of every kept version.
+ * Teams, backups and the install clone stay.
  */
 export interface KitInstallParts {
   /** The kept versions, newest first. */
@@ -611,9 +612,12 @@ export interface KitInstallParts {
   readonly files: readonly string[];
 }
 
-/** The files `kit uninstall` removes before the versions folder: the launcher first, so no line runs a half-removed kit. */
+/**
+ * The files `kit uninstall` removes before the versions folder: the launcher first, so no line runs a half-removed
+ * kit, then the shims that run it (src/restore/cli-launcher.ts), both kinds on every OS, as a home may move between.
+ */
 function installFilePaths(kitHome: string): readonly string[] {
-  return [cliLauncherPath(kitHome), kitCurrentPath(kitHome), kitCurrentRecordPath(kitHome)];
+  return [cliLauncherPath(kitHome), cmdShimPath(kitHome), shShimPath(kitHome), kitCurrentPath(kitHome), kitCurrentRecordPath(kitHome)];
 }
 
 /** The parts of teamrig's install the kit home holds now. */
@@ -636,7 +640,8 @@ export type KitUninstallOutcome = KitUninstalled | { readonly kind: 'busy' };
 
 /**
  * Removes teamrig's install from the kit home under the install lock, so a session start copying a release in never
- * leaves half of one behind: the launcher, then `current` and `current.json`, then the versions folder.
+ * leaves half of one behind: the launcher and its shims, the bin folder they leave empty, then `current` and
+ * `current.json`, then the versions folder. A bin folder still holding a file of the person's stays.
  */
 export async function uninstallKit(ports: KitPrunePorts): Promise<KitUninstallOutcome> {
   const held = await underLock(ports.lock, async (): Promise<KitUninstalled> => {
@@ -648,6 +653,15 @@ export async function uninstallKit(ports: KitPrunePorts): Promise<KitUninstallOu
         if (await files.remove(path)) removed.push(path);
       } catch {
         failed.push(path);
+      }
+    }
+    const bin = cliLauncherFolder(kitHome);
+    if (removed.some((path) => dirname(path) === bin) && (await files.list(bin)).length === 0) {
+      try {
+        await tree.removeFolder(bin);
+        removed.push(bin);
+      } catch {
+        failed.push(bin);
       }
     }
     const folder = kitVersionsFolder(kitHome);

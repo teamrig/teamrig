@@ -50,7 +50,7 @@ export const declaration = {
         'tracker.status-push': ONE_ASSIGNEE,
         'tracker.assign': ONE_ASSIGNEE,
         'tracker.claims': unsupported('a claim line takes only an issue that carries the accept label, and the Jira connector does not read who put a label on an issue yet'),
-        'tracker.clocks': partial("a commenter's tie to the project", 'Jira names no tie between a commenter and the project: every comment is read as an outsider\'s'),
+        'tracker.clocks': partial("a commenter's tie to the project", "Jira names no tie between a commenter and the project: only the signed-in account and the account ids connectors.jira.people names count as the team's, and every other comment is read as an outsider's"),
         'tracker.mentions': unsupported('the Jira connector does not read comments for a mention yet'),
         'tracker.follow': UNPROVED,
         'tracker.links': unsupported(NOT_BUILT.links),

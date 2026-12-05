@@ -24,9 +24,10 @@ export function clockMarking(tracker, ours) {
 }
 /**
  * The open issues of one repository of `tracker` read as threads: one a task tracks is held and answered by that task's owner, any
- * other by the import's owner rule. Each post is what `mark`, the tracker's marking (clockMarking), makes it.
+ * other by the import's owner rule. Each post is what `mark`, the tracker's marking (clockMarking), makes it. `refOf`
+ * names an issue as the task list does (GitHub's issueRef, another tracker's ref codec); one it cannot name is no thread.
  */
-export function repoThreads(tracker, issues, tasks, rules, mark) {
+export function repoThreads(tracker, issues, tasks, rules, mark, refOf) {
     const holders = new Map();
     for (const task of tasks) {
         if (task.ref !== null && !holders.has(task.ref)) {
@@ -34,7 +35,10 @@ export function repoThreads(tracker, issues, tasks, rules, mark) {
         }
     }
     return issues.flatMap((issue) => {
-        const ref = issueRef(issue.repo, issue.number);
+        const ref = refOf(issue);
+        if (ref === undefined) {
+            return [];
+        }
         const holder = holders.get(ref);
         return issueThread(tracker, issue, ref, holder ?? issueOwner(issue, rules), holder !== undefined, mark) ?? [];
     });
@@ -87,7 +91,7 @@ export async function recordClocks(runtime, kit, config, read, threads, authors)
         const wakes = config.wake.enabled && clocks.some((clock) => remindWakes(clock, config.replies));
         const line = { to: owner, from: GITHUB_ACTOR, text };
         const problem = wakes ? await postUrgentLine(runtime, kit, config, line) : await postLine(inboxes, secrets, { ...line, now: new Date(now) });
-        const what = clocks.length === 1 ? `${clocks[0]?.ref} waits` : `${clocks.length} GitHub threads wait`;
+        const what = clocks.length === 1 ? `${clocks[0]?.ref} waits` : `${clocks.length} threads wait`;
         lines.push(problem === undefined ? `REMINDED ${owner}${wakes ? ' (wakes)' : ''}: ${what} on an answer` : `INBOX ${owner}: not posted: ${problem}`);
     }
     return lines;

@@ -194,11 +194,27 @@ describe('parseConfig', () => {
     assert.deepEqual(
       issues.map((issue) => `${issue.path}: ${issue.message}`),
       [
-        'launch.alpha.project: expected an absolute folder path, or one from ~/, on one line (got "projects/app")',
-        'launch.bravo.project: expected an absolute folder path, or one from ~/, on one line (got "/srv/app\\n/srv/web")',
+        'launch.alpha.project: expected an absolute folder path, one from ~/, or the name of a repository in delivery.repos, on one line (got "projects/app")',
+        'launch.bravo.project: expected an absolute folder path, one from ~/, or the name of a repository in delivery.repos, on one line (got "/srv/app\\n/srv/web")',
       ],
     );
     assert.deepEqual(config.launch, { alpha: { model: 'opus' }, bravo: {} });
+  });
+
+  it('keeps a project key naming a repository of delivery.repos, and reports and leaves out one naming none (T5943)', () => {
+    const repos = { app: { mainCheckout: '~/work/app' }, web: { mainCheckout: '/srv/web' } };
+    const named = parseConfig({ ...ROSTER, team: { id: 'web', project: 'web' }, launch: { alpha: { project: 'app' } }, delivery: { repos } });
+    assert.deepEqual(named.issues, []);
+    assert.deepEqual([named.config.team?.project, named.config.launch['alpha']?.project], ['web', 'app']);
+    const unknown = parseConfig({ ...ROSTER, team: { id: 'web', project: 'docs' }, launch: { alpha: { model: 'opus', project: 'api' } }, delivery: { repos } });
+    assert.deepEqual(
+      unknown.issues.map((issue) => `${issue.path}: ${issue.message}`),
+      ['team.project: names no repository in delivery.repos (app, web)', 'launch.alpha.project: names no repository in delivery.repos (app, web)'],
+    );
+    assert.deepEqual([unknown.config.team, unknown.config.launch], [{ id: 'web' }, { alpha: { model: 'opus' } }]);
+    const none = parseConfig({ ...ROSTER, launch: { alpha: { project: 'app' } } });
+    assert.deepEqual(none.issues.map((issue) => issue.message), ['names no repository in delivery.repos (none is set)']);
+    assert.deepEqual(parseConfig({ ...ROSTER, launch: { alpha: { project: 'App' } } }).issues.map((issue) => issue.message), ['expected an absolute folder path, one from ~/, or the name of a repository in delivery.repos, on one line (got "App")']);
   });
 
   it("keeps a session's terminal, and refuses one teamrig has no terminal for (T5093)", () => {
@@ -2550,8 +2566,8 @@ describe('parseConfig', () => {
       assert.deepEqual(parseConfig({ ...ROSTER, team: { id: 'web', project: rooted } }).issues, [], rooted);
     }
     assert.deepEqual(kept.config.team, { id: 'web', parent: 'app', project: '/srv/web' });
-    const relative = parseConfig({ ...ROSTER, team: { id: 'web', project: 'web' } });
-    assert.deepEqual(relative.issues, [{ path: 'team.project', message: 'expected an absolute folder path, or one from ~/, on one line (got "web")' }]);
+    const relative = parseConfig({ ...ROSTER, team: { id: 'web', project: 'web/app' } });
+    assert.deepEqual(relative.issues, [{ path: 'team.project', message: 'expected an absolute folder path, one from ~/, or the name of a repository in delivery.repos, on one line (got "web/app")' }]);
     assert.deepEqual(relative.config.team, { id: 'web' });
     const itself = parseConfig({ ...ROSTER, team: { id: 'web', parent: 'web', project: '/srv/web' } });
     assert.deepEqual(itself.config.team, { id: 'web', project: '/srv/web' });

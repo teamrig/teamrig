@@ -207,8 +207,9 @@ sequenceDiagram
   is small and recent enough, else opens fresh, on its handover while its refresh is ready (a resume would never take
   it); `state/session-log.jsonl` logs each close and reopen, and a reboot's
   restore leaves a closed session closed. `teamrig close` (the lead) ends only a session
-  quiet `open.headroom.closeIdleMinutes` (60) or more (any time once its refresh is ready), with no work it can start (the idle pass wakes a session for
-  such work first, and closes it if it stays that quiet after) and no time wait of its own ending
+  quiet `open.headroom.closeIdleMinutes` (60) or more, with no urgent line waiting to wake it and no work it can start (the idle pass wakes a session for
+  such work first, and closes it if it stays that quiet after), all three skipped once its refresh is ready (its fresh
+  start takes the line and the work), and no time wait of its own ending
   within 30 minutes, its last turn ended (not at a tool call or a decision put to the person), no background work
   or shells, and
   small and recent enough to resume.

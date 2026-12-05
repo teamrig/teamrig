@@ -462,18 +462,22 @@ turn the faster clock off for that kind.
 
 - At 75% of the target, the session that answers it (the owner of the task tracking it, else the one its import
   would go to; for a pull request, the one its pull request news goes to: the owner of the task its branch names,
-  else the watcher) gets one inbox line, without a wake, for example `github: GitHub gh:acme/web#9 (bug) has waited 18 h for
-  an answer of ours, since 11-15 08:00 UTC; answer it in words on GitHub by 11-16 08:00 UTC, its 24 h target, or
+  else the watcher) gets one inbox line, without a wake, for example `github: gh:acme/web#9 (bug) has waited 18 h for
+  an answer of ours, since 11-15 08:00 UTC; answer it in words in its thread by 11-16 08:00 UTC, its 24 h target, or
   GH-LATE goes to the lead`. Several threads reaching 75% in one sync make one line for that session, with their
-  count and the first three by when each falls due: `github: 12 GitHub threads wait for an answer of ours:
+  count and the first three by when each falls due: `github: 12 threads wait for an answer of ours:
   gh:acme/web#3 (security, by 11-16 03:00 UTC), ... and 9 more; ...`.
 - At 100%, `teamrig check` shows the lead `GH-LATE gh:acme/web#9 (bug, web) has waited 25 h ...`. Several late
-  threads make one GH-LATE with their count and the oldest three (`GH-LATE 12 GitHub threads waited past their answer
+  threads make one GH-LATE with their count and the oldest three (`GH-LATE 12 threads waited past their answer
   target ..., oldest first: ...`). The lead is told once, and again only when a newer wait goes late: answering any
   of them, the newest included, tells nothing new while others stay late. Once none was late for two hours, the next
   late thread is told again, however old.
 - Your answer, or the issue or pull request closing, stops the clock. A repository that cannot be read keeps its clocks until it can.
-- `teamrig stats` shows the W your GitHub-linked tasks used on its `GITHUB` line. That number stays in teamrig:
+- Jira issues are timed the same way, by the same targets, once the import reads them: a run that writes clocks the
+  open issues of each project it read, only those its scope lists, so a clock of an issue that leaves the scope stops.
+  Jira names no tie between a commenter and the project, so a comment is yours only when its account is the signed-in
+  one or an account id `connectors.jira.people` names; any other is an outsider's, and an app's counts as nobody's.
+  Jira's rows read `jira:ENG-1`; a run that reads no GitHub keeps GitHub's clocks as they were.- `teamrig stats` shows the W your GitHub-linked tasks used on its `GITHUB` line. That number stays in teamrig:
   nothing is posted to GitHub.
 
 The clocks live in `state/replies.json` in the team's folder, one row per thread naming its tracker; a clocks file an older teamrig kept is read until the next sync writes it. Reading them costs no GitHub call: `check` reads

@@ -4,7 +4,7 @@ import { isSite, projectKey } from './site.ts';
 /**
  * The Jira connector's section of the team config (`connectors.jira`): which site the team's issues live on, which
  * of its projects the team works in, the type a new issue opens as, and the accounts that count as the team's people
- * for the import scope. Every key may be left out.
+ * for the import scope and the response clock. Every key may be left out.
  */
 export interface JiraConfig {
   /** The site's name, the part before `.atlassian.net`, in lowercase; undefined while the section names none. */
@@ -15,7 +15,8 @@ export interface JiraConfig {
   readonly issueType: string | undefined;
   /**
    * The Jira account ids, each once, whose issues the import takes beside the signed-in account's own
-   * (`sync.scope.assigned` = `team`): Jira users have no login, so the team's people are named by account id.
+   * (`sync.scope.assigned` = `team`), and whose comments, like the signed-in account's, answer a thread for the
+   * response clock: Jira users have no login, so the team's people are named by account id.
    */
   readonly people: readonly string[];
   /**
@@ -64,7 +65,7 @@ export const CONFIG_KEYS = {
   site: "the Jira Cloud site's name, the part before .atlassian.net",
   projects: 'the projects the team works in: a key as Jira spells it (ENG), or { key, pick } whose pick, { jql: <text> }, the import takes in place of assigned and labels',
   issueType: "the issue type a new issue opens as; without it a Task, or the project's first type that is no sub-task",
-  people: "the account ids whose issues the import takes beside the signed-in account's own (sync.scope.assigned team)",
+  people: "the account ids whose issues the import takes beside the signed-in account's own (sync.scope.assigned team), and whose comments answer a thread for the response clock",
   trust: 'whose issues become tasks as written: inside, never and edits for the site, and projects for one project',
   signIn: 'how the site is signed in to: scoped-token (the default) or classic-token, which acts as the whole account and warns',
 } as const;

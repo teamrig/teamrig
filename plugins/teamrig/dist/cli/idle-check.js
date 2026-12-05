@@ -163,8 +163,7 @@ export function startableOf(config, facts, id, cap) {
  * open.idle.leaders keeps, open.idle.keepOpen or a started booked owner meeting it is in that keeps it, not running in
  * the host's process list, an urgent line waiting to wake it (closed, it would
  * reopen at the next pass for it), as a leader a task waiting on its answer or a session it leads that runs (T3387), a
- * time wait of its own ending soon, quiet too briefly since its last own transcript entry (unless `readyClosesAtOnce`
- * and its refresh is ready, T6535), a
+ * time wait of its own ending soon, quiet too briefly since its last own transcript entry, a
  * transcript in a project folder no folder `open` could resume it in has (`resumeFolderOf`: the project, or a folder
  * it ran in, which its close records), a turn not ended (under way, at a tool call, or a decision put to the person),
  * work running in the background, work it can start within `maxPriority`, a last session too big or old to resume
@@ -172,6 +171,9 @@ export function startableOf(config, facts, id, cap) {
  * process no longer a Claude Code, or shells
  * an end would cut off. The first that holds keeps it open. The last two look at the host's processes one by one
  * (about a second each on Windows), so only a session every other check would close pays for them.
+ *
+ * The lead's restart of a session whose refresh is ready (`readyClosesAtOnce`) skips the urgent lines, the quiet
+ * minutes and the work it can start (T6535, T6550): its fresh start takes the lines and the work.
  *
  * Work it can start never keeps a quiet session for good (T1247, #1354): a task with a run of its own in the
  * host queue does not count, as the run's end wakes it; for the rest the pass wakes it first (`wake`), keeps it while
@@ -192,8 +194,9 @@ export async function idleVerdictOf(runtime, config, roster, facts, id, options)
         return keep(notRunning);
     }
     const { now, zone, tasks } = facts;
+    const restart = options.readyClosesAtOnce === true && facts.readyHandovers.has(id);
     const asks = facts.asks.get(id) ?? [];
-    if (asks.length > 0) {
+    if (asks.length > 0 && !restart) {
         return keep(`has ${urgentLinesText(asks)} waiting to wake it`);
     }
     const hold = leaderHoldOfSession(config, roster, facts, id);
@@ -220,7 +223,7 @@ export async function idleVerdictOf(runtime, config, roster, facts, id, options)
     const lastTurnAt = lastTurnAtOf(reader, tail, cut) ?? last.changedAt;
     const idleMinutes = Math.max(0, Math.floor((now - lastTurnAt) / MINUTE_MS));
     const needed = config.open.headroom.closeIdleMinutes;
-    if (idleMinutes < needed && !(options.readyClosesAtOnce === true && facts.readyHandovers.has(id))) {
+    if (idleMinutes < needed && !restart) {
         return keep(`has been quiet ${idleMinutes} min; it closes after ${needed} (open.headroom.closeIdleMinutes)`);
     }
     if (sessions === undefined) {
@@ -240,7 +243,7 @@ export async function idleVerdictOf(runtime, config, roster, facts, id, options)
     const queued = facts.queued.get(id);
     // A team past its tab cap may close a session with work (`heldByCap`): its lowest-ranked sessions go first.
     const startable = startableOf(config, facts, id, options).filter((task) => queued?.has(task.id) !== true);
-    if (startable.length > 0 && options.heldByCap === undefined) {
+    if (startable.length > 0 && options.heldByCap === undefined && !restart) {
         const ids = startable.map((task) => task.id);
         const work = `has work it can start (${ids.join(', ')})`;
         const woken = wokenFor(facts.woken[id], ids, lastTurnAt, needed * MINUTE_MS);

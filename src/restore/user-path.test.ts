@@ -12,6 +12,8 @@ import {
   WINDOWS_READ_PATH_SCRIPT,
   windowsAddPathScript,
   windowsPathHolds,
+  windowsRemovePathScript,
+  withoutShellBlock,
   withShellBlock,
 } from './user-path.ts';
 
@@ -85,6 +87,20 @@ describe('the shell block', () => {
     assert.equal(withShellBlock(torn, shellBlock(BIN)), `${torn}\n${shellBlock(BIN)}\n`);
   });
 
+  it('is taken out as it was added, leaving a file as it was before', () => {
+    const block = shellBlock(BIN);
+    for (const before of ['', 'alias ll="ls -l"\n', 'alias ll="ls -l"']) {
+      const expected = before === '' || before.endsWith('\n') ? before : `${before}\n`;
+      assert.equal(withoutShellBlock(withShellBlock(before, block), block), expected, before);
+    }
+    assert.equal(withoutShellBlock(`export A=1\n${block}\nexport B=2\n`, block), 'export A=1\nexport B=2\n');
+  });
+
+  it("takes out only the block naming the folder, keeping another folder's block and the user's lines", () => {
+    const other = `export A=1\n\n${shellBlock('/old/bin')}\n`;
+    assert.equal(withoutShellBlock(other, shellBlock(BIN)), other);
+  });
+
   it("rewrites only its own block when a torn start line stands before it, keeping the user's lines between", () => {
     const torn = `${SHELL_BLOCK_START}\nexport A=1\n\n${shellBlock(BIN)}\n`;
     const block = shellBlock('/srv/new/bin');
@@ -129,11 +145,30 @@ describe('systemUserPath off Windows', () => {
     assert.deepEqual([files.get(profile), files.get(bashProfile)], [`${block}\n`, `${block}\n`]);
   });
 
+  it('names the folder while any start file holds its block, and removes it from each, keeping the rest', async () => {
+    const block = shellBlock(BIN);
+    const files = new MemoryFiles({ [profile]: `export A=1\n\n${block}\n`, [bashrc]: 'alias ll="ls -l"\n', [zshrc]: `${block}\n` });
+    const userPath = systemUserPath('linux', recordingRunner().run, files, HOME);
+    assert.deepEqual([await userPath.holds(BIN), await userPath.names(BIN)], [false, true]);
+    await userPath.remove(BIN);
+    assert.deepEqual([files.get(profile), files.get(bashrc), files.get(bashProfile), files.get(zshrc)], ['export A=1\n', 'alias ll="ls -l"\n', undefined, '']);
+    assert.equal(await userPath.names(BIN), false);
+  });
+
+  it('writes no file when none holds the block', async () => {
+    const files = new MemoryFiles({ [profile]: `${shellBlock('/old/bin')}\n` });
+    const userPath = systemUserPath('linux', recordingRunner().run, files, HOME);
+    await userPath.remove(BIN);
+    assert.deepEqual([files.get(profile), files.get(bashProfile), files.get(zshrc)], [`${shellBlock('/old/bin')}\n`, undefined, undefined]);
+  });
+
   it('runs no program', async () => {
     const { run, ran } = recordingRunner();
     const userPath = systemUserPath('linux', run, new MemoryFiles(), HOME);
     await userPath.holds(BIN);
     await userPath.add(BIN);
+    await userPath.names(BIN);
+    await userPath.remove(BIN);
     assert.equal(ran.length, 0);
   });
 });
@@ -158,6 +193,24 @@ describe('systemUserPath on Windows', () => {
     assert.match(script, /GetValueKind\('Path'\)/);
     assert.match(script, /SendMessageTimeout\(\[IntPtr\]0xffff, 0x1A/);
     assert.doesNotMatch(script, /setx/i);
+  });
+
+  it('removes only entries equal to the folder through the registry, keeping the value kind, and tells running programs', async () => {
+    const { run, ran } = recordingRunner();
+    await systemUserPath('win32', run, new MemoryFiles(), 'D:\\kits\\Zoë').remove(WINDOWS_BIN);
+    const script = scriptOf(ran[0]);
+    assert.equal(script, windowsRemovePathScript(WINDOWS_BIN));
+    assert.ok(script.includes(`FromBase64String('${base64(WINDOWS_BIN)}')`));
+    assert.match(script, /Where-Object \{ \$_\.Trim\(\)\.TrimEnd\('\\'\) -ne \$wanted \}/);
+    assert.match(script, /if \(\$joined -ne \$path\) \{ \$key\.SetValue\('Path', \$joined, \$kind\) \}/);
+    assert.match(script, /SendMessageTimeout\(\[IntPtr\]0xffff, 0x1A/);
+    assert.doesNotMatch(script, /setx/i);
+  });
+
+  it('names the folder exactly where it holds it, the one Path value', async () => {
+    const { run } = recordingRunner([exited(0, `${base64(`C:\\Windows;${WINDOWS_BIN}`)}\r\n`), exited(0, `${base64('C:\\Windows')}\r\n`)]);
+    const userPath = systemUserPath('win32', run, new MemoryFiles(), 'D:\\kits\\Zoë');
+    assert.deepEqual([await userPath.names(WINDOWS_BIN), await userPath.names(WINDOWS_BIN)], [true, false]);
   });
 
   it('throws with what PowerShell said when a read or an add fails', async () => {

@@ -95,6 +95,10 @@ state first and posts the words last, or nothing when a step fails:
 - Leaving part for later: `--followup '<title>' --followup-body-file <path>` opens that issue and names it in the
   comment.
 - On a pull request from outside: label it first (`teamrig issue label`), then reply on it.
+- Naming other work (a bug they found, a follow-up, a related issue or change request): link it by its title, as
+  `[<its title> (#<n>)](<its full URL>)`, so the reader sees what it is and opens it in one click; a bare `#<n>`
+  shows only a number. Work that has no issue yet gets one first (`--followup`, or the owner's task opened by
+  `teamrig issue migrate`), and the comment waits for it: never "tracked separately" with nothing to open.
 
 ## Keeping the thread current
 
@@ -141,4 +145,4 @@ reply` refuses a secret it finds, the rest is on you. A security hole someone po
 discussed there: tell the maintainer at once, so the comment is hidden and the report moves to a private advisory
 ([SECURITY.md](../../../SECURITY.md)), and reply only with a pointer to it.
 
-Last verified: 2026-11-23
+Last verified: 2026-12-02

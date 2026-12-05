@@ -165,10 +165,15 @@ export function chooseMode(entry, lost, isLead) {
 export function summarizeRestore(sessions) {
     return sessions.map(({ label, mode, why }) => `${label} ${mode === 'continue' ? `continue (${why})` : 'idle'}`).join(', ');
 }
-/** The cause, from the same facts the verdict read: no end recorded, else an end inside the shutdown's span. */
+/**
+ * The cause, from the same facts the verdict read: an end inside the shutdown's span, else any other end. A session
+ * with no end recorded and seen last before a clean shutdown ended was alive when it ran: a restart ends Claude Code
+ * before its end hook writes, so it names the shutdown (11-20 reboot: 6 tabs were told they crashed, T1745). With
+ * no shutdown on record, or one seen after it, it names a kill.
+ */
 export function endCauseOf(entry, shutdown) {
     if (entry.endedAt === undefined) {
-        return 'killed';
+        return shutdown !== undefined && entry.updatedAt <= shutdown.end ? 'shutdown' : 'killed';
     }
     return endedInShutdown(entry.endedAt, shutdown) ? 'shutdown' : 'closed';
 }

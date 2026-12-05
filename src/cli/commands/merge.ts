@@ -1,14 +1,16 @@
 import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { LeadTree } from '../../config/lead-tree.ts';
+import { runRecordPathOf } from '../../delivery/detached-runs.ts';
 import { teamRequestsOf } from '../../delivery/line-requests.ts';
-import { deliveryPlaces, teamPlace } from '../../delivery/places.ts';
+import { deliveryPlaces, detachedDirOf, detachedLogOf, teamPlace } from '../../delivery/places.ts';
+import { errorMessage } from '../../core/guards.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { GateHolds } from '../../merge/gate-holds.ts';
 import { mergeBranch } from '../../merge/merge.ts';
 import { MergeLog } from '../../merge/merge-log.ts';
 import { ReviewHolds } from '../../merge/review-holds.ts';
 import { registerTaskOf } from '../register-task.ts';
-import type { ParsedArgs } from '../args.ts';
+import { UsageError, type ParsedArgs } from '../args.ts';
 import { hostLockOf, logLineOf, nextResetFrom, teamAdmissionOf } from '../delivery-ports.ts';
 import { callerOf } from '../inputs.ts';
 import { openTeamKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone } from '../kit.ts';
@@ -17,6 +19,8 @@ import { refuseUnderParentLock } from '../parent-lock.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
 import { stoppableHooks, stoppableLock, stoppableSleep, stoppableSteps, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
+import { detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, startedOnTurn, UNREPORTED, unwatched, type Reporting } from './detached-run.ts';
+import { MERGE_SWITCHES } from './merge-args.ts';
 
 /**
  * `teamrig merge [--keep-remote] [--no-delete-local]`: merges the branch checked out in the current folder into origin's
@@ -27,10 +31,17 @@ import { stoppableHooks, stoppableLock, stoppableSleep, stoppableSteps, stoppedW
  * before that) and, under `pushGuard.pushToProtected: gated`, the
  * self-merge gates, and pushes, each a queued step in the ledger. Once the shell that started it ends, it stops waiting,
  * or kills the step it runs (exit 129) and frees the lock. A repository with a merge command runs it in place of the
- * push. Exit 0 merged, 1 failed or stopped, 2 refused, 75 the merge command waits: run it again once the branch is
- * merged.
+ * push. With `--detach` it parks the merge for the host's dispatcher and returns at once (T5419), as `teamrig queue
+ * --detach` does: the detached run waits in line with no shell held open, and its session's inbox hears when it gets
+ * its turn and how it ended. Exit 0 merged (or detached), 1 failed or stopped, 2 refused, 75 the merge command waits:
+ * run it again once the branch is merged.
  */
 export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  const detach = args.switches.has('detach');
+  if (detach && args.flags.has('detached-run')) {
+    throw new UsageError('--detached-run is set by --detach: give only --detach');
+  }
+  const detachedId = detachedRunIdOf(args);
   const caller = callerOf(args.flags, runtime.env);
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
@@ -42,7 +53,27 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const tree = new LeadTree(config);
   const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, teamAdmissionOf(config, () => reloadTeamConfig(runtime, kit)), zone, teamRequestsOf(runtime.files, kit.paths, config.focus));
   await refuseUnderParentLock(runtime, lock, say, zone, 'teamrig merge');
-  const watching = await watchStarters(runtime, say);
+  const branch = runtime.mergeGit.checkoutOf(runtime.cwd)?.branch;
+  if (detach) {
+    if (branch === undefined) {
+      throw new UsageError('--detach merges the branch checked out here, and this folder has none: run it in the branch\'s checkout');
+    }
+    const id = detachedIdOf(runtime.clock.now(), runtime.pid);
+    const switches = MERGE_SWITCHES.filter((name) => name !== 'detach' && args.switches.has(name)).map((name) => `--${name}`);
+    return await startDetached(runtime, detachedPlacesOf(kit, config, id), { id, session, what: `merge ${branch}`, argv: ['merge', '--detached-run', id, '--session', session, ...switches] });
+  }
+  const reporting =
+    detachedId === undefined
+      ? UNREPORTED
+      : await detachedReporting(runtime, kit, config, say, {
+          command: 'merge',
+          id: detachedId,
+          session,
+          what: `merge ${branch ?? runtime.cwd}`,
+          log: detachedLogOf(delivery, kit.paths, detachedId),
+          record: runRecordPathOf(detachedDirOf(delivery, kit.paths), detachedId),
+        });
+  const watching = detachedId === undefined ? await watchStarters(runtime, say) : unwatched();
   try {
     const { stop } = watching;
     const end = await unlessStopped(
@@ -75,7 +106,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           ownerProof: ownerProofReader(runtime, kit.paths, config),
           clock: runtime.clock,
           sleep: stoppableSleep(runtime.sleep, stop),
-          lock: stoppableLock(lock, stop),
+          lock: startedOnTurn(stoppableLock(lock, stop), reporting),
           env: runtime.env,
           platform: runtime.platform,
           nextReset: nextResetFrom(runtime, budget, snapshotDirOf(budget, kit.paths)),
@@ -90,18 +121,26 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     }
     switch (end.kind) {
       case 'done':
-        runtime.out.stdout(`DONE ${end.summary}`);
-        return EXIT.ok;
+        return await lastLine(runtime, reporting, `DONE ${end.summary}`, EXIT.ok);
       case 'failed':
-        runtime.out.stdout(`FAILED ${end.reason}`);
-        return EXIT.failed;
+        return await lastLine(runtime, reporting, `FAILED ${end.reason}`, EXIT.failed);
       case 'refused':
         throw new RefusedError(end.reason);
       case 'waiting':
-        runtime.out.stdout(`WAITING ${end.reason}`);
-        return EXIT.waiting;
+        return await lastLine(runtime, reporting, `WAITING ${end.reason}`, EXIT.waiting);
     }
+  } catch (error) {
+    // A merge refused, or one that broke, ends with no last line of its own; a detached run's session hears why.
+    await reporting.ended(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
+    throw error;
   } finally {
     watching.close();
   }
+}
+
+/** Prints the merge's last line and tells a detached run's session of it. */
+async function lastLine(runtime: CliRuntime, reporting: Reporting, line: string, code: ExitCode): Promise<ExitCode> {
+  runtime.out.stdout(line);
+  await reporting.ended(line);
+  return code;
 }

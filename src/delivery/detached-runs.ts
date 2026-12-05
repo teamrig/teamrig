@@ -7,18 +7,32 @@ import { parseQueuedStep, type QueuedStepRecord } from './ledger.ts';
 export const RUN_RECORD_SUFFIX = '.run.json';
 
 /**
- * The run record's format: 2 added `step` (T2942). Format 1 is still read, as it has the same fields less that one; an
- * older teamrig reads a format 2 record as none, so it leaves that run's death to a newer sweep: told late, never falsely.
+ * The run record's format: 2 added `step` (T2942), 3 added `command` (T5419). Formats 1 and 2 are still read, as they
+ * have the same fields less those, and only `queue` ran detached then; an older teamrig reads a newer record as none,
+ * so it leaves that run's death to a newer sweep: told late, never falsely.
  */
-export const RUN_RECORD_FORMAT = 2;
+export const RUN_RECORD_FORMAT = 3;
+
+/** The commands that run detached (`<command> --detach`), each parked for the host's dispatcher. */
+export const DETACHED_COMMANDS = ['queue', 'merge'] as const;
+
+/** A command that runs detached. */
+export type DetachedCommand = (typeof DETACHED_COMMANDS)[number];
+
+export function isDetachedCommand(word: unknown): word is DetachedCommand {
+  return DETACHED_COMMANDS.some((command) => command === word);
+}
 
 /**
- * A detached run (`teamrig queue --detached-run`) still going: written by the run first thing, rewritten when its
- * step gets its turn, and removed by whichever reports its end first, the run itself or a sweep that finds its process
- * gone (T2742), so a run that dies with no end of its own is still told to its session.
+ * A detached run (`teamrig queue --detached-run`, `teamrig merge --detached-run`) still going: written by the run
+ * first thing, rewritten when its step gets its turn, and removed by whichever reports its end first, the run itself
+ * or a sweep that finds its process gone (T2742), so a run that dies with no end of its own is still told to its
+ * session.
  */
 export interface DetachedRunRecord {
   readonly v: typeof RUN_RECORD_FORMAT;
+  /** The command the run is, so a death is told as that command's. */
+  readonly command: DetachedCommand;
   readonly id: string;
   /** The team whose run it is: the detached folder may be shared by every team pointing `delivery.dir` at one place. */
   readonly team: string;
@@ -73,7 +87,11 @@ export function parseRunRecord(text: string): DetachedRunRecord | undefined {
   } catch {
     return undefined;
   }
-  if (!isRecord(value) || (value['v'] !== 1 && value['v'] !== RUN_RECORD_FORMAT)) {
+  if (!isRecord(value) || (value['v'] !== 1 && value['v'] !== 2 && value['v'] !== RUN_RECORD_FORMAT)) {
+    return undefined;
+  }
+  const command = value['v'] === RUN_RECORD_FORMAT ? value['command'] : 'queue';
+  if (!isDetachedCommand(command)) {
     return undefined;
   }
   const [id, team, session, what, log, startedAt, pid] = [
@@ -89,8 +107,8 @@ export function parseRunRecord(text: string): DetachedRunRecord | undefined {
     return undefined;
   }
   const runningAt = stringField(value, 'runningAt');
-  const step = value['v'] === RUN_RECORD_FORMAT ? ledgerStepOf(value['step']) : undefined;
-  return { v: RUN_RECORD_FORMAT, id, team, session, what, log, pid, startedAt, ...(runningAt === undefined ? {} : { runningAt }), ...(step === undefined ? {} : { step }) };
+  const step = value['v'] === 1 ? undefined : ledgerStepOf(value['step']);
+  return { v: RUN_RECORD_FORMAT, command, id, team, session, what, log, pid, startedAt, ...(runningAt === undefined ? {} : { runningAt }), ...(step === undefined ? {} : { step }) };
 }
 
 /** `value` as a ledger step, or undefined when it is not one: a run whose step is unreadable is still told, only not closed. */
@@ -152,5 +170,5 @@ async function runsOf(ports: DeadRunPorts, dir: string, team: string): Promise<S
 /** The line a dead run's session hears: what died, at which stage, and that nothing will report its end. */
 export function diedText(record: DetachedRunRecord): string {
   const stage = record.runningAt === undefined ? 'while it waited for its turn' : 'while its step ran';
-  return `queue ${record.id} died ${stage}: ${record.what}: its process (pid ${record.pid}) ended with no end of its own, so nothing else reports it; re-run it; log ${record.log}`;
+  return `${record.command} ${record.id} died ${stage}: ${record.what}: its process (pid ${record.pid}) ended with no end of its own, so nothing else reports it; re-run it; log ${record.log}`;
 }

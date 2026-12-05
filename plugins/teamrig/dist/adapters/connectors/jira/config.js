@@ -17,7 +17,7 @@ export const CONFIG_KEYS = {
     site: "the Jira Cloud site's name, the part before .atlassian.net",
     projects: 'the projects the team works in: a key as Jira spells it (ENG), or { key, pick } whose pick, { jql: <text> }, the import takes in place of assigned and labels',
     issueType: "the issue type a new issue opens as; without it a Task, or the project's first type that is no sub-task",
-    people: "the account ids whose issues the import takes beside the signed-in account's own (sync.scope.assigned team)",
+    people: "the account ids whose issues the import takes beside the signed-in account's own (sync.scope.assigned team), and whose comments answer a thread for the response clock",
     trust: 'whose issues become tasks as written: inside, never and edits for the site, and projects for one project',
     signIn: 'how the site is signed in to: scoped-token (the default) or classic-token, which acts as the whole account and warns',
 };

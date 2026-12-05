@@ -90,13 +90,19 @@ export async function issueSync(args, runtime) {
     const runKind = auto ? 'auto' : write ? 'yes' : 'preview';
     const scopeStore = fileScopeStore(runtime.files, kit.paths);
     const others = args.flags.has('repo') ? NO_TRACKER_SYNC : await syncTrackers({ runtime, config, register, rules, since, kind: runKind, scopes: scopeStore, reporters: fileReporterStore(runtime.files, kit.paths) }, say);
+    const ours = ourLogins(config.github);
     const offBy = githubOffBy(runtime.env);
-    if (offBy !== undefined) {
-        say(`OFF ${offBy}=${CONNECTOR_OFF} turns the GitHub import off on this machine; nothing of it was read or written`);
-        return syncExit(others.ends);
-    }
-    if (config.github.repos.length === 0) {
-        say('OFF no repository to read: list them as "owner/name" under github.repos in the team config; nothing of GitHub was read or written');
+    const noGithub = offBy !== undefined
+        ? `OFF ${offBy}=${CONNECTOR_OFF} turns the GitHub import off on this machine; nothing of it was read or written`
+        : config.github.repos.length === 0
+            ? 'OFF no repository to read: list them as "owner/name" under github.repos in the team config; nothing of GitHub was read or written'
+            : undefined;
+    if (noGithub !== undefined) {
+        say(noGithub);
+        // The other trackers' threads are still timed when GitHub is not read: its clocks stay as they were.
+        if (write && others.clocked.length > 0) {
+            (await recordClocks(runtime, kit, config, new Set(others.clocked), others.threads, { pulls: [], ours })).forEach(say);
+        }
         return syncExit(others.ends);
     }
     const pushing = auto && config.github.statusPush;
@@ -125,7 +131,6 @@ export async function issueSync(args, runtime) {
     const issueRoutes = [];
     // Read once, without the lock: a follow made while this run reads is heard from the next run.
     const followers = auto && config.github.activity ? followersOf(parseFollows((await runtime.files.read(githubState(kit.paths).follows)) ?? '')) : new Map();
-    const ours = ourLogins(config.github);
     const watcher = githubWatcher(config);
     const routing = { ours, self: undefined, rules, watcher, secrets: new SecretScanner(config.register.secretPatterns) };
     const pulls = new Map();
@@ -137,8 +142,8 @@ export async function issueSync(args, runtime) {
     const security = new Map();
     let written = 0;
     /** The open threads of the repositories read, for the response clock, and those repositories. */
-    const threads = [];
-    const clocked = new Set();
+    const threads = [...others.threads];
+    const clocked = new Set(others.clocked);
     /** The area labels on each repository's open issues, kept by a writing run for check's AREA-UNMAPPED. */
     const areas = new Map();
     // The tracker marks whose post is the team's answer (tracker.clocks); one that cannot keeps every clock as it was.
@@ -218,7 +223,7 @@ export async function issueSync(args, runtime) {
         if (write) {
             const outcomes = await writeSteps(plan.steps);
             // Against the tasks as written, so an issue the import just took is held by its new task.
-            issueThreads = mark === undefined ? [] : repoThreads(GITHUB_CONNECTOR_ID, read.issues, [...(await register.snapshot()).state.tasks.values()], rules, mark);
+            issueThreads = mark === undefined ? [] : repoThreads(GITHUB_CONNECTOR_ID, read.issues, [...(await register.snapshot()).state.tasks.values()], rules, mark, (issue) => issueRef(issue.repo, issue.number));
             claimRead.set(repo, read.issues);
             areas.set(repo, { labels: areaLabelsOf(read.issues), cut: read.cut === true });
             [...resultLines(repo, plan, outcomes), ...leftOutText].forEach(say);
