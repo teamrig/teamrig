@@ -30,12 +30,15 @@ interface RepoFake {
   readonly unreadable?: readonly string[];
   /** The reads git gives no answer to, as a git that did not start or was stopped (T3384). */
   readonly unanswered?: readonly ('branch' | 'pushTarget')[];
+  /** Whether the repo has an `origin` remote with a url, as a clone has; true unless a spec says otherwise. */
+  readonly origin?: boolean;
 }
 
 /** What a read git did not answer gives: which read, and why. */
 const UNANSWERED = 'git symbolic-ref --short -q HEAD in /work/app did not answer: stopped by SIGTERM';
 
-function fakeRepo({ branch = 'feature', pushTarget, config = {}, unreadable = [], unanswered = [] }: RepoFake = {}) {
+function fakeRepo({ branch = 'feature', pushTarget, config = {}, unreadable = [], unanswered = [], origin = true }: RepoFake = {}) {
+  const values: Readonly<Record<string, string>> = origin ? { 'remote.origin.url': 'https://example.test/app.git', ...config } : config;
   const read = (name: 'branch' | 'pushTarget', value: string | undefined): GitRead<string | undefined> => (unanswered.includes(name) ? { ok: false, reason: UNANSWERED } : { ok: true, value });
   return {
     branch: mock.fn((_dir: string): GitRead<string | undefined> => read('branch', branch)),
@@ -45,7 +48,7 @@ function fakeRepo({ branch = 'feature', pushTarget, config = {}, unreadable = []
       if (unreadable.includes(key)) {
         return { kind: 'unreadable' };
       }
-      const value = config[key];
+      const value = values[key];
       return value === undefined ? { kind: 'unset' } : { kind: 'set', value };
     }),
   } satisfies RepoState;
@@ -797,6 +800,84 @@ describe('evaluatePushes: a Git Bash drive path (T2764)', () => {
       const verdict = verdictOf(command, 'C:\\work', 'C:\\u', repoOnlyIn('C:\\x'));
       assert.deepEqual([verdict.decision, verdict.doubt], ['allow', undefined], command);
     }
+  });
+});
+
+describe("evaluatePushes: a remote's mirror setting (T1938)", () => {
+  const ORIGIN_MIRRORS = { 'remote.origin.mirror': 'true' };
+
+  it('denies a push with no refspec to a remote that mirrors, as git runs it --mirror --force', () => {
+    // Git refuses refspecs on such a remote ("--mirror can't be combined with refspecs"), so a named branch passes.
+    expectRows(
+      [
+        ['git push', 'deny'],
+        ['git push -q origin', 'deny'],
+        ['git push -u origin', 'deny'],
+        ['git checkout main && git push', 'deny'],
+        ['git push origin feature', 'allow'],
+        ['git push --dry-run', 'allow'],
+      ],
+      { config: ORIGIN_MIRRORS },
+    );
+    expectRows([['git push', 'deny']], { config: { ...ORIGIN_MIRRORS, 'push.default': 'matching' } });
+  });
+
+  it('reads the remote a bare push picks: pushRemote, then remote.pushDefault, then the branch remote, then origin', () => {
+    const backup = { 'remote.backup.mirror': 'yes' };
+    expectRows([['git push backup', 'deny'], ['git push', 'allow'], ['git push origin', 'allow']], { config: backup });
+    expectRows([['git push', 'deny']], { config: { ...backup, 'branch.feature.pushRemote': 'backup' } });
+    expectRows([['git push', 'deny']], { config: { ...backup, 'remote.pushDefault': 'backup' } });
+    expectRows([['git push', 'deny']], { config: { ...backup, 'branch.feature.remote': 'backup' } });
+    expectRows([['git push', 'allow']], { config: { ...backup, 'branch.feature.pushRemote': 'origin', 'remote.pushDefault': 'backup' } });
+  });
+
+  it('asks in doubt about a bare push in a repo with no origin, as git then pushes to its only remote', () => {
+    const up = { 'remote.up.url': 'https://example.test/app.git', 'remote.up.mirror': 'true' };
+    expectRows([['git push', 'ask', 'doubt'], ['git push up', 'deny'], ['git push up feature', 'allow']], { config: up, origin: false });
+    expectRows([['git push', 'deny']], { config: { ...up, 'branch.feature.remote': 'up' }, origin: false });
+  });
+
+  it('denies --all and --branches to a remote that mirrors, which git runs --mirror --force as well', () => {
+    expectRows(
+      [
+        ['git push --all', 'deny'],
+        ['git push --all origin', 'deny'],
+        ['git push --branches origin', 'deny'],
+        ['git push --all --dry-run origin', 'allow'],
+        ['git push --all "$R"', 'ask'],
+        ['git -c remote.origin.mirror=false push --all origin', 'ask'],
+        ['git send-pack --all origin', 'ask'],
+      ],
+      { config: ORIGIN_MIRRORS },
+    );
+    expectRows([['git push --all origin', 'ask'], ['git push --all backup', 'deny']], { config: { 'remote.backup.mirror': 'on' } });
+    expectRows([['git push --all origin', 'ask']], { unreadable: ['remote.origin.mirror'] });
+  });
+
+  it('reads the setting as git reads a boolean, and asks in doubt about one it cannot read', () => {
+    for (const [value, decision] of [['false', 'allow'], ['0', 'allow'], ['off', 'allow'], ['1', 'deny'], ['On', 'deny']] as const) {
+      expectRows([['git push', decision]], { config: { 'remote.origin.mirror': value } });
+    }
+    expectRows([['git push', 'ask', 'doubt']], { config: { 'remote.origin.mirror': '' } });
+    expectRows([['git push', 'ask', 'doubt']], { config: { 'remote.origin.mirror': 'maybe' } });
+    expectRows([['git push', 'ask', 'doubt']], { unreadable: ['remote.origin.mirror'] });
+    expectRows([['git push', 'ask', 'doubt'], ['git push origin', 'allow']], { unreadable: ['remote.pushDefault'] });
+  });
+
+  it('asks in doubt when an earlier command in the line may set it, or moves the branch that picks the remote', () => {
+    expectRows([
+      ['git config remote.origin.mirror true && git push', 'ask', 'doubt'],
+      ['git config remote.origin.mirror true && git push origin', 'ask', 'doubt'],
+      ['git -c remote.origin.mirror=true push', 'ask', 'doubt'],
+    ]);
+    expectRows([['git checkout "$B" && git push', 'ask', 'doubt']], { config: ORIGIN_MIRRORS });
+  });
+
+  it('asks in doubt when git does not answer which branch picks the remote of a bare push (T3384)', () => {
+    const verdict = judge('git push', { config: ORIGIN_MIRRORS, unanswered: ['branch'] });
+    assert.equal(verdict.decision, 'ask');
+    assert.match(verdict.doubt ?? '', /git did not answer a read of where it pushes/);
+    expectRows([['git push origin', 'deny']], { config: ORIGIN_MIRRORS, unanswered: ['branch'] });
   });
 });
 
