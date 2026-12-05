@@ -137,6 +137,40 @@ const PS_ENV_SETTERS = /^(?:set-item|si|new-item|ni)$/i;
 /** A word that stands for a value only known when the line runs, such as a `GIT_DIR` set earlier in the shell. */
 const UNKNOWN_WORD: ShellWord = { text: '', dynamic: true };
 
+/**
+ * teamrig's own flags whose value is text it stores or shows and never runs (T3148): a command substitution held in
+ * that text is data, as no teamrig command reads it again as shell. The list is scoped, and so is the program (a bare
+ * `teamrig` heading the command, its flags before any `--`): an unknown program may `eval` its argument, so its held
+ * text stays a doubt.
+ */
+const TEAMRIG_TEXT_FLAGS: ReadonlySet<string> = new Set(['--note', '--description', '--title', '--text', '--question']);
+
+/** The words of a command headed by a bare `teamrig` that are the value of one of its text flags, as `--note x` or `--note=x`. */
+function teamrigTextValues(words: readonly ShellWord[]): ReadonlySet<ShellWord> {
+  const values = new Set<ShellWord>();
+  const [program] = words;
+  if (program === undefined || program.dynamic || program.text !== 'teamrig') {
+    return values;
+  }
+  for (let at = 1; at < words.length; at++) {
+    const word = words[at];
+    if (word === undefined || word.text === '--') {
+      break;
+    }
+    const [flag = ''] = word.text.split('=', 1);
+    const next = words[at + 1];
+    if (!word.dynamic && TEAMRIG_TEXT_FLAGS.has(flag)) {
+      if (flag !== word.text) {
+        values.add(word);
+      } else if (next !== undefined) {
+        values.add(next);
+        at++;
+      }
+    }
+  }
+  return values;
+}
+
 /** The name `pattern` captures from a word, if any. */
 const capturedName =
   (pattern: RegExp) =>
@@ -667,14 +701,17 @@ class GitInvocationFinder {
    * with no stdin, a git command built at run time) count only in an assignment word and where bash may read it again,
    * `rereads` (see {@link rereadingCommands}): a plain argument of another program, such as a perl or sed regex, is
    * data (#1471). Text that only never closes, such as a grep pattern's escaped backtick, still shows every
-   * substitution bash runs there (see {@link parseHeldText}).
+   * substitution bash runs there (see {@link parseHeldText}). A value of teamrig's own text flags is data where bash
+   * never reads it again (T3148): teamrig stores it and runs none of it.
    */
   private visitHeld(command: ShellCommand, launched: Launch | undefined, rereads: boolean, location: Location, depth: number): void {
     const script = launched?.kind === 'script' ? launched : undefined;
+    // A line that defines `teamrig` as a function or alias, or sends its output on, counts it as rereading.
+    const data = rereads ? new Set<ShellWord>() : teamrigTextValues(command.words);
     for (const word of command.words) {
       // A shell that runs a word as a script reads its substitutions as commands already; the variables set for it
       // (`PS4='...' bash -xc`) are values it may read again.
-      if (word.held === undefined || (script !== undefined && !setsFor(script, word))) {
+      if (word.held === undefined || data.has(word) || (script !== undefined && !setsFor(script, word))) {
         continue;
       }
       this.readHeld(word.held, rereads || isAssignmentWord(word.text), location, depth);
