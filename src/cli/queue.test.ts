@@ -1523,6 +1523,42 @@ describe("teamrig queue runs a configured ship tool only from main's current cod
     assert.deepEqual([result.code, steps.ran.length, git.log], [EXIT.ok, 1, ['fetch /repo/ship origin', 'detachAt /repo/ship origin/main']]);
   });
 
+  /**
+   * A step that waits for po's lock, and whose reads of the tool's checkout git does not answer `unanswered` times once
+   * it waits; records what the host lock file held at each wait to read again.
+   */
+  async function unansweredUnderLock(unanswered: number): Promise<{ result: CliResult; steps: FakeSteps; heldAtReread: (string | undefined)[]; lockAfter: string | undefined }> {
+    const { kit, steps } = harness(SHIPPING);
+    await kit.files.write(LOCK, heldBy('2030-01-08T10:40:00.000Z'));
+    const git = shipGit();
+    const heldAtReread: (string | undefined)[] = [];
+    let waited = false;
+    const sleep = async (ms: number): Promise<void> => {
+      if (ms === SHIP_TOOL_REREAD_MS) {
+        heldAtReread.push(await kit.files.read(LOCK));
+      } else if (!waited) {
+        waited = true;
+        git.unanswered.push(...Array.from({ length: unanswered }, () => UNANSWERED));
+      }
+      await kit.clock.sleep(ms);
+    };
+    const result = await kit.run(SHIP_STEP, { steps, mergeGit: git, sleep, sessionProcesses: otherRuns() });
+    return { result, steps, heldAtReread, lockAfter: await kit.files.read(LOCK) };
+  }
+
+  it("lets the host lock go while it waits to read again a tool's checkout git did not answer under it, then runs (T4663)", async () => {
+    const { result, steps, heldAtReread } = await unansweredUnderLock(1);
+    const letGo = result.stdout.filter((line) => line.includes('the host lock is let go, and the step reads it again in 15 s in its place in line'));
+    assert.deepEqual([result.code, steps.ran.length, heldAtReread, letGo.length], [EXIT.ok, 1, [undefined], 1]);
+  });
+
+  it('refuses, holding no lock, a step whose reads under the lock git never answers, having let the lock go at each wait (T4663)', async () => {
+    const { result, steps, heldAtReread, lockAfter } = await unansweredUnderLock(10);
+    const unread = `could not read the checkout of the ship tool ${SHIP_TOOL}, so the step did not run: ${UNANSWERED}, at each of ${SHIP_TOOL_READS} reads 15 s apart; git gave no answer, which says nothing of the tool, so queue the step again once git answers on this host`;
+    const free = Array.from({ length: SHIP_TOOL_READS - 1 }, () => undefined);
+    assert.deepEqual([result.code, result.stdout.at(-1), steps.ran, heldAtReread, lockAfter], [EXIT.refused, `REFUSED ${unread}`, [], free, undefined]);
+  });
+
   it('runs a ship step whose tool moved on to the newest main while it waited', async () => {
     const { kit, steps } = harness(SHIPPING);
     await kit.files.write(LOCK, heldBy('2030-01-08T10:40:00.000Z'));
