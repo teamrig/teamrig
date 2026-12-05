@@ -1,7 +1,7 @@
 import { QUEUE_TTL_MARGIN_MINUTES } from '../../config/defaults.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { QueueConfig } from '../../config/types.ts';
-import { busyText, holderText, isHeavyShare, underLock, waitText, type HostLockInfo, type StepNeed, type Taking } from '../../delivery/host-lock.ts';
+import { busyText, holderText, isHeavyShare, underLock, waitText, type HostLock, type HostLockInfo, type StepNeed, type Taking } from '../../delivery/host-lock.ts';
 import { parseLedger } from '../../delivery/ledger.ts';
 import { teamRequestsOf } from '../../delivery/line-requests.ts';
 import { pipelineFrozenRefusal } from '../../delivery/pipeline-freezes.ts';
@@ -38,7 +38,19 @@ import { openTeamKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, te
 import { parentLockOf } from '../parent-lock.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { rerunAdvice, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
-import { shipKindRefusal, shipSlotRepoOf, shipTaskOfWords, shipToolOfWords, shipToolPinOf, shipToolStartRefusal } from '../ship-role-check.ts';
+import {
+  SHIP_TOOL_READS,
+  SHIP_TOOL_REREAD_MS,
+  shipKindRefusal,
+  shipSlotRepoOf,
+  shipTaskOfWords,
+  shipToolOfWords,
+  shipToolPinOf,
+  shipToolStartRead,
+  shipToolStartRefusal,
+  unreadShipToolText,
+  type ShipToolRead,
+} from '../ship-role-check.ts';
 import { postUrgentLine } from '../urgent-line.ts';
 import { detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, unwatched, UNREPORTED, type DetachedPlaces, type Reporting } from './detached-run.ts';
 import { envSession, markedSessionOf } from './hook-input.ts';
@@ -138,13 +150,63 @@ interface StartGate {
   readonly pipelineFreezes: string;
   readonly kind: StepKind;
   readonly zone: TimeZone;
-  readonly shipTool: () => Promise<string | undefined>;
+  readonly shipTool: ShipToolGate | undefined;
 }
 
-/** Why the step may not start now (the queue cutoff, a pipeline freeze on its kind, a moved ship tool), or undefined when it may. */
-async function startRefusal(runtime: CliRuntime, gate: StartGate): Promise<string | undefined> {
+/** The start check of a step that runs the configured ship tool `tool`, one read at a time; none for any other step. */
+interface ShipToolGate {
+  readonly tool: string;
+  readonly read: ShipToolRead;
+}
+
+/** Why the step may not start now by the clock: the queue cutoff, or a pipeline freeze on its kind. */
+async function clockRefusal(runtime: CliRuntime, gate: StartGate): Promise<string | undefined> {
   const now = runtime.clock.now();
-  return queueCutoffReason(now, gate.cutoffUtc, gate.zone) ?? pipelineFrozenRefusal(await runtime.files.read(gate.pipelineFreezes), gate.pipelineFreezes, now, [gate.kind], gate.zone) ?? (await gate.shipTool());
+  return queueCutoffReason(now, gate.cutoffUtc, gate.zone) ?? pipelineFrozenRefusal(await runtime.files.read(gate.pipelineFreezes), gate.pipelineFreezes, now, [gate.kind], gate.zone);
+}
+
+/**
+ * Why a step that holds no lock may not start now (the queue cutoff, a pipeline freeze on its kind, a moved ship tool),
+ * or undefined when it may; a ship tool's checkout git does not answer is read again after a wait (T3368).
+ */
+async function startRefusal(runtime: CliRuntime, gate: StartGate): Promise<string | undefined> {
+  return (await clockRefusal(runtime, gate)) ?? (gate.shipTool === undefined ? undefined : await shipToolStartRefusal(gate.shipTool.read, gate.shipTool.tool, runtime.sleep));
+}
+
+/** The host lock a step took and why it may not start under it (undefined: it runs); or the lock not taken, as `take` ended. */
+type Start =
+  | { readonly kind: 'took'; readonly taking: Extract<Taking, { readonly kind: 'taken' }>; readonly refusal: string | undefined }
+  | { readonly kind: 'missed'; readonly taking: Exclude<Taking, { readonly kind: 'taken' }> | undefined }
+  | { readonly kind: 'unread'; readonly refusal: string };
+
+/**
+ * Takes the host lock for a step (`take`, which joins the line at the step's first arrival each time) and checks its
+ * start under it. A ship tool's checkout is read one read at a time under the lock (T4663): when git does not answer, the lock is
+ * let go before the wait of SHIP_TOOL_REREAD_MS, so every other step runs meanwhile instead of waiting on a git that
+ * does not answer, and the step takes it again in its old place for the next read; after SHIP_TOOL_READS reads it is
+ * refused, holding nothing.
+ */
+async function takeToStart(runtime: CliRuntime, gate: StartGate, lock: Pick<HostLock, 'release'>, take: () => Promise<Taking | undefined>, say: Say): Promise<Start> {
+  for (let reads = 1; ; reads += 1) {
+    const taking = await take();
+    if (taking?.kind !== 'taken') {
+      return { kind: 'missed', taking };
+    }
+    const refusal = await clockRefusal(runtime, gate);
+    if (refusal !== undefined || gate.shipTool === undefined) {
+      return { kind: 'took', taking, refusal };
+    }
+    const answer = gate.shipTool.read();
+    if (answer.ok) {
+      return { kind: 'took', taking, refusal: answer.value };
+    }
+    await lock.release(taking.lock);
+    if (reads >= SHIP_TOOL_READS) {
+      return { kind: 'unread', refusal: unreadShipToolText(gate.shipTool.tool, answer.reason, reads) };
+    }
+    say(`git gave no answer reading the ship tool's checkout (${answer.reason}): the host lock is let go, and the step reads it again in ${SHIP_TOOL_REREAD_MS / 1000} s in its place in line`);
+    await runtime.sleep(SHIP_TOOL_REREAD_MS);
+  }
 }
 
 /**
@@ -154,18 +216,18 @@ async function startRefusal(runtime: CliRuntime, gate: StartGate): Promise<strin
  * arguments, so no flag can loosen it; a step that runs no ship tool has no check. A run whose kind does not fit it,
  * a merge that would not take the ship slot or a run without --merge that would (T3414), is refused before it waits.
  */
-function shipToolCheckOf(runtime: CliRuntime, kit: Kit, config: KitConfig, words: readonly string[], kind: StepKind): () => Promise<string | undefined> {
+function shipToolCheckOf(runtime: CliRuntime, kit: Kit, config: KitConfig, words: readonly string[], kind: StepKind): ShipToolGate | undefined {
   const tool = shipToolOfWords(kit, config, words, runtime.cwd);
   if (tool === undefined) {
-    return () => Promise.resolve(undefined);
+    return undefined;
   }
   const misfit = shipKindRefusal(kit, config, words, runtime.cwd, kind);
   if (misfit !== undefined) {
-    return () => Promise.resolve(misfit);
+    return { tool, read: () => ({ ok: true, value: misfit }) };
   }
   const pin = shipToolPinOf(runtime.mergeGit, kit, config, tool);
   // A stale tool's refusal comes from the gate (`refuseUnstartable`), so a detached run refused before it waits still tells its session.
-  return 'refused' in pin ? () => Promise.resolve(pin.refused) : () => shipToolStartRefusal(runtime.mergeGit, kit, config, pin, runtime.sleep);
+  return { tool, read: 'refused' in pin ? () => ({ ok: true, value: pin.refused }) : shipToolStartRead(runtime.mergeGit, kit, config, pin) };
 }
 
 async function refuseUnstartable(runtime: CliRuntime, gate: StartGate): Promise<void> {
@@ -594,45 +656,51 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     const need = await needOf(runtime, places.ledger, { session, what, kind: request.kind, small, ...(declaredMb === undefined ? {} : { declaredMb }) }, delivery.queue);
     const waiting = small ? 'waiting to share the host' : 'waiting for the host lock';
     const arrivedAt = firstArrival ?? runtime.clock.now();
-    const taking = await unlessStopped(
-      watching.stop,
-      lock.acquire(
-        session,
-        // The purpose is what withdraw's list and other steps' wait lines show, so it names the step's real weight (#1511).
-        `${small ? 'small' : 'heavy'}: ${what}`,
-        delivery.queue.waitMinutes * MINUTE_MS,
-        delivery.wait.pollSeconds * 1_000,
-        (holder, ahead, arrivedAfter) => {
-          const text = `${waiting}: ${waitText(holder, ahead, zone, arrivedAfter)}`;
-          waits.tell({ cause: causeOfLockWait(holder), text });
-          say(text);
-        },
-        { need, request: line, exclusive, arrivedAt },
+    const take = (): Promise<Taking | undefined> =>
+      unlessStopped(
         watching.stop,
-      ),
-    );
-    if (taking === undefined) {
-      const ended = endedText(watching);
-      const handed = handsOver(watching, prePush !== undefined) ? await handOver(runtime, { kit, config, say, args, ended }, { session, what, words, arrivedAt }) : undefined;
-      if (handed?.kind === 'handed') {
-        return EXIT.ok;
+        lock.acquire(
+          session,
+          // The purpose is what withdraw's list and other steps' wait lines show, so it names the step's real weight (#1511).
+          `${small ? 'small' : 'heavy'}: ${what}`,
+          delivery.queue.waitMinutes * MINUTE_MS,
+          delivery.wait.pollSeconds * 1_000,
+          (holder, ahead, arrivedAfter) => {
+            const text = `${waiting}: ${waitText(holder, ahead, zone, arrivedAfter)}`;
+            waits.tell({ cause: causeOfLockWait(holder), text });
+            say(text);
+          },
+          { need, request: line, exclusive, arrivedAt },
+          watching.stop,
+        ),
+      );
+    const start = await takeToStart(runtime, gate, lock, take, say);
+    if (start.kind === 'unread') {
+      return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: start.refusal });
+    }
+    if (start.kind === 'missed') {
+      const { taking } = start;
+      if (taking === undefined) {
+        const ended = endedText(watching);
+        const handed = handsOver(watching, prePush !== undefined) ? await handOver(runtime, { kit, config, say, args, ended }, { session, what, words, arrivedAt }) : undefined;
+        if (handed?.kind === 'handed') {
+          return EXIT.ok;
+        }
+        const notHanded = handed === undefined ? '' : `; its detached run did not start: ${handed.why}`;
+        await recordRefusal(runtime, places.ledger, waits, { ...owner, what, outcome: 'stopped', reason: `its launching shell ended (${ended}) while it waited${notHanded}` });
+        return stoppedWhileWaiting(runtime, say, watching);
       }
-      const notHanded = handed === undefined ? '' : `; its detached run did not start: ${handed.why}`;
-      await recordRefusal(runtime, places.ledger, waits, { ...owner, what, outcome: 'stopped', reason: `its launching shell ended (${ended}) while it waited${notHanded}` });
-      return stoppedWhileWaiting(runtime, say, watching);
-    }
-    if (taking.kind === 'busy') {
-      return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'timedOut', reason: busyText(taking.holder, zone) });
-    }
-    if (taking.kind === 'withdrawn') {
+      if (taking.kind === 'busy') {
+        return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'timedOut', reason: busyText(taking.holder, zone) });
+      }
       return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'withdrawn', reason: `withdrawn from the host lock's line (teamrig withdraw): ${what} did not run` });
     }
+    const { taking } = start;
     const waited = waits.end();
     const waitedMs = runtime.clock.now() - waited.queuedAt;
     try {
-      const refusal = await startRefusal(runtime, gate);
-      if (refusal !== undefined) {
-        return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: refusal });
+      if (start.refusal !== undefined) {
+        return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: start.refusal });
       }
       const sharing = sharingText(need.reserveMb, taking);
       if (sharing !== undefined) {
