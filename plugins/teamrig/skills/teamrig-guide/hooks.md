@@ -18,7 +18,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `PreToolUse` on `Bash` and `PowerShell` | `hook db-write-guard` | Refuses a line that writes to a database by hand (a built-in SQL client, a database program or Node client module the team names, a data script the team names run with its apply flag), naming the counts or preview to show the owner first, unless `dbWriteGuard.writes` is `allow` ([the db-write guard](#before-a-shell-command-the-db-write-guard)) |
 | `PostToolUse` on `Bash`, `PowerShell`, `Read`, `Grep` and every MCP tool (`mcp__.*`) | `hook secret-redact` | Replaces each secret a call's result holds before Claude and the transcript see it, and tells the session which kinds it held and the task it filed to rotate each ([the secret redactor](#after-a-tool-call-the-secret-redactor)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook exec-guard` | Refuses a privileged command's review run as another session or the owner, any `exec` call through a client that is no install of the plugin, or one changed after its build, every `owner note` or `owner next`, which act as the owner, a settings writer's `--yes` write, which changes a permission, every `hook` command, which takes its tab from its stdin, a bound tab's `start` or `inbox read` as another session, a line that changes `$CLAUDECODE`, a shell fed its commands from a pipe, a raw `gh` write on one of the team's repositories, a raw read on one of their owners, and a raw `git worktree remove`, and names `teamrig worktree add` beside a raw `git worktree add` ([the exec guard](#before-a-shell-command-the-exec-guard)) |
-| `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook pass-record-guard` | Refuses a session's own write of a tree's pass record, the proof that lets a push or a merge skip the checks the tree passed ([the pass-record guard](#before-a-write-or-a-shell-command-the-pass-record-guard)), and a file tool's write of the delivery queue's own files ([the delivery guard](#before-a-file-write-the-delivery-guard)) |
+| `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook pass-record-guard` | Refuses a session's own write of a tree's pass record, the proof that lets a push or a merge skip the checks the tree passed ([the pass-record guard](#before-a-write-or-a-shell-command-the-pass-record-guard)), a file tool's write of the delivery queue's own files ([the delivery guard](#before-a-file-write-the-delivery-guard)), and a file tool's write of a handover not the session's own ([the handover guard](#before-a-file-write-the-handover-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook install-guard` | Refuses a session's own write of teamrig's install in the kit home or a host's hook files, which every guard runs from ([the install guard](#before-a-write-or-a-shell-command-the-install-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook service-role-guard` | Refuses a session's `teamrig roles grant` or `revoke` (the owner runs it from their own terminal), and refuses a session's own write of `serviceRoles` in the team config or of a team's exec audit log ([the service-role guard](#before-a-write-or-a-shell-command-the-service-role-guard)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook readonly-allow` | With `readonlyShell.enabled`, lets a line whose every command provably only reads run without a permission prompt ([the read-only allow](#before-a-shell-command-the-read-only-allow)) |
@@ -1027,6 +1027,20 @@ stays open, as do the Read and Grep tools. It reads only file tools' calls, so a
 As the guard reads only the call, the queue checks again where it runs: before a parked step waits for its turn,
 `teamrig queue` puts its command through the same shell guards a typed line meets, bound to no session, and refuses
 the step on any refusal (see [teamrig queue](commands.md#teamrig-queue)).
+
+## Before a file write: the handover guard
+
+A fresh start acts on two files in its team's handover folder: the session's own handover (`<id>.md`), the next steps
+it carries on with, and `<id>.owner.md`, what the owner typed in the session a refresh replaced, which it reads as the
+owner's words. The same hook, `hook pass-record-guard`, refuses a Write, Edit, MultiEdit or NotebookEdit call that
+writes in any team's handover folder (each team's under the kit home, wherever its config moves it) unless the file is
+the session's own `<id>.md` in its own team's: another session's handover, any `<id>.owner.md`, a path below the
+folder or the folder itself, in any spelling of the path (slashes, `.` and `..`, case, a link or a short name). The
+reason starts "teamrig handover guard: this Write writes <path>, ..." and names why: not the session's own handover,
+or what the owner typed, which only teamrig writes. A tab not bound to a session of the team keeps every `<id>.md`
+writable, so a roster it cannot read never stops a session writing its handover before a refresh; `<id>.owner.md`
+stays refused. Read a handover with the Read tool; one that looks wrong goes to its session or the lead. Like the
+delivery guard it reads only file tools' calls.
 
 ## Before a write or a shell command: the service-role guard
 
