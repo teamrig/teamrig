@@ -1053,7 +1053,10 @@ host.hooks-file` names them). A session that rewrote one would turn every guard 
 the same way; only `teamrig overlay install --yes` writes it. A host whose plugin loads no skills reads teamrig's
 skills from a folder of the person's that `teamrig setup skills` copies them into, with any marker file the host needs
 beside it; every session of that host loads them as teamrig's own, so that folder is guarded too, while the person's
-own skills beside it stay open. Before Claude runs a
+own skills beside it stay open. The kit home's `install` folder holds teamrig's release clones: the install
+script's, which `teamrig kit install` copies into `versions` (an install from before the kit launcher had
+its `bin` on PATH), and `teamrig kit update`'s staging clone; only `node install-teamrig.ts` in the person's own
+terminal and `teamrig kit update --yes` write it. Before Claude runs a
 Write, Edit, MultiEdit or NotebookEdit call, `hook install-guard` refuses one whose file reaches a guarded place by any
 spelling (an 8.3 short name, trailing dots, a Git Bash drive, a link); before a Bash or PowerShell call, one whose line
 names a guarded place at all, its reads too, since a shell line's writes cannot be told from its reads. The kit's

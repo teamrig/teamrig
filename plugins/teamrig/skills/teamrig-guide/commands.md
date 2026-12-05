@@ -10279,8 +10279,8 @@ hook payload; otherwise a JSON permission decision `deny` with the reason naming
 ### teamrig hook install-guard
 
 Before a Write, Edit, MultiEdit, NotebookEdit, Bash or PowerShell call, refuses one that would write teamrig's own
-install in the kit home (its `versions`, `bin`, `current`, `current.json` and `installs.json`, and the task view
-overlay's packages in `overlay`) or the hook files of a
+install in the kit home (its `versions`, `bin`, `current`, `current.json` and `installs.json`, its release clones in
+`install`, and the task view overlay's packages in `overlay`) or the hook files of a
 host teamrig ships with (the files `teamrig skills step host.hooks-file` names): a file tool whose path reaches one by any
 spelling, or a shell line naming one at all. The kit's `teams/` and the Read tool stay open. See
 [Hooks and permissions](hooks.md#before-a-write-or-a-shell-command-the-install-guard).
