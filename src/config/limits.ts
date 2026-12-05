@@ -59,6 +59,7 @@ export const CONFIG_LIMITS = {
   dbWritePrograms: { maxItems: 16 },
   dbWriteNodeClients: { maxItems: 16 },
   dbWriteClientReceivers: { maxItems: 8, maxLength: 40 },
+  guardedEndpoints: { maxItems: 32, maxLength: 64 },
   packageCooldownDays: { min: 0, max: 365 },
   serviceRoleDailyCap: { min: 0, max: 200 },
   searchNudgeAt: { min: 0, max: 50 },
@@ -214,6 +215,9 @@ export const NODE_MODULE_PATTERN = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/;
 
 /** A word inside a receiver's name that marks a key-value client (`dbWriteGuard.clientReceivers`): `cache`. */
 export const CLIENT_RECEIVER_PATTERN = /^[A-Za-z_$][\w$]*$/;
+
+/** The longest `endpointGuard.reason`, one line the refusal adds. */
+export const ENDPOINT_GUARD_REASON_MAX_LENGTH = 300;
 
 /** The longest `budget.account` name, on one line. */
 export const BUDGET_ACCOUNT_MAX_LENGTH = 100;
