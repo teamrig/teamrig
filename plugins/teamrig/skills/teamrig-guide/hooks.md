@@ -370,7 +370,8 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
 
 What to do: push your own branch and merge through a pull request, or write the push out plainly so the guard
 can read it. Never route around a refusal; report it to the lead. On Windows a Git Bash drive folder (`cd /c/work`,
-`git -C /c/work`) is read as `C:\work`. The guard reads chains, subshells, nested shells,
+`git -C /c/work`) is read as `C:\work`. The guard reads chains, subshells, nested shells
+(PowerShell's `[Diagnostics.Process]::Start("git", "push ...")` as the program it starts, for every guard),
 wrappers (`su -c`, `flock`, `find -exec`, `trap`, `entr`, `systemd-run` and the like included) and git aliases (an `env -S` string and an alias value split by env's and git's own rules, a CR a plain
 space in both) and the command `teamrig queue` or `teamrig test` runs after its `--` (a word only known when it runs
 before that `--` leaves where the command starts unread, so the guard asks), but it does not see a push inside a
