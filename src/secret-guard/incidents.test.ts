@@ -20,6 +20,7 @@ const FILED: SecretIncident = {
   task: 'T12',
 };
 const UNKNOWN: SecretIncident = { at: '2030-01-08T10:05:00.000Z', tool: 'Read', kind: 'GitHub token' };
+const FIXTURE: SecretIncident = { at: '2030-01-08T10:10:00.000Z', session: 'alpha', tool: 'Read', kind: 'literal value assigned to a secret-like name', fixture: true };
 
 function zoneOf(name: string): TimeZone {
   const zone = TimeZone.of(name);
@@ -42,11 +43,26 @@ describe('the secret incident log', () => {
       1: ['at', 'kind', 'session', 'task', 'tool', 'v'],
       2: ['agent', 'at', 'kind', 'session', 'task', 'tool', 'toolUseId', 'transcript', 'v'],
       3: ['accounts[]', 'agent', 'at', 'kind', 'session', 'task', 'tool', 'toolUseId', 'transcript', 'v'],
+      4: ['accounts[]', 'agent', 'at', 'fixture', 'kind', 'session', 'task', 'tool', 'toolUseId', 'transcript', 'v'],
     };
     const files = new MemoryFiles();
-    await new SecretIncidentLog(files, PATH).append(FILED);
+    await new SecretIncidentLog(files, PATH).append({ ...FILED, fixture: true });
     const line: unknown = JSON.parse(files.get(PATH) ?? '');
     assert.deepEqual(fieldPaths(line), written[SECRET_INCIDENTS_FORMAT]);
+  });
+
+  it('reads back a fixture line, and a format 3 line beside it, which holds no fixture field', async () => {
+    const files = new MemoryFiles();
+    await files.write(PATH, `${JSON.stringify({ v: 3, ...FILED })}\n`);
+    const log = new SecretIncidentLog(files, PATH);
+    await log.append(FIXTURE);
+    assert.deepEqual(await log.read(), { incidents: [FILED, FIXTURE], skipped: 0 });
+  });
+
+  it('reads a fixture field that is not true as absent', async () => {
+    const files = new MemoryFiles();
+    await files.write(PATH, `${JSON.stringify({ v: SECRET_INCIDENTS_FORMAT, ...UNKNOWN, fixture: 'yes' })}\n`);
+    assert.deepEqual(await new SecretIncidentLog(files, PATH).read(), { incidents: [UNKNOWN], skipped: 0 });
   });
 
   it("reads format 1 and 2 lines, from before the call's fields and the accounts, and appends the current format beside them", async () => {
@@ -106,6 +122,16 @@ describe('filedToday', () => {
     assert.equal(filedToday([FILED], 'Slack token', 'alpha', new Date(FILED.at), utc), undefined);
     assert.equal(filedToday([FILED], 'GitHub token', 'bravo', new Date(FILED.at), utc), undefined);
     assert.equal(filedToday([UNKNOWN], 'GitHub token', 'alpha', new Date(UNKNOWN.at), utc), undefined);
+  });
+
+  it('never takes a fixture line for the day\'s task, even one that names a task', () => {
+    const kind = FIXTURE.kind;
+    const { fixture, ...real } = FIXTURE;
+    assert.equal(fixture, true);
+    const filed: SecretIncident = { ...real, at: '2030-01-08T09:00:00.000Z', task: 'T7' };
+    const now = new Date('2030-01-08T12:00:00Z');
+    assert.equal(filedToday([filed, FIXTURE], kind, 'alpha', now, utc), 'T7');
+    assert.equal(filedToday([{ ...FIXTURE, task: 'T8' }], kind, 'alpha', now, utc), undefined);
   });
 
   it("counts the day on the team's clock, not UTC's", () => {
