@@ -6,7 +6,7 @@ import { NO_TASKS_ELSEWHERE } from '../register/tree.ts';
 import { TEST_PARKING } from '../testing/ranking.ts';
 import { testTask } from '../testing/task.ts';
 import { decideWake, effectivePriority, NO_SETTLED_MOMENTS, type WakeRest, type WakeState } from './decide.ts';
-import { isExemptFromRest, restExemptionOf, waitedOnByOthers } from './exempt.ts';
+import { isExemptFromRest, restExemptionOf } from './exempt.ts';
 
 const NOW = Date.parse('2030-01-08T10:00:00.000Z');
 const HELD: WakeRest = { held: true, quiet: false, yields: true };
@@ -21,19 +21,6 @@ function tasksOf(...tasks: readonly Task[]): ReadonlyMap<string, Task> {
 const RECHECK = testTask({ id: 'T1', priority: 1, status: 'waiting', waits: [{ kind: 'time', at: '2030-01-08 09:00' }], ownerSeenAt: '2030-01-08T08:00:00.000Z' });
 const LONE = testTask({ id: 'T2', priority: 1, status: 'waiting', waits: [{ kind: 'time', at: '2030-01-08 09:00' }], ownerSeenAt: '2030-01-08T08:00:00.000Z' });
 const WAITER = testTask({ id: 'T3', owner: 'beta', status: 'waiting', waits: [{ kind: 'task', id: 'T1' }] });
-
-describe('waitedOnByOthers', () => {
-  it("names a task another session's active task waits on, not one its own owner waits on or a finished task did", () => {
-    const own = testTask({ id: 'T4', status: 'waiting', waits: [{ kind: 'task', id: 'T2' }] });
-    const finished = testTask({ id: 'T5', owner: 'beta', status: 'done', waits: [{ kind: 'task', id: 'T2' }] });
-    assert.deepEqual([...waitedOnByOthers(tasksOf(RECHECK, LONE, WAITER, own, finished), NO_TASKS_ELSEWHERE)], ['T1']);
-  });
-
-  it('reads a waiter another register of the team tree holds', () => {
-    const elsewhere = new Map([['T9', { team: 'child', task: testTask({ id: 'T9', owner: 'gamma', status: 'waiting', waits: [{ kind: 'task', id: 'T2' }] }) }]]);
-    assert.deepEqual([...waitedOnByOthers(tasksOf(LONE), elsewhere)], ['T2']);
-  });
-});
 
 describe('restExemptionOf', () => {
   const tasks = tasksOf(RECHECK, LONE, WAITER);

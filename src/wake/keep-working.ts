@@ -5,6 +5,7 @@ import type { Task } from '../register/fold.ts';
 import type { ParkRules } from '../register/park.ts';
 import type { TasksElsewhere } from '../register/tree.ts';
 import { waitContext, waitsText } from '../register/waits.ts';
+import { waitedOnByOthers } from '../register/waited-on.ts';
 import { wipHold, type WipFocus } from '../register/wip.ts';
 import { startableTasks } from './day-start.ts';
 import { taskListText, type WakeRest } from './decide.ts';
@@ -70,7 +71,8 @@ export function keepWorkingOf(input: KeepWorkingInput): KeepWorking | undefined 
     return undefined;
   }
   const context = waitContext(tasks, new Date(now), zone, elsewhere);
-  const startsNow = (task: Task): boolean => wipHold({ task, status: 'in-progress', spentClasses }, tasks.values(), context, focus, ownerSource) === undefined;
+  const waitedOn = waitedOnByOthers(tasks, elsewhere);
+  const startsNow = (task: Task): boolean => wipHold({ task, status: 'in-progress', spentClasses, waitedOn }, tasks.values(), context, focus, ownerSource) === undefined;
   const allowed = (task: Task): boolean => !rest.held || isExemptFromRest(task, exemption);
   const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => task.id !== waiting.id && allowed(task) && startsNow(task));
   return startable.length === 0 ? undefined : { waiting, startable };

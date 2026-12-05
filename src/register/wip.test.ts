@@ -214,6 +214,30 @@ describe('wipHold: a class past its share, under allocationPolicy work-conservin
     const context = waitContext(new Map([[TOOLING.id, TOOLING], [FIX.id, FIX]]), NOW, TimeZone.UTC);
     assert.equal(wipHold({ task: TOOLING, status: 'in-progress' }, [TOOLING, FIX], context, FOCUS, OWNER), undefined);
   });
+
+  describe('a task another session waits on (T6455)', () => {
+    const waitedHoldOf = (task: Task, others: readonly Task[], waitedOn: ReadonlySet<string>, focus: WipFocus = FOCUS): string | undefined => {
+      const tasks = [task, ...others];
+      const context = waitContext(new Map(tasks.map((held) => [held.id, held])), NOW, TimeZone.UTC);
+      return wipHold({ task, status: 'in-progress', spentClasses: SPENT, waitedOn }, tasks, context, focus, OWNER);
+    };
+    const WAITED: ReadonlySet<string> = new Set(['T9']);
+
+    it('starts past the spent share under either policy, as a waited-on answer is never held for budget', () => {
+      assert.equal(waitedHoldOf(TOOLING, [FIX], WAITED), undefined, 'work-conserving, with work under its share that can move');
+      assert.equal(waitedHoldOf(TOOLING, [], WAITED, FIXED), undefined, 'fixed');
+    });
+
+    it('still holds a task no one else waits on', () => {
+      assert.match(waitedHoldOf(TOOLING, [FIX], new Set(['T8'])) ?? '', /has spent its share of the week, and alpha holds/);
+      assert.match(waitedHoldOf(TOOLING, [], new Set(['T8']), FIXED) ?? '', /has spent its share of the week \[focus\.allocation\]/);
+    });
+
+    it('still waits behind Roadmap work that can move and at the in-progress limit', () => {
+      assert.match(waitedHoldOf(TOOLING, [ROADMAP], WAITED) ?? '', /^T9 is Improvements work and alpha holds Roadmap work/);
+      assert.match(waitedHoldOf(TOOLING, inProgress(3), WAITED) ?? '', /^alpha already has 3 tasks/);
+    });
+  });
 });
 
 describe('wipHold: Improvements work behind Roadmap work that can move', () => {
