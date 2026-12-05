@@ -5,7 +5,7 @@ import { secretFindingsOf } from '../../hooks/secret-guard.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { newestSnapshotExports, UNREAD_SNAPSHOT } from '../../readonly-shell/snapshot.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
-import { diskScriptTexts } from '../../secret-guard/script-files.ts';
+import { diskScriptTexts } from '../../scripts/files.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { pathsIfKnown, secretFilesOf } from '../host.ts';
 import { openKit } from '../kit.ts';

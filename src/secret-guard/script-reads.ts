@@ -4,17 +4,9 @@ import { NODE_CODE, NODE_NO_SCRIPT, NODE_VALUED } from '../core/node-options.ts'
 import type { LineRuns, ProgramRun } from '../package-guard/programs.ts';
 import { bashDrivePath, resolveDir } from '../push-guard/location.ts';
 import type { ShellDialect, ShellWord } from '../push-guard/tokenizer.ts';
+import type { ScriptTexts } from '../scripts/texts.ts';
 import { scriptCredentialFindings } from './credential-reads.ts';
 import type { SecretFinding } from './findings.ts';
-
-/** Reads a script file for the guard. */
-export interface ScriptTexts {
-  /** The file's text; undefined when it is missing, no file, unreadable or over the guard's size cap. */
-  text(path: string): string | undefined;
-}
-
-/** For a line run somewhere else (a container, a remote host), whose script files are not on this host. */
-export const NO_SCRIPTS: ScriptTexts = { text: () => undefined };
 
 /** A script file a line starts: its word, where it is read from, and whether only a `#!` line shows it is a script. */
 interface ScriptEntry {

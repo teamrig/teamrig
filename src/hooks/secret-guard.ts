@@ -8,7 +8,7 @@ import { describeFinding, uniqueFindings, type SecretFinding } from '../secret-g
 import { braceAlternatives } from '../secret-guard/glob.ts';
 import { literalFindings, writtenFindings } from '../secret-guard/literals.ts';
 import type { SecretRules } from '../secret-guard/rules.ts';
-import type { ScriptTexts } from '../secret-guard/script-reads.ts';
+import type { ScriptTexts } from '../scripts/texts.ts';
 import { shellFindings } from '../secret-guard/shell.ts';
 import { heldBack } from './permission.ts';
 

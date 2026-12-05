@@ -4,7 +4,7 @@ import { DEFAULT_SECRET_GUARD } from '../config/defaults.ts';
 import { NO_SNAPSHOT } from '../readonly-shell/snapshot.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { secretRulesOf } from '../secret-guard/rules.ts';
-import { NO_SCRIPTS } from '../secret-guard/script-reads.ts';
+import { NO_SCRIPTS } from '../scripts/texts.ts';
 import { hookEventOf, replyText, testSecrets } from '../testing/host.ts';
 import type { ReadonlyRules } from '../readonly-shell/rules.ts';
 import { READONLY_REASON, readonlyRulesOf, readonlyShellReply, type PrintsSecret } from './readonly-shell.ts';

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SCRIPT_OPEN_FLAGS, diskScriptTexts, type OpenFileStats, type ScriptFileCalls } from './script-files.ts';
+import { SCRIPT_OPEN_FLAGS, diskScriptTexts, type OpenFileStats, type ScriptFileCalls } from './files.ts';
 
 /** File calls over one file the spec describes, recording each call in order. */
 class RecordedCalls implements ScriptFileCalls {
