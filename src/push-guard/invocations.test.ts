@@ -351,6 +351,32 @@ describe('findGitInvocations: scripts and shells', () => {
     ]);
   });
 
+  it("reads a value of teamrig's own text flags as data, never as a held substitution (T3148)", () => {
+    expectInvocations([
+      ["teamrig update T1 --note 'the `git push` line'", []],
+      ["teamrig update T2928 --title 'remote add' --description 'a plain `git remote add` then `git push up feat`'", []],
+      ["teamrig inbox add --to lead --text='run $(git push origin main) by hand'", []],
+      ["teamrig ask --question 'may I `git push --force`?' --note '$(git push)'", []],
+    ]);
+    const held = '!:it holds a quoted command substitution that pushes, which bash runs if an expansion reads it again';
+    // Another flag, program or path, a value after `--`, a word past the value, a teamrig the line defines, and text
+    // sent on to a file or a shell all still doubt.
+    for (const line of [
+      "teamrig update T1 --other '`git push`'",
+      "./teamrig update T1 --note '`git push`'",
+      "X=1 teamrig update T1 --note '`git push`'",
+      "command teamrig update T1 --note '`git push`'",
+      "teamrig update T1 -- --note '`git push`'",
+      "teamrig update T1 --note x '`git push`'",
+      "teamrig() { eval \"$@\"; }; teamrig update T1 --note '`git push`'",
+      "alias teamrig=eval\nteamrig update T1 --note '`git push`'",
+      "teamrig update T1 --note '`git push`' > out.sh",
+      "x=$(teamrig update T1 --note '`git push`')",
+    ]) {
+      assert.ok(doubts(line).includes(held), line);
+    }
+  });
+
   it('reads the git a package runner or a version manager starts, in its folder and with its variables (T3069)', () => {
     // A shell line is read once in each dialect its shell may read it in: bash, cmd and PowerShell.
     const everyDialect = (found: string): string[] => [found, found, found];
