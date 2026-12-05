@@ -1,6 +1,6 @@
 import { errorCode, errorMessage } from './guards.ts';
 import { isHostLabel } from './host-label.ts';
-import { powerShellRequest } from './powershell.ts';
+import { powerShellErrorText, powerShellRequest } from './powershell.ts';
 import type { ProgramRequest, ProgramResult, ProgramRunner } from './program-runner.ts';
 import type { ShellEnd } from './shell-end.ts';
 import type { StoreWriters, WriterLookup } from './store-program.ts';
@@ -117,6 +117,8 @@ interface StoreTool {
   request(name: string): ProgramRequest;
   missing(result: ProgramResult): boolean;
   secretOf(stdout: string): string;
+  /** The reader's error text out of what it wrote on stderr. */
+  errorOf(stderr: string): string;
 }
 
 /** The exit code the Windows script ends with when the credential does not exist. */
@@ -233,6 +235,7 @@ const WINDOWS: StoreTool = {
   request: (name) => powerShellRequest(windowsReadScript(name)),
   missing: (result) => result.end.kind === 'exited' && result.end.code === WINDOWS_MISSING_EXIT,
   secretOf: (stdout) => Buffer.from(stdout.trim(), 'base64').toString('utf8'),
+  errorOf: powerShellErrorText,
 };
 
 /** `security` exits 44 when the keychain has no such item. */
@@ -251,6 +254,7 @@ const MACOS: StoreTool = {
   request: (name) => ({ program: 'security', args: ['find-generic-password', '-s', name, '-w'] }),
   missing: (result) => result.end.kind === 'exited' && result.end.code === MACOS_MISSING_EXIT,
   secretOf: (stdout) => stdout.trimEnd(),
+  errorOf: (stderr) => stderr,
 };
 
 /** libsecret's `secret-tool` exits 1 and prints nothing when no item matches; an error (no keyring running) prints why. */
@@ -266,6 +270,7 @@ const LINUX: StoreTool = {
   request: (name) => ({ program: 'secret-tool', args: ['lookup', 'service', name] }),
   missing: (result) => result.end.kind === 'exited' && result.end.code === 1 && result.stdout === '' && result.stderr.trim() === '',
   secretOf: (stdout) => stdout.trimEnd(),
+  errorOf: (stderr) => stderr,
 };
 
 function toolFor(platform: NodeJS.Platform): StoreTool {
@@ -395,7 +400,7 @@ async function windowsRun(run: ProgramRunner, names: readonly string[]): Promise
     return { kind: 'missing' };
   }
   if (result.end.kind !== 'exited' || result.end.code !== 0) {
-    return { kind: 'failed', index: 0, reason: `${WINDOWS.program} ${endText(result.end)}: ${firstLine(result.stderr)}` };
+    return { kind: 'failed', index: 0, reason: `${WINDOWS.program} ${endText(result.end)}: ${firstLine(WINDOWS.errorOf(result.stderr))}` };
   }
   const answer = /^(\d+) ([A-Za-z0-9+/=]*)$/u.exec(result.stdout.trim());
   const index = answer?.[1] === undefined ? -1 : Number(answer[1]);
@@ -426,7 +431,7 @@ async function readWith(tool: StoreTool, run: ProgramRunner, name: string, progr
     return { kind: 'missing' };
   }
   if (result.end.kind !== 'exited' || result.end.code !== 0) {
-    return { kind: 'failed', reason: `${tool.program} ${endText(result.end)}: ${firstLine(result.stderr)}` };
+    return { kind: 'failed', reason: `${tool.program} ${endText(result.end)}: ${firstLine(tool.errorOf(result.stderr))}` };
   }
   const secret = tool.secretOf(result.stdout);
   if (!TOKEN_TEXT.test(secret)) {

@@ -33,6 +33,11 @@ function notStarting(code: string): ProgramRunner {
   };
 }
 
+/** A failed run's stderr as Windows PowerShell writes it under -EncodedCommand on a fresh profile: CLIXML, progress first. */
+const CLIXML_FAILURE = '#< CLIXML\r\n<Objs xmlns="http://schemas.microsoft.com/powershell/2004/04">'
+  + '<Obj S="progress" RefId="0"><MS><PR N="Record"><AV>Preparing modules for first use.</AV></PR></MS></Obj>'
+  + '<S S="Error">Add-Type : Cannot add type._x000D__x000A_</S><S S="Error">At line:2 char:1_x000D__x000A_</S></Objs>';
+
 function base64(text: string): string {
   return Buffer.from(text, 'utf8').toString('base64');
 }
@@ -61,6 +66,12 @@ describe('systemCredentials on Windows', () => {
     assert.deepEqual(await failed.read(NAME), { kind: 'failed', reason: 'powershell.exe exited 1: Add-Type : boom' });
     const stopped = systemCredentials('win32', answering({ end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' }).run);
     assert.deepEqual(await stopped.read(NAME), { kind: 'failed', reason: 'powershell.exe was stopped (SIGTERM): no error text' });
+  });
+
+  it('gives the error a fresh profile writes as CLIXML by its text, not its #< CLIXML header (T6603)', async () => {
+    const failed = systemCredentials('win32', answering(exited(1, '', CLIXML_FAILURE)).run);
+    assert.deepEqual(await failed.read(NAME), { kind: 'failed', reason: 'powershell.exe exited 1: Add-Type : Cannot add type.' });
+    assert.deepEqual(await failed.readFirst([NAME]), { kind: 'failed', index: 0, reason: 'powershell.exe exited 1: Add-Type : Cannot add type.' });
   });
 
   it('refuses a saved value that is not a token, without printing it', async () => {
