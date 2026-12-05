@@ -8,7 +8,7 @@ import { KIT_NAME } from '../../core/home.ts';
 import { exitCodeOfEnd } from '../../core/shell-end.ts';
 import { JsonlRenameLog } from '../../names/log.ts';
 import { findProgram } from '../../open/host-program.ts';
-import { overlayKeyOf } from '../../overlay/key-name.ts';
+import { namedOverlayKey } from '../../overlay/key-name.ts';
 import { DEFAULT_OVERLAY_KEY, type OverlayKey } from '../../overlay/key-scanner.ts';
 import { runWithOverlay, type OverlayView } from '../../overlay/overlay-terminal.ts';
 import type { PackagesLoad } from '../../overlay/packages.ts';
@@ -32,13 +32,6 @@ interface OverlayChoice {
   readonly key: OverlayKey;
 }
 
-/** The team's overlay key (open.overlayKey); the default where the team config is not read. */
-function keyOf(name: string): OverlayKey {
-  const read = overlayKeyOf(name);
-  // The config parse already refused a name overlayKeyOf cannot read and kept the default in its place.
-  return read.kind === 'key' ? read.key : DEFAULT_OVERLAY_KEY;
-}
-
 /** The notice the view shows when no session is named. */
 const NO_SESSION = `no session to show: start it with \`${KIT_NAME} run --session <id> -- <program>\`.`;
 
@@ -54,7 +47,7 @@ async function overlayOf(runtime: CliRuntime, session: string | undefined): Prom
     return { view: noticeView(session === undefined ? NO_SESSION : errorMessage(error)), key: DEFAULT_OVERLAY_KEY };
   }
   const config = kit.load.status === 'loaded' ? kit.load.config : undefined;
-  const key = config === undefined ? DEFAULT_OVERLAY_KEY : keyOf(config.open.overlayKey);
+  const key = config === undefined ? DEFAULT_OVERLAY_KEY : namedOverlayKey(config.open.overlayKey);
   if (session === undefined) {
     return { view: noticeView(NO_SESSION), key };
   }

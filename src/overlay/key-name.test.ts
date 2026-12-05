@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_OVERLAY_KEY } from './key-scanner.ts';
-import { overlayKeyOf } from './key-name.ts';
+import { namedOverlayKey, overlayKeyOf } from './key-name.ts';
 
 const NAMES_READ = 'expected Ctrl+ with a letter, \\ or ], such as Ctrl+]';
 
@@ -27,5 +27,13 @@ describe('overlayKeyOf', () => {
     for (const name of ['Ctrl+[', 'Alt+x', 'F12', 'Ctrl+1', 'Ctrl+ab', '']) {
       assert.deepEqual(overlayKeyOf(name), { kind: 'refused', why: NAMES_READ }, name);
     }
+  });
+});
+
+describe('namedOverlayKey', () => {
+  it('reads a named key, and the default key for a name overlayKeyOf refuses', () => {
+    assert.deepEqual(namedOverlayKey('Ctrl+O'), { bytes: String.fromCharCode(0x0f), kittyCode: 0x6f, name: 'Ctrl+O' });
+    assert.deepEqual(namedOverlayKey('Ctrl+M'), DEFAULT_OVERLAY_KEY);
+    assert.deepEqual(namedOverlayKey('F12'), DEFAULT_OVERLAY_KEY);
   });
 });

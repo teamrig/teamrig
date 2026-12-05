@@ -1,6 +1,6 @@
 // The overlay key a team names in its config (open.overlayKey, T6118): Ctrl with a letter, \ or ], each sent by the
 // terminal as one C0 control byte, which the key scanner reads outside escape sequences and pastes.
-import type { OverlayKey } from './key-scanner.ts';
+import { DEFAULT_OVERLAY_KEY, type OverlayKey } from './key-scanner.ts';
 
 /** Ctrl keys whose byte is also another key's or ends a terminal's reply, so the scanner could not tell them apart. */
 const SHARED_BYTES: ReadonlyMap<string, string> = new Map([
@@ -29,4 +29,13 @@ export function overlayKeyOf(name: string): OverlayKeyRead {
   // A Ctrl key's byte is its character's low five bits; the kitty protocol names it by the unshifted character.
   const key: OverlayKey = { bytes: String.fromCharCode(char.charCodeAt(0) & 0x1f), kittyCode: char.toLowerCase().charCodeAt(0), name: 'Ctrl+' + char };
   return { kind: 'key', key };
+}
+
+/**
+ * The key a config names, or the default key for a name overlayKeyOf refuses: the config parse refuses such a name and
+ * keeps the default, so a loaded config never holds one.
+ */
+export function namedOverlayKey(name: string): OverlayKey {
+  const read = overlayKeyOf(name);
+  return read.kind === 'key' ? read.key : DEFAULT_OVERLAY_KEY;
 }
