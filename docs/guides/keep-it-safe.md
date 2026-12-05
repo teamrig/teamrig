@@ -223,6 +223,11 @@ A value that is exactly one placeholder (`%s`, `$NAME`, `${NAME}`, `<token>`) or
 (`./dist/cli/x-token.js`); anything added to a placeholder (`%sabc`, `$X-abc`) is still a value.
 On Codex CLI, which takes no replaced result, a result holding a secret is withheld whole instead, the same line in
 its place.
+A likely test fixture is masked the same way but files no task: when every hit of a kind is a value of at most 40
+characters marked as a stand-in (`fake`, `dummy`, `test`, `mock`, `sample`, `example`, `fixture`), assigned to a
+secret-like name in a test file a Read or Grep showed (`*.test.*`, `*.spec.*`, a `test`, `spec` or `fixtures` folder,
+never a secret file such as `.env`), the line says so and the incident log marks it. A token shape, credentials in a URL or a
+secret variable's value still files a task wherever it is. `secretGuard.fixtureSkip: false` files one for every hit.
 `secretGuard.redact: false` turns it off
 ([what it does not cover](../../plugins/teamrig/skills/teamrig-guide/hooks.md#after-a-tool-call-the-secret-redactor)).
 

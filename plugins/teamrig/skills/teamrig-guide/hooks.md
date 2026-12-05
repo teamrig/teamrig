@@ -741,7 +741,17 @@ either way, and waits at most 3 seconds for another tab filing at that moment. A
 characters; past them the line adds "Part of the result was past the scan's cap and was not checked.", and a value
 found before the cap still goes from the rest. A helper's calls are redacted too. Outside a team's projects it does
 nothing, and a broken config keeps the default shapes. `secretGuard.redact` (`true` by default) turns it off: `false`
-shows results whole, the owner's call. It does not cover:
+shows results whole, the owner's call.
+
+A likely test fixture is masked but files no task: when every hit of a kind is a value of at most 40 characters that
+holds a stand-in word of its own (`fake`, `dummy`, `test`, `mock`, `sample`, `example`, `fixture`; not one inside a
+longer word), assigned to a secret-like name in a test file a Read showed, or on a Grep line whose own path is one
+(`*.test.*`, `*.spec.*`, a `test`, `tests`, `spec`, `__tests__` or `fixtures` folder), and no other shape found the value, the
+line says "masked as a likely test fixture read from a test file, so no task was filed; if it is a real secret, ask
+security for a rotation task", and the incident line carries `fixture: true` with no task. A Bash or PowerShell
+result, a secret file (`.env*`, `secrets.*`, `credentials.*`, a file the guard names) and every other kind (a token shape, credentials in a URL,
+a secret variable's value) always file. The markers and paths are fixed in code; `[secretGuard.fixtureSkip]` (`true`
+by default, the owner's call) set to `false` files a task for every hit. It does not cover:
 
 - a big shell output Claude Code keeps in a file of its own (`tool-results/*.txt` in the session's folder): the model
   sees the redacted result, but the file on disk keeps the original (a Read of that file is redacted);
