@@ -412,7 +412,7 @@ describe('secretFilesOf', () => {
 
   it('keeps every default the guard had before the hosts told their own files, under each host', () => {
     const { shippedHosts, platform } = quietWorld();
-    const config: SecretGuardConfig = { secretReads: 'deny', writes: 'deny', paths: [], envNames: [], commands: [], redact: true };
+    const config: SecretGuardConfig = { secretReads: 'deny', writes: 'deny', paths: [], envNames: [], commands: [], redact: true, fixtureSkip: true };
     for (const [name, host] of RUNNING_HOSTS) {
       const files = secretFilesOf({ host, shippedHosts, env: {}, platform });
       const globs = new Set([...DEFAULT_SECRET_PATHS, ...files.secretFiles()]);

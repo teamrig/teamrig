@@ -234,7 +234,7 @@ export const DEFAULT_PROMPTS: PromptsConfig = {
 };
 
 /** Refused by default: a secret printed into a session lands in its transcript and every later prompt (T660, 10-19). */
-export const DEFAULT_SECRET_GUARD: SecretGuardConfig = { secretReads: 'deny', writes: 'deny', paths: [], envNames: [], commands: [], redact: true };
+export const DEFAULT_SECRET_GUARD: SecretGuardConfig = { secretReads: 'deny', writes: 'deny', paths: [], envNames: [], commands: [], redact: true, fixtureSkip: true };
 
 /**
  * `ask` by default: a hand-run write is sometimes the right step, once the owner has seen its counts or preview, so

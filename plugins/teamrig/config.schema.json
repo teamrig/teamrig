@@ -637,6 +637,12 @@
           "description": "After a Bash, PowerShell, Read or Grep call runs, replace each secret its result holds (a token by its shape, a match of register.secretPatterns, the value of a secret variable) before the model and the transcript see it, and tell the session which kinds it held and the task filed to rotate each. false shows results whole; turning it off is the owner's call: check flags it (SECRET-GUARD-OFF).",
           "type": "boolean",
           "default": true
+        },
+        "fixtureSkip": {
+          "x-teamrig-served": "value",
+          "description": "When every hit of a kind is a likely test fixture a Read or Grep of a test file showed (a value of at most 40 characters, marked fake, dummy, test, mock, sample, example or fixture, assigned to a secret-like name), mask it and log it with no rotation task. Every other kind, a token shape among them, still files one. false files a task for every hit; changing it is the owner's call.",
+          "type": "boolean",
+          "default": true
         }
       }
     },

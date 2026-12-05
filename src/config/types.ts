@@ -438,6 +438,12 @@ export interface SecretGuardConfig {
    * replaced (hooks/secret-redact.ts); turning it off is the owner's call (T1369).
    */
   readonly redact: boolean;
+  /**
+   * Whether a kind every hit of which is a likely test fixture a Read or Grep of a test file showed (a short value
+   * marked fake, dummy, test... assigned to a secret-like name) is masked and logged with no rotation task (T5803).
+   * The markers and test paths stay in code (fixtures.ts), so only this off switch is the team's; it is the owner's.
+   */
+  readonly fixtureSkip: boolean;
 }
 
 /**
