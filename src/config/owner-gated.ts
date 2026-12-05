@@ -29,6 +29,8 @@ export const OWNER_GATED_KEYS: readonly (readonly string[])[] = [
   ['packageGuard'],
   ['dbWriteGuard'],
   ['commitGuard'],
+  // The endpoints kept from agents: a session that could empty the list could reach the endpoint it keeps (T813).
+  ['endpointGuard'],
   // The sandbox and approval a session's next start runs under: a session that could change them could loosen its own (T6012).
   ['open', 'restriction'],
   // Which outside programs teamrig runs as terminal hosts.
