@@ -1,0 +1,139 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import type { JsonRecord } from '../core/guards.ts';
+import { editEventOf, hookEventOf } from '../testing/host.ts';
+import { handoverWriteGuardReply, type HandoverWriteGuardEnv } from './handover-write-guard.ts';
+
+const OWN = 'C:/u/.teamrig/teams/app/handover';
+const OTHER = 'C:/u/.teamrig/teams/web/handover';
+
+/** The real path of each spelling the fake filesystem knows, keyed by one slash and any case. */
+const REAL: Readonly<Record<string, string>> = {
+  'c:/': 'C:/',
+  'c:/u': 'C:/u',
+  'c:/w': 'C:/w',
+  'c:/u/.teamrig': 'C:/u/.teamrig',
+  'c:/u/.teamrig/teams': 'C:/u/.teamrig/teams',
+  'c:/u/.teamrig/teams/app': 'C:/u/.teamrig/teams/app',
+  'c:/u/.teamrig/teams/app/handover': OWN,
+  'c:/u/.teamrig/teams/web': 'C:/u/.teamrig/teams/web',
+  'c:/u/.teamrig/teams/web/handover': OTHER,
+  // A link in the work folder that points at the own team's handover folder.
+  'c:/w/ho': OWN,
+};
+
+interface GuardOptions {
+  readonly session?: string | undefined;
+  readonly reads?: string[];
+}
+
+function env(options: GuardOptions = { session: 'dev' }): HandoverWriteGuardEnv {
+  return {
+    cwd: 'C:/w',
+    platform: 'win32',
+    folders: [
+      { folder: OWN, own: true },
+      { folder: OTHER, own: false },
+    ],
+    canonical: (path) => Promise.resolve(REAL[path.replaceAll('\\', '/').toLowerCase()]),
+    session: () => {
+      options.reads?.push('session');
+      return Promise.resolve(options.session);
+    },
+  };
+}
+
+function call(tool: string, input: JsonRecord, cwd = 'C:/w'): JsonRecord {
+  return { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, cwd };
+}
+
+async function reasonOf(file_path: string, guardEnv: HandoverWriteGuardEnv = env(), cwd?: string): Promise<string | undefined> {
+  const reply = await handoverWriteGuardReply(hookEventOf(call('Write', { file_path, content: 'x' }, cwd)), guardEnv);
+  if (reply === undefined) {
+    return undefined;
+  }
+  assert.equal(reply.verdict?.kind, 'deny');
+  return reply.verdict.reason;
+}
+
+describe('handoverWriteGuardReply', () => {
+  it("passes the tab's own handover in its own team's folder", async () => {
+    assert.equal(await reasonOf(`${OWN}/dev.md`), undefined);
+    assert.equal(await handoverWriteGuardReply(hookEventOf(call('Edit', { file_path: `${OWN}/dev.md`, old_string: 'a', new_string: 'b' })), env()), undefined);
+  });
+
+  it("refuses another session's handover, naming why and what to do instead", async () => {
+    const reason = await reasonOf(`${OWN}/lead.md`);
+    assert.match(reason ?? '', /^teamrig handover guard: this Write writes C:\/u\/\.teamrig\/teams\/app\/handover\/lead\.md, not dev's own handover\./);
+    assert.match(reason ?? '', /teamrig alone writes each <id>\.owner\.md.*Read a handover with the Read tool; do not retry this/);
+  });
+
+  it('refuses every .owner.md, the own one too, and any 8.3 short name of an .md', async () => {
+    for (const path of [`${OWN}/dev.owner.md`, `${OWN}/lead.owner.md`, `${OWN}/DEV.OWNER.MD..`, `${OWN}/DEVOWN~1.MD`, `${OWN}/DEV~1.MD`]) {
+      assert.match((await reasonOf(path)) ?? '', /^teamrig handover guard: /, path);
+    }
+    assert.match((await reasonOf(`${OWN}/dev.owner.md`)) ?? '', /, what the owner typed, which only teamrig writes\./);
+  });
+
+  it("refuses the own session's name in another team's handover folder", async () => {
+    assert.match((await reasonOf(`${OTHER}/dev.md`)) ?? '', /not dev's own handover/);
+  });
+
+  it('refuses the folder itself and any path below it', async () => {
+    assert.match((await reasonOf(OWN)) ?? '', /, the handover folder itself\./);
+    assert.match((await reasonOf(`${OWN}/old/dev.md`)) ?? '', /, a path below a handover folder, which holds only its files\./);
+  });
+
+  it('holds the own handover however Windows spells it: case, backslashes, trailing dots, `..`, a Git Bash drive', async () => {
+    for (const path of ['C:\\U\\.teamrig\\Teams\\App\\Handover\\DEV.md', `${OWN}/dev.md.`, `${OWN}/../handover/dev.md`, '/c/u/.teamrig/teams/app/handover/dev.md']) {
+      assert.equal(await reasonOf(path), undefined, path);
+    }
+    for (const path of ['C:\\U\\.teamrig\\Teams\\App\\Handover\\LEAD.md', `${OWN}/lead.md..`, `${OWN}/../handover/lead.md`, '/c/u/.teamrig/teams/app/handover/lead.md', 'C:/u/TEAMRI~1/teams/app/HANDOV~1/lead.md']) {
+      assert.match((await reasonOf(path)) ?? '', /not dev's own handover/, path);
+    }
+  });
+
+  it("reads a relative path from the call's folder", async () => {
+    assert.match((await reasonOf('handover/lead.md', env(), 'C:/u/.teamrig/teams/app')) ?? '', /not dev's own handover/);
+    assert.equal(await reasonOf('handover/dev.md', env(), 'C:/u/.teamrig/teams/app'), undefined);
+    assert.equal(await reasonOf('handover/lead.md'), undefined);
+  });
+
+  it('refuses a write through a link into the folder, by its real path', async () => {
+    assert.match((await reasonOf('C:/w/ho/lead.md')) ?? '', /not dev's own handover/);
+    assert.equal(await reasonOf('C:/w/ho/dev.md'), undefined);
+  });
+
+  it('refuses a device or share path naming a handover folder, and holds a stream to its file', async () => {
+    assert.match((await reasonOf('\\\\?\\C:\\u\\.teamrig\\teams\\app\\handover\\dev.md')) ?? '', /through a device path, a spelling the guard cannot hold to one file/);
+    assert.match((await reasonOf('\\\\host\\share\\handover\\dev.md')) ?? '', /through a network share path/);
+    assert.equal(await reasonOf('\\\\host\\share\\notes\\a.md'), undefined);
+    assert.match((await reasonOf(`${OWN}/lead.md:s`)) ?? '', /not dev's own handover/);
+  });
+
+  it('lets an unbound tab write any <id>.md but never an .owner.md or a path below the folder', async () => {
+    const unbound = env({ session: undefined });
+    assert.equal(await reasonOf(`${OWN}/lead.md`, unbound), undefined);
+    assert.equal(await reasonOf(`${OTHER}/web.md`, unbound), undefined);
+    assert.match((await reasonOf(`${OWN}/lead.owner.md`, unbound)) ?? '', /what the owner typed/);
+    assert.match((await reasonOf(`${OWN}/old/lead.md`, unbound)) ?? '', /a path below a handover folder/);
+  });
+
+  it('refuses a patch when any file it writes is refused, and reads the session once', async () => {
+    const reads: string[] = [];
+    const files = [`${OWN}/dev.md`, 'C:/w/a.ts', `${OWN}/lead.md`].map((path) => ({ path, texts: [], change: undefined }));
+    const reply = await handoverWriteGuardReply(editEventOf({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: {} }, files), env({ session: 'dev', reads }));
+    assert.match(reply?.verdict?.reason ?? '', /^teamrig handover guard: this apply_patch writes .*lead\.md, not dev's own handover/);
+    assert.deepEqual(reads, ['session']);
+  });
+
+  it('passes a write anywhere else, a read and a shell line, without reading the session', async () => {
+    const reads: string[] = [];
+    const guardEnv = env({ session: 'dev', reads });
+    assert.equal(await reasonOf('C:/u/.teamrig/teams/app/notes/dev.md', guardEnv), undefined);
+    assert.equal(await reasonOf('C:/u/.teamrig/teams/app/handover-notes/lead.md', guardEnv), undefined);
+    assert.equal(await handoverWriteGuardReply(hookEventOf(call('Read', { file_path: `${OWN}/lead.md` })), guardEnv), undefined);
+    assert.equal(await handoverWriteGuardReply(hookEventOf(call('Bash', { command: `cat ${OWN}/lead.md` })), guardEnv), undefined);
+    assert.deepEqual(reads, []);
+  });
+});
