@@ -715,6 +715,12 @@ naming the kinds, never a value:
 teamrig: this result held a secret (GitHub token); it was redacted before you saw it. Treat it as leaked: security rotates it in T42. Do not print it again.
 ```
 
+A token in one of the classic shapes above (`ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_`, then 36 letters and digits) ends
+in six check digits its issuer computes from the 30 before them. One whose check digits fail was never issued (a test
+fixture, a canary): it is still redacted, but files no rotation task and no incident line, and the line says it "fails
+its issuer's check digits, so it needs no rotation" in place of "Treat it as leaked". A value another shape or the
+secret-variable check also found still gets its rotation, and so does any other length.
+
 A host that takes no replaced result, but drops a result a hook blocks after the call, gets the whole result withheld
 instead (its block after the call sends the model the block's reason in place of the result). The model gets
 the same kinds and rotation task, never a value, with "it was withheld whole before you saw it" and a hint to run the

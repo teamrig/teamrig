@@ -8526,8 +8526,9 @@ app: 2 commits pushed, not deployed (c1a2b3c4..d5e6f7a8)
 ### teamrig redact-exec
 
 Loads the team's `secretGuard` config, runs a shell command, redacts secret shapes and secret variables from its merged
-stdout/stderr before printing it, files rotation tasks on any leak, and returns the command's own exit code (or
-`128 + signal`). Built for hosts whose `PostToolUse` hook cannot rewrite tool output.
+stdout/stderr before printing it, files rotation tasks on any leak (none for a `ghp_`-style token whose check digits
+fail: no one issued it), and returns the command's own exit code (or `128 + signal`). Built for hosts whose
+`PostToolUse` hook cannot rewrite tool output.
 
 Flags:
 
