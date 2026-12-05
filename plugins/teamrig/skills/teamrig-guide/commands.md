@@ -3076,7 +3076,11 @@ It is refused, exit 2, when the caller is not the lead, for a team that is neith
 team with teams below it; a missing or malformed `--to` is a usage error. The write is the owner's step: `--yes` is
 refused where an agent runs it, so the owner types `/teamrig team moved <team> --to <machine> --yes` in a tab or runs
 it in their own terminal. It writes `team.moved` into the team's config under the config's lock, keeping the old
-config in the team's backups; then close the team's sessions here and work it on the other machine.
+config in the team's backups; then close the team's sessions here and work it on the other machine. The config guard
+refuses a session's own edit of `team.moved`, as of every owner-gated key. The freeze is a rule of teamrig's write
+commands, not a lock on the team's files: hooks and a direct file write still change them, and another team's
+`add --owner` or `inbox add --to` naming one of its sessions still writes into it, so closing its sessions here is
+part of the move.
 
 Flags:
 
