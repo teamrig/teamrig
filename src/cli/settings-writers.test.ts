@@ -1,7 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isSettingsWriter, SETTINGS_WRITERS, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
+import {
+  agentWriteRefusal,
+  isPersonWriter,
+  isSettingsWriter,
+  PERSON_WRITERS,
+  personWriteRefusal,
+  SETTINGS_WRITERS,
+  settingsWriteRefusal,
+  WRITE_SWITCH,
+} from '../core/settings-writers.ts';
 import { CliHarness } from '../testing/cli-harness.ts';
+import { FakeCredentials } from '../testing/fake-credentials.ts';
+import { FakeTerminal } from '../testing/fake-terminal.ts';
 import { hostNaming, NO_MARK_HOST, NO_SESSION_HOST } from '../testing/host.ts';
 import { COMMAND_EFFECTS, COMMAND_SWITCHES } from './run.ts';
 import { EXIT } from './runtime.ts';
@@ -15,7 +26,8 @@ const WRITERS = [...SETTINGS_WRITERS].flatMap(([group, actions]) => [...actions]
 
 describe('settings writers where an agent runs them (T3083)', () => {
   it('names only write commands of the CLI that take --yes, and knows none else', () => {
-    assert.equal(WRITERS.length, 18);
+    assert.equal(WRITERS.length, 20);
+    assert.ok(WRITERS.includes('channel stable') && WRITERS.includes('channel preview'));
     for (const command of WRITERS) {
       assert.equal(COMMAND_EFFECTS[command], 'write', command);
       assert.ok(COMMAND_SWITCHES[command]?.includes(WRITE_SWITCH), command);
@@ -95,5 +107,70 @@ describe('settings writers where an agent runs them (T3083)', () => {
       const result = await kit.run([...argv], { env });
       assert.equal(refusedHere(result.stdout), false, argv.join(' '));
     }
+  });
+});
+
+/** Every person writer, as its words: `key add`. */
+const PERSON_RUNS = [...PERSON_WRITERS].flatMap(([group, { actions }]) => [...actions].map((action) => `${group} ${action}`));
+
+describe('person writers where an agent runs them (T5234)', () => {
+  it('names key add and key remove, and no read of the key group', () => {
+    assert.deepEqual(PERSON_RUNS, ['key add', 'key remove']);
+    for (const command of PERSON_RUNS) {
+      assert.ok(isPersonWriter(command), command);
+      assert.equal(isSettingsWriter(command), false, command);
+    }
+    for (const command of ['key', 'key list', 'key check', 'key add acme', 'permissions trim']) {
+      assert.equal(isPersonWriter(command), false, command);
+    }
+  });
+
+  it('refuses each one under CLAUDECODE with no --yes before it loads, naming the person\'s own terminal', async () => {
+    const kit = new CliHarness();
+    for (const command of PERSON_RUNS) {
+      const result = await kit.run([...command.split(' '), 'acme'], UNDER_CLAUDE_CODE);
+      assert.deepEqual([result.code, result.stdout], [EXIT.refused, [`REFUSED ${personWriteRefusal(command, 'CLAUDECODE')}`]], command);
+    }
+    assert.equal(
+      personWriteRefusal('key add', 'CLAUDECODE'),
+      "`teamrig key add` saves or removes a key in the host's credential store, a person's own act, so it is refused where an agent runs it (CLAUDECODE is set: an agent's tool call, a script it runs or a hook); the person runs it in their own terminal.",
+    );
+    assert.match(personWriteRefusal('key', undefined), /^`teamrig key` saves or removes a key .* refused where an agent runs it \(an agent's tool call, /);
+  });
+
+  it("refuses each one on a host that tells no agent's run from the person's", async () => {
+    const kit = new CliHarness();
+    for (const command of PERSON_RUNS) {
+      const result = await kit.run([...command.split(' '), 'acme'], { host: NO_MARK_HOST });
+      assert.deepEqual(
+        [result.code, result.stdout],
+        [
+          EXIT.refused,
+          [
+            `REFUSED \`teamrig ${command}\` is for the person alone, so it is refused on a host where an agent's run cannot be told from theirs (its session launcher names no mark of an agent's run); the host's adapter must name a mark of an agent's run in its declaration's sessionVariables.marks and fill its session launcher port`,
+          ],
+        ],
+        command,
+      );
+    }
+  });
+
+  it("leaves a run with no mark to the command's own terminal check, and key list under a mark too", async () => {
+    const kit = new CliHarness();
+    const refusedHere = (stdout: readonly string[]): boolean => stdout.some((line) => line.includes('is refused where an agent runs it'));
+    for (const [argv, env] of [
+      [['key', 'add', 'acme'], {}],
+      [['key', 'remove', 'acme'], { CLAUDECODE: '' }],
+      [['key', 'list'], { CLAUDECODE: '1' }],
+    ] as const) {
+      const store = new FakeCredentials();
+      const result = await kit.run([...argv], { env, credentials: store, keys: { keeper: store, terminal: new FakeTerminal(false) } });
+      assert.equal(refusedHere(result.stdout), false, argv.join(' '));
+    }
+  });
+
+  it('dispatches a refusal by group', () => {
+    assert.equal(agentWriteRefusal('key remove', 'CLAUDECODE'), personWriteRefusal('key remove', 'CLAUDECODE'));
+    assert.equal(agentWriteRefusal('channel preview', 'CLAUDECODE'), settingsWriteRefusal('channel preview', 'CLAUDECODE'));
   });
 });

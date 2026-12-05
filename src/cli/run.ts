@@ -2,7 +2,7 @@ import { errorMessage } from '../core/guards.ts';
 import { ENV, KIT_NAME } from '../core/home.ts';
 import { TEAM_POINTER } from '../core/team.ts';
 import { KIT_VERSION } from '../core/version.ts';
-import { isSettingsWriter, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
+import { isPersonWriter, isSettingsWriter, personWriteRefusal, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
 import { refuseUnlessPerson } from './agent-run.ts';
 import { cutLineMessage, shimArgs } from './cmd-shim.ts';
 import { MERGE_FLAGS, MERGE_SWITCHES } from './commands/merge-args.ts';
@@ -1620,11 +1620,15 @@ export const COMMAND_HELP = new CommandHelp(USAGE, Object.keys(COMMANDS));
 
 /**
  * Refuses a settings writer's write unless the person runs it (src/core/settings-writers.ts): an agent's run by its
- * host's mark, and any run on a host that tells none from the person's. Its preview runs.
+ * host's mark, and any run on a host that tells none from the person's. Its preview runs. A person writer (`key add`),
+ * which has no preview, is refused the same way on every run (T5234).
  */
 function refuseSettingsWrite(command: string, switches: ReadonlySet<string>, runtime: CliRuntime): void {
   if (switches.has(WRITE_SWITCH) && isSettingsWriter(command)) {
     refuseUnlessPerson(runtime, `\`${KIT_NAME} ${command} --${WRITE_SWITCH}\``, (mark) => settingsWriteRefusal(command, mark));
+  }
+  if (isPersonWriter(command)) {
+    refuseUnlessPerson(runtime, `\`${KIT_NAME} ${command}\``, (mark) => personWriteRefusal(command, mark));
   }
 }
 
