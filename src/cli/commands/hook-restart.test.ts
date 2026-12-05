@@ -47,6 +47,16 @@ describe('a Stop hook in a forked worker outside the tab, which arms no restart'
     assert.equal(await arm(undefined, FORK), false);
   });
 
+  it("is not one while the host cannot list its processes, so the tab's run is unknown (T4041)", async () => {
+    const kit = new CliHarness(TEAM);
+    await new SessionRecordStore(kit.files, { sessions: SESSIONS }).write('alpha', LIVE);
+    const processes = new FakeSessionProcesses(WORKER)
+      .add({ pid: TUI, parentPid: 1, name: 'claude.exe', commandLine: 'claude' })
+      .add({ pid: WORKER, parentPid: 1, name: 'claude.exe', commandLine: FORK });
+    const runtime = kit.runtime({ sessionProcesses: processes, memory: new FakeHostMemory().lists(undefined) });
+    assert.equal(await forkedOutsideTab(runtime, { sessions: SESSIONS }, IDS, 'alpha', WORKER), false);
+  });
+
   it('is not a fork of another conversation, or a Claude Code that is no fork', async () => {
     assert.equal(await arm({}, OTHER_FORK), false);
     assert.equal(await arm({}, 'claude'), false);
