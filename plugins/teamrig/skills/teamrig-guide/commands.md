@@ -9771,9 +9771,9 @@ Before a tool call, runs the guards it names on the call in one process and prin
 any guard refuses, with every refusing guard's reason, else an allow when any allows, with every guard's notes. The
 plugin's hooks run each tool's guards this way, with a shell line's allows and picker guard, so a call starts one
 process, not one per hook. It names only `push-guard`, `package-guard`, `secret-guard`, `db-write-guard`,
-`exec-guard`, `pass-record-guard`, `install-guard`, `service-role-guard`, `picker-guard`, `readonly-allow` and
-`route-allow`, each once; any other name is a usage error. A guard that throws refuses the call, naming it;
-`picker-guard`, `readonly-allow` and `route-allow` give no answer when they throw, as when they run alone.
+`exec-guard`, `pass-record-guard`, `install-guard`, `service-role-guard`, `endpoint-guard`, `picker-guard`,
+`readonly-allow` and `route-allow`, each once; any other name is a usage error. A guard that throws refuses the call,
+naming it; `picker-guard`, `readonly-allow` and `route-allow` give no answer when they throw, as when they run alone.
 See [Hooks and permissions](hooks.md#a-guard-that-cannot-answer).
 
 Flags: none.
@@ -9992,6 +9992,24 @@ teamrig hook service-role-guard < pre-tool-use.json
 Output: nothing for a call that neither changes a role nor reaches the team config, outside a team's projects, or for
 input that is not a hook payload; otherwise a JSON permission decision, `ask` for a grant or revoke (`deny` with asks
 off) and `deny` for a write of `serviceRoles`, with the reason.
+
+### teamrig hook endpoint-guard
+
+Before a Bash, PowerShell, WebFetch, Monitor or MCP tool call, refuses one that reaches an endpoint
+`endpointGuard.endpoints` lists: in a shell line or a script it runs, a page's address, or any field of a tool's input.
+See [Hooks and permissions](hooks.md#before-a-shell-command-a-fetch-or-an-mcp-tool-the-endpoint-guard).
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig hook endpoint-guard < pre-tool-use.json
+```
+
+Output: nothing for a call that reaches no listed endpoint, with no endpoint listed, outside a team's projects, or for
+input that is not a hook payload; otherwise a JSON permission decision `deny` naming the endpoint and where the call
+reaches it.
 
 ### teamrig hook readonly-allow
 

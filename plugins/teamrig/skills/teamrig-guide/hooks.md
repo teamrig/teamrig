@@ -1,6 +1,6 @@
 # Hooks and permissions
 
-The plugin's `hooks/hooks.json` registers thirty-one Claude Code hooks, one row each below however many events a hook runs on, and one mod ([the /teamrig command](#the-mod-the-teamrig-command), [the refresh's /clear](#the-mod-the-refreshs-clear), [the reload after an install](#the-mod-the-reload-after-an-install), [the wake on urgent work](#the-mod-the-wake-on-urgent-work), [the update notice](#the-mod-the-update-notice)). Each runs
+The plugin's `hooks/hooks.json` registers thirty-two Claude Code hooks, one row each below however many events a hook runs on, and one mod ([the /teamrig command](#the-mod-the-teamrig-command), [the refresh's /clear](#the-mod-the-refreshs-clear), [the reload after an install](#the-mod-the-reload-after-an-install), [the wake on urgent work](#the-mod-the-wake-on-urgent-work), [the update notice](#the-mod-the-update-notice)). Each runs
 `node <plugin>/dist/cli/main.js hook <name>` with a 15 second timeout (`hook refresh-wake` 30, `hook tool-end` 5); the `PreToolUse` guards that can refuse a call run `node <plugin>/dist/cli/guard-main.js hook <name>`, those of one tool call together as `hook guards <name> ...` in one process, with the allows and the picker guard of a shell line (one run on a shell line, not four), which blocks the call when the guard [cannot answer](#a-guard-that-cannot-answer). The `PostToolUse` hooks of one tool call run together too, as `hook after <name> ...` in one `main.js` process (one run after a shell line, not three), each answering as it does alone; `hook tool-end` stays its own process on every call. A hook waiting on a file lock another tab holds gives up 3 seconds before its time limit (a guard: before its runner's 12 seconds), even under a longer `lock.waitMs`, so it still answers. Outside a project tied to a team (no `$TEAMRIG_TEAM` and no `.teamrig.json`)
 they all stay silent, but `hook restore-track` and `hook tool-end` still record the session ([the restore tracker](#every-session-the-restore-tracker)) and `hook missing-cli` still answers a shell that [no longer finds the bare command](#after-a-shell-call-the-cli-by-its-path).
 Each hook line names the host it runs in with `--host <id>` after the hook's name (`hook stop --host claude-code`), so a team mixing hosts loads each session's own ports. A host whose hook JSON does not name its event (Antigravity's) also passes `--host-event <Event>`, as in `hook stop --host antigravity-cli --host-event Stop`. The `Flags: none.` lines below count neither: every command takes `--host`, and `--host-event` is the host's, not the hook's.
@@ -21,6 +21,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook pass-record-guard` | Refuses a session's own write of a tree's pass record, the proof that lets a push or a merge skip the checks the tree passed ([the pass-record guard](#before-a-write-or-a-shell-command-the-pass-record-guard)), and a file tool's write of the delivery queue's own files ([the delivery guard](#before-a-file-write-the-delivery-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook install-guard` | Refuses a session's own write of teamrig's install in the kit home or a host's hook files, which every guard runs from ([the install guard](#before-a-write-or-a-shell-command-the-install-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook service-role-guard` | Refuses a session's `teamrig roles grant` or `revoke` (the owner runs it from their own terminal), and refuses a session's own write of `serviceRoles` in the team config or of a team's exec audit log ([the service-role guard](#before-a-write-or-a-shell-command-the-service-role-guard)) |
+| `PreToolUse` on `Bash`, `PowerShell`, `WebFetch`, `Monitor` and every MCP tool (`mcp__.*`) | `hook endpoint-guard` | Refuses a call that reaches a local endpoint the team keeps from agents (`endpointGuard.endpoints`: a port, a host and port or a Kubernetes resource name), in a shell line, a script the line runs, a page's address or any field of a tool's input; the owner runs such a call in their own terminal ([the endpoint guard](#before-a-shell-command-a-fetch-or-an-mcp-tool-the-endpoint-guard)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook readonly-allow` | With `readonlyShell.enabled`, lets a line whose every command provably only reads run without a permission prompt ([the read-only allow](#before-a-shell-command-the-read-only-allow)) |
 | `PreToolUse` on `Bash` | `hook route-allow` | With `prompts.hookAsks: refuse` (the default) and `prompts.routeAllow` on, lets a line that runs one of the session's own jobs (`teamrig merge`, `deploy`, `exec request`, `worktree remove`, `pr approve` or `pr merge` at the head your leader approved, a teamrig command that only reads, a `git commit` with its hooks), alone or piped into one read-only filter, run with no permission check, once every teamrig guard passed it ([No teamrig hook asks a person](#no-teamrig-hook-asks-a-person)); with `prompts.routeAllow` on, whatever asks say, lets a service role's holder run the role's `teamrig issue close` or `issue migrate --yes` from its own tab, up to a daily cap, or a queued ship or merge of its own task branch with the team's ship tool ([the service-role allow](#before-a-shell-command-the-service-role-allow)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook sandbox-writer` | In a set only, after every other hook of the set answered and none refused: on a host that runs a rewritten call, for a session whose sandbox is `read-only` or `workspace-write`, runs the model's one plain `teamrig` line (a register or inbox command, its caller's own `--session` only; for a lead also `team create` of a sub-team under its own team, which pins the lead's own restriction on it, `hire` and `open` of one session, refused when it would start looser than the lead ([teamrig result](commands.md#teamrig-result)), `retire`, and `rules write` of its own team's `rules.md`) outside the sandbox as the session the hook proved, keeps what it printed under the call's id, and rewrites the call to `teamrig result <id>`, which only reads it; in a tab bound to no team it takes only `team create <new team>` with no `--parent`, `--project`, `--session` or `--team`, and binds the tab as the new team's lead once the team is made; any other `teamrig` line, or a call with no id, is refused, and a line that runs no `teamrig`, or one that only prints its help or version (`teamrig version`, `teamrig help`, `teamrig <command> --help`), passes and runs in the sandbox as typed, in a bound tab or not |
@@ -1042,7 +1043,7 @@ tab. The route allow never lets one through, as it answers only once every guard
 It also refuses a session's own write of an owner-gated key of the team config, each a permission or an owner gate:
 `serviceRoles`, `roles`, `ownerGates`, `securityGates`, `register.ownerSource`, `prompts`, `readonlyShell`, `exec`,
 `alerts`, `github.owners`, `delivery.repos` (each repository's merge, deploy and check commands), `delivery.passEnv`, `permissions`, `ui` (the
-script `teamrig ui` runs) and the guards (`pushGuard`, `secretGuard`, `packageGuard`, `dbWriteGuard`, `commitGuard`). It refuses a Write, Edit or
+script `teamrig ui` runs) and the guards (`pushGuard`, `secretGuard`, `packageGuard`, `dbWriteGuard`, `commitGuard`, `endpointGuard`). It refuses a Write, Edit or
 MultiEdit of any team's config (a path ending in `teams/<team>/config.json`, the session's own and every other
 team's, in any spelling: a Git Bash `/c/` drive is read as `C:`, and its 8.3 short name `CONFIG~1.JSO` or a link to it counts too) whose result changes one (the guard applies the edit to that file as it is now and compares
 each key, a key the file lacks reading as unset), or that it cannot work out (text not found, a notebook edit), and a shell line naming the team config file (`teams/<team>/config.json`, or
@@ -1061,6 +1062,31 @@ one, as `cd` into it first) are refused: "teamrig exec log guard: ... only teamr
 It has no setting, and a broken config keeps it on: the file is found and read again at each call. Like the
 pass-record guard it reads only the call, so it cannot see a script the line starts that writes the file: while
 sessions and the owner share one account, it stops a slip, not a determined session.
+
+## Before a shell command, a fetch or an MCP tool: the endpoint guard
+
+Some local endpoints add a credential to each request they forward, such as an admin console or a proxy on this
+machine or in the team's cluster: a call an agent sends there acts with the owner's rights. List each in
+[endpointGuard.endpoints] and `hook endpoint-guard` refuses an agent's call that reaches one:
+
+- a port (`7300`) matches that port on any host of this machine; a host and port (`192.0.2.10:7302`) that one host,
+  with `localhost`, `127.0.0.1` and `::1` read as one; a Kubernetes resource name (`admin-proxy`) matches it in a
+  cluster URL, a service and port, and `kubectl port-forward` or `exec`.
+- A Bash or PowerShell line is read in each text its shell may run, and in each script file the line starts (`node
+  x.js`, `bash x.sh`, `pwsh -File x.ps1`, a script run as its program): only that entry file, not what it imports or
+  sources, and only on this host's drives, so a script naming the endpoint is refused as the line itself would be.
+- A WebFetch is read by its address; a Monitor call and every MCP tool call in each field of its input, so a bare
+  `port: 7300` counts.
+- A file read, an edit or a search only names the endpoint, so it passes.
+
+The refusal names the endpoint, where the call reaches it and the team's own sentence (`endpointGuard.reason`), and
+says to ask the owner to run the call in their own terminal: "teamrig endpoint guard: this call reaches 7300, an
+endpoint the team keeps from agents [endpointGuard.endpoints]: a host and port, `http://127.0.0.1:7300/v1/items`. ...".
+It never asks: no agent reaches such an endpoint, whatever a person would answer. With no endpoint listed it refuses
+nothing; `endpointGuard` is owner-gated, so a session cannot empty the list
+([the service-role guard](#before-a-write-or-a-shell-command-the-service-role-guard)). Like the other guards it reads
+the call and the scripts it names, not what a program builds at run time, so it stops a slip, not a determined
+session.
 
 ## Before a shell command: the service-role allow
 
@@ -2173,7 +2199,7 @@ turn log and the prompt as they were.
 
 Claude Code lets a tool call through when a `PreToolUse` command hook ends with any exit code but 0 or 2, or
 outlives its timeout, so a guard that breaks would stop guarding with no sign. The guards that can refuse a call
-(`push-guard`, `package-guard`, `secret-guard`, `db-write-guard`, `exec-guard`, `pass-record-guard`, `install-guard`, `service-role-guard`, `cold-send`,
+(`push-guard`, `package-guard`, `secret-guard`, `db-write-guard`, `exec-guard`, `pass-record-guard`, `install-guard`, `service-role-guard`, `endpoint-guard`, `cold-send`,
 `helper-gate` and
 `picker-guard`) therefore run through `dist/cli/guard-main.js`, a runner that loads the CLI itself on a worker
 thread and blocks the call (exit 2) when the guard:
