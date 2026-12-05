@@ -7590,7 +7590,10 @@ then queue the step again`), and so is a fetch or move that fails, naming it and
 stopped, or died starting, as under a burst of new processes) says nothing of the tool: as the step is queued it pins
 no commit, so only the newest main runs, and the check reads again up to 4 times, 15 s apart, before it is REFUSED
 naming the read and git's error (`REFUSED could not read the checkout of the ship tool ..., so the step did not run:
-git rev-parse ... did not answer: ...`), never as a changed tool. Such a step is REFUSED at once, too, when its
+git rev-parse ... did not answer: ...`), never as a changed tool. A step that holds the host lock lets it go before
+each wait (`git gave no answer reading the ship tool's checkout (...): the host lock is let go, and the step reads it
+again in 15 s in its place in line`), so other steps run meanwhile, and takes it back in its place in line before the
+next read. Such a step is REFUSED at once, too, when its
 kind does not fit it: a run without `--merge` moves no main branch, so it is `--kind test` and runs beside other
 steps while a merge holds the ship slot (`REFUSED a ship tool run without --merge moves no main branch, so it takes
 no ship slot: queue it with --kind test, not --kind ship`), and a run that merges (`--merge`, or the `merge` form)
