@@ -99,8 +99,8 @@ const SMOKE_TOKEN = ['gh', 'p_', 'a1'.repeat(18)].join('');
  * `smoke`, which has no config: session start and a helper's start say so, the push guard still refuses a force-push of
  * main, the package guard refuses an npx of a tool not installed, the secret guard refuses a read of .env, the db-write guard refuses a hand-run SQL delete (no teamrig guard asks a person, T3356), the exec guard refuses a review it cannot tie to a session, the service-role guard refuses a role grant, the install guard refuses a write of the kit home's install pointer, the cold-send hook lets a message go, the failed-send hook stays quiet, the missing-cli hook answers a shell that did not find the bare command, the route reminder, the loop nudge and the reminder stay quiet, the secret redactor gives a Bash result back without the token it held, the Stop and
  * SubagentStop hooks print nothing (any output there would block the turn), the refresh wake wakes nothing, and the
- * restore tracker prints nothing, and so do tab status, the compaction hold, the read-only allow and the picker guard,
- * all off without a config.
+ * restore tracker prints nothing, and so do tab status, the compaction hold, the read-only allow, the picker guard and
+ * the endpoint guard, all off without a config (the endpoint guard lists no endpoint by default).
  */
 const SAMPLES: Readonly<Record<string, Sample>> = {
   'hook session-start': {
@@ -135,6 +135,10 @@ const SAMPLES: Readonly<Record<string, Sample>> = {
   'hook service-role-guard': {
     payload: { hook_event_name: 'PreToolUse', session_id: SESSION_ID, tool_name: 'Bash', tool_input: { command: 'teamrig roles grant github --session smoke' } },
     check: denies('a role grant'),
+  },
+  'hook endpoint-guard': {
+    payload: { hook_event_name: 'PreToolUse', session_id: SESSION_ID, tool_name: 'WebFetch', tool_input: { url: 'http://127.0.0.1:7300/', prompt: 'read it' } },
+    check: quiet('with no endpoint listed'),
   },
   'hook pass-record-guard': {
     payload: { hook_event_name: 'PreToolUse', session_id: SESSION_ID, tool_name: 'Write', tool_input: { file_path: '.git/local-ci/abc.json', content: '{}' } },

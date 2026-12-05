@@ -11,7 +11,7 @@ import { COMMAND_TABLE, runCli } from '../run.ts';
 import { guardSetOf, setMembersOf, type SetMember } from './hook-guard-set.ts';
 
 /** Every guard the plugin runs on a shell call, in the order hooks.json names them. */
-const SHELL_SET = ['push-guard', 'package-guard', 'secret-guard', 'db-write-guard', 'exec-guard', 'pass-record-guard', 'install-guard', 'service-role-guard'];
+const SHELL_SET = ['push-guard', 'package-guard', 'secret-guard', 'db-write-guard', 'exec-guard', 'pass-record-guard', 'install-guard', 'service-role-guard', 'endpoint-guard'];
 /** A tab bound to alpha, as the exec guard reads it. */
 const ALPHA = { TEAMRIG_SESSION: 'alpha' };
 /** A team with the read-only shell allow on. */

@@ -83,6 +83,7 @@ import { promptSecretBlock } from './hook-prompt-secret.ts';
 import { guardLoadOf, hookTeam } from './hook-guard-load.ts';
 import {
   dbWriteGuardReplyOf,
+  endpointGuardReplyOf,
   execGuardReplyOf,
   installGuardReplyOf,
   packageGuardReplyOf,
@@ -150,6 +151,21 @@ export async function dbWriteGuard(args: ParsedArgs, runtime: CliRuntime): Promi
     return EXIT.ok;
   }
   writeReply(runtime, 'tool-start', await dbWriteGuardReplyOf(runtime, guard, event));
+  return EXIT.ok;
+}
+
+/**
+ * PreToolUse on Bash, PowerShell, page fetches and MCP tools: refuses a call that reaches an endpoint the team keeps
+ * from agents (`endpointGuard.endpoints`), such as a local proxy that adds a credential to each request.
+ */
+export async function endpointGuard(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  noPositionals(args);
+  const { event } = await readHookInput(runtime);
+  const guard = await guardLoadOf(event?.cwd, runtime);
+  if (guard === undefined || event === undefined) {
+    return EXIT.ok;
+  }
+  writeReply(runtime, 'tool-start', endpointGuardReplyOf(runtime, guard, event));
   return EXIT.ok;
 }
 

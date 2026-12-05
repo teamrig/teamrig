@@ -124,6 +124,9 @@ describe("the plugin's hooks.json and the guard runner", () => {
     }
     assert.deepEqual(startedOn('Read'), ['secret-guard']);
     assert.deepEqual(startedOn('AskUserQuestion'), ['picker-guard']);
+    for (const tool of ['WebFetch', 'Monitor', 'mcp__.*']) {
+      assert.deepEqual(startedOn(tool), ['endpoint-guard'], tool);
+    }
   });
 
   it('runs each guard once on a tool call: no guard sits both in a set and in another entry on the same tool (T5553)', async () => {

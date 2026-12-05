@@ -20,6 +20,9 @@ export const TRANSCRIPT_LINES_FILE = 'transcript-lines.json';
 /** The pinned file that holds each guard's refusal of a recorded tool call, changed into one the guard refuses. */
 export const GUARD_DENIES_FILE = 'guard-denies.json';
 
+/** The port the pins' team keeps from agents (`endpointGuard.endpoints`), so the endpoint guard has one to refuse. */
+const PINNED_ENDPOINT = '7300';
+
 /** A guard and a tool call it refuses: the recorded session's first call of `tool`, with `toolInput` as its input. */
 export interface GuardDeny {
   /** The guard's word after `hook`. */
@@ -44,6 +47,7 @@ export const GUARD_DENIES: readonly GuardDeny[] = [
   { guard: 'install-guard', tool: 'Edit', toolInput: { file_path: join(KIT, 'current.json'), old_string: '{', new_string: '{ ' } },
   { guard: 'service-role-guard', tool: 'Bash', toolInput: { command: 'teamrig roles grant github --holder alpha --yes' } },
   { guard: 'picker-guard', tool: 'Bash', toolInput: { command: 'cd sub && git status' } },
+  { guard: 'endpoint-guard', tool: 'Bash', toolInput: { command: `curl http://127.0.0.1:${PINNED_ENDPOINT}/v1/items` } },
 ];
 
 /** A guard's pinned answer to its changed call: the call's place among the recorded PreToolUse inputs, and each run. */
@@ -183,11 +187,11 @@ async function pinnedRun(
 
 /**
  * Each of GUARD_DENIES run on a harness of its own, so no refusal leaves state the session's replay would read. The
- * team turns the picker guard on, and the plugin's client is installed as its build wrote it, so the exec guard refuses
- * the review for what it names, not for a client it cannot check.
+ * team turns the picker guard on and lists an endpoint, and the plugin's client is installed as its build wrote it, so
+ * the exec guard refuses the review for what it names, not for a client it cannot check.
  */
 async function guardDenies(recording: Recording, hooks: readonly WiredHook[], env: Readonly<Record<string, string>>, named: (text: string) => string): Promise<readonly PinnedDeny[]> {
-  const kit = new CliHarness({ ...TEAM, pickerGuard: { enabled: true } });
+  const kit = new CliHarness({ ...TEAM, pickerGuard: { enabled: true }, endpointGuard: { endpoints: [PINNED_ENDPOINT] } });
   const launcher = '#!/bin/sh\nexec node main.js\n';
   const plugin = clientRootOf(quietWorld().self.script);
   await kit.files.write(join(plugin, CLIENT_MANIFEST), clientManifestText(new Map([['bin/teamrig', clientFileHash(launcher)]])));
