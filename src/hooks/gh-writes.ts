@@ -400,10 +400,49 @@ export function ghCallOf(words: readonly ShellWord[]): GhCall {
   return { kind: 'unplaced', what, why: LOCAL_GROUPS.has(group.text) ? "it changes gh's own login, settings, aliases or extensions" : 'the guard knows no repository it writes on' };
 }
 
-/** True when an unnamed program's words may be a gh call: their first word names a gh group. A group only known when it runs too would read every `$PROGRAM $SCRIPT` line as one. */
+/** The commands `gh config` runs; a parent with no run of its own, it stops at any other word before it reads the login. */
+const CONFIG_COMMANDS: ReadonlySet<string> = setOf('get', 'set', 'list', 'clear-cache');
+
+/** The flags `gh status` takes besides help, each with a value. */
+const STATUS_FLAGS: ReadonlySet<string> = setOf('-o', '--org', '-e', '--exclude');
+
+/** True when a help flag is the word: gh prints the group's help. */
+function isHelpFlag(text: string): boolean {
+  return text === '-h' || text === '--help';
+}
+
+/** True when `gh config` would take the words after it: a word only known when it runs, help, one of its commands, or none. */
+function fitsConfig(afterGroup: readonly ShellWord[]): boolean {
+  const [first] = afterGroup;
+  return first === undefined || first.dynamic || isHelpFlag(first.text) || CONFIG_COMMANDS.has(first.text);
+}
+
+/** True when `gh status` would take the words after it: every flag one of its own, or a word only known when it runs, which may be. */
+function fitsStatus(afterGroup: readonly ShellWord[]): boolean {
+  return afterGroup.every((word) => word.dynamic || !word.text.startsWith('-') || isHelpFlag(word.text) || STATUS_FLAGS.has(flagOf(word.text).name));
+}
+
+/**
+ * The gh groups named like a git command (`git config --global user.name`, `git status --short`), each with what tells
+ * the call is gh's: gh stops at a word its group does not take with a usage error, before it reads the login, so words
+ * that only git takes are a git call.
+ */
+const GIT_NAMED_GROUPS: ReadonlyMap<string, (afterGroup: readonly ShellWord[]) => boolean> = new Map([
+  ['config', fitsConfig],
+  ['status', fitsStatus],
+]);
+
+/**
+ * True when an unnamed program's words may be a gh call: their first word names a gh group, and for a group named like a
+ * git command, the rest are words gh takes there. A group only known when it runs too would read every `$PROGRAM $SCRIPT`
+ * line as one.
+ */
 export function mayBeGhCall(words: readonly ShellWord[]): boolean {
-  const [group] = words;
-  return group !== undefined && !group.dynamic && GH_GROUPS.has(group.text);
+  const [group, ...afterGroup] = words;
+  if (group === undefined || group.dynamic || !GH_GROUPS.has(group.text)) {
+    return false;
+  }
+  return GIT_NAMED_GROUPS.get(group.text)?.(afterGroup) ?? true;
 }
 
 /** The host a remote URL reaches: `scheme://[user@]host`, else scp-like `[user@]host:path`; '' for a folder on this machine. */

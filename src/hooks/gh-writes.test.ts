@@ -207,6 +207,15 @@ describe('repository names (T3002)', () => {
     assert.equal(mayBeGhCall(words('notes.txt')), false);
     assert.equal(mayBeGhCall([]), false);
   });
+
+  it('reads an unnamed program’s config or status words as git’s when gh would stop at them with a usage error (T6539)', () => {
+    for (const line of ['config --global user.name $name', 'config --global --get user.email', 'config user.name', 'status --short', 'status -s', 'status --porcelain=v2']) {
+      assert.equal(mayBeGhCall(words(line)), false, line);
+    }
+    for (const line of ['config', 'config set editor vim', 'config get git_protocol', 'config -h', 'config $SUB x', 'status', 'status --org acme', 'status -e acme/web', 'status --exclude=acme/web', 'status --help', 'status $FLAG']) {
+      assert.equal(mayBeGhCall(words(line)), true, line);
+    }
+  });
 });
 
 describe('endpointPath (T2705)', () => {
