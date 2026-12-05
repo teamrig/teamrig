@@ -709,7 +709,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
             waits.tell({ cause: causeOfLockWait(holder), text });
             say(text);
           },
-          { need, request: line, exclusive, arrivedAt, maxRunMinutes, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }) },
+          { need, request: line, exclusive, arrivedAt, maxRunMinutes, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }), ...(detachedId === undefined ? {} : { run: detachedId }) },
           watching.stop,
         ),
       );

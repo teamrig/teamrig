@@ -59,7 +59,7 @@ Each entry of the three lists has these fields:
 | `lane` | `small` for a `--small` step, else `heavy` |
 | `aside` | true while a merge waits on its checks with its share set aside (`teamrig step-away`) |
 | `holdsShipSlot` | true for a ship, merge or deploy on the host; false while set aside, as the slot is free then |
-| `limitAt` | when its run limit kills it, or null for a step from a teamrig that did not record its limit |
+| `limitAt` | when its run limit kills it, its time set aside not counted (a set-aside step's moves on while it waits), or null for a step from a teamrig that did not record its limit |
 | `estimateMs` | the median run time of the last 20 passed steps of its kind, or null with fewer than 3 |
 
 ## Waiting

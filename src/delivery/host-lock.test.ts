@@ -1319,6 +1319,15 @@ describe("HostLock tickets and shares: what the step asks (T2210)", () => {
     assert.deepEqual((await lock.shares()).map((held) => held.request?.maxRunMinutes), [45, undefined]);
   });
 
+  it('carries the detached run its step runs in onto its share, a request naming an unreadable run left out (T3364)', async () => {
+    const { files, lock } = world({}, undefined, new FakeHostMemory(6144));
+    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, 30_000, () => undefined, { need: SMALL, request: REQUEST, run: 'run-1' });
+    const share = shareOf({ id: 't1', pid: ME, session: 'alpha', acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:00.000Z', request: { ...REQUEST, needMb: 2048, heavy: false, exclusive: false, run: 'run-1' } });
+    assert.deepEqual([taking.kind === 'taken' ? taking.lock : undefined, await lock.shares()], [share, [share]]);
+    await files.write(`${SHARED}/t9.json`, storedText({ ...share, id: 't9', request: { ...REQUEST, needMb: 2048, heavy: false, exclusive: false, run: 7 } }));
+    assert.deepEqual((await lock.shares()).map((held) => held.request?.run), ['run-1', undefined]);
+  });
+
   it("keeps in line an older kit's ticket, which names no request, and one whose request this teamrig cannot read, leaving that field out", async () => {
     const older = waiterOf('2030-01-08T09:58:00.000Z', { id: 'older' });
     const later = waiterOf('2030-01-08T09:59:00.000Z');
