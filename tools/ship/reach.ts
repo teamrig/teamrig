@@ -33,11 +33,23 @@ export function reachValueOf(note: string): string | null {
   return null;
 }
 
-/** A section's first line that is neither blank nor a template comment, or '' when the section holds none. */
+/**
+ * A section's first line that is neither blank nor inside a template comment, or '' when the section holds none. A
+ * comment may span lines (a wrapped template, or an author's own note), so its opening line is never read as the value.
+ */
 function sectionValueOf(lines: readonly string[]): string {
+  let inComment = false;
   for (const line of lines) {
+    if (inComment) {
+      inComment = !line.endsWith('-->');
+      continue;
+    }
     if (line.startsWith('## ')) return '';
-    if (line === '' || /^<!--.*-->$/.test(line)) continue;
+    if (line === '') continue;
+    if (line.startsWith('<!--')) {
+      inComment = !line.slice('<!--'.length).endsWith('-->');
+      continue;
+    }
     return line;
   }
   return '';
