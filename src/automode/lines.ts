@@ -197,8 +197,8 @@ function cleanFilesLine(): string {
  * so a re-run of `automode install` follows a change. It states only the checks each command makes before it writes,
  * so it clears nothing those checks refuse, nor a raw gh or git write on the same repositories.
  *
- * Security's verdict on its wording (T5370) set three limits. Each check reads the caller from the `--session` the call
- * itself gives, so the line covers a call only under the calling session's own id. `issue migrate --yes` posts each
+ * Security's verdict on its wording (T5370) set three limits: the line covers a call only under the calling session's
+ * own id. `issue migrate --yes` posts each
  * row's text publicly and the secret scan catches only secret shapes, so it is covered only for a row file the session
  * read in full with its preview, and a private security finding never goes in one. The saved key is named only for
  * the commands that use it: `teamrig merge` pushes with git's own credentials.
