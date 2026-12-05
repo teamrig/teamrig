@@ -10,7 +10,7 @@ function reader(values: Readonly<Record<string, string>>, unreadable: readonly s
   return {
     config: mock.fn((_dir: string, key: string): ConfigValue => {
       if (unreadable.includes(key)) {
-        return { kind: 'unreadable' };
+        return { kind: 'unreadable', reason: 'git exited 3: fatal: bad config' };
       }
       const value = values[key];
       return value === undefined ? { kind: 'unset' } : { kind: 'set', value };
@@ -52,13 +52,19 @@ describe('namedPushTarget', () => {
     assert.equal(target({ 'remote.origin.push': 'refs/heads/t1-x:refs/heads/main' }).kind, 'doubt');
     assert.deepEqual(target({}, { unreadable: ['remote.origin.push'] }), {
       kind: 'doubt',
-      doubt: 'git cannot read remote.origin.push, which can send a branch named alone to another branch',
+      doubt: 'git cannot read remote.origin.push (git exited 3: fatal: bad config), which can send a branch named alone to another branch',
     });
   });
 
-  it('doubts a push.default or upstream it cannot read', () => {
-    assert.equal(target({}, { unreadable: ['push.default'] }).kind, 'doubt');
-    assert.equal(target({ 'push.default': 'upstream' }, { unreadable: ['branch.t1-x.merge'] }).kind, 'doubt');
+  it('doubts a push.default or upstream it cannot read, naming why git could not (T3148)', () => {
+    assert.deepEqual(target({}, { unreadable: ['push.default'] }), {
+      kind: 'doubt',
+      doubt: 'git cannot read push.default (git exited 3: fatal: bad config), which can send a branch named alone to its upstream',
+    });
+    assert.deepEqual(target({ 'push.default': 'upstream' }, { unreadable: ['branch.t1-x.merge'] }), {
+      kind: 'doubt',
+      doubt: 'git cannot read branch.t1-x.merge (git exited 3: fatal: bad config), the upstream push.default upstream sends it to',
+    });
     assert.deepEqual(target({ 'push.default': 'simple' }, { unreadable: ['branch.t1-x.merge'] }), to('t1-x'));
   });
 

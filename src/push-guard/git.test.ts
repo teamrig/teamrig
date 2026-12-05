@@ -8,7 +8,7 @@ import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import { DEFAULT_COMMITS } from '../config/defaults.ts';
 import { runGit, type GitRun } from '../core/git-run.ts';
 import { largeCommits, type CommitRange, type CommitStat } from './commit-size.ts';
-import { COMMIT_LOG_TIMEOUT_MS, commitLogWith, GIT_CLI, GIT_COMMIT_LOG, type GitRunner } from './git.ts';
+import { COMMIT_LOG_TIMEOUT_MS, commitLogWith, configFailureOf, GIT_CLI, GIT_COMMIT_LOG, type GitRunner } from './git.ts';
 
 /** The commits of a range git listed; fails the spec on any other result. */
 function listed(range: CommitRange): readonly CommitStat[] {
@@ -36,7 +36,36 @@ describe('GIT_CLI', () => {
     assert.match(branch.ok ? 'answered' : branch.reason, /^git symbolic-ref --short -q HEAD in .+teamrig-no-such-folder did not answer: /);
     assert.match(target.ok ? 'answered' : target.reason, /^git rev-parse --abbrev-ref --symbolic-full-name @\{push\} in .+ did not answer: /);
     assert.equal(GIT_CLI.head(missing), undefined);
-    assert.deepEqual(GIT_CLI.config(missing, 'alias.ship'), { kind: 'unreadable' });
+    const config = GIT_CLI.config(missing, 'alias.ship');
+    assert.match(config.kind === 'unreadable' ? config.reason : config.kind, /^git did not answer: /);
+  });
+
+  it('keeps git\'s exit code and first error line when it cannot read the config (T3148)', () => {
+    const repo = new TempRepo('git-bad-config').init();
+    try {
+      repo.write('.git/config', '[core\n');
+      const read = GIT_CLI.config(repo.dir, 'alias.ship');
+      assert.match(read.kind === 'unreadable' ? read.reason : read.kind, /^git exited 128: fatal: bad config line 1 in file \.git[\\/]config$/);
+    } finally {
+      repo.remove();
+    }
+  });
+});
+
+describe('configFailureOf (T3148)', () => {
+  const run = (over: Partial<GitRun>): GitRun => ({ status: 128, stdout: '', stderr: '', ...over });
+
+  it('names why git gave no answer of its own over any exit code', () => {
+    assert.equal(configFailureOf(run({ status: null, unanswered: 'stopped by SIGTERM' })), 'git did not answer: stopped by SIGTERM');
+  });
+
+  it('keeps the exit code with the first non-empty error line, cut to 200 characters', () => {
+    assert.equal(configFailureOf(run({ stderr: '\n  fatal: not in a git directory  \nmore\n' })), 'git exited 128: fatal: not in a git directory');
+    assert.equal(configFailureOf(run({ stderr: `fatal: ${'x'.repeat(300)}` })), `git exited 128: fatal: ${'x'.repeat(193)}`);
+  });
+
+  it('keeps the exit code alone when git said nothing', () => {
+    assert.equal(configFailureOf(run({ status: 3, stderr: ' \r\n' })), 'git exited 3');
   });
 
   it('reads the short id of the commit HEAD names, on a branch or detached', () => {

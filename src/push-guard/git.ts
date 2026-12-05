@@ -1,10 +1,8 @@
-import { execFileSync } from 'node:child_process';
-import { GIT_HARDENING_ARGS, runGit as runKitGit, type GitRead, type GitRun } from '../core/git-run.ts';
+import { runGit as runKitGit, type GitRead, type GitRun } from '../core/git-run.ts';
 import { COMMIT_LOG_FORMAT, parseCommitLog, type CommitLog } from './commit-size.ts';
 import type { ConfigValue } from './invocations.ts';
 import { commitLogOnLocalDrives, onLocalDrivesOnly } from './local-git.ts';
 import type { RepoState } from './push.ts';
-import { scaledLimitMs } from '../core/time-limit.ts';
 
 /** The limit on one state read (branch, head, push target, a config value), stretched by `$TEAMRIG_TIME_SCALE`. */
 const STATE_READ_TIMEOUT_MS = 5_000;
@@ -28,14 +26,29 @@ function answerOf(read: GitRead<string | undefined>): string | undefined {
   return read.ok ? read.value : undefined;
 }
 
+/** The longest stretch of git's first error line a config reason keeps. */
+const MAX_REASON_LENGTH = 200;
+
+/**
+ * Why a config read failed (T3148): why git gave no answer of its own, else its exit code with its first error line (a
+ * bad config line, a repository git does not trust), so the doubt names what to fix instead of leaving a guess.
+ */
+export function configFailureOf(run: GitRun): string {
+  if (run.unanswered !== undefined) {
+    return `git did not answer: ${run.unanswered}`;
+  }
+  const line = run.stderr.split(/\r?\n/).map((text) => text.trim()).find((text) => text !== '')?.slice(0, MAX_REASON_LENGTH);
+  const exit = `git exited ${run.status ?? 'without a code'}`;
+  return line === undefined ? exit : `${exit}: ${line}`;
+}
+
 /** One config value as git in `dir` reads it: git exits 1 for a key that is not set, and fails otherwise for no git or no folder. */
 function readConfig(dir: string, key: string): ConfigValue {
-  try {
-    const value = execFileSync('git', [...GIT_HARDENING_ARGS, 'config', '--get', key], { cwd: dir, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: scaledLimitMs(STATE_READ_TIMEOUT_MS) });
-    return { kind: 'set', value: value.replace(/\r?\n$/, '') };
-  } catch (error) {
-    return error instanceof Error && 'status' in error && error.status === 1 ? { kind: 'unset' } : { kind: 'unreadable' };
+  const run = runKitGit(dir, ['config', '--get', key], STATE_READ_TIMEOUT_MS);
+  if (run.unanswered === undefined && run.status === 0) {
+    return { kind: 'set', value: run.stdout.replace(/\r?\n$/, '') };
   }
+  return run.unanswered === undefined && run.status === 1 ? { kind: 'unset' } : { kind: 'unreadable', reason: configFailureOf(run) };
 }
 
 /** Repository state from the git CLI, read only in a folder on this host's drives (T3339). */
