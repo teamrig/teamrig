@@ -65,6 +65,9 @@ flowchart TD
   counted) with no `Large-commit:` reason.
 - `--all` counts as a push to every protected branch, and is refused outright with `--force` or `--prune`; large commits are those not yet on the last-fetched
   `origin/<branch>`.
+- A push with no refspec, `--all` or `--branches` to a remote whose `remote.<name>.mirror` is set is refused as the
+  `--mirror --force` push git runs it as; with no refspec, a value git may read either way, or a repository with no
+  `origin` address, is refused in doubt.
 - `teamrig commits check --base <ref>` runs the same size rule in a script or CI.
 - Outside a project tied to a team, the guard stays silent.
 

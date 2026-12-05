@@ -337,7 +337,10 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
   [merge](commands.md#teamrig-merge), Gate holds). `--force-with-lease` and doubts are still refused with their
   route, and refusals and
   `commits.gate: refuse` stay.
-- **Refuses**: a force-push (`--force`, a `+` refspec), a delete or `--mirror` of a protected branch:
+- **Refuses**: a force-push (`--force`, a `+` refspec), a delete or `--mirror` of a protected branch, and a push with
+  no refspec, or with `--all` or `--branches`, to a remote whose `remote.<name>.mirror` is set, which git runs as
+  `--mirror --force` (for a push with no refspec, a value git may read either way is a doubt, as is a repository
+  with no `origin` address, where git picks its only remote):
   "Force-pushing, mirroring or deleting a protected branch (main, master) is refused: it can overwrite other
   sessions' commits. Push your own branch, or use --force-with-lease if you truly mean it."
 - **Refuses, in doubt**: when it cannot read part of the line (an unclosed quote, a branch or alias only known when
