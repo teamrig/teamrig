@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const GUARD_MAIN = join(HERE, 'guard-main.ts');
@@ -16,7 +16,8 @@ const HANG_LIMIT_MS = 500;
  * The limit a copy runs with when its spec waits for an answer, a crash or an exit: just under the kill time, since
  * such a copy ends at its outcome and the longer limit costs no time. The limit counts the guard thread's load too,
  * which took past 0.5 s on a loaded host (T2433) and past 5 s on one running many queued gates, where a copy ending
- * with exit 1 took 16.6 s (#1505).
+ * with exit 1 took 16.6 s (#1505). The real CLI's specs run at it too: loading the whole CLI took 26.7 s beside a
+ * ship's suite, and 12.9 to 16.9 s in queued gates, past the 12 s production limit (T2867).
  */
 const ANSWER_LIMIT_MS = 45_000;
 /**
@@ -73,8 +74,17 @@ function run(script: string, args: readonly string[], input: string, env: NodeJS
   });
 }
 
-/** Runs `hook push-guard` through copies of the entry and the runner beside a stand-in `node-main.ts`. */
-async function throughCopy(nodeMain: string, limitMs = ANSWER_LIMIT_MS): Promise<Ended> {
+/** What a copy runs: the guard hook, that hook's input and the environment. */
+interface CopyRun {
+  readonly args: readonly string[];
+  readonly input: string;
+  readonly env: NodeJS.ProcessEnv;
+}
+
+const PUSH_GUARD_RUN: CopyRun = { args: ['hook', 'push-guard'], input: FORCE_PUSH, env: process.env };
+
+/** Runs a guard hook (`hook push-guard` by default) through copies of the entry and the runner beside a stand-in `node-main.ts`. */
+async function throughCopy(nodeMain: string, limitMs = ANSWER_LIMIT_MS, how: CopyRun = PUSH_GUARD_RUN): Promise<Ended> {
   const folder = mkdtempSync(join(tmpdir(), 'teamrig-guard-main-'));
   try {
     const runner = readFileSync(join(HERE, 'guard-runner.ts'), 'utf8');
@@ -87,7 +97,7 @@ async function throughCopy(nodeMain: string, limitMs = ANSWER_LIMIT_MS): Promise
     }
     writeFileSync(join(folder, 'guard-runner.ts'), shortened);
     writeFileSync(join(folder, 'node-main.ts'), nodeMain);
-    return await run(join(folder, 'guard-main.ts'), ['hook', 'push-guard'], FORCE_PUSH);
+    return await run(join(folder, 'guard-main.ts'), how.args, how.input, how.env);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -186,35 +196,58 @@ describe('guard-main, on broken copies of the CLI', () => {
 });
 
 describe('guard-main, on the real CLI', () => {
+  /** The stand-in that hands the copy's thread the real CLI, so the entry runs it as it runs the build's. */
+  const REAL_NODE_MAIN = `export { runWithNode } from ${JSON.stringify(pathToFileURL(join(HERE, 'node-main.ts')).href)};\n`;
+
   /**
-   * A fixed team in an empty kit home keeps the run off any team pointer above the temp folder on the test machine;
-   * `config`, when given, is that team's config.json.
+   * Runs `start` in a fixed team in an empty kit home, which keeps the run off any team pointer above the temp folder
+   * on the test machine; `config`, when given, is that team's config.json.
    */
-  async function inTempHome(args: readonly string[], input: string, config?: object): Promise<Ended> {
+  async function inTempHome(start: (env: NodeJS.ProcessEnv) => Promise<Ended>, config?: object): Promise<Ended> {
     const home = mkdtempSync(join(tmpdir(), 'teamrig-guard-main-home-'));
     try {
       if (config !== undefined) {
         mkdirSync(join(home, 'teams', 'app'), { recursive: true });
         writeFileSync(join(home, 'teams', 'app', 'config.json'), JSON.stringify(config));
       }
-      return await run(GUARD_MAIN, args, input, { ...process.env, TEAMRIG_HOME: home, TEAMRIG_TEAM: 'app' });
+      return await start({ ...process.env, TEAMRIG_HOME: home, TEAMRIG_TEAM: 'app' });
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
   }
 
+  /**
+   * Runs the real CLI through a copy of the entry at ANSWER_LIMIT_MS, so a loaded host's slow load is no failure; the
+   * 12 s limit itself is proven by the copies that hang or spin.
+   */
+  function realCli(args: readonly string[], input: string, config?: object): Promise<Ended> {
+    return inTempHome((env) => throughCopy(REAL_NODE_MAIN, ANSWER_LIMIT_MS, { args, input, env }), config);
+  }
+
+  /** Runs guard-main.ts from its own path at the real limit, so the coverage gate sees the file and its host's writes. */
+  function fromOwnPath(args: readonly string[], input: string): Promise<Ended> {
+    return inTempHome((env) => run(GUARD_MAIN, args, input, env));
+  }
+
   it("passes the push guard's deny on", async () => {
-    const ended = await inTempHome(['hook', 'push-guard'], FORCE_PUSH);
+    const ended = await realCli(['hook', 'push-guard'], FORCE_PUSH);
     assert.equal(ended.status, 0, ended.stderr);
     assert.match(ended.stdout, /"permissionDecision":"deny"/);
   });
 
+  it('blocks a force push run from its own path at the real limit: by the deny, or by exit 2 on a host too loaded to answer in time (T2867)', async () => {
+    const ended = await fromOwnPath(['hook', 'push-guard'], FORCE_PUSH);
+    const denied = ended.status === 0 && /"permissionDecision":"deny"/.test(ended.stdout);
+    const timedOut = ended.status === 2 && ended.stdout === '' && /gave no answer within 12 s/.test(ended.stderr);
+    assert.ok(denied || timedOut, `status ${String(ended.status)}: ${ended.stdout}${ended.stderr}`);
+  });
+
   it('blocks the call when the host a guard line names is refused or unknown, so a team config mistake never turns the guards off (T5270 C3)', async () => {
-    const unlisted = await inTempHome(['hook', 'push-guard', '--host', 'codex-cli'], FORCE_PUSH, { sessions: ['lead'], roles: { lead: 'lead' }, hosts: ['claude-code'] });
+    const unlisted = await realCli(['hook', 'push-guard', '--host', 'codex-cli'], FORCE_PUSH, { sessions: ['lead'], roles: { lead: 'lead' }, hosts: ['claude-code'] });
     assert.equal(unlisted.status, 2, unlisted.stderr);
     assert.equal(unlisted.stdout, '');
     assert.match(unlisted.stderr, /^REFUSED --host codex-cli is not one of the team's hosts \(claude-code\)/);
-    const unknown = await inTempHome(['hook', 'push-guard', '--host', 'no-such-host'], FORCE_PUSH);
+    const unknown = await realCli(['hook', 'push-guard', '--host', 'no-such-host'], FORCE_PUSH);
     assert.equal(unknown.status, 2, unknown.stderr);
     assert.equal(unknown.stdout, '');
     assert.match(unknown.stderr, /--host no-such-host names no host teamrig ships/);
@@ -223,7 +256,7 @@ describe('guard-main, on the real CLI', () => {
 
   it('blocks a hook that is no guard before it loads the CLI, an unknown one or a plain hook (T3069)', async () => {
     for (const name of ['no-such-guard', 'slash-command']) {
-      const ended = await inTempHome(['hook', name], FORCE_PUSH);
+      const ended = await fromOwnPath(['hook', name], FORCE_PUSH);
       assert.equal(ended.status, 2, name);
       assert.equal(ended.stdout, '', name);
       assert.match(ended.stderr, /the guard entry runs only `hook <name>`/, name);
