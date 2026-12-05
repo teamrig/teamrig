@@ -13,6 +13,7 @@ import type {
   CommitsConfig,
   ContextFilesConfig,
   DbWriteGuardConfig,
+  EndpointGuardConfig,
   DecisionsConfig,
   FocusConfig,
   GithubConfig,
@@ -242,6 +243,9 @@ export const DEFAULT_SECRET_GUARD: SecretGuardConfig = { secretReads: 'deny', wr
  * client or script is the guard's until a team names it.
  */
 export const DEFAULT_DB_WRITE_GUARD: DbWriteGuardConfig = { writes: 'ask', entrypoints: [], programs: [], nodeClients: [], clientReceivers: [] };
+
+/** No endpoint: which local consoles hold a credential is the team's to say, so the guard refuses nothing until it lists one. */
+export const DEFAULT_ENDPOINT_GUARD: EndpointGuardConfig = { endpoints: [], reason: '' };
 
 /** Off, and trusting no prefix, until a team opts in. */
 export const DEFAULT_READONLY_SHELL: ReadonlyShellConfig = { enabled: false, allowPrefixes: [] };

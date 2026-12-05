@@ -37,6 +37,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `prompts` | [object](#prompts) |  | The permission prompts a team's sessions meet; teamrig's own hooks raise none. |
 | `secretGuard` | [object](#secretguard) |  | Refuses a Bash, PowerShell, Read or Grep call that would print a secret into the session, where it stays in the transcript and every later prompt: a secret file's content, the whole environment, a secret variable's value, a Kubernetes secret's data or a dump command's output (kubectl config view --raw); and a Bash or PowerShell line that holds a secret as text (a token, credentials in a URL or an Authorization header), as the line itself stays in the transcript; and a Write, Edit, MultiEdit or NotebookEdit whose written text holds one, unless it writes a secret file (paths). A value handed to the tool that needs it (a pipe into docker login --password-stdin, a redirect into a file) stays allowed, and the read-only shell hook never lets such a line run without a prompt. |
 | `dbWriteGuard` | [object](#dbwriteguard) |  | Asks before a Bash or PowerShell call writes to a database by hand: a SQL client (psql, mysql, mariadb, sqlite3, built in) or a program of the team's (programs) whose code writes, a Node script, node -e or stdin whose client of the team's (nodeClients) writes, a container or remote host running one (kubectl exec, docker exec, ssh), or a data script (entrypoints) run with its apply flag. A read stays silent. A team's lists only add: a missing or broken entry never switches a built-in off. |
+| `endpointGuard` | [object](#endpointguard) |  | Refuses an agent's tool call that reaches a local endpoint the team keeps from agents, such as a console or proxy on this machine that adds a credential to each request it forwards: a Bash, PowerShell or Monitor line, a script such a line runs, a web fetch or an MCP tool call that names one. The owner runs such a call in their own terminal. With no endpoint listed, the guard refuses nothing. |
 | `commits` | [object](#commits) |  | The small-commits rule: one logical change per commit; a commit over either bound needs a reason line. |
 | `delivery` | [object](#delivery) |  | The delivery flow: teamrig queue runs one queued step on the host at a time, under the host lock, teamrig merge merges a branch into its repository's default branch, teamrig deploy deploys it and teamrig freeze holds deploys while a session measures; each step is recorded in the ledger. |
 | `budget` | [object](#budget) |  | The weekly token budget: the pace line the team is measured against and each session's daily part of it. Usage is in weighted tokens (W) read from the session transcripts, and in % of the week from the status line when there is one. The defaults only measure and show; nothing blocks or acts. |
@@ -362,6 +363,15 @@ The Node client modules whose calls write, each with its vocabulary: document (i
 | --- | --- | --- | --- |
 | `module` (required) | string (at most 120 characters, matching `^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$`) |  | The package name code loads, store or @scope/store; a store/sub path under it counts too. |
 | `vocabulary` (required) | one of `"document"`, `"key-value"` |  | The write vocabulary of its calls: document or key-value. |
+
+## `endpointGuard`
+
+Refuses an agent's tool call that reaches a local endpoint the team keeps from agents, such as a console or proxy on this machine that adds a credential to each request it forwards: a Bash, PowerShell or Monitor line, a script such a line runs, a web fetch or an MCP tool call that names one. The owner runs such a call in their own terminal. With no endpoint listed, the guard refuses nothing.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `endpoints` | array (at most 32 items) of string (at most 64 characters) | `[]` | Each endpoint to refuse: a port (7300, on any host of this machine), a host and port (192.0.2.10:7302; localhost, 127.0.0.1 and ::1 count as one host) or a Kubernetes resource name (admin-proxy, matched in a cluster URL, a service and port, and kubectl port-forward or exec). |
+| `reason` | string (at most 300 characters) | `""` | The team's own sentence the refusal adds: what the endpoint is and who runs it instead. Empty adds none. |
 
 ## `commits`
 

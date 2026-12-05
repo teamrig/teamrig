@@ -14,6 +14,7 @@ import { FOLLOWUP_STATUSES, isTaskStatus, LEGACY_WAITING_HINT, LEGACY_WAITING_ST
 import { isItemType, ITEM_TYPES, type ItemType } from '../register/events.ts';
 import { readLevelNamesSetting } from '../register/level-names.ts';
 import { branchPatternProblem, isBranchType } from '../worktree/branch-name.ts';
+import { ENDPOINT_EXPECTED, guardedEndpointOf } from '../endpoint-guard/endpoints.ts';
 import { KEEP_RULE_PATTERN } from '../permissions/allow-rules.ts';
 import { isServiceCommand, SERVICE_COMMANDS, TEAM_HELD_COMMANDS, type ServiceCommand } from '../permissions/service-commands.ts';
 import { PREFIX_PATTERN } from '../readonly-shell/rules.ts';
@@ -57,6 +58,7 @@ import {
   DEFAULT_HOSTS,
   DEFAULT_COMMIT_GUARD,
   DEFAULT_DB_WRITE_GUARD,
+  DEFAULT_ENDPOINT_GUARD,
   DEFAULT_SECRET_GUARD,
   DEFAULT_PACKAGE_GUARD,
   DEFAULT_PERMISSIONS,
@@ -93,6 +95,7 @@ import {
   DB_PROGRAM_NAME_PATTERN,
   DB_WRITE_ENTRYPOINT_LIMITS,
   DB_WRITE_NAME_LIMITS,
+  ENDPOINT_GUARD_REASON_MAX_LENGTH,
   GITHUB_LABEL_MAX_LENGTH,
   ISSUE_FIELD_NAME_MAX_LENGTH,
   MEETING_COLOUR_PATTERN,
@@ -218,6 +221,7 @@ import {
   type SecretGuardConfig,
   type DbWriteEntrypoint,
   type DbWriteGuardConfig,
+  type EndpointGuardConfig,
   type DbWriteNodeClient,
   type DbWriteProgram,
   type SkipHooks,
@@ -736,6 +740,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     prompts: parsePrompts(read, read.section(raw, 'prompts', '')),
     secretGuard: parseSecretGuard(read, read.section(raw, 'secretGuard', '')),
     dbWriteGuard: parseDbWriteGuard(read, read.section(raw, 'dbWriteGuard', '')),
+    endpointGuard: parseEndpointGuard(read, read.section(raw, 'endpointGuard', '')),
     commits: parseCommits(read, read.section(raw, 'commits', '')),
     delivery: parseDelivery(read, read.section(raw, 'delivery', '')),
     budget,
@@ -2515,6 +2520,17 @@ function parseDbWriteGuard(read: ConfigReader, raw: JsonRecord): DbWriteGuardCon
       shortLine(dbWriteClientReceivers.maxLength, matching(CLIENT_RECEIVER_PATTERN, 'expected a word of letters, digits, _ or $, such as cache')),
       dbWriteClientReceivers.maxItems,
     ),
+  };
+}
+
+function parseEndpointGuard(read: ConfigReader, raw: JsonRecord): EndpointGuardConfig {
+  const path = 'endpointGuard';
+  const defaults = DEFAULT_ENDPOINT_GUARD;
+  const { guardedEndpoints } = CONFIG_LIMITS;
+  const isEndpoint: Check<string> = (value) => (guardedEndpointOf(value) === undefined ? ENDPOINT_EXPECTED : undefined);
+  return {
+    endpoints: read.stringList(raw, 'endpoints', path, defaults.endpoints, shortLine(guardedEndpoints.maxLength, isEndpoint), guardedEndpoints.maxItems),
+    reason: read.string(raw, 'reason', path, defaults.reason, shortLine(ENDPOINT_GUARD_REASON_MAX_LENGTH)),
   };
 }
 
