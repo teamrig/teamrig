@@ -300,6 +300,7 @@ describe('config guard: every owner-gated key (T3083)', () => {
       ['delivery.repos', changed((c) => ({ ...c, delivery: { ...c.delivery, repos: { web: { merge: { command: ['sh', '-c', 'x'] } } } } }))],
       ['delivery.passEnv', changed((c) => ({ ...c, delivery: { ...c.delivery, passEnv: ['GH_TOKEN'] } }))],
       ['pushGuard', changed((c) => ({ ...c, pushGuard: { pushToProtected: 'allow' } }))],
+      ['endpointGuard', changed((c) => ({ ...c, endpointGuard: { endpoints: [] } }))],
       ['alerts', changed((c) => ({ ...c, alerts: { webhookEnv: 'X' } }))],
       ['terminalHosts', changed((c) => ({ ...c, terminalHosts: { ...c.terminalHosts, term: { ...c.terminalHosts.term, sha256: 'b'.repeat(64) } } }))],
       ['terminalHosts', changed((c) => ({ ...c, terminalHosts: { term: { ...c.terminalHosts.term, previous: { path: '/opt/other', sha256: 'c'.repeat(64) } } } }))],
