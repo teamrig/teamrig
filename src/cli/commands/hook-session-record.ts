@@ -25,8 +25,9 @@ const RECORDED: StartRecordNotes = { failure: undefined, duplicate: undefined };
  * hook's line in, which ends with the hook. With none found it records nothing. While the session runs in another
  * Claude Code process it keeps that one's record, so wakes and closes still find the live tab: a Claude Code that one
  * started, such as a `claude -p` run inside the session, or a fork or background job of the same conversation, says
- * nothing, and any other is told to stop. It never
- * throws: a failure is the note the start shows, and the next start records again.
+ * nothing, and any other is told to stop. While the system cannot tell whether the recorded process still runs, it
+ * keeps that record too, with a note. It never throws: a failure is the note the start shows, and the next start
+ * records again.
  */
 export async function recordSessionStart(
   runtime: CliRuntime,
@@ -42,10 +43,18 @@ export async function recordSessionStart(
       // A shell's pid would read as a session that ended the moment this hook did.
       return { failure: `${KIT_NAME} could not record the ${hostNameOf(runtime)} process of session ${id} (no ${hostNameOf(runtime)} process above this hook).`, duplicate: undefined };
     }
-    const live = await liveRunOf(runtime, kit.paths, ids, id, sessionPid);
-    if (live !== undefined) {
+    const look = await liveRunOf(runtime, kit.paths, ids, id, sessionPid);
+    if (look.kind === 'running') {
+      const live = look.run;
       // Its own tree, a fork of its conversation or the background job it handed it to is no second one.
       return { failure: undefined, duplicate: (await isLiveRunOwn(runtime, live, sessionPid)) ? undefined : duplicateText(id, sessionPid, live, { live: recordHostNameOf(runtime, live.record), own: hostNameOf(runtime) }) };
+    }
+    if (look.kind === 'unknown') {
+      // Overwriting it could take the record off a tab that still runs, and its wakes and closes with it (T4041).
+      return {
+        failure: `${KIT_NAME} kept session ${id}'s record on ${recordHostNameOf(runtime, look.record)} process ${look.pid}: ${look.why}, so it cannot tell whether that one still runs; the next start records again.`,
+        duplicate: undefined,
+      };
     }
     const host = hostIdOf(runtime);
     const modes = recordedModesOf(runtime);

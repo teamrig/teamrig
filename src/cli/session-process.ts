@@ -1,17 +1,9 @@
-import { lookUpSessionProcess, runsSession, sessionProcessOf, sessionRunOf, type SessionLookup, type SessionRun } from '../open/session-processes.ts';
+import { lookUpSessionProcess, sessionProcessOf, sessionRunOf, type SessionLookup, type SessionRun } from '../open/session-processes.ts';
 import { hooksIfRun, sessionProcessCheckOf } from './host.ts';
 import type { CliRuntime } from './runtime.ts';
 
 /** What telling a session's process takes of a run: the hosts that know their own programs, and the machine's processes. */
 export type SessionProcessRuntime = Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' | 'platform' | 'sessionProcesses'>;
-
-/**
- * Whether `pid` still runs a session, in the program of a host teamrig ships with or of the running host
- * (`sessionProcessCheckOf`): a pid the system gave another program since does not count, nor one that is gone.
- */
-export function runsHostSession(runtime: SessionProcessRuntime, pid: number | undefined): Promise<boolean> {
-  return runsSession(runtime.sessionProcesses, pid, sessionProcessCheckOf(runtime));
-}
 
 /**
  * What `pid` runs now (`sessionRunOf`): a session in the program of a host teamrig ships with or of the running host,

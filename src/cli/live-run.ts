@@ -5,7 +5,7 @@ import { measureSessions, runningPlaces } from '../sessions/measure.ts';
 import { SessionRecordStore, type SessionRecord } from '../sessions/record.ts';
 import { sessionCommandLinesOf, transcriptsIfKept } from './host.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
-import { runsHostSession, type SessionProcessRuntime } from './session-process.ts';
+import { hostSessionRunOf, type SessionProcessRuntime } from './session-process.ts';
 
 /**
  * What telling a tab's own fork or background job takes: its transcript's end, the host's reader of it, the process
@@ -37,10 +37,23 @@ export interface LiveRun {
 }
 
 /**
+ * Whether a session runs now: in `run`; in none; or unknown, when its recorded process still runs but the system would
+ * not say what it runs or list the host's processes, so `why`. Each caller picks its safe side for unknown (T4041): a
+ * caller that would start a second run refuses, as one does while it runs.
+ */
+export type LiveRunLook =
+  | { readonly kind: 'running'; readonly run: LiveRun }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'unknown'; readonly record: SessionRecord; readonly pid: number; readonly why: string };
+
+const NO_LIVE_RUN: LiveRunLook = { kind: 'none' };
+
+/**
  * The Claude Code process session `id`, of a team whose sessions are `ids`, runs in now, unless that is `own`: its
  * recorded process while it still runs Claude Code and, as `teamrig sessions` tells it (src/sessions/measure.ts),
- * started before the record and is recorded by no other session since. Undefined when it runs in none, or the host
- * cannot list its processes; only a recorded process that still runs Claude Code costs that listing.
+ * started before the record and is recorded by no other session since. Unknown when that process still runs but the
+ * system would not describe it, or the host cannot list its processes; only a recorded process that may still run
+ * the host's program costs that listing.
  */
 export async function liveRunOf(
   runtime: Pick<CliRuntime, 'files' | 'memory'> & SessionProcessRuntime,
@@ -48,23 +61,40 @@ export async function liveRunOf(
   ids: readonly string[],
   id: string,
   own?: number,
-): Promise<LiveRun | undefined> {
+): Promise<LiveRunLook> {
   const records = await new SessionRecordStore(runtime.files, paths).readEach(ids);
   const record = records.get(id);
-  if (record === undefined || record.claudePid === own || !(await runsHostSession(runtime, record.claudePid))) {
-    return undefined;
+  if (record === undefined) {
+    return NO_LIVE_RUN;
+  }
+  const pid = record.claudePid;
+  if (pid === own) {
+    return NO_LIVE_RUN;
+  }
+  const runs = await hostSessionRunOf(runtime, pid);
+  if (runs === 'other') {
+    return NO_LIVE_RUN;
+  }
+  if (runs === 'unknown') {
+    // The refusal names the process already.
+    return { kind: 'unknown', record, pid, why: 'the system would not describe it' };
   }
   const rows = await runtime.memory.processes();
   if (rows === undefined) {
-    return undefined;
+    return { kind: 'unknown', record, pid, why: "the host's processes could not be listed" };
   }
   const place = runningPlaces(measureSessions(records, rows)).find((running) => running.id === id);
-  return place === undefined ? undefined : { claudePid: place.claudePid, tree: new Set(treeOf(place.claudePid, rows).map((row) => row.pid)), record };
+  return place === undefined ? NO_LIVE_RUN : { kind: 'running', run: { claudePid: place.claudePid, tree: new Set(treeOf(place.claudePid, rows).map((row) => row.pid)), record } };
 }
 
 /** Why `name` (session `id`) gets no second run while it runs in `run`, a process of the host named `host`. */
 export function liveRunText(name: string, id: string, run: LiveRun, host: string): string {
   return `${name} (session ${id}) already runs in ${host} process ${run.claudePid}, and a second one would work beside it on the same tasks: use its tab, or end that one first (${KIT_NAME} sessions lists what runs)`;
+}
+
+/** Why `name` (session `id`) gets no second run while `look` cannot tell whether it still runs in its recorded process of the host named `host`. */
+export function unknownRunText(name: string, id: string, look: Extract<LiveRunLook, { kind: 'unknown' }>, host: string): string {
+  return `${name} (session ${id}) may still run in ${host} process ${look.pid}: ${look.why}, so a second one could work beside it on the same tasks; try again, or end that one first (${KIT_NAME} sessions lists what runs)`;
 }
 
 /**

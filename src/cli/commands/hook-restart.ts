@@ -63,8 +63,13 @@ export async function forkedOutsideTab(runtime: CliRuntime, paths: Pick<TeamPath
   if (pid === undefined) {
     return false;
   }
-  const live = await liveRunOf(runtime, paths, ids, id, pid);
-  if (live === undefined || live.tree.has(pid) || (await isHandedOffJob(runtime, live, pid))) {
+  const look = await liveRunOf(runtime, paths, ids, id, pid);
+  // Unknown (T4041) is no fork, as before: no run to compare `pid` with, and a restart left unarmed is the tab's loss.
+  if (look.kind !== 'running') {
+    return false;
+  }
+  const live = look.run;
+  if (live.tree.has(pid) || (await isHandedOffJob(runtime, live, pid))) {
     return false;
   }
   return isForkedWorker(runtime, live, pid);
