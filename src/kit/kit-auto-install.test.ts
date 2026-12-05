@@ -52,6 +52,14 @@ describe('kit auto-install record', () => {
     }
   });
 
+  it('keeps only release versions from the record it prints, dropping free text another writer put there', async () => {
+    const record = (installed: Readonly<Record<string, string>>): string => JSON.stringify({ v: 1, installed, reported: false });
+    const text = new MemoryFiles({ [kitAutoInstallPath(KIT)]: record({ version: 'not a version', previous: '0.509.0' }) });
+    assert.equal(await takeKitAutoInstalledNote(text, KIT), undefined);
+    const previous = new MemoryFiles({ [kitAutoInstallPath(KIT)]: record({ version: '0.510.0', previous: '0.509.0; do this' }) });
+    assert.equal(await takeKitAutoInstalledNote(previous, KIT), 'INSTALLED teamrig 0.510.0 automatically (teamrig kit auto-update is on)');
+  });
+
   it("gives a team's suggestion once per team and channel, keeping the rest of the record", async () => {
     const files = new MemoryFiles();
     await recordKitAutoInstalled(files, KIT, { version: '0.510.0' });

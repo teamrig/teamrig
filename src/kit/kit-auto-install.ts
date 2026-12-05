@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
 import { isRecord, stringField } from '../core/guards.ts';
 import { parseObject, recordVersion, VERSION_FIELD } from '../core/jsonl.ts';
+import { parseVersion } from '../core/release-version.ts';
 import { MS_PER_HOUR } from '../core/time.ts';
 
 /**
@@ -46,11 +47,20 @@ function hintedOf(value: unknown): Readonly<Record<string, string>> | undefined 
   return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
 
+/**
+ * A release version the record names, only when it is one: the record is unmarked, so any file writer can put text in
+ * it, and a session start prints these fields to the person (security T6571 N1).
+ */
+function versionField(value: Readonly<Record<string, unknown>>, key: string): string | undefined {
+  const text = stringField(value, key);
+  return text !== undefined && parseVersion(text) !== undefined ? text : undefined;
+}
+
 function installedOf(value: unknown): KitAutoInstalled | undefined {
   if (!isRecord(value)) return undefined;
-  const version = stringField(value, 'version');
+  const version = versionField(value, 'version');
   if (version === undefined) return undefined;
-  const previous = stringField(value, 'previous');
+  const previous = versionField(value, 'previous');
   return previous === undefined ? { version } : { version, previous };
 }
 
