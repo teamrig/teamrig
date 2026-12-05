@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.539.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.538.0...teamrig-v0.539.0) (2026-12-05)
+
+
+### Features
+
+* **cli:** refuse every write of a team marked moved to another machine (T6037) ([3dd3633](https://github.com/teamrig/teamrig/commit/3dd36331cf9f73df540c8632f8fc42f217881961))
+* **cli:** team moved and team unmove freeze and thaw a team moved to another machine (T6037) ([822af1c](https://github.com/teamrig/teamrig/commit/822af1c01abd78bdaa961f9888e235ff9da7710e))
+* **config:** only the owner changes a team's moved mark, so no session thaws a frozen team (T6037) ([0325e3e](https://github.com/teamrig/teamrig/commit/0325e3e414c6d2d48ad656f7e78fccc8032ba58a))
+* **config:** open.overlay, off by default, turns the task view overlay on for session starts (T6118) ([a32f5b3](https://github.com/teamrig/teamrig/commit/a32f5b356ba0e3b5821f591784cb776df055fcc3))
+* **config:** open.overlayKey names the key that draws the task view, Ctrl+] by default (T6118) ([09eaa5f](https://github.com/teamrig/teamrig/commit/09eaa5fda5aac4c2b7b31d7245e60010f9b53787))
+* **config:** team.moved records a team moved to another machine (T6037) ([626b173](https://github.com/teamrig/teamrig/commit/626b17332b77435e2bf1f93d27b7a74c4e27cc0b))
+* **files:** remove an empty folder, leaving one that holds an entry (T6036) ([a108fa8](https://github.com/teamrig/teamrig/commit/a108fa81693e419f48100ef6f4dc273cd6c7d6da))
+* **open:** with open.overlay on, launch starts the AI CLI under teamrig run (T6118) ([ecd30f3](https://github.com/teamrig/teamrig/commit/ecd30f37237dad9aaa278cf4cde603c8ae7a296e))
+* **overlay:** read a named overlay key, Ctrl with a letter, \ or ] (T6118) ([ef66492](https://github.com/teamrig/teamrig/commit/ef66492f4b5917636a415c982d0e2d88431408ef))
+* **run:** teamrig run opens the task view on the team's overlay key (T6118) ([f04d19e](https://github.com/teamrig/teamrig/commit/f04d19e25efdc961ff3b77004c885f8a1a8c224c))
+* **ship:** a merge proven only after a flaky check's re-run names it in its log and on the pull request (T2998) ([59009ee](https://github.com/teamrig/teamrig/commit/59009eecc90d54e0eaaf0ccc7eabecf0b9c51aaa))
+* **team-move:** plan and apply an import's undo by its record (T6036) ([a3369dc](https://github.com/teamrig/teamrig/commit/a3369dc1ac3db925b087f3a48f8341099d2c1dad))
+* **team-move:** team import --undo takes an import back by its record (T6036) ([2cda108](https://github.com/teamrig/teamrig/commit/2cda1085f60c276d98d7da7977d956f8e74e6c20))
+
 ## [0.538.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.537.0...teamrig-v0.538.0) (2026-12-05)
 
 
