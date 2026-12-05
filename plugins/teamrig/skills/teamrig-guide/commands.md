@@ -3801,8 +3801,8 @@ and `AWAY` one not running that teamrig did not close; then a `PASS` total. A se
 (`launch.<id>.project`, else `team.project`, else the folder holding the team's pointer) is no folder holds only
 itself: running, it is `KEEP`, closed, its reopen `LATER`, the refusal its why; the pass goes on for the rest. A tab
 opened while a plugin install is copied runs without teamrig's hooks, so the install is not settled, and the reopen is
-`LATER` with why, while a teamrig install the folder uses lacks its hooks file, a mod module that file names or
-`dist/cli/main.js`, or anything in the plugin store an install writes changed in the last 30 seconds.
+`LATER` with why, while a teamrig install the folder uses lacks its hooks file, a mod module that file names or a
+script its hooks run (`dist/cli/main.js`, `dist/cli/guard-main.js`), or anything in the plugin store an install writes changed in the last 30 seconds.
 
 With `open.idle.mode: dry-run` the wake check runs this pass itself, at most once a minute across the team and every 10 minutes in a quiet one
 ([the idle pass](hooks.md#the-idle-pass)), and appends to `state/idle-pass.jsonl` each step whose kind changed since
