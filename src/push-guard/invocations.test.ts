@@ -19,7 +19,7 @@ class FakeConfig implements GitConfigReader {
   config(dir: string, key: string): ConfigValue {
     this.reads.push(`${dir}:${key}`);
     if (key === 'alias.broken') {
-      return { kind: 'unreadable' };
+      return { kind: 'unreadable', reason: 'git exited 3: fatal: bad config' };
     }
     const value = this.values.get(key);
     return value === undefined ? { kind: 'unset' } : { kind: 'set', value };
@@ -144,7 +144,7 @@ describe('findGitInvocations: aliases', () => {
     expectDoubt('git config alias.q "$V" && git q', 'g:"git q" is an alias whose value is only known when it runs');
     expectDoubt('git -c core.x=1 -c "$K" zz', 'g:"git zz" may be an alias a config override sets');
     expectDoubt('cd "$D" && git nothere', 'g:"git nothere" may be an alias of a repository only known when it runs');
-    expectDoubt('git broken', '!:git could not read whether "git broken" is an alias');
+    expectDoubt('git broken', '!:git could not read whether "git broken" is an alias (git exited 3: fatal: bad config)');
     expectDoubt('git loop', '!:git aliases nest too deep to read');
   });
 

@@ -82,7 +82,7 @@ describe('gitContextOf', () => {
     assert.equal(await gitContextOf(portsOf()).isRemote([], 'origin'), true);
     assert.equal(await gitContextOf(portsOf()).isRemote([], 'upstream'), false);
     assert.equal(await gitContextOf(portsOf()).isRemote(['other'], 'origin'), false);
-    assert.equal(await gitContextOf(portsOf({ git: { config: () => ({ kind: 'unreadable' }) } })).isRemote([], 'origin'), false);
+    assert.equal(await gitContextOf(portsOf({ git: { config: () => ({ kind: 'unreadable', reason: 'git exited 3: fatal: bad config' }) } })).isRemote([], 'origin'), false);
   });
 
   it('pushes to the same name only with no remote push refspec and a push.default that keeps the name', async () => {
@@ -114,7 +114,7 @@ describe('gitContextOf', () => {
         ['C:\\y', 'push.default'],
       ],
     );
-    const unreadable = (broken: string): GitPorts => portsOf({ git: { config: (_dir, key): ConfigValue => (key === broken ? { kind: 'unreadable' } : { kind: 'unset' }) } });
+    const unreadable = (broken: string): GitPorts => portsOf({ git: { config: (_dir, key): ConfigValue => (key === broken ? { kind: 'unreadable', reason: 'git exited 3: fatal: bad config' } : { kind: 'unset' }) } });
     assert.equal(await gitContextOf(unreadable('remote.origin.push')).pushesToSameName([], 'origin'), false);
     assert.equal(await gitContextOf(unreadable('push.default')).pushesToSameName([], 'origin'), false);
   });
