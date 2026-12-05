@@ -60,6 +60,16 @@ export const STEPS = {
     doc: "Where `teamrig setup skills` copies teamrig's skills for a host, and when the host reads them.",
     fallback: 'Read the folder `teamrig setup skills --host <name>` prints: the host reads its skills there. Start a new host session to load the copied ones.',
   },
+  'codehost.line-link': {
+    side: 'connector',
+    doc: 'How to link one line or range of a file at a fixed commit, and comment beside a line of a change request.',
+    fallback: "Link the line by the code host's own link to a file at a full commit id, never at a branch name, which moves; where it has none, write the path, line and full commit id.",
+  },
+  'codehost.change-checks': {
+    side: 'connector',
+    doc: "Where the code host shows a change request's check runs and its code scanner's alerts, each with its own link.",
+    fallback: "Read every check run and every scanner alert the code host shows on the change request, each by its own link; a read the host refuses is a finding to report, never a sign of no alerts.",
+  },
 } as const satisfies Readonly<Record<string, Step>>;
 
 export type StepId = keyof typeof STEPS;
