@@ -98,6 +98,11 @@ function scriptCalls(script: string, dialect: ShellDialect, home: string): Login
   const runs = runsOf(script, { cwd: undefined, home, dialect });
   const calls: LoginCall[] = [];
   for (const run of runs.programs) {
+    // A PowerShell string at a statement's start is its value, never a call (`$todo += 'gh'`), which the launch reader
+    // still lists for the guards that refuse; only `&` calls one.
+    if (run.program.string === true) {
+      continue;
+    }
     if (run.name === 'gh') {
       calls.push({ program: 'gh', words: wordsText([run.program, ...run.args]) });
     } else if (run.name === 'git' && reachesRemote(run.args)) {

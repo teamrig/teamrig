@@ -83,6 +83,26 @@ describe('loginCallsOf', () => {
     assert.deepEqual(wordsOf('echo gh push\ngit diff', '.sh'), []);
   });
 
+  it('passes a PowerShell hashtable key named gh, cast or not, and still names a call in its value (T6539)', () => {
+    const state = ['function Get-State {', '  return [ordered]@{', '    git  = Get-ToolVersion $GitExe', '    gh   = Get-GhVersion', '  }', '}'].join('\n');
+    assert.deepEqual(wordsOf(state, '.ps1'), []);
+    assert.deepEqual(wordsOf('$s = [pscustomobject]@{ gh = 1 }\n$t = @{ gh = 2 }', '.ps1'), []);
+    assert.deepEqual(wordsOf('return [ordered]@{ a = gh pr merge 7 }', '.ps1'), ['gh pr merge 7']);
+    assert.deepEqual(wordsOf('return [ordered]@{ a = git push origin main }', '.ps1'), ['git push origin main']);
+  });
+
+  it('passes a PowerShell string that names gh at a statement start, and names one `&` calls (T6539)', () => {
+    assert.deepEqual(wordsOf("if ($old) { $todo += 'gh' }\n$name = 'gh'", '.ps1'), []);
+    assert.deepEqual(wordsOf("& 'gh' pr merge 7", '.ps1'), ['gh pr merge 7']);
+    assert.deepEqual(wordsOf("'gh' pr merge 7", '.sh'), ['gh pr merge 7']);
+  });
+
+  it('passes a local git command run through a variable, as gh would stop at its words (T6539)', () => {
+    const identity = ["if ((Get-GitConfig 'user.name') -eq '') { $name = Read-Host 'git user.name'; & $GitExe config --global user.name $name }", '& $GitExe status --short'].join('\n');
+    assert.deepEqual(wordsOf(identity, '.ps1'), []);
+    assert.deepEqual(wordsOf('& $Tool config set editor vim', '.ps1'), ['$Tool config set editor vim']);
+  });
+
   it("reads a .md file's fenced blocks by their info string, and a block with no shell word as bash and PowerShell", () => {
     const steps = [
       '# Steps',
