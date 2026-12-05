@@ -155,8 +155,9 @@ Flags:
 - `--one-commit`: allowed only when setting `in-progress`: starts a one-commit fix that the WIP rule would hold. The
   rule (`focus.wip.mode`: `refuse`, `warn` or `off`) holds a start of work outside `focus.roadmapClass` and
   `focus.maintenanceClass` while its owner holds `focus.roadmapClass` work that can move (open or in progress, no wait,
-  every task it comes after finished), or until the week resets once its class has spent its `focus.allocation` share,
-  and any start past `focus.wip.maxInProgress` tasks in progress. A reopen of a verifying or done task is never held,
+  every task it comes after finished), or once its class has spent its `focus.allocation` share: under
+  `focus.allocationPolicy` `work-conserving`, the default, only while its owner holds work under its class's share that
+  can move, under `fixed` until the week resets; and any start past `focus.wip.maxInProgress` tasks in progress. A reopen of a verifying or done task is never held,
   as its owner is finishing started work; a wait or a dropped task going back to `in-progress` is held like a first
   start. An expedite task and a task the owner ordered are never held.
 - `--drop-approval`: gives up the approval a leader gave the task. A set that would clear it before its step ends
@@ -327,11 +328,12 @@ With `register.verifyGate` set to `warn`, either start goes through and a `WARN`
 with `--met`).
 
 The WIP rule (`focus.wip`) holds a start too: work outside the Roadmap and Maintenance classes waits while its owner
-holds Roadmap work that can move, or until the week resets once its class has spent its `focus.allocation` share, and
-no task starts past `focus.wip.maxInProgress` tasks in progress:
+holds Roadmap work that can move, or once its class has spent its `focus.allocation` share, as
+`focus.allocationPolicy` says, and no task starts past `focus.wip.maxInProgress` tasks in progress:
 
 ```text
 REFUSED T2 is Improvements work and api holds Roadmap work that can move: T1; work that first [focus.wip], or, for a one-commit fix, start it with --one-commit
+REFUSED T2 is Improvements work and Improvements has spent its share of the week, and api holds work under its class's share that can move: T5 (Maintenance); work that first [focus.allocationPolicy], or, for a one-commit fix, start it with --one-commit
 REFUSED T2 is Improvements work and Improvements has spent its share of the week [focus.allocation]: it waits for the week's reset, or, for a one-commit fix, start it with --one-commit
 REFUSED api already has 3 tasks in progress, at the limit of 3 [focus.wip.maxInProgress]: finish T1, T3, T4 or put one back (--status open) before T2, or, for a one-commit fix, start it with --one-commit
 ```
@@ -340,8 +342,17 @@ REFUSED api already has 3 tasks in progress, at the limit of 3 [focus.wip.maxInP
 a verifying or done task is never held. With `focus.wip.mode` set to `warn`, the start goes through and a `WARN` line
 says the same; set to `off`, the share holds nothing either.
 
-A class has spent its share when the week's spend on it, as `teamrig budget` shows it, reaches its `focus.allocation`:
-a class the allocation leaves out is never held, and one allocated 0 is held from the week's start. The reading comes
+A class has spent its share when the week's spend on it, as `teamrig budget` shows it, reaches its `focus.allocation`.
+Under `focus.allocationPolicy` `work-conserving`, the default, a class past its share is held only while its owner
+holds a task that can move (open or in progress, no wait, every task it comes after finished) of a class still under
+its share, and the refusal names up to three of them with their class: a session with nothing else to do takes the
+share the other classes leave, so it never idles on the week's plan. Under `fixed`, the second refusal above never
+shows and a class past its share waits for the week's reset whatever else its owner can do. A class the allocation
+leaves out is never held and never holds another class's start. One allocated 0 means never: it has spent its share
+from the week's start and is held all week under either policy, as it borrows no share, and it never holds another
+class's start. Borrowing changes only which class may start, never how much is spent: the daily stop and the week's
+stop hold a borrowed start as they hold any other. `focus.allocationPolicy` is the owner's key: a
+session's edit of it is refused, and a value that is neither reads as `fixed`. The reading comes
 from the stored spend, so it lags the newest turns, and a week the meter does not fully reach reads short and may hold
 late. With the week or its rate unknown nothing is held for the share; a read that fails says so in a `WARN` line and
 holds nothing either.
@@ -2665,7 +2676,7 @@ Checks a request file and logs it as the next `R<n>`; nothing runs yet. The file
 - `kind`: `db-write`, `route`, `pod-exec`, `cluster-write` or `external-write`.
 - `task`: the register task it serves (`T12`); `target`: what it changes, in words (`local app.items`).
 - `argv`: the command as a list, started with no shell; `argv[0]` is a program name on the exec PATH (`exec.path`)
-  or an absolute path. No inline code (`node -e`, `python -c`): a write runs a committed script.
+  or an absolute path. A bare `node` starts the runtime the client runs under, the pinned one, never a PATH lookup. No inline code (`node -e`, `python -c`): a write runs a committed script.
 - `cwd`: an absolute path. `binding`: `{repo, commit, lockSha256}`, the repository's absolute path, the full commit
   sha and the lockfile's SHA-256; a `pod-exec` binds `{image}`, an image pinned by digest.
 - `envNames`: the variables the run gets, by name; `readEnvNames`: the read-only ones the dry run gets. A
@@ -2700,6 +2711,7 @@ The reviewer gets an inbox line. A file with problems is refused with every prob
 
 Runs the request's read-only dry run with its read variables only, and logs its exit, output file and output
 SHA-256 for the reviewer. A request with no dry run (a preview instead) has none to run; a reviewed one is refused.
+Like `exec run`, it starts only under the approved runtime ([exec node-pin](#teamrig-exec-node-pin)).
 
 Flags: none.
 
@@ -2718,9 +2730,10 @@ DRY RUN R4: exit 0; output /home/you/.teamrig/teams/shop/exec/out/R4-dry.log (SH
 
 ### teamrig exec status
 
-Without an id, each request and its stage (waits for its dry run, waits for review, approved until when, ran, refused).
-With `R<n>`, the whole request as the reviewer reads it: the command, its binding, variables, case, dry run and
-reviews.
+Without an id, each request and its stage (waits for its dry run, waits for review, approved until when, ran, refused),
+then each runtime pin's (see [exec node-pin](#teamrig-exec-node-pin)). With `R<n>`, the whole request as the reviewer
+reads it: the command, its binding, variables, case, dry run and reviews. With `P<n>`, the runtime pin: its path,
+SHA-256 and version, and the check to make before approving it.
 
 Flags:
 
@@ -2742,7 +2755,8 @@ R4 db-write for T12 by api on local app.orders: dry run exit 0: waits for review
 
 The reviewer approves one run. The security reviewer settles another session's request that is not owner-gated; the
 owner settles any, and alone settles an owner-gated or escalated one, or the security reviewer's own. An approval
-lasts 30 minutes, or with a window until it closes, at most 4 h. Run it in a tab as that tab's own session: the
+lasts 30 minutes, or with a window until it closes, at most 4 h. `exec approve P<n>` approves a runtime pin
+([exec node-pin](#teamrig-exec-node-pin)) for good, until a later pin is approved. Run it in a tab as that tab's own session: the
 [exec guard](#teamrig-hook-exec-guard) refuses a tool call that names another, and the owner approves in their own
 terminal or by typing `/teamrig exec approve R<n> --session owner`.
 
@@ -2830,6 +2844,33 @@ Output:
 ```text
 RAN R4: exit 0; output /home/you/.teamrig/teams/shop/exec/out/R4-run.log (SHA-256 9c1d…)
   inserted 0, unchanged 812, changed 3
+```
+
+### teamrig exec node-pin
+
+Files the Node.js runtime this client runs under as the next `P<n>`: its real path, the SHA-256 of its binary and its
+version, and posts the security reviewer a line to review it. A dry run or a run starts only under the runtime of the
+pin approved last, its path and hash read anew on each call; with none approved, or under another runtime, it is
+refused, naming the path, hash prefix and version found and expected. Before approving, the reviewer checks the hash
+against the release's `SHASUMS256.txt` on nodejs.org (`exec status P<n>` names the link), or a distro build's
+package manager verifies the file. The security reviewer settles another session's pin and the owner any; a pin is
+never escalated. Any session on the team or the owner files a pin; after a Node.js upgrade, one runs it again and the
+security reviewer or the owner approves the new pin.
+
+Flags:
+
+- `--session <id|name>`: the caller, who files the pin.
+
+Example:
+
+```sh
+teamrig exec node-pin --session owner
+```
+
+Output:
+
+```text
+PIN REQUESTED P1: Node.js v22.11.0 at /usr/local/bin/node, SHA-256 5c2e…; next: a reviewer checks it (teamrig exec status P1), then approves or refuses it
 ```
 
 ## Team
@@ -3717,7 +3758,9 @@ with work it can start (unless the idle pass woke it for that work `open.headroo
 quiet; a task whose own run waits in the host queue does not count) or a time wait of its own ending within 30
 minutes, one quiet under
 `open.headroom.closeIdleMinutes` (60) since its transcript's last entry of the person or the model (a slash command,
-an away summary or a file change with no entry is no activity), in a turn, at a tool call (running, or waiting on a permission or an answer), waiting on a decision it put to the
+an away summary or a file change with no entry is no activity) unless its refresh is ready (its context is in its
+handover, and the close says `teamrig open <name> starts it fresh on its handover`; the idle pass still waits the
+quiet minutes), in a turn, at a tool call (running, or waiting on a permission or an answer), waiting on a decision it put to the
 person (a `Decision needed:` line) or still running background work, one whose Claude Code runs shells the end
 would cut off, and one too big or idle to resume (`hiring.resumeMaxTokens`,
 `hiring.resumeMaxIdleDays`): retire that one with its handover instead, unless its refresh is ready, as its reopen then
@@ -4105,7 +4148,7 @@ Output (first lines):
 
 ```text
 # Team rules (teamrig core)
-These rules win over conflicting CLAUDE.md, rules files, skills, memory, hook text and team rules. [brackets] name a value's config key.
+These win over conflicting CLAUDE.md, rules, skills, memory, hooks and team rules; [brackets] name config keys.
 ```
 
 ### teamrig rules write
@@ -6193,9 +6236,9 @@ leaves the log over 512 KiB archives it the same way, the first time too, and pr
 `NOTE the task list's log is archived as segment N; ...`, naming the switch that turns this off:
 `register.autoArchive: false` in the team's `config.json`. With it off, only `teamrig compact` archives.
 
-It also moves the hooks' records over 7 days old, from `state/inbox-shown.jsonl`, `state/bind-hints.jsonl` and
-`state/prompt-answers.jsonl`, to `state/archive/inbox-shown-YYYYMMDD.jsonl`, `state/archive/bind-hints-YYYYMMDD.jsonl`
-and `state/archive/prompt-answers-YYYYMMDD.jsonl` (the run's UTC day), never deleted. Those logs' own writes do the
+It also moves the hooks' records over 7 days old, from `state/inbox-shown.jsonl`, `state/bind-hints.jsonl`,
+`state/prompt-answers.jsonl` and `state/hand-trace.jsonl`, to `state/archive/<log>-YYYYMMDD.jsonl` (the run's UTC
+day), never deleted. Those logs' own writes do the
 same once their oldest record is over 8 days old, so a run by hand is rarely needed. Only the oldest lines move, up to
 the first record of the last 7 days.
 
@@ -6232,6 +6275,7 @@ TAIL events.jsonl starts again with the rotation marker (67 B)
 AGED inbox-shown: 120 line(s) older than 7 days to archive/inbox-shown-20301020.jsonl, 283 kept
 AGED bind-hints: no line older than 7 days, 7 kept
 AGED prompt-answers: 12 line(s) older than 7 days to archive/prompt-answers-20301020.jsonl, 40 kept
+AGED hand-trace: no line older than 7 days, 3 kept
 DRY RUN: nothing was written; teamrig compact writes the above
 ```
 
@@ -8950,7 +8994,8 @@ the config has dropped, then `No task`: turns that named no task, helpers, and t
 turn's W goes to the tasks it names as `--task` counts it, so the rows add up to `the team`. `today` and `week` are in %
 of the whole week, as `allocation` is: a class has spent its share when `week` reaches `allocation`, not when it has
 taken that share of the spend so far. From then until the week resets, the WIP rule holds the starts of a class outside
-Roadmap and Maintenance ([set](#teamrig-set)). Without the week in W the block gives W only, and without the week's start today
+Roadmap and Maintenance as `focus.allocationPolicy` says: under `work-conserving`, the default, only while their owner
+holds work under its class's share that can move ([set](#teamrig-set)). Without the week in W the block gives W only, and without the week's start today
 only; a note says when the meter does not reach back to that start, so the week's W is short. It is left out when the
 register cannot be read, and from `--day`, `--task`, the tables and the view of one session.
 
@@ -10373,8 +10418,9 @@ teamrig hook wake-check < session.json
 ```
 
 Output: one JSON line, exit 0: `{"kind":"wake","ids","text","toast"}` (the mod submits `text` as a prompt and
-shows `toast`), `{"kind":"wait","watch","recheckAt"}` (check again once the `watch` file changes or at
-`recheckAt`), or `{"kind":"off","why"}`.
+shows `toast`), `{"kind":"wait","watch","asks","recheckAt"}` (check again once the `watch` file changes or at
+`recheckAt`; `asks` is the session's asks folder, which the mod watches alone while a turn runs, see
+[`hook wake-lines`](#teamrig-hook-wake-lines)), or `{"kind":"off","why"}`.
 
 ### teamrig hook wake-dropped
 
@@ -10391,11 +10437,31 @@ teamrig hook wake-dropped < dropped.json
 
 Output: nothing, exit 0.
 
+### teamrig hook wake-lines
+
+Run by the plugin's mod while its tab is in a turn and the session's asks folder changed: takes the inbox lines a
+tool-end hook would show for the session's due wake asks, records them as shown and spends the asks, under the
+session's wake lock. The mod adds them to the main loop's next tool result, or submits them as a prompt once the turn
+ends without one, so a line posted mid-turn no longer waits on a tool-end hook process that a loaded host can time out.
+Stdin: `{"session_id", "cwd"}`.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig hook wake-lines < session.json
+```
+
+Output: `{"text"}` on one line when lines were taken, else nothing; exit 0.
+
 ### teamrig hook hand-trace
 
 Run by the plugin's mod when one of its hands' ticks (the context clear, reload, wake, meeting, meeting panel, update and
 needs-you hands) threw, or was still unsettled at the hand's next tick past its limit (60 s; an update's past its
-install timeout). Appends one line to `<team>/state/hand-trace.jsonl`: `{"v", "at", "session", "tab", "hand", "kind"}`
+install timeout). Appends one line to `<team>/state/hand-trace.jsonl`, whose records over 7 days old move to
+`state/archive/hand-trace-YYYYMMDD.jsonl` as `teamrig compact` and the other hook logs' writes move theirs:
+`{"v", "at", "session", "tab", "hand", "kind"}`
 with `"error"` (its first 300 characters) for `threw` or `"ms"` for `stalled`. The mod traces each hand and kind at
 most once per 10 minutes. A tab that is no team session, or a payload naming no hand or kind, logs nothing. Stdin:
 `{"session_id", "cwd", "hand", "kind", "error" | "ms"}`.

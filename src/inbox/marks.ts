@@ -1,4 +1,4 @@
-import { isNonNegativeInteger, stringField } from '../core/guards.ts';
+import { isNonNegativeInteger, stringField, type JsonRecord } from '../core/guards.ts';
 import { hostSessionValue, isHostSessionId } from '../core/host-session.ts';
 import { parseJsonl, type JsonlRecord } from '../core/jsonl.ts';
 import { SESSION_NAME } from '../register/model.ts';
@@ -30,6 +30,11 @@ export type MarkParse =
   | { readonly kind: 'newer' }
   | { readonly kind: 'unreadable' };
 
+/** A mark record's host session as stored, unchecked (parseMark checks it): the one place a mark names its old field. */
+export function markHostSessionOf(record: JsonRecord): unknown {
+  return hostSessionValue(record, 'claudeSession') ?? null;
+}
+
 export function parseMark(line: JsonlRecord): MarkParse {
   if (line.version > MARK_NEXT_VERSION) {
     return { kind: 'newer' };
@@ -38,7 +43,7 @@ export function parseMark(line: JsonlRecord): MarkParse {
   const area = stringField(record, 'area');
   const count = record['line'];
   const at = stringField(record, 'at');
-  const hostSession = hostSessionValue(record, 'claudeSession') ?? null;
+  const hostSession = markHostSessionOf(record);
   const lastLineHash = record['lastLineHash'] ?? null;
   const valid =
     area !== undefined &&

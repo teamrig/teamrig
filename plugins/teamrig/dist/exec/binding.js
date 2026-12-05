@@ -39,14 +39,23 @@ export function stageCommand(request, stage) {
         return { program: request.program, argv: request.argv };
     return request.dryRunArgv === null || request.dryRunProgram === null ? undefined : { program: request.dryRunProgram, argv: request.dryRunArgv };
 }
-/** The file `argv0` starts: an absolute path that is a file, or a name found on the exec PATH; undefined when neither. */
-export async function resolveProgram(argv0, search) {
+/** Whether a program name names Node.js: `node`, and on Windows any case of it or `node.exe`. */
+export function isNodeName(name, platform) {
+    const key = platform === 'win32' ? name.toLowerCase() : name;
+    return key === 'node' || (platform === 'win32' && key === 'node.exe');
+}
+/**
+ * The file `argv0` starts: an absolute path that is a file, or a name found on the exec PATH; undefined when neither.
+ * A bare `node` starts `node`, the runtime the client runs under, never the first one a PATH lookup finds, so a
+ * privileged step runs under the pinned runtime (#870).
+ */
+export async function resolveProgram(argv0, search, node) {
     const lookup = programLookup(argv0);
     switch (lookup.kind) {
         case 'absolute':
             return (await search.probe.kind(lookup.path)) === 'file' ? lookup.path : undefined;
         case 'name':
-            return findProgram(lookup.name, search);
+            return isNodeName(lookup.name, search.platform) ? node : findProgram(lookup.name, search);
         case 'refused':
             return undefined;
     }
@@ -85,7 +94,7 @@ export async function bindingProblems(request, stage, deps) {
     }
     const { program: stored, argv } = command;
     const { checkout, search } = deps;
-    const [topLevel, head, changes, program] = await Promise.all([checkout.topLevel(request.cwd), checkout.head(binding.repo), checkout.changes(binding.repo), resolveProgram(argv[0] ?? '', search)]);
+    const [topLevel, head, changes, program] = await Promise.all([checkout.topLevel(request.cwd), checkout.head(binding.repo), checkout.changes(binding.repo), resolveProgram(argv[0] ?? '', search, deps.node)]);
     const problems = [];
     if (topLevel === undefined) {
         problems.push(`cwd ${request.cwd} is in no git checkout`);

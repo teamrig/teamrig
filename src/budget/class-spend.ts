@@ -119,9 +119,10 @@ export function classRowsOf(input: ClassRowsInput): ClassRow[] {
 }
 
 /**
- * The classes whose week spend has reached their share in `focus.allocation`, which the WIP rule holds until the week
- * resets (register/wip.ts). A share is a percent of the whole week, never of the spend so far: early in a week a class
- * can hold most of what was spent and still have its share left. A class the allocation does not list has no share to spend.
+ * The classes whose week spend has reached their share in `focus.allocation`, whose starts the WIP rule holds as
+ * `focus.allocationPolicy` says (register/wip.ts). A share is a percent of the whole week, never of the spend so far:
+ * early in a week a class can hold most of what was spent and still have its share left. A class the allocation does
+ * not list has no share to spend.
  */
 export function spentClassesOf({ states, tasks, focus, weekFrom, wPerPct, now }: SpentClassesInput): ReadonlySet<string> {
   const classes = classesByTask(tasks, focus);

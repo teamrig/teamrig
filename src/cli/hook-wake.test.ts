@@ -143,10 +143,10 @@ describe('hook wake-check', () => {
   it('takes what is there at the first check, then wakes once for p1 work handed meanwhile, after the batch', async () => {
     const kit = await teamWithAlphaTab();
     await hand(kit, 'Old work', 'p1');
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null });
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
     await hand(kit, 'Fix the login', 'p1');
     const start = kit.clock.now();
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: start + 120 * SECOND });
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: start + 120 * SECOND });
     kit.clock.advance(120 * SECOND);
     const transcripts = new MemoryTranscripts();
     transcripts.set(join(USER_HOME, '.claude', 'projects', 'work-app', `${ALPHA_TAB}.jsonl`), '{}\n', kit.clock.now() - 5 * MINUTE);
@@ -159,7 +159,7 @@ describe('hook wake-check', () => {
     ]);
     assert.deepEqual(await keptPrompt(kit), { tab: ALPHA_TAB, text }, 'kept for the turn log');
     kit.clock.advance(60 * MINUTE);
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null }, 'never twice for one task');
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'never twice for one task');
   });
 
   it('keeps the wake prompt with turnLog off too, so the last-typed mark does not move to it (T5388) and a restart it cancels is logged as its (#706)', async () => {
@@ -240,7 +240,7 @@ describe('hook wake-check', () => {
     const kit = await teamWithAlphaTab({ ...TEAM, wake: { priority: 2, batchSeconds: 0 }, budget });
     await check(kit);
     await hand(kit, 'Ship the page', 'p2');
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null });
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
     await hand(kit, 'Fix the outage', 'p1');
     assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T2"]'), true);
   });
@@ -250,7 +250,7 @@ describe('hook wake-check', () => {
     const kit = await teamWithAlphaTab({ ...TEAM, wake: { priority: 2, batchSeconds: 0 }, budget });
     await check(kit);
     await hand(kit, 'Fix the outage', 'p1');
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null });
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
     await hand(kit, 'Stop the outage', 'p0');
     assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T2"]'), true);
   });
@@ -260,7 +260,7 @@ describe('hook wake-check', () => {
     await holdAlpha(kit, ALPHA_TAB, LEAD_TAB);
     await check(kit);
     await hand(kit, 'Ship the page', 'p1');
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null }, 'the budget stop lets only p0 go on');
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'the budget stop lets only p0 go on');
     await hand(kit, 'Stop the outage', 'p0');
     assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T2"]'), true);
     kit.clock.advance(24 * 60 * MINUTE);
@@ -272,7 +272,7 @@ describe('hook wake-check', () => {
     await stopTheWeek(kit);
     await check(kit);
     await hand(kit, 'Stop the outage', 'p0');
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null }, 'the week stop holds a p0, even with overAction warn');
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'the week stop holds a p0, even with overAction warn');
     await hand(kit, 'Unblock the release', 'blocker');
     assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T2"]'), true);
   });
@@ -283,7 +283,7 @@ describe('hook wake-check', () => {
     await stopTheWeek(kit, 99);
     await check(kit);
     await hand(kit, 'Stop the outage', 'p0');
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null });
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
   });
 
   it('wakes for p0 below the week stop, under an overAction warn that holds nothing else (T5393)', async () => {
@@ -298,7 +298,7 @@ describe('hook wake-check', () => {
     await meterToday(kit, [{ id: 'lead', tab: LEAD_TAB, w: 150_000_000 }]);
     await check(kit);
     await hand(kit, 'Ship the page', 'p1');
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null }, 'its budget of 0 has no room for the cold wake');
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'its budget of 0 has no room for the cold wake');
     kit.clock.advance(24 * 60 * MINUTE);
     assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T1"]'), true, "a new day's room ends the hold");
   });
@@ -309,7 +309,7 @@ describe('hook wake-check', () => {
     await hand(kit, 'My own idea', 'p1', 'alpha');
     await hand(kit, 'First step', 'p2');
     await kit.run(['add', '--title', 'Second step', '--description', 'what and why', '--priority', 'p1', '--owner', 'alpha', '--after', 'T2', '--session', 'lead']);
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null });
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
   });
 
   it("never wakes the lead while the owner's daily meeting is open, and wakes it for the work handed meanwhile after", async () => {
@@ -320,10 +320,10 @@ describe('hook wake-check', () => {
     assert.equal((await kit.run(['meeting', 'start', '--session', 'lead'])).code, EXIT.ok);
     await kit.run(['add', '--title', 'Decide the outage fix', '--description', 'what and why', '--priority', 'p1', '--owner', 'lead', '--session', 'alpha']);
     kit.clock.advance(10 * MINUTE);
-    assert.deepEqual(answerOf(await leadCheck()), { kind: 'wait', watch: watchOf('lead'), recheckAt: null });
+    assert.deepEqual(answerOf(await leadCheck()), { kind: 'wait', watch: watchOf('lead'), asks: join(ASKS, 'lead'), recheckAt: null });
     assert.equal((await kit.run(['meeting', 'end', '--session', 'lead'])).code, EXIT.ok);
     const start = kit.clock.now();
-    assert.deepEqual(answerOf(await leadCheck()), { kind: 'wait', watch: watchOf('lead'), recheckAt: start + 120 * SECOND });
+    assert.deepEqual(answerOf(await leadCheck()), { kind: 'wait', watch: watchOf('lead'), asks: join(ASKS, 'lead'), recheckAt: start + 120 * SECOND });
     kit.clock.advance(120 * SECOND);
     assert.equal((await leadCheck()).stdout[0]?.includes('"kind":"wake","ids":["T1"]'), true);
   });
@@ -335,9 +335,9 @@ describe('hook wake-check', () => {
     await check(kit);
     await store.setRestart('alpha', request);
     await hand(kit, 'Fix the login', 'p1');
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: kit.clock.now() + RESTART_RECHECK_MS });
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + RESTART_RECHECK_MS });
     await store.setRestart('alpha', { ...request, phase: 'ending' });
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: kit.clock.now() + RESTART_RECHECK_MS }, 'ending too');
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + RESTART_RECHECK_MS }, 'ending too');
     await store.clearRestart('alpha');
     assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T1"]'), true);
   });
@@ -358,7 +358,7 @@ describe('hook wake-check', () => {
     const asks = new WakeAsks(kit.files, ASKS);
     await check(kit);
     await asks.post('alpha', { from: 'teamrig', text: 'The idle pass closed bravo.', at: kit.clock.now() });
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: kit.clock.now() + 120 * SECOND });
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + 120 * SECOND });
     kit.clock.advance(120 * SECOND);
     const woke = answerOf(await check(kit));
     assert.ok(typeof woke === 'object' && woke !== null && 'text' in woke && 'toast' in woke && 'ids' in woke);
@@ -367,7 +367,7 @@ describe('hook wake-check', () => {
     assert.equal(woke.toast, 'teamrig woke this tab for an urgent line from teamrig (at least about 210k W for the first call, cold; whole turns usually cost more)');
     assert.deepEqual(await logLines(kit), [{ v: 1, at: new Date(kit.clock.now()).toISOString(), kind: 'wake', session: 'alpha', tab: ALPHA_TAB, ids: [], w: 210_000, cold: true, asks: 1 }]);
     assert.deepEqual(await asks.read('alpha'), []);
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null }, 'never twice for one line');
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'never twice for one line');
   });
 
   it('wakes for an unread urgent line, but never lists one already read through the inbox', async () => {
@@ -388,7 +388,7 @@ describe('hook wake-check', () => {
       kit.clock.advance(120 * SECOND);
       const answer = answerOf(await check(kit));
       if (read) {
-        assert.deepEqual(answer, { kind: 'wait', watch: watchOf(), recheckAt: null });
+        assert.deepEqual(answer, { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
       } else {
         assert.ok(typeof answer === 'object' && answer !== null && 'text' in answer);
         assert.match(String(answer.text), /bravo: Merge T6\.\n- \d\d:\d\d \w+ bravo: Deploy T7\./);
@@ -420,14 +420,14 @@ describe('hook wake-check', () => {
       const at = kit.clock.now();
       const asks = new WakeAsks(kit.files, ASKS);
       await asks.post('alpha', { from: 'bravo', text, at, by: { at: at + 10 * MINUTE, line: lineHash(inboxLineOf(new Date(at), 'bravo', text)) } });
-      assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: at + 10 * MINUTE });
+      assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: at + 10 * MINUTE });
       if (read) {
         assert.equal((await kit.run(['inbox', 'read', '--session', 'alpha'])).code, EXIT.ok);
       }
       kit.clock.advance(10 * MINUTE);
       const answer = answerOf(await check(kit));
       if (read) {
-        assert.deepEqual(answer, { kind: 'wait', watch: watchOf(), recheckAt: null });
+        assert.deepEqual(answer, { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
       } else {
         assert.ok(typeof answer === 'object' && answer !== null && 'toast' in answer);
         assert.equal(answer.toast, 'teamrig woke this tab for an urgent line from bravo (at least about 210k W for the first call, cold; whole turns usually cost more)');
@@ -442,7 +442,7 @@ describe('hook wake-check', () => {
     const asks = new WakeAsks(kit.files, ASKS);
     await asks.post('lead', { from: 'teamrig', text: 'The idle pass closed bravo.', at: kit.clock.now() });
     assert.equal((await kit.run(['meeting', 'start', '--session', 'lead'])).code, EXIT.ok);
-    assert.deepEqual(answerOf(await kit.run(['hook', 'wake-check'], { stdin: payload() })), { kind: 'wait', watch: watchOf('lead'), recheckAt: null });
+    assert.deepEqual(answerOf(await kit.run(['hook', 'wake-check'], { stdin: payload() })), { kind: 'wait', watch: watchOf('lead'), asks: join(ASKS, 'lead'), recheckAt: null });
     assert.equal((await asks.read('lead')).length, 1);
     await kit.files.write(join(ASKS, 'lead', '1-0.json'), '{"v":1,"from":"teamrig"');
     assert.equal((await kit.run(['meeting', 'end', '--session', 'lead'])).code, EXIT.ok);
@@ -454,7 +454,7 @@ describe('hook wake-check', () => {
     const { kit, store } = await deadRestart(AUTO_RESTART_TEAM);
     const processes = new FakeProcesses();
     const underClaude = UNDER_CLAUDE();
-    assert.deepEqual(answerOf(await checkUnder(kit, processes, underClaude)), { kind: 'wait', watch: watchOf(), recheckAt: kit.clock.now() + RESTART_RECHECK_MS });
+    assert.deepEqual(answerOf(await checkUnder(kit, processes, underClaude)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + RESTART_RECHECK_MS });
     const at = new Date(kit.clock.now()).toISOString();
     assert.deepEqual(await store.restart('alpha'), { phase: 'pending', at, pid: 6900, hostSession: ALPHA_TAB, transcript: null, cwd: null, supervised: true, effort: null });
     assert.deepEqual(underClaude.lineages, [7000], 'the Claude Code process looked up once');
@@ -463,7 +463,7 @@ describe('hook wake-check', () => {
     assert.deepEqual(runners(), [['/usr/bin/node', APP, '/opt/teamrig/dist/cli/main.js', 'restart', 'alpha', '--team', 'app', '--at', at, '--project', APP]]);
 
     kit.clock.advance(RESTART_RECHECK_MS);
-    assert.deepEqual(answerOf(await checkUnder(kit, processes)), { kind: 'wait', watch: watchOf(), recheckAt: kit.clock.now() + RESTART_RECHECK_MS }, 'held by the new runner');
+    assert.deepEqual(answerOf(await checkUnder(kit, processes)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + RESTART_RECHECK_MS }, 'held by the new runner');
     assert.equal(runners().length, 1, 'started once');
   });
 
@@ -510,11 +510,11 @@ describe('hook wake-check', () => {
   it('starts a session whose restart waits for work fresh once work is handed, the work left to wake the fresh session (T1383)', async () => {
     const { kit, store } = await parkedRestart(PARKED_TEAM);
     const processes = new FakeProcesses();
-    assert.deepEqual(answerOf(await checkUnder(kit, processes)), { kind: 'wait', watch: watchOf(), recheckAt: null }, 'no work: it waits');
+    assert.deepEqual(answerOf(await checkUnder(kit, processes)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'no work: it waits');
     assert.deepEqual([processes.hidden, (await store.parked('alpha'))?.hostSession], [[], ALPHA_TAB]);
     await hand(kit, 'Fix the login', 'p1');
     const underClaude = UNDER_CLAUDE();
-    assert.deepEqual(answerOf(await checkUnder(kit, processes, underClaude)), { kind: 'wait', watch: watchOf(), recheckAt: kit.clock.now() + RESTART_RECHECK_MS });
+    assert.deepEqual(answerOf(await checkUnder(kit, processes, underClaude)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + RESTART_RECHECK_MS });
     const at = new Date(kit.clock.now()).toISOString();
     assert.deepEqual(await store.restart('alpha'), { phase: 'pending', at, pid: 6900, hostSession: ALPHA_TAB, transcript: null, cwd: null, supervised: true, effort: null });
     assert.deepEqual([await store.parked('alpha'), underClaude.lineages, await logLines(kit)], [undefined, [7000], []], 'armed once, no wake logged');
@@ -531,7 +531,7 @@ describe('hook wake-check', () => {
     const { kit, store } = await parkedRestart(PARKED_TEAM);
     const asks = new WakeAsks(kit.files, ASKS);
     await asks.post('alpha', { from: 'teamrig', text: 'The idle pass closed bravo.', at: kit.clock.now() });
-    assert.deepEqual(answerOf(await checkUnder(kit, new FakeProcesses())), { kind: 'wait', watch: watchOf(), recheckAt: kit.clock.now() + RESTART_RECHECK_MS });
+    assert.deepEqual(answerOf(await checkUnder(kit, new FakeProcesses())), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + RESTART_RECHECK_MS });
     assert.deepEqual([(await store.restart('alpha'))?.phase, (await asks.read('alpha')).length], ['pending', 1]);
   });
 
@@ -558,13 +558,13 @@ describe('hook wake-check', () => {
     const missing = new FakeProcesses().onStart('/usr/bin/node', { kind: 'missing' });
     assert.equal((await checkUnder(kit, missing)).stdout[0]?.includes('"kind":"wake","ids":["T1"]'), true);
     assert.deepEqual([await store.restart('alpha'), await store.parked('alpha'), missing.hidden.length], [undefined, undefined, 1]);
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: null }, 'woken once');
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'woken once');
   });
 
   it('answers a recheck now while another tab of the session holds its lock', async () => {
     const kit = await teamWithAlphaTab();
     await holdFileLock(kit, ALPHA_LOCK);
-    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), recheckAt: kit.clock.now() });
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() });
   });
 
   it('fails on any other error under the lock', async () => {
@@ -594,7 +594,7 @@ describe('hook wake-check at the day start and a burst', () => {
   const ALPHA_TRANSCRIPT = join(USER_HOME, '.claude', 'projects', 'work-app', `${ALPHA_TAB}.jsonl`);
   /** The harness's clock starts at 2030-01-08 10:00 UTC, so today's 06:00 has passed: the next day start is tomorrow's. */
   const TOMORROW_SIX = Date.parse('2030-01-09T06:00:00.000Z');
-  const waitTill = (recheckAt: number | null) => ({ kind: 'wait', watch: watchOf(), recheckAt });
+  const waitTill = (recheckAt: number | null) => ({ kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt });
 
   function turnAt(at: number): MemoryTranscripts {
     const transcripts = new MemoryTranscripts();
@@ -705,7 +705,7 @@ describe('hook wake-check rush poke (T2865)', () => {
   const BURSTS = join(TEAM_HOME, 'state', 'usage', 'bursts.jsonl');
   const LEDGER = join(TEAM_HOME, 'state', 'deploys', 'ledger.jsonl');
   const ALPHA_TRANSCRIPT = join(USER_HOME, '.claude', 'projects', 'work-app', `${ALPHA_TAB}.jsonl`);
-  const waitTill = (recheckAt: number | null) => ({ kind: 'wait', watch: watchOf(), recheckAt });
+  const waitTill = (recheckAt: number | null) => ({ kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt });
 
   function turnAt(at: number): MemoryTranscripts {
     const transcripts = new MemoryTranscripts();
@@ -838,7 +838,7 @@ describe('hook wake-check rush poke (T2865)', () => {
 describe("hook wake-check at the day schedule's start (T2000)", () => {
   const DAY_START = { ...TEAM, wake: { dayStartUtc: '06:00' } };
   const SCHEDULE = join(TEAM_HOME, 'state', 'day-schedule.json');
-  const waitTill = (recheckAt: number | null) => ({ kind: 'wait', watch: watchOf(), recheckAt });
+  const waitTill = (recheckAt: number | null) => ({ kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt });
 
   function schedule(kit: CliHarness, days: Readonly<Record<string, Readonly<Record<string, string>>>>): Promise<void> {
     return kit.files.write(SCHEDULE, `${JSON.stringify({ v: 1, days })}\n`);
@@ -882,7 +882,7 @@ describe('hook wake-check runs the idle pass', () => {
   const DRY_RUN: JsonRecord = { ...TEAM, open: { idle: { mode: 'dry-run' } } };
   const ON: JsonRecord = { ...TEAM, open: { idle: { mode: 'on' } } };
   const COMMIT = { usedMb: 85_300, limitMb: 100_700 };
-  const WAIT = { kind: 'wait', watch: watchOf(), recheckAt: null };
+  const WAIT = { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null };
 
   /** A dry-run team whose bravo the lead closed at 09:00 UTC; neither lead nor alpha runs. */
   async function idleTeam(config: JsonRecord = DRY_RUN): Promise<CliHarness> {
@@ -1408,6 +1408,16 @@ describe('hook hand-trace', () => {
     ]);
   });
 
+  it('moves its records over a week old to the archive once its oldest is over 8 days old (#1818)', async () => {
+    const kit = await teamWithAlphaTab();
+    const log = join(TEAM_HOME, 'state', 'hand-trace.jsonl');
+    const old = `${JSON.stringify({ v: 1, at: '2029-12-30T09:00:00.000Z', session: 'alpha', tab: ALPHA_TAB, hand: 'wake', kind: 'stalled', ms: 61_000 })}\n`;
+    await kit.files.write(log, old);
+    await kit.run(['hook', 'hand-trace'], { stdin: payload({ hand: 'clear', kind: 'threw', error: 'boom' }) });
+    assert.equal(kit.files.get(join(TEAM_HOME, 'state', 'archive', 'hand-trace-20300108.jsonl')), old);
+    assert.deepEqual(await logLines(kit, log), [{ v: 1, at: new Date(kit.clock.now()).toISOString(), session: 'alpha', tab: ALPHA_TAB, hand: 'clear', kind: 'threw', error: 'boom' }]);
+  });
+
   it('exits 0 when the append fails, naming the file and why on stderr (#1820)', async () => {
     const kit = await teamWithAlphaTab();
     const log = join(TEAM_HOME, 'state', 'hand-trace.jsonl');
@@ -1492,7 +1502,7 @@ describe('hook wake-check login retry', () => {
     assert.deepEqual(await restoreLoginLines(kit), [`login: retried app/alpha (${ALPHA_TAB}), the login works again`]);
     const marker = await loginMarkerOf(kit);
     assert.deepEqual([marker?.retried.get(ALPHA_TAB), marker?.lastRetryAt, marker?.probe], [now, now, undefined]);
-    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: stuckWatchOf(), recheckAt: null }, 'once per sign');
+    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: stuckWatchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'once per sign');
   });
 
   it('comes before handed work, which wakes the tab at its next check; a tab the marker does not hold wakes as before', async () => {
@@ -1513,14 +1523,14 @@ describe('hook wake-check login retry', () => {
   it('tests a renewed login with one stuck tab while it is still expired; the others wait for it, or until it goes stale', async () => {
     const kit = await stuckTeam(stuckMarker([ALPHA_TAB, OTHER_TAB], undefined));
     const before = await kit.files.read(MARKER);
-    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: stuckWatchOf(), recheckAt: null }, 'no credentials file: no sign yet');
+    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: stuckWatchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'no credentials file: no sign yet');
     assert.equal(await kit.files.read(MARKER), before);
     kit.clock.advance(MINUTE);
     await kit.files.write(CREDENTIALS, '{}');
     const probeAt = kit.clock.now();
     assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), retryAnswer('alpha', 'the login was renewed since'));
     assert.deepEqual((await loginMarkerOf(kit))?.probe, { tab: ALPHA_TAB, at: probeAt });
-    assert.deepEqual(answerOf(await checkTab(kit, OTHER_TAB)), { kind: 'wait', watch: stuckWatchOf('bravo'), recheckAt: probeAt + LOGIN_PROBE_STALE_MS });
+    assert.deepEqual(answerOf(await checkTab(kit, OTHER_TAB)), { kind: 'wait', watch: stuckWatchOf('bravo'), asks: join(ASKS, 'bravo'), recheckAt: probeAt + LOGIN_PROBE_STALE_MS });
     kit.clock.advance(LOGIN_PROBE_STALE_MS);
     assert.deepEqual(answerOf(await checkTab(kit, OTHER_TAB)), retryAnswer('bravo', 'the login was renewed since'), 'a probe with no result frees the slot');
     assert.deepEqual(await restoreLoginLines(kit), [
@@ -1533,7 +1543,7 @@ describe('hook wake-check login retry', () => {
     const kit = await stuckTeam(stuckMarker([ALPHA_TAB, OTHER_TAB], RECOVERED_AT));
     const first = kit.clock.now();
     assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), retryAnswer('alpha', 'the login works again'));
-    assert.deepEqual(answerOf(await checkTab(kit, OTHER_TAB)), { kind: 'wait', watch: stuckWatchOf('bravo'), recheckAt: first + LOGIN_RETRY_GAP_MS });
+    assert.deepEqual(answerOf(await checkTab(kit, OTHER_TAB)), { kind: 'wait', watch: stuckWatchOf('bravo'), asks: join(ASKS, 'bravo'), recheckAt: first + LOGIN_RETRY_GAP_MS });
     kit.clock.advance(LOGIN_RETRY_GAP_MS);
     assert.deepEqual(answerOf(await checkTab(kit, OTHER_TAB)), retryAnswer('bravo', 'the login works again'));
     assert.deepEqual((await logLines(kit)).map((line) => (isRecord(line) ? line['session'] : undefined)), ['alpha', 'bravo']);
@@ -1543,7 +1553,7 @@ describe('hook wake-check login retry', () => {
     const kit = await stuckTeam(stuckMarker([ALPHA_TAB], RECOVERED_AT));
     const before = await kit.files.read(MARKER);
     await holdFileLock(kit, `${MARKER}.lock`);
-    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), recheckAt: kit.clock.now() });
+    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() });
     assert.equal(await kit.files.read(MARKER), before);
     assert.deepEqual(await logLines(kit), []);
   });
@@ -1602,14 +1612,14 @@ describe('hook wake-check API error retry', () => {
     const kit = await teamWithAlphaTab();
     const failedAt = kit.clock.now();
     await failedTab(kit, failedAt, 'server_error');
-    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), recheckAt: failedAt + MINUTE });
+    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: failedAt + MINUTE });
     kit.clock.advance(MINUTE);
     const now = kit.clock.now();
     assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), apiRetryAnswer('server_error', 1, '10:00'));
     assert.deepEqual(await logLines(kit), [{ v: 1, at: new Date(now).toISOString(), kind: 'wake', session: 'alpha', tab: ALPHA_TAB, ids: [], w: 210_000, cold: true, retry: 'api' }]);
     assert.deepEqual(await restoreApiLines(kit), [`api-error: retried app/alpha (${ALPHA_TAB}), its turn ended on server_error; retry 1 of 3`]);
     assert.deepEqual((await alphaEntryOf(kit))?.apiError, { code: 'server_error', failedAt, retries: 1, retriedAt: now });
-    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), recheckAt: now + 5 * MINUTE });
+    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: now + 5 * MINUTE });
   });
 
   it('leaves a tab after its last retry, and never retries a rate limit', async () => {
@@ -1621,7 +1631,7 @@ describe('hook wake-check API error retry', () => {
       const kit = await teamWithAlphaTab();
       await failedTab(kit, kit.clock.now() - 60 * MINUTE, code, retries);
       const before = await alphaEntryOf(kit);
-      assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), recheckAt: null }, code);
+      assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, code);
       assert.deepEqual(await alphaEntryOf(kit), before, `${code}: nothing claimed`);
       assert.deepEqual(await logLines(kit), [], code);
     }
@@ -1679,7 +1689,7 @@ describe('hook wake-check day start under the login', () => {
 
   it('holds the day start while the login is expired, then has the first due tab test the renewed login while the next waits for its reply', async () => {
     const kit = await expiredTeam();
-    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: stuckWatchOf(), recheckAt: TOMORROW_SIX }, 'no credentials file: the login is expired');
+    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: stuckWatchOf(), asks: join(ASKS, 'alpha'), recheckAt: TOMORROW_SIX }, 'no credentials file: the login is expired');
     assert.deepEqual(await logLines(kit), []);
     assert.equal(await probeOf(kit), undefined);
     await kit.files.write(CREDENTIALS, '{}');
@@ -1688,8 +1698,8 @@ describe('hook wake-check day start under the login', () => {
     assert.deepEqual(await probeOf(kit), { moment: SIX, tab: ALPHA_TAB, at: claimAt, releasedAt: undefined });
     assert.deepEqual(await probeLines(kit), [`day-probe: claimed by app/alpha (${ALPHA_TAB}) for the moment at 2030-01-08T06:00:00.000Z, the first tab due`]);
     kit.clock.advance(10 * SECOND);
-    assert.deepEqual(answerOf(await checkTab(kit, OTHER_TAB)), { kind: 'wait', watch: probeWatchOf('bravo'), recheckAt: kit.clock.now() + DAY_PROBE_RECHECK_MS });
-    assert.deepEqual(answerOf(await checkTab(kit, OTHER_TAB)), { kind: 'wait', watch: probeWatchOf('bravo'), recheckAt: kit.clock.now() + DAY_PROBE_RECHECK_MS }, 'the moment stays due');
+    assert.deepEqual(answerOf(await checkTab(kit, OTHER_TAB)), { kind: 'wait', watch: probeWatchOf('bravo'), asks: join(ASKS, 'bravo'), recheckAt: kit.clock.now() + DAY_PROBE_RECHECK_MS });
+    assert.deepEqual(answerOf(await checkTab(kit, OTHER_TAB)), { kind: 'wait', watch: probeWatchOf('bravo'), asks: join(ASKS, 'bravo'), recheckAt: kit.clock.now() + DAY_PROBE_RECHECK_MS }, 'the moment stays due');
     await kit.files.write(PROBE_FILE, formatDayProbe({ moment: SIX, tab: ALPHA_TAB, at: claimAt, releasedAt: kit.clock.now() }));
     assert.match((await checkTab(kit, OTHER_TAB)).stdout[0] ?? '', DAY_START_TOAST, 'a reply released the probe');
     assert.deepEqual((await logLines(kit)).map((line) => (isRecord(line) ? line['session'] : undefined)), ['alpha', 'bravo']);
@@ -1701,7 +1711,7 @@ describe('hook wake-check day start under the login', () => {
     const claimAt = kit.clock.now();
     assert.match((await checkTab(kit, ALPHA_TAB)).stdout[0] ?? '', DAY_START_TOAST);
     kit.clock.advance(LOGIN_PROBE_STALE_MS - MINUTE / 2);
-    assert.deepEqual(answerOf(await checkTab(kit, OTHER_TAB)), { kind: 'wait', watch: probeWatchOf('bravo'), recheckAt: claimAt + LOGIN_PROBE_STALE_MS }, 'the recheck comes no later than the stale line');
+    assert.deepEqual(answerOf(await checkTab(kit, OTHER_TAB)), { kind: 'wait', watch: probeWatchOf('bravo'), asks: join(ASKS, 'bravo'), recheckAt: claimAt + LOGIN_PROBE_STALE_MS }, 'the recheck comes no later than the stale line');
     kit.clock.advance(MINUTE / 2);
     assert.match((await checkTab(kit, OTHER_TAB)).stdout[0] ?? '', DAY_START_TOAST);
     assert.deepEqual(await probeOf(kit), { moment: SIX, tab: OTHER_TAB, at: kit.clock.now(), releasedAt: undefined });

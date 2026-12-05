@@ -200,3 +200,25 @@ describe('hook tool-end: a busy session sees its --wake now lines', () => {
     assert.equal((await asksOf(kit)).length, 1);
   });
 });
+
+describe('hook wake-lines: the mod hands a busy session its --wake now lines (#2768)', () => {
+  it('answers the new lines once as JSON, takes the ask, and records them as shown', async () => {
+    const kit = await alphaWithLine(true);
+    const result = await kit.run(['hook', 'wake-lines'], { stdin: PROMPT });
+    assert.equal(result.code, EXIT.ok);
+    assert.equal(result.stdout.length, 1);
+    const answer: unknown = JSON.parse(result.stdout[0] ?? '');
+    const text = isRecord(answer) ? answer['text'] : undefined;
+    assert.equal(typeof text, 'string');
+    assert.match(String(text), LINE);
+    assert.deepEqual(await asksOf(kit), [], 'the wake check does not wake the tab for a line it handed');
+    assert.deepEqual(await kit.run(['hook', 'wake-lines'], { stdin: PROMPT }), NO_OUTPUT);
+    assert.equal(linesOf(await kit.run(['hook', 'tool-end'], { stdin: BASH_END, env: TITLE_ON })), undefined, 'the tool-end hook does not repeat them');
+  });
+
+  it('answers nothing for a line without an ask, nor for input that is no request', async () => {
+    const kit = await alphaWithLine(false);
+    assert.deepEqual(await kit.run(['hook', 'wake-lines'], { stdin: PROMPT }), NO_OUTPUT);
+    assert.deepEqual(await kit.run(['hook', 'wake-lines'], { stdin: 'not json' }), NO_OUTPUT);
+  });
+});

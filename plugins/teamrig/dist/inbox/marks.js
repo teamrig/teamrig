@@ -8,6 +8,10 @@ export const MARK_VERSION = 1;
  * on and written by none yet, so every tab reads it before the first one writes it.
  */
 export const MARK_NEXT_VERSION = 2;
+/** A mark record's host session as stored, unchecked (parseMark checks it): the one place a mark names its old field. */
+export function markHostSessionOf(record) {
+    return hostSessionValue(record, 'claudeSession') ?? null;
+}
 export function parseMark(line) {
     if (line.version > MARK_NEXT_VERSION) {
         return { kind: 'newer' };
@@ -16,7 +20,7 @@ export function parseMark(line) {
     const area = stringField(record, 'area');
     const count = record['line'];
     const at = stringField(record, 'at');
-    const hostSession = hostSessionValue(record, 'claudeSession') ?? null;
+    const hostSession = markHostSessionOf(record);
     const lastLineHash = record['lastLineHash'] ?? null;
     const valid = area !== undefined &&
         SESSION_NAME.test(area) &&

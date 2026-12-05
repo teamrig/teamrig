@@ -63,12 +63,14 @@ const NO_AGED = [
   'AGED inbox-shown: no line older than 7 days, 0 kept',
   'AGED bind-hints: no line older than 7 days, 0 kept',
   'AGED prompt-answers: no line older than 7 days, 0 kept',
+  'AGED hand-trace: no line older than 7 days, 0 kept',
 ];
 const SHOWN_PATH = join(TEAM_HOME, 'state', 'inbox-shown.jsonl');
 const HINTS_PATH = join(TEAM_HOME, 'state', 'bind-hints.jsonl');
 const ANSWERS_PATH = join(TEAM_HOME, 'state', 'prompt-answers.jsonl');
 /** The folder the harness clock's first compact keeps its copies in. */
 const BACKUP = join(TEAM_HOME, 'backups', 'compact-20300108T100000Z');
+const TRACE_PATH = join(TEAM_HOME, 'state', 'hand-trace.jsonl');
 
 describe('teamrig compact', () => {
   it('prints what it would write on a dry run, and writes nothing', async () => {
@@ -200,24 +202,27 @@ describe('teamrig compact', () => {
     await kit.files.write(SHOWN_PATH, shownOld + shownNew);
     await kit.files.write(HINTS_PATH, hintOld);
     await kit.files.write(ANSWERS_PATH, answerOld);
+    const traceOld = toJsonlLine({ v: 1, at: '2029-12-30T09:00:00.000Z', session: 'alpha', tab: 'tab-1', hand: 'wake', kind: 'stalled', ms: 61_000 });
+    await kit.files.write(TRACE_PATH, traceOld);
     const aged = [
       'AGED inbox-shown: 1 line(s) older than 7 days to archive/inbox-shown-20300108.jsonl, 1 kept',
       'AGED bind-hints: 1 line(s) older than 7 days to archive/bind-hints-20300108.jsonl, 0 kept',
       'AGED prompt-answers: 1 line(s) older than 7 days to archive/prompt-answers-20300108.jsonl, 0 kept',
+      'AGED hand-trace: 1 line(s) older than 7 days to archive/hand-trace-20300108.jsonl, 0 kept',
     ];
     const before = contents(kit);
     const dry = await kit.run(['compact', '--dry-run'], AS_ALPHA);
-    assert.deepEqual(dry.stdout.slice(-4), [...aged, 'DRY RUN: nothing was written; teamrig compact writes the above']);
+    assert.deepEqual(dry.stdout.slice(-5), [...aged, 'DRY RUN: nothing was written; teamrig compact writes the above']);
     assert.deepEqual(contents(kit), before);
 
     const done = await kit.run(['compact'], AS_ALPHA);
     assert.deepEqual(
-      [done.code, done.stdout.slice(-5)],
-      [EXIT.ok, [...aged, `BACKUP 3 file(s) as they were before this run: ${BACKUP}-1`, 'DONE the hook records over 7 days old are archived; the register had nothing to rotate']],
+      [done.code, done.stdout.slice(-6)],
+      [EXIT.ok, [...aged, `BACKUP 4 file(s) as they were before this run: ${BACKUP}-1`, 'DONE the hook records over 7 days old are archived; the register had nothing to rotate']],
     );
     assert.deepEqual(
-      ['inbox-shown.jsonl', 'bind-hints.jsonl', 'prompt-answers.jsonl'].map((name) => kit.files.get(join(`${BACKUP}-1`, name))),
-      [shownOld + shownNew, hintOld, answerOld],
+      ['inbox-shown.jsonl', 'bind-hints.jsonl', 'prompt-answers.jsonl', 'hand-trace.jsonl'].map((name) => kit.files.get(join(`${BACKUP}-1`, name))),
+      [shownOld + shownNew, hintOld, answerOld, traceOld],
       'each hook log is kept as it was before the run trimmed it, beside the earlier run of that second',
     );
     assert.deepEqual(
@@ -226,6 +231,27 @@ describe('teamrig compact', () => {
     );
     assert.deepEqual([kit.files.get(HINTS_PATH), kit.files.get(join(TEAM_HOME, 'state', 'archive', 'bind-hints-20300108.jsonl'))], ['', hintOld]);
     assert.deepEqual([kit.files.get(ANSWERS_PATH), kit.files.get(join(TEAM_HOME, 'state', 'archive', 'prompt-answers-20300108.jsonl'))], ['', answerOld]);
+    assert.deepEqual([kit.files.get(TRACE_PATH), kit.files.get(join(TEAM_HOME, 'state', 'archive', 'hand-trace-20300108.jsonl'))], ['', traceOld]);
+  });
+
+  it('archives the shown marks a newer one for the same inbox and Claude Code session supersedes, at any age', async () => {
+    const kit = await twoTasks();
+    assert.equal((await kit.run(['compact'], AS_ALPHA)).code, EXIT.ok);
+    const mark = (line: number, claudeSession: string | null, at: string) =>
+      toJsonlLine({ v: 1, area: 'alpha', line, at, claudeSession, lastLineHash: null });
+    const first = mark(1, 's1', '2030-01-07T09:00:00.000Z');
+    const second = mark(2, 's1', '2030-01-07T10:00:00.000Z');
+    const other = mark(2, 's2', '2030-01-07T10:30:00.000Z');
+    const noSession = mark(2, null, '2030-01-07T10:40:00.000Z');
+    const third = mark(3, 's1', '2030-01-07T11:00:00.000Z');
+    await kit.files.write(SHOWN_PATH, first + second + other + noSession + noSession + third);
+    const done = await kit.run(['compact'], AS_ALPHA);
+    assert.equal(done.code, EXIT.ok);
+    assert.ok(done.stdout.includes('AGED inbox-shown: no line older than 7 days and 2 superseded to archive/inbox-shown-20300108.jsonl, 4 kept'), done.stdout.join('\n'));
+    assert.deepEqual(
+      [kit.files.get(SHOWN_PATH), kit.files.get(join(TEAM_HOME, 'state', 'archive', 'inbox-shown-20300108.jsonl'))],
+      [other + noSession + noSession + third, first + second],
+    );
   });
 });
 

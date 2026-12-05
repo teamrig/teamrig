@@ -55,6 +55,16 @@ class RacedFiles extends FaultyFiles {
   }
 }
 
+/** Files that note each folder the import makes, so a spec sees whether one was made before a refusal. */
+class FolderNotingFiles extends FaultyFiles {
+  readonly made: string[] = [];
+
+  override async makeFolder(path: string): Promise<void> {
+    this.made.push(path);
+    return super.makeFolder(path);
+  }
+}
+
 /** Files whose read of `path` gives other text than was written, as a disk another process rewrites would. */
 class RewrittenFiles extends FaultyFiles {
   private readonly path: string;
@@ -86,6 +96,30 @@ class RewrittenAfterFiles extends FaultyFiles {
     const created = await super.createExclusive(path, text);
     if (normalisePath(path) === this.after) {
       await this.disk.write(this.path, 'rewritten\n');
+    }
+    return created;
+  }
+}
+
+/** Files where a link replaces `path` once the import created `after`, its read still giving the staged text. */
+class LinkedAfterFiles extends FaultyFiles {
+  private readonly disk: MemoryFiles;
+  private readonly after: string;
+  private readonly path: string;
+  private readonly target: string;
+
+  constructor(disk: MemoryFiles, after: string, path: string, target: string) {
+    super(disk);
+    this.disk = disk;
+    this.after = normalisePath(after);
+    this.path = path;
+    this.target = target;
+  }
+
+  override async createExclusive(path: string, text: string): Promise<boolean> {
+    const created = await super.createExclusive(path, text);
+    if (normalisePath(path) === this.after) {
+      this.disk.link(this.path, this.target);
     }
     return created;
   }
@@ -144,12 +178,15 @@ describe('applyImport', () => {
     const disk = new MemoryFiles();
     const elsewhere = join('/', 'elsewhere');
     await disk.makeFolder(elsewhere);
+    await disk.makeFolder(HOME);
     disk.link(join(HOME, 'import-staging'), elsewhere);
-    const applied = await applyImport({ files: disk, home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
+    const noting = new FolderNotingFiles(disk);
+    const applied = await applyImport({ files: noting, home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
     assert.equal(applied.kind, 'stopped');
     assert.match(applied.kind === 'stopped' ? applied.reason : '', /import-staging is a link or is missing, so the import would stage outside the kit home; nothing was written/);
     assert.deepEqual(await disk.list(STAGING), [], 'no team was staged');
     assert.deepEqual(await disk.list(TEAMS), []);
+    assert.deepEqual(noting.made, [], 'no folder is made through the link before the refusal (T6023 N1)');
   });
 
   it('stops before moving a staged team folder that is a link, keeping the teams moved before it', async () => {
@@ -173,5 +210,29 @@ describe('applyImport', () => {
     assert.deepEqual(applied.kind === 'stopped' ? applied.moved : [], []);
     assert.match(applied.kind === 'stopped' ? applied.reason : '', /config\.json changed after the import staged it; no team was moved/);
     assert.deepEqual(await disk.list(TEAMS), [], 'the teams folder is as it was');
+  });
+
+  it('stops before moving a team whose staged folder holds a file the import did not write (T6023 N2)', async () => {
+    const disk = new MemoryFiles();
+    const extra = join(STAGING, 'app', 'notes', 'extra.md');
+    const lastStaged = join(STAGING, 'web', IMPORT_RECORD_PATH);
+    const applied = await applyImport({ files: new RewrittenAfterFiles(disk, lastStaged, extra), home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
+    assert.equal(applied.kind, 'stopped');
+    assert.deepEqual(applied.kind === 'stopped' ? applied.moved : [], []);
+    assert.match(applied.kind === 'stopped' ? applied.reason : '', /extra\.md is no file the import staged; no team was moved/);
+    assert.deepEqual(await disk.list(TEAMS), [], 'the team with the added file stays staged');
+  });
+
+  it('stops before moving a team whose staged folder holds a link where a written file was (T6023 N2)', async () => {
+    const disk = new MemoryFiles();
+    const elsewhere = join('/', 'elsewhere');
+    await disk.write(join(elsewhere, 'board.md'), 'web board\n');
+    const board = join(STAGING, 'web', 'notes', 'board.md');
+    const lastStaged = join(STAGING, 'web', IMPORT_RECORD_PATH);
+    const files = new LinkedAfterFiles(disk, lastStaged, board, join(elsewhere, 'board.md'));
+    const applied = await applyImport({ files, home: HOME, staging: STAGING, targets: TARGETS, writes: WRITES });
+    assert.equal(applied.kind, 'stopped');
+    assert.deepEqual(applied.kind === 'stopped' ? applied.moved : [], ['app']);
+    assert.match(applied.kind === 'stopped' ? applied.reason : '', /board\.md is no file the import staged; app was moved/);
   });
 });

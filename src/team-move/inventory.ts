@@ -110,6 +110,7 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   wakeAsks: machine(true),
   wakeLog: machine(),
   handTraceLog: machine(),
+  handTraceLock: machine(),
   launchSettings: machine(true),
   promptAnswers: team(),
   promptAnswersLock: machine(),

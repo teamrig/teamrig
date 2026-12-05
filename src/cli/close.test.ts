@@ -382,6 +382,27 @@ describe('teamrig close', () => {
     assert.notDeepEqual(big.processes.ends, []);
   });
 
+  it('closes a session whose refresh is ready without the quiet minutes, and says its reopen starts fresh (T6535)', async () => {
+    const ready = await runningAlpha(0);
+    const store = new RefreshStore(ready.kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') });
+    await store.setState('alpha', { phase: 'ready', task: 'T3', at: new Date(ready.kit.clock.now()).toISOString(), tokens: 40_000, noticed: true, transcript: null, claudePid: CLAUDE.pid });
+    const preview = await close(ready, ['alpha', '--session', 'lead']);
+    assert.deepEqual(preview.stdout, [
+      'CLOSE app-alpha (session alpha): quiet 0 min, its AI CLI holds 1300 MB; teamrig open app-alpha starts it fresh on its handover. Run again with --yes to close it',
+    ]);
+    const closed = await close(ready, ['alpha', '--yes', '--session', 'lead']);
+    assert.equal(closed.code, 0, [...closed.stdout, ...closed.stderr].join('\n'));
+    assert.match(closed.stdout.join('\n'), /^CLOSED app-alpha \(session alpha\): quiet 0 min, .+; teamrig open app-alpha starts it fresh on its handover$/m);
+    assert.notDeepEqual(ready.processes.ends, []);
+
+    // Ready or not, a tab still in a turn is never cut off.
+    const call = { type: 'assistant', isSidechain: false, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }] } };
+    const calling = await runningAlpha(0, `${reply(40_000)}${JSON.stringify(call)}\n`);
+    await new RefreshStore(calling.kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') }).setState('alpha', { phase: 'ready', task: 'T3', at: new Date(calling.kit.clock.now()).toISOString(), tokens: 40_000, noticed: true, transcript: null, claudePid: CLAUDE.pid });
+    assertRefused(await close(calling, ['alpha', '--yes', '--session', 'lead']), /alpha \(session alpha\) is at a tool call/);
+    assert.deepEqual(calling.processes.ends, []);
+  });
+
   it("drops the closed session's restore entry, so a reboot's restore does not reopen it, and keeps every other (T1425)", async () => {
     const alpha = await runningAlpha();
     const registry = await recordedForRestore(alpha);
@@ -581,6 +602,16 @@ describe('teamrig idle-close', () => {
     assert.deepEqual(failed.stdout, ['FAILED to close app-alpha (session alpha): could not end process 8000: access denied']);
     assert.equal(stuck.kit.files.get(LOG), undefined);
     assert.equal(actsOf(stuck).length, 1);
+  });
+
+  it("keeps a ready session quiet under closeIdleMinutes open: only the lead's close skips the quiet minutes (T6535)", async () => {
+    const ready = await runningAlpha(0);
+    const store = new RefreshStore(ready.kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') });
+    await store.setState('alpha', { phase: 'ready', task: 'T3', at: new Date(ready.kit.clock.now()).toISOString(), tokens: 40_000, noticed: true, transcript: null, claudePid: CLAUDE.pid });
+    const kept = await idleClose(ready);
+    assert.equal(kept.code, 0, kept.stderr.join('\n'));
+    assert.match(kept.stdout.join('\n'), /^KEPT app-alpha \(session alpha\) has been quiet 0 min; it closes after 60 \(open\.headroom\.closeIdleMinutes\)/);
+    assert.deepEqual(ready.processes.ends, []);
   });
 });
 

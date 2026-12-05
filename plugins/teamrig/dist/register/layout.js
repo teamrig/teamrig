@@ -55,7 +55,7 @@ function countsOf(record) {
     }
     return counts;
 }
-/** A layout 5 header's task count and window start; before it, none and null. */
+/** The task count and window start of a header from layout 5 on; before it, none and null. */
 function windowOf(line) {
     if (line.version < TASK_LINES_LAYOUT_VERSION) {
         return { tasks: 0, windowFrom: null };
@@ -91,7 +91,7 @@ function headerOf(line) {
     }
     return { ...counts, ...window, nextId, retiredLastWeek, at };
 }
-/** The body of a layout 5 snapshot: its task lines by id, and its events. A damaged or repeated task line makes it unusable. */
+/** The body of a snapshot from layout 5 on: its task lines by id, and its events. A damaged or repeated task line makes it unusable. */
 function readTaskLines(text) {
     const parse = parseJsonl(text);
     const tasks = new Map();

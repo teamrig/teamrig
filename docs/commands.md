@@ -270,8 +270,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       a start that a verifying task it needs holds goes through with --met: what shows that task's proof
       exists; its owner gets an inbox line to set it done or reopen it
       the WIP rule (focus.wip) holds a start of work outside the Roadmap and Maintenance classes while its
-      owner holds Roadmap work that can move, or until the week resets once its class has spent its share
-      (focus.allocation), and any start past focus.wip.maxInProgress tasks in progress;
+      owner holds Roadmap work that can move, or once its class has spent its share (focus.allocation):
+      while its owner holds work under its class's share that can move (focus.allocationPolicy
+      work-conserving), or until the week resets (fixed); and any start past focus.wip.maxInProgress tasks
+      in progress;
       a reopen of a verifying or done task is never held; --one-commit starts a one-commit fix all the same,
       and show keeps the mark on its status line
       verifying and done need --followups: the tasks the work leaves (a finding, a next step), or none
@@ -443,13 +445,17 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   exec request --file <request.json>   asks to run a privileged command: the JSON names the command, its
       code binding, variables, dry run or preview, purpose, expected effect and rollback; logged as R<n>
   exec dry-run R<n>    runs the request's read-only dry run, logged for the reviewer
-  exec status [R<n>] [--team <child>]   each request's stage; with R<n>, the whole request as the reviewer reads it
+  exec status [R<n>|P<n>] [--team <child>]   each request's and runtime pin's stage; with an id, the whole of
+      it as the reviewer reads it
   exec approve R<n> [--note "<why>"] [--team <child>]   the security reviewer (roles.securityReviewer) or the
-      owner approves one run; an owner-gated request only the owner
+      owner approves one run; an owner-gated request only the owner. approve|refuse P<n> settles a runtime pin
   exec refuse R<n> --note "<why>" [--team <child>]     refuses the request; the note names the safe alternative
   exec escalate R<n> --note "<why>" [--team <child>]   the security reviewer hands an owner-gated request to the owner
       --team <child>: a request of a team below yours, whose roles.securityReviewer names you as <team>/<id>
   exec run R<n>        runs an approved request once, before its approval expires
+  exec node-pin        files the Node.js runtime this client runs under (real path, SHA-256 of its binary,
+      version) as P<n>; once approved, dry runs and runs start only under it. Any session or the owner files
+      it, again after a Node.js upgrade; the security reviewer or the owner approves it
   who [<id|name|role|team/id>] the name to message a session by (no argument: every session of yours)
   read <document>... --json [--session <id|name>] [--conversation <id>] [--team <id>] [--owner <id|name>]
       [--task T<id>] [--range 7d|30d|90d|180d|1y|all] [--since <hours>]
@@ -514,8 +520,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   close <id|name> [--project <dir>] [--yes]   (the lead) ends an idle session's AI CLI and its tab
       to free the host, logged, so teamrig open resumes it; it refuses the lead, the delivery owner,
       a session with work it can start (until a wake by the idle pass went unanswered) or a time
-      wait ending within 30 min, quiet under
-      open.headroom.closeIdleMinutes, in a turn, at a tool call or waiting on a decision it put to the
+      wait ending within 30 min, quiet under open.headroom.closeIdleMinutes (unless its refresh is
+      ready: its reopen starts fresh on its handover), in a turn, at a tool call or waiting on a decision it put to the
       person, running background work or shells, or too big or old to resume with no refresh ready;
       without --yes it shows the close and ends nothing
   cleanup launchers [--yes]    lists each teamrig launch process on this host (a tab's root, which runs
@@ -576,9 +582,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   compact [--dry-run] [--from-history]   archives the task list's log and rewrites its snapshot, so reads
       stay small; finished tasks over 8 days old leave the working set (show, list --status done read them);
       checks every task first and writes nothing on a difference; also moves the hooks' shown, hint and
-      prompt-answer records over 7 days old to the archive, as their writes do once a day. --from-history
-      folds the snapshot from the whole archive, not the old snapshot: the repair for one that lost fields;
-      a run first copies each file it replaces to backups/compact-<UTC time>/ and prints it, else writes nothing
+      prompt-answer records over 7 days old to the archive, as their writes do once a day, with each shown
+      record a newer one for its session supersedes. --from-history folds the snapshot from the whole
+      archive, not the old snapshot: the repair for one that lost fields; a run first copies each file it
+      replaces to backups/compact-<UTC time>/ and prints it, else writes nothing
   issue sync [--repo <owner/name>] [--yes] [--auto]   adds a task for each open issue of github.repos
       written by the repository's people or accepted with github.acceptLabel, and keeps its title,
       description, priority and open or closed state as on GitHub; reads through gh only, never writes
@@ -1089,8 +1096,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       --host-event <Event>, such as Antigravity's hooks file)
   hook clear-dir | hook clear-claim [--hold [--why <reason>]] [--end]
       (run by the plugin's mod: the automatic restart's /clear in the tab)
-  hook wake-check | hook wake-dropped
-      (run by the plugin's mod: wakes an idle tab when unblocked urgent work is handed to its session)
+  hook wake-check | hook wake-dropped | hook wake-lines
+      (run by the plugin's mod: wakes an idle tab when unblocked urgent work is handed to its session, and hands
+      a busy tab's asked lines to its next tool call)
   hook hand-trace
       (run by the plugin's mod: logs a hand whose tick threw or stayed unsettled, in state/hand-trace.jsonl)
   hook meeting-due

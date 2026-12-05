@@ -1,8 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { nodeFiles } from '../../src/core/files.ts';
 import { realSleep, systemClock } from '../../src/core/lock.ts';
-import { gitSyncIn } from '../lib/git.ts';
+import { createGit, gitSyncIn } from '../lib/git.ts';
+import type { ScrubRule } from '../scrub/rules.ts';
+import { scrubRules } from '../scrub/run.ts';
 import { type ClearMerge, clearMergeFrom, originRepoChanges } from './approval.ts';
 import { shippedHostGlobs } from './host-globs.ts';
 import { type Gh, ghWithToken } from './github.ts';
@@ -10,6 +13,7 @@ import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell }
 import { changedFiles, lackingSections, missingSections, pullBody } from './merge.ts';
 import { reachGate } from './reach.ts';
 import { type PullTaskRead, labelPull, pullFaceOf, pullTaskFrom } from './pull-task.ts';
+import { postedTextRefusal, postedTextsOf } from './pull-scrub.ts';
 import { findOpenPull, openPull } from './pulls.ts';
 import { type RepoProfile, profileFor, readProfiles, slugOf } from './repos.ts';
 import { APPROVED_SHA } from './ship-plan.ts';
@@ -67,6 +71,8 @@ export interface OpenPullDeps {
   pullTask: PullTaskRead;
   /** A file's text, or null when there is none. */
   readText: (path: string) => string | null;
+  /** The scrub's generic rules and the repo's private denylist, or why they cannot be loaded (scrub/run.ts, T3442). */
+  scrubRules: () => Promise<readonly ScrubRule[] | string>;
   out: (line: string) => void;
   err: (line: string) => void;
 }
@@ -91,6 +97,8 @@ export async function runOpenPull(args: OpenPullArgs, deps: OpenPullDeps): Promi
   if (subjects.length === 0) throw new Error(`${head} has nothing that ${profile.main} lacks`);
   const note = args.noteFile === null ? null : deps.readText(args.noteFile);
   if (args.noteFile !== null && note === null) throw new Error(`--note-file ${args.noteFile}: no such file`);
+  const unscrubbed = postedTextRefusal(postedTextsOf(subjects, args.noteFile, note), await deps.scrubRules());
+  if (unscrubbed !== null) return refuse(deps, unscrubbed);
 
   const clearance = await deps.clearMerge(head, sha, approved);
   if (clearance.kind === 'refused') return refuse(deps, clearance.reason);
@@ -140,6 +148,7 @@ export function realOpenPullDeps(dir: string): OpenPullDeps {
     clearMerge: clearMergeFrom(process.env, kitReader, originRepoChanges(runGit, profiles), shippedHostGlobs()),
     pullTask: pullTaskFrom(process.env, kitReader),
     readText: path => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+    scrubRules: () => scrubRules(undefined, { git: createGit(dir), readFile: path => readFile(path) }),
     out: line => console.log(line),
     err: line => console.error(line),
   };

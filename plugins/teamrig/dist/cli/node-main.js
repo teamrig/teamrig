@@ -32,6 +32,7 @@ import { loadOverlayPackages } from "../overlay/packages.js";
 import { nodeFolderRunner } from "../overlay/folder-runner.js";
 import { GIT_CHECKOUT } from "../exec/binding.js";
 import { nodeExecSpawner } from "../exec/runner.js";
+import { processRuntimeProbe } from "../exec/runtime-pin.js";
 import { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS } from "../plugin-api/index.js";
 import { GIT_PULLS } from "../sync/pull-conflicts.js";
 import { GIT_MERGE } from "../merge/git.js";
@@ -168,7 +169,7 @@ export async function runWithNode(argv, entry) {
         trees: GIT_TREES,
         hooks: nodeHookRunner(process.platform),
         packageRegistry: httpPackageRegistry(),
-        exec: { spawner: nodeExecSpawner(process.platform), checkout: GIT_CHECKOUT },
+        exec: { spawner: nodeExecSpawner(process.platform), checkout: GIT_CHECKOUT, runtime: processRuntimeProbe(process.platform, process.execPath, process.version) },
         webhook: chatWebhook(),
         ownerProof: systemOwnerProof({ platform: process.platform, runner: nodeProgramRunner, loadedModules: nodeLoadedModules }),
         cmdShimLine,

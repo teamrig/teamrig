@@ -17,6 +17,7 @@ import type { HttpClient } from '../core/http.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
 import type { ExecPorts } from '../exec/ports.ts';
 import type { HookEventName, HookReply } from '../ports/host/index.ts';
+import type { PromptCarry } from '../hooks/hook-carry.ts';
 import type { Clock, Sleep } from '../core/lock.ts';
 import type { UiPin } from '../ui/released.ts';
 import type { PathProbe } from '../core/path-probe.ts';
@@ -190,6 +191,11 @@ export interface CliRuntime {
    * to learn of a refusal without reading the host's output format.
    */
   readonly replied?: ((on: HookEventName, reply: HookReply) => void) | undefined;
+  /**
+   * Tool-end text kept for this prompt's reply, on a host whose tool-end reply has no room for it (`toolEndText:
+   * 'next-prompt'`); runHook (hook-run.ts) sets it for a prompt hook, and writeReply gives it with the first prompt reply.
+   */
+  readonly carried?: PromptCarry | undefined;
   /** cmd.exe's whole command line, which the `teamrig.cmd` shim passes, for the arguments cmd cut at a line break (cmd-shim.ts). */
   readonly cmdShimLine?: string | undefined;
   /** All of stdin, for hooks, which Claude Code feeds one JSON object. */

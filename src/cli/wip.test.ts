@@ -12,9 +12,13 @@ const START = ['set', 'T2', '--status', 'in-progress', '--session', 'alpha'];
 const HOLD = 'T2 is Improvements work and alpha holds Roadmap work that can move: T1; work that first [focus.wip], or, for a one-commit fix, start it with --one-commit';
 const SPENT_HOLD = "T1 is Improvements work and Improvements has spent its share of the week [focus.allocation]: it waits for the week's reset, or, for a one-commit fix, start it with --one-commit";
 const START_T1 = ['set', 'T1', '--status', 'in-progress', '--session', 'alpha'];
-/** 1% of the week is 10M W, so Improvements' 15% is 150M W. */
+const SPENT_CONTENDED_HOLD =
+  "T1 is Improvements work and Improvements has spent its share of the week, and alpha holds work under its class's share that can move: T2 (Maintenance); work that first [focus.allocationPolicy], or, for a one-commit fix, start it with --one-commit";
+/** 1% of the week is 10M W, so Improvements' 15% is 150M W; the default policy, work-conserving. */
 const LIMITED: JsonRecord = { ...TEAM, budget: { weeklyLimitW: 1_000_000_000 } };
-const WARNED: JsonRecord = { ...LIMITED, focus: { wip: { mode: 'warn', maxInProgress: 3 } } };
+/** The hold before #2769: a class past its share waits for the week's reset. */
+const FIXED: JsonRecord = { ...LIMITED, focus: { allocationPolicy: 'fixed' } };
+const WARNED: JsonRecord = { ...LIMITED, focus: { allocationPolicy: 'fixed', wip: { mode: 'warn', maxInProgress: 3 } } };
 
 /** The harness holding alpha's open T1, Improvements work, with `w` W stored on it this week. */
 async function spentOn(kit: CliHarness, w = 150_000_000): Promise<CliHarness> {
@@ -113,21 +117,21 @@ describe('runCli: set and the WIP rule', () => {
   });
 });
 
-describe('runCli: set and a class past its share of the week', () => {
+describe('runCli: set and a class past its share of the week, under allocationPolicy fixed', () => {
   it('refuses a start of a spent class', async () => {
-    const kit = await spentOn(new CliHarness(LIMITED));
+    const kit = await spentOn(new CliHarness(FIXED));
     const start = await kit.run(START_T1);
     assert.deepEqual([start.code, start.stdout, start.stderr], [EXIT.refused, [`REFUSED ${SPENT_HOLD}`], []]);
   });
 
   it('starts a class short of its share', async () => {
-    const kit = await spentOn(new CliHarness(LIMITED), 149_000_000);
+    const kit = await spentOn(new CliHarness(FIXED), 149_000_000);
     const start = await kit.run(START_T1);
     assert.deepEqual([start.code, start.stderr], [EXIT.ok, []]);
   });
 
   it('starts a spent class with --one-commit', async () => {
-    const kit = await spentOn(new CliHarness(LIMITED));
+    const kit = await spentOn(new CliHarness(FIXED));
     const start = await kit.run([...START_T1, '--one-commit']);
     assert.deepEqual([start.code, start.stderr], [EXIT.ok, []]);
   });
@@ -140,14 +144,14 @@ describe('runCli: set and a class past its share of the week', () => {
   });
 
   it('starts anything once the week has reset', async () => {
-    const kit = await spentOn(new CliHarness(LIMITED));
+    const kit = await spentOn(new CliHarness(FIXED));
     kit.clock.advance(Date.parse('2030-01-14T02:00:00Z') - kit.clock.now());
     const start = await kit.run(START_T1);
     assert.deepEqual([start.code, start.stderr], [EXIT.ok, []]);
   });
 
   it('still starts the task when the usage store cannot be read, and says the share went unread', async () => {
-    const kit = await spentOn(new CliHarness(LIMITED));
+    const kit = await spentOn(new CliHarness(FIXED));
     const files = new FaultyFiles(kit.files).fail('read', join(TEAM_HOME, 'state', 'usage', 'alpha.json'), systemError('EIO'));
     const start = await kit.run(START_T1, { files });
     assert.equal(start.code, EXIT.ok, start.stdout.join('\n'));
@@ -156,16 +160,53 @@ describe('runCli: set and a class past its share of the week', () => {
   });
 
   it('reads no usage with the rule off', async () => {
-    const kit = await spentOn(new CliHarness({ ...LIMITED, focus: { wip: { mode: 'off', maxInProgress: 3 } } }));
+    const kit = await spentOn(new CliHarness({ ...LIMITED, focus: { allocationPolicy: 'fixed', wip: { mode: 'off', maxInProgress: 3 } } }));
     const files = new FaultyFiles(kit.files).fail('read', join(TEAM_HOME, 'state', 'usage', 'alpha.json'), systemError('EIO'));
     const start = await kit.run(START_T1, { files });
     assert.deepEqual([start.code, start.stderr], [EXIT.ok, []]);
   });
 
   it('reads no usage for any status but in-progress', async () => {
-    const kit = await spentOn(new CliHarness(LIMITED));
+    const kit = await spentOn(new CliHarness(FIXED));
     const files = new FaultyFiles(kit.files).fail('read', join(TEAM_HOME, 'state', 'usage', 'alpha.json'), systemError('EIO'));
     const dropped = await kit.run(['set', 'T1', '--status', 'dropped', '--note', 'not needed', '--session', 'alpha'], { files });
     assert.deepEqual(dropped.stderr, []);
+  });
+});
+
+describe('runCli: set and a class past its share of the week, under allocationPolicy work-conserving (#2769)', () => {
+  /** The harness with alpha's spent T1 and, when `contender`, alpha's open T2 of Maintenance, which has share left. */
+  async function contended(kit: CliHarness, contender: boolean, owner = 'alpha'): Promise<CliHarness> {
+    await spentOn(kit);
+    if (contender) {
+      await kit.run(['add', '--title', 'Fix the feed', '--description', 'what and why', '--priority', 'p2', '--class', 'Maintenance', '--owner', owner, '--session', 'lead']);
+    }
+    return kit;
+  }
+
+  it('starts a spent class while its owner has nothing under its share that can move, as on 11-29', async () => {
+    const kit = await contended(new CliHarness(LIMITED), false);
+    await kit.run(['add', '--title', 'Review the next change', '--description', 'what and why', '--priority', 'p2', '--class', 'Improvements', '--session', 'alpha']);
+    const start = await kit.run(START_T1);
+    assert.deepEqual([start.code, start.stderr], [EXIT.ok, []], start.stdout.join('\n'));
+  });
+
+  it('refuses it while its owner has Maintenance work under its share that can move, naming it', async () => {
+    const kit = await contended(new CliHarness(LIMITED), true);
+    const start = await kit.run(START_T1);
+    assert.deepEqual([start.code, start.stdout, start.stderr], [EXIT.refused, [`REFUSED ${SPENT_CONTENDED_HOLD}`], []]);
+  });
+
+  it("starts it beside another session's Maintenance work", async () => {
+    const kit = await contended(new CliHarness(LIMITED), true, 'bravo');
+    const start = await kit.run(START_T1);
+    assert.deepEqual([start.code, start.stderr], [EXIT.ok, []], start.stdout.join('\n'));
+  });
+
+  it('starts it under contention with --one-commit, and warns in warn mode', async () => {
+    const oneCommit = await (await contended(new CliHarness(LIMITED), true)).run([...START_T1, '--one-commit']);
+    assert.deepEqual([oneCommit.code, oneCommit.stderr], [EXIT.ok, []], oneCommit.stdout.join('\n'));
+    const warned = await (await contended(new CliHarness({ ...LIMITED, focus: { wip: { mode: 'warn', maxInProgress: 3 } } }), true)).run(START_T1);
+    assert.deepEqual([warned.code, warned.stderr], [EXIT.ok, [`WARN ${SPENT_CONTENDED_HOLD}; started anyway, as focus.wip.mode is warn`]], warned.stdout.join('\n'));
   });
 });

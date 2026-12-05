@@ -7,6 +7,7 @@ import { parkRulesOf } from "../../register/park.js";
 import { startableTasks } from "../../wake/day-start.js";
 import { identityOf, transcriptsIfKept } from "../host.js";
 import { teamZone } from "../kit.js";
+import { isForkedWorker, isHandedOffJob, liveRunOf } from "../live-run.js";
 import { hostSessionLookup } from "../session-process.js";
 import { teamRegister } from "../team-register.js";
 /** The restart's target; undefined when the event names no session, no transcript or no folder. */
@@ -17,6 +18,28 @@ export function restartTargetOf(runtime, event) {
         return undefined;
     }
     return { hostSession: session, transcript, cwd: cwd ?? null, project, effort: isEffortLevel(effort) ? effort : null };
+}
+/**
+ * Whether the host process `pid` the hook runs under is a fork of session `id`'s conversation outside its tab's
+ * process tree (of a team whose sessions are `ids`): the host runs a /clear in such a forked worker
+ * (`--fork-session --resume <the tab's session>`). A restart armed there would carry the worker's session and
+ * transcript, so the runner would judge quiet on the worker's transcript and post its /clear ask under a session the
+ * tab's mod never answers; signalling the worker's pid would end the worker and leave the tab. Nothing is armed or
+ * noticed there: the tab's own Stop hook gives the notice and arms its own restart. That relies on the tab ending a
+ * turn of its own after the worker's, as it did where this was seen (host version 2.1.322: the worker's /clear ran under
+ * `--fork-session --resume <the tab's session>` outside the tab's tree, and the tab's turn then ended in the tab); a
+ * tab that ends no turn after it arms no restart at all, which is safer than arming the worker. False for the
+ * background job the tab handed its conversation to (`isHandedOffJob`): the job runs the session itself.
+ */
+export async function forkedOutsideTab(runtime, paths, ids, id, pid) {
+    if (pid === undefined) {
+        return false;
+    }
+    const live = await liveRunOf(runtime, paths, ids, id, pid);
+    if (live === undefined || live.tree.has(pid) || (await isHandedOffJob(runtime, live, pid))) {
+        return false;
+    }
+    return isForkedWorker(runtime, live, pid);
 }
 /** Starts `restart` hidden for the request recorded at `at`, to wait until the session is idle; whether it started. */
 async function startRunner(runtime, team, id, at, project) {

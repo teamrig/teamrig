@@ -36,7 +36,9 @@ own on top of it.
    `tools/ship` opens takes its text from `--note-file`: give that file a `## Reach` and a `## Risks` section. The
    merge opens no pull request without them (`pullSections` in
    `tools/ship/repos.json`), refusing before it waits on any check; one already open without it merges with a warning
-   line. The `## Reach` line starts with `plugin`, `contributors`, `dev-only (<why>)` or `team`, and a dev-only change
+   line. The repository is public, so `ship.ts merge` and `ship.ts pr` scan that file and the commit subjects with the
+   private-data scrub and refuse a finding (its file and line named) before the approval or anything is posted. The
+   `## Reach` line starts with `plugin`, `contributors`, `dev-only (<why>)` or `team`, and a dev-only change
    of `tools/` or a dev skill adds `Plugin carrier: #<n>` or `Plugin carrier: none: <why>`; `ship.ts merge` and
    `ship.ts pr` refuse any other, the same way. The repository is public: a security fix's branch name, commits, pull request text, comments and test names
    describe the hardening, never how to get past the old code, nor the private report or review by its id

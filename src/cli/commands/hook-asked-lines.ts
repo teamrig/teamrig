@@ -3,10 +3,12 @@ import { LockBusyError } from '../../core/lock.ts';
 import { injectFor } from '../../inbox/inject.ts';
 import { seenLinesOf, unseenLinesOf } from '../../inbox/inbox.ts';
 import type { HookEvent } from '../../ports/host/index.ts';
+import { noPositionals, type ParsedArgs } from '../args.ts';
+import { readModRequest } from './hook-input.ts';
 import { asksNowOf, WakeAsks } from '../../wake/asks.ts';
 import { WakeStore } from '../../wake/store.ts';
 import { teamZone } from '../kit.ts';
-import type { CliRuntime } from '../runtime.ts';
+import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { wakeScopeOf } from './hook-wake.ts';
 import { inboxDepsOf } from './inbox.ts';
 import { fileLockOf } from '../file-locks.ts';
@@ -58,4 +60,25 @@ export async function askedLinesOf(runtime: CliRuntime, event: HookEvent): Promi
     }
     throw error;
   }
+}
+
+/**
+ * Run by the plugin's mod while its tab is in a turn and the session's asks folder changed (#2768): the lines
+ * askedLinesOf would show at the next tool end, recorded as shown and their asks spent the same way, as one JSON line
+ * `{"text": ...}`, or nothing. The mod hands them to the model with the main loop's next tool result, or as a prompt
+ * once the turn ends without one, so a line no longer waits on a tool-end hook process that a loaded host can time
+ * out (the host drops its output, and the line waited for the turn's end). The lines are recorded as shown here,
+ * before the mod holds them, so a mod reload while it holds them loses them: no later look quotes them again.
+ */
+export async function wakeLines(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  noPositionals(args);
+  const request = await readModRequest(runtime);
+  if (request === undefined) {
+    return EXIT.ok;
+  }
+  const text = await askedLinesOf(runtime, request.event);
+  if (text !== undefined) {
+    runtime.out.stdout(JSON.stringify({ text }));
+  }
+  return EXIT.ok;
 }

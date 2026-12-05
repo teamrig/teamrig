@@ -16,6 +16,15 @@ export function helperDefaultClause(weight) {
         : 'start a helper only when it keeps far more tokens out of your context than it uses or truly runs in parallel, never for a build or test you wait on';
 }
 /**
+ * Rule 8's shorter form of `helperDefaultClause` for the size-capped pack (T2539): when a helper pays, without what it
+ * is never for, which the launch reminder adds each time one starts.
+ */
+export function helperPackClause(weight) {
+    return weight > 1
+        ? `a helper costs ${formatWeight(weight)}x your tokens [budget.subagentWeight]: start one only for parallel work or an independent review`
+        : 'start a helper only when it keeps far more tokens out of your context than it uses or truly runs in parallel';
+}
+/**
  * The line the model gets at each helper launch (PreToolUse on the Agent tool). Claude Code hands it over with the
  * launch's result, after the helper started, so it speaks of the next one.
  */

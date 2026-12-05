@@ -5,7 +5,9 @@ import { isRecord, recordField } from '../core/guards.ts';
 import type { CallRefusal } from '../hooks/call-refusal.ts';
 import { refusal } from '../hooks/permission.ts';
 import type { HookEventName, HookReply } from '../ports/host/index.ts';
-import { replyText } from '../testing/host.ts';
+import { isUnsupported } from '../ports/host/index.ts';
+import type { HostSource } from '../composition/host-ports.ts';
+import { replyText, SHIPPED_HOST } from '../testing/host.ts';
 import { CliHarness } from '../testing/cli-harness.ts';
 import type { ParsedArgs } from './args.ts';
 import { writeReply } from './hook-reply.ts';
@@ -165,6 +167,79 @@ describe('runHook', () => {
     }
     assert.ok(timeouts.length > 0);
     assert.ok(REPORT_DEADLINE_MS * 4 <= Math.min(...timeouts) * 1_000, `${REPORT_DEADLINE_MS} ms against ${Math.min(...timeouts)} s`);
+  });
+
+  describe('on a host whose tool-end text goes with the next prompt (T5583)', () => {
+    /** The shipped host, its hook bridge declaring that a tool-end reply has no room for text. */
+    const CARRYING_HOST: HostSource = (given) => {
+      const ports = SHIPPED_HOST(given);
+      const { hooks } = ports;
+      return isUnsupported(hooks) ? ports : { ...ports, hooks: { ...hooks, toolEndText: 'next-prompt' } };
+    };
+    /** The shipped host reads only a UUID as a session id. */
+    const SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const TOOL_END = JSON.stringify({ session_id: SESSION, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } });
+    const PROMPT = JSON.stringify({ session_id: SESSION, hook_event_name: 'UserPromptSubmit', prompt: 'hi' });
+
+    /** One hook run in `harness` on `host`, fed `input`; what it printed and its exit code. */
+    async function run(harness: CliHarness, input: string, hook: CommandRun, host: HostSource = CARRYING_HOST): Promise<{ readonly printed: string[]; readonly code: number }> {
+      const printed: string[] = [];
+      const base = harness.runtime({ host }, { stdout: (line) => printed.push(line), stderr: () => undefined });
+      const code = await runHook(hook, ARGS, { ...base, readStdin: () => Promise.resolve(input) }, recorder().report);
+      return { printed, code };
+    }
+
+    it("gives a tool-end reply's context and notice with the next prompt reply, before its own, once", async () => {
+      const harness = new CliHarness();
+      await run(harness, TOOL_END, hookReplying({ context: 'tests failed', notice: 'see log' }, 'tool-end'));
+      const first = await run(harness, PROMPT, hookReplying({ context: 'team rules' }, 'prompt'));
+      assert.deepEqual(first.printed, [replyText('prompt', { context: 'tests failed\n\nteam rules', notice: 'see log' })]);
+      const second = await run(harness, PROMPT, hookReplying({ context: 'team rules' }, 'prompt'));
+      assert.deepEqual(second.printed, [replyText('prompt', { context: 'team rules' })]);
+    });
+
+    it('gives the kept text alone when the prompt hook passes with nothing to say', async () => {
+      const harness = new CliHarness();
+      await run(harness, TOOL_END, hookReplying({ context: 'tests failed' }, 'tool-failed'));
+      const { printed, code } = await run(harness, PROMPT, hookReplying(undefined, 'prompt'));
+      assert.equal(code, EXIT.ok);
+      assert.deepEqual(printed, [replyText('prompt', { context: 'tests failed' })]);
+    });
+
+    it('keeps the text for the next prompt when the prompt hook refuses the prompt or fails', async () => {
+      const harness = new CliHarness();
+      await run(harness, TOOL_END, hookReplying({ context: 'tests failed' }, 'tool-end'));
+      const refused = await run(harness, PROMPT, hookReplying({ verdict: { kind: 'block', reason: 'a secret' } }, 'prompt'));
+      assert.deepEqual(refused.printed, [replyText('prompt', { verdict: { kind: 'block', reason: 'a secret' } })]);
+      await assert.rejects(run(harness, PROMPT, () => Promise.reject(new Error('disk full'))));
+      const failing: CommandRun = () => Promise.resolve(EXIT.failed);
+      assert.deepEqual((await run(harness, PROMPT, failing)).printed, []);
+      const next = await run(harness, PROMPT, hookReplying(undefined, 'prompt'));
+      assert.deepEqual(next.printed, [replyText('prompt', { context: 'tests failed' })]);
+    });
+
+    it('takes once in a prompt hook run inside another', async () => {
+      const harness = new CliHarness();
+      await run(harness, TOOL_END, hookReplying({ context: 'tests failed' }, 'tool-end'));
+      const nesting: CommandRun = (args, given) => runHook(hookReplying({ context: 'inner' }, 'prompt'), args, given, recorder().report);
+      const { printed } = await run(harness, PROMPT, nesting);
+      assert.deepEqual(printed, [replyText('prompt', { context: 'tests failed\n\ninner' })]);
+    });
+
+    it('keeps nothing on a host whose tool-end reply carries its own text', async () => {
+      const harness = new CliHarness();
+      const toolEnd = await run(harness, TOOL_END, hookReplying({ context: 'tests failed' }, 'tool-end'), SHIPPED_HOST);
+      assert.deepEqual(toolEnd.printed, [replyText('tool-end', { context: 'tests failed' })]);
+      const { printed } = await run(harness, PROMPT, hookReplying(undefined, 'prompt'), SHIPPED_HOST);
+      assert.deepEqual(printed, []);
+    });
+
+    it('runs the hook as it is when its input names no session', async () => {
+      const harness = new CliHarness();
+      await run(harness, '{"hook_event_name":"PostToolUse"}', hookReplying({ context: 'tests failed' }, 'tool-end'));
+      const { printed } = await run(harness, PROMPT, hookReplying(undefined, 'prompt'));
+      assert.deepEqual(printed, []);
+    });
   });
 
   it('passes stderr through and takes only hook commands', async () => {

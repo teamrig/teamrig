@@ -62,7 +62,7 @@ import { droppedEditReasonOf } from "./hook-dropped-edit.js";
 import { handStepReasonOf } from "./hook-hand-step.js";
 import { effortWritebackOf } from "./hook-effort-writeback.js";
 import { meetingHold } from "./hook-meeting.js";
-import { inheritedCrons, restartOrPark, restartTargetOf } from "./hook-restart.js";
+import { forkedOutsideTab, inheritedCrons, restartOrPark, restartTargetOf } from "./hook-restart.js";
 import { helperContextOf } from "./hook-helper-start.js";
 import { restrictionLine, restrictionOfEvent, restrictionStopLines } from "./hook-restriction.js";
 import { turnEndWeekReading } from "./hook-turn-end-week.js";
@@ -801,9 +801,14 @@ async function refreshDecisionOf(runtime, scope, event) {
     // The facts a due refresh or notice reads, the running work from the transcript the event names.
     const decided = facts !== undefined && measured.kind === 'measure' ? decideStop(state, context, { ...facts, due: await dueFactsAt(runtime, store, id, event.transcript) }) : measured;
     // Looked up once for the restart and the state: each look at a process starts a PowerShell on Windows, and a Stop
-    // hook past Claude Code's timeout is killed with every process it started.
+    // hook past the host's timeout is killed with every process it started.
     const looked = decided.kind === 'notice' ? await hostSessionLookup(runtime) : undefined;
-    const claude = looked?.kind === 'found' ? looked.pid : undefined;
+    const hostPid = looked?.kind === 'found' ? looked.pid : undefined;
+    // A forked worker outside the tab (`forkedOutsideTab`) arms nothing and records no notice: the tab's own Stop hook
+    // gives the notice and arms the restart with the tab's process, session and transcript.
+    if (decided.kind === 'notice' && decided.restart && (await forkedOutsideTab(runtime, kit.paths, roster.ids, id, hostPid))) {
+        return { kind: 'none' };
+    }
     const decision = looked !== undefined && decided.kind === 'notice' && decided.restart && target !== undefined
         ? await restartOrPark(runtime, store, { team: kit.paths.team, id, context, target, lookup: looked }, decided, { paths: kit.paths, config })
         : decided;
@@ -815,7 +820,7 @@ async function refreshDecisionOf(runtime, scope, event) {
             break;
         case 'notice':
             // With the Claude Code process it is given in: a /clear keeps the process, so the fresh tab binds by it.
-            await store.setState(id, { ...decision.state, claudePid: claude ?? null });
+            await store.setState(id, { ...decision.state, claudePid: hostPid ?? null });
             break;
         case 'none':
         case 'measure':

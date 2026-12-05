@@ -521,6 +521,7 @@ export const DEFAULT_FOCUS: FocusConfig = {
   expedite: { critical: true, ownerP1: true },
   wip: { mode: 'refuse', maxInProgress: 3 },
   allocation: { Roadmap: 60, Maintenance: 25, Improvements: 15 },
+  allocationPolicy: 'work-conserving',
   leaderWaitMinutes: 60,
   parkAfterDays: 14,
   plannedTargetPct: 70,

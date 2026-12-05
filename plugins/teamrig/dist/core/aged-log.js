@@ -18,31 +18,61 @@ function dateOf(line) {
 function countLines(lines) {
     return lines.filter((line) => line.trim() !== '').length;
 }
+/** The indexes of `lines` holding a record of a key that a later line holds again. */
+function supersededIn(lines, keyOf) {
+    const seen = new Set();
+    const superseded = new Set();
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+        const record = parseObject((lines[index] ?? '').trim());
+        const key = record === undefined ? undefined : keyOf(record);
+        if (key !== undefined && seen.has(key)) {
+            superseded.add(index);
+        }
+        else if (key !== undefined) {
+            seen.add(key);
+        }
+    }
+    return superseded;
+}
 /**
- * Splits a log at its first record dated at or after `cutoffMs`. Only that leading run moves, never an old record
- * written after a newer one: readers take a key's newest record by file order (inbox/shown.ts, hooks/hint-log.ts),
- * so every key that keeps a record keeps the same newest one.
+ * Splits a log at its first record dated at or after `cutoffMs`. Only that leading run moves by age, never an old
+ * record written after a newer one: readers take a key's newest record by file order (inbox/shown.ts,
+ * hooks/hint-log.ts), so every key that keeps a record keeps the same newest one. Given `keyOf`, a record a later one
+ * of its key supersedes moves too, at any age: no reader takes it again, and the prompt hook writes one per prompt
+ * that shows lines, so a busy team's week of them is mostly superseded.
  */
-export function splitByAge(text, cutoffMs) {
+export function splitByAge(text, cutoffMs, keyOf) {
     const lines = text.split(/(?<=\n)/);
     const first = lines.findIndex((line) => (dateOf(line) ?? Number.NEGATIVE_INFINITY) >= cutoffMs);
     const end = first === -1 ? lines.length : first;
-    const moved = lines.slice(0, end);
-    const kept = lines.slice(end);
-    return { moved: moved.join(''), movedLines: countLines(moved), kept: kept.join(''), keptLines: countLines(kept) };
+    const aged = lines.slice(0, end);
+    const rest = lines.slice(end);
+    const superseded = keyOf === undefined ? new Set() : supersededIn(rest, keyOf);
+    const gone = rest.filter((_, index) => superseded.has(index));
+    const kept = rest.filter((_, index) => !superseded.has(index));
+    return {
+        moved: [...aged, ...gone].join(''),
+        movedLines: countLines(aged) + gone.length,
+        supersededLines: gone.length,
+        kept: kept.join(''),
+        keptLines: countLines(kept),
+    };
 }
 /**
  * A log whose writes keep it short: an append that finds its oldest record over `keepDays` + `slackDays` old moves
- * every record older than `keepDays` to the state archive, in the same lock (T336).
+ * every record older than `keepDays` to the state archive, in the same lock (T336); given `keyOf`, that run also moves
+ * every record a newer one of its key supersedes.
  */
 export class AgedLogFile {
     deps;
     paths;
     policy;
-    constructor(deps, paths, policy = HOOK_LOG_AGE) {
+    keyOf;
+    constructor(deps, paths, policy = HOOK_LOG_AGE, keyOf) {
         this.deps = deps;
         this.paths = paths;
         this.policy = policy;
+        this.keyOf = keyOf;
     }
     /** The file the log's writes append to, which an archive run rewrites. */
     get livePath() {
@@ -63,7 +93,10 @@ export class AgedLogFile {
     plan() {
         return this.planBefore(this.cutoffMs(this.policy.keepDays));
     }
-    /** Moves every record older than `keepDays` to the archive under the log's lock, due or not, and returns what it moved. */
+    /**
+     * Moves every record older than `keepDays`, and every superseded one, to the archive under the log's lock, due or
+     * not, and returns what it moved.
+     */
     archive() {
         return this.deps.mutex.run(() => this.archiveBefore(this.cutoffMs(this.policy.keepDays)));
     }
@@ -88,7 +121,7 @@ export class AgedLogFile {
         return {
             name: this.paths.name,
             cutoff: new Date(cutoffMs),
-            split: splitByAge(text, cutoffMs),
+            split: splitByAge(text, cutoffMs, this.keyOf),
             archiveFile: join(this.paths.archive, `${this.paths.name}-${day}.jsonl`),
         };
     }

@@ -1725,7 +1725,7 @@ export interface HeadroomConfig {
    * limit its page files can grow to.
    */
   readonly commitMaxPct: number;
-  /** How long, in minutes, a session stays quiet before `teamrig close` may end it. */
+  /** How long, in minutes, a session stays quiet before `teamrig close` may end it, unless its refresh is ready. */
   readonly closeIdleMinutes: number;
   /**
    * The MB free memory must keep with a new tab and the tabs still loading counted; unset, what queued steps keep free
@@ -1841,6 +1841,18 @@ export function isWipMode(value: unknown): value is WipMode {
 }
 
 /**
+ * When the WIP rule holds a class past its share of the week (`focus.allocationPolicy`, #2769): `work-conserving`
+ * only while its owner has work of a class under its share that can move, so a session never idles on a plan for the
+ * week; `fixed` until the week resets, whatever else its owner can do.
+ */
+export const ALLOCATION_POLICIES = ['work-conserving', 'fixed'] as const;
+export type AllocationPolicy = (typeof ALLOCATION_POLICIES)[number];
+
+export function isAllocationPolicy(value: unknown): value is AllocationPolicy {
+  return ALLOCATION_POLICIES.some((policy) => policy === value);
+}
+
+/**
  * The WSJF score's parts (T2076): score = cost of delay / size, where cost of delay = value + urgency + unblocks +
  * owner order, and size is in percent of the week.
  */
@@ -1920,6 +1932,8 @@ export interface FocusConfig {
   readonly wip: FocusWipConfig;
   /** The percent of the whole week each class is planned to take, by class; the shares sum to 100. */
   readonly allocation: Readonly<Record<string, number>>;
+  /** When a class past its share has its starts held: while its owner has other work that can move, or all week. */
+  readonly allocationPolicy: AllocationPolicy;
   /** How long a Roadmap task may wait on a leader's decision or approval before it is flagged. */
   readonly leaderWaitMinutes: number;
   /** The days without an event after which an Improvements task is parked out of list, plan, check and start. */

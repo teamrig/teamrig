@@ -2439,6 +2439,7 @@ describe('parseConfig', () => {
 
   it('reads the focus block, each key at its default when absent', () => {
     assert.deepEqual(parseConfig(ROSTER).config.focus, DEFAULT_FOCUS);
+    assert.equal(parseConfig(ROSTER).config.focus.allocationPolicy, 'work-conserving');
     const set = parseConfig({
       ...ROSTER,
       focus: {
@@ -2447,6 +2448,7 @@ describe('parseConfig', () => {
         maintenanceClass: 'Upkeep',
         defaultClass: 'Tooling',
         allocation: { Product: 70, Upkeep: 20, Tooling: 10 },
+        allocationPolicy: 'fixed',
         score: { rankValues: [30, 10], minSizePct: 0.1 },
         wip: { mode: 'warn', maxInProgress: 2 },
         expedite: { ownerP1: false },
@@ -2463,6 +2465,7 @@ describe('parseConfig', () => {
     assert.equal(focus.maxOwnerDecisions, 8);
     assert.deepEqual([focus.classes, focus.roadmapClass, focus.maintenanceClass, focus.defaultClass], [['Product', 'Upkeep', 'Tooling'], 'Product', 'Upkeep', 'Tooling']);
     assert.deepEqual(focus.allocation, { Product: 70, Upkeep: 20, Tooling: 10 });
+    assert.equal(focus.allocationPolicy, 'fixed');
     assert.deepEqual([focus.score.rankValues, focus.score.minSizePct, focus.score.maintenanceValue], [[30, 10], 0.1, DEFAULT_FOCUS.score.maintenanceValue]);
     assert.deepEqual([focus.wip, focus.expedite, focus.parkAfterDays], [{ mode: 'warn', maxInProgress: 2 }, { critical: true, ownerP1: false }, 7]);
   });
@@ -2488,6 +2491,7 @@ describe('parseConfig', () => {
       [{ wip: { maxInProgress: 51 } }, 'focus.wip.maxInProgress'],
       [{ expedite: { critical: 'yes' } }, 'focus.expedite.critical'],
       [{ allocation: { Roadmap: 101 } }, 'focus.allocation.Roadmap'],
+      [{ allocationPolicy: 'strict' }, 'focus.allocationPolicy'],
       [{ leaderWaitMinutes: -1 }, 'focus.leaderWaitMinutes'],
       [{ parkAfterDays: 0 }, 'focus.parkAfterDays'],
       [{ plannedTargetPct: 101 }, 'focus.plannedTargetPct'],
@@ -2498,6 +2502,13 @@ describe('parseConfig', () => {
       assert.ok(paths(bad.issues).includes(path), `${JSON.stringify(focus)}: ${JSON.stringify(paths(bad.issues))}`);
     }
     assert.deepEqual(parseConfig({ ...ROSTER, focus: { score: { rankValues: [20, -1] } } }).config.focus.score.rankValues, DEFAULT_FOCUS.score.rankValues);
+    // A value that is no policy reads as fixed, the narrow side of the gate; left out, the default.
+    for (const allocationPolicy of ['strict', 'Fixed', 'fixed ', 3, null]) {
+      const read = parseConfig({ ...ROSTER, focus: { allocationPolicy } });
+      assert.equal(read.config.focus.allocationPolicy, 'fixed', JSON.stringify(allocationPolicy));
+      assert.ok(paths(read.issues).includes('focus.allocationPolicy'), JSON.stringify(allocationPolicy));
+    }
+    assert.equal(parseConfig({ ...ROSTER, focus: { wip: { mode: 'warn' } } }).config.focus.allocationPolicy, 'work-conserving');
   });
 
   it('flags the cap across the tree it no longer reads, and keeps one slice per session (T2215)', () => {

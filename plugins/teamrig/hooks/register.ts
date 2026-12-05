@@ -182,7 +182,7 @@ function worthLogging(result: { readonly kind: string }): boolean {
 
 /** A wake look worth a debug line: a wake, a dropped one or a failure, not the quiet ones. */
 function wakeWorthLogging(result: { readonly kind: string }): boolean {
-  return result.kind === 'woke' || result.kind === 'dropped' || result.kind === 'failed';
+  return result.kind === 'woke' || result.kind === 'dropped' || result.kind === 'failed' || result.kind === 'held';
 }
 
 /** A meeting look worth a debug line: notices sent or a failure, not the quiet ones. */
@@ -601,10 +601,20 @@ export const register: Register = (on) => {
     return next(e);
   });
 
-  on('turn.complete', async (_$, e, next) => {
+  on('turn.complete', async ($, e, next) => {
     clearHand?.turnEnded();
     reloadHand?.turnEnded(e.turnId);
-    wakeHand?.turnEnded(e.turnId);
+    const hand = wakeHand;
+    if (hand?.turnEnded(e.turnId) === true) {
+      // Lines held for a tool call that never came go as a prompt now the session is idle (#2768).
+      void watch?.run('wake', () =>
+        hand.flush().then((result) => {
+          if (wakeWorthLogging(result)) {
+            $.ui.log(`teamrig wake at the turn's end: ${JSON.stringify(result)}`, { to: 'debug' });
+          }
+        }),
+      );
+    }
     return next(e);
   });
 
@@ -749,9 +759,16 @@ export const register: Register = (on) => {
   });
 
   on('tool.call', async ($, e, next) => {
-    const result = await next(e);
+    const done = await next(e);
+    // A refused call leaves held wake lines for the next one.
+    if (done.deny !== undefined) {
+      return done;
+    }
+    // Lines of asks posted during the turn (#2768) go to the model with the main loop's tool result, not a helper's.
+    const lines = e.agentId === undefined ? wakeHand?.takeLines() : undefined;
+    const result = lines === undefined ? done : { ...done, context: [...(done.context ?? []), lines] };
     const hand = refreshHand;
-    if (hand === undefined || e.agentId !== undefined || result.deny !== undefined) {
+    if (hand === undefined || e.agentId !== undefined) {
       return result;
     }
     const usage = await $.session.usage().catch(() => undefined);

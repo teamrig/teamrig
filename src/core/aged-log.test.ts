@@ -5,7 +5,8 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { AgedLogFile, splitByAge, type AgePolicy } from './aged-log.ts';
+import { AgedLogFile, splitByAge, type AgePolicy, type RecordKey } from './aged-log.ts';
+import { stringField } from './guards.ts';
 import type { Files } from './files.ts';
 
 const LIVE = 'state/inbox-shown.jsonl';
@@ -31,8 +32,11 @@ function newestByKey(text: string): Map<string, string> {
   return newest;
 }
 
-function logOn(files: Files, clock: FakeClock, mutex = new InlineMutex()): AgedLogFile {
-  return new AgedLogFile({ files, mutex, clock }, { live: LIVE, archive: ARCHIVE, name: 'inbox-shown' }, POLICY);
+/** The test records' key; a record without one is no key's. */
+const KEY_OF: RecordKey = (record) => stringField(record, 'key');
+
+function logOn(files: Files, clock: FakeClock, mutex = new InlineMutex(), keyOf?: RecordKey): AgedLogFile {
+  return new AgedLogFile({ files, mutex, clock }, { live: LIVE, archive: ARCHIVE, name: 'inbox-shown' }, POLICY, keyOf);
 }
 
 describe('splitByAge', () => {
@@ -56,12 +60,31 @@ describe('splitByAge', () => {
     }
   });
 
+  it('given a key, also moves each recent record a later one of its key supersedes, keeping every key\'s newest in order', () => {
+    const old = line('a', '2030-01-01T00:00:00Z');
+    const a1 = line('a', '2030-01-14T00:00:00Z');
+    const b1 = line('b', '2030-01-14T01:00:00Z');
+    const a2 = line('a', '2030-01-15T00:00:00Z');
+    const keyless = `${JSON.stringify({ v: 1, at: '2030-01-15T01:00:00Z' })}\n`;
+    const b2 = line('b', '2030-01-16T00:00:00Z');
+    const text = old + a1 + b1 + 'torn {\n' + a2 + keyless + keyless + b2;
+    const split = splitByAge(text, cutoff, KEY_OF);
+    assert.equal(split.moved, old + a1 + b1);
+    assert.equal(split.kept, 'torn {\n' + a2 + keyless + keyless + b2);
+    assert.deepEqual([split.movedLines, split.supersededLines, split.keptLines], [3, 2, 5]);
+  });
+
+  it('given a key, moves nothing more from a log whose recent records each hold their own key', () => {
+    const text = line('a', '2030-01-01T00:00:00Z') + line('a', '2030-01-14T00:00:00Z') + line('b', '2030-01-14T00:00:00Z');
+    assert.deepEqual(splitByAge(text, cutoff, KEY_OF), { ...splitByAge(text, cutoff), supersededLines: 0 });
+  });
+
   it('moves nothing from an empty log or one whose first record is recent, and everything from an old one', () => {
-    assert.deepEqual(splitByAge('', cutoff), { moved: '', movedLines: 0, kept: '', keptLines: 0 });
+    assert.deepEqual(splitByAge('', cutoff), { moved: '', movedLines: 0, supersededLines: 0, kept: '', keptLines: 0 });
     const recent = line('a', '2030-01-14T00:00:00Z') + line('b', '2030-01-01T00:00:00Z');
     assert.equal(splitByAge(recent, cutoff).moved, '');
     const old = line('a', '2030-01-01T00:00:00Z') + line('b', '2030-01-02T00:00:00Z');
-    assert.deepEqual(splitByAge(old, cutoff), { moved: old, movedLines: 2, kept: '', keptLines: 0 });
+    assert.deepEqual(splitByAge(old, cutoff), { moved: old, movedLines: 2, supersededLines: 0, kept: '', keptLines: 0 });
   });
 });
 
@@ -125,6 +148,21 @@ describe('AgedLogFile', () => {
     assert.equal(mutex.runs, 0);
     assert.equal(await files.read(LIVE), text);
     assert.equal(await files.read(ARCHIVE_FILE), undefined);
+  });
+
+  it('given a key, moves the superseded records with the old ones once a write finds the log due, never before', async () => {
+    const files = new MemoryFiles();
+    const log = logOn(files, new FakeClock(NOW), new InlineMutex(), KEY_OF);
+    const recent = line('a', '2030-01-14T00:00:00Z') + line('a', '2030-01-15T00:00:00Z') + line('b', '2030-01-15T00:00:00Z');
+    await files.write(LIVE, recent);
+    await log.append(line('b', NOW));
+    assert.equal(await log.read(), recent + line('b', NOW));
+    assert.equal(await files.read(ARCHIVE_FILE), undefined);
+    const old = line('c', '2030-01-11T09:00:00Z');
+    await files.write(LIVE, old + recent);
+    await log.append(line('b', NOW));
+    assert.equal(await files.read(ARCHIVE_FILE), old + line('a', '2030-01-14T00:00:00Z') + line('b', '2030-01-15T00:00:00Z'));
+    assert.equal(await log.read(), line('a', '2030-01-15T00:00:00Z') + line('b', NOW));
   });
 
   it('archives by hand under the lock whatever the slack, and writes nothing when nothing is old', async () => {

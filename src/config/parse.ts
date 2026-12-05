@@ -230,6 +230,8 @@ import {
   type FocusScoreConfig,
   isWipMode,
   WIP_MODES,
+  ALLOCATION_POLICIES,
+  isAllocationPolicy,
   type MeetingConfig,
   type PriorityConfig,
   type TeamDetached,
@@ -2252,6 +2254,8 @@ function parseFocus(read: ConfigReader, raw: JsonRecord): FocusConfig {
   const classes = problems.length === 0 ? named : pickClasses(defaults);
   const wip = read.section(raw, 'wip', path);
   const mode = read.string(wip, 'mode', `${path}.wip`, defaults.wip.mode, oneOf(WIP_MODES));
+  // A value that is no policy reads as fixed, the narrow side of an owner gate; left out, the default.
+  const allocationPolicy = raw['allocationPolicy'] === undefined ? defaults.allocationPolicy : read.string(raw, 'allocationPolicy', path, 'fixed', oneOf(ALLOCATION_POLICIES));
   const expedite = read.section(raw, 'expedite', path);
   const improvementsDay = read.string(raw, 'improvementsDay', path, defaults.improvementsDay, oneOf(WEEKDAYS));
   read.dropped(raw, 'maxOpenSlices', path, 'a cap across the tree let a lead fill it with its own team; each session keeps focus.slicesPerSession open');
@@ -2269,6 +2273,7 @@ function parseFocus(read: ConfigReader, raw: JsonRecord): FocusConfig {
       mode: isWipMode(mode) ? mode : defaults.wip.mode,
       maxInProgress: read.integer(wip, 'maxInProgress', `${path}.wip`, defaults.wip.maxInProgress, FOCUS_MAX_IN_PROGRESS),
     },
+    allocationPolicy: isAllocationPolicy(allocationPolicy) ? allocationPolicy : 'fixed',
     leaderWaitMinutes: read.integer(raw, 'leaderWaitMinutes', path, defaults.leaderWaitMinutes, FOCUS_LEADER_WAIT_MINUTES),
     parkAfterDays: read.integer(raw, 'parkAfterDays', path, defaults.parkAfterDays, FOCUS_PARK_AFTER_DAYS),
     plannedTargetPct: read.integer(raw, 'plannedTargetPct', path, defaults.plannedTargetPct, FOCUS_PERCENT),

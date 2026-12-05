@@ -88,6 +88,7 @@ export const TEAM_FILES = {
     wakeAsks: machine(true),
     wakeLog: machine(),
     handTraceLog: machine(),
+    handTraceLock: machine(),
     launchSettings: machine(true),
     promptAnswers: team(),
     promptAnswersLock: machine(),

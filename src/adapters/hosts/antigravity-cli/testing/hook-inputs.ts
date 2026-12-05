@@ -42,6 +42,17 @@ export const DOCS_BUILT_HOOK_INPUTS = {
   preToolUseWrite: { event: 'PreToolUse', input: { ...COMMON, toolCall: WRITE_CALL, stepIdx: 5 } },
   preToolUseHelper: { event: 'PreToolUse', input: { ...COMMON, toolCall: HELPER_CALL, stepIdx: 7 } },
   postToolUseShell: { event: 'PostToolUse', input: { ...COMMON, toolCall: SHELL_CALL, stepIdx: 3, error: '' } },
+  // agy 1.5.22 adds `result`, the text the model reads; its shape is the one the T6334 probe logged for run_command.
+  postToolUseShellResult: {
+    event: 'PostToolUse',
+    input: {
+      ...COMMON,
+      toolCall: SHELL_CALL,
+      stepIdx: 3,
+      error: '',
+      result: 'Created At: 2026-12-04T20:28:00Z\nCompleted At: 2026-12-04T20:28:01Z\nCommand exited with code 0.\n\nCommand output:\n M src/app.ts\n',
+    },
+  },
   postToolUseFailed: {
     event: 'PostToolUse',
     input: { ...COMMON, toolCall: WRITE_CALL, stepIdx: 5, error: 'the file already exists' },

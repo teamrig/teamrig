@@ -145,6 +145,9 @@ Work that is not on your list yet is a task too: `teamrig add` it before you sta
 something, add the task for them (`--owner <their id>`) and tell them in one inbox line, or a message if it is
 urgent. See [workflows.md](workflows.md) for each step in full.
 
+A change can be verified once its tests pass and a check runs it; deploy it then (core rule 7). Code that writes
+stored data ships a read-only dry run that prints the rows it would insert, leave unchanged and change (core rule 11).
+
 ## Times
 
 Every time people read is on the team's clock (config `timeZone`, else the machine's zone), with its zone's mark:

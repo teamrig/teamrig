@@ -15,7 +15,8 @@ import { sessionProjectOf } from "./setup.js";
  * last Claude Code session. It refuses what `idleVerdictOf` keeps open (src/cli/idle-check.ts): the lead and the
  * delivery owner, a session not running, one with work its budget lets it start (p0 only while its budget holds
  * or a short day pauses it, p1 and p0 in the budget's quiet hours, p0 alone when they block, plus the work another session waits on unless a stop holds it: `restCapOf`) or a time wait of its own
- * ending soon, one quiet under `open.headroom.closeIdleMinutes`, one in a turn, at a tool call or waiting on a
+ * ending soon, one quiet under `open.headroom.closeIdleMinutes` unless its refresh is ready (its context is in its
+ * handover, and `open` starts it fresh on it: T6535), one in a turn, at a tool call or waiting on a
  * decision it put to the person, one running background work or shells, and one whose last session is too big or old
  * to resume. A team past `open.headroom.maxTabs` lets its lowest-ranked sessions close with work they could start
  * (`tabCapExcessOf`); every other check still holds them.
@@ -37,21 +38,24 @@ export async function close(args, runtime) {
     const facts = await idleFactsOf(runtime, kit, config, roster);
     const cap = await restCapOf(runtime, kit, config, roster, { id, tasks: facts.tasks, elsewhere: facts.elsewhere }, Number.POSITIVE_INFINITY);
     const heldByCap = tabCapHoldOf(await tabCapExcessOf(runtime, kit, config, roster, facts), id);
-    const verdict = await idleVerdictOf(runtime, config, roster, facts, id, { ...cap, project, heldByCap });
+    const verdict = await idleVerdictOf(runtime, config, roster, facts, id, { ...cap, project, heldByCap, readyClosesAtOnce: true });
     if (verdict.kind !== 'close') {
         throw new RefusedError(verdict.why);
     }
     const { closable } = verdict;
     const held = heldByCap === undefined ? '' : `, its work held: ${heldByCap}`;
     const what = `${name} (session ${id}): ${closableText(closable)}${held}`;
+    // A ready refresh reopens fresh on its handover (open.ts, T2354), not in its last host session.
+    const ready = facts.readyHandovers.has(id);
     if (!args.switches.has('yes')) {
-        runtime.out.stdout(`CLOSE ${what}; ${KIT_NAME} open ${name} resumes ${recordHostNameOf(runtime, closable.record)} session ${closable.record.hostSession}. Run again with --yes to close it`);
+        const reopen = ready ? 'starts it fresh on its handover' : `resumes ${recordHostNameOf(runtime, closable.record)} session ${closable.record.hostSession}`;
+        runtime.out.stdout(`CLOSE ${what}; ${KIT_NAME} open ${name} ${reopen}. Run again with --yes to close it`);
         return EXIT.ok;
     }
     const problem = await closeSession(runtime, kit.paths, { id, by, closable });
     if (problem !== undefined) {
         throw new RefusedError(`${name} (session ${id}) was not closed: ${problem}`);
     }
-    runtime.out.stdout(`CLOSED ${what}, now free; ${KIT_NAME} open ${name} resumes it`);
+    runtime.out.stdout(`CLOSED ${what}, now free; ${KIT_NAME} open ${name} ${ready ? 'starts it fresh on its handover' : 'resumes it'}`);
     return EXIT.ok;
 }

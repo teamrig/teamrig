@@ -1048,7 +1048,7 @@ describe('the budget of a team without a budget block under teams with one', () 
 
   it("is on and reads the week by the root's weekly limit, two levels down", async () => {
     const { run } = await rootWorld();
-    assert.match(ok(await run(['rules'], AS_UI)).join('\n'), /Pace the week to 99\.5% of the limit/);
+    assert.match(ok(await run(['rules'], AS_UI)).join('\n'), /Pace the week to 99\.5% \[budget\]/);
     assert.equal(ok(await run(['budget'], AS_UI)).at(-1), W_EXPLAINED, 'the configured weekly limit, not an estimate from the status line');
   });
 

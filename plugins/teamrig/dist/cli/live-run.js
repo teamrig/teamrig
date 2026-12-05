@@ -51,10 +51,17 @@ export async function isLiveRunOwn(runtime, live, pid) {
     if (live.tree.has(pid)) {
         return true;
     }
-    if (sessionCommandLinesOf(runtime).isForkOf((await runtime.sessionProcesses.describe(pid))?.commandLine, live.record.hostSession)) {
+    if (await isForkedWorker(runtime, live, pid)) {
         return true;
     }
     return isHandedOffJob(runtime, live, pid);
+}
+/**
+ * Whether the host process `pid` is a forked worker of the live run's conversation (`--fork-session --resume
+ * <the record's session or transcript>`), read from its command line alone: no transcript, no process lineage.
+ */
+export async function isForkedWorker(runtime, live, pid) {
+    return sessionCommandLinesOf(runtime).isForkOf((await runtime.sessionProcesses.describe(pid))?.commandLine, live.record.hostSession);
 }
 /**
  * Whether the Claude Code process `pid` is the background job the live run's tab handed its conversation to (`claude

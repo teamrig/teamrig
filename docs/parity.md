@@ -16,7 +16,7 @@ The AI CLIs a session runs in.
 
 - Claude Code (`claude-code`), built on plugin API 2.1.0
 - Codex CLI (`codex-cli`), built on plugin API 2.3.0
-- Antigravity CLI (`antigravity-cli`), built on plugin API 2.1.0
+- Antigravity CLI (`antigravity-cli`), built on plugin API 2.4.0
 
 ### rules
 
@@ -52,7 +52,7 @@ The AI CLIs a session runs in.
 | `hooks.readonly-allow` | read-only commands run without a prompt | supported, proved on [windows](proofs/claude-code.md#hooksreadonly-allow); unproved on linux, macos | partial (missing: a read-only line skips the prompt only when asks are refused), built, not proven live | unsupported: Antigravity has no PreToolUse allow bypassing permission prompt |
 | `hooks.ask-refuse` | refusing a question to the person when asks are off | supported, built, not proven live | supported, built, not proven live | partial (missing: no live run yet), built, not proven live |
 | `hooks.permission-refuse` | refusing a permission prompt when asks are off | supported, built, not proven live | supported, built, not proven live | unsupported: Antigravity has no PermissionRequest hook |
-| `hooks.output-redact` | redacting a secret in tool output | supported, built, not proven live | partial (missing: a result holding a secret is withheld whole, not redacted, and the session file may keep the raw output), built, not proven live | unsupported: Antigravity has no PreToolUse input rewrite or PostToolUse output rewrite |
+| `hooks.output-redact` | redacting a secret in tool output | supported, built, not proven live | partial (missing: a result holding a secret is withheld whole, not redacted, and the session file may keep the raw output), built, not proven live | partial (missing: redaction of an MCP tool answer, and any redaction on agy older than 1.5.22), proved on [windows](proofs/antigravity-cli.md#hooksoutput-redact); unproved on linux, macos |
 | `hooks.prompt-secret` | stopping a secret pasted in a prompt | supported, built, not proven live | supported, built, not proven live | partial (missing: PreInvocation cannot take back a prompt that was already typed), proved on [windows](proofs/antigravity-cli.md#hooksprompt-secret); unproved on linux, macos |
 | `hooks.tool-failure` | the status at a tool call end and the missing-command hint | supported, proved on [windows](proofs/claude-code.md#hookstool-failure); unproved on linux, macos | partial (missing: Codex has no tool-failure hook; only the missing-command hint runs), built, not proven live | partial (missing: no live run yet), built, not proven live |
 | `hooks.sandbox-writer` | a sandboxed model's teamrig line run outside the sandbox, as its session (the sandbox writer) | unsupported: the sandbox writer does not read Claude Code's /sandbox yet | supported, built, not proven live | unsupported: Antigravity has no new tool input in its PreToolUse reply |

@@ -56,10 +56,12 @@ function answer(runtime, value) {
  * or `inbox add --wake now` line posted), so a line is seen at the mod's next look, not RECHECK_MS later. It also
  * watches `also`: a tab stuck on an expired login, or whose day's moments wait for one, the login marker and the
  * credentials file, whose change is the next sign the login works; a tab waiting for another tab's day-start probe,
- * the probe's file (a release wakes it at once) and the login marker (the probe's turn failed).
+ * the probe's file (a release wakes it at once) and the login marker (the probe's turn failed). `asks` names the asks
+ * folder apart, which the mod watches alone while a turn runs (`hook wake-lines`, #2768).
  */
 function waitAnswer(scope, recheckAt, also = []) {
-    return { kind: 'wait', watch: [scope.kit.paths.events, asksFolderOf(scope.kit.paths.wakeAsks, scope.id), ...also], recheckAt };
+    const asks = asksFolderOf(scope.kit.paths.wakeAsks, scope.id);
+    return { kind: 'wait', watch: [scope.kit.paths.events, asks, ...also], asks, recheckAt };
 }
 function loginScopeOf(runtime, kitHome) {
     const marker = loginMarkerPath(kitHome);

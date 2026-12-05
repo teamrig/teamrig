@@ -3,9 +3,10 @@ import { parseOwnerProofRecord } from '../owner-proof/record.ts';
 import { parseCard, type DecisionCard } from './card.ts';
 import { parseOwnerAnswer } from './owner-answer.ts';
 import { parseDescriptionCut } from './description-cut.ts';
-import { diskPriority, isApprovalVerdict, parseCompleteTaskFields, parseFollowups, parseSizeBase, type SizeBase } from './events.ts';
+import { diskPriority, isApprovalVerdict, parseCompleteTaskFields, parseFollowups, parseSizeBase, type SizeBase, type TaskFieldName } from './events.ts';
 import { NO_APPROVALS, type ApprovalAnswer, type ApprovalTrail, type OwnerDecision, type Task } from './fold.ts';
 import { parseAuditPin, type HandStepAudit } from './hand-step.ts';
+import { SHORT_TASK_LINES_LAYOUT_VERSION } from './marker.ts';
 import { isTaskStatus, TASK_ID } from './model.ts';
 import { parseReview } from './review.ts';
 import { parseSecurityVerdictPin, type SecurityVerdict } from './security-verdict.ts';
@@ -29,12 +30,87 @@ import { parseWaits } from './waits.ts';
 export const TASK_LINE_TYPE = 'task';
 
 /**
+ * The task fields a line leaves out while they hold the value a create without them gets (#1497). Every reader of a
+ * task line already reads a missing task field as that value (parseCompleteTaskFields), so the shorter line reads back
+ * to the same task on every teamrig that reads task lines. On a busy team these fields at that value were 8% of the
+ * snapshot.
+ */
+const TASK_FIELD_DEFAULTS: JsonRecord = {
+  description: null,
+  ref: null,
+  due: null,
+  goals: [],
+  noGoal: false,
+  week: null,
+  after: [],
+  size: null,
+  type: null,
+  critical: false,
+  pin: null,
+  exempt: null,
+  workClass: null,
+  prepares: null,
+  level: null,
+};
+
+/**
+ * The fold fields a line of layout 6 or later leaves out while they hold the value a new task starts with (fold.ts
+ * `created`), and that a reader of such a line puts back. A teamrig that reads layout 5 at most never meets such a
+ * line: it reads the header as a newer snapshot. A fold field added later joins only with a layout of its own, so a
+ * line from before it existed still reads as missing it. On a busy team these fields at that value were 8% of the
+ * snapshot.
+ */
+function foldFieldDefaults(): JsonRecord {
+  return {
+    descriptionCut: null,
+    note: null,
+    evidence: null,
+    skill: null,
+    waits: [],
+    card: null,
+    answer: null,
+    decided: null,
+    proof: null,
+    watch: null,
+    reparks: 0,
+    followups: [],
+    review: {},
+    sizeBase: null,
+    audits: [],
+    securityVerdict: null,
+    startedAt: null,
+    inProgressMs: 0,
+    ownerSeenAt: null,
+    approvals: { asked: [], decided: null },
+  };
+}
+
+/** The fields a line written at layout `v` leaves out at their default, with that default. */
+function defaultsAt(v: unknown): JsonRecord {
+  return typeof v === 'number' && v >= SHORT_TASK_LINES_LAYOUT_VERSION ? { ...TASK_FIELD_DEFAULTS, ...foldFieldDefaults() } : TASK_FIELD_DEFAULTS;
+}
+
+function atDefault(defaults: JsonRecord, key: string, value: unknown): boolean {
+  if (!Object.hasOwn(defaults, key)) {
+    return false;
+  }
+  const empty = defaults[key];
+  if (Array.isArray(empty)) {
+    return Array.isArray(value) && value.length === 0;
+  }
+  // A record default with fields (approvals) matches only the same fields; key order is the create order.
+  return isRecord(empty) ? isRecord(value) && JSON.stringify(value) === JSON.stringify(empty) : value === empty;
+}
+
+/**
  * The record a task line holds, under the layout version `v` the snapshot it sits in was written at. Its priority is
  * written as an event line writes it (a blocker as p0 with its mark), since parseTaskLine reads it with the same
- * field parser (T5541).
+ * field parser (T5541), and the defaults are left out of that disk form.
  */
 export function taskLineRecord(v: number, task: Task): JsonRecord {
-  return { v, type: TASK_LINE_TYPE, task: diskPriority(task) };
+  const defaults = defaultsAt(v);
+  const kept = Object.entries(diskPriority(task)).filter(([key, value]) => !atDefault(defaults, key, value));
+  return { v, type: TASK_LINE_TYPE, task: Object.fromEntries(kept) };
 }
 
 /** True for a record a task line holds, whatever it says of its task. */
@@ -186,12 +262,15 @@ function parseVerdict(value: unknown): SecurityVerdict | null | string {
 
 /** The task a task line's record holds, or why it holds none. Never throws. */
 export function parseTaskLine(record: JsonRecord): Task | string {
-  const task = record['task'];
-  if (!isTaskLine(record) || !isRecord(task)) {
+  const written = record['task'];
+  if (!isTaskLine(record) || !isRecord(written)) {
     return 'not a task line';
   }
+  // Task fields left out read as their default in parseCompleteTaskFields; fold fields are put back here.
+  const task = typeof record['v'] === 'number' && record['v'] >= SHORT_TASK_LINES_LAYOUT_VERSION ? { ...foldFieldDefaults(), ...written } : written;
   const { id, status, reparks } = task;
-  // Absent on a line written before 0.508.0 (#2584): read as none spent, see the file comment.
+  // Absent on a line written before 0.508.0 (#2584): read as none spent, see the file comment. A short line (layout 6)
+  // leaves it out at 0 like the other fold fields, and the defaults above put it back.
   const inProgressMs = Object.hasOwn(task, 'inProgressMs') ? task['inProgressMs'] : 0;
   if (typeof id !== 'string' || !TASK_ID.test(id)) {
     return `id ${JSON.stringify(id)} is not a task id`;

@@ -25,10 +25,11 @@ const SHAPES = {
     SessionStart: { required: COMMON, optional: COMMON_OPTIONAL },
     // A guard cannot judge a call it cannot see, so a PreToolUse with no tool call is refused.
     PreToolUse: { required: { ...COMMON, toolCall: 'tool call', stepIdx: 'whole number' }, optional: COMMON_OPTIONAL },
-    // One live log saw a null tool call after the call ran; nothing is decided there, so it is taken.
+    // One live log saw a null tool call after the call ran; nothing is decided there, so it is taken. agy 1.5.22 added
+    // `result`, the text the model reads of the call's answer (T6334 probe); older builds send none.
     PostToolUse: {
         required: { ...COMMON, toolCall: 'tool call or null', stepIdx: 'whole number', error: 'string' },
-        optional: COMMON_OPTIONAL,
+        optional: { ...COMMON_OPTIONAL, result: 'string' },
     },
     PreInvocation: { required: INVOCATION, optional: COMMON_OPTIONAL },
     PostInvocation: { required: INVOCATION, optional: COMMON_OPTIONAL },

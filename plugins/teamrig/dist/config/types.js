@@ -195,6 +195,15 @@ export const WIP_MODES = ['refuse', 'warn', 'off'];
 export function isWipMode(value) {
     return WIP_MODES.some((mode) => mode === value);
 }
+/**
+ * When the WIP rule holds a class past its share of the week (`focus.allocationPolicy`, #2769): `work-conserving`
+ * only while its owner has work of a class under its share that can move, so a session never idles on a plan for the
+ * week; `fixed` until the week resets, whatever else its owner can do.
+ */
+export const ALLOCATION_POLICIES = ['work-conserving', 'fixed'];
+export function isAllocationPolicy(value) {
+    return ALLOCATION_POLICIES.some((policy) => policy === value);
+}
 /** Claude Code's effort levels, lowest first: what `claude --effort` and `/effort` take. */
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export function isEffortLevel(value) {

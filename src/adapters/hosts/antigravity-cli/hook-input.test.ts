@@ -67,7 +67,8 @@ describe('checkHookInput', () => {
     it(`refuses ${name} without any one field its event must carry`, () => {
       const input: Readonly<Record<string, unknown>> = fixture.input;
       for (const key of Object.keys(input)) {
-        if (key === 'lastUserInput') {
+        // Fields only newer builds send.
+        if (key === 'lastUserInput' || key === 'result') {
           continue;
         }
         assert.equal(reasonOf(fixture.event, without(input, key)), `the ${fixture.event} hook input has no ${key}`);
@@ -82,6 +83,13 @@ describe('checkHookInput', () => {
       reasonOf('PreInvocation', { ...withPrompt, lastUserInput: null }),
       'the PreInvocation hook input holds a lastUserInput that is not a string',
     );
+  });
+
+  it("takes a PostToolUse with or without a text result, which agy sends from 1.5.22 (T6334)", () => {
+    const withResult = DOCS_BUILT_HOOK_INPUTS.postToolUseShellResult.input;
+    assert.deepEqual(checkHookInput('PostToolUse', withResult), { ok: true, event: 'PostToolUse', unknownKeys: [] });
+    assert.equal(checkHookInput('PostToolUse', without(withResult, 'result')).ok, true);
+    assert.equal(reasonOf('PostToolUse', { ...withResult, result: { output: 'x' } }), 'the PostToolUse hook input holds a result that is not a string');
   });
 
   it('refuses a field of the wrong type, naming what it must be', () => {

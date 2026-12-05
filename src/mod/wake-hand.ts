@@ -22,8 +22,8 @@ export const RECHECK_MS = 10 * 60_000;
 /** How long one CLI run may take before it is stopped. */
 export const WAKE_TIMEOUT_MS = 30_000;
 
-/** The CLI's two wake commands. */
-export type WakeCommand = 'wake-check' | 'wake-dropped';
+/** The CLI's wake commands. */
+export type WakeCommand = 'wake-check' | 'wake-dropped' | 'wake-lines';
 
 /** The command line that runs the plugin's CLI for one wake command, given the plugin's folder. */
 export function wakeCliArgv(pluginRoot: string, command: WakeCommand): readonly string[] {
@@ -61,7 +61,7 @@ export interface WakeHandHost {
 /** What `hook wake-check` answers (src/cli/commands/hook-wake.ts). */
 export type WakeAnswer =
   | { readonly kind: 'wake'; readonly ids: readonly string[]; readonly text: string; readonly toast: string }
-  | { readonly kind: 'wait'; readonly watch: readonly string[]; readonly recheckAt: number | null }
+  | { readonly kind: 'wait'; readonly watch: readonly string[]; readonly asks?: string; readonly recheckAt: number | null }
   | { readonly kind: 'off'; readonly why: string };
 
 /** What one tick did. */
@@ -70,6 +70,8 @@ export type WakeTick =
   | { readonly kind: 'overlap' }
   /** A turn runs: the session is not idle. */
   | { readonly kind: 'busy' }
+  /** A turn runs, and the CLI handed the lines of asks posted during it, held for the next tool call or the turn's end. */
+  | { readonly kind: 'held' }
   /** Nothing changed since the last ask, and nothing falls due. */
   | { readonly kind: 'quiet' }
   /** The CLI saw nothing to wake for now; it names when to ask again, if it knows. */
@@ -100,17 +102,32 @@ export function parseWakeAnswer(stdout: string): WakeAnswer | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const { kind, ids, text, toast, watch, recheckAt, why } = value;
+  const { kind, ids, text, toast, watch, asks, recheckAt, why } = value;
   if (kind === 'wake' && isTextList(ids) && typeof text === 'string' && typeof toast === 'string') {
     return { kind, ids, text, toast };
   }
   if (kind === 'wait' && isTextList(watch) && (recheckAt === null || (typeof recheckAt === 'number' && Number.isFinite(recheckAt)))) {
-    return { kind, watch, recheckAt };
+    return typeof asks === 'string' ? { kind, watch, asks, recheckAt } : { kind, watch, recheckAt };
   }
   if (kind === 'off' && typeof why === 'string') {
     return { kind, why };
   }
   return undefined;
+}
+
+/** The lines `hook wake-lines` answers; undefined for none or anything else. */
+export function parseWakeLines(stdout: string): string | undefined {
+  try {
+    const value: unknown = JSON.parse(stdout.trim());
+    return isRecord(value) && typeof value['text'] === 'string' && value['text'] !== '' ? value['text'] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The env a wake command's CLI run gets over the host's own: the session and project folder the hooks read. */
+function wakeEnv(sessionId: string, root: string): Readonly<Record<string, string>> {
+  return { CLAUDE_CODE_SESSION_ID: sessionId, CLAUDE_PROJECT_DIR: root };
 }
 
 function messageOf(error: unknown): string {
@@ -123,6 +140,10 @@ export class WakeHand {
   private readonly turns = new Set<string>();
   private checking = false;
   private readonly looks: LookSchedule;
+  /** The session's asks folder, as the CLI's last wait answer named it, with when it last changed as the hand saw it. */
+  private asks: { readonly path: string; seenAt: number | undefined } | undefined;
+  /** Lines of asks posted during a turn, already recorded as shown, for the main loop's next tool call (#2768). */
+  private pending: string | undefined;
 
   constructor(host: WakeHandHost) {
     this.host = host;
@@ -133,21 +154,54 @@ export class WakeHand {
     this.turns.add(turnId);
   }
 
-  turnEnded(turnId: string): void {
+  /** Whether the session is idle now that the turn ended; the mod then calls `flush`. */
+  turnEnded(turnId: string): boolean {
     this.turns.delete(turnId);
+    return this.turns.size === 0;
   }
 
-  /** One look; never rejects. */
+  /**
+   * The held lines, for the main loop's tool call that just ended, to hand the model with its result; they are taken,
+   * so each goes once. Undefined when none is held.
+   */
+  takeLines(): string | undefined {
+    const lines = this.pending;
+    this.pending = undefined;
+    return lines;
+  }
+
+  /**
+   * Once the turn ended with lines still held (no tool call came after they were handed), submits them as the plugin's
+   * prompt: they are recorded as shown, so no wake check would quote them. A dropped prompt keeps them held.
+   */
+  async flush(): Promise<WakeTick> {
+    if (this.turns.size > 0 || this.pending === undefined) {
+      return { kind: 'quiet' };
+    }
+    const lines = this.pending;
+    this.pending = undefined;
+    const reason = await this.host.submit(lines).catch((error: unknown) => messageOf(error));
+    if (reason !== undefined) {
+      this.pending = this.pending === undefined ? lines : `${lines}\n\n${this.pending}`;
+      return { kind: 'dropped', ids: [], reason };
+    }
+    return { kind: 'woke', ids: [] };
+  }
+
+  /**
+   * One look; never rejects. An idle tab with lines still held submits them first: a dropped prompt kept them, or a
+   * busy look handed them after the turn's end had flushed; either way no tool call or turn end may come to take them.
+   */
   async tick(): Promise<WakeTick> {
     if (this.checking) {
       return { kind: 'overlap' };
     }
-    if (this.turns.size > 0) {
-      return { kind: 'busy' };
-    }
     this.checking = true;
     try {
-      return await this.step();
+      if (this.turns.size > 0) {
+        return await this.busyLook();
+      }
+      return this.pending === undefined ? await this.step() : await this.flush();
     } catch (error) {
       return { kind: 'failed', error: messageOf(error) };
     } finally {
@@ -155,12 +209,42 @@ export class WakeHand {
     }
   }
 
+  /**
+   * A look while a turn runs (#2768): only when the asks folder changed since the hand last saw it, the CLI hands the
+   * lines a tool-end hook would show, and the hand holds them for the main loop's next tool call. A tool-end hook is a
+   * process per tool end that a loaded host can time out and drop; this run has the hand's own budget and runs beside
+   * the turn. While nothing is posted a busy look is one stat of one folder, no process.
+   */
+  private async busyLook(): Promise<WakeTick> {
+    const asks = this.asks;
+    if (asks === undefined) {
+      return { kind: 'busy' };
+    }
+    const changedAt = await this.host.changedAt(asks.path);
+    if (changedAt === undefined || (asks.seenAt !== undefined && changedAt <= asks.seenAt)) {
+      return { kind: 'busy' };
+    }
+    asks.seenAt = changedAt;
+    const [sessionId, cwd, root] = await Promise.all([this.host.sessionId(), this.host.cwd(), this.host.root()]);
+    const env = wakeEnv(sessionId, root);
+    const run = await this.host.cli('wake-lines', JSON.stringify({ session_id: sessionId, cwd }), env, cwd);
+    if (run.exitCode !== 0) {
+      return { kind: 'failed', error: `hook wake-lines exited ${run.exitCode}: ${run.stdout.trim().slice(0, 200)}` };
+    }
+    const lines = parseWakeLines(run.stdout);
+    if (lines === undefined) {
+      return { kind: 'busy' };
+    }
+    this.pending = this.pending === undefined ? lines : `${this.pending}\n\n${lines}`;
+    return { kind: 'held' };
+  }
+
   private async step(): Promise<WakeTick> {
     if (!(await this.looks.due(this.host.now()))) {
       return { kind: 'quiet' };
     }
     const [sessionId, cwd, root] = await Promise.all([this.host.sessionId(), this.host.cwd(), this.host.root()]);
-    const env = { CLAUDE_CODE_SESSION_ID: sessionId, CLAUDE_PROJECT_DIR: root };
+    const env = wakeEnv(sessionId, root);
     const run = await this.host.cli('wake-check', JSON.stringify({ session_id: sessionId, cwd }), env, cwd);
     const answer = run.exitCode === 0 ? parseWakeAnswer(run.stdout) : undefined;
     if (answer === undefined) {
@@ -171,6 +255,8 @@ export class WakeHand {
     }
     if (answer.kind === 'wait') {
       this.looks.waitFor(answer.watch, answer.recheckAt);
+      // Seen as of this answer: an ask posted from here on, while a turn runs, is handed at its next tool call.
+      this.asks = answer.asks === undefined ? undefined : { path: answer.asks, seenAt: await this.host.changedAt(answer.asks) };
       return { kind: 'waiting', recheckAt: answer.recheckAt };
     }
     if (!this.looks.watching) {

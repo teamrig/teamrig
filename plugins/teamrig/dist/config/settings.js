@@ -12,6 +12,8 @@ import { OWNER_GATED_KEYS } from "./owner-gated.js";
 const GATED_KEYS = new Map([
     ['budget', 'budget'],
     ['focus.allocation', 'budget'],
+    // Whether a class past its share may take the share no other class of its owner's work uses (#2769).
+    ['focus.allocationPolicy', 'budget'],
     ['burst', 'budget'],
     ['hiring.policy', 'budget'],
     ['permissions', 'permissions'],

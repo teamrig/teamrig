@@ -254,7 +254,7 @@ const WAKES = join(TEAM_HOME, 'state', 'wake');
 const WAKE_STATE = join(WAKES, 'alpha.json');
 const WAKE_LOG = join(TEAM_HOME, 'state', 'wakes.jsonl');
 /** A wake check's answer while it waits for news: nothing to wake for, so no recheck. */
-const WAITING = { kind: 'wait', watch: [EVENTS_PATH, join(ASKS, 'alpha')], recheckAt: null };
+const WAITING = { kind: 'wait', watch: [EVENTS_PATH, join(ASKS, 'alpha')], asks: join(ASKS, 'alpha'), recheckAt: null };
 
 /** Alpha's wake check in its tab, the Claude Code session a reopen resumes; returns its answer. */
 async function wakeCheck(alpha: ClosedAlpha): Promise<unknown> {

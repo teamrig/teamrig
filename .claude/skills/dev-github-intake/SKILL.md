@@ -45,7 +45,10 @@ page you point them to.
 2. Take it in at once: `teamrig issue intake <owner/name#n> --priority <p>` asks each session owning an area it
    changes (`github.areaPaths`) a best-fix and overlap review task, and the security reviewer one when it changes a
    guarded path (CONTRIBUTING.md, Review), all in parallel. Your task to reply comes last, planned after them all:
-   answer the author only once every verdict is in.
+   answer the author only once every verdict is in. An area owner reviews its small pull requests (under ~250
+   changed lines) in batches of up to 6 in one turn or one helper: in a trial that found the same known faults and
+   one more, at 0.59x the tokens of one by one. A large one, or one touching security, install or the ship and
+   merge path, is reviewed alone.
 3. Best fix first: weigh the owners' verdicts and judge the paths no area holds yourself. If a better fix exists,
    or an open task of ours does the same, propose it to its author (what and why) before taking it; else say
    in one line why theirs is best. Weigh it on every AI CLI (`dev-every-ai-cli`): a fix for one host that another

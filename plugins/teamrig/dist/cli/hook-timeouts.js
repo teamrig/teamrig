@@ -42,6 +42,7 @@ export const HOOK_TIMEOUT_MS = {
     'clear-claim': 30_000,
     'wake-check': 30_000,
     'wake-dropped': 30_000,
+    'wake-lines': 30_000,
     'meeting-due': 30_000,
     'meeting-panel': 30_000,
     'needs-you': 30_000,

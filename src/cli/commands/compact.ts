@@ -49,10 +49,12 @@ function replacedBy(plan: RotationPlan, paths: LayoutPaths): string[] {
 
 /** What an aged log's archive run moves and keeps, in one line. */
 export function agedLine(plan: AgeArchivePlan, keepDays: number): string {
-  const { movedLines, keptLines } = plan.split;
-  const moved = movedLines === 0 ? 'no line' : `${movedLines} line(s)`;
+  const { movedLines, supersededLines, keptLines } = plan.split;
+  const agedLines = movedLines - supersededLines;
+  const moved = agedLines === 0 ? 'no line' : `${agedLines} line(s)`;
+  const superseded = supersededLines === 0 ? '' : ` and ${supersededLines} superseded`;
   const target = movedLines === 0 ? '' : ` to ${ARCHIVE_DIR}/${basename(plan.archiveFile)}`;
-  return `AGED ${plan.name}: ${moved} older than ${keepDays} days${target}, ${keptLines} kept`;
+  return `AGED ${plan.name}: ${moved} older than ${keepDays} days${superseded}${target}, ${keptLines} kept`;
 }
 
 /**

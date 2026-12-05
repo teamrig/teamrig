@@ -27,9 +27,10 @@ function workOf(
   rest = AWAKE,
   elsewhere: TasksElsewhere = NO_TASKS_ELSEWHERE,
   spentClasses = NONE_SPENT,
+  wipFocus = focus,
   lastPushAt: number | undefined = undefined,
 ): KeepWorking | undefined {
-  return keepWorkingOf({ tasks, elsewhere, session: 'alpha', ask: ASK, now: NOW, zone: TimeZone.UTC, rest, parking: TEST_PARKING, focus, ownerSource: register.ownerSource, spentClasses, lastPushAt });
+  return keepWorkingOf({ tasks, elsewhere, session: 'alpha', ask: ASK, now: NOW, zone: TimeZone.UTC, rest, parking: TEST_PARKING, focus: wipFocus, ownerSource: register.ownerSource, spentClasses, lastPushAt });
 }
 
 function idsOf(tasks: ReadonlyMap<string, Task>, elsewhere: TasksElsewhere = NO_TASKS_ELSEWHERE): readonly string[] | undefined {
@@ -71,7 +72,7 @@ describe('keepWorkingOf', () => {
 
   it('pushes a session no second time within the hour after its last push, and again once the hour passed (T2538)', () => {
     const tasks = tasksOf(WAITING, testTask({ id: 'T2' }));
-    const pushed = (minutesAgo: number): readonly string[] | undefined => workOf(tasks, AWAKE, NO_TASKS_ELSEWHERE, NONE_SPENT, NOW - minutesAgo * 60_000)?.startable.map((task) => task.id);
+    const pushed = (minutesAgo: number): readonly string[] | undefined => workOf(tasks, AWAKE, NO_TASKS_ELSEWHERE, NONE_SPENT, focus, NOW - minutesAgo * 60_000)?.startable.map((task) => task.id);
     assert.equal(pushed(1), undefined);
     assert.equal(pushed(59), undefined);
     assert.deepEqual(pushed(60), ['T2']);
@@ -129,11 +130,30 @@ describe('keepWorkingOf', () => {
     const started = testTask({ id: 'T3', workClass: 'Improvements', status: 'in-progress' });
     const fix = testTask({ id: 'T4', workClass: 'Maintenance' });
     assert.deepEqual(workOf(tasksOf(WAITING, improvement, started, fix), AWAKE, NO_TASKS_ELSEWHERE, spent)?.startable.map((task) => task.id), ['T3', 'T4'], 'started work and Maintenance still go on');
-    assert.equal(workOf(tasksOf(WAITING, improvement), AWAKE, NO_TASKS_ELSEWHERE, spent), undefined, 'a lead whose other work is all held ends its turn');
+    const fixed = { ...focus, allocationPolicy: 'fixed' as const };
+    assert.equal(workOf(tasksOf(WAITING, improvement), AWAKE, NO_TASKS_ELSEWHERE, spent, fixed), undefined, 'a lead whose other work is all held ends its turn');
     const roadmap = testTask({ id: 'T5', workClass: 'Roadmap', priority: 3 });
     assert.deepEqual(idsOf(tasksOf(WAITING, improvement, roadmap)), ['T5'], 'Improvements waits behind Roadmap work that can move');
     const ordered = testTask({ id: 'T6', workClass: 'Improvements', source: 'owner' });
     assert.deepEqual(workOf(tasksOf(WAITING, ordered), AWAKE, NO_TASKS_ELSEWHERE, spent)?.startable.map((task) => task.id), ['T6'], "an owner's order passes the rule");
+  });
+
+  it('sends the session to work of a class past its share while nothing under its share can move, under work-conserving alone (#2769)', () => {
+    const spent = new Set(['Improvements']);
+    const improvement = testTask({ id: 'T2', workClass: 'Improvements' });
+    const fix = testTask({ id: 'T4', workClass: 'Maintenance' });
+    assert.deepEqual(workOf(tasksOf(WAITING, improvement), AWAKE, NO_TASKS_ELSEWHERE, spent)?.startable.map((task) => task.id), ['T2'], 'nothing else to do: the class borrows the share no one uses');
+    assert.deepEqual(workOf(tasksOf(WAITING, improvement, fix), AWAKE, NO_TASKS_ELSEWHERE, spent)?.startable.map((task) => task.id), ['T4'], 'Maintenance under its share goes first');
+    assert.equal(workOf(tasksOf(WAITING, improvement), AWAKE, NO_TASKS_ELSEWHERE, spent, { ...focus, allocationPolicy: 'fixed' }), undefined);
+  });
+
+  it('never sends the session to a borrowed start past the daily stop or the week stop: borrowing changes which class starts, never how much is spent (#2769)', () => {
+    const spent = new Set(['Improvements']);
+    const improvement = testTask({ id: 'T2', workClass: 'Improvements' });
+    assert.deepEqual(workOf(tasksOf(WAITING, improvement), AWAKE, NO_TASKS_ELSEWHERE, spent)?.startable.map((task) => task.id), ['T2'], 'awake, the class borrows');
+    assert.equal(workOf(tasksOf(WAITING, improvement), { quiet: false, held: true, yields: false }, NO_TASKS_ELSEWHERE, spent), undefined, 'past the daily stop it stays held');
+    assert.equal(workOf(tasksOf(WAITING, improvement), { quiet: false, held: true, yields: true }, NO_TASKS_ELSEWHERE, spent), undefined, 'past a cap only waited-on work goes on');
+    assert.equal(workOf(tasksOf(WAITING, improvement), { quiet: false, held: true, yields: false, weekStopped: true }, NO_TASKS_ELSEWHERE, spent), undefined, 'the week stop holds it');
   });
 
   it('never sends the session to the waiting task itself, even once its waits cleared', () => {

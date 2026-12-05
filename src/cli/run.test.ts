@@ -119,8 +119,10 @@ describe('runCli: help, version and usage errors', () => {
       "      a start that a verifying task it needs holds goes through with --met: what shows that task's proof",
       '      exists; its owner gets an inbox line to set it done or reopen it',
       '      the WIP rule (focus.wip) holds a start of work outside the Roadmap and Maintenance classes while its',
-      '      owner holds Roadmap work that can move, or until the week resets once its class has spent its share',
-      '      (focus.allocation), and any start past focus.wip.maxInProgress tasks in progress;',
+      '      owner holds Roadmap work that can move, or once its class has spent its share (focus.allocation):',
+      "      while its owner holds work under its class's share that can move (focus.allocationPolicy",
+      '      work-conserving), or until the week resets (fixed); and any start past focus.wip.maxInProgress tasks',
+      '      in progress;',
       '      a reopen of a verifying or done task is never held; --one-commit starts a one-commit fix all the same,',
       '      and show keeps the mark on its status line',
       '      verifying and done need --followups: the tasks the work leaves (a finding, a next step), or none',
@@ -1089,10 +1091,17 @@ describe('runCli: hook install-guard', () => {
     assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'teams', 'app', 'state', 'notes.json')) }), { code: EXIT.ok, stdout: [], stderr: [] });
   });
 
-  it("refuses a session's write in a team import's staging folder, by a file tool or a shell line (T6023 C1)", async () => {
+  it("refuses a session's write in a team import's staging folder, by a file tool or a shell line (T6023 C1, N3)", async () => {
     const kit = new CliHarness();
     const staged = join(KIT, 'import-staging', 'run', 'app', 'config.json');
-    for (const stdin of [write(staged), bash(`echo {} > ${staged.replaceAll('\\', '/')}`)]) {
+    const edit = JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: staged, old_string: '{', new_string: '{"team":{}' }, cwd: APP });
+    const powershell = JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: `Set-Content -Path '${staged}' -Value '{}'` }, cwd: APP });
+    const writes = [write(staged), edit, powershell, bash(`echo {} > ${staged.replaceAll('\\', '/')}`)];
+    if (process.platform === 'win32') {
+      // NTFS folds case, so another spelling names the same staging folder.
+      writes.push(write(join(KIT, 'IMPORT-STAGING', 'run', 'app', 'config.json')));
+    }
+    for (const stdin of writes) {
       const result = await kit.run(['hook', 'install-guard'], { ...run, stdin });
       assert.equal(decisionOf(result), 'deny', stdin);
       assert.match(reasonOf(result) ?? '', /teamrig team import's staging folder/, stdin);

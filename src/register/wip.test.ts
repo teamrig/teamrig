@@ -15,7 +15,12 @@ const FOCUS: WipFocus = {
   defaultClass: 'Improvements',
   expedite: { critical: true, ownerP1: true },
   wip: { mode: 'refuse', maxInProgress: 3 },
+  allocation: { Roadmap: 60, Maintenance: 25, Improvements: 15 },
+  allocationPolicy: 'work-conserving',
 };
+
+/** The hold before #2769: a class past its share is held until the week resets, whatever else its owner can do. */
+const FIXED: WipFocus = { ...FOCUS, allocationPolicy: 'fixed' };
 
 const OWNER = 'owner';
 
@@ -34,11 +39,11 @@ function inProgress(count: number): Task[] {
   return Array.from({ length: count }, (_, index) => testTask({ id: `T${101 + index}`, status: 'in-progress', workClass: 'Maintenance' }));
 }
 
-describe('wipHold: a class that has spent its share of the week', () => {
+describe('wipHold: a class that has spent its share of the week, under allocationPolicy fixed', () => {
   const SPENT: ReadonlySet<string> = new Set(['Improvements']);
 
   /** What the rule says of a start of `task` with Improvements spent and nothing else on its owner's list. */
-  const spentHoldOf = (task: Task, focus: WipFocus = FOCUS, oneCommit = false): string | undefined => holdOf(task, [], focus, oneCommit, SPENT);
+  const spentHoldOf = (task: Task, focus: WipFocus = FIXED, oneCommit = false): string | undefined => holdOf(task, [], focus, oneCommit, SPENT);
 
   it('holds the start with no Roadmap work to go first, naming the share, the reset and the way past', () => {
     assert.equal(
@@ -48,7 +53,7 @@ describe('wipHold: a class that has spent its share of the week', () => {
   });
 
   it('says so ahead of the Roadmap work, as finishing that would not free the start', () => {
-    assert.match(holdOf(TOOLING, [ROADMAP], FOCUS, false, SPENT) ?? '', /has spent its share/);
+    assert.match(holdOf(TOOLING, [ROADMAP], FIXED, false, SPENT) ?? '', /has spent its share/);
   });
 
   it('holds a task no one classed, which counts as the default class', () => {
@@ -56,22 +61,22 @@ describe('wipHold: a class that has spent its share of the week', () => {
   });
 
   it('leaves a class that has share left alone', () => {
-    assert.equal(holdOf(testTask({ id: 'T9', workClass: 'Research' }), [], FOCUS, false, SPENT), undefined);
+    assert.equal(holdOf(testTask({ id: 'T9', workClass: 'Research' }), [], FIXED, false, SPENT), undefined);
   });
 
   it('holds nothing when the caller gave no spent classes', () => {
     const context = waitContext(new Map([[TOOLING.id, TOOLING]]), NOW, TimeZone.UTC);
-    assert.equal(wipHold({ task: TOOLING, status: 'in-progress' }, [TOOLING], context, FOCUS, OWNER), undefined);
+    assert.equal(wipHold({ task: TOOLING, status: 'in-progress' }, [TOOLING], context, FIXED, OWNER), undefined);
   });
 
   it('holds no Roadmap or Maintenance start past its share: the share is a limit on Improvements work alone', () => {
     const spent = new Set(['Roadmap', 'Maintenance']);
-    assert.equal(holdOf({ ...TOOLING, workClass: 'Roadmap' }, [], FOCUS, false, spent), undefined);
-    assert.equal(holdOf({ ...TOOLING, workClass: 'Maintenance' }, [], FOCUS, false, spent), undefined);
+    assert.equal(holdOf({ ...TOOLING, workClass: 'Roadmap' }, [], FIXED, false, spent), undefined);
+    assert.equal(holdOf({ ...TOOLING, workClass: 'Maintenance' }, [], FIXED, false, spent), undefined);
   });
 
   it('lets --one-commit, an expedited task and an owner-sourced task through', () => {
-    assert.equal(spentHoldOf(TOOLING, FOCUS, true), undefined);
+    assert.equal(spentHoldOf(TOOLING, FIXED, true), undefined);
     assert.equal(spentHoldOf({ ...TOOLING, priority: 0 }), undefined);
     assert.equal(spentHoldOf({ ...TOOLING, source: OWNER }), undefined);
   });
@@ -84,7 +89,130 @@ describe('wipHold: a class that has spent its share of the week', () => {
   });
 
   it('holds nothing with the rule off', () => {
-    assert.equal(spentHoldOf(TOOLING, { ...FOCUS, wip: { mode: 'off', maxInProgress: 3 } }), undefined);
+    assert.equal(spentHoldOf(TOOLING, { ...FIXED, wip: { mode: 'off', maxInProgress: 3 } }), undefined);
+  });
+
+  it('holds it whatever else its owner can do, in the same words: the 11-29 case stays held', () => {
+    const reviews = ['T10', 'T11', 'T12'].map((id) => testTask({ id, workClass: 'Improvements' }));
+    assert.equal(holdOf(TOOLING, reviews, FIXED, false, SPENT), spentHoldOf(TOOLING));
+    assert.equal(holdOf(TOOLING, [testTask({ id: 'T5', workClass: 'Maintenance' })], FIXED, false, SPENT), spentHoldOf(TOOLING));
+  });
+
+  it("holds a class allocated 0 from the week's start, and never one the allocation leaves out", () => {
+    const zero: WipFocus = { ...FIXED, allocation: { Roadmap: 60, Maintenance: 25, Improvements: 15, Research: 0 } };
+    const research = testTask({ id: 'T9', workClass: 'Research' });
+    assert.match(holdOf(research, [], zero, false, new Set(['Research'])) ?? '', /^T9 is Research work and Research has spent its share of the week \[focus\.allocation\]: it waits/);
+    assert.equal(holdOf(research, [], FIXED, false, SPENT), undefined);
+  });
+});
+
+describe('wipHold: a class past its share, under allocationPolicy work-conserving (#2769)', () => {
+  const SPENT: ReadonlySet<string> = new Set(['Improvements']);
+  const FIX = testTask({ id: 'T5', workClass: 'Maintenance' });
+
+  /** What the rule says of a start of `task` with Improvements spent, the owner's `others` beside it. */
+  const spentHoldOf = (task: Task, others: readonly Task[], focus: WipFocus = FOCUS, oneCommit = false, spent: ReadonlySet<string> = SPENT): string | undefined =>
+    holdOf(task, others, focus, oneCommit, spent);
+
+  it('starts it while its owner has only work of that class waiting, as on 11-29 (three Improvements reviews refused, nothing else to do)', () => {
+    const reviews = ['T10', 'T11', 'T12'].map((id) => testTask({ id, workClass: 'Improvements' }));
+    assert.equal(spentHoldOf(TOOLING, reviews), undefined);
+    assert.equal(spentHoldOf(TOOLING, [...reviews.slice(1), { ...TOOLING, id: 'T13', status: 'in-progress' }]), undefined);
+    assert.equal(spentHoldOf(TOOLING, []), undefined);
+    assert.equal(spentHoldOf(testTask({ id: 'T9' }), reviews), undefined, 'a task no one classed counts as the default class');
+  });
+
+  it('holds it while its owner has work of a class under its share that can move, naming the task and its class', () => {
+    assert.equal(
+      spentHoldOf(TOOLING, [FIX]),
+      "T9 is Improvements work and Improvements has spent its share of the week, and alpha holds work under its class's share that can move: T5 (Maintenance); work that first [focus.allocationPolicy], or, for a one-commit fix, start it with --one-commit",
+    );
+  });
+
+  it('counts Roadmap work under its share the same way, and says so ahead of the Roadmap-first hold', () => {
+    assert.match(spentHoldOf(TOOLING, [ROADMAP]) ?? '', /^T9 is Improvements work and Improvements has spent its share of the week, and alpha holds work under its class's share that can move: T1 \(Roadmap\);/);
+  });
+
+  it('counts a task in progress that can move, as the Roadmap-first hold does', () => {
+    assert.match(spentHoldOf(TOOLING, [{ ...FIX, status: 'in-progress' }]) ?? '', /can move: T5 \(Maintenance\);/);
+  });
+
+  it('counts another class under its share outside Roadmap and Maintenance', () => {
+    const research: WipFocus = { ...FOCUS, allocation: { Roadmap: 50, Maintenance: 25, Improvements: 15, Research: 10 } };
+    assert.match(spentHoldOf(TOOLING, [testTask({ id: 'T6', workClass: 'Research' })], research) ?? '', /can move: T6 \(Research\);/);
+  });
+
+  it('names three tasks, then counts the rest', () => {
+    const fixes = ['T5', 'T6', 'T7', 'T8'].map((id) => ({ ...FIX, id }));
+    assert.match(spentHoldOf(TOOLING, [ROADMAP, ...fixes]) ?? '', /can move: T1 \(Roadmap\), T5 \(Maintenance\), T6 \(Maintenance\) and 2 more;/);
+  });
+
+  describe('work that holds nothing', () => {
+    const cases: readonly (readonly [string, readonly Task[], ReadonlySet<string>?])[] = [
+      ['a Maintenance task waiting on a decision', [{ ...FIX, status: 'waiting', waits: [{ kind: 'decision', who: 'lead' }] }]],
+      ['a Maintenance task planned after a task not finished', [{ ...FIX, after: ['T2'] }, testTask({ id: 'T2', owner: 'bravo' })]],
+      ['a Maintenance task verifying, done or dropped', [{ ...FIX, status: 'verifying' }, { ...FIX, id: 'T6', status: 'done' }, { ...FIX, id: 'T7', status: 'dropped' }]],
+      ["another session's Roadmap and Maintenance work that can move", [{ ...ROADMAP, owner: 'bravo' }, { ...FIX, owner: 'bravo' }]],
+      ['Maintenance work when Maintenance is past its share too', [FIX], new Set(['Improvements', 'Maintenance'])],
+      ['work of a class the allocation leaves out', [testTask({ id: 'T6', workClass: 'Research' })]],
+    ];
+    for (const [name, others, spent] of cases) {
+      it(name, () => assert.equal(spentHoldOf(TOOLING, others, FOCUS, false, spent ?? SPENT), undefined));
+    }
+  });
+
+  it('holds a class allocated 0 all week as fixed does, with nothing else to do too: 0 means never, it never borrows', () => {
+    const zero: WipFocus = { ...FOCUS, allocation: { Roadmap: 60, Maintenance: 25, Improvements: 15, Research: 0 } };
+    const research = testTask({ id: 'T9', workClass: 'Research' });
+    const spent = new Set(['Research']);
+    const never = "T9 is Research work and Research has spent its share of the week [focus.allocation]: it waits for the week's reset, or, for a one-commit fix, start it with --one-commit";
+    assert.equal(spentHoldOf(research, [], zero, false, spent), never);
+    assert.equal(spentHoldOf(research, [FIX], zero, false, spent), never);
+    assert.equal(spentHoldOf(research, [], { ...zero, allocationPolicy: 'fixed' }, false, spent), never);
+    assert.equal(spentHoldOf(research, [], zero, true, spent), undefined, '--one-commit still goes through');
+    assert.equal(spentHoldOf(TOOLING, [{ ...research, id: 'T6' }], zero, false, new Set(['Improvements', 'Research'])), undefined, 'a class at 0 never holds another');
+  });
+
+  it('never holds a class the allocation leaves out', () => {
+    assert.equal(spentHoldOf(testTask({ id: 'T9', workClass: 'Research' }), [FIX]), undefined);
+  });
+
+  it('lets --one-commit, an expedited task, an owner-sourced task and near-term prep through, as under fixed', () => {
+    assert.equal(spentHoldOf(TOOLING, [FIX], FOCUS, true), undefined);
+    assert.equal(spentHoldOf({ ...TOOLING, priority: 0 }, [FIX]), undefined);
+    assert.equal(spentHoldOf({ ...TOOLING, source: OWNER }, [FIX]), undefined);
+    const tasks = [{ ...TOOLING, prepares: { goal: 'G', slice: 2 } }, FIX];
+    const context = waitContext(new Map(tasks.map((held) => [held.id, held])), NOW, TimeZone.UTC);
+    const goals: ReadonlyMap<string, SlicedGoal> = new Map([['G', { parent: null, rank: 1, slice: 2 }]]);
+    assert.equal(wipHold({ task: tasks[0] as Task, status: 'in-progress', spentClasses: SPENT, goals }, tasks, context, FOCUS, OWNER), undefined);
+  });
+
+  it('leaves a reopen of a verifying or done task alone and holds work that never finished', () => {
+    const startedAt = '2030-01-07T08:00:00.000Z';
+    assert.equal(spentHoldOf({ ...TOOLING, status: 'verifying', startedAt }, [FIX]), undefined);
+    assert.equal(spentHoldOf({ ...TOOLING, status: 'done', startedAt }, [FIX]), undefined);
+    assert.match(spentHoldOf({ ...TOOLING, status: 'waiting', startedAt }, [FIX]) ?? '', /has spent its share of the week, and alpha holds/);
+    assert.match(spentHoldOf({ ...TOOLING, status: 'dropped', startedAt }, [FIX]) ?? '', /has spent its share of the week, and alpha holds/);
+  });
+
+  it('says the same in warn mode, and nothing with the rule off', () => {
+    assert.equal(spentHoldOf(TOOLING, [FIX], { ...FOCUS, wip: { mode: 'warn', maxInProgress: 3 } }), spentHoldOf(TOOLING, [FIX]));
+    assert.equal(spentHoldOf(TOOLING, [FIX], { ...FOCUS, wip: { mode: 'off', maxInProgress: 3 } }), undefined);
+  });
+
+  it('holds no Roadmap or Maintenance start past its share, as under fixed', () => {
+    const spent = new Set(['Roadmap', 'Maintenance', 'Improvements']);
+    assert.equal(spentHoldOf({ ...TOOLING, workClass: 'Roadmap' }, [FIX], FOCUS, false, spent), undefined);
+    assert.equal(spentHoldOf({ ...TOOLING, workClass: 'Maintenance' }, [ROADMAP], FOCUS, false, spent), undefined);
+  });
+
+  it('still holds behind Roadmap work that can move once its share is past, by the Roadmap-first rule', () => {
+    assert.match(spentHoldOf(TOOLING, [ROADMAP], FOCUS, false, new Set(['Improvements', 'Roadmap'])) ?? '', /^T9 is Improvements work and alpha holds Roadmap work that can move: T1; work that first \[focus\.wip\]/);
+  });
+
+  it('holds nothing when the caller gave no spent classes', () => {
+    const context = waitContext(new Map([[TOOLING.id, TOOLING], [FIX.id, FIX]]), NOW, TimeZone.UTC);
+    assert.equal(wipHold({ task: TOOLING, status: 'in-progress' }, [TOOLING, FIX], context, FOCUS, OWNER), undefined);
   });
 });
 

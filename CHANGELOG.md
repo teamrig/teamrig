@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.537.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.536.1...teamrig-v0.537.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **exec:** once a team updates, every teamrig exec dry-run and exec run is refused until a runtime pin is approved. One-time step: run `teamrig exec node-pin`, then the security reviewer (or the owner) runs `teamrig exec approve P<n>` on the pin it filed.
+
+### Features
+
+* **antigravity:** Antigravity CLI's tool-end text goes with the next prompt reply (T5583) ([016a8f2](https://github.com/teamrig/teamrig/commit/016a8f282016cd06a946870d9516f43f390dd4d2))
+* **close:** the lead closes a session whose refresh is ready without the quiet minutes (T6535) ([00a8431](https://github.com/teamrig/teamrig/commit/00a843187d04730cc907a5f5c78e9bf327be14c4))
+* **exec:** a request's bare node starts the client's own runtime, never a PATH lookup ([#870](https://github.com/teamrig/teamrig/issues/870)) ([cf38dfa](https://github.com/teamrig/teamrig/commit/cf38dfaf4139512eb0cebe58714fadebea1ebd19))
+* **exec:** dry runs and runs start only under the approved runtime pin ([#870](https://github.com/teamrig/teamrig/issues/870)) ([e534cd3](https://github.com/teamrig/teamrig/commit/e534cd325b9707412af38ef172c1b35e60b60653))
+* **exec:** the audit log files and reviews runtime pins ([#870](https://github.com/teamrig/teamrig/issues/870)) ([8bc4275](https://github.com/teamrig/teamrig/commit/8bc42757d4646e86319515dd667964eff2c14779))
+* **hooks:** a hook bridge may say its tool-end text goes with the next prompt (T5583) ([7558a75](https://github.com/teamrig/teamrig/commit/7558a75618de9988c16dce66a7098d45fff1288e))
+* **hooks:** a hook run keeps tool-end text and gives it with the next prompt reply (T5583) ([a3e987e](https://github.com/teamrig/teamrig/commit/a3e987ee6ea866bdd414d0a4eaf44a397d759a29))
+* **hooks:** a per-session store carries tool-end text to the next prompt reply (T5583) ([8c52741](https://github.com/teamrig/teamrig/commit/8c52741d5aac892087fd6170c4087689a6133992))
+* **hooks:** a prompt reply gives the tool-end text kept for it first, once (T5583) ([2c01876](https://github.com/teamrig/teamrig/commit/2c018760e78b685d5789e581c59bd21e32dc605c))
+* **hooks:** the hand trace log moves its records over a week old to the archive ([#1818](https://github.com/teamrig/teamrig/issues/1818)) ([4640437](https://github.com/teamrig/teamrig/commit/4640437f6594883dfd8a2df740714b7e99f7b3f5))
+* **hooks:** the service-role guard refuses a session's write of the exec audit log ([#870](https://github.com/teamrig/teamrig/issues/870)) ([49ad4b1](https://github.com/teamrig/teamrig/commit/49ad4b17ea0ab83e4c9d71417e99b37ec7394972))
+* **register:** a class past its share now borrows the share others leave by default; focus.allocationPolicy fixed keeps the old hold ([#2769](https://github.com/teamrig/teamrig/issues/2769)) ([cb14282](https://github.com/teamrig/teamrig/commit/cb14282ac08cb31195cfa34a5a1d2fbee5065e30))
+* **register:** a task line leaves out each task field at its create value ([#1497](https://github.com/teamrig/teamrig/issues/1497)) ([fbfe00c](https://github.com/teamrig/teamrig/commit/fbfe00c3a88ea271738f73933cfb70e045650d0e))
+* **register:** read a layout 6 task line, whose fold fields at a new task's value are left out ([#1497](https://github.com/teamrig/teamrig/issues/1497)) ([6f3eb53](https://github.com/teamrig/teamrig/commit/6f3eb53836bb67f187100de07e9f428377de18b7))
+* **rules:** core rules and lead lines ~22% shorter (T2539) ([3a23ab3](https://github.com/teamrig/teamrig/commit/3a23ab35430c0b26bc538dda90685bd0ec1e47d3))
+* **ship:** a merge or pr scrubs the pull request text for private data before any GitHub call (T3442) ([9a990af](https://github.com/teamrig/teamrig/commit/9a990afcd5bd2121105fa963fa487743f305ddd1))
+
+
+### Bug Fixes
+
+* **antigravity:** Antigravity CLI redacts a secret in a tool's result through overwriteResult (T6334) ([02d7a27](https://github.com/teamrig/teamrig/commit/02d7a273b1a9f4cfdfe00033286802a8a9e111a8))
+* **exec:** hash the runtime file a bare node starts, and start it from that real path ([728ed40](https://github.com/teamrig/teamrig/commit/728ed404f39af6eaa6afc858fef1dfd44f604ba2))
+* **hooks:** the exec log guard also reads a bare audit.jsonl on a line naming an exec folder ([5b40da0](https://github.com/teamrig/teamrig/commit/5b40da09d3948bae865af6bbcd07a1d830732561))
+* **inbox:** archive the shown marks a newer one for the same session supersedes ([#2765](https://github.com/teamrig/teamrig/issues/2765)) ([4f5c01e](https://github.com/teamrig/teamrig/commit/4f5c01e0668937c8bc08ca138585d2d8e8d7b873))
+* **refresh:** a Stop hook in a forked worker outside the tab arms no restart ([caffc26](https://github.com/teamrig/teamrig/commit/caffc26fae28dcdb36791425bc97176c27fd78fa))
+* **refresh:** armFromTab keeps no forked-worker check: the wake check runs it only for the tab's own session ([864a925](https://github.com/teamrig/teamrig/commit/864a925ebd3a4438300aa3186fbdf0642159c399))
+* **team-move:** a team import checks its staging path for a link before it makes the folder (T6031) ([571984d](https://github.com/teamrig/teamrig/commit/571984d7e36aabb52c451065309552ab9ccaa4ba))
+* **team-move:** a team import refuses a staged team folder holding anything it did not write (T6031) ([1edc315](https://github.com/teamrig/teamrig/commit/1edc3151652b71b4d8f4d52960c42edf2e452390))
+* **wake:** an idle tab's look submits the lines the hand still holds ([#2768](https://github.com/teamrig/teamrig/issues/2768)) ([93d17f7](https://github.com/teamrig/teamrig/commit/93d17f7a6a202531c3a3814b9e6ff6aaa646e80f))
+* **wake:** hand a busy tab's asked lines to its next tool call from the mod ([#2768](https://github.com/teamrig/teamrig/issues/2768)) ([7a984be](https://github.com/teamrig/teamrig/commit/7a984bec78fc90969ee6ad31532924de39ab822c))
+
 ## [0.536.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.536.0...teamrig-v0.536.1) (2026-12-04)
 
 

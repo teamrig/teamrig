@@ -8,6 +8,7 @@ import { CONFIG_LIMITS, RULE_CONFLICT_LIMITS } from '../config/limits.ts';
 import { formatConfig } from '../config/load.ts';
 import type { ConfigFormat } from '../config/migrate.ts';
 import { CONFIG_VERSION } from '../config/types.ts';
+import { FOLLOWUP_STATUSES, TASK_STATUSES } from '../register/model.ts';
 import type { FileBytes } from '../core/file-bytes.ts';
 import type { Files } from '../core/files.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
@@ -103,19 +104,52 @@ export const SET_UP_TEAM: JsonRecord = { ...TEAM, budget: { enabled: true } };
 const longestList = (limit: { readonly maxItems: number; readonly maxLength: number }, letter: string) =>
   Array.from({ length: limit.maxItems }, () => letter.repeat(limit.maxLength));
 /**
- * {@link TEAM} with the owner gates, protected branches and kept local rules at their longest, all printed in the core
- * rules: the lead's start then nears the context cap, so a team rules file ({@link rulesToOverflow}) pushes its long
- * notes out.
+ * {@link TEAM} with the values its lead's start prints at their longest, its session names kept: owner gates,
+ * protected branches, kept local rules, the zone, a team above's reviewer and the message, register, skill, push,
+ * prompt, delivery, tab, commit, budget, alert and focus keys. The lead's start then nears the context cap, so a team rules file ({@link rulesToOverflow}) pushes its long
+ * notes out; the shorter core rules (T2539) left too much room for the first three alone to do it.
  */
 export const LONG_RULES_TEAM: JsonRecord = {
   ...TEAM,
+  timeZone: 'Australia/Eucla',
   ownerGates: longestList(CONFIG_LIMITS.ownerGates, 'g'),
-  pushGuard: { protectedBranches: longestList(CONFIG_LIMITS.protectedBranches, 'b') },
+  messages: { maxLines: CONFIG_LIMITS.maxLines.max },
+  roles: { ...OVERSEEN_ROLES, securityReviewer: `${'t'.repeat(32)}/${'r'.repeat(32)}` },
+  register: {
+    requireNoteOn: [...TASK_STATUSES].sort((a, b) => b.length - a.length).slice(0, CONFIG_LIMITS.requireNoteOn.maxItems),
+    requireEvidenceOnDone: true,
+    requireSkillOnDone: true,
+    requireFollowupsOn: FOLLOWUP_STATUSES.slice(0, CONFIG_LIMITS.requireFollowupsOn.maxItems),
+    ownerSource: 'o'.repeat(32),
+  },
+  skills: { sharedPrefix: 's'.repeat(32) },
+  pushGuard: { protectedBranches: longestList(CONFIG_LIMITS.protectedBranches, 'b'), pushToProtected: 'ask' },
+  prompts: { hookAsks: 'refuse' },
+  delivery: { schedule: { queueCutoffUtc: '22:30' } },
+  tabStatus: { enabled: true },
+  commits: { maxLines: CONFIG_LIMITS.commitMaxLines.max, maxFiles: CONFIG_LIMITS.commitMaxFiles.max, largeCommitTrailer: 'T'.repeat(40), gate: 'refuse' },
+  budget: {
+    enabled: true,
+    targetPct: 50.98765432109876,
+    reservePct: 48.98765432109876,
+    subagentWeight: 9.87654321,
+    accountLead: 'a'.repeat(32),
+    shareFloorPct: CONFIG_LIMITS.shareFloorPct.max,
+  },
+  alerts: { persistentFailureHours: CONFIG_LIMITS.persistentFailureHours.max },
+  focus: {
+    classes: ['Roadmap', 'm'.repeat(32), 'Improvements'],
+    maintenanceClass: 'm'.repeat(32),
+    allocation: { Roadmap: 60, ['m'.repeat(32)]: 25, Improvements: 15 },
+    slicesPerSession: CONFIG_LIMITS.slicesPerSession.max,
+    maxOwnerDecisions: CONFIG_LIMITS.maxOwnerDecisions.max,
+  },
   ruleConflicts: Array.from({ length: CONFIG_LIMITS.ruleConflicts.maxItems }, (_, index) => ({
     file: 'f'.repeat(RULE_CONFLICT_LIMITS.fileMaxLength),
     text: String(index).padStart(RULE_CONFLICT_LIMITS.textMaxLength, 't'),
     rule: 'worktrees',
-    wins: 'teamrig',
+    wins: 'local',
+    reason: 'r'.repeat(RULE_CONFLICT_LIMITS.reasonMaxLength),
   })),
 };
 /** The heading a session's own team rules file comes under in its start context (`teamRulesPart`). */

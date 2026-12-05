@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { parseWakeAnswer, RECHECK_MS, WAKE_TICK_MS, WakeHand, wakeCliArgv, type WakeAnswer, type WakeCommand, type WakeHandHost, type WakeRun } from './wake-hand.ts';
+import { parseWakeAnswer, parseWakeLines, RECHECK_MS, WAKE_TICK_MS, WakeHand, wakeCliArgv, type WakeAnswer, type WakeCommand, type WakeHandHost, type WakeRun } from './wake-hand.ts';
 
 const TAB = '0123abcd-0000-4000-8000-0000000000a1';
 const EVENTS = '/kit/teams/app/state/events.jsonl';
 const ASKS_ROOT = '/kit/teams/app/state/wake-asks';
 const ASKS = `${ASKS_ROOT}/alpha`;
 const WAIT: WakeAnswer = { kind: 'wait', watch: [EVENTS, ASKS], recheckAt: null };
+const WAIT_ASKS: WakeAnswer = { kind: 'wait', watch: [EVENTS, ASKS], asks: ASKS, recheckAt: null };
 const WAKE: WakeAnswer = { kind: 'wake', ids: ['T2'], text: 'New work was handed to you.', toast: 'teamrig woke this tab for T2' };
 
 interface Call {
@@ -44,8 +45,14 @@ class FakeHost implements WakeHandHost {
     return '/work/app';
   }
 
+  /** When set, a `hook wake-lines` run answers only once this settles, as a slow run on a loaded host does. */
+  linesGate: Promise<void> | undefined;
+
   async cli(command: WakeCommand, stdin: string, env: Readonly<Record<string, string>>, cwd: string): Promise<WakeRun> {
     this.calls.push({ command, stdin: JSON.parse(stdin), env, cwd });
+    if (command === 'wake-lines' && this.linesGate !== undefined) {
+      await this.linesGate;
+    }
     if (command === 'wake-dropped') {
       return { exitCode: 0, stdout: '' };
     }
@@ -240,5 +247,129 @@ describe('parseWakeAnswer', () => {
 
   it('runs the CLI from the plugin folder', () => {
     assert.deepEqual(wakeCliArgv('/plugins/teamrig', 'wake-check'), ['node', '/plugins/teamrig/dist/cli/main.js', 'hook', 'wake-check']);
+  });
+});
+
+describe('WakeHand while a turn runs (#2768)', () => {
+  const LINES = 'INBOX alpha: owner (telegram): ship it';
+  const linesRun = (text: string): WakeRun => ({ exitCode: 0, stdout: `${JSON.stringify({ text })}\n` });
+
+  /** A hand whose CLI named alpha's asks folder, in a turn, with one ask posted during it and its lines held. */
+  async function heldHand(): Promise<{ host: FakeHost; hand: WakeHand }> {
+    const host = new FakeHost();
+    const hand = new WakeHand(host);
+    host.answer(WAIT_ASKS);
+    assert.deepEqual(await hand.tick(), { kind: 'waiting', recheckAt: null });
+    hand.turnStarted('turn-1');
+    assert.deepEqual(await hand.tick(), { kind: 'busy' }, 'no ask yet: one stat, no process');
+    host.asksChanged = 10;
+    host.answers = [linesRun(LINES)];
+    assert.deepEqual(await hand.tick(), { kind: 'held' });
+    return { host, hand };
+  }
+
+  it('hands the lines of an ask posted during a turn to the next tool call, once, with one CLI run', async () => {
+    const { host, hand } = await heldHand();
+    assert.deepEqual(host.calls.map((call) => call.command), ['wake-check', 'wake-lines']);
+    assert.deepEqual(host.calls[1]?.stdin, { session_id: TAB, cwd: '/work/app/src' });
+    assert.deepEqual(await hand.tick(), { kind: 'busy' }, 'the folder did not change again');
+    assert.equal(host.calls.length, 2);
+    assert.equal(hand.takeLines(), LINES);
+    assert.equal(hand.takeLines(), undefined, 'each line goes once');
+  });
+
+  it('joins the lines of a second ask posted before a tool call took the first', async () => {
+    const { host, hand } = await heldHand();
+    host.asksChanged = 20;
+    host.answers = [linesRun('INBOX alpha: owner (telegram): and the docs')];
+    assert.deepEqual(await hand.tick(), { kind: 'held' });
+    assert.equal(hand.takeLines(), `${LINES}\n\nINBOX alpha: owner (telegram): and the docs`);
+  });
+
+  it('submits the held lines once the turn ends with no tool call, and keeps them through a dropped prompt', async () => {
+    const { host, hand } = await heldHand();
+    assert.equal(hand.turnEnded('turn-1'), true);
+    host.dropReason = 'a prompt hook refused it';
+    assert.deepEqual(await hand.flush(), { kind: 'dropped', ids: [], reason: 'a prompt hook refused it' });
+    host.dropReason = undefined;
+    assert.deepEqual(await hand.flush(), { kind: 'woke', ids: [] });
+    assert.deepEqual(host.submitted, [LINES, LINES]);
+    assert.deepEqual(await hand.flush(), { kind: 'quiet' }, 'nothing left to submit');
+  });
+
+  it('submits lines a dropped prompt kept at the next look of the idle tab', async () => {
+    const { host, hand } = await heldHand();
+    assert.equal(hand.turnEnded('turn-1'), true);
+    host.dropReason = 'a prompt hook refused it';
+    assert.deepEqual(await hand.flush(), { kind: 'dropped', ids: [], reason: 'a prompt hook refused it' });
+    host.dropReason = undefined;
+    assert.deepEqual(await hand.tick(), { kind: 'woke', ids: [] });
+    assert.deepEqual(host.submitted, [LINES, LINES]);
+    assert.deepEqual(await hand.flush(), { kind: 'quiet' }, 'nothing left to submit');
+  });
+
+  it('submits lines a busy look handed after the turn ended at the next look of the idle tab', async () => {
+    const host = new FakeHost();
+    const hand = new WakeHand(host);
+    host.answer(WAIT_ASKS);
+    assert.deepEqual(await hand.tick(), { kind: 'waiting', recheckAt: null });
+    hand.turnStarted('turn-1');
+    host.asksChanged = 10;
+    host.answers = [linesRun(LINES)];
+    let answer: () => void = () => undefined;
+    host.linesGate = new Promise((settle) => {
+      answer = settle;
+    });
+    const look = hand.tick();
+    assert.equal(hand.turnEnded('turn-1'), true);
+    assert.deepEqual(await hand.flush(), { kind: 'quiet' }, 'the turn ended before the lines came');
+    answer();
+    assert.deepEqual(await look, { kind: 'held' });
+    assert.deepEqual(host.submitted, []);
+    assert.deepEqual(await hand.tick(), { kind: 'woke', ids: [] });
+    assert.deepEqual(host.submitted, [LINES]);
+  });
+
+  it('flushes nothing while a helper turn still runs', async () => {
+    const { host, hand } = await heldHand();
+    hand.turnStarted('helper-1');
+    assert.equal(hand.turnEnded('turn-1'), false);
+    assert.deepEqual(await hand.flush(), { kind: 'quiet' });
+    assert.deepEqual(host.submitted, []);
+  });
+
+  it('starts no process during a turn when the CLI named no asks folder, as an older CLI does', async () => {
+    const host = new FakeHost();
+    const hand = new WakeHand(host);
+    host.answer(WAIT);
+    await hand.tick();
+    hand.turnStarted('turn-1');
+    host.asksChanged = 10;
+    assert.deepEqual(await hand.tick(), { kind: 'busy' });
+    assert.deepEqual(host.calls.map((call) => call.command), ['wake-check']);
+  });
+
+  it('leaves an ask to the tool-end hook when the CLI run fails or hands nothing', async () => {
+    const host = new FakeHost();
+    const hand = new WakeHand(host);
+    host.answer(WAIT_ASKS);
+    await hand.tick();
+    hand.turnStarted('turn-1');
+    host.asksChanged = 10;
+    host.answers = [{ exitCode: 1, stdout: 'boom' }];
+    assert.deepEqual(await hand.tick(), { kind: 'failed', error: 'hook wake-lines exited 1: boom' });
+    host.asksChanged = 20;
+    host.answers = [{ exitCode: 0, stdout: '' }];
+    assert.deepEqual(await hand.tick(), { kind: 'busy' });
+    assert.equal(hand.takeLines(), undefined);
+  });
+
+  it('reads the asks folder of a wait answer, and the lines of a wake-lines answer', () => {
+    assert.deepEqual(parseWakeAnswer(JSON.stringify(WAIT_ASKS)), WAIT_ASKS);
+    assert.deepEqual(parseWakeAnswer(JSON.stringify(WAIT)), WAIT);
+    assert.equal(parseWakeLines(JSON.stringify({ text: LINES })), LINES);
+    assert.equal(parseWakeLines(''), undefined);
+    assert.equal(parseWakeLines(JSON.stringify({ text: '' })), undefined);
+    assert.equal(parseWakeLines('not json'), undefined);
   });
 });

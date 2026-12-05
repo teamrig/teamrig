@@ -22,7 +22,7 @@ function remedyOf(path, paths) {
     if (path === register.tail) {
         return 'teamrig compact archives it whole and folds it into the snapshot';
     }
-    if (path === paths.inboxShown || path === paths.bindHints || path === paths.promptAnswers) {
+    if (path === paths.inboxShown || path === paths.bindHints || path === paths.promptAnswers || path === paths.handTraceLog) {
         return 'teamrig compact moves its records older than a week to the archive';
     }
     return 'no teamrig command trims it yet, so archive or trim it by hand';

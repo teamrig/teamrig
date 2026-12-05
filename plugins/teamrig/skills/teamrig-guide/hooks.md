@@ -20,7 +20,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `PreToolUse` on `Bash` and `PowerShell` | `hook exec-guard` | Refuses a privileged command's review run as another session or the owner, any `exec` call through a client that is no install of the plugin, or one changed after its build, every `owner note` or `owner next`, which act as the owner, a settings writer's `--yes` write, which changes a permission, every `hook` command, which takes its tab from its stdin, a bound tab's `start` or `inbox read` as another session, a line that changes `$CLAUDECODE`, a shell fed its commands from a pipe, a raw `gh` write on one of the team's repositories, a raw read on one of their owners, and a raw `git worktree remove`, and names `teamrig worktree add` beside a raw `git worktree add` ([the exec guard](#before-a-shell-command-the-exec-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook pass-record-guard` | Refuses a session's own write of a tree's pass record, the proof that lets a push or a merge skip the checks the tree passed ([the pass-record guard](#before-a-write-or-a-shell-command-the-pass-record-guard)), and a file tool's write of the delivery queue's own files ([the delivery guard](#before-a-file-write-the-delivery-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook install-guard` | Refuses a session's own write of teamrig's install in the kit home or a host's hook files, which every guard runs from ([the install guard](#before-a-write-or-a-shell-command-the-install-guard)) |
-| `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook service-role-guard` | Refuses a session's `teamrig roles grant` or `revoke` (the owner runs it from their own terminal), and refuses a session's own write of `serviceRoles` in the team config ([the service-role guard](#before-a-write-or-a-shell-command-the-service-role-guard)) |
+| `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook service-role-guard` | Refuses a session's `teamrig roles grant` or `revoke` (the owner runs it from their own terminal), and refuses a session's own write of `serviceRoles` in the team config or of a team's exec audit log ([the service-role guard](#before-a-write-or-a-shell-command-the-service-role-guard)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook readonly-allow` | With `readonlyShell.enabled`, lets a line whose every command provably only reads run without a permission prompt ([the read-only allow](#before-a-shell-command-the-read-only-allow)) |
 | `PreToolUse` on `Bash` | `hook route-allow` | With `prompts.hookAsks: refuse` (the default) and `prompts.routeAllow` on, lets a line that runs one of the session's own jobs (`teamrig merge`, `deploy`, `exec request`, `worktree remove`, `pr approve` or `pr merge` at the head your leader approved, a teamrig command that only reads, a `git commit` with its hooks), alone or piped into one read-only filter, run with no permission check, once every teamrig guard passed it ([No teamrig hook asks a person](#no-teamrig-hook-asks-a-person)); with `prompts.routeAllow` on, whatever asks say, lets a service role's holder run the role's `teamrig issue close` or `issue migrate --yes` from its own tab, up to a daily cap, or a queued ship or merge of its own task branch with the team's ship tool ([the service-role allow](#before-a-shell-command-the-service-role-allow)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook sandbox-writer` | In a set only, after every other hook of the set answered and none refused: on a host that runs a rewritten call, for a session whose sandbox is `read-only` or `workspace-write`, runs the model's one plain `teamrig` line (a register or inbox command, its caller's own `--session` only; for a lead also `team create` of a sub-team under its own team, which pins the lead's own restriction on it, `hire` and `open` of one session, refused when it would start looser than the lead ([teamrig result](commands.md#teamrig-result)), `retire`, and `rules write` of its own team's `rules.md`) outside the sandbox as the session the hook proved, keeps what it printed under the call's id, and rewrites the call to `teamrig result <id>`, which only reads it; in a tab bound to no team it takes only `team create <new team>` with no `--parent`, `--project`, `--session` or `--team`, and binds the tab as the new team's lead once the team is made; any other `teamrig` line, or a call with no id, is refused, and a line that runs no `teamrig`, or one that only prints its help or version (`teamrig version`, `teamrig help`, `teamrig <command> --help`), passes and runs in the sandbox as typed, in a bound tab or not |
@@ -33,6 +33,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `PostToolUse` on reads, edits and shell calls | `hook loop-nudge` | Asks the model once to batch when a turn makes [single-step calls in a row](#after-a-tool-call-the-loop-nudge) |
 | `PreToolUse` on `Agent` and `Task` | `hook helper-gate` | Restates rule 8's helper default at each helper launch; refuses one while its budget holds it or in quiet hours, [as the team set](#the-daily-budget-warnings-and-the-helper-gate) |
 | The mod, while a tab is idle | `hook wake-check`, `hook wake-dropped` | Wakes the tab's session when unblocked urgent work is handed to it, [batched, with its cost shown](#the-mod-the-wake-on-urgent-work), and runs the team's [idle pass](#the-idle-pass), at most once a minute |
+| The mod, while a tab is in a turn and its asks folder changed | `hook wake-lines` | Hands the lines of wake asks posted during the turn to the main loop's next tool result, or as a prompt at the turn's end, so they do not wait on the tool-end hook (#2768) |
 | The mod, when one of its hands' ticks throws or stays unsettled past its limit | `hook hand-trace` | Logs that hand to `<team>/state/hand-trace.jsonl`, each hand and kind at most once per 10 minutes, so a hand that stopped answering shows in teamrig's own logs (#920) |
 | The mod, every 30 s in each tab | `hook meeting-due` | Sends a scheduled meeting's notices before, at and past its time (OS notification, tab toast, a missed one to the lead), from one tab of the team ([a scheduled meeting's notification](#the-mod-a-scheduled-meetings-notification)) |
 | The mod, in each tab once the tab asks change (10 s while asks show) | `hook needs-you`, `hook needs-you-focus` | Names another tab of the team that asks the user something (a permission prompt, a question, a decision line) in a toast and a band above the prompt, whose Focus brings that tab to the front ([the needs-you band](#the-mod-the-needs-you-band)) |
@@ -1051,6 +1052,12 @@ share path or data stream naming a `config.json` is refused too, as no spelling 
 of the config's other keys stays open, and so
 does the Read tool. The reason names the keys the call changes: "teamrig config guard: this Edit changes roles, exec in the team config (...). Its owner-gated keys (...) are permissions or owner gates, the owner's to change: a service role's holders with `teamrig roles grant` or `revoke`, which ask the owner, the rest in the owner's own editor. ..."
 
+It holds each team's exec audit log (`teams/<team>/exec/audit.jsonl`) the same way: the log carries every privileged
+command's approval and the runtime pin's ([exec node-pin](commands.md#teamrig-exec-node-pin)), so a session's Write,
+Edit or MultiEdit of it, by any spelling of its path (a link and the 8.3 short name `AUDIT~1.JSO` included), and a
+shell line naming it (`exec/audit.jsonl`, or `audit.jsonl` run from a team's exec folder or on a line that names
+one, as `cd` into it first) are refused: "teamrig exec log guard: ... only teamrig exec appends to it". `teamrig exec status` and the Read tool read it.
+
 It has no setting, and a broken config keeps it on: the file is found and read again at each call. Like the
 pass-record guard it reads only the call, so it cannot see a script the line starts that writes the file: while
 sessions and the owner share one account, it stops a slip, not a determined session.
@@ -1338,7 +1345,9 @@ in-progress, or waiting or verifying with every wait cleared, and, when never st
 task not started that comes after the waiting one, directly or through another unfinished task, stays untouched,
 and so do its closed tasks, those still waiting or verifying on a reason not cleared, and an unstarted one the
 [WIP rule](commands.md#teamrig-set) would hold at its start (Improvements behind Roadmap work that can move, or a class past its
-share of the week [focus.allocation]), so the push never sends a session past the team's ranking. The lead, while
+share of the week [focus.allocation] while it has work under its class's share that can move, or all week under
+`focus.allocationPolicy` `fixed`), so the push never sends a session past the team's ranking, and a session with
+nothing else to do is sent to work of a class past its share. The lead, while
 `leadBoundary` is on, is asked to hand code work to the session owning its area (`teamrig update <id> --owner
 <session>`) and work the rest. It asks at one stop only, never on a stop already sent back or while a context
 refresh is under way (the ask then waits for a later stop), and never in the budget's quiet hours or while its
@@ -1415,13 +1424,15 @@ idle 15 s (type anything to keep this context)` instead, the title reads `[shop]
 this tab. Where no mod claims it within 10 s, the restart ends this Claude Code and starts it again: in the same tab
 when `teamrig open` started it, else in a new tab. It never does that while this Claude Code runs a background shell
 (a background command or a monitor), which the end would take too: your inbox then says to type `/clear`, which
-keeps it. teamrig's own wake for work handed meanwhile waits for it, and wakes the fresh session. When you have no
-work you can start then (no task you may start now, at any priority), the restart waits for work instead: the message
-ends `it has no work it can start now, so teamrig starts it fresh once a wake brings it some (type anything to keep
-this context)`, the title reads `[shop] web: waits for work`, and the wake check that finds work for you (a task
-handed, an urgent line, the day start) starts the restart rather than waking this context, so the work wakes the fresh
-session. The lead, and a session with a live recurring scheduled job (`CronCreate`), never waits for work: its next
-turn comes anyway. A prompt the user sends first cancels the restart, a scheduled job's prompt does not, and you keep this
+keeps it. When the turn ended in a forked worker the host runs outside the tab (a fork of this conversation), the
+worker arms no restart and gives no notice: the tab's own Stop hook does, for the tab. teamrig's own wake for work
+handed meanwhile waits for it, and wakes the fresh session. When you have no work you can start then (no task you may
+start now, at any priority), the restart waits for work instead: the message ends `it has no work it can start now, so
+teamrig starts it fresh once a wake brings it some (type anything to keep this context)`, the title reads `[shop] web:
+waits for work`, and the wake check that finds work for you (a task handed, an urgent line, the day start) starts the
+restart rather than waking this context, so the work wakes the fresh session. The lead, and a session with a live
+recurring scheduled job (`CronCreate`), never waits for work: its next turn comes anyway. A prompt the user sends first
+cancels the restart, a scheduled job's prompt does not, and you keep this
 context until your next task end asks again, or your context grew a fifth of `refresh.contextTokens` more; text typed but not sent holds the mod's `/clear` ([below](#the-mod-the-refreshs-clear)), and is lost only where the restart ends this Claude Code. When the restart cannot start, the message
 and the title are the `/clear` ones above. On Windows an ended Claude Code runs no SessionEnd hooks: `refresh.endCommand` names a
 program run in their place, given their input. While background work you started (subagents, background

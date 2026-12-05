@@ -263,6 +263,8 @@ describe('settingRows over the shipped schema', async () => {
     assert.ok(gated.some((row) => row.group === 'dbWriteGuard'));
     assert.deepEqual(gated.filter((row) => row.editable || row.gatedBy === undefined).map((row) => row.path), []);
     assert.equal(rowAt(rows, 'focus.allocation').gatedBy, 'budget');
+    // A class past its share borrows the rest only while its policy says so (#2769): the owner's switch, as the shares are.
+    assert.deepEqual([rowAt(rows, 'focus.allocationPolicy').gatedBy, rowAt(rows, 'focus.allocationPolicy').editable], ['budget', false]);
   });
 
   it('leaves a plain key editable at its default', () => {

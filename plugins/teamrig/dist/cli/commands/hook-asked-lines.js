@@ -2,9 +2,12 @@ import { KIT_NAME } from "../../core/home.js";
 import { LockBusyError } from "../../core/lock.js";
 import { injectFor } from "../../inbox/inject.js";
 import { seenLinesOf, unseenLinesOf } from "../../inbox/inbox.js";
+import { noPositionals } from "../args.js";
+import { readModRequest } from "./hook-input.js";
 import { asksNowOf, WakeAsks } from "../../wake/asks.js";
 import { WakeStore } from "../../wake/store.js";
 import { teamZone } from "../kit.js";
+import { EXIT } from "../runtime.js";
 import { wakeScopeOf } from "./hook-wake.js";
 import { inboxDepsOf } from "./inbox.js";
 import { fileLockOf } from "../file-locks.js";
@@ -56,4 +59,24 @@ export async function askedLinesOf(runtime, event) {
         }
         throw error;
     }
+}
+/**
+ * Run by the plugin's mod while its tab is in a turn and the session's asks folder changed (#2768): the lines
+ * askedLinesOf would show at the next tool end, recorded as shown and their asks spent the same way, as one JSON line
+ * `{"text": ...}`, or nothing. The mod hands them to the model with the main loop's next tool result, or as a prompt
+ * once the turn ends without one, so a line no longer waits on a tool-end hook process that a loaded host can time
+ * out (the host drops its output, and the line waited for the turn's end). The lines are recorded as shown here,
+ * before the mod holds them, so a mod reload while it holds them loses them: no later look quotes them again.
+ */
+export async function wakeLines(args, runtime) {
+    noPositionals(args);
+    const request = await readModRequest(runtime);
+    if (request === undefined) {
+        return EXIT.ok;
+    }
+    const text = await askedLinesOf(runtime, request.event);
+    if (text !== undefined) {
+        runtime.out.stdout(JSON.stringify({ text }));
+    }
+    return EXIT.ok;
 }

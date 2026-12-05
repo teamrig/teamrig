@@ -48,6 +48,12 @@ function cwdOf(payload: JsonRecord): string | undefined {
   return isStringArray(workspaces) && workspaces.length > 0 ? workspaces[0] : undefined;
 }
 
+/**
+ * The call of a tool hook, with its answer after the call: from agy 1.5.22 a PostToolUse carries `result`, the text
+ * the model reads of the answer, and a reply's `overwriteResult` replaces that text whole, for any tool (T6334 probe:
+ * read_file and run_command seen replaced; an MCP tool's not yet probed). An older agy sends no `result`, so nothing
+ * is replaceable there.
+ */
 function callOf(payload: JsonRecord, shape: ToolCallShape): ToolCall | undefined {
   const toolCall = recordField(payload, 'toolCall');
   if (toolCall === undefined) {
@@ -59,9 +65,11 @@ function callOf(payload: JsonRecord, shape: ToolCallShape): ToolCall | undefined
   }
   const id = stringField(toolCall, 'id');
   const args = recordField(toolCall, 'args') ?? {};
+  const result = stringField(payload, 'result');
   return {
     ...shape.normalize(name, args),
     ...(id === undefined ? {} : { id }),
+    ...(result === undefined ? {} : { response: result, replaceable: result }),
   };
 }
 
@@ -174,11 +182,20 @@ function stopReply(reply: HookReply): string {
   });
 }
 
+/**
+ * agy's PostToolUse reply has one field, `overwriteResult`, the text the model reads in place of the call's result;
+ * an answer that is no text cannot go there, so it is left as it was.
+ */
+function toolEndReply(reply: HookReply): string {
+  return JSON.stringify(typeof reply.toolOutput === 'string' ? { overwriteResult: reply.toolOutput } : {});
+}
+
 function replyText(on: HookEventName, reply: HookReply): string {
   switch (on) {
     case 'tool-start':
       return preToolReply(reply);
     case 'tool-end':
+      return toolEndReply(reply);
     case 'tool-failed':
       return JSON.stringify({});
     case 'session-start':
@@ -226,5 +243,8 @@ export function hookBridge(shape: ToolCallShape): HookBridge {
     titleSwitch: undefined,
     // A handler line runs under `sh -c`, or `cmd /c` on Windows (hooks-file.ts).
     hookParent: 'shell',
+    // agy reads a PostToolUse reply as a strict proto: a field it does not know drops the whole reply, and it has none
+    // for text the model or the human reads, so that text goes with the next PreInvocation reply (T5583).
+    toolEndText: 'next-prompt',
   };
 }

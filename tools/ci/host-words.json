@@ -12,7 +12,7 @@
     "src/cli/commands/hook-session-record.ts": 2,
     "src/cli/commands/hook-turn-log.ts": 10,
     "src/cli/commands/hook-update.ts": 5,
-    "src/cli/commands/hook.ts": 3,
+    "src/cli/commands/hook.ts": 1,
     "src/cli/commands/issue-watch.ts": 1,
     "src/cli/commands/page.ts": 1,
     "src/cli/commands/restore.ts": 4,

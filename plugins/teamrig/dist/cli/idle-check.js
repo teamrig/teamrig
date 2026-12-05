@@ -163,7 +163,8 @@ export function startableOf(config, facts, id, cap) {
  * open.idle.leaders keeps, open.idle.keepOpen or a started booked owner meeting it is in that keeps it, not running in
  * the host's process list, an urgent line waiting to wake it (closed, it would
  * reopen at the next pass for it), as a leader a task waiting on its answer or a session it leads that runs (T3387), a
- * time wait of its own ending soon, quiet too briefly since its last own transcript entry, a
+ * time wait of its own ending soon, quiet too briefly since its last own transcript entry (unless `readyClosesAtOnce`
+ * and its refresh is ready, T6535), a
  * transcript in a project folder no folder `open` could resume it in has (`resumeFolderOf`: the project, or a folder
  * it ran in, which its close records), a turn not ended (under way, at a tool call, or a decision put to the person),
  * work running in the background, work it can start within `maxPriority`, a last session too big or old to resume
@@ -219,7 +220,7 @@ export async function idleVerdictOf(runtime, config, roster, facts, id, options)
     const lastTurnAt = lastTurnAtOf(reader, tail, cut) ?? last.changedAt;
     const idleMinutes = Math.max(0, Math.floor((now - lastTurnAt) / MINUTE_MS));
     const needed = config.open.headroom.closeIdleMinutes;
-    if (idleMinutes < needed) {
+    if (idleMinutes < needed && !(options.readyClosesAtOnce === true && facts.readyHandovers.has(id))) {
         return keep(`has been quiet ${idleMinutes} min; it closes after ${needed} (open.headroom.closeIdleMinutes)`);
     }
     if (sessions === undefined) {

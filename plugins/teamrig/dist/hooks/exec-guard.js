@@ -42,7 +42,7 @@ import { changesVariable } from "./variable-change.js";
 /** The `teamrig exec` commands that decide a request. */
 export const REVIEW_ACTIONS = new Set(['approve', 'refuse', 'escalate']);
 /** Every `teamrig exec` command, by which a call through an unknown program reads as a teamrig call, not as `docker exec`. */
-export const EXEC_COMMANDS = new Set(['request', 'dry-run', ...REVIEW_ACTIONS, 'run', 'status']);
+export const EXEC_COMMANDS = new Set(['request', 'dry-run', ...REVIEW_ACTIONS, 'run', 'status', 'node-pin']);
 /** Every `teamrig owner` command, by which a call through an unknown program reads as a teamrig call. */
 export const OWNER_COMMANDS = new Set(['note', 'next', 'wake', 'decide', 'later', 'enrol']);
 /** Every `teamrig hook` command, by which a call through an unknown program reads as a teamrig call, not as `git hook run`. */
@@ -94,6 +94,7 @@ export const HOOK_COMMANDS = new Set([
     'update-dismiss',
     'wake-check',
     'wake-dropped',
+    'wake-lines',
 ]);
 /**
  * teamrig's entry scripts when a line runs one, through node or any other script host (`tsx`, `bun`, `npx tsx`): the

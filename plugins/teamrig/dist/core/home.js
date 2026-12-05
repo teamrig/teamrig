@@ -160,6 +160,7 @@ export function teamPaths(kitHome, team, hostSkills, overrides = {}) {
         wakeAsks: join(state, 'wake-asks'),
         wakeLog: join(state, 'wakes.jsonl'),
         handTraceLog: join(state, 'hand-trace.jsonl'),
+        handTraceLock: join(state, 'hand-trace.lock'),
         launchSettings: join(state, 'launch'),
         promptAnswers: join(state, 'prompt-answers.jsonl'),
         promptAnswersLock: join(state, 'prompt-answers.lock'),

@@ -2254,7 +2254,7 @@
           "properties": {
             "sessionMb": { "description": "The MB a new session is counted to need while no session runs to measure; else the median running session's Claude Code process tree.", "type": "integer", "minimum": 100, "maximum": 65536, "default": 1200 },
             "commitMaxPct": { "description": "The most of the host's commit limit, in %, its commit charge may reach with the new session counted (Windows, and Linux under strict overcommit, vm.overcommit_memory 2; elsewhere free memory alone is checked). On Windows the limit is the most it can grow to: each page file at its maximum, as far as its volume's free space reaches.", "type": "integer", "minimum": 50, "maximum": 100, "default": 92 },
-            "closeIdleMinutes": { "description": "How long, in minutes, a session stays quiet before teamrig close may end it to free the host; teamrig open resumes it.", "type": "integer", "minimum": 15, "maximum": 10080, "default": 60 },
+            "closeIdleMinutes": { "description": "How long, in minutes, a session stays quiet before teamrig close may end it to free the host; teamrig open resumes it. A session whose refresh is ready closes at once, and teamrig open starts it fresh on its handover.", "type": "integer", "minimum": 15, "maximum": 10080, "default": 60 },
             "floorMb": { "description": "The MB free memory must keep with a new tab and the tabs still loading counted. Unset: delivery.queue.memoryFloorMb plus delivery.queue.heavyReserveMb, so a new tab leaves room for one heavy queued step.", "type": "integer", "minimum": 0, "maximum": 1048576 },
             "loadMinutes": { "description": "How long, in minutes, a tab just opened holds the MB it was counted at, while it loads and free memory does not show it yet. Tab opens and queued steps on the host count the held MB as taken.", "type": "integer", "minimum": 1, "maximum": 60, "default": 5 },
             "maxTabs": { "description": "The most tabs the team keeps open, its lead's counted: its running sessions plus its tabs still loading. At the cap, teamrig open, hire --yes, restore and the idle pass's reopen refuse every session but the lead, naming this key. Unset: no cap.", "type": "integer", "minimum": 1, "maximum": 1000 }
@@ -2389,7 +2389,7 @@
           }
         },
         "wip": {
-          "description": "The WIP rule: an Improvements start is held while its owner has a Roadmap task that can move, or until the week resets once Improvements has spent its allocation, and a start past maxInProgress is held. --one-commit, a reopen of a verifying or done task, an expedited task and an owner-sourced task are exempt.",
+          "description": "The WIP rule: an Improvements start is held while its owner has a Roadmap task that can move, or once Improvements has spent its allocation, as allocationPolicy says, and a start past maxInProgress is held. --one-commit, a reopen of a verifying or done task, an expedited task and an owner-sourced task are exempt.",
           "type": "object",
           "properties": {
             "mode": { "description": "refuse holds the start; warn prints why and lets it through; off checks nothing.", "type": "string", "enum": ["refuse", "warn", "off"], "default": "refuse" },
@@ -2397,11 +2397,17 @@
           }
         },
         "allocation": {
-          "description": "The % of the whole week each class is planned to take, by class; every key one of classes, the shares summing to 100. A class outside roadmapClass and maintenanceClass that reaches its share has its starts held until the week resets, unless wip's mode is off; a class left out is never held, and one at 0 is held from the week's start.",
+          "description": "The % of the whole week each class is planned to take, by class; every key one of classes, the shares summing to 100. A class outside roadmapClass and maintenanceClass that reaches its share has its starts held as allocationPolicy says, unless wip's mode is off; a class left out is never held, and one at 0 means never: it has spent its share from the week's start and is held all week under either policy.",
           "type": "object",
           "propertyNames": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9 _-]{0,31}$" },
           "additionalProperties": { "description": "The class's share of the whole week, in %.", "type": "number", "minimum": 0, "maximum": 100 },
           "default": { "Roadmap": 60, "Maintenance": 25, "Improvements": 15 }
+        },
+        "allocationPolicy": {
+          "description": "When a class outside roadmapClass and maintenanceClass that has spent its allocation has its starts held. work-conserving: only while the starting session holds a task that can move of a class still under its share (a class left out or at 0 never counts), and the refusal names those tasks; a session with nothing else to do takes the share the other classes leave, except a class at 0, which never borrows. fixed: until the week resets, whatever else the session can do. Either way the daily stop and the week's stop still hold a start: a borrowed share changes which class starts, never how much is spent. A value that is neither reads as fixed. The owner's key.",
+          "type": "string",
+          "enum": ["work-conserving", "fixed"],
+          "default": "work-conserving"
         },
         "leaderWaitMinutes": { "description": "How long, in minutes, a Roadmap task may wait on a leader's decision or approval before it is flagged.", "type": "integer", "minimum": 0, "maximum": 10080, "default": 60 },
         "parkAfterDays": { "description": "The days without an event after which an Improvements task is parked out of list, plan, check and start; any update brings it back.", "type": "integer", "minimum": 1, "maximum": 365, "default": 14 },

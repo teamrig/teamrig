@@ -35,6 +35,8 @@ export const OWNER_GATED_KEYS = [
     ['terminalHosts'],
     // Which keys prove the owner's own acts, and how: a session that could change them could sign as the owner (T4758).
     ['owner', 'proof'],
+    // Whether a class past its share of the week may borrow the share the others leave: it decides which class starts.
+    ['focus', 'allocationPolicy'],
 ];
 /**
  * Keys this teamrig no longer reads that an older teamrig still acts on, so the config guard alone keeps refusing a

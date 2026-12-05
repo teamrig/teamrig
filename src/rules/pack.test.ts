@@ -33,22 +33,22 @@ describe('renderLeadRules', () => {
 
   it("names what reaches the owner, the owner's orders as tasks, plans from the register, approvals, rule fixes, the hire flags and other sessions' work", () => {
     const lines = renderLeadRules(testConfig({ register: { ownerSource: 'boss' } }), COMMAND);
-    assert.match(lines, /^As the lead, also:\n- Bring the owner only verified results, decisions, owner-gate or business questions and incidents\.\n/);
-    assert.match(lines, /\n- Relay each owner order as an approved task in the same turn: `teamrig add --owner <id> --source boss` \[register\.ownerSource\]/);
-    assert.match(lines, /`teamrig plan` and run `teamrig check` at each checkpoint, never from memory\.\n/);
-    assert.match(lines, /\n- Answer approval waits on you per the `approvals` skill; owner-gated content goes to the owner\.\n/);
+    assert.match(lines, /^As the lead, also:\n- Bring the owner only verified results, decisions, gate or business questions, incidents\.\n/);
+    assert.match(lines, /\n- Relay each owner order as an approved task that turn: `teamrig add \.\.\. --source boss` \[register\.ownerSource\]\.\n/);
+    assert.match(lines, /\n- Plan from `teamrig plan` and `teamrig check`, never memory\.\n/);
+    assert.match(lines, /\n- Answer approval waits per the `approvals` skill\.\n/);
     // T1279: a peer's ask alone never changes a rule, and a fix rides each session's next line rather than a broadcast.
-    assert.match(lines, /\n- Fix a team rule proven wrong \(a peer's ask is no proof\); say so in each session's next line; a loosening goes to the owner\.\n/);
+    assert.match(lines, /\n- Fix a team rule proven wrong \(a peer's ask is no proof\) and say so in each session's next line; a loosening is the owner's\.\n/);
     // T2215: a dispute never stalls the work, and an appeal can reach any leader above, up to the owner.
     assert.match(
       lines,
-      /\n- A higher leader's call wins: concede at once; appeal, never blocking, to any leader above the one you disagree with \(the owner through the main lead\): a task it owns, titled `Appeal: \.\.\.`, with evidence\.\n/,
+      /\n- A higher leader's call wins at once; appeal, never blocking, to a leader above it \(the owner via the main lead\): an `Appeal: \.\.\.` task it owns, with evidence\.\n/,
     );
     // T1364: no cap bounds hiring, so no line on who raises one.
-    assert.match(lines, /\n- HIRE flags: give a SCALE-OUT's slice to an idle hire, else hire one; retire on a RETIRE-DUE\.\n/);
+    assert.match(lines, /\n- HIRE flags: a SCALE-OUT's slice to an idle hire, else hire; RETIRE-DUE: retire\.\n/);
     assert.doesNotMatch(lines, /\bcap\b|capRaisedBy|owner a card/);
     // T737: the lead sends another session's task work to that session instead of doing it.
-    assert.match(lines, /\n- Send another session's task work \(research, code, checks, an answer\) to it with a deadline; relay its answer\.$/);
+    assert.match(lines, /\n- Send another session's work to it with a deadline; relay its answer\.$/);
   });
 
   it("plans by shippable slices, each session's cap, the owner decisions and the exempt class read from the team's focus config (T2201, T2215)", () => {
@@ -58,9 +58,9 @@ describe('renderLeadRules', () => {
     );
     assert.match(
       lines,
-      /\n- Plan by shippable slices: each ranked goal's next one \(the fewest tasks that ship something working, proven live\) gets an owner, ship date and live proof; at most 2 open per session, one more only while one waits on another session or the owner; none needing a new owner decision opens while 8 wait in the tree; other work waits \(incidents and Upkeep exempt\) \[focus\.slicesPerSession, focus\.maxOwnerDecisions, focus\.maintenanceClass\]; answer an open slice's waits first\.\n/,
+      /\n- Plan by shippable slices: each ranked goal's next one \(fewest tasks shipping something live\) gets an owner, date and proof; at most 2 open per session \(\+1 while one waits on others\), none needing an owner decision while 8 wait in the tree; other work waits, bar incidents and Upkeep \[focus\]; answer open slices' waits first\.\n/,
     );
-    assert.match(renderLeadRules(testConfig(), COMMAND), /at most 1 open per session, one more only while one waits on another session or the owner; none needing a new owner decision opens while 5 wait in the tree; other work waits \(incidents and Maintenance exempt\)/);
+    assert.match(renderLeadRules(testConfig(), COMMAND), /at most 1 open per session \(\+1 while one waits on others\), none needing an owner decision while 5 wait in the tree; other work waits, bar incidents and Maintenance \[focus\]/);
   });
 
   it('caps slices per session, never across the tree, so no lead fills the slots with its own team (T2215)', () => {
@@ -72,15 +72,15 @@ describe('renderLeadRules', () => {
     const lines = renderLeadRules(testConfig({ budget: { enabled: true, accountLead: 'core', shareFloorPct: 15 } }), COMMAND);
     assert.match(
       lines,
-      /\n- Week split: before the reset, size your plan in % of the week; after it, the main lead \(team core's lead\) splits the week among the account's root teams, then each lead its part among its own and child teams, by what each plan ships and how its last held; a team with planned work gets at least 15% of each split \[budget\.accountLead, budget\.shareFloorPct\]\.\n- Answer approval waits/,
+      /\n- Week split: size your plan in % of the week before the reset; then the main lead \(team core's lead\) splits it among root teams, each lead its part among its own and child teams, by what each plan ships and how its last held, at least 15% to planned work \[budget\]\.\n- Answer approval waits/,
     );
   });
 
   it("names the root team's lead while no main lead is set, and drops the floor at 0 (T2215)", () => {
     const lines = renderLeadRules(testConfig({ budget: { enabled: true, shareFloorPct: 0 } }), COMMAND);
-    assert.match(lines, /the main lead \(the root team's lead\) splits the week/);
-    assert.match(lines, /how its last held \[budget\.accountLead, budget\.shareFloorPct\]\.\n/);
-    assert.doesNotMatch(lines, /at least \d+% of each split/);
+    assert.match(lines, /the main lead \(the root team's lead\) splits it/);
+    assert.match(lines, /how its last held \[budget\]\.\n/);
+    assert.doesNotMatch(lines, /at least \d+% to planned work/);
   });
 
   it('prints no week split for a team off the budget, which has no week to split (T2215)', () => {
@@ -117,130 +117,126 @@ describe('renderCorePack', () => {
 
   it('has rule 11 send a security hole only to private reporting, its fix naming the hardening (T3098)', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /^11\. .* Report a security hole only privately \(SECURITY\.md\); fixes name the hardening, never the attack\.$/m);
+    assert.match(pack, /^11\. .* Report security holes only privately \(SECURITY\.md\); fixes name the hardening, not the attack\.$/m);
   });
 
-  it("has breaking a named caller wait for its answer, silence being no consent, and the proof load that caller", () => {
+  it('has breaking a named caller wait for its answer, silence being no consent, and the proof load that caller', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
     assert.match(
       pack,
-      /^12\. Tell the other side before changing a contract it reads \(API, table or file\)\. Breaking a caller you named waits for its answer or its leader's: silence is no consent, and the proof loads that caller\. The same external failure/m,
+      /^12\. Tell the other side before changing a contract it reads; breaking a named caller waits for its or its leader's answer \(silence is no consent\), and the proof loads that caller\. The same external failure for 24 h pages a human \[alerts\]\.$/m,
     );
   });
 
   it('pulls status from the register, and has the asker, else the receiver, enter every ask', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /^4\. Status is pulled from the register, never asked\. Start each work block with `teamrig start --session <you>`\./m);
-    assert.match(pack, /register entry, added in the same turn by the asker \(`teamrig add --owner <session>` tells the owner\), else by the receiver,/);
-    assert.doesNotMatch(pack, /board/);
+    assert.match(pack, /^4\. Status is pulled from the register, never asked\. An ask that creates work is a task its asker adds that turn \(`teamrig add --owner <session>`\), else its receiver\. /m);
+    // T2539: the SessionStart note prints the start line itself, and `add` refuses an empty description.
+    assert.doesNotMatch(pack, /board|teamrig start --session|what and why/);
   });
 
-  it('has a new task carry a plain-words description, naming the register keys once while any demand is on', () => {
-    const on = renderCorePack(testConfig({ register: { requireNoteOn: [], requireEvidenceOnDone: false, requireSkillOnDone: false, requireFollowupsOn: [] } }), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(on, /else by the receiver, plainly saying what and why; only the owning session sets its status \(`teamrig set`\) \[register\]\. /);
-    const off = renderCorePack(
-      testConfig({ register: { requireDescription: false, requireNoteOn: [], requireEvidenceOnDone: false, requireSkillOnDone: false, requireFollowupsOn: [] } }),
-      COMMAND,
-      'win32',
-      RULES_CLOCK,
-    );
-    assert.match(off, /else by the receiver, plainly saying what and why; only the owning session sets its status \(`teamrig set`\)\. /);
-    assert.doesNotMatch(off, /\[register/);
+  it('names the [register] key once while add demands a description or set demands anything', () => {
+    const none = { requireNoteOn: [], requireEvidenceOnDone: false, requireSkillOnDone: false, requireFollowupsOn: [] };
+    const described = renderCorePack(testConfig({ register: none }), COMMAND, 'win32', RULES_CLOCK);
+    assert.match(described, / Only a task's owner sets its status \(`teamrig set`\) \[register\]\. Wait on a peer by its task;/);
+    const bare = renderCorePack(testConfig({ register: { ...none, requireDescription: false } }), COMMAND, 'win32', RULES_CLOCK);
+    assert.match(bare, / Only a task's owner sets its status \(`teamrig set`\)\. Wait on a peer by its task;/);
+    assert.doesNotMatch(bare, /\[register/);
   });
 
-  it('lists each status demand the register enforces, under one [register] key', () => {
-    const pack = renderCorePack(
-      testConfig({ register: { requireDescription: false, requireNoteOn: ['waiting', 'done'], requireEvidenceOnDone: true, requireSkillOnDone: true, requireFollowupsOn: ['done'] } }),
-      COMMAND,
-      'win32',
-      RULES_CLOCK,
-    );
-    assert.match(
-      pack,
-      /only the owning session sets its status \(`teamrig set`\), with a note \(only what changed\) on waiting, done, evidence and --skill <name>\|none on done, --followups <tasks it leaves>\|none on done \[register\]\. /,
-    );
-    assert.doesNotMatch(pack, /register\.require/);
+  it('points to set for what each status needs while any demand is on, and keeps the note demand set cannot refuse (T2539)', () => {
+    const config = (register: Record<string, unknown>) => renderCorePack(testConfig({ register: { requireDescription: false, ...register } }), COMMAND, 'win32', RULES_CLOCK);
+    const all = config({ requireNoteOn: ['waiting', 'done'], requireEvidenceOnDone: true, requireSkillOnDone: true, requireFollowupsOn: ['done'] });
+    assert.match(all, / Only a task's owner sets its status \(`teamrig set` names what each needs\), each note saying only what changed \[register\]\. /);
+    assert.doesNotMatch(all, /register\.require|--skill|--followups|on done/);
+    const evidenceOnly = config({ requireNoteOn: [], requireEvidenceOnDone: true, requireSkillOnDone: false, requireFollowupsOn: [] });
+    assert.match(evidenceOnly, /\(`teamrig set` names what each needs\) \[register\]\. /);
+    assert.doesNotMatch(evidenceOnly, /only what changed/);
   });
 
   it('has each session work its list in order, gate self-made work and repeating runs, and stop when it loops or drifts', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /^5\. Work your own task list in plan order \(`teamrig list --session <you>`\); self-made work is a task too, added with `teamrig add` first,/m);
-    assert.match(pack, /and started only for a goal, a parent task or the week plan, never ahead of your top task that is not waiting \(one-commit fixes exempt\)\./);
+    assert.match(pack, /^5\. Work your task list in plan order \(`teamrig list --session <you>`\)\. Add self-made work first and start it/m);
+    assert.match(pack, / only for a goal, a parent task or the week plan, never ahead of your top task not waiting \(one-commit fixes exempt\)\./);
     assert.match(pack, /A loop, cron or scheduled wake-up needs the lead's OK and a written stop\./);
     assert.match(pack, /Looping or off your task: stop, ask your leader\.$/m);
   });
 
-  it('puts a blocker ahead of everything in rule 5, so its owner drops the rest and fixes it now (T4329)', () => {
+  it('puts a blocker ahead of everything in rule 5, so its owner drops the rest (T4329)', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /^5\. .*\(one-commit fixes exempt\)\. A `blocker` comes first: drop the rest, fix it now\. A loop,/m);
+    assert.match(pack, /^5\. .*\(one-commit fixes exempt\)\. A `blocker` comes first: drop the rest\. A loop,/m);
   });
 
   it('wakes a peer with an inbox line for what it acts on now and keeps a message for a live back-and-forth, with wakes on', () => {
     const pack = renderCorePack(testConfig({ messages: { maxLines: 9 } }), COMMAND, 'win32', RULES_CLOCK);
     assert.match(
       pack,
-      /^3\. Wake a peer only for a result it acts on now, a decision, a blocker, a same-area conflict or an incident: `teamrig inbox add --to <id> --text "\.\.\." --wake now`;/m,
+      /^3\. Wake a peer \(`teamrig inbox add \.\.\. --wake now`\) only for a result it acts on now, a decision, a blocker, a same-area conflict or an incident; the rest, "done" too, goes unwoken\./m,
     );
-    assert.match(pack, / SendMessage \(at most 9 lines \[messages\.maxLines\]\) only for live back-and-forth\. Say what happened, evidence \(numbers, ids, paths\),/);
-    assert.match(pack, / No acks, thanks or progress pings; drop --wake for the rest, a "done" report too\. Write times/);
+    assert.match(
+      pack,
+      / SendMessage \(≤9 lines \[messages\.maxLines\]\) only for live back-and-forth\. Say what happened, evidence, the ask, deadline, your default, then "No reply needed" or "Reply needed: <question>"; no acks or pings\. Times/,
+    );
     assert.doesNotMatch(pack, /A message wakes its receiver/);
   });
 
   it('keeps messages for what the receiver acts on now and sends reports to the inbox, with wakes off (the failed-send hook covers a failed send)', () => {
     const pack = renderCorePack(testConfig({ wake: { enabled: false }, messages: { maxLines: 9 } }), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /^3\. A message wakes its receiver, so send one only for a result it acts on now, a decision,/m);
-    assert.match(pack, / At most 9 lines \[messages\.maxLines\]: what happened, evidence \(numbers, ids, paths\),/);
-    assert.match(pack, /Anything else, a "done" report too, is one inbox line per receiver: `teamrig inbox add --to <area> --text "\.\.\."`\./);
+    assert.match(pack, /^3\. A message wakes its receiver: send one only for a result it acts on now, a decision,/m);
+    assert.match(pack, / At most 9 lines \[messages\.maxLines\]: what happened, evidence, the ask,/);
+    assert.match(pack, / The rest, "done" too, is one inbox line per receiver: `teamrig inbox add --to <area> --text "\.\.\."`\. Times/);
     assert.doesNotMatch(pack, /--wake now/);
   });
 
   it("writes times on the team's clock, zone-marked, with the offset from UTC off it", () => {
     const onUtc = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(onUtc, /^3\. .* Write times on the team's clock, zone-marked \(`04:00 UTC`\) \[timeZone\]\.$/m);
+    assert.match(onUtc, /^3\. .* Times on the team's clock, zone-marked \(`04:00 UTC`\) \[timeZone\]\.$/m);
     const inIsrael = renderCorePack(testConfig({ timeZone: 'Asia/Jerusalem' }), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(inIsrael, /^3\. .* Write times on the team's clock, zone-marked \(`04:00 IST`, UTC\+2 now\); UTC only when it is the subject \[timeZone\]\.$/m);
+    assert.match(inIsrael, /^3\. .* Times on the team's clock, zone-marked \(`04:00 IST`, UTC\+2 now\) \[timeZone\]\.$/m);
     const summer = { ...RULES_CLOCK, now: new Date('2030-07-08T10:00:00.000Z') };
     const inSummer = renderCorePack(testConfig({ timeZone: 'America/New_York' }), COMMAND, 'win32', summer);
-    assert.match(inSummer, /zone-marked \(`04:00 EDT`, UTC-4 now\);/, 'the mark and offset of the day the rules are read');
+    assert.match(inSummer, /zone-marked \(`04:00 EDT`, UTC-4 now\) /, 'the mark and offset of the day the rules are read');
   });
 
   it("has only a change's own session merge, deploy, verify and fix it", () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(
-      pack,
-      /^2\. Own your change end to end: only the session that made it merges, deploys \(if it must run\), verifies and fixes or rolls it back; another session's change goes to its owner\.$/m,
-    );
+    assert.match(pack, /^2\. Own your change: only its session merges, deploys, verifies, fixes or rolls it back\.$/m);
   });
 
   it('gates each hand-run data change on the owner, never prints secrets and binds local services to loopback', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /^11\. A hand-run change or delete of stored data needs the owner's OK after counts or a preview\. Code that writes data/m);
-    assert.match(pack, /a parity run explaining each differing row; archive history and audit data before any TTL\. A hand step for the human/);
-    assert.match(pack, /Never print secrets; bind local services to 127\.0\.0\.1, never 0\.0\.0\.0\. Report a security hole/);
+    assert.match(pack, /^11\. Hand-run changes or deletes of stored data need the owner's OK after counts or a preview; data-writing code ships a read-only dry run\./m);
+    // Lead verdict 12-04 (T2539): the parity run keeps "explaining each differing row" in the pack.
+    assert.match(pack, / a parity run explaining each differing row; archive history and audit data before any TTL\. A human's hand step/);
+    assert.match(pack, / Never print secrets; bind local services to 127\.0\.0\.1\. Report security holes/);
   });
 
-  it('hands the human a hand step only as a file the security reviewer audited, pinned by its sha256', () => {
+  it('hands the human a hand step only as a file the security reviewer audited, by the hand-step skill (T2309, T2539)', () => {
     const pack = renderCorePack(testConfig({ roles: { lead: 'lead', securityReviewer: 'alpha' } }), COMMAND, 'win32', RULES_CLOCK);
     assert.match(
       pack,
-      /before any TTL\. A hand step for the human that changes anything or touches a secret \(a paste, a settings, config or guard line, a grant, a key\) goes only as a file the security reviewer audited, its sha256 on the task, run by one line, never as code in chat; an edit needs a new audit\. Never print secrets;/,
+      /before any TTL\. A human's hand step that changes anything or touches a secret follows the `hand-step` skill: a file the security reviewer audited, never code in chat\. Never print secrets;/,
     );
-    assert.match(pack, /alpha reviews privileged commands \(`teamrig exec`\) and hand steps \[roles\.securityReviewer\]\. Other sessions own/);
+    assert.match(pack, /; alpha reviews `teamrig exec` and hand steps \[roles\.securityReviewer\]; others own/);
+    // The sha256 pin and the new audit after an edit are the skill's steps.
+    assert.doesNotMatch(pack, /sha256/);
   });
 
   it('has another session audit a hand step on a team with no security reviewer, never its author alone', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /goes only as a file another session audited, its sha256 on the task, .*an edit needs a new audit\. Never print/);
+    assert.match(pack, /follows the `hand-step` skill: a file another session audited, never code in chat\. Never print/);
     assert.doesNotMatch(pack, /securityReviewer/);
   });
 
   it('states the small-commits rule and its gate', () => {
     const pack = (gate: string) => renderCorePack(testConfig({ commits: { maxLines: 300, gate } }), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack('warn'), /Over 300 changed non-test lines or 15 non-test files, a commit needs a `Large-commit: <reason>` line/);
-    assert.match(pack('warn'), /line; a push to a protected branch lists those without one \[commits\]\./);
-    assert.match(pack('refuse'), /; a push to a protected branch that sends one is refused \[commits\]\./);
-    assert.match(pack('off'), /line \[commits\]\.\n/);
-    assert.doesNotMatch(pack('off'), /a push to a protected branch/);
+    assert.match(pack('warn'), /^14\. One logical change per commit, committed as each step passes; past 300 non-test lines or 15 non-test files it needs a `Large-commit: <reason>` line \[commits\]\.$/m);
+    assert.match(pack('refuse'), / line, or a push to a protected branch is refused \[commits\]\.$/m);
+    assert.match(pack('off'), / line \[commits\]\.$/m);
+    // The push's own report lists a commit missing its line, so no gate prints it.
+    for (const gate of ['off', 'warn']) {
+      assert.doesNotMatch(pack(gate), /a push to a protected branch/);
+    }
   });
 
   it('states what the push guard does with a push to a protected branch', () => {
@@ -269,13 +265,17 @@ describe('renderCorePack', () => {
     }
   });
 
-
   it('tells the session to record a refused route for the owner, not report it to the lead, when hook asks are off', () => {
     const pack = (pushGuard: Record<string, unknown>) => renderCorePack(testConfig({ pushGuard, prompts: { hookAsks: 'refuse' } }), COMMAND, 'win32', RULES_CLOCK);
     const waits = ' A refused or blocked route waits on approval:owner; take your next task, never route around it or hand it off.';
     assert.match(pack({}), new RegExp(String.raw`^15\. Every push to main, master is refused \[pushGuard\]\.${waits}$`, 'm'));
     assert.match(pack({ pushToProtected: 'allow' }), new RegExp(String.raw`^15\. Pushes to main, master go unasked; force-pushing or deleting them is refused \[pushGuard\]\.${waits}$`, 'm'));
-    assert.doesNotMatch(pack({}), /reported to the lead/);
+    assert.doesNotMatch(pack({}), /reported to the lead|goes to the lead/);
+  });
+
+  it('sends a refused or prompting route to the lead when hook asks are on', () => {
+    const pack = renderCorePack(testConfig({ prompts: { hookAsks: 'ask' } }), COMMAND, 'win32', RULES_CLOCK);
+    assert.match(pack, /^15\. .* A route refused, blocked or prompting unexpectedly goes to the lead, never routed around or handed off\.$/m);
   });
 
   it(`prints a branch list in full up to ${LIST_MAX_CHARS} characters, past it its first items and how many more`, () => {
@@ -287,16 +287,15 @@ describe('renderCorePack', () => {
     assert.match(pushTo(filled(CONFIG_LIMITS.protectedBranches, 'b')), new RegExp(`Every push to ${'b'.repeat(64)} and 7 more is refused`));
   });
 
-  it('keeps every edit in a worktree, in every repo, and names the command that removes one safely', () => {
+  it('keeps every edit in a worktree and names the command that removes one safely', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /Edit in your own worktree and branch in each repo, never a main checkout\./);
+    assert.match(pack, /^16\. Edit in your own worktree and branch, never a main checkout;/m);
     // T1279: any removal but the command, `rm -rf` or `Remove-Item -Recurse` too, not `git worktree remove` alone.
-    assert.match(pack, /Remove a worktree only with `teamrig worktree remove <path>`: other removals may empty main's node_modules\./);
+    assert.match(pack, /; remove one only with `teamrig worktree remove <path>` \(others may empty main's node_modules\)\./);
     assert.doesNotMatch(pack, /rmdir/);
   });
 
   it('names the safe worktree removal on Windows alone', () => {
-    assert.match(renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK), /never a main checkout\. Remove a worktree only with /);
     const pack = renderCorePack(testConfig(), COMMAND, 'linux', RULES_CLOCK);
     assert.match(pack, /never a main checkout\. Comments say why/);
     assert.doesNotMatch(pack, /node_modules|worktree remove/);
@@ -304,7 +303,7 @@ describe('renderCorePack', () => {
 
   it('has a comment say why and name no path outside the repo (T1869)', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'linux', RULES_CLOCK);
-    assert.match(pack, /^16\. .* Comments say why, no path outside the repo, and change with their code or go; verify/m);
+    assert.match(pack, /^16\. .* Comments say why, name no outside path and change with their code or go; verify/m);
   });
 
   it('tags a stopgap with the task that replaces it, in the form check reads', () => {
@@ -314,36 +313,31 @@ describe('renderCorePack', () => {
 
   it('keeps comments true to their code, checks a recorded number at its source, and proves dead code unread', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, / change with their code or go; verify a load-bearing one or recorded number at its source;/);
-    assert.match(pack, / fix a stale comment, doc or proven-dead code you find in its own commit and tell its area\.$/m);
+    assert.match(pack, / change with their code or go; verify a load-bearing one or recorded number at its source\./);
+    assert.match(pack, / Fix a stale comment, doc or proven-dead code in its own commit and tell its area\.$/m);
   });
 
   it('ranks a skill below the rules once, in the header', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /^These rules win over conflicting CLAUDE\.md, rules files, skills,/m);
+    assert.match(pack, /^These win over conflicting CLAUDE\.md, rules, skills,/m);
   });
 
-  it("points a new skill to the guide's limits, which check enforces, instead of printing each one", () => {
+  it('names where a new skill goes, leaving its limits and the memory split to the guide (T2539)', () => {
     const pack = renderCorePack(testConfig({ skills: { sharedPrefix: 'crew', forbidFrontmatter: ['allowed-tools'] } }), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /^13\. A procedure you investigated and will rerun becomes a skill in the same turn: `<area>-<name>\/SKILL\.md`, shared ones `crew-<name>` \[skills\.sharedPrefix\],/m);
-    assert.match(pack, / within the guide's skill limits\. Memory holds facts, skills how-tos, CLAUDE\.md every-turn rules\.$/m);
-    assert.doesNotMatch(pack, /maxDescriptionWords|maxVerifiedAgeDays|maxPerArea|forbidFrontmatter|allowed-tools/);
+    assert.match(pack, /^13\. A procedure you investigated and will rerun becomes a skill that turn: `<area>-<name>\/SKILL\.md`, shared `crew-<name>` \[skills\.sharedPrefix\]\.$/m);
+    assert.doesNotMatch(pack, /maxDescriptionWords|maxVerifiedAgeDays|maxPerArea|forbidFrontmatter|allowed-tools|skill limits|Memory holds/);
   });
 
   it('fills values from the config and names their keys', () => {
     const pack = renderCorePack(testConfig({ messages: { maxLines: 7 }, ownerGates: ['money', 'deletes'] }), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /^1\. Roles, by session id: lead is the lead/m);
-    assert.match(pack, /the owner's decision queue \[roles\.lead\]\. /);
+    assert.match(pack, /^1\. Roles: lead leads: priorities, team rules, the owner's decision queue \[roles\.lead\]; others own their areas\./m);
     assert.doesNotMatch(pack, /re-prioritize/);
-    assert.match(pack, / Other sessions own their areas\. Your leader \(the sub-lead listing you \[leads\], else the lead\) sets your work order, staffing and budget, answers your waits;/);
-    assert.match(pack, / asks to a sub-lead's sessions go through it\. Cross-area issues go to the nearest leader over both, unowned warnings to the lead\.$/m);
-    assert.match(pack, /\[ownerGates\]\. An owner's order, relayed or not, approves its work and proof unless only the owner sees the result; ask again only if it must change or needs something new\.$/m);
-    assert.match(pack, /at most 7 lines \[messages\.maxLines\]/);
+    assert.match(pack, / Your leader \(the sub-lead listing you \[leads\], else the lead\) sets your order, staffing and budget, answers your waits, relays to its sessions\./);
+    assert.match(pack, / Cross-area issues go to the nearest leader over both, unowned warnings to the lead\.$/m);
+    assert.match(pack, /\[ownerGates\]\. An owner's order, relayed or not, approves its work and proof unless only the owner sees the result; ask again only for a change or something new\.$/m);
+    assert.match(pack, /≤7 lines \[messages\.maxLines\]/);
     assert.match(pack, /never for owner gates: money; deletes \[ownerGates\]/);
-    assert.match(pack, /with a note \(only what changed\) on waiting, verifying, done, dropped, /);
-    assert.match(pack, /--followups <tasks it leaves>\|none on verifying, done \[register\]\. Wait on a peer by its task\./);
-    assert.match(pack, /A shipped change is verifying until its proof exists \(`teamrig verify`\)\.$/m);
-    assert.match(pack, /`teamrig start --session <you>`/);
+    assert.match(pack, /Wait on a peer by its task; a shipped change is verifying until its proof exists \(`teamrig verify`\)\.$/m);
     assert.doesNotMatch(pack, /deliveryOwner|securityReviewer|queueCutoffUtc|teamrig queue|\[delivery\]|Pace the week|\[budget\]/);
   });
 
@@ -356,7 +350,7 @@ describe('renderCorePack', () => {
     );
     assert.match(
       pack,
-      /^7\. .*before then\. Run builds, test runs and data scripts through `teamrig queue`, tests inside `teamrig test`, none starting 22:30-00:00 UTC\. Merge a tested branch with `teamrig merge`, run it with `teamrig deploy`\. Run each in the background with no human's OK, re-runs too: they wait for memory\. A commit stays a plain `git commit` \[delivery\]\.$/m,
+      /^7\. .*building nothing on it before\. Builds, tests \(in `teamrig test`\) and data scripts go through `teamrig queue`, none starting 22:30-00:00 UTC, merges through `teamrig merge`, deploys through `teamrig deploy`, in the background with no human's OK, re-runs too\. Commit with plain `git commit` \[delivery\]\.$/m,
     );
     assert.doesNotMatch(pack, /No queued step/);
   });
@@ -365,7 +359,7 @@ describe('renderCorePack', () => {
     const pack = renderCorePack(testConfig({ delivery: { repos: { app: { mainCheckout: 'C:/src/app' } } } }), COMMAND, 'win32', RULES_CLOCK);
     assert.match(
       pack,
-      / tests inside `teamrig test`\. Merge a tested branch with `teamrig merge`\. Run each in the background with no human's OK, re-runs too: they wait for memory\. A commit stays a plain `git commit` \[delivery\]\.$/m,
+      / go through `teamrig queue`, merges through `teamrig merge`, in the background with no human's OK, re-runs too\. Commit with plain `git commit` \[delivery\]\.$/m,
     );
     assert.doesNotMatch(pack, /teamrig deploy|none starting/);
   });
@@ -381,38 +375,36 @@ describe('renderCorePack', () => {
       'win32',
       RULES_CLOCK,
     );
-    assert.match(pack, /bravo owns the delivery flow and fleet health \[roles\.deliveryOwner\]\. alpha reviews privileged commands \(`teamrig exec`\) and hand steps \[roles\.securityReviewer\]\. Other sessions own/);
-    assert.match(pack, /No queued step \(builds, test runs, data scripts\) starts 22:30-00:00 UTC \[delivery\.schedule\.queueCutoffUtc\]\./);
+    assert.match(pack, /\[roles\.lead\]; bravo owns delivery and fleet health \[roles\.deliveryOwner\]; alpha reviews `teamrig exec` and hand steps \[roles\.securityReviewer\]; others own/);
+    assert.match(pack, /No queued step \(builds, tests, data scripts\) starts 22:30-00:00 UTC \[delivery\.schedule\.queueCutoffUtc\]\./);
     const cutoff = { delivery: { schedule: { queueCutoffUtc: '22:30' } } };
     const inIsrael = renderCorePack(testConfig(cutoff), COMMAND, 'win32', { ...RULES_CLOCK, machineZone: 'Asia/Jerusalem' });
     assert.match(inIsrael, /starts 00:30-02:00 IST \[/, "on the machine's clock, in winter");
     const summer = { ...RULES_CLOCK, now: new Date('2030-07-08T10:00:00.000Z') };
     assert.match(renderCorePack(testConfig({ ...cutoff, timeZone: 'Asia/Jerusalem' }), COMMAND, 'win32', summer), /starts 01:30-03:00 IDT \[/, "on the team's clock, in summer");
-    assert.match(pack, /Pace the week to 99\.5% of the limit \[budget\], then blockers only; below it waited-on answers, p0s, blockers are never held\./);
+    assert.match(pack, / Pace the week to 99\.5% \[budget\], then blockers only; below it, waited-on answers, p0s and blockers are never held\.$/m);
   });
 
   it('has owner questions stand alone, and carry the decision marker line only while tab status shows it', () => {
     const on = renderCorePack(testConfig({ tabStatus: { enabled: true } }), COMMAND, 'win32', RULES_CLOCK);
-    assert.ok(on.includes("stand alone, no bare ids; options, numbers, your pick, a security ask's verdict, a `Decision needed:` line."), on);
+    assert.ok(on.includes("standing alone, no bare ids: options, numbers, your pick, a security ask's verdict, a `Decision needed:` line."), on);
     const off = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.ok(off.includes("each stands alone, no bare ids; options, numbers, your pick and a security ask's verdict."), off);
+    assert.ok(off.includes("standing alone, no bare ids: options, numbers, your pick, a security ask's verdict."), off);
     assert.ok(!off.includes('Decision needed'), off);
   });
 
   // T2761: the owner never weighs a guard, permission or secret change without the security reviewer's read.
-  it("has a security-related owner ask carry the security verdict, in either owner-ask wording", () => {
+  it('has a security-related owner ask carry the security verdict, in either owner-ask wording', () => {
     for (const enabled of [true, false]) {
       assert.match(renderCorePack(testConfig({ tabStatus: { enabled } }), COMMAND, 'win32', RULES_CLOCK), /^9\. .* a security ask's verdict[,.]/m);
     }
   });
 
-  it('asks the owner only on an owner gate or a business decision, however many good answers the rest has, and names staffing the leader\'s (T1194)', () => {
-    const on = renderCorePack(testConfig({ tabStatus: { enabled: true } }), COMMAND, 'win32', RULES_CLOCK);
-    assert.ok(on.includes(' Ask the owner only gates and business calls: '), on);
-    const off = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.ok(off.includes(' Ask the owner only on owner gates and business decisions: '), off);
-    for (const pack of [on, off]) {
-      assert.ok(pack.includes('Your leader (the sub-lead listing you [leads], else the lead) sets your work order, staffing and budget,'), pack);
+  it("asks the owner only on an owner gate or a business decision, however many good answers the rest has, and names staffing the leader's (T1194)", () => {
+    for (const enabled of [true, false]) {
+      const pack = renderCorePack(testConfig({ tabStatus: { enabled } }), COMMAND, 'win32', RULES_CLOCK);
+      assert.ok(pack.includes(' Ask the owner only gates and business calls, '), pack);
+      assert.ok(pack.includes('Your leader (the sub-lead listing you [leads], else the lead) sets your order, staffing and budget,'), pack);
       assert.ok(!/right answer|correct answer/.test(pack), 'two good answers are no reason to ask the owner');
     }
   });
@@ -420,7 +412,7 @@ describe('renderCorePack', () => {
   it('has every path written to a human absolute, a web file its full URL, in either owner-ask wording (T2607)', () => {
     for (const enabled of [true, false]) {
       const pack = renderCorePack(testConfig({ tabStatus: { enabled } }), COMMAND, 'win32', RULES_CLOCK);
-      assert.match(pack, /^9\. Investigate first: frequency × impact, the cheapest fix for the symptom\. Humans get absolute paths, full URLs\. Ask the owner only /m);
+      assert.match(pack, /^9\. Investigate first: frequency × impact, the cheapest fix\. Humans get absolute paths, full URLs\. Ask the owner only /m);
     }
   });
 
@@ -431,39 +423,20 @@ describe('renderCorePack', () => {
       'win32',
       RULES_CLOCK,
     );
-    assert.match(pack, /Pace the week to 1% of the limit \[budget\], then blockers only/);
+    assert.match(pack, /Pace the week to 1% \[budget\], then blockers only/);
   });
 
   it('keeps work in the session and prices a helper by budget.subagentWeight', () => {
     const weighted = renderCorePack(testConfig({ budget: { subagentWeight: 2.15 } }), COMMAND, 'win32', RULES_CLOCK);
     assert.match(
       weighted,
-      /^8\. Lean calls: batch related shell steps in one call\. A helper's tokens cost 2\.15x yours \[budget\.subagentWeight\], so start one only for parallel work or an independent review, never to save tokens or for a build or test you wait on; run helpers on your model and effort\. Task files go in `teamrig files T<id>`, other notes in `--notes`\.$/m,
+      /^8\. Batch shell steps\. A helper costs 2\.15x your tokens \[budget\.subagentWeight\]: start one only for parallel work or an independent review, on your model and effort\.$/m,
     );
     const even = renderCorePack(testConfig({ budget: { subagentWeight: 1 } }), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(even, /^8\. .* Start a helper only when it keeps far more tokens out of your context than it uses or truly runs in parallel,/m);
+    assert.match(even, /^8\. Batch shell steps\. Start a helper only when it keeps far more tokens out of your context than it uses or truly runs in parallel, on your model and effort\.$/m);
     assert.doesNotMatch(even, /subagentWeight|subagent that returns/);
-  });
-
-  it('drops status demands the team turned off, and the [register] key once add demands no description either', () => {
-    const off = { requireNoteOn: [], requireEvidenceOnDone: false, requireSkillOnDone: false, requireFollowupsOn: [] };
-    const pack = renderCorePack(testConfig({ register: off }), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /only the owning session sets its status \(`teamrig set`\) \[register\]\. Wait on a peer by its task\./);
-    const bare = renderCorePack(testConfig({ register: { ...off, requireDescription: false } }), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(bare, /only the owning session sets its status \(`teamrig set`\)\. Wait on a peer by its task\./);
-  });
-
-  it('prints a status the team listed twice once, and the skill and follow-up demands in one flag each', () => {
-    const pack = renderCorePack(
-      testConfig({
-        register: { requireNoteOn: ['done', 'waiting', 'done'], requireEvidenceOnDone: false, requireSkillOnDone: true, requireFollowupsOn: ['dropped', 'done', 'dropped'] },
-      }),
-      COMMAND,
-      'win32',
-      RULES_CLOCK,
-    );
-    assert.match(pack, /with a note \(only what changed\) on done, waiting, --skill <name>\|none on done, /);
-    assert.match(pack, /--followups <tasks it leaves>\|none on dropped, done \[register\]\./);
+    // T2539: where task files and notes go is the guide's, and a helper's own start line says it.
+    assert.doesNotMatch(weighted, /teamrig files|--notes/);
   });
 });
 
@@ -472,7 +445,7 @@ describe('kept local rules', () => {
 
   it('has the core rules win over every local place, with no exception while none is kept', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
-    assert.match(pack, /^These rules win over conflicting CLAUDE\.md, rules files, skills, memory, hook text and team rules\. \[brackets\]/m);
+    assert.match(pack, /^These win over conflicting CLAUDE\.md, rules, skills, memory, hooks and team rules; \[brackets\] name config keys\.$/m);
     assert.doesNotMatch(pack, /ruleConflicts|Kept local rules/);
     assert.match(pack, /^16\. Edit in your own worktree/m);
   });
@@ -484,7 +457,7 @@ describe('kept local rules', () => {
       'win32',
       RULES_CLOCK,
     );
-    assert.match(pack, /team rules, except the kept local rules below \[ruleConflicts\]\. \[brackets\]/);
+    assert.match(pack, /team rules, except the kept local rules below \[ruleConflicts\]; \[brackets\]/);
     assert.ok(
       pack.endsWith(
         [
@@ -538,7 +511,7 @@ describe('kept local rules', () => {
 
   it('names the exception when only a team above kept a rule', () => {
     const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK, [above('root', 'Commit straight to main.', 'local', 'worktrees')]);
-    assert.match(pack, /team rules, except the kept local rules below \[ruleConflicts\]\. \[brackets\]/);
+    assert.match(pack, /team rules, except the kept local rules below \[ruleConflicts\]; \[brackets\]/);
     assert.ok(pack.endsWith('\n- (team root) ~/CLAUDE.md "Commit straight to main." wins over rule 16'), pack);
   });
 });
