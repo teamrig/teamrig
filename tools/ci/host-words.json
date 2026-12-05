@@ -80,7 +80,7 @@
     "src/restore/launcher.ts": 2,
     "src/restore/login.ts": 1,
     "src/restore/shortcut.ts": 2,
-    "src/rules/pack.ts": 2,
+    "src/rules/pack.ts": 1,
     "src/rules/places.ts": 5,
     "src/rules/rank.ts": 1,
     "src/rules/topics.ts": 1,
