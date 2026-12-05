@@ -344,7 +344,8 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
   the line runs, a branch or push target git gave no answer for, as when it did not start or was stopped by its 5 s
   limit, never read as a branch with no upstream, a branch, push target or config read in a folder off this host's
   drives, such as `//host/share`, where the guard runs no git, a push held in quoted text such as `x='$(git push)'`, which bash runs if `${x@P}` or `$((x))`
-  reads it again, in any word, though not quoted backticks that never close, which run nothing; other quoted text
+  reads it again, in any word, though not quoted backticks that never close, which run nothing, nor, where bash never
+  reads it again, backticks in the strings, patterns or comments of a perl one-liner that runs no command; other quoted text
   it cannot read counts only where bash may read it again: an assignment, a builtin's argument, a word a redirection
   other than to `/dev/null`, a pipe into `tee` or an in-place edit (`sed -i`) writes for a later line, never a plain
   argument of another program such as a perl or sed pattern; a bash variable counts as known when the line set it earlier to text and other known variables,
@@ -367,8 +368,8 @@ can read it. Never route around a refusal; report it to the lead. On Windows a G
 wrappers (`su -c`, `flock`, `find -exec`, `trap`, `entr`, `systemd-run` and the like included) and git aliases (an `env -S` string and an alias value split by env's and git's own rules, a CR a plain
 space in both) and the command `teamrig queue` or `teamrig test` runs after its `--` (a word only known when it runs
 before that `--` leaves where the command starts unread, so the guard asks), but it does not see a push inside a
-script or program the command runs, `gh pr merge`,
-git extensions, or pushes run outside Claude Code. It is a guard against mistakes, not a sandbox: protect the
+script or program the command runs (a perl one-liner whose code runs a command that names a push asks),
+`gh pr merge`, git extensions, or pushes run outside Claude Code. It is a guard against mistakes, not a sandbox: protect the
 branch on your git host too. A program that runs a command where the guard cannot read it (`ssh`, `tmux`,
 `screen`, `watch`, `at`, `crontab`, `docker`/`kubectl exec`) asks when the command it is handed pushes, read as
 the shell there reads it; so does a push written into a startup file, a git hook or an alias.
