@@ -49,6 +49,9 @@ export class ReachedFolders {
     remove(path) {
         return this.inner.remove(path);
     }
+    removeFolder(path) {
+        return this.inner.removeFolder(path);
+    }
     move(from, to) {
         return this.inner.move(from, to);
     }

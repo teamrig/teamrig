@@ -4,10 +4,11 @@ import { AgedLogFile } from "../core/aged-log.js";
 import { errorMessage } from "../core/guards.js";
 import { ENV } from "../core/home.js";
 import { SecretScanner } from "../core/secrets.js";
+import { actingTeamOf } from "./acting-team.js";
 import { runBy } from "./agent-run.js";
 import { UsageError } from "./args.js";
 import { fileLockOf } from "./file-locks.js";
-import { lookForTeam, openKit } from "./kit.js";
+import { openKit } from "./kit.js";
 import { EXIT, RefusedError } from "./runtime.js";
 /** What `runCli` prints before a refusal's reason (stdout) and a failure's (stderr). */
 export const REFUSED_PREFIX = 'REFUSED ';
@@ -80,20 +81,12 @@ class ReasonWatch {
         }
     }
 }
-/** The team the run acts for: `--team`, else the one its folder or `$TEAMRIG_TEAM` names; undefined for none. */
-async function teamOf(args, runtime) {
-    const flag = args.flags.get('team') ?? args.common.get('team');
-    if (flag !== undefined)
-        return flag;
-    const found = await lookForTeam(runtime);
-    return found.kind === 'team' ? found.team : undefined;
-}
 /**
  * Appends the act to its team's log. A run for no team, or for one with no config yet, is logged nowhere: there is
  * no team folder to keep it, and writing one would leave a husk of a team that does not exist.
  */
 async function logAct(act, args, runtime) {
-    const team = await teamOf(args, runtime);
+    const team = await actingTeamOf(args, runtime);
     if (team === undefined)
         return;
     const { load, paths } = await openKit(runtime, team);

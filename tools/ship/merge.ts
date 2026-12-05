@@ -17,7 +17,7 @@ import { buildScriptOf, buildSteps } from './build-steps.ts';
 import { type CatchUp, type CatchUpRequest, catchUp } from './catch-up.ts';
 import { type CheckOutcome, type ChecksRead, type Gh, type JobsMemo, type RequiredChecks, GITHUB_REFUSAL, ghWithToken, heldRunsOf, readChecks, rerunFailedJobs, verdictOf } from './github.ts';
 import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell } from './keychain.ts';
-import { type MergeOutcome, type PullRequest, findOpenPull, openPull, rebaseMerge } from './pulls.ts';
+import { type MergeOutcome, type PullRequest, commentOnPull, findOpenPull, openPull, rebaseMerge } from './pulls.ts';
 import { type MergedHead, pullsOfHead, sweepAfterMerge } from './leftovers.ts';
 import { type GateDeps, proveTree, realGateDeps } from './local-gate.ts';
 import { type LandingTurn, processLandingTurn } from './landing-turn.ts';
@@ -69,7 +69,12 @@ export interface Polling {
 }
 
 /** `no-ci`: GitHub showed no CI of the head at all (no check suite, no status) for NO_CI_MINUTES. */
-export type ChecksResult = { verdict: 'passed' | 'failed' | 'timeout' | 'no-ci'; outcomes: CheckOutcome[] };
+export type ChecksResult = {
+  verdict: 'passed' | 'failed' | 'timeout' | 'no-ci';
+  outcomes: CheckOutcome[];
+  /** The checks listed as flaky that failed, were re-run and then passed: each a flake to fix (T2998). */
+  passedOnRerun: string[];
+};
 
 /**
  * How long the wait reads no CI at all of the head before it ends. GitHub makes a pushed head's check suites within
@@ -88,6 +93,7 @@ const awaitsRerun = (outcome: CheckOutcome): boolean => outcome.state === 'unsta
 const rerunRefused = (outcomes: readonly CheckOutcome[], message: string): ChecksResult => ({
   verdict: 'failed',
   outcomes: outcomes.map(outcome => (awaitsRerun(outcome) ? { ...outcome, state: 'failed', detail: `${outcome.detail}; the re-run failed: ${message}`, reruns: [] } : outcome)),
+  passedOnRerun: [],
 });
 
 /** Why a run is re-run: what its checks that wait on it show. */
@@ -139,6 +145,9 @@ export async function waitForChecks(
   const noCiBy = waiter.now() + NO_CI_MINUTES * 60_000;
   const rerun = new Set<number>();
   const memo: JobsMemo = new Map();
+  // A job no runner came for is re-run too, but is no flake, so only the checks re-run as flaky are named.
+  const flaked = new Set<string>();
+  const recovered = (outcomes: readonly CheckOutcome[]): string[] => outcomes.filter(outcome => flaked.has(outcome.name) && outcome.state === 'passed').map(outcome => outcome.name);
   let readsFailed = 0;
   for (;;) {
     const read = readAgain(() => readChecks(gh, repo, sha, branch, required, waiter.now(), memo), readsFailed, log);
@@ -150,8 +159,8 @@ export async function waitForChecks(
     }
     const { outcomes, ciStarted } = read;
     const verdict = verdictOf(outcomes);
-    if (verdict === 'passed' || verdict === 'failed') return { verdict, outcomes };
-    if (!ciStarted && waiter.now() >= noCiBy) return { verdict: 'no-ci', outcomes };
+    if (verdict === 'passed' || verdict === 'failed') return { verdict, outcomes, passedOnRerun: recovered(outcomes) };
+    if (!ciStarted && waiter.now() >= noCiBy) return { verdict: 'no-ci', outcomes, passedOnRerun: [] };
     if (verdict === 'rerun') {
       for (const runId of new Set(outcomes.flatMap(outcome => outcome.reruns))) {
         if (rerun.has(runId)) continue;
@@ -163,10 +172,11 @@ export async function waitForChecks(
         } catch (error) {
           return rerunRefused(outcomes, error instanceof Error ? error.message : String(error));
         }
+        for (const outcome of waiting) if (outcome.state === 'flaky') flaked.add(outcome.name);
         log(`re-ran run ${runId}: ${names.join(', ')} ${rerunWhy(waiting)}; waiting again, once`);
       }
     }
-    if (waiter.now() >= deadline) return { verdict: 'timeout', outcomes };
+    if (waiter.now() >= deadline) return { verdict: 'timeout', outcomes, passedOnRerun: recovered(outcomes) };
     await waiter.sleep(Math.min(polling.intervalMs, Math.max(deadline - waiter.now(), 0)));
   }
 }
@@ -203,12 +213,14 @@ export interface MergeRequest {
   reachRefused: string | null;
 }
 
+/** What a gate found for a sha: why it did not pass, or the checks that passed only on a re-run. */
+export type Proven = { passed: false; reason: string } | { passed: true; passedOnRerun: readonly string[] };
+
 /** What proves a pull request's head before it merges: the repo's gate. */
 export interface Proof {
   /** Why `sha` cannot be proven here at all, checked before any pull request is found or opened; null when it can. */
   before(sha: string): string | null;
-  /** Why `sha` did not pass, or null when it did. */
-  prove(sha: string, log: (line: string) => void): Promise<string | null>;
+  prove(sha: string, log: (line: string) => void): Promise<Proven>;
 }
 
 const listed = (outcomes: readonly CheckOutcome[], state: CheckOutcome['state']): string =>
@@ -224,13 +236,13 @@ export function ciProof(gh: Gh, repo: string, branch: string, required: Required
     prove: async (sha, log) => {
       const checks = await waitForChecks(gh, repo, sha, branch, required, waiter, polling, log);
       for (const outcome of checks.outcomes) log(`check ${outcome.state}: ${outcome.name} (${outcome.detail})`);
-      if (checks.verdict === 'failed') return `failed: ${listed(checks.outcomes, 'failed')}`;
-      if (checks.verdict === 'no-ci') return noCiRefusal(sha, branch);
+      if (checks.verdict === 'failed') return { passed: false, reason: `failed: ${listed(checks.outcomes, 'failed')}` };
+      if (checks.verdict === 'no-ci') return { passed: false, reason: noCiRefusal(sha, branch) };
       if (checks.verdict === 'timeout') {
         const open = [listed(checks.outcomes, 'pending'), listed(checks.outcomes, 'missing'), listed(checks.outcomes, 'unstarted'), listed(checks.outcomes, 'flaky')].filter(part => part !== '').join('; ');
-        return `not green after ${Math.round(polling.timeoutMs / 60_000)} min: ${open}`;
+        return { passed: false, reason: `not green after ${Math.round(polling.timeoutMs / 60_000)} min: ${open}` };
       }
-      return null;
+      return { passed: true, passedOnRerun: checks.passedOnRerun };
     },
   };
 }
@@ -250,9 +262,9 @@ export function localProof(dir: string, checks: LocalChecks, gate: GateDeps): Pr
     before,
     prove: async sha => {
       const unready = before(sha);
-      if (unready !== null) return unready;
+      if (unready !== null) return { passed: false, reason: unready };
       const verdict = proveTree(dir, checks, gate);
-      return verdict.passed ? null : verdict.reason;
+      return verdict.passed ? { passed: true, passedOnRerun: [] } : { passed: false, reason: verdict.reason };
     },
   };
 }
@@ -495,9 +507,23 @@ export async function mergeThroughPull(
   // release pull request has no earlier pushes: its tool rewrites one head.
   if (request.opens) supersede(atHead);
 
-  const failed = await proof.prove(sha, log);
-  if (failed !== null) return { kind: 'refused', pull: atHead, reason: failed };
+  const proven = await proof.prove(sha, log);
+  if (!proven.passed) return { kind: 'refused', pull: atHead, reason: proven.reason };
+  if (proven.passedOnRerun.length > 0) flakesNoted(gh, repo, atHead.number, proven.passedOnRerun, log);
   return landing.land(atHead, request, log);
+}
+
+/**
+ * Names the checks that passed only on a re-run, in the log and on the pull request, so each flake is seen and fixed
+ * rather than re-run for good (T2998). A comment that fails is logged: it never stops a proven merge.
+ */
+function flakesNoted(gh: Gh, repo: string, pull: number, names: readonly string[], log: (line: string) => void): void {
+  log(`passed only on a re-run: ${names.join(', ')}; each is a flake to fix, not to re-run for good`);
+  try {
+    commentOnPull(gh, repo, pull, `Proven after a re-run: ${names.map(name => `\`${name}\``).join(', ')} failed on the first attempt and passed on the second. Each is a flaky check to fix.`);
+  } catch (error) {
+    log(`could not comment on #${pull}: ${messageOf(error)}`);
+  }
 }
 
 /** git's refusal of a fetch whose remote ref another fetch of the same repo (another worktree) moved under it. */
@@ -629,9 +655,9 @@ function inTurn(proof: Proof, turn: LandingTurn): Proof {
     before: sha => proof.before(sha),
     prove: async (sha, log) => {
       turn.proving();
-      const failed = await proof.prove(sha, log);
-      if (failed === null) await turn.wait(log);
-      return failed;
+      const proven = await proof.prove(sha, log);
+      if (proven.passed) await turn.wait(log);
+      return proven;
     },
   };
 }

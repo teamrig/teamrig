@@ -2999,6 +2999,13 @@ printed; a bundle whose `bundle.json` has another sha256 is refused before anyth
 team into a staging folder under the kit home first, each file read back against its sha256, then moves each team's
 folder into place, never over a folder already there, each with `state/imported.json`, the record of what it wrote.
 
+`--undo <team>` takes an import back by that record, with no bundle: its dry run lists each file the import wrote,
+to remove when it still holds what was written, changed since (kept) or gone, and each entry the import did not
+write (kept). With the owner's `--yes` it removes the unchanged files, then the record and the folders that leaves
+empty; when anything was kept, the folder and the record stay, so the undo can run again. A record that is not
+one this teamrig wrote for that team, a path outside the team's folder or a link on the way refuses it, exit 2.
+Tasks the team added after the import are not listed apart: `tasks.jsonl` shows as changed and is kept.
+
 Flags:
 
 - `--session <id|name>`: the caller; it must be the lead.
@@ -3006,6 +3013,7 @@ Flags:
 - `--map <token>=<path>,...`: a token's path on this machine; a `project:*` token always needs one.
 - `--yes`: write the teams (the owner's alone); it needs `--manifest-sha`.
 - `--manifest-sha <sha256>`: the manifest's sha256 `team export` printed; the import refuses any other bundle.
+- `--undo <team>`: take the import of that team back by its record, in place of `<dir>`; `--yes` removes.
 
 Example:
 
@@ -3063,6 +3071,71 @@ DETACH   securityReviewer: acme/security -> shop-ops
 DETACH   budget keys written with the values read from above: weeklyLimitW
 DETACH   rules of the teams above appended to its rules.md (812 characters)
 DETACH   left behind: team acme's T88 waits on T97
+```
+
+### teamrig team moved
+
+Prints what freezing a team of your tree here would do, once the team was imported on another machine; it writes
+nothing yet. The team is yours or one below it, and it has no team below it: mark each team below first, so no team
+below a frozen one still works. Once marked, every write of the team on this machine is refused, naming the machine it
+moved to, while its files stay here for a rollback. Marking a team marked before names the mark it replaces.
+
+It is refused, exit 2, when the caller is not the lead, for a team that is neither the caller's nor below it, and for a
+team with teams below it; a missing or malformed `--to` is a usage error. The write is the owner's step: `--yes` is
+refused where an agent runs it, so the owner types `/teamrig team moved <team> --to <machine> --yes` in a tab or runs
+it in their own terminal. It writes `team.moved` into the team's config under the config's lock, keeping the old
+config in the team's backups; then close the team's sessions here and work it on the other machine. The config guard
+refuses a session's own edit of `team.moved`, as of every owner-gated key. The freeze is a rule of teamrig's write
+commands, not a lock on the team's files: hooks and a direct file write still change them, and another team's
+`add --owner` or `inbox add --to` naming one of its sessions still writes into it, so closing its sessions here is
+part of the move.
+
+Flags:
+
+- `--session <id|name>`: the caller; it must be the lead.
+- `--to <machine>`: the machine the team moved to.
+- `--yes`: write the mark (the owner's alone).
+
+Example:
+
+```sh
+teamrig team moved shop --to office-pc --session lead
+```
+
+Output:
+
+```text
+DRY RUN nothing is written
+MOVED team shop is frozen here, moved to office-pc: its writes are refused, its files stay for a rollback
+```
+
+### teamrig team unmove
+
+Prints what thawing a team marked moved would do, so it takes writes on this machine again; it writes nothing yet. The
+team is yours or one below it, with no team below it.
+
+It is refused, exit 2, when the caller is not the lead, for a team that is neither the caller's nor below it, a team
+with teams below it, and a team not marked moved. The write is the owner's step: `--yes` is refused where an agent runs
+it, so the owner types `/teamrig team unmove <team> --yes` in a tab or runs it in their own terminal. It drops
+`team.moved` from the team's config under the config's lock, keeping the old config in the team's backups; if the
+team was imported on the other machine, remove that import there, so only one copy works.
+
+Flags:
+
+- `--session <id|name>`: the caller; it must be the lead.
+- `--yes`: write the thaw (the owner's alone).
+
+Example:
+
+```sh
+teamrig team unmove shop --session lead
+```
+
+Output:
+
+```text
+DRY RUN nothing is written
+UNMOVE team shop, moved to office-pc on 2030-01-08 12:00 IST, takes writes here again
 ```
 
 ### teamrig team split
@@ -8478,12 +8551,13 @@ teamrig: this result held a secret (secret assignment); it was redacted before y
 ### teamrig run
 
 Starts an AI CLI (any program found on PATH, as a shell finds it) in the terminal you run it in, with the session's
-task view one key away: Ctrl+] draws the session's tasks over the program, and Ctrl+] or Esc closes them; while the
+task view one key away: the overlay key ([open.overlayKey], Ctrl+] by default) draws the session's tasks over the program, and the key or Esc closes them; while the
 view is open, what you type and what the program draws are held back from each other. Where the view cannot run (its
 packages are not installed yet, or no person types in this terminal), the program runs as usual after a one-line note
 saying why, so `teamrig run` is never the reason an AI CLI does not start. The exit code is the program's own,
 `128 + n` when it ends on signal n, and 1 when the program is not found on PATH. With no session, or one not on the
-team, the view opens with a notice saying so instead of tasks.
+team, the view opens with a notice saying so instead of tasks. With [open.overlay] on (it ships off), every start of a
+session's AI CLI by `teamrig open`, a refresh restart and a reopen runs it this way, in the session's own tab.
 
 Flags:
 

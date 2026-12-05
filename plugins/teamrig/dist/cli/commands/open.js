@@ -543,7 +543,20 @@ async function runOf(ctx, start) {
     if (start.first !== undefined) {
         await ctx.sent.remember(id, { ...(start.resuming === undefined ? {} : { tab: start.resuming }), text: start.first });
     }
-    return { command: ctx.command, args: [...ctx.prefix, ...ctx.launcher.launchArgs(session)], cwd: ctx.project, env: await startEnvOf(ctx, start.resuming) };
+    const env = await startEnvOf(ctx, start.resuming);
+    const launchArgs = ctx.launcher.launchArgs(session);
+    if (!ctx.config.open.overlay) {
+        return { command: ctx.command, args: [...ctx.prefix, ...launchArgs], cwd: ctx.project, env };
+    }
+    return { command: ctx.runtime.self.node, args: overlayArgsOf(ctx, launchArgs), cwd: ctx.project, env };
+}
+/**
+ * The line that starts the host program under `teamrig run` (open.overlay), so the session's task view is one key away
+ * in its own tab. It names the program bare, as `teamrig run` finds it on PATH as a shell would, and a subprocess
+ * rather than this process: the session launcher, not this CLI, stays resident for the tab.
+ */
+function overlayArgsOf(ctx, launchArgs) {
+    return [ctx.runtime.self.script, 'run', '--session', ctx.id, '--', ctx.launcher.program, ...launchArgs];
 }
 /**
  * The host program's environment for a start. A resume of the host session the session's record names runs in the

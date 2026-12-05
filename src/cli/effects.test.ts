@@ -40,6 +40,8 @@ const EXPECTED = {
   'team export': 'write',
   'team import': 'write',
   'team detach': 'write',
+  'team moved': 'write',
+  'team unmove': 'write',
   'team split': 'write',
   'team tree': 'read',
   rules: 'read',

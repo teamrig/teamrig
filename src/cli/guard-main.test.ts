@@ -41,6 +41,14 @@ interface Ended {
   readonly ms: number;
 }
 
+/**
+ * Whether a write to the child's stdin failed only because the child had already closed its end: EPIPE, or EOF where
+ * Windows reports a pipe broken that way. A copy that fails to load exits before it reads its input (T5928).
+ */
+function isClosedPipe(error: Error): boolean {
+  return 'code' in error && (error.code === 'EPIPE' || error.code === 'EOF');
+}
+
 function run(script: string, args: readonly string[], input: string, env: NodeJS.ProcessEnv = process.env): Promise<Ended> {
   const started = Date.now();
   return new Promise((resolve, reject) => {
@@ -51,6 +59,12 @@ function run(script: string, args: readonly string[], input: string, env: NodeJS
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
     child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
     child.on('error', reject);
+    // The child's exit is the outcome a spec reads; a write it never read is no failure of the run.
+    child.stdin.on('error', (error: Error) => {
+      if (!isClosedPipe(error)) {
+        reject(error);
+      }
+    });
     child.on('close', (status) => {
       clearTimeout(kill);
       resolve({ status, stdout, stderr, ms: Date.now() - started });
@@ -101,6 +115,21 @@ function assertBlocked(ended: Ended, why: RegExp): void {
   assert.match(ended.stderr, /teamrig blocked this call: its push-guard guard /);
   assert.match(ended.stderr, why);
 }
+
+describe('the spec runner', () => {
+  it('reads the exit of a child that ends before it reads its input, never the failed write (T5928)', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'teamrig-guard-main-'));
+    try {
+      const script = join(folder, 'exits.mjs');
+      writeFileSync(script, 'process.exit(3);\n');
+      // Far past a pipe's buffer, so the write is still pending when the child exits.
+      const ended = await run(script, [], 'x'.repeat(8 * 1024 * 1024));
+      assert.equal(ended.status, 3, ended.stderr);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('guard-main, on broken copies of the CLI', () => {
   it('blocks a CLI with a syntax error, a throw on load, a missing module or no runWithNode', async () => {

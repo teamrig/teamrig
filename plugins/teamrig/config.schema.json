@@ -51,6 +51,22 @@
               "maxItems": 1000
             }
           }
+        },
+        "moved": {
+          "description": "Set by teamrig team moved when the team moved to another machine, and dropped by teamrig team unmove. While it is set the team is frozen here: its files stay for a rollback, and every write of it is refused, so two copies of one team never both work.",
+          "type": "object",
+          "required": ["to", "at"],
+          "properties": {
+            "to": {
+              "description": "The machine the team moved to, as the owner named it.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "at": {
+              "description": "When the owner froze the team here, a UTC time.",
+              "type": "string"
+            }
+          }
         }
       }
     },
@@ -2247,6 +2263,16 @@
           "description": "Opens each tab of the team's sessions (teamrig open, a meeting start, a refresh restart, the idle pass's reopen and a restore after a reboot) in a Windows Terminal window of the team's own, named teamrig-<team>, made when none is open, so each team's tabs stay apart from other teams'. Off opens them in the most recent window. Other terminals open as before.",
           "type": "boolean",
           "default": false
+        },
+        "overlay": {
+          "description": "Starts each session's AI CLI under teamrig run, so the overlay key (overlayKey) draws the session's task view over its own tab and closes it again, with no split and no second window. Where the overlay cannot run (its packages missing, or no terminal a person types in), the AI CLI starts as usual with a one-line note. Off starts the AI CLI directly.",
+          "type": "boolean",
+          "default": false
+        },
+        "overlayKey": {
+          "description": "The key that draws the task view over a session's tab under teamrig run and closes it again: Ctrl with a letter, \\ or ], such as Ctrl+O. Ctrl+G, Ctrl+H, Ctrl+I, Ctrl+J and Ctrl+M are refused, since another key or a terminal reply sends the same byte.",
+          "type": "string",
+          "default": "Ctrl+]"
         },
         "headroom": {
           "description": "The room teamrig open and teamrig hire --yes need on the host before they add a session: free memory over floorMb with the session and the tabs still loading counted, and the commit charge within commitMaxPct. One tab is admitted at a time on the host, for every team. The lead opens whatever the room.",

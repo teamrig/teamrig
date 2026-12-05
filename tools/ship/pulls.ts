@@ -49,9 +49,14 @@ export function openPullsInto(gh: Gh, repo: string, base: string): OpenPull[] {
   });
 }
 
+/** Comments `comment` on pull request `number`, as on its issue: a note for its reviewers, its body left as it is. */
+export function commentOnPull(gh: Gh, repo: string, number: number, comment: string): void {
+  gh(['api', `repos/${repo}/issues/${number}/comments`, '-X', 'POST', '-f', `body=${comment}`]);
+}
+
 /** Comments `comment` on pull request `number`, then closes it unmerged; GitHub keeps its branch and a Reopen button. */
 export function closePull(gh: Gh, repo: string, number: number, comment: string): void {
-  gh(['api', `repos/${repo}/issues/${number}/comments`, '-X', 'POST', '-f', `body=${comment}`]);
+  commentOnPull(gh, repo, number, comment);
   gh(['api', `repos/${repo}/pulls/${number}`, '-X', 'PATCH', '-f', 'state=closed']);
 }
 

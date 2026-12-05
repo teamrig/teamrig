@@ -79,14 +79,16 @@ interface FakeGitHub {
 }
 
 const RERUN_PATH = `repos/${REPO}/actions/runs/1/rerun-failed-jobs`;
+const COMMENT_PATH = `repos/${REPO}/issues/3/comments`;
 
 /**
  * GitHub with one workflow run whose jobs move through `rounds`, one round per read of the jobs. A re-run of the run
  * makes its next attempt, or throws `rerun` when given. Each merge call answers the next of `merges` (the last
  * repeats) when given, else `merge`. Each read of the open pull requests answers at the next of `openPullShas` (the
- * last repeats, null for none open) when given, else at `openPullSha`.
+ * last repeats, null for none open) when given, else at `openPullSha`. A comment on the pull request
+ * throws `comment` when given.
  */
-function fakeGitHub(options: { rounds: readonly (readonly JobState[])[]; startedAt?: string; runStatus?: string; runUpdatedAt?: string; openPullSha?: string | null; openPullShas?: readonly (string | null)[]; noCiReads?: number; openedSha?: string; merge?: string | Error; merges?: readonly (string | Error)[]; rerun?: Error; branch?: string; heads?: readonly PushedHead[]; repoLabels?: readonly string[] }): FakeGitHub {
+function fakeGitHub(options: { rounds: readonly (readonly JobState[])[]; startedAt?: string; runStatus?: string; runUpdatedAt?: string; openPullSha?: string | null; openPullShas?: readonly (string | null)[]; noCiReads?: number; openedSha?: string; merge?: string | Error; merges?: readonly (string | Error)[]; rerun?: Error; comment?: Error; branch?: string; heads?: readonly PushedHead[]; repoLabels?: readonly string[] }): FakeGitHub {
   const writes: string[][] = [];
   let round = 0;
   let attempt = 1;
@@ -111,6 +113,10 @@ function fakeGitHub(options: { rounds: readonly (readonly JobState[])[]; started
       mergeCalls += 1;
       if (answer instanceof Error) throw answer;
       return answer ?? '{"sha":"main999","merged":true,"message":"merged"}';
+    }
+    if (path === COMMENT_PATH) {
+      if (options.comment !== undefined) throw options.comment;
+      return '{"id":1}';
     }
     if (path === RERUN_PATH) {
       if (options.rerun !== undefined) throw options.rerun;
@@ -187,11 +193,12 @@ test('a head GitHub started no CI for ends the wait after NO_CI_MINUTES, not at 
   const waiter = fakeWaiter();
   const result = await waitForChecks(gh, REPO, SHA, HEAD, CHECKS, waiter, { timeoutMs: 45 * MINUTE, intervalMs: MINUTE });
   assert.equal(result.verdict, 'no-ci');
+  assert.deepEqual(result.passedOnRerun, []);
   assert.equal(waiter.slept.reduce((sum, ms) => sum + ms, 0), NO_CI_MINUTES * MINUTE);
   assert.deepEqual(writes, [], 'the merge never closes, reopens or pushes anything itself');
   const refusal = await ciProof(fakeGitHub({ rounds: [green], noCiReads: 1000 }).gh, REPO, HEAD, CHECKS, fakeWaiter(), { timeoutMs: 45 * MINUTE, intervalMs: MINUTE }).prove(SHA, () => {});
-  assert.equal(refusal, noCiRefusal(SHA, HEAD));
-  assert.match(refusal ?? '', /GitHub started no CI run for abc1234def in 10 min.*githubstatus\.com.*push the branch again or close and reopen its pull request by hand/);
+  assert.deepEqual(refusal, { passed: false, reason: noCiRefusal(SHA, HEAD) });
+  assert.match(noCiRefusal(SHA, HEAD), /GitHub started no CI run for abc1234def in 10 min.*githubstatus\.com.*push the branch again or close and reopen its pull request by hand/);
 });
 
 test('CI GitHub starts late, inside NO_CI_MINUTES, is waited for as before (T6400)', async () => {
@@ -400,6 +407,7 @@ test('a job GitHub cancelled before any step ran is re-run once, and the merge g
   assert.equal(result.kind, 'merged');
   assert.deepEqual(writes.filter(args => args[1] === RERUN_PATH), [['api', RERUN_PATH, '-X', 'POST']]);
   assert.ok(log.includes('re-ran run 1: test cancelled before any step ran (no runner came); waiting again, once'), log.join('\n'));
+  assert.ok(!writes.some(args => args[1] === COMMENT_PATH), 'a job no runner came for is no flake: the pull request gets no flake note');
 });
 
 test('a second cancel before any step ran refuses, and is never re-run again (T2675)', async () => {
@@ -445,7 +453,7 @@ test('a re-run GitHub refuses fails the unstarted check with its error; one stil
   assert.equal(result.verdict, 'timeout');
   assert.equal(stuck.writes.filter(args => args[1] === RERUN_PATH).length, 1);
   const timedOut = await ciProof(sameAttempt, REPO, HEAD, CHECKS,fakeWaiter(), { timeoutMs: MINUTE, intervalMs: MINUTE }).prove(SHA, () => undefined);
-  assert.equal(timedOut, 'not green after 1 min: test (cancelled before any step ran)');
+  assert.deepEqual(timedOut, { passed: false, reason: 'not green after 1 min: test (cancelled before any step ran)' });
 });
 
 test('the summary job failing beside an unstarted leg is re-run with it; failing again on the next attempt refuses (T2675)', async () => {
@@ -1773,6 +1781,7 @@ test('a flaky check failing in the first attempt is re-run once on the same sha 
   const log: string[] = [];
   const passed = await waitForChecks(recovers.gh, REPO, SHA, HEAD, FLAKY, fakeWaiter(), POLLING, line => log.push(line));
   assert.equal(passed.verdict, 'passed');
+  assert.deepEqual(passed.passedOnRerun, ['test']);
   assert.equal(recovers.writes.filter(args => args[1] === RERUN_PATH).length, 1);
   assert.deepEqual(log, ['re-ran run 1: test failed on a check listed as flaky (repos.json), so the same sha goes once more; waiting again, once']);
 
@@ -1784,6 +1793,31 @@ test('a flaky check failing in the first attempt is re-run once on the same sha 
   const notFlaky = fakeGitHub({ rounds: [testFails, green] });
   assert.equal((await waitForChecks(notFlaky.gh, REPO, SHA, HEAD, CHECKS, fakeWaiter(), POLLING)).verdict, 'failed');
   assert.equal(notFlaky.writes.length, 0, 'a check not listed as flaky is never re-run');
+});
+
+test('a merge proven only after a flaky check was re-run names that check in its log and on the pull request (T2998)', async () => {
+  const flakyMerge = (gh: Gh, log: (line: string) => void): Promise<MergeResult> => {
+    const main = fakeMain();
+    return mergeThroughPull(request(), gh, main, ciProof(gh, REPO, HEAD, FLAKY, fakeWaiter(), POLLING), log, () => undefined, directLanding(gh, main, { waiter: fakeWaiter(), polling: MERGE_SETTLE }), { waiter: fakeWaiter(), polling: PULL_HEAD_SETTLE });
+  };
+  const recovers = fakeGitHub({ rounds: [testFails, green] });
+  const log: string[] = [];
+  assert.equal((await flakyMerge(recovers.gh, line => log.push(line))).kind, 'merged');
+  assert.ok(log.includes('passed only on a re-run: test; each is a flake to fix, not to re-run for good'), log.join('\n'));
+  assert.deepEqual(recovers.writes.filter(args => args[1] === COMMENT_PATH), [
+    ['api', COMMENT_PATH, '-X', 'POST', '-f', 'body=Proven after a re-run: `test` failed on the first attempt and passed on the second. Each is a flaky check to fix.'],
+  ]);
+  const order = recovers.writes.map(args => args[1]);
+  assert.ok(order.indexOf(COMMENT_PATH) < order.indexOf(`repos/${REPO}/pulls/3/merge`), 'the note is posted once proven, before the merge');
+
+  const passing = fakeGitHub({ rounds: [green] });
+  assert.equal((await flakyMerge(passing.gh, () => undefined)).kind, 'merged');
+  assert.ok(!passing.writes.some(args => args[1] === COMMENT_PATH), 'a first-attempt pass gets no flake note');
+
+  const unwritable = fakeGitHub({ rounds: [testFails, green], comment: new Error('gh api comments: HTTP 403: Resource not accessible') });
+  const unwritten: string[] = [];
+  assert.equal((await flakyMerge(unwritable.gh, line => unwritten.push(line))).kind, 'merged', 'a comment that fails never stops a proven merge');
+  assert.ok(unwritten.includes('could not comment on #3: gh api comments: HTTP 403: Resource not accessible'), unwritten.join('\n'));
 });
 
 test('a check read GitHub gives no answer to is read again at each poll up to CHECK_READ_TRIES in a row; that many, or a 4xx, end the wait (T2988, #1234)', async () => {

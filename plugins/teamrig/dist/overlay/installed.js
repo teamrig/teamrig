@@ -4,11 +4,12 @@
 // goes plain. Both packages then load from that folder by absolute path, never by Node's normal lookup.
 import { join } from 'node:path';
 import { isRecord } from "../core/guards.js";
+import { KIT_OVERLAY_FOLDER } from "../core/home.js";
 import { OVERLAY_PINS, overlayFolderName } from "./delivery-lock.js";
 import { NOT_INSTALLED_WHY } from "./overlay-ports.js";
 /** The folder under the kit home that holds every overlay install: one folder per lock, and staging folders. */
 export function overlayHomeOf(kitHome) {
-    return join(kitHome, 'overlay');
+    return join(kitHome, KIT_OVERLAY_FOLDER);
 }
 /** The install folder of the lock this teamrig ships. */
 export function overlayFolderOf(kitHome) {

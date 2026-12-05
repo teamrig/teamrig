@@ -1786,6 +1786,13 @@ export interface OpenConfig {
   readonly terminal: TerminalChoice;
   /** Each tab of the team's sessions opens in a window of the team's own, apart from other teams', where the terminal's adapter names windows (`pane.window`). */
   readonly teamWindow: boolean;
+  /**
+   * Each start of a session (`teamrig open`, a restart, a reopen) runs its AI CLI under `teamrig run`, so the task view
+   * is drawn over the session's own tab on the overlay key (docs/design/overlay.md); off, the AI CLI starts directly.
+   */
+  readonly overlay: boolean;
+  /** The key that draws the task view over the tab and closes it: Ctrl with a letter, \\ or ], such as `Ctrl+]` (T6118). */
+  readonly overlayKey: string;
   readonly headroom: HeadroomConfig;
   readonly idle: IdleConfig;
   /** The sandbox and approval every start of the team's sessions passes the host; unset, the host's own (T6012). */
@@ -1999,6 +2006,8 @@ export interface TeamLink {
   readonly project?: string;
   /** Set when the team left a tree and became a root team (`teamrig team detach`, T5469); never beside a parent. */
   readonly detached?: TeamDetached;
+  /** Set while the team is frozen here, moved to another machine (`teamrig team moved`, T6037); `team unmove` drops it. */
+  readonly moved?: TeamMoved;
 }
 
 /**
@@ -2012,6 +2021,17 @@ export interface TeamDetached {
   readonly firstId: number;
   /** Task ids its waits and after lists named that another team's register held, as `T<n>`. */
   readonly away: readonly string[];
+}
+
+/**
+ * A team moved to another machine (T5476 design, close the old side; T6037): its files stay here for a rollback, but
+ * every write of it is refused until `team unmove` thaws it, so two copies of one team never both work.
+ */
+export interface TeamMoved {
+  /** The machine the team moved to, as the owner named it. */
+  readonly to: string;
+  /** When the owner froze it, an ISO 8601 time in UTC. */
+  readonly at: string;
 }
 
 /** The owner's daily meeting in the lead's tab (T2512). */

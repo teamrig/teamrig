@@ -11,6 +11,13 @@ export const ID_RULE = 'a lowercase letter, then lowercase letters, digits or -,
  * name `<team>-<id>` (32 + 1 + 32), so a name is as safe on a command line as an id.
  */
 export const NAME_PATTERN = /^[a-z][a-z0-9-]{0,64}$/;
+/**
+ * A machine's name as `team moved --to` records it and a frozen team's refusals print it: a letter or digit, then letters,
+ * digits, `.`, `_` or `-`, at most 64 characters, so it is one word on any command line and never breaks a line.
+ */
+export const MACHINE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** Why a value is not a machine name. */
+export const MACHINE_NAME_RULE = 'a letter or digit, then letters, digits, ., _ or -, at most 64 characters';
 /** Why a value is not a session name. */
 export const NAME_RULE = 'a lowercase letter, then lowercase letters, digits or -, at most 65 characters';
 /**

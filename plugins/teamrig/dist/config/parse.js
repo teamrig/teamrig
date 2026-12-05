@@ -7,7 +7,7 @@ import { ADDRESS_PATTERN, splitAddress } from "../core/address.js";
 import { isRecord } from "../core/guards.js";
 import { isHomePath } from "./home-path.js";
 import { DELIVERY_NAME, isProjectName } from "./project-name.js";
-import { isReservedName, NAME_PATTERN, NAME_RULE, RESERVED_NAMES } from "../core/ids.js";
+import { isReservedName, MACHINE_NAME_PATTERN, MACHINE_NAME_RULE, NAME_PATTERN, NAME_RULE, RESERVED_NAMES } from "../core/ids.js";
 import { isMinuteInSpan, parseUtcDeadline, utcMinuteOf } from "../core/time.js";
 import { TimeZone } from "../core/zone.js";
 import { FOLLOWUP_STATUSES, isTaskStatus, LEGACY_WAITING_HINT, LEGACY_WAITING_STATUS, REVIEW_STATUSES, SESSION_NAME, TASK_ID, TASK_STATUSES, WORK_CLASS_NAME } from "../register/model.js";
@@ -23,6 +23,7 @@ import { DEFAULT_ALERTS, DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_RE
 import { OWNER_PROOF_ADAPTERS, isOwnerProofAdapterId } from "../owner-proof/port.js";
 import { SIGNATURE_ALGORITHMS, isSignatureAlgorithm, pinKeyProblem } from "../owner-proof/pin.js";
 import { isApprovalWord, isEffort, isModel, isSandboxName, isTerminalName } from "./launch.js";
+import { overlayKeyOf } from "../overlay/key-name.js";
 import { APPLY_FLAG_PATTERN, BUDGET_ACCOUNT_MAX_LENGTH, CLIENT_RECEIVER_PATTERN, CONNECTOR_LIMITS, CONFIG_LIMITS, DB_PROGRAM_NAME_PATTERN, DB_WRITE_ENTRYPOINT_LIMITS, DB_WRITE_NAME_LIMITS, GITHUB_LABEL_MAX_LENGTH, ISSUE_FIELD_NAME_MAX_LENGTH, MEETING_COLOUR_PATTERN, MEETING_HELD_TEXT_MAX_LENGTH, NODE_MODULE_PATTERN, REVIEW_PATH_LIMITS, RULE_CONFLICT_LIMITS, SERVICE_ROLE_LIMITS, TERMINAL_HOST_LIMITS, } from "./limits.js";
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from "./migrate.js";
 import { ConfigReader, describe, isValidRegex, shortLine } from "./reader.js";
@@ -272,7 +273,12 @@ function readTeam(read, raw) {
         return undefined;
     }
     const detached = readDetached(read, section);
-    const where = { ...(project === undefined ? {} : { project }), ...(detached === undefined || parent !== undefined ? {} : { detached }) };
+    const moved = readMoved(read, section);
+    const where = {
+        ...(project === undefined ? {} : { project }),
+        ...(detached === undefined || parent !== undefined ? {} : { detached }),
+        ...(moved === undefined ? {} : { moved }),
+    };
     if (detached !== undefined && parent !== undefined) {
         read.report('team.detached', 'is set beside team.parent; a detached team is a root team: drop one of them');
     }
@@ -297,6 +303,20 @@ function readDetached(read, team) {
     }
     const away = read.stringList(section, 'away', 'team.detached', [], (id) => (TASK_ID.test(id) ? undefined : 'expected a task id such as T12'), CONFIG_LIMITS.detachedAway.maxItems);
     return read.issues.length > issues || firstId === undefined ? undefined : { from, firstId, away };
+}
+/** The UTC time `team moved` writes: a full ISO 8601 time, as `Date.prototype.toISOString` prints it. */
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+/** `team.moved` (T6037): the machine the team moved to and when it was frozen here. */
+function readMoved(read, team) {
+    const value = team['moved'];
+    const section = read.section(team, 'moved', 'team');
+    if (!isRecord(value)) {
+        return undefined;
+    }
+    const issues = read.issues.length;
+    const to = read.requiredString(section, 'to', 'team.moved', (name) => (MACHINE_NAME_PATTERN.test(name) ? undefined : `expected a machine name: ${MACHINE_NAME_RULE}`));
+    const at = read.requiredString(section, 'at', 'team.moved', (time) => (ISO_UTC.test(time) && !Number.isNaN(Date.parse(time)) ? undefined : 'expected a UTC time such as 2026-12-04T13:00:00.000Z'));
+    return read.issues.length > issues ? undefined : { to, at };
 }
 /**
  * Validates a migrated config object against the current format; `above` is the team above's budget keys of the
@@ -1690,11 +1710,18 @@ function parseOtherAreas(read, raw, path) {
     const listing = read.string(raw, 'otherAreas', path, DEFAULT_SKILLS.otherAreas, (value) => isOtherAreaListing(value) ? undefined : `expected one of ${OTHER_AREA_LISTINGS.join(', ')}`);
     return isOtherAreaListing(listing) ? listing : DEFAULT_SKILLS.otherAreas;
 }
+/** Why a named overlay key cannot be read, or nothing for one it can (src/overlay/key-name.ts). */
+function overlayKeyRefusal(name) {
+    const read = overlayKeyOf(name);
+    return read.kind === 'refused' ? read.why : undefined;
+}
 function parseOpen(read, raw, sessions) {
     const terminal = read.string(raw, 'terminal', 'open', DEFAULT_OPEN.terminal, isTerminalName);
     return {
         terminal: isTerminalChoice(terminal) ? terminal : DEFAULT_OPEN.terminal,
         teamWindow: read.boolean(raw, 'teamWindow', 'open', DEFAULT_OPEN.teamWindow),
+        overlay: read.boolean(raw, 'overlay', 'open', DEFAULT_OPEN.overlay),
+        overlayKey: read.string(raw, 'overlayKey', 'open', DEFAULT_OPEN.overlayKey, overlayKeyRefusal),
         headroom: parseHeadroom(read, read.section(raw, 'headroom', 'open')),
         idle: parseIdle(read, read.section(raw, 'idle', 'open'), sessions),
         restriction: parseRestriction(read, read.section(raw, 'restriction', 'open'), sessions),

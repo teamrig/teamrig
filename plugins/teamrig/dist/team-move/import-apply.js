@@ -52,7 +52,7 @@ function isStepOf(real, parentReal, name) {
  * undefined (T6023 C1): a link planted there would send the staged files, or the folder moved into the teams
  * folder, somewhere the import never checked. The kit home itself is the user's to place, so it may be one.
  */
-async function linkOnPath(files, home, folder) {
+export async function linkOnPath(files, home, folder) {
     return walkPath(files, home, folder, 'refuse');
 }
 /**

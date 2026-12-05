@@ -611,6 +611,16 @@ describe('teamrig launch', () => {
     assert.deepEqual(processes.started, []);
   });
 
+  it('starts Claude Code under teamrig run with open.overlay on, naming it bare for run to find on PATH, and directly with it off (T6118)', async () => {
+    const processes = new FakeProcesses();
+    const on = await new CliHarness({ ...TEAM, open: { overlay: true } }).run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' } });
+    assert.equal(on.code, EXIT.ok, on.stderr.join('\n'));
+    assert.deepEqual(processes.ran, [{ command: NODE, args: [SCRIPT, 'run', '--session', 'alpha', '--', 'claude', '--name', 'app-alpha'], cwd: APP, env: SESSION_ENV }]);
+    const off = new FakeProcesses();
+    await new CliHarness({ ...TEAM, open: { overlay: false } }).run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes: off, env: { PATH: '/usr/local/bin' } });
+    assert.deepEqual(off.ran, [{ command: CLAUDE, args: ['--name', 'app-alpha'], cwd: APP, env: SESSION_ENV }]);
+  });
+
   it("starts Claude Code with its own login and the credential variables delivery.passEnv names, and without the rest", async () => {
     const processes = new FakeProcesses();
     const value = 'not-a-real-credential';

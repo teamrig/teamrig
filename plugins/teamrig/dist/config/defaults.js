@@ -384,8 +384,11 @@ export const DEFAULT_HEADROOM = { sessionMb: 1200, commitMaxPct: 92, closeIdleMi
  * on any team (owner order, T1409); it keeps open only the sessions its roles name.
  */
 export const DEFAULT_IDLE = { mode: 'on', keepOpen: [], leaders: 'root', reopenUnreadLines: 10, reopenForDueToday: false };
-/** No restriction of teamrig's: every session starts on the host's own sandbox and approval, as before T6012. */
-export const DEFAULT_OPEN = { terminal: 'auto', teamWindow: false, headroom: DEFAULT_HEADROOM, idle: DEFAULT_IDLE, restriction: { sessions: {} } };
+/**
+ * No restriction of teamrig's: every session starts on the host's own sandbox and approval, as before T6012. The overlay
+ * ships off for every AI CLI until each OS has its live proof (docs/design/overlay.md, T6118).
+ */
+export const DEFAULT_OPEN = { terminal: 'auto', teamWindow: false, overlay: false, overlayKey: 'Ctrl+]', headroom: DEFAULT_HEADROOM, idle: DEFAULT_IDLE, restriction: { sessions: {} } };
 /** The status line shows the session's folder, its branch and the team's pace line, unless the team turns them off. */
 export const DEFAULT_STATUS_LINE = { folder: true, branch: true, pace: true };
 /**

@@ -4,6 +4,7 @@
 // goes plain. Both packages then load from that folder by absolute path, never by Node's normal lookup.
 import { join } from 'node:path';
 import { isRecord } from '../core/guards.ts';
+import { KIT_OVERLAY_FOLDER } from '../core/home.ts';
 import type { Files } from '../core/files.ts';
 import { OVERLAY_PINS, overlayFolderName } from './delivery-lock.ts';
 import { NOT_INSTALLED_WHY } from './overlay-ports.ts';
@@ -11,7 +12,7 @@ import type { PackagesLoad } from './packages.ts';
 
 /** The folder under the kit home that holds every overlay install: one folder per lock, and staging folders. */
 export function overlayHomeOf(kitHome: string): string {
-  return join(kitHome, 'overlay');
+  return join(kitHome, KIT_OVERLAY_FOLDER);
 }
 
 /** The install folder of the lock this teamrig ships. */

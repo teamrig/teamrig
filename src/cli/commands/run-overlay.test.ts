@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { DEFAULT_OVERLAY_KEY } from '../../overlay/key-scanner.ts';
 import { PACKAGES_NOT_INSTALLED, type OverlayPorts } from '../../overlay/overlay-ports.ts';
 import type { PackagesLoad } from '../../overlay/packages.ts';
-import { CliHarness, type RunOptions } from '../../testing/cli-harness.ts';
+import { CliHarness, TEAM, type RunOptions } from '../../testing/cli-harness.ts';
 import { FakePathProbe } from '../../testing/fake-processes.ts';
 import { FakeHostTerminal, FakePtyStarter } from '../../testing/fake-pty.ts';
 import { FakeScreenMaker } from '../../testing/fake-screen.ts';
@@ -100,6 +100,54 @@ describe('teamrig run', () => {
     const result = await running;
     assert.equal(result.code, 7);
     assert.deepEqual(result.stderr, []);
+  });
+
+  it("opens the view on the team's own overlay key, sending the default key on to the program", async () => {
+    const kit = new CliHarness({ ...TEAM, open: { overlayKey: 'Ctrl+O' } });
+    const { ports, pty, host } = rig();
+    const running = kit.run(['run', '--session', 'alpha', '--', 'ai-cli'], optionsOf(ports));
+    await settle();
+    await settle();
+    const child = pty.last();
+    host.type(DEFAULT_OVERLAY_KEY.bytes);
+    for (let i = 0; i < 10; i += 1) await settle();
+    assert.doesNotMatch(host.drawn.join(''), /teamrig · alpha/);
+    assert.deepEqual(child.written, [DEFAULT_OVERLAY_KEY.bytes]);
+    host.type(String.fromCharCode(0x0f));
+    for (let i = 0; i < 10; i += 1) await settle();
+    assert.match(host.drawn.join(''), /teamrig · alpha/);
+    assert.deepEqual(child.written, [DEFAULT_OVERLAY_KEY.bytes]);
+    child.end({ kind: 'exited', code: 0 });
+    assert.equal((await running).code, 0);
+  });
+
+  it('opens a notice on the default key when the team config cannot be read', async () => {
+    const kit = new CliHarness('{ not json');
+    const { ports, pty, host } = rig();
+    const running = kit.run(['run', '--session', 'alpha', '--', 'ai-cli'], optionsOf(ports));
+    await settle();
+    await settle();
+    host.type(DEFAULT_OVERLAY_KEY.bytes);
+    for (let i = 0; i < 10; i += 1) await settle();
+    assert.match(host.drawn.join(''), /teamrig could not read the team con/);
+    pty.last().end({ kind: 'exited', code: 0 });
+    assert.equal((await running).code, 0);
+  });
+
+  it('opens a notice on the default key when no team is found, naming the session missing first', async () => {
+    for (const [args, shown] of [[['run', '--', 'ai-cli'], /no session to show/], [['run', '--session', 'alpha', '--', 'ai-cli'], /team/]] as const) {
+      const kit = new CliHarness(TEAM, null);
+      const { ports, pty, host } = rig();
+      const running = kit.run([...args], optionsOf(ports, { PATH: ENV.PATH }));
+      await settle();
+      await settle();
+      host.type(DEFAULT_OVERLAY_KEY.bytes);
+      for (let i = 0; i < 10; i += 1) await settle();
+      assert.match(host.drawn.join(''), shown);
+      assert.doesNotMatch(host.drawn.join(''), /teamrig · alpha/);
+      pty.last().end({ kind: 'exited', code: 0 });
+      assert.equal((await running).code, 0);
+    }
   });
 
   it('returns 128 + n when the program ends on signal n', async () => {

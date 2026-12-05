@@ -84,6 +84,7 @@ Where the team sits in a tree of teams. A team with no parent is the root of its
 | `parent` | [session name](#shared-types) |  | The parent team: this team's lead reports to that team's lead. A tree has at most 3 levels, and a team at most 8 child teams. |
 | `project` | string |  | The team's project folder, an absolute path, one from \~/ (the user's home folder), or the name of a repository in delivery.repos (read as its mainCheckout): where its CLAUDE.md and rule files sit (teamrig check, doctor and rule-conflicts read them there), and where teamrig open starts its sessions unless a session's launch.\<id>.project names another. Unset, the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist. |
 | `detached` | [object](#teamdetached) |  | Set by teamrig team detach when the team left its tree and became a root team, never beside parent. The team's new task ids start at firstId, past every id the tree had issued, and a wait on a task in away reads as unknown, never done, as this home no longer holds that task's register. |
+| `moved` | [object](#teammoved) |  | Set by teamrig team moved when the team moved to another machine, and dropped by teamrig team unmove. While it is set the team is frozen here: its files stay for a rollback, and every write of it is refused, so two copies of one team never both work. |
 
 ## `team.detached`
 
@@ -94,6 +95,15 @@ Set by teamrig team detach when the team left its tree and became a root team, n
 | `from` (required) | [session name](#shared-types) |  | The parent team the team left. |
 | `firstId` (required) | integer (at least 1) |  | The lowest task number the team issues: one past the tree's highest when it left. |
 | `away` | array (at most 1000 items) of string (matching `^T[1-9][0-9]*$`) |  | Task ids (T\<n>) the team's waits and after lists named that another team's register held when it left. |
+
+## `team.moved`
+
+Set by teamrig team moved when the team moved to another machine, and dropped by teamrig team unmove. While it is set the team is frozen here: its files stay for a rollback, and every write of it is refused, so two copies of one team never both work.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `to` (required) | string (matching `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`) |  | The machine the team moved to, as the owner named it. |
+| `at` (required) | string |  | When the owner froze the team here, a UTC time. |
 
 ## `roles`
 
@@ -923,6 +933,8 @@ How teamrig open starts a session in a new terminal tab.
 | --- | --- | --- | --- |
 | `terminal` | one of `"auto"`, `"tmux"`, `"windows-terminal"`, `"macos-terminal"`, `"iterm2"`, `"gnome-terminal"`, `"konsole"`, `"x-terminal-emulator"`, `"headless"`, `"print"` | `"auto"` | The terminal to open the tab in. auto takes tmux inside tmux, else Windows Terminal on Windows, Terminal on macOS, or the first of gnome-terminal, konsole and x-terminal-emulator on Linux; headless runs the session with no window (conhost --headless on Windows, a detached tmux session elsewhere), an opt-in auto never picks; iterm2 opens a tab in iTerm2's current window on macOS (a new window when none is open), another opt-in auto never picks; print opens nothing and prints the command to run. teamrig open --terminal wins over it. |
 | `teamWindow` | boolean | `false` | Opens each tab of the team's sessions (teamrig open, a meeting start, a refresh restart, the idle pass's reopen and a restore after a reboot) in a Windows Terminal window of the team's own, named teamrig-\<team>, made when none is open, so each team's tabs stay apart from other teams'. Off opens them in the most recent window. Other terminals open as before. |
+| `overlay` | boolean | `false` | Starts each session's AI CLI under teamrig run, so the overlay key (overlayKey) draws the session's task view over its own tab and closes it again, with no split and no second window. Where the overlay cannot run (its packages missing, or no terminal a person types in), the AI CLI starts as usual with a one-line note. Off starts the AI CLI directly. |
+| `overlayKey` | string | `"Ctrl+]"` | The key that draws the task view over a session's tab under teamrig run and closes it again: Ctrl with a letter, \\ or ], such as Ctrl+O. Ctrl+G, Ctrl+H, Ctrl+I, Ctrl+J and Ctrl+M are refused, since another key or a terminal reply sends the same byte. |
 | `headroom` | [object](#openheadroom) |  | The room teamrig open and teamrig hire --yes need on the host before they add a session: free memory over floorMb with the session and the tabs still loading counted, and the commit charge within commitMaxPct. One tab is admitted at a time on the host, for every team. The lead opens whatever the room. |
 | `idle` | [object](#openidle) |  | The idle pass: it would close a session the wake check would not wake once it has been quiet open.headroom.closeIdleMinutes, wake one that quiet with work it can start first and close it if it stays quiet that long after, and reopen it when the wake check would wake it. The delivery owner is never closed, nor the leads open.idle.leaders keeps. |
 | `restriction` | [object](#openrestriction) |  | The sandbox and approval every start of the team's sessions passes the AI CLI: teamrig open, a refresh restart, the idle pass's reopen and a restore. A session's own entry under sessions wins over the team's for each part it sets; a part neither sets is the AI CLI's own config. A start on an AI CLI that cannot pass a part set here is refused, naming this key, so a session never runs looser than its team asked. Owner gate: permissions. Unset, the default: every session starts on the AI CLI's own sandbox and approval. |

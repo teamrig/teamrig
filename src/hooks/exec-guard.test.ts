@@ -496,6 +496,8 @@ describe('execGuardReply', () => {
       [powershell('teamrig team import D:\\b --layout shop=root --yes --manifest-sha 0a1b'), 'team import'],
       [bash('teamrig team detach ops --yes'), 'team detach'],
       [powershell('teamrig team detach ops --role securityReviewer=run --yes'), 'team detach'],
+      [bash('teamrig team moved ops --to office-pc --yes'), 'team moved'],
+      [powershell('teamrig team unmove ops --yes'), 'team unmove'],
       [bash('teamrig team "$X" --yes'), 'team'],
     ] as const) {
       const found = await verdict(payload, quiet);

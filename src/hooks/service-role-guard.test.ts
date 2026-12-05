@@ -345,6 +345,27 @@ describe('config guard: every owner-gated key (T3083)', () => {
     assert.deepEqual(changedGatedKeys(text, JSON.stringify({ ...base, focus: { allocationPolicy: 'work-conserving' } })), ['focus.allocationPolicy'], 'adding it is a change too');
   });
 
+  it("refuses a session's write that drops, changes or sets a team's moved mark, by any tool (T6037)", async () => {
+    const moved = { to: 'laptop', at: '2026-12-01T10:00:00Z' };
+    const frozen = JSON.stringify({ ...base, team: { moved } }, null, 2);
+    const writes: readonly (readonly [string, string, string])[] = [
+      ['dropped', frozen, JSON.stringify(base, null, 2)],
+      ['changed', frozen, JSON.stringify({ ...base, team: { moved: { ...moved, to: 'desk' } } }, null, 2)],
+      ['set', text, frozen],
+    ];
+    for (const [what, before, content] of writes) {
+      const output = decisionOf(await outputOf(call('Write', { file_path: CONFIG, content }), env({ text: before })));
+      assert.equal(output?.decision, 'deny', what);
+      assert.ok(output?.reason.includes('changes team.moved in the team config'), `${what}: ${output?.reason ?? ''}`);
+    }
+    const thaw = { old_string: '"to": "laptop"', new_string: '"to": "desk"' };
+    assert.equal(await decide(call('Edit', { file_path: CONFIG, ...thaw }), env({ text: frozen })), 'deny');
+    const unmark = { old_string: `"team": ${JSON.stringify({ moved }, null, 2).replaceAll('\n', '\n  ')}`, new_string: '"team": {}' };
+    assert.equal(await decide(call('Edit', { file_path: CONFIG, ...unmark }), env({ text: frozen })), 'deny');
+    assert.equal(await decide(call('Bash', { command: "jq 'del(.team.moved)' C:/u/.teamrig/teams/shop/config.json" }), env({ text: frozen })), 'deny');
+    assert.equal(await decide(call('PowerShell', { command: 'Set-Content $HOME\\.teamrig\\teams\\shop\\config.json "{}"' }), env({ text: frozen })), 'deny');
+  });
+
   it('reads a key the config lacks as unset, so adding or removing one is a change', () => {
     assert.deepEqual(changedGatedKeys(JSON.stringify({ sessions: [] }), JSON.stringify({ sessions: [], alerts: { webhookEnv: 'X' } })), ['alerts']);
     assert.deepEqual(changedGatedKeys(text, JSON.stringify({ ...base, exec: undefined })), ['exec']);

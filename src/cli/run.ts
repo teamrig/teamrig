@@ -92,6 +92,7 @@ const teamSplitCommand = () => import('./commands/team-split.ts');
 const teamExportCommand = () => import('./commands/team-export.ts');
 const teamImportCommand = () => import('./commands/team-import.ts');
 const teamDetachCommand = () => import('./commands/team-detach.ts');
+const teamMovedCommands = () => import('./commands/team-moved.ts');
 const compactCommands = () => import('./commands/compact.ts');
 const rulesCommands = () => import('./commands/rules.ts');
 const ruleConflictCommands = () => import('./commands/rule-conflicts.ts');
@@ -220,8 +221,10 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'exec node-pin': { effect: 'write', flags: ['session'], load: async () => (await execCommands()).nodePin },
   'team create': { effect: 'write', flags: ['sessions', 'lead', 'parent', 'project', 'sandbox', 'approval', 'network'], switches: ['new', 'dry-run'], load: async () => (await setupCommands()).teamCreate },
   'team export': { effect: 'write', flags: ['session', 'out', 'skip'], switches: ['subtree', 'include-private', 'yes'], load: async () => (await teamExportCommand()).teamExport },
-  'team import': { effect: 'write', flags: ['session', 'layout', 'map', 'manifest-sha'], switches: ['yes'], load: async () => (await teamImportCommand()).teamImport },
+  'team import': { effect: 'write', flags: ['session', 'layout', 'map', 'manifest-sha', 'undo'], switches: ['yes'], load: async () => (await teamImportCommand()).teamImport },
   'team detach': { effect: 'write', flags: ['session', 'role'], switches: ['yes'], load: async () => (await teamDetachCommand()).teamDetach },
+  'team moved': { effect: 'write', flags: ['session', 'to'], switches: ['yes'], load: async () => (await teamMovedCommands()).teamMoved },
+  'team unmove': { effect: 'write', flags: ['session'], switches: ['yes'], load: async () => (await teamMovedCommands()).teamUnmove },
   'team split': { effect: 'write', flags: ['session', 'lead', 'sessions'], switches: ['dry-run'], load: async () => (await teamSplitCommand()).teamSplit },
   'team tree': { effect: 'read', flags: [], load: async () => (await teamCommands()).teamTree },
   rules: { effect: 'read', flags: ['session'], load: async () => (await rulesCommands()).rules },
@@ -497,11 +500,24 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       not cross; exit 2 on any refusal; --yes, the owner's alone, writes the teams of the bundle
       whose manifest has the sha256 team export printed, each staged first, then moved into place
       with its import record
+  team import --undo <team> [--yes]
+      the lead's dry run of taking an import back by the record it left in the team's folder: lists
+      each file it wrote, to remove, changed since (kept) or gone, and what it did not write (kept);
+      --yes, the owner's alone, removes the unchanged ones, then the record and the emptied folders
+      when nothing was kept
   team detach <team> [--role <role>=<session>,...] [--yes]
       the lead's dry run of making its team, or one below it with no team below, a root team of
       its own: the roles a team above held go to its lead or the --role session, the week keys it
       inherited and the rules above it are written into it, its ids go on past the tree's; exit 2
       on a refusal; --yes, the owner's alone, writes its rules.md and then its config
+  team moved <team> --to <machine> [--yes]
+      the lead's dry run of freezing its team, or one below it with no team below, once it was
+      imported on another machine: every write of the team here is then refused, naming the
+      machine, while its files stay for a rollback; exit 2 on a refusal; --yes, the owner's alone,
+      writes team.moved into its config
+  team unmove <team> [--yes]
+      the lead's dry run of thawing a team marked moved, so it takes writes here again; exit 2 on
+      a refusal; --yes, the owner's alone, drops team.moved from its config
   team split <team> --lead <id> --sessions <id,id> [--dry-run]
       moves sessions of the lead's team, with the tasks they own, into a new child team under it:
       the child's config and register, their files and renames, the parent's config trimmed; refused
@@ -1513,7 +1529,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       runs a shell command after loading secretGuard config, redacts secret shapes and secret variables from
       merged stdout/stderr before printing, files rotation tasks on a leak, and returns the command's exit code
   run [--session <id|name>] -- <program> [args ...]   runs an AI CLI (any program found on PATH) in this
-      terminal with the session's task view one key away (Ctrl+] opens and closes it over the program);
+      terminal with the session's task view one key away (open.overlayKey, Ctrl+] by default, opens and closes it);
       where the view cannot run (its packages are not installed, or this is no terminal a person types
       in) the program runs as usual after a one-line note; exit code is the program's own, 128 + n on
       signal n, 1 when the program is not found on PATH
@@ -1691,8 +1707,12 @@ export async function runCli(given: readonly string[], runtime: CliRuntime): Pro
       return await execute(hosted);
     }
     // Every write is an act the team's log keeps, its refusals too (T4813); loaded only for a write, so a hook or a
-    // read loads none of the log's code.
-    return await (await import('./act-record.ts')).recordedRun(argv, args, hosted, execute);
+    // read loads none of the log's code. A team moved to another machine takes no write here (T6037), logged as refused.
+    const guarded = async (run: CliRuntime): Promise<ProcessExit> => {
+      await (await import('./moved-guard.ts')).refuseMovedTeam(args, run);
+      return await execute(run);
+    };
+    return await (await import('./act-record.ts')).recordedRun(argv, args, hosted, guarded);
   } catch (error) {
     if (error instanceof UsageError) {
       runtime.out.stderr(COMMAND_HELP.usageError(error.message, error.command ?? named));

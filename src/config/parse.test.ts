@@ -2357,12 +2357,13 @@ describe('parseConfig', () => {
   it('reads the terminal teamrig open uses and the room it needs, refusing a terminal it does not know or a bad size', () => {
     assert.deepEqual(parseConfig(ROSTER).config.open, DEFAULT_OPEN);
     assert.deepEqual([DEFAULT_OPEN.headroom.floorMb, DEFAULT_OPEN.headroom.loadMinutes], [undefined, 5], 'a tab floor unset is the queue floor plus a heavy reserve; a tab holds its MB 5 minutes');
-    const chosen = { terminal: 'tmux', teamWindow: true, headroom: { sessionMb: 900, commitMaxPct: 95, closeIdleMinutes: 120, floorMb: 3000, loadMinutes: 8 } };
+    const chosen = { terminal: 'tmux', teamWindow: true, overlay: true, overlayKey: 'Ctrl+O', headroom: { sessionMb: 900, commitMaxPct: 95, closeIdleMinutes: 120, floorMb: 3000, loadMinutes: 8 } };
     const set = parseConfig({ ...ROSTER, open: chosen });
     assert.deepEqual(set.issues, []);
     assert.deepEqual(set.config.open, { ...chosen, idle: DEFAULT_IDLE, restriction: { sessions: {} } });
-    const bad = parseConfig({ ...ROSTER, open: { terminal: 'iterm', teamWindow: 'yes', headroom: { sessionMb: 99, commitMaxPct: 101, closeIdleMinutes: 5, floorMb: -1, loadMinutes: 0 } } });
-    assert.deepEqual(paths(bad.issues).sort(), ['open.headroom.closeIdleMinutes', 'open.headroom.commitMaxPct', 'open.headroom.floorMb', 'open.headroom.loadMinutes', 'open.headroom.sessionMb', 'open.teamWindow', 'open.terminal']);
+    const bad = parseConfig({ ...ROSTER, open: { terminal: 'iterm', teamWindow: 'yes', overlay: 'on', overlayKey: 'Ctrl+M', headroom: { sessionMb: 99, commitMaxPct: 101, closeIdleMinutes: 5, floorMb: -1, loadMinutes: 0 } } });
+    assert.deepEqual(paths(bad.issues).sort(), ['open.headroom.closeIdleMinutes', 'open.headroom.commitMaxPct', 'open.headroom.floorMb', 'open.headroom.loadMinutes', 'open.headroom.sessionMb', 'open.overlay', 'open.overlayKey', 'open.teamWindow', 'open.terminal']);
+    assert.match(bad.issues.find((issue) => issue.path === 'open.overlayKey')?.message ?? '', /Ctrl\+M cannot be the overlay key/);
     assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { headroom: { floorMb: '4096', loadMinutes: 61 } } }).issues).sort(), ['open.headroom.floorMb', 'open.headroom.loadMinutes']);
     assert.match(bad.issues.find((issue) => issue.path === 'open.terminal')?.message ?? '', /expected one of auto, tmux, windows-terminal/);
     assert.deepEqual(bad.config.open, DEFAULT_OPEN);
@@ -2614,6 +2615,24 @@ describe('parseConfig', () => {
     assert.deepEqual(badAway.config.team, { id: 'web' });
     const notObject = parseConfig({ ...ROSTER, team: { id: 'web', detached: 'app' } });
     assert.deepEqual(paths(notObject.issues), ['team.detached']);
+  });
+
+  it('reads team.moved: the machine the team moved to and when (T6037)', () => {
+    const read = parseConfig({ ...ROSTER, team: { id: 'web', moved: { to: 'new-laptop', at: '2026-12-04T13:00:00.000Z' } } });
+    assert.deepEqual(read.issues, []);
+    assert.deepEqual(read.config.team, { id: 'web', moved: { to: 'new-laptop', at: '2026-12-04T13:00:00.000Z' } });
+  });
+
+  it('refuses a team.moved with no machine, a machine name that breaks a line, or a time that is no UTC time (T6037)', () => {
+    const at = '2026-12-04T13:00:00Z';
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, team: { id: 'web', moved: { at } } }).issues), ['team.moved.to']);
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, team: { id: 'web', moved: { to: 'box\nREFUSED', at } } }).issues), ['team.moved.to']);
+    for (const bad of ['yesterday', '2026-12-04', '2026-12-04T13:00:00+02:00', '2026-13-45T99:00:00Z']) {
+      const read = parseConfig({ ...ROSTER, team: { id: 'web', moved: { to: 'box', at: bad } } });
+      assert.deepEqual(paths(read.issues), ['team.moved.at'], bad);
+      assert.equal(read.config.team?.moved, undefined, bad);
+    }
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, team: { id: 'web', moved: 'box' } }).issues), ['team.moved']);
   });
 
   it('ignores keys it does not know, including $schema', () => {

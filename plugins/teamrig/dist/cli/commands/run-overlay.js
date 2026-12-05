@@ -8,6 +8,7 @@ import { KIT_NAME } from "../../core/home.js";
 import { exitCodeOfEnd } from "../../core/shell-end.js";
 import { JsonlRenameLog } from "../../names/log.js";
 import { findProgram } from "../../open/host-program.js";
+import { namedOverlayKey } from "../../overlay/key-name.js";
 import { DEFAULT_OVERLAY_KEY } from "../../overlay/key-scanner.js";
 import { runWithOverlay } from "../../overlay/overlay-terminal.js";
 import { noPositionals, UsageError } from "../args.js";
@@ -20,27 +21,40 @@ const NOT_INTERACTIVE = { kind: 'missing', why: 'this is no terminal a person ty
 function noticeView(notice) {
     return { read: async () => ({ title: KIT_NAME, sections: [], notice }) };
 }
-/** The task view of `session`'s team, read at each open; a notice instead when there is no session or no team. */
-async function viewOf(runtime, session) {
-    if (session === undefined) {
-        return noticeView(`no session to show: start it with \`${KIT_NAME} run --session <id> -- <program>\`.`);
-    }
+/** The notice the view shows when no session is named. */
+const NO_SESSION = `no session to show: start it with \`${KIT_NAME} run --session <id> -- <program>\`.`;
+/**
+ * The task view of `session`'s team, read at each open, on the team's overlay key; a notice instead when there is no
+ * session or no team, on the default key where the team config is not read.
+ */
+async function overlayOf(runtime, session) {
+    let kit;
     try {
-        const kit = await openTeamKit(runtime);
-        if (kit.load.status !== 'loaded') {
-            return noticeView(`${KIT_NAME} could not read the team config; run \`${KIT_NAME} doctor\`.`);
-        }
-        const { renames } = await new JsonlRenameLog(runtime.files, kit.paths.renames).read();
-        const id = sessionIdOf(new Roster(kit.load.config, kit.paths.team, renames), session);
-        return registerOverlayView(runtime, kit.paths, kit.load.config, id, teamZone(kit.load.config, runtime));
+        kit = await openTeamKit(runtime);
     }
     catch (error) {
-        return noticeView(errorMessage(error));
+        return { view: noticeView(session === undefined ? NO_SESSION : errorMessage(error)), key: DEFAULT_OVERLAY_KEY };
+    }
+    const config = kit.load.status === 'loaded' ? kit.load.config : undefined;
+    const key = config === undefined ? DEFAULT_OVERLAY_KEY : namedOverlayKey(config.open.overlayKey);
+    if (session === undefined) {
+        return { view: noticeView(NO_SESSION), key };
+    }
+    if (config === undefined) {
+        return { view: noticeView(`${KIT_NAME} could not read the team config; run \`${KIT_NAME} doctor\`.`), key };
+    }
+    try {
+        const { renames } = await new JsonlRenameLog(runtime.files, kit.paths.renames).read();
+        const id = sessionIdOf(new Roster(config, kit.paths.team, renames), session);
+        return { view: registerOverlayView(runtime, kit.paths, config, id, teamZone(config, runtime)), key };
+    }
+    catch (error) {
+        return { view: noticeView(errorMessage(error)), key };
     }
 }
 /**
  * `teamrig run [--session <id|name>] -- <program> [args...]`: runs the program found on PATH as a shell would, with
- * the task view on Ctrl+], and returns the program's own exit code (or `128 + signal`).
+ * the task view on the team's overlay key (open.overlayKey, Ctrl+] by default), and returns the program's own exit code (or `128 + signal`).
  */
 export async function runOverlay(args, runtime) {
     noPositionals(args);
@@ -62,7 +76,7 @@ export async function runOverlay(args, runtime) {
         runtime.out.stderr(`${KIT_NAME} run: the task view is off (${load.why}); ${name} runs as usual.`);
         return exitCodeOfEnd(await runtime.overlay.plain.run({ program, args: programArgs, env: runtime.env }));
     }
-    const view = await viewOf(runtime, session);
-    const end = await runWithOverlay(load.packages.pty, runtime.overlay.host, { program, args: programArgs, cwd: runtime.cwd, env: runtime.env }, { key: DEFAULT_OVERLAY_KEY, view, screens: load.packages.screens });
+    const { view, key } = await overlayOf(runtime, session);
+    const end = await runWithOverlay(load.packages.pty, runtime.overlay.host, { program, args: programArgs, cwd: runtime.cwd, env: runtime.env }, { key, view, screens: load.packages.screens });
     return exitCodeOfEnd(end);
 }

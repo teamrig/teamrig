@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { KIT_OVERLAY_FOLDER } from '../core/home.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { OVERLAY_PINS, overlayFolderName } from './delivery-lock.ts';
 import { installedPackages, installedPackagesSource, installedRecordOf, installProblem, overlayFolderOf, overlayHomeOf, recordProblem } from './installed.ts';
@@ -35,6 +36,10 @@ describe('the overlay install folder', () => {
   it('sits under the kit home, named by the lock hash', () => {
     assert.equal(overlayHomeOf(HOME), join(HOME, 'overlay'));
     assert.equal(FOLDER, join(HOME, 'overlay', overlayFolderName()));
+  });
+
+  it('is the kit home folder the install guard keeps from sessions', () => {
+    assert.equal(overlayHomeOf(HOME), join(HOME, KIT_OVERLAY_FOLDER));
     assert.equal(installedRecordOf(FOLDER), join(FOLDER, 'node_modules', '.package-lock.json'));
   });
 });

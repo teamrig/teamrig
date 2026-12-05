@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { appendFile, link, lstat, mkdir, open, readdir, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, link, lstat, mkdir, open, readdir, readFile, realpath, rename, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { errorCode } from "./guards.js";
 import { REPLACE_RETRY_DELAYS_MS, retryTransient } from "./retry.js";
@@ -190,6 +190,20 @@ export function nodeFiles(sleep) {
         async remove(path) {
             return removeFile(path, sleep);
         },
+        async removeFolder(path) {
+            return retryTransient(async () => {
+                try {
+                    await rmdir(path);
+                    return true;
+                }
+                catch (error) {
+                    if (FOLDER_KEPT_CODES.has(errorCode(error) ?? '')) {
+                        return false;
+                    }
+                    throw error;
+                }
+            }, sleep);
+        },
         async move(from, to) {
             if (!(await pathExists(from))) {
                 return false;
@@ -235,5 +249,7 @@ export function nodeFiles(sleep) {
         },
     };
 }
+/** What `rmdir` throws for a folder it leaves: nothing there, or one that holds an entry (EEXIST on some systems). */
+const FOLDER_KEPT_CODES = new Set(['ENOENT', 'ENOTEMPTY', 'EEXIST']);
 /** What `fs` throws for a path with nothing there: missing, or a file where a folder in it should be. */
 const MISSING_PATH_CODES = new Set(['ENOENT', 'ENOTDIR']);
