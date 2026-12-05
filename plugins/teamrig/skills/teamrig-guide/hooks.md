@@ -12,7 +12,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `SubagentStart` (each helper) | `hook subagent-start` | Gives the helper the team rules and whose helper it is ([A helper's start](#a-helpers-start)) |
 | `SessionStart` (`/clear`), in the background | `hook refresh-wake` | Wakes a session that `/clear` started from its context refresh, so it carries on without a prompt |
 | `UserPromptSubmit` (each prompt) | `hook inbox-reminder` | Stops a prompt that holds a secret and cleans it out of Claude Code's prompt history ([Each prompt](#each-prompt)); cancels a waiting automatic restart; shows new inbox lines; shows a leader the [register changes in its tree](#each-prompt-the-leader-digest) since its last prompt; binds a tab started by hand by its title; records a Claude Code rename; tells the model when its budget holds it |
-| `PreToolUse` on `Bash` and `PowerShell` | `hook push-guard` | Refuses a push to a protected branch with the route to take, unless `pushGuard.pushToProtected` clears it; refuses a force-push or delete of one, and a git command run without the repository's hooks ([the commit guard](#before-a-shell-command-the-commit-guard)) or with its own connection or credential-helper settings ([how git connects](#before-a-shell-command-how-git-connects)) |
+| `PreToolUse` on `Bash` and `PowerShell` | `hook push-guard` | Refuses a push to a protected branch with the route to take, unless `pushGuard.pushToProtected` clears it; refuses a force-push or delete of one, and a git command run without the repository's hooks ([the commit guard](#before-a-shell-command-the-commit-guard)) or with its own connection or credential-helper settings, or where git lists a credential helper after teamrig's own for the same remote ([how git connects](#before-a-shell-command-how-git-connects)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook package-guard` | Refuses a package runner that would fetch and run a package outside the project's lockfile, an install of a version the registry does not vouch for, an `npx --no <bin>` that hands the bin's flag to npm, and an install that would rewrite a `node_modules` linked to another checkout's ([the package guard](#before-a-shell-command-the-package-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Read`, `Grep`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook secret-guard` | Refuses a call that would print a secret file, a secret variable, the whole environment, a Kubernetes secret's data or a dump command's output into the conversation, or whose command line or written text holds a secret ([the secret guard](#before-a-shell-command-or-a-read-the-secret-guard)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook db-write-guard` | Refuses a line that writes to a database by hand (a built-in SQL client, a database program or Node client module the team names, a data script the team names run with its apply flag), naming the counts or preview to show the owner first, unless `dbWriteGuard.writes` is `allow` ([the db-write guard](#before-a-shell-command-the-db-write-guard)) |
@@ -443,6 +443,17 @@ helpers get its credentials: git push (-c http.sslVerify=false). TLS checks, pro
 tracing and credential helpers stay as the user's own git config sets them; run the command without that setting. If
 a remote truly needs a change there, the human makes it outside the session." No config key turns it off: a remote
 that needs a proxy or a certificate gets it in the user's own git config.
+
+git runs every credential helper its config lists for a URL, in order, and hands a later one the key an earlier one
+gave. So before a git command that reaches a remote, the hook also reads the helpers git in that folder would run
+(`git config --get-regexp` there): when a helper or an empty reset for an overlapping URL, or a helper for every URL,
+comes after [teamrig git-credential](commands.md#teamrig-git-credential), it refuses the line: "teamrig push guard: git
+in /home/you/app lists a credential helper after teamrig's own for the same remote: credential.helper store. git would
+hand that helper the key teamrig's helper gives. Remove the later helper from the config that sets it, or start over
+with `git -C /home/you/app config --local --remove-section credential.https://git.example.com/acme` and wire teamrig's
+helper again with `teamrig worktree add`." The same line listed twice is fine. When git does not list them (a folder
+off the local drives, or git fails), it asks instead. A clone, whose new repository has no helpers yet, and a folder
+known only when the line runs are not read.
 
 ## Before a shell command: the package guard
 
