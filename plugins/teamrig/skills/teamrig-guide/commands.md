@@ -10167,9 +10167,11 @@ each reason.
 Before a Write, Edit, MultiEdit, NotebookEdit, Bash or PowerShell call, refuses one that would write a tree's pass
 record: a file tool naming a path in a `local-ci` folder, or a shell line naming `local-ci` as a word of its own. It
 also refuses a file tool's write of the delivery queue's own files (the parked and detached runs, the ledger, the line
-samples, the host lock and its line, the pipeline freezes). The Read and Grep tools stay open. See
-[Hooks and permissions](hooks.md#before-a-write-or-a-shell-command-the-pass-record-guard) and
-[the delivery guard](hooks.md#before-a-file-write-the-delivery-guard).
+samples, the host lock and its line, the pipeline freezes), and a file tool's write in any team's handover folder but
+the session's own `<id>.md` in its own team's. The Read and Grep tools stay open. See
+[Hooks and permissions](hooks.md#before-a-write-or-a-shell-command-the-pass-record-guard),
+[the delivery guard](hooks.md#before-a-file-write-the-delivery-guard) and
+[the handover guard](hooks.md#before-a-file-write-the-handover-guard).
 
 Flags: none.
 
