@@ -371,6 +371,20 @@ describe('launch: PowerShell expressions and launchers', () => {
       'powershell',
     );
   });
+
+  it('reads [Diagnostics.Process]::Start as the program it starts, the call on the line and not the list inside it (T2018)', () => {
+    /** What the line's own command launches: the one outside every group, which the parser hands last. */
+    const outer = (line: string): string => summary(launch(parseShell(line, 'powershell').commands.find((command) => command.nesting === 0)?.words ?? [], 'powershell'));
+    const lines: readonly (readonly [string, string])[] = [
+      ['[Diagnostics.Process]::Start("git", "push --force origin main")', 'program git push --force origin main'],
+      ["[System.Diagnostics.Process]::Start('git', @('push', '-f'))", 'program git push -f'],
+      ['$p = [diagnostics.process]::Start("cmd", "/c type .env")', 'script(cmd) type .env'],
+      ['[Diagnostics.Process]::Start($psi)', 'opaque: the program it runs is only known when it runs'],
+      ['[Diagnostics.Process]::Start("git", "push $remote main")', 'program git ~"push $remote main"'],
+      ['[Math]::Max(1, 2)', 'nothing'],
+    ];
+    assert.deepEqual(lines.map(([line]) => outer(line)), lines.map(([, launched]) => launched));
+  });
 });
 
 describe('launch: shells handed a command line', () => {
