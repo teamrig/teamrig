@@ -86,7 +86,7 @@ const CLOSED_TABS = 0;
 const HUNG_TABS = 0;
 
 /** The countdown as it starts, before anyone presses a key. */
-export const COUNTDOWN = singleSpaced(countdownLine(COUNTDOWN_SECONDS, CLOSED_TABS, HUNG_TABS).replace('\r', ''));
+export const COUNTDOWN = singleSpaced(countdownLine(COUNTDOWN_SECONDS, CLOSED_TABS, HUNG_TABS).replaceAll('\r', ''));
 
 /** What the restore's tab prints, in time order: its list, its note, its countdown, then each tab it opens. */
 export const PRINTED: readonly Printed[] = [
