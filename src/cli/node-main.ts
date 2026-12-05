@@ -43,7 +43,7 @@ import { nodeLoadedModules, systemOwnerProof } from '../owner-proof/system.ts';
 import { nodeSessionProcesses } from '../open/session-processes.ts';
 import { nodeStepHandoff } from '../open/step-handoff.ts';
 import { httpPackageRegistry } from '../package-guard/registry.ts';
-import { GIT_CLI, GIT_COMMIT_LOG } from '../push-guard/git.ts';
+import { GIT_CLI, GIT_COMMIT_LOG, GIT_HELPER_CHAIN } from '../push-guard/git.ts';
 import { GIT_CHANGES } from '../changes/git.ts';
 import { gitSecrets } from '../secret-guard/secrets-git.ts';
 import { GIT_POINTER } from '../setup/pointer-git.ts';
@@ -134,6 +134,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     git: GIT_CLI,
     pointerGit: GIT_POINTER,
     commitLog: GIT_COMMIT_LOG,
+    helperChain: GIT_HELPER_CHAIN,
     secretsGit: gitSecrets(process.env),
     out: entry.out,
     interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,

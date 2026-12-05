@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { GIT_HARDENING_ARGS, runGit as runKitGit, type GitRead, type GitRun } from '../core/git-run.ts';
 import { COMMIT_LOG_FORMAT, parseCommitLog, type CommitLog } from './commit-size.ts';
+import type { HelperChain, HelperEntry } from './helper-chain.ts';
 import type { ConfigValue } from './invocations.ts';
-import { commitLogOnLocalDrives, onLocalDrivesOnly } from './local-git.ts';
+import { commitLogOnLocalDrives, helperChainOnLocalDrives, onLocalDrivesOnly } from './local-git.ts';
 import type { RepoState } from './push.ts';
 import { scaledLimitMs } from '../core/time-limit.ts';
 
@@ -80,3 +81,41 @@ export function commitLogWith(run: GitRunner): CommitLog {
 
 /** Commits from the git CLI, read only in a folder on this host's drives (T3339). */
 export const GIT_COMMIT_LOG: CommitLog = commitLogOnLocalDrives(commitLogWith(runKitGit));
+
+/**
+ * The entries of `git config -z --get-regexp`: each `<key>\n<value>\0`, a key with no value (`[credential] helper`)
+ * as `<key>\0`, which reads as an empty value, as git refuses it rather than run a helper.
+ */
+export function parseHelperEntries(stdout: string): HelperEntry[] {
+  return stdout
+    .split('\0')
+    .filter((record) => record !== '')
+    .map((record) => {
+      const newline = record.indexOf('\n');
+      return newline === -1 ? { key: record, value: '' } : { key: record.slice(0, newline), value: record.slice(newline + 1) };
+    });
+}
+
+/**
+ * The credential helpers git in a folder reads, from git through `run`: git lists every scope, include and `-c` in
+ * the order it reads them, and exits 1 when no key matches. A run that gave no answer, or any other failure, is not
+ * ok, so the guard never reads it as no helpers.
+ */
+export function helperChainWith(run: GitRunner): HelperChain {
+  return {
+    entries: (dir) => {
+      const args = ['config', '-z', '--get-regexp', '^credential\\.(.*\\.)?helper$'];
+      const done = run(dir, args, STATE_READ_TIMEOUT_MS);
+      if (done.unanswered !== undefined) {
+        return { ok: false, reason: `git ${args.join(' ')} in ${dir} did not answer: ${done.unanswered}` };
+      }
+      if (done.status === 1) {
+        return { ok: true, value: [] };
+      }
+      return done.status === 0 ? { ok: true, value: parseHelperEntries(done.stdout) } : { ok: false, reason: `git ${args.join(' ')} in ${dir} failed with ${String(done.status)}` };
+    },
+  };
+}
+
+/** The credential helpers from the git CLI, read only in a folder on this host's drives (T3339). */
+export const GIT_HELPER_CHAIN: HelperChain = helperChainOnLocalDrives(helperChainWith(runKitGit));

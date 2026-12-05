@@ -40,6 +40,7 @@ import type { SessionProcesses } from '../open/session-processes.ts';
 import type { StepHandoff } from '../open/step-handoff.ts';
 import type { OverlayPorts } from '../overlay/overlay-ports.ts';
 import type { CommitLog } from '../push-guard/commit-size.ts';
+import type { HelperChain } from '../push-guard/helper-chain.ts';
 import type { ChangeGit } from '../changes/source.ts';
 import type { RepoState } from '../push-guard/push.ts';
 import type { SecretsGit } from '../secret-guard/secrets-git.ts';
@@ -89,6 +90,8 @@ export interface CliRuntime {
   readonly pointerGit: PointerGit;
   /** The commits of a range, for the small-commits rule. */
   readonly commitLog: CommitLog;
+  /** The credential helpers git in a folder would run, which the push guard reads before a command that reaches a remote. */
+  readonly helperChain: HelperChain;
   /** The staged change and the pushed commits `teamrig secrets` scans, read as the git hook that runs it sees them. */
   readonly secretsGit: SecretsGit;
   readonly out: Output;
