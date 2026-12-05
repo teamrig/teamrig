@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.538.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.537.0...teamrig-v0.538.0) (2026-12-05)
+
+
+### Features
+
+* **close:** the lead restarts a session whose refresh is ready past its urgent lines and work it can start (T6550) ([9446957](https://github.com/teamrig/teamrig/commit/94469575e69b5054d028a997b4884c0b2b3dd78f))
+* **config:** a project folder key accepts a delivery.repos name (T5943) ([daf7e2c](https://github.com/teamrig/teamrig/commit/daf7e2c39d7e6584f3b8deb7f4ae0ec18d1da3a5))
+* **delivery:** a detached run's record names its command, so a dead merge is told as a merge (T5419) ([98e07e5](https://github.com/teamrig/teamrig/commit/98e07e512ac0383b36b7009d9a61e36e2502df42))
+* **gh:** build the gh child's environment from an allow-list and find gh outside the checkout (T4961) ([bb2b438](https://github.com/teamrig/teamrig/commit/bb2b43827d3606dcd5f4be6f09452e0536a7e89c))
+* **jira:** issue sync times the open threads of a Jira place on the response clock (T5799) ([97ee111](https://github.com/teamrig/teamrig/commit/97ee1110b083ff6fedac36322aa604f8b919e6ab))
+* **jira:** mark Jira comments for the response clock by account id (T5799) ([51edaaa](https://github.com/teamrig/teamrig/commit/51edaaad432394a0e1af15bd762866cc0af0f5a8))
+* **merge:** teamrig merge --detach waits in the host lock's line with no shell held open (T5419) ([9f2abc7](https://github.com/teamrig/teamrig/commit/9f2abc782c99e454d60832ad70ce20e210dcad37))
+* **queue:** the dispatcher runs a parked detached merge as well as a queued step (T5419) ([f2a9c7c](https://github.com/teamrig/teamrig/commit/f2a9c7cc43458bca87a5958603ed39b0aa49c0d3))
+* **restore:** the user PATH takes back the bin folder it added (T5137) ([ddb5649](https://github.com/teamrig/teamrig/commit/ddb56498f0a00212af1137d99985e00f72b6cf8f))
+
+
+### Bug Fixes
+
+* **gh:** teamrig gh runs gh and git by absolute path on a built environment (T4961) ([c817b71](https://github.com/teamrig/teamrig/commit/c817b71667cf22d2a95dbd378c6d51d53b7796ef))
+* **gh:** the gh child trusts the system's certificate roots alone (T4961) ([232ec62](https://github.com/teamrig/teamrig/commit/232ec62c95a06bcb013d0357293075562b4e7381))
+* **kit:** kit uninstall removes the shims and takes the bin folder off the user's PATH (T5137) ([e6edb25](https://github.com/teamrig/teamrig/commit/e6edb2579b0f2b82c88022f499d8d3ce0558d56a))
+* **replies:** reminder and GH-LATE lines name the thread, not GitHub (T5799) ([2563b1e](https://github.com/teamrig/teamrig/commit/2563b1e10d6ba86429c8c0580d5ae0fcceee915e))
+* **restore:** a session seen last before a clean shutdown ended names the shutdown, not a kill (T1745) ([6b42323](https://github.com/teamrig/teamrig/commit/6b42323efd2351a26e6c281e7513614bae232b4c))
+
 ## [0.537.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.536.1...teamrig-v0.537.0) (2026-12-05)
 
 
