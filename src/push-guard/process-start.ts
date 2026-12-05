@@ -45,13 +45,23 @@ function listItems(text: string): string[] {
   return items;
 }
 
-/** The program's arguments: an array's items one word each, a string split on spaces and tabs. */
+/**
+ * The program's arguments: an array's items one word each, a string split on spaces and tabs. The program splits its
+ * command line itself (CommandLineToArgvW): a `"` groups words and is removed, and backslashes before one escape it,
+ * so a string holding one is read as one dynamic word. Windows PowerShell joins an array into one string first, so
+ * an item holding a blank or a `"` is dynamic too. Backslashes before no `"` are plain text.
+ */
 function argumentsOf(item: string): ShellWord[] {
   if (item.startsWith('(') || item.startsWith('@(')) {
-    return listItems(groupInside(item)).map(valueWord);
+    return listItems(groupInside(item))
+      .map(valueWord)
+      .map((word) => (/[ \t"]/.test(word.text) ? { text: word.text, dynamic: true } : word));
   }
   const value = valueWord(item);
-  return value.dynamic ? [value] : value.text.split(/[ \t]+/).filter((part) => part !== '').map((text) => ({ text, dynamic: false }));
+  if (value.dynamic || value.text.includes('"')) {
+    return [{ text: value.text, dynamic: true }];
+  }
+  return value.text.split(/[ \t]+/).filter((part) => part !== '').map((text) => ({ text, dynamic: false }));
 }
 
 /**

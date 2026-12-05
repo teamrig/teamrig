@@ -21,9 +21,18 @@ describe('processStartWords', () => {
   });
 
   it('reads an array of arguments one word each (T2018)', () => {
-    assert.deepEqual(started("('git', @('push', 'origin main'))"), ['git', 'push', 'origin main']);
     assert.deepEqual(started('("git", ("push", "-f"))'), ['git', 'push', '-f']);
     assert.deepEqual(started('("git", @("push", $branch))'), ['git', 'push', '~$branch']);
+    assert.deepEqual(started("('git', @('add', 'C:\\work\\a.txt'))"), ['git', 'add', 'C:\\work\\a.txt']);
+  });
+
+  it('keeps an argument the program splits by its own quote rules as one dynamic word, so the guards ask (T2018)', () => {
+    assert.deepEqual(started('(\'git\', \'push origin "main"\')'), ['git', '~push origin "main"']);
+    assert.deepEqual(started('(\'git\', \'push --force origin "ma"in\')'), ['git', '~push --force origin "ma"in']);
+    assert.deepEqual(started('(\'git\', \'push origin \\"main\\"\')'), ['git', '~push origin \\"main\\"']);
+    assert.deepEqual(started("('git', @('push', 'origin main'))"), ['git', 'push', '~origin main']);
+    assert.deepEqual(started('(\'git\', @(\'push\', \'"main"\'))'), ['git', 'push', '~"main"']);
+    assert.deepEqual(started("('git', 'add C:\\work\\a.txt')"), ['git', 'add', 'C:\\work\\a.txt']);
   });
 
   it('keeps what is only known when it runs as one dynamic word, so the guards ask about it (T2018)', () => {
