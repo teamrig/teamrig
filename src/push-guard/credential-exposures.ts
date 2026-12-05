@@ -31,6 +31,11 @@ const REMOTE_COMMANDS: ReadonlySet<string> = new Set([
   'credential',
 ]);
 
+/** Whether a git command reaches a remote, and so hands it what git's credential helpers give. */
+export function reachesRemote(subcommand: string): boolean {
+  return REMOTE_COMMANDS.has(subcommand);
+}
+
 /** What a `git config` invocation writes that may expose a credential, as written; undefined for any other. */
 function exposingWrite(invocation: GitInvocation): string | undefined {
   const write = configWrite(invocation.args);

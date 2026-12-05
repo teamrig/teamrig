@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import type { GitRead } from '../core/git-run.ts';
 import type { CommitLog, CommitRange } from './commit-size.ts';
 import type { ConfigValue } from './invocations.ts';
-import { commitLogOnLocalDrives, onLocalDrivesOnly } from './local-git.ts';
+import type { HelperChain } from './helper-chain.ts';
+import { commitLogOnLocalDrives, helperChainOnLocalDrives, onLocalDrivesOnly } from './local-git.ts';
 import type { RepoState } from './push.ts';
 
 /** Repository state that answers every read and records the folder of each. */
@@ -77,5 +78,23 @@ describe('commitLogOnLocalDrives (T3339)', () => {
       assert.deepEqual(local.between(dir, 'main', 'HEAD'), { kind: 'refused' }, dir);
     }
     assert.deepEqual(log.reads, ['between C:/w main..HEAD']);
+  });
+});
+
+describe('helperChainOnLocalDrives (T5110)', () => {
+  it('reads the helpers on this host\'s drives, and runs no git in a share or device folder, never reading none there', () => {
+    const reads: string[] = [];
+    const chain: HelperChain = {
+      entries: (dir) => {
+        reads.push(dir);
+        return { ok: true, value: [{ key: 'credential.helper', value: 'manager' }] };
+      },
+    };
+    const local = helperChainOnLocalDrives(chain);
+    assert.deepEqual(local.entries('C:/w'), { ok: true, value: [{ key: 'credential.helper', value: 'manager' }] });
+    for (const dir of SHARES) {
+      assert.equal(local.entries(dir).ok, false, dir);
+    }
+    assert.deepEqual(reads, ['C:/w']);
   });
 });
