@@ -7721,7 +7721,7 @@ Flags:
   place; set by the hand-over only, with `--detached-run`; refused (exit 64) by hand or past now.
 - `--json`: run nothing and print the host queue as one JSON object, for a tool such as a pane: the steps running,
   each with its detached run and log, when its limit kills it, an estimate from its kind's past runs and, for a merge,
-  its last read of its pull request's checks; the line in order with what each step waits on; the last 20 steps that
+  its last read of its change request's checks; the line in order with what each step waits on; the last 20 steps that
   ended, with their outcome. Its format, version 1, is `docs/queue-json.md` in the teamrig repository.
   With `--what`, another step flag or a command after `--`, refused (exit 64).
 
