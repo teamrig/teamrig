@@ -1,7 +1,7 @@
-import type { ScriptTexts } from '../secret-guard/script-reads.ts';
+import type { ScriptTexts } from '../scripts/texts.ts';
 
 /**
- * Script files held in memory for the secret guard, keyed by path with `/` separators, so a test names `C:/w/x.js`
+ * Script files held in memory for a guard that reads the scripts a line starts, keyed by path with `/` separators, so a test names `C:/w/x.js`
  * whichever separators the guard resolved the path with. It records each path read, so a test can show the guard
  * read nothing for a word it cannot know.
  */

@@ -1,8 +1,8 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
-import type { ScriptTexts } from './script-reads.ts';
+import type { ScriptTexts } from './texts.ts';
 
 /**
- * The largest script the secret guard reads, in bytes. A script a session writes stays far smaller; reading a bigger
+ * The largest script a guard reads, in bytes. A script a session writes stays far smaller; reading a bigger
  * file would cost the hook's time on every run of it, so one over the cap holds no finding.
  */
 export const SCRIPT_TEXT_CAP_BYTES = 1024 * 1024;

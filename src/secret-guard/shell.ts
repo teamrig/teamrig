@@ -10,7 +10,8 @@ import { inlineFindings } from './inline.ts';
 import { quiet } from './output.ts';
 import { remoteFindings } from './remote.ts';
 import type { SecretRules } from './rules.ts';
-import { NO_SCRIPTS, scriptReadFindings, type ScriptTexts } from './script-reads.ts';
+import { NO_SCRIPTS, type ScriptTexts } from '../scripts/texts.ts';
+import { scriptReadFindings } from './script-reads.ts';
 import { consoleWriteFindings, fileReadFindings } from './static-calls.ts';
 
 /** Where a line runs; `inWorkTree` asks git about the folder it starts in, and without it no repository search is let by. */
