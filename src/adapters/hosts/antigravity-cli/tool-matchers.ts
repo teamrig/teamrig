@@ -31,6 +31,7 @@ const AGY_TOOLS_OF: Readonly<Record<string, readonly AntigravityToolName[]>> = {
   NotebookEdit: [],
   WebFetch: ['read_url_content'],
   WebSearch: ['search_web'],
+  Monitor: [],
   Agent: ['invoke_subagent', 'swarm'],
   Task: ['invoke_subagent', 'swarm'],
   SendMessage: ['send_message'],

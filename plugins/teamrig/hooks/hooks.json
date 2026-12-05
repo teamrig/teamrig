@@ -21,7 +21,19 @@
       {
         "matcher": "Bash|PowerShell",
         "hooks": [
-          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/cli/guard-main.js", "hook", "guards", "push-guard", "package-guard", "secret-guard", "db-write-guard", "exec-guard", "pass-record-guard", "install-guard", "service-role-guard", "picker-guard", "readonly-allow", "route-allow", "sandbox-writer", "--host", "claude-code"], "timeout": 15 }
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/cli/guard-main.js", "hook", "guards", "push-guard", "package-guard", "secret-guard", "db-write-guard", "exec-guard", "pass-record-guard", "install-guard", "service-role-guard", "endpoint-guard", "picker-guard", "readonly-allow", "route-allow", "sandbox-writer", "--host", "claude-code"], "timeout": 15 }
+        ]
+      },
+      {
+        "matcher": "WebFetch|Monitor",
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/cli/guard-main.js", "hook", "endpoint-guard", "--host", "claude-code"], "timeout": 15 }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/cli/guard-main.js", "hook", "endpoint-guard", "--host", "claude-code"], "timeout": 15 }
         ]
       },
       {

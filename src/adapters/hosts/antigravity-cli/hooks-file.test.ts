@@ -80,7 +80,9 @@ describe('antigravityHooksFile on the shipped hooks file', () => {
 
   // Found by Yogev Cohen's live agy 1.5.8 e2e on #2142: a Claude Code matcher never fires on agy (T5033).
   const GUARDED: readonly (readonly [string, readonly string[]])[] = [
-    ['run_command', ['push-guard', 'package-guard', 'secret-guard', 'db-write-guard', 'exec-guard', 'install-guard', 'readonly-allow', 'route-allow', 'picker-guard']],
+    ['run_command', ['push-guard', 'package-guard', 'secret-guard', 'db-write-guard', 'exec-guard', 'install-guard', 'endpoint-guard', 'readonly-allow', 'route-allow', 'picker-guard']],
+    ['read_url_content', ['endpoint-guard']],
+    ['mcp_fetch', ['endpoint-guard']],
     ['view_file', ['secret-guard']],
     ['read_file', ['secret-guard']],
     ['grep_search', ['secret-guard']],
@@ -108,7 +110,7 @@ describe('antigravityHooksFile on the shipped hooks file', () => {
     for (const matcher of matchers) {
       assert.doesNotMatch(matcher, /Bash|PowerShell|Read|Grep|Write|Edit|SendMessage|Agent|Task|AskUserQuestion/u);
     }
-    assert.deepEqual(group?.PreToolUse?.map((entry) => entry.matcher).slice(0, 2), ['run_command', 'view_file|read_file|grep_search']);
+    assert.deepEqual(group?.PreToolUse?.map((entry) => entry.matcher).slice(0, 4), ['run_command', 'read_url_content', 'mcp_.*', 'view_file|read_file|grep_search']);
     assert.ok(group?.PostToolUse?.some((entry) => entry.matcher === '*'));
   });
 
