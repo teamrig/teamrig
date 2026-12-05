@@ -12,6 +12,12 @@ describe('reachValueOf', () => {
     assert.equal(reachValueOf('## Reach\n<!-- All users ... -->\n\ncontributors (CI)\n## Changes'), 'contributors (CI)');
   });
 
+  it('skips a template comment that spans lines, a heading inside it included (T6552)', () => {
+    assert.equal(reachValueOf('## Reach\n<!-- Start with one word:\nplugin, contributors,\n## not a heading\ndev-only or team. -->\n\nteam: our rules\n## Changes'), 'team: our rules');
+    assert.equal(reachValueOf('## Reach\r\n<!--\r\nwrapped\r\n-->\r\nplugin\r\n'), 'plugin');
+    assert.equal(reachValueOf('## Reach\n<!-- never closed\nplugin'), '');
+  });
+
   it('gives an empty value for an empty section, and null when the note names no reach', () => {
     assert.equal(reachValueOf('## Reach\n<!-- fill me -->\n\n## Changes\n- x'), '');
     assert.equal(reachValueOf('## Reach'), '');
