@@ -649,7 +649,9 @@ describe('evaluatePushes: where a push hides', () => {
       [`cd /work\nP="node probe.ts"; ${loop}`, 'allow'],
       [`cd /work && P="node probe.ts"\n${loop}`, 'ask', 'doubt'],
       ['P="git push"; for b in x; do $P origin main; done', 'ask'],
-      ['for b in main; do git push origin $b; done', 'ask', 'doubt'],
+      ['for b in main; do git push origin $b; done', 'ask'],
+      ['for b in feat-a feat-b; do git push origin --delete $b; done', 'allow'],
+      ['for b in feat-a main; do git push origin --delete $b; done', 'deny'],
       ['B=main; for x in a; do git push origin $B; done', 'ask'],
     ]);
   });

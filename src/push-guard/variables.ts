@@ -33,6 +33,11 @@ const PATTERN_TEXT = /[*?[(\\]/;
 const FIELD_BREAKS = /[ \t\n]+/;
 /** A `{NAME}` word, as in `exec {NAME}>file`, which stores a file descriptor number in NAME. */
 const NAMED_FD = /^\{([A-Za-z_]\w*)\}$/;
+/**
+ * The most copies of a loop body the resolver reads, one per value (nested loops multiply): a longer list keeps its
+ * variable unresolved, as it was before loops were read (T3148).
+ */
+const MAX_LOOP_COPIES = 16;
 
 /**
  * What an unquoted expansion whose value is a file name pattern (`X=~/.t*; rm $X`) becomes, which bash matches
@@ -74,6 +79,18 @@ interface Bound {
 }
 
 /**
+ * A `for NAME in WORDS` loop whose words are all literal, which bash gives NAME one at a time: the header's index,
+ * and the first and last command of its body, between `do` and `done`.
+ */
+interface LiteralLoop {
+  readonly name: string;
+  readonly values: readonly string[];
+  readonly header: number;
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
  * A command whose program a variable names: its index, its words after any keyword that starts it, and the
  * {@link LineBindings.cut} it sets when it turns out to set variables unseen.
  */
@@ -93,6 +110,8 @@ interface LineBindings {
   readonly assigned: ReadonlySet<string>;
   readonly deferred: readonly Deferred[];
   readonly cut: number;
+  /** The literal loops whose variable nothing else in the line assigns. */
+  readonly loops: readonly LiteralLoop[];
 }
 
 /**
@@ -103,17 +122,12 @@ interface LineBindings {
  * starts, given where the caller knows it: then `$HOME`, and a value's leading `~`, which bash expands to it,
  * resolve too while the line assigns HOME nowhere. Redirection targets resolve the same way, so `cat > $S/x`
  * writes to the same file as `cat > /s/x` once `S=/s` (see {@link LiteralBindings.resolveRedirection}).
- * `patterns` says what an unquoted expansion of a pattern value becomes (see {@link PatternReading}).
+ * `patterns` says what an unquoted expansion of a pattern value becomes (see {@link PatternReading}). A `for`
+ * loop over literal words gives its body once per word, with the loop's variable resolved to it, when the body
+ * reads that variable (T3148): each push it runs is judged by its own refspec.
  */
 export function resolveLiteralVariables(parsed: ShellParse, home?: string, patterns: PatternReading = 'unresolved'): readonly ShellCommand[] {
-  return (parsed.readings ?? [parsed]).flatMap((reading) => {
-    const bindings = LiteralBindings.read(reading, home, patterns);
-    return reading.commands.map((command, index) => ({
-      ...command,
-      words: bindings.resolveWords(command.words, index),
-      redirections: command.redirections.map((redirection) => bindings.resolveRedirection(redirection, index)),
-    }));
-  });
+  return (parsed.readings ?? [parsed]).flatMap((reading) => LiteralBindings.read(reading, home, patterns).resolveCommands());
 }
 
 /**
@@ -122,8 +136,8 @@ export function resolveLiteralVariables(parsed: ShellParse, home?: string, patte
  * redirection, whose value is unquoted text bash keeps as written, a leading `~` or `~/`, quoted text and plain
  * variables (in quotes, for `export`), and only for a name the line sets nowhere else, or always to the same
  * text. A name also assigned in any other form (`NAME=x cmd`, `NAME+=`, `{NAME}>`, a value with a substitution
- * or any other tilde, a `for` loop's variable, a binding inside a compound command or after `!`) is not
- * resolved. A program that can set variables unseen (see {@link UNSAFE_KEYWORDS} and {@link setsNamesUnseen}, or a program a variable names
+ * or any other tilde, a `for` loop's variable but in the body of a literal loop it gives one value at a time, a
+ * binding inside a compound command or after `!`) is not resolved. A program that can set variables unseen (see {@link UNSAFE_KEYWORDS} and {@link setsNamesUnseen}, or a program a variable names
  * that is not known or is one of those) leaves every command from it on unresolved, or from the start of the
  * outermost compound command holding it, which may run it again before an earlier command of its body; the
  * commands before it ran first, so it cannot change what they read. Array elements, IFS, and what
@@ -140,6 +154,7 @@ class LiteralBindings {
   /** The first command where nothing resolves; see {@link LineBindings.cut}. */
   private readonly cut: number;
   private readonly patterns: PatternReading;
+  private readonly loops: readonly LiteralLoop[];
 
   private constructor(
     commands: readonly ShellCommand[],
@@ -147,30 +162,77 @@ class LiteralBindings {
     inherited: ReadonlyMap<string, string>,
     cut: number,
     patterns: PatternReading,
+    loops: readonly LiteralLoop[],
   ) {
     this.commands = commands;
     this.bound = bound;
     this.inherited = inherited;
     this.cut = cut;
     this.patterns = patterns;
+    this.loops = loops;
   }
 
   static read(parsed: ShellParse, home: string | undefined, patterns: PatternReading): LiteralBindings {
     const line = parsed.bindingsUnclear ? undefined : boundNames(parsed.commands);
     if (line === undefined) {
-      return new LiteralBindings(parsed.commands, new Map(), new Map(), 0, patterns);
+      return new LiteralBindings(parsed.commands, new Map(), new Map(), 0, patterns, []);
     }
     // A Windows home goes to bash with forward slashes, which keep an unquoted `$HOME` from reading as a pattern.
     const inherited = home === undefined || line.assigned.has('HOME') ? new Map<string, string>() : new Map([['HOME', home.replaceAll('\\', '/')]]);
-    const bindings = new LiteralBindings(parsed.commands, line.bound, inherited, line.cut, patterns);
+    const bindings = new LiteralBindings(parsed.commands, line.bound, inherited, line.cut, patterns, line.loops);
     // In line order: each one before the first that sets variables unseen resolves with every binding before it.
     const unseen = line.deferred.find(({ index, words }) => expandedSetsVariablesUnseen(bindings.resolveWords(words, index)));
-    return unseen === undefined ? bindings : new LiteralBindings(parsed.commands, line.bound, inherited, Math.min(line.cut, unseen.cut), patterns);
+    return unseen === undefined ? bindings : new LiteralBindings(parsed.commands, line.bound, inherited, Math.min(line.cut, unseen.cut), patterns, line.loops);
   }
 
-  /** The words of command `index` with their variables replaced by the values that hold there. */
-  resolveWords(words: readonly ShellWord[], index: number): readonly ShellWord[] {
-    return words.flatMap((word) => this.resolve(word, index));
+  /** The line's commands with their variables resolved, and each literal loop's body once per value it reads. */
+  resolveCommands(): readonly ShellCommand[] {
+    return this.expand(0, this.commands.length - 1, new Map(), 1);
+  }
+
+  /**
+   * Commands `from` to `to`, resolved where the loop variables in `looped` hold one value each, with `copies`
+   * copies of them read already. A loop past the cut, or whose copies would pass {@link MAX_LOOP_COPIES}, is read
+   * once with its variable unresolved.
+   */
+  private expand(from: number, to: number, looped: ReadonlyMap<string, string>, copies: number): readonly ShellCommand[] {
+    const resolved: ShellCommand[] = [];
+    let index = from;
+    while (index <= to) {
+      const command = this.commands[index];
+      if (command !== undefined) {
+        resolved.push({
+          ...command,
+          words: this.resolveWords(command.words, index, looped),
+          redirections: command.redirections.map((redirection) => this.resolveRedirection(redirection, index, looped)),
+        });
+      }
+      const loop = this.loops.find((candidate) => candidate.header === index);
+      const total = copies * (loop?.values.length ?? 1);
+      if (loop !== undefined && loop.header < this.cut && total <= MAX_LOOP_COPIES && this.reads(loop)) {
+        for (const value of loop.values) {
+          resolved.push(...this.expand(loop.from, loop.to, new Map([...looped, [loop.name, value]]), total));
+        }
+        index = loop.to;
+      }
+      index += 1;
+    }
+    return resolved;
+  }
+
+  /** True when a command in `loop`'s body reads its variable. */
+  private reads(loop: LiteralLoop): boolean {
+    return this.commands
+      .slice(loop.from, loop.to + 1)
+      .some((command) => command.words.some((word) => (word.parts ?? []).some((part) => part.kind === 'variable' && part.name === loop.name)));
+  }
+
+  /**
+   * The words of command `index` with their variables replaced by the values that hold there; a loop variable in
+   * `looped` holds the one value given.
+   */
+  resolveWords(words: readonly ShellWord[], index: number, looped: ReadonlyMap<string, string> = new Map()): readonly ShellWord[] {
+    return words.flatMap((word) => this.resolve(word, index, looped));
   }
 
   /**
@@ -178,23 +240,24 @@ class LiteralBindings {
    * delimiter stays as written, as bash never expands it; a target that splits into more words, which bash
    * refuses as an ambiguous redirect, or that does not resolve, stays as it was.
    */
-  resolveRedirection(redirection: Redirection, index: number): Redirection {
+  private resolveRedirection(redirection: Redirection, index: number, looped: ReadonlyMap<string, string>): Redirection {
     const { target } = redirection;
     if (target === undefined || HEREDOC_OPERATOR.test(redirection.operator)) {
       return redirection;
     }
-    const [only, ...more] = this.resolve(target, index);
+    const [only, ...more] = this.resolve(target, index, looped);
     return only === undefined || more.length > 0 ? redirection : { ...redirection, target: only };
   }
 
   /** The words `word` becomes at command `index`, or `word` itself when a variable in it does not resolve. */
-  private resolve(word: ShellWord, index: number): readonly ShellWord[] {
+  private resolve(word: ShellWord, index: number, looped: ReadonlyMap<string, string>): readonly ShellWord[] {
     if (!word.dynamic || word.parts === undefined) {
       return [word];
     }
     const fields = new Fields(this.patterns);
     for (const part of word.parts) {
-      const value = part.kind === 'text' ? undefined : this.valueAt(part.name, index);
+      const loopValue = part.kind === 'text' ? undefined : looped.get(part.name);
+      const value = part.kind === 'text' ? undefined : loopValue === undefined ? this.valueAt(part.name, index) : [{ kind: 'text' as const, text: loopValue }];
       if (part.kind === 'text') {
         fields.addText(part.text, part.quoted);
       } else if (value === undefined || !fields.addValue(value, part.quoted)) {
@@ -380,12 +443,17 @@ export class Fields {
  */
 function boundNames(commands: readonly ShellCommand[]): LineBindings | undefined {
   const statements = new Map<string, { readonly value: readonly ValuePart[]; readonly at: number }[]>();
-  const tainted = new Set<string>();
+  /** How many times each name is assigned in a form other than a binding statement the line follows. */
+  const tainted = new Map<string, number>();
+  const taint = (name: string): void => {
+    tainted.set(name, (tainted.get(name) ?? 0) + 1);
+  };
   const deferred: Deferred[] = [];
+  const loops: LiteralLoop[] = [];
   const compounds = new Compounds();
   let lineCut = commands.length;
   for (const [index, command] of commands.entries()) {
-    const entered = compounds.enter(command, (name) => tainted.add(name));
+    const entered = compounds.enter(command, index, taint, (loop) => loops.push(loop));
     if (entered === undefined) {
       return undefined;
     }
@@ -407,7 +475,7 @@ function boundNames(commands: readonly ShellCommand[]): LineBindings | undefined
     for (const binding of statement ?? []) {
       if (!followed) {
         // A compound command may run its body any number of times, or never.
-        tainted.add(binding.name);
+        taint(binding.name);
       } else {
         statements.set(binding.name, [...(statements.get(binding.name) ?? []), { value: binding.value, at: index }]);
       }
@@ -419,7 +487,7 @@ function boundNames(commands: readonly ShellCommand[]): LineBindings | undefined
       }
       const name = assigned?.[1] ?? NAMED_FD.exec(word.text)?.[1];
       if (name !== undefined) {
-        tainted.add(name);
+        taint(name);
       }
     }
   }
@@ -433,7 +501,9 @@ function boundNames(commands: readonly ShellCommand[]): LineBindings | undefined
       bound.set(name, { value, at: list.map((statement) => statement.at) });
     }
   }
-  return { bound, assigned: new Set([...statements.keys(), ...tainted]), deferred, cut: lineCut };
+  // A loop's own header is the one assignment of its variable it may have.
+  const literal = loops.filter((loop) => tainted.get(loop.name) === 1 && !statements.has(loop.name) && !SHELL_NAMES.has(loop.name) && !SHELL_PREFIXES.test(loop.name));
+  return { bound, assigned: new Set([...statements.keys(), ...tainted.keys()]), deferred, cut: lineCut, loops: literal };
 }
 
 /**
@@ -468,10 +538,11 @@ const CLOSERS: ReadonlyMap<string, readonly Part[]> = new Map<string, readonly P
 /** The words {@link Compounds} reads at a command's start: the keywords above, `for`, and `!`, which only negates its status. */
 const RESERVED_WORDS: ReadonlySet<string> = new Set([...OPENERS.keys(), ...TURNS.keys(), ...CLOSERS.keys(), 'for', '!']);
 
-/** One open part of a compound command, and the command whose keyword opened the compound. */
+/** One open part of a compound command, the command whose keyword opened the compound, and a literal loop's own. */
 interface OpenPart {
   readonly part: Part;
   readonly opener: ShellCommand;
+  readonly loop?: Omit<LiteralLoop, 'from' | 'to'>;
 }
 
 /** A command's words after the keywords that start it, and whether a binding there is followed. */
@@ -502,24 +573,29 @@ class Compounds {
   }
 
   /**
-   * Reads the keywords that start `command`, and gives a `for` header's variable to `taint`. Returns the words
-   * after them (none for a `for` header or a closing keyword); a binding there is not followed inside a
-   * compound or after `!`. Undefined for a keyword out of place.
+   * Reads the keywords that start `command`, the one at `index`, and gives a `for` header's variable to `taint`
+   * and each literal loop it closes, with no redirection on its `done`, to `closeLoop`. Returns the words after them
+   * (none for a `for` header or a closing keyword); a binding there is not followed inside a compound or after
+   * `!`. Undefined for a keyword out of place.
    */
-  enter(command: ShellCommand, taint: (name: string) => void): Entered | undefined {
+  enter(command: ShellCommand, index: number, taint: (name: string) => void, closeLoop: (loop: LiteralLoop) => void): Entered | undefined {
     let words = command.words;
     let negated = false;
     for (let keyword = reservedWord(words[0]); keyword !== undefined; keyword = reservedWord(words[0])) {
       words = words.slice(1);
       if (keyword === 'for') {
-        return this.openFor(command, words, taint) ? { words: [], followed: false } : undefined;
+        return this.openFor(command, index, words, taint) ? { words: [], followed: false } : undefined;
       }
       const closes = CLOSERS.get(keyword);
       if (closes !== undefined) {
         if (words.length > 0 || this.innermost(command, closes) === undefined) {
           return undefined;
         }
-        this.open.pop();
+        const loop = this.open.pop()?.loop;
+        // A redirection on `done` is read before the loop runs, with the variable's earlier value.
+        if (loop !== undefined && command.redirections.length === 0) {
+          closeLoop({ ...loop, from: loop.header + 1, to: index - 1 });
+        }
         return { words: [], followed: false };
       }
       if (keyword === '!') {
@@ -543,18 +619,22 @@ class Compounds {
     if (turn === undefined || current === undefined) {
       return false;
     }
-    this.open[this.open.length - 1] = { part: turn.starts, opener: current.opener };
+    this.open[this.open.length - 1] = { ...current, part: turn.starts };
     return true;
   }
 
-  /** Opens a `for NAME [in WORDS]` header and taints NAME; false for any other form, such as `for ((`. */
-  private openFor(command: ShellCommand, rest: readonly ShellWord[], taint: (name: string) => void): boolean {
+  /**
+   * Opens a `for NAME [in WORDS]` header, the command at `index`, and taints NAME; false for any other form, such
+   * as `for ((`. A header whose words are all literal opens a literal loop.
+   */
+  private openFor(command: ShellCommand, index: number, rest: readonly ShellWord[], taint: (name: string) => void): boolean {
     const [name, list] = rest;
     if (name === undefined || name.dynamic || !NAME.test(name.text) || (list !== undefined && !(list.text === 'in' && reservedWordText(list)))) {
       return false;
     }
     taint(name.text);
-    this.open.push({ part: 'for', opener: command });
+    const values = list === undefined ? undefined : literalValues(rest.slice(2));
+    this.open.push(values === undefined ? { part: 'for', opener: command } : { part: 'for', opener: command, loop: { name: name.text, values, header: index } });
     return true;
   }
 
@@ -563,6 +643,20 @@ class Compounds {
     const current = this.open.at(-1);
     return current !== undefined && parts.includes(current.part) && current.opener.nesting === command.nesting && sameShell(current.opener, command) ? current : undefined;
   }
+}
+
+/**
+ * The values a `for` header's words give, each word as written; undefined when one is only known when it runs, or
+ * bash expands it further: an unquoted file name pattern or a leading `~`.
+ */
+function literalValues(words: readonly ShellWord[]): readonly string[] | undefined {
+  const literal = words.every(
+    (word) =>
+      !word.dynamic &&
+      word.parts !== undefined &&
+      word.parts.every((part, at) => part.kind === 'text' && (part.quoted || !(PATTERN_TEXT.test(part.text) || (at === 0 && part.text.startsWith('~'))))),
+  );
+  return literal ? words.map((word) => word.text) : undefined;
 }
 
 /** The reserved word `word` is, when it is one {@link Compounds} reads, written unquoted. */
