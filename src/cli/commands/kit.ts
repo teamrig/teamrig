@@ -11,7 +11,7 @@ import { kitAutoUpdateText, readKitAutoUpdate, sameKitAutoUpdate, writeKitAutoUp
 import { recordKitAutoInstalled } from '../../kit/kit-auto-install.ts';
 import { kitMarkedPaths, markedMutex } from '../../kit/install-mark.ts';
 import { isKitChannel, KIT_CHANNELS, type KitChannel } from '../../kit/kit-release.ts';
-import { applyKitUpdate, findKitUpdate, githubReleaseSource } from '../../kit/kit-update.ts';
+import { applyKitUpdate, findKitUpdate, releaseSource } from '../../kit/kit-update.ts';
 import { findProgram } from '../../open/host-program.ts';
 import { cliLauncherFolder, cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { cliOnPathSteps } from '../../restore/cli-on-path.ts';
@@ -392,7 +392,7 @@ export async function kitUpdate(args: ParsedArgs, runtime: KitUpdateRuntime): Pr
       break;
   }
   const { release, current } = found;
-  const text = `teamrig ${release.version} (${sourceText({ source: githubReleaseSource(release) })})`;
+  const text = `teamrig ${release.version} (${sourceText({ source: releaseSource(release) })})`;
   const skipped = `the attestation check skipped (--${NO_ATTESTATION_SWITCH}): nothing shows the release workflow built ${release.tag}, only that its tag names it`;
   if (!args.switches.has(WRITE_SWITCH)) {
     runtime.out.stdout(
@@ -524,7 +524,7 @@ export async function kitAutoInstall(args: ParsedArgs, runtime: KitAutoInstallRu
     await recordKitAutoInstalled(runtime.files, kitHome, outcome.previous === undefined ? { version: outcome.version } : { version: outcome.version, previous: outcome.previous });
     await autoInstallLogged(runtime, kitHome, `installed ${outcome.version}${outcome.previous === undefined ? '' : ` (was ${outcome.previous})`} from ${release.tag}, attested sha256 ${applied.sha256 ?? 'none'}`);
   }
-  const text = `teamrig ${release.version} (${sourceText({ source: githubReleaseSource(release) })})`;
+  const text = `teamrig ${release.version} (${sourceText({ source: releaseSource(release) })})`;
   return installReported('kit auto-install', outcome, text, runtime, kitHome);
 }
 

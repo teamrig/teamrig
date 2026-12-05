@@ -23,7 +23,7 @@ export function releaseOrder(a: string, b: string): number {
 }
 
 /** Where a release installed from the channel came from, as the kit home's record names it. */
-export function githubReleaseSource(release: KitRelease): KitSource {
+export function releaseSource(release: KitRelease): KitSource {
   return { kind: 'github-release', tag: release.tag, commit: release.commit };
 }
 
@@ -109,7 +109,7 @@ export async function applyKitUpdate(ports: KitUpdatePorts, release: KitRelease)
       kitHome: ports.kitHome,
       from: clone.pluginRoot,
       version: release.version,
-      source: githubReleaseSource(release),
+      source: releaseSource(release),
       lock: ports.lock,
     });
     return { kind: 'applied', sha256, outcome };
