@@ -1,7 +1,7 @@
 import { isRecord, numberField, stringField, type JsonRecord } from '../core/guards.ts';
 import type { DetachedRunRecord } from './detached-runs.ts';
 import { DIED_EXIT } from './detached-runs.ts';
-import type { HostShare, LockState, LockWaiter, TicketRequest } from './host-lock.ts';
+import type { AwayShare, HostShare, LockState, LockWaiter, TicketRequest } from './host-lock.ts';
 import type { LedgerRecord, QueuedStepRecord, RefusalOutcome, RefusalRecord } from './ledger.ts';
 import { takesShipSlot } from './process-request.ts';
 import { STOPPED_EXIT, TIMED_OUT_EXIT } from './steps.ts';
@@ -116,8 +116,8 @@ export interface QueueViewInput {
   readonly at: number;
   readonly lock: LockState;
   readonly shares: readonly HostShare[];
-  /** The shares set aside (`HostLock.asideShares`). */
-  readonly aside: readonly HostShare[];
+  /** The shares set aside (`HostLock.asideShares`), each naming when it was set aside. */
+  readonly aside: readonly AwayShare[];
   readonly line: readonly LockWaiter[];
   /** The detached runs still going, every team's. */
   readonly runs: readonly DetachedRunRecord[];
@@ -134,7 +134,7 @@ export interface QueueViewInput {
 type Finished = QueuedStepRecord | RefusalRecord;
 
 /** A step holding the host or waiting for it, as its share, lock file or ticket names it. */
-type HeldStep = Pick<HostShare, 'id' | 'session' | 'pid' | 'purpose'> & { readonly request?: Pick<TicketRequest, 'kind' | 'task' | 'priority'> | undefined };
+type HeldStep = Pick<HostShare, 'id' | 'session' | 'pid' | 'purpose'> & { readonly request?: Pick<TicketRequest, 'kind' | 'task' | 'priority' | 'run'> | undefined };
 
 /** A queued step's record as it now stands: its end record once it ended, else its start record. */
 function latestById(ledger: readonly LedgerRecord[]): Map<string, QueuedStepRecord> {
@@ -222,9 +222,10 @@ export function waitReasonOf(cause: string): string {
   return cause.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 }
 
-/** The step's label from its ticket's purpose, `heavy: <what>`. */
+/** The step's label from its ticket's purpose, `heavy: <what>` or `small: <what>` (`teamrig queue`). */
 function whatOfPurpose(purpose: string): string {
-  return purpose.startsWith('heavy: ') ? purpose.slice('heavy: '.length) : purpose;
+  const lane = ['heavy: ', 'small: '].find((prefix) => purpose.startsWith(prefix));
+  return lane === undefined ? purpose : purpose.slice(lane.length);
 }
 
 /** The last end line (`DONE`, `FAILED`, `REFUSED`, `TIMED OUT`, `STOPPED`) of a log's tail. */
@@ -259,11 +260,15 @@ export function queueView(input: QueueViewInput): QueueView {
   const runOfPid = new Map(input.runs.map((run) => [run.pid, run]));
   const runOfId = new Map(input.runs.map((run) => [run.id, run]));
 
-  /** The step's fields; `run` found by its ledger record, else by the process that holds its ticket. */
+  /**
+   * The step's fields; `run` found by its ledger record, else by its ticket, else by the process that holds its ticket,
+   * which names it only where one process runs one step (a dispatcher runs many under one pid).
+   */
   function stepOf(held: HeldStep): { readonly step: ViewStep; readonly started: QueuedStepRecord | undefined } {
     const started = latest.get(held.id);
-    const run = (started?.run === undefined ? undefined : runOfId.get(started.run)) ?? runOfPid.get(held.pid);
-    const runId = started?.run ?? run?.id;
+    const named = started?.run ?? held.request?.run;
+    const run = named === undefined ? runOfPid.get(held.pid) : runOfId.get(named);
+    const runId = named ?? run?.id;
     const step: ViewStep = {
       id: held.id,
       session: held.session,
@@ -279,11 +284,20 @@ export function queueView(input: QueueViewInput): QueueView {
     return { step, started };
   }
 
-  function runningOf(share: HostShare, lane: 'heavy' | 'small', aside: boolean): RunningView {
+  /**
+   * The ms a step's run limit does not count: its time away before this share (`awayMs`), and for a share set aside the
+   * time since (T4218), as `HostLock.awayMs` reads it.
+   */
+  function awayOf(share: AwayShare, aside: boolean): number {
+    const since = aside && share.awayAt !== undefined ? Math.max(0, input.at - Date.parse(share.awayAt)) : 0;
+    return (share.awayMs ?? 0) + (Number.isFinite(since) ? since : 0);
+  }
+
+  function runningOf(share: AwayShare, lane: 'heavy' | 'small', aside: boolean): RunningView {
     const { step, started } = stepOf(share);
     const startedAt = started?.startedAt ?? share.acquiredAt;
     const minutes = share.request?.maxRunMinutes;
-    const limit = minutes === undefined ? Number.NaN : Date.parse(startedAt) + minutes * 60_000;
+    const limit = minutes === undefined ? Number.NaN : Date.parse(startedAt) + minutes * 60_000 + awayOf(share, aside);
     return {
       ...step,
       startedAt,

@@ -1259,6 +1259,21 @@ describe('teamrig queue --detached-run (T2227)', () => {
     assert.deepEqual([start?.cwd, start?.gitTop], ['/wt', '/wt']);
   });
 
+  it('names its run on its ticket, for a reader of the line to find its log where one dispatcher runs many steps (T3364)', async () => {
+    const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1, admission: 'pipeline' }, wait: { pollSeconds: 30 } } });
+    await kit.files.write(LOCK, heldBy());
+    const runs: unknown[] = [];
+    const sleep = async (ms: number): Promise<void> => {
+      for (const request of await lineRequests(kit.files, LOCK)) {
+        runs.push(isRecord(request) ? request['run'] : undefined);
+      }
+      await kit.clock.sleep(ms);
+    };
+    const result = await kit.run(DETACHED_BUILD, { steps, sessionProcesses: otherRuns(), sleep });
+    assert.equal(result.code, 2, 'po holds the lock past the wait');
+    assert.deepEqual([runs.length > 0, runs.filter((run) => run !== DETACHED_ID)], [true, []]);
+  });
+
   it("says nothing more of an unchanged tree, and a step that runs in the caller's shell prints no header", async () => {
     const { kit, steps } = harness();
     const trees = new FakeTrees();

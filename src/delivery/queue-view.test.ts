@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { RUN_RECORD_FORMAT, type DetachedRunRecord } from './detached-runs.ts';
-import type { HostShare, LockState, LockWaiter, TicketRequest } from './host-lock.ts';
+import type { AwayShare, HostShare, LockState, LockWaiter, TicketRequest } from './host-lock.ts';
 import type { LedgerRecord, QueuedStepRecord, RefusalRecord } from './ledger.ts';
 import { FINISHED_SHOWN, mergeViewOf, queueView, type QueueViewInput, type RunningView } from './queue-view.ts';
 
@@ -85,7 +85,7 @@ describe('queueView', () => {
 
   it('shows the lock file holder, a small share and a set-aside merge, oldest start first; only the merge on the host holds the ship slot (T3364)', () => {
     const lock: LockState = { kind: 'held', info: { id: 'whole', pid: 1, session: 'gamma', purpose: 'heavy: deploy api', acquiredAt: '2030-01-08T10:10:00.000Z', expiresAt: '2030-01-08T12:40:00.000Z' } };
-    const small: HostShare = { id: 's1', pid: 4242, session: 'alpha', purpose: 'heavy: lint', acquiredAt: '2030-01-08T10:20:00.000Z', expiresAt: '2030-01-08T10:40:00.000Z', reserveMb: 2048, request: { kind: 'lint', class: 'Maintenance', classPct: 25, needMb: 2048, heavy: false, exclusive: false, maxRunMinutes: 10 } };
+    const small: HostShare = { id: 's1', pid: 4242, session: 'alpha', purpose: 'small: lint', acquiredAt: '2030-01-08T10:20:00.000Z', expiresAt: '2030-01-08T10:40:00.000Z', reserveMb: 2048, request: { kind: 'lint', class: 'Maintenance', classPct: 25, needMb: 2048, heavy: false, exclusive: false, maxRunMinutes: 10 } };
     const aside = share({ id: 'm1', acquiredAt: '2030-01-08T10:01:00.000Z' });
     const view = queueView(input({ lock, shares: [small], aside: [aside] }));
     assert.deepEqual(
@@ -106,6 +106,35 @@ describe('queueView', () => {
       { id: 'w1', session: 'alpha', team: 'core', task: 'T7', priority: 1, kind: 'merge', what: 'T7 merge', run: RUN, log: 'C:/kit/detached/20300108-100000-4242.log', merge: null, position: 1, arrivedAt: '2030-01-08T10:00:00.000Z', waitingOn: { reason: 'ship-slot', text: 'the ship slot, held by beta', since: '2030-01-08T10:01:00.000Z' } },
       { id: 'w2', session: 'beta', team: null, task: null, priority: null, kind: 'other', what: 'npm test', run: null, log: null, merge: null, position: 2, arrivedAt: '2030-01-08T10:02:00.000Z', waitingOn: null },
     ]);
+  });
+
+  it('moves a run limit by the time its step spent away, and a set-aside share by the time since it was set aside (T3364, T4218)', () => {
+    const back = share({ id: 'b1', awayMs: 5 * 60_000 });
+    const away: AwayShare = { ...share({ id: 'a1', awayMs: 2 * 60_000 }), awayAt: '2030-01-08T10:20:00.000Z' };
+    const older: AwayShare = share({ id: 'o1' });
+    const view = queueView(input({ shares: [back], aside: [away, older] }));
+    assert.deepEqual(
+      view.running.map((step) => [step.id, step.limitAt]),
+      [
+        ['b1', '2030-01-08T10:55:00.000Z'],
+        ['a1', '2030-01-08T11:02:00.000Z'],
+        ['o1', '2030-01-08T10:50:00.000Z'],
+      ],
+    );
+  });
+
+  it("names each step's run by its ticket where one dispatcher process runs many steps (T3364)", () => {
+    const runs: DetachedRunRecord[] = [RUN_RECORD, { ...RUN_RECORD, id: 'run-2', team: 'web', what: 'T7 lint', log: 'C:\\kit\\detached\\run-2.log' }];
+    const first: LockWaiter = { id: 'w1', pid: 4242, session: 'alpha', purpose: 'small: T7 lint', arrivedAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T11:00:00.000Z', request: request({ run: 'run-2' }) };
+    const second: LockWaiter = { ...first, id: 'w2', request: request({ run: RUN }) };
+    const view = queueView(input({ line: [first, second], runs }));
+    assert.deepEqual(
+      view.waiting.map((step) => [step.id, step.what, step.team, step.run, step.log]),
+      [
+        ['w1', 'T7 lint', 'web', 'run-2', 'C:/kit/detached/run-2.log'],
+        ['w2', 'T7 merge', 'core', RUN, 'C:/kit/detached/20300108-100000-4242.log'],
+      ],
+    );
   });
 
   it("shows the ended steps and refusals newest first, each step's outcome and its log's last end line (T3364)", () => {

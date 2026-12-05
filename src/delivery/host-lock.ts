@@ -86,6 +86,11 @@ export interface TicketRequest extends LineRequest {
   readonly exclusive: boolean;
   /** The minutes its step may run before it is killed (`--max-minutes`), when its asker says, for a reader to show when that comes. */
   readonly maxRunMinutes?: number;
+  /**
+   * The detached run its step runs in, when it runs in one, for a reader to name its run and log: a dispatcher runs many
+   * steps in one process, so its pid names no one step (T3364).
+   */
+  readonly run?: string;
 }
 
 /**
@@ -200,6 +205,8 @@ export interface StepAsk {
   readonly request?: LineRequest;
   /** The minutes the step may run, carried by its ticket and share as `maxRunMinutes`. */
   readonly maxRunMinutes?: number;
+  /** The detached run the step runs in, carried by its ticket and share as `run`. */
+  readonly run?: string;
   readonly arrivedAt?: number;
   readonly back?: StepBack;
 }
@@ -534,7 +541,8 @@ function isTicketRequest(value: unknown): value is TicketRequest {
     isNonNegativeInteger(value['needMb']) &&
     typeof value['heavy'] === 'boolean' &&
     typeof value['exclusive'] === 'boolean' &&
-    (value['maxRunMinutes'] === undefined || isNonNegativeInteger(value['maxRunMinutes']))
+    (value['maxRunMinutes'] === undefined || isNonNegativeInteger(value['maxRunMinutes'])) &&
+    (value['run'] === undefined || typeof value['run'] === 'string')
   );
 }
 
@@ -1788,7 +1796,8 @@ export class HostLock {
     }
     const hold = this.holdOf(ask, rules);
     const limit = ask.maxRunMinutes === undefined ? {} : { maxRunMinutes: ask.maxRunMinutes };
-    return { ...request, needMb: this.heldMbOf(need), heavy: hold.kind !== 'small', exclusive: hold.kind === 'whole', ...limit };
+    const run = ask.run === undefined ? {} : { run: ask.run };
+    return { ...request, needMb: this.heldMbOf(need), heavy: hold.kind !== 'small', exclusive: hold.kind === 'whole', ...limit, ...run };
   }
 
   /**

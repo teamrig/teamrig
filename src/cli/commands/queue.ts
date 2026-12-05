@@ -611,7 +611,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           waits.tell({ cause: causeOfLockWait(holder), text });
           say(text);
         },
-        { need, request: line, exclusive, arrivedAt, maxRunMinutes },
+        { need, request: line, exclusive, arrivedAt, maxRunMinutes, ...(detachedId === undefined ? {} : { run: detachedId }) },
         watching.stop,
       ),
     );
