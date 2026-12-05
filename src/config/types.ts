@@ -1226,7 +1226,8 @@ export interface QueueConfig {
   readonly heavyReserveMb: number;
   /**
    * How the host lock's line is ordered: `pipeline` lets the most urgent step in first (a step of the task the lead put
-   * at the front with `teamrig pipeline front`, then a p0 step at once, then by class turn, priority raised by
+   * at the front with `teamrig pipeline front`, then a p0 step at once, then a step of the team's rush goal until the
+   * rush ends, then by class turn, priority raised by
    * agingMinutes waited, and arrival), with at most perSessionRunning steps of one session running and maxHeavyParallel
    * heavy steps sharing the host at once, small steps in a line of their own with at most maxSmallParallel of them at
    * once, and is the default; `serial` keeps one line in arrival order with no cap and one heavy step at a time, for a

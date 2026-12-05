@@ -9430,6 +9430,8 @@ Starts a burst, the lead only. Without `--yes` it shows the burst and writes not
   `budget.overAction` and quiet hours' action read as `warn`, no session is paused by priority, and the WIP rule
   warns. The config file is not changed, so nothing needs restoring when it ends. The stop %, queue cutoffs, CPU
   gates and owner gates still hold. `teamrig budget` and every tab's status line show `RUSH <goal> to <end>`.
+  Routed goal work wakes at once: goal work handed to another session, and an approval or decision wait on it, also
+  wake the receiver (its reviewer, for a wait), as `--wake now` would, with a `NOTE <session> is woken at once` line.
 
 Each session in it gets a daily budget of at least an even share of today's part of what is left to the stop %,
 recomputed at every reading over the active time to the burst's end, as the week's daily budget is; the preview

@@ -415,9 +415,9 @@ export const TICKET_GRACE_MS = 10_000;
  */
 export const REQUEST_REFRESH_MS = 60_000;
 
-/** Whether two line requests order a step the same: the same priority, class, share and front. */
+/** Whether two line requests order a step the same: the same priority, class, share, front and rush. */
 function sameLinePlace(a: LineRequest, b: LineRequest): boolean {
-  return a.priority === b.priority && a.class === b.class && a.classPct === b.classPct && a.frontAt === b.frontAt;
+  return a.priority === b.priority && a.class === b.class && a.classPct === b.classPct && a.frontAt === b.frontAt && a.rush?.goal === b.rush?.goal && a.rush?.endsAt === b.rush?.endsAt;
 }
 
 /** A ticket's `expiresAt` for a wait that runs out at `deadline`. */

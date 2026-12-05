@@ -5,8 +5,8 @@ import { EXIT } from '../cli/runtime.ts';
 import { CliHarness, EVENTS_PATH, TEAM_HOME } from '../testing/cli-harness.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { lineFrontPath, LineFrontStore } from './line-front-store.ts';
-import { requestSourceOf, teamRequestsOf } from './line-requests.ts';
-import { processRequest, type LineTask, type RequestFocus } from './process-request.ts';
+import { requestSourceOf, teamRequestsOf, type RushSource } from './line-requests.ts';
+import { processRequest, type LineRush, type LineTask, type RequestFocus } from './process-request.ts';
 
 const FOCUS: RequestFocus = { defaultClass: 'Improvements', allocation: { Roadmap: 60, Maintenance: 25, Improvements: 15 } };
 const STATE = join(TEAM_HOME, 'state');
@@ -33,6 +33,21 @@ describe('requestSourceOf (T4082)', () => {
       [(await source.current(processRequest('test', 'T5'))).frontAt, (await source.current(processRequest('test', 'T9'))).frontAt],
       [undefined, undefined],
     );
+  });
+});
+
+describe('requestSourceOf, a rush (T2839)', () => {
+  it('reads the rush again at each call, so a rush started or ended while a step waits shows at its next read', async () => {
+    const tasks = new Map<string, LineTask>([['T5', { priority: 2, workClass: 'Maintenance', status: 'open', goals: ['PROD'] }]]);
+    const mark = { goal: 'PROD', endsAt: Date.parse(AT) };
+    let inForce: LineRush | undefined;
+    const rush: RushSource = { current: async () => inForce };
+    const source = requestSourceOf(async (id) => tasks.get(id), new LineFrontStore(new MemoryFiles(), lineFrontPath(STATE)), FOCUS, rush);
+    assert.equal((await source.current(processRequest('test', 'T5'))).rush, undefined);
+    inForce = { mark, serves: (task) => (task.goals ?? []).includes('PROD') };
+    assert.deepEqual((await source.current(processRequest('test', 'T5'))).rush, mark);
+    inForce = undefined;
+    assert.equal((await source.current(processRequest('test', 'T5'))).rush, undefined, 'a rush ended leaves the step in its usual place');
   });
 });
 

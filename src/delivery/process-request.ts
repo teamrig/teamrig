@@ -60,8 +60,11 @@ export function processRequest(kind: StepKind, task: string | undefined, priorit
   return priority === undefined ? { kind, task } : { kind, task, priority };
 }
 
-/** The register's task as the host lock's line reads it: its priority, its work class and its status, as a done task's front lapses. */
-export type LineTask = Pick<Task, 'priority' | 'workClass'> & Partial<Pick<Task, 'status'>>;
+/**
+ * The register's task as the host lock's line reads it: its priority, its work class, its status, as a done task's
+ * front or rush mark lapses, and its goals, which a rush tests.
+ */
+export type LineTask = Pick<Task, 'priority' | 'workClass'> & Partial<Pick<Task, 'status' | 'goals'>>;
 
 /** What the line reads of the team's focus: the class a task with none counts as, and each class's planned share of the week. */
 export type RequestFocus = Pick<FocusConfig, 'defaultClass' | 'allocation'>;
@@ -85,32 +88,66 @@ export interface LineRequest extends ProcessRequest {
    * repository name the same one (cli/ship-role-check.ts `shipSlotRepoOf`). Left out when that is in doubt, and by an older kit.
    */
   readonly repo?: string;
+  /**
+   * The rush its task serves (T2839): until the rush's end, admission puts the step after fronted and right-now steps,
+   * ahead of every class's turn. The ticket carries the end, so every kit on the host orders the line the same way
+   * without reading the team's bursts. Left out for a step of other work, outside a rush, and once its task is done.
+   */
+  readonly rush?: RushMark;
 }
 
-/** Whether a task the register lacks (undefined) or names counts for a front: only while it is still active. */
-function frontCounts(task: LineTask | undefined): boolean {
-  return task?.status === undefined || ACTIVE_STATUSES.includes(task.status);
+/** A rush as a ticket names it: its goal, and when it ends, epoch ms. */
+export interface RushMark {
+  readonly goal: string;
+  readonly endsAt: number;
+}
+
+/** The team's rush in force as a step's request is read, and whether a task serves its goal. */
+export interface LineRush {
+  readonly mark: RushMark;
+  serves(task: LineTask): boolean;
+}
+
+/** What may put a step ahead of its class's turn: its lead's front (T4082), and its team's rush (T2839). */
+export interface LineMarks {
+  readonly front?: LineFront | undefined;
+  readonly rush?: LineRush | undefined;
+}
+
+/** Whether a task the register lacks (undefined) or names counts for a front or a rush: only while it is still active. */
+function markCounts(task: LineTask): boolean {
+  return task.status === undefined || ACTIVE_STATUSES.includes(task.status);
 }
 
 /**
- * `request` in the line: the class of its register `task` (the default class without one) and that class's share, and
- * the time its task was put at the front when `front` names that task and it is still active.
+ * `request` in the line: the class of its register `task` (the default class without one) and that class's share; the
+ * time its task was put at the front when `marks.front` names that task, and the rush's mark when the task serves the
+ * goal of `marks.rush`, each only while the task is still active.
  */
-export function lineRequest(request: ProcessRequest, task: LineTask | undefined, focus: RequestFocus, front?: LineFront): LineRequest {
+export function lineRequest(request: ProcessRequest, task: LineTask | undefined, focus: RequestFocus, marks: LineMarks = {}): LineRequest {
   const workClass = task === undefined ? focus.defaultClass : classOf(task, focus);
-  const line = { ...request, class: workClass, classPct: focus.allocation[workClass] ?? 0 };
-  const fronted = front !== undefined && request.task === front.task && task !== undefined && frontCounts(task);
-  return fronted ? { ...line, frontAt: front.at } : line;
+  const line: LineRequest = { ...request, class: workClass, classPct: focus.allocation[workClass] ?? 0 };
+  if (task === undefined || !markCounts(task)) {
+    return line;
+  }
+  const { front, rush } = marks;
+  const fronted = front !== undefined && request.task === front.task ? { frontAt: front.at } : {};
+  const rushed = rush !== undefined && rush.serves(task) ? { rush: rush.mark } : {};
+  return { ...line, ...fronted, ...rushed };
 }
 
 /**
  * `request` in the line, its priority and class read from the register task it names by `taskOf`, with one read: a
  * request that names none asks the register nothing, and one whose task the register lacks (another team's, or a
- * typo) keeps no priority, counts as the default class and is never fronted.
+ * typo) keeps no priority, counts as the default class and is never fronted nor marked for a rush.
  */
-export async function lineRequestOf(request: ProcessRequest, taskOf: (id: string) => Promise<LineTask | undefined>, focus: RequestFocus, front?: LineFront): Promise<LineRequest> {
+export async function lineRequestOf(request: ProcessRequest, taskOf: (id: string) => Promise<LineTask | undefined>, focus: RequestFocus, marks: LineMarks = {}): Promise<LineRequest> {
   const task = request.task === undefined ? undefined : await taskOf(request.task);
-  return lineRequest(processRequest(request.kind, request.task, task?.priority), task, focus, front);
+  return lineRequest(processRequest(request.kind, request.task, task?.priority), task, focus, marks);
+}
+
+function isRushMark(value: unknown): value is RushMark {
+  return isRecord(value) && typeof value['goal'] === 'string' && typeof value['endsAt'] === 'number' && Number.isFinite(value['endsAt']);
 }
 
 /**
@@ -126,7 +163,7 @@ export function isLineRequest(value: unknown): value is LineRequest {
   if (!isRecord(value)) {
     return false;
   }
-  const { kind, task, priority, class: workClass, classPct, frontAt, repo } = value;
+  const { kind, task, priority, class: workClass, classPct, frontAt, repo, rush } = value;
   return (
     isStepKind(kind) &&
     (task === undefined || typeof task === 'string') &&
@@ -136,7 +173,8 @@ export function isLineRequest(value: unknown): value is LineRequest {
     Number.isFinite(classPct) &&
     classPct >= 0 &&
     (frontAt === undefined || (typeof frontAt === 'string' && !Number.isNaN(Date.parse(frontAt)))) &&
-    (repo === undefined || (typeof repo === 'string' && repo !== ''))
+    (repo === undefined || (typeof repo === 'string' && repo !== '')) &&
+    (rush === undefined || isRushMark(rush))
   );
 }
 
