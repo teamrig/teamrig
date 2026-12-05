@@ -1066,8 +1066,14 @@ script `teamrig ui` runs) and the guards (`pushGuard`, `secretGuard`, `packageGu
 MultiEdit of any team's config (a path ending in `teams/<team>/config.json`, the session's own and every other
 team's, in any spelling: a Git Bash `/c/` drive is read as `C:`, and its 8.3 short name `CONFIG~1.JSO` or a link to it counts too) whose result changes one (the guard applies the edit to that file as it is now and compares
 each key, a key the file lacks reading as unset), or that it cannot work out (text not found, a notebook edit), and a shell line naming the team config file (`teams/<team>/config.json`, or
-`config.json` with `.teamrig` or `$TEAMRIG_HOME` on the line or the line running in the kit home), its reads too,
-since a shell line's writes cannot be told from its reads. On Windows a file tool's device path (`\\?\`, `\\.\`),
+`config.json` with `.teamrig` or `$TEAMRIG_HOME` on the line, or any `config.json` on a line running inside a team's
+folder or the `teams` folder), its reads too, since a shell line's writes cannot be told from its reads. Elsewhere in
+the kit home a `config.json` is refused only where it may land on a team config: a line the guard cannot read word by
+word (a folder move, a program run in another folder, a word only known when it runs, a script file or a shell fed by
+a pipe), one naming a `teams` folder, a name or pattern a folder walker matches at any depth (`find -name
+config.json`, a glob), a spelling whose folder the line does not fix (`~/`, `D:config.json`, a device or share path),
+or a path that resolves, written or through a link, to a team config; so `cat other-repo/config.json` run from the
+kit home passes. On Windows a file tool's device path (`\\?\`, `\\.\`),
 share path or data stream naming a `config.json` is refused too, as no spelling check holds it to one file. An edit
 of the config's other keys stays open, and so
 does the Read tool. The reason names the keys the call changes: "teamrig config guard: this Edit changes roles, exec in the team config (...). Its owner-gated keys (...) are permissions or owner gates, the owner's to change: a service role's holders with `teamrig roles grant` or `revoke`, which ask the owner, the rest in the owner's own editor. ..."
