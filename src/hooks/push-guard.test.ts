@@ -5,6 +5,7 @@ import { DEFAULT_COMMITS } from '../config/defaults.ts';
 import type { CommitGate, PushToProtected, SkipHooks } from '../config/types.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import type { CommitRange, CommitStat } from '../push-guard/commit-size.ts';
+import type { HelperEntry } from '../push-guard/helper-chain.ts';
 import type { ConfigValue } from '../push-guard/invocations.ts';
 import type { GitRead } from '../core/git-run.ts';
 import { leasedReason, type RepoState } from '../push-guard/push.ts';
@@ -16,6 +17,8 @@ import {
   clearedPushNote,
   commitsOf,
   credentialExposureReason,
+  helperChainDoubt,
+  helperChainReason,
   protectedBranchesOf,
   pushGuardReply,
   pushToProtectedOf,
@@ -44,6 +47,7 @@ function env(branch = 'feature') {
     pushToProtected: 'ask',
     commits: DEFAULT_COMMITS,
     commitLog: { between: () => ({ kind: 'listed', commits: [] }) },
+    helpers: { entries: mock.fn((_dir: string): GitRead<readonly HelperEntry[]> => ({ ok: true, value: [] })) },
     skipHooks: 'deny',
     clearance: async () => assert.fail('read the clearance outside pushToProtected: lead'),
   } satisfies PushGuardEnv;
@@ -424,6 +428,54 @@ describe('pushGuardOutput: credential exposures (T5110)', () => {
     const { reason } = hookOutput(await pushGuardOutput(payload('GIT_SSL_NO_VERIFY=1 git push --no-verify origin feature'), env()));
     assert.match(reason, /^teamrig push guard: this changes how git connects/);
     assert.equal(await pushGuardOutput(payload('git -c http.sslVerify=false log && git push origin feature'), env()), '');
+  });
+});
+
+describe('pushGuardOutput: credential helpers after teamrig\'s (T5110)', () => {
+  const URL = 'https://example.test/team';
+  const WIRED: readonly HelperEntry[] = [
+    { key: `credential.${URL}.helper`, value: '' },
+    { key: `credential.${URL}.helper`, value: "!'/opt/node' '/opt/teamrig/main.js' git-credential" },
+  ];
+  const listing = (entries: GitRead<readonly HelperEntry[]>) => {
+    const entriesOf = mock.fn((_dir: string): GitRead<readonly HelperEntry[]> => entries);
+    return { env: { ...env(), helpers: { entries: entriesOf } } satisfies PushGuardEnv, entriesOf };
+  };
+
+  it('refuses a command that reaches a remote from a repository listing a helper after teamrig\'s, saying how to clear it', async () => {
+    const { env: guarded } = listing({ ok: true, value: [...WIRED, { key: 'credential.helper', value: 'store' }] });
+    const dir = resolve('/work/app');
+    const { decision, reason } = hookOutput(await pushGuardOutput(payload('git fetch origin'), guarded));
+    assert.equal(decision, 'deny');
+    assert.equal(reason, helperChainReason(dir, [{ url: URL, by: 'credential.helper store' }]));
+    assert.equal(
+      reason,
+      `teamrig push guard: git in ${dir} lists a credential helper after teamrig's own for the same remote: credential.helper store. ` +
+        "git would hand that helper the key teamrig's helper gives. Remove the later helper from the config that sets it, or start over " +
+        `with \`git -C ${dir} config --local --remove-section credential.${URL}\` and wire teamrig's helper again with \`teamrig worktree add\`.`,
+    );
+  });
+
+  it('holds a command back when git does not list the helpers, and reads each folder once', async () => {
+    const { env: unread, entriesOf } = listing({ ok: false, reason: 'stopped by SIGTERM' });
+    const { decision, reason } = hookOutput(await pushGuardOutput(payload('git fetch && git pull'), unread));
+    assert.equal(decision, 'deny');
+    assert.ok(reason.startsWith(helperChainDoubt(resolve('/work/app'), 'stopped by SIGTERM')), reason);
+    assert.ok(reason.endsWith(` ${ASK_REFUSED_NOTE}`), reason);
+    assert.equal(entriesOf.mock.callCount(), 1);
+  });
+
+  it('reads no helpers for a command that reaches no remote, a clone, or a folder known only when the line runs', async () => {
+    const { env: unread, entriesOf } = listing({ ok: false, reason: 'not asked' });
+    for (const command of ['git status', 'git commit -m x', 'git clone https://example.test/team/a.git', 'git -C "$DIR" fetch']) {
+      assert.equal(await pushGuardOutput(payload(command), unread), '', command);
+    }
+    assert.equal(entriesOf.mock.callCount(), 0);
+  });
+
+  it('lets a command through from a repository listing only teamrig\'s wiring', async () => {
+    const { env: wired } = listing({ ok: true, value: WIRED });
+    assert.equal(await pushGuardOutput(payload('git fetch origin'), wired), '');
   });
 });
 

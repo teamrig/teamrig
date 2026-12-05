@@ -8,7 +8,7 @@ import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import { DEFAULT_COMMITS } from '../config/defaults.ts';
 import { runGit, type GitRun } from '../core/git-run.ts';
 import { largeCommits, type CommitRange, type CommitStat } from './commit-size.ts';
-import { COMMIT_LOG_TIMEOUT_MS, commitLogWith, GIT_CLI, GIT_COMMIT_LOG, type GitRunner } from './git.ts';
+import { COMMIT_LOG_TIMEOUT_MS, commitLogWith, GIT_CLI, GIT_COMMIT_LOG, GIT_HELPER_CHAIN, helperChainWith, type GitRunner } from './git.ts';
 
 /** The commits of a range git listed; fails the spec on any other result. */
 function listed(range: CommitRange): readonly CommitStat[] {
@@ -124,16 +124,19 @@ describe('GIT_COMMIT_LOG', () => {
   });
 });
 
-describe('the commit log, through a runner that keeps a no answer apart (#1523)', () => {
-  const STOPPED: GitRun = { status: null, stdout: '', stderr: '', unanswered: 'stopped by SIGTERM' };
-  const runner = (done: GitRun): GitRunner & { readonly limits: number[] } => {
-    const limits: number[] = [];
-    const run: GitRunner = (_dir, _args, timeoutMs) => {
-      limits.push(timeoutMs);
-      return done;
-    };
-    return Object.assign(run, { limits });
+const STOPPED: GitRun = { status: null, stdout: '', stderr: '', unanswered: 'stopped by SIGTERM' };
+
+/** A runner that gives `done` to every query and records each query's limit. */
+function runner(done: GitRun): GitRunner & { readonly limits: number[] } {
+  const limits: number[] = [];
+  const run: GitRunner = (_dir, _args, timeoutMs) => {
+    limits.push(timeoutMs);
+    return done;
   };
+  return Object.assign(run, { limits });
+}
+
+describe('the commit log, through a runner that keeps a no answer apart (#1523)', () => {
 
   it('reads a log run its time limit stopped as no answer, and only git exiting non-zero as an unknown range', () => {
     assert.deepEqual(commitLogWith(runner(STOPPED)).between('/repo', 'main', 'HEAD'), { kind: 'unanswered', reason: 'stopped by SIGTERM' });
@@ -162,6 +165,41 @@ describe('the commit log, through a runner that keeps a no answer apart (#1523)'
       const commits = listed(commitLogWith(slow).between(repo.dir, 'base', 'HEAD'));
       assert.deepEqual(commits.map((commit) => commit.subject), ['Grow a']);
       assert.deepEqual(largeCommits(commits, DEFAULT_COMMITS), []);
+    } finally {
+      repo.remove();
+    }
+  });
+});
+
+describe('the credential helpers git lists (T5110)', () => {
+  it('reads the credential helpers git lists, none on its exit 1, and a stopped or failed run as not read (T5110)', () => {
+    const listed = runner({ status: 0, stdout: 'credential.helper\nmanager\0credential.https://example.test.helper\n\0credential.helper\0', stderr: '' });
+    assert.deepEqual(helperChainWith(listed).entries('/repo'), {
+      ok: true,
+      value: [
+        { key: 'credential.helper', value: 'manager' },
+        { key: 'credential.https://example.test.helper', value: '' },
+        { key: 'credential.helper', value: '' },
+      ],
+    });
+    assert.deepEqual(listed.limits, [5_000]);
+    assert.deepEqual(helperChainWith(runner({ status: 1, stdout: '', stderr: '' })).entries('/repo'), { ok: true, value: [] });
+    assert.equal(helperChainWith(runner(STOPPED)).entries('/repo').ok, false);
+    assert.equal(helperChainWith(runner({ status: 128, stdout: '', stderr: 'fatal: bad config' })).entries('/repo').ok, false);
+  });
+
+  it('lists a repository\'s own helpers after those of the user\'s config, as git reads them (T5110)', () => {
+    const repo = new TempRepo('helper-chain').init();
+    try {
+      repo.git('config', '--local', '--add', 'credential.https://example.test.helper', '');
+      repo.git('config', '--local', '--add', 'credential.https://example.test.helper', "!'/opt/node' git-credential");
+      repo.git('config', '--local', '--add', 'credential.helper', 'store');
+      const read = GIT_HELPER_CHAIN.entries(repo.dir);
+      assert.deepEqual(read.ok ? read.value.slice(-3) : read.reason, [
+        { key: 'credential.https://example.test.helper', value: '' },
+        { key: 'credential.https://example.test.helper', value: "!'/opt/node' git-credential" },
+        { key: 'credential.helper', value: 'store' },
+      ]);
     } finally {
       repo.remove();
     }
