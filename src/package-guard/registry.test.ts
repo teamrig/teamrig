@@ -1,7 +1,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import { listening, readBody, stopped } from '../testing/local-server.ts';
 import { httpPackageRegistry } from './registry.ts';
 
 /** What the local registry heard: each request's method, path and body. */
@@ -25,17 +25,6 @@ const ADVISORIES = {
   ],
   other: 'not a list',
 };
-
-function readBody(request: IncomingMessage): Promise<string> {
-  return new Promise((done) => {
-    let body = '';
-    request.setEncoding('utf8');
-    request.on('data', (chunk: string) => {
-      body += chunk;
-    });
-    request.on('end', () => done(body));
-  });
-}
 
 function send(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, { 'content-type': 'application/json' });
@@ -69,15 +58,11 @@ describe('httpPackageRegistry', () => {
         }
       });
     });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    const address: AddressInfo | string | null = server.address();
-    assert.ok(address !== null && typeof address !== 'string');
-    base = `http://127.0.0.1:${address.port}`;
+    base = await listening(server);
   });
 
   after(async () => {
-    server.closeAllConnections();
-    await new Promise<void>((done) => server.close(() => done()));
+    await stopped(server);
   });
 
   it("reads a package's dist-tags and publish times, skipping values that are not a version or a date", async () => {
