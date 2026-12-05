@@ -1,5 +1,5 @@
 import { ENV } from '../core/home.ts';
-import { SETTINGS_WRITERS, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
+import { agentWriteRefusal, PERSON_WRITERS, SETTINGS_WRITERS, WRITE_SWITCH } from '../core/settings-writers.ts';
 import type { ClientCheck } from '../exec/client-integrity.ts';
 import { placeProgram, placeScript, type ClientFile, type ClientInstalls, type ClientSearch, type WordAt } from '../exec/client-launch.ts';
 import { PACKAGE_STARTERS } from '../package-guard/packaged.ts';
@@ -165,10 +165,13 @@ interface OwnerCall {
   readonly action: string | undefined;
 }
 
-/** A settings writer's write (src/core/settings-writers.ts): a permission only the owner changes, refused whatever its client. */
+/**
+ * A settings writer's write or a person writer's run (src/core/settings-writers.ts): a permission only the owner
+ * changes, or a key only the person saves, refused whatever its client.
+ */
 interface SettingsCall {
   readonly kind: 'settings';
-  /** Its words, `permissions trim`, or only the group when the action is only known when it runs. */
+  /** Its words, `permissions trim` or `key add`, or only the group when the action is only known when it runs. */
   readonly command: string;
 }
 
@@ -224,10 +227,15 @@ function startsOwner(words: readonly ShellWord[]): boolean {
 
 /**
  * The settings writer the words write with, or undefined when they run none or only its preview: its group, an action
- * of it or one only known when it runs, and `--yes` or a word only known when it runs after them.
+ * of it or one only known when it runs, and `--yes` or a word only known when it runs after them. A person writer
+ * (`key add`), which writes on every run, needs no `--yes` (T5234).
  */
 function settingsWriteOf(words: readonly ShellWord[]): string | undefined {
   const [group, action, ...tail] = words;
+  const person = group === undefined || group.dynamic ? undefined : PERSON_WRITERS.get(group.text);
+  if (group !== undefined && person !== undefined && action !== undefined) {
+    return action.dynamic ? group.text : person.actions.has(action.text) ? `${group.text} ${action.text}` : undefined;
+  }
   const actions = group === undefined || group.dynamic ? undefined : SETTINGS_WRITERS.get(group.text);
   if (group === undefined || actions === undefined || action === undefined || !(action.dynamic || actions.has(action.text))) {
     return undefined;
@@ -604,7 +612,7 @@ export function runsOfReadings(readings: readonly string[], context: ProgramsCon
  * command through a client that is no install of this plugin, one only known when it runs, or one whose files differ
  * from its build; whenever the line runs a `teamrig owner` command, through any client, as it acts as the owner, or a
  * settings writer's write (`permissions trim --yes` and the rest of SETTINGS_WRITERS), as it changes a permission, or
- * a `teamrig hook` command, as it trusts the stdin the line gives it; whenever a bound tab's `teamrig start` or `teamrig
+ * a person writer's run (`key add`, PERSON_WRITERS), as only the person saves a key, or a `teamrig hook` command, as it trusts the stdin the line gives it; whenever a bound tab's `teamrig start` or `teamrig
  * inbox read`, through any client, binds it to another session (`bindRefusalOf`); whenever the line changes
  * a mark of an agent's run (`sessionVariables.marks`), which tells teamrig a command runs under a host; and when a shell on the line takes its commands
  * from a pipe the guard cannot read, or a package runner hands its line to a shell the line names that the guard
@@ -676,8 +684,8 @@ export async function execGuardReply(event: HookEvent, env: ExecGuardEnv): Promi
   reasons.push(...opaque.map((run) => opaqueRefusalOf(run.program)));
   reasons.push(...calls.flatMap(({ call }) => (call.kind === 'owner' ? [ownerRefusalOf(call.action)] : call.kind === 'hook' ? [hookRefusalOf(call.name)] : [])));
   reasons.push(...opaqueOwner.map((words) => ownerRefusalOf(ownerActionOf(words))));
-  reasons.push(...calls.flatMap(({ call }) => (call.kind === 'settings' ? [settingsWriteRefusal(call.command, env.agentMark)] : [])));
-  reasons.push(...opaqueSettings.map((command) => settingsWriteRefusal(command, env.agentMark)));
+  reasons.push(...calls.flatMap(({ call }) => (call.kind === 'settings' ? [agentWriteRefusal(call.command, env.agentMark)] : [])));
+  reasons.push(...opaqueSettings.map((command) => agentWriteRefusal(command, env.agentMark)));
   reasons.push(...opaqueHook.map((words) => hookRefusalOf(hookNameOf(words))));
   const roots = new Set<string>();
   for (const { call, client, at } of calls) {
