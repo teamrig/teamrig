@@ -83,6 +83,7 @@ import {
 import { OWNER_PROOF_ADAPTERS, isOwnerProofAdapterId } from '../owner-proof/port.ts';
 import { SIGNATURE_ALGORITHMS, isSignatureAlgorithm, pinKeyProblem, type PinnedKey } from '../owner-proof/pin.ts';
 import { isApprovalWord, isEffort, isModel, isSandboxName, isTerminalName } from './launch.ts';
+import { overlayKeyOf } from '../overlay/key-name.ts';
 import {
   APPLY_FLAG_PATTERN,
   BUDGET_ACCOUNT_MAX_LENGTH,
@@ -2156,12 +2157,19 @@ function parseOtherAreas(read: ConfigReader, raw: JsonRecord, path: string): Oth
   return isOtherAreaListing(listing) ? listing : DEFAULT_SKILLS.otherAreas;
 }
 
+/** Why a named overlay key cannot be read, or nothing for one it can (src/overlay/key-name.ts). */
+function overlayKeyRefusal(name: string): string | undefined {
+  const read = overlayKeyOf(name);
+  return read.kind === 'refused' ? read.why : undefined;
+}
+
 function parseOpen(read: ConfigReader, raw: JsonRecord, sessions: readonly string[]): OpenConfig {
   const terminal = read.string(raw, 'terminal', 'open', DEFAULT_OPEN.terminal, isTerminalName);
   return {
     terminal: isTerminalChoice(terminal) ? terminal : DEFAULT_OPEN.terminal,
     teamWindow: read.boolean(raw, 'teamWindow', 'open', DEFAULT_OPEN.teamWindow),
     overlay: read.boolean(raw, 'overlay', 'open', DEFAULT_OPEN.overlay),
+    overlayKey: read.string(raw, 'overlayKey', 'open', DEFAULT_OPEN.overlayKey, overlayKeyRefusal),
     headroom: parseHeadroom(read, read.section(raw, 'headroom', 'open')),
     idle: parseIdle(read, read.section(raw, 'idle', 'open'), sessions),
     restriction: parseRestriction(read, read.section(raw, 'restriction', 'open'), sessions),

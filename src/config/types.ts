@@ -1791,6 +1791,8 @@ export interface OpenConfig {
    * is drawn over the session's own tab on the overlay key (docs/design/overlay.md); off, the AI CLI starts directly.
    */
   readonly overlay: boolean;
+  /** The key that draws the task view over the tab and closes it: Ctrl with a letter, \\ or ], such as `Ctrl+]` (T6118). */
+  readonly overlayKey: string;
   readonly headroom: HeadroomConfig;
   readonly idle: IdleConfig;
   /** The sandbox and approval every start of the team's sessions passes the host; unset, the host's own (T6012). */

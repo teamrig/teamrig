@@ -2265,9 +2265,14 @@
           "default": false
         },
         "overlay": {
-          "description": "Starts each session's AI CLI under teamrig run, so Ctrl+] draws the session's task view over its own tab and closes it again, with no split and no second window. Where the overlay cannot run (its packages missing, or no terminal a person types in), the AI CLI starts as usual with a one-line note. Off starts the AI CLI directly.",
+          "description": "Starts each session's AI CLI under teamrig run, so the overlay key (overlayKey) draws the session's task view over its own tab and closes it again, with no split and no second window. Where the overlay cannot run (its packages missing, or no terminal a person types in), the AI CLI starts as usual with a one-line note. Off starts the AI CLI directly.",
           "type": "boolean",
           "default": false
+        },
+        "overlayKey": {
+          "description": "The key that draws the task view over a session's tab under teamrig run and closes it again: Ctrl with a letter, \\ or ], such as Ctrl+O. Ctrl+G, Ctrl+H, Ctrl+I, Ctrl+J and Ctrl+M are refused, since another key or a terminal reply sends the same byte.",
+          "type": "string",
+          "default": "Ctrl+]"
         },
         "headroom": {
           "description": "The room teamrig open and teamrig hire --yes need on the host before they add a session: free memory over floorMb with the session and the tabs still loading counted, and the commit charge within commitMaxPct. One tab is admitted at a time on the host, for every team. The lead opens whatever the room.",
