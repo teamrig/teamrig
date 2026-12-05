@@ -86,8 +86,10 @@ async function writeRecord(files: Pick<Files, 'write'>, kitHome: string, record:
 
 /**
  * Claims this start's check of the channel: false while the last one is under 6 hours old, else the check time is
- * written first, so the starts of several tabs at once start one check, not one each. A check time ahead of `now`
- * (a clock set back) never holds a check off.
+ * written first, so the starts of several tabs at once usually start one check, not one each. The read and write take
+ * no lock: two starts in the same moment may both check, which costs one more clone and nothing else (each clone has
+ * its own folder, the install runs under the install lock, and the later one finds the release current). A check time
+ * ahead of `now` (a clock set back) never holds a check off.
  */
 export async function claimKitAutoInstall(files: Pick<Files, 'read' | 'write'>, kitHome: string, now: number): Promise<boolean> {
   const held = await readKitAutoInstall(files, kitHome);
