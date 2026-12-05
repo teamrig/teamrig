@@ -1071,8 +1071,10 @@ machine or in the team's cluster: a call an agent sends there acts with the owne
 [endpointGuard.endpoints] and `hook endpoint-guard` refuses an agent's call that reaches one:
 
 - a port (`7300`) matches that port on any host of this machine; a host and port (`192.0.2.10:7302`) that one host,
-  with `localhost`, `127.0.0.1` and `::1` read as one; a Kubernetes resource name (`admin-proxy`) matches it in a
-  cluster URL, a service and port, and `kubectl port-forward` or `exec`.
+  with `localhost`, `127.0.0.1` and `::1` read as one; either is matched with a dot after the host (`localhost.`),
+  zeros before the port (`07300`) and in a bash socket path (`/dev/tcp/localhost/7300`). A Kubernetes resource name
+  (`admin-proxy`) matches it in a cluster URL, a service and port, the API server's proxy path to its Service or pod
+  (`services/admin-proxy/proxy/`, which needs no port), and `kubectl port-forward` or `exec`.
 - A Bash or PowerShell line is read in each text its shell may run, and in each script file the line starts (`node
   x.js`, `bash x.sh`, `pwsh -File x.ps1`, a script run as its program): only that entry file, not what it imports or
   sources, and only on this host's drives, so a script naming the endpoint is refused as the line itself would be.

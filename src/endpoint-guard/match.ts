@@ -26,10 +26,16 @@ function escaped(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** A port as a whole number: `7300` but not `73001`. */
+/**
+ * A port as a whole number: `7300` but not `73001`. Leading zeros are allowed (`07300`), since a URL parser and
+ * `Number()` read them as the port; each form puts a separator, never a digit, right before.
+ */
 function portPattern(port: number): string {
-  return `${port}(?!\\d)`;
+  return `0*${port}(?!\\d)`;
 }
+
+/** A host name may end in a dot (`localhost.`), which still resolves to the same host. */
+const ROOT_DOT = '\\.?';
 
 /**
  * The forms that name a port without its host: an argument (`port: 7300`, `PORT=7300`) or a flag (`--port 7300`,
@@ -43,12 +49,21 @@ function portArgumentForms(port: number): Form[] {
   ];
 }
 
-/** The forms for a port on any host: `host:7300` (any host, a URL too), a loopback host then the port (`nc localhost 7300`), and the argument forms. */
+/** The bash socket path a shell opens a connection by: `/dev/tcp/<host>/<port>`, `/dev/udp` too. */
+function socketPathForm(hosts: string, port: number): Form {
+  return { name: 'socket path', regex: new RegExp(`/dev/(?:tcp|udp)/${hosts}${ROOT_DOT}/${portPattern(port)}`, 'i') };
+}
+
+/**
+ * The forms for a port on any host: `host:7300` (any host, a URL too, a host ending in a dot), a loopback host then
+ * the port (`nc localhost 7300`), a socket path on any host, and the argument forms.
+ */
 function anyHostForms(port: number): Form[] {
   const at = portPattern(port);
   return [
-    { name: 'host and port', regex: new RegExp(`[\\w\\]]:${at}`) },
-    { name: 'host then port', regex: new RegExp(`(?:\\blocalhost|\\b127(?:\\.\\d{1,3}){1,3}|::1)\\]?["']?\\s*[,\\s]\\s*${at}`, 'i') },
+    { name: 'host and port', regex: new RegExp(`[\\w\\]]${ROOT_DOT}:${at}`) },
+    { name: 'host then port', regex: new RegExp(`(?:\\blocalhost|\\b127(?:\\.\\d{1,3}){1,3}|::1)${ROOT_DOT}\\]?["']?\\s*[,\\s]\\s*${at}`, 'i') },
+    socketPathForm('[^/\\s]+', port),
     ...portArgumentForms(port),
   ];
 }
@@ -59,22 +74,26 @@ function oneHostForms(host: string, port: number): Form[] {
   const hosts = `(?:${names.map(escaped).join('|')})`;
   const at = portPattern(port);
   return [
-    { name: 'host and port', regex: new RegExp(`(?<![\\w.-])${hosts}:${at}`, 'i') },
-    { name: 'host then port', regex: new RegExp(`(?<![\\w.-])${hosts}\\]?["']?\\s*[,\\s]\\s*${at}`, 'i') },
+    { name: 'host and port', regex: new RegExp(`(?<![\\w.-])${hosts}${ROOT_DOT}:${at}`, 'i') },
+    { name: 'host then port', regex: new RegExp(`(?<![\\w.-])${hosts}${ROOT_DOT}\\]?["']?\\s*[,\\s]\\s*${at}`, 'i') },
+    socketPathForm(hosts, port),
     ...portArgumentForms(port),
   ];
 }
 
 /**
  * The forms for a Kubernetes resource: its Service name and port (`admin-proxy.ops:80`), a cluster URL
- * (`http://admin-proxy.ops.svc/`), and a kubectl line that forwards to it or runs in it. kubectl must lead the
- * command, so a note saying "port-forward the admin-proxy pod" passes.
+ * (`http://admin-proxy.ops.svc/`), the API server's proxy path to its Service or pod, which needs no port
+ * (`services/https:admin-proxy:web/proxy/`, through `kubectl get --raw` or `kubectl proxy`), and a kubectl line that
+ * forwards to it or runs in it. kubectl must lead the command, so a note saying "port-forward the admin-proxy pod"
+ * passes.
  */
 function resourceForms(name: string): Form[] {
   const resource = `(?<![\\w-])${escaped(name)}`;
   return [
     { name: 'service and port', regex: new RegExp(`${resource}(?:\\.[\\w-]+)*:\\d+`, 'i') },
     { name: 'cluster URL', regex: new RegExp(`//${escaped(name)}(?:\\.[\\w-]+)*(?=[/:?#\\s"'\`]|$)`, 'im') },
+    { name: 'API server proxy', regex: new RegExp(`\\b(?:services|pods)/(?:https?:)?${escaped(name)}(?::[\\w-]+)?/proxy(?![\\w-])`, 'i') },
     {
       name: 'kubectl port-forward or exec',
       regex: new RegExp(`\\bkubectl\\b[^\\n;|&]*\\b(?:port-forward|exec|attach|cp|debug)\\b[^\\n;|&]*${resource}(?![\\w-])`, 'i'),
