@@ -163,6 +163,8 @@ describe('releaseRefusal: the release pull request merges only when it holds onl
 
 describe("releaseRefusal on teamrig-pane's release, read by the shipped repos.json as ship.ts merge reads it (T4821)", () => {
   const profile = profileFor(readProfiles(), 'teamrig/teamrig-pane');
+  // The pane's release raises teamrig-ui's manifest and that of the teamrig-pane copy beside it (T6601).
+  const UI_PLUGIN = 'plugins/teamrig-ui/.claude-plugin/plugin.json';
   const PANE_PLUGIN = 'plugins/teamrig-pane/.claude-plugin/plugin.json';
   let repo: TempRepo;
   const commitFiles = (files: Readonly<Record<string, string>>): string => {
@@ -171,7 +173,7 @@ describe("releaseRefusal on teamrig-pane's release, read by the shipped repos.js
     repo.git('commit', '-q', '-m', 'commit');
     return repo.git('rev-parse', 'HEAD').trim();
   };
-  const paneVersions = (version: string): Record<string, string> => ({ [PANE_PLUGIN]: plugin(version), [RELEASE_MANIFEST]: releaseManifest(version) });
+  const paneVersions = (version: string): Record<string, string> => ({ [UI_PLUGIN]: plugin(version), [PANE_PLUGIN]: plugin(version), [RELEASE_MANIFEST]: releaseManifest(version) });
   const refusal = (sha: string): string | null => {
     if (profile.release === null) throw new Error('the shipped repos.json names no teamrig-pane release');
     return releaseRefusal((args) => repo.git(...args), 'main', sha, profile.release, teamrigShipWritesOf(profile.regenerated).versionFiles);
@@ -201,7 +203,7 @@ describe("releaseRefusal on teamrig-pane's release, read by the shipped repos.js
   });
 
   it('refuses a head that leaves the release manifest unraised', () => {
-    const sha = commitFiles({ [PANE_PLUGIN]: plugin('0.77.0'), [CHANGELOG]: notesWith('0.77.0') });
+    const sha = commitFiles({ [UI_PLUGIN]: plugin('0.77.0'), [PANE_PLUGIN]: plugin('0.77.0'), [CHANGELOG]: notesWith('0.77.0') });
     assert.equal(refusal(sha), `the release pull request leaves the version of ${RELEASE_MANIFEST} as it was: a release raises every version file`);
   });
 

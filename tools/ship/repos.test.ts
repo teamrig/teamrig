@@ -77,9 +77,10 @@ test('the shipped repos.json lands teamrig\'s release pull request through the m
   assert.equal(readProfiles().get('teamrig/teamrig')?.release?.queue, true);
 });
 
-test('the shipped repos.json names teamrig-pane\'s release-please branch, from its component teamrig-pane, and its CHANGELOG (T4821)', () => {
-  // The pane's release-please-config.json lives in its own repo: component teamrig-pane, changelog-path CHANGELOG.md.
-  assert.deepEqual(readProfiles().get('teamrig/teamrig-pane')?.release, { head: 'release-please--branches--main--components--teamrig-pane', changelog: 'CHANGELOG.md', queue: false });
+test('the shipped repos.json names teamrig-pane\'s release-please branch, from its component teamrig-ui, and its CHANGELOG (T4821, T6601)', () => {
+  // The pane's release-please-config.json lives in its own repo: component teamrig-ui since the plugin's rename,
+  // changelog-path CHANGELOG.md.
+  assert.deepEqual(readProfiles().get('teamrig/teamrig-pane')?.release, { head: 'release-please--branches--main--components--teamrig-ui', changelog: 'CHANGELOG.md', queue: false });
 });
 
 test('refuses a missing or unknown gate', () => {
@@ -159,7 +160,8 @@ test('the shipped repos.json names each repo\'s every-check-passed job its summa
 test('the shipped repos.json calls regenerated exactly the dist, the version files and the release manifest a ship writes again', () => {
   const profiles = readProfiles();
   assert.deepEqual(profileFor(profiles, 'teamrig/teamrig').regenerated, [`${DIST}/`, ...[...TEAMRIG_VERSION_FILES, TEAMRIG_RELEASE_MANIFEST].map(file => file.path)]);
-  assert.deepEqual(profileFor(profiles, 'teamrig/teamrig-pane').regenerated, ['plugins/teamrig-pane/.claude-plugin/plugin.json', TEAMRIG_RELEASE_MANIFEST.path]);
+  // The pane's release raises teamrig-ui's manifest and that of the teamrig-pane copy beside it.
+  assert.deepEqual(profileFor(profiles, 'teamrig/teamrig-pane').regenerated, ['plugins/teamrig-ui/.claude-plugin/plugin.json', 'plugins/teamrig-pane/.claude-plugin/plugin.json', TEAMRIG_RELEASE_MANIFEST.path]);
 });
 
 /** The rulesets that guard main, each one's file under .github/rulesets. */
