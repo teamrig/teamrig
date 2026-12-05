@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseArgs, UsageError } from '../cli/args.ts';
 import { COMMAND_EFFECTS, COMMAND_TABLE } from '../cli/run.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
-import { settingsWriteRefusal } from '../core/settings-writers.ts';
+import { personWriteRefusal, settingsWriteRefusal } from '../core/settings-writers.ts';
 import type { ClientCheck } from '../exec/client-integrity.ts';
 import { ClientInstalls } from '../exec/client-launch.ts';
 import type { SessionVariables } from '../ports/host/index.ts';
@@ -499,10 +499,32 @@ describe('execGuardReply', () => {
       [bash('teamrig team moved ops --to office-pc --yes'), 'team moved'],
       [powershell('teamrig team unmove ops --yes'), 'team unmove'],
       [bash('teamrig team "$X" --yes'), 'team'],
+      [bash('teamrig channel preview --yes'), 'channel preview'],
+      [powershell('teamrig channel stable --yes'), 'channel stable'],
     ] as const) {
       const found = await verdict(payload, quiet);
       assert.equal(found?.decision, 'deny', JSON.stringify(payload));
       assert.equal(found?.reason, `teamrig exec guard: ${settingsWriteRefusal(command, 'CLAUDECODE')}`, JSON.stringify(payload));
+    }
+    assert.equal(quiet.reads(), 0);
+    assert.equal(quiet.checks(), 0);
+  });
+
+  it('refuses every person writer run from a tool call, with no --yes, whatever its client (T5234)', async () => {
+    const quiet = env();
+    for (const [payload, command] of [
+      [bash('teamrig key add acme'), 'key add'],
+      [bash('teamrig key remove acme/web'), 'key remove'],
+      [powershell('teamrig key add acme'), 'key add'],
+      [bash(`node ${INSTALL}/dist/cli/main.js key add acme`), 'key add'],
+      [bash("bash -c 'teamrig key remove acme'"), 'key remove'],
+      [bash('$T key add acme'), 'key add'],
+      [bash('./renamed key add acme'), 'key add'],
+      [bash('teamrig key "$WHAT" acme'), 'key'],
+    ] as const) {
+      const found = await verdict(payload, quiet);
+      assert.equal(found?.decision, 'deny', JSON.stringify(payload));
+      assert.equal(found?.reason, `teamrig exec guard: ${personWriteRefusal(command, 'CLAUDECODE')}`, JSON.stringify(payload));
     }
     assert.equal(quiet.reads(), 0);
     assert.equal(quiet.checks(), 0);
@@ -520,6 +542,11 @@ describe('execGuardReply', () => {
       'teamrig setup backup',
       '$T permissions trim',
       'echo "teamrig permissions trim --yes"',
+      'teamrig channel preview',
+      'teamrig key list',
+      'teamrig key check acme',
+      './other ssh-key add k.pub',
+      'echo "teamrig key add acme"',
     ]) {
       assert.equal(await verdict(bash(line), quiet), undefined, line);
     }
