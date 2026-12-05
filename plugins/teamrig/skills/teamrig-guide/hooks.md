@@ -1114,7 +1114,9 @@ with no permission check when all of these hold:
 
 Each allow writes a line to `state/prompt-answers.jsonl` naming the session, the role, the command and the issue,
 the migrate's rows file and its issue rows' `count` or the ship's branch (`"answer": "role"`), never the text; the cap counts those lines, so a log it cannot write lets
-nothing past. A config with any issue, or one a newer teamrig wrote, gives no role, and `prompts.routeAllow: off`
+nothing past. It counts only the calls this allow answers: a close or migrate the AI CLI's own permission rules or
+mode already let run, such as a session's own `issue migrate --yes` for its tasks, never reaches the allow, writes no
+line and is not counted. A config with any issue, or one a newer teamrig wrote, gives no role, and `prompts.routeAllow: off`
 takes the allow away without a release. A permission rule or another hook that denies the call still wins: Claude
 Code applies a deny over any hook's allow. Anything else, a role call it does not allow included, goes on to the
 permission check.
