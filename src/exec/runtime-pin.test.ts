@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileSha256, pinSha256, processRuntimeProbe, readStoredPin, runningImageOf, RuntimeImageMismatchError, runtimeRefusal, shasumsUrl, type RuntimeImage, type RuntimePin } from './runtime-pin.ts';
@@ -69,11 +69,14 @@ describe('the running runtime (#870)', () => {
   it('hashes the file a child will start, the real path, and refuses it when the running image hashes otherwise', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'runtime-pin-'));
     try {
-      const file = join(dir, 'node');
-      const link = join(dir, 'node-link');
+      await mkdir(join(dir, 'real'));
+      const file = join(dir, 'real', 'node');
+      const link = join(dir, 'linked', 'node');
       const image = join(dir, 'image');
       await writeFile(file, 'the file at the path');
-      await symlink(file, link);
+      // The link is a folder junction, which Windows makes without Developer Mode or elevation (a file symlink needs
+      // one); elsewhere the type is ignored and a folder symlink is made. Either way the probe's path is not real.
+      await symlink(join(dir, 'real'), join(dir, 'linked'), 'junction');
       await writeFile(image, 'the file at the path');
       const real = await realpath(file);
       const sha256 = await fileSha256(file);
