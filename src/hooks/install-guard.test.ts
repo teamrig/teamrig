@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isRecord, recordField, stringField, type JsonRecord } from '../core/guards.ts';
 import { hookEventOf, replyText } from '../testing/host.ts';
-import { installGuardReply, segmentPattern, suffixPattern, type GuardedPlace, type InstallGuardEnv } from './install-guard.ts';
+import { installGuardReply, type GuardedPlace, type InstallGuardEnv } from './install-guard.ts';
 
 const KIT: GuardedPlace = {
   folder: 'C:/u/.teamrig',
@@ -73,34 +73,6 @@ async function decide(payload: JsonRecord, guardEnv: InstallGuardEnv = env()): P
 async function decisionOf(payload: JsonRecord, guardEnv?: InstallGuardEnv): Promise<string | undefined> {
   return (await decide(payload, guardEnv))?.decision;
 }
-
-describe('segmentPattern', () => {
-  it('matches a name, its 8.3 short name and its trailing dots, nothing longer', () => {
-    const match = (name: string, text: string): boolean => new RegExp(`^${segmentPattern(name)}$`, 'i').test(text);
-    assert.ok(match('.teamrig', 'TEAMRI~1'));
-    assert.ok(match('current.json', 'CURREN~1.JSO'));
-    assert.ok(match('current.json', 'current.json..'));
-    assert.ok(match('config.toml', 'CONFIG~2.TOM'));
-    assert.ok(!match('current.json', 'CURREN~1'));
-    assert.ok(!match('current', 'current.bak'));
-    assert.ok(!match('.teamrig', '.teamrig-old'));
-  });
-});
-
-describe('suffixPattern', () => {
-  it('matches any one segment with the end, its 8.3 short names and trailing dots, nothing past the end (T5542 S1)', () => {
-    const match = (text: string): boolean => new RegExp(`^${suffixPattern('.config.toml')}$`, 'i').test(text);
-    assert.ok(match('p.config.toml'));
-    assert.ok(match('P.CONFIG.TOML'));
-    assert.ok(match('a.b.config.toml'));
-    assert.ok(match('PCONFI~1.TOM'));
-    assert.ok(match('p.config.toml..'));
-    assert.ok(!match('PCONFI~1.TOMX'));
-    assert.ok(!match('p.config.toml.bak'));
-    assert.ok(!match('sessions/p.config.toml'));
-    assert.ok(!match('p.toml'));
-  });
-});
 
 describe('installGuardReply: Codex <name>.config.toml profiles (T5542)', () => {
   it('refuses a Write of a profile by any spelling: case, short name, trailing dots, stream, dot segments', async () => {
