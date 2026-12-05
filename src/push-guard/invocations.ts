@@ -186,8 +186,43 @@ interface GitState {
   readonly aliases: ReadonlyMap<string, string | undefined>;
   /** True when a `-c` or `GIT_CONFIG*` setting may define aliases the guard cannot read. */
   readonly aliasesUnknown: boolean;
-  /** See {@link GitInvocation.hooksOverride}; undefined when nothing turns the hooks off. */
-  readonly hooksOverride: string | undefined;
+  readonly overrides: RunOverrides;
+}
+
+/**
+ * What a git run inherits, as written, from its launcher's variables, its shell, or the git that runs it (whose `-c`
+ * reaches the git a child shell runs). Each field is the first setting found; undefined when none is.
+ */
+interface RunOverrides {
+  /** See {@link GitInvocation.hooksOverride}. */
+  readonly hooks: string | undefined;
+}
+
+const NO_OVERRIDES: RunOverrides = { hooks: undefined };
+
+/** `first`, with each field it lacks taken from `then`: the setting named is always the first one found. */
+function keepFirst(first: RunOverrides, then: RunOverrides): RunOverrides {
+  return { hooks: first.hooks ?? then.hooks };
+}
+
+/** What `env`, a launcher's variables, sets for the git it starts. */
+function envOverrides(env: readonly Assignment[]): RunOverrides {
+  return { hooks: hooksVariableOf(env) };
+}
+
+/** What a variable set in the shell earlier in the line sets for every later git of it, whatever its value there. */
+function shellSetOverrides(name: string): RunOverrides {
+  return { hooks: HOOKS_VARIABLES.test(name) ? `${name} set in its shell` : undefined };
+}
+
+/** What an invocation hands the shells and git it runs itself. */
+function invocationOverrides(invocation: GitInvocation): RunOverrides {
+  return { hooks: invocation.hooksOverride };
+}
+
+/** The optional fields of an invocation that `overrides` sets. */
+function invocationFields(overrides: RunOverrides): Pick<GitInvocation, 'hooksOverride'> {
+  return overrides.hooks === undefined ? {} : { hooksOverride: overrides.hooks };
 }
 
 /**
@@ -545,10 +580,10 @@ class GitInvocationFinder {
   /** True once the line sets a `GIT_CONFIG*` variable in its shell. */
   private shellOverridesConfig = false;
   /**
-   * What turns git's hooks off for every git run of the shell being read: a hooks variable (see `HOOKS_VARIABLES`)
-   * set in it earlier in the line, or one its launcher or parent git set, which a child shell inherits.
+   * What every git run of the shell being read inherits (see {@link RunOverrides}): a variable set in it earlier in
+   * the line, or one its launcher or parent git set, which a child shell inherits.
    */
-  private shellHooksOverride: string | undefined;
+  private shellOverrides: RunOverrides = NO_OVERRIDES;
   /** The functions, aliases and loaded builtins of every bash script the line runs, which may run their arguments as code. */
   private readonly lineCommands = new LineCommands();
   private readonly context: FinderContext;
@@ -707,7 +742,7 @@ class GitInvocationFinder {
     for (const name of shellVariables(words, dialect)) {
       this.shellMovesRepo ||= GIT_DIR_VARIABLES.test(name);
       this.shellOverridesConfig ||= GIT_CONFIG_VARIABLES.test(name);
-      this.shellHooksOverride ??= HOOKS_VARIABLES.test(name) ? `${name} set in its shell` : undefined;
+      this.shellOverrides = keepFirst(this.shellOverrides, shellSetOverrides(name));
     }
     if (location.apply(words, dialect)) {
       return undefined;
@@ -726,7 +761,7 @@ class GitInvocationFinder {
         if (launched.script.dynamic && launched.dialect !== dialect) {
           this.doubt(`it hands ${DIALECT_NAMES[launched.dialect]} a command line built from ${DIALECT_NAMES[dialect]} variables`, true);
         }
-        this.inheriting(hooksVariableOf(launched.env), launched.sameShell, () => this.visitScript(launched.script, launched.dialect, inner, depth + 1));
+        this.inheriting(envOverrides(launched.env), launched.sameShell, () => this.visitScript(launched.script, launched.dialect, inner, depth + 1));
         if (launched.sameShell) {
           location.adopt(inner);
         }
@@ -881,7 +916,7 @@ class GitInvocationFinder {
         if (start.script.dynamic && start.dialect !== dialect) {
           this.doubt(`it hands ${DIALECT_NAMES[start.dialect]} a command line built from ${DIALECT_NAMES[dialect]} variables`, true);
         }
-        this.inheriting(hooksVariableOf(runner.env), false, () => this.visitScript(start.script, start.dialect, inner, depth + 1));
+        this.inheriting(envOverrides(runner.env), false, () => this.visitScript(start.script, start.dialect, inner, depth + 1));
         return;
       case 'foreign-shell':
         this.doubt(start.shell.dynamic ? 'a package runner hands its command line to a shell only known when it runs' : `a package runner hands its command line to ${programName(start.shell.text)}, a shell the guard cannot read`, false);
@@ -895,15 +930,15 @@ class GitInvocationFinder {
   }
 
   /**
-   * Runs `visit`, a read of a script whose shell inherits `hooksOverride` (from its launcher's variables or the git
-   * that runs it) on top of its parent's. A child shell's own settings end with it; one in the same shell stays.
+   * Runs `visit`, a read of a script whose shell inherits `overrides` (from its launcher's variables or the git that
+   * runs it) on top of its parent's. A child shell's own settings end with it; one in the same shell stays.
    */
-  private inheriting(hooksOverride: string | undefined, sameShell: boolean, visit: () => void): void {
-    const parent = this.shellHooksOverride;
-    this.shellHooksOverride ??= hooksOverride;
+  private inheriting(overrides: RunOverrides, sameShell: boolean, visit: () => void): void {
+    const parent = this.shellOverrides;
+    this.shellOverrides = keepFirst(parent, overrides);
     visit();
     if (!sameShell) {
-      this.shellHooksOverride = parent;
+      this.shellOverrides = parent;
     }
   }
 
@@ -922,8 +957,8 @@ class GitInvocationFinder {
       }
       overridden ||= GIT_CONFIG_VARIABLES.test(name);
     }
-    const hooksOverride = hooksVariableOf(env) ?? this.shellHooksOverride;
-    return { dir, gitDir, configOverride: overridden, aliases: new Map(), aliasesUnknown: overridden, hooksOverride };
+    const overrides = keepFirst(envOverrides(env), this.shellOverrides);
+    return { dir, gitDir, configOverride: overridden, aliases: new Map(), aliasesUnknown: overridden, overrides };
   }
 
   /** The folder git runs in: its `-C` folder, moved to its git dir when it has one. */
@@ -937,7 +972,7 @@ class GitInvocationFinder {
 
   /** Reads git's global options, then runs the subcommand: a builtin, or an alias to expand. */
   private visitGit(words: readonly ShellWord[], start: GitState, depth: number, aliasDepth: number): void {
-    let { dir, gitDir, configOverride, aliasesUnknown, hooksOverride } = start;
+    let { dir, gitDir, configOverride, aliasesUnknown, overrides } = start;
     const aliases = new Map(start.aliases);
     let index = 0;
     for (; index < words.length; index += 1) {
@@ -969,12 +1004,12 @@ class GitInvocationFinder {
         if (key === undefined || (value.dynamic && /[$`%]/.test(key))) {
           configOverride = true;
           aliasesUnknown = true;
-          hooksOverride ??= `${name} ${value.text}`;
+          overrides = keepFirst(overrides, { hooks: `${name} ${value.text}` });
         } else if (key.startsWith('alias.')) {
           aliases.set(key.slice('alias.'.length), value.dynamic || name === '--config-env' ? undefined : (setting?.[2] ?? 'true'));
         } else {
           configOverride ||= PUSH_CONFIG.test(key);
-          hooksOverride ??= key === HOOKS_PATH_KEY ? `${name} ${value.text}` : undefined;
+          overrides = keepFirst(overrides, { hooks: key === HOOKS_PATH_KEY ? `${name} ${value.text}` : undefined });
         }
       }
     }
@@ -986,11 +1021,10 @@ class GitInvocationFinder {
       this.doubt('the git command it runs is only known when it runs', true);
       return;
     }
-    const state: GitState = { dir, gitDir, configOverride, aliases, aliasesUnknown, hooksOverride };
+    const state: GitState = { dir, gitDir, configOverride, aliases, aliasesUnknown, overrides };
     const args = words.slice(index + 1);
     if (GIT_BUILTINS.has(sub.text)) {
-      const hooks = hooksOverride === undefined ? {} : { hooksOverride };
-      this.builtin({ dir: this.repoDir(state), subcommand: sub.text, args, configOverride, ...hooks }, depth);
+      this.builtin({ dir: this.repoDir(state), subcommand: sub.text, args, configOverride, ...invocationFields(overrides) }, depth);
     } else {
       this.alias(sub.text, args, state, depth, aliasDepth);
     }
@@ -998,7 +1032,7 @@ class GitInvocationFinder {
 
   private builtin(invocation: GitInvocation, depth: number): void {
     this.invocations.push(invocation);
-    this.inheriting(invocation.hooksOverride, false, () => this.runsCommands(invocation, depth));
+    this.inheriting(invocationOverrides(invocation), false, () => this.runsCommands(invocation, depth));
   }
 
   /** Reads the commands a git builtin runs itself, and records a `git config` alias; they inherit its hooks override. */
@@ -1066,7 +1100,7 @@ class GitInvocationFinder {
     this.mention(value);
     if (value.startsWith('!')) {
       const script = [value.slice(1), ...args.map(shellQuote)].join(' ');
-      this.inheriting(state.hooksOverride, false, () => this.visitScript(staticWord(script), 'bash', new Location(repoDir, this.context.home), depth + 1));
+      this.inheriting(state.overrides, false, () => this.visitScript(staticWord(script), 'bash', new Location(repoDir, this.context.home), depth + 1));
       return;
     }
     const expanded = splitGitAlias(value);
