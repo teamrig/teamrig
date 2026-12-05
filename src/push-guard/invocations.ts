@@ -7,8 +7,11 @@ import { redirectsInput, stdinUse } from './stdin.ts';
 import { parseHeldText, parseShell, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from './tokenizer.ts';
 import { resolveLiteralVariables } from './variables.ts';
 
-/** One git config value: set, unset (git exits 1), or unreadable (git failed or is missing). */
-export type ConfigValue = { readonly kind: 'set'; readonly value: string } | { readonly kind: 'unset' } | { readonly kind: 'unreadable' };
+/**
+ * One git config value: set, unset (git exits 1), or unreadable (git failed or is missing), with why (T3148), so a
+ * doubt names what to fix: a bad config line, a repository git does not trust, or a git that did not answer.
+ */
+export type ConfigValue = { readonly kind: 'set'; readonly value: string } | { readonly kind: 'unset' } | { readonly kind: 'unreadable'; readonly reason: string };
 
 /** Reads git config as git in a folder sees it; the hook asks git, tests pass a fake. */
 export interface GitConfigReader {
@@ -1081,7 +1084,7 @@ class GitInvocationFinder {
     } else {
       const read = this.context.git.config(repoDir ?? this.context.cwd, `alias.${key}`);
       if (read.kind === 'unreadable') {
-        this.doubt(`git could not read whether "git ${name}" is an alias`, false);
+        this.doubt(`git could not read whether "git ${name}" is an alias (${read.reason})`, false);
         return;
       }
       if (read.kind === 'unset') {

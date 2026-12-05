@@ -43,7 +43,7 @@ function fakeRepo({ branch = 'feature', pushTarget, config = {}, unreadable = []
     pushTarget: mock.fn((_dir: string, _branch?: string): GitRead<string | undefined> => read('pushTarget', pushTarget)),
     config: mock.fn((_dir: string, key: string): ConfigValue => {
       if (unreadable.includes(key)) {
-        return { kind: 'unreadable' };
+        return { kind: 'unreadable', reason: 'git exited 3: fatal: bad config' };
       }
       const value = config[key];
       return value === undefined ? { kind: 'unset' } : { kind: 'set', value };
@@ -780,7 +780,7 @@ describe('evaluatePushes: a branch named alone', () => {
 describe('evaluatePushes: a Git Bash drive path (T2764)', () => {
   /** A repo git reads only in `dir`, as on a real host: in any other folder every key fails. */
   function repoOnlyIn(dir: string) {
-    return { ...fakeRepo({ branch: 't1-x' }), config: mock.fn((at: string, _key: string): ConfigValue => (at === dir ? { kind: 'unset' } : { kind: 'unreadable' })) } satisfies RepoState;
+    return { ...fakeRepo({ branch: 't1-x' }), config: mock.fn((at: string, _key: string): ConfigValue => (at === dir ? { kind: 'unset' } : { kind: 'unreadable', reason: 'git exited 3: fatal: bad config' })) } satisfies RepoState;
   }
   const verdictOf = (command: string, cwd: string, home: string, repo: RepoState) =>
     evaluatePushes(command, { cwd, home, dialect: 'bash', protectedBranches: ['main', 'master'], pushToProtected: 'ask', repo });
