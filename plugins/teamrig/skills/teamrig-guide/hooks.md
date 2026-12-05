@@ -894,6 +894,10 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   `$TEAMRIG_SESSION` or a variable a host tells the tab by (its session id and the folder it
   started in, as its adapter names them); the refusal names the variable the line changes: a tab reads its inbox and starts only as
   itself. Its own session, by id or by a name it has had, passes, and a tab not bound yet binds to any.
+  The delivery commands, [merge](commands.md#teamrig-merge), `pr approve`, `pr merge`, `issue migrate` and
+  `ci rerun`, keep the same rule in a bound tab, as each checks who may by the session the call names: one that names
+  another session, names one only known when it runs, or runs on a line that sets one of those variables is refused.
+  Another program's words that read the same (`git merge "$B"`) name no session and pass.
 - **a changed `$CLAUDECODE`**: a line that sets, removes or empties it, in any shell (`CLAUDECODE= ...`,
   `env -u CLAUDECODE`, `env -i`, `unset`, `export -n`, PowerShell's `$env:CLAUDECODE = ...` or
   `Remove-Item Env:CLAUDECODE`, cmd's `set CLAUDECODE=`). Claude Code sets it so teamrig knows a command runs under
