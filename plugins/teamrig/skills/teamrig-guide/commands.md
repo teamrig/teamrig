@@ -1696,7 +1696,9 @@ others by `#number`), refuses the whole file, naming the line. Write each body b
 Without `--yes` it writes nothing. It prints a `REPLACES` line for each task whose ref is not an issue (the issue
 takes the ref's place; the update's note keeps `ref was: <old>`), a `SKIPPED` line for each row it will not act on
 (no such task in the working set, the task is finished, the task holds its issue already, the repository is not
-one of `github.repos`, or the register would refuse the ref), a `NO ROW` line naming the live tasks no row covers
+one of `github.repos`, or the register would refuse the ref: for the holder of a role giving `issue migrate`, a task
+kept off GitHub by a `local: <why>` ref, a mark only its owner or a leader lifts, which the line names without the
+reason), a `NO ROW` line naming the live tasks no row covers
 (the first 20, then how many more), and the counts. `--out` also writes a Markdown preview with every issue in
 full (task, repository, labels, title, body), the tasks kept local with their reasons and the skipped rows, for a
 reviewer to read before anything is posted.
