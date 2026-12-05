@@ -202,7 +202,7 @@ const WORLD: PluginWorld = {
   pluginsFolder: '/plugins',
 };
 
-const FILES = { listFile: 'plugins.json', marketplacesFile: 'marketplaces.json' } as const;
+const FILES = { listFile: 'plugins.json', marketplacesFile: 'marketplaces.json', rootVariable: '${ROOT}' } as const;
 
 /** A liar that claims the port and does nothing: no install, no marketplace, no cache, no step and no branch. */
 export function nothingPlugin(): PluginSubject {

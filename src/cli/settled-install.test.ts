@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
@@ -25,6 +26,15 @@ const ELSEWHERE_PATH = join(PLUGINS, 'cache', 'teamrig', 'teamrig', '0.160.0');
 /** teamrig installed for another project only, its folder missing every file. */
 const ELSEWHERE: JsonRecord = { scope: 'project', projectPath: join('/', 'work', 'other'), installPath: ELSEWHERE_PATH, version: '0.160.0' };
 
+/** A hooks file naming one mod module and two scripts, one in a command's args, one in its command line. */
+const HOOKS = JSON.stringify({
+  modules: ['./register.ts'],
+  hooks: {
+    SessionStart: [{ hooks: [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/dist/cli/main.js', 'hook', 'session-start'] }] }],
+    PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node ${CLAUDE_PLUGIN_ROOT}/dist/cli/guard-main.js hook push-guard' }] }],
+  },
+});
+
 function listOf(plugins: Readonly<Record<string, readonly JsonRecord[]>>): string {
   return JSON.stringify({ version: 2, plugins });
 }
@@ -44,9 +54,10 @@ async function storeOf(list: string = listOf({ 'teamrig@teamrig': [USER_KIT], 't
   const clock = new FakeClock('2030-01-08T10:00:00Z');
   const files = new MemoryFiles();
   await files.write(LIST, list);
-  await files.write(join(KIT, 'hooks', 'hooks.json'), JSON.stringify({ modules: ['./register.ts'], hooks: {} }));
+  await files.write(join(KIT, 'hooks', 'hooks.json'), HOOKS);
   await files.write(join(KIT, 'hooks', 'register.ts'), '');
   await files.write(join(KIT, 'dist', 'cli', 'main.js'), '');
+  await files.write(join(KIT, 'dist', 'cli', 'guard-main.js'), '');
   const hourAgo = clock.now() - HOUR_MS;
   const pluginStore = new FakePluginStore().date(LIST, hourAgo).date(join(PLUGINS, 'cache', 'teamrig', 'teamrig'), hourAgo).date(KIT, hourAgo).date(PANE, hourAgo);
   return { files, pluginStore, clock, env: {} };
@@ -119,7 +130,16 @@ describe('installStateOf', () => {
     assert.deepEqual(await lacking((store) => store.files.write(hooks, JSON.stringify({ modules: [3] }))), unreadable);
     assert.deepEqual(await lacking((store) => store.files.remove(join(KIT, 'hooks', 'register.ts'))), unsettled('teamrig 0.167.0 lacks hooks/register.ts'));
     assert.deepEqual(await lacking((store) => store.files.remove(join(KIT, 'dist', 'cli', 'main.js'))), unsettled('teamrig 0.167.0 lacks dist/cli/main.js'));
-    assert.deepEqual(await lacking((store) => store.files.write(hooks, JSON.stringify({ hooks: {} }))), { kind: 'settled' }, 'a hooks file may name no module');
+    assert.deepEqual(await lacking((store) => store.files.remove(join(KIT, 'dist', 'cli', 'guard-main.js'))), unsettled('teamrig 0.167.0 lacks dist/cli/guard-main.js'));
+    assert.deepEqual(await lacking((store) => store.files.write(hooks, JSON.stringify({ hooks: [] }))), unreadable);
+    assert.deepEqual(await lacking((store) => store.files.write(hooks, JSON.stringify({ hooks: {} }))), { kind: 'settled' }, 'a hooks file may name no module or script');
+  });
+
+  it("holds an install that lacks any script the plugin's own hooks file runs, guard-main.js too (T1854)", async () => {
+    const store = await storeOf();
+    await store.files.write(join(KIT, 'hooks', 'hooks.json'), await readFile(new URL('../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8'));
+    await store.files.remove(join(KIT, 'dist', 'cli', 'guard-main.js'));
+    assert.deepEqual(await stateOf(store), unsettled('teamrig 0.167.0 lacks dist/cli/guard-main.js'));
   });
 
   it("holds on a plugin list that does not read as the host's, and leaves out an install for another project", async () => {
