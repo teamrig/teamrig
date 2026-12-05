@@ -168,6 +168,10 @@ for a git command that reaches a remote, whether given for the run (`git -c`, a 
 variable) or written with `git config`. No config key turns it off: a remote that needs a proxy or a certificate
 gets it in your own git config, set by you outside the session.
 
+git hands a key to every credential helper its config lists after the one that gave it, so before a git command that
+reaches a remote the hook also reads the helpers git would run in that folder, and refuses the line when one for the
+same remote comes after `teamrig git-credential`, naming it and how to remove it. When git cannot list them, it asks.
+
 ## Unvetted packages
 
 A package runner can fetch a package and run it in one step, outside the project's lockfile, so nobody vetted the
