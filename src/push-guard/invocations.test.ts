@@ -500,3 +500,30 @@ describe('findGitInvocations: hooks overrides', () => {
     assert.deepEqual(overrides('HUSKY=1 git status; git -c user.name=x status'), [undefined, undefined]);
   });
 });
+
+describe('findGitInvocations: credential exposures (T5110)', () => {
+  const exposures = (command: string, dialect: ShellDialect = 'bash'): (string | undefined)[] => find(command, dialect).invocations.map((found) => found.exposure);
+
+  it('records a -c or --config-env setting that may expose a credential, and none that keeps the connection as configured', () => {
+    assert.deepEqual(exposures('git -c http.sslVerify=false push origin feature'), ['-c http.sslVerify=false']);
+    assert.deepEqual(exposures('git -c http.https://host/.proxy=http://p:1 fetch'), ['-c http.https://host/.proxy=http://p:1']);
+    assert.deepEqual(exposures('git -c credential.helper=store push'), ['-c credential.helper=store']);
+    assert.deepEqual(exposures('git --config-env=http.sslVerify=V push'), ['--config-env http.sslVerify=V'], 'its value is only known when it runs');
+    assert.deepEqual(exposures('git -c $KEY=x push'), ['-c $KEY=x'], 'a key only known when it runs');
+    assert.deepEqual(exposures('git -c http.proxy push'), ['-c http.proxy']);
+    assert.deepEqual(
+      exposures('git -c http.sslVerify=true push; git -c http.sslVerify push; git -c credential.helper= push; git -c user.name=x push; git push'),
+      [undefined, undefined, undefined, undefined, undefined],
+    );
+  });
+
+  it('records a variable git or its shell gets, whatever the value of one set earlier in the shell', () => {
+    assert.deepEqual(exposures('GIT_SSL_NO_VERIFY=1 git push'), ['GIT_SSL_NO_VERIFY=1']);
+    assert.deepEqual(exposures('GIT_TRACE_CURL=1 git fetch; GIT_TRACE_CURL=0 git fetch'), ['GIT_TRACE_CURL=1', undefined]);
+    assert.deepEqual(exposures('export HTTPS_PROXY=http://p:1; git status; git push'), ['HTTPS_PROXY set in its shell', 'HTTPS_PROXY set in its shell']);
+    assert.deepEqual(exposures('$env:GIT_SSL_NO_VERIFY = 1; git push', 'powershell'), ['GIT_SSL_NO_VERIFY set in its shell']);
+    assert.deepEqual(exposures('GIT_SSL_NO_VERIFY=1 bash -c "git push"'), ['GIT_SSL_NO_VERIFY=1'], 'a shell inherits it');
+    assert.deepEqual(exposures('git -c http.sslVerify=false sp'), ['-c http.sslVerify=false'], 'a shell alias stands for the git it runs');
+    assert.deepEqual(exposures('HTTPS_PROXY= git push; GIT_TRACE_REDACT=1 git push'), [undefined, undefined]);
+  });
+});

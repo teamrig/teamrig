@@ -6,6 +6,7 @@ import { splitGitAlias } from './program-split.ts';
 import { redirectsInput, stdinUse } from './stdin.ts';
 import { parseHeldText, parseShell, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from './tokenizer.ts';
 import { resolveLiteralVariables } from './variables.ts';
+import { exposingConfig, exposingVariableOf, isExposureVariable } from './wire-settings.ts';
 
 /** One git config value: set, unset (git exits 1), or unreadable (git failed or is missing). */
 export type ConfigValue = { readonly kind: 'set'; readonly value: string } | { readonly kind: 'unset' } | { readonly kind: 'unreadable' };
@@ -30,6 +31,13 @@ export interface GitInvocation {
    * there: the guard does not follow it). Absent when nothing does.
    */
   readonly hooksOverride?: string;
+  /**
+   * What may let this run's credentials reach something other than the remote it names, as written (see
+   * `wire-settings.ts`): `-c http.sslVerify=false`, a proxy, CA list or credential helper of the line's own, a
+   * `GIT_SSL_NO_VERIFY` or curl trace variable, or a `-c` whose key is only known when it runs; set for git, for a
+   * shell or git that runs it, or earlier in its shell. Absent when nothing does.
+   */
+  readonly exposure?: string;
 }
 
 /** Why the guard cannot read part of a command line with confidence. */
@@ -196,33 +204,39 @@ interface GitState {
 interface RunOverrides {
   /** See {@link GitInvocation.hooksOverride}. */
   readonly hooks: string | undefined;
+  /** See {@link GitInvocation.exposure}. */
+  readonly exposure: string | undefined;
 }
 
-const NO_OVERRIDES: RunOverrides = { hooks: undefined };
+const NO_OVERRIDES: RunOverrides = { hooks: undefined, exposure: undefined };
 
 /** `first`, with each field it lacks taken from `then`: the setting named is always the first one found. */
 function keepFirst(first: RunOverrides, then: RunOverrides): RunOverrides {
-  return { hooks: first.hooks ?? then.hooks };
+  return { hooks: first.hooks ?? then.hooks, exposure: first.exposure ?? then.exposure };
 }
 
 /** What `env`, a launcher's variables, sets for the git it starts. */
 function envOverrides(env: readonly Assignment[]): RunOverrides {
-  return { hooks: hooksVariableOf(env) };
+  return { hooks: hooksVariableOf(env), exposure: exposingVariableOf(env) };
 }
 
 /** What a variable set in the shell earlier in the line sets for every later git of it, whatever its value there. */
 function shellSetOverrides(name: string): RunOverrides {
-  return { hooks: HOOKS_VARIABLES.test(name) ? `${name} set in its shell` : undefined };
+  const setting = `${name} set in its shell`;
+  return { hooks: HOOKS_VARIABLES.test(name) ? setting : undefined, exposure: isExposureVariable(name) ? setting : undefined };
 }
 
 /** What an invocation hands the shells and git it runs itself. */
 function invocationOverrides(invocation: GitInvocation): RunOverrides {
-  return { hooks: invocation.hooksOverride };
+  return { hooks: invocation.hooksOverride, exposure: invocation.exposure };
 }
 
 /** The optional fields of an invocation that `overrides` sets. */
-function invocationFields(overrides: RunOverrides): Pick<GitInvocation, 'hooksOverride'> {
-  return overrides.hooks === undefined ? {} : { hooksOverride: overrides.hooks };
+function invocationFields(overrides: RunOverrides): Pick<GitInvocation, 'hooksOverride' | 'exposure'> {
+  return {
+    ...(overrides.hooks === undefined ? {} : { hooksOverride: overrides.hooks }),
+    ...(overrides.exposure === undefined ? {} : { exposure: overrides.exposure }),
+  };
 }
 
 /**
@@ -247,6 +261,17 @@ function hooksVariable({ name, value }: Assignment): string | undefined {
 /** The first of `env` that may turn git's hooks off; see {@link hooksVariable}. */
 function hooksVariableOf(env: readonly Assignment[]): string | undefined {
   return env.map(hooksVariable).find((setting) => setting !== undefined);
+}
+
+/**
+ * The value `-c key=<raw>` or `--config-env key=<variable>` gives a key: `--config-env` reads it from a variable when
+ * git runs, so it is only known then; `-c key` with no `=` has none (undefined), which git reads as true.
+ */
+function configValue(option: string, raw: string | undefined, dynamic: boolean): ShellWord | undefined {
+  if (option === '--config-env') {
+    return { text: raw ?? '', dynamic: true };
+  }
+  return raw === undefined ? undefined : { text: raw, dynamic };
 }
 
 /** What a `git config` command writes: a key it sets, with the value, or one it unsets. */
@@ -997,15 +1022,19 @@ class GitInvocationFinder {
       } else if (name === '-c' || name === '--config-env') {
         const setting = /^([A-Za-z][\w.-]*)(?:=(.*))?$/s.exec(value.text);
         const key = setting?.[1]?.toLowerCase();
+        const written = `${name} ${value.text}`;
         if (key === undefined || (value.dynamic && /[$`%]/.test(key))) {
           configOverride = true;
           aliasesUnknown = true;
-          overrides = keepFirst(overrides, { hooks: `${name} ${value.text}` });
+          overrides = keepFirst(overrides, { hooks: written, exposure: written });
         } else if (key.startsWith('alias.')) {
           aliases.set(key.slice('alias.'.length), value.dynamic || name === '--config-env' ? undefined : (setting?.[2] ?? 'true'));
         } else {
           configOverride ||= PUSH_CONFIG.test(key);
-          overrides = keepFirst(overrides, { hooks: key === HOOKS_PATH_KEY ? `${name} ${value.text}` : undefined });
+          overrides = keepFirst(overrides, {
+            hooks: key === HOOKS_PATH_KEY ? written : undefined,
+            exposure: exposingConfig(key, configValue(name, setting?.[2], value.dynamic)) ? written : undefined,
+          });
         }
       }
     }
