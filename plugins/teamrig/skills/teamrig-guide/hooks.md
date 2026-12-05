@@ -563,8 +563,9 @@ nested shells, `cd`, pipes and substitutions) and refuses a call that would prin
 
 - **a secret file's content**: a printer (`cat`, `head`, `grep`, `sed`, `jq`, `base64`, `Get-Content`,
   `Select-String`...), .NET's `[IO.File]::ReadAllText(".env")` and its kin when their result prints, or
-  `git show`, `diff` or `blame` naming one (the script or pattern a `sed`, `grep`, `awk` or
-  `jq` takes first is not a file, so `grep -n .env README.md` passes), a `<` feeding one, inline code that prints one
+  `git show`, `diff`, `blame` or `grep` naming one (the script or pattern a `sed`, `grep`, `git grep`, `awk` or
+  `jq` takes, first or after `-e`, is not a file, so `grep -n .env README.md` and `git grep -nE 'x\s*=\s*process\.env'`
+  pass), a `<` feeding one, inline code that prints one
   (`python -c "print(open('.env').read())"`; a wildcard in its strings counts only where the code can expand it, by
   a glob call or by starting a program, so `'*'` as a fallback or `'.*'` in a regex passes), the Read tool on one, or
   a Grep that shows content (`output_mode: content`) of one by its path or glob (each glob of the input apart, as
