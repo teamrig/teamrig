@@ -571,7 +571,10 @@ nested shells, `cd`, pipes and substitutions) and refuses a call that would prin
   ripgrep gets them, and each of its `{a,b}` alternatives, so `*.{ts,pem}` names `*.pem`; ripgrep reads away a `\`
   and a `}` no `{` opened, so `*.\pem` and `*.pem}` name it too; a `[...]` set is read as ripgrep reads it, a `/`
   and a `{` in it members and a negated one fitting a `/`, so `b[./]pem`, `*[/]e.pem` and `{[{/],*.pem}` name a
-  `.pem`; a glob over 1,024 characters or with over 64
+  `.pem`; a glob with no `/` that spells a secret's own file name, `secrets.yaml` or a `*.yaml` secret's `*.yaml`,
+  names it at any depth below the searched folder, as ripgrep reads it, while a wildcard over a secret's spelled-out
+  name, `*.json` for `settings.local.json`, is read beside the folder only, as a Grep with no glob is; a glob
+  over 1,024 characters or with over 64
   alternatives counts as naming one; a `!glob` skips files, so it names none).
   The defaults: `**/.env`, `**/.env.*`, `~/.npmrc`, `~/.ssh/**`,
   `~/.aws/credentials`, `**/.kube/config`, `~/.docker/config.json`, `**/.git-credentials`, `~/.config/gh/hosts.yml`,
