@@ -351,6 +351,27 @@ describe('findGitInvocations: scripts and shells', () => {
     ]);
   });
 
+  it("reads a teamrig record command's prose as data only where nothing reads it again as shell (T3148)", () => {
+    expectInvocations([
+      ["teamrig update T1 --note 'the `git push` line'", []],
+      ["teamrig update T2928 --title 'remote add' --description 'a plain `git remote add` then `git push up feat`'", []],
+    ]);
+    const held = '!:it holds a quoted command substitution that pushes, which bash runs if an expansion reads it again';
+    // A flag that takes no prose, a value joined by `=` (teamrig takes only the next word), a command that writes no
+    // record, a word past the value, a teamrig an alias turns into eval and output a substitution takes all still
+    // doubt; push.test.ts holds the other forms (T6785).
+    for (const line of [
+      "teamrig update T1 --other '`git push`'",
+      "teamrig inbox add --to lead --text='run `git push` by hand'",
+      "teamrig ask --question 'may I `git push --force`?'",
+      "teamrig update T1 --note x '`git push`'",
+      "alias teamrig=eval\nteamrig update T1 --note '`git push`'",
+      "x=$(teamrig update T1 --note '`git push`')",
+    ]) {
+      assert.ok(doubts(line).includes(held), line);
+    }
+  });
+
   it('reads the git a package runner or a version manager starts, in its folder and with its variables (T3069)', () => {
     // A shell line is read once in each dialect its shell may read it in: bash, cmd and PowerShell.
     const everyDialect = (found: string): string[] => [found, found, found];
