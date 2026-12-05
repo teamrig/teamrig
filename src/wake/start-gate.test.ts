@@ -22,14 +22,22 @@ describe('startsNow', () => {
     assert.equal(startsNow(task, tasksOf(task), CONTEXT, OPEN), true);
   });
 
-  it('holds work of a class past its share, but not Roadmap work or an owner order', () => {
-    const spent: StartGate = { ...OPEN, spentClasses: new Set(['Improvements']) };
+  it('holds work of a class past its share under the fixed policy, but not Roadmap work or an owner order', () => {
+    const spent: StartGate = { ...OPEN, focus: { ...focus, allocationPolicy: 'fixed' }, spentClasses: new Set(['Improvements']) };
     const improvement = testTask({ workClass: 'Improvements' });
     assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, spent), false);
     const roadmap = testTask({ workClass: focus.roadmapClass });
     assert.equal(startsNow(roadmap, tasksOf(roadmap), CONTEXT, spent), true);
     const ordered = testTask({ workClass: 'Improvements', source: register.ownerSource });
     assert.equal(startsNow(ordered, tasksOf(ordered), CONTEXT, spent), true);
+  });
+
+  it('lets work of a spent class borrow the share under work-conserving, the default, only while its owner holds no work under its share (#2769)', () => {
+    const spent: StartGate = { ...OPEN, spentClasses: new Set(['Improvements']) };
+    const improvement = testTask({ id: 'T4', workClass: 'Improvements' });
+    assert.equal(startsNow(improvement, tasksOf(improvement), CONTEXT, spent), true);
+    const upkeep = testTask({ id: 'T5', workClass: focus.maintenanceClass });
+    assert.equal(startsNow(improvement, tasksOf(upkeep, improvement), CONTEXT, spent), false, 'Maintenance work under its share comes first');
   });
 
   it("holds other work behind its owner's Roadmap work that can move", () => {
@@ -40,7 +48,7 @@ describe('startsNow', () => {
 
   it("lets near-term prep of a ranked goal's open slice start past a spent share, once the goal records were read", () => {
     const prep = testTask({ workClass: 'Improvements', prepares: { goal: 'G', slice: 2 } });
-    const spent: StartGate = { ...OPEN, spentClasses: new Set(['Improvements']) };
+    const spent: StartGate = { ...OPEN, focus: { ...focus, allocationPolicy: 'fixed' }, spentClasses: new Set(['Improvements']) };
     assert.equal(startsNow(prep, tasksOf(prep), CONTEXT, spent), false, 'no goal records read: the marker counts for nothing');
     const goals = new Map([['G', { parent: null, rank: 1, slice: 2 }]]);
     assert.equal(startsNow(prep, tasksOf(prep), CONTEXT, { ...spent, goals }), true);

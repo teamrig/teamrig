@@ -252,7 +252,8 @@ describe('reopenVerdict', () => {
   });
 
   describe('for work the WIP rule refuses at its start (T6534)', () => {
-    const SPENT: StartGate = { ...OPEN_GATE, spentClasses: new Set(['Improvements']) };
+    // Work-conserving, the default (#2769), lets a session with nothing else borrow the share: only fixed holds T4.
+    const SPENT: StartGate = { ...OPEN_GATE, focus: { ...OPEN_GATE.focus, allocationPolicy: 'fixed' }, spentClasses: new Set(['Improvements']) };
     const morning = { dayStart: Date.parse('2030-01-08T06:00:00.000Z'), closedAt: Date.parse('2030-01-08T05:00:00.000Z') };
 
     it('stays closed for news of a class past its share of the week, as news and at a day start alike', () => {

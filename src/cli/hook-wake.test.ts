@@ -1182,8 +1182,9 @@ describe('hook wake-check runs the idle pass', () => {
     assert.deepEqual(processes.hidden, [], 'and dry-run starts no close');
   });
 
-  it('wakes no quiet session for work the WIP rule holds at its start, a class past its share of the week (T6534)', async () => {
-    const kit = await idleTeam({ ...ON, budget: { weeklyLimitW: 1_000_000_000 } });
+  it('wakes no quiet session for work the WIP rule holds at its start, a class past its share of the week under the fixed policy (T6534)', async () => {
+    // Work-conserving, the default (#2769), lets a session with nothing else borrow the share: only fixed holds T1.
+    const kit = await idleTeam({ ...ON, budget: { weeklyLimitW: 1_000_000_000 }, focus: { allocationPolicy: 'fixed' } });
     const pass = await quietBravo(kit, kit.clock.now() - 75 * MINUTE);
     await storeTaskSpend(kit, 'bravo', 'T1', 150_000_000);
     await pass(new FakeProcesses());
