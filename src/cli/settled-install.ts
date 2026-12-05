@@ -1,6 +1,6 @@
 import { join, posix } from 'node:path';
 import type { Files } from '../core/files.ts';
-import { isRecord, isStringArray } from '../core/guards.ts';
+import { isRecord, isStringArray, type JsonRecord } from '../core/guards.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { appliesTo } from '../plugin-store/installs.ts';
 import { newestNear, storeTimesOf } from '../plugin-store/store.ts';
@@ -15,9 +15,7 @@ import type { CliRuntime } from './runtime.ts';
  */
 export const REOPEN_SETTLE_MS = 30_000;
 
-/** The file teamrig's hooks run, in its install folder. */
-const KIT_CLI = 'dist/cli/main.js';
-/** teamrig's hooks file, which names its mod modules, in its install folder. */
+/** teamrig's hooks file, which names its mod modules and the scripts its hooks run, in its install folder. */
 const KIT_HOOKS = 'hooks/hooks.json';
 
 /** Whether a tab opened now loads whole plugins: settled, or why not. */
@@ -33,27 +31,53 @@ function parsedJson(text: string): unknown {
   }
 }
 
-/** The mod modules a hooks file names, as paths in the install folder; undefined when it does not read as one. */
-function modulesOf(text: string): readonly string[] | undefined {
+/**
+ * The files a hooks file needs, as paths in the install folder: the mod modules it names, then each script its hooks
+ * run (named under the host's `rootVariable`), once each; undefined when it does not read as one.
+ */
+function neededOf(text: string, rootVariable: string): readonly string[] | undefined {
   const file = parsedJson(text);
   if (!isRecord(file)) {
     return undefined;
   }
   const modules = file['modules'] ?? [];
-  return isStringArray(modules) ? modules.map((module) => posix.join('hooks', module)) : undefined;
+  const hooks = file['hooks'] ?? {};
+  if (!isStringArray(modules) || !isRecord(hooks)) {
+    return undefined;
+  }
+  return [...new Set([...modules.map((module) => posix.join('hooks', module)), ...scriptsOf(hooks, `${rootVariable}/`)])];
+}
+
+/**
+ * The install-folder files the hook commands of a hooks file's `hooks` run, read from each command's words and args
+ * (`node <root>dist/cli/guard-main.js`, `root` the host's word for the install folder and a slash). Read from the
+ * file, never a fixed list, so an install that lacks a script a later version's hooks run is held too: a missing
+ * script fails its hook open (T1854).
+ */
+function scriptsOf(hooks: JsonRecord, root: string): string[] {
+  const groups = Object.values(hooks).flatMap((each) => (Array.isArray(each) ? each.filter(isRecord) : []));
+  const commands = groups.flatMap((group) => {
+    const each = group['hooks'];
+    return Array.isArray(each) ? each.filter(isRecord) : [];
+  });
+  return commands.flatMap((hook) => {
+    const { command, args } = hook;
+    const words = [...(typeof command === 'string' ? command.split(/\s+/) : []), ...(isStringArray(args) ? args : [])];
+    return words.filter((word) => word.startsWith(root)).map((word) => posix.normalize(word.slice(root.length)));
+  });
 }
 
 /** What a teamrig install lacks of the files its hooks need, in the order a tab loads them; undefined when none. */
-async function lackOf(files: Files, install: PluginInstall): Promise<string | undefined> {
+async function lackOf(files: Files, install: PluginInstall, rootVariable: string): Promise<string | undefined> {
   const hooks = await files.read(join(install.installPath, KIT_HOOKS));
   if (hooks === undefined) {
     return KIT_HOOKS;
   }
-  const modules = modulesOf(hooks);
-  if (modules === undefined) {
+  const needed = neededOf(hooks, rootVariable);
+  if (needed === undefined) {
     return `a ${KIT_HOOKS} that reads as a hooks file`;
   }
-  for (const path of [...modules, KIT_CLI]) {
+  for (const path of needed) {
     if ((await files.modifiedAt(join(install.installPath, path))) === undefined) {
       return path;
     }
@@ -63,10 +87,10 @@ async function lackOf(files: Files, install: PluginInstall): Promise<string | un
 
 /**
  * Whether a session reopened now for `project` would load whole plugins: each teamrig install that applies to it has
- * its hooks file, the mod modules that file names and the CLI they run, and no part of the store an install writes
- * changed within REOPEN_SETTLE_MS (`storeTimesOf`: a copy names the new version before it ends). On a host that keeps
- * no plugin store or whose folders teamrig does not know, or with no plugin list, there is no store to wait for (a plugin run from a folder); a list that
- * does not read as the host's is a store mid-write.
+ * its hooks file, the mod modules that file names and the scripts its hooks run, and no part of the store an install
+ * writes changed within REOPEN_SETTLE_MS (`storeTimesOf`: a copy names the new version before it ends). On a host that
+ * keeps no plugin store or whose folders teamrig does not know, or with no plugin list, there is no store to wait for (a
+ * plugin run from a folder); a list that does not read as the host's is a store mid-write.
  */
 export async function installStateOf(runtime: Pick<CliRuntime, 'files' | 'pluginStore' | 'env' | 'userHome' | 'clock' | 'host' | 'platform'>, project: string): Promise<InstallState> {
   const plugin = pluginIfKept(runtime);
@@ -84,7 +108,7 @@ export async function installStateOf(runtime: Pick<CliRuntime, 'files' | 'plugin
   }
   for (const install of installs) {
     if (install.plugin === KIT_NAME) {
-      const lack = await lackOf(runtime.files, install);
+      const lack = await lackOf(runtime.files, install, plugin.rootVariable);
       if (lack !== undefined) {
         return { kind: 'unsettled', why: `${KIT_NAME} ${install.version} lacks ${lack}` };
       }

@@ -382,7 +382,8 @@ describe('teamrig idle-open', () => {
     const plugins = join(USER_HOME, '.claude', 'plugins');
     const install = join(plugins, 'cache', 'teamrig', 'teamrig', '0.167.0');
     await copying.kit.files.write(join(plugins, 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'teamrig@teamrig': [{ scope: 'user', installPath: install, version: '0.167.0' }] } }));
-    await copying.kit.files.write(join(install, 'hooks', 'hooks.json'), JSON.stringify({ hooks: {} }));
+    const hook = { type: 'command', command: 'node ${CLAUDE_PLUGIN_ROOT}/dist/cli/main.js hook session-start' };
+    await copying.kit.files.write(join(install, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [hook] }] } }));
     const kept = await idleOpen(copying);
     assert.equal(kept.result.code, 0, kept.result.stderr.join('\n'));
     assert.deepEqual(kept.result.stdout, ['KEPT app-alpha (session alpha) closed: teamrig 0.167.0 lacks dist/cli/main.js, so the reopen waits for a settled install']);
