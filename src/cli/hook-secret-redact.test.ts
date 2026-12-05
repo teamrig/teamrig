@@ -261,6 +261,14 @@ describe('teamrig hook secret-redact: likely test fixtures (T5803)', () => {
     });
   }
 
+  it('files the rotation task for a marked value a spec file showed when secretGuard.fixtureSkip is off', async () => {
+    const kit = new CliHarness({ ...REVIEWED, secretGuard: { fixtureSkip: false } });
+    const line = maskedLine(await kit.run(['hook', 'secret-redact'], { stdin: readOf(SPEC, assigned(FAKE)), ...AS_ALPHA }), FAKE);
+    assert.equal(line, leakLine('bravo rotates it in T1.', ASSIGNED));
+    assert.equal(createdIn(kit.files.get(EVENTS_PATH)).length, 1);
+    assert.equal(incidentsIn(kit.files.get(INCIDENTS)).filter((incident) => isRecord(incident) && incident['fixture'] === true).length, 0);
+  });
+
   it('files a new task for a real hit of the kind the same day after a fixture line', async () => {
     const kit = new CliHarness(REVIEWED);
     assert.equal(maskedLine(await kit.run(['hook', 'secret-redact'], { stdin: readOf(SPEC, assigned(FAKE)), ...AS_ALPHA }), FAKE), fixtureNote);

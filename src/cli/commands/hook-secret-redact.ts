@@ -16,7 +16,8 @@ import { fileRotations } from './secret-rotation.ts';
  * A helper's calls are redacted too. Where the host takes no replaced answer but drops a blocked one whole, a result
  * holding a secret is blocked instead, the line for the model in its place (T5569). Each kind found gets a rotation
  * task (R8, see `fileRotations`), named in the line for the model, except a kind every hit of which is a likely test
- * fixture read from a test file (T5803, see `fixtureKinds`): masked and logged, with no task. A broken config keeps the defaults; outside a
+ * fixture read from a test file (T5803, see `fixtureKinds`): masked and logged, with no task, unless
+ * `secretGuard.fixtureSkip` is off. A broken config keeps the defaults; outside a
  * team's projects, or with `secretGuard.redact` off, it prints nothing.
  */
 export async function secretRedact(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
@@ -43,7 +44,7 @@ export async function secretRedactReplyOf(runtime: CliRuntime, event: HookEvent)
   if (redaction.classes.length === 0) {
     return undefined;
   }
-  const fixtures = fixturesOf(event, result.response, redaction, rules);
+  const fixtures = config.fixtureSkip ? fixturesOf(event, result.response, redaction, rules) : new Set<string>();
   const rotations = await fileRotations(runtime, event, { tool: result.tool, kinds: redaction.classes, accounts: redaction.accounts, fixtures });
   const rotation = rotationText(rotatorOf(guard.load), rotations);
   return replaced === undefined
