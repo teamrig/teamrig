@@ -28,7 +28,7 @@ describe('teamrig skills step', () => {
     const codex = printed(await kit.run(['skills', 'step', 'host.hooks-file', '--host', 'codex-cli'], options));
     assert.equal(codex[0], 'Codex CLI:');
     const claude = printed(await kit.run(['skills', 'step', 'host.hooks-file', '--host', 'claude-code'], options));
-    assert.deepEqual(claude, ['No host adapter in use here serves host.hooks-file; Codex CLI, Antigravity CLI would.', STEPS['host.hooks-file'].fallback]);
+    assert.deepEqual(claude, ['No adapter in use here serves host.hooks-file; Codex CLI, Antigravity CLI would.', STEPS['host.hooks-file'].fallback]);
   });
 
   it('prints the text of each connector the team config uses', async () => {
@@ -44,7 +44,7 @@ describe('teamrig skills step', () => {
 
   it('prints the neutral fallback, and who would serve the step, when no connector in use serves it', async () => {
     const lines = printed(await new CliHarness({ ...TEAM, connectors: { jira: { site: 'https://example.atlassian.net' } } }).run(['skills', 'step', 'tracker.link-child']));
-    assert.deepEqual(lines, ['No connector adapter in use here serves tracker.link-child; GitHub would.', STEPS['tracker.link-child'].fallback]);
+    assert.deepEqual(lines, ['No connector in use here serves tracker.link-child; GitHub would.', STEPS['tracker.link-child'].fallback]);
   });
 
   it('refuses a step id the registry lacks, a second id, a ref no connector prefixes, and --for on a host step', async () => {
@@ -72,6 +72,6 @@ describe('the lines of a step', () => {
   });
 
   it('falls back with no adapter naming itself when none anywhere serves the step', () => {
-    assert.deepEqual(stepLines('tracker.link-child', [jira], [jira]), ['No connector adapter in use here serves tracker.link-child.', STEPS['tracker.link-child'].fallback]);
+    assert.deepEqual(stepLines('tracker.link-child', [jira], [jira]), ['No connector in use here serves tracker.link-child.', STEPS['tracker.link-child'].fallback]);
   });
 });

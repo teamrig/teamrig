@@ -1273,7 +1273,7 @@ export function isReviewRead(args: readonly string[]): boolean {
 }
 
 /**
- * The gh runner over the program runner a connector adapter is handed (plugin-api/connector.ts), which starts the
+ * The gh runner over the program runner a connector is handed (plugin-api/connector.ts), which starts the
  * program with no shell, so an issue title or a repository name can never become a command, and holds each run to
  * the connector limits of time and output. This is the one way the GitHub code reaches `gh`: a command line off the
  * allow list is refused with GhRefusedError before `run` is asked, and gh is told never to prompt, as nobody is
