@@ -13,6 +13,52 @@ function pushCommand(line: string, home?: string): string {
     .join(' ');
 }
 
+describe('resolveLiteralVariables: a loop over literal words (T3148)', () => {
+  /** Each resolved command of the line that mentions a push, with a word left dynamic marked by a leading `~`. */
+  function pushCommands(line: string): readonly string[] {
+    return resolveLiteralVariables(parseShell(line, 'bash'), undefined)
+      .filter((command) => command.words.some((word) => word.text.includes('push')))
+      .map((command) => command.words.map((word) => (word.dynamic ? `~${word.text}` : word.text)).join(' '));
+  }
+
+  it('reads the body once per word, with the variable resolved to it', () => {
+    const rows: readonly (readonly [line: string, expected: readonly string[]])[] = [
+      ['for b in feat-a feat-b; do git push origin --delete $b; done', ['do git push origin --delete feat-a', 'do git push origin --delete feat-b']],
+      ['for b in main\ndo\n  git push origin "$b"\ndone', ['git push origin main']],
+      ["for b in 'a b' \"x*\"; do git push origin \"$b\"; done", ['do git push origin a b', 'do git push origin x*']],
+      ['for r in a b; do for x in p q; do git push $r $x; done; done', ['do git push a p', 'do git push a q', 'do git push b p', 'do git push b q']],
+      ['B=main; for x in a; do git push origin $B $x; done', ['do git push origin main a']],
+      ['for b in a; do git push origin $b > $b.log; done', ['do git push origin a']],
+      ['for b in; do git push origin $b; done', []],
+    ];
+    for (const [line, expected] of rows) {
+      assert.deepEqual(pushCommands(line), expected, line);
+    }
+  });
+
+  it('keeps the variable unresolved where a word, the body or the line may give it another value', () => {
+    const values = Array.from({ length: 17 }, (_, at) => `b${at}`).join(' ');
+    const rows: readonly (readonly [line: string, expected: readonly string[]])[] = [
+      ['for b in feat-*; do git push origin $b; done', ['do git push origin ~$b']],
+      ['for b in ~x; do git push origin $b; done', ['do git push origin ~$b']],
+      ['for b in "$X"; do git push origin $b; done', ['do git push origin ~$b']],
+      ['for b; do git push origin $b; done', ['do git push origin ~$b']],
+      ['for b in x; do b=main; git push origin $b; done', ['git push origin ~$b']],
+      ['for b in x; do read b; git push origin $b; done', ['git push origin ~$b']],
+      ['for b in x; do :; done; for b in y; do git push origin $b; done', ['do git push origin ~$b']],
+      ['for b in x; do :; done; git push origin $b', ['git push origin ~$b']],
+      ['b=main; for b in x; do git push origin $b; done', ['do git push origin ~$b']],
+      ['for b in x; do git push origin $b; done < list', ['do git push origin ~$b']],
+      ['for IFS in x; do git push origin $IFS; done', ['do git push origin ~$IFS']],
+      [`for b in ${values}; do git push origin $b; done`, ['do git push origin ~$b']],
+      ['for b in x a; do eval "git push origin $b"; done', ['do eval ~git push origin $b']],
+    ];
+    for (const [line, expected] of rows) {
+      assert.deepEqual(pushCommands(line), expected, line);
+    }
+  });
+});
+
 /** The resolved words of the line's last command that mentions a push. */
 function pushWords(line: string, home?: string): readonly ShellWord[] {
   const commands = resolveLiteralVariables(parseShell(line, 'bash'), home);
@@ -392,9 +438,9 @@ describe('resolveLiteralVariables: what stays unresolved', () => {
     }
   });
 
-  it('keeps a loop variable, a binding in a compound command, and every variable of a compound it does not follow', () => {
+  it('keeps a loop variable over words not all literal, a binding in a compound command, and every variable of a compound it does not follow', () => {
     for (const line of [
-      'for B in main; do git push origin $B; done',
+      'for B in "$X"; do git push origin $B; done',
       'for x in a; do B=feat; done; git push origin $B',
       'for x in a; do B=feat; git push origin $B; done',
       'for x in a; do export B=feat; done; git push origin $B',
