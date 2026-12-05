@@ -4,7 +4,7 @@ import type { ConfigLoad } from '../config/load.ts';
 import { testConfig } from '../testing/config.ts';
 import { hookEventOf } from '../testing/host.ts';
 import type { HookEvent } from '../ports/host/index.ts';
-import { redactableResultOf, redactedLine, rotationText, rotatorOf, withheldLine, withheldResultOf } from './secret-redact.ts';
+import { fixtureSourceOf, redactableResultOf, redactedLine, rotationText, rotatorOf, withheldLine, withheldResultOf } from './secret-redact.ts';
 
 const join = (...parts: string[]): string => parts.join('');
 const TOKEN = join('gh', 'p_', 'a1'.repeat(18));
@@ -62,6 +62,23 @@ describe('withheldResultOf', () => {
   });
 });
 
+describe('fixtureSourceOf', () => {
+  it("names a read's own path and a search's output texts", () => {
+    const text = { type: 'text', file: { filePath: 'a.spec.ts', content: TOKEN } };
+    const read = hookEventOf({ tool_name: 'Read', tool_input: { file_path: 'r/a.spec.ts' }, tool_response: text });
+    assert.deepEqual(fixtureSourceOf(read, text), { from: 'file', path: 'r/a.spec.ts' });
+    const found = { mode: 'content', filenames: [], content: `r/a.spec.ts:3:${TOKEN}` };
+    const search = hookEventOf({ tool_name: 'Grep', tool_input: { pattern: 'x' }, tool_response: found });
+    assert.deepEqual(fixtureSourceOf(search, found), { from: 'search', texts: ['content', `r/a.spec.ts:3:${TOKEN}`] });
+  });
+
+  it('names none for a shell call, whatever its text says, nor for a read with no path', () => {
+    const ran = bashResult(`r/a.spec.ts:3:${TOKEN}`);
+    assert.equal(fixtureSourceOf(hookEventOf({ tool_name: 'Bash', tool_input: { command: 'cat r/a.spec.ts' }, tool_response: ran }), ran), undefined);
+    assert.equal(fixtureSourceOf(hookEventOf({ tool_name: 'Read', tool_input: {}, tool_response: ran }), ran), undefined);
+  });
+});
+
 describe('rotatorOf', () => {
   it("names the team's security reviewer, else its lead, else the lead in words when no config loaded", () => {
     assert.equal(rotatorOf(loaded({ lead: 'lead', securityReviewer: 'bravo' })), 'bravo');
@@ -85,6 +102,17 @@ describe('rotationText', () => {
     assert.equal(
       rotationText('app/security', [{ kind: 'GitHub token', task: 'app/T3' }, { kind: 'AWS key', problem: 'no route' }]),
       'app/security rotates it in app/T3; ask app/security to rotate the rest with a register task (filing one failed: no route).',
+    );
+  });
+
+  it('names a kind taken for a test fixture, with no task, and how to have it rotated if it is real (T5803)', () => {
+    const fixture = { kind: 'literal value assigned to a secret-like name', fixture: true } as const;
+    const note = 'the literal value assigned to a secret-like name was masked as a likely test fixture read from a test file, so no task was filed; if it is a real secret, ask bravo for a rotation task.';
+    assert.equal(rotationText('bravo', [fixture]), note);
+    assert.equal(rotationText('bravo', [{ kind: 'GitHub token', task: 'T7' }, fixture]), `bravo rotates it in T7; ${note}`);
+    assert.equal(
+      rotationText('bravo', [{ kind: 'GitHub token', problem: 'no route' }, fixture]),
+      `ask bravo to rotate the rest with a register task (filing one failed: no route); ${note}`,
     );
   });
 });

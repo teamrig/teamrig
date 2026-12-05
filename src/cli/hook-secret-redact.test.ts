@@ -198,6 +198,85 @@ describe('teamrig hook secret-redact: rotation tasks', () => {
   });
 });
 
+describe('teamrig hook secret-redact: likely test fixtures (T5803)', () => {
+  const ASSIGNED = 'literal value assigned to a secret-like name';
+  const FAKE = ['fake', 'P4ssw0rd', 'Value9'].join('');
+  const REAL = ['s3cret', 'P4ssw0rd', 'Value9'].join('');
+  const SPEC = join(APP, 'src', 'login.spec.ts');
+  const assigned = (value: string): string => `const login = { password: "${value}" };`;
+  const fixtureNote = leakLine(
+    'the literal value assigned to a secret-like name was masked as a likely test fixture read from a test file, so no task was filed; if it is a real secret, ask bravo for a rotation task.',
+    ASSIGNED,
+  );
+
+  /** A Read call's PostToolUse payload: the file at `path`, as the model asked for it, holding `content`. */
+  const readOf = (path: string, content: string): string =>
+    JSON.stringify({ session_id: CLAUDE_SESSION, cwd: APP, ...CALL, tool_name: 'Read', tool_input: { file_path: path }, tool_response: { type: 'text', file: { filePath: path, content, numLines: 1, startLine: 1, totalLines: 1 } } });
+
+  /** A Grep call's PostToolUse payload whose content output is `content`. */
+  const grepOf = (content: string): string =>
+    JSON.stringify({ session_id: CLAUDE_SESSION, cwd: APP, ...CALL, tool_name: 'Grep', tool_input: { pattern: 'password', output_mode: 'content' }, tool_response: { mode: 'content', numFiles: 1, filenames: [], content, numLines: 1 } });
+
+  /** The line for the model after a run that masked every value given, none of them left in its reply. */
+  const maskedLine = (result: CliResult, ...values: readonly string[]): string => {
+    assert.equal(result.code, EXIT.ok);
+    for (const value of values) {
+      assert.ok(!(result.stdout[0] ?? '').includes(value), 'the reply still holds a value');
+    }
+    return contextOf(result);
+  };
+
+  it('masks a marked short value a Read of a spec file showed, files no task and logs one fixture line', async () => {
+    const kit = new CliHarness(REVIEWED);
+    assert.equal(maskedLine(await kit.run(['hook', 'secret-redact'], { stdin: readOf(SPEC, assigned(FAKE)), ...AS_ALPHA }), FAKE), fixtureNote);
+    assert.equal(createdIn(kit.files.get(EVENTS_PATH)).length, 0);
+    assert.deepEqual(incidentsIn(kit.files.get(INCIDENTS)), [{ v: SECRET_INCIDENTS_FORMAT, at: '2030-01-08T10:00:00.000Z', session: 'alpha', tool: 'Read', ...CALL_FIELDS, kind: ASSIGNED, fixture: true }]);
+    assert.ok(!(kit.files.get(INCIDENTS) ?? '').includes(FAKE));
+  });
+
+  it("masks a search's marked value only its own test file's line holds, and files no task", async () => {
+    const kit = new CliHarness(REVIEWED);
+    assert.equal(maskedLine(await kit.run(['hook', 'secret-redact'], { stdin: grepOf(`src/login.spec.ts:3:${assigned(FAKE)}`), ...AS_ALPHA }), FAKE), fixtureNote);
+    assert.equal(createdIn(kit.files.get(EVENTS_PATH)).length, 0);
+  });
+
+  const filed: readonly (readonly [string, string, readonly string[]])[] = [
+    ['a Bash result naming a spec path', ran(`${SPEC}: ${assigned(FAKE)}`), [FAKE]],
+    ['a Read of a test folder .env', readOf(join(APP, 'test', '.env'), assigned(FAKE)), [FAKE]],
+    ['a marker only inside a longer word', readOf(SPEC, assigned(['attest', 'P4ssw0rd', 'Value9'].join(''))), []],
+    ['a Read of a path that is no test', readOf(join(APP, 'src', 'login.ts'), assigned(FAKE)), [FAKE]],
+    ['a value past 40 characters', readOf(SPEC, assigned(`${FAKE}${'x'.repeat(23)}`)), []],
+    ['a value another shape also found', readOf(SPEC, `DB_PASSWORD=${FAKE}\n${assigned(FAKE)}`), [FAKE]],
+    ['one qualifying and one other hit of the kind', readOf(SPEC, `${assigned(FAKE)}\n${assigned(REAL)}`), [FAKE, REAL]],
+    ['a search line naming a spec path only after its own prefix', grepOf(`notes.md:3: see src/login.spec.ts: ${assigned(FAKE)}`), [FAKE]],
+  ];
+  for (const [what, stdin, values] of filed) {
+    it(`still files the rotation task for ${what}`, async () => {
+      const kit = new CliHarness(REVIEWED);
+      const line = maskedLine(await kit.run(['hook', 'secret-redact'], { stdin, ...AS_ALPHA }), ...values);
+      assert.match(line, /bravo rotates it in T1\./);
+      assert.equal(createdIn(kit.files.get(EVENTS_PATH)).length, 1);
+      const lines = incidentsIn(kit.files.get(INCIDENTS));
+      assert.equal(lines.filter((incident) => isRecord(incident) && incident['fixture'] === true).length, 0);
+    });
+  }
+
+  it('files a new task for a real hit of the kind the same day after a fixture line', async () => {
+    const kit = new CliHarness(REVIEWED);
+    assert.equal(maskedLine(await kit.run(['hook', 'secret-redact'], { stdin: readOf(SPEC, assigned(FAKE)), ...AS_ALPHA }), FAKE), fixtureNote);
+    const real = maskedLine(await kit.run(['hook', 'secret-redact'], { stdin: readOf(join(APP, 'src', 'login.ts'), assigned(REAL)), ...AS_ALPHA }), REAL);
+    assert.equal(real, leakLine('bravo rotates it in T1.', ASSIGNED));
+    assert.deepEqual(createdIn(kit.files.get(EVENTS_PATH)).map(([id]) => id), ['T1']);
+    assert.deepEqual(
+      incidentsIn(kit.files.get(INCIDENTS)).map((incident) => (isRecord(incident) ? [incident['fixture'], incident['task']] : [])),
+      [
+        [true, undefined],
+        [undefined, 'T1'],
+      ],
+    );
+  });
+});
+
 /** The shipped host adapters, Codex CLI's among them, loaded once as setup-hooks.test.ts loads them. */
 const shipped = await loadShippedHosts(hostDeps().run);
 
