@@ -107,7 +107,7 @@ const longestList = (limit: { readonly maxItems: number; readonly maxLength: num
 /**
  * {@link TEAM} with the values its lead's start prints at their longest, its session names kept: owner gates,
  * protected branches, kept local rules, the zone, a team above's reviewer and the message, register, skill, push,
- * prompt, delivery, tab, commit, budget, alert and focus keys. The lead's start then nears the context cap, so a team rules file ({@link rulesToOverflow}) pushes its long
+ * prompt, delivery, tab, commit, budget, alert and priorities keys. The lead's start then nears the context cap, so a team rules file ({@link rulesToOverflow}) pushes its long
  * notes out; the shorter core rules (T2539) left too much room for the first three alone to do it.
  */
 export const LONG_RULES_TEAM: JsonRecord = {
@@ -138,7 +138,7 @@ export const LONG_RULES_TEAM: JsonRecord = {
     shareFloorPct: CONFIG_LIMITS.shareFloorPct.max,
   },
   alerts: { persistentFailureHours: CONFIG_LIMITS.persistentFailureHours.max },
-  focus: {
+  priorities: {
     classes: ['Roadmap', 'm'.repeat(32), 'Improvements'],
     maintenanceClass: 'm'.repeat(32),
     allocation: { Roadmap: 60, ['m'.repeat(32)]: 25, Improvements: 15 },
