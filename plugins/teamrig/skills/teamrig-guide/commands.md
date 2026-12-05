@@ -97,8 +97,11 @@ Flags:
   the add is judged, the issue opened, then the task written with its ref, so when GitHub fails nothing is written
   (`FAILED the new task's issue: ...`, exit 1), and with GitHub off on the machine the add is refused (use
   `--local`, or turn GitHub on). A task refused after its issue opened (one written between the two) closes that
-  issue as not planned (`CLOSED`), or says to close it by hand. An add that posts its issue is not let through as a register command: it is judged as every
-  GitHub write is.
+  issue as not planned (`CLOSED`), or says to close it by hand. Once its ref is set, the issue is assigned and typed
+  as the status and field pushes would (`ASSIGNED`, `TYPED`: the assignee only for a scheduled task or a design
+  issue, the type only while the field push is on and the repository has issue types); a write that fails
+  prints `UNASSIGNED` or `UNTYPED` and stops nothing, as those pushes set it later. An add that posts its issue is
+  not let through as a register command: it is judged as every GitHub write is.
 - `--issue-body "<public text>"`: the issue's body; it comes with `--issue`.
 - `--issue-repo <owner/repo>`: where the issue opens, one of `github.repos`; else `[github.issueAtAdd]`, else the
   one repository of `github.repos`.
@@ -109,7 +112,7 @@ Flags:
 - `--issue-later "<why>"`: the task's public issue opens later, from another session; the reason is written as its
   ref, `issue later: <why>`. Use it when the session adding the task does not open issues itself, such as a lead
   whose issue writes go through another session of the team: the holder of the service role giving `issue migrate`
-  opens the issue from its rows file and links it, which it may not do on a task marked `--local`. `teamrig check`
+  opens the issue (`issue migrate --task <id>`, or its rows file) and links it, which it may not do on a task marked `--local`. `teamrig check`
   flags NO-ISSUE on the task until its issue is linked. Not with `--issue`, `--ref` or `--local`.
 - While `[github.issueAtAdd]` names a repository, every add gives `--issue` and `--issue-body`, `--local`,
   `--issue-later`, or a `--ref` to an issue it has; any other add is refused and writes nothing. None of the five
@@ -1695,12 +1698,20 @@ work then the priority), with the token saved for the repository's owner as `tea
 login` account (an `ACCESS` line per owner says which; a saved token the store cannot read stops the run, never the
 `gh` login in its place), then sets the task's ref to `gh:<owner>/<name>#<number>` as an `update --ref` by you would, so `teamrig gh
 sync` adds no second task for it. Each opened issue gives an `OPENED` line and the run ends with `DONE`. A `design`
-row opens a design issue (labelled `design`, then its priority), which is then assigned to the design assignees
-(as `issue push` names them) that may be assigned there: an `ASSIGNED` line, or an `UNASSIGNED` line for a login that
-may not be or an assign that failed, which stops nothing, as the status push assigns it later. The first
+row opens a design issue (labelled `design`, then its priority). Each opened issue is then assigned and typed as the
+status and field pushes would: a scheduled task's owner, or a design issue's design assignees (as `issue push` names
+them), each one that may be assigned there (`ASSIGNED`), and its issue type when the field push would set one, as
+for `add --issue` (`TYPED`); `UNASSIGNED` or `UNTYPED` names a write that failed, which stops nothing, as those
+pushes set it later. The first
 failure stops the run: `FAILED` when gh failed (a stopped gh or one that printed no number may still have opened
 the issue: look before a rerun), `REFUSED` when the register refused the ref (the issue is open: the line gives the
 `teamrig update` that sets it), then `STOPPED`. A rerun skips each task already holding its issue.
+
+One task's issue needs no row file: `teamrig issue migrate --task <id> --issue <title> --issue-body <text>` builds its
+row from the task's own kind of work (a bug stays a bug, anything else is a task) and priority, checks the wording as
+a row's, and opens it in `--issue-repo`, else where `add --issue` would. It prints the same lines, without `NO ROW`, since it names no other task. `--issue`,
+`--issue-body` and `--issue-repo` without `--task`, or a row file with it, are refused (exit 64); so is a task not in
+the working set, or wording a row would be refused for (exit 2).
 
 `TEAMRIG_GITHUB=off` makes `--yes` print an `OFF` line and open nothing. Exit 1 when gh failed, 2 when the register
 refused a ref, else 0.
@@ -1710,6 +1721,10 @@ Flags:
 - `--session <id|name>`: the caller, a session of the team; each ref is set as its update.
 - `--out <preview.md>`: writes the Markdown preview there.
 - `--yes`: opens the issues and sets each task's ref. Without it nothing is written but the preview.
+- `--task <id>`: opens this one task's issue, with no row file.
+- `--issue <title>`: with `--task`, the issue's public title.
+- `--issue-body <text>`: with `--task`, the issue's public body.
+- `--issue-repo <owner/name>`: with `--task`, one of the team's repositories to open it in.
 
 Example:
 

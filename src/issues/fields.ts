@@ -45,12 +45,33 @@ export type HostFieldRead =
   | { readonly kind: 'none'; readonly reason: string }
   | { readonly kind: 'failed'; readonly reason: string };
 
+/** What a read of a repository's issue types found: the enabled ones, in the host's order (none when it has none), or why it could not be read. */
+export type HostTypesRead = { readonly kind: 'read'; readonly types: readonly string[] } | { readonly kind: 'failed'; readonly reason: string };
+
 /** A tracker's issue fields and types: one read of a repository, and one write per value or type. Each ends in a result and never throws. */
 export interface IssueFields {
   /** The fields and types of `repo` and the values its open issues hold. */
   read(repo: string): Promise<HostFieldRead>;
+  /**
+   * The enabled issue types of `repo` alone, without reading every open issue's values: what typing one new issue
+   * needs (T3349). Optional: a connector built before plugin API 2.5.0 has none, and {@link issueTypesOf} reads them
+   * through `read` instead.
+   */
+  types?(repo: string): Promise<HostTypesRead>;
   /** Sets `field` of the issue to `value`, which is of the field's kind. */
   setField(target: IssueTarget, field: HostField, value: FieldValue): Promise<HostEnd>;
   /** Sets the issue's type to `type`, one of the repository's enabled types, spelled as the read gave it. */
   setType(target: IssueTarget, type: string): Promise<HostEnd>;
+}
+
+/**
+ * The enabled issue types of `repo`: the tracker's own types read when it has one, else the types of a whole fields
+ * read, which costs a page per hundred open issues. A repository with neither fields nor types has none.
+ */
+export async function issueTypesOf(fields: IssueFields, repo: string): Promise<HostTypesRead> {
+  if (fields.types !== undefined) {
+    return fields.types(repo);
+  }
+  const read = await fields.read(repo);
+  return read.kind === 'failed' ? read : { kind: 'read', types: read.kind === 'read' ? read.types : [] };
 }

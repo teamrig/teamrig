@@ -278,7 +278,7 @@ export { isClaim } from '../issues/claim.ts';
 // the first from the second.
 export type { Connector, ConnectorItem, ConnectorName } from '../interface/connector.ts';
 export { parseRef } from '../issues/ref.ts';
-export type { FieldKind, FieldValue, FieldedIssue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
+export type { FieldKind, FieldValue, FieldedIssue, HostField, HostFieldRead, HostTypesRead, IssueFields } from '../issues/fields.ts';
 export {
   issuePage,
   targetText,

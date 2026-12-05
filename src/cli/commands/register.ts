@@ -87,7 +87,9 @@ import { oversightRoleWarnings } from '../oversight-role-check.ts';
 import { splitUnowned } from '../unowned.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { addIssuePlan } from '../../sync/issue-at-add.ts';
+import { localOnlyRuleOf } from '../../sync/local-only.ts';
 import { ADD_ISSUE_FLAGS, addIssueAskOf, addIssueHost, addWithIssue } from './add-issue.ts';
+import { atCreateSetupOf } from '../../composition/issue-assignees.ts';
 import { loadTree, skillOwnersElsewhere, type KitTree, type TreeTeam } from '../tree.ts';
 import { readBursts } from '../burst-reading.ts';
 import { readScaleOutBudget } from '../hire-cost.ts';
@@ -249,7 +251,7 @@ async function addHere(args: ParsedArgs, runtime: CliRuntime, caller: string): P
   const team = await openTeam(runtime, 'write');
   const input = { ...addInputOf(args.flags, caller, typedTimes(runtime, team.zone)), ...criticalOf(args.switches) };
   const scanner = new SecretScanner(team.config.register.secretPatterns);
-  const issue = addIssuePlan(addIssueAskOf(args.flags, input), team.config.github, scanner);
+  const issue = addIssuePlan(addIssueAskOf(args.flags, addInputIds(team, input)), team.config.github, scanner, localOnlyRuleOf(team.config));
   if (!issue.ok) {
     throw new RefusedError(issue.error);
   }
@@ -262,7 +264,7 @@ async function addHere(args: ParsedArgs, runtime: CliRuntime, caller: string): P
   }
   const end =
     issue.value.kind === 'open'
-      ? await addWithIssue((line) => runtime.out.stdout(line), team.register, await addIssueHost(runtime, scanner, team.config.github.stamp, team.config.connectors), by, ids, issue.value.draft)
+      ? await addWithIssue((line) => runtime.out.stdout(line), team.register, await addIssueHost(runtime, scanner, team.config.github.stamp, team.config.connectors), by, ids, issue.value.draft, atCreateSetupOf(team.config))
       : { kind: 'written' as const, verdict: await team.register.add(by, ids), ref: undefined };
   if (end.kind === 'stopped') {
     return end.code;
