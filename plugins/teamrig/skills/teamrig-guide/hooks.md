@@ -1077,8 +1077,8 @@ machine or in the team's cluster: a call an agent sends there acts with the owne
 - A Bash or PowerShell line is read in each text its shell may run, and in each script file the line starts (`node
   x.js`, `bash x.sh`, `pwsh -File x.ps1`, a script run as its program): only that entry file, not what it imports or
   sources, and only on this host's drives, so a script naming the endpoint is refused as the line itself would be.
-- A WebFetch is read by its address; a Monitor call and every MCP tool call in each field of its input, so a bare
-  `port: 7300` counts.
+- A WebFetch is read by its address; a Monitor call and every MCP tool call in each field of its input, at any depth,
+  so a bare `port: 7300` counts.
 - A file read, an edit or a search only names the endpoint, so it passes.
 
 The refusal names the endpoint, where the call reaches it and the team's own sentence (`endpointGuard.reason`), and

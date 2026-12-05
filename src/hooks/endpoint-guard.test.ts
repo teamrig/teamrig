@@ -150,12 +150,17 @@ describe('endpointGuardReply', () => {
     assert.match(refusalOf(replyTo(call('mcp__x__y', { note: 'port:\t7300' }))) ?? '', /`port:\\t7300`/);
   });
 
-  it('stops reading tool input nested past its depth limit', () => {
+  it('reads tool input at any depth, so nesting is no way past the guard', () => {
     let deep: JsonRecord = { url: 'http://localhost:7300/' };
-    for (let level = 0; level < 10; level += 1) {
+    for (let level = 0; level < 500; level += 1) {
       deep = { next: deep };
     }
-    assert.equal(replyTo(call('mcp__x__y', deep)), undefined);
+    assert.match(refusalOf(replyTo(call('mcp__x__y', deep))) ?? '', /reaches 7300, .*`http:\/\/localhost:7300\/`/);
+  });
+
+  it('reads the fields in the order the input holds them', () => {
+    const input: JsonRecord = { list: ['http://localhost:7302/', { url: 'http://localhost:7300/' }], url: 'http://localhost:7303/' };
+    assert.match(refusalOf(replyTo(call('mcp__x__y', input), env({ endpoints: ['7303', '7300', '7302'] }))) ?? '', /reaches 7302, /);
   });
 });
 
