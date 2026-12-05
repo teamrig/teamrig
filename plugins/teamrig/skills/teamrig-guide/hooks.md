@@ -638,7 +638,13 @@ tree in); after
 it read-only matching and output options (`-n -i -w -v -l -c -e -A -B -C --count --name-only --cached --max-depth` and
 the like). Anything else (`--no-index`, `--untracked`, `-O`, `--textconv` or an abbreviation of one), a word the shell
 expands (`$X`, `"${X}"`, an unquoted glob or `~`: quote a pattern as `-e 'name*'`), arguments fed from stdin (`xargs`), an
-environment set for git (`NAME=value git`, `env`), or any other command on the line keeps it refused. `secretGuard.secretReads` settles it; no `!pattern` lets one through. The
+environment set for git (`NAME=value git`, `env`), or any other command on the line keeps it refused. A store API
+may stand on a line whose every program only lists or searches files and starts nothing (`ls -d node_modules/keytar`,
+`grep -rn CredReadW src | head`), as none loads the library: `ls`, `dir`, `stat`, `du`, `find` with no `-exec`,
+`-execdir`, `-ok`, `-okdir`, `-delete` or `-fprint` action, `grep`, `egrep`, `fgrep`, `head`, `tail`, `wc`,
+`Get-ChildItem`, `Get-Item`, `Test-Path` and the `git grep` above, each a bare name with no package runner, no word
+the shell expands and no arguments from stdin; any other command on the line, an environment set for one
+(`LD_PRELOAD=x.so ls`), a script file or a fed shell keeps it refused. `secretGuard.secretReads` settles it; no `!pattern` lets one through. The
 reason: "teamrig secret guard: this call reads a saved credential out of the host's credential store (gh auth token),
 printed or not. A session never reads the store: each tool's key stays with the tool that reads it (teamrig's own
 commands read theirs themselves). To check a saved key, ask the owner to look in their own terminal.
