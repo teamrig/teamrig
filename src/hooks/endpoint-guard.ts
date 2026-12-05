@@ -29,9 +29,6 @@ export interface EndpointReach {
 /** The excerpt the refusal quotes: enough to find the spot again, never a whole script line. */
 const EXCERPT_MAX = 80;
 
-/** Nested tool input deeper than this is not read: no tool's input nests so far, and a crafted one must not hang the hook. */
-const MAX_INPUT_DEPTH = 8;
-
 /** What the guard refuses. A missing or unreadable config keeps the default (no endpoint), as every guard's own config does. */
 export function endpointGuardOf(load: ConfigLoad | undefined): EndpointGuardConfig {
   return load?.status === 'loaded' ? load.config.endpointGuard : DEFAULT_ENDPOINT_GUARD;
@@ -70,7 +67,7 @@ export function endpointGuardReply(event: HookEvent, env: EndpointGuardEnv): Hoo
       : call.kind === 'web'
         ? textReach(call.url === undefined ? [] : [call.url], endpoints)
         : call.kind === 'other'
-          ? textReach(inputLeaves(call.input, '', 0), endpoints)
+          ? textReach(inputLeaves(call.input), endpoints)
           : undefined;
   return reach === undefined ? undefined : refusal(endpointReason(reach, env.reason));
 }
@@ -86,17 +83,26 @@ function textReach(texts: Iterable<string>, endpoints: readonly GuardedEndpoint[
   return undefined;
 }
 
-/** Each string or number in the input as `key: value`, so a bare `port: 7300` counts; an array's items under their array's key. */
-function* inputLeaves(value: unknown, key: string, depth: number): Generator<string> {
-  if (typeof value === 'string' || typeof value === 'number') {
-    yield key === '' ? String(value) : `${key}: ${value}`;
-  } else if (depth < MAX_INPUT_DEPTH && Array.isArray(value)) {
-    for (const item of value) {
-      yield* inputLeaves(item, key, depth + 1);
-    }
-  } else if (depth < MAX_INPUT_DEPTH && isRecord(value)) {
-    for (const [name, item] of Object.entries(value)) {
-      yield* inputLeaves(item, name, depth + 1);
+/**
+ * Each string or number in the input as `key: value`, so a bare `port: 7300` counts; an array's items under their
+ * array's key. Every level is read, since a field skipped for its depth would be a way past the guard: the walk keeps
+ * its own stack, so no nesting overflows the call stack, and parsed JSON holds no cycle.
+ */
+function* inputLeaves(input: unknown): Generator<string> {
+  const stack: { readonly value: unknown; readonly key: string }[] = [{ value: input, key: '' }];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    const { value, key } = next;
+    if (typeof value === 'string' || typeof value === 'number') {
+      yield key === '' ? String(value) : `${key}: ${value}`;
+    } else if (Array.isArray(value)) {
+      // Pushed last to first, so the first item is read first; one push each, as a spread of a long array overflows.
+      for (const item of [...value].reverse()) {
+        stack.push({ value: item, key });
+      }
+    } else if (isRecord(value)) {
+      for (const [name, item] of Object.entries(value).reverse()) {
+        stack.push({ value: item, key: name });
+      }
     }
   }
 }
