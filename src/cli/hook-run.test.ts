@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { isRecord, recordField } from '../core/guards.ts';
 import type { CallRefusal } from '../hooks/call-refusal.ts';
+import { CARRY_MAX_AGE_MS } from '../hooks/hook-carry.ts';
 import { refusal } from '../hooks/permission.ts';
 import type { HookEventName, HookReply } from '../ports/host/index.ts';
 import { isUnsupported } from '../ports/host/index.ts';
@@ -231,6 +232,16 @@ describe('runHook', () => {
       const toolEnd = await run(harness, TOOL_END, hookReplying({ context: 'tests failed' }, 'tool-end'), SHIPPED_HOST);
       assert.deepEqual(toolEnd.printed, [replyText('tool-end', { context: 'tests failed' })]);
       const { printed } = await run(harness, PROMPT, hookReplying(undefined, 'prompt'), SHIPPED_HOST);
+      assert.deepEqual(printed, []);
+    });
+
+    it("removes a session's text no prompt took once a day old, at another session's prompt (T6331)", async () => {
+      const harness = new CliHarness();
+      await run(harness, TOOL_END, hookReplying({ context: 'tests failed' }, 'tool-end'));
+      harness.clock.advance(CARRY_MAX_AGE_MS + 1);
+      const other = JSON.stringify({ session_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7', hook_event_name: 'UserPromptSubmit', prompt: 'hi' });
+      assert.deepEqual((await run(harness, other, hookReplying(undefined, 'prompt'))).printed, []);
+      const { printed } = await run(harness, PROMPT, hookReplying(undefined, 'prompt'));
       assert.deepEqual(printed, []);
     });
 
