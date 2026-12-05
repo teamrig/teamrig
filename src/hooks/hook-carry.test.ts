@@ -3,16 +3,30 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { refusal } from './permission.ts';
-import { CARRY_READ_BYTES, carryFolder, HookCarry, joinCarried, PromptCarry } from './hook-carry.ts';
+import type { Clock } from '../core/lock.ts';
+import { CARRY_MAX_AGE_MS, CARRY_READ_BYTES, carryFolder, HookCarry, joinCarried, PromptCarry } from './hook-carry.ts';
 
 const FOLDER = carryFolder('/kit', 'antigravity-cli');
 
-function carryOver(files: MemoryFiles): HookCarry {
+/** A clock a test moves by hand. */
+class SetClock implements Clock {
+  at: number;
+
+  constructor(at: number) {
+    this.at = at;
+  }
+
+  now(): number {
+    return this.at;
+  }
+}
+
+function carryOver(files: MemoryFiles, clock: Clock = new SetClock(0)): HookCarry {
   let ids = 0;
   return new HookCarry(files, FOLDER, () => {
     ids += 1;
     return `id${ids}`;
-  });
+  }, clock);
 }
 
 describe('HookCarry', () => {
@@ -55,6 +69,31 @@ describe('HookCarry', () => {
     await carry.keep('conv-1', { context: 'latest' });
     await files.append(join(FOLDER, 'conv-1.jsonl'), 'not json\n');
     assert.deepEqual(await carry.take('conv-1'), { context: 'latest', notice: undefined });
+  });
+
+  it('sweeps the files of sessions that ended with text no prompt took, once past their age', async () => {
+    const clock = new SetClock(0);
+    const files = new MemoryFiles({}, clock);
+    const carry = carryOver(files, clock);
+    await carry.keep('ended', { context: 'never taken' });
+    await files.write(join(FOLDER, 'crashed.jsonl.id9.taking'), '{"v":1,"context":"x"}\n');
+    clock.at = CARRY_MAX_AGE_MS;
+    await carry.keep('live', { context: 'kept now' });
+    assert.equal(await carry.sweep(), 0, 'a file exactly at its age stays');
+    clock.at = CARRY_MAX_AGE_MS + 1;
+    assert.equal(await carry.sweep(), 2);
+    assert.deepEqual(files.paths(), [join(FOLDER, 'live.jsonl').replaceAll('\\', '/')]);
+    assert.deepEqual(await carry.take('live'), { context: 'kept now', notice: undefined });
+  });
+
+  it('leaves a file the folder holds that is no carried file, and sweeps an empty or missing folder', async () => {
+    const clock = new SetClock(0);
+    const files = new MemoryFiles({ [join(FOLDER, 'note.txt')]: 'other' }, clock);
+    const carry = carryOver(files, clock);
+    assert.equal(await carryOver(new MemoryFiles(), clock).sweep(), 0);
+    clock.at = 2 * CARRY_MAX_AGE_MS;
+    assert.equal(await carry.sweep(), 0);
+    assert.deepEqual(files.paths(), [join(FOLDER, 'note.txt').replaceAll('\\', '/')]);
   });
 });
 
