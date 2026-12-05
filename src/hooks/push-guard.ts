@@ -3,6 +3,7 @@ import type { ConfigLoad } from '../config/load.ts';
 import type { CommitsConfig, PushToProtected, SkipHooks } from '../config/types.ts';
 import type { HookEvent, HookReply } from '../ports/host/index.ts';
 import { describeLargeCommits, largeCommits, type CommitLog, type CommitStat, type LargeCommit } from '../push-guard/commit-size.ts';
+import { credentialExposures, type CredentialExposure } from '../push-guard/credential-exposures.ts';
 import { hookSkips, type HookSkip } from '../push-guard/hook-skips.ts';
 import { findGitInvocations } from '../push-guard/invocations.ts';
 import {
@@ -112,6 +113,20 @@ export function skipHooksHold(skipHooks: Exclude<SkipHooks, 'allow'>, skips: rea
   return skips.some((skip) => !skip.doubt) ? skipHooks : 'ask';
 }
 
+/**
+ * Why the guard refuses a line that changes how git connects or whom it hands credentials (T5110), naming each
+ * setting as written. It has no switch: these settings stay as the user's own git config sets them.
+ */
+export function credentialExposureReason(exposures: readonly CredentialExposure[]): string {
+  const named = [...new Set(exposures.map((exposure) => `git ${exposure.subcommand} (${exposure.by})`))].join(', ');
+  return (
+    `teamrig push guard: this changes how git connects to a remote or which helpers get its credentials: ${named}. ` +
+    "TLS checks, proxies, trusted certificates, wire tracing and credential helpers stay as the user's own git config " +
+    'sets them; run the command without that setting. If a remote truly needs a change there, the human makes it ' +
+    'outside the session.'
+  );
+}
+
 /** The large commits the updates would send, each once. A range git cannot list or gave no answer for adds none, so a broken or slow log never blocks a push. */
 function largeCommitsIn(updates: readonly ProtectedUpdate[], env: PushGuardEnv): LargeCommit[] {
   if (env.commits.gate === 'off') {
@@ -204,7 +219,8 @@ function strictestVerdict(verdicts: readonly PushVerdict[]): PushVerdict {
  * when cleared (`PushClearance`), else a refusal saying what to do instead. Under the commits gate, an
  * asked or allowed push also lists the large commits it sends (`warn`) or is refused for them
  * (`refuse`). A command the guard cannot read with confidence is asked about, with a reason that
- * says what it could not read. A line that runs git without the repository's hooks (see `hookSkips`) is refused or
+ * says what it could not read. A line that changes how git connects or whom it hands credentials (see
+ * `credentialExposures`) is refused before anything else. A line that runs git without the repository's hooks (see `hookSkips`) is refused or
  * asked about first, as `skipHooks` says; a refused push stays refused under `ask`. Under `hookAsks: refuse`
  * every such question is a refusal instead, its reason saying what to do (see `heldBack`). A line is judged in
  * each reading its shell may run (the call's `readings`), keeping the strictest verdict and every hook skip.
@@ -227,6 +243,10 @@ export async function pushGuardReply(event: HookEvent, env: PushGuardEnv): Promi
     return { found, verdict: judgePushes(found, context) };
   });
   const verdict = strictestVerdict(readings.map((reading) => reading.verdict));
+  const exposures = readings.flatMap(({ found }) => credentialExposures(found.invocations));
+  if (exposures.length > 0) {
+    return heldBack('deny', credentialExposureReason(exposures));
+  }
   if (env.skipHooks !== 'allow') {
     // A push the guard already holds back names its own doubt about the line, which says more than a hooks doubt.
     const skips = readings.flatMap(({ found }) => hookSkips(found.invocations)).filter((skip) => !skip.doubt || verdict.decision === 'allow');
