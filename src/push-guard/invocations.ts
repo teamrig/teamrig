@@ -43,6 +43,18 @@ export interface Doubt {
   readonly gated: boolean;
 }
 
+/**
+ * Ends the reason of a doubt found in quoted text bash may read again (see `ShellWord.held`). Without it the reason
+ * names a command the line never writes out, such as the shell a perl edit's backticked `Bash` would start, and reads
+ * as a false flag on another program (T3148).
+ */
+export const HELD_PLACE = ', in quoted text the line holds, which bash runs if an expansion or a file the line writes reads it again';
+
+/** `doubt` with {@link HELD_PLACE} added once; the doubt that held text cannot be read says so already. */
+function heldPlaced(doubt: Doubt, unread: string | undefined): Doubt {
+  return doubt.reason === unread || doubt.reason.endsWith(HELD_PLACE) ? doubt : { ...doubt, reason: `${doubt.reason}${HELD_PLACE}` };
+}
+
 /** Every git command a command line runs, in order, and what the guard could not read. */
 export interface GitInvocations {
   readonly invocations: readonly GitInvocation[];
@@ -733,7 +745,7 @@ class GitInvocationFinder {
     const unread = parsed.skipped ? 'it holds quoted text the guard cannot read for the commands bash runs if an expansion reads it again' : undefined;
     const held = new GitInvocationFinder(this.context, this.budget);
     held.visitParsed(parsed, text, unread, 'bash', location.child(), depth + 1);
-    this.doubts.push(...held.doubts.filter((doubt) => rereads || !doubt.gated));
+    this.doubts.push(...held.doubts.filter((doubt) => rereads || !doubt.gated).map((doubt) => heldPlaced(doubt, unread)));
     if (held.invocations.some((invocation) => invocation.subcommand === 'push')) {
       this.doubt('it holds a quoted command substitution that pushes, which bash runs if an expansion reads it again', false);
     }
