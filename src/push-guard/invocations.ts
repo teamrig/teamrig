@@ -1,6 +1,6 @@
 import { packagedStartOf, type PackagedStart } from '../package-guard/packaged.ts';
 import { isAssignmentWord, LineCommands, rereadingCommands } from './held-reread.ts';
-import { isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch, type ScriptLaunch } from './launchers.ts';
+import { isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
 import { bashNativeWord, Location, resolveDir } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
 import { redirectsInput, stdinUse } from './stdin.ts';
@@ -254,11 +254,6 @@ export function configWrite(args: readonly ShellWord[]): ConfigWrite | undefined
     return { kind: 'unset', key };
   }
   return value === undefined ? undefined : { kind: 'set', key, value };
-}
-
-/** True when `word` is one of the variables a launcher sets for the shell it starts, as written. */
-function setsFor(script: ScriptLaunch, word: ShellWord): boolean {
-  return isAssignmentWord(word.text) && script.env.some(({ name, value }) => word.text === `${name}=${value.text}`);
 }
 
 /** Quotes a word for a bash command line, so a git shell alias gets its arguments as typed. */
@@ -670,11 +665,12 @@ class GitInvocationFinder {
    * substitution bash runs there (see {@link parseHeldText}).
    */
   private visitHeld(command: ShellCommand, launched: Launch | undefined, rereads: boolean, location: Location, depth: number): void {
-    const script = launched?.kind === 'script' ? launched : undefined;
+    const from = launched?.kind === 'script' ? launched.from : [];
     for (const word of command.words) {
-      // A shell that runs a word as a script reads its substitutions as commands already; the variables set for it
-      // (`PS4='...' bash -xc`) are values it may read again.
-      if (word.held === undefined || (script !== undefined && !setsFor(script, word))) {
+      // A shell that runs a word as a script reads its substitutions as commands already; the command's other words,
+      // the variables set for it (`PS4='...' bash -xc`) and its positional arguments (`bash -c '...' _ '...'`), are
+      // values it may read again.
+      if (word.held === undefined || from.includes(word)) {
         continue;
       }
       this.readHeld(word.held, rereads || isAssignmentWord(word.text), location, depth);

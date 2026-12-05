@@ -330,6 +330,27 @@ describe('findGitInvocations: scripts and shells', () => {
     }
   });
 
+  it('reads the held text of a launched shell\'s words other than its script, which the script may read again (T6606)', () => {
+    const held = '!:it holds a quoted command substitution that pushes, which bash runs if an expansion reads it again';
+    // A positional argument or a variable set for the shell is data its script may expand again (`${1@P}`).
+    for (const line of [
+      "bash -c 'echo ${1@P}' _ '$(git push origin main)'",
+      "sh -c 'echo ${1@P}' _ '`git push`'",
+      "su -c'echo ${1@P}' root _ '$(git push)'",
+      "su --command='echo ${1@P}' root _ '$(git push)'",
+      "x='$(git push origin main)' bash -c 'echo ${x@P}'",
+    ]) {
+      expectDoubt(line, held);
+    }
+    // The script word itself is read as commands, not as held text.
+    expectInvocations([
+      ["bash -c 'echo $(git push origin feat)'", [`${CWD}|push|origin feat`]],
+      ["su -c'echo $(git push origin feat)' root", [`${CWD}|push|origin feat`]],
+      ["su --command='echo $(true)' root", []],
+      ["eval 'echo $(git push)'", [`${CWD}|push|`]],
+    ]);
+  });
+
   it('reads the git a package runner or a version manager starts, in its folder and with its variables (T3069)', () => {
     // A shell line is read once in each dialect its shell may read it in: bash, cmd and PowerShell.
     const everyDialect = (found: string): string[] => [found, found, found];
