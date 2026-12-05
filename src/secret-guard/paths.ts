@@ -85,6 +85,11 @@ interface CompiledGlob {
    * any depth (`id_rsa`), else every `grep x *` would name one it cannot see.
    */
   readonly wildcardAlone: boolean;
+  /**
+   * The glob's last name as a pattern, for `namesFileOf`, when it spells out a character of a file's name (`*.yaml`,
+   * `.env`); undefined for wildcards alone (`**`, `*`), which name no file, and for a `!glob`.
+   */
+  readonly name: RegExp | undefined;
 }
 
 /**
@@ -147,6 +152,16 @@ export class SecretPaths {
   }
 
   /**
+   * True when `name`, a file-name glob with no `/` (a Grep glob ripgrep reads at any depth, T2882), spells a secret
+   * glob's own last name: that last name, read as a glob, fits `name` read as plain text (`*.yaml` and `secrets.yaml`
+   * for `k8s/secrets/*.yaml`). A wildcard over a secret's spelled-out name (`*.json` for `settings.local.json`) names
+   * no secret's text, so it passes, as a Grep with no glob does.
+   */
+  namesFileOf(name: string): boolean {
+    return this.globs.some((glob) => glob.name?.test(name) === true);
+  }
+
+  /**
    * The globs' decision on one file, except that a `.pub.pem` file listed by `**\/*.pem` alone, no later glob of the
    * team's naming it, is no secret while its text holds public keys and nothing else (#875). The text is read here,
    * from `source`, so a private key saved under that name, a file that cannot be read and a word with wildcards stay
@@ -197,6 +212,7 @@ function compileGlob(listed: ListedGlob, home: string, ignoreCase: boolean): Com
     pattern: globRegExp(anchored, options),
     automaton: new GlobAutomaton(globNodes(anchored, options), ignoreCase),
     wildcardAlone: last === '**' || (!hasWildcard(last, 'bash') && (folderSpelled || last.startsWith('.'))),
+    name: keep || /^(?:[*?]|\[[^\]]*\])*$/.test(last) ? undefined : globRegExp(last, options),
   };
 }
 
