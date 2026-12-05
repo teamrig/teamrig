@@ -1051,6 +1051,30 @@ describe('runCli: hook pass-record-guard', () => {
     assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { stdin: bash(`tail ${parked}`) }), { code: EXIT.ok, stdout: [], stderr: [] });
   });
 
+  it("refuses a file tool writing another session's handover, any owner turns or another team's, and lets the tab write its own (T6385)", async () => {
+    // The paths are joined on this host, so the guard reads them as this host's.
+    const run: RunOptions = { env: { TEAMRIG_SESSION: 'alpha' }, platform: process.platform };
+    const handover = (team: string, name: string): string => join(KIT, 'teams', team, 'handover', name);
+    const kit = new CliHarness();
+    await kit.files.write(join(KIT, 'teams', 'web', 'config.json'), JSON.stringify(TEAM));
+    for (const path of [handover('app', 'bravo.md'), handover('app', 'alpha.owner.md'), handover('web', 'alpha.md')]) {
+      const result = await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(path) });
+      assert.equal(decisionOf(result), 'deny', path);
+      assert.match(reasonOf(result) ?? '', /teamrig handover guard/, path);
+    }
+    assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(handover('app', 'alpha.md')) }), { code: EXIT.ok, stdout: [], stderr: [] });
+    assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: bash(`cat ${handover('app', 'bravo.md')}`) }), { code: EXIT.ok, stdout: [], stderr: [] });
+  });
+
+  it('on a broken config, still refuses a write of the owner turns and leaves a tab it cannot bind its <id>.md (T6385)', async () => {
+    const kit = new CliHarness('{ not json');
+    const run: RunOptions = { env: { TEAMRIG_SESSION: 'alpha' }, platform: process.platform };
+    const owner = await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(TEAM_HOME, 'handover', 'alpha.owner.md')) });
+    assert.equal(decisionOf(owner), 'deny');
+    assert.match(reasonOf(owner) ?? '', /teamrig handover guard/);
+    assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(TEAM_HOME, 'handover', 'alpha.md')) }), { code: EXIT.ok, stdout: [], stderr: [] });
+  });
+
   it("prints nothing outside a team's projects or for input that is not a hook payload", async () => {
     assert.deepEqual(await new CliHarness(null, null).run(['hook', 'pass-record-guard'], { stdin: write(record) }), { code: EXIT.ok, stdout: [], stderr: [] });
     assert.deepEqual(await new CliHarness().run(['hook', 'pass-record-guard'], { stdin: 'not json' }), { code: EXIT.ok, stdout: [], stderr: [] });
