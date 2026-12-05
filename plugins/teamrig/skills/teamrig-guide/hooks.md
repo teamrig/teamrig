@@ -307,6 +307,8 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
 
 - **Runs as usual**: no `git push` in it, a `--dry-run`, or a push that updates no protected branch
   (`main` and `master` by default [pushGuard.protectedBranches]; an empty list guards nothing, mirrors included).
+  A `--dry-run`, `--help` or `--no-force` counts only when every option word and value before `--` is written out,
+  none only known when the line runs.
 - **Refuses with the route**, when `pushGuard.pushToProtected` is `ask` (the default): a push that updates a
   protected branch. The reason: "This push updates a protected branch (main, master) while other sessions may be
   working. Push your own branch and rebase it onto the current one instead." Commits over the size rule (400 changed
@@ -380,7 +382,8 @@ ships what they would have stopped. The push guard's hook also reads each line f
 
 - `--no-verify`, or an abbreviation git accepts such as `--no-ver`, on `git commit`, `push`, `merge`, `pull`,
   `rebase`, `am` or `send-email`, and `-n` where it means the same: on `git commit` and `git am`, never on
-  `git push -n` (a dry run) or `git merge -n`;
+  `git push -n` (a dry run) or `git merge -n`; a later `--verify` turns it back on only when every option word and
+  value before `--` is written out, none only known when the line runs;
 - a husky switch on any of those commands: `HUSKY=0` (or a value only known when the line runs) or a non-empty
   `HUSKY_SKIP_HOOKS`;
 - a `core.hooksPath` override for the run: `git -c core.hooksPath=...`, `--config-env`, or a
