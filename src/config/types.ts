@@ -1786,6 +1786,11 @@ export interface OpenConfig {
   readonly terminal: TerminalChoice;
   /** Each tab of the team's sessions opens in a window of the team's own, apart from other teams', where the terminal's adapter names windows (`pane.window`). */
   readonly teamWindow: boolean;
+  /**
+   * Each start of a session (`teamrig open`, a restart, a reopen) runs its AI CLI under `teamrig run`, so the task view
+   * is drawn over the session's own tab on the overlay key (docs/design/overlay.md); off, the AI CLI starts directly.
+   */
+  readonly overlay: boolean;
   readonly headroom: HeadroomConfig;
   readonly idle: IdleConfig;
   /** The sandbox and approval every start of the team's sessions passes the host; unset, the host's own (T6012). */
