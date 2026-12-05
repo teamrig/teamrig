@@ -3,9 +3,10 @@ import type { ConfigLoad } from '../config/load.ts';
 import type { CommitsConfig, PushToProtected, SkipHooks } from '../config/types.ts';
 import type { HookEvent, HookReply } from '../ports/host/index.ts';
 import { describeLargeCommits, largeCommits, type CommitLog, type CommitStat, type LargeCommit } from '../push-guard/commit-size.ts';
-import { credentialExposures, type CredentialExposure } from '../push-guard/credential-exposures.ts';
+import { credentialExposures, reachesRemote, type CredentialExposure } from '../push-guard/credential-exposures.ts';
+import { helperChainProblems, type HelperChain, type HelperProblem } from '../push-guard/helper-chain.ts';
 import { hookSkips, type HookSkip } from '../push-guard/hook-skips.ts';
-import { findGitInvocations } from '../push-guard/invocations.ts';
+import { findGitInvocations, type GitInvocation } from '../push-guard/invocations.ts';
 import {
   decisionReason,
   doubtReason,
@@ -31,6 +32,8 @@ export interface PushGuardEnv {
   /** The small-commits rule; its gate decides whether an asked or allowed push lists or refuses large commits. */
   readonly commits: CommitsConfig;
   readonly commitLog: CommitLog;
+  /** The credential helpers git in a folder would run, read before a command that reaches a remote (T5110). */
+  readonly helpers: HelperChain;
   /** What a git command run without the repository's hooks gets. */
   readonly skipHooks: SkipHooks;
   /** Whether a push the guard would ask about raises the prompt or is refused with what to do instead. */
@@ -125,6 +128,53 @@ export function credentialExposureReason(exposures: readonly CredentialExposure[
     'sets them; run the command without that setting. If a remote truly needs a change there, the human makes it ' +
     'outside the session.'
   );
+}
+
+/**
+ * Why the guard refuses a git command that reaches a remote from a repository whose config lists a credential helper
+ * after teamrig's own for the same URL (T5110), with the step that clears it: that helper would be handed the key
+ * teamrig's helper chose. `teamrig worktree add` wires teamrig's helper again after the section is gone.
+ */
+export function helperChainReason(dir: string, problems: readonly HelperProblem[]): string {
+  const named = [...new Set(problems.map((problem) => problem.by))].join(', ');
+  const urls = [...new Set(problems.map((problem) => problem.url))];
+  const removals = urls.map((url) => `\`git -C ${dir} config --local --remove-section credential.${url}\``).join(', ');
+  return (
+    `teamrig push guard: git in ${dir} lists a credential helper after teamrig's own for the same remote: ${named}. ` +
+    `git would hand that helper the key teamrig's helper gives. Remove the later helper from the config that sets it, ` +
+    `or start over with ${removals} and wire teamrig's helper again with \`teamrig worktree add\`.`
+  );
+}
+
+/** Why the guard asks before a git command that reaches a remote from a folder whose helper list git did not give. */
+export function helperChainDoubt(dir: string, why: string): string {
+  return `teamrig push guard: cannot read which credential helpers git in ${dir} would run (${why}), so it cannot tell whether one after teamrig's own would get its key.`;
+}
+
+/**
+ * The guard's reply to the credential helpers the line's remote commands would run (T5110): a refusal when a folder's
+ * config lists one after teamrig's own for the same URL (`helperChainProblems`), a question when git did not list
+ * them, none otherwise. A clone runs in a new repository, whose helpers its own config does not list yet, and a
+ * folder known only when the line runs goes unread; each folder is read once.
+ */
+function helperChainReply(invocations: readonly GitInvocation[], helpers: HelperChain): HookReply | undefined {
+  const dirs = new Set<string>();
+  for (const invocation of invocations) {
+    if (invocation.dir !== undefined && invocation.subcommand !== 'clone' && reachesRemote(invocation.subcommand)) {
+      dirs.add(invocation.dir);
+    }
+  }
+  for (const dir of dirs) {
+    const read = helpers.entries(dir);
+    if (!read.ok) {
+      return heldBack('ask', helperChainDoubt(dir, read.reason));
+    }
+    const problems = helperChainProblems(read.value);
+    if (problems.length > 0) {
+      return heldBack('deny', helperChainReason(dir, problems));
+    }
+  }
+  return undefined;
 }
 
 /** The large commits the updates would send, each once. A range git cannot list or gave no answer for adds none, so a broken or slow log never blocks a push. */
@@ -246,6 +296,10 @@ export async function pushGuardReply(event: HookEvent, env: PushGuardEnv): Promi
   const exposures = readings.flatMap(({ found }) => credentialExposures(found.invocations));
   if (exposures.length > 0) {
     return heldBack('deny', credentialExposureReason(exposures));
+  }
+  const chain = helperChainReply(readings.flatMap(({ found }) => found.invocations), env.helpers);
+  if (chain !== undefined) {
+    return chain;
   }
   if (env.skipHooks !== 'allow') {
     // A push the guard already holds back names its own doubt about the line, which says more than a hooks doubt.

@@ -81,6 +81,7 @@ export function pushGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, event: H
     pushToProtected: pushToProtectedOf(load),
     commits: commitsOf(load),
     commitLog: runtime.commitLog,
+    helpers: runtime.helperChain,
     skipHooks: skipHooksOf(load),
     clearance: () => pushClearanceOf(runtime, kit, event.session ?? null),
   });

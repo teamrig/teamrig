@@ -30,6 +30,7 @@ import type { Processes } from '../open/processes.ts';
 import type { SessionProcesses } from '../open/session-processes.ts';
 import type { StepHandoff } from '../open/step-handoff.ts';
 import type { CommitLog } from '../push-guard/commit-size.ts';
+import type { HelperChain } from '../push-guard/helper-chain.ts';
 import type { ChangeGit } from '../changes/source.ts';
 import type { RepoState } from '../push-guard/push.ts';
 import type { Checkout } from '../statusline/head-file.ts';
@@ -218,6 +219,8 @@ export interface RunOptions {
   readonly changeGit?: ChangeGit;
   /** The commits git lists for any range; default none. */
   readonly commitLog?: CommitLog;
+  /** The credential helpers git lists in any folder; default none. */
+  readonly helperChain?: HelperChain;
   /** The repository `teamrig secrets` scans, such as a `FakeSecretsGit`; default none it can read. */
   readonly secretsGit?: SecretsGit;
   /** The operating system the CLI sees; default Linux. */
@@ -405,6 +408,7 @@ export class CliHarness {
       ...(options.checkout === undefined ? {} : { checkout: options.checkout }),
       ...(options.pointerGit === undefined ? {} : { pointerGit: options.pointerGit }),
       ...(options.commitLog === undefined ? {} : { commitLog: options.commitLog }),
+      ...(options.helperChain === undefined ? {} : { helperChain: options.helperChain }),
       ...(options.changeGit === undefined ? {} : { changeGit: options.changeGit }),
       ...(options.secretsGit === undefined ? {} : { secretsGit: options.secretsGit }),
       ...(options.platform === undefined ? {} : { platform: options.platform }),
