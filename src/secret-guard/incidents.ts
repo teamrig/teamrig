@@ -7,12 +7,13 @@ import type { TimeZone } from '../core/zone.ts';
  * The team's secret incidents, an append-only log (`<state>/secret-incidents.jsonl`): each kind of secret a tool's
  * result held, which the secret redactor kept from the model (T1369 R8), with the session, the tool, the call (its id,
  * the session's transcript and the helper that made it), the accounts a URL's credentials named and the task that has it
- * rotated; never the value. It is audit data: nothing trims it. A newer format is skipped on read and refuses a write;
- * format 1, before the call's fields, and format 2, before the accounts (both T1545), are read.
+ * rotated, or that it was taken for a test fixture and given no task; never the value. It is audit data: nothing trims
+ * it. A newer format is skipped on read and refuses a write; format 1, before the call's fields, format 2, before the
+ * accounts (both T1545), and format 3, before `fixture` (T5803), are read.
  */
-export const SECRET_INCIDENTS_FORMAT = 3;
+export const SECRET_INCIDENTS_FORMAT = 4;
 
-const READ_FORMATS: ReadonlySet<number> = new Set([1, 2, SECRET_INCIDENTS_FORMAT]);
+const READ_FORMATS: ReadonlySet<number> = new Set([1, 2, 3, SECRET_INCIDENTS_FORMAT]);
 
 export interface SecretIncident {
   /** ISO instant. */
@@ -36,6 +37,11 @@ export interface SecretIncident {
   readonly accounts?: readonly string[];
   /** The task that has it rotated, filed now or earlier that day: `T12` in the team's register, `web/T12` in another's. */
   readonly task?: string;
+  /**
+   * True when every hit of the kind was taken for a test fixture read from a test file (T5803), so no task was filed;
+   * absent otherwise. Such a line never stands for the day's task: a real leak of the kind later gets its own.
+   */
+  readonly fixture?: true;
 }
 
 export interface SecretIncidentRead {
@@ -68,16 +74,20 @@ export function parseSecretIncident(record: JsonRecord): SecretIncident | undefi
     kind,
     ...(isStringArray(accounts) ? { accounts } : {}),
     ...(task === undefined ? {} : { task }),
+    ...(record['fixture'] === true ? { fixture: true } : {}),
   };
 }
 
 /**
  * The task a session's incident of this kind was given on the zone's day of `now`, the newest one; undefined when
- * none was, so a filing that failed is tried again at the next incident.
+ * none was, so a filing that failed is tried again at the next incident. A fixture line never counts, whatever it
+ * holds, so a real leak after one gets its own task (T5803 N7).
  */
 export function filedToday(incidents: readonly SecretIncident[], kind: string, session: string, now: Date, zone: TimeZone): string | undefined {
   const day = zone.day(now);
-  return incidents.findLast((incident) => incident.kind === kind && incident.session === session && incident.task !== undefined && zone.day(new Date(incident.at)) === day)?.task;
+  return incidents.findLast(
+    (incident) => incident.fixture !== true && incident.kind === kind && incident.session === session && incident.task !== undefined && zone.day(new Date(incident.at)) === day,
+  )?.task;
 }
 
 /** The team's append-only log of secret incidents, oldest first. */
