@@ -45,6 +45,15 @@ describe('a team moved to another machine', () => {
     assert.match(added.stdout[0] ?? '', /^REFUSED team web moved to office-pc/);
   });
 
+  it('leaves a config that does not load to the command, which refuses the write itself', async () => {
+    const kit = new CliHarness();
+    await kit.files.write(join(TEAM_HOME, 'config.json'), '{ not json');
+    const added = await kit.run(ADD);
+    assert.notEqual(added.code, EXIT.ok);
+    assert.doesNotMatch(added.stdout.join('\n'), /moved to/);
+    assert.equal(kit.files.get(join(TEAM_HOME, 'state', 'events.jsonl')), undefined);
+  });
+
   it('lets a team with no mark write', async () => {
     assert.equal((await new CliHarness().run(ADD)).code, EXIT.ok);
   });
