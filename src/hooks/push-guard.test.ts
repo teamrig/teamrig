@@ -15,6 +15,7 @@ import {
   allowedPushNote,
   clearedPushNote,
   commitsOf,
+  credentialExposureReason,
   protectedBranchesOf,
   pushGuardReply,
   pushToProtectedOf,
@@ -398,6 +399,31 @@ describe('pushGuardOutput: skipped hooks', () => {
     for (const command of ['git commit -m "skip --no-verify next time"', 'git push -n origin feature', 'git config --get core.hooksPath']) {
       assert.equal(await pushGuardOutput(payload(command), env()), '', command);
     }
+  });
+});
+
+describe('pushGuardOutput: credential exposures (T5110)', () => {
+  it('refuses a line that changes how git connects or whom it hands credentials, under every switch, naming each setting', async () => {
+    const lax: PushGuardEnv = { ...env(), protectedBranches: [], skipHooks: 'allow', pushToProtected: 'allow' };
+    const { decision, reason } = hookOutput(await pushGuardOutput(payload('git -c http.sslVerify=false push origin feature && GIT_TRACE_CURL=1 git fetch'), lax));
+    assert.equal(decision, 'deny');
+    assert.equal(reason, credentialExposureReason([
+      { dir: resolve('/work/app'), subcommand: 'push', by: '-c http.sslVerify=false' },
+      { dir: resolve('/work/app'), subcommand: 'fetch', by: 'GIT_TRACE_CURL=1' },
+    ]));
+    assert.equal(
+      reason,
+      'teamrig push guard: this changes how git connects to a remote or which helpers get its credentials: git push (-c http.sslVerify=false), ' +
+        "git fetch (GIT_TRACE_CURL=1). TLS checks, proxies, trusted certificates, wire tracing and credential helpers stay as the user's own git " +
+        'config sets them; run the command without that setting. If a remote truly needs a change there, the human makes it outside the session.',
+    );
+    assert.equal(hookOutput(await pushGuardOutput(payload('git config --global credential.helper store', { tool_name: 'PowerShell' }), env())).decision, 'deny');
+  });
+
+  it('refuses one before a hook skip, and leaves a setting on a command that reaches no remote', async () => {
+    const { reason } = hookOutput(await pushGuardOutput(payload('GIT_SSL_NO_VERIFY=1 git push --no-verify origin feature'), env()));
+    assert.match(reason, /^teamrig push guard: this changes how git connects/);
+    assert.equal(await pushGuardOutput(payload('git -c http.sslVerify=false log && git push origin feature'), env()), '');
   });
 });
 
