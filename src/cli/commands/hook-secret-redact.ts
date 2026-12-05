@@ -1,5 +1,5 @@
 import { secretGuardOf, secretPatternsOf } from '../../hooks/secret-guard.ts';
-import { redactableResultOf, redactedLine, redactorOf, rotationText, rotatorOf, withheldLine, withheldResultOf } from '../../hooks/secret-redact.ts';
+import { fixturesOf, redactableResultOf, redactedLine, redactorOf, rotationText, rotatorOf, withheldLine, withheldResultOf } from '../../hooks/secret-redact.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
@@ -15,7 +15,8 @@ import { fileRotations } from './secret-rotation.ts';
  * model and the transcript see it, by the write-time shapes, the team's own patterns and the value of a secret variable.
  * A helper's calls are redacted too. Where the host takes no replaced answer but drops a blocked one whole, a result
  * holding a secret is blocked instead, the line for the model in its place (T5569). Each kind found gets a rotation
- * task (R8, see `fileRotations`), named in the line for the model. A broken config keeps the defaults; outside a
+ * task (R8, see `fileRotations`), named in the line for the model, except a kind every hit of which is a likely test
+ * fixture read from a test file (T5803, see `fixtureKinds`): masked and logged, with no task. A broken config keeps the defaults; outside a
  * team's projects, or with `secretGuard.redact` off, it prints nothing.
  */
 export async function secretRedact(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
@@ -42,7 +43,8 @@ export async function secretRedactReplyOf(runtime: CliRuntime, event: HookEvent)
   if (redaction.classes.length === 0) {
     return undefined;
   }
-  const rotations = await fileRotations(runtime, event, { tool: result.tool, kinds: redaction.classes, accounts: redaction.accounts });
+  const fixtures = fixturesOf(event, result.response, redaction, rules);
+  const rotations = await fileRotations(runtime, event, { tool: result.tool, kinds: redaction.classes, accounts: redaction.accounts, fixtures });
   const rotation = rotationText(rotatorOf(guard.load), rotations);
   return replaced === undefined
     ? { verdict: { kind: 'block', reason: withheldLine(redaction, rotation) } }

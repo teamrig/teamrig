@@ -23,6 +23,8 @@ export interface Leak {
   readonly kinds: readonly string[];
   /** The accounts each kind's secrets belong to, by kind (see `Redaction.accounts`); a kind with none is absent. */
   readonly accounts: ReadonlyMap<string, readonly string[]>;
+  /** The kinds every hit of which was taken for a test fixture (T5803): logged as such, with no task filed. */
+  readonly fixtures: ReadonlySet<string>;
 }
 
 /** How long the redactor waits for another tab's rotation filing: the hook has 15 s, and its redaction must not wait on this. */
@@ -73,9 +75,14 @@ async function rotateEach(runtime: CliRuntime, team: TeamScope, session: string 
   for (const kind of leak.kinds) {
     const accounts = leak.accounts.get(kind);
     const named = accounts === undefined ? {} : { accounts };
-    const rotation = session === undefined ? { kind, problem: "this tab's session is not known" } : await rotationOf(runtime, team, { session, tool: leak.tool, kind, ...named }, incidents, zone);
+    const rotation: Rotation = leak.fixtures.has(kind)
+      ? { kind, fixture: true }
+      : session === undefined
+        ? { kind, problem: "this tab's session is not known" }
+        : await rotationOf(runtime, team, { session, tool: leak.tool, kind, ...named }, incidents, zone);
     rotations.push(rotation);
-    const incident: SecretIncident = { at: now.toISOString(), ...(session === undefined ? {} : { session }), tool: leak.tool, ...call, kind, ...named, ...('task' in rotation ? { task: rotation.task } : {}) };
+    const outcome = 'task' in rotation ? { task: rotation.task } : 'fixture' in rotation ? { fixture: true as const } : {};
+    const incident: SecretIncident = { at: now.toISOString(), ...(session === undefined ? {} : { session }), tool: leak.tool, ...call, kind, ...named, ...outcome };
     // The task is filed either way; a lost line only lets the next incident that day try again, which the register
     // refuses as a copy of the open task.
     await log.append(incident).catch(() => undefined);
