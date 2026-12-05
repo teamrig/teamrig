@@ -358,7 +358,9 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
   a bare `teamrig` (`--note`, `--description`, `--title`, `--text` or `--question`, before any `--`), which is data; a bash variable counts as known when the line set it earlier to text and other known variables,
   as in `B=feat; git push -u origin $B` or `G="git -C /w"; $G push`, and never set it otherwise, in a command or a
   file it writes to (`cat > $S/x`); a `for` loop over literal words is read once per word, as in
-  `for b in feat fix; do git push origin $b; done`; from a command that may set variables unseen (`read B`, `eval`, a program held
+  `for b in feat fix; do git push origin $b; done`; a `name() { ...; }` body sees a variable the line surely set to
+  known text before the function's definition and nowhere else, as in `B=feat; p() { git push origin $B; }; p`, unless the line runs a
+  command that may set variables unseen anywhere before its end; from a command that may set variables unseen (`read B`, `eval`, a program held
   in an unknown variable), or from the start of a loop or group that holds one, no variable counts as known; `$HOME` and a
   value's leading `~` count as your home folder in the line's own shell, as in `T=~/bin/teamrig; $T list`): "The guard
   cannot tell whether this command pushes to a protected branch (...): <why>. Write the push out plainly, a branch
