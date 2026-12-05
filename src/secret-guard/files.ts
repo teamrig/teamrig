@@ -1,7 +1,7 @@
 import type { ProgramRun } from '../package-guard/programs.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import type { SecretFinding } from './findings.ts';
-import { fileOperands } from './operands.ts';
+import { fileOperands, gitGrepOperands } from './operands.ts';
 import { BY_NAME, FROM_DISK, wordPath, type WordPlace } from './paths.ts';
 import type { SecretRules } from './rules.ts';
 
@@ -132,12 +132,14 @@ function gitNamed(args: readonly ShellWord[]): string[] {
     index += GIT_VALUED.has(texts[index] ?? '') ? 2 : 1;
   }
   const subcommand = texts[index];
-  const rest = texts.slice(index + 1);
+  const restWords = args.slice(index + 1);
+  const rest = restWords.map((word) => word.text);
   const prints = subcommand !== undefined && (GIT_PRINTS.has(subcommand) || (GIT_LOGS.has(subcommand) && rest.some((text) => GIT_PATCH.test(text))));
   if (!prints) {
     return [];
   }
-  return rest.filter((text) => !text.startsWith('-')).flatMap((text) => {
+  const named = subcommand === 'grep' ? gitGrepOperands(restWords).map((word) => word.text) : rest;
+  return named.filter((text) => !text.startsWith('-')).flatMap((text) => {
     const revision = /^(?![A-Za-z]:[\\/])[^:]*:(.+)$/.exec(text);
     return revision === null ? [text] : [revision[1] ?? ''];
   });
