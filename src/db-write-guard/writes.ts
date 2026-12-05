@@ -6,7 +6,7 @@ import { programName } from '../push-guard/launchers.ts';
 import { resolveDir } from '../push-guard/location.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { remoteLineOf, skipOptions } from '../secret-guard/remote.ts';
-import { clientWritesIn, documentShellWritesIn, isKeyValueWrite, keyValueCommandWritesIn, luaWritesIn, sqlWritesIn } from './verbs.ts';
+import { clientWritesIn, documentShellWritesIn, isKeyValueWrite, keyValueCommandWritesIn, luaWritesIn, sqlWritesIn, type SqlClient } from './verbs.ts';
 
 /** The team's rules the scan reads: its entrypoints, database programs, Node clients and client words. */
 export type DbWriteRules = Omit<DbWriteGuardConfig, 'writes'>;
@@ -56,12 +56,23 @@ type Write = (program: string, writes: readonly string[], entrypoint?: boolean) 
  * The SQL clients the guard knows whatever the team sets. A store named by its product (a document shell, a
  * key-value client) is the team's to add in `dbWriteGuard.programs`, read before these.
  */
-const BUILT_IN_PROGRAMS: readonly DbWriteProgram[] = [
-  { name: 'psql', reads: 'sql-command' },
-  { name: 'mysql', reads: 'sql-execute' },
-  { name: 'mariadb', reads: 'sql-execute' },
-  { name: 'sqlite3', reads: 'sql-database-file' },
+const BUILT_IN_PROGRAMS: readonly BuiltInProgram[] = [
+  { name: 'psql', reads: 'sql-command', sql: 'psql' },
+  { name: 'mysql', reads: 'sql-execute', sql: 'mysql' },
+  { name: 'mariadb', reads: 'sql-execute', sql: 'mysql' },
+  { name: 'sqlite3', reads: 'sql-database-file', sql: 'sqlite' },
 ];
+
+/** A built-in client, with the SQL dialect its server reads. */
+interface BuiltInProgram extends DbWriteProgram {
+  readonly sql: SqlClient;
+}
+
+/** How a program takes its code, and how the SQL it takes is read. */
+interface ProgramReading {
+  readonly shape: DbProgramShape;
+  readonly sql: SqlClient;
+}
 
 const NODE_RUNTIMES: ReadonlySet<string> = new Set(['node', 'tsx', 'ts-node']);
 const ECHOES: ReadonlySet<string> = new Set(['echo', 'printf', 'write-output', 'write']);
@@ -140,9 +151,9 @@ async function writesOfRun(run: ProgramRun, runs: readonly ProgramRun[], context
   const read = (path: string): Promise<string | undefined> => readAt(run.dir, path, context.home, scan.readText);
   const write: Write = (program, writes, entrypoint = false) =>
     writes.length === 0 ? [] : [{ program, writes, entrypoint, elsewhere: scan.elsewhere }];
-  const shape = shapeOf(call.name, context.rules.programs);
-  if (shape !== undefined) {
-    return write(call.name, unique(await programWrites(shape, call.args.map((arg) => arg.text), input, read)));
+  const reading = readingOf(call.name, context.rules.programs);
+  if (reading !== undefined) {
+    return write(call.name, unique(await programWrites(reading, call.args.map((arg) => arg.text), input, read)));
   }
   if (NODE_RUNTIMES.has(call.name)) {
     return nodeWrites(call, input, read, context.rules, write);
@@ -150,14 +161,23 @@ async function writesOfRun(run: ProgramRun, runs: readonly ProgramRun[], context
   return [];
 }
 
-/** How a program takes its code: the team's own entry first, so a team can read a built-in name its own way. */
-function shapeOf(name: string, programs: readonly DbWriteProgram[]): DbProgramShape | undefined {
-  return [...programs, ...BUILT_IN_PROGRAMS].find((program) => programName(program.name) === name)?.reads;
+/**
+ * How a program takes its code: the team's own entry first, so a team can read a built-in name its own way. A shape
+ * says how the words carry SQL, not how the server lexes it (DuckDB takes a database file, then PostgreSQL-like SQL),
+ * so the SQL of a team's program skips no comment.
+ */
+function readingOf(name: string, programs: readonly DbWriteProgram[]): ProgramReading | undefined {
+  const own = programs.find((program) => programName(program.name) === name);
+  if (own !== undefined) {
+    return { shape: own.reads, sql: 'unknown' };
+  }
+  const builtIn = BUILT_IN_PROGRAMS.find((program) => programName(program.name) === name);
+  return builtIn === undefined ? undefined : { shape: builtIn.reads, sql: builtIn.sql };
 }
 
 /** The writes a database program makes, read from its words, the files they name and its input, by its shape. */
 async function programWrites(
-  shape: DbProgramShape,
+  { shape, sql: client }: ProgramReading,
   texts: readonly string[],
   input: readonly string[],
   read: (path: string) => Promise<string | undefined>,
@@ -172,13 +192,13 @@ async function programWrites(
       return keyValueWrites(texts, input, read);
     case 'sql-command': {
       const sql = [...optionValues(texts, ['-c', '--command']), ...(await readAll(optionValues(texts, ['-f', '--file']), read)), ...input];
-      return sql.flatMap(sqlWritesIn);
+      return sql.flatMap((text) => sqlWritesIn(text, client));
     }
     case 'sql-execute':
-      return [...optionValues(texts, ['-e', '--execute']), ...input].flatMap(sqlWritesIn);
+      return [...optionValues(texts, ['-e', '--execute']), ...input].flatMap((text) => sqlWritesIn(text, client));
     case 'sql-database-file': {
       const database = skipOptions(texts, 0, SQLITE_VALUED);
-      return [...texts.slice(database + 1), ...optionValues(texts, ['-cmd']), ...input].flatMap(sqlWritesIn);
+      return [...texts.slice(database + 1), ...optionValues(texts, ['-cmd']), ...input].flatMap((text) => sqlWritesIn(text, client));
     }
   }
 }

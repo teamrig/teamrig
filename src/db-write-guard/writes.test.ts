@@ -65,6 +65,18 @@ describe('dbWritesOf', () => {
     assert.deepEqual(await writes('docsh --eval "db.a.drop()"', ctx), ['docsh runs drop']);
   });
 
+  it("matches a team's SQL program whole, comments included, since its shape names no server", async () => {
+    const ctx = context({}, { programs: [{ name: 'duck', reads: 'sql-database-file' }, { name: 'pgx', reads: 'sql-execute' }] });
+    // A dollar quote hides the `--` from PostgreSQL-like servers, so the DROP runs there.
+    assert.deepEqual(await writes(`duck app.db 'SELECT $$ -- $$; DROP TABLE t'`, ctx), ['duck runs DROP']);
+    assert.deepEqual(await writes(`pgx -e 'SELECT $$ -- $$; DROP TABLE t'`, ctx), ['pgx runs DROP']);
+    assert.deepEqual(await writes(`duck app.db "SELECT E'\\' -- '; DROP TABLE t"`, ctx), ['duck runs DROP']);
+    assert.deepEqual(await writes(`pgx -e "SELECT q'[it''s -- ]'; DROP TABLE t"`, ctx), ['pgx runs DROP']);
+    assert.deepEqual(await writes(`pgx -e 'SELECT 1 -- DROP TABLE t'`, ctx), ['pgx runs DROP']);
+    // The built-in clients read it by their own servers, where it is a comment.
+    assert.deepEqual(await writes(`sqlite3 app.db 'SELECT $$ -- $$; DROP TABLE t'; mysql -e 'SELECT $$ -- $$; DROP TABLE t'`, ctx), []);
+  });
+
   it('finds the writes a document shell evaluates, and none for a read', async () => {
     assert.deepEqual(await writes(`docsh ${URI} --quiet --eval "db.orders.countDocuments({})"`), []);
     assert.deepEqual(await writes(`docsh ${URI} --quiet --eval "db.orders.deleteMany({})"`), ['docsh runs deleteMany']);
