@@ -80,7 +80,7 @@ PowerShell or cmd, each measured on the real shell), so it finds a push wherever
   their options read as each program's own option table reads them (a long option by its unique prefix), and an
   option the table lacks asks;
 - nested shells: `bash -c`, `sh -c`, `eval`, `pwsh -Command` (also `-EncodedCommand`), `Invoke-Expression`,
-  `Start-Process`, `cmd /c` and `start`, and a heredoc or here-string a shell reads as its script (`bash <<EOF`,
+  `Start-Process`, .NET's `[Diagnostics.Process]::Start("git", "push ...")`, `cmd /c` and `start`, and a heredoc or here-string a shell reads as its script (`bash <<EOF`,
   `cat <<EOF | bash`); one that any other command reads is that command's input, not commands;
 - git aliases (from `-c alias.x=`, from a `git config alias.x` earlier in the line, or from git config, `!` shell
   aliases included) and the commands git runs itself (`submodule foreach`, `rebase --exec`, `bisect run`);
