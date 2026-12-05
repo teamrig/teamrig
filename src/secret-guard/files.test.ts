@@ -80,6 +80,18 @@ describe('fileFindings', () => {
     ]);
   });
 
+  it('reads a search pattern as a pattern, not a file, in git grep and grep alike (T2175)', () => {
+    const pattern = '"(secret|password|api_key)\\s*=\\s*process\\.env"';
+    for (const dialect of ['bash', 'powershell'] as const) {
+      assert.deepEqual(printed(`git grep -nE ${pattern} -- src; git grep -n -e ${pattern} src; grep -rnE -e ${pattern} src`, dialect), [], dialect);
+    }
+    assert.deepEqual(printed(`git grep -nE ${pattern} -- .env; git grep -n x HEAD:.env; grep -e ${pattern} .env`), [
+      'the content of .env',
+      'the content of .env',
+      'the content of .env',
+    ]);
+  });
+
   it('reads PowerShell and cmd printers', () => {
     assert.deepEqual(printed('Get-Content ~/.npmrc; gc -Path .env -Raw', 'powershell'), ['the content of ~/.npmrc', 'the content of .env']);
     assert.deepEqual(printed('cmd /c type .env'), ['the content of .env']);

@@ -1,9 +1,13 @@
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 
-/** What one option word tells: whether it gives the script, and how many next words it takes as its value. */
+/**
+ * What one option word tells: whether it gives the script, how many next words it takes as its value, and whether
+ * that value is the script's own text (`grep -e x`, `sed --expression=x`), never a file.
+ */
 interface OptionRead {
   readonly script: boolean;
   readonly values: number;
+  readonly text: boolean;
 }
 
 /** How a program that takes a script or a pattern before its files spells its options, as far as finding that operand needs. */
@@ -23,13 +27,17 @@ interface GnuOptions {
   readonly attached: string;
   /** The short options that give the script or pattern, so that no operand is one. */
   readonly scriptShort: string;
+  /** Of those, the ones whose value is the script's text itself, not a file holding it (`-e`, not `-f`). */
+  readonly textShort: string;
   /** Long options that take the next words as their value when written without `=`, with how many. */
   readonly long: ReadonlyMap<string, number>;
   /** The long options that give the script or pattern; any abbreviation of one counts too. */
   readonly scriptLong: readonly string[];
+  /** Of those, the ones whose value is the script's text itself; any abbreviation counts too. */
+  readonly textLong: readonly string[];
 }
 
-const NO_VALUE: OptionRead = { script: false, values: 0 };
+const NO_VALUE: OptionRead = { script: false, values: 0, text: false };
 
 /**
  * Reads GNU style options. Only options known to take a value skip a word: an unknown one is read as a flag, so
@@ -46,8 +54,8 @@ function gnuSyntax(options: GnuOptions): OptionSyntax {
 function readLong(text: string, options: GnuOptions): OptionRead {
   const equals = text.indexOf('=');
   const name = equals < 0 ? text : text.slice(0, equals);
-  const script = name.length > 2 && options.scriptLong.some((long) => long.startsWith(name));
-  return { script, values: equals < 0 ? (options.long.get(name) ?? 0) : 0 };
+  const abbreviates = (longs: readonly string[]): boolean => name.length > 2 && longs.some((long) => long.startsWith(name));
+  return { script: abbreviates(options.scriptLong), values: equals < 0 ? (options.long.get(name) ?? 0) : 0, text: abbreviates(options.textLong) };
 }
 
 function readShort(text: string, options: GnuOptions): OptionRead {
@@ -57,10 +65,10 @@ function readShort(text: string, options: GnuOptions): OptionRead {
       return NO_VALUE;
     }
     if (options.valued.includes(letter)) {
-      return { script: options.scriptShort.includes(letter), values: at === text.length - 1 ? 1 : 0 };
+      return { script: options.scriptShort.includes(letter), values: at === text.length - 1 ? 1 : 0, text: options.textShort.includes(letter) };
     }
     if (options.scriptShort.includes(letter)) {
-      return { script: true, values: 0 };
+      return { script: true, values: 0, text: false };
     }
   }
   return NO_VALUE;
@@ -68,7 +76,8 @@ function readShort(text: string, options: GnuOptions): OptionRead {
 
 /**
  * Reads PowerShell parameters, `-Name value` or `-Name:value`, in any case. Only a valued parameter spelled out in
- * full skips a word, as an abbreviation may name a switch; any abbreviation of the script's parameter gives it.
+ * full skips a word, as an abbreviation may name a switch; any abbreviation of the script's parameter gives it, its
+ * value being the script's text.
  */
 function powerShellSyntax(valued: readonly string[], script: string): OptionSyntax {
   return {
@@ -77,7 +86,8 @@ function powerShellSyntax(valued: readonly string[], script: string): OptionSynt
     read: (text) => {
       const colon = text.indexOf(':');
       const name = (colon < 0 ? text : text.slice(0, colon)).slice(1).toLowerCase();
-      return { script: name !== '' && script.startsWith(name), values: colon < 0 && valued.includes(name) ? 1 : 0 };
+      const gives = name !== '' && script.startsWith(name);
+      return { script: gives, values: colon < 0 && valued.includes(name) ? 1 : 0, text: gives };
     },
   };
 }
@@ -87,7 +97,10 @@ function cmdSyntax(script: readonly string[]): OptionSyntax {
   return {
     isOption: (text) => text.startsWith('/'),
     endsOptions: () => false,
-    read: (text) => ({ script: script.some((option) => text.toLowerCase().startsWith(option)), values: 0 }),
+    read: (text) => {
+      const gives = script.some((option) => text.toLowerCase().startsWith(option));
+      return { script: gives, values: 0, text: gives };
+    },
   };
 }
 
@@ -95,18 +108,35 @@ const GREP = gnuSyntax({
   valued: 'ABCDdefm',
   attached: '',
   scriptShort: 'ef',
+  textShort: 'e',
   long: new Map(
     ['--regexp', '--file', '--after-context', '--before-context', '--context', '--max-count', '--include', '--exclude', '--exclude-dir', '--label'].map(
       (name): [string, number] => [name, 1],
     ),
   ),
   scriptLong: ['--regexp', '--file'],
+  textLong: ['--regexp'],
+});
+
+/**
+ * `git grep`'s options after the subcommand: its pattern comes first unless `-e` or `-f` gives it, then revisions and
+ * paths. `-O` takes its pager in the same word only.
+ */
+const GIT_GREP = gnuSyntax({
+  valued: 'ABCefm',
+  attached: 'O',
+  scriptShort: 'ef',
+  textShort: 'e',
+  long: new Map(['--after-context', '--before-context', '--context', '--max-count', '--max-depth', '--threads'].map((name): [string, number] => [name, 1])),
+  scriptLong: [],
+  textLong: [],
 });
 
 const RIPGREP = gnuSyntax({
   valued: 'ABCEMTefgjmrt',
   attached: '',
   scriptShort: 'ef',
+  textShort: 'e',
   long: new Map(
     [
       '--regexp',
@@ -127,28 +157,34 @@ const RIPGREP = gnuSyntax({
     ].map((name): [string, number] => [name, 1]),
   ),
   scriptLong: ['--regexp', '--file'],
+  textLong: ['--regexp'],
 });
 
 const SED = gnuSyntax({
   valued: 'efl',
   attached: 'i',
   scriptShort: 'ef',
+  textShort: 'e',
   long: new Map(['--expression', '--file', '--line-length'].map((name): [string, number] => [name, 1])),
   scriptLong: ['--expression', '--file'],
+  textLong: ['--expression'],
 });
 
 const AWK = gnuSyntax({
   valued: 'efvFiElW',
   attached: 'dDLop',
   scriptShort: 'efE',
+  textShort: 'e',
   long: new Map(['--source', '--file', '--exec', '--assign', '--field-separator', '--include', '--load'].map((name): [string, number] => [name, 1])),
   scriptLong: ['--source', '--file', '--exec'],
+  textLong: ['--source'],
 });
 
 const JQ = gnuSyntax({
   valued: 'L',
   attached: '',
   scriptShort: 'f',
+  textShort: '',
   long: new Map([
     ['--arg', 2],
     ['--argjson', 2],
@@ -157,6 +193,7 @@ const JQ = gnuSyntax({
     ['--indent', 1],
   ]),
   scriptLong: ['--from-file'],
+  textLong: [],
 });
 
 const SELECT_STRING = powerShellSyntax(['pattern', 'path', 'literalpath', 'context', 'encoding', 'include', 'exclude', 'inputobject', 'culture'], 'pattern');
@@ -178,36 +215,59 @@ const SCRIPT_FIRST: ReadonlyMap<string, OptionSyntax> = new Map([
 const STDIN_ONLY: ReadonlySet<string> = new Set(['tr']);
 
 /**
- * The words of a printer's call that may name a file it prints: all but the script or pattern it takes first
- * (`sed 's/x/y/' f`, `grep -n x f`), or none for a program that reads only stdin. When an option gives the script
- * (`grep -e x`, `sed -f s.sed`), every operand may name a file.
+ * The words of a printer's call that may name a file it prints: all but the script or pattern it takes, first or
+ * as an option's text (`sed 's/x/y/' f`, `grep -n x f`, `grep -e x f`), or none for a program that reads only stdin.
+ * When an option gives the script (`grep -e x`, `sed -f s.sed`), every operand may name a file; a script file an
+ * option names stays, as `jq --rawfile` prints the file it reads.
  */
 export function fileOperands(name: string, args: readonly ShellWord[]): readonly ShellWord[] {
   if (STDIN_ONLY.has(name)) {
     return [];
   }
   const syntax = SCRIPT_FIRST.get(name);
-  const script = syntax === undefined ? undefined : scriptOperand(args, syntax);
-  return script === undefined ? args : args.filter((_, index) => index !== script);
+  return syntax === undefined ? args : operandsOf(args, syntax);
 }
 
-/** Where the operand that holds the script is, or undefined when an option gives the script or there is none. */
-function scriptOperand(args: readonly ShellWord[], syntax: OptionSyntax): number | undefined {
+/**
+ * The words after `git grep` that may name a file it prints: its revisions and paths, never its pattern, whether it
+ * comes first or after `-e` (T2175: a search for `process\.env` is not a read of `.env`).
+ */
+export function gitGrepOperands(args: readonly ShellWord[]): readonly ShellWord[] {
+  return operandsOf(args, GIT_GREP);
+}
+
+function operandsOf(args: readonly ShellWord[], syntax: OptionSyntax): readonly ShellWord[] {
+  const script = scriptWords(args, syntax);
+  return args.filter((_, index) => !script.has(index));
+}
+
+/**
+ * Where the words that hold the script are: the first operand unless an option gives the script, and the text an
+ * option gives it as (the next word, or the option word itself for `--regexp=x`).
+ */
+function scriptWords(args: readonly ShellWord[], syntax: OptionSyntax): ReadonlySet<number> {
+  const texts = new Set<number>();
   let first: number | undefined;
+  let given = false;
   for (let index = 0; index < args.length; index += 1) {
     const text = args[index]?.text ?? '';
     if (syntax.endsOptions(text)) {
-      return first ?? (index + 1 < args.length ? index + 1 : undefined);
+      first ??= index + 1 < args.length ? index + 1 : undefined;
+      break;
     }
     if (!syntax.isOption(text)) {
       first ??= index;
       continue;
     }
     const option = syntax.read(text);
-    if (option.script) {
-      return undefined;
+    given ||= option.script;
+    if (option.text) {
+      texts.add(option.values === 0 ? index : index + 1);
     }
     index += option.values;
   }
-  return first;
+  if (!given && first !== undefined) {
+    texts.add(first);
+  }
+  return texts;
 }
