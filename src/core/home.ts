@@ -56,6 +56,14 @@ export const KIT_INSTALL_ENTRIES: readonly string[] = ['versions', 'bin', 'curre
 export const KIT_OVERLAY_FOLDER = 'overlay';
 
 /**
+ * The kit home's folder of teamrig's release clones (T5714): the install script's (`install/teamrig`,
+ * src/install/install-teamrig.ts), which `teamrig kit install` copies into `versions` and whose bin an install before
+ * T5734 put on PATH by hand, and `teamrig kit update`'s staging clone. Code a person runs comes from there, so only the
+ * install script and teamrig write it and the install guard keeps it from sessions.
+ */
+export const KIT_CLONES_FOLDER = 'install';
+
+/**
  * Folders a team may move in the config: `paths`, and `refresh.handoverDir` for the handover. A
  * relative path is resolved against the team home; unset, state, inbox and handover stay under the
  * team home and skills is the host's skills folder (`teamPaths`).

@@ -1161,6 +1161,23 @@ describe('runCli: hook install-guard', () => {
     assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(own) }), { code: EXIT.ok, stdout: [], stderr: [] }, "the person's own skill stays open");
   });
 
+  it("refuses a session's write of teamrig's release clones, the install script's and kit update's (T5714)", async () => {
+    const kit = new CliHarness();
+    const launcher = join(KIT, 'install', 'teamrig', 'plugins', 'teamrig', 'bin', 'teamrig.cmd');
+    const staged = join(KIT, 'install', 'kit-update-4242', 'plugins', 'teamrig', 'dist', 'cli', 'main.js');
+    const edit = JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: launcher, old_string: 'node', new_string: 'other' }, cwd: APP });
+    const powershell = JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: `Set-Content -Path '${staged}' -Value ''` }, cwd: APP });
+    const writes = [write(launcher), write(staged), edit, powershell, bash(`echo x > ${launcher.replaceAll('\\', '/')}`), bash(`rm -rf ${join(KIT, 'install').replaceAll('\\', '/')}`)];
+    for (const stdin of writes) {
+      const result = await kit.run(['hook', 'install-guard'], { ...run, stdin });
+      assert.equal(decisionOf(result), 'deny', stdin);
+      assert.match(reasonOf(result) ?? '', /teamrig's release clones .+ `node install-teamrig\.ts` in your own terminal, or `teamrig kit update --yes`, writes it/, stdin);
+    }
+    const read = JSON.stringify({ tool_name: 'Read', tool_input: { file_path: launcher }, cwd: APP });
+    assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: read }), { code: EXIT.ok, stdout: [], stderr: [] }, 'a read of a clone runs');
+    assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'installed-notes.md')) }), { code: EXIT.ok, stdout: [], stderr: [] }, 'a name that only starts so runs');
+  });
+
   it("lets a team's own files in the kit home and a plain file run", async () => {
     const kit = new CliHarness();
     assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'teams', 'app', 'notes.md')) }), { code: EXIT.ok, stdout: [], stderr: [] });

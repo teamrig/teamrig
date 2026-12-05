@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { KIT_CLONES_FOLDER } from '../core/home.ts';
 import {
   compareReleases,
   folderStamp,
@@ -52,7 +53,8 @@ function fakeRunner(rules: readonly Rule[] = []) {
 }
 
 const KIT = '/home/user/.teamrig';
-const CLONE = '/home/user/.teamrig/install/teamrig';
+// From the constant the install guard keeps, so the script's spelled folder and the guarded one stay one (T5714).
+const CLONE = `${KIT}/${KIT_CLONES_FOLDER}/teamrig`;
 const CLI = `${CLONE}/plugins/teamrig/dist/cli/main.js`;
 
 const LAUNCHER = `${KIT}/bin/teamrig.mjs`;

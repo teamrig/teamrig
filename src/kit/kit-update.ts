@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
+import { KIT_CLONES_FOLDER } from '../core/home.ts';
 import type { Mutex } from '../core/lock.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import { compareVersions, parseVersion } from '../core/release-version.ts';
@@ -82,9 +83,9 @@ export type KitUpdateApplied =
   /** The install ran: `sha256` is the attested list's digest, undefined when the check was skipped. */
   | { readonly kind: 'applied'; readonly sha256: string | undefined; readonly outcome: KitInstallOutcome };
 
-/** The folder of the kit home's `install/` a run clones into, removed before and after. */
+/** The folder of the kit home's clones folder (`install/`, which the install guard keeps) a run clones into, removed before and after. */
 export function kitUpdateCloneFolder(kitHome: string, pid: number): string {
-  return join(kitHome, 'install', `kit-update-${pid}`);
+  return join(kitHome, KIT_CLONES_FOLDER, `kit-update-${pid}`);
 }
 
 /**
