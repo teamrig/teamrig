@@ -286,6 +286,37 @@ describe('resolveLiteralVariables: what resolves', () => {
   });
 });
 
+describe('resolveLiteralVariables: a function body (T3148)', () => {
+  it('resolves a binding that surely ran before the definition', () => {
+    const rows: readonly (readonly [line: string, expected: string])[] = [
+      ['G="git -C /r"; f(){ $G push origin main; }; f', '{ git -C /r push origin main'],
+      ['G=git\nf() {\n  $G push origin "$1"\n}\nf main', 'git push origin ~$1'],
+      ['G=git; f() { $G push origin $(echo x); }; f', '{ git push origin ~$(echo x)'],
+      ['G=git && f() { $G push origin x; }', '{ git push origin x'],
+      ['G=git; f(){ g(){ $G push origin x; }; }', '{ git push origin x'],
+    ];
+    for (const [line, expected] of rows) {
+      assert.equal(pushCommand(line), expected, line);
+    }
+  });
+
+  it('keeps a binding that may not have run before the definition, or that the line changes', () => {
+    for (const line of [
+      'f(){ $G push origin x; }; G=git; f',
+      'G=git; f(){ $G push origin x; }; G=x; f',
+      '(G=git); f(){ $G push origin x; }',
+      'G=git; f(){ G=x; $G push origin x; }',
+      'G=git; function f { $G push origin x; }',
+      'G=git; f() ( $G push origin x )',
+      // A call may come after a program that sets variables unseen, wherever it sits in the line.
+      'G=git; f(){ $G push origin x; }; eval "$X"; f',
+      'G=git; f(){ $G push origin x; }; f; read G; f',
+    ]) {
+      assert.match(pushCommand(line), /~\$G/, line);
+    }
+  });
+});
+
 describe('resolveLiteralVariables: the home folder', () => {
   const HOME = 'C:\\Users\\me';
 
