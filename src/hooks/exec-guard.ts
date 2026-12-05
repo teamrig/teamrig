@@ -276,56 +276,108 @@ function startsBind(words: readonly ShellWord[]): boolean {
   return group?.dynamic === false && (group.text === 'start' || (group.text === 'inbox' && command?.dynamic === false && command.text === 'read'));
 }
 
-/** A bind call a line runs: its command, every `--session` value it names, and whether a word of it is only known when it runs. */
-interface BindCall {
+/**
+ * The delivery commands (T5375): each lands a session's own work and checks who may by the caller it names, by
+ * `--session` or `$TEAMRIG_SESSION`, so a tab runs them only as its own session, like a bind.
+ */
+export const DELIVERY_COMMANDS: ReadonlySet<string> = new Set(['merge', 'pr approve', 'pr merge', 'issue migrate', 'ci rerun']);
+
+/**
+ * The delivery command the words start, or undefined when they start none. Its words must be written out: any
+ * program's words are read (`guardedStartOf`), so `git merge "$B"` and `gh pr merge "$N"` read as one too, and only
+ * what names the caller may refuse those.
+ */
+function deliveryCommandOf(words: readonly ShellWord[]): string | undefined {
+  const [group, command] = words;
+  if (group === undefined || group.dynamic) {
+    return undefined;
+  }
+  if (DELIVERY_COMMANDS.has(group.text)) {
+    return group.text;
+  }
+  const pair = command === undefined || command.dynamic ? undefined : `${group.text} ${command.text}`;
+  return pair !== undefined && DELIVERY_COMMANDS.has(pair) ? pair : undefined;
+}
+
+/** True when the words start a command a tab runs only as its own session: a bind or a delivery command. */
+function startsOwnSession(words: readonly ShellWord[]): boolean {
+  return startsBind(words) || deliveryCommandOf(words) !== undefined;
+}
+
+/**
+ * A call a line runs that acts as the tab's session: its command, whether it binds the tab (else it is a delivery
+ * command), every written-out `--session` value it names, and whether a word that may name its session is only
+ * known when it runs.
+ */
+interface OwnSessionCall {
   readonly command: string;
+  readonly binds: boolean;
   readonly sessions: readonly string[];
   readonly unread: boolean;
 }
 
-/**
- * The bind call a teamrig call's words run, read as the CLI reads them (only `--session <name>` names a session), or
- * undefined when they run none. An `inbox` command only known when it runs may be `read`, so it counts as one.
- */
-function bindCallOf(words: readonly ShellWord[]): BindCall | undefined {
-  const [group, command] = words;
-  const start = group?.dynamic === false && group.text === 'start';
-  const inbox = group?.dynamic === false && group.text === 'inbox' && command !== undefined && (command.dynamic || command.text === 'read');
-  if (!start && !inbox) {
-    return undefined;
-  }
-  const sessions = words.flatMap((word, index) => {
+/** Each `--session` value the words name, read as the CLI reads them: only `--session <name>` names a session. */
+function sessionValuesOf(words: readonly ShellWord[]): readonly ShellWord[] {
+  return words.flatMap((word, index) => {
     const value = words[index + 1];
-    return word.text === '--session' && value !== undefined ? [value.text] : [];
+    return word.text === '--session' && value !== undefined ? [value] : [];
   });
-  return { command: start ? 'teamrig start' : 'teamrig inbox read', sessions, unread: words.some((word) => word.dynamic) };
 }
 
 /**
- * Why the guard refuses a bind call from a bound tab, or undefined when it binds the tab to its own session (T3081):
- * a tab reads its inbox and starts only as itself, so a tool call can never move it to another session, whichever
- * client runs it. `steered` names the variables the line changes that the CLI binds by (`$TEAMRIG_SESSION`, and each
- * one a host names its session or its folder with). A tab no mark binds yet binds freely: that is how it first binds.
+ * The call a teamrig call's words run that acts as the tab's session, or undefined when they run none. An `inbox`
+ * command only known when it runs may be `read`, so it counts as a bind, and any word of a bind only known when it
+ * runs leaves it unread; a delivery command is unread only by a `--session` value only known when it runs.
  */
-function bindRefusalOf(call: BindCall, identity: TabIdentity, steered: readonly string[]): string | undefined {
+function ownSessionCallOf(words: readonly ShellWord[]): OwnSessionCall | undefined {
+  const [group, command] = words;
+  const start = group?.dynamic === false && group.text === 'start';
+  const inbox = group?.dynamic === false && group.text === 'inbox' && command !== undefined && (command.dynamic || command.text === 'read');
+  const values = sessionValuesOf(words);
+  const sessions = values.filter((value) => !value.dynamic).map((value) => value.text);
+  if (start || inbox) {
+    return { command: start ? 'teamrig start' : 'teamrig inbox read', binds: true, sessions, unread: words.some((word) => word.dynamic) };
+  }
+  const delivery = deliveryCommandOf(words);
+  return delivery === undefined ? undefined : { command: `teamrig ${delivery}`, binds: false, sessions, unread: values.some((value) => value.dynamic) };
+}
+
+/** True when the guard must read the tab's session to judge the call: it names a session, hides one, or a variable steers it. */
+function needsIdentity(call: OwnSessionCall, steered: readonly string[]): boolean {
+  return call.unread || call.sessions.length > 0 || steered.length > 0;
+}
+
+/**
+ * Why the guard refuses a call that acts as the tab's session from a bound tab, or undefined when it runs as the
+ * tab's own session. A tab reads its inbox and starts only as itself (T3081), so a tool call can never move it to
+ * another session, and runs a delivery command only as itself (T5375), so the who-may check behind it reads the tab's
+ * own name, whichever client runs it. `steered` names the variables the line changes that the CLI reads the session
+ * by (`$TEAMRIG_SESSION`, and each one a host names its session or its folder with). A tab no mark binds yet has no
+ * session to hold the call to: it binds freely, as that is how it first binds, and a delivery command there keeps
+ * the CLI's own checks.
+ */
+function ownSessionRefusalOf(call: OwnSessionCall, identity: TabIdentity, steered: readonly string[]): string | undefined {
   if (identity.kind === 'unbound') {
     return undefined;
   }
   const command = `\`${call.command}\``;
   const own = `--session ${identity.session}`;
+  const rule = call.binds ? 'a tab reads its inbox and starts only as its own session' : "a session runs teamrig's delivery commands only as itself";
   if (call.unread) {
-    return `${command} here has a word only known when it runs, so the guard cannot tell which session it binds this tab to; write it out (${own}).`;
+    const which = call.binds ? 'which session it binds this tab to' : 'which session it runs as';
+    return `${command} here has a word only known when it runs, so the guard cannot tell ${which}; write it out (${own}).`;
   }
   const other = call.sessions.find((named) => {
     const id = identity.idOf(named);
     return id !== undefined && id !== identity.session;
   });
   if (other !== undefined) {
-    return `${command} names --session ${other}, but this tab is ${identity.session}'s; a tab reads its inbox and starts only as its own session (${own}).`;
+    return `${command} names --session ${other}, but this tab is ${identity.session}'s; ${rule} (${own}).`;
   }
   if (steered.length > 0) {
     const changed = steered.map((name) => `$${name}`).join(', ');
-    return `${command} runs on a line that changes what the CLI binds the tab by (${changed}); name this tab's own (${own}) and leave the line's variables as they are.`;
+    const what = call.binds ? 'what the CLI binds the tab by' : 'what the CLI reads the caller by';
+    return `${command} runs on a line that changes ${what} (${changed}); name this tab's own (${own}) and leave the line's variables as they are.`;
   }
   return undefined;
 }
@@ -605,7 +657,8 @@ export function runsOfReadings(readings: readonly string[], context: ProgramsCon
  * from its build; whenever the line runs a `teamrig owner` command, through any client, as it acts as the owner, or a
  * settings writer's write (`permissions trim --yes` and the rest of SETTINGS_WRITERS), as it changes a permission, or
  * a `teamrig hook` command, as it trusts the stdin the line gives it; whenever a bound tab's `teamrig start` or `teamrig
- * inbox read`, through any client, binds it to another session (`bindRefusalOf`); whenever the line changes
+ * inbox read`, through any client, binds it to another session, or a bound tab's delivery command (`merge`, `pr
+ * approve`, `pr merge`, `issue migrate`, `ci rerun`) runs as another (`ownSessionRefusalOf`); whenever the line changes
  * a mark of an agent's run (`sessionVariables.marks`), which tells teamrig a command runs under a host; and when a shell on the line takes its commands
  * from a pipe the guard cannot read, or a package runner hands its line to a shell the line names that the guard
  * cannot read; and for each raw `gh` write on the team's GitHub repositories (`ghWriteRefusals`) and each raw `gh`
@@ -613,8 +666,8 @@ export function runsOfReadings(readings: readonly string[], context: ProgramsCon
  * git call whose teamrig command does exactly what it means (`rawGitRefusals`, hooks/raw-routes.ts). A line it lets
  * through gets the teamrig command for each raw git call that has a partial one, as a hint; else nothing, so the
  * normal permission flow decides. It checks each install a line's `teamrig exec`
- * calls start once, and reads the tab's session only for a line that holds a review, or a bind that names a session
- * or runs where the line changes one. The line is read in each text its shell may run (the call's `readings`), so a
+ * calls start once, and reads the tab's session only for a line that holds a review, or a bind or delivery command
+ * that names a session or runs where the line changes one. The line is read in each text its shell may run (the call's `readings`), so a
  * call the line as written escapes is still refused. It reads only the line's own words: a script the line runs is
  * not covered, so these are checks against mistakes.
  */
@@ -641,15 +694,15 @@ export async function execGuardReply(event: HookEvent, env: ExecGuardEnv): Promi
     const words = opaqueGuardedWords(run, startsHook);
     return words === undefined ? [] : [words];
   });
-  const binds = [
+  const ownCalls = [
     ...runs.programs.flatMap((run) => {
-      const launch = teamrigLaunchOf(run, startsBind);
-      const call = launch === undefined ? undefined : bindCallOf(launch.words);
+      const launch = teamrigLaunchOf(run, startsOwnSession);
+      const call = launch === undefined ? undefined : ownSessionCallOf(launch.words);
       return call === undefined ? [] : [call];
     }),
     ...runs.opaque.flatMap((run) => {
-      const words = opaqueGuardedWords(run, startsBind);
-      const call = words === undefined ? undefined : bindCallOf(words);
+      const words = opaqueGuardedWords(run, startsOwnSession);
+      const call = words === undefined ? undefined : ownSessionCallOf(words);
       return call === undefined ? [] : [call];
     }),
   ];
@@ -658,7 +711,7 @@ export async function execGuardReply(event: HookEvent, env: ExecGuardEnv): Promi
   const foreign = runs.foreignShells.length > 0;
   const cleared = env.sessionVariables.marks.filter((mark) => changesVariable(runs, mark));
   const steered = [ENV.session, ...env.sessionVariables.identity].filter((name) => changesVariable(runs, name));
-  const checkedBinds = binds.filter((call) => call.unread || call.sessions.length > 0 || steered.length > 0);
+  const checkedOwn = ownCalls.filter((call) => needsIdentity(call, steered));
   const routeRefusals = [...ghWriteRefusals(runs, env.ghWrites), ...ghReadRefusals(runs, env.ghWrites), ...rawGitRefusals(runs)];
   const quiet =
     calls.length === 0 &&
@@ -666,7 +719,7 @@ export async function execGuardReply(event: HookEvent, env: ExecGuardEnv): Promi
     opaqueOwner.length === 0 &&
     opaqueSettings.length === 0 &&
     opaqueHook.length === 0 &&
-    checkedBinds.length === 0 &&
+    checkedOwn.length === 0 &&
     routeRefusals.length === 0;
   if (quiet && !unread && !fed && !foreign && cleared.length === 0) {
     return hintReply(rawGitHints(runs));
@@ -697,10 +750,10 @@ export async function execGuardReply(event: HookEvent, env: ExecGuardEnv): Promi
     }
   }
   const reviews = calls.map(({ call }) => call).filter((call) => call.kind === 'review');
-  if (reviews.length > 0 || checkedBinds.length > 0) {
+  if (reviews.length > 0 || checkedOwn.length > 0) {
     const identity = await env.identity();
     reasons.push(...reviews.map((call) => reviewRefusalOf(call, identity)).filter((reason) => reason !== undefined));
-    reasons.push(...checkedBinds.map((call) => bindRefusalOf(call, identity, steered)).filter((reason) => reason !== undefined));
+    reasons.push(...checkedOwn.map((call) => ownSessionRefusalOf(call, identity, steered)).filter((reason) => reason !== undefined));
   }
   return reasons.length === 0 ? hintReply(rawGitHints(runs)) : heldBack('deny', `teamrig exec guard: ${[...new Set(reasons)].join(' ')}`);
 }

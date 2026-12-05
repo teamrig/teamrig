@@ -8,7 +8,7 @@ import type { ClientCheck } from '../exec/client-integrity.ts';
 import { ClientInstalls } from '../exec/client-launch.ts';
 import type { SessionVariables } from '../ports/host/index.ts';
 import { hookEventOf, replyText } from '../testing/host.ts';
-import { EXEC_COMMANDS, execGuardReply, HOOK_COMMANDS, OWNER_COMMANDS, type ExecGuardEnv, type TabIdentity } from './exec-guard.ts';
+import { DELIVERY_COMMANDS, EXEC_COMMANDS, execGuardReply, HOOK_COMMANDS, OWNER_COMMANDS, type ExecGuardEnv, type TabIdentity } from './exec-guard.ts';
 
 const SESSIONS: Readonly<Record<string, string>> = { alpha: 'alpha', 'app-alpha': 'alpha', bravo: 'bravo', lead: 'lead' };
 
@@ -854,6 +854,66 @@ describe('execGuardReply, binding the tab to a session', () => {
   it('passes a line that only mentions the words', async () => {
     assert.equal(await verdict(bash('echo "teamrig start --session bravo"')), undefined);
     assert.equal(await verdict(bash('npm start')), undefined);
+  });
+});
+
+describe("execGuardReply, a delivery command runs as the tab's own session (T5375)", () => {
+  const UNBOUND: TabIdentity = { kind: 'unbound', why: 'this tab is not bound to a session of the team' };
+  const LINES = ['teamrig merge C:/w --session bravo', 'teamrig pr approve 12 --session bravo', 'teamrig pr merge 12 --session lead', 'teamrig issue migrate rows.jsonl --yes --session bravo', 'teamrig ci rerun --run 7 --session bravo'];
+
+  it('names only write commands the CLI has', () => {
+    for (const command of DELIVERY_COMMANDS) {
+      assert.equal(COMMAND_EFFECTS[command], 'write', command);
+    }
+  });
+
+  it('refuses each delivery command naming another session of the team, through any client', async () => {
+    const payloads = [
+      ...LINES.map(bash),
+      bash('npx teamrig pr merge 12 --session bravo'),
+      bash('node ./copy/main.js ci rerun --run 7 --session bravo'),
+      bash('bash -c "teamrig merge C:/w --session bravo"'),
+      powershell('& teamrig.cmd pr approve 12 --session bravo'),
+    ];
+    for (const payload of payloads) {
+      const found = await verdict(payload);
+      assert.equal(found?.decision, 'deny', JSON.stringify(payload));
+      assert.match(found.reason, /names --session (bravo|lead), but this tab is alpha's; a session runs teamrig's delivery commands only as itself \(--session alpha\)/);
+    }
+  });
+
+  it('refuses a delivery command whose session is only known when it runs, or that a changed session variable steers, naming the variable', async () => {
+    const hidden = await verdict(bash('teamrig pr merge 12 --session "$S"'));
+    assert.equal(hidden?.decision, 'deny');
+    assert.match(hidden.reason, /`teamrig pr merge` here has a word only known when it runs, so the guard cannot tell which session it runs as/);
+    for (const [payload, changed] of [
+      [bash('TEAMRIG_SESSION=bravo teamrig pr approve 12'), '\\$TEAMRIG_SESSION'],
+      [bash('env CLAUDE_CODE_SESSION_ID=00000000-0000-0000-0000-000000000000 teamrig merge C:/w --session alpha'), '\\$CLAUDE_CODE_SESSION_ID'],
+      [powershell("$env:CLAUDE_PROJECT_DIR = 'C:/other'; teamrig issue migrate rows.jsonl --yes"), '\\$CLAUDE_PROJECT_DIR'],
+    ] as const) {
+      const found = await verdict(payload);
+      assert.equal(found?.decision, 'deny', JSON.stringify(payload));
+      assert.match(found.reason, new RegExp(`changes what the CLI reads the caller by \\(${changed}\\); name this tab's own \\(--session alpha\\)`), JSON.stringify(payload));
+    }
+  });
+
+  it("passes the tab's own session, a call naming none, and any delivery command in a tab no mark binds yet", async () => {
+    for (const command of ['teamrig merge C:/w --session alpha', 'teamrig pr approve 12 --session app-alpha', 'teamrig ci rerun --run 7', 'teamrig pr merge 12 --session nobody']) {
+      assert.equal(await verdict(bash(command)), undefined, command);
+    }
+    for (const command of LINES) {
+      assert.equal(await verdict(bash(command), env(UNBOUND)), undefined, command);
+    }
+  });
+
+  it('passes the same words of another program, its variables included, and reads the tab for none of them', async () => {
+    const quiet = env();
+    for (const command of ['git merge "$B"', 'git merge --no-ff origin/main', './other pr merge "$N" --squash', './other issue migrate "$F"', 'node C:/s/tools/ship/ship.ts merge C:/w --approved 0123abc', 'teamrig pr list']) {
+      assert.equal(await verdict(bash(command), quiet), undefined, command);
+    }
+    assert.equal(quiet.reads(), 0);
+    assert.equal(await verdict(bash('teamrig pr merge 12 --session alpha'), quiet), undefined);
+    assert.equal(quiet.reads(), 1);
   });
 });
 
