@@ -3,6 +3,7 @@
  * evidence; see `SecretScanner`) and the scrub refuses in the repository (see `tools/scrub/rules.ts`).
  * This module is the one place they are defined, so both checks always agree.
  */
+import { failsTokenCheckDigits } from './token-check-digits.ts';
 
 /** One shape of secret. */
 export interface SecretPattern {
@@ -22,6 +23,11 @@ export interface SecretPattern {
    * the whole match, for a measure that reads the shape's named groups too.
    */
   readonly isAllowedValue?: (value: string, match: RegExpMatchArray) => boolean;
+  /**
+   * For an issuer whose tokens carry check digits: true when a matched value fails them, so the issuer never made it (a
+   * fixture, a canary). Such a value is still a hit and still masked; the redactor files no rotation for it (T4805).
+   */
+  readonly isUnissued?: (value: string) => boolean;
 }
 
 /**
@@ -34,7 +40,7 @@ export interface SecretPattern {
  */
 export const SECRET_TOKEN_PATTERNS: readonly SecretPattern[] = [
   { id: 'private-key', description: 'private key block', pattern: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/ },
-  { id: 'github-token', description: 'GitHub token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b/ },
+  { id: 'github-token', description: 'GitHub token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b/, isUnissued: failsTokenCheckDigits },
   { id: 'anthropic-key', description: 'Anthropic API key', pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/ },
   { id: 'sk-key', description: 'API key with an sk- prefix', pattern: /\bsk-(?!ant-)(?:proj-|svcacct-|admin-)?(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{32,}/ },
   { id: 'aws-key', description: 'AWS access key id', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },

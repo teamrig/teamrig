@@ -15,7 +15,8 @@ import { fileRotations } from './secret-rotation.ts';
  * model and the transcript see it, by the write-time shapes, the team's own patterns and the value of a secret variable.
  * A helper's calls are redacted too. Where the host takes no replaced answer but drops a blocked one whole, a result
  * holding a secret is blocked instead, the line for the model in its place (T5569). Each kind found gets a rotation
- * task (R8, see `fileRotations`), named in the line for the model. A broken config keeps the defaults; outside a
+ * task (R8, see `fileRotations`), named in the line for the model, save a kind whose every value failed its issuer's
+ * check digits, which is only masked (T4805). A broken config keeps the defaults; outside a
  * team's projects, or with `secretGuard.redact` off, it prints nothing.
  */
 export async function secretRedact(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
@@ -42,8 +43,10 @@ export async function secretRedactReplyOf(runtime: CliRuntime, event: HookEvent)
   if (redaction.classes.length === 0) {
     return undefined;
   }
-  const rotations = await fileRotations(runtime, event, { tool: result.tool, kinds: redaction.classes, accounts: redaction.accounts });
-  const rotation = rotationText(rotatorOf(guard.load), rotations);
+  const rotation =
+    redaction.rotate.length === 0
+      ? ''
+      : rotationText(rotatorOf(guard.load), await fileRotations(runtime, event, { tool: result.tool, kinds: redaction.rotate, accounts: redaction.accounts }));
   return replaced === undefined
     ? { verdict: { kind: 'block', reason: withheldLine(redaction, rotation) } }
     : { toolOutput: redaction.response, context: redactedLine(redaction, rotation) };

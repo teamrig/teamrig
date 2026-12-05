@@ -14,6 +14,12 @@ export interface Redaction {
   /** The description of each kind of secret found, once each, in the order found; empty when none. */
   readonly classes: readonly string[];
   /**
+   * The kinds of `classes` someone must rotate, in the same order: each with a value its issuer could have made. A kind
+   * whose every value failed its issuer's check digits (T4805: a fixture, a canary) is masked but left out, and so is a
+   * value only when every hit for it says so; empty when none.
+   */
+  readonly rotate: readonly string[];
+  /**
    * The accounts each kind's secrets belong to, by the kind's description (`login app at github.com`): once each, at
    * most `MAX_ACCOUNTS`, in the order found; a kind with none is absent. A value found by several shapes names its
    * account under the kind it was kept as.
@@ -45,16 +51,22 @@ export class ToolOutputRedactor {
   }
 
   redact(response: ToolAnswer): Redaction {
-    const { found, accounts, cut } = this.scan(stringsOf(response));
-    if (found.size === 0) return { response, classes: [], accounts, cut };
+    const { found, issued, accounts, cut } = this.scan(stringsOf(response));
+    if (found.size === 0) return { response, classes: [], rotate: [], accounts, cut };
     const longestFirst = [...found].sort(([a], [b]) => b.length - a.length);
     const replace = (text: string): string => longestFirst.reduce((out, [value, description]) => out.split(value).join(`[redacted ${description}]`), text);
-    return { response: mapAnswer(response, replace), classes: [...new Set(found.values())], accounts, cut };
+    const classes = [...new Set(found.values())];
+    const rotated = new Set([...found].flatMap(([value, kind]) => (issued.has(value) ? [kind] : [])));
+    return { response: mapAnswer(response, replace), classes, rotate: classes.filter((kind) => rotated.has(kind)), accounts, cut };
   }
 
-  /** Each secret value in `texts` with its description, the first one found kept, and each kept kind's accounts; scanned up to the cap. */
-  private scan(texts: readonly string[]): { found: Map<string, string>; accounts: Map<string, string[]>; cut: boolean } {
+  /**
+   * Each secret value in `texts` with its description, the first one found kept; the values some hit did not mark
+   * unissued; and each kept kind's accounts; scanned up to the cap.
+   */
+  private scan(texts: readonly string[]): { found: Map<string, string>; issued: Set<string>; accounts: Map<string, string[]>; cut: boolean } {
     const found = new Map<string, string>();
+    const issued = new Set<string>();
     const accounts = new Map<string, string[]>();
     let room = this.cap;
     let cut = false;
@@ -63,17 +75,18 @@ export class ToolOutputRedactor {
       cut ||= text.length < whole.length;
       room -= text.length;
       for (const finder of this.finders) {
-        for (const { value, description, account } of finder.hitsIn(text)) {
+        for (const { value, description, account, unissued } of finder.hitsIn(text)) {
           let kind = found.get(value);
           if (kind === undefined) {
             kind = description;
             found.set(value, kind);
           }
+          if (unissued !== true) issued.add(value);
           if (account !== undefined) noteAccount(accounts, kind, account);
         }
       }
     }
-    return { found, accounts, cut };
+    return { found, issued, accounts, cut };
   }
 }
 

@@ -91,17 +91,32 @@ describe('rotationText', () => {
 
 describe('redactedLine', () => {
   it('names each kind found and what becomes of it, never a value, and says when part of the result went unscanned', () => {
-    const whole = redactedLine({ classes: ['GitHub token', 'secret variable value'], cut: false }, 'bravo rotates it in T7.');
+    const kinds = ['GitHub token', 'secret variable value'];
+    const whole = redactedLine({ classes: kinds, rotate: kinds, cut: false }, 'bravo rotates it in T7.');
     assert.match(whole, /\(GitHub token, secret variable value\)/);
     assert.match(whole, /Treat it as leaked: bravo rotates it in T7\. Do not print it again\.$/);
-    assert.match(redactedLine({ classes: ['GitHub token'], cut: true },'bravo rotates it in T7.'), /past the scan's cap and was not checked\.$/);
+    assert.match(redactedLine({ classes: ['GitHub token'], rotate: ['GitHub token'], cut: true }, 'bravo rotates it in T7.'), /past the scan's cap and was not checked\.$/);
+  });
+
+  it('says a kind no one issued needs no rotation and never calls it leaked (T4805)', () => {
+    assert.equal(
+      redactedLine({ classes: ['GitHub token'], rotate: [], cut: false }, ''),
+      "teamrig: this result held a secret (GitHub token); it was redacted before you saw it. No one issued the GitHub token: it fails its issuer's check digits, so it needs no rotation. Do not print it again.",
+    );
+  });
+
+  it('treats the kinds to rotate as leaked and names the rest as never issued (T4805)', () => {
+    assert.equal(
+      redactedLine({ classes: ['GitHub token', 'AWS key'], rotate: ['AWS key'], cut: false }, 'bravo rotates it in T7.'),
+      "teamrig: this result held a secret (GitHub token, AWS key); it was redacted before you saw it. Treat it as leaked: bravo rotates it in T7. No one issued the GitHub token: it fails its issuer's check digits, so it needs no rotation. Do not print it again.",
+    );
   });
 });
 
 describe('withheldLine', () => {
   it('says the whole result was withheld, names each kind and its rotation, never a value, and how to see the rest', () => {
     assert.equal(
-      withheldLine({ classes: ['GitHub token', 'value of a secret variable'] }, 'bravo rotates it in T7.'),
+      withheldLine({ classes: ['GitHub token', 'value of a secret variable'], rotate: ['GitHub token', 'value of a secret variable'] }, 'bravo rotates it in T7.'),
       'teamrig: this result held a secret (GitHub token, value of a secret variable); it was withheld whole before you saw it. Treat it as leaked: bravo rotates it in T7. Do not print it again. To see the rest of the result, run the step again so that its output leaves the secret out.',
     );
   });

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { SECRET_TOKEN_PATTERNS } from './secret-patterns.ts';
 import { SecretShapes, WRITE_TIME_SHAPES, isPlaceholderValue } from './secret-shapes.ts';
+import { issuedGithubToken } from '../testing/github-token.ts';
 
 /** Secret-shaped strings are assembled at runtime so none sits in the source for the scrub to flag. */
 const join = (...parts: string[]): string => parts.join('');
@@ -113,10 +114,16 @@ describe('SecretShapes', () => {
     const header = 'q7Wd'.repeat(5);
     const text = join(TOKEN, ' then https://app:', PASSWORD, '@queue.local and -H "Authorization: Bearer ', header, '"');
     assert.deepEqual(shapes.hitsIn(text), [
-      { id: 'github-token', description: 'GitHub token', value: TOKEN },
+      { id: 'github-token', description: 'GitHub token', value: TOKEN, unissued: true },
       { id: 'url-credentials', description: 'credentials in a URL', value: PASSWORD, account: 'login app at queue.local' },
       { id: 'auth-header', description: 'credentials in an Authorization header', value: header },
     ]);
+  });
+
+  it('marks a GitHub token unissued only when its check digits fail (T4805)', () => {
+    const issued = issuedGithubToken();
+    assert.deepEqual(shapes.hitsIn(join('a ', issued)), [{ id: 'github-token', description: 'GitHub token', value: issued }]);
+    assert.deepEqual(shapes.hitsIn(join('a ', TOKEN)), [{ id: 'github-token', description: 'GitHub token', value: TOKEN, unissued: true }]);
   });
 
   it('finds the password of a URL with an empty login, as a password-only server takes it', () => {

@@ -8,12 +8,13 @@ import { isRecord } from '../core/guards.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
 import { readEvents } from '../register/snapshot.ts';
 import { APP, CLAUDE_SESSION, CliHarness, contextOf, EVENTS_PATH, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { issuedGithubToken } from '../testing/github-token.ts';
 import { holdFileLock } from '../testing/held-file-lock.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, teamInboxOf, treeHarness } from '../testing/team-tree.ts';
 import { EXIT } from './runtime.ts';
 
-const TOKEN = ['gh', 'p_', 'a1'.repeat(18)].join('');
+const TOKEN = issuedGithubToken();
 const PASSWORD = ['s3', 'cret', 'Value9'].join('');
 const INCIDENTS = join(TEAM_HOME, 'state', 'secret-incidents.jsonl');
 const REVIEWED = { ...TEAM, roles: { lead: 'lead', securityReviewer: 'bravo' } };
@@ -99,6 +100,23 @@ describe('teamrig hook secret-redact: rotation tasks', () => {
     for (const path of [EVENTS_PATH, INCIDENTS]) {
       assert.ok(!(kit.files.get(path) ?? '').includes(PASSWORD), `${path} holds the password`);
     }
+  });
+
+  it('masks a GitHub token whose check digits fail, files no task, writes no incident line and says no one issued it (T4805)', async () => {
+    const kit = new CliHarness(REVIEWED);
+    const unissued = ['gh', 'p_', 'a1'.repeat(18)].join('');
+    const result = await kit.run(['hook', 'secret-redact'], { stdin: ran(`token ${unissued}`), ...AS_ALPHA });
+    assert.deepEqual(JSON.parse(result.stdout[0] ?? ''), {
+      hookSpecificOutput: {
+        hookEventName: 'PostToolUse',
+        updatedToolOutput: { stdout: 'token [redacted GitHub token]', stderr: '', interrupted: false, isImage: false },
+        additionalContext:
+          "teamrig: this result held a secret (GitHub token); it was redacted before you saw it. No one issued the GitHub token: it fails its issuer's check digits, so it needs no rotation. Do not print it again.",
+      },
+    });
+    assert.deepEqual(createdIn(kit.files.get(EVENTS_PATH)), []);
+    assert.equal(kit.files.get(INCIDENTS), undefined);
+    assert.equal(kit.files.get(teamInboxOf('app', 'bravo')), undefined);
   });
 
   it('files one task per kind, and gives a lead without a reviewer its own task without a line', async () => {

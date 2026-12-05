@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { encodePrompt } from '../../open/prompt.ts';
 import { readEvents } from '../../register/snapshot.ts';
 import { APP, CLAUDE_SESSION, CliHarness, EVENTS_PATH, TEAM, TEAM_HOME, contextOf, decisionOf } from '../../testing/cli-harness.ts';
+import { issuedGithubToken } from '../../testing/github-token.ts';
 
-const FAKE_TOKEN = ['ghp', '_1234567890abcdefghijklmnopqrstuvwxyz'].join('');
+const FAKE_TOKEN = issuedGithubToken();
 const INCIDENTS = join(TEAM_HOME, 'state', 'secret-incidents.jsonl');
 const REVIEWED = { ...TEAM, roles: { lead: 'lead', securityReviewer: 'bravo' } };
 
@@ -59,6 +60,21 @@ describe('teamrig redact-exec', () => {
     for (const path of [EVENTS_PATH, INCIDENTS]) {
       assert.equal((harness.files.get(path) ?? '').includes(FAKE_TOKEN), false);
     }
+  });
+
+  it('masks a GitHub token whose check digits fail, files no task and says no one issued it (T4805)', async () => {
+    const harness = new CliHarness(REVIEWED);
+    const unissued = ['gh', 'p_', 'a1'.repeat(18)].join('');
+    const res = await harness.run(['redact-exec', '--session', 'alpha', '--', 'env'], {
+      shell: { run: async () => ({ end: { kind: 'exited', code: 0 }, output: `token ${unissued}\n` }) },
+    });
+    assert.equal(res.code, 0);
+    assert.equal(res.stdout[0]?.includes(unissued), false);
+    assert.match(res.stdout[0] ?? '', /\[redacted GitHub token\]/);
+    assert.match(res.stderr.at(-1) ?? '', /No one issued the GitHub token: it fails its issuer's check digits, so it needs no rotation\./);
+    assert.doesNotMatch(res.stderr.at(-1) ?? '', /Treat it as leaked/);
+    assert.equal(readEvents(harness.files.get(EVENTS_PATH) ?? '').events.some((e) => e.type === 'create'), false);
+    assert.equal(harness.files.get(INCIDENTS), undefined);
   });
 
   it('produces the exact same redacted output as hook secret-redact for the same input', async () => {

@@ -13,6 +13,8 @@ export interface SecretShapeHit {
    * query or port. Absent for every other shape.
    */
   readonly account?: string;
+  /** Set when the value fails its issuer's check digits (see `SecretPattern.isUnissued`): masked, but no one rotates it. */
+  readonly unissued?: true;
 }
 
 /** `password: x` is ordinary prose in a prompt or a note, so the broad assignment shape stays out of the write-time set. */
@@ -108,7 +110,8 @@ export class SecretShapes {
         const value = shape.secretGroup === undefined ? match[0] : match[shape.secretGroup];
         if (value === undefined || value === '' || (shape.secretGroup === undefined ? isSample(value) : isFramedPlaceholder(shape, value, match))) continue;
         const account = this.accountOf(match.groups, value);
-        hits.push({ id: shape.id, description: shape.description, value, ...(account === undefined ? {} : { account }) });
+        const unissued = shape.isUnissued?.(value) === true;
+        hits.push({ id: shape.id, description: shape.description, value, ...(account === undefined ? {} : { account }), ...(unissued ? { unissued } : {}) });
       }
     }
     return hits;

@@ -77,9 +77,15 @@ export function rotationText(rotator: string, rotations: readonly Rotation[]): s
   return tasks.length === 0 ? ask : `${rotator} rotates it in ${distinct(tasks)}; ${ask}`;
 }
 
-/** The line for the model: the kinds found, never a value, what becomes of them, and whether part of the result went unscanned. */
-export function redactedLine(redaction: Pick<Redaction, 'classes' | 'cut'>, rotation: string): string {
-  const line = leakLine(redaction.classes, 'redacted', rotation);
+/** What the line for the model is built from: the kinds found, and of those the kinds to rotate (see `Redaction`). */
+type Leaked = Pick<Redaction, 'classes' | 'rotate'>;
+
+/**
+ * The line for the model: the kinds found, never a value, what becomes of them, and whether part of the result went
+ * unscanned. `rotation` (from `rotationText`) is read only when some kind is to be rotated.
+ */
+export function redactedLine(redaction: Leaked & Pick<Redaction, 'cut'>, rotation: string): string {
+  const line = leakLine(redaction, 'redacted', rotation);
   return redaction.cut ? `${line} Part of the result was past the scan's cap and was not checked.` : line;
 }
 
@@ -87,10 +93,17 @@ export function redactedLine(redaction: Pick<Redaction, 'classes' | 'cut'>, rota
  * The line for the model in place of a withheld result (T5569): the kinds found, never a value, what becomes of them,
  * and how to get the rest. The whole result is withheld, so no part the scan's cap left unchecked reaches the model.
  */
-export function withheldLine(redaction: Pick<Redaction, 'classes'>, rotation: string): string {
-  return `${leakLine(redaction.classes, 'withheld whole', rotation)} To see the rest of the result, run the step again so that its output leaves the secret out.`;
+export function withheldLine(redaction: Leaked, rotation: string): string {
+  return `${leakLine(redaction, 'withheld whole', rotation)} To see the rest of the result, run the step again so that its output leaves the secret out.`;
 }
 
-function leakLine(classes: readonly string[], done: string, rotation: string): string {
-  return `${KIT_NAME}: this result held a secret (${classes.join(', ')}); it was ${done} before you saw it. Treat it as leaked: ${rotation} Do not print it again.`;
+/**
+ * The kinds to rotate are treated as leaked; a kind whose every value failed its issuer's check digits (T4805) is
+ * named as one no one issued, so no session asks for a rotation of a fixture.
+ */
+function leakLine({ classes, rotate }: Leaked, done: string, rotation: string): string {
+  const unissued = classes.filter((kind) => !rotate.includes(kind));
+  const leaked = rotate.length === 0 ? '' : ` Treat it as leaked: ${rotation}`;
+  const fake = unissued.length === 0 ? '' : ` No one issued the ${unissued.join(', ')}: it fails its issuer's check digits, so it needs no rotation.`;
+  return `${KIT_NAME}: this result held a secret (${classes.join(', ')}); it was ${done} before you saw it.${leaked}${fake} Do not print it again.`;
 }

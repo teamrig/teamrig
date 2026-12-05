@@ -15,6 +15,7 @@ import { KIT_VERSION } from '../core/version.ts';
 import { ASK_REFUSED_NOTE } from '../hooks/permission.ts';
 import { APP, bash, CLAUDE_SESSION, CliHarness, CONFIG_PATH, contextOf, decisionOf, EVENTS_PATH, KIT, noticeOf, OVERSEEN_TEAM, POINTER, SET_UP_TEAM, reasonOf, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { probeOf } from '../testing/fake-checkout.ts';
+import { issuedGithubToken } from '../testing/github-token.ts';
 import { HOOKS_ONLY_HOST, hostTelling, NO_PATHS_HOST, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import type { HostSource } from '../composition/host-ports.ts';
 import { isUnsupported } from '../ports/host/index.ts';
@@ -981,7 +982,7 @@ describe('runCli: hook secret-guard', () => {
 });
 
 describe('runCli: hook secret-redact', () => {
-  const token = ['gh', 'p_', 'a1'.repeat(18)].join('');
+  const token = issuedGithubToken();
   const ran = (stdout: string, extra: JsonRecord = {}): string =>
     JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'run it' }, tool_response: { stdout, stderr: '', interrupted: false, isImage: false }, cwd: APP, ...extra });
   /** The replaced result's stdout, which must no longer hold `secret`, and the line for the model. */

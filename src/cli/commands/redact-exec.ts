@@ -1,9 +1,10 @@
 import { ENV } from '../../core/home.ts';
 import { exitCodeOfEnd as exitCodeOf } from '../../core/shell-end.ts';
 import { secretGuardOf, secretPatternsOf } from '../../hooks/secret-guard.ts';
-import { redactedLine, redactorOf, rotationText, rotatorOf } from '../../hooks/secret-redact.ts';
+import { redactedLine, redactorOf, rotationText, rotatorOf, type Rotation } from '../../hooks/secret-redact.ts';
 import { decodePrompt } from '../../open/prompt.ts';
 import type { HookEvent } from '../../ports/host/index.ts';
+import type { Redaction } from '../../secret-guard/redactor.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
 import { commandLine, unrunnableReason } from '../../test-run/shell.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
@@ -85,6 +86,12 @@ function rotationEventOf(runtime: CliRuntime): HookEvent {
   };
 }
 
+/** Files a rotation for each kind of `redaction` to rotate, as `session` when the caller named one. */
+async function rotationsOf(runtime: CliRuntime, session: string | undefined, redaction: Pick<Redaction, 'rotate' | 'accounts'>): Promise<readonly Rotation[]> {
+  const rotationRuntime: CliRuntime = session === undefined ? runtime : { ...runtime, env: { ...runtime.env, [ENV.session]: session } };
+  return fileRotations(rotationRuntime, rotationEventOf(rotationRuntime), { tool: 'redact-exec', kinds: redaction.rotate, accounts: redaction.accounts });
+}
+
 /**
  * `teamrig redact-exec [--session <id|name>] [--shell <cmd|sh|bash|powershell>] (--encoded-command <text> | -- <command ...>)`:
  * loads the team's secret-guard config first, runs the command, redacts secrets from its merged stdout/stderr, files
@@ -107,13 +114,9 @@ export async function redactExec(args: ParsedArgs, runtime: CliRuntime): Promise
   const printed = typeof redaction.response === 'string' ? redaction.response : result.output;
   writeOutput(runtime, printed);
   if (redaction.classes.length > 0) {
-    const rotationRuntime: CliRuntime = session === undefined ? runtime : { ...runtime, env: { ...runtime.env, [ENV.session]: session } };
-    const rotations = await fileRotations(rotationRuntime, rotationEventOf(rotationRuntime), {
-      tool: 'redact-exec',
-      kinds: redaction.classes,
-      accounts: redaction.accounts,
-    });
-    runtime.out.stderr(redactedLine(redaction, rotationText(rotatorOf(guard?.load), rotations)));
+    // A kind whose every value failed its issuer's check digits is masked but files no rotation (T4805).
+    const rotation = redaction.rotate.length === 0 ? '' : rotationText(rotatorOf(guard?.load), await rotationsOf(runtime, session, redaction));
+    runtime.out.stderr(redactedLine(redaction, rotation));
   }
   return exitCodeOf(result.end);
 }

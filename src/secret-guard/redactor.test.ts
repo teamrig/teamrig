@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isRecord } from '../core/guards.ts';
 import { SecretShapes } from '../core/secret-shapes.ts';
+import { issuedGithubToken } from '../testing/github-token.ts';
 import { EnvAssignments } from './env-assignments.ts';
 import { DEFAULT_SECRET_ENV_NAMES, SecretNames } from './names.ts';
 import { MAX_ACCOUNTS, ToolOutputRedactor, type SecretFinder } from './redactor.ts';
@@ -21,6 +22,7 @@ describe('ToolOutputRedactor', () => {
     assert.deepEqual(redactor.redact(response), {
       response: { stdout: join('token ', GITHUB, '\n'), stderr: join('auth with ', GITHUB, ' failed'), interrupted: false, isImage: false, noOutputExpected: false },
       classes: ['GitHub token'],
+      rotate: [],
       accounts: new Map(),
       cut: false,
     });
@@ -60,6 +62,7 @@ describe('ToolOutputRedactor', () => {
     assert.deepEqual(redactor.redact({ stdout: join('origin https://', login, ':x-oauth-', 'basic', '@github.com/o/r.git (fetch)') }), {
       response: { stdout: join('origin https://[redacted credentials in a URL]:x-oauth-basic', '@github.com/o/r.git (fetch)') },
       classes: ['credentials in a URL'],
+      rotate: ['credentials in a URL'],
       accounts: new Map([['credentials in a URL', ['a login at github.com']]]),
       cut: false,
     });
@@ -118,6 +121,36 @@ describe('ToolOutputRedactor', () => {
     const { response, classes } = new ToolOutputRedactor([first, second]).redact({ stdout: PASSWORD, count: 3, nested: [{ note: null }] });
     assert.deepEqual(response, { stdout: '[redacted first kind]', count: 3, nested: [{ note: null }] });
     assert.deepEqual(classes, ['first kind']);
+  });
+});
+
+describe('ToolOutputRedactor: GitHub check digits (T4805)', () => {
+  const ISSUED = issuedGithubToken();
+
+  it('names a GitHub token whose check digits hold for rotation', () => {
+    const { response, classes, rotate } = redactor.redact({ stdout: join('token ', ISSUED) });
+    assert.deepEqual(response, { stdout: join('token ', GITHUB) });
+    assert.deepEqual(classes, ['GitHub token']);
+    assert.deepEqual(rotate, ['GitHub token']);
+  });
+
+  it('masks a GitHub token whose check digits fail all the same, and names it for no rotation', () => {
+    const { response, classes, rotate } = redactor.redact({ stdout: join('token ', TOKEN) });
+    assert.deepEqual(response, { stdout: join('token ', GITHUB) });
+    assert.deepEqual(classes, ['GitHub token']);
+    assert.deepEqual(rotate, []);
+  });
+
+  it('keeps a kind for rotation while one of its values was issued, in the order of classes', () => {
+    const { classes, rotate } = redactor.redact({ stdout: join('https://app:', PASSWORD, '@db.local ', TOKEN, ' ', ISSUED) });
+    assert.deepEqual(classes, ['GitHub token', 'credentials in a URL']);
+    assert.deepEqual(rotate, classes);
+  });
+
+  it('rotates a failing token another finder also found: only a value every hit marks unissued is left out', () => {
+    const { classes, rotate } = redactor.redact({ stdout: join('GH_', 'TOKEN=', TOKEN) });
+    assert.deepEqual(classes, ['GitHub token']);
+    assert.deepEqual(rotate, ['GitHub token']);
   });
 });
 
