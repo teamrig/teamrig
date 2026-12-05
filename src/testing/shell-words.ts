@@ -349,8 +349,11 @@ const ASSIGNMENT_OPENERS = [
 /** One program of each kind a guard reads, as the real line runs it. */
 const GUARDED_PROGRAMS = ['git push origin main', 'git commit -m x --no-verify', 'npm install left-pad'];
 
-/** A `@{ }` runs its values and its `( )` keys; `P` stands for the program. */
-const HASH_SHAPES = ['$x = @{a = P}', '$x = @{a=P}', '$x = @{a = 1; b = P}', "$x = @{'a' = P}", '$x = @{(P) = 1}', '@{a = P}'];
+/** A `@{ }` runs its values and its `( )` keys, a type cast before it or not (T6539); `P` stands for the program. */
+const HASH_SHAPES = [
+  '$x = @{a = P}', '$x = @{a=P}', '$x = @{a = 1; b = P}', "$x = @{'a' = P}", '$x = @{(P) = 1}', '@{a = P}',
+  '$x = [ordered]@{a = P}', 'return [ordered]@{\n  a = P\n}', '$x = [pscustomobject]@{a = 1; b = P}', '$x = [Collections.Generic.Dictionary[string,object]]@{a = P}',
+];
 
 export const EXPRESSION_ROWS: readonly ShellWordsRow[] = [
   { dialect: 'powershell', typed: 'git commit -m a<#x --no-verify', real: 'git commit -m "a<#x" --no-verify' },

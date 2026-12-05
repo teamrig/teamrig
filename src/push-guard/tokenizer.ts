@@ -180,6 +180,15 @@ const MAX_CODE_POINT = 0x10ffff;
 /** A word that is all a redirection's file-descriptor number: `2` of `2>`, or PowerShell's `*` of `*>`. */
 const DESCRIPTOR = /^(?:\d+|\*)$/;
 
+/** PowerShell: one or more type casts, as `[ordered]` or `[Collections.Generic.Dictionary[string,object]]`. */
+const CAST_LIST = String.raw`(?:\[[A-Za-z_][\w.]*(?:\[[\w.,\s]*\])?\])+`;
+
+/** PowerShell: a word that is all type casts. */
+const TYPE_CASTS = new RegExp(`^${CAST_LIST}$`, 'u');
+
+/** PowerShell: type casts right before a `@{`, read as one word, as the comma of a generic's `[string,object]` builds no array there. */
+const HASH_CASTS = new RegExp(`${CAST_LIST}(?=@\\{)`, 'uy');
+
 /**
  * PowerShell's variable, member name and `-name:` token, measured on its parser (T2002). A `/u` class takes a surrogate
  * pair as one unit, which the tables never counted as a letter, so each refuses one first: else a word is cut there and
@@ -1086,6 +1095,13 @@ class Scanner {
         endWord();
         continue;
       }
+      const castEnd = opening && !word.isStarted && char === '[' ? this.matchEnd(HASH_CASTS) : undefined;
+      if (castEnd !== undefined) {
+        // The word goes on into its `@{`, which the cast keeps a hashtable.
+        word.add(this.source.slice(this.index, castEnd), 'unquoted');
+        this.index = castEnd;
+        continue;
+      }
       const whole = opening && this.opensWholeWord(char);
       // Only a statement's start is marked: an argument's quotes 5.1 writes again for a native program, a reading of its own.
       if (whole && !word.isStarted && (words.length === 0 || assignedWords(words)?.length === 0) && this.opensString(char)) {
@@ -1116,8 +1132,10 @@ class Scanner {
         keyNext = atEntry();
         continue;
       }
-      if (powershell && this.atBlock() && (opening || char !== '@')) {
-        if (this.index !== valueAt) {
+      // A cast keeps the `@{` a hashtable, in the cast's word: `[ordered]@{gh = 1}` runs no gh, and its values run.
+      const cast = powershell && char === '@' && this.castsOnly(word);
+      if (powershell && this.atBlock() && (opening || char !== '@' || cast)) {
+        if (this.index !== valueAt && !cast) {
           endWord();
         }
         if (char === '@' || this.index === valueAt || awaiting !== undefined || takesArguments(words, char)) {
@@ -1886,6 +1904,15 @@ class Scanner {
   private atBlock(): boolean {
     const char = this.at();
     return char === '(' || char === '{' || (char === '@' && this.at(1) === '{');
+  }
+
+  /**
+   * PowerShell: true when the word read so far is only type casts, written as they stand right before the cursor, so no
+   * quote or variable made them: `[ordered]` of `[ordered]@{`, which casts the hashtable after it.
+   */
+  private castsOnly(word: WordBuilder): boolean {
+    const text = word.value;
+    return !word.isDynamic && TYPE_CASTS.test(text) && this.source.slice(this.index - text.length, this.index) === text;
   }
 
   /** PowerShell, at a `(`, `{` or `@{`: reads the commands inside, which run or may run, like a substitution's. */
