@@ -656,6 +656,17 @@ describe('evaluatePushes: where a push hides', () => {
     ]);
   });
 
+  it('reads a function body with the bindings made before its definition (T3148)', () => {
+    expectRows([
+      ['G="git -C /r"; f(){ $G rev-parse $1; }; ap(){ teamrig approve "$@"; }; ap T1 "Head $(f abc): ok"', 'allow'],
+      ['G=git; f(){ $G push origin feat; }; f', 'allow'],
+      ['G=git; f(){ $G push origin main; }; f', 'ask'],
+      ['G=git; f(){ $G push -f origin main; }; f', 'deny'],
+      ['f(){ $G push origin feat; }; G=git; f', 'ask', 'doubt'],
+      ['G=git; f(){ $G push origin feat; }; eval "$X"; f', 'ask', 'doubt'],
+    ]);
+  });
+
   it('reads past a ${...} that only reads, on one line or across several', () => {
     const script = [
       'cd /w; T="node main.js"',

@@ -112,6 +112,8 @@ interface LineBindings {
   readonly cut: number;
   /** The literal loops whose variable nothing else in the line assigns. */
   readonly loops: readonly LiteralLoop[];
+  /** Each command inside a `name() { }` function body, and the index of the innermost definition holding it. */
+  readonly functions: ReadonlyMap<number, number>;
 }
 
 /**
@@ -124,7 +126,8 @@ interface LineBindings {
  * writes to the same file as `cat > /s/x` once `S=/s` (see {@link LiteralBindings.resolveRedirection}).
  * `patterns` says what an unquoted expansion of a pattern value becomes (see {@link PatternReading}). A `for`
  * loop over literal words gives its body once per word, with the loop's variable resolved to it, when the body
- * reads that variable (T3148): each push it runs is judged by its own refspec.
+ * reads that variable (T3148): each push it runs is judged by its own refspec. A `name() { }` function body sees
+ * a binding that surely ran before its definition, as every call comes after it.
  */
 export function resolveLiteralVariables(parsed: ShellParse, home?: string, patterns: PatternReading = 'unresolved'): readonly ShellCommand[] {
   return (parsed.readings ?? [parsed]).flatMap((reading) => LiteralBindings.read(reading, home, patterns).resolveCommands());
@@ -155,6 +158,7 @@ class LiteralBindings {
   private readonly cut: number;
   private readonly patterns: PatternReading;
   private readonly loops: readonly LiteralLoop[];
+  private readonly functions: ReadonlyMap<number, number>;
 
   private constructor(
     commands: readonly ShellCommand[],
@@ -162,27 +166,28 @@ class LiteralBindings {
     inherited: ReadonlyMap<string, string>,
     cut: number,
     patterns: PatternReading,
-    loops: readonly LiteralLoop[],
+    compounds: Pick<LineBindings, 'loops' | 'functions'>,
   ) {
     this.commands = commands;
     this.bound = bound;
     this.inherited = inherited;
     this.cut = cut;
     this.patterns = patterns;
-    this.loops = loops;
+    this.loops = compounds.loops;
+    this.functions = compounds.functions;
   }
 
   static read(parsed: ShellParse, home: string | undefined, patterns: PatternReading): LiteralBindings {
     const line = parsed.bindingsUnclear ? undefined : boundNames(parsed.commands);
     if (line === undefined) {
-      return new LiteralBindings(parsed.commands, new Map(), new Map(), 0, patterns, []);
+      return new LiteralBindings(parsed.commands, new Map(), new Map(), 0, patterns, { loops: [], functions: new Map() });
     }
     // A Windows home goes to bash with forward slashes, which keep an unquoted `$HOME` from reading as a pattern.
     const inherited = home === undefined || line.assigned.has('HOME') ? new Map<string, string>() : new Map([['HOME', home.replaceAll('\\', '/')]]);
-    const bindings = new LiteralBindings(parsed.commands, line.bound, inherited, line.cut, patterns, line.loops);
+    const bindings = new LiteralBindings(parsed.commands, line.bound, inherited, line.cut, patterns, line);
     // In line order: each one before the first that sets variables unseen resolves with every binding before it.
     const unseen = line.deferred.find(({ index, words }) => expandedSetsVariablesUnseen(bindings.resolveWords(words, index)));
-    return unseen === undefined ? bindings : new LiteralBindings(parsed.commands, line.bound, inherited, Math.min(line.cut, unseen.cut), patterns, line.loops);
+    return unseen === undefined ? bindings : new LiteralBindings(parsed.commands, line.bound, inherited, Math.min(line.cut, unseen.cut), patterns, line);
   }
 
   /** The line's commands with their variables resolved, and each literal loop's body once per value it reads. */
@@ -268,9 +273,15 @@ class LiteralBindings {
     return words.length > 0 ? words : [word];
   }
 
-  /** The value `name` holds at command `index`; a variable in it gives what it held when its statement ran. */
+  /**
+   * The value `name` holds at command `index`; a variable in it gives what it held when its statement ran. In a
+   * function body, a binding holds when it surely ran before the definition: a call can only come after that, and the
+   * line gives the name no other value (T3148). Its call may come after a program that sets variables unseen, so a
+   * body resolves nothing in a line that holds one anywhere.
+   */
   private valueAt(name: string, index: number): readonly ValuePiece[] | undefined {
-    if (index >= this.cut) {
+    const definedAt = this.functions.get(index);
+    if (index >= this.cut || (definedAt !== undefined && this.cut < this.commands.length)) {
       return undefined;
     }
     const inherited = this.inherited.get(name);
@@ -278,7 +289,8 @@ class LiteralBindings {
       return [{ kind: 'text', text: inherited }];
     }
     const bound = this.bound.get(name);
-    const at = bound?.at.find((statement) => statement < index && this.reaches(statement, index));
+    const from = definedAt ?? index;
+    const at = bound?.at.find((statement) => statement < from && this.reaches(statement, from));
     if (bound === undefined || at === undefined) {
       return undefined;
     }
@@ -450,10 +462,23 @@ function boundNames(commands: readonly ShellCommand[]): LineBindings | undefined
   };
   const deferred: Deferred[] = [];
   const loops: LiteralLoop[] = [];
+  const functions = new Map<number, number>();
+  const events: CompoundEvents = {
+    taint,
+    closeLoop: (loop) => loops.push(loop),
+    closeFunction: (definedAt, to) => {
+      // An inner function closes first and keeps its own body.
+      for (let at = definedAt + 1; at <= to; at++) {
+        if (!functions.has(at)) {
+          functions.set(at, definedAt);
+        }
+      }
+    },
+  };
   const compounds = new Compounds();
   let lineCut = commands.length;
   for (const [index, command] of commands.entries()) {
-    const entered = compounds.enter(command, index, taint, (loop) => loops.push(loop));
+    const entered = compounds.enter(command, index, functionHeaderBefore(commands, index), events);
     if (entered === undefined) {
       return undefined;
     }
@@ -503,7 +528,22 @@ function boundNames(commands: readonly ShellCommand[]): LineBindings | undefined
   }
   // A loop's own header is the one assignment of its variable it may have.
   const literal = loops.filter((loop) => tainted.get(loop.name) === 1 && !statements.has(loop.name) && !SHELL_NAMES.has(loop.name) && !SHELL_PREFIXES.test(loop.name));
-  return { bound, assigned: new Set([...statements.keys(), ...tainted.keys()]), deferred, cut: lineCut, loops: literal };
+  return { bound, assigned: new Set([...statements.keys(), ...tainted.keys()]), deferred, cut: lineCut, loops: literal, functions };
+}
+
+/**
+ * The index of the `name()` header right before command `index` in its shell, past the substitutions it holds,
+ * which come first: where a `{` there opens that function's body.
+ */
+function functionHeaderBefore(commands: readonly ShellCommand[], index: number): number | undefined {
+  const command = commands[index];
+  let at = index - 1;
+  while (command !== undefined && (commands[at]?.nesting ?? -1) > command.nesting) {
+    at -= 1;
+  }
+  const header = commands[at];
+  const [name, ...rest] = header?.words ?? [];
+  return header !== undefined && name !== undefined && rest.length === 0 && !name.dynamic && header.terminator.includes('()') && sameShell(header, command) ? at : undefined;
 }
 
 /**
@@ -538,11 +578,25 @@ const CLOSERS: ReadonlyMap<string, readonly Part[]> = new Map<string, readonly P
 /** The words {@link Compounds} reads at a command's start: the keywords above, `for`, and `!`, which only negates its status. */
 const RESERVED_WORDS: ReadonlySet<string> = new Set([...OPENERS.keys(), ...TURNS.keys(), ...CLOSERS.keys(), 'for', '!']);
 
-/** One open part of a compound command, the command whose keyword opened the compound, and a literal loop's own. */
+/**
+ * One open part of a compound command, the command whose keyword opened the compound, a literal loop's own, and
+ * for a function body's `{`, the index of the function's `name()` header.
+ */
 interface OpenPart {
   readonly part: Part;
   readonly opener: ShellCommand;
   readonly loop?: Omit<LiteralLoop, 'from' | 'to'>;
+  readonly definedAt?: number;
+}
+
+/** What {@link Compounds} reports as it reads a line's keywords. */
+interface CompoundEvents {
+  /** A name a `for` header assigns. */
+  readonly taint: (name: string) => void;
+  /** A literal loop, closed with no redirection on its `done`. */
+  readonly closeLoop: (loop: LiteralLoop) => void;
+  /** A function body closed: its header's index and the body's last command. */
+  readonly closeFunction: (definedAt: number, to: number) => void;
 }
 
 /** A command's words after the keywords that start it, and whether a binding there is followed. */
@@ -573,45 +627,54 @@ class Compounds {
   }
 
   /**
-   * Reads the keywords that start `command`, the one at `index`, and gives a `for` header's variable to `taint`
-   * and each literal loop it closes, with no redirection on its `done`, to `closeLoop`. Returns the words after them
-   * (none for a `for` header or a closing keyword); a binding there is not followed inside a compound or after
-   * `!`. Undefined for a keyword out of place.
+   * Reads the keywords that start `command`, the one at `index`, and tells `events` of a `for` header's variable,
+   * each literal loop and function body it closes; `definedAt` is the function header right before it, if any.
+   * Returns the words after them (none for a `for` header or a closing keyword); a binding there is not followed
+   * inside a compound or after `!`. Undefined for a keyword out of place.
    */
-  enter(command: ShellCommand, index: number, taint: (name: string) => void, closeLoop: (loop: LiteralLoop) => void): Entered | undefined {
+  enter(command: ShellCommand, index: number, definedAt: number | undefined, events: CompoundEvents): Entered | undefined {
     let words = command.words;
     let negated = false;
+    let body = definedAt;
     for (let keyword = reservedWord(words[0]); keyword !== undefined; keyword = reservedWord(words[0])) {
       words = words.slice(1);
       if (keyword === 'for') {
-        return this.openFor(command, index, words, taint) ? { words: [], followed: false } : undefined;
+        return this.openFor(command, index, words, events.taint) ? { words: [], followed: false } : undefined;
       }
       const closes = CLOSERS.get(keyword);
       if (closes !== undefined) {
         if (words.length > 0 || this.innermost(command, closes) === undefined) {
           return undefined;
         }
-        const loop = this.open.pop()?.loop;
+        const closed = this.open.pop();
         // A redirection on `done` is read before the loop runs, with the variable's earlier value.
-        if (loop !== undefined && command.redirections.length === 0) {
-          closeLoop({ ...loop, from: loop.header + 1, to: index - 1 });
+        if (closed?.loop !== undefined && command.redirections.length === 0) {
+          events.closeLoop({ ...closed.loop, from: closed.loop.header + 1, to: index - 1 });
+        }
+        if (closed?.definedAt !== undefined) {
+          events.closeFunction(closed.definedAt, index - 1);
         }
         return { words: [], followed: false };
       }
       if (keyword === '!') {
         negated = true;
-      } else if (!this.move(command, keyword)) {
+      } else if (!this.move(command, keyword, keyword === '{' ? body : undefined)) {
         return undefined;
       }
+      // Only the command's first keyword can open the body.
+      body = undefined;
     }
     return { words, followed: !negated && this.open.length === 0 };
   }
 
-  /** Opens a compound for `keyword`, or turns its innermost part; false when `keyword` does not fit that part. */
-  private move(command: ShellCommand, keyword: string): boolean {
+  /**
+   * Opens a compound for `keyword`, or turns its innermost part; false when `keyword` does not fit that part.
+   * `definedAt` marks a `{` as the body of the function whose header is there.
+   */
+  private move(command: ShellCommand, keyword: string, definedAt: number | undefined): boolean {
     const opens = OPENERS.get(keyword);
     if (opens !== undefined) {
-      this.open.push({ part: opens, opener: command });
+      this.open.push(definedAt === undefined ? { part: opens, opener: command } : { part: opens, opener: command, definedAt });
       return true;
     }
     const turn = TURNS.get(keyword);
