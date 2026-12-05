@@ -139,7 +139,7 @@ describe('teamrig issue migrate', () => {
     assert.equal(kept.code, EXIT.ok, kept.stdout.join('\n'));
     const result = await kit.run(['issue', 'migrate', 'rows.jsonl', '--yes'], { env: { TEAMRIG_SESSION: 'bravo' }, gh: new FakeGh() });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
-    assert.deepEqual(result.stdout.slice(0, 2), ['SKIPPED T1: only the owner (alpha) or the lead (lead) changes T1', '1 issue(s) to open, 1 kept local, 1 skipped, 0 live task(s) with no row']);
+    assert.deepEqual(result.stdout.slice(0, 2), ['SKIPPED T1: T1 is kept off GitHub (its ref starts "local:"): only its owner (alpha) or the lead (lead) lifts that mark; a task whose issue another session opens takes an "issue later:" ref (add --issue-later)', '1 issue(s) to open, 1 kept local, 1 skipped, 0 live task(s) with no row']);
     assert.equal(tasksOf(kit).get('T1')?.ref, 'local: security hole, private');
     assert.equal(tasksOf(kit).get('T2')?.ref, 'gh:acme/api#1');
   });
@@ -156,7 +156,7 @@ describe('teamrig issue migrate', () => {
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(result.stdout.slice(0, 3), [
       'REPLACES T1: its ref issue later: the lead opens no issues; bravo opens it gives way to its issue',
-      'SKIPPED T2: only the owner (alpha) or the lead (lead) changes T2',
+      'SKIPPED T2: T2 is kept off GitHub (its ref starts "local:"): only its owner (alpha) or the lead (lead) lifts that mark; a task whose issue another session opens takes an "issue later:" ref (add --issue-later)',
       '1 issue(s) to open, 0 kept local, 1 skipped, 0 live task(s) with no row',
     ]);
     assert.equal(tasksOf(kit).get('T1')?.ref, 'gh:acme/web#1');

@@ -1100,8 +1100,21 @@ describe('RegisterPolicy.update', () => {
     const closer = new RegisterPolicy(testConfig({ sessions: ['lead', 'alpha', 'bravo', 'charlie'], serviceRoles: { github: { holders: ['charlie'], commands: ['issue close'] } } }));
     assert.equal(error(closer.update(bravos, 'charlie', { ref: 'gh:acme/app#7' }, undefined, EMPTY)), notLeader, 'a role without issue migrate');
     const kept = testTask({ id: 'T9', owner: 'bravo', ref: 'local: security hole, private' });
-    assert.equal(error(tree.update(kept, 'charlie', { ref: 'gh:acme/app#7' }, undefined, EMPTY)), notLeader, 'a task kept local stays local');
+    assert.equal(error(tree.update(kept, 'charlie', { ref: 'gh:acme/app#7' }, undefined, EMPTY)).startsWith('T9 is kept off GitHub'), true, 'a task kept local stays local');
     assert.equal(tree.update(kept, 'lead', { ref: 'gh:acme/app#7' }, undefined, EMPTY).ok, true, 'its leader lifts the mark');
+  });
+
+  it('names the local mark, not the role, when the issue migrate holder is refused a task kept local, and never its reason (T5220)', () => {
+    const tree = new RegisterPolicy(testConfig({ sessions: ['lead', 'alpha', 'bravo', 'charlie'], serviceRoles: { github: { holders: ['charlie'], commands: ['issue migrate'] } } }));
+    const kept = testTask({ id: 'T9', owner: 'bravo', ref: 'local: issue opened by its owner at once' });
+    const refused = error(tree.update(kept, 'charlie', { ref: 'gh:acme/app#7' }, undefined, EMPTY));
+    assert.equal(refused, 'T9 is kept off GitHub (its ref starts "local:"): only its owner (bravo) or the lead (lead) lifts that mark; a task whose issue another session opens takes an "issue later:" ref (add --issue-later)');
+    assert.equal(refused.includes('opened by its owner'), false, 'the reason may be private');
+    const later = testTask({ id: 'T9', owner: 'bravo', ref: 'issue later: opened by the github role' });
+    assert.equal(tree.update(later, 'charlie', { ref: 'gh:acme/app#7' }, undefined, EMPTY).ok, true, 'the ref the refusal names is one the holder links');
+    const notLeader = 'only the owner (bravo) or the lead (lead) changes T9';
+    assert.equal(error(tree.update(kept, 'alpha', { ref: 'gh:acme/app#7' }, undefined, EMPTY)), notLeader, 'a session holding no such role still reads who changes the task');
+    assert.equal(error(tree.update(kept, 'charlie', { ref: 'gh:acme/app#7', priority: 1 }, undefined, EMPTY)), notLeader, 'nor does a holder changing more than the ref');
   });
 
   it('keeps a class the team renamed out of focus.classes on any other change, and refuses setting one outside them (T2076)', () => {

@@ -110,7 +110,12 @@ export const ISSUE_LATER_REF_PREFIX = 'issue later: ';
  * NO-ISSUE on it until its issue is linked, and the migrate role's holder may link it.
  */
 export function hasIssueOrReason(ref: string | null): boolean {
-  return isIssueRef(ref) || (ref !== null && ref.startsWith(LOCAL_REF_PREFIX));
+  return isIssueRef(ref) || isLocalRef(ref);
+}
+
+/** Whether a task's ref keeps it off GitHub (`local: <why>`), a mark only its owner or a leader lifts. */
+export function isLocalRef(ref: string | null): boolean {
+  return ref !== null && ref.startsWith(LOCAL_REF_PREFIX);
 }
 
 /**
