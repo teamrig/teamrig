@@ -153,7 +153,67 @@ describe('credentialReadFindings', () => {
   it('asks git nothing for a line with no credential name on it', () => {
     const never: SearchStart = { dir: CHECKOUT, inWorkTree: () => assert.fail('git asked') };
     assert.deepEqual(reads('git grep -n token', 'bash', never), []);
-    assert.deepEqual(reads('git grep -n keytar', 'bash', never), ['keytar'], 'a store API is named whatever runs');
+    assert.deepEqual(reads('git grep -n keytar', 'bash', never), [], 'a store API needs no work tree to stand aside');
+  });
+
+  it('lets a line that only lists or searches files name a store API, which loads no code to call it (#2200)', () => {
+    for (const line of [
+      'ls -d node_modules/keytar',
+      'ls C:/u/AppData/Local/npm-cache/_npx/1a2b/node_modules/keytar',
+      'stat node_modules/keytar/package.json',
+      'du -sh node_modules/keytar',
+      'find node_modules -name keytar -type d',
+      'grep -rn keytar src',
+      'grep -rn keytar src | head -5',
+      'ls node_modules | grep -c keytar',
+      'ls -la node_modules/keytar | wc -l',
+      'tail -n 20 node_modules/keytar/package.json',
+      'git grep -n keytar',
+      'git grep keytar',
+      'grep -rn CredReadW src',
+      'grep -rn "keyring.get_password" src',
+      'grep -rln PasswordVault src && grep -rn Get-StoredCredential docs',
+    ]) {
+      assert.deepEqual(reads(line), [], line);
+    }
+    for (const line of ['Get-ChildItem node_modules/keytar', 'Test-Path node_modules/keytar', 'gci -Recurse -Filter keytar.node']) {
+      assert.deepEqual(reads(line, 'powershell'), [], line);
+    }
+  });
+
+  it('still names a store API on a line that runs code or a program it cannot read', () => {
+    const cases: readonly (readonly [string, readonly string[], ShellDialect])[] = [
+      ["ls -d node_modules/keytar && node -e \"require(process.argv[1])\" keytar", ['keytar'], 'bash'],
+      ['find node_modules -name keytar -exec node {} \\;', ['keytar'], 'bash'],
+      ['find node_modules -name keytar -execdir node {} +', ['keytar'], 'bash'],
+      ['find node_modules -name keytar -ok node {} \\;', ['keytar'], 'bash'],
+      ['find node_modules -name keytar -delete', ['keytar'], 'bash'],
+      ['ls $X keytar', ['keytar'], 'bash'],
+      ['find node_modules $X keytar', ['keytar'], 'bash'],
+      ['LD_PRELOAD=x.so ls node_modules/keytar', ['keytar'], 'bash'],
+      ['env LD_PRELOAD=x.so ls node_modules/keytar', ['keytar'], 'bash'],
+      ['ls node_modules/keytar | xargs node', ['keytar'], 'bash'],
+      ['C:/tools/ls node_modules/keytar', ['keytar'], 'bash'],
+      ['./grep keytar src', ['keytar'], 'bash'],
+      ['npx grep keytar src', ['keytar'], 'bash'],
+      ['ls node_modules/keytar | bash', ['keytar'], 'bash'],
+      ['ls node_modules/keytar; bash x.sh', ['keytar'], 'bash'],
+      ['rg --pre node keytar src', ['keytar'], 'bash'],
+      ["ls() { node -e \"require('keytar')\"; }; ls x", ['keytar'], 'bash'],
+      ['grep keytar src; cmdkey /list', ['cmdkey /list', 'keytar'], 'bash'],
+      ['ls node_modules/keytar teamrig-gh-acme', ['teamrig-gh-<owner>'], 'bash'],
+      ['[CredMan]::CredEnumerate($null)', ['CredRead'], 'powershell'],
+      ['Get-ChildItem node_modules; [CredMan]::CredEnumerate($null)', ['CredRead'], 'powershell'],
+      ['Get-ChildItem $(New-Object Windows.Security.Credentials.PasswordVault)', ['PasswordVault'], 'powershell'],
+      ['Get-ChildItem . | Get-Item -Path { (New-Object Windows.Security.Credentials.PasswordVault).RetrieveAll() }', ['PasswordVault'], 'powershell'],
+      ['Get-ChildItem . | ForEach-Object { [CredMan]::CredEnumerate($null) }', ['CredRead'], 'powershell'],
+      // A script block bound to a piped parameter runs, whichever lister takes it.
+      ['Get-Item . | Get-ChildItem -Path { [CredMan]::CredEnumerate($null) }', ['CredRead'], 'powershell'],
+      ['Get-Item . | Test-Path -Path { [CredMan]::CredEnumerate($null) }', ['CredRead'], 'powershell'],
+    ];
+    for (const [line, via, dialect] of cases) {
+      assert.deepEqual(reads(line, dialect), via, line);
+    }
   });
 
   it('still names the credential name when anything but a plain git grep of the repository runs on the line', () => {
@@ -169,7 +229,6 @@ describe('credentialReadFindings', () => {
       ['git log --grep teamrig-gh-', ['teamrig-gh-<owner>']],
       ['grep -rn teamrig-ship-gh .', ['teamrig-ship-gh']],
       ['git grep "$(gh auth token)" teamrig-gh-', ['gh auth token', 'teamrig-gh-<owner>']],
-      ['git grep keytar', ['keytar']],
       ['GIT_PAGER=less git grep teamrig-gh-', ['teamrig-gh-<owner>']],
       ['PAGER=less git -p grep teamrig-gh-', ['teamrig-gh-<owner>']],
       ['GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0=less git grep teamrig-gh-', ['teamrig-gh-<owner>']],
