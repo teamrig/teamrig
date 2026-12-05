@@ -71,6 +71,17 @@ describe('hook guards (T5553, T5821)', () => {
     assert.equal(reasonOf(inSet), reasonOf(single));
   });
 
+  it("refuses a file tool's write of another session's handover in the file tools' set, as pass-record-guard does alone (T6385)", async () => {
+    const kit = new CliHarness();
+    const stdin = JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(TEAM_HOME, 'handover', 'bravo.md'), content: '# next' }, cwd: APP });
+    // The paths are joined on this host, so the guard reads them as this host's.
+    const inSet = await kit.run(['hook', 'guards', 'pass-record-guard', 'install-guard', 'service-role-guard', 'secret-guard'], { stdin, env: ALPHA, platform: process.platform });
+    const single = await kit.run(['hook', 'pass-record-guard'], { stdin, env: ALPHA, platform: process.platform });
+    assert.equal(decisionOf(single), 'deny');
+    assert.equal(decisionOf(inSet), 'deny');
+    assert.equal(reasonOf(inSet), reasonOf(single));
+  });
+
   it('prints nothing for a call no guard has a word about, nor for input that is no hook payload', async () => {
     const kit = new CliHarness();
     assert.deepEqual(await set(kit, SHELL_SET, 'ls'), { code: EXIT.ok, stdout: [], stderr: [] });
