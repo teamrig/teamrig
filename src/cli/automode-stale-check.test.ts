@@ -51,16 +51,26 @@ describe('check AUTOMODE-STALE (T5338)', () => {
   it("flags the team's lines once a config change makes install write another line", async () => {
     const kit = await installed(withRepos(['me/app']));
     await kit.files.write(join(TEAM_HOME, 'config.json'), formatConfig(withRepos(['org/app'])));
-    assert.deepEqual(await staleRows(kit), [`${FLAG} (1 of its 7 lines missing or out of date, 1 no longer written), ${ENDING}`]);
+    assert.deepEqual(await staleRows(kit), [`${FLAG} (1 of its 8 lines missing or out of date, 1 no longer written), ${ENDING}`]);
     await kit.run(['automode', 'install', '--yes']);
     assert.deepEqual(await staleRows(kit), []);
+  });
+
+  it("flags the team's lines once the owner grants a service role, until install names its holder (T4182)", async () => {
+    const kit = await installed(withRepos(['me/app']));
+    const granted = { ...withRepos(['me/app']), serviceRoles: { github: { holders: ['alpha'], commands: ['issue close'] } } };
+    await kit.files.write(join(TEAM_HOME, 'config.json'), formatConfig(granted));
+    assert.deepEqual(await staleRows(kit), [`${FLAG} (1 of its 8 lines missing or out of date, 1 no longer written), ${ENDING}`]);
+    await kit.run(['automode', 'install', '--yes']);
+    assert.deepEqual(await staleRows(kit), []);
+    assert.match(routesIn(kit).at(-1) ?? '', /^\[teamrig app\] Service roles: .*role github, held by session alpha, runs `teamrig issue close`, which closes/);
   });
 
   it('flags lines an older teamrig wrote with one line fewer', async () => {
     const kit = await installed(TEAM);
     const routes = routesIn(kit);
     await kit.files.write(SETTINGS, JSON.stringify({ autoMode: { environment: routes.slice(0, -1) } }));
-    assert.deepEqual(await staleRows(kit), [`${FLAG} (1 of its 7 lines missing or out of date), ${ENDING}`]);
+    assert.deepEqual(await staleRows(kit), [`${FLAG} (1 of its 8 lines missing or out of date), ${ENDING}`]);
   });
 
   it("is quiet on a machine with none of the team's lines, an unreadable settings file, or a host whose settings teamrig does not know", async () => {

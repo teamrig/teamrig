@@ -6564,15 +6564,19 @@ A step no longer needed prints `UNCHANGED <id> is not needed now`; an unknown id
 ### teamrig automode install
 
 Writes the team's lines into Claude Code's `autoMode.environment` setting on this machine: the facts auto mode's
-classifier takes as true when it decides whether a tool call may run without asking. There are seven, each starting
+classifier takes as true when it decides whether a tool call may run without asking. There are eight, each starting
 with the team's tag `[teamrig <team>] `: the protected branches and what a push to one does (from the config's
 `pushGuard` and `roles.lead`), the register commands every session runs (they write only under the team's folder),
 what `teamrig queue` and `teamrig test` wrap (nothing is granted: the command after `--` is judged on its own),
 that every session may run `teamrig worktree remove`, which removes only the worktrees the session may remove,
 that every session may rebase its own branch in its own worktree onto the fresh default branch and push it back to
 that branch with `--force-with-lease` (a protected branch is never rebased), that in its own worktree editing,
-`git rm` or `git mv` of a clean tracked file (git restores it) is ordinary code editing, not destruction, and that
-every session of the team may land its own work with teamrig's delivery commands. The clean-file line keeps out what
+`git rm` or `git mv` of a clean tracked file (git restores it) is ordinary code editing, not destruction, that
+every session of the team may land its own work with teamrig's delivery commands, and who holds each service role
+(`serviceRoles`) and what each of its commands reaches, in the words `teamrig roles grant` shows the owner. The roles
+line covers a holder's call only under its own session id, keeps a `--comment` free of a private security finding, an
+@-mention or an invisible character, and leaves a call past `prompts.serviceRoleDailyCap` to the owner; a team with
+no role gets a line saying it grants none. The clean-file line keeps out what
 git cannot restore or what guards the session: a file with uncommitted changes, an untracked or ignored one, a script
 the session has not read, `rm -rf` of a folder, git commands that discard work or history, another session's
 worktree, a main checkout, and agent config and gates (`.claude/`, `CLAUDE.md`, `.husky/`, git hooks). The delivery

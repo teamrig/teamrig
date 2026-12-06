@@ -1,10 +1,12 @@
-import type { KitConfig, PushGuardConfig, PushToProtected } from '../config/types.ts';
+import type { KitConfig, PushGuardConfig, PushToProtected, ServiceRoleConfig } from '../config/types.ts';
+import { CAPPED_COMMANDS, SERVICE_COMMAND_REACH, type ServiceCommand } from '../permissions/service-commands.ts';
 
 /**
  * The lines teamrig adds to Claude Code's `autoMode.environment` setting: what auto mode's classifier should take as
  * the trusted ground truth of a teamrig team (its protected branches, the register commands every session runs, what
- * `queue` and `test` wrap, who removes a worktree, that a session may rebase its own branch, and that editing a clean
- * tracked file in its own worktree is not destruction). A plugin cannot ship them (a plugin's settings take only `agent` and
+ * `queue` and `test` wrap, who removes a worktree, that a session may rebase its own branch, that editing a clean
+ * tracked file in its own worktree is not destruction, how a session delivers its own work, and who holds a service
+ * role). A plugin cannot ship them (a plugin's settings take only `agent` and
  * `subagentStatusLine`), so `teamrig automode install` writes them into the person's own settings. Each line starts
  * with the team's tag, which is how install and uninstall find their own lines and leave every other one alone.
  */
@@ -21,13 +23,21 @@ export interface AutoModeFacts {
   readonly githubRepos: readonly string[];
   /** The names of the repositories `teamrig merge` merges in (`delivery.repos`). */
   readonly deliveryRepos: readonly string[];
+  /** The team's service roles by name (`serviceRoles`): who holds each and which of teamrig's table commands it runs. */
+  readonly serviceRoles: Readonly<Record<string, ServiceRoleConfig>>;
+  /** How many closes and migrated issue rows a role's allow lets run in 24 hours (`prompts.serviceRoleDailyCap`). */
+  readonly roleDailyCap: number;
 }
 
 /**
  * The facts of a team from its config, the one place `automode install` and the check for stale lines both take them
  * from, so the check compares the installed lines with exactly what an install would write.
  */
-export function autoModeFactsOf(team: string, home: string, config: Pick<KitConfig, 'roles' | 'pushGuard' | 'github' | 'delivery'>): AutoModeFacts {
+export function autoModeFactsOf(
+  team: string,
+  home: string,
+  config: Pick<KitConfig, 'roles' | 'pushGuard' | 'github' | 'delivery' | 'serviceRoles' | 'prompts'>,
+): AutoModeFacts {
   return {
     team,
     home,
@@ -35,6 +45,8 @@ export function autoModeFactsOf(team: string, home: string, config: Pick<KitConf
     pushGuard: config.pushGuard,
     githubRepos: config.github.repos,
     deliveryRepos: Object.keys(config.delivery.repos),
+    serviceRoles: config.serviceRoles,
+    roleDailyCap: config.prompts.serviceRoleDailyCap,
   };
 }
 
@@ -91,6 +103,7 @@ const KIT_LINES: readonly KitLine[] = [
   { subject: "rebasing one's own branch", fill: rebaseLine },
   { subject: "editing a clean tracked file in one's own worktree", fill: cleanFilesLine },
   { subject: "delivering one's own work", fill: deliveryLine },
+  { subject: 'who holds a service role and what its commands reach', fill: serviceRolesLine },
 ];
 
 /** What the `automode install` help names each line by, in the lines' order; a spec holds the help to every one. */
@@ -230,6 +243,58 @@ function mergeGate(mode: PushToProtected): string {
     ? 'pushes only a change that holds the self-merge gates (a live task of its own, a test record that passed on the ' +
         "rebased tree, commit sizes, a test changed with the source), holding one that misses a gate for a leader's approval"
     : 'pushes as the protected-branches line says';
+}
+
+/**
+ * The owner's grants of service roles (T2984), as ground truth for the classifier (T4182, replacing the hand-written
+ * stopgap T4175): the role allow answers only a call it can read whole (a one-line literal `--comment`, no `@`-mention),
+ * so a holder's long or multi-line close comment reached a classifier that did not know the owner gave it that job.
+ * The line names each role's holders and, for each command, the reach the grant itself shows the owner, so it never
+ * says more than `roles grant` did. It keeps the limits the allow holds a call to: the holder's own session id (C1),
+ * no `@`-mention or invisible character in a post, and the daily cap (C6), past which teamrig asks the owner. A team
+ * with no role still gets the line, saying so, so the line count does not hang on the config.
+ */
+function serviceRolesLine({ team, githubRepos, serviceRoles, roleDailyCap }: AutoModeFacts): string {
+  const held = Object.keys(serviceRoles)
+    .sort()
+    .flatMap((name) => {
+      const role = serviceRoles[name];
+      return role === undefined || role.commands.length === 0 || role.holders.length === 0 ? [] : [{ name, role }];
+    });
+  if (held.length === 0) {
+    return `Service roles: team ${team} grants none (serviceRoles is empty), so no session runs a teamrig command on a role's grant.`;
+  }
+  const commands = new Set<ServiceCommand>(held.flatMap(({ role }) => role.commands));
+  const roles = held.map(({ name, role }) => `role ${name}, held by ${holdersOf(role.holders, team)}, runs ${role.commands.map(reachOf).join('; ')}`);
+  const capped = CAPPED_COMMANDS.filter((command) => commands.has(command));
+  return (
+    "Service roles: the owner grants and revokes each (`teamrig roles grant`, `teamrig roles revoke`) as that session's job, so a holder " +
+    `runs these teamrig commands as its own work, an outside author's issue or pull request included, where github.repos is ` +
+    `${listOf(githubRepos, 'github.repos')}: ${roles.join('. ')}. ` +
+    "A holder is covered only under its own session id: a call whose `--session` or session environment names any other session is not covered. " +
+    (commands.has('issue close')
+      ? 'A `--comment` may be long and span many lines; it is public, so it never holds a private security finding, an @-mention or an invisible format character. '
+      : '') +
+    (capped.length === 0
+      ? ''
+      : `${capped.map((command) => `\`teamrig ${command}\``).join(' and ')} count toward ${String(roleDailyCap)} calls a role in 24 hours ` +
+        '(prompts.serviceRoleDailyCap, each migrated issue row one), past which teamrig asks the owner, which this line does not answer. ') +
+    "This covers nothing a command's own checks refuse, no other teamrig command, nor a raw gh write."
+  );
+}
+
+/** Who holds a role, as the line names them: every session of the team, or each holder's session id. */
+function holdersOf(holders: ServiceRoleConfig['holders'], team: string): string {
+  if (holders === 'team') {
+    return `every session of team ${team}`;
+  }
+  const [only, ...more] = holders;
+  return only !== undefined && more.length === 0 ? `session ${only}` : `sessions ${holders.join(', ')}`;
+}
+
+/** One command of a role, with what it reaches as the grant shows the owner. */
+function reachOf(command: ServiceCommand): string {
+  return `\`teamrig ${command}\`, which ${SERVICE_COMMAND_REACH[command]}`;
 }
 
 /** A list of the config's names, or a note that the key names none, so a line never reads as granting every repository. */

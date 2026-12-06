@@ -36,6 +36,8 @@ const LINES = kitLines({
   pushGuard: { protectedBranches: ['main', 'master'], pushToProtected: 'ask' },
   githubRepos: [],
   deliveryRepos: [],
+  serviceRoles: {},
+  roleDailyCap: 10,
 });
 const OWN = 'Trusted repo: github.com/me/app';
 const OTHER_TEAM = '[teamrig shop] Protected branches: main.';

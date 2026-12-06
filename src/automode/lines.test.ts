@@ -10,10 +10,26 @@ const FACTS: AutoModeFacts = {
   pushGuard: { protectedBranches: ['main', 'release'], pushToProtected: 'ask' },
   githubRepos: ['acme/app', 'acme/site'],
   deliveryRepos: ['app'],
+  serviceRoles: {},
+  roleDailyCap: 10,
 };
 
-/** The delivery line, the last one. */
+/** The facts with two roles: one named holder of the GitHub commands, and the team-held ship role. */
+const ROLES: AutoModeFacts = {
+  ...FACTS,
+  serviceRoles: {
+    ship: { holders: 'team', commands: ['queue ship', 'queue merge'] },
+    github: { holders: ['gh-bot'], commands: ['issue close', 'issue migrate'] },
+  },
+};
+
+/** The delivery line, the one before the service roles line. */
 function deliveryOf(facts: AutoModeFacts): string {
+  return kitLines(facts).at(-2) ?? '';
+}
+
+/** The service roles line, the last one. */
+function rolesOf(facts: AutoModeFacts): string {
   return kitLines(facts).at(-1) ?? '';
 }
 
@@ -59,10 +75,54 @@ describe('kitLines', () => {
         "`teamrig pr approve`, `teamrig pr merge`, `teamrig issue migrate` and `teamrig ci rerun` write with the key saved for the repository's owner, never this machine's gh login; " +
         "`teamrig merge` pushes with git's own credentials. " +
         'This covers nothing those checks refuse, nor a raw gh or git write on these repositories.',
+      "[teamrig alpha] Service roles: team alpha grants none (serviceRoles is empty), so no session runs a teamrig command on a role's grant.",
     ]);
   });
 
-  it('names the whole team in the delivery line, and no session but the lead', () => {
+  it("names each role's holders and each command's reach as the grant shows it, roles in name order (T4182)", () => {
+    assert.equal(
+      rolesOf(ROLES),
+      "[teamrig alpha] Service roles: the owner grants and revokes each (`teamrig roles grant`, `teamrig roles revoke`) as that session's job, " +
+        "so a holder runs these teamrig commands as its own work, an outside author's issue or pull request included, where github.repos is acme/app, acme/site: " +
+        "role github, held by session gh-bot, runs `teamrig issue close`, which closes any issue or pull request of github.repos, an outside author's too " +
+        '(a pull request closes unmerged), posting its --comment first; `teamrig issue migrate`, which opens an issue on github.repos for each row of a rows file ' +
+        "in the team's task files, with the row's public wording, and points that task's ref at it, any session's task of the team, never one kept local; " +
+        'each issue row counts toward the daily cap. ' +
+        "role ship, held by every session of team alpha, runs `teamrig queue ship`, which queues the team's ship tool on a worktree of the holder's own task branch: " +
+        "it builds, checks and commits there, and pushes nothing; `teamrig queue merge`, which queues the ship tool's merge of the holder's own task branch: " +
+        'it pushes the branch and merges its pull request once the head is approved. ' +
+        'A holder is covered only under its own session id: a call whose `--session` or session environment names any other session is not covered. ' +
+        'A `--comment` may be long and span many lines; it is public, so it never holds a private security finding, an @-mention or an invisible format character. ' +
+        '`teamrig issue close` and `teamrig issue migrate` count toward 10 calls a role in 24 hours (prompts.serviceRoleDailyCap, each migrated issue row one), ' +
+        'past which teamrig asks the owner, which this line does not answer. ' +
+        "This covers nothing a command's own checks refuse, no other teamrig command, nor a raw gh write.",
+    );
+  });
+
+  it('names several holders of one role, and leaves out the comment and cap limits when no role holds a posting command', () => {
+    const line = rolesOf({ ...FACTS, serviceRoles: { ship: { holders: ['dev-a', 'dev-b'], commands: ['queue merge'] } } });
+    assert.match(line, /role ship, held by sessions dev-a, dev-b, runs `teamrig queue merge`, which/);
+    assert.doesNotMatch(line, /--comment|serviceRoleDailyCap/);
+    assert.match(line, /only under its own session id/);
+  });
+
+  it('counts only the capped commands a role holds, and takes the cap from the config', () => {
+    const line = rolesOf({ ...FACTS, roleDailyCap: 3, serviceRoles: { intake: { holders: ['gh-bot'], commands: ['issue migrate'] } } });
+    assert.match(line, /`teamrig issue migrate` count toward 3 calls a role in 24 hours/);
+    assert.doesNotMatch(line, /`teamrig issue close` and/);
+    assert.doesNotMatch(line, /--comment` may be long/);
+  });
+
+  it('says a role with no holder or no command grants nothing, never reading as every session', () => {
+    const line = rolesOf({ ...FACTS, serviceRoles: { idle: { holders: [], commands: ['issue close'] }, empty: { holders: ['gh-bot'], commands: [] } } });
+    assert.match(line, /team alpha grants none/);
+  });
+
+  it('says a role line with no GitHub repository names none', () => {
+    assert.match(rolesOf({ ...ROLES, githubRepos: [] }), /where github\.repos is no repository \(github\.repos is empty\):/);
+  });
+
+  it('names the whole team in the delivery line, and no session but the lead outside the service roles line', () => {
     const named = kitLines(FACTS).flatMap((line) => [...line.matchAll(/\bsession ([\w-]+)[),]/g)].map((match) => match[1]));
     assert.ok(named.length > 0);
     assert.deepEqual(new Set(named), new Set(['boss']));

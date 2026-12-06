@@ -803,7 +803,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   automode install [--yes]     writes the team's lines (protected branches, the register commands, queue and
       test, who removes a worktree, rebasing one's own branch, editing a clean tracked file in one's own
       worktree, delivering one's own work through teamrig's merge, pull request, issue and CI commands on
-      the config's repositories) into Claude Code's autoMode.environment, the facts auto mode trusts, and
+      the config's repositories, who holds a service role and what its commands reach) into Claude Code's
+      autoMode.environment, the facts auto mode trusts, and
       adds teamrig's own allow rules for the commands that touch only the team's files, taking out only
       rules it wrote that are no longer synced (on a host with no auto mode setting, only the allow
       rules); run it again after a config change or an upgrade (check flags AUTOMODE-STALE until
