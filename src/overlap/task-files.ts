@@ -13,8 +13,8 @@ export interface TaskFilesGit {
   worktrees(dir: string): readonly WorktreeEntry[] | undefined;
   /** The branch `origin/HEAD` names, such as `origin/main`. */
   defaultBase(dir: string): string | undefined;
-  /** The GitHub `owner/name` the `origin` remote of `dir` names, lower case; undefined for another host or none. */
-  githubRepo(dir: string): string | undefined;
+  /** The code host's `owner/name` the `origin` remote of `dir` names, lower case; undefined for an unknown host or none. */
+  hostRepo(dir: string): string | undefined;
   /** The paths the HEAD at `top` changes since its merge base with `base`, and its uncommitted and untracked paths. */
   branchPaths(top: string, base: string): readonly string[] | undefined;
 }
@@ -38,7 +38,7 @@ export interface TaskFiles {
 
 /**
  * The files each task of `ids` changes on the branches named for it (`branchTaskOf`), in every worktree of each repo.
- * A repository whose `origin` is not on GitHub goes by its `delivery.repos` name, so only globs of every repository
+ * A repository whose `origin` is on no known code host goes by its `delivery.repos` name, so only globs of every repository
  * hold its paths. A task with no worktree has no files.
  */
 export function taskFilesOf(repos: readonly TaskRepo[], ids: ReadonlySet<string>, git: TaskFilesGit): TaskFiles {
@@ -51,7 +51,7 @@ export function taskFilesOf(repos: readonly TaskRepo[], ids: ReadonlySet<string>
       unread.push(`${repo.name}: its worktrees or default branch could not be read`);
       continue;
     }
-    const name = git.githubRepo(repo.mainDir) ?? repo.name;
+    const name = git.hostRepo(repo.mainDir) ?? repo.name;
     for (const worktree of worktrees) {
       const id = branchTaskOf(worktree.branch);
       if (id === undefined || !ids.has(id)) {
@@ -72,7 +72,7 @@ export function taskFilesOf(repos: readonly TaskRepo[], ids: ReadonlySet<string>
 export const GIT_TASK_FILES: TaskFilesGit = {
   worktrees: (dir) => GIT_WORKTREES.worktrees(dir),
   defaultBase: (dir) => GIT_WORKTREES.defaultBase(dir),
-  githubRepo(dir) {
+  hostRepo(dir) {
     const url = queryLine(dir, ['remote', 'get-url', '--end-of-options', 'origin']);
     return url === undefined ? undefined : githubRepoOf(url);
   },

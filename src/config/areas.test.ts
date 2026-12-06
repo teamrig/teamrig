@@ -33,6 +33,12 @@ describe('AreaMap', () => {
     assert.deepEqual(areas.areasOf('acme/api', 'lib/a.ts'), []);
   });
 
+  it('reads a team config through of, as the constructor reads its area keys', () => {
+    const areas = AreaMap.of({ github: { areaOwners: { 'area:guard': 'guards' }, areaPaths: { 'area:guard': ['src/push-guard/**'] } } });
+    assert.deepEqual(areas.areasOf('acme/api', 'src/push-guard/rules.ts'), ['area:guard']);
+    assert.deepEqual(areas.ownersOf('acme/api', 'src/push-guard/rules.ts'), ['guards']);
+  });
+
   it('gives a path to the owner of each area whose glob covers it, in the order of github.areaOwners, and a bare name at any depth', () => {
     const areas = map({ docs: ['docs/**', '*.md'], guards: ['src/push-guard/**'] });
     assert.deepEqual(areas.ownersOf('acme/web', 'src/push-guard/rules.ts'), ['guards']);

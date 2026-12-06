@@ -41,7 +41,7 @@ export class FakeTaskFilesGit implements TaskFilesGit {
     return this.repos.get(dir)?.base;
   }
 
-  githubRepo(dir: string): string | undefined {
+  hostRepo(dir: string): string | undefined {
     return this.repos.get(dir)?.github;
   }
 
