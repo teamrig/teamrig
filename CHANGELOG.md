@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.540.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.540.0...teamrig-v0.540.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** release promote starts on a workflow_run only from this repository's own run (T6269) ([b693601](https://github.com/teamrig/teamrig/commit/b693601197c3e543d2fede84ee868482db0750d5))
+
 ## [0.540.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.539.0...teamrig-v0.540.0) (2026-12-06)
 
 

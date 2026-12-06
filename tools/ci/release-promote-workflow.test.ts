@@ -15,15 +15,28 @@ const promote = jobs.get('promote') ?? '';
 const permissionsOf = (text: string): readonly string[] => [...(/^ {4}permissions:\n((?: {6}.+\n)+)/m.exec(text)?.[1] ?? '').matchAll(/^ {6}([^#].*)$/gm)].map((match) => match[1] ?? '');
 
 describe('release-promote.yml', () => {
-  it('runs hourly, and by hand with a hotfix tag and its sha, one at a time, never cancelled, with a read-only token by default', () => {
-    assert.match(workflow, /^on:\n(?: {2}#.*\n)* {2}schedule:\n {4}- cron: '25 \* \* \* \*'\n {2}workflow_dispatch:\n {4}inputs:\n {6}tag:\n(?: {8}.+\n)+ {6}sha:\n/m);
+  it('runs hourly, when a release merge or release slot run ends, and by hand with a hotfix tag and its sha, one at a time, never cancelled, with a read-only token by default', () => {
+    assert.match(workflow, /^on:\n(?: {2}#.*\n)* {2}schedule:\n {4}- cron: '25 \* \* \* \*'\n {2}workflow_run:\n {4}workflows: \[release merge, release slot\]\n {4}types: \[completed\]\n {2}workflow_dispatch:\n {4}inputs:\n {6}tag:\n(?: {8}.+\n)+ {6}sha:\n/m);
     assert.match(workflow, /^permissions:\n {2}contents: read\n/m);
     assert.match(workflow, /^concurrency:\n {2}group: release-promote\n {2}cancel-in-progress: false\n/m);
   });
 
-  it('has the one job, skipped on a private copy or off main, stopped within 10 minutes', () => {
+  it('names workflows that exist by their names', () => {
+    const names = (/^ {4}workflows: \[(.+)\]$/m.exec(workflow)?.[1] ?? '').split(', ');
+    for (const [file, name] of [['release-merge.yml', 'release merge'], ['release-slot.yml', 'release slot']] as const) {
+      const text = readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), 'utf8');
+      assert.match(text, new RegExp(`^name: ${name}$`, 'm'), file);
+      assert.ok(names.includes(name), name);
+    }
+  });
+
+  it('has the one job, skipped on a private copy, off main, or after a run that did nothing, stopped within 10 minutes', () => {
     assert.deepEqual([...jobs.keys()].filter((id) => id !== ''), ['promote']);
-    assert.match(promote, /^ {4}if: \$\{\{ !github\.event\.repository\.private && github\.ref == 'refs\/heads\/main' \}\}$/m);
+    const condition = (/^ {4}if: >-\n {6}\$\{\{\n((?: {8}.+\n)+) {6}\}\}$/m.exec(promote)?.[1] ?? '').replace(/\s+/g, ' ').trim();
+    assert.equal(
+      condition,
+      "!github.event.repository.private && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository))",
+    );
     assert.match(promote, /^ {4}timeout-minutes: 10$/m);
   });
 
