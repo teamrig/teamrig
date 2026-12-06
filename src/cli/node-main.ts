@@ -60,7 +60,7 @@ import { processStopWatch } from '../restore/stops.ts';
 import { nodeMarkExecutable } from '../restore/cli-on-path.ts';
 import { USER_PATH_TIMEOUT_MS, systemUserPath } from '../restore/user-path.ts';
 import { CMD_SHIM_LINE_ENV } from './cmd-shim.ts';
-import { sessionProcessCheckOf } from './host.ts';
+import { runningHostOf, sessionProcessCheckOf } from './host.ts';
 import { runCli } from './run.ts';
 import type { Output, ProcessExit } from './runtime.ts';
 
@@ -177,7 +177,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     pluginStore: NODE_STORE_FOLDERS,
     transcripts: nodeTranscriptSource,
     self: { node: process.execPath, script: entry.script, execArgv: process.execArgv },
-    requirements: requirementsCheck({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, nodeVersion: process.versions.node, gitVersion: async () => GIT_MERGE.gitVersion(process.cwd()) }),
+    requirements: requirementsCheck({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, nodeVersion: process.versions.node, gitVersion: async () => GIT_MERGE.gitVersion(process.cwd()), host: () => runningHostOf({ host, shippedHosts, env: process.env, platform: process.platform }) }),
     worktrees: { git: GIT_WORKTREES, files: NODE_WORKTREE_FILES },
     restore: {
       shutdowns: systemShutdownLog(process.platform, nodeProgramRunner(SHUTDOWN_QUERY_TIMEOUT_MS)),

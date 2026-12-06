@@ -3,13 +3,17 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { isRecord } from '../core/guards.ts';
 import type { RequirementProblem, RequirementsCheck } from '../requirements/requirements.ts';
+import type { HostSource } from '../composition/host-ports.ts';
+import { bareHost } from '../testing/bare-host.ts';
 import { FakePathProbe } from '../testing/fake-processes.ts';
+import { quietWorld } from '../testing/quiet-world.ts';
 import { APP, CLAUDE_SESSION, CliHarness, findingLines, noticeOf, notesOf, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { EXIT } from './runtime.ts';
 
 const GIT_MISSING = 'git is not installed or not on PATH, and teamrig needs it: install it from git-scm.com, then restart Claude Code.';
 const OLD_GIT = 'git 2.20.0 is older than teamrig needs (2.36.0 or later): install a newer git from git-scm.com, then restart Claude Code.';
 const OLD_CLAUDE = 'Claude Code 2.1.130 is older than teamrig needs (2.1.139 or later): run claude update, then restart Claude Code.';
+const OLD_HOST: RequirementProblem = { kind: 'host-old', host: 'Claude Code', running: '2.1.130', minimum: '2.1.139', update: 'claude update' };
 const OTHER_SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 function lacking(...problems: RequirementProblem[]): RequirementsCheck {
@@ -24,7 +28,7 @@ function start(session: string = CLAUDE_SESSION, model?: string): string {
 describe('the SessionStart hook tells the user what teamrig lacks', () => {
   it('shows each problem once per Claude Code session, and again for a new session', async () => {
     const kit = new CliHarness(TEAM);
-    const requirements = lacking({ kind: 'git-old', running: '2.20.0' }, { kind: 'claude-code-old', running: '2.1.130' });
+    const requirements = lacking({ kind: 'git-old', running: '2.20.0' }, OLD_HOST);
     const run = (stdin: string): Promise<CliResult> => kit.run(['hook', 'session-start'], { stdin, env: { TEAMRIG_SESSION: 'lead' }, requirements });
     assert.equal(notesOf(await run(start())), `${OLD_GIT}\n${OLD_CLAUDE}`);
     assert.equal(notesOf(await run(start())), undefined);
@@ -58,7 +62,7 @@ describe('the SessionStart hook tells the user what teamrig lacks', () => {
 
   it('leaves out of an opening start what its status line names, and keeps it where no status line shows (T6213)', async () => {
     const kit = new CliHarness(TEAM);
-    const requirements = lacking({ kind: 'git-missing' }, { kind: 'claude-code-old', running: '2.1.130' });
+    const requirements = lacking({ kind: 'git-missing' }, OLD_HOST);
     const opened = await kit.run(['hook', 'session-start'], { stdin: start(), env: { TEAMRIG_SESSION: 'lead' }, requirements });
     assert.match(noticeOf(opened) ?? '', /no git on PATH/);
     assert.equal(notesOf(opened), OLD_CLAUDE);
@@ -88,10 +92,16 @@ describe('team create and doctor tell the user what teamrig lacks', () => {
   const create = ['team', 'create', 'shop', '--sessions', 'api,web', '--project', shop];
 
   it('team create warns first, then sets the team up', async () => {
-    const result = await new CliHarness(null, null).run(create, { probe: new FakePathProbe({ folders: [shop] }), requirements: lacking({ kind: 'claude-code-old', running: '2.1.130' }) });
+    const result = await new CliHarness(null, null).run(create, { probe: new FakePathProbe({ folders: [shop] }), requirements: lacking(OLD_HOST) });
     assert.equal(result.code, EXIT.ok);
     assert.equal(result.stdout[0], `WARN ${OLD_CLAUDE}`);
     assert.ok(result.stdout.some((line) => line.startsWith('CREATED ')));
+  });
+
+  it('team create, under an AI CLI no adapter names, tells the person to open a new terminal rather than restart one (T5587)', async () => {
+    const unnamed: HostSource = (seen) => ({ ...quietWorld().host(seen), launcher: bareHost().launcher });
+    const result = await new CliHarness(null, null).run(create, { host: unnamed, requirements: lacking({ kind: 'git-missing' }) });
+    assert.equal(result.stdout[0], 'WARN git is not installed or not on PATH, and teamrig needs it: install it from git-scm.com, then open a new terminal.');
   });
 
   it('team create warns even when it then refuses', async () => {

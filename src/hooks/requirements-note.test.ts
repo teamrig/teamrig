@@ -22,7 +22,7 @@ class CountingLog implements HintLog {
 }
 
 function note(log: HintLog, overrides: Partial<RequirementsNoteInput> = {}): Promise<string | undefined> {
-  return requirementsNoteOnce({ problems: [{ kind: 'git-missing' }], log, hostSession: SESSION, now: NOW, command: 'teamrig', ...overrides });
+  return requirementsNoteOnce({ problems: [{ kind: 'git-missing' }], log, hostSession: SESSION, now: NOW, words: { command: 'teamrig', host: 'Claude Code' }, ...overrides });
 }
 
 describe('requirementsNoteOnce', () => {

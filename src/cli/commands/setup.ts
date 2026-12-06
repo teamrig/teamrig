@@ -10,7 +10,7 @@ import { tabStatusLine } from '../../setup/tab-status-note.ts';
 import { applyTeamSetup, planTeamSetup, teamSpecOf, type FileStep, type SetupPlan, type TeamSpec } from '../../setup/team-create.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { pointerTeam, resolveTeam } from '../../core/team.ts';
-import { hostIdOf, identityOf, launcherIfTold, pathsIfKnown } from '../host.ts';
+import { hostIdOf, hostNameIfKnown, identityOf, launcherIfTold, pathsIfKnown } from '../host.ts';
 import { unpassedRestriction } from '../../open/session-start.ts';
 import { openKit, requireConfig, teamFolders, teamProjectOf, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -187,7 +187,7 @@ export async function teamCreate(args: ParsedArgs, runtime: CliRuntime): Promise
     throw new UsageError(spec.problem);
   }
   const restriction = restrictionFlagsOf(args, runtime);
-  (await runtime.requirements.problems()).forEach((problem) => runtime.out.stdout(`WARN ${describeRequirement(problem, KIT_NAME)}`));
+  (await runtime.requirements.problems()).forEach((problem) => runtime.out.stdout(`WARN ${describeRequirement(problem, { command: KIT_NAME, host: hostNameIfKnown(runtime) })}`));
   const project = await projectOf(runtime, args.flags.get('project'));
   const configPath = teamConfigFile(resolveKitHome(runtime.env, runtime.userHome), team);
   const format = runtime.configFormat ?? SHIPPED_CONFIG_FORMAT;

@@ -1,4 +1,4 @@
-import { describeRequirement, type RequirementProblem } from '../requirements/requirements.ts';
+import { describeRequirement, type RequirementProblem, type RequirementWords } from '../requirements/requirements.ts';
 import { firstHint, type HintLog } from './hint-log.ts';
 
 /** The hint log's reason for the requirements note. */
@@ -10,8 +10,8 @@ export interface RequirementsNoteInput {
   /** The Claude Code session, from the hook payload; null when the payload has none. */
   readonly hostSession: string | null;
   readonly now: Date;
-  /** The CLI name the lines name. */
-  readonly command: string;
+  /** The CLI name the lines name, and the AI CLI they tell the person to restart. */
+  readonly words: RequirementWords;
 }
 
 /**
@@ -26,5 +26,5 @@ export async function requirementsNoteOnce(input: RequirementsNoteInput): Promis
   if (input.hostSession !== null && !(await firstHint(input.log, input.hostSession, REQUIREMENTS_HINT, input.now))) {
     return undefined;
   }
-  return input.problems.map((problem) => describeRequirement(problem, input.command)).join('\n');
+  return input.problems.map((problem) => describeRequirement(problem, input.words)).join('\n');
 }

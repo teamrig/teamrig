@@ -1,12 +1,7 @@
 import { errorMessage } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
 import { findProgram, type PathSearchDeps } from '../core/path-search.ts';
-
-/**
- * The oldest Claude Code teamrig runs on: every hook in hooks.json uses the exec form (`args`), which
- * Claude Code added in 2.1.139. Below it the hooks never start, so only a command run by hand says so.
- */
-export const MIN_CLAUDE_CODE: Version = { major: 2, minor: 1, patch: 139 };
+import type { HostSteps } from '../ports/host/index.ts';
 
 /**
  * The oldest Node.js teamrig supports: package.json's `engines.node`. No older one is tested (the tests run
@@ -21,9 +16,6 @@ export const MIN_NODE: Version = { major: 22, minor: 18, patch: 0 };
  */
 export const MIN_GIT: Version = { major: 2, minor: 36, patch: 0 };
 
-/** Set by Claude Code 2.1.120 and later for the processes it starts, as `claude-code_2-1-300_harness`. */
-export const AI_AGENT = 'AI_AGENT';
-
 export interface Version {
   readonly major: number;
   readonly minor: number;
@@ -36,12 +28,6 @@ export function parseVersion(text: string): Version | undefined {
   return match === null ? undefined : { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3] ?? '0') };
 }
 
-/** The running Claude Code's version, from `$AI_AGENT`; undefined when it is missing or not Claude Code's. */
-export function claudeCodeVersion(env: Env): Version | undefined {
-  const match = /^claude-code_(\d+)-(\d+)-(\d+)(?:_|$)/.exec(env[AI_AGENT] ?? '');
-  return match === null ? undefined : { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
-}
-
 export function versionText(version: Version): string {
   return `${version.major}.${version.minor}.${version.patch}`;
 }
@@ -51,30 +37,39 @@ export function isOlder(version: Version, minimum: Version): boolean {
   return order < 0;
 }
 
-/** What teamrig needs beside itself. */
-export type Requirement = 'git' | 'Claude Code' | 'Node.js';
+/** What teamrig needs beside itself: the AI CLI it runs in is named by its own name in the lines. */
+export type Requirement = 'git' | 'Node.js' | 'the AI CLI';
 
 /**
  * - `git-missing`: no git on PATH;
- * - `git-old` / `claude-code-old` / `node-old`: the running version, under the minimum;
+ * - `git-old` / `node-old`: the running version, under the minimum;
+ * - `host-old`: the running AI CLI's version under its adapter's floor, with the step that updates it;
  * - `check-failed`: the check itself failed, so it is unknown.
  */
 export type RequirementProblem =
   | { readonly kind: 'git-missing' }
   | { readonly kind: 'git-old'; readonly running: string }
-  | { readonly kind: 'claude-code-old'; readonly running: string }
+  | { readonly kind: 'host-old'; readonly host: string; readonly running: string; readonly minimum: string; readonly update: string }
   | { readonly kind: 'node-old'; readonly running: string }
   | { readonly kind: 'check-failed'; readonly requirement: Requirement; readonly reason: string };
 
+/** The AI CLI a run works in: its name, and its steps when its adapter has them. */
+export interface RunningHost {
+  readonly name: string;
+  readonly steps: HostSteps | undefined;
+}
+
 /**
- * What the requirements check reads: the variables, the operating system, the files on PATH, the running Node.js and
- * the version of the git on PATH.
+ * What the requirements check reads: the variables, the operating system, the files on PATH, the running Node.js,
+ * the version of the git on PATH and the AI CLI the run works in.
  */
 export interface RequirementDeps extends PathSearchDeps {
   /** `process.versions.node` of the process running teamrig. */
   readonly nodeVersion: string;
   /** The version `git version` names, such as `2.43.0` or `2.45.1.windows.1`; undefined when git could not tell. */
   readonly gitVersion: () => Promise<string | undefined>;
+  /** The AI CLI the run works in; undefined when no adapter names it. */
+  readonly host: () => RunningHost | undefined;
 }
 
 /** The requirements check as a port. `problems` never rejects: a check that fails is a `check-failed` problem. */
@@ -87,9 +82,26 @@ function tooOld(running: Version | undefined, minimum: Version, problem: (runnin
   return running === undefined || !isOlder(running, minimum) ? undefined : problem(versionText(running));
 }
 
+/**
+ * The running AI CLI under its adapter's floor; none when no adapter names it, it declares no floor or it tells no
+ * running version. A floor that is no version is the adapter's fault, so the check fails and says so.
+ */
+function hostTooOld(host: RunningHost | undefined, env: Env): RequirementProblem | undefined {
+  const floor = host?.steps?.version;
+  if (host === undefined || host.steps === undefined || floor === undefined) {
+    return undefined;
+  }
+  const minimum = parseVersion(floor.minimum);
+  if (minimum === undefined) {
+    throw new Error(`${host.name}'s adapter names ${JSON.stringify(floor.minimum)} as its oldest version, which is no version`);
+  }
+  const update = host.steps.updateHost;
+  return tooOld(parseVersion(floor.running(env) ?? ''), minimum, (running) => ({ kind: 'host-old', host: host.name, running, minimum: versionText(minimum), update }));
+}
+
 const CHECKS: ReadonlyArray<readonly [Requirement, (deps: RequirementDeps) => Promise<RequirementProblem | undefined>]> = [
   ['git', async (deps) => ((await findProgram('git', deps)) === undefined ? { kind: 'git-missing' } : tooOld(parseVersion((await deps.gitVersion()) ?? ''), MIN_GIT, (running) => ({ kind: 'git-old', running })))],
-  ['Claude Code', async (deps) => tooOld(claudeCodeVersion(deps.env), MIN_CLAUDE_CODE, (running) => ({ kind: 'claude-code-old', running }))],
+  ['the AI CLI', async (deps) => hostTooOld(deps.host(), deps.env)],
   ['Node.js', async (deps) => tooOld(parseVersion(deps.nodeVersion), MIN_NODE, (running) => ({ kind: 'node-old', running }))],
 ];
 
@@ -115,17 +127,33 @@ export function requirementsCheck(deps: RequirementDeps): RequirementsCheck {
   return { problems: () => requirementProblems(deps) };
 }
 
-/** One plain line: what is wrong, then how to fix it. `command` is the CLI's name. */
-export function describeRequirement(problem: RequirementProblem, command: string): string {
+/** Who a requirement line speaks for and to: the CLI's name, and the AI CLI the person restarts (undefined: none known). */
+export interface RequirementWords {
+  readonly command: string;
+  readonly host: string | undefined;
+}
+
+/**
+ * The step that makes a fix reach teamrig: the AI CLI started teamrig's processes with the PATH it had, so a program
+ * installed since is seen only after it restarts; with no AI CLI known, a new terminal reads the new PATH.
+ */
+function restartStep(host: string | undefined): string {
+  return host === undefined ? 'open a new terminal' : `restart ${host}`;
+}
+
+/** One plain line: what is wrong, then how to fix it. */
+export function describeRequirement(problem: RequirementProblem, words: RequirementWords): string {
+  const { command } = words;
+  const restart = restartStep(words.host);
   switch (problem.kind) {
     case 'git-missing':
-      return `git is not installed or not on PATH, and ${command} needs it: install it from git-scm.com, then restart Claude Code.`;
+      return `git is not installed or not on PATH, and ${command} needs it: install it from git-scm.com, then ${restart}.`;
     case 'git-old':
-      return `git ${problem.running} is older than ${command} needs (${versionText(MIN_GIT)} or later): install a newer git from git-scm.com, then restart Claude Code.`;
-    case 'claude-code-old':
-      return `Claude Code ${problem.running} is older than ${command} needs (${versionText(MIN_CLAUDE_CODE)} or later): run claude update, then restart Claude Code.`;
+      return `git ${problem.running} is older than ${command} needs (${versionText(MIN_GIT)} or later): install a newer git from git-scm.com, then ${restart}.`;
+    case 'host-old':
+      return `${problem.host} ${problem.running} is older than ${command} needs (${problem.minimum} or later): run ${problem.update}, then ${restartStep(problem.host)}.`;
     case 'node-old':
-      return `Node.js ${problem.running} is older than ${command} supports (${versionText(MIN_NODE)} or later): install the current LTS from nodejs.org, then restart Claude Code.`;
+      return `Node.js ${problem.running} is older than ${command} supports (${versionText(MIN_NODE)} or later): install the current LTS from nodejs.org, then ${restart}.`;
     case 'check-failed':
       return `The ${command} check for ${problem.requirement} failed (${problem.reason}).`;
   }

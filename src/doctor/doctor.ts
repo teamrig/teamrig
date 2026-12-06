@@ -244,6 +244,8 @@ export interface DoctorInput {
   readonly zone: TimeZone;
   /** The CLI name the fixes tell the user to run. */
   readonly command: string;
+  /** The AI CLI the requirement fixes tell the user to restart; undefined when no adapter names it. */
+  readonly host: string | undefined;
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -680,7 +682,7 @@ function quietHoursFindings({ budget, now, zone }: DoctorInput): Finding[] {
  */
 export function doctorFindings(input: DoctorInput): Finding[] {
   return [
-    ...input.requirements.map((problem): Finding => ({ kind: 'requirement', detail: describeRequirement(problem, input.command) })),
+    ...input.requirements.map((problem): Finding => ({ kind: 'requirement', detail: describeRequirement(problem, { command: input.command, host: input.host }) })),
     ...nameFindings(input),
     ...configFindings(input),
     ...renameLogFindings(input),

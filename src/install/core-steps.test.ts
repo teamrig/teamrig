@@ -85,11 +85,11 @@ describe('shownByInstallSteps', () => {
   const PROBLEMS: readonly RequirementProblem[] = [
     { kind: 'git-missing' },
     { kind: 'git-old', running: '2.20.0' },
-    { kind: 'claude-code-old', running: '1.0.0' },
+    { kind: 'host-old', host: 'Claude Code', running: '1.0.0', minimum: '2.1.139', update: 'claude update' },
     { kind: 'node-old', running: '20.0.0' },
     { kind: 'check-failed', requirement: 'git', reason: 'timed out' },
     { kind: 'check-failed', requirement: 'Node.js', reason: 'timed out' },
-    { kind: 'check-failed', requirement: 'Claude Code', reason: 'timed out' },
+    { kind: 'check-failed', requirement: 'the AI CLI', reason: 'timed out' },
   ];
 
   it('holds exactly the problems the node or git step reads as missing or unknown', async () => {
