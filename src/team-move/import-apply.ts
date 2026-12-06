@@ -99,7 +99,7 @@ export async function linkOnPath(files: Files, home: string, folder: string): Pr
  * The first folder from below `home` down to `folder` that is a link, before any folder is made there (T6023 N1): a
  * missing step ends the walk, as the import makes it and all below it, so no folder is ever made through a link.
  */
-async function linkAbove(files: Files, home: string, folder: string): Promise<string | undefined> {
+export async function linkAbove(files: Files, home: string, folder: string): Promise<string | undefined> {
   return walkPath(files, home, folder, 'stop');
 }
 

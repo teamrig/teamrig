@@ -11,6 +11,7 @@ import { BUNDLE_FILE_MAX_BYTES, BUNDLE_MANIFEST, bundleHostFolder, readManifest 
 import { parseBundleManifest, type BundleManifest } from '../../team-move/bundle-manifest.ts';
 import { applyImport, STAGING_FOLDER } from '../../team-move/import-apply.ts';
 import { checkImport, type ImportChecks } from '../../team-move/import-checks.ts';
+import { applyHostImport } from '../../team-move/import-host-apply.ts';
 import { planHostImport, type HostImportPlan, type HostPlaces } from '../../team-move/import-host-plan.ts';
 import { planImport, type BundleEntry, type ImportPlan, type ImportRefusal, type PlannedTeam } from '../../team-move/import-plan.ts';
 import { applyUndo, planUndo, type UndoApplied, type UndoPlan } from '../../team-move/import-undo.ts';
@@ -314,7 +315,9 @@ export async function teamImport(args: ParsedArgs, runtime: CliRuntime): Promise
     throw new RefusedError(`the import stops: ${refused} refusal(s); nothing was written`);
   }
   if (writes) {
-    await writeTeams(runtime, kitHome, join(kitHome, STAGING_FOLDER, stampOf(now)), plan, importWrites({ plan, checks, manifestSha256: sha256, at: now.toISOString(), by }));
+    const writesOfTeams = importWrites({ plan, checks, hostFiles: hosts.files, manifestSha256: sha256, at: now.toISOString(), by });
+    await writeTeams(runtime, kitHome, join(kitHome, STAGING_FOLDER, stampOf(now)), plan, writesOfTeams);
+    await writeHosts(runtime, plan, hosts);
   }
   return EXIT.ok;
 }
@@ -335,5 +338,18 @@ async function writeTeams(runtime: CliRuntime, home: string, staging: string, pl
   }
   for (const written of writes) {
     runtime.out.stdout(`WROTE ${written.team}: ${written.files.length} file(s) and ${IMPORT_RECORD_PATH}`);
+  }
+}
+
+/**
+ * Writes the AI CLIs' own files once the teams are in place. A stop leaves the files written so far, which the first
+ * team's import record already lists, so its undo takes them back with the teams.
+ */
+async function writeHosts(runtime: CliRuntime, plan: ImportPlan, hosts: HostImportPlan): Promise<void> {
+  const applied = await applyHostImport(runtime.files, hosts.files);
+  hostLines({ files: applied.kind === 'written' ? applied.files : applied.written, refusals: [] }).forEach((line) => runtime.out.stdout(`WROTE ${line}`));
+  if (applied.kind === 'stopped') {
+    const first = plan.teams[0]?.name ?? '<team>';
+    throw new RefusedError(`the import stopped writing the AI CLIs' files: ${applied.reason}; team import --undo ${first} takes back what was written`);
   }
 }

@@ -414,6 +414,29 @@ describe("teamrig team import of an AI CLI's own files", () => {
     ]);
   });
 
+  it("writes each file with --yes once the team is in, and lists it in the team's import record", async () => {
+    const kit = await withBundle({ hosts: [SKILL] });
+    const options: RunOptions = { shippedHosts: { 'claude-code': shippedHost(movingHost([])) }, platform: process.platform };
+    const result = await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)], 'lead', options);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'WROTE '), ['WROTE shop: 1 file(s) and state/imported.json', `WROTE HOST hosts/claude-code/team-skill/- -> ${SKILLS}: 1 file(s)`]);
+    assert.equal(await kit.files.read(join(SKILLS, 'lead-ship', 'SKILL.md')), 'the skill\n');
+    const record = (await kit.files.read(join(teamHomeOf('shop'), 'state', 'imported.json'))) ?? '';
+    assert.match(record, /"hostFiles": \[\s*\{\s*"host": "claude-code",\s*"kind": "team-skill",\s*"path": "lead-ship\/SKILL\.md"/);
+  });
+
+  it('stops at a file that appeared since the dry run, naming the undo that takes back what was written', async () => {
+    const kit = await withBundle({ hosts: [SKILL] });
+    await kit.files.write(join(SKILLS, 'lead-ship', 'SKILL.md'), 'made meanwhile\n');
+    const probe: PathProbe = { kind: async () => 'none' };
+    const options: RunOptions = { shippedHosts: { 'claude-code': shippedHost(movingHost([])) }, probe, platform: process.platform };
+    const result = await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)], 'lead', options);
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.match(printed(result), /appeared since the dry run; the import never overwrites a file of claude-code; team import --undo shop takes back what was written/);
+    assert.equal(await kit.files.read(join(SKILLS, 'lead-ship', 'SKILL.md')), 'made meanwhile\n');
+    assert.notEqual(await kit.files.read(join(teamHomeOf('shop'), 'state', 'imported.json')), undefined);
+  });
+
   it('refuses the files of a host this teamrig does not ship, or whose port moves none, with its notice', async () => {
     const other: BundledHostFile = { ...SKILL, host: 'antigravity-cli' };
     const kit = await withBundle({ hosts: [SKILL, other] });
