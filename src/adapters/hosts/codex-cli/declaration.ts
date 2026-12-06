@@ -84,6 +84,7 @@ export const declaration: HostDeclaration = {
     'skills.session-listing': NOT_BUILT,
     'helpers.start-rules': BUILT,
     'helpers.agent-types': NOT_BUILT,
+    'move.host-files': NOT_BUILT,
     'plugin.hooks-file': provedOnWindows('plugin.hooks-file'),
     'plugin.hook-trust': NOT_BUILT,
     'plugin.install-update': NOT_BUILT,

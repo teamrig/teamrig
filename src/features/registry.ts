@@ -7,6 +7,7 @@ import { ERRORS_FEATURES } from './host/errors.ts';
 import { HELPERS_FEATURES } from './host/helpers.ts';
 import { HOOKS_FEATURES } from './host/hooks.ts';
 import { INBOX_FEATURES } from './host/inbox.ts';
+import { MOVE_FEATURES } from './host/move.ts';
 import { OS_FEATURES } from './host/os.ts';
 import { PERMISSIONS_FEATURES } from './host/permissions.ts';
 import { PLUGIN_FEATURES } from './host/plugin.ts';
@@ -36,6 +37,7 @@ export const HOST_FEATURES = {
   ...WAKE_FEATURES,
   ...SKILLS_FEATURES,
   ...HELPERS_FEATURES,
+  ...MOVE_FEATURES,
   ...PLUGIN_FEATURES,
   ...BUDGET_FEATURES,
   ...ERRORS_FEATURES,

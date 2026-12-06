@@ -5,6 +5,7 @@
  */
 import type { HookBridge } from './hook-bridge.ts';
 import type { HostModels } from './models.ts';
+import type { HostMoveFiles } from './move-files.ts';
 import type { HostPaths } from './paths.ts';
 import type { HostPermissions } from './permissions.ts';
 import type { HostPlugin } from './plugin.ts';
@@ -51,6 +52,7 @@ export type { HostAllowGrammar, HostBypassFiles, HostBypassPlace, HostDenyRules,
 export { NOT_A_JSON_OBJECT, formatJsonObject, jsonSettingsDenyRules, jsonSettingsDocument, parseJsonObject } from './json-document.ts';
 export type { ChannelAnswer, ChannelPlan, HostPlugin, InstallReach, MarketplaceRef, MarketplaceSource, PluginInstall } from './plugin.ts';
 export type { HostModels, RoutingOverride } from './models.ts';
+export { HOST_MOVE_KINDS, isHostMoveKind, type HostMoveFiles, type HostMoveFolder, type HostMoveKind, type MoveScope } from './move-files.ts';
 export type { HostPluginSkills, HostSkillsMarker } from './plugin-skills.ts';
 export type { HostSteps } from './steps.ts';
 export type { StatusLine, StatusLineAnswer, StatusLinePlan, StatusReading } from './status-line.ts';
@@ -109,10 +111,11 @@ export interface HostPorts {
   readonly steps: HostSteps | Unsupported;
   readonly userHooks: HostUserHooks | Unsupported;
   readonly pluginSkills: HostPluginSkills | Unsupported;
+  readonly moveFiles: HostMoveFiles | Unsupported;
 }
 
 /** The name of every host port, held to {@link HostPorts} by its type: a port added there is a line missing here. */
-const NAMED = { hooks: true, toolCall: true, transcripts: true, transcriptFiles: true, usage: true, statusLine: true, paths: true, secrets: true, permissions: true, plugin: true, launcher: true, models: true, steps: true, userHooks: true, pluginSkills: true } as const satisfies Readonly<Record<keyof HostPorts, true>>;
+const NAMED = { hooks: true, toolCall: true, transcripts: true, transcriptFiles: true, usage: true, statusLine: true, paths: true, secrets: true, permissions: true, plugin: true, launcher: true, models: true, steps: true, userHooks: true, pluginSkills: true, moveFiles: true } as const satisfies Readonly<Record<keyof HostPorts, true>>;
 
 export const HOST_PORT_NAMES: readonly string[] = Object.keys(NAMED);
 

@@ -17,6 +17,7 @@ const NO_PORTS: HostPorts = {
   transcriptFiles: unsupported('no transcript files'),
   usage: unsupported('no usage'),
   pluginSkills: unsupported('no skills folder'),
+  moveFiles: unsupported('no file moves'),
   statusLine: unsupported('no status line'),
   paths: unsupported('no paths'),
   secrets: unsupported('no secret files'),

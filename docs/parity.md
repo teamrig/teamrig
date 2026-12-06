@@ -109,6 +109,12 @@ The AI CLIs a session runs in.
 | `helpers.start-rules` | helpers, and the rules at their start | supported, built, not proven live | supported, built, not proven live | partial (missing: no live run yet), built, not proven live |
 | `helpers.agent-types` | teamrig's agent types | supported, built, not proven live | unsupported: not built for Codex CLI yet | partial (missing: no live run yet), built, not proven live |
 
+### move
+
+| Feature | What it does | Claude Code | Codex CLI | Antigravity CLI |
+| --- | --- | --- | --- | --- |
+| `move.host-files` | the AI CLI's files of a moved team: project memory and team skills | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: carrying its files in a team move is not built yet |
+
 ### plugin
 
 | Feature | What it does | Claude Code | Codex CLI | Antigravity CLI |
