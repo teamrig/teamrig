@@ -52,10 +52,10 @@ describe('hook guards loads only the members a set names (T6351)', () => {
     'hook-install-guard.ts',
     'hook-service-role-guard.ts',
   ];
-  /** The CLI modules a module's own load evaluates, by its file name next to this spec. */
+  /** The CLI modules a module's own load evaluates, by its path from this spec's folder, each named from `src`. */
   function loadedBy(name: string): readonly string[] {
-    const entry = fileURLToPath(new URL(`./${name}`, import.meta.url));
-    return loadedClosure(entry, dirname(dirname(dirname(entry))), (file) => readFileSync(file, 'utf8'));
+    const here = fileURLToPath(import.meta.url);
+    return loadedClosure(join(dirname(here), name), dirname(dirname(dirname(here))), (file) => readFileSync(file, 'utf8'));
   }
 
   it("keeps every member's module out of the set's own load, reached only by the member's import()", () => {
@@ -80,6 +80,7 @@ describe('hook guards loads only the members a set names (T6351)', () => {
     for (const members of sets) {
       const entries = ['../guard-worker.ts', '../node-main.ts', 'hook-guard-set.ts', ...members.map((member) => `hook-${member}.ts`)];
       const loaded = new Set(entries.flatMap(loadedBy));
+      assert.ok(loaded.has('cli/node-main.ts') && loaded.has('cli/guard-worker.ts'), 'each entry is named from src');
       assert.deepEqual(['cli/commands/inbox.ts', 'composition/terminal-kit.ts'].filter((file) => loaded.has(file)), [], members.join(' '));
     }
   });
