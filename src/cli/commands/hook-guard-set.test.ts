@@ -72,6 +72,17 @@ describe('hook guards loads only the members a set names (T6351)', () => {
     assert.deepEqual([...others, 'cli/commands/hook-guard-outputs.ts', ...theirGraphs].filter((file) => loaded.includes(file)), []);
     assert.ok(loaded.includes('hooks/secret-guard.ts'));
   });
+
+  it("keeps the inbox command and the terminal kit out of every shipped set's whole run: worker, CLI, set and members", () => {
+    const hooksFile = readFileSync(fileURLToPath(new URL('../../../plugins/teamrig/hooks/hooks.json', import.meta.url)), 'utf8');
+    const sets = [...hooksFile.matchAll(/"hook", "guards", ((?:"[a-z-]+", )+)"--host"/g)].map((match) => [...(match[1] ?? '').matchAll(/"([a-z-]+)"/g)].map((name) => name[1] ?? ''));
+    assert.ok(sets.length >= 2, 'the plugin ships a shell set and a file-write set');
+    for (const members of sets) {
+      const entries = ['../guard-worker.ts', '../node-main.ts', 'hook-guard-set.ts', ...members.map((member) => `hook-${member}.ts`)];
+      const loaded = new Set(entries.flatMap(loadedBy));
+      assert.deepEqual(['cli/commands/inbox.ts', 'composition/terminal-kit.ts'].filter((file) => loaded.has(file)), [], members.join(' '));
+    }
+  });
 });
 
 describe('hook guards (T5553, T5821)', () => {
