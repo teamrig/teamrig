@@ -191,6 +191,11 @@ export interface ResolvedFile {
   readonly unmapped: readonly string[];
 }
 
+/** A text file's resolved form: an AI CLI's file is always one, never carried as bytes alone. */
+export interface ResolvedText extends ResolvedFile {
+  readonly text: string;
+}
+
 /**
  * The bundled file at bundle path `at`, checked against the size and sha256 the manifest records: a binary one as
  * its bytes, a text one with its tokens resolved; or why it cannot be imported: missing, unreadable, changed since
@@ -203,6 +208,40 @@ export function resolvedEntry(
   paths: ReadonlyMap<string, string>,
   platform: NodeJS.Platform,
 ): ResolvedFile | { readonly problem: string } {
+  if (recorded.binary !== true) {
+    return resolvedTextEntry(entries, at, recorded, paths, platform);
+  }
+  const bytes = recordedBytes(entries, at, recorded);
+  return 'problem' in bytes ? bytes : { text: undefined, bytes: bytes.bytes, size: recorded.size, sha256: recorded.sha256, unmapped: [] };
+}
+
+/** A bundle entry the manifest carries as text, with its tokens resolved; a file that is no UTF-8 text is a problem. */
+export function resolvedTextEntry(
+  entries: ReadonlyMap<string, BundleEntry>,
+  at: string,
+  recorded: { readonly size: number; readonly sha256: string },
+  paths: ReadonlyMap<string, string>,
+  platform: NodeJS.Platform,
+): ResolvedText | { readonly problem: string } {
+  const read = recordedBytes(entries, at, recorded);
+  if ('problem' in read) {
+    return read;
+  }
+  const text = textOfBytes(read.bytes);
+  if (text === undefined) {
+    return { problem: 'is no UTF-8 text, but the manifest carries it as text' };
+  }
+  const resolved = resolveTokens(text, paths, platform);
+  const out = Uint8Array.from(Buffer.from(resolved.text, 'utf8'));
+  return { text: resolved.text, bytes: out, size: out.length, sha256: sha256Of(out), unmapped: resolved.unmapped };
+}
+
+/** A bundle entry's bytes, once they match the size and sha256 its manifest line records. */
+function recordedBytes(
+  entries: ReadonlyMap<string, BundleEntry>,
+  at: string,
+  recorded: { readonly size: number; readonly sha256: string },
+): { readonly bytes: Uint8Array } | { readonly problem: string } {
   const entry = entries.get(at);
   if (entry === undefined) {
     return { problem: 'is in the manifest but not in the bundle folder' };
@@ -213,16 +252,7 @@ export function resolvedEntry(
   if (entry.bytes.length !== recorded.size || sha256Of(entry.bytes) !== recorded.sha256) {
     return { problem: 'differs from the size or sha256 the manifest records; the bundle was changed after its export' };
   }
-  if (recorded.binary === true) {
-    return { text: undefined, bytes: entry.bytes, size: recorded.size, sha256: recorded.sha256, unmapped: [] };
-  }
-  const text = textOfBytes(entry.bytes);
-  if (text === undefined) {
-    return { problem: 'is no UTF-8 text, but the manifest carries it as text' };
-  }
-  const resolved = resolveTokens(text, paths, platform);
-  const out = Uint8Array.from(Buffer.from(resolved.text, 'utf8'));
-  return { text: resolved.text, bytes: out, size: out.length, sha256: sha256Of(out), unmapped: resolved.unmapped };
+  return { bytes: entry.bytes };
 }
 
 /** The refusal of a token with no path on this machine, naming the first file that holds it. */

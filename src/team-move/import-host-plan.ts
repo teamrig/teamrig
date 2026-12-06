@@ -3,7 +3,7 @@ import type { HostMoveFolder, HostMoveKind } from '../ports/host/move-files.ts';
 import { bundleHostFilePath, bundleHostFolder, BUNDLE_HOSTS } from './bundle-format.ts';
 import type { ManifestHostFile } from './bundle-manifest.ts';
 import { isCarried } from './export-plan.ts';
-import { resolvedEntry, unmappedRefusal, type BundleEntry, type ImportPlan, type ImportRefusal } from './import-plan.ts';
+import { resolvedTextEntry, unmappedRefusal, type BundleEntry, type ImportPlan, type ImportRefusal } from './import-plan.ts';
 
 /**
  * The plan of the AI CLIs' own files a team import places (T6608): each host file the manifest lists goes to the
@@ -99,7 +99,7 @@ export function planHostImport(input: HostImportInput): HostImportPlan {
       continue;
     }
     targets.set(targetKey(target), at);
-    const resolved = resolvedEntry(entries, at, file, paths, input.platform);
+    const resolved = resolvedTextEntry(entries, at, file, paths, input.platform);
     if ('problem' in resolved) {
       refuse(at, resolved.problem);
       continue;

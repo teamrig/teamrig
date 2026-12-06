@@ -21,7 +21,7 @@ function manifestFile(file: BundledHostFile): ManifestHostFile {
 }
 
 function entryOf(file: BundledHostFile): BundleEntry {
-  return { path: bundleHostFilePath(file.host, file.kind, file.project, file.path), kind: 'file', text: file.text };
+  return { path: bundleHostFilePath(file.host, file.kind, file.project, file.path), kind: 'file', bytes: Buffer.from(file.text, 'utf8') };
 }
 
 const MEMORY: BundledHostFile = { host: 'cli', kind: 'project-memory', project: 'app', path: 'notes/MEMORY.md', text: 'see {{tr:team:a}}/rules.md' };
@@ -130,9 +130,9 @@ describe('planHostImport', () => {
   it('refuses a file missing from the bundle folder, unreadable or changed after its export', () => {
     const missing = input([SKILL], { entries: [] });
     assert.deepEqual(reasons(planHostImport(missing)), ['hosts/cli/team-skill/-/a-ship/SKILL.md: is in the manifest but not in the bundle folder']);
-    const unreadable = input([SKILL], { entries: [{ ...entryOf(SKILL), text: undefined }] });
+    const unreadable = input([SKILL], { entries: [{ ...entryOf(SKILL), bytes: undefined }] });
     assert.deepEqual(reasons(planHostImport(unreadable)), ['hosts/cli/team-skill/-/a-ship/SKILL.md: could not be read']);
-    const changed = input([SKILL], { entries: [{ ...entryOf(SKILL), text: 'ship it now' }] });
+    const changed = input([SKILL], { entries: [{ ...entryOf(SKILL), bytes: Buffer.from('ship it now') }] });
     assert.deepEqual(reasons(planHostImport(changed)), [
       'hosts/cli/team-skill/-/a-ship/SKILL.md: differs from the size or sha256 the manifest records; the bundle was changed after its export',
     ]);

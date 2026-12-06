@@ -6,13 +6,16 @@ import { parseObject } from '../../core/jsonl.ts';
 import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import { sha256Of } from '../../setup/backup.ts';
 import { detachLines } from '../../setup/team-detach.ts';
-import { BUNDLE_FILE_MAX_BYTES, BUNDLE_MANIFEST, readManifest } from '../../team-move/bundle-format.ts';
+import { isUnsupported, type MoveScope } from '../../ports/host/index.ts';
+import { BUNDLE_FILE_MAX_BYTES, BUNDLE_MANIFEST, bundleHostFolder, readManifest } from '../../team-move/bundle-format.ts';
 import { parseBundleManifest, type BundleManifest } from '../../team-move/bundle-manifest.ts';
 import { applyImport, STAGING_FOLDER } from '../../team-move/import-apply.ts';
 import { checkImport, type ImportChecks } from '../../team-move/import-checks.ts';
-import { planImport, type BundleEntry, type ImportPlan, type PlannedTeam } from '../../team-move/import-plan.ts';
+import { planHostImport, type HostImportPlan, type HostPlaces } from '../../team-move/import-host-plan.ts';
+import { planImport, type BundleEntry, type ImportPlan, type ImportRefusal, type PlannedTeam } from '../../team-move/import-plan.ts';
 import { applyUndo, planUndo, type UndoApplied, type UndoPlan } from '../../team-move/import-undo.ts';
 import { IMPORT_RECORD_PATH, importWrites, type TeamImportWrites } from '../../team-move/import-writes.ts';
+import { moveScopeOf } from '../../team-move/move-scope.ts';
 import { suppliedKeyPath, type ParentSupply } from '../../team-move/parent-supply.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { callerOf, pairsOf } from '../inputs.ts';
@@ -150,7 +153,59 @@ function placeOf(team: PlannedTeam): string {
   return team.parent === team.bundleParent ? here : `${here} (${was} in the bundle)`;
 }
 
-export function importLines(dir: string, manifest: BundleManifest, plan: ImportPlan, checks: ImportChecks, writes = false): string[] {
+/** Each host the bundle carries files of, with the folders its move files port names here, or why it names none. */
+function placesOf(runtime: CliRuntime, manifest: BundleManifest, scope: MoveScope): Map<string, HostPlaces> {
+  const places = new Map<string, HostPlaces>();
+  for (const host of new Set(manifest.hostFiles.map((file) => file.host))) {
+    const shipped = runtime.shippedHosts[host];
+    if (shipped === undefined) {
+      continue;
+    }
+    const moveFiles = shipped.ports({ env: runtime.env, platform: runtime.platform }).moveFiles;
+    places.set(host, isUnsupported(moveFiles) ? { kind: 'none', reason: moveFiles.notice } : { kind: 'folders', folders: moveFiles.folders(scope) });
+  }
+  return places;
+}
+
+/**
+ * The plan of the AI CLIs' own files (T6608), for the scope of the imported teams as their configs name it here: a
+ * target already there refuses, since the import never overwrites a file of an AI CLI.
+ */
+async function planHosts(runtime: CliRuntime, manifest: BundleManifest, entries: readonly BundleEntry[], plan: ImportPlan, checks: ImportChecks): Promise<HostImportPlan> {
+  const folders = new Map(plan.teams.map((team) => [team.name, team.folder]));
+  const teams = checks.configs.flatMap(({ team, config }) => {
+    const folder = folders.get(team);
+    return folder === undefined ? [] : [{ team, folder, config }];
+  });
+  const scope = moveScopeOf(runtime.userHome, teams);
+  const hosts = planHostImport({
+    plan,
+    hostFiles: manifest.hostFiles,
+    entries,
+    platform: runtime.platform,
+    projects: scope.projects,
+    places: placesOf(runtime, manifest, scope),
+  });
+  const there: ImportRefusal[] = [];
+  for (const file of hosts.files) {
+    if ((await runtime.probe.kind(file.target)) !== 'none') {
+      there.push({ subject: file.target, reason: `is there already; the import never overwrites a file of ${file.host}` });
+    }
+  }
+  return { files: hosts.files, refusals: [...hosts.refusals, ...there] };
+}
+
+/** One line per AI CLI folder the import writes into: where its files land and how many. */
+function hostLines(hosts: HostImportPlan): string[] {
+  const counts = new Map<string, number>();
+  for (const file of hosts.files) {
+    const line = `HOST ${bundleHostFolder(file.host, file.kind, file.project)} -> ${file.folder}`;
+    counts.set(line, (counts.get(line) ?? 0) + 1);
+  }
+  return [...counts].map(([line, count]) => `${line}: ${count} file(s)`);
+}
+
+export function importLines(dir: string, manifest: BundleManifest, plan: ImportPlan, checks: ImportChecks, hosts: HostImportPlan, writes = false): string[] {
   const bytes = plan.files.reduce((sum, file) => sum + file.size, 0);
   const writer = manifest.writer === undefined ? '' : `, written by teamrig ${manifest.writer}`;
   const highest = plan.highestId === 0 ? 'none' : `T${plan.highestId}`;
@@ -159,13 +214,14 @@ export function importLines(dir: string, manifest: BundleManifest, plan: ImportP
     `BUNDLE ${dir}: format ${manifest.format}${writer}; ${plan.files.length} file(s), ${bytes} byte(s); highest id ${highest}`,
     ...plan.teams.map((team) => `TEAM ${team.name}: ${placeOf(team)}, into ${team.folder}`),
     ...plan.tokens.map((token) => `TOKEN ${token.name} = ${token.path} (${token.from})`),
+    ...hostLines(hosts),
     ...checks.configs
       .filter((config) => config.gatedKeys.length > 0)
       .map((config) => `GATED ${config.team}: ${config.gatedKeys.join(', ')}: owner-gated keys, shown for the owner's check`),
     ...checks.detaches.flatMap((detach) => detachLines(detach).map((line) => `DETACH ${line}`)),
     ...checks.supplies.flatMap(suppliedLines),
     ...checks.uncarried.map((mark) => `UNCARRIED ${mark.team} ${mark.task} ${mark.kind}: ${mark.detail}`),
-    ...[...plan.refusals, ...checks.refusals].map((refusal) => `REFUSED ${refusal.subject}: ${refusal.reason}`),
+    ...[...plan.refusals, ...checks.refusals, ...hosts.refusals].map((refusal) => `REFUSED ${refusal.subject}: ${refusal.reason}`),
   ];
 }
 
@@ -236,9 +292,10 @@ export async function teamImport(args: ParsedArgs, runtime: CliRuntime): Promise
   const { manifest, sha256 } = await manifestOf(runtime, dir, pin);
   const teamsFolder = teamsFolderOf(runtime);
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);
+  const entries = await entriesOf(runtime, dir);
   const plan = planImport({
     manifest,
-    entries: await entriesOf(runtime, dir),
+    entries,
     teamsHere: await runtime.files.list(teamsFolder),
     kitHome,
     userHome: runtime.userHome,
@@ -250,8 +307,9 @@ export async function teamImport(args: ParsedArgs, runtime: CliRuntime): Promise
   const now = new Date(runtime.clock.now());
   const day = teamZone(config, runtime).day(now);
   const checks = await checkImport({ plan, schema, day, budgetsHere: await budgetsHereOf(runtime, plan), drops: dropsOf(args.flags.get('drop-keys')) });
-  importLines(dir, manifest, plan, checks, writes).forEach((line) => runtime.out.stdout(line));
-  const refused = plan.refusals.length + checks.refusals.length;
+  const hosts = await planHosts(runtime, manifest, entries, plan, checks);
+  importLines(dir, manifest, plan, checks, hosts, writes).forEach((line) => runtime.out.stdout(line));
+  const refused = plan.refusals.length + checks.refusals.length + hosts.refusals.length;
   if (refused > 0) {
     throw new RefusedError(`the import stops: ${refused} refusal(s); nothing was written`);
   }

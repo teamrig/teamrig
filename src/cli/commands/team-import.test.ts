@@ -4,10 +4,15 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { loadConfig } from '../../config/load.ts';
 import type { JsonRecord } from '../../core/guards.ts';
+import type { PathProbe } from '../../core/path-probe.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import { sha256Of } from '../../setup/backup.ts';
-import { BUNDLE_FILE_MAX_BYTES, BUNDLE_MANIFEST, bundleFilePath } from '../../team-move/bundle-format.ts';
-import { type CliHarness, type CliResult, USER_HOME } from '../../testing/cli-harness.ts';
+import type { HostSource } from '../../composition/host-ports.ts';
+import type { HostMoveKind, MoveScope } from '../../ports/host/index.ts';
+import { BUNDLE_FILE_MAX_BYTES, BUNDLE_MANIFEST, bundleFilePath, bundleHostFilePath } from '../../team-move/bundle-format.ts';
+import { bareHost } from '../../testing/bare-host.ts';
+import { type CliHarness, type CliResult, type RunOptions, USER_HOME } from '../../testing/cli-harness.ts';
+import { shippedHost } from '../../testing/host.ts';
 import { teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { EXIT, type SelfLocation } from '../runtime.ts';
 import { configSchemaPathOf } from './config.ts';
@@ -46,6 +51,21 @@ interface BundleShape {
   readonly root?: JsonRecord;
   readonly tokens?: readonly string[];
   readonly extra?: readonly Bundled[];
+  /** The AI CLIs' own files the bundle carries. */
+  readonly hosts?: readonly BundledHostFile[];
+}
+
+/** An AI CLI's file in the bundle, under its host, kind and project's place. */
+interface BundledHostFile {
+  readonly host: string;
+  readonly kind: HostMoveKind;
+  readonly project: string | undefined;
+  readonly path: string;
+  readonly text: string;
+}
+
+function hostOnDiskOf(file: BundledHostFile): string {
+  return join(BUNDLE, ...bundleHostFilePath(file.host, file.kind, file.project, file.path).split('/'));
 }
 
 function onDiskOf(path: string): string {
@@ -67,6 +87,10 @@ async function withBundle(shape: BundleShape = {}): Promise<CliHarness> {
       const bytes = file.bytes ?? Buffer.from(file.text, 'utf8');
       return { team: 'shop', path: file.path, size: bytes.length, sha256: sha256Of(bytes), ...(file.bytes === undefined ? {} : { binary: true }) };
     }),
+    hostFiles: (shape.hosts ?? []).map((file) => {
+      const bytes = Buffer.from(file.text, 'utf8');
+      return { host: file.host, kind: file.kind, ...(file.project === undefined ? {} : { project: file.project }), path: file.path, size: bytes.length, sha256: sha256Of(bytes) };
+    }),
   };
   await kit.files.write(join(BUNDLE, BUNDLE_MANIFEST), JSON.stringify(manifest));
   for (const file of files) {
@@ -76,11 +100,14 @@ async function withBundle(shape: BundleShape = {}): Promise<CliHarness> {
       await kit.files.writeBytes(onDiskOf(file.path), file.bytes, false);
     }
   }
+  for (const file of shape.hosts ?? []) {
+    await kit.files.write(hostOnDiskOf(file), file.text);
+  }
   return kit;
 }
 
-function importOf(kit: CliHarness, argv: readonly string[] = [], session = 'lead'): Promise<CliResult> {
-  return kit.run(['team', 'import', BUNDLE, ...argv, '--session', session], { self: SELF });
+function importOf(kit: CliHarness, argv: readonly string[] = [], session = 'lead', options: RunOptions = {}): Promise<CliResult> {
+  return kit.run(['team', 'import', BUNDLE, ...argv, '--session', session], { self: SELF, ...options });
 }
 
 function printed(result: CliResult): string {
@@ -343,6 +370,59 @@ describe('teamrig team import --undo', () => {
     assert.equal(result.code, EXIT.refused, printed(result));
     assert.deepEqual(result.stdout, [`REFUSED ${settingsWriteRefusal('team import', 'CLAUDECODE')}`]);
     assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'notes', 'board.md')), 'the board\n');
+  });
+});
+
+describe("teamrig team import of an AI CLI's own files", () => {
+  const SKILLS = join(USER_HOME, '.fake-cli', 'skills');
+  const SKILL: BundledHostFile = { host: 'claude-code', kind: 'team-skill', project: undefined, path: 'lead-ship/SKILL.md', text: 'the skill\n' };
+
+  /** A host whose move files port names the person's skills folder for the scope's skill names, and keeps the scope. */
+  function movingHost(scopes: MoveScope[]): HostSource {
+    return () => ({
+      ...bareHost(),
+      moveFiles: {
+        folders: (scope: MoveScope) => {
+          scopes.push(scope);
+          return [{ kind: 'team-skill', project: undefined, folder: SKILLS, namePrefixes: scope.skillPrefixes }];
+        },
+      },
+    });
+  }
+
+  it("plans each file below the folder the host's port names for the imported teams' scope, and writes nothing", async () => {
+    const kit = await withBundle({ hosts: [SKILL] });
+    const scopes: MoveScope[] = [];
+    const result = await importOf(kit, [], 'lead', { shippedHosts: { 'claude-code': shippedHost(movingHost(scopes)) } });
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.equal(scopes[0]?.userHome, USER_HOME);
+    assert.ok(scopes[0]?.skillPrefixes.includes('lead-'), scopes[0]?.skillPrefixes.join(','));
+    assert.deepEqual(startingWith(result, 'HOST '), [`HOST hosts/claude-code/team-skill/- -> ${SKILLS}: 1 file(s)`]);
+    assert.equal(await kit.files.read(join(SKILLS, 'lead-ship', 'SKILL.md')), undefined);
+  });
+
+  it('refuses a file already at its target, since the import never overwrites a file of an AI CLI', async () => {
+    const kit = await withBundle({ hosts: [SKILL] });
+    const target = join(SKILLS, 'lead-ship', 'SKILL.md');
+    const probe: PathProbe = { kind: async (path) => (path === target ? 'file' : 'none') };
+    // The import joins a target with the rules of the platform it runs on, as `join` built the folder here.
+    const result = await importOf(kit, [], 'lead', { shippedHosts: { 'claude-code': shippedHost(movingHost([])) }, probe, platform: process.platform });
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.deepEqual(startingWith(result, 'REFUSED '), [
+      `REFUSED ${target}: is there already; the import never overwrites a file of claude-code`,
+      'REFUSED the import stops: 1 refusal(s); nothing was written',
+    ]);
+  });
+
+  it('refuses the files of a host this teamrig does not ship, or whose port moves none, with its notice', async () => {
+    const other: BundledHostFile = { ...SKILL, host: 'antigravity-cli' };
+    const kit = await withBundle({ hosts: [SKILL, other] });
+    const result = await importOf(kit, [], 'lead', { shippedHosts: { 'claude-code': shippedHost(() => bareHost()) } });
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.deepEqual(startingWith(result, 'REFUSED hosts/'), [
+      'REFUSED hosts/claude-code: no file of the host moves with a team; its files cannot go in on this machine',
+      'REFUSED hosts/antigravity-cli: is not a host this teamrig ships; its files cannot go in on this machine',
+    ]);
   });
 });
 
