@@ -10,6 +10,7 @@ import { taskNumber } from '../../register/fold.ts';
 import { bundleWrites, type BundleWrites } from '../../team-move/bundle-write.ts';
 import { planExport, type ExportFile, type ExportPlan, type ExportTeam, type LoosePath } from '../../team-move/export-plan.ts';
 import { teamInventory } from '../../team-move/inventory.ts';
+import { textOfBytes } from '../../team-move/file-text.ts';
 import type { PathRoot } from '../../team-move/path-tokens.ts';
 import { onePositional, requiredFlag, type ParsedArgs } from '../args.ts';
 import { callerOf, listOf } from '../inputs.ts';
@@ -80,18 +81,23 @@ function rootsOf(runtime: CliRuntime, loaded: KitTree, chosen: readonly ChosenTe
   return roots;
 }
 
-/** A file's text, or undefined when it cannot go in as text: unreadable, too big, or binary. */
-async function textOf(runtime: CliRuntime, path: string): Promise<string | undefined> {
+/** A file as the plan takes it: its UTF-8 text, its bytes when it is no text, or no text at all when unreadable or too big. */
+async function fileOf(runtime: CliRuntime, path: string): Promise<ExportFile> {
   const size = await runtime.files.size(path);
   if (size === undefined || size > EXPORT_FILE_MAX_BYTES) {
-    return undefined;
+    return { path, text: undefined };
   }
+  let bytes: Uint8Array | undefined;
   try {
-    const text = await runtime.files.read(path);
-    return text === undefined || text.includes('\u0000') ? undefined : text;
+    bytes = await runtime.fileBytes.read(path);
   } catch {
-    return undefined;
+    return { path, text: undefined };
   }
+  if (bytes === undefined) {
+    return { path, text: undefined };
+  }
+  const text = textOfBytes(bytes);
+  return text === undefined ? { path, bytes } : { path, text };
 }
 
 interface TeamRead {
@@ -104,7 +110,7 @@ async function readTeam(runtime: CliRuntime, name: string, paths: TeamPaths, con
   const walked = await walkFolder(runtime.folders, paths.home, join);
   const files: ExportFile[] = [];
   for (const path of walked.files) {
-    files.push({ path, text: await textOf(runtime, path) });
+    files.push(await fileOf(runtime, path));
   }
   for (const path of walked.others) {
     files.push({ path, text: undefined });
@@ -117,10 +123,11 @@ async function readTeam(runtime: CliRuntime, name: string, paths: TeamPaths, con
 function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], highestId: number, writes: boolean): string[] {
   const tokens = [...new Set(plan.files.flatMap((file) => [...file.tokens.keys()]))].sort();
   const bytes = plan.files.reduce((sum, file) => sum + file.size, 0);
+  const binary = plan.files.filter((file) => file.text === undefined).length;
   const tree = reads.map(({ team }) => (team.parent === undefined ? `${team.name} (root)` : `${team.name} under ${team.parent}`));
   return [
     ...(writes ? [] : ['DRY RUN nothing is written']),
-    `BUNDLE ${out}: ${plan.files.length} file(s), ${bytes} byte(s); teams ${tree.join(', ')}`,
+    `BUNDLE ${out}: ${plan.files.length} file(s)${binary === 0 ? '' : ` (${binary} binary, carried byte for byte)`}, ${bytes} byte(s); teams ${tree.join(', ')}`,
     ...reads.map(({ team }) => {
       const kept = plan.files.filter((file) => file.team === team.name).length;
       const left = plan.leftOut.get(team.name);
@@ -215,16 +222,16 @@ function placed(out: string, path: string): string {
  */
 async function writeBundle(runtime: CliRuntime, out: string, writes: BundleWrites): Promise<void> {
   for (const file of writes.files) {
-    await createOrRefuse(runtime, placed(out, file.path), file.text, out);
+    await createOrRefuse(runtime, placed(out, file.path), file.bytes, out);
   }
-  await createOrRefuse(runtime, placed(out, writes.manifest.path), writes.manifest.text, out);
+  await createOrRefuse(runtime, placed(out, writes.manifest.path), writes.manifest.bytes, out);
   runtime.out.stdout(`WROTE ${out}: ${writes.files.length} file(s) and ${writes.manifest.path}`);
   runtime.out.stdout(`MANIFEST SHA256 ${writes.manifest.sha256}`);
   runtime.out.stdout(`NEXT on the new machine, after its dry run: teamrig team import <dir> --yes --manifest-sha ${writes.manifest.sha256}`);
 }
 
-async function createOrRefuse(runtime: CliRuntime, path: string, text: string, out: string): Promise<void> {
-  if (!(await runtime.files.createExclusive(path, text))) {
+async function createOrRefuse(runtime: CliRuntime, path: string, bytes: Uint8Array, out: string): Promise<void> {
+  if (!(await runtime.fileBytes.createExclusive(path, bytes))) {
     throw new RefusedError(`${path} appeared while the export wrote; the bundle in ${out} is not this export's, so export again into a new folder`);
   }
 }

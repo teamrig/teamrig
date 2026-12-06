@@ -8,8 +8,10 @@ export const BUNDLE_MANIFEST = 'bundle.json';
 /**
  * The bundle format this teamrig writes and the newest it reads (T5476 design, early step 5). It starts at 1 so a
  * manifest without the field is never taken for a bundle; raise it with any change an older importer would misread.
+ * Format 2 carries a binary file byte for byte (T6642): a format-1 importer would read it as text and refuse it as
+ * changed after export, so it refuses the whole bundle up front and names the teamrig to install.
  */
-export const BUNDLE_FORMAT = 1;
+export const BUNDLE_FORMAT = 2;
 
 /** The manifest field naming the teamrig version that wrote the bundle, so a refusal can say which one to install. */
 export const WRITER_FIELD = 'teamrig';

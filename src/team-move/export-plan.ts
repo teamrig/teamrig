@@ -12,11 +12,13 @@ import { absolutePathsIn, tokenizeText, tokensIn, type PathRoot } from './path-t
  * nothing on a dry run; the writer (slice E3) copies what the plan holds, only when it has no refusal.
  */
 
-/** One file under a team's folder, as the caller read it: `text` is undefined when it could not be read. */
-export interface ExportFile {
-  readonly path: string;
-  readonly text: string | undefined;
-}
+/**
+ * One file under a team's folder, as the caller read it: its `text` (undefined when it could not be read), or the
+ * `bytes` of a file that is no UTF-8 text (an image, an archive), carried byte for byte.
+ */
+export type ExportFile =
+  | { readonly path: string; readonly text: string | undefined }
+  | { readonly path: string; readonly bytes: Uint8Array };
 
 /** One team to export: its folder, the files listed under it, and the inventory that sides them. */
 export interface ExportTeam {
@@ -50,7 +52,10 @@ export interface ExportInput {
 export interface PlannedFile {
   readonly team: string;
   readonly path: string;
-  readonly text: string;
+  /** The tokenized text, or undefined for a binary file, which goes in as its bytes alone. */
+  readonly text: string | undefined;
+  /** The exact bytes the bundle holds: the tokenized text's UTF-8, or a binary file as read. */
+  readonly bytes: Uint8Array;
   readonly size: number;
   readonly sha256: string;
   readonly tokens: ReadonlyMap<string, number>;
@@ -128,6 +133,20 @@ interface TeamResult {
   readonly leftOut: LeftOut;
 }
 
+/**
+ * A binary file goes in byte for byte: no path is tokenized in it (rewriting bytes would break the file), but a
+ * secret written in it as plain ASCII still stops the export. latin1 maps each byte to one character, so the scan
+ * sees every byte and no decoding error hides one.
+ */
+function planBinary(team: string, path: string, bytes: Uint8Array, scanner: Pick<SecretScanner, 'find'>, result: TeamResult): void {
+  const secret = scanner.find(Buffer.from(bytes).toString('latin1'));
+  if (secret !== undefined) {
+    result.refusals.push({ team, path, reason: `looks like it holds a secret (${secret.description}); move the secret out of it or name it in --skip, then export again` });
+    return;
+  }
+  result.files.push({ team, path, text: undefined, bytes, size: bytes.length, sha256: sha256Of(bytes), tokens: new Map() });
+}
+
 function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules): TeamResult {
   const result: TeamResult = { files: [], refusals: [], loosePaths: [], skipped: [], usedSkips: new Set(), leftOut: { machine: 0, private: 0, unknown: 0, skipped: 0 } };
   const refuse = (path: string, reason: string): void => {
@@ -151,6 +170,10 @@ function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules): TeamR
       result.leftOut[side] += 1;
       continue;
     }
+    if ('bytes' in file) {
+      planBinary(team.name, path, file.bytes, input.scanner, result);
+      continue;
+    }
     if (file.text === undefined) {
       refuse(path, 'could not be read; name it in --skip to leave it out, or fix it and export again');
       continue;
@@ -168,8 +191,8 @@ function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules): TeamR
       refuse(path, `looks like it holds a secret (${secret.description})${where}; move the secret out of it or name it in --skip, then export again`);
       continue;
     }
-    const bytes = Buffer.from(text, 'utf8');
-    result.files.push({ team: team.name, path, text, size: bytes.length, sha256: sha256Of(bytes), tokens: replaced });
+    const bytes = Uint8Array.from(Buffer.from(text, 'utf8'));
+    result.files.push({ team: team.name, path, text, bytes, size: bytes.length, sha256: sha256Of(bytes), tokens: replaced });
     for (const loose of absolutePathsIn(text)) {
       result.loosePaths.push({ team: team.name, file: path, path: loose.path, line: loose.line });
     }
@@ -197,7 +220,8 @@ export function planExport(input: ExportInput): ExportPlan {
     teams: input.teams.map((team) => (team.parent === undefined ? { name: team.name } : { name: team.name, parent: team.parent })),
     highestId: input.highestId,
     tokens,
-    files: files.map((file) => ({ team: file.team, path: file.path, size: file.size, sha256: file.sha256 })),
+    // `binary` only where true, so a text-only bundle's entries read as format 1's did.
+    files: files.map((file) => ({ team: file.team, path: file.path, size: file.size, sha256: file.sha256, ...(file.text === undefined ? { binary: true } : {}) })),
     leftOut: Object.fromEntries([...leftOut].map(([name, counts]) => [name, { ...counts }])),
   };
   return { files, refusals, loosePaths, skipped, unusedSkips, leftOut, manifest };

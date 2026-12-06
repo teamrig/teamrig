@@ -133,7 +133,7 @@ describe('teamrig team export', () => {
     assert.match(tokens ?? '', /project:web\.api\b/);
   });
 
-  it('refuses a file it cannot read, one too big and one that is binary, and leaves each out once --skip names it', async () => {
+  it('refuses a file it cannot read and one too big, carries a binary one, and leaves each out once --skip names it', async () => {
     const kit = await treeHarness();
     const denied = join(TEAM_HOME, 'notes', 'denied.md');
     const big = join(TEAM_HOME, 'notes', 'big.md');
@@ -144,7 +144,8 @@ describe('teamrig team export', () => {
     await kit.files.write(binary, 'a\u0000b');
     const result = await exportOf(kit, ['app']);
     assert.equal(result.code, EXIT.refused, printed(result));
-    assert.deepEqual(startingWith(result, 'REFUSED app/').map((line) => line.split(':')[0]), ['REFUSED app/notes/big.md', 'REFUSED app/notes/binary.md', 'REFUSED app/notes/denied.md']);
+    assert.deepEqual(startingWith(result, 'REFUSED app/').map((line) => line.split(':')[0]), ['REFUSED app/notes/big.md', 'REFUSED app/notes/denied.md']);
+    assert.match(startingWith(result, 'BUNDLE ')[0] ?? '', /\(1 binary, carried byte for byte\)/);
     const skipped = await exportOf(kit, ['app', '--skip', [denied, big, binary].join(',')]);
     assert.equal(skipped.code, EXIT.ok, printed(skipped));
     assert.match(startingWith(skipped, 'TEAM app: ')[0] ?? '', /skipped 3$/);

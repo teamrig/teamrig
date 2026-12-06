@@ -130,6 +130,34 @@ describe('planExport', () => {
     assert.match(plan.refusals[0]?.reason ?? '', /\) on line 3; move the secret/);
   });
 
+  it('carries a binary file byte for byte, marked binary in the manifest, tokenizing no path in it', () => {
+    const bytes = Uint8Array.from([0x89, 0x00, 0xff, ...Buffer.from('/u/.teamrig/x')]);
+    const plan = planExport(input([team([{ path: `${FOLDER}/notes/logo.png`, bytes }, { path: `${FOLDER}/notes/a.md`, text: 'a' }])]));
+    assert.deepEqual(plan.refusals, []);
+    assert.deepEqual(
+      plan.files.map((file) => [file.path, file.text === undefined, [...file.bytes], file.size, file.sha256]),
+      [
+        ['notes/a.md', false, [0x61], 1, sha256Of(Buffer.from('a'))],
+        ['notes/logo.png', true, [...bytes], bytes.length, sha256Of(bytes)],
+      ],
+    );
+    assert.deepEqual(plan.manifest['tokens'], []);
+    assert.deepEqual(plan.manifest['files'], [
+      { team: 'a', path: 'notes/a.md', size: 1, sha256: sha256Of(Buffer.from('a')) },
+      { team: 'a', path: 'notes/logo.png', size: bytes.length, sha256: sha256Of(bytes), binary: true },
+    ]);
+  });
+
+  it('refuses a binary file holding a secret in plain ASCII, and leaves out a skipped one', () => {
+    const bytes = Uint8Array.from([0x00, 0xff, ...Buffer.from('key INTERNAL-1234'), 0xfe]);
+    const refused = planExport(input([team([{ path: `${FOLDER}/notes/blob.bin`, bytes }])]));
+    assert.deepEqual(refused.files, []);
+    assert.match(refused.refusals[0]?.reason ?? '', /secret pattern from the team config/);
+    assert.doesNotMatch(refused.refusals[0]?.reason ?? '', /INTERNAL-1234/);
+    const skipped = planExport(input([team([{ path: `${FOLDER}/notes/blob.bin`, bytes }])], { skip: [`${FOLDER}/notes/blob.bin`] }));
+    assert.deepEqual([skipped.refusals, skipped.files, skipped.skipped], [[], [], [{ team: 'a', path: 'notes/blob.bin' }]]);
+  });
+
   it('refuses a file outside the team folder', () => {
     const plan = planExport(input([team([{ path: '/u/other/x.md', text: 'x' }])]));
     assert.match(plan.refusals[0]?.reason ?? '', /outside team a's folder/);

@@ -19,7 +19,8 @@ function teamOf(name: string, parent: string | undefined, bundleParent: string |
 }
 
 function fileOf(team: string, path: string, text: string): PlannedImportFile {
-  return { team, path, target: `/w/.teamrig/teams/${team}/${path}`, text, size: Buffer.byteLength(text), sha256: '0'.repeat(64) };
+  const bytes = Uint8Array.from(Buffer.from(text, 'utf8'));
+  return { team, path, target: `/w/.teamrig/teams/${team}/${path}`, text, bytes, size: bytes.length, sha256: '0'.repeat(64) };
 }
 
 function configOf(team: string, record: JsonRecord): PlannedImportFile {
@@ -73,6 +74,16 @@ describe('checkImport configs', () => {
     assert.deepEqual(reasons(await checkImport({ day: DAY, plan: planOf([teamOf('app', undefined)], []), schema })), ['team app: carries no config.json']);
     const broken = planOf([teamOf('app', undefined)], [fileOf('app', 'config.json', '[1]')]);
     assert.deepEqual(reasons(await checkImport({ day: DAY, plan: broken, schema })), ['teams/app/config.json: is no JSON object']);
+  });
+
+  it('refuses a config, rules or events file the bundle carries as binary, as teamrig reads each as text', async () => {
+    const binary = (path: string): PlannedImportFile => ({ ...fileOf('app', path, ''), text: undefined, bytes: Uint8Array.from([0xff, 0x00]), size: 2 });
+    const plan = planOf([teamOf('app', undefined)], [binary('config.json'), binary('rules.md'), binary('state/events.jsonl'), binary('notes/logo.png')]);
+    assert.deepEqual(reasons(await checkImport({ day: DAY, plan, schema: await schemaOf() })), [
+      'teams/app/config.json: is no text, but teamrig reads it as text',
+      'teams/app/rules.md: is no text, but teamrig reads it as text',
+      'teams/app/state/events.jsonl: is no text, but teamrig reads it as text',
+    ]);
   });
 
   it('refuses a config whose team id or parent differs from the manifest tree', async () => {

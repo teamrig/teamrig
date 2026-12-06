@@ -1,4 +1,5 @@
 import { dirname, join } from 'node:path';
+import type { FileBytes } from '../core/file-bytes.ts';
 import type { Files } from '../core/files.ts';
 import { isRecord } from '../core/guards.ts';
 import { ID_PATTERN } from '../core/ids.ts';
@@ -44,6 +45,8 @@ export type UndoPlan =
 
 export interface UndoInput {
   readonly files: Files;
+  /** Each listed file is read as bytes, so a binary file the import wrote matches its sha256 too. */
+  readonly bytes: FileBytes;
   /** The kit home: no folder from it down to a listed file may be a link. */
   readonly home: string;
   /** The teams folder under the kit home. */
@@ -68,8 +71,10 @@ function placed(folder: string, path: string): string {
   return join(folder, ...path.split('/'));
 }
 
-function textSha(text: string): string {
-  return sha256Of(Buffer.from(text, 'utf8'));
+/** The sha256 of a plain file's bytes, a binary one as well as text, or undefined when it is gone. */
+async function shaOf(bytes: FileBytes, path: string): Promise<string | undefined> {
+  const read = await bytes.read(path);
+  return read === undefined ? undefined : sha256Of(read);
 }
 
 /** One listed file, or why it is none: a bundle path other than the record's own, with a sha256. */
@@ -192,8 +197,7 @@ export async function planUndo(input: UndoInput): Promise<UndoPlan> {
       return refused(`${linkedFolder} is a link, so ${listed.path} may lie outside team ${team}'s folder; nothing is removed`);
     }
     if (await files.isPlainFile(path)) {
-      const now = await files.read(path);
-      const matches = now !== undefined && textSha(now) === listed.sha256;
+      const matches = (await shaOf(input.bytes, path)) === listed.sha256;
       planned.push({ path: listed.path, state: matches ? 'remove' : 'changed' });
       if (matches) {
         sha256s.set(listed.path, listed.sha256);
@@ -220,13 +224,13 @@ export interface UndoApplied {
  * Removes each file the plan marks, each read again right before; the record and the emptied folders go only when
  * nothing was kept.
  */
-export async function applyUndo(files: Files, home: string, plan: Extract<UndoPlan, { kind: 'planned' }>): Promise<UndoApplied> {
+export async function applyUndo(files: Files, bytes: FileBytes, home: string, plan: Extract<UndoPlan, { kind: 'planned' }>): Promise<UndoApplied> {
   const removed: string[] = [];
   const kept = [...plan.files.filter((file) => file.state === 'changed').map((file) => file.path), ...plan.extras];
   for (const file of plan.files.filter((planned) => planned.state === 'remove')) {
     const path = placed(plan.folder, file.path);
-    const text = (await linkOnPath(files, home, dirname(path))) === undefined && (await files.isPlainFile(path)) ? await files.read(path) : undefined;
-    if (text === undefined || textSha(text) !== plan.sha256s.get(file.path)) {
+    const sha = (await linkOnPath(files, home, dirname(path))) === undefined && (await files.isPlainFile(path)) ? await shaOf(bytes, path) : undefined;
+    if (sha === undefined || sha !== plan.sha256s.get(file.path)) {
       kept.push(file.path);
       continue;
     }

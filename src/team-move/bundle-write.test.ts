@@ -42,18 +42,39 @@ describe('bundleWrites', () => {
       ['teams/a/config.json', 'teams/a/notes/board.md'],
     );
     for (const [index, file] of writes.files.entries()) {
-      assert.equal(sha256Of(Buffer.from(file.text, 'utf8')), plan.files[index]?.sha256, file.path);
+      assert.equal(sha256Of(file.bytes), plan.files[index]?.sha256, file.path);
     }
+    assert.equal(Buffer.from(writes.files[1]?.bytes ?? []).toString('utf8'), 'café ✓\n');
+  });
+
+  it('writes a binary file byte for byte, and marks it binary in the manifest', () => {
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe, 0x0a]);
+    const plan = planOf([{ path: `${FOLDER}/notes/logo.png`, bytes: png }]);
+    const writes = bundleWrites(plan);
+    assert.deepEqual(writes.files.map((file) => [file.path, [...file.bytes]]), [['teams/a/notes/logo.png', [...png]]]);
+    const text = Buffer.from(writes.manifest.bytes).toString('utf8');
+    const read = readManifest(text);
+    assert.equal(read.kind, 'read');
+    if (read.kind !== 'read') {
+      return;
+    }
+    const parsed = parseBundleManifest(read.format, read.manifest);
+    assert.ok(parsed.ok, parsed.ok ? '' : parsed.problem);
+    if (!parsed.ok) {
+      return;
+    }
+    assert.deepEqual(parsed.value.files.map((file) => [file.path, file.binary, file.sha256]), [['notes/logo.png', true, sha256Of(png)]]);
   });
 
   it('writes a manifest the importer reads back field for field, and hashes its exact bytes', () => {
     const plan = planOf([{ path: `${FOLDER}/notes/board.md`, text: 'the board\n' }]);
     const { manifest } = bundleWrites(plan);
     assert.equal(manifest.path, BUNDLE_MANIFEST);
-    assert.equal(manifest.text, manifestText(plan.manifest));
-    assert.ok(manifest.text.endsWith('}\n'));
-    assert.equal(manifest.sha256, sha256Of(Buffer.from(manifest.text, 'utf8')));
-    const read = readManifest(manifest.text);
+    const text = Buffer.from(manifest.bytes).toString('utf8');
+    assert.equal(text, manifestText(plan.manifest));
+    assert.ok(text.endsWith('}\n'));
+    assert.equal(manifest.sha256, sha256Of(manifest.bytes));
+    const read = readManifest(text);
     assert.equal(read.kind, 'read');
     if (read.kind !== 'read') {
       return;
