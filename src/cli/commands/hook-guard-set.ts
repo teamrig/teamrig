@@ -14,7 +14,14 @@ import type { SandboxWriterDeps } from './hook-sandbox-writer.ts';
  * Each member's module, loaded only when a set names that member (T6351): a hook process loads the graph of the
  * members its set runs, so a Read call's secret guard never loads the push guard's git or the route table's commands.
  */
-const outputs = () => import('./hook-guard-outputs.ts');
+const pushGuard = () => import('./hook-push-guard.ts');
+const packageGuard = () => import('./hook-package-guard.ts');
+const secretGuard = () => import('./hook-secret-guard.ts');
+const dbWriteGuard = () => import('./hook-db-write-guard.ts');
+const execGuard = () => import('./hook-exec-guard.ts');
+const passRecordGuard = () => import('./hook-pass-record-guard.ts');
+const installGuard = () => import('./hook-install-guard.ts');
+const serviceRoleGuard = () => import('./hook-service-role-guard.ts');
 const pickerGuard = () => import('./hook-picker-guard.ts');
 const readonlyAllow = () => import('./hook-readonly-allow.ts');
 const routeAllow = () => import('./hook-route-allow.ts');
@@ -68,14 +75,14 @@ const passMember = (reply: MemberReplyOf): SetMember => ({ reply, onThrow: 'pass
  */
 export function setMembersOf(deps: GuardSetDeps): ReadonlyMap<string, SetMember> {
   return new Map<string, SetMember>([
-    ['push-guard', guardMember(async (runtime, guard, event) => (await outputs()).pushGuardReplyOf(runtime, guard, event))],
-    ['package-guard', guardMember(async (runtime, guard, event) => (await outputs()).packageGuardReplyOf(runtime, guard, event))],
-    ['secret-guard', guardMember(async (runtime, guard, event) => (await outputs()).secretGuardReplyOf(runtime, guard, event))],
-    ['db-write-guard', guardMember(async (runtime, guard, event) => (await outputs()).dbWriteGuardReplyOf(runtime, guard, event))],
-    ['exec-guard', guardMember(async (runtime, guard, event) => (await outputs()).execGuardReplyOf(runtime, guard, event))],
-    ['pass-record-guard', guardMember(async (_runtime, guard, event) => (await outputs()).passRecordGuardReplyOf(event, () => Promise.resolve(guard)))],
-    ['install-guard', guardMember(async (runtime, _guard, event) => (await outputs()).installGuardReplyOf(runtime, event))],
-    ['service-role-guard', guardMember(async (runtime, guard, event) => (await outputs()).serviceRoleGuardReplyOf(runtime, guard, event))],
+    ['push-guard', guardMember(async (runtime, guard, event) => (await pushGuard()).pushGuardReplyOf(runtime, guard, event))],
+    ['package-guard', guardMember(async (runtime, guard, event) => (await packageGuard()).packageGuardReplyOf(runtime, guard, event))],
+    ['secret-guard', guardMember(async (runtime, guard, event) => (await secretGuard()).secretGuardReplyOf(runtime, guard, event))],
+    ['db-write-guard', guardMember(async (runtime, guard, event) => (await dbWriteGuard()).dbWriteGuardReplyOf(runtime, guard, event))],
+    ['exec-guard', guardMember(async (runtime, guard, event) => (await execGuard()).execGuardReplyOf(runtime, guard, event))],
+    ['pass-record-guard', guardMember(async (_runtime, guard, event) => (await passRecordGuard()).passRecordGuardReplyOf(event, () => Promise.resolve(guard)))],
+    ['install-guard', guardMember(async (runtime, _guard, event) => (await installGuard()).installGuardReplyOf(runtime, event))],
+    ['service-role-guard', guardMember(async (runtime, guard, event) => (await serviceRoleGuard()).serviceRoleGuardReplyOf(runtime, guard, event))],
     ['picker-guard', passMember(async (runtime, _guard, event) => (await pickerGuard()).pickerGuardReplyOf(runtime, event))],
     ['readonly-allow', passMember(async (runtime, _guard, event) => (await readonlyAllow()).readonlyAllowReplyOf(runtime, event))],
     ['route-allow', passMember(async (runtime, _guard, event) => (await routeAllow()).routeAllowReplyOf(runtime, event, deps))],

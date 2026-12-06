@@ -1,0 +1,20 @@
+import { serviceRoleGuardReply } from '../../hooks/service-role-guard.ts';
+import type { HookEvent, HookReply } from '../../ports/host/index.ts';
+import type { CliRuntime } from '../runtime.ts';
+import type { GuardLoad } from './hook-guard-load.ts';
+
+/**
+ * The service-role guard's reply (T2984): a refusal of a session's `roles grant` or `revoke`, and of its own write of
+ * an owner-gated key in any team's config; none when it lets the call go. The config path comes from the kit even
+ * when its config cannot be loaded, so a broken config is no way around it; the file is read again at each call.
+ */
+export function serviceRoleGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, event: HookEvent): Promise<HookReply | undefined> {
+  return serviceRoleGuardReply(event, {
+    cwd: runtime.cwd,
+    home: runtime.userHome,
+    platform: runtime.platform,
+    configPath: guard.kit?.load.path,
+    readConfig: (path) => runtime.files.read(path),
+    canonical: (path) => runtime.worktrees.files.canonical(path),
+  });
+}

@@ -41,12 +41,36 @@ function alone(kit: CliHarness, guard: string, command: string): Promise<CliResu
 }
 
 describe('hook guards loads only the members a set names (T6351)', () => {
+  /** The guards' reply modules, one per guard the shell set runs. */
+  const GUARD_MODULES = [
+    'hook-push-guard.ts',
+    'hook-package-guard.ts',
+    'hook-secret-guard.ts',
+    'hook-db-write-guard.ts',
+    'hook-exec-guard.ts',
+    'hook-pass-record-guard.ts',
+    'hook-install-guard.ts',
+    'hook-service-role-guard.ts',
+  ];
+  /** The CLI modules a module's own load evaluates, by its file name next to this spec. */
+  function loadedBy(name: string): readonly string[] {
+    const entry = fileURLToPath(new URL(`./${name}`, import.meta.url));
+    return loadedClosure(entry, dirname(dirname(dirname(entry))), (file) => readFileSync(file, 'utf8'));
+  }
+
   it("keeps every member's module out of the set's own load, reached only by the member's import()", () => {
-    const entry = fileURLToPath(new URL('./hook-guard-set.ts', import.meta.url));
-    const loaded = loadedClosure(entry, dirname(dirname(dirname(entry))), (file) => readFileSync(file, 'utf8'));
-    const members = ['hook-guard-outputs.ts', 'hook-picker-guard.ts', 'hook-readonly-allow.ts', 'hook-route-allow.ts', 'hook-sandbox-writer.ts', 'inbox.ts'];
+    const loaded = loadedBy('hook-guard-set.ts');
+    const members = [...GUARD_MODULES, 'hook-guard-outputs.ts', 'hook-picker-guard.ts', 'hook-readonly-allow.ts', 'hook-route-allow.ts', 'hook-sandbox-writer.ts', 'inbox.ts'];
     assert.deepEqual(members.filter((member) => loaded.includes(`cli/commands/${member}`)), []);
     assert.ok(loaded.includes('cli/commands/hook-guard-set.ts'));
+  });
+
+  it("loads no other guard's module or graph with the secret guard, which a Read or Grep set runs", () => {
+    const loaded = loadedBy('hook-secret-guard.ts');
+    const others = GUARD_MODULES.filter((name) => name !== 'hook-secret-guard.ts').map((name) => `cli/commands/${name}`);
+    const theirGraphs = ['hooks/push-guard.ts', 'hooks/exec-guard.ts', 'hooks/package-guard.ts', 'hooks/install-guard.ts', 'hooks/service-role-guard.ts', 'register/store.ts'];
+    assert.deepEqual([...others, 'cli/commands/hook-guard-outputs.ts', ...theirGraphs].filter((file) => loaded.includes(file)), []);
+    assert.ok(loaded.includes('hooks/secret-guard.ts'));
   });
 });
 

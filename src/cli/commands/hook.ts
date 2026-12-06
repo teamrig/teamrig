@@ -81,16 +81,14 @@ import { restrictionLine, restrictionOfEvent, restrictionStopLines } from './hoo
 import { turnEndWeekReading } from './hook-turn-end-week.ts';
 import { promptSecretBlock } from './hook-prompt-secret.ts';
 import { guardLoadOf, hookTeam } from './hook-guard-load.ts';
-import {
-  dbWriteGuardReplyOf,
-  execGuardReplyOf,
-  installGuardReplyOf,
-  packageGuardReplyOf,
-  passRecordGuardReplyOf,
-  pushGuardReplyOf,
-  secretGuardReplyOf,
-  serviceRoleGuardReplyOf,
-} from './hook-guard-outputs.ts';
+import { dbWriteGuardReplyOf } from './hook-db-write-guard.ts';
+import { execGuardReplyOf } from './hook-exec-guard.ts';
+import { installGuardReplyOf } from './hook-install-guard.ts';
+import { packageGuardReplyOf } from './hook-package-guard.ts';
+import { passRecordGuardReplyOf } from './hook-pass-record-guard.ts';
+import { pushGuardReplyOf } from './hook-push-guard.ts';
+import { secretGuardReplyOf } from './hook-secret-guard.ts';
+import { serviceRoleGuardReplyOf } from './hook-service-role-guard.ts';
 import { checkHooklessTabs } from './hook-hookless.ts';
 import { dueFactsAt, inMeetingNow } from './hook-refresh-mod.ts';
 import { recordSessionStart } from './hook-session-record.ts';
