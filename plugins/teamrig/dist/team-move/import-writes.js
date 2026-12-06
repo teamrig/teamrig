@@ -4,10 +4,11 @@ import { toJsonlLine } from "../core/jsonl.js";
 import { eventRecord, TASK_LINE_VERSION } from "../register/events.js";
 import { sha256Of } from "../setup/backup.js";
 import { EVENTS_PATH } from "./import-checks.js";
+import { withoutBudgetKeys } from "./parent-supply.js";
 /**
  * The files a team import writes (T5476 design, section 2; T5950 slice I2): each team's planned files, with the
  * config of a team made root replaced by its detach's and the rules of the teams above appended to its rules.md, the
- * config of a team hung under a new parent naming that parent, and the import record each team keeps for undo. Pure:
+ * config of a team hung under a new parent naming that parent, without the week keys the owner dropped for it, and the import record each team keeps for undo. Pure:
  * the command writes them into a staging folder and moves each team's folder into place, only for a plan and checks
  * with no refusal.
  */
@@ -21,7 +22,10 @@ export const IMPORT_RECORD_FORMAT = 1;
 function writeOf(path, text) {
     return { path, text, sha256: sha256Of(Buffer.from(text, 'utf8')) };
 }
-/** The config the import writes for a team: its detach's when made root, its new parent's name when re-parented. */
+/**
+ * The config the import writes for a team: its detach's when made root; when re-parented, its new parent's name and
+ * none of the week keys the owner dropped by `--drop-keys`, so the parent's apply.
+ */
 function configOf(team, input) {
     const detach = input.checks.detaches.find((planned) => planned.team === team.name);
     if (detach !== undefined) {
@@ -34,9 +38,11 @@ function configOf(team, input) {
     if (record === undefined) {
         return undefined;
     }
-    const linked = record['team'];
+    const dropped = input.checks.supplies.find((supply) => supply.team === team.name)?.keys.filter((key) => key.dropped).map((key) => key.key) ?? [];
+    const kept = withoutBudgetKeys(record, dropped);
+    const linked = kept['team'];
     const link = isRecord(linked) ? linked : {};
-    return formatConfig({ ...record, team: { ...link, parent: team.parent } });
+    return formatConfig({ ...kept, team: { ...link, parent: team.parent } });
 }
 /**
  * The imported event lines for each task of the team that leaves an audit, owner card or approval behind: one per

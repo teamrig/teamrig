@@ -12,18 +12,20 @@ import { checkImport } from "../../team-move/import-checks.js";
 import { planImport } from "../../team-move/import-plan.js";
 import { applyUndo, planUndo } from "../../team-move/import-undo.js";
 import { IMPORT_RECORD_PATH, importWrites } from "../../team-move/import-writes.js";
+import { suppliedKeyPath } from "../../team-move/parent-supply.js";
 import { onePositional, UsageError } from "../args.js";
 import { callerOf, pairsOf } from "../inputs.js";
-import { leadOnly, openTeamKit, requireConfig, rosterOf, teamZone } from "../kit.js";
+import { leadOnly, openTeamKit, readTeamConfig, requireConfig, rosterOf, teamZone } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { teamsFolderOf } from "../tree.js";
 import { configSchemaPathOf } from "./config.js";
 /**
- * `team import <dir> [--layout <team>=root|<parent>[,...]] [--map <token>=<path>[,...]]` (T5476 design, section 2;
+ * `team import <dir> [--layout <team>=root|<parent>[,...]] [--map <token>=<path>[,...]] [--drop-keys <team>=<key>[+<key>][,...]]` (T5476 design, section 2;
  * T5950 slice I1): the lead's dry run of a team move's import. It reads the bundle's manifest, checks every entry
  * under the folder against it without following a link, places each team and token on this machine, reads each
  * team config as this teamrig does and plans the detach of each team made root, then prints the plan and everything
- * that stops it. With `--yes --manifest-sha <sha256>` (slice I2) it writes the teams, staged first and moved into
+ * that stops it. A team hung under a new parent lists the keys of the account's week it sets that the parent would
+ * supply, each kept unless `--drop-keys` drops it (T6035). With `--yes --manifest-sha <sha256>` (slice I2) it writes the teams, staged first and moved into
  * place (src/team-move/import-apply.ts); that write is the owner's step, refused where an agent runs it
  * (src/core/settings-writers.ts), and only of the bundle whose manifest the export's printed sha256 pins.
  * `team import --undo <team> [--yes]` (T6036) takes an import back by the record it left in the team's folder
@@ -36,6 +38,35 @@ const ROOT_WORD = 'root';
 /** The owner's layout: each named team's new parent, or undefined for `root`. */
 function layoutOf(text) {
     return new Map([...pairsOf('layout', text)].map(([team, parent]) => [team, parent === ROOT_WORD ? undefined : parent]));
+}
+/** The `+` that joins the keys one team drops in `--drop-keys <team>=<key>+<key>`. */
+const KEY_JOIN = '+';
+/** The owner's `--drop-keys`: each named team's dotted key names. */
+function dropsOf(text) {
+    return new Map([...pairsOf('drop-keys', text)].map(([team, keys]) => [team, keys.split(KEY_JOIN).map((key) => key.trim()).filter((key) => key !== '')]));
+}
+/**
+ * The week keys of each team already in this home that the plan hangs a team under, as it reads them here; a team
+ * whose config does not load supplies none.
+ */
+async function budgetsHereOf(runtime, plan) {
+    const imported = new Set(plan.teams.map((team) => team.name));
+    const parents = new Set(plan.teams.flatMap((team) => (team.parent === undefined || imported.has(team.parent) ? [] : [team.parent])));
+    const budgets = new Map();
+    for (const parent of parents) {
+        const load = await readTeamConfig(runtime, parent);
+        if (load.status === 'loaded') {
+            budgets.set(parent, load.config.budget);
+        }
+    }
+    return budgets;
+}
+/** A key's value as the dry run prints it: its JSON. */
+function valueText(value) {
+    return JSON.stringify(value) ?? 'null';
+}
+function suppliedLines(supply) {
+    return supply.keys.map((key) => `SUPPLIED ${supply.team}: ${suppliedKeyPath(key.key)} ${valueText(key.own)}, which ${supply.parent} would supply as ${valueText(key.parentValue)}: ${key.dropped ? "dropped, so the parent's applies" : 'kept; --drop-keys drops it'}`);
 }
 /** A bundled file's text, or undefined when it cannot be read as text: unreadable or too big. */
 async function textOf(runtime, path) {
@@ -116,6 +147,7 @@ export function importLines(dir, manifest, plan, checks, writes = false) {
             .filter((config) => config.gatedKeys.length > 0)
             .map((config) => `GATED ${config.team}: ${config.gatedKeys.join(', ')}: owner-gated keys, shown for the owner's check`),
         ...checks.detaches.flatMap((detach) => detachLines(detach).map((line) => `DETACH ${line}`)),
+        ...checks.supplies.flatMap(suppliedLines),
         ...checks.uncarried.map((mark) => `UNCARRIED ${mark.team} ${mark.task} ${mark.kind}: ${mark.detail}`),
         ...[...plan.refusals, ...checks.refusals].map((refusal) => `REFUSED ${refusal.subject}: ${refusal.reason}`),
     ];
@@ -196,7 +228,7 @@ export async function teamImport(args, runtime) {
     });
     const now = new Date(runtime.clock.now());
     const day = teamZone(config, runtime).day(now);
-    const checks = await checkImport({ plan, schema, day });
+    const checks = await checkImport({ plan, schema, day, budgetsHere: await budgetsHereOf(runtime, plan), drops: dropsOf(args.flags.get('drop-keys')) });
     importLines(dir, manifest, plan, checks, writes).forEach((line) => runtime.out.stdout(line));
     const refused = plan.refusals.length + checks.refusals.length;
     if (refused > 0) {

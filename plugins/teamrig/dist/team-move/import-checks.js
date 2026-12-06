@@ -9,6 +9,7 @@ import { shortSha256 } from "../register/hand-step.js";
 import { layoutPaths, MissingSegmentError, readWorkingSet } from "../register/layout.js";
 import { planTeamDetach } from "../setup/team-detach.js";
 import { bundleFilePath } from "./bundle-format.js";
+import { checkParentSupplies } from "./parent-supply.js";
 /**
  * The checks a team import runs on what its plan would write (T5476 design, section 2; T5950 slice I1): each team's
  * config read as this teamrig reads it, a key its schema does not describe refused, and the owner-gated keys it sets
@@ -199,7 +200,14 @@ export async function checkImport(input) {
     const configs = checkConfigs(input, refuse);
     const tasks = await tasksOf(input.plan, configs, refuse);
     const detaches = checkDetaches(input, configs, tasks, refuse);
-    return { configs, detaches, uncarried: uncarriedOf(tasks), refusals };
+    const supplies = checkParentSupplies({
+        plan: input.plan,
+        records: new Map(configs.map((config) => [config.team, config.record])),
+        detaches,
+        budgetsHere: input.budgetsHere ?? new Map(),
+        drops: input.drops ?? new Map(),
+    }, refuse);
+    return { configs, detaches, supplies, uncarried: uncarriedOf(tasks), refusals };
 }
 /**
  * What of each task stays behind (design section 2): an audit pins a hand step file's bytes, which the token

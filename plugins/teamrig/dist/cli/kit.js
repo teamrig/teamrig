@@ -114,6 +114,10 @@ export async function openKit(runtime, team) {
     const rush = activeRush((await new BurstLog(runtime.files, paths.bursts).read()).records, runtime.clock.now(), undefined);
     return rush === undefined ? { load, paths } : { load: { ...load, config: rushOverlay(load.config) }, paths, rush };
 }
+/** Another team's config as `openKit` reads it, over the team above's, without a rush's overlay: for a read of a team's settings. */
+export function readTeamConfig(runtime, team) {
+    return teamConfigOf(runtime, team, []);
+}
 /** The team's config as its file reads now, read the way `openTeamKit` read it: for a change made under the config lock. */
 export function reloadTeamConfig(runtime, kit) {
     return teamConfigOf(runtime, kit.paths.team, []);

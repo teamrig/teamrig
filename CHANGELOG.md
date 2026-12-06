@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.540.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.539.0...teamrig-v0.540.0) (2026-12-06)
+
+
+### Features
+
+* **cli:** team import lists SUPPLIED keys and takes --drop-keys (T6035) ([fdda02f](https://github.com/teamrig/teamrig/commit/fdda02fb456d3dc6f75305a84e7a2739c0839c98))
+* **team-move:** list the week keys a re-parented team's new parent would supply (T6035) ([9a64a7b](https://github.com/teamrig/teamrig/commit/9a64a7b7e52b63643ce2f88ff4d3888ec58285f1))
+
 ## [0.539.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.538.0...teamrig-v0.539.0) (2026-12-05)
 
 
