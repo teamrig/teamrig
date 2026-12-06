@@ -15,7 +15,7 @@ import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../arg
 import { hostProgramsOf, leadLaunchOf, sessionProcessCheckOf, transcriptsOf } from '../host.ts';
 import { openKit, reloadTeamConfig, requireConfig, rosterOf } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { idFlag, openSessionTab, type SessionTab } from './open.ts';
 
 /** What the session must know about its restart, as an inbox line: why none happened, or what failed after it. */

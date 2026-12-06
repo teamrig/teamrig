@@ -14,7 +14,7 @@ import { formatIdlePassRecord, type IdleActRecord } from '../idle-pass-log.ts';
 import { openKit, requireConfig, rosterOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { installStateOf, settleWaitText } from '../settled-install.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { idFlag, openSession } from './open.ts';
 
 /** Who the session log names as the closer of a session the idle pass closed. */

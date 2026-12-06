@@ -27,7 +27,7 @@ import { asksNowOf, urgentLinesText, WakeAsks, type WakeAsk } from '../wake/asks
 import { startableTasks } from '../wake/day-start.ts';
 import type { RestExemption } from '../wake/exempt.ts';
 import { queuedTasksOf } from '../wake/rush-poke.ts';
-import { inboxDepsOf } from './commands/inbox.ts';
+import { inboxDepsOf } from './inbox-deps.ts';
 import { readIdlePassState } from './idle-pass-check.ts';
 import type { WokenMark } from './idle-pass-log.ts';
 import { measureTranscript, type LastSession } from './commands/rehire.ts';

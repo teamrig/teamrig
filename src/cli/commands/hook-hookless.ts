@@ -23,7 +23,7 @@ import { postToHolder, sessionNameOn } from '../holder-team.ts';
 import { stepsOf, transcriptsOf } from '../host.ts';
 import { teamZone, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { fileLockOf } from '../file-locks.ts';
 
 async function readState(runtime: CliRuntime, kit: Kit): Promise<HooklessState | undefined> {

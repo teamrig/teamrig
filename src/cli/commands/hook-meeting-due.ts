@@ -12,7 +12,7 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import type { Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readHookInput } from './hook-input.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { wakeScopeOf } from './hook-wake.ts';
 import { fileLockOf } from '../file-locks.ts';
 

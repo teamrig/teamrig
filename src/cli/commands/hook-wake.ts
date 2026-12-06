@@ -51,7 +51,7 @@ import { teamRegister } from '../team-register.ts';
 import { mayWeekStopHold } from '../../budget/team-week-file.ts';
 import { BLOCKER_PRIORITY_ID } from '../../register/model.ts';
 import { budgetFactsOf } from './hook-budget.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { runIdlePass } from './hook-idle-pass.ts';
 import { runTreeIdlePasses } from './hook-tree-idle-pass.ts';
 import { sessionFoldersOf } from './setup.ts';

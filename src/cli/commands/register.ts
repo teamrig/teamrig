@@ -96,7 +96,7 @@ import { readSizeBase, readTaskSpend } from '../task-spend.ts';
 import { taskFilesLine } from '../task-files.ts';
 import { teamRanking } from '../team-ranking.ts';
 import { readContextInput, readSecretDeny } from './doctor.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { markBoundary } from './refresh.ts';
 import { markKeepWorkingAsk } from './keep-working.ts';
 import { markLastTaskAsk } from './last-task-ask.ts';

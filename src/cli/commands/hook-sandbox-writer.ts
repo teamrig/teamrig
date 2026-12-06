@@ -16,7 +16,7 @@ import { openKit, rosterOf, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ProcessExit } from '../runtime.ts';
 import type { GuardLoad } from './hook-guard-load.ts';
 import { markedSessionOf, teamSessionOf } from './hook-input.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { loadTree } from '../tree.ts';
 import { restrictionOfEvent } from './hook-restriction.ts';
 import { looserThan, pinnedRestrictionOf } from '../../hooks/restriction-order.ts';

@@ -24,7 +24,7 @@ import type { Kit } from './kit.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
 import { installStateOf, settleWaitText } from './settled-install.ts';
 import { unseenLinesOf } from '../inbox/inbox.ts';
-import { inboxDepsOf } from './commands/inbox.ts';
+import { inboxDepsOf } from './inbox-deps.ts';
 
 /** A session the budget neither holds nor puts in quiet hours. */
 const AWAKE: WakeRest = { held: false, quiet: false };

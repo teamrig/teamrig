@@ -29,7 +29,7 @@ import { pageCheckOf, type PageCheck } from '../login-page.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readTeamRules } from '../team-rules.ts';
 import { loadTree } from '../tree.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 
 /**
  * What the context findings weigh (`ContextInput`): the instruction files, memory index and skill listing of `project`
