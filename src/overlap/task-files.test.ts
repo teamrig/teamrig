@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import { FakeTaskFilesGit } from '../testing/fake-task-files-git.ts';
-import { GIT_TASK_FILES, taskFilesOf } from './task-files.ts';
+import { GIT_TASK_FILES, taskFilesOf, teamReposOf } from './task-files.ts';
 
 describe('taskFilesOf (T3190)', () => {
   it("gathers each asked task's changes from every worktree named for it, by the repository's GitHub name", () => {
@@ -46,6 +48,17 @@ describe('taskFilesOf (T3190)', () => {
   });
 });
 
+describe('teamReposOf (T3190)', () => {
+  it("names each delivery repository with its main checkout, a relative one in the team's folder", () => {
+    const home = join(tmpdir(), 'team');
+    const absolute = join(tmpdir(), 'web');
+    assert.deepEqual(teamReposOf({ web: { mainCheckout: absolute }, api: { mainCheckout: 'repos/api' } }, { home }), [
+      { name: 'web', mainDir: absolute },
+      { name: 'api', mainDir: join(home, 'repos/api') },
+    ]);
+  });
+});
+
 describe('GIT_TASK_FILES', () => {
   it("reads what a branch changes since it left its base, with its uncommitted and untracked paths, and not the base's later changes", () => {
     const repo = new TempRepo('task-files').init();
@@ -69,6 +82,11 @@ describe('GIT_TASK_FILES', () => {
       assert.deepEqual([...(GIT_TASK_FILES.branchPaths(repo.dir, 'main') ?? [])].sort(), ['a.txt', 'd.txt', 'src/b.txt']);
       assert.equal(GIT_TASK_FILES.branchPaths(repo.dir, 'no-such-base'), undefined);
       assert.equal(GIT_TASK_FILES.hostRepo(repo.dir), 'acme/app');
+      assert.equal(GIT_TASK_FILES.defaultBase(repo.dir), undefined);
+      repo.git('update-ref', 'refs/remotes/origin/main', 'main');
+      repo.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+      assert.equal(GIT_TASK_FILES.defaultBase(repo.dir), 'origin/main');
+      assert.deepEqual(GIT_TASK_FILES.worktrees(repo.dir)?.map((entry) => entry.branch), ['feat/t1-x']);
     } finally {
       repo.remove();
     }
