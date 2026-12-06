@@ -52,6 +52,8 @@ import {
   teamInstructionNamesOf,
   sessionTranscriptsIfKnown,
   sessionTranscriptsOf,
+  skillOfIfTold,
+  toolCallIfShaped,
   transcriptsIfKept,
   transcriptsOf,
   usageIfMetered,
@@ -102,6 +104,22 @@ describe('transcriptsIfKept', () => {
     const world = quietWorld();
     assert.deepEqual(transcriptsIfKept({ host: world.host, env: {}, platform: world.platform })?.entry('not a transcript line'), { kind: 'unread', reason: 'damaged' });
     assert.equal(transcriptsIfKept({ host: bare, env: {}, platform: 'linux' }), undefined);
+  });
+});
+
+describe('toolCallIfShaped', () => {
+  it('gives the shape of a host that reads its calls, and nothing for a host that reads none', () => {
+    const world = quietWorld();
+    assert.equal(toolCallIfShaped({ host: world.host, env: {}, platform: world.platform })?.normalize('Edit', { file_path: '/a.md' }).kind, 'edit');
+    assert.equal(toolCallIfShaped({ host: bare, env: {}, platform: 'linux' }), undefined);
+  });
+});
+
+describe('skillOfIfTold', () => {
+  it("gives the host's skill of a file, and nothing for a host that tells no skill folder", () => {
+    const world = quietWorld();
+    assert.equal(skillOfIfTold({ host: world.host, env: {}, platform: 'linux' })?.('/repo/.claude/skills/web-deploy/SKILL.md'), 'web-deploy');
+    assert.equal(skillOfIfTold({ host: bare, env: {}, platform: 'linux' }), undefined);
   });
 });
 
