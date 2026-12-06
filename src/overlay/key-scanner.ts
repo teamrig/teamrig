@@ -3,6 +3,8 @@
 // BEL), or a bracketed paste, whose text is the person's data, not a key. Pieces may split anywhere, so the scanner
 // keeps its state from one piece to the next.
 
+import { win32KeyOf } from './win32-input.ts';
+
 const ESC = '\u001b';
 const BEL = '\u0007';
 /** CAN and SUB cancel a sequence in progress. */
@@ -17,7 +19,10 @@ const CTRL_BIT = 4;
 /** Kitty key event type of a press; 2 is a repeat, 3 a release. */
 const PRESS = 1;
 
-/** The one key teamrig reads, as a terminal sends it: a control byte, or with the kitty keyboard protocol on, `CSI <code>;5u`. */
+/**
+ * The one key teamrig reads, as a terminal sends it: a control byte, with the kitty keyboard protocol on `CSI <code>;5u`,
+ * or in Windows' win32-input-mode a key event whose character is that byte (src/overlay/win32-input.ts).
+ */
 export interface OverlayKey {
   /** The byte a terminal sends for the key, a C0 control that no terminal reply carries. */
   readonly bytes: string;
@@ -149,6 +154,13 @@ export class KeyScanner {
       this.pasting = true;
     } else if (char === '~' && `${this.csiBody}~` === PASTE_END) {
       this.pasting = false;
+    } else if (char === '_' && this.held !== null && !this.pasting) {
+      const event = win32KeyOf(this.csiBody);
+      if (event !== null && event.char === this.key.bytes) {
+        this.held = null;
+        // Its release is dropped too: the AI CLI never saw it pressed.
+        return { text: '', key: event.down, dropEsc: false };
+      }
     } else if (char === 'u' && this.held !== null && !this.pasting) {
       const event = this.kittyEvent(this.csiBody);
       if (event !== null) {

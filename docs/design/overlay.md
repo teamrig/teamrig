@@ -41,7 +41,9 @@ a pseudo-terminal teamrig owns, behind an internal overlay port (`src/overlay`) 
 3. **The overlay key.** One key (default Ctrl+], a config key) is the only one teamrig reads while the view is closed;
    every other key goes to the AI CLI, and the key counts only outside escape sequences, terminal replies and bracketed
    paste. No AI CLI binds Ctrl+], and no terminal reply carries its byte (Ctrl+G was rejected: it is BEL, which ends
-   OSC replies, and Claude Code binds it). It draws the task view as a box over the right of the screen, from the
+   OSC replies, and Claude Code binds it). The key is read as its byte, in its kitty keyboard protocol form, and in
+   Windows' win32-input-mode form, which a ConPTY asks the terminal for as it starts (so on Windows, Esc and the
+   view's own keys are read from that form too). It draws the task view as a box over the right of the screen, from the
    register files the way `teamrig ui` reads them, with no model calls. Esc or the key again closes it and repaints the
    screen from the model.
 4. **The version notice.** A one-line band at the top of the task view tells of a newer teamrig or teamrig-pane, read
