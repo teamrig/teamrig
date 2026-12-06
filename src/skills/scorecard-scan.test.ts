@@ -6,7 +6,7 @@ import type { TranscriptSource } from '../budget/discover.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
-import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
+import { shippedSkillOf, shippedToolCall, shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { promptLine, replyLine, transcript } from '../testing/transcript-lines.ts';
 import type { ScorecardSkills } from './scorecard.ts';
 import { RUN_IDLE_MS, SCORECARD_DAYS_KEPT, scanTranscripts, type ScanResult } from './scorecard-scan.ts';
@@ -23,6 +23,7 @@ const SINCE = Date.parse('2030-01-02T00:00:00Z');
 const SKILLS: ScorecardSkills = {
   names: new Set(['alpha-inbox', 'alpha-ship']),
   signatures: [signatureOf({ name: 'alpha-inbox', text: 'Signature: `teamrig inbox read`' })],
+  skillOf: shippedSkillOf(),
 };
 
 let ids = 0;
@@ -48,7 +49,7 @@ class World {
   readonly store = new ScorecardStore(this.files, STATE);
 
   scan(maxBytes = 1024 * 1024, source: TranscriptSource = this.transcripts, since = SINCE): Promise<ScanResult> {
-    return scanTranscripts({ source, reader: shippedTranscripts(), store: this.store, clock: this.clock }, { sessions: claudeSessionTranscripts(source, PROJECTS, 'linux'), skills: SKILLS, since, maxBytes });
+    return scanTranscripts({ source, reader: shippedTranscripts(), toolCall: shippedToolCall(), store: this.store, clock: this.clock }, { sessions: claudeSessionTranscripts(source, PROJECTS, 'linux'), skills: SKILLS, since, maxBytes });
   }
 }
 
@@ -67,6 +68,15 @@ describe('scanTranscripts', () => {
     assert.equal(result.state.since, '2030-01-02');
     assert.equal(result.files, 2);
     assert.equal(result.catchingUp, false);
+  });
+
+  it("counts a skill's file edits as the host's tool-call shape reads them (T5588)", async () => {
+    const world = new World();
+    const at = '2030-01-07T12:00:00Z';
+    const edit = replyLine({ id: 'm-edit', at, usage: { input: 1 }, tools: [{ id: 't-edit', name: 'MultiEdit', path: '/u/.claude/skills/alpha-ship/SKILL.md' }] });
+    world.transcripts.set(MAIN, transcript([promptLine(at), edit]), NOW);
+    const result = await world.scan();
+    assert.equal(result.state.days['2030-01-07']?.['alpha-ship']?.edits, 1);
   });
 
   it('reads only what a transcript gained since the last scan, and keeps the first since', async () => {
