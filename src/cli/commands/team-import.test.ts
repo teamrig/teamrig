@@ -425,6 +425,30 @@ describe("teamrig team import of an AI CLI's own files", () => {
     assert.match(record, /"hostFiles": \[\s*\{\s*"host": "claude-code",\s*"kind": "team-skill",\s*"path": "lead-ship\/SKILL\.md"/);
   });
 
+  it('takes the files back with the team on --undo --yes, finding their folder through the port again', async () => {
+    const kit = await withBundle({ hosts: [SKILL] });
+    const options: RunOptions = { self: SELF, shippedHosts: { 'claude-code': shippedHost(movingHost([])) }, platform: process.platform };
+    assert.equal((await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)], 'lead', options)).code, EXIT.ok);
+    const target = join(SKILLS, 'lead-ship', 'SKILL.md');
+    const dry = await kit.run(['team', 'import', '--undo', 'shop', '--session', 'lead'], options);
+    assert.equal(dry.code, EXIT.ok, printed(dry));
+    assert.deepEqual(startingWith(dry, 'REMOVE '), ['REMOVE config.json', `REMOVE ${target}`]);
+    const result = await kit.run(['team', 'import', '--undo', 'shop', '--yes', '--session', 'lead'], options);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'REMOVED '), [`REMOVED ${target}`, 'REMOVED config.json']);
+    assert.deepEqual(startingWith(result, 'UNDONE '), ['UNDONE shop: its folder is gone']);
+    assert.equal(await kit.files.read(target), undefined);
+  });
+
+  it('refuses the undo of a file whose host names no folder for it here any more', async () => {
+    const kit = await withBundle({ hosts: [SKILL] });
+    const importing: RunOptions = { shippedHosts: { 'claude-code': shippedHost(movingHost([])) }, platform: process.platform };
+    assert.equal((await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)], 'lead', importing)).code, EXIT.ok);
+    const result = await kit.run(['team', 'import', '--undo', 'shop', '--session', 'lead'], { self: SELF, shippedHosts: { 'claude-code': shippedHost(() => bareHost()) } });
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.match(printed(result), /the undo stops: claude-code names no team-skill folder on this machine, so lead-ship\/SKILL\.md cannot be found/);
+  });
+
   it('stops at a file that appeared since the dry run, naming the undo that takes back what was written', async () => {
     const kit = await withBundle({ hosts: [SKILL] });
     await kit.files.write(join(SKILLS, 'lead-ship', 'SKILL.md'), 'made meanwhile\n');

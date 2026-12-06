@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { sha256Of } from '../setup/backup.ts';
 import { MemoryFiles, memoryFileBytes, normalisePath } from '../testing/memory-files.ts';
 import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH } from './import-writes.ts';
-import { applyUndo, planUndo, type UndoPlan } from './import-undo.ts';
+import { applyUndo, planUndo, type HostFolderOf, type UndoPlan } from './import-undo.ts';
 
 const HOME = join('/', 'w', '.teamrig');
 const TEAMS = join(HOME, 'teams');
@@ -18,7 +18,7 @@ function shaOf(text: string): string {
 }
 
 function recordText(files: readonly { path: string; sha256: string }[], overrides: Readonly<Record<string, unknown>> = {}): string {
-  return `${JSON.stringify({ format: IMPORT_RECORD_FORMAT, team: 'shop', at: '2026-12-04T10:00:00.000Z', manifestSha256: MANIFEST_SHA, files, ...overrides }, null, 2)}\n`;
+  return `${JSON.stringify({ format: IMPORT_RECORD_FORMAT, team: 'shop', at: '2026-12-04T10:00:00.000Z', manifestSha256: MANIFEST_SHA, files, hostFiles: [], ...overrides }, null, 2)}\n`;
 }
 
 /** Team shop's folder as an import wrote it, with its record listing every file. */
@@ -31,8 +31,8 @@ function imported(extra: Readonly<Record<string, string>> = {}): MemoryFiles {
   return disk;
 }
 
-async function planOf(disk: MemoryFiles, team = 'shop'): Promise<UndoPlan> {
-  return planUndo({ files: disk, bytes: memoryFileBytes(disk), home: HOME, teamsFolder: TEAMS, team });
+async function planOf(disk: MemoryFiles, team = 'shop', hostFolderOf: HostFolderOf = () => undefined): Promise<UndoPlan> {
+  return planUndo({ files: disk, bytes: memoryFileBytes(disk), home: HOME, teamsFolder: TEAMS, team, hostFolderOf });
 }
 
 function planned(plan: UndoPlan): Extract<UndoPlan, { kind: 'planned' }> {
@@ -161,5 +161,90 @@ describe('applyUndo', () => {
     assert.deepEqual(plan.files, [{ path: 'notes/logo.png', state: 'remove' }]);
     const applied = await applyUndo(disk, memoryFileBytes(disk), HOME, plan);
     assert.deepEqual([applied.removed, applied.folderRemoved, disk.paths()], [['notes/logo.png'], true, []]);
+  });
+});
+
+describe("the undo of an AI CLI's own files (T6608)", () => {
+  const SKILLS = join('/', 'w', '.fake-cli', 'skills');
+  const SKILL_TEXT = 'the skill\n';
+  const SKILL_PATH = 'lead-ship/SKILL.md';
+  const TARGET = join(SKILLS, 'lead-ship', 'SKILL.md');
+  const ENTRY = { host: 'claude-code', kind: 'team-skill', path: SKILL_PATH, sha256: shaOf(SKILL_TEXT) };
+  /** The port names the skills folder for the person's team skills, and nothing else. */
+  const skillsFolder: HostFolderOf = (file) => (file.kind === 'team-skill' && file.project === undefined ? SKILLS : undefined);
+
+  /** Team shop imported with one skill of the AI CLI, its record listing it; the skills folder holds another skill too. */
+  function withSkill(hostFiles: readonly unknown[] = [ENTRY]): MemoryFiles {
+    const listed = Object.entries(WRITTEN).map(([path, sha256]) => ({ path, sha256: shaOf(sha256) }));
+    const disk = imported({ [IMPORT_RECORD_PATH]: recordText(listed, { hostFiles }) });
+    void disk.write(TARGET, SKILL_TEXT);
+    void disk.write(join(SKILLS, 'mine', 'SKILL.md'), 'the person\'s own\n');
+    return disk;
+  }
+
+  it('plans each listed file below the folder the port names, as removed, changed or gone', async () => {
+    const plan = planned(await planOf(withSkill(), 'shop', skillsFolder));
+    assert.deepEqual(plan.hostFiles, [{ host: 'claude-code', folder: SKILLS, target: TARGET, sha256: ENTRY.sha256, state: 'remove' }]);
+    const changed = withSkill();
+    await changed.write(TARGET, 'edited\n');
+    assert.equal(planned(await planOf(changed, 'shop', skillsFolder)).hostFiles[0]?.state, 'changed');
+    const gone = withSkill();
+    await gone.remove(TARGET);
+    assert.equal(planned(await planOf(gone, 'shop', skillsFolder)).hostFiles[0]?.state, 'gone');
+  });
+
+  it('still reads a format 1 record, which lists no AI CLI file, and refuses a format 2 one with no hostFiles', async () => {
+    const one = imported({ [IMPORT_RECORD_PATH]: recordText([], { format: 1, hostFiles: undefined }) });
+    assert.deepEqual(planned(await planOf(one)).hostFiles, []);
+    const two = imported({ [IMPORT_RECORD_PATH]: recordText([], { hostFiles: undefined }) });
+    assert.match(refusal(await planOf(two)), /it has no hostFiles/);
+  });
+
+  it('refuses an entry of an unknown kind, a bad project or path, one listed twice, and one whose folder the port does not name', async () => {
+    for (const [hostFiles, said] of [
+      [[{ ...ENTRY, kind: 'settings' }], /names no host and kind this teamrig knows/],
+      [[{ ...ENTRY, host: '../x' }], /names no host and kind this teamrig knows/],
+      [[{ ...ENTRY, project: '../app' }], /a project that is no project name/],
+      [[{ ...ENTRY, path: '../settings.json' }], /holds a \.\. segment/],
+      [[{ ...ENTRY, path: '/etc/passwd' }], /is absolute/],
+      [[ENTRY, { ...ENTRY, path: 'Lead-ship/SKILL.md' }], /lists claude-code's Lead-ship\/SKILL\.md twice/],
+      [[{ ...ENTRY, kind: 'project-memory', project: 'app' }], /claude-code names no project-memory folder of project app on this machine/],
+    ] as const) {
+      assert.match(refusal(await planOf(withSkill(hostFiles), 'shop', skillsFolder)), said, JSON.stringify(hostFiles));
+    }
+  });
+
+  it('refuses a link below the port folder, which could send the removal outside it', async () => {
+    const disk = withSkill();
+    await disk.write(join('/', 'elsewhere', 'SKILL.md'), SKILL_TEXT);
+    disk.link(join(SKILLS, 'lead-ship'), join('/', 'elsewhere'));
+    assert.match(refusal(await planOf(disk, 'shop', skillsFolder)), /lead-ship is a link, so .+ may lie outside/);
+  });
+
+  it("removes a listed file and the folders it leaves empty below the port folder, never the port folder or the person's own", async () => {
+    const disk = withSkill();
+    const applied = await applyUndo(disk, memoryFileBytes(disk), HOME, planned(await planOf(disk, 'shop', skillsFolder)));
+    assert.deepEqual([applied.removed[0], applied.kept, applied.folderRemoved], [TARGET, [], true]);
+    assert.equal(await disk.realPath(join(SKILLS, 'lead-ship')), undefined);
+    assert.equal(await disk.read(join(SKILLS, 'mine', 'SKILL.md')), "the person's own\n");
+    assert.notEqual(await disk.realPath(SKILLS), undefined);
+  });
+
+  it('keeps a file changed since the import, and with it the record, so the undo can run again', async () => {
+    const disk = withSkill();
+    await disk.write(TARGET, 'edited\n');
+    const applied = await applyUndo(disk, memoryFileBytes(disk), HOME, planned(await planOf(disk, 'shop', skillsFolder)));
+    assert.deepEqual([applied.kept, applied.folderRemoved], [[TARGET], false]);
+    assert.equal(await disk.read(TARGET), 'edited\n');
+    assert.notEqual(await disk.read(join(SHOP, IMPORT_RECORD_PATH)), undefined);
+  });
+
+  it('keeps a file changed between the plan and its removal', async () => {
+    const disk = withSkill();
+    const plan = planned(await planOf(disk, 'shop', skillsFolder));
+    await disk.write(TARGET, 'rewritten\n');
+    const applied = await applyUndo(disk, memoryFileBytes(disk), HOME, plan);
+    assert.deepEqual(applied.kept, [TARGET]);
+    assert.equal(await disk.read(TARGET), 'rewritten\n');
   });
 });

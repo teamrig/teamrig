@@ -14,7 +14,7 @@ import { checkImport, type ImportChecks } from '../../team-move/import-checks.ts
 import { applyHostImport } from '../../team-move/import-host-apply.ts';
 import { planHostImport, type HostImportPlan, type HostPlaces } from '../../team-move/import-host-plan.ts';
 import { planImport, type BundleEntry, type ImportPlan, type ImportRefusal, type PlannedTeam } from '../../team-move/import-plan.ts';
-import { applyUndo, planUndo, type UndoApplied, type UndoPlan } from '../../team-move/import-undo.ts';
+import { applyUndo, planUndo, type RecordedHostFile, type UndoApplied, type UndoPlan } from '../../team-move/import-undo.ts';
 import { IMPORT_RECORD_PATH, importWrites, type TeamImportWrites } from '../../team-move/import-writes.ts';
 import { moveScopeOf } from '../../team-move/move-scope.ts';
 import { suppliedKeyPath, type ParentSupply } from '../../team-move/parent-supply.ts';
@@ -230,7 +230,10 @@ export function importLines(dir: string, manifest: BundleManifest, plan: ImportP
 const BUNDLE_FLAGS = ['layout', 'map', 'manifest-sha'] as const;
 
 export function undoLines(plan: Extract<UndoPlan, { kind: 'planned' }>): string[] {
-  const of = (state: string): string[] => plan.files.filter((file) => file.state === state).map((file) => file.path);
+  const of = (state: string): string[] => [
+    ...plan.files.filter((file) => file.state === state).map((file) => file.path),
+    ...plan.hostFiles.filter((file) => file.state === state).map((file) => file.target),
+  ];
   return [
     `UNDO ${plan.team}: import of ${plan.at}, manifest ${plan.manifestSha256}, in ${plan.folder}`,
     ...of('remove').map((path) => `REMOVE ${path}`),
@@ -247,6 +250,22 @@ export function undoneLines(team: string, applied: UndoApplied): string[] {
   return [...applied.removed.map((path) => `REMOVED ${path}`), ...applied.kept.map((path) => `KEPT ${path}`), folder];
 }
 
+/**
+ * The folder a recorded AI CLI file sits below, as the host's move files port names it again here: for the person,
+ * the file's project at the folder the import found it in, and the skill name its path starts with. The record is
+ * a file a session could write, so it names only which of the port's folders, never a folder itself.
+ */
+function hostFolderOf(runtime: CliRuntime, file: RecordedHostFile): string | undefined {
+  const shipped = runtime.shippedHosts[file.host];
+  const moveFiles = shipped?.ports({ env: runtime.env, platform: runtime.platform }).moveFiles;
+  if (moveFiles === undefined || isUnsupported(moveFiles)) {
+    return undefined;
+  }
+  const projects = new Map(file.project === undefined || file.projectFolder === undefined ? [] : [[file.project, file.projectFolder]]);
+  const skillPrefixes = [file.path.split('/')[0] ?? ''];
+  return moveFiles.folders({ userHome: runtime.userHome, projects, skillPrefixes }).find((place) => place.kind === file.kind && place.project === file.project)?.folder;
+}
+
 async function undoImport(args: ParsedArgs, runtime: CliRuntime, team: string): Promise<ExitCode> {
   if (args.positionals.length > 0) {
     throw new UsageError(`--undo reads the team's import record, so it takes no <dir>: unexpected "${args.positionals[0]}"`);
@@ -261,7 +280,7 @@ async function undoImport(args: ParsedArgs, runtime: CliRuntime, team: string): 
   leadOnly(roster, callerOf(args.flags, runtime.env), 'undoes a team import');
   const writes = args.switches.has(WRITE_SWITCH);
   const home = resolveKitHome(runtime.env, runtime.userHome);
-  const plan = await planUndo({ files: runtime.files, bytes: runtime.fileBytes, home, teamsFolder: teamsFolderOf(runtime), team });
+  const plan = await planUndo({ files: runtime.files, bytes: runtime.fileBytes, home, teamsFolder: teamsFolderOf(runtime), team, hostFolderOf: (file) => hostFolderOf(runtime, file) });
   if (plan.kind === 'refused') {
     throw new RefusedError(`the undo stops: ${plan.reason}`);
   }
