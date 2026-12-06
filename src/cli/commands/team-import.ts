@@ -33,9 +33,11 @@ import { configSchemaPathOf } from './config.ts';
  * that stops it. A team hung under a new parent lists the keys of the account's week it sets that the parent would
  * supply, each kept unless `--drop-keys` drops it (T6035). With `--yes --manifest-sha <sha256>` (slice I2) it writes the teams, staged first and moved into
  * place (src/team-move/import-apply.ts); that write is the owner's step, refused where an agent runs it
- * (src/core/settings-writers.ts), and only of the bundle whose manifest the export's printed sha256 pins.
+ * (src/core/settings-writers.ts), and only of the bundle whose manifest the export's printed sha256 pins. The AI CLIs'
+ * own files the bundle carries (T6608) are planned below the folders each host's move files port names here and
+ * written after the teams (src/team-move/import-host-apply.ts), listed in the first team's record.
  * `team import --undo <team> [--yes]` (T6036) takes an import back by the record it left in the team's folder
- * (src/team-move/import-undo.ts): a dry run first, the owner's `--yes` to remove.
+ * (src/team-move/import-undo.ts), the AI CLIs' files too: a dry run first, the owner's `--yes` to remove.
  */
 
 /** The `--layout` word that makes a team a root team. */
