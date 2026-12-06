@@ -2270,7 +2270,7 @@
           "default": false
         },
         "overlayKey": {
-          "description": "The key that draws the task view over a session's tab under teamrig run and closes it again: Ctrl with a letter, \\ or ], such as Ctrl+O. Ctrl+G, Ctrl+H, Ctrl+I, Ctrl+J and Ctrl+M are refused, since another key or a terminal reply sends the same byte.",
+          "description": "The key that draws the task view over a session's tab under teamrig run and closes it again: Ctrl with a letter, \\ or ], such as Ctrl+O. Ctrl+G, Ctrl+H, Ctrl+I, Ctrl+J and Ctrl+M are refused, since another key or a terminal reply sends the same byte, and so are Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+S and Ctrl+Q, which the AI CLI and the terminal need (interrupt, end of input, suspend, flow control).",
           "type": "string",
           "default": "Ctrl+]"
         },

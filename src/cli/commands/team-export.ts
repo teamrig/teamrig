@@ -7,9 +7,11 @@ import { SecretScanner } from '../../core/secrets.ts';
 import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import { deliveryDirOf } from '../../delivery/places.ts';
 import { taskNumber } from '../../register/fold.ts';
+import { BUNDLE_FILE_MAX_BYTES } from '../../team-move/bundle-format.ts';
 import { bundleWrites, type BundleWrites } from '../../team-move/bundle-write.ts';
-import { planExport, type ExportFile, type ExportPlan, type ExportTeam } from '../../team-move/export-plan.ts';
+import { planExport, type ExportFile, type ExportPlan, type ExportTeam, type LoosePath } from '../../team-move/export-plan.ts';
 import { teamInventory } from '../../team-move/inventory.ts';
+import { textOfBytes } from '../../team-move/file-text.ts';
 import type { PathRoot } from '../../team-move/path-tokens.ts';
 import { onePositional, requiredFlag, type ParsedArgs } from '../args.ts';
 import { callerOf, listOf } from '../inputs.ts';
@@ -25,9 +27,6 @@ import { loadTree, type KitTree, type TreeTeam } from '../tree.ts';
  * prints what the bundle would hold and what stops it. With `--yes` (slice E3) it writes the bundle and prints the
  * manifest's sha256; that write is the owner's step, refused where an agent runs it (src/core/settings-writers.ts).
  */
-
-/** A file bigger than this is not read: the plan counts it as unreadable, which refuses unless the owner skips it. */
-export const EXPORT_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
 /** A team chosen for the export, with its loaded kit and config. */
 interface ChosenTeam {
@@ -80,18 +79,23 @@ function rootsOf(runtime: CliRuntime, loaded: KitTree, chosen: readonly ChosenTe
   return roots;
 }
 
-/** A file's text, or undefined when it cannot go in as text: unreadable, too big, or binary. */
-async function textOf(runtime: CliRuntime, path: string): Promise<string | undefined> {
+/** A file as the plan takes it: its UTF-8 text, its bytes when it is no text, or no text at all when unreadable or too big. */
+async function fileOf(runtime: CliRuntime, path: string): Promise<ExportFile> {
   const size = await runtime.files.size(path);
-  if (size === undefined || size > EXPORT_FILE_MAX_BYTES) {
-    return undefined;
+  if (size === undefined || size > BUNDLE_FILE_MAX_BYTES) {
+    return { path, text: undefined };
   }
+  let bytes: Uint8Array | undefined;
   try {
-    const text = await runtime.files.read(path);
-    return text === undefined || text.includes('\u0000') ? undefined : text;
+    bytes = await runtime.fileBytes.read(path);
   } catch {
-    return undefined;
+    return { path, text: undefined };
   }
+  if (bytes === undefined) {
+    return { path, text: undefined };
+  }
+  const text = textOfBytes(bytes);
+  return text === undefined ? { path, bytes } : { path, text };
 }
 
 interface TeamRead {
@@ -104,7 +108,7 @@ async function readTeam(runtime: CliRuntime, name: string, paths: TeamPaths, con
   const walked = await walkFolder(runtime.folders, paths.home, join);
   const files: ExportFile[] = [];
   for (const path of walked.files) {
-    files.push({ path, text: await textOf(runtime, path) });
+    files.push(await fileOf(runtime, path));
   }
   for (const path of walked.others) {
     files.push({ path, text: undefined });
@@ -117,22 +121,45 @@ async function readTeam(runtime: CliRuntime, name: string, paths: TeamPaths, con
 function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], highestId: number, writes: boolean): string[] {
   const tokens = [...new Set(plan.files.flatMap((file) => [...file.tokens.keys()]))].sort();
   const bytes = plan.files.reduce((sum, file) => sum + file.size, 0);
+  const binary = plan.files.filter((file) => file.text === undefined).length;
   const tree = reads.map(({ team }) => (team.parent === undefined ? `${team.name} (root)` : `${team.name} under ${team.parent}`));
   return [
     ...(writes ? [] : ['DRY RUN nothing is written']),
-    `BUNDLE ${out}: ${plan.files.length} file(s), ${bytes} byte(s); teams ${tree.join(', ')}`,
+    `BUNDLE ${out}: ${plan.files.length} file(s)${binary === 0 ? '' : ` (${binary} binary, carried byte for byte)`}, ${bytes} byte(s); teams ${tree.join(', ')}`,
     ...reads.map(({ team }) => {
       const kept = plan.files.filter((file) => file.team === team.name).length;
       const left = plan.leftOut.get(team.name);
-      const counts = left === undefined ? '' : `; left out: machine ${left.machine}, private ${left.private}, unknown ${left.unknown}, unreadable ${left.unreadable}`;
+      const counts = left === undefined ? '' : `; left out: machine ${left.machine}, private ${left.private}, unknown ${left.unknown}, skipped ${left.skipped}`;
       return `TEAM ${team.name}: ${kept} file(s) in${counts}`;
     }),
     ...reads.flatMap(({ links }) => links.map((link) => `LINK ${link}: a link, never followed or copied`)),
     `TOKENS ${tokens.length === 0 ? 'none' : tokens.join(', ')}`,
     `HIGHEST ID ${highestId === 0 ? 'none' : `T${highestId}`}`,
     'NOTE e-mail addresses, git authors and names in notes go in as written',
-    ...plan.loosePaths.map((loose) => `UNRESOLVED ${loose.team}/${loose.file}:${loose.line} ${loose.path}: under no root`),
+    ...looseLines(plan.loosePaths),
+    ...plan.skipped.map((file) => `SKIPPED ${file.team}/${file.path}: named in --skip`),
     ...plan.refusals.map((refusal) => `REFUSED ${refusal.team}/${refusal.path}: ${refusal.reason}`),
+  ];
+}
+
+/**
+ * One line per file holding paths under no root, naming the first, then the total: a team's notes and logs hold
+ * thousands (other projects, worktrees, test fixtures), each carried as written, so a line per path would bury the
+ * refusals that do stop the export.
+ */
+function looseLines(loosePaths: readonly LoosePath[]): string[] {
+  const byFile = new Map<string, { first: LoosePath; count: number }>();
+  for (const loose of loosePaths) {
+    const key = `${loose.team}/${loose.file}`;
+    const held = byFile.get(key);
+    byFile.set(key, held === undefined ? { first: loose, count: 1 } : { first: held.first, count: held.count + 1 });
+  }
+  if (byFile.size === 0) {
+    return [];
+  }
+  return [
+    ...[...byFile].map(([file, { first, count }]) => `UNRESOLVED ${file}: ${count} path(s) under no root, first on line ${first.line}: ${first.path}`),
+    `UNRESOLVED total ${loosePaths.length} path(s) under no root in ${byFile.size} file(s), each carried as written`,
   ];
 }
 
@@ -147,7 +174,7 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
     throw new RefusedError(`--out ${out} is not an empty folder; a bundle goes in a new one`);
   }
   const skipFlag = args.flags.get('skip');
-  const skipUnreadable = skipFlag === undefined ? [] : listOf('--skip', skipFlag).map((path) => resolve(runtime.cwd, path));
+  const skip = skipFlag === undefined ? [] : listOf('--skip', skipFlag).map((path) => resolve(runtime.cwd, path));
   const loaded = await loadTree(runtime);
   const chosen = chosenTeams(names, args.switches.has('subtree'), loaded, kit.paths.team);
   const reads: TeamRead[] = [];
@@ -162,14 +189,17 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
     roots: rootsOf(runtime, loaded, chosen),
     platform: runtime.platform,
     includePrivate: args.switches.has('include-private'),
-    skipUnreadable,
+    skip,
     scanner: new SecretScanner([...patterns]),
     highestId,
   });
   const writes = args.switches.has(WRITE_SWITCH);
   planLines(plan, out, reads, highestId, writes).forEach((line) => runtime.out.stdout(line));
-  if (plan.refusals.length > 0 || plan.loosePaths.length > 0) {
-    throw new RefusedError(`the export stops: ${plan.refusals.length} file(s) refused, ${plan.loosePaths.length} path(s) under no root`);
+  if (plan.unusedSkips.length > 0) {
+    throw new RefusedError(`--skip names no file of the teams exported: ${plan.unusedSkips.join(', ')}; check the path`);
+  }
+  if (plan.refusals.length > 0) {
+    throw new RefusedError(`the export stops: ${plan.refusals.length} file(s) refused`);
   }
   if (writes) {
     await writeBundle(runtime, out, bundleWrites(plan));
@@ -190,16 +220,16 @@ function placed(out: string, path: string): string {
  */
 async function writeBundle(runtime: CliRuntime, out: string, writes: BundleWrites): Promise<void> {
   for (const file of writes.files) {
-    await createOrRefuse(runtime, placed(out, file.path), file.text, out);
+    await createOrRefuse(runtime, placed(out, file.path), file.bytes, out);
   }
-  await createOrRefuse(runtime, placed(out, writes.manifest.path), writes.manifest.text, out);
+  await createOrRefuse(runtime, placed(out, writes.manifest.path), writes.manifest.bytes, out);
   runtime.out.stdout(`WROTE ${out}: ${writes.files.length} file(s) and ${writes.manifest.path}`);
   runtime.out.stdout(`MANIFEST SHA256 ${writes.manifest.sha256}`);
   runtime.out.stdout(`NEXT on the new machine, after its dry run: teamrig team import <dir> --yes --manifest-sha ${writes.manifest.sha256}`);
 }
 
-async function createOrRefuse(runtime: CliRuntime, path: string, text: string, out: string): Promise<void> {
-  if (!(await runtime.files.createExclusive(path, text))) {
+async function createOrRefuse(runtime: CliRuntime, path: string, bytes: Uint8Array, out: string): Promise<void> {
+  if (!(await runtime.fileBytes.createExclusive(path, bytes))) {
     throw new RefusedError(`${path} appeared while the export wrote; the bundle in ${out} is not this export's, so export again into a new folder`);
   }
 }

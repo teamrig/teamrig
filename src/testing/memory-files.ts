@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import type { FileBytes } from '../core/file-bytes.ts';
 import type { Files } from '../core/files.ts';
 import type { Clock } from '../core/lock.ts';
 import type { PathKind, PathProbe } from '../core/path-probe.ts';
@@ -10,6 +11,8 @@ import type { PathKind, PathProbe } from '../core/path-probe.ts';
  */
 export class MemoryFiles implements Files {
   private readonly contents = new Map<string, string>();
+  /** The exact bytes of each file written as bytes; its text in `contents` is those bytes read as UTF-8, as on disk. */
+  private readonly raw = new Map<string, Uint8Array>();
   private readonly folders = new Set<string>();
   private readonly links = new Map<string, string>();
   private readonly changedBy = new Map<string, number>();
@@ -47,18 +50,33 @@ export class MemoryFiles implements Files {
   }
 
   async readTail(path: string, maxBytes: number): Promise<string | undefined> {
-    const text = this.get(path);
-    if (text === undefined) {
-      return undefined;
-    }
-    const bytes = Buffer.from(text, 'utf8');
-    return bytes.subarray(Math.max(0, bytes.length - maxBytes)).toString('utf8');
+    const bytes = this.bytesOf(normalisePath(path));
+    return bytes === undefined ? undefined : Buffer.from(bytes.subarray(Math.max(0, bytes.length - maxBytes))).toString('utf8');
   }
 
   /** Every file held here is a regular one, so only a missing path gives undefined. */
   async readHead(path: string, maxBytes: number): Promise<string | undefined> {
-    const text = this.get(path);
-    return text === undefined ? undefined : Buffer.from(text, 'utf8').subarray(0, maxBytes).toString('utf8');
+    const bytes = this.bytesOf(normalisePath(path));
+    return bytes === undefined ? undefined : Buffer.from(bytes.subarray(0, maxBytes)).toString('utf8');
+  }
+
+  /** The file's exact bytes: those it was written with as bytes, else its text as UTF-8; `denyRead` fails it too. */
+  async readBytes(path: string): Promise<Uint8Array | undefined> {
+    const key = normalisePath(path);
+    if (this.denied.has(key)) {
+      throw Object.assign(new Error(`EACCES: permission denied, open '${path}'`), { code: 'EACCES' });
+    }
+    return this.bytesOf(key);
+  }
+
+  /** Writes the file's exact bytes, any bytes at all; with `exclusive`, only where no file is yet (false when one is). */
+  async writeBytes(path: string, bytes: Uint8Array, exclusive: boolean): Promise<boolean> {
+    const key = normalisePath(path);
+    if (exclusive && this.contents.has(key)) {
+      return false;
+    }
+    this.putBytes(key, bytes);
+    return true;
   }
 
   async append(path: string, text: string): Promise<void> {
@@ -111,6 +129,7 @@ export class MemoryFiles implements Files {
     const key = normalisePath(path);
     this.changedBy.delete(key);
     this.changedAt.delete(key);
+    this.raw.delete(key);
     return this.contents.delete(key);
   }
 
@@ -130,6 +149,7 @@ export class MemoryFiles implements Files {
       this.contents.delete(key);
       this.changedBy.delete(key);
       this.changedAt.delete(key);
+      this.raw.delete(key);
     }
     for (const folder of [...this.folders].filter((made) => isAtOrBelow(made, root))) {
       this.folders.delete(folder);
@@ -148,8 +168,14 @@ export class MemoryFiles implements Files {
       throw new Error(`${to} exists already; a move never replaces it`);
     }
     for (const [key, text] of moving) {
+      const bytes = this.raw.get(key);
       await this.remove(key);
-      this.put(`${target}${key.slice(source.length)}`, text);
+      const moved = `${target}${key.slice(source.length)}`;
+      if (bytes === undefined) {
+        this.put(moved, text);
+      } else {
+        this.putBytes(moved, bytes);
+      }
     }
     for (const folder of folders) {
       this.folders.delete(folder);
@@ -160,8 +186,8 @@ export class MemoryFiles implements Files {
 
   async stamp(path: string): Promise<string | undefined> {
     const key = normalisePath(path);
-    const text = this.contents.get(key);
-    return text === undefined ? undefined : `${Buffer.byteLength(text, 'utf8')}:${this.changedBy.get(key) ?? 0}`;
+    const size = this.sizeOf(key);
+    return size === undefined ? undefined : `${size}:${this.changedBy.get(key) ?? 0}`;
   }
 
   async modifiedAt(path: string): Promise<number | undefined> {
@@ -169,8 +195,7 @@ export class MemoryFiles implements Files {
   }
 
   async size(path: string): Promise<number | undefined> {
-    const text = this.contents.get(normalisePath(path));
-    return text === undefined ? undefined : Buffer.byteLength(text, 'utf8');
+    return this.sizeOf(normalisePath(path));
   }
 
   /**
@@ -209,9 +234,44 @@ export class MemoryFiles implements Files {
   private put(key: string, text: string): void {
     this.changes += 1;
     this.contents.set(key, text);
+    this.raw.delete(key);
     this.changedBy.set(key, this.changes);
     this.changedAt.set(key, this.clock.now());
   }
+
+  private putBytes(key: string, bytes: Uint8Array): void {
+    this.put(key, Buffer.from(bytes).toString('utf8'));
+    this.raw.set(key, Uint8Array.from(bytes));
+  }
+
+  private bytesOf(key: string): Uint8Array | undefined {
+    const bytes = this.raw.get(key);
+    if (bytes !== undefined) {
+      return Uint8Array.from(bytes);
+    }
+    const text = this.contents.get(key);
+    return text === undefined ? undefined : new TextEncoder().encode(text);
+  }
+
+  private sizeOf(key: string): number | undefined {
+    const bytes = this.raw.get(key);
+    if (bytes !== undefined) {
+      return bytes.length;
+    }
+    const text = this.contents.get(key);
+    return text === undefined ? undefined : Buffer.byteLength(text, 'utf8');
+  }
+}
+
+/** `FileBytes` over a `MemoryFiles`, byte for byte: a file written as bytes reads back exactly, an image as well as text. */
+export function memoryFileBytes(files: MemoryFiles): FileBytes {
+  return {
+    read: async (path) => files.readBytes(path),
+    write: async (path, bytes) => {
+      await files.writeBytes(path, bytes, false);
+    },
+    createExclusive: async (path, bytes) => files.writeBytes(path, bytes, true),
+  };
 }
 
 /** Whether the file `key` is the path `path` or lies in the folder at it. */

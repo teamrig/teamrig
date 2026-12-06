@@ -2937,9 +2937,12 @@ Prints what a bundle of your team, to move it to another machine, would hold, an
 team's folder, names a link (a symlink or a junction) without walking into it, and keeps the team's own files: the
 machine's (locks, backups, caches) and any file teamrig does not know are counted and left out, and so are the
 private ones unless you add `--include-private`. In each file it keeps, a path under the kit home, your home, a
-team's folder or a project folder becomes a token an import turns back into that machine's path. It stops with exit
-2, naming each, on a file that looks like it holds a secret (the shape, never the text), one it cannot read and a
-path under none of those folders. E-mail addresses, git authors and names in notes go in as written.
+team's folder or a project folder becomes a token an import turns back into that machine's path; a path under none of
+those folders goes in as written, listed in `UNRESOLVED` lines (one per file, then the total). A file that is no text
+(an image, an archive) goes in byte for byte, counted as binary on the `BUNDLE` line. It stops with exit 2, naming
+each, on a file that looks like it holds a secret (the shape, never the text) and one it cannot read or bigger than
+64 MiB; `--skip` leaves such a file, or its whole folder, out. E-mail addresses, git authors and names in notes go in
+as written.
 
 The write is the owner's step: `--yes` is refused where an agent runs it (an agent's tool call, a script it runs or a
 hook), so the owner types `/teamrig team export ... --yes` in a tab or runs it in their own terminal. It writes each
@@ -2952,7 +2955,8 @@ Flags:
 - `--out <dir>`: required: where the bundle goes; it must be missing or empty.
 - `--subtree`: every team below each named team too.
 - `--include-private`: the team's private files too.
-- `--skip <path,path>`: files it cannot read, left out.
+- `--skip <path,path>`: files or folders left out before any check, each listed in a `SKIPPED` line; a path that
+  names no file of the teams exported is refused.
 - `--yes`: write the bundle (the owner's alone).
 
 Example:
@@ -2966,7 +2970,7 @@ Output:
 ```text
 DRY RUN nothing is written
 BUNDLE /home/you/shop-bundle: 42 file(s), 81234 byte(s); teams shop (root)
-TEAM shop: 42 file(s) in; left out: machine 9, private 1, unknown 0, unreadable 0
+TEAM shop: 42 file(s) in; left out: machine 9, private 1, unknown 0, skipped 0
 TOKENS kitHome, team:shop
 HIGHEST ID T120
 NOTE e-mail addresses, git authors and names in notes go in as written

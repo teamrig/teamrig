@@ -150,4 +150,26 @@ describe('absolutePathsIn', () => {
     const text = 'https://example.com/a/b ./a/b a/b/c /tmp {{tr:kitHome}}/teams/a {{tr:kitHome}}\\teams';
     assert.deepEqual(absolutePathsIn(text), []);
   });
+
+  it("ignores a JSON-escaped path's tail after a token, a server with no share, a bare drive and a JSON escape after a drive letter", () => {
+    const text = [
+      '"{{tr:userHome|json}}\\\\.claude\\\\projects\\\\x"',
+      'see {{tr:kitHome}}\\\\tasks\\\\T1\\\\a.ps1',
+      '"\\\\a\\" "\\\\\\\\a\\\\" "\\\\a\\\\a"',
+      '"x:\\" "m:\\u0027" "x:\\u0027 y"',
+    ].join('\n');
+    assert.deepEqual(absolutePathsIn(text), []);
+  });
+
+  it('ignores the device and kernel paths every machine has', () => {
+    assert.deepEqual(absolutePathsIn('2>/dev/null cat /proc/1/status /sys/class/x'), []);
+  });
+
+  it('still finds a drive path whose first name starts with u, and a path after a bracket or a comma', () => {
+    assert.deepEqual(absolutePathsIn('C:\\users\\a [/srv/a/b],/opt/x/y'), [
+      { path: 'C:\\users\\a', line: 1 },
+      { path: '/srv/a/b', line: 1 },
+      { path: '/opt/x/y', line: 1 },
+    ]);
+  });
 });

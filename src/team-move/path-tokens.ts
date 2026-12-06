@@ -167,18 +167,26 @@ export interface FoundPath {
   readonly line: number;
 }
 
+/**
+ * What may stand before a UNC or POSIX path: the line's start, a space, a quote or an opening bracket, an `=`, a `,`
+ * or a `>`. A path's tail after a token (`{{tr:userHome}}\\.claude`) or after another name is no path of its own.
+ */
+const PATH_START = String.raw`(?<=^|[\s"'\x60=(\[,>])`;
+
 const ABSOLUTE_PATTERNS: readonly RegExp[] = [
-  // A drive path, as Windows or a JSON-escaped Windows path writes it.
-  /(?<![A-Za-z0-9])[A-Za-z]:(?:\\\\|\\|\/)[^\s"'\x60<>|,;*?]*/g,
-  // A UNC path, as Windows or JSON writes it.
-  /(?<![A-Za-z0-9:\\])(?:\\{4}|\\{2})(?!\\)[A-Za-z0-9._$-]+\\{1,2}[^\s"'\x60<>|,;*?]*/g,
-  // A POSIX path of two names or more, never inside a URL or a relative path.
-  /(?<=^|[\s"'\x60=(\[])\/(?!\/)[A-Za-z0-9._~-]+\/[A-Za-z0-9._~/-]*/gm,
+  // A drive path, as Windows or a JSON-escaped Windows path writes it, with a name after the drive: a bare `x:\` and a
+  // JSON escape after a letter and a colon (`x:\u0027`) are no paths.
+  /(?<![A-Za-z0-9])[A-Za-z]:(?:\\\\|\\|\/)(?!u[0-9A-Fa-f]{4})[A-Za-z0-9._$~%{(-][^\s"'\x60<>|,;*?]*/g,
+  // A UNC path with its server and share, as Windows (`\\server\share`) or JSON (`\\\\server\\share`) writes it.
+  new RegExp(String.raw`${PATH_START}(?:\\{4}[A-Za-z0-9._$-]+\\{2}|\\{2}[A-Za-z0-9._$-]+\\(?!\\))[A-Za-z0-9._$-][^\s"'\x60<>|,;*?]*`, 'gm'),
+  // A POSIX path of two names or more, never inside a URL or a relative path, nor a device or kernel path every
+  // machine has (`/dev/null`, `/proc/...`, `/sys/...`).
+  new RegExp(String.raw`${PATH_START}\/(?!\/|(?:dev|proc|sys)\/)[A-Za-z0-9._~-]+\/[A-Za-z0-9._~/-]*`, 'gm'),
 ];
 
 /**
  * The absolute paths a text holds after its roots were tokenized: each is under no root, so an export lists it with
- * its line until the owner maps it to a root or drops it.
+ * its line and carries it as written.
  */
 export function absolutePathsIn(text: string): FoundPath[] {
   const found = ABSOLUTE_PATTERNS.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => ({ path: match[0], line: lineAt(text, match.index), at: match.index })));

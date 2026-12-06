@@ -9,10 +9,10 @@ import type { ExportPlan } from './export-plan.ts';
  * Pure: the command writes them, the manifest last, so a folder a crash left without `bundle.json` is no bundle.
  */
 
-/** A file to write, at its path in the bundle (forward slashes), with the text whose UTF-8 bytes the manifest hashed. */
+/** A file to write, at its path in the bundle (forward slashes), with the exact bytes the manifest hashed. */
 export interface BundleWrite {
   readonly path: string;
-  readonly text: string;
+  readonly bytes: Uint8Array;
 }
 
 export interface BundleWrites {
@@ -25,11 +25,11 @@ export function manifestText(manifest: JsonRecord): string {
   return `${JSON.stringify(manifest, null, 2)}\n`;
 }
 
-/** The writes of an export plan; the caller writes only a plan with no refusal and no path under no root. */
+/** The writes of an export plan; the caller writes only a plan with no refusal (a path under no root goes in as written). */
 export function bundleWrites(plan: ExportPlan): BundleWrites {
-  const text = manifestText(plan.manifest);
+  const bytes = Uint8Array.from(Buffer.from(manifestText(plan.manifest), 'utf8'));
   return {
-    files: plan.files.map((file) => ({ path: bundleFilePath(file.team, file.path), text: file.text })),
-    manifest: { path: BUNDLE_MANIFEST, text, sha256: sha256Of(Buffer.from(text, 'utf8')) },
+    files: plan.files.map((file) => ({ path: bundleFilePath(file.team, file.path), bytes: file.bytes })),
+    manifest: { path: BUNDLE_MANIFEST, bytes, sha256: sha256Of(bytes) },
   };
 }

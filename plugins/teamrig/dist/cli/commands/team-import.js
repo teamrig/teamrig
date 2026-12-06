@@ -5,7 +5,7 @@ import { parseObject } from "../../core/jsonl.js";
 import { WRITE_SWITCH } from "../../core/settings-writers.js";
 import { sha256Of } from "../../setup/backup.js";
 import { detachLines } from "../../setup/team-detach.js";
-import { BUNDLE_MANIFEST, readManifest } from "../../team-move/bundle-format.js";
+import { BUNDLE_FILE_MAX_BYTES, BUNDLE_MANIFEST, readManifest } from "../../team-move/bundle-format.js";
 import { parseBundleManifest } from "../../team-move/bundle-manifest.js";
 import { applyImport, STAGING_FOLDER } from "../../team-move/import-apply.js";
 import { checkImport } from "../../team-move/import-checks.js";
@@ -31,8 +31,6 @@ import { configSchemaPathOf } from "./config.js";
  * `team import --undo <team> [--yes]` (T6036) takes an import back by the record it left in the team's folder
  * (src/team-move/import-undo.ts): a dry run first, the owner's `--yes` to remove.
  */
-/** A bundled file bigger than this is not read: the plan counts it as unreadable, which refuses the import. */
-export const IMPORT_FILE_MAX_BYTES = 8 * 1024 * 1024;
 /** The `--layout` word that makes a team a root team. */
 const ROOT_WORD = 'root';
 /** The owner's layout: each named team's new parent, or undefined for `root`. */
@@ -68,14 +66,14 @@ function valueText(value) {
 function suppliedLines(supply) {
     return supply.keys.map((key) => `SUPPLIED ${supply.team}: ${suppliedKeyPath(key.key)} ${valueText(key.own)}, which ${supply.parent} would supply as ${valueText(key.parentValue)}: ${key.dropped ? "dropped, so the parent's applies" : 'kept; --drop-keys drops it'}`);
 }
-/** A bundled file's text, or undefined when it cannot be read as text: unreadable or too big. */
-async function textOf(runtime, path) {
+/** A bundled file's bytes, or undefined when it cannot be read: unreadable or too big. */
+async function bytesOf(runtime, path) {
     const size = await runtime.files.size(path);
-    if (size === undefined || size > IMPORT_FILE_MAX_BYTES) {
+    if (size === undefined || size > BUNDLE_FILE_MAX_BYTES) {
         return undefined;
     }
     try {
-        return await runtime.files.read(path);
+        return await runtime.fileBytes.read(path);
     }
     catch {
         return undefined;
@@ -87,10 +85,10 @@ async function entriesOf(runtime, dir) {
     const pathOf = (path) => relative(dir, path).split(sep).join('/');
     const entries = [];
     for (const path of walked.files.filter((file) => pathOf(file) !== BUNDLE_MANIFEST)) {
-        entries.push({ path: pathOf(path), kind: 'file', text: await textOf(runtime, path) });
+        entries.push({ path: pathOf(path), kind: 'file', bytes: await bytesOf(runtime, path) });
     }
-    entries.push(...walked.links.map((path) => ({ path: pathOf(path), kind: 'link', text: undefined })));
-    entries.push(...walked.others.map((path) => ({ path: pathOf(path), kind: 'other', text: undefined })));
+    entries.push(...walked.links.map((path) => ({ path: pathOf(path), kind: 'link', bytes: undefined })));
+    entries.push(...walked.others.map((path) => ({ path: pathOf(path), kind: 'other', bytes: undefined })));
     return entries;
 }
 /** The sha256 `--manifest-sha` pins: 64 hex digits, any case. */
@@ -184,13 +182,13 @@ async function undoImport(args, runtime, team) {
     leadOnly(roster, callerOf(args.flags, runtime.env), 'undoes a team import');
     const writes = args.switches.has(WRITE_SWITCH);
     const home = resolveKitHome(runtime.env, runtime.userHome);
-    const plan = await planUndo({ files: runtime.files, home, teamsFolder: teamsFolderOf(runtime), team });
+    const plan = await planUndo({ files: runtime.files, bytes: runtime.fileBytes, home, teamsFolder: teamsFolderOf(runtime), team });
     if (plan.kind === 'refused') {
         throw new RefusedError(`the undo stops: ${plan.reason}`);
     }
     [...(writes ? [] : ['DRY RUN nothing is removed']), ...undoLines(plan)].forEach((line) => runtime.out.stdout(line));
     if (writes) {
-        undoneLines(team, await applyUndo(runtime.files, home, plan)).forEach((line) => runtime.out.stdout(line));
+        undoneLines(team, await applyUndo(runtime.files, runtime.fileBytes, home, plan)).forEach((line) => runtime.out.stdout(line));
     }
     return EXIT.ok;
 }
@@ -248,7 +246,7 @@ async function writeTeams(runtime, home, staging, plan, writes) {
         throw new RefusedError(`${staging} holds files already: another import runs, or one stopped there; nothing was written`);
     }
     const targets = plan.teams.map((team) => ({ team: team.name, folder: team.folder }));
-    const applied = await applyImport({ files: runtime.files, home, staging, targets, writes });
+    const applied = await applyImport({ files: runtime.files, bytes: runtime.fileBytes, home, staging, targets, writes });
     if (applied.kind === 'stopped') {
         throw new RefusedError(`the import stopped: ${applied.reason}`);
     }

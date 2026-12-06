@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { sha256Of } from '../setup/backup.ts';
-import { FaultyFiles } from '../testing/faulty-files.ts';
-import { MemoryFiles, normalisePath } from '../testing/memory-files.ts';
+import { MemoryFiles, memoryFileBytes, normalisePath } from '../testing/memory-files.ts';
 import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH } from './import-writes.ts';
 import { applyUndo, planUndo, type UndoPlan } from './import-undo.ts';
 
@@ -32,8 +31,8 @@ function imported(extra: Readonly<Record<string, string>> = {}): MemoryFiles {
   return disk;
 }
 
-async function planOf(disk: MemoryFiles | FaultyFiles, team = 'shop'): Promise<UndoPlan> {
-  return planUndo({ files: disk, home: HOME, teamsFolder: TEAMS, team });
+async function planOf(disk: MemoryFiles, team = 'shop'): Promise<UndoPlan> {
+  return planUndo({ files: disk, bytes: memoryFileBytes(disk), home: HOME, teamsFolder: TEAMS, team });
 }
 
 function planned(plan: UndoPlan): Extract<UndoPlan, { kind: 'planned' }> {
@@ -119,7 +118,7 @@ describe('planUndo', () => {
 describe('applyUndo', () => {
   it('removes every file, the record and the folders they leave empty, then the team folder', async () => {
     const disk = imported();
-    const applied = await applyUndo(disk, HOME, planned(await planOf(disk)));
+    const applied = await applyUndo(disk, memoryFileBytes(disk), HOME, planned(await planOf(disk)));
     assert.deepEqual(applied, { removed: Object.keys(WRITTEN), kept: [], folderRemoved: true });
     assert.deepEqual([disk.paths(), await disk.list(TEAMS)], [[], []]);
   });
@@ -127,7 +126,7 @@ describe('applyUndo', () => {
   it('keeps a changed file, an extra one and the record, so the undo can run again', async () => {
     const disk = imported({ 'notes/new.md': 'added since\n' });
     await disk.write(join(SHOP, 'config.json'), '{"changed":true}\n');
-    const applied = await applyUndo(disk, HOME, planned(await planOf(disk)));
+    const applied = await applyUndo(disk, memoryFileBytes(disk), HOME, planned(await planOf(disk)));
     assert.deepEqual(applied, { removed: ['notes/board.md', 'state/events.jsonl'], kept: ['config.json', 'notes/new.md'], folderRemoved: false });
     assert.deepEqual(disk.paths().map((path) => path.slice(normalisePath(SHOP).length + 1)), ['config.json', 'notes/new.md', IMPORT_RECORD_PATH]);
     assert.equal(planned(await planOf(disk)).files.filter((file) => file.state === 'gone').length, 2, 'a second run finds the removed files gone');
@@ -137,7 +136,7 @@ describe('applyUndo', () => {
     const disk = imported();
     const plan = planned(await planOf(disk));
     await disk.write(join(SHOP, 'notes', 'board.md'), 'rewritten\n');
-    const applied = await applyUndo(disk, HOME, plan);
+    const applied = await applyUndo(disk, memoryFileBytes(disk), HOME, plan);
     assert.deepEqual([applied.kept, applied.folderRemoved], [['notes/board.md'], false]);
     assert.equal(await disk.read(join(SHOP, 'notes', 'board.md')), 'rewritten\n');
     assert.notEqual(await disk.read(join(SHOP, IMPORT_RECORD_PATH)), undefined);
@@ -148,8 +147,19 @@ describe('applyUndo', () => {
     const plan = planned(await planOf(disk));
     await disk.write(join('/', 'elsewhere', 'board.md'), 'the board\n');
     disk.link(join(SHOP, 'notes'), join('/', 'elsewhere'));
-    const applied = await applyUndo(disk, HOME, plan);
+    const applied = await applyUndo(disk, memoryFileBytes(disk), HOME, plan);
     assert.deepEqual(applied.kept, ['notes/board.md']);
     assert.equal(await disk.read(join('/', 'elsewhere', 'board.md')), 'the board\n', 'nothing outside the team folder is removed');
+  });
+
+  it('removes a binary file the import wrote, matching the sha256 of its bytes', async () => {
+    const logo = Uint8Array.from([0x89, 0x50, 0x00, 0xff, 0xfe]);
+    const disk = new MemoryFiles();
+    await disk.writeBytes(join(SHOP, 'notes', 'logo.png'), logo, false);
+    await disk.write(join(SHOP, ...IMPORT_RECORD_PATH.split('/')), recordText([{ path: 'notes/logo.png', sha256: sha256Of(logo) }]));
+    const plan = planned(await planOf(disk));
+    assert.deepEqual(plan.files, [{ path: 'notes/logo.png', state: 'remove' }]);
+    const applied = await applyUndo(disk, memoryFileBytes(disk), HOME, plan);
+    assert.deepEqual([applied.removed, applied.folderRemoved, disk.paths()], [['notes/logo.png'], true, []]);
   });
 });

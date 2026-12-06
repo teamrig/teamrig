@@ -10,8 +10,10 @@ const SHA256 = /^[0-9a-f]{64}$/;
 function placed(folder, path) {
     return join(folder, ...path.split('/'));
 }
-function textSha(text) {
-    return sha256Of(Buffer.from(text, 'utf8'));
+/** The sha256 of a plain file's bytes, a binary one as well as text, or undefined when it is gone. */
+async function shaOf(bytes, path) {
+    const read = await bytes.read(path);
+    return read === undefined ? undefined : sha256Of(read);
 }
 /** One listed file, or why it is none: a bundle path other than the record's own, with a sha256. */
 function recordedFileOf(entry) {
@@ -130,8 +132,7 @@ export async function planUndo(input) {
             return refused(`${linkedFolder} is a link, so ${listed.path} may lie outside team ${team}'s folder; nothing is removed`);
         }
         if (await files.isPlainFile(path)) {
-            const now = await files.read(path);
-            const matches = now !== undefined && textSha(now) === listed.sha256;
+            const matches = (await shaOf(input.bytes, path)) === listed.sha256;
             planned.push({ path: listed.path, state: matches ? 'remove' : 'changed' });
             if (matches) {
                 sha256s.set(listed.path, listed.sha256);
@@ -151,13 +152,13 @@ export async function planUndo(input) {
  * Removes each file the plan marks, each read again right before; the record and the emptied folders go only when
  * nothing was kept.
  */
-export async function applyUndo(files, home, plan) {
+export async function applyUndo(files, bytes, home, plan) {
     const removed = [];
     const kept = [...plan.files.filter((file) => file.state === 'changed').map((file) => file.path), ...plan.extras];
     for (const file of plan.files.filter((planned) => planned.state === 'remove')) {
         const path = placed(plan.folder, file.path);
-        const text = (await linkOnPath(files, home, dirname(path))) === undefined && (await files.isPlainFile(path)) ? await files.read(path) : undefined;
-        if (text === undefined || textSha(text) !== plan.sha256s.get(file.path)) {
+        const sha = (await linkOnPath(files, home, dirname(path))) === undefined && (await files.isPlainFile(path)) ? await shaOf(bytes, path) : undefined;
+        if (sha === undefined || sha !== plan.sha256s.get(file.path)) {
             kept.push(file.path);
             continue;
         }

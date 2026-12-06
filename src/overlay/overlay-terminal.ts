@@ -11,6 +11,7 @@ import type { PtySize, PtyStarter } from './pty.ts';
 import type { ScreenModel, ScreenModelMaker } from './screen.ts';
 import type { TaskViewSection } from './task-view.ts';
 import { UpdateBand, type OverlayUpdates } from './update-band.ts';
+import { typedText } from './win32-input.ts';
 
 const ESC = '\u001b';
 
@@ -116,11 +117,13 @@ export class OverlayTerminal implements HostTerminal {
     const parts = this.scanner.scan(data);
     const pressed = parts.some((part) => part.kind === 'key');
     if (this.shown) {
-      if (pressed || data === ESC) {
+      // Read as typed, so Esc and the band's keys count on Windows too, where they come as win32-input-mode events.
+      const typed = typedText(data);
+      if (pressed || typed === ESC) {
         void this.close();
         return;
       }
-      this.band?.press(data);
+      this.band?.press(typed);
       return;
     }
     for (const part of parts) {

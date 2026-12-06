@@ -149,6 +149,17 @@ describe('OverlayTerminal', () => {
     assert.deepEqual(typed, []);
   });
 
+  it('opens on the key in its win32-input-mode form, and closes on Esc in that form', async () => {
+    const { terminal, overlay, typed } = rig();
+    terminal.type(`${ESC}[221;27;29;1;8;1_${ESC}[221;27;29;0;8;1_`);
+    await settle();
+    assert.equal(overlay.isShown, true);
+    terminal.type(`${ESC}[27;1;27;1;0;1_${ESC}[27;1;27;0;0;1_`);
+    await settle();
+    assert.equal(overlay.isShown, false);
+    assert.deepEqual(typed, []);
+  });
+
   for (const [name, closer] of [
     ['Esc', ESC],
     ['the key again', KEY],
@@ -291,6 +302,16 @@ describe('OverlayTerminal version band', () => {
     await settle();
     assert.deepEqual(updates.dismissed, [NEWER]);
     assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf([]) + boxOf(CONTENT));
+  });
+
+  it('on D in its win32-input-mode form, dismisses the notice', async () => {
+    const updates = new FakeOverlayUpdates([NEWER]);
+    const { terminal } = rig(new FakeView(), updates);
+    terminal.type(KEY);
+    await settle();
+    terminal.type(`${ESC}[68;32;100;1;0;1_${ESC}[68;32;100;0;0;1_`);
+    await settle();
+    assert.deepEqual(updates.dismissed, [NEWER]);
   });
 
   it('draws nothing over the screen when an update ends after the view closed, and tells of it at the next open', async () => {

@@ -17,9 +17,14 @@ import { nodePtyModuleOf, nodePtyStarter } from "./node-pty.js";
 import { xtermModuleOf, xtermScreens } from "./xterm-screen.js";
 export const NODE_PTY = 'node-pty';
 export const XTERM_HEADLESS = '@xterm/headless';
-/** Node's own load: the package resolved from `folder` alone, as its package.json names its entry, then imported. */
+/**
+ * Node's own load of the package in `folder`'s node_modules alone, as its package.json's main names its entry, then
+ * imported. The package folder is resolved as a path, not by name: a name walks up every ancestor's node_modules and
+ * NODE_PATH, so a package of that name anywhere above the install would load in place of the checked one. A path takes
+ * main and not exports, which the pinned packages do not declare.
+ */
 export const importFromFolder = async (name, folder) => {
-    const entry = createRequire(join(folder, 'package.json')).resolve(name);
+    const entry = createRequire(join(folder, 'package.json')).resolve(join(folder, 'node_modules', name));
     const loaded = await import(__rewriteRelativeImportExtension(pathToFileURL(entry).href));
     return loaded;
 };

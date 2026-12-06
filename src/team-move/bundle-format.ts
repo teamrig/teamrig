@@ -8,8 +8,17 @@ export const BUNDLE_MANIFEST = 'bundle.json';
 /**
  * The bundle format this teamrig writes and the newest it reads (T5476 design, early step 5). It starts at 1 so a
  * manifest without the field is never taken for a bundle; raise it with any change an older importer would misread.
+ * Format 2 carries a binary file byte for byte (T6642): a format-1 importer would read it as text and refuse it as
+ * changed after export, so it refuses the whole bundle up front and names the teamrig to install.
  */
-export const BUNDLE_FORMAT = 1;
+export const BUNDLE_FORMAT = 2;
+
+/**
+ * The biggest file a bundle carries, read whole by the export and again by the import, so both refuse past one size
+ * and an export never writes a file its import refuses. A real team holds logs and git bundles near 30 MiB, and its
+ * acts log passed 8 MiB, which stopped the move (T6642); a file past this still needs `--skip`.
+ */
+export const BUNDLE_FILE_MAX_BYTES = 64 * 1024 * 1024;
 
 /** The manifest field naming the teamrig version that wrote the bundle, so a refusal can say which one to install. */
 export const WRITER_FIELD = 'teamrig';

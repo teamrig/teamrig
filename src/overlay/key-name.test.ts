@@ -23,6 +23,13 @@ describe('overlayKeyOf', () => {
     }
   });
 
+  it('refuses a key the AI CLI or the terminal needs: interrupt, end of input, suspend and flow control', () => {
+    assert.deepEqual(overlayKeyOf('Ctrl+C'), { kind: 'refused', why: 'Ctrl+C cannot be the overlay key: the AI CLI needs it to interrupt' });
+    for (const name of ['ctrl+d', 'Ctrl+Z', 'Ctrl+S', 'Ctrl+Q']) {
+      assert.equal(overlayKeyOf(name).kind, 'refused', name);
+    }
+  });
+
   it('refuses a name that is not Ctrl with a letter, \\ or ]', () => {
     for (const name of ['Ctrl+[', 'Alt+x', 'F12', 'Ctrl+1', 'Ctrl+ab', '']) {
       assert.deepEqual(overlayKeyOf(name), { kind: 'refused', why: NAMES_READ }, name);

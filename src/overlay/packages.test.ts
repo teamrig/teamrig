@@ -83,6 +83,12 @@ describe('importFromFolder', () => {
   });
 
   it('throws for a package the folder does not hold, never looking past it to teamrig\'s own', async () => {
-    await assert.rejects(importFromFolder('typescript', join(folder, 'node_modules', 'fake-pkg')), /Cannot find module 'typescript'/u);
+    await assert.rejects(importFromFolder('typescript', join(folder, 'node_modules', 'fake-pkg')), /Cannot find module/u);
+  });
+
+  it("throws for a package only an ancestor's node_modules holds, so no package above the install loads in its place", async () => {
+    const inner = join(folder, 'nested', 'install');
+    await mkdir(inner, { recursive: true });
+    await assert.rejects(importFromFolder('fake-pkg', inner), /Cannot find module/u);
   });
 });

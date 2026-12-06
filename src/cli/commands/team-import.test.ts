@@ -6,12 +6,11 @@ import { loadConfig } from '../../config/load.ts';
 import type { JsonRecord } from '../../core/guards.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import { sha256Of } from '../../setup/backup.ts';
-import { BUNDLE_MANIFEST, bundleFilePath } from '../../team-move/bundle-format.ts';
+import { BUNDLE_FILE_MAX_BYTES, BUNDLE_MANIFEST, bundleFilePath } from '../../team-move/bundle-format.ts';
 import { type CliHarness, type CliResult, USER_HOME } from '../../testing/cli-harness.ts';
 import { teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { EXIT, type SelfLocation } from '../runtime.ts';
 import { configSchemaPathOf } from './config.ts';
-import { IMPORT_FILE_MAX_BYTES } from './team-import.ts';
 
 const SELF: SelfLocation = { node: 'node', script: join('/', 'opt', 'teamrig', 'dist', 'cli', 'main.js'), execArgv: [] };
 const SCHEMA_TEXT = await readFile(new URL('../../../plugins/teamrig/config.schema.json', import.meta.url), 'utf8');
@@ -30,7 +29,12 @@ interface Bundled {
   readonly path: string;
   readonly text: string;
   readonly onDisk?: string | undefined;
+  /** A binary file's bytes, carried in place of `text` and marked binary in the manifest. */
+  readonly bytes?: Uint8Array;
 }
+
+/** Bytes no UTF-8 reading keeps: a NUL and a lone 0xff, as an image's header holds them. */
+const IMAGE_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0x0d, 0x0a]);
 
 interface BundleShape {
   readonly onDisk?: string;
@@ -60,13 +64,17 @@ async function withBundle(shape: BundleShape = {}): Promise<CliHarness> {
     highestId: 0,
     tokens: shape.tokens ?? [],
     files: files.map((file) => {
-      const bytes = Buffer.from(file.text, 'utf8');
-      return { team: 'shop', path: file.path, size: bytes.length, sha256: sha256Of(bytes) };
+      const bytes = file.bytes ?? Buffer.from(file.text, 'utf8');
+      return { team: 'shop', path: file.path, size: bytes.length, sha256: sha256Of(bytes), ...(file.bytes === undefined ? {} : { binary: true }) };
     }),
   };
   await kit.files.write(join(BUNDLE, BUNDLE_MANIFEST), JSON.stringify(manifest));
   for (const file of files) {
-    await kit.files.write(onDiskOf(file.path), file.onDisk ?? file.text);
+    if (file.bytes === undefined) {
+      await kit.files.write(onDiskOf(file.path), file.onDisk ?? file.text);
+    } else {
+      await kit.files.writeBytes(onDiskOf(file.path), file.bytes, false);
+    }
   }
   return kit;
 }
@@ -158,7 +166,7 @@ describe('teamrig team import', () => {
     const kit = await withBundle({
       extra: [
         { path: 'notes/denied.md', text: 'no access\n' },
-        { path: 'notes/big.md', text: 'x', onDisk: 'x'.repeat(IMPORT_FILE_MAX_BYTES + 1) },
+        { path: 'notes/big.md', text: 'x', onDisk: 'x'.repeat(BUNDLE_FILE_MAX_BYTES + 1) },
       ],
     });
     kit.files.denyRead(onDiskOf('notes/denied.md'));
@@ -193,6 +201,19 @@ describe('teamrig team import', () => {
     assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'notes', 'board.md')), 'the board\n');
     assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'config.json')), shopConfig());
     assert.match((await kit.files.read(join(teamHomeOf('shop'), 'state', 'imported.json'))) ?? '', new RegExp(`"manifestSha256": "${sha}"`));
+  });
+
+  it('writes a binary file byte for byte with --yes, and the undo removes it (T6642)', async () => {
+    const kit = await withBundle({ extra: [{ path: 'notes/shot.png', text: '', bytes: IMAGE_BYTES }] });
+    const result = await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'WROTE '), ['WROTE shop: 2 file(s) and state/imported.json']);
+    const shot = join(teamHomeOf('shop'), 'notes', 'shot.png');
+    assert.deepEqual(await kit.files.readBytes(shot), IMAGE_BYTES);
+    const undone = await undoOf(kit, ['--yes']);
+    assert.equal(undone.code, EXIT.ok, printed(undone));
+    assert.deepEqual(startingWith(undone, 'REMOVED '), ['REMOVED config.json', 'REMOVED notes/shot.png']);
+    assert.equal(await kit.files.readBytes(shot), undefined);
   });
 
   it('carries a ~ path key as written, with no token, and the new home reads it from its own folder', async () => {

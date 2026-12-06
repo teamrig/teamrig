@@ -20,8 +20,8 @@ function teamOf(name: string, parent: string | undefined, bundleParent: string |
 }
 
 function fileOf(team: string, path: string, text: string): PlannedImportFile {
-  const bytes = Buffer.from(text, 'utf8');
-  return { team, path, target: `/w/.teamrig/teams/${team}/${path}`, text, size: bytes.length, sha256: sha256Of(bytes) };
+  const bytes = Uint8Array.from(Buffer.from(text, 'utf8'));
+  return { team, path, target: `/w/.teamrig/teams/${team}/${path}`, text, bytes, size: bytes.length, sha256: sha256Of(bytes) };
 }
 
 function configOf(team: string, record: JsonRecord): PlannedImportFile {
@@ -50,11 +50,12 @@ async function writesOf(plan: ImportPlan, drops: ReadonlyMap<string, readonly st
 }
 
 function fileIn(writes: readonly TeamImportWrites[], team: string, path: string): string | undefined {
-  return writes.find((written) => written.team === team)?.files.find((file) => file.path === path)?.text;
+  const found = writes.find((written) => written.team === team)?.files.find((file) => file.path === path);
+  return found === undefined ? undefined : Buffer.from(found.bytes).toString('utf8');
 }
 
 function recordIn(writes: readonly TeamImportWrites[], team: string): JsonRecord {
-  const record = parseObject(writes.find((written) => written.team === team)?.record.text ?? '');
+  const record = parseObject(Buffer.from(writes.find((written) => written.team === team)?.record.bytes ?? []).toString('utf8'));
   assert.ok(record !== undefined, `team ${team} has an import record`);
   return record;
 }
@@ -159,7 +160,7 @@ describe('importWrites', () => {
     const events = eventsOf('web', 'T41', 'ann');
     const plan = planOf([teamOf('app', undefined), teamOf('web', 'app')], [configOf('app', APP), configOf('web', WEB), events]);
     const written = (await writesOf(plan)).find((team) => team.team === 'web')?.files.find((file) => file.path === EVENTS_PATH);
-    assert.deepEqual(written, { path: EVENTS_PATH, text: events.text, sha256: events.sha256 });
+    assert.deepEqual(written, { path: EVENTS_PATH, bytes: events.bytes, sha256: events.sha256 });
   });
 
   it("leaves out an import record the bundle carries, an earlier import's, and writes its own", async () => {
@@ -167,5 +168,13 @@ describe('importWrites', () => {
     const writes = await writesOf(plan);
     assert.deepEqual(writes[0]?.files.map((file) => file.path), ['config.json']);
     assert.equal(recordIn(writes, 'app')['manifestSha256'], SHA);
+  });
+
+  it('writes a binary file byte for byte, with the sha256 the bundle recorded', async () => {
+    const bytes = Uint8Array.from([0x89, 0x50, 0x00, 0xff, 0xfe]);
+    const logo: PlannedImportFile = { team: 'app', path: 'notes/logo.png', target: '/w/.teamrig/teams/app/notes/logo.png', text: undefined, bytes, size: bytes.length, sha256: sha256Of(bytes) };
+    const writes = await writesOf(planOf([teamOf('app', undefined)], [configOf('app', APP), logo]));
+    const written = writes[0]?.files.find((file) => file.path === 'notes/logo.png');
+    assert.deepEqual(written && [[...written.bytes], written.sha256], [[...bytes], sha256Of(bytes)]);
   });
 });

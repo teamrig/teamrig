@@ -2,6 +2,7 @@
 // never inside an escape sequence, a terminal's reply to a query (OSC, DCS, APC, PM, SOS: an OSC reply may end with
 // BEL), or a bracketed paste, whose text is the person's data, not a key. Pieces may split anywhere, so the scanner
 // keeps its state from one piece to the next.
+import { win32KeyOf } from "./win32-input.js";
 const ESC = '\u001b';
 const BEL = '\u0007';
 /** CAN and SUB cancel a sequence in progress. */
@@ -128,6 +129,14 @@ export class KeyScanner {
         }
         else if (char === '~' && `${this.csiBody}~` === PASTE_END) {
             this.pasting = false;
+        }
+        else if (char === '_' && this.held !== null && !this.pasting) {
+            const event = win32KeyOf(this.csiBody);
+            if (event !== null && event.char === this.key.bytes) {
+                this.held = null;
+                // Its release is dropped too: the AI CLI never saw it pressed.
+                return { text: '', key: event.down, dropEsc: false };
+            }
         }
         else if (char === 'u' && this.held !== null && !this.pasting) {
             const event = this.kittyEvent(this.csiBody);

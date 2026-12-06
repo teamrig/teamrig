@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.541.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.540.1...teamrig-v0.541.0) (2026-12-06)
+
+
+### Features
+
+* **team:** team export --skip leaves out any file or folder, before every check, and refuses a path it never matches (T6642) ([633450b](https://github.com/teamrig/teamrig/commit/633450bdb46fdb09500fe03ea01a00e132149e6c))
+* **team:** team export carries a binary file byte for byte, bundle format 2 (T6642) ([a714ee7](https://github.com/teamrig/teamrig/commit/a714ee7e5648f2ea7d095132ac4bb983d2b7cc63))
+
+
+### Bug Fixes
+
+* **overlay:** load an overlay package from its install folder's node_modules alone, never an ancestor's (T6616) ([0938a98](https://github.com/teamrig/teamrig/commit/0938a98cfb6a7079663db4f60cd35ad1bd2e19ca))
+* **overlay:** make the headless terminal with the proposed API its buffer needs (T6118) ([cfb35b5](https://github.com/teamrig/teamrig/commit/cfb35b520d70131c05b9d011fd9e1e6404ed179a))
+* **overlay:** open.overlayKey refuses Ctrl+C, D, Z, S and Q (T6595) ([af9b5a3](https://github.com/teamrig/teamrig/commit/af9b5a3c247bab49c98908561433f9e5d471b855))
+* **overlay:** read the overlay key and Esc in Windows' win32-input-mode (T6118) ([e1fce57](https://github.com/teamrig/teamrig/commit/e1fce5765d80d44adf6233c7ff828eeb985ff154))
+* **ship:** repos.json names the pane's teamrig-ui release branch and both plugin manifests (T6601) ([ff4e785](https://github.com/teamrig/teamrig/commit/ff4e785fc37865e6865733b3c05d4dae2ac6ba3b))
+* **team:** a path under no root is listed once per file and carried as written, never a stop (T6642) ([ffd695c](https://github.com/teamrig/teamrig/commit/ffd695c20c1d115a69c60633b84fdf31da154e77))
+* **team:** export and import share one file cap, raised to 64 MiB, so a team's acts log past 8 MiB moves (T6642) ([c6c9888](https://github.com/teamrig/teamrig/commit/c6c9888b8d76fdb1be05075ea86ee674acfd76ec))
+* **team:** the export's path scan skips a token's tail, a server with no share, a bare drive and /dev paths (T6642) ([631908e](https://github.com/teamrig/teamrig/commit/631908e1814f78f898f9f982bf1c922321f059a7))
+
 ## [0.540.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.540.0...teamrig-v0.540.1) (2026-12-06)
 
 

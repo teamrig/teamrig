@@ -12,7 +12,7 @@ import { normalisePath } from '../../testing/memory-files.ts';
 import { MemoryFolderListing } from '../../testing/memory-folder-listing.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { EXIT } from '../runtime.ts';
-import { EXPORT_FILE_MAX_BYTES } from './team-export.ts';
+import { BUNDLE_FILE_MAX_BYTES } from '../../team-move/bundle-format.ts';
 
 /** A listing that also shows a named pipe, an entry lstat sees as no file, folder or link, in one folder. */
 class WithPipe implements FolderListing {
@@ -100,7 +100,7 @@ describe('teamrig team export', () => {
     const result = await exportOf(kit, ['app']);
     assert.equal(result.code, EXIT.ok, printed(result));
     const [team] = startingWith(result, 'TEAM app: ');
-    assert.match(team ?? '', /left out: machine 1, private \d+, unknown 1, unreadable 0$/);
+    assert.match(team ?? '', /left out: machine 1, private \d+, unknown 1, skipped 0$/);
   });
 
   it('names a link under the folder and never walks into it', async () => {
@@ -133,21 +133,54 @@ describe('teamrig team export', () => {
     assert.match(tokens ?? '', /project:web\.api\b/);
   });
 
-  it('refuses a file it cannot read, one too big and one that is binary, and leaves each out once --skip names it', async () => {
+  it('refuses a file it cannot read and one too big, carries a binary one, and leaves each out once --skip names it', async () => {
     const kit = await treeHarness();
     const denied = join(TEAM_HOME, 'notes', 'denied.md');
     const big = join(TEAM_HOME, 'notes', 'big.md');
     const binary = join(TEAM_HOME, 'notes', 'binary.md');
     await kit.files.write(denied, 'no access\n');
     kit.files.denyRead(denied);
-    await kit.files.write(big, 'x'.repeat(EXPORT_FILE_MAX_BYTES + 1));
+    await kit.files.write(big, 'x'.repeat(BUNDLE_FILE_MAX_BYTES + 1));
     await kit.files.write(binary, 'a\u0000b');
     const result = await exportOf(kit, ['app']);
     assert.equal(result.code, EXIT.refused, printed(result));
-    assert.deepEqual(startingWith(result, 'REFUSED app/').map((line) => line.split(':')[0]), ['REFUSED app/notes/big.md', 'REFUSED app/notes/binary.md', 'REFUSED app/notes/denied.md']);
+    assert.deepEqual(startingWith(result, 'REFUSED app/').map((line) => line.split(':')[0]), ['REFUSED app/notes/big.md', 'REFUSED app/notes/denied.md']);
+    assert.match(startingWith(result, 'BUNDLE ')[0] ?? '', /\(1 binary, carried byte for byte\)/);
     const skipped = await exportOf(kit, ['app', '--skip', [denied, big, binary].join(',')]);
     assert.equal(skipped.code, EXIT.ok, printed(skipped));
-    assert.match(startingWith(skipped, 'TEAM app: ')[0] ?? '', /unreadable 3$/);
+    assert.match(startingWith(skipped, 'TEAM app: ')[0] ?? '', /skipped 3$/);
+    assert.deepEqual(startingWith(skipped, 'SKIPPED '), [
+      'SKIPPED app/notes/big.md: named in --skip',
+      'SKIPPED app/notes/binary.md: named in --skip',
+      'SKIPPED app/notes/denied.md: named in --skip',
+    ]);
+  });
+
+  it('carries a log past 8 MiB, as a real team acts log grows, with no --skip (T6642)', async () => {
+    const kit = await treeHarness();
+    await kit.files.write(join(TEAM_HOME, 'notes', 'long.log'), 'line\n'.repeat(2 * 1024 * 1024));
+    const result = await exportOf(kit, ['app']);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'REFUSED '), []);
+  });
+
+  it('leaves out a whole folder --skip names, a secret in it included', async () => {
+    const kit = await treeHarness({ register: { secretPatterns: ['zz-secret-[0-9]+'] } });
+    const old = join(TEAM_HOME, 'notes', 'old');
+    await kit.files.write(join(old, 'key.md'), 'the key is zz-secret-12345\n');
+    const refused = await exportOf(kit, ['app']);
+    assert.equal(refused.code, EXIT.refused, printed(refused));
+    const result = await exportOf(kit, ['app', '--skip', old]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    has(result, 'SKIPPED app/notes/old/key.md: named in --skip');
+  });
+
+  it('refuses a --skip that names no file of the teams exported', async () => {
+    const kit = await treeHarness();
+    const typo = join(TEAM_HOME, 'notes', 'typo.md');
+    const result = await exportOf(kit, ['app', '--skip', typo]);
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.match(printed(result), /--skip names no file of the teams exported: .*typo\.md; check the path/);
   });
 
   it('refuses an entry that is no file, folder or link, as one it cannot read', async () => {
@@ -176,14 +209,20 @@ describe('teamrig team export', () => {
     assert.doesNotMatch(printed(result), /zz-secret-12345/);
   });
 
-  it('stops with exit 2 on an absolute path under no root', async () => {
+  it('lists absolute paths under no root once per file with the total, carries them as written and goes on', async () => {
     const kit = await treeHarness();
     // An absolute path of the host's OS: on Windows a path with no drive is not one.
     const loose = resolve('/', 'srv', 'data', 'x.db');
-    await kit.files.write(join(TEAM_HOME, 'notes', 'db.md'), `the data is in ${loose}\n`);
+    const other = resolve('/', 'srv', 'data', 'y.db');
+    await kit.files.write(join(TEAM_HOME, 'notes', 'db.md'), `intro\nthe data is in ${loose}\nand ${other}\n`);
+    await kit.files.write(join(TEAM_HOME, 'notes', 'more.md'), `${other}\n`);
     const result = await exportOf(kit, ['app']);
-    assert.equal(result.code, EXIT.refused, printed(result));
-    assert.equal(startingWith(result, 'UNRESOLVED app/').length, 1, printed(result));
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'UNRESOLVED '), [
+      `UNRESOLVED app/notes/db.md: 2 path(s) under no root, first on line 2: ${loose}`,
+      `UNRESOLVED app/notes/more.md: 1 path(s) under no root, first on line 1: ${other}`,
+      'UNRESOLVED total 3 path(s) under no root in 2 file(s), each carried as written',
+    ]);
   });
 
   it('refuses a session that is not the lead', async () => {

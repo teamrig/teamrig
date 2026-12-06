@@ -94,7 +94,11 @@ function fileOf(entry, teams) {
     if (!isNonNegativeInteger(size) || sha256 === undefined || !SHA256.test(sha256)) {
         return fail(`file ${path} of team ${team} has no size or sha256`);
     }
-    return ok({ team, path, size, sha256 });
+    const binary = entry['binary'] ?? false;
+    if (typeof binary !== 'boolean') {
+        return fail(`file ${path} of team ${team} has a "binary" that is neither true nor false`);
+    }
+    return ok({ team, path, size, sha256, binary });
 }
 function filesOf(value, teams) {
     if (!Array.isArray(value)) {

@@ -42,6 +42,10 @@ function recordsOf(plan, refuse) {
             refuse(`team ${team.name}`, `carries no ${CONFIG_PATH}`);
             continue;
         }
+        if (file.text === undefined) {
+            // binaryTextFilesOf refuses it, naming why.
+            continue;
+        }
         const record = parseObject(file.text);
         if (record === undefined) {
             refuse(bundleFilePath(team.name, CONFIG_PATH), 'is no JSON object');
@@ -134,7 +138,7 @@ function ancestorsOf(team, plan) {
 function rulesAboveOf(above, plan) {
     return above.flatMap((ancestor) => {
         const file = plan.files.find((planned) => planned.team === ancestor.name && planned.path === RULES_PATH);
-        return file === undefined ? [] : [{ ancestor: ancestor.name, path: file.target, text: file.text }];
+        return file?.text === undefined ? [] : [{ ancestor: ancestor.name, path: file.target, text: file.text }];
     });
 }
 /** The kept rules of each bundled team above, tagged with the team that kept it. */
@@ -191,12 +195,22 @@ function checkDetaches(input, configs, tasks, refuse) {
         return [detach.value];
     });
 }
+/** The files teamrig reads as text that the bundle carries as bytes: their config, rules and events cannot be read. */
+function binaryTextFilesOf(plan, refuse) {
+    const read = new Set([CONFIG_PATH, RULES_PATH, EVENTS_PATH]);
+    for (const file of plan.files) {
+        if (file.text === undefined && read.has(file.path)) {
+            refuse(bundleFilePath(file.team, file.path), 'is no text, but teamrig reads it as text');
+        }
+    }
+}
 /** The checks of an import plan: every refusal at once, so a dry run lists all that stops the import. */
 export async function checkImport(input) {
     const refusals = [];
     const refuse = (subject, reason) => {
         refusals.push({ subject, reason });
     };
+    binaryTextFilesOf(input.plan, refuse);
     const configs = checkConfigs(input, refuse);
     const tasks = await tasksOf(input.plan, configs, refuse);
     const detaches = checkDetaches(input, configs, tasks, refuse);

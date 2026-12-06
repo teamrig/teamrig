@@ -23,6 +23,8 @@ export interface ManifestFile {
   readonly path: string;
   readonly size: number;
   readonly sha256: string;
+  /** Carried byte for byte, never read as text: no token is resolved in it (format 2, T6642). */
+  readonly binary: boolean;
 }
 
 export interface BundleManifest {
@@ -134,7 +136,11 @@ function fileOf(entry: unknown, teams: readonly ManifestTeam[]): Checked<Manifes
   if (!isNonNegativeInteger(size) || sha256 === undefined || !SHA256.test(sha256)) {
     return fail(`file ${path} of team ${team} has no size or sha256`);
   }
-  return ok({ team, path, size, sha256 });
+  const binary = entry['binary'] ?? false;
+  if (typeof binary !== 'boolean') {
+    return fail(`file ${path} of team ${team} has a "binary" that is neither true nor false`);
+  }
+  return ok({ team, path, size, sha256, binary });
 }
 
 function filesOf(value: unknown, teams: readonly ManifestTeam[]): Checked<ManifestFile[]> {

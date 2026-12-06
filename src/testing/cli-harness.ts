@@ -59,7 +59,7 @@ import type { PointerGit } from '../setup/pointer-ignore.ts';
 import { FakeClock } from './fake-clock.ts';
 import { FakeUserPath, quietRestore } from './fake-restore.ts';
 import { FakeSessionProcesses } from './fake-session-processes.ts';
-import { MemoryFiles } from './memory-files.ts';
+import { MemoryFiles, memoryFileBytes } from './memory-files.ts';
 import { MemoryFolderListing } from './memory-folder-listing.ts';
 import { programOverGh } from './program-over-gh.ts';
 import { quietWorld } from './quiet-world.ts';
@@ -364,7 +364,7 @@ export class CliHarness {
       cwd: options.cwd ?? APP,
       pid: CLI_PID,
       files: options.files ?? this.files,
-      fileBytes: options.fileBytes ?? textFileBytes(options.files ?? this.files),
+      fileBytes: options.fileBytes ?? bytesOver(options.files ?? this.files),
       clock: this.clock,
       timeZone: options.timeZone ?? 'UTC',
       sleep: options.sleep ?? this.clock.sleep,
@@ -516,4 +516,9 @@ export async function renameRecordsOf(kit: CliHarness): Promise<string[][]> {
       assert.ok(typeof record === 'object' && record !== null && 'id' in record && 'from' in record && 'to' in record && 'by' in record);
       return [String(record.id), String(record.from), String(record.to), String(record.by)];
     });
+}
+
+/** The byte port over a run's files: byte for byte over `MemoryFiles`, else each file's bytes as its UTF-8 text. */
+function bytesOver(files: Files): FileBytes {
+  return files instanceof MemoryFiles ? memoryFileBytes(files) : textFileBytes(files);
 }

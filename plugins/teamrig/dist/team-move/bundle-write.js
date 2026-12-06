@@ -4,11 +4,11 @@ import { BUNDLE_MANIFEST, bundleFilePath } from "./bundle-format.js";
 export function manifestText(manifest) {
     return `${JSON.stringify(manifest, null, 2)}\n`;
 }
-/** The writes of an export plan; the caller writes only a plan with no refusal and no path under no root. */
+/** The writes of an export plan; the caller writes only a plan with no refusal (a path under no root goes in as written). */
 export function bundleWrites(plan) {
-    const text = manifestText(plan.manifest);
+    const bytes = Uint8Array.from(Buffer.from(manifestText(plan.manifest), 'utf8'));
     return {
-        files: plan.files.map((file) => ({ path: bundleFilePath(file.team, file.path), text: file.text })),
-        manifest: { path: BUNDLE_MANIFEST, text, sha256: sha256Of(Buffer.from(text, 'utf8')) },
+        files: plan.files.map((file) => ({ path: bundleFilePath(file.team, file.path), bytes: file.bytes })),
+        manifest: { path: BUNDLE_MANIFEST, bytes, sha256: sha256Of(bytes) },
     };
 }

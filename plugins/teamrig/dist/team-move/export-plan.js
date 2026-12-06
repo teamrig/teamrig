@@ -10,8 +10,10 @@ function bundlePath(folder, file, rules) {
     }
     return rel.split(rules.sep).join('/');
 }
-function sameFile(a, b, rules) {
-    return rules.relative(a, b) === '';
+/** Whether `file` is `named` or a file under it. */
+function atOrUnder(named, file, rules) {
+    const rel = rules.relative(named, file);
+    return rel === '' || (rel !== '..' && !rel.startsWith(`..${rules.sep}`) && !rules.isAbsolute(rel));
 }
 /**
  * The first line a secret shape matches on its own, so the owner knows where to look in a long file; undefined when
@@ -21,8 +23,21 @@ function secretLine(text, scanner) {
     const index = text.split('\n').findIndex((line) => scanner.find(line) !== undefined);
     return index === -1 ? undefined : index + 1;
 }
+/**
+ * A binary file goes in byte for byte: no path is tokenized in it (rewriting bytes would break the file), but a
+ * secret written in it as plain ASCII still stops the export. latin1 maps each byte to one character, so the scan
+ * sees every byte and no decoding error hides one.
+ */
+function planBinary(team, path, bytes, scanner, result) {
+    const secret = scanner.find(Buffer.from(bytes).toString('latin1'));
+    if (secret !== undefined) {
+        result.refusals.push({ team, path, reason: `looks like it holds a secret (${secret.description}); move the secret out of it or name it in --skip, then export again` });
+        return;
+    }
+    result.files.push({ team, path, text: undefined, bytes, size: bytes.length, sha256: sha256Of(bytes), tokens: new Map() });
+}
 function planTeam(team, input, rules) {
-    const result = { files: [], refusals: [], loosePaths: [], leftOut: { machine: 0, private: 0, unknown: 0, unreadable: 0 } };
+    const result = { files: [], refusals: [], loosePaths: [], skipped: [], usedSkips: new Set(), leftOut: { machine: 0, private: 0, unknown: 0, skipped: 0 } };
     const refuse = (path, reason) => {
         result.refusals.push({ team: team.name, path, reason });
     };
@@ -32,23 +47,29 @@ function planTeam(team, input, rules) {
             refuse(file.path, `is outside team ${team.name}'s folder`);
             continue;
         }
+        const named = input.skip.filter((skip) => atOrUnder(skip, file.path, rules));
+        if (named.length > 0) {
+            named.forEach((skip) => result.usedSkips.add(skip));
+            result.skipped.push({ team: team.name, path });
+            result.leftOut.skipped += 1;
+            continue;
+        }
         const side = sideOf(team.inventory, file.path, rules);
         if (side === 'machine' || side === 'unknown' || (side === 'private' && !input.includePrivate)) {
             result.leftOut[side] += 1;
             continue;
         }
+        if ('bytes' in file) {
+            planBinary(team.name, path, file.bytes, input.scanner, result);
+            continue;
+        }
         if (file.text === undefined) {
-            if (input.skipUnreadable.some((named) => sameFile(named, file.path, rules))) {
-                result.leftOut.unreadable += 1;
-            }
-            else {
-                refuse(path, 'could not be read; name it to leave it out, or fix it and export again');
-            }
+            refuse(path, 'could not be read; name it in --skip to leave it out, or fix it and export again');
             continue;
         }
         const held = tokensIn(file.text);
         if (held.length > 0) {
-            refuse(path, `already holds a teamrig path token on line ${held.map((token) => token.line).join(', ')}; an import would rewrite it`);
+            refuse(path, `already holds a teamrig path token on line ${held.map((token) => token.line).join(', ')}; an import would rewrite it, so name it in --skip or edit it`);
             continue;
         }
         const { text, replaced } = tokenizeText(file.text, input.roots, input.platform);
@@ -56,11 +77,11 @@ function planTeam(team, input, rules) {
         if (secret !== undefined) {
             const line = secretLine(text, input.scanner);
             const where = line === undefined ? '' : ` on line ${line}`;
-            refuse(path, `looks like it holds a secret (${secret.description})${where}; move the secret out of it, then export again`);
+            refuse(path, `looks like it holds a secret (${secret.description})${where}; move the secret out of it or name it in --skip, then export again`);
             continue;
         }
-        const bytes = Buffer.from(text, 'utf8');
-        result.files.push({ team: team.name, path, text, size: bytes.length, sha256: sha256Of(bytes), tokens: replaced });
+        const bytes = Uint8Array.from(Buffer.from(text, 'utf8'));
+        result.files.push({ team: team.name, path, text, bytes, size: bytes.length, sha256: sha256Of(bytes), tokens: replaced });
         for (const loose of absolutePathsIn(text)) {
             result.loosePaths.push({ team: team.name, file: path, path: loose.path, line: loose.line });
         }
@@ -77,6 +98,8 @@ export function planExport(input) {
     const files = results.flatMap(({ result }) => result.files).sort(byTeamAndPath);
     const refusals = results.flatMap(({ result }) => result.refusals).sort(byTeamAndPath);
     const loosePaths = results.flatMap(({ result }) => result.loosePaths);
+    const skipped = results.flatMap(({ result }) => result.skipped).sort(byTeamAndPath);
+    const unusedSkips = input.skip.filter((skip) => !results.some(({ result }) => result.usedSkips.has(skip)));
     const leftOut = new Map(results.map(({ team, result }) => [team.name, result.leftOut]));
     const tokens = [...new Set(files.flatMap((file) => [...file.tokens.keys()]))].sort();
     const manifest = {
@@ -84,8 +107,9 @@ export function planExport(input) {
         teams: input.teams.map((team) => (team.parent === undefined ? { name: team.name } : { name: team.name, parent: team.parent })),
         highestId: input.highestId,
         tokens,
-        files: files.map((file) => ({ team: file.team, path: file.path, size: file.size, sha256: file.sha256 })),
+        // `binary` only where true, so a text-only bundle's entries read as format 1's did.
+        files: files.map((file) => ({ team: file.team, path: file.path, size: file.size, sha256: file.sha256, ...(file.text === undefined ? { binary: true } : {}) })),
         leftOut: Object.fromEntries([...leftOut].map(([name, counts]) => [name, { ...counts }])),
     };
-    return { files, refusals, loosePaths, leftOut, manifest };
+    return { files, refusals, loosePaths, skipped, unusedSkips, leftOut, manifest };
 }

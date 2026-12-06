@@ -71,7 +71,7 @@ describe('parseBundleManifest', () => {
         ],
         highestId: 42,
         tokens: ['kitHome', 'project:web'],
-        files: [{ team: 'web', path: 'notes/a.md', size: 3, sha256: SHA }],
+        files: [{ team: 'web', path: 'notes/a.md', size: 3, sha256: SHA, binary: false }],
       },
     });
   });
@@ -79,6 +79,11 @@ describe('parseBundleManifest', () => {
   it('reads a manifest with no writer', () => {
     const read = parseBundleManifest(1, manifest({ teamrig: undefined }));
     assert.equal(read.ok && read.value.writer, undefined);
+  });
+
+  it('reads a file marked binary, and one with no mark as text', () => {
+    const read = parseBundleManifest(2, manifest({ files: [{ team: 'web', path: 'logo.png', size: 3, sha256: SHA, binary: true }, { team: 'web', path: 'a.md', size: 3, sha256: SHA }] }));
+    assert.deepEqual(read.ok && read.value.files.map((file) => [file.path, file.binary]), [['logo.png', true], ['a.md', false]]);
   });
 
   for (const [what, fields, problem] of [
@@ -95,6 +100,7 @@ describe('parseBundleManifest', () => {
     ['a file path that escapes', { files: [{ team: 'web', path: '../core/config.json', size: 1, sha256: SHA }] }, /"\.\.\/core\/config\.json" of team web holds a \.\. segment/],
     ['a file with no sha256', { files: [{ team: 'web', path: 'a', size: 1, sha256: 'x' }] }, /has no size or sha256/],
     ['a file with a bad size', { files: [{ team: 'web', path: 'a', size: 1.5, sha256: SHA }] }, /has no size or sha256/],
+    ['a file with a bad binary mark', { files: [{ team: 'web', path: 'a', size: 1, sha256: SHA, binary: 'yes' }] }, /file a of team web has a "binary" that is neither true nor false/],
     [
       'two files differing only by case',
       {

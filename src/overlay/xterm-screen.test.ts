@@ -99,18 +99,33 @@ describe('redrawOf', () => {
   });
 });
 
-/** @xterm/headless's Terminal as a spec drives it: it keeps its options, writes and resizes, and shows `active`. */
+/**
+ * @xterm/headless's Terminal as a spec drives it: it keeps its options, writes and resizes, and shows `active`. Like
+ * @xterm/headless 6, its buffer getter throws unless the terminal was made with allowProposedApi on.
+ */
 class FakeTerminal {
   static made: FakeTerminal[] = [];
   readonly options: unknown;
   readonly written: string[] = [];
   readonly resized: [number, number][] = [];
   disposed = false;
-  buffer: unknown = { active: buffer([text('hi')], { x: 2, y: 0 }) };
+  private shown: unknown = { active: buffer([text('hi')], { x: 2, y: 0 }) };
 
   constructor(options: unknown) {
     this.options = options;
     FakeTerminal.made.push(this);
+  }
+
+  get buffer(): unknown {
+    const options = this.options;
+    if (!(typeof options === 'object' && options !== null && 'allowProposedApi' in options && options.allowProposedApi === true)) {
+      throw new Error('You must set the allowProposedApi option to true to use proposed API');
+    }
+    return this.shown;
+  }
+
+  set buffer(shown: unknown) {
+    this.shown = shown;
   }
 
   write(data: string, callback: () => void): void {
@@ -149,9 +164,9 @@ describe('xtermModuleOf', () => {
 });
 
 describe('xtermScreens', () => {
-  it('makes a terminal of the size, keeping no scrollback', () => {
+  it('makes a terminal of the size, keeping no scrollback, with the proposed API its buffer needs', () => {
     xtermScreens(FAKE_MODULE).make({ cols: 100, rows: 30 });
-    assert.deepEqual(lastMade().options, { cols: 100, rows: 30, scrollback: 0, allowProposedApi: false });
+    assert.deepEqual(lastMade().options, { cols: 100, rows: 30, scrollback: 0, allowProposedApi: true });
   });
 
   it('resolves a write once the terminal took it, and passes resizes and its end on', async () => {

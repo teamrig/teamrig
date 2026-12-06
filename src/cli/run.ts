@@ -489,10 +489,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       --sandbox and --approval write the new team's open.restriction, refused when this AI CLI cannot pass them
   team export <team[,team]> --out <dir> [--subtree] [--include-private] [--skip <paths>] [--yes]
       the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
-      the team's files, rewrites machine paths to tokens and prints what the bundle would hold;
-      exit 2 on a file holding a secret, one it cannot read (--skip leaves it out) or a path under
-      no root; --yes, the owner's alone, writes the bundle, its manifest last, and prints the
-      manifest's sha256 for the import
+      the team's files, a binary one byte for byte, rewrites machine paths to tokens, lists paths
+      under no root (carried as written) and prints what the bundle would hold; exit 2 on a file
+      holding a secret or one it cannot read (--skip leaves out any file or folder); --yes, the
+      owner's alone, writes the bundle, its manifest last, and prints the manifest's sha256 for
+      the import
   team import <dir> [--layout <team>=root|<parent>,...] [--map <token>=<path>,...]
       [--drop-keys <team>=<key>+<key>,...] [--yes --manifest-sha <sha256>]
       the lead's dry run of a team move's import: checks every entry of the bundle against its

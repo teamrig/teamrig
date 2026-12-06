@@ -20,7 +20,8 @@ export const IMPORT_RECORD_PATH = 'state/imported.json';
 /** The import record's format, raised when a field changes meaning, so an undo never misreads a newer record. */
 export const IMPORT_RECORD_FORMAT = 1;
 function writeOf(path, text) {
-    return { path, text, sha256: sha256Of(Buffer.from(text, 'utf8')) };
+    const bytes = Uint8Array.from(Buffer.from(text, 'utf8'));
+    return { path, bytes, sha256: sha256Of(bytes) };
 }
 /**
  * The config the import writes for a team: its detach's when made root; when re-parented, its new parent's name and
@@ -72,13 +73,14 @@ function filesOf(team, input) {
         if (file.path === CONFIG_PATH && config !== undefined) {
             return writeOf(file.path, config);
         }
-        if (file.path === RULES_PATH && append !== '') {
+        // A binary rules.md or events file never gets here: the import checks refuse it, as teamrig reads both as text.
+        if (file.path === RULES_PATH && append !== '' && file.text !== undefined) {
             return writeOf(file.path, `${file.text}${append}`);
         }
-        if (file.path === EVENTS_PATH && imported !== '') {
+        if (file.path === EVENTS_PATH && imported !== '' && file.text !== undefined) {
             return writeOf(file.path, withImported(file.text, imported));
         }
-        return { path: file.path, text: file.text, sha256: file.sha256 };
+        return { path: file.path, bytes: file.bytes, sha256: file.sha256 };
     });
     if (append !== '' && !own.some((file) => file.path === RULES_PATH)) {
         files.push(writeOf(RULES_PATH, append));

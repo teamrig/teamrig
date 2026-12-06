@@ -1,4 +1,5 @@
 import { join, relative } from 'node:path';
+import type { FileBytes } from '../core/file-bytes.ts';
 import type { Files } from '../core/files.ts';
 import { sha256Of } from '../setup/backup.ts';
 import type { ImportWrite, TeamImportWrites } from './import-writes.ts';
@@ -25,6 +26,8 @@ export interface ImportTarget {
 
 export interface ImportApplyInput {
   readonly files: Files;
+  /** Each staged file is written and read back byte for byte, a binary one as well as text. */
+  readonly bytes: FileBytes;
   /** The kit home, which holds the staging folder: no folder from it down to a staged team's may be a link. */
   readonly home: string;
   /** A folder of this import alone under the kit home, outside the teams folder, which lists each folder there as a team. */
@@ -42,23 +45,28 @@ function placed(folder: string, path: string): string {
   return join(folder, ...path.split('/'));
 }
 
-/** Creates one staged file and reads it back: undefined when it holds the write's text, else why not. */
-async function stageFile(files: Files, folder: string, write: ImportWrite): Promise<string | undefined> {
+/** Whether the file at `path` holds exactly the bytes whose sha256 is `sha256`. */
+async function holds(bytes: FileBytes, path: string, sha256: string): Promise<boolean> {
+  const read = await bytes.read(path);
+  return read !== undefined && sha256Of(read) === sha256;
+}
+
+/** Creates one staged file and reads it back: undefined when it holds the write's bytes, else why not. */
+async function stageFile(bytes: FileBytes, folder: string, write: ImportWrite): Promise<string | undefined> {
   const path = placed(folder, write.path);
-  if (!(await files.createExclusive(path, write.text))) {
+  if (!(await bytes.createExclusive(path, write.bytes))) {
     return `${path} appeared while the import staged it`;
   }
-  const text = await files.read(path);
-  if (text === undefined || sha256Of(Buffer.from(text, 'utf8')) !== write.sha256) {
+  if (!(await holds(bytes, path, write.sha256))) {
     return `${path} changed while the import staged it`;
   }
   return undefined;
 }
 
 /** Stages one team's files, its import record last, so a staged folder with a record holds every file it lists. */
-async function stageTeam(files: Files, folder: string, writes: TeamImportWrites): Promise<string | undefined> {
+async function stageTeam(bytes: FileBytes, folder: string, writes: TeamImportWrites): Promise<string | undefined> {
   for (const write of [...writes.files, writes.record]) {
-    const problem = await stageFile(files, folder, write);
+    const problem = await stageFile(bytes, folder, write);
     if (problem !== undefined) {
       return problem;
     }
@@ -117,11 +125,10 @@ async function walkPath(files: Files, home: string, folder: string, missing: 're
 }
 
 /** Why a staged team's files no longer hold what the import wrote, read again right before its move; else undefined. */
-async function changedSince(files: Files, folder: string, writes: TeamImportWrites): Promise<string | undefined> {
+async function changedSince(bytes: FileBytes, folder: string, writes: TeamImportWrites): Promise<string | undefined> {
   for (const write of [...writes.files, writes.record]) {
     const path = placed(folder, write.path);
-    const text = await files.read(path);
-    if (text === undefined || sha256Of(Buffer.from(text, 'utf8')) !== write.sha256) {
+    if (!(await holds(bytes, path, write.sha256))) {
       return `${path} changed after the import staged it`;
     }
   }
@@ -194,7 +201,7 @@ export async function applyImport(input: ImportApplyInput): Promise<ImportApplie
     if (writes === undefined) {
       return { kind: 'stopped', reason: `the import has no writes for team ${target.team}; nothing was moved`, moved: [] };
     }
-    const problem = await stageTeam(files, stagedOf(staging, target.team), writes);
+    const problem = await stageTeam(input.bytes, stagedOf(staging, target.team), writes);
     if (problem !== undefined) {
       return { kind: 'stopped', reason: `${problem}; nothing was moved into the teams folder, what was staged stays in ${staging}`, moved: [] };
     }
@@ -212,7 +219,7 @@ export async function applyImport(input: ImportApplyInput): Promise<ImportApplie
     if (linkedTeam !== undefined) {
       return stopped(`${linkedTeam} is a link or is missing, so team ${target.team} is not the folder the import staged`);
     }
-    const changed = moving === undefined ? `the import has no writes for team ${target.team}` : await changedSince(files, staged, moving);
+    const changed = moving === undefined ? `the import has no writes for team ${target.team}` : await changedSince(input.bytes, staged, moving);
     if (changed !== undefined) {
       return stopped(changed);
     }

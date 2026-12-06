@@ -13,11 +13,11 @@ interface Bundled {
 
 function manifestFile(file: Bundled): ManifestFile {
   const bytes = Buffer.from(file.text, 'utf8');
-  return { team: file.team, path: file.path, size: bytes.length, sha256: sha256Of(bytes) };
+  return { team: file.team, path: file.path, size: bytes.length, sha256: sha256Of(bytes), binary: false };
 }
 
 function entryOf(file: Bundled): BundleEntry {
-  return { path: bundleFilePath(file.team, file.path), kind: 'file', text: file.text };
+  return { path: bundleFilePath(file.team, file.path), kind: 'file', bytes: Buffer.from(file.text, 'utf8') };
 }
 
 const TEAMS: readonly ManifestTeam[] = [
@@ -67,8 +67,9 @@ describe('planImport', () => {
     );
     const first = plan.files[0];
     assert.ok(first !== undefined);
-    assert.equal(first.size, Buffer.byteLength(first.text));
-    assert.equal(first.sha256, sha256Of(Buffer.from(first.text)));
+    assert.equal(first.size, first.bytes.length);
+    assert.equal(Buffer.from(first.bytes).toString('utf8'), first.text);
+    assert.equal(first.sha256, sha256Of(first.bytes));
     assert.deepEqual(plan.tokens, [
       { name: 'kitHome', path: '/w/.teamrig', from: 'machine' },
       { name: 'team:a', path: '/w/.teamrig/teams/a', from: 'team' },
@@ -123,9 +124,9 @@ describe('planImport', () => {
   it('refuses a link, an odd entry and a file the manifest does not list', () => {
     const entries: BundleEntry[] = [
       ...FILES.map(entryOf),
-      { path: 'teams/a/link', kind: 'link', text: undefined },
-      { path: 'teams/a/pipe', kind: 'other', text: undefined },
-      { path: 'teams/a/extra.md', kind: 'file', text: 'x' },
+      { path: 'teams/a/link', kind: 'link', bytes: undefined },
+      { path: 'teams/a/pipe', kind: 'other', bytes: undefined },
+      { path: 'teams/a/extra.md', kind: 'file', bytes: Buffer.from('x') },
     ];
     assert.deepEqual(reasons(planImport(input({ entries }))), [
       'teams/a/link: is a link or junction; a bundle holds only plain files',
@@ -138,9 +139,9 @@ describe('planImport', () => {
     const [config, note] = FILES.map(entryOf);
     assert.ok(config !== undefined && note !== undefined);
     assert.deepEqual(reasons(planImport(input({ entries: [note] }))), ['teams/a/config.json: is in the manifest but not in the bundle folder']);
-    assert.deepEqual(reasons(planImport(input({ entries: [{ ...config, text: undefined }, note] }))), ['teams/a/config.json: could not be read']);
-    const changed = config.text?.replace('json', 'slash');
-    assert.deepEqual(reasons(planImport(input({ entries: [{ ...config, text: changed }, note] }))), [
+    assert.deepEqual(reasons(planImport(input({ entries: [{ ...config, bytes: undefined }, note] }))), ['teams/a/config.json: could not be read']);
+    const changed = Buffer.from(Buffer.from(config.bytes ?? []).toString('utf8').replace('json', 'slash'), 'utf8');
+    assert.deepEqual(reasons(planImport(input({ entries: [{ ...config, bytes: changed }, note] }))), [
       'teams/a/config.json: differs from the size or sha256 the manifest records; the bundle was changed after its export',
     ]);
   });
@@ -190,5 +191,25 @@ describe('planImport', () => {
     const plan = planImport(input({ manifest: manifest(files, { tokens: ['team:solo', 'team:gone'] }), entries: files.map(entryOf) }));
     assert.equal(plan.files[0]?.text, '/w/.teamrig/teams/solo {{tr:team:gone}}');
     assert.deepEqual(reasons(plan), ['token team:gone: has no path on this machine (first in teams/a/one.md); give one with --map team:gone=<path>']);
+  });
+
+  it('carries a binary file byte for byte, resolving no token in it', () => {
+    // A token-shaped run inside a binary file stays as it is: rewriting bytes would break the file.
+    const bytes = Uint8Array.from([0x00, 0xff, ...Buffer.from('{{tr:kitHome}}'), 0xfe]);
+    const file: ManifestFile = { team: 'a', path: 'logo.png', size: bytes.length, sha256: sha256Of(bytes), binary: true };
+    const plan = planImport(input({ manifest: manifest([], { tokens: [], files: [file] }), entries: [{ path: 'teams/a/logo.png', kind: 'file', bytes }] }));
+    assert.deepEqual(plan.refusals, []);
+    assert.deepEqual(
+      plan.files.map((planned) => [planned.target, planned.text, [...planned.bytes], planned.sha256]),
+      [['/w/.teamrig/teams/a/logo.png', undefined, [...bytes], sha256Of(bytes)]],
+    );
+  });
+
+  it('refuses a file the manifest carries as text whose bytes are no UTF-8', () => {
+    const bytes = Uint8Array.from([0x61, 0xff, 0x62]);
+    const file: ManifestFile = { team: 'a', path: 'notes.md', size: bytes.length, sha256: sha256Of(bytes), binary: false };
+    const plan = planImport(input({ manifest: manifest([], { tokens: [], files: [file] }), entries: [{ path: 'teams/a/notes.md', kind: 'file', bytes }] }));
+    assert.deepEqual(reasons(plan), ['teams/a/notes.md: is no UTF-8 text, but the manifest carries it as text']);
+    assert.deepEqual(plan.files, []);
   });
 });

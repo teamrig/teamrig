@@ -1,6 +1,7 @@
 import { posix, win32 } from 'node:path';
 import { sha256Of } from "../setup/backup.js";
 import { bundleFilePath } from "./bundle-format.js";
+import { textOfBytes } from "./file-text.js";
 import { isTokenName, resolveTokens } from "./path-tokens.js";
 function pathRules(platform) {
     return platform === 'win32' ? win32 : posix;
@@ -106,24 +107,32 @@ function planFiles(input, entries, tokens, refuse) {
             refuse(at, 'is in the manifest but not in the bundle folder');
             continue;
         }
-        if (entry.text === undefined) {
+        if (entry.bytes === undefined) {
             refuse(at, 'could not be read');
             continue;
         }
-        const bytes = Buffer.from(entry.text, 'utf8');
-        if (bytes.length !== file.size || sha256Of(bytes) !== file.sha256) {
+        if (entry.bytes.length !== file.size || sha256Of(entry.bytes) !== file.sha256) {
             refuse(at, 'differs from the size or sha256 the manifest records; the bundle was changed after its export');
             continue;
         }
-        const resolved = resolveTokens(entry.text, paths, input.platform);
+        const target = rules.join(input.folderOf(file.team), ...file.path.split('/'));
+        if (file.binary) {
+            files.push({ team: file.team, path: file.path, target, text: undefined, bytes: entry.bytes, size: file.size, sha256: file.sha256 });
+            continue;
+        }
+        const text = textOfBytes(entry.bytes);
+        if (text === undefined) {
+            refuse(at, 'is no UTF-8 text, but the manifest carries it as text');
+            continue;
+        }
+        const resolved = resolveTokens(text, paths, input.platform);
         for (const name of resolved.unmapped) {
             if (!unmapped.has(name)) {
                 unmapped.set(name, at);
             }
         }
-        const out = Buffer.from(resolved.text, 'utf8');
-        const target = rules.join(input.folderOf(file.team), ...file.path.split('/'));
-        files.push({ team: file.team, path: file.path, target, text: resolved.text, size: out.length, sha256: sha256Of(out) });
+        const out = Uint8Array.from(Buffer.from(resolved.text, 'utf8'));
+        files.push({ team: file.team, path: file.path, target, text: resolved.text, bytes: out, size: out.length, sha256: sha256Of(out) });
     }
     for (const [name, first] of unmapped) {
         refuse(`token ${name}`, `has no path on this machine (first in ${first}); give one with --map ${name}=<path>`);

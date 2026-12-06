@@ -125,6 +125,22 @@ describe('KeyScanner', () => {
     });
   }
 
+  it("reads the key's win32-input-mode press as the key and drops its release, sending its Ctrl events on", () => {
+    const ctrlDown = `${ESC}[17;29;0;1;8;1_`;
+    const ctrlUp = `${ESC}[17;29;0;0;0;1_`;
+    assert.deepEqual(scanAll(ctrlDown, `${ESC}[221;27;29;1;8;1_${ESC}[221;27;29;0;8;1_`, ctrlUp), [
+      text(ctrlDown),
+      PRESSED,
+      text(ctrlUp),
+    ]);
+  });
+
+  it('sends on win32-input-mode events of other keys, and takes none inside a bracketed paste', () => {
+    assert.deepEqual(scanAll(`${ESC}[65;30;97;1;0;1_`), [text(`${ESC}[65;30;97;1;0;1_`)]);
+    const paste = `${ESC}[200~${ESC}[221;27;29;1;8;1_${ESC}[201~`;
+    assert.deepEqual(scanAll(paste), [text(paste)]);
+  });
+
   it('sends on other CSI sequences whole, an arrow key among them', () => {
     assert.deepEqual(scanAll(`${ESC}[A`, `${ESC}[?1;2c`), [text(`${ESC}[A`), text(`${ESC}[?1;2c`)]);
   });
