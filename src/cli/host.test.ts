@@ -8,6 +8,8 @@ import { CREDENTIAL_VARIABLES } from '../core/child-env.ts';
 import { DEFAULT_SECRET_PATHS } from '../secret-guard/paths.ts';
 import { secretRulesOf } from '../secret-guard/rules.ts';
 import { codexUserHooks } from '../adapters/hosts/codex-cli/user-hooks.ts';
+import { codexPluginSkills } from '../adapters/hosts/codex-cli/plugin-skills.ts';
+import { antigravityPluginSkills } from '../adapters/hosts/antigravity-cli/plugin-skills.ts';
 import { bareHost } from '../testing/bare-host.ts';
 import { HOOKS_ONLY_HOST, hostCalled, hostNaming, hostReadingLines, hostRunning, hostStarting, NO_PATHS_HOST, SHIPPED_HOST, SHIPPED_REPO_GLOBS, shippedHost, UNKNOWN_PLACES_HOST } from '../testing/host.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
@@ -44,6 +46,7 @@ import {
   sessionCommandLinesOf,
   sessionProcessCheckOf,
   sessionVariablesOf,
+  skillFolderPlacesOf,
   stepsIfKnown,
   stepsOf,
   teamInstructionNamesOf,
@@ -467,6 +470,43 @@ describe('hookFilePlacesOf', () => {
 
   it('gives none for hosts that keep no hooks file of the person', () => {
     assert.deepEqual(hookFilePlacesOf({ host: bare, shippedHosts: { bare: shippedHost(bare) }, env: {}, platform: 'linux', userHome: '/srv/u' }), []);
+  });
+});
+
+describe('skillFolderPlacesOf', () => {
+  const codex: HostSource = (given) => ({ ...BARE, pluginSkills: codexPluginSkills(given.env, given.platform) });
+  const antigravity: HostSource = (given) => ({ ...BARE, pluginSkills: antigravityPluginSkills(given.platform) });
+
+  it("keeps a shipped host's teamrig skills folder as an entry of the folder it is in, leaving the person's own skills beside it open", () => {
+    assert.deepEqual(skillFolderPlacesOf({ host: bare, shippedHosts: { codex: shippedHost(codex) }, env: {}, platform: 'linux', userHome: '/srv/u' }), [
+      {
+        folder: '/srv/u/.codex/skills',
+        entries: ['teamrig'],
+        what: "teamrig's skills for codex",
+        writer: '`teamrig setup skills` writes them',
+      },
+    ]);
+  });
+
+  it('keeps the marker files a host needs beside its skills folder in the same place, one place per folder', () => {
+    assert.deepEqual(skillFolderPlacesOf({ host: bare, shippedHosts: { antigravity: shippedHost(antigravity) }, env: {}, platform: 'linux', userHome: '/srv/u' }), [
+      {
+        folder: '/srv/u/.gemini/config/plugins/teamrig',
+        entries: ['skills', 'plugin.json'],
+        what: "teamrig's skills for antigravity-cli",
+        writer: '`teamrig setup skills` writes them',
+      },
+    ]);
+  });
+
+  it("follows the folder the run's environment moves the host to, in the platform's own spelling", () => {
+    const shippedHosts = { codex: shippedHost(codex) };
+    assert.equal(skillFolderPlacesOf({ host: bare, shippedHosts, env: { CODEX_HOME: 'D:\\codex' }, platform: 'win32', userHome: 'C:\\u' })[0]?.folder, 'D:\\codex\\skills');
+    assert.equal(skillFolderPlacesOf({ host: bare, shippedHosts, env: {}, platform: 'win32', userHome: 'C:\\u' })[0]?.folder, 'C:\\u\\.codex\\skills');
+  });
+
+  it("gives none for hosts whose plugin loads teamrig's skills", () => {
+    assert.deepEqual(skillFolderPlacesOf({ host: bare, shippedHosts: { bare: shippedHost(bare) }, env: {}, platform: 'linux', userHome: '/srv/u' }), []);
   });
 });
 

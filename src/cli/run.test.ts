@@ -20,6 +20,7 @@ import type { HostSource } from '../composition/host-ports.ts';
 import { isUnsupported } from '../ports/host/index.ts';
 import { antigravityUserHooks } from '../adapters/hosts/antigravity-cli/user-hooks.ts';
 import { codexUserHooks } from '../adapters/hosts/codex-cli/user-hooks.ts';
+import { codexPluginSkills } from '../adapters/hosts/codex-cli/plugin-skills.ts';
 import { cutLineMessage } from './cmd-shim.ts';
 import { FULL_HELP_POINTER } from './help.ts';
 import { SHORT_FORM_CHARS } from './reports.ts';
@@ -1058,7 +1059,7 @@ describe('runCli: hook pass-record-guard', () => {
 
 describe('runCli: hook install-guard', () => {
   const write = (file_path: string): string => JSON.stringify({ tool_name: 'Write', tool_input: { file_path, content: '{}' }, cwd: APP });
-  const codex: HostSource = (given) => ({ ...SHIPPED_HOST(given), userHooks: codexUserHooks(given.env, given.platform) });
+  const codex: HostSource = (given) => ({ ...SHIPPED_HOST(given), userHooks: codexUserHooks(given.env, given.platform), pluginSkills: codexPluginSkills(given.env, given.platform) });
   const userHome = resolve(USER_HOME);
   const run: RunOptions = { userHome, platform: process.platform, shippedHosts: { codex: shippedHost(codex) } };
 
@@ -1118,6 +1119,20 @@ describe('runCli: hook install-guard', () => {
     }
     const read = JSON.stringify({ tool_name: 'Read', tool_input: { file_path: loaded }, cwd: APP });
     assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: read }), { code: EXIT.ok, stdout: [], stderr: [] }, 'a read of the overlay runs');
+  });
+
+  it("refuses a session's write of teamrig's skills in a host's own skills folder, and leaves the person's skills beside them open (T5632)", async () => {
+    const kit = new CliHarness();
+    const copied = join(userHome, '.codex', 'skills', 'teamrig', 'teamrig-guide', 'SKILL.md');
+    for (const stdin of [write(copied), bash(`rm -rf ${join(userHome, '.codex', 'skills', 'teamrig').replaceAll('\\', '/')}`)]) {
+      const result = await kit.run(['hook', 'install-guard'], { ...run, stdin });
+      assert.equal(decisionOf(result), 'deny', stdin);
+      assert.match(reasonOf(result) ?? '', /teamrig's skills for codex .+ `teamrig setup skills` writes them/, stdin);
+    }
+    const read = JSON.stringify({ tool_name: 'Read', tool_input: { file_path: copied }, cwd: APP });
+    assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: read }), { code: EXIT.ok, stdout: [], stderr: [] }, 'a read of the skill runs');
+    const own = join(userHome, '.codex', 'skills', 'mine', 'SKILL.md');
+    assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(own) }), { code: EXIT.ok, stdout: [], stderr: [] }, "the person's own skill stays open");
   });
 
   it("lets a team's own files in the kit home and a plain file run", async () => {

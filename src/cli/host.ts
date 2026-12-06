@@ -505,6 +505,41 @@ export function hookFilePlacesOf(runtime: Pick<CliRuntime, 'host' | 'shippedHost
   }));
 }
 
+/**
+ * The skills folders and their marker files teamrig copies its skills into for the person of this run (`setup
+ * skills`), from every host adapter teamrig ships with and the run's own host, one place per folder: the install
+ * guard keeps a session from rewriting them, since every session of that host loads them as teamrig's own skills. A
+ * host whose plugin loads teamrig's skills keeps no such folder and adds none.
+ */
+export function skillFolderPlacesOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' | 'platform' | 'userHome'>): readonly GuardedPlace[] {
+  const seen = { env: runtime.env, platform: runtime.platform };
+  const paths = runtime.platform === 'win32' ? win32 : posix;
+  const byFolder = new Map<string, { readonly hosts: Set<string>; readonly entries: Set<string> }>();
+  const keep = (path: string, host: string): void => {
+    const folder = paths.dirname(path);
+    const place = byFolder.get(folder) ?? { hosts: new Set<string>(), entries: new Set<string>() };
+    place.hosts.add(host);
+    place.entries.add(paths.basename(path));
+    byFolder.set(folder, place);
+  };
+  for (const source of sourcesOf(runtime)) {
+    const { pluginSkills } = source(seen);
+    if (isUnsupported(pluginSkills)) {
+      continue;
+    }
+    keep(pluginSkills.folder(runtime.userHome), pluginSkills.host);
+    for (const marker of pluginSkills.markers?.(runtime.userHome) ?? []) {
+      keep(marker.path, pluginSkills.host);
+    }
+  }
+  return [...byFolder].map(([folder, { hosts, entries }]) => ({
+    folder,
+    entries: [...entries],
+    what: `teamrig's skills for ${[...hosts].join(', ')}`,
+    writer: '`teamrig setup skills` writes them',
+  }));
+}
+
 /** The host's own folder for the person of this run. A host whose folders teamrig does not know refuses, as `pathsOf` does. */
 export function hostHomeOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform' | 'userHome'>): string {
   return pathsOf(runtime).home(runtime.userHome);

@@ -26,7 +26,7 @@ import { diskScriptTexts } from '../../secret-guard/script-files.ts';
 import { STAGING_FOLDER } from '../../team-move/import-apply.ts';
 import { IMPORT_RECORD_PATH } from '../../team-move/import-writes.ts';
 import { runBy } from '../agent-run.ts';
-import { hookFilePlacesOf, secretFilesOf, sessionVariablesOf } from '../host.ts';
+import { hookFilePlacesOf, secretFilesOf, sessionVariablesOf, skillFolderPlacesOf } from '../host.ts';
 import { rosterOf, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { leadAboveOf, teamsFolderOf } from '../tree.ts';
@@ -293,7 +293,7 @@ export async function installGuardReplyOf(runtime: CliRuntime, event: HookEvent)
     home: runtime.userHome,
     platform: runtime.platform,
     variables: runtime.env,
-    places: [install, staging, overlay, ...hookFilePlacesOf(runtime), ...(await importRecordPlacesOf(runtime))],
+    places: [install, staging, overlay, ...hookFilePlacesOf(runtime), ...skillFolderPlacesOf(runtime), ...(await importRecordPlacesOf(runtime))],
     canonical: (path) => runtime.worktrees.files.canonical(path),
   });
 }
