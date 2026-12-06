@@ -1,6 +1,6 @@
 import type { JsonRecord } from '../core/guards.ts';
 import { sha256Of } from '../setup/backup.ts';
-import { BUNDLE_MANIFEST, bundleFilePath } from './bundle-format.ts';
+import { BUNDLE_MANIFEST, bundleFilePath, bundleHostFilePath } from './bundle-format.ts';
 import type { ExportPlan } from './export-plan.ts';
 
 /**
@@ -29,7 +29,10 @@ export function manifestText(manifest: JsonRecord): string {
 export function bundleWrites(plan: ExportPlan): BundleWrites {
   const bytes = Uint8Array.from(Buffer.from(manifestText(plan.manifest), 'utf8'));
   return {
-    files: plan.files.map((file) => ({ path: bundleFilePath(file.team, file.path), bytes: file.bytes })),
+    files: [
+      ...plan.files.map((file) => ({ path: bundleFilePath(file.team, file.path), bytes: file.bytes })),
+      ...plan.hostFiles.map((file) => ({ path: bundleHostFilePath(file.host, file.kind, file.project, file.path), bytes: file.bytes })),
+    ],
     manifest: { path: BUNDLE_MANIFEST, bytes, sha256: sha256Of(bytes) },
   };
 }

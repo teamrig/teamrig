@@ -66,6 +66,23 @@ describe('bundleWrites', () => {
     assert.deepEqual(parsed.value.files.map((file) => [file.path, file.binary, file.sha256]), [['notes/logo.png', true, sha256Of(png)]]);
   });
 
+  it("puts an AI CLI's planned file under its host folder of the bundle", () => {
+    const skills = '/u/.claude/skills';
+    const plan = planExport({
+      teams: [],
+      hostFolders: [{ host: 'claude-code', kind: 'team-skill', project: undefined, folder: skills, files: [{ path: `${skills}/team-x/SKILL.md`, text: 'x\n' }] }],
+      roots: [{ name: 'kitHome', path: '/u/.teamrig' }],
+      platform: 'linux',
+      includePrivate: false,
+      skip: [],
+      scanner: new SecretScanner([]),
+      highestId: 0,
+      writer: '9.9.9',
+      rules: posix,
+    });
+    assert.deepEqual(bundleWrites(plan).files, [{ path: 'hosts/claude-code/team-skill/-/team-x/SKILL.md', bytes: Uint8Array.from(Buffer.from('x\n', 'utf8')) }]);
+  });
+
   it('writes a manifest the importer reads back field for field, and hashes its exact bytes', () => {
     const plan = planOf([{ path: `${FOLDER}/notes/board.md`, text: 'the board\n' }]);
     const { manifest } = bundleWrites(plan);

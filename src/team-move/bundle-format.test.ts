@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { KIT_VERSION } from '../core/version.ts';
-import { BUNDLE_FORMAT, BUNDLE_MANIFEST, bundleStamp, readManifest } from './bundle-format.ts';
+import { BUNDLE_FORMAT, BUNDLE_MANIFEST, bundleHostFilePath, bundleHostFolder, bundleStamp, readManifest } from './bundle-format.ts';
+
+describe('bundleHostFolder', () => {
+  it("places a project's host folder by host, kind and project, and the person's own under -", () => {
+    assert.equal(bundleHostFolder('claude-code', 'project-memory', 'api'), 'hosts/claude-code/project-memory/api');
+    assert.equal(bundleHostFolder('claude-code', 'team-skill', undefined), 'hosts/claude-code/team-skill/-');
+  });
+
+  it('places a host file below its folder', () => {
+    assert.equal(bundleHostFilePath('h', 'k', undefined, 'p/SKILL.md'), 'hosts/h/k/-/p/SKILL.md');
+    assert.equal(bundleHostFilePath('h', 'k', 'api', 'MEMORY.md'), 'hosts/h/k/api/MEMORY.md');
+  });
+});
 
 describe('bundleStamp', () => {
   it('stamps the format this teamrig writes and the writing version', () => {
