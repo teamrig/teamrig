@@ -5,13 +5,20 @@ import type { ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { guardLoadOf, type GuardLoad } from './hook-guard-load.ts';
 import { membersNamed } from './hook-set-names.ts';
-import { dbWriteGuardReplyOf, execGuardReplyOf, installGuardReplyOf, packageGuardReplyOf, passRecordGuardReplyOf, pushGuardReplyOf, secretGuardReplyOf, serviceRoleGuardReplyOf } from './hook-guard-outputs.ts';
 import { readHookInput } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
-import { pickerGuardReplyOf } from './hook-picker-guard.ts';
-import { readonlyAllowReplyOf } from './hook-readonly-allow.ts';
-import { routeAllowReplyOf, type RouteAllowDeps } from './hook-route-allow.ts';
-import { sandboxBootstrapReplyOf, sandboxWriterReplyOf, type SandboxWriterDeps } from './hook-sandbox-writer.ts';
+import type { RouteAllowDeps } from './hook-route-allow.ts';
+import type { SandboxWriterDeps } from './hook-sandbox-writer.ts';
+
+/**
+ * Each member's module, loaded only when a set names that member (T6351): a hook process loads the graph of the
+ * members its set runs, so a Read call's secret guard never loads the push guard's git or the route table's commands.
+ */
+const outputs = () => import('./hook-guard-outputs.ts');
+const pickerGuard = () => import('./hook-picker-guard.ts');
+const readonlyAllow = () => import('./hook-readonly-allow.ts');
+const routeAllow = () => import('./hook-route-allow.ts');
+const sandboxWriter = () => import('./hook-sandbox-writer.ts');
 
 /**
  * `hook guards <name> ...` (T5553, T5821): the PreToolUse hooks a host runs on one tool call, in one process and one CLI
@@ -61,24 +68,24 @@ const passMember = (reply: MemberReplyOf): SetMember => ({ reply, onThrow: 'pass
  */
 export function setMembersOf(deps: GuardSetDeps): ReadonlyMap<string, SetMember> {
   return new Map<string, SetMember>([
-    ['push-guard', guardMember(pushGuardReplyOf)],
-    ['package-guard', guardMember(packageGuardReplyOf)],
-    ['secret-guard', guardMember(secretGuardReplyOf)],
-    ['db-write-guard', guardMember(dbWriteGuardReplyOf)],
-    ['exec-guard', guardMember(execGuardReplyOf)],
-    ['pass-record-guard', guardMember((_runtime, guard, event) => passRecordGuardReplyOf(event, () => Promise.resolve(guard)))],
-    ['install-guard', guardMember((runtime, _guard, event) => installGuardReplyOf(runtime, event))],
-    ['service-role-guard', guardMember(serviceRoleGuardReplyOf)],
-    ['picker-guard', passMember((runtime, _guard, event) => pickerGuardReplyOf(runtime, event))],
-    ['readonly-allow', passMember((runtime, _guard, event) => readonlyAllowReplyOf(runtime, event))],
-    ['route-allow', passMember((runtime, _guard, event) => routeAllowReplyOf(runtime, event, deps))],
+    ['push-guard', guardMember(async (runtime, guard, event) => (await outputs()).pushGuardReplyOf(runtime, guard, event))],
+    ['package-guard', guardMember(async (runtime, guard, event) => (await outputs()).packageGuardReplyOf(runtime, guard, event))],
+    ['secret-guard', guardMember(async (runtime, guard, event) => (await outputs()).secretGuardReplyOf(runtime, guard, event))],
+    ['db-write-guard', guardMember(async (runtime, guard, event) => (await outputs()).dbWriteGuardReplyOf(runtime, guard, event))],
+    ['exec-guard', guardMember(async (runtime, guard, event) => (await outputs()).execGuardReplyOf(runtime, guard, event))],
+    ['pass-record-guard', guardMember(async (_runtime, guard, event) => (await outputs()).passRecordGuardReplyOf(event, () => Promise.resolve(guard)))],
+    ['install-guard', guardMember(async (runtime, _guard, event) => (await outputs()).installGuardReplyOf(runtime, event))],
+    ['service-role-guard', guardMember(async (runtime, guard, event) => (await outputs()).serviceRoleGuardReplyOf(runtime, guard, event))],
+    ['picker-guard', passMember(async (runtime, _guard, event) => (await pickerGuard()).pickerGuardReplyOf(runtime, event))],
+    ['readonly-allow', passMember(async (runtime, _guard, event) => (await readonlyAllow()).readonlyAllowReplyOf(runtime, event))],
+    ['route-allow', passMember(async (runtime, _guard, event) => (await routeAllow()).routeAllowReplyOf(runtime, event, deps))],
     [
       'sandbox-writer',
       {
-        reply: (runtime, guard, event) => sandboxWriterReplyOf(runtime, guard, event, deps),
+        reply: async (runtime, guard, event) => (await sandboxWriter()).sandboxWriterReplyOf(runtime, guard, event, deps),
         onThrow: 'refuse',
         stage: 'after',
-        outside: (runtime, event) => sandboxBootstrapReplyOf(runtime, event, deps),
+        outside: async (runtime, event) => (await sandboxWriter()).sandboxBootstrapReplyOf(runtime, event, deps),
       },
     ],
   ]);

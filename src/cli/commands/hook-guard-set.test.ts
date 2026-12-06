@@ -2,7 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { JsonRecord } from '../../core/guards.ts';
 import { failedGuardReason } from '../../hooks/guard-set.ts';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadedClosure } from '../../testing/import-closure.ts';
 import { APP, bash, CliHarness, decisionOf, reasonOf, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
 import type { ParsedArgs } from '../args.ts';
 import { SET_GUARDS } from '../guard-runner.ts';
@@ -36,6 +39,16 @@ function set(kit: CliHarness, guards: readonly string[], command: string): Promi
 function alone(kit: CliHarness, guard: string, command: string): Promise<CliResult> {
   return kit.run(['hook', guard], { stdin: bash(command), env: ALPHA });
 }
+
+describe('hook guards loads only the members a set names (T6351)', () => {
+  it("keeps every member's module out of the set's own load, reached only by the member's import()", () => {
+    const entry = fileURLToPath(new URL('./hook-guard-set.ts', import.meta.url));
+    const loaded = loadedClosure(entry, dirname(dirname(dirname(entry))), (file) => readFileSync(file, 'utf8'));
+    const members = ['hook-guard-outputs.ts', 'hook-picker-guard.ts', 'hook-readonly-allow.ts', 'hook-route-allow.ts', 'hook-sandbox-writer.ts', 'inbox.ts'];
+    assert.deepEqual(members.filter((member) => loaded.includes(`cli/commands/${member}`)), []);
+    assert.ok(loaded.includes('cli/commands/hook-guard-set.ts'));
+  });
+});
 
 describe('hook guards (T5553, T5821)', () => {
   it('names the same guards as the runner lets run in a set, which may import neither', () => {
