@@ -1,11 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadedClosure } from '../testing/import-closure.ts';
 import type { ProgramResult } from '../core/program-runner.ts';
-import { lazyTerminalPrograms } from './lazy-terminal-programs.ts';
+import { lazyTerminalPrograms, nodeLazyTerminalPrograms } from './lazy-terminal-programs.ts';
 import type { TerminalPrograms } from './terminal-kit.ts';
 
 const RESULT: ProgramResult = { end: { kind: 'exited', code: 0 }, stdout: 'ok', stderr: '' };
@@ -40,6 +41,12 @@ describe('lazyTerminalPrograms (T6351)', () => {
     await assert.rejects(programs.run({ program: 'kit', args: [] }), /load failed/);
     assert.deepEqual(await programs.run({ program: 'kit', args: [] }), RESULT);
     assert.equal(loads(), 2);
+  });
+
+  it("runs a program through the real kit's runner once the first run imports it", async () => {
+    const result = await nodeLazyTerminalPrograms(tmpdir(), process.pid).run({ program: process.execPath, args: ['--version'] });
+    assert.deepEqual(result.end, { kind: 'exited', code: 0 });
+    assert.equal(result.stdout.trim(), process.version);
   });
 
   it("keeps the terminal kit out of the CLI's process adapter, which every hook loads", () => {

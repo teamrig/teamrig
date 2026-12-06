@@ -20,3 +20,8 @@ export function lazyTerminalPrograms(load: () => Promise<TerminalPrograms>): Ter
     run: async (request) => (await programs()).run(request),
   };
 }
+
+/** The CLI's real terminal programs, staged under `<kitHome>/terminal-programs`, with the terminal kit imported at their first use. */
+export function nodeLazyTerminalPrograms(kitHome: string, pid: number): TerminalPrograms {
+  return lazyTerminalPrograms(async () => (await import('./terminal-kit.ts')).nodeTerminalPrograms(kitHome, pid));
+}
