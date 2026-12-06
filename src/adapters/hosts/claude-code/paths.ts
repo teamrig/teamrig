@@ -19,6 +19,29 @@ const FOLDER_INSTRUCTIONS: readonly (readonly string[])[] = [['CLAUDE.md'], ['CL
 /** The index of a project's memory, the one memory file Claude Code loads at a session's start. */
 const MEMORY_INDEX = 'MEMORY.md';
 
+/** A file in a project's skill folder or the default own one, `.claude/skills/<name>/<file>`, with forward slashes. */
+const SKILL_FILE = /(?:^|\/)\.claude\/skills\/([^/]+)\/[^/]/;
+
+/**
+ * The skill a file is in: below `.claude/skills/<name>/`, or below `<CLAUDE_CONFIG_DIR>/skills/<name>/` when that
+ * variable moves the person's own folder. Slashes may be either way; case counts only where the platform's does.
+ */
+function skillOfFile(path: string, env: HostDeps['env'], platform: HostDeps['platform']): string | undefined {
+  const slashed = path.replaceAll('\\', '/');
+  const inProject = SKILL_FILE.exec(slashed)?.[1];
+  const configDir = setIn(env, CONFIG_DIR);
+  if (inProject !== undefined || configDir === undefined) {
+    return inProject;
+  }
+  const fold = (text: string): string => (CASE_BLIND.has(platform) ? text.toLowerCase() : text);
+  const own = `${configDir.replaceAll('\\', '/').replace(/\/+$/, '')}/skills/`;
+  if (!fold(slashed).startsWith(fold(own))) {
+    return undefined;
+  }
+  const [name, ...rest] = slashed.slice(own.length).split('/');
+  return name !== undefined && name !== '' && rest.some((part) => part !== '') ? name : undefined;
+}
+
 /** The variable's value, or undefined when it is unset or blank: a blank one moves nothing. */
 function setIn(env: HostDeps['env'], name: string): string | undefined {
   const value = env[name]?.trim();
@@ -66,6 +89,7 @@ export function hostPaths(env: HostDeps['env'], platform: HostDeps['platform']):
     projectRules: (project) => join(project, PROJECT_DIR, 'rules'),
     skills: (userHome) => join(home(userHome), 'skills'),
     projectSkills: (project) => join(project, PROJECT_DIR, 'skills'),
+    skillOf: (path) => skillOfFile(path, env, platform),
     userAgents: (userHome) => join(home(userHome), 'agents'),
     projectAgents: (project) => join(project, PROJECT_DIR, 'agents'),
     memoryFolder,

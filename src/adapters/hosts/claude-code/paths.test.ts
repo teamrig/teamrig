@@ -139,6 +139,28 @@ describe("Claude Code's paths", () => {
     }
   });
 
+  it("names the skill of a file in a project's skill folder or the default own one, from either slash", () => {
+    const skillOf = (path: string): string | undefined => hostPaths({}, 'linux').skillOf?.(path);
+    assert.equal(skillOf('C:\\Users\\you\\.claude\\skills\\alpha-ship\\SKILL.md'), 'alpha-ship');
+    assert.equal(skillOf('/repo/.claude/skills/web-deploy/run.ts'), 'web-deploy');
+    assert.equal(skillOf('.claude/skills/web-deploy/SKILL.md'), 'web-deploy');
+  });
+
+  it('names no skill for the skill folder itself, a file beside it, or a plugin skill', () => {
+    const paths = hostPaths({}, 'linux');
+    for (const path of ['/repo/.claude/skills/web-deploy', '/repo/.claude/skills/web-deploy/', '/repo/.claude/skills.md', '/repo/plugins/kit/skills/kit-guide/SKILL.md', '/repo/src/skills/lint.ts']) {
+      assert.equal(paths.skillOf?.(path), undefined, path);
+    }
+  });
+
+  it('names the skill of a file below CLAUDE_CONFIG_DIR/skills, in any case only where the filesystem ignores case', () => {
+    assert.equal(hostPaths({ CLAUDE_CONFIG_DIR: '/cfg/' }, 'linux').skillOf?.('/cfg/skills/beta-sync/SKILL.md'), 'beta-sync');
+    assert.equal(hostPaths({ CLAUDE_CONFIG_DIR: 'C:\\Cfg' }, 'win32').skillOf?.('c:/cfg/Skills/beta-sync/notes.md'), 'beta-sync');
+    assert.equal(hostPaths({ CLAUDE_CONFIG_DIR: '/cfg' }, 'linux').skillOf?.('/CFG/skills/beta-sync/SKILL.md'), undefined);
+    assert.equal(hostPaths({ CLAUDE_CONFIG_DIR: '/cfg' }, 'linux').skillOf?.('/cfg/skills/beta-sync'), undefined, 'the folder, not a file in it');
+    assert.equal(hostPaths({ CLAUDE_CONFIG_DIR: '  ' }, 'linux').skillOf?.('/cfg/skills/beta-sync/SKILL.md'), undefined, 'a blank variable moves nothing');
+  });
+
   it('reads the environment of the run it was built for, not a later one', () => {
     const env: Record<string, string> = { CLAUDE_CONFIG_DIR: join('/', 'first') };
     const paths = pathsIn({ ...env });
