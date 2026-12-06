@@ -1376,9 +1376,8 @@ two edit one skill at once, Claude Code refuses the later edit: the file changed
 edit anchors on is gone. The refusal is right; the change is lost only when the agent then ends as if it landed. So
 at the end of a turn (`hook stop`) and when a helper is about to hand back (`hook subagent-stop`), teamrig reads the
 turn, or the helper's whole run, and when an edit of a file in a skill folder was refused and not redone later, it sends
-the agent back once. The host's ports say which files a call edits (Claude Code's `Edit`, `MultiEdit` and `Write`; a
-patch of several files names each) and which folder is a skill's (Claude Code's `.claude/skills/<name>/`, its own
-one moved by `CLAUDE_CONFIG_DIR` too); a host that tells no skill folder gets no such check:
+the agent back once. The host's adapter says which files a call edits (a patch of several files names each) and
+which folder is a skill's, a moved config folder's too; a host that tells no skill folder gets no such check:
 
 ```text
 teamrig: a skill edit was refused and never redone, so the file lacks it: web-deploy (/home/you/.claude/skills/web-deploy/SKILL.md: String to replace not found in file.). Another session may have changed the file since you read it: read it again and redo the change on its current text, or say why you dropped it.
