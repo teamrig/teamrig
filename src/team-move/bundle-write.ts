@@ -25,7 +25,7 @@ export function manifestText(manifest: JsonRecord): string {
   return `${JSON.stringify(manifest, null, 2)}\n`;
 }
 
-/** The writes of an export plan; the caller writes only a plan with no refusal and no path under no root. */
+/** The writes of an export plan; the caller writes only a plan with no refusal (a path under no root goes in as written). */
 export function bundleWrites(plan: ExportPlan): BundleWrites {
   const text = manifestText(plan.manifest);
   return {

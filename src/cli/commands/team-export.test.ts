@@ -176,14 +176,20 @@ describe('teamrig team export', () => {
     assert.doesNotMatch(printed(result), /zz-secret-12345/);
   });
 
-  it('stops with exit 2 on an absolute path under no root', async () => {
+  it('lists absolute paths under no root once per file with the total, carries them as written and goes on', async () => {
     const kit = await treeHarness();
     // An absolute path of the host's OS: on Windows a path with no drive is not one.
     const loose = resolve('/', 'srv', 'data', 'x.db');
-    await kit.files.write(join(TEAM_HOME, 'notes', 'db.md'), `the data is in ${loose}\n`);
+    const other = resolve('/', 'srv', 'data', 'y.db');
+    await kit.files.write(join(TEAM_HOME, 'notes', 'db.md'), `intro\nthe data is in ${loose}\nand ${other}\n`);
+    await kit.files.write(join(TEAM_HOME, 'notes', 'more.md'), `${other}\n`);
     const result = await exportOf(kit, ['app']);
-    assert.equal(result.code, EXIT.refused, printed(result));
-    assert.equal(startingWith(result, 'UNRESOLVED app/').length, 1, printed(result));
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'UNRESOLVED '), [
+      `UNRESOLVED app/notes/db.md: 2 path(s) under no root, first on line 2: ${loose}`,
+      `UNRESOLVED app/notes/more.md: 1 path(s) under no root, first on line 1: ${other}`,
+      'UNRESOLVED total 3 path(s) under no root in 2 file(s), each carried as written',
+    ]);
   });
 
   it('refuses a session that is not the lead', async () => {

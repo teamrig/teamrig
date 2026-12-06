@@ -8,7 +8,7 @@ import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import { deliveryDirOf } from '../../delivery/places.ts';
 import { taskNumber } from '../../register/fold.ts';
 import { bundleWrites, type BundleWrites } from '../../team-move/bundle-write.ts';
-import { planExport, type ExportFile, type ExportPlan, type ExportTeam } from '../../team-move/export-plan.ts';
+import { planExport, type ExportFile, type ExportPlan, type ExportTeam, type LoosePath } from '../../team-move/export-plan.ts';
 import { teamInventory } from '../../team-move/inventory.ts';
 import type { PathRoot } from '../../team-move/path-tokens.ts';
 import { onePositional, requiredFlag, type ParsedArgs } from '../args.ts';
@@ -131,8 +131,29 @@ function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], hi
     `TOKENS ${tokens.length === 0 ? 'none' : tokens.join(', ')}`,
     `HIGHEST ID ${highestId === 0 ? 'none' : `T${highestId}`}`,
     'NOTE e-mail addresses, git authors and names in notes go in as written',
-    ...plan.loosePaths.map((loose) => `UNRESOLVED ${loose.team}/${loose.file}:${loose.line} ${loose.path}: under no root`),
+    ...looseLines(plan.loosePaths),
     ...plan.refusals.map((refusal) => `REFUSED ${refusal.team}/${refusal.path}: ${refusal.reason}`),
+  ];
+}
+
+/**
+ * One line per file holding paths under no root, naming the first, then the total: a team's notes and logs hold
+ * thousands (other projects, worktrees, test fixtures), each carried as written, so a line per path would bury the
+ * refusals that do stop the export.
+ */
+function looseLines(loosePaths: readonly LoosePath[]): string[] {
+  const byFile = new Map<string, { first: LoosePath; count: number }>();
+  for (const loose of loosePaths) {
+    const key = `${loose.team}/${loose.file}`;
+    const held = byFile.get(key);
+    byFile.set(key, held === undefined ? { first: loose, count: 1 } : { first: held.first, count: held.count + 1 });
+  }
+  if (byFile.size === 0) {
+    return [];
+  }
+  return [
+    ...[...byFile].map(([file, { first, count }]) => `UNRESOLVED ${file}: ${count} path(s) under no root, first on line ${first.line}: ${first.path}`),
+    `UNRESOLVED total ${loosePaths.length} path(s) under no root in ${byFile.size} file(s), each carried as written`,
   ];
 }
 
@@ -168,8 +189,8 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
   });
   const writes = args.switches.has(WRITE_SWITCH);
   planLines(plan, out, reads, highestId, writes).forEach((line) => runtime.out.stdout(line));
-  if (plan.refusals.length > 0 || plan.loosePaths.length > 0) {
-    throw new RefusedError(`the export stops: ${plan.refusals.length} file(s) refused, ${plan.loosePaths.length} path(s) under no root`);
+  if (plan.refusals.length > 0) {
+    throw new RefusedError(`the export stops: ${plan.refusals.length} file(s) refused`);
   }
   if (writes) {
     await writeBundle(runtime, out, bundleWrites(plan));

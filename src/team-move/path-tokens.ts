@@ -186,7 +186,7 @@ const ABSOLUTE_PATTERNS: readonly RegExp[] = [
 
 /**
  * The absolute paths a text holds after its roots were tokenized: each is under no root, so an export lists it with
- * its line until the owner maps it to a root or drops it.
+ * its line and carries it as written.
  */
 export function absolutePathsIn(text: string): FoundPath[] {
   const found = ABSOLUTE_PATTERNS.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => ({ path: match[0], line: lineAt(text, match.index), at: match.index })));

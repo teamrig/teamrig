@@ -60,7 +60,7 @@ export interface ExportRefusal {
   readonly reason: string;
 }
 
-/** An absolute path no root covered, left in a planned file for the owner to map or drop. */
+/** An absolute path no root covered, carried as written in a planned file and listed for the owner. */
 export interface LoosePath {
   readonly team: string;
   readonly file: string;
