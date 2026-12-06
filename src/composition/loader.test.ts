@@ -104,8 +104,8 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
     ]);
   });
 
-  it("builds every shipped declaration on plugin API 2.x, the major whose session transcripts answer the file a resume reads, its hosts on 2.1.0 for a hook bridge's hookParent and Codex CLI on 2.3.0 for a session launcher's configPins, all loading on this teamrig, while one built for 1.x is refused", async () => {
-    assert.equal(apiVersionNotice('2.0.0', API_VERSION), undefined);
+  it('builds every shipped declaration on plugin API 2.0.0, the major whose session transcripts answer the file a resume reads, all loading on this teamrig, while one built for 1.x is refused', async () => {
+    assert.equal(API_VERSION, '2.0.0');
     assert.notEqual(apiVersionNotice('1.1.0', API_VERSION), undefined);
     const { hosts, connectors, terminals } = await readDeclarations();
     const loads = [...hosts, ...connectors, ...terminals];
@@ -113,15 +113,14 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
       loads.filter((load) => load.kind !== 'loaded').map((load) => load.id),
       [],
     );
-    const newer = loads.flatMap((load) => (load.kind === 'loaded' && (load.value.terms !== undefined || load.value.steps !== undefined) ? [[load.id, load.value.apiVersion]] : []));
-    assert.deepEqual(newer, [
-      ['claude-code', '2.1.0'],
-      ['codex-cli', '2.3.0'],
-      // 2.4.0: its hook bridge says its tool-end text goes with the next prompt (T5583).
-      ['antigravity-cli', '2.4.0'],
-      ['github', '2.0.0'],
-      ['jira', '2.0.0'],
-    ]);
+    assert.deepEqual(
+      loads.flatMap((load) => (load.kind === 'loaded' && load.value.apiVersion !== API_VERSION ? [[load.id, load.value.apiVersion]] : [])),
+      [],
+    );
+  });
+
+  it('keeps the minor and patch of the plugin API at 0, so a change adding an optional port member raises no version another change also raises (T6541)', () => {
+    assert.match(API_VERSION, /^\d+\.0\.0$/);
   });
 });
 
