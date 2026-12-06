@@ -5,10 +5,10 @@ import type { TaskStatus } from '../register/model.ts';
 /**
  * Other live work in the same area or files as a task (T3190): two sessions changing one file, or one area, at once
  * conflict, and naming it before work goes on lets their owners agree which goes first. A task's files are what its
- * branches change (task-files.ts); its areas are the `github.areaPaths` labels that hold one of them.
+ * branches change (task-files.ts); its areas are the area labels (`areaPaths`) that hold one of them.
  */
 
-/** The paths one branch of a task changes, in the repository GitHub names `owner/name`. */
+/** The paths one branch of a task changes, in the repository its code host names `owner/name`. */
 export interface WorkFiles {
   readonly repo: string;
   readonly paths: readonly string[];

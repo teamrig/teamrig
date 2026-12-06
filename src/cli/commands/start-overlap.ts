@@ -1,4 +1,4 @@
-import { AreaMap } from '../../config/areas.ts';
+import { AreaMap, type AreaConfig } from '../../config/areas.ts';
 import type { KitConfig } from '../../config/types.ts';
 import type { TeamPaths } from '../../core/home.ts';
 import { overlapFlags } from '../../overlap/overlap-flags.ts';
@@ -13,13 +13,13 @@ import { tellLine, type Team } from './register-team.ts';
  * The OVERLAP flags of a team's in-progress tasks (overlap-flags.ts), read from the branches named for each in the
  * worktrees of its `delivery.repos`. A repository or worktree it cannot read gives no flag: each start warns of it.
  */
-export function teamOverlapFlags(runtime: Pick<CliRuntime, 'taskFiles'>, config: Pick<KitConfig, 'delivery' | 'github'>, paths: Pick<TeamPaths, 'home'>, tasks: readonly Task[]): Flag[] {
+export function teamOverlapFlags(runtime: Pick<CliRuntime, 'taskFiles'>, config: Pick<KitConfig, 'delivery'> & AreaConfig, paths: Pick<TeamPaths, 'home'>, tasks: readonly Task[]): Flag[] {
   const started = tasks.filter((task) => task.status === 'in-progress');
   if (started.length < 2) {
     return [];
   }
   const { files } = taskFilesOf(teamReposOf(config.delivery.repos, paths), new Set(started.map((task) => task.id)), runtime.taskFiles);
-  return overlapFlags(started, files, new AreaMap(config.github));
+  return overlapFlags(started, files, AreaMap.of(config));
 }
 
 /**
@@ -38,7 +38,7 @@ export async function openWorkSharing(runtime: CliRuntime, team: Team, work: rea
   for (const problem of unread) {
     runtime.out.stderr(`WARN open work not read for ${problem}`);
   }
-  return sharingWork(work, open, files, new AreaMap(team.config.github));
+  return sharingWork(work, open, files, AreaMap.of(team.config));
 }
 
 /**
@@ -59,7 +59,7 @@ export async function noteOverlaps(runtime: CliRuntime, team: Team, by: string, 
     runtime.out.stderr(`WARN overlap with ${task.id} not read for ${problem}`);
   }
   const first = before === null || before.status === 'open';
-  for (const overlap of overlapsOf(task, others, files, new AreaMap(team.config.github))) {
+  for (const overlap of overlapsOf(task, others, files, AreaMap.of(team.config))) {
     const { id, owner } = overlap.task;
     const shared = sharedText(overlap);
     runtime.out.stderr(`NOTE ${task.id} shares ${shared} with ${id} (owner ${owner}); agree an order: one sets --after on the other, or waits on it`);

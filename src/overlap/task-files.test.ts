@@ -68,7 +68,7 @@ describe('GIT_TASK_FILES', () => {
 
       assert.deepEqual([...(GIT_TASK_FILES.branchPaths(repo.dir, 'main') ?? [])].sort(), ['a.txt', 'd.txt', 'src/b.txt']);
       assert.equal(GIT_TASK_FILES.branchPaths(repo.dir, 'no-such-base'), undefined);
-      assert.equal(GIT_TASK_FILES.githubRepo(repo.dir), 'acme/app');
+      assert.equal(GIT_TASK_FILES.hostRepo(repo.dir), 'acme/app');
     } finally {
       repo.remove();
     }

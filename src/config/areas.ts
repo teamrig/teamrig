@@ -43,8 +43,18 @@ interface AreaEntry {
   readonly matches: (path: string) => boolean;
 }
 
+/** The part of a team config the area map reads. */
+export interface AreaConfig {
+  readonly github: Pick<GithubConfig, 'areaOwners' | 'areaPaths'>;
+}
+
 export class AreaMap {
   private readonly entries: readonly AreaEntry[];
+
+  /** The area map of a team config. */
+  static of(config: AreaConfig): AreaMap {
+    return new AreaMap(config.github);
+  }
 
   constructor(github: Pick<GithubConfig, 'areaOwners' | 'areaPaths'>) {
     this.entries = Object.entries(github.areaOwners).flatMap(([label, session]) =>
@@ -66,7 +76,7 @@ export class AreaMap {
   }
 
   /**
-   * The area labels whose paths hold `path` of `repo` (`owner/name`, any case), in the order of `github.areaOwners`:
+   * The area labels whose paths hold `path` of `repo` (`owner/name`, any case), in the order of the area owners:
    * two pieces of work touching one area can conflict even when they change different files (T3190).
    */
   areasOf(repo: string, path: string): readonly string[] {
