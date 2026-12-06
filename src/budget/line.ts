@@ -1,6 +1,6 @@
 import { stringField, type JsonRecord } from '../core/guards.ts';
 import { BLOCK_START_WORDS, isBlockStartLine } from '../core/work-block.ts';
-import type { CallUsage, EntryKind, HookNoteEntry, InputEntry, ReplyEntry, TranscriptReader } from '../ports/host/index.ts';
+import type { CallUsage, EntryKind, HookNoteEntry, InputEntry, ReplyEntry, ToolCallShape, TranscriptReader } from '../ports/host/index.ts';
 import { isPushedPrompt, isStopFeedback } from './turn-origin.ts';
 
 /** A tool the model called in a reply: its id, its name and, for a shell, the command line. */
@@ -18,6 +18,11 @@ export interface ToolUse {
   readonly url?: string;
   /** True for a call run in the background (`run_in_background`), whose end a task notification reports. */
   readonly background?: boolean;
+  /**
+   * The files the call edits, as the host's tool-call shape reads its input (Claude Code's Edit or Write, a Codex
+   * patch of many files); left out when the line was read without the shape, and empty for a call that edits none.
+   */
+  readonly edits?: readonly string[];
 }
 
 /** What came back for one tool call: its text, and whether Claude Code marked it an error. */
@@ -94,9 +99,13 @@ export interface StartNoteLine {
 
 export type TranscriptLine = CallLine | ResultsLine | PromptLine | CompactLine | StartNoteLine;
 
-/** A tool call from its id, name and input, as a transcript line or a hook payload carries them. */
-export function toolUseFrom(id: string, name: string, input: JsonRecord | undefined): ToolUse {
+/**
+ * A tool call from its id, name and input, as a transcript line or a hook payload carries them; with the host's
+ * tool-call shape it also lists the files the call edits.
+ */
+export function toolUseFrom(id: string, name: string, input: JsonRecord | undefined, toolCall?: ToolCallShape): ToolUse {
   const path = input === undefined ? undefined : toolPathOf(input);
+  const edits = toolCall === undefined ? undefined : editedFilesOf(toolCall, name, input ?? {});
   const skill = name === SKILL_TOOL && input !== undefined ? stringField(input, 'skill') : undefined;
   const url = name === WEB_FETCH_TOOL && input !== undefined ? stringField(input, 'url') : undefined;
   const agent = name === AGENT_TOOL ? ((input === undefined ? undefined : stringField(input, 'subagent_type')) ?? DEFAULT_AGENT) : undefined;
@@ -109,7 +118,14 @@ export function toolUseFrom(id: string, name: string, input: JsonRecord | undefi
     ...(agent === undefined ? {} : { agent }),
     ...(url === undefined ? {} : { url }),
     ...(input?.['run_in_background'] === true ? { background: true } : {}),
+    ...(edits === undefined ? {} : { edits }),
   };
+}
+
+/** The files a call edits, as the host reads it; a file the host could not name is left out. */
+function editedFilesOf(toolCall: ToolCallShape, name: string, input: JsonRecord): readonly string[] {
+  const call = toolCall.normalize(name, input);
+  return call.kind === 'edit' ? call.files.flatMap((file) => (file.path === undefined ? [] : [file.path])) : [];
 }
 
 /** The tool that loads a skill: its input's `skill` names it. */
@@ -142,8 +158,8 @@ export function toolPathOf(input: JsonRecord): string | undefined {
 
 const TOOL_USE_ID = /<tool-use-id>([^<\s]+)<\/tool-use-id>/;
 
-/** A reply entry as a call; undefined for a reply without readable usage. */
-export function callLineOf(entry: ReplyEntry): CallLine | undefined {
+/** A reply entry as a call (each tool's edited files listed with the host's tool-call shape); undefined for a reply without readable usage. */
+export function callLineOf(entry: ReplyEntry, toolCall?: ToolCallShape): CallLine | undefined {
   const { usage, model, effort } = entry;
   if (usage === undefined || usage === 'unreadable') {
     return undefined;
@@ -154,7 +170,7 @@ export function callLineOf(entry: ReplyEntry): CallLine | undefined {
     at: entry.at,
     mainThread: entry.thread === 'main',
     usage,
-    tools: entry.calls.map((call) => toolUseFrom(call.id, call.name, call.input)),
+    tools: entry.calls.map((call) => toolUseFrom(call.id, call.name, call.input, toolCall)),
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
   };
@@ -236,13 +252,14 @@ const COUNTED_KINDS_AND_NOTES = [...COUNTED_KINDS, 'hook-note'] as const satisfi
 /**
  * One transcript line as what the meter counts; undefined for the many lines it ignores (notes other than a
  * work-block start, a reply without readable usage, text the host adds itself, every other kind) and for a damaged
- * or torn line. The reader is asked for the few kinds counted, so most other lines are never parsed.
+ * or torn line. The reader is asked for the few kinds counted, so most other lines are never parsed. Given the host's
+ * tool-call shape, each call also lists the files it edits.
  */
-export function transcriptLineOf(reader: TranscriptReader, raw: string): TranscriptLine | undefined {
+export function transcriptLineOf(reader: TranscriptReader, raw: string, toolCall?: ToolCallShape): TranscriptLine | undefined {
   const entry = reader.entry(raw, raw.includes(BLOCK_START_WORDS) ? COUNTED_KINDS_AND_NOTES : COUNTED_KINDS);
   switch (entry?.kind) {
     case 'reply':
-      return callLineOf(entry);
+      return callLineOf(entry, toolCall);
     case 'input':
       return inputLineOf(entry);
     case 'compact':
