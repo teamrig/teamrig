@@ -13,7 +13,7 @@ import { quietWorld } from '../testing/quiet-world.ts';
 import { configChangedMeanwhile, hired } from '../testing/config-race.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { ASK_REFUSED_NOTE } from '../hooks/permission.ts';
-import { APP, bash, CLAUDE_SESSION, CliHarness, CONFIG_PATH, contextOf, decisionOf, EVENTS_PATH, KIT, noticeOf, OVERSEEN_TEAM, POINTER, SET_UP_TEAM, reasonOf, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { APP, bash, CLAUDE_SESSION, CliHarness, CONFIG_PATH, contextOf, decisionOf, EVENTS_PATH, KIT, noticeOf, OVERSEEN_TEAM, POINTER, SET_UP_TEAM, reasonOf, RENAMES_PATH, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { probeOf } from '../testing/fake-checkout.ts';
 import { HOOKS_ONLY_HOST, hostTelling, NO_PATHS_HOST, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import type { HostSource } from '../composition/host-ports.ts';
@@ -837,8 +837,8 @@ describe('runCli: hook exec-guard', () => {
   const LAUNCHER = 'bin/teamrig';
   const BUILT = '#!/bin/sh\nexec node main.js\n';
   /** A harness whose plugin install holds a launcher with `launcher` as its text and the list its build wrote for `BUILT`. */
-  const installed = async (launcher: string = BUILT): Promise<CliHarness> => {
-    const kit = new CliHarness();
+  const installed = async (launcher: string = BUILT, config: ConstructorParameters<typeof CliHarness>[0] = TEAM): Promise<CliHarness> => {
+    const kit = new CliHarness(config);
     await kit.files.write(join(PLUGIN, CLIENT_MANIFEST), clientManifestText(new Map([[LAUNCHER, clientFileHash(BUILT)]])));
     await kit.files.write(join(PLUGIN, LAUNCHER), launcher);
     return kit;
@@ -870,6 +870,17 @@ describe('runCli: hook exec-guard', () => {
     assert.match(reasonOf(await guard(kit, 'teamrig exec approve R1 --session alpha')) ?? '', /this tab is not bound to a session of the team, so the guard cannot tell who reviews/);
     assert.deepEqual((await guard(kit, 'teamrig exec status R1')).stdout, []);
     assert.deepEqual((await guard(kit, 'git status')).stdout, []);
+  });
+
+  it('refuses a review when the team config or the roster did not load, and a raw gh write in a folder whose remotes git cannot tell', async () => {
+    const broken = await installed(BUILT, '{ not json');
+    assert.match(reasonOf(await guard(broken, 'teamrig exec approve R1 --session alpha', { TEAMRIG_SESSION: 'alpha' })) ?? '', /the team config did not load/);
+    const unreadable = await installed();
+    unreadable.files.denyRead(RENAMES_PATH);
+    assert.match(reasonOf(await guard(unreadable, 'teamrig exec approve R1 --session alpha', { TEAMRIG_SESSION: 'alpha' })) ?? '', /the guard could not read the roster \(EACCES/);
+    const team = await installed(BUILT, { ...TEAM, github: { repos: ['acme/web'] } });
+    assert.equal(decisionOf(await guard(team, 'gh pr merge 5 --rebase')), 'deny');
+    assert.deepEqual((await guard(team, 'gh pr merge 5 --rebase -R globex/api')).stdout, [], "a write naming another team's repository passes");
   });
 });
 
