@@ -135,6 +135,18 @@ describe('planImport', () => {
     ]);
   });
 
+  it("takes an AI CLI's file the manifest lists as a listed entry, and refuses one it does not", () => {
+    const skill = { host: 'cli', kind: 'team-skill', project: undefined, path: 'a-ship/SKILL.md', size: 1, sha256: '0'.repeat(64) } as const;
+    const entries: BundleEntry[] = [
+      ...FILES.map(entryOf),
+      { path: 'hosts/cli/team-skill/-/a-ship/SKILL.md', kind: 'file', text: 'x' },
+      { path: 'hosts/cli/team-skill/-/b-other/SKILL.md', kind: 'file', text: 'y' },
+    ];
+    assert.deepEqual(reasons(planImport(input({ manifest: manifest(FILES, { hostFiles: [skill] }), entries }))), [
+      'hosts/cli/team-skill/-/b-other/SKILL.md: is not in the manifest; the bundle was changed after its export',
+    ]);
+  });
+
   it('refuses a missing, unreadable or changed file', () => {
     const [config, note] = FILES.map(entryOf);
     assert.ok(config !== undefined && note !== undefined);

@@ -1,6 +1,6 @@
 import { posix, win32 } from 'node:path';
 import { sha256Of } from '../setup/backup.ts';
-import { bundleFilePath } from './bundle-format.ts';
+import { bundleFilePath, bundleHostFilePath } from './bundle-format.ts';
 import type { BundleManifest } from './bundle-manifest.ts';
 import { textOfBytes } from './file-text.ts';
 import { isTokenName, resolveTokens } from './path-tokens.ts';
@@ -89,9 +89,15 @@ function pathRules(platform: NodeJS.Platform): typeof posix {
   return platform === 'win32' ? win32 : posix;
 }
 
-/** Every bundle entry is a regular file the manifest lists; a link, junction or unlisted file refuses the bundle. */
+/**
+ * Every bundle entry is a regular file the manifest lists, a team's or an AI CLI's; a link, junction or unlisted
+ * file refuses the bundle.
+ */
 function checkEntries(input: ImportInput, refuse: Refuse): Map<string, BundleEntry> {
-  const listed = new Set(input.manifest.files.map((file) => bundleFilePath(file.team, file.path)));
+  const listed = new Set([
+    ...input.manifest.files.map((file) => bundleFilePath(file.team, file.path)),
+    ...input.manifest.hostFiles.map((file) => bundleHostFilePath(file.host, file.kind, file.project, file.path)),
+  ]);
   const entries = new Map<string, BundleEntry>();
   for (const entry of input.entries) {
     if (entry.kind === 'link') {
