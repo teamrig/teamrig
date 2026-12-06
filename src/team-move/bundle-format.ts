@@ -13,6 +13,13 @@ export const BUNDLE_MANIFEST = 'bundle.json';
  */
 export const BUNDLE_FORMAT = 2;
 
+/**
+ * The biggest file a bundle carries, read whole by the export and again by the import, so both refuse past one size
+ * and an export never writes a file its import refuses. A real team holds logs and git bundles near 30 MiB, and its
+ * acts log passed 8 MiB, which stopped the move (T6642); a file past this still needs `--skip`.
+ */
+export const BUNDLE_FILE_MAX_BYTES = 64 * 1024 * 1024;
+
 /** The manifest field naming the teamrig version that wrote the bundle, so a refusal can say which one to install. */
 export const WRITER_FIELD = 'teamrig';
 

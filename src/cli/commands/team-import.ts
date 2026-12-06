@@ -6,7 +6,7 @@ import { parseObject } from '../../core/jsonl.ts';
 import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import { sha256Of } from '../../setup/backup.ts';
 import { detachLines } from '../../setup/team-detach.ts';
-import { BUNDLE_MANIFEST, readManifest } from '../../team-move/bundle-format.ts';
+import { BUNDLE_FILE_MAX_BYTES, BUNDLE_MANIFEST, readManifest } from '../../team-move/bundle-format.ts';
 import { parseBundleManifest, type BundleManifest } from '../../team-move/bundle-manifest.ts';
 import { applyImport, STAGING_FOLDER } from '../../team-move/import-apply.ts';
 import { checkImport, type ImportChecks } from '../../team-move/import-checks.ts';
@@ -33,9 +33,6 @@ import { configSchemaPathOf } from './config.ts';
  * `team import --undo <team> [--yes]` (T6036) takes an import back by the record it left in the team's folder
  * (src/team-move/import-undo.ts): a dry run first, the owner's `--yes` to remove.
  */
-
-/** A bundled file bigger than this is not read: the plan counts it as unreadable, which refuses the import. */
-export const IMPORT_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
 /** The `--layout` word that makes a team a root team. */
 const ROOT_WORD = 'root';
@@ -85,7 +82,7 @@ function suppliedLines(supply: ParentSupply): string[] {
 /** A bundled file's bytes, or undefined when it cannot be read: unreadable or too big. */
 async function bytesOf(runtime: CliRuntime, path: string): Promise<Uint8Array | undefined> {
   const size = await runtime.files.size(path);
-  if (size === undefined || size > IMPORT_FILE_MAX_BYTES) {
+  if (size === undefined || size > BUNDLE_FILE_MAX_BYTES) {
     return undefined;
   }
   try {

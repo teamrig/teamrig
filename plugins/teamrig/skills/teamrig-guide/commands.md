@@ -2941,7 +2941,7 @@ team's folder or a project folder becomes a token an import turns back into that
 those folders goes in as written, listed in `UNRESOLVED` lines (one per file, then the total). A file that is no text
 (an image, an archive) goes in byte for byte, counted as binary on the `BUNDLE` line. It stops with exit 2, naming
 each, on a file that looks like it holds a secret (the shape, never the text) and one it cannot read or bigger than
-8 MiB; `--skip` leaves such a file, or its whole folder, out. E-mail addresses, git authors and names in notes go in
+64 MiB; `--skip` leaves such a file, or its whole folder, out. E-mail addresses, git authors and names in notes go in
 as written.
 
 The write is the owner's step: `--yes` is refused where an agent runs it (an agent's tool call, a script it runs or a

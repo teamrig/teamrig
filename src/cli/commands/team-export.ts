@@ -7,6 +7,7 @@ import { SecretScanner } from '../../core/secrets.ts';
 import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import { deliveryDirOf } from '../../delivery/places.ts';
 import { taskNumber } from '../../register/fold.ts';
+import { BUNDLE_FILE_MAX_BYTES } from '../../team-move/bundle-format.ts';
 import { bundleWrites, type BundleWrites } from '../../team-move/bundle-write.ts';
 import { planExport, type ExportFile, type ExportPlan, type ExportTeam, type LoosePath } from '../../team-move/export-plan.ts';
 import { teamInventory } from '../../team-move/inventory.ts';
@@ -26,9 +27,6 @@ import { loadTree, type KitTree, type TreeTeam } from '../tree.ts';
  * prints what the bundle would hold and what stops it. With `--yes` (slice E3) it writes the bundle and prints the
  * manifest's sha256; that write is the owner's step, refused where an agent runs it (src/core/settings-writers.ts).
  */
-
-/** A file bigger than this is not read: the plan refuses it as unreadable unless the owner skips it. */
-export const EXPORT_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
 /** A team chosen for the export, with its loaded kit and config. */
 interface ChosenTeam {
@@ -84,7 +82,7 @@ function rootsOf(runtime: CliRuntime, loaded: KitTree, chosen: readonly ChosenTe
 /** A file as the plan takes it: its UTF-8 text, its bytes when it is no text, or no text at all when unreadable or too big. */
 async function fileOf(runtime: CliRuntime, path: string): Promise<ExportFile> {
   const size = await runtime.files.size(path);
-  if (size === undefined || size > EXPORT_FILE_MAX_BYTES) {
+  if (size === undefined || size > BUNDLE_FILE_MAX_BYTES) {
     return { path, text: undefined };
   }
   let bytes: Uint8Array | undefined;

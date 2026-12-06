@@ -12,7 +12,7 @@ import { normalisePath } from '../../testing/memory-files.ts';
 import { MemoryFolderListing } from '../../testing/memory-folder-listing.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { EXIT } from '../runtime.ts';
-import { EXPORT_FILE_MAX_BYTES } from './team-export.ts';
+import { BUNDLE_FILE_MAX_BYTES } from '../../team-move/bundle-format.ts';
 
 /** A listing that also shows a named pipe, an entry lstat sees as no file, folder or link, in one folder. */
 class WithPipe implements FolderListing {
@@ -140,7 +140,7 @@ describe('teamrig team export', () => {
     const binary = join(TEAM_HOME, 'notes', 'binary.md');
     await kit.files.write(denied, 'no access\n');
     kit.files.denyRead(denied);
-    await kit.files.write(big, 'x'.repeat(EXPORT_FILE_MAX_BYTES + 1));
+    await kit.files.write(big, 'x'.repeat(BUNDLE_FILE_MAX_BYTES + 1));
     await kit.files.write(binary, 'a\u0000b');
     const result = await exportOf(kit, ['app']);
     assert.equal(result.code, EXIT.refused, printed(result));
@@ -154,6 +154,14 @@ describe('teamrig team export', () => {
       'SKIPPED app/notes/binary.md: named in --skip',
       'SKIPPED app/notes/denied.md: named in --skip',
     ]);
+  });
+
+  it('carries a log past 8 MiB, as a real team acts log grows, with no --skip (T6642)', async () => {
+    const kit = await treeHarness();
+    await kit.files.write(join(TEAM_HOME, 'notes', 'long.log'), 'line\n'.repeat(2 * 1024 * 1024));
+    const result = await exportOf(kit, ['app']);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'REFUSED '), []);
   });
 
   it('leaves out a whole folder --skip names, a secret in it included', async () => {

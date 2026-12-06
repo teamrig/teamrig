@@ -6,12 +6,11 @@ import { loadConfig } from '../../config/load.ts';
 import type { JsonRecord } from '../../core/guards.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import { sha256Of } from '../../setup/backup.ts';
-import { BUNDLE_MANIFEST, bundleFilePath } from '../../team-move/bundle-format.ts';
+import { BUNDLE_FILE_MAX_BYTES, BUNDLE_MANIFEST, bundleFilePath } from '../../team-move/bundle-format.ts';
 import { type CliHarness, type CliResult, USER_HOME } from '../../testing/cli-harness.ts';
 import { teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { EXIT, type SelfLocation } from '../runtime.ts';
 import { configSchemaPathOf } from './config.ts';
-import { IMPORT_FILE_MAX_BYTES } from './team-import.ts';
 
 const SELF: SelfLocation = { node: 'node', script: join('/', 'opt', 'teamrig', 'dist', 'cli', 'main.js'), execArgv: [] };
 const SCHEMA_TEXT = await readFile(new URL('../../../plugins/teamrig/config.schema.json', import.meta.url), 'utf8');
@@ -167,7 +166,7 @@ describe('teamrig team import', () => {
     const kit = await withBundle({
       extra: [
         { path: 'notes/denied.md', text: 'no access\n' },
-        { path: 'notes/big.md', text: 'x', onDisk: 'x'.repeat(IMPORT_FILE_MAX_BYTES + 1) },
+        { path: 'notes/big.md', text: 'x', onDisk: 'x'.repeat(BUNDLE_FILE_MAX_BYTES + 1) },
       ],
     });
     kit.files.denyRead(onDiskOf('notes/denied.md'));
