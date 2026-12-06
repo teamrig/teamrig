@@ -41,6 +41,18 @@ export const BUNDLE_HOSTS = 'hosts';
 export const NO_PROJECT = '-';
 
 /**
+ * A project's name as it goes in a bundle path: one plain folder name, never `-` (which stands for no project), a
+ * dot name or one with a separator, so a config's repo name, or a damaged manifest's, can never reach out of its host
+ * folder's place.
+ */
+const PROJECT_SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+
+/** Whether a project name may stand as one segment of a bundle path (see PROJECT_SEGMENT). */
+export function isProjectSegment(project: string): boolean {
+  return project !== NO_PROJECT && PROJECT_SEGMENT.test(project);
+}
+
+/**
  * Where one of a host's folders sits in a bundle: `hosts/<host>/<kind>/<project>/`, the project `-` for a folder
  * of the person's own. The export also names a refused or loose host file by it, as it names a team's by the team.
  */

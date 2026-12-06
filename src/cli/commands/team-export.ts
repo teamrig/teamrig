@@ -13,6 +13,7 @@ import { isCarried, planExport, type ExportFile, type ExportHostFolder, type Exp
 import { isUnsupported, type MoveScope } from '../../ports/host/index.ts';
 import { teamInventory } from '../../team-move/inventory.ts';
 import { textOfBytes } from '../../team-move/file-text.ts';
+import { projectNames } from '../../team-move/project-names.ts';
 import type { PathRoot } from '../../team-move/path-tokens.ts';
 import { onePositional, requiredFlag, type ParsedArgs } from '../args.ts';
 import { callerOf, listOf } from '../inputs.ts';
@@ -58,17 +59,7 @@ function chosenTeams(names: readonly string[], subtree: boolean, loaded: KitTree
 
 /** The chosen teams' projects by name, each to its main checkout on this machine. */
 function projectsOf(chosen: readonly ChosenTeam[]): ReadonlyMap<string, string> {
-  const projects = new Map<string, string>();
-  for (const { name: team, found } of chosen) {
-    for (const [repo, { mainCheckout }] of Object.entries(found.config.delivery.repos)) {
-      const path = resolve(found.kit.paths.home, mainCheckout);
-      const held = projects.get(repo);
-      // Two teams naming one repo name for two folders keep both, the second under its team's name.
-      const name = held === undefined || held === path ? repo : `${team}.${repo}`;
-      projects.set(name, path);
-    }
-  }
-  return projects;
+  return projectNames(chosen.map(({ name: team, found }) => ({ team, folder: found.kit.paths.home, repos: found.config.delivery.repos })));
 }
 
 /** The named roots a path may be tokenized to: the kit home, the user's home, each team's folder, each project folder. */

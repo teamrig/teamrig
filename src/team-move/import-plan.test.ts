@@ -31,7 +31,7 @@ const FILES: readonly Bundled[] = [
 ];
 
 function manifest(files: readonly Bundled[] = FILES, extra: Partial<BundleManifest> = {}): BundleManifest {
-  return { format: 1, writer: '9.9.9', teams: TEAMS, highestId: 42, tokens: ['kitHome', 'team:a'], files: files.map(manifestFile), ...extra };
+  return { format: 1, writer: '9.9.9', teams: TEAMS, highestId: 42, tokens: ['kitHome', 'team:a'], files: files.map(manifestFile), hostFiles: [], ...extra };
 }
 
 function input(extra: Partial<ImportInput> = {}): ImportInput {

@@ -72,8 +72,66 @@ describe('parseBundleManifest', () => {
         highestId: 42,
         tokens: ['kitHome', 'project:web'],
         files: [{ team: 'web', path: 'notes/a.md', size: 3, sha256: SHA, binary: false }],
+        hostFiles: [],
       },
     });
+  });
+
+  it('reads the AI CLI files of a format-2 manifest, a project or none', () => {
+    const hostFiles = [
+      { host: 'claude-code', kind: 'project-memory', project: 'web', path: 'MEMORY.md', size: 4, sha256: SHA },
+      { host: 'claude-code', kind: 'team-skill', path: 'web-ship/SKILL.md', size: 5, sha256: SHA },
+    ];
+    const read = parseBundleManifest(2, manifest({ v: 2, hostFiles }));
+    assert.deepEqual(read.ok && read.value.hostFiles, [
+      { host: 'claude-code', kind: 'project-memory', project: 'web', path: 'MEMORY.md', size: 4, sha256: SHA },
+      { host: 'claude-code', kind: 'team-skill', project: undefined, path: 'web-ship/SKILL.md', size: 5, sha256: SHA },
+    ]);
+  });
+
+  it('keeps one path in two hosts, kinds or projects apart', () => {
+    const hostFiles = [
+      { host: 'claude-code', kind: 'project-memory', project: 'web', path: 'MEMORY.md', size: 1, sha256: SHA },
+      { host: 'claude-code', kind: 'project-memory', project: 'api', path: 'MEMORY.md', size: 1, sha256: SHA },
+      { host: 'codex', kind: 'project-memory', project: 'web', path: 'MEMORY.md', size: 1, sha256: SHA },
+      { host: 'claude-code', kind: 'team-skill', path: 'MEMORY.md', size: 1, sha256: SHA },
+    ];
+    assert.equal(parseBundleManifest(2, manifest({ hostFiles })).ok, true);
+  });
+
+  for (const [what, entry, problem] of [
+    ['a host file that is no object', 'x', /"hostFiles" holds an entry that is no object/],
+    ['a host file with no AI CLI id', { host: 'Claude', kind: 'team-skill', path: 'a', size: 1, sha256: SHA }, /no AI CLI id/],
+    ['a host file of an unknown kind', { host: 'claude-code', kind: 'settings', path: 'a', size: 1, sha256: SHA }, /no kind this teamrig knows \(project-memory, team-skill\)/],
+    ['a project that escapes', { host: 'claude-code', kind: 'project-memory', project: '..', path: 'a', size: 1, sha256: SHA }, /"project" is no plain folder name/],
+    ['the no-project name as a project', { host: 'claude-code', kind: 'project-memory', project: '-', path: 'a', size: 1, sha256: SHA }, /"project" is no plain folder name/],
+    ['a project that is no string', { host: 'claude-code', kind: 'project-memory', project: 3, path: 'a', size: 1, sha256: SHA }, /"project" is no plain folder name/],
+    ['a host file with no path', { host: 'claude-code', kind: 'team-skill', size: 1, sha256: SHA }, /a file of hosts\/claude-code\/team-skill\/- with no path/],
+    ['a host file path that escapes', { host: 'claude-code', kind: 'team-skill', path: '../../x', size: 1, sha256: SHA }, /"\.\.\/\.\.\/x" of hosts\/claude-code\/team-skill\/- holds a \.\. segment/],
+    ['a host file with no sha256', { host: 'claude-code', kind: 'team-skill', path: 'a', size: 1 }, /has no size or sha256/],
+  ] as const) {
+    it(`refuses ${what}, naming the manifest`, () => {
+      const read = parseBundleManifest(2, manifest({ hostFiles: [entry] }));
+      assert.equal(read.ok, false);
+      if (!read.ok) {
+        assert.match(read.problem, /^bundle\.json: /);
+        assert.match(read.problem, problem);
+      }
+    });
+  }
+
+  it('refuses a "hostFiles" that is no list', () => {
+    const read = parseBundleManifest(2, manifest({ hostFiles: {} }));
+    assert.deepEqual(read, { ok: false, problem: 'bundle.json: "hostFiles" is no list of files' });
+  });
+
+  it('refuses two host files of one folder differing only by case', () => {
+    const hostFiles = [
+      { host: 'claude-code', kind: 'project-memory', project: 'web', path: 'Memory.md', size: 1, sha256: SHA },
+      { host: 'claude-code', kind: 'project-memory', project: 'web', path: 'memory.md', size: 1, sha256: SHA },
+    ];
+    const read = parseBundleManifest(2, manifest({ hostFiles }));
+    assert.match(read.ok ? '' : read.problem, /memory\.md of hosts\/claude-code\/project-memory\/web clashes with Memory\.md/);
   });
 
   it('reads a manifest with no writer', () => {

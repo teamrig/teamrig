@@ -3,7 +3,7 @@ import type { JsonRecord } from '../core/guards.ts';
 import type { SecretScanner } from '../core/secrets.ts';
 import { sha256Of } from '../setup/backup.ts';
 import type { HostMoveKind } from '../ports/host/move-files.ts';
-import { bundleHostFolder, bundleStamp, NO_PROJECT } from './bundle-format.ts';
+import { bundleHostFolder, bundleStamp, isProjectSegment } from './bundle-format.ts';
 import { sideOf, type InventoryEntry, type PathRules } from './inventory.ts';
 import { absolutePathsIn, tokenizeText, tokensIn, type PathRoot } from './path-tokens.ts';
 
@@ -259,16 +259,6 @@ function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules, usedSk
     result.loosePaths.push(...planned.loose.map((loose) => ({ team: team.name, file: path, path: loose.path, line: loose.line })));
   }
   return result;
-}
-
-/**
- * A project's name as it goes in a bundle path: one plain folder name, never `-` (which stands for no project), a
- * dot name or one with a separator, so a config's repo name can never reach out of its host folder's place.
- */
-const PROJECT_SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
-
-function isProjectSegment(project: string): boolean {
-  return project !== NO_PROJECT && PROJECT_SEGMENT.test(project);
 }
 
 interface HostResult {
