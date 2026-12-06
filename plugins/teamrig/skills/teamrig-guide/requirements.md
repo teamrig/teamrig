@@ -12,16 +12,20 @@ What teamrig needs on the machine, from its code and its CI.
 
 ## The requirements check
 
-teamrig checks git, Claude Code and Node.js itself, and says what is missing in one plain line with the fix
+teamrig checks git, the AI CLI it runs in and Node.js itself, and says what is missing in one plain line with the fix
 ([errors](errors.md#requirements)):
 
-- when a session of a team starts, shown to the user once per Claude Code session;
+- when a session of a team starts, shown to the user once per AI CLI session;
 - when `teamrig team create` sets up a team, as `WARN` lines before anything else;
 - in `teamrig doctor`, as `requirement` findings.
 
-It reads `$AI_AGENT` for the running Claude Code (set since version 2.1.120), the running Node.js, and the PATH
-for git; the only program it starts is `git version`, when git is on the PATH. Below Claude Code 2.1.139 the hooks cannot run, so only `team create` and `doctor`
-can say so; below 2.1.120 the version is unknown and nothing is said. Outside a team's projects the hooks say nothing.
+The AI CLI's oldest version, how its running version is read and the command that updates it come from its adapter
+(the host steps' `version`); an AI CLI whose adapter declares none is not checked. Claude Code's is 2.1.139, read from
+`$AI_AGENT` (set since version 2.1.120). The check also reads the running Node.js and the PATH for git; the only
+program it starts is `git version`, when git is on the PATH. Below Claude Code 2.1.139 the hooks cannot run, so only
+`team create` and `doctor` can say so; below 2.1.120 the version is unknown and nothing is said. Each line ends by
+restarting the AI CLI the run is in, which reads the new PATH, or `open a new terminal` when no adapter names it.
+Outside a team's projects the hooks say nothing.
 
 No Claude Code setting has to be turned on for teamrig in auto mode. In default mode, the allow rules
 `teamrig automode install` adds save a question before each command that touches only the team's files:
