@@ -34,8 +34,11 @@ export interface ExportInput {
   readonly platform: NodeJS.Platform;
   /** Private files (the secret incident log) go in only when the owner asks. */
   readonly includePrivate: boolean;
-  /** Files the owner named to leave out though they could not be read; any other unreadable file refuses the export. */
-  readonly skipUnreadable: readonly string[];
+  /**
+   * Files and folders the owner named to leave out, each file at or under one: checked before anything else, so a
+   * skipped file never refuses the export, whether unreadable, secret-shaped or holding a token.
+   */
+  readonly skip: readonly string[];
   readonly scanner: Pick<SecretScanner, 'find'>;
   /** The highest task id the exported registers hold, so an import never numbers a task over one it brought. */
   readonly highestId: number;
@@ -68,18 +71,27 @@ export interface LoosePath {
   readonly line: number;
 }
 
+/** A file left out because the owner named it, or a folder above it, in `--skip`. */
+export interface SkippedFile {
+  readonly team: string;
+  readonly path: string;
+}
+
 /** How many files each team left out, by why. */
 export interface LeftOut {
   machine: number;
   private: number;
   unknown: number;
-  unreadable: number;
+  skipped: number;
 }
 
 export interface ExportPlan {
   readonly files: readonly PlannedFile[];
   readonly refusals: readonly ExportRefusal[];
   readonly loosePaths: readonly LoosePath[];
+  readonly skipped: readonly SkippedFile[];
+  /** Each `skip` entry no file of any team is at or under, as named: a mistyped path leaves out nothing it meant to. */
+  readonly unusedSkips: readonly string[];
   readonly leftOut: ReadonlyMap<string, LeftOut>;
   readonly manifest: JsonRecord;
 }
@@ -92,8 +104,10 @@ function bundlePath(folder: string, file: string, rules: PathRules): string | un
   return rel.split(rules.sep).join('/');
 }
 
-function sameFile(a: string, b: string, rules: PathRules): boolean {
-  return rules.relative(a, b) === '';
+/** Whether `file` is `named` or a file under it. */
+function atOrUnder(named: string, file: string, rules: PathRules): boolean {
+  const rel = rules.relative(named, file);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${rules.sep}`) && !rules.isAbsolute(rel));
 }
 
 /**
@@ -109,11 +123,13 @@ interface TeamResult {
   readonly files: PlannedFile[];
   readonly refusals: ExportRefusal[];
   readonly loosePaths: LoosePath[];
+  readonly skipped: SkippedFile[];
+  readonly usedSkips: Set<string>;
   readonly leftOut: LeftOut;
 }
 
 function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules): TeamResult {
-  const result: TeamResult = { files: [], refusals: [], loosePaths: [], leftOut: { machine: 0, private: 0, unknown: 0, unreadable: 0 } };
+  const result: TeamResult = { files: [], refusals: [], loosePaths: [], skipped: [], usedSkips: new Set(), leftOut: { machine: 0, private: 0, unknown: 0, skipped: 0 } };
   const refuse = (path: string, reason: string): void => {
     result.refusals.push({ team: team.name, path, reason });
   };
@@ -123,22 +139,25 @@ function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules): TeamR
       refuse(file.path, `is outside team ${team.name}'s folder`);
       continue;
     }
+    const named = input.skip.filter((skip) => atOrUnder(skip, file.path, rules));
+    if (named.length > 0) {
+      named.forEach((skip) => result.usedSkips.add(skip));
+      result.skipped.push({ team: team.name, path });
+      result.leftOut.skipped += 1;
+      continue;
+    }
     const side = sideOf(team.inventory, file.path, rules);
     if (side === 'machine' || side === 'unknown' || (side === 'private' && !input.includePrivate)) {
       result.leftOut[side] += 1;
       continue;
     }
     if (file.text === undefined) {
-      if (input.skipUnreadable.some((named) => sameFile(named, file.path, rules))) {
-        result.leftOut.unreadable += 1;
-      } else {
-        refuse(path, 'could not be read; name it to leave it out, or fix it and export again');
-      }
+      refuse(path, 'could not be read; name it in --skip to leave it out, or fix it and export again');
       continue;
     }
     const held = tokensIn(file.text);
     if (held.length > 0) {
-      refuse(path, `already holds a teamrig path token on line ${held.map((token) => token.line).join(', ')}; an import would rewrite it`);
+      refuse(path, `already holds a teamrig path token on line ${held.map((token) => token.line).join(', ')}; an import would rewrite it, so name it in --skip or edit it`);
       continue;
     }
     const { text, replaced } = tokenizeText(file.text, input.roots, input.platform);
@@ -146,7 +165,7 @@ function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules): TeamR
     if (secret !== undefined) {
       const line = secretLine(text, input.scanner);
       const where = line === undefined ? '' : ` on line ${line}`;
-      refuse(path, `looks like it holds a secret (${secret.description})${where}; move the secret out of it, then export again`);
+      refuse(path, `looks like it holds a secret (${secret.description})${where}; move the secret out of it or name it in --skip, then export again`);
       continue;
     }
     const bytes = Buffer.from(text, 'utf8');
@@ -169,6 +188,8 @@ export function planExport(input: ExportInput): ExportPlan {
   const files = results.flatMap(({ result }) => result.files).sort(byTeamAndPath);
   const refusals = results.flatMap(({ result }) => result.refusals).sort(byTeamAndPath);
   const loosePaths = results.flatMap(({ result }) => result.loosePaths);
+  const skipped = results.flatMap(({ result }) => result.skipped).sort(byTeamAndPath);
+  const unusedSkips = input.skip.filter((skip) => !results.some(({ result }) => result.usedSkips.has(skip)));
   const leftOut = new Map(results.map(({ team, result }) => [team.name, result.leftOut]));
   const tokens = [...new Set(files.flatMap((file) => [...file.tokens.keys()]))].sort();
   const manifest: JsonRecord = {
@@ -179,5 +200,5 @@ export function planExport(input: ExportInput): ExportPlan {
     files: files.map((file) => ({ team: file.team, path: file.path, size: file.size, sha256: file.sha256 })),
     leftOut: Object.fromEntries([...leftOut].map(([name, counts]) => [name, { ...counts }])),
   };
-  return { files, refusals, loosePaths, leftOut, manifest };
+  return { files, refusals, loosePaths, skipped, unusedSkips, leftOut, manifest };
 }

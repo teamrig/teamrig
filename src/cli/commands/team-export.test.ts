@@ -100,7 +100,7 @@ describe('teamrig team export', () => {
     const result = await exportOf(kit, ['app']);
     assert.equal(result.code, EXIT.ok, printed(result));
     const [team] = startingWith(result, 'TEAM app: ');
-    assert.match(team ?? '', /left out: machine 1, private \d+, unknown 1, unreadable 0$/);
+    assert.match(team ?? '', /left out: machine 1, private \d+, unknown 1, skipped 0$/);
   });
 
   it('names a link under the folder and never walks into it', async () => {
@@ -147,7 +147,31 @@ describe('teamrig team export', () => {
     assert.deepEqual(startingWith(result, 'REFUSED app/').map((line) => line.split(':')[0]), ['REFUSED app/notes/big.md', 'REFUSED app/notes/binary.md', 'REFUSED app/notes/denied.md']);
     const skipped = await exportOf(kit, ['app', '--skip', [denied, big, binary].join(',')]);
     assert.equal(skipped.code, EXIT.ok, printed(skipped));
-    assert.match(startingWith(skipped, 'TEAM app: ')[0] ?? '', /unreadable 3$/);
+    assert.match(startingWith(skipped, 'TEAM app: ')[0] ?? '', /skipped 3$/);
+    assert.deepEqual(startingWith(skipped, 'SKIPPED '), [
+      'SKIPPED app/notes/big.md: named in --skip',
+      'SKIPPED app/notes/binary.md: named in --skip',
+      'SKIPPED app/notes/denied.md: named in --skip',
+    ]);
+  });
+
+  it('leaves out a whole folder --skip names, a secret in it included', async () => {
+    const kit = await treeHarness({ register: { secretPatterns: ['zz-secret-[0-9]+'] } });
+    const old = join(TEAM_HOME, 'notes', 'old');
+    await kit.files.write(join(old, 'key.md'), 'the key is zz-secret-12345\n');
+    const refused = await exportOf(kit, ['app']);
+    assert.equal(refused.code, EXIT.refused, printed(refused));
+    const result = await exportOf(kit, ['app', '--skip', old]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    has(result, 'SKIPPED app/notes/old/key.md: named in --skip');
+  });
+
+  it('refuses a --skip that names no file of the teams exported', async () => {
+    const kit = await treeHarness();
+    const typo = join(TEAM_HOME, 'notes', 'typo.md');
+    const result = await exportOf(kit, ['app', '--skip', typo]);
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.match(printed(result), /--skip names no file of the teams exported: .*typo\.md; check the path/);
   });
 
   it('refuses an entry that is no file, folder or link, as one it cannot read', async () => {

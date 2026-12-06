@@ -22,7 +22,7 @@ function planOf(files: readonly ExportFile[]): ExportPlan {
     roots: [{ name: 'kitHome', path: '/u/.teamrig' }],
     platform: 'linux',
     includePrivate: false,
-    skipUnreadable: [],
+    skip: [],
     scanner: new SecretScanner([]),
     highestId: 7,
     writer: '9.9.9',

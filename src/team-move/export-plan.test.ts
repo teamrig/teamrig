@@ -29,7 +29,7 @@ function input(teams: readonly ExportTeam[], extra: Partial<ExportInput> = {}): 
     ],
     platform: 'linux',
     includePrivate: false,
-    skipUnreadable: [],
+    skip: [],
     scanner: new SecretScanner(['INTERNAL-[0-9]+']),
     highestId: 42,
     writer: '9.9.9',
@@ -65,7 +65,7 @@ describe('planExport', () => {
       plan.files.map((file) => file.path),
       ['notes/n.md'],
     );
-    assert.deepEqual(plan.leftOut.get('a'), { machine: 1, private: 1, unknown: 1, unreadable: 0 });
+    assert.deepEqual(plan.leftOut.get('a'), { machine: 1, private: 1, unknown: 1, skipped: 0 });
     const withPrivate = planExport(input([team(files)], { includePrivate: true }));
     assert.deepEqual(
       withPrivate.files.map((file) => file.path),
@@ -78,9 +78,37 @@ describe('planExport', () => {
     const refused = planExport(input([team(files)]));
     assert.equal(refused.refusals.length, 1);
     assert.match(refused.refusals[0]?.reason ?? '', /could not be read/);
-    const named = planExport(input([team(files)], { skipUnreadable: [`${FOLDER}/notes/../notes/broken.md`] }));
+    const named = planExport(input([team(files)], { skip: [`${FOLDER}/notes/../notes/broken.md`] }));
     assert.deepEqual(named.refusals, []);
-    assert.equal(named.leftOut.get('a')?.unreadable, 1);
+    assert.equal(named.leftOut.get('a')?.skipped, 1);
+    assert.deepEqual(named.skipped, [{ team: 'a', path: 'notes/broken.md' }]);
+    assert.deepEqual(named.unusedSkips, []);
+  });
+
+  it('leaves out every file under a named folder before any check, so a secret or a token in it stops nothing', () => {
+    const files: readonly ExportFile[] = [
+      { path: `${FOLDER}/notes/old/key.md`, text: 'key INTERNAL-1234' },
+      { path: `${FOLDER}/notes/old/deep/held.md`, text: '{{tr:kitHome}}' },
+      { path: `${FOLDER}/notes/old/deep/broken.md`, text: undefined },
+      { path: `${FOLDER}/notes/older.md`, text: 'kept' },
+    ];
+    const plan = planExport(input([team(files)], { skip: [`${FOLDER}/notes/old`] }));
+    assert.deepEqual(plan.refusals, []);
+    assert.deepEqual(
+      plan.files.map((file) => file.path),
+      ['notes/older.md'],
+    );
+    assert.deepEqual(
+      plan.skipped.map((file) => file.path),
+      ['notes/old/deep/broken.md', 'notes/old/deep/held.md', 'notes/old/key.md'],
+    );
+    assert.equal(plan.leftOut.get('a')?.skipped, 3);
+  });
+
+  it('names each skip no file of any team is at or under, so a mistyped path is caught', () => {
+    const files: readonly ExportFile[] = [{ path: `${FOLDER}/notes/n.md`, text: 'n' }];
+    const plan = planExport(input([team(files)], { skip: [`${FOLDER}/notes/n.md`, `${FOLDER}/notes/typo.md`, `${FOLDER}/note`] }));
+    assert.deepEqual(plan.unusedSkips, [`${FOLDER}/notes/typo.md`, `${FOLDER}/note`]);
   });
 
   it('refuses a file that held a token before the export, naming its lines', () => {
@@ -132,7 +160,7 @@ describe('planExport', () => {
       plan.files.map((file) => `${file.team}/${file.path}`),
       ['a/notes/z.md', 'b/config.json'],
     );
-    assert.deepEqual(plan.manifest['leftOut'], { a: { machine: 0, private: 0, unknown: 0, unreadable: 0 }, b: { machine: 0, private: 0, unknown: 0, unreadable: 0 } });
+    assert.deepEqual(plan.manifest['leftOut'], { a: { machine: 0, private: 0, unknown: 0, skipped: 0 }, b: { machine: 0, private: 0, unknown: 0, skipped: 0 } });
   });
 
   it('writes bundle paths with forward slashes on Windows', () => {

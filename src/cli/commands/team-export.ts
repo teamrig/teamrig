@@ -26,7 +26,7 @@ import { loadTree, type KitTree, type TreeTeam } from '../tree.ts';
  * manifest's sha256; that write is the owner's step, refused where an agent runs it (src/core/settings-writers.ts).
  */
 
-/** A file bigger than this is not read: the plan counts it as unreadable, which refuses unless the owner skips it. */
+/** A file bigger than this is not read: the plan refuses it as unreadable unless the owner skips it. */
 export const EXPORT_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
 /** A team chosen for the export, with its loaded kit and config. */
@@ -124,7 +124,7 @@ function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], hi
     ...reads.map(({ team }) => {
       const kept = plan.files.filter((file) => file.team === team.name).length;
       const left = plan.leftOut.get(team.name);
-      const counts = left === undefined ? '' : `; left out: machine ${left.machine}, private ${left.private}, unknown ${left.unknown}, unreadable ${left.unreadable}`;
+      const counts = left === undefined ? '' : `; left out: machine ${left.machine}, private ${left.private}, unknown ${left.unknown}, skipped ${left.skipped}`;
       return `TEAM ${team.name}: ${kept} file(s) in${counts}`;
     }),
     ...reads.flatMap(({ links }) => links.map((link) => `LINK ${link}: a link, never followed or copied`)),
@@ -132,6 +132,7 @@ function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], hi
     `HIGHEST ID ${highestId === 0 ? 'none' : `T${highestId}`}`,
     'NOTE e-mail addresses, git authors and names in notes go in as written',
     ...looseLines(plan.loosePaths),
+    ...plan.skipped.map((file) => `SKIPPED ${file.team}/${file.path}: named in --skip`),
     ...plan.refusals.map((refusal) => `REFUSED ${refusal.team}/${refusal.path}: ${refusal.reason}`),
   ];
 }
@@ -168,7 +169,7 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
     throw new RefusedError(`--out ${out} is not an empty folder; a bundle goes in a new one`);
   }
   const skipFlag = args.flags.get('skip');
-  const skipUnreadable = skipFlag === undefined ? [] : listOf('--skip', skipFlag).map((path) => resolve(runtime.cwd, path));
+  const skip = skipFlag === undefined ? [] : listOf('--skip', skipFlag).map((path) => resolve(runtime.cwd, path));
   const loaded = await loadTree(runtime);
   const chosen = chosenTeams(names, args.switches.has('subtree'), loaded, kit.paths.team);
   const reads: TeamRead[] = [];
@@ -183,12 +184,15 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
     roots: rootsOf(runtime, loaded, chosen),
     platform: runtime.platform,
     includePrivate: args.switches.has('include-private'),
-    skipUnreadable,
+    skip,
     scanner: new SecretScanner([...patterns]),
     highestId,
   });
   const writes = args.switches.has(WRITE_SWITCH);
   planLines(plan, out, reads, highestId, writes).forEach((line) => runtime.out.stdout(line));
+  if (plan.unusedSkips.length > 0) {
+    throw new RefusedError(`--skip names no file of the teams exported: ${plan.unusedSkips.join(', ')}; check the path`);
+  }
   if (plan.refusals.length > 0) {
     throw new RefusedError(`the export stops: ${plan.refusals.length} file(s) refused`);
   }
