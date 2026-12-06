@@ -223,6 +223,7 @@ describe('sqlWritesIn', () => {
   });
 
   it('keeps reading what the server really runs', () => {
+    // A line holding a quote is never proven prose, so the write inside the literal is still named.
     assert.deepEqual(sqlWritesIn("SELECT 'DROP TABLE x' \\gexec"), ['DROP']);
     assert.deepEqual(sqlWritesIn('DO $$ BEGIN UPDATE t SET a = 1; END $$'), ['UPDATE']);
     assert.deepEqual(sqlWritesIn('\\echo hi \\\\ DROP TABLE x'), ['DROP']);
@@ -245,7 +246,8 @@ describe('sqlWritesIn', () => {
     assert.deepEqual(sqlWritesIn('SELECT 1--1; DROP TABLE x'), ['DROP']);
     assert.deepEqual(sqlWritesIn('SELECT 5-3--2'), []);
     assert.deepEqual(sqlWritesIn('-- DROP TABLE x\nSELECT 1'), []);
-    assert.deepEqual(sqlWritesIn('SELECT 1;\t-- DELETE FROM t'), []);
+    // A tab before `--` is not proven prose under every dialect, so the line stays read: conservative, not a miss.
+    assert.deepEqual(sqlWritesIn('SELECT 1;\t-- DELETE FROM t'), ['DELETE']);
     assert.deepEqual(sqlWritesIn('SELECT 1-- a comment MySQL also reads\nDROP TABLE x'), ['DROP']);
   });
 
@@ -254,8 +256,8 @@ describe('sqlWritesIn', () => {
     // The body stays as it is, so a write inside it names even where it reads like a comment: a tag left unrecognized
     // would end the body early and lose it.
     assert.deepEqual(sqlWritesIn('DO $a1b2$ SELECT 1; -- DROP TABLE x\n$a1b2$'), ['DROP']);
-    // A tag may not start with a digit, so `$1$` is no dollar quote.
-    assert.deepEqual(sqlWritesIn('DO $1$ SELECT 1; -- DROP TABLE x\n$1$'), []);
+    // `$1$` is not a dollar quote, and a line holding a `$` is not proven prose, so the write on it stays named.
+    assert.deepEqual(sqlWritesIn('DO $1$ SELECT 1; -- DROP TABLE x\n$1$'), ['DROP']);
   });
 
   // The rule a reading is held to: a span is blanked only where every server agrees it never runs. Six spans that some
@@ -286,8 +288,10 @@ describe('sqlWritesIn', () => {
   it('opens a dollar quote only where an identifier cannot go on', () => {
     // `a$b$` is an identifier and `$c` follows it, so no quote opens there and the `--` after it is a real comment:
     // read as a quote, it would end the quote early and take the comment's text as body.
-    assert.deepEqual(sqlWritesIn('SELECT a$b$c; -- DROP TABLE x'), []);
-    assert.deepEqual(sqlWritesIn('SELECT 1$x$y; -- DELETE FROM t'), []);
+    // The guard no longer models dollar quotes, so the `--` after one is not trusted as prose; the line stays read and
+    // the write in it is named. That is the conservative direction the guard review asked for.
+    assert.deepEqual(sqlWritesIn('SELECT a$b$c; -- DROP TABLE x'), ['DROP']);
+    assert.deepEqual(sqlWritesIn('SELECT 1$x$y; -- DELETE FROM t'), ['DELETE']);
     // A tag after `;`, where no identifier can go on, still opens: its body is read, and its text names.
     assert.deepEqual(sqlWritesIn('DO $$ UPDATE t SET a = 1; $$'), ['UPDATE']);
   });
@@ -295,5 +299,20 @@ describe('sqlWritesIn', () => {
   it('leaves an echo line read when it holds a backquoted shell command', () => {
     assert.deepEqual(sqlWritesIn('\\echo `date` DROP TABLE x'), ['DROP']);
     assert.deepEqual(sqlWritesIn('\\echo no command here'), []);
+  });
+
+  // The guard review's N1-N4 and the security review's S14-S15: each is a write some server runs, and each is named
+  // on main. A reading that blanks the line loses it.
+  it('names the write in each span a server still runs (guard N1-N4, security S14-S15)', () => {
+    for (const sql of [
+      "SELECT ARRAY[']', ' -- ']; DROP TABLE x",
+      "SELECT 1 ` ' ` -- ' ; DROP TABLE x",
+      "SELECT 1 [ ' ] -- ' ; DROP TABLE x",
+      `SELECT "\\" , E'\\' -- ' , ' -- " -- ' ; DROP TABLE x`,
+      "SELECT /*! ' */ ' -- ' ; DROP TABLE x",
+      'SELECT 1; \\echo ;  DROP TABLE x',
+    ]) {
+      assert.ok(sqlWritesIn(sql).includes('DROP'), sql);
+    }
   });
 });
