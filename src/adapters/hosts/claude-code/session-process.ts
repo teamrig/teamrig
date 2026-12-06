@@ -2,7 +2,7 @@ import type { RunningProgram } from '../../../plugin-api/index.ts';
 
 /**
  * Claude Code's own program, and nothing whose name only starts the same. Every Claude Code teamrig runs on
- * (`MIN_CLAUDE_CODE`, 2.1.139) is this native binary: npm's package names `bin/claude.exe` as its entry from 2.1.113,
+ * (`CLAUDE_CODE_VERSION`'s floor, 2.1.139) is this native binary: npm's package names `bin/claude.exe` as its entry from 2.1.113,
  * and its Node.js fallback `cli-wrapper.cjs` only starts the binary as its child and waits, so Node.js never runs a
  * session itself.
  */

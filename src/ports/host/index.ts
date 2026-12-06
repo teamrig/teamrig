@@ -54,7 +54,7 @@ export type { ChannelAnswer, ChannelPlan, HostPlugin, InstallReach, MarketplaceR
 export type { HostModels, ModelFamily, ModelLadder, ModelPlace, RoutingOverride } from './models.ts';
 export { HOST_MOVE_KINDS, isHostMoveKind, type HostMoveFiles, type HostMoveFolder, type HostMoveKind, type MoveScope } from './move-files.ts';
 export type { HostPluginSkills, HostSkillsMarker } from './plugin-skills.ts';
-export type { HostSteps } from './steps.ts';
+export type { HostSteps, HostVersion } from './steps.ts';
 export type { StatusLine, StatusLineAnswer, StatusLinePlan, StatusReading } from './status-line.ts';
 export type { DatedRateLimits, RateLimits, RateWindow, TokenWeights, UsageMeter } from './usage-meter.ts';
 export type { FolderSettings, HostPaths } from './paths.ts';

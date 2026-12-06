@@ -169,6 +169,7 @@ export {
   type HostPluginSkills,
   type HostSkillsMarker,
   type HostSteps,
+  type HostVersion,
   type HostPorts,
   type HostSecrets,
   type HookLauncher,
