@@ -208,7 +208,9 @@ class XtermScreen implements ScreenModel {
 export function xtermScreens(module: XtermModule): ScreenModelMaker {
   return {
     make(size: PtySize): ScreenModel {
-      const made = new module.Terminal({ cols: size.cols, rows: size.rows, scrollback: 0, allowProposedApi: false });
+      // allowProposedApi: @xterm/headless 6 marks buffer (with parser, unicode and markers) as proposed API, and its
+      // getter throws unless this is on; the redraw reads the buffer, so without it no screen model works.
+      const made = new module.Terminal({ cols: size.cols, rows: size.rows, scrollback: 0, allowProposedApi: true });
       if (!isHeadlessTerminal(made)) {
         throw new Error('@xterm/headless made no terminal of the known shape');
       }
