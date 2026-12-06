@@ -13,7 +13,7 @@ import { isCarried, planExport, type ExportFile, type ExportHostFolder, type Exp
 import { isUnsupported, type MoveScope } from '../../ports/host/index.ts';
 import { teamInventory } from '../../team-move/inventory.ts';
 import { textOfBytes } from '../../team-move/file-text.ts';
-import { projectNames } from '../../team-move/project-names.ts';
+import { moveScopeOf } from '../../team-move/move-scope.ts';
 import type { PathRoot } from '../../team-move/path-tokens.ts';
 import { onePositional, requiredFlag, type ParsedArgs } from '../args.ts';
 import { callerOf, listOf } from '../inputs.ts';
@@ -57,11 +57,6 @@ function chosenTeams(names: readonly string[], subtree: boolean, loaded: KitTree
   return chosen;
 }
 
-/** The chosen teams' projects by name, each to its main checkout on this machine. */
-function projectsOf(chosen: readonly ChosenTeam[]): ReadonlyMap<string, string> {
-  return projectNames(chosen.map(({ name: team, found }) => ({ team, folder: found.kit.paths.home, repos: found.config.delivery.repos })));
-}
-
 /** The named roots a path may be tokenized to: the kit home, the user's home, each team's folder, each project folder. */
 function rootsOf(runtime: CliRuntime, loaded: KitTree, projects: ReadonlyMap<string, string>): PathRoot[] {
   const roots: PathRoot[] = [
@@ -77,15 +72,6 @@ function rootsOf(runtime: CliRuntime, loaded: KitTree, projects: ReadonlyMap<str
   return roots;
 }
 
-/**
- * The starts of the names of the chosen teams' own skills (rule 13): each session's area, and the shared prefix,
- * each followed by the dash a skill's name puts after it.
- */
-function skillPrefixesOf(chosen: readonly ChosenTeam[]): string[] {
-  const prefixes = chosen.flatMap(({ found: { config } }) => [...config.sessions, config.skills.sharedPrefix]);
-  return [...new Set(prefixes)].map((prefix) => `${prefix}-`);
-}
-
 /** The AI CLIs' folders the move carries, their links, and a line for each host that carries none. */
 interface HostRead {
   readonly folders: readonly ExportHostFolder[];
@@ -98,8 +84,7 @@ interface HostRead {
  * for this machine's scope, and each is walked without following a link and kept to the names the port gives. A
  * host that ships no such port, or that this teamrig does not ship, carries nothing and says so.
  */
-async function readHosts(runtime: CliRuntime, chosen: readonly ChosenTeam[], projects: ReadonlyMap<string, string>): Promise<HostRead> {
-  const scope: MoveScope = { userHome: runtime.userHome, projects, skillPrefixes: skillPrefixesOf(chosen) };
+async function readHosts(runtime: CliRuntime, chosen: readonly ChosenTeam[], scope: MoveScope): Promise<HostRead> {
   const folders: ExportHostFolder[] = [];
   const links: string[] = [];
   const notices: string[] = [];
@@ -235,12 +220,15 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
     reads.push(await readTeam(runtime, name, found.kit.paths, found.config, loaded.tree.parentOf(name)));
   }
   const highestId = Math.max(0, ...reads.map((read) => read.highestId));
-  const projects = projectsOf(chosen);
-  const hosts = await readHosts(runtime, chosen, projects);
+  const scope = moveScopeOf(
+    runtime.userHome,
+    chosen.map(({ name, found }) => ({ team: name, folder: found.kit.paths.home, config: found.config })),
+  );
+  const hosts = await readHosts(runtime, chosen, scope);
   const plan = planExport({
     teams: reads.map((read) => read.team),
     hostFolders: hosts.folders,
-    roots: rootsOf(runtime, loaded, projects),
+    roots: rootsOf(runtime, loaded, scope.projects),
     platform: runtime.platform,
     includePrivate: args.switches.has('include-private'),
     skip,
