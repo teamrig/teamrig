@@ -1,5 +1,4 @@
-import type { Env } from '../../../core/home.ts';
-import type { HostSteps, HostVersion } from '../../../plugin-api/index.ts';
+import type { Env, HostSteps, HostVersion } from '../../../plugin-api/index.ts';
 
 /** Claude Code's program, as a terminal runs it. */
 const PROGRAM = 'claude';
