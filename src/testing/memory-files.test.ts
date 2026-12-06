@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MemoryFiles, MemoryPathProbe } from './memory-files.ts';
+import { MemoryFiles, MemoryPathProbe, memoryFileBytes } from './memory-files.ts';
 
 describe('MemoryFiles reads', () => {
   it('reads at most the first bytes of a file, by either separator, and a missing one as undefined', async () => {
@@ -44,5 +44,35 @@ describe('MemoryFiles folders', () => {
     assert.equal(await files.move('/kit/a/T12', '/kit/c/T12'), true);
     assert.deepEqual([await files.list('/kit/a'), await files.list('/kit/c/T12')], [[], ['evidence']]);
     await assert.rejects(files.move('/kit/c/T12', '/kit/b/T12'), /exists already/);
+  });
+});
+
+describe('MemoryFiles bytes', () => {
+  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe]);
+
+  it('reads back a file written as bytes exactly, sized by its bytes, through a move', async () => {
+    const files = new MemoryFiles();
+    const bytes = memoryFileBytes(files);
+    await bytes.write('/t/a/logo.png', png);
+    assert.deepEqual([await bytes.read('/t/a/logo.png'), await files.size('/t/a/logo.png'), await files.list('/t/a')], [png, png.length, ['logo.png']]);
+    assert.equal(await files.move('/t/a', '/t/b'), true);
+    assert.deepEqual([await bytes.read('/t/b/logo.png'), await bytes.read('/t/a/logo.png')], [png, undefined]);
+  });
+
+  it('creates a bytes file only where none is, and a text write replaces the bytes', async () => {
+    const files = new MemoryFiles({ '/t/held.txt': 'old' });
+    const bytes = memoryFileBytes(files);
+    assert.deepEqual([await bytes.createExclusive('/t/held.txt', png), await bytes.createExclusive('/t/new.png', png)], [false, true]);
+    await files.write('/t/new.png', 'text now');
+    assert.deepEqual([await bytes.read('/t/new.png'), await files.size('/t/new.png')], [new TextEncoder().encode('text now'), 8]);
+  });
+
+  it('reads a text file as its UTF-8 bytes, a missing one as undefined, and fails a denied one', async () => {
+    const files = new MemoryFiles({ '/t/a.md': 'é' });
+    files.denyRead('/t/locked.bin');
+    await files.writeBytes('/t/locked.bin', png, false);
+    const bytes = memoryFileBytes(files);
+    assert.deepEqual([await bytes.read('/t/a.md'), await bytes.read('/t/none')], [Uint8Array.from([0xc3, 0xa9]), undefined]);
+    await assert.rejects(bytes.read('/t/locked.bin'), { code: 'EACCES' });
   });
 });
