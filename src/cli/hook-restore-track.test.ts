@@ -17,7 +17,7 @@ import { RESTORE_CHECK_LAUNCHER_SCRIPT } from '../restore/launcher.ts';
 import { LAUNCHER_RECORD_FORMAT, launcherRecordPath } from '../restore/launcher-refresh.ts';
 import { AUTH_FAILED, loginMarkerPath, parseLoginMarker, type LoginMarker } from '../restore/login.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../restore/registry.ts';
-import { APP, CLAUDE_SESSION, CLI_PID, CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CLI_PID, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FakeUserPath, quietRestore } from '../testing/fake-restore.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { FakeWebhook } from '../testing/fake-webhook.ts';
@@ -919,5 +919,14 @@ describe('hook restore-track: the auto-install (T6180)', () => {
     const none = new CliHarness();
     await seedKitHome(none.files, KIT, KIT_VERSION);
     assert.ok(!(await start(none, processes)).stdout.join('\n').includes('suggests'));
+  });
+
+  it("shows no suggestion, failing nothing, when the team's config cannot be read", async () => {
+    const kit = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'preview' } });
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    const files = new FaultyFiles(kit.files).fail('read', CONFIG_PATH, systemError('EACCES'));
+    const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), processes: new FakeProcesses(), files });
+    assert.deepEqual([result.code, result.stderr], [0, []]);
+    assert.ok(!result.stdout.join('\n').includes('suggests'), result.stdout.join('\n'));
   });
 });
