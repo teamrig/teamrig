@@ -135,7 +135,21 @@ export function similarIssues(target: SimilarDoc, corpus: readonly SimilarDoc[],
       matches.push({ ref: doc.ref, title: doc.title, score });
     }
   });
-  return matches.sort((a, b) => b.score - a.score || a.ref.localeCompare(b.ref)).slice(0, top);
+  return bestPerRef(matches.sort((a, b) => b.score - a.score || a.ref.localeCompare(b.ref))).slice(0, top);
+}
+
+/**
+ * The first match of each ref in `sorted`, its best: two tasks can mirror one issue (a slice of it, a follow-up), and
+ * one issue named twice would take two of the `top` places from other candidates (T6612).
+ */
+function bestPerRef(sorted: readonly SimilarMatch[]): SimilarMatch[] {
+  const best = new Map<string, SimilarMatch>();
+  for (const match of sorted) {
+    if (!best.has(match.ref)) {
+      best.set(match.ref, match);
+    }
+  }
+  return [...best.values()];
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
