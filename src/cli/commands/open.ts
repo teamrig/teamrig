@@ -603,9 +603,11 @@ async function closeSince(runtime: CliRuntime, log: SessionLog, id: string, resu
  * would start without the hooks the team expects, and say nothing. Refused for a host that loads no plugin folder,
  * and for a folder at or below a project folder a session works in (`projects`): a session there could rewrite the
  * hooks, and with them the guards, every session loads at its next start, around the owner gate on the key itself.
- * The check compares real paths, every link resolved, and refuses a folder that cannot be resolved; the folder it
- * checked is the folder the host loads. It does not make a folder safe: a session runs as the same user, so it can
- * still write one outside every project folder.
+ * The check compares real paths, every link resolved, and refuses a plugin folder that cannot be resolved; the folder
+ * it checked is the folder the host loads. A project folder that is not there is skipped, with a note: it cannot hold
+ * a plugin folder whose real path resolved, and one retired session's moved folder would otherwise stop every launch.
+ * Any other error reading a project folder stops the launch. The check alone does not make a folder safe, as a
+ * session runs as the same user: the install guard refuses a session's write in one.
  */
 async function pluginDirsOf(runtime: CliRuntime, config: KitConfig, launcher: SessionLauncher, projects: readonly string[]): Promise<readonly string[]> {
   if (config.pluginDirs.length === 0) {
@@ -615,7 +617,15 @@ async function pluginDirsOf(runtime: CliRuntime, config: KitConfig, launcher: Se
   if (manifest === undefined) {
     throw new RefusedError(`pluginDirs names ${config.pluginDirs.join(', ')}, but ${launcher.programName} loads no plugin folder`);
   }
-  const realProjects = await Promise.all(projects.map(async (folder) => ({ folder, real: await realFolderOf(runtime, folder, 'the project folder') })));
+  const realProjects: { readonly folder: string; readonly real: string }[] = [];
+  for (const folder of new Set(projects)) {
+    const real = await runtime.files.realPath(folder);
+    if (real === undefined) {
+      runtime.out.stdout(`NOTE the project folder ${folder} is not there, so it holds no plugin folder: the pluginDirs check skips it`);
+      continue;
+    }
+    realProjects.push({ folder, real });
+  }
   const dirs: string[] = [];
   for (const dir of config.pluginDirs) {
     const real = await realFolderOf(runtime, dir, 'the plugin folder');

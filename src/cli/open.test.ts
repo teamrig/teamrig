@@ -855,9 +855,23 @@ describe('teamrig launch', () => {
     assert.match(refused.stdout.join('\n'), /^REFUSED pluginDirs names \/data\/app\/teamrig, inside the project folder /);
     const gone = await (await onDisk({ ...TEAM, pluginDirs: [dir] }, APP)).run(LAUNCH, { probe, processes: none, env: { PATH: '/usr/local/bin' } });
     assert.match(gone.stdout.join('\n'), /^REFUSED the plugin folder \/data\/app\/teamrig cannot be resolved/);
-    const noProject = await (await onDisk({ ...TEAM, launch: { bravo: { project: '/work/gone' } }, pluginDirs: [dir] }, APP, dir)).run(LAUNCH, { probe, processes: none, env: { PATH: '/usr/local/bin' } });
-    assert.match(noProject.stdout.join('\n'), /^REFUSED the project folder .+ cannot be resolved/);
     assert.deepEqual(none.ran, []);
+  });
+
+  it('skips a project folder that is not there, and says so, but stops on any other error reading one', async () => {
+    const dir = '/opt/app/teamrig';
+    const probe = new FakePathProbe({ folders: [APP, dir], files: [CLAUDE, `${dir}/.claude-plugin/plugin.json`] });
+    const kit = await onDisk({ ...TEAM, launch: { bravo: { project: '/work/gone' } }, pluginDirs: [dir] }, APP, dir);
+    const processes = new FakeProcesses();
+    const started = await kit.run(LAUNCH, { probe, processes, env: { PATH: '/usr/local/bin' } });
+    assert.equal(started.code, EXIT.ok, started.stdout.join('\n'));
+    assert.ok(started.stdout.includes('NOTE the project folder /work/gone is not there, so it holds no plugin folder: the pluginDirs check skips it'), started.stdout.join('\n'));
+    assert.deepEqual(processes.ran[0]?.args.slice(0, 2), ['--plugin-dir', dir]);
+    const none = new FakeProcesses();
+    const files = new FaultyFiles(kit.files).fail('realPath', '/work/gone', systemError('EACCES'));
+    const failed = await kit.run(LAUNCH, { probe, processes: none, files, env: { PATH: '/usr/local/bin' } });
+    assert.equal(failed.code, EXIT.failed, [...failed.stdout, ...failed.stderr].join('\n'));
+    assert.deepEqual(none.ran, [], 'Claude Code never starts when a project folder cannot be read');
   });
 
   it('guards against a future environment read: no variable a caller sets chooses the plugin folders, so the hooks, a session runs', async () => {
