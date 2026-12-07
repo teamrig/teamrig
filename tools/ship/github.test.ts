@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type Mock, mock, test } from 'node:test';
-import { type CheckOutcome, type Gh, type GhSpawn, type Job, type JobsMemo, type Run, JOBS_REREAD_MS, evaluate, ghWithToken, heldRunsOf, newestRuns, parseCheckSuites, parseJobs, parseRun, parseRuns, parseStatuses, plannedOut, readChecks, rerunFailedJobs, runIdsOfCheckRuns, settleJobs, verdictOf } from './github.ts';
+import { type CheckOutcome, type Gh, type GhSpawn, type Job, type JobsMemo, type Run, JOBS_REREAD_MS, evaluate, ghWithToken, heldRunsOf, newestRuns, parseCheckSuites, parseJobs, parseRun, parseRuns, parseStatuses, plannedOut, readChecks, rerunFailedJobs, runIdsOfCheckRuns, settleJobs, UNSTARTED_LAST_RERUN_ATTEMPT, verdictOf } from './github.ts';
 
 const TOKEN = ['github', '_pat_', 'secret_value'].join('');
 const REPO = 'Owner/repo';
@@ -78,13 +78,18 @@ test('the verdict fails on any failure, passes only when all passed, and waits o
 
 test('a check short only by jobs cancelled before any step ran, in a first attempt, is unstarted and names its runs', () => {
   const [outcome] = evaluate(['mac'], [unstarted('mac', 7), unstarted('mac', 7), job('mac', 'success'), unstarted('mac', 8)], []);
-  assert.deepEqual(outcome, { name: 'mac', state: 'unstarted', detail: 'cancelled before any step ran, cancelled before any step ran, success, cancelled before any step ran', reruns: [7, 8] });
+  assert.deepEqual(outcome, { name: 'mac', state: 'unstarted', detail: 'cancelled before any step ran, cancelled before any step ran, success, cancelled before any step ran', reruns: [{ runId: 7, attempt: 1 }, { runId: 8, attempt: 1 }] });
   assert.equal(verdictOf(evaluate(['a', 'mac'], [job('a', 'success'), unstarted('mac', 7)], [])), 'rerun');
 });
 
-test('an unstarted cancel fails once it comes back on a later attempt, or when any other run of the check failed', () => {
-  const [again] = evaluate(['mac'], [unstarted('mac', 7, 2)], []);
-  assert.deepEqual(again, { name: 'mac', state: 'failed', detail: 'cancelled before any step ran, again on attempt 2', reruns: [] });
+test('an unstarted cancel on the second attempt still waits on a re-run: hosted macOS capacity can starve a leg twice (T6492)', () => {
+  const [again] = evaluate(['mac'], [unstarted('mac', 7, UNSTARTED_LAST_RERUN_ATTEMPT)], []);
+  assert.deepEqual(again, { name: 'mac', state: 'unstarted', detail: 'cancelled before any step ran, again on attempt 2', reruns: [{ runId: 7, attempt: 2 }] });
+});
+
+test('an unstarted cancel fails once it comes back past the re-run cap, or when any other run of the check failed', () => {
+  const [again] = evaluate(['mac'], [unstarted('mac', 7, UNSTARTED_LAST_RERUN_ATTEMPT + 1)], []);
+  assert.deepEqual(again, { name: 'mac', state: 'failed', detail: 'cancelled before any step ran, again on attempt 3', reruns: [] });
   assert.equal(evaluate(['mac'], [unstarted('mac', 7), job('mac', 'failure')], [])[0]?.state, 'failed');
   assert.equal(evaluate(['mac'], [unstarted('mac', 7)], [{ context: 'mac', state: 'error' }])[0]?.state, 'failed');
   assert.equal(evaluate(['mac'], [{ ...unstarted('mac', 7), started: true }], [])[0]?.state, 'failed', 'a job cancelled after a step began is a fail');
@@ -99,15 +104,17 @@ test('the verdict fails over a rerun, and waits over one while any check runs or
 test('the summary job failing only beside unstarted legs of its run is their echo, re-run with them', () => {
   const legs = [job('a', 'success'), unstarted('mac', 1)];
   const [, mac, all] = evaluate(['a', 'mac', 'all'], [...legs, job('all', 'failure')], [], 'all');
-  assert.deepEqual(all, { name: 'all', state: 'unstarted', detail: 'failure, an echo of legs cancelled before any step ran', reruns: [1] });
+  assert.deepEqual(all, { name: 'all', state: 'unstarted', detail: 'failure, an echo of legs cancelled before any step ran', reruns: [{ runId: 1, attempt: 1 }] });
   assert.equal(mac?.state, 'unstarted');
 });
 
-test('the summary job fails when any other leg of its run failed, on a later attempt, alone, in another run, or with no summary named', () => {
+test('the summary job fails when any other leg of its run failed, past the re-run cap, alone, in another run, or with no summary named', () => {
   const stateOfAll = (jobs: readonly Job[], summary: string | null = 'all'): string | undefined => evaluate(['all'], jobs, [], summary)[0]?.state;
   assert.equal(stateOfAll([unstarted('mac', 1), job('lint', 'failure'), job('all', 'failure')]), 'failed', 'a leg the merge does not wait for still fails it');
   assert.equal(stateOfAll([unstarted('mac', 1), job('lint', 'skipped'), job('all', 'failure')]), 'failed', 'a skipped leg is no echo');
-  assert.equal(stateOfAll([unstarted('mac', 1, 2), { ...job('all', 'failure'), runAttempt: 2 }]), 'failed');
+  const capped = UNSTARTED_LAST_RERUN_ATTEMPT + 1;
+  assert.equal(stateOfAll([unstarted('mac', 1, capped), { ...job('all', 'failure'), runAttempt: capped }]), 'failed');
+  assert.equal(stateOfAll([unstarted('mac', 1, 2), { ...job('all', 'failure'), runAttempt: 2 }]), 'unstarted', 'a second starve still echoes (T6492)');
   assert.equal(stateOfAll([job('all', 'failure')]), 'failed');
   assert.equal(stateOfAll([unstarted('mac', 2), job('all', 'failure')]), 'failed');
   assert.equal(stateOfAll([unstarted('mac', 1), job('all', 'failure')], null), 'failed');
@@ -294,7 +301,7 @@ test('parseCheckSuites and runIdsOfCheckRuns read the branch of each suite and t
 
 test('a flaky check that failed in its run\'s first attempt waits on a re-run; failing again on attempt 2 fails (T2988)', () => {
   const [first] = evaluate(['test'], [job('test', 'failure')], [], null, ['test']);
-  assert.deepEqual(first, { name: 'test', state: 'flaky', detail: 'failure', reruns: [1] });
+  assert.deepEqual(first, { name: 'test', state: 'flaky', detail: 'failure', reruns: [{ runId: 1, attempt: 1 }] });
   assert.equal(verdictOf(evaluate(['gates', 'test'], [job('gates', 'success'), job('test', 'failure')], [], null, ['test'])), 'rerun');
   assert.equal(evaluate(['test'], [{ ...job('test', 'failure'), runAttempt: 2 }], [], null, ['test'])[0]?.state, 'failed', 'a second failure is the change');
   assert.equal(evaluate(['test'], [job('test', 'failure')], [])[0]?.state, 'failed', 'a check not listed as flaky fails at once');
@@ -305,7 +312,7 @@ test('a flaky check that failed in its run\'s first attempt waits on a re-run; f
 test('a flaky failure beside any other failure fails at once; the summary echoing only a flaky leg waits on its re-run (T2988)', () => {
   assert.equal(verdictOf(evaluate(['gates', 'test'], [job('gates', 'failure'), job('test', 'failure')], [], null, ['test'])), 'failed');
   const [, , all] = evaluate(['gates', 'test', 'all'], [job('gates', 'success'), job('test', 'failure'), job('all', 'failure')], [], 'all', ['test']);
-  assert.deepEqual(all, { name: 'all', state: 'flaky', detail: "failure, an echo of a flaky leg's failure", reruns: [1] });
+  assert.deepEqual(all, { name: 'all', state: 'flaky', detail: "failure, an echo of a flaky leg's failure", reruns: [{ runId: 1, attempt: 1 }] });
   const [, , beside] = evaluate(['gates', 'test', 'all'], [job('gates', 'failure'), job('test', 'failure'), job('all', 'failure')], [], 'all', ['test']);
   assert.equal(beside?.state, 'failed');
   const [mac, , unstartedAll] = evaluate(['mac', 'gates', 'all'], [unstarted('mac', 1), job('gates', 'success'), job('all', 'failure')], [], 'all', ['test']);
