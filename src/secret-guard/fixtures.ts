@@ -9,10 +9,13 @@ import type { FoundSecret } from './redactor.ts';
  */
 
 /**
- * Where a result came from, as the call names it, never as its text claims: a file read by its own path, or a
- * search's output texts, whose lines open with the file each match is in. A shell result has none: it never qualifies.
+ * Where a result came from, as the call names it, never as its text claims: a file by the call's own path and where
+ * its links resolve (undefined when that failed), or a search's output texts, whose match lines open with the file
+ * each match is in. A shell result has none: it never qualifies.
  */
-export type FixtureSource = { readonly from: 'file'; readonly path: string } | { readonly from: 'search'; readonly texts: readonly string[] };
+export type FixtureSource =
+  | { readonly from: 'file'; readonly path: string; readonly resolved: string | undefined }
+  | { readonly from: 'search'; readonly texts: readonly string[] };
 
 /** The longest value that may be a fixture: a provider's test-mode key (about 100 characters) is a real credential (N5). */
 export const MAX_FIXTURE_LENGTH = 40;
@@ -30,10 +33,11 @@ const TEST_FILE = /\.(?:test|spec)\./;
 const SECRET_FILE_NAME = /^(?:\.env|secrets\.|credentials\.)/i;
 
 /**
- * A search output line's own path prefix, anchored at its start (`src/a.spec.ts:12:...`, `C:\r\a.test.ts:...`). No
- * whitespace in it, so a context line (`path-12-`) or a sentence never reads as one.
+ * A search match line's own path and line number, anchored at its start (`src/a.spec.ts:12:...`, `C:\r\a.test.ts:3:...`).
+ * No whitespace in the path, and the number is required: a context line (`path-12-text`) or a line printed with no
+ * number, whose own text could open like a path, never reads as one.
  */
-const LINE_PATH = /^((?:[A-Za-z]:)?[^\s:"'=]+):/;
+const MATCH_LINE = /^((?:[A-Za-z]:)?[^\s:"'=]+):\d+:/;
 
 /**
  * The kinds whose rotation task a result skips: the assigned-secret kind alone, and only when every secret of that
@@ -69,16 +73,21 @@ function valueTokens(value: string): string[] {
     .filter((token) => token !== '');
 }
 
-/** True when the call shows the value came from a test file (N2). */
+/**
+ * True when the call shows the value came from a test file (N2): a file whose path and resolved target are both test
+ * paths, so a link in a test folder to a real config never qualifies, or search lines that each open with one.
+ */
 function cameFromTest(value: string, source: FixtureSource, isSecretFile: (path: string) => boolean): boolean {
-  if (source.from === 'file') return isTestPath(source.path, isSecretFile);
+  if (source.from === 'file') {
+    return source.resolved !== undefined && isTestPath(source.path, isSecretFile) && isTestPath(source.resolved, isSecretFile);
+  }
   const lines = source.texts.flatMap((text) => text.split(/\r?\n/)).filter((line) => line.includes(value));
   return lines.length > 0 && lines.every((line) => lineFromTest(line, value, isSecretFile));
 }
 
-/** True when a search line opens with a test file's path and the value stands only after that prefix. */
+/** True when a search line is a match line opening with a test file's path, and the value stands only after that prefix. */
 function lineFromTest(line: string, value: string, isSecretFile: (path: string) => boolean): boolean {
-  const match = LINE_PATH.exec(line);
+  const match = MATCH_LINE.exec(line);
   const path = match?.[1];
   if (match === null || path === undefined) return false;
   return !match[0].includes(value) && isTestPath(path, isSecretFile);

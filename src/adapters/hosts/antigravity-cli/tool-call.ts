@@ -123,6 +123,8 @@ const READERS = {
     path: stringField(input, 'SearchPath'),
     glob: undefined,
     showsContent: true,
+    // No spec holds grep_search's real output shape yet.
+    linesNamePaths: false,
   }),
   find_by_name: (name, input) => ({
     kind: 'search',
@@ -131,6 +133,7 @@ const READERS = {
     path: stringField(input, 'SearchDirectory'),
     glob: stringField(input, 'Pattern'),
     showsContent: false,
+    linesNamePaths: false,
   }),
   list_dir: (name, input) => ({
     kind: 'search',
@@ -139,6 +142,7 @@ const READERS = {
     path: stringField(input, 'DirectoryPath'),
     glob: undefined,
     showsContent: false,
+    linesNamePaths: false,
   }),
   read_url_content: (name, input) => ({ kind: 'web', name, input, url: stringField(input, 'Url') }),
   search_web: (name, input) => ({ kind: 'web', name, input, url: undefined }),

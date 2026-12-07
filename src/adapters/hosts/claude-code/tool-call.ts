@@ -121,8 +121,11 @@ const READERS: Readonly<Record<string, Reader>> = {
     path: stringField(input, 'path'),
     glob: stringField(input, 'glob'),
     showsContent: stringField(input, 'output_mode') === 'content',
+    // ripgrep prints `<path>:<n>:` on a match line of a folder search; `-n false` drops the number, context lines
+    // read `<path>-<n>-`, and a single-file search drops the path (the reader takes that from the call's path).
+    linesNamePaths: stringField(input, 'output_mode') === 'content' && input['-n'] !== false,
   }),
-  Glob: (name, input) => ({ kind: 'search', name, input, path: stringField(input, 'path'), glob: stringField(input, 'pattern'), showsContent: false }),
+  Glob: (name, input) => ({ kind: 'search', name, input, path: stringField(input, 'path'), glob: stringField(input, 'pattern'), showsContent: false, linesNamePaths: false }),
   WebFetch: web,
   WebSearch: web,
   Agent: helper,

@@ -44,7 +44,7 @@ export async function secretRedactReplyOf(runtime: CliRuntime, event: HookEvent)
   if (redaction.classes.length === 0) {
     return undefined;
   }
-  const fixtures = config.fixtureSkip ? fixturesOf(event, result.response, redaction, rules) : new Set<string>();
+  const fixtures = config.fixtureSkip ? await fixturesOf(event, result.response, redaction, rules, runtime.files) : new Set<string>();
   const rotations = await fileRotations(runtime, event, { tool: result.tool, kinds: redaction.classes, accounts: redaction.accounts, fixtures });
   const rotation = rotationText(rotatorOf(guard.load), rotations);
   return replaced === undefined

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import type { ConfigLoad } from '../config/load.ts';
 import { testConfig } from '../testing/config.ts';
 import { hookEventOf } from '../testing/host.ts';
+import { MemoryFiles } from '../testing/memory-files.ts';
+import type { JsonRecord } from '../core/guards.ts';
 import type { HookEvent } from '../ports/host/index.ts';
 import { fixtureSourceOf, redactableResultOf, redactedLine, rotationText, rotatorOf, withheldLine, withheldResultOf } from './secret-redact.ts';
 
@@ -63,19 +65,54 @@ describe('withheldResultOf', () => {
 });
 
 describe('fixtureSourceOf', () => {
-  it("names a read's own path and a search's output texts", () => {
+  const SPEC = '/w/r/a.spec.ts';
+  const filesWithSpec = (): MemoryFiles => new MemoryFiles({ [SPEC]: TOKEN, '/w/config/prod.yaml': TOKEN });
+  const grep = (input: JsonRecord, content: string): { event: HookEvent; found: JsonRecord } => {
+    const found = { mode: 'content', filenames: [], content };
+    return { event: hookEventOf({ cwd: '/w', tool_name: 'Grep', tool_input: { pattern: 'x', ...input }, tool_response: found }), found };
+  };
+
+  it("names a read's own path with its links resolved from the call's folder", async () => {
     const text = { type: 'text', file: { filePath: 'a.spec.ts', content: TOKEN } };
-    const read = hookEventOf({ tool_name: 'Read', tool_input: { file_path: 'r/a.spec.ts' }, tool_response: text });
-    assert.deepEqual(fixtureSourceOf(read, text), { from: 'file', path: 'r/a.spec.ts' });
-    const found = { mode: 'content', filenames: [], content: `r/a.spec.ts:3:${TOKEN}` };
-    const search = hookEventOf({ tool_name: 'Grep', tool_input: { pattern: 'x' }, tool_response: found });
-    assert.deepEqual(fixtureSourceOf(search, found), { from: 'search', texts: ['content', `r/a.spec.ts:3:${TOKEN}`] });
+    const read = hookEventOf({ cwd: '/w', tool_name: 'Read', tool_input: { file_path: 'r/a.spec.ts' }, tool_response: text });
+    assert.deepEqual(await fixtureSourceOf(read, text, filesWithSpec()), { from: 'file', path: 'r/a.spec.ts', resolved: SPEC });
   });
 
-  it('names none for a shell call, whatever its text says, nor for a read with no path', () => {
+  it('names a link by where it leads, and leaves a path it cannot resolve unresolved', async () => {
+    const files = filesWithSpec();
+    files.link('/w/test/prod.yaml', '/w/config/prod.yaml');
+    const text = { type: 'text', file: { filePath: 'prod.yaml', content: TOKEN } };
+    const link = hookEventOf({ cwd: '/w', tool_name: 'Read', tool_input: { file_path: '/w/test/prod.yaml' }, tool_response: text });
+    assert.deepEqual(await fixtureSourceOf(link, text, files), { from: 'file', path: '/w/test/prod.yaml', resolved: '/w/config/prod.yaml' });
+    const noFolder = hookEventOf({ tool_name: 'Read', tool_input: { file_path: 'r/a.spec.ts' }, tool_response: text });
+    assert.deepEqual(await fixtureSourceOf(noFolder, text, files), { from: 'file', path: 'r/a.spec.ts', resolved: undefined });
+  });
+
+  it("names a folder search's texts where its lines open with their file and number", async () => {
+    const { event, found } = grep({ path: 'r', output_mode: 'content' }, `r/a.spec.ts:3:${TOKEN}`);
+    assert.deepEqual(await fixtureSourceOf(event, found, filesWithSpec()), { from: 'search', texts: ['content', `r/a.spec.ts:3:${TOKEN}`] });
+  });
+
+  it('names the searched file for a search of one file, whose lines name no file, whatever its text opens with', async () => {
+    const { event, found } = grep({ path: 'r/a.spec.ts', output_mode: 'content', '-n': false }, `tests/a:${TOKEN}`);
+    assert.deepEqual(await fixtureSourceOf(event, found, filesWithSpec()), { from: 'file', path: 'r/a.spec.ts', resolved: SPEC });
+  });
+
+  it('names none for a folder search whose lines carry no number, nor for a host whose lines are unproven', async () => {
+    const { event, found } = grep({ path: 'r', output_mode: 'content', '-n': false }, `tests/a:${TOKEN}`);
+    assert.equal(await fixtureSourceOf(event, found, filesWithSpec()), undefined);
+    const unproven: HookEvent = {
+      ...event,
+      call: { kind: 'search', name: 'grep_search', input: {}, path: '/w/r', glob: undefined, showsContent: true, linesNamePaths: false },
+    };
+    assert.equal(await fixtureSourceOf(unproven, found, filesWithSpec()), undefined);
+  });
+
+  it('names none for a shell call, whatever its text says, nor for a read with no path', async () => {
     const ran = bashResult(`r/a.spec.ts:3:${TOKEN}`);
-    assert.equal(fixtureSourceOf(hookEventOf({ tool_name: 'Bash', tool_input: { command: 'cat r/a.spec.ts' }, tool_response: ran }), ran), undefined);
-    assert.equal(fixtureSourceOf(hookEventOf({ tool_name: 'Read', tool_input: {}, tool_response: ran }), ran), undefined);
+    const files = filesWithSpec();
+    assert.equal(await fixtureSourceOf(hookEventOf({ tool_name: 'Bash', tool_input: { command: 'cat r/a.spec.ts' }, tool_response: ran }), ran, files), undefined);
+    assert.equal(await fixtureSourceOf(hookEventOf({ tool_name: 'Read', tool_input: {}, tool_response: ran }), ran, files), undefined);
   });
 });
 

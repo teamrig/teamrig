@@ -105,6 +105,12 @@ export interface SearchCall extends ToolCallBase {
   readonly glob: string | undefined;
   /** Whether the answer shows lines of the files it matched, not only their names. */
   readonly showsContent: boolean;
+  /**
+   * Whether each match line of the answer opens with its file's path and line number (`<path>:<n>:`) when the call
+   * searches a folder, as a spec of the host's real output holds; false where unproven, so the line's own text is
+   * never taken for where it came from.
+   */
+  readonly linesNamePaths: boolean;
 }
 
 /** A page fetched or a web search. */

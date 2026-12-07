@@ -12,7 +12,7 @@ const SPEC = 'src/auth/login.spec.ts';
 const noSecretFiles = (): boolean => false;
 
 const assigned = (value: string, shapes: readonly string[] = [ASSIGNED_SECRET.id]): FoundSecret => ({ value, kind: KIND, shapes });
-const read = (path: string): FixtureSource => ({ from: 'file', path });
+const read = (path: string, resolved: string | undefined = path): FixtureSource => ({ from: 'file', path, resolved });
 const search = (...texts: string[]): FixtureSource => ({ from: 'search', texts });
 
 describe('fixtureKinds', () => {
@@ -26,6 +26,12 @@ describe('fixtureKinds', () => {
 
   it('skips none for a read of a non-test path', () => {
     assert.equal(fixtureKinds([assigned(FIXTURE)], read('src/auth/login.ts'), noSecretFiles).size, 0);
+  });
+
+  it('skips none for a link in a test folder that resolves outside one, nor for a file whose links did not resolve', () => {
+    assert.equal(fixtureKinds([assigned(FIXTURE)], read('test/prod.yaml', 'config/prod.yaml'), noSecretFiles).size, 0);
+    assert.equal(fixtureKinds([assigned(FIXTURE)], read(SPEC, undefined), noSecretFiles).size, 0);
+    assert.equal(fixtureKinds([assigned(FIXTURE)], read('test/a.ts', 'r/fixtures/a.ts'), noSecretFiles).size, 1);
   });
 
   it('skips none for a value with no whole-word marker', () => {
@@ -66,6 +72,13 @@ describe('fixtureKinds', () => {
 
   it('skips no search context line, whose prefix is no path', () => {
     const text = join(`${SPEC}-12-`, 'password = "', FIXTURE, '"');
+    assert.equal(fixtureKinds([assigned(FIXTURE)], search(text), noSecretFiles).size, 0);
+    const dashed = join('p/prod.yaml-12-db.test.password: "', FIXTURE, '"');
+    assert.equal(fixtureKinds([assigned(FIXTURE)], search(dashed), noSecretFiles).size, 0);
+  });
+
+  it('skips no search line with no line number, whose own text may open like a test path', () => {
+    const text = join('tests/a:password = "', FIXTURE, '"');
     assert.equal(fixtureKinds([assigned(FIXTURE)], search(text), noSecretFiles).size, 0);
   });
 

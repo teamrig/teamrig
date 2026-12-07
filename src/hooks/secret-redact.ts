@@ -1,4 +1,6 @@
+import { isAbsolute, join } from 'node:path';
 import type { ConfigLoad } from '../config/load.ts';
+import type { Files } from '../core/files.ts';
 import { isRecord } from '../core/guards.ts';
 import { KIT_NAME } from '../core/home.ts';
 import type { HookEvent, ToolAnswer } from '../ports/host/index.ts';
@@ -55,22 +57,48 @@ export function withheldResultOf(event: HookEvent): RedactableResult | undefined
   return { tool: call.name, response: isRecord(answer) ? answer : { output: answer } };
 }
 
+/** What the fixture judge reads of the disk: where a path's links lead, and whether a file is there. */
+export type FixtureFiles = Pick<Files, 'realPath' | 'size'>;
+
 /**
- * Where the event's call says its result came from, for the fixture judge (T5803 N2): a read's own path, or a
- * search's output texts, whose lines open with their file; none for any other call, a shell's above all, whose text
- * may name a test file while it prints a real value.
+ * Where the event's call says its result came from, for the fixture judge (T5803 N2): a read's own path, a search of
+ * one file's path (its lines name no file), or a folder search's output texts where its host opens each match line
+ * with its file and number; none for any other call, a shell's above all, whose text may name a test file while it
+ * prints a real value. A file's path is taken with every link resolved, so a link in a test folder is judged by its
+ * target too.
  */
-export function fixtureSourceOf(event: HookEvent, response: ToolAnswer): FixtureSource | undefined {
+export async function fixtureSourceOf(event: HookEvent, response: ToolAnswer, files: FixtureFiles): Promise<FixtureSource | undefined> {
   const { call } = event;
   if (call?.kind === 'read') {
-    return call.path === undefined ? undefined : { from: 'file', path: call.path };
+    return call.path === undefined ? undefined : fileSourceOf(call.path, event.cwd, files);
   }
-  return call?.kind === 'search' ? { from: 'search', texts: answerTexts(response) } : undefined;
+  if (call?.kind !== 'search') {
+    return undefined;
+  }
+  if (call.path !== undefined) {
+    const searched = await fileSourceOf(call.path, event.cwd, files);
+    if (searched.resolved !== undefined && (await files.size(searched.resolved)) !== undefined) {
+      return searched;
+    }
+  }
+  return call.linesNamePaths ? { from: 'search', texts: answerTexts(response) } : undefined;
+}
+
+/** A file source of `path` as the call wrote it, with its links resolved from the call's folder; unresolved when that fails. */
+async function fileSourceOf(path: string, cwd: string | undefined, files: FixtureFiles): Promise<Extract<FixtureSource, { from: 'file' }>> {
+  const absolute = isAbsolute(path) ? path : cwd === undefined ? undefined : join(cwd, path);
+  return { from: 'file', path, resolved: absolute === undefined ? undefined : await files.realPath(absolute) };
 }
 
 /** The kinds a redaction's result skips the rotation task for, as likely test fixtures (see `fixtureKinds`). */
-export function fixturesOf(event: HookEvent, response: ToolAnswer, redaction: Pick<Redaction, 'secrets'>, rules: SecretRules): ReadonlySet<string> {
-  return fixtureKinds(redaction.secrets, fixtureSourceOf(event, response), (path) => rules.paths.listed(path, BY_NAME));
+export async function fixturesOf(
+  event: HookEvent,
+  response: ToolAnswer,
+  redaction: Pick<Redaction, 'secrets'>,
+  rules: SecretRules,
+  files: FixtureFiles,
+): Promise<ReadonlySet<string>> {
+  return fixtureKinds(redaction.secrets, await fixtureSourceOf(event, response, files), (path) => rules.paths.listed(path, BY_NAME));
 }
 
 /**
