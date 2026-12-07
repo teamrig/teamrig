@@ -34,14 +34,16 @@ const CASES: readonly StepsCase[] = [
   },
   {
     id: 'steps.terminal',
-    title: 'names, on one line each, the commands that resume a session, update a plugin and update the host, each naming what it acts on',
+    title: 'names, on one line each, the commands that resume a session, update a plugin and update the host, each naming the session or plugin it acts on',
     features: ['plugin.install-update', 'sessions.resume'],
     run: ({ port, world }) => {
       assertStep(port.resume(world.session), 'resumes a session');
       assert.ok(port.resume(world.session).includes(world.session), `the step that resumes ${world.session} does not name it`);
       const update = port.updatePlugin(world.plugin, world.marketplace);
       assertStep(update, 'updates a plugin');
-      assert.ok(update.includes(world.plugin) && update.includes(world.marketplace), `the step that updates ${world.plugin} does not name it and ${world.marketplace}`);
+      // The marketplace is not asked: a host with none (Antigravity CLI) updates a plugin by its own route, and each
+      // adapter's own spec holds its exact text.
+      assert.ok(update.includes(world.plugin), `the step that updates ${world.plugin} does not name it`);
       assertStep(port.updateHost, 'updates the host');
       assert.notEqual(port.updateHost, update, 'updating the host and the plugin share one step');
     },

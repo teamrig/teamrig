@@ -12,7 +12,10 @@ export interface HostSteps {
   pluginCommand(name: string): string;
   /** The terminal command that reopens the host's session `id` with its history. */
   resume(id: string): string;
-  /** The terminal command that updates `plugin` from `marketplace`. */
+  /**
+   * The terminal command that updates `plugin`. A host that installs plugins from a marketplace names `marketplace`,
+   * the one it came from; a host with none names its own update route and leaves `marketplace` out.
+   */
   updatePlugin(plugin: string, marketplace: string): string;
   /** The terminal command that updates the host itself. */
   readonly updateHost: string;
