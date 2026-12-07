@@ -4437,10 +4437,13 @@ Output:
 
 ```text
 REVOKED github: no role; the old config is at ~/.teamrig/teams/shop/backups/config.roles-revoke.json
-REWROTE team shop's auto mode lines in ~/.claude/settings.json; the old settings file is at ~/.teamrig/backups/claude-settings.json
-  REMOVE ~/.claude/settings.json autoMode.environment: [teamrig shop] Service roles: ...
-  ADD ~/.claude/settings.json autoMode.environment: [teamrig shop] Service roles: team shop grants none ...
+REWROTE team shop's auto mode lines in <settings>; the old settings file is at ~/.teamrig/backups/claude-settings.json
+  REMOVE <settings> autoMode.environment: [teamrig shop] <host> role: team shop's <host> role is held by session backend, ...
+  ADD <settings> autoMode.environment: [teamrig shop] <host> role: team shop's <host> role is held by no session ...
 ```
+
+`<settings>` is the host settings file the lines are in, as `teamrig automode install` prints it, and `<host>` the
+team's code host.
 
 ### teamrig roles list
 
