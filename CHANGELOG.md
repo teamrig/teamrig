@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.541.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.541.0...teamrig-v0.541.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **key:** a Windows credential read that fails names PowerShell's error, not its #&lt; CLIXML header (T6603) ([203eeb9](https://github.com/teamrig/teamrig/commit/203eeb9cf4a6e8365d8fc6522c2b617a2ddeb788))
+* **ship:** the keychain read names PowerShell's error, not its #&lt; CLIXML header (T6603) ([01b2581](https://github.com/teamrig/teamrig/commit/01b2581530d3ebd91435c321bb03b23c9319eb92))
+
 ## [0.541.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.540.1...teamrig-v0.541.0) (2026-12-06)
 
 
