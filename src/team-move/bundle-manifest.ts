@@ -49,7 +49,7 @@ export interface BundleManifest {
   readonly highestId: number;
   readonly tokens: readonly string[];
   readonly files: readonly ManifestFile[];
-  /** The AI CLIs' own files; none in a format-1 bundle, which has no such field. */
+  /** The AI CLIs' own files; none in a format-1 or format-2 bundle, which has no such field. */
   readonly hostFiles: readonly ManifestHostFile[];
 }
 
@@ -223,7 +223,7 @@ function hostFileOf(entry: unknown): Checked<ManifestHostFile> {
   return ok({ host, kind, project, path, size, sha256 });
 }
 
-/** The manifest's AI CLI files: none when the field is absent, as in a format-1 bundle. */
+/** The manifest's AI CLI files: none when the field is absent, as in a format-1 or format-2 bundle. */
 function hostFilesOf(value: unknown): Checked<ManifestHostFile[]> {
   if (value === undefined) {
     return ok([]);

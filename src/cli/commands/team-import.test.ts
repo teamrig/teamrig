@@ -51,8 +51,10 @@ interface BundleShape {
   readonly root?: JsonRecord;
   readonly tokens?: readonly string[];
   readonly extra?: readonly Bundled[];
-  /** The AI CLIs' own files the bundle carries. */
+  /** The AI CLIs' own files the bundle carries; with none the manifest has no "hostFiles", as before format 3. */
   readonly hosts?: readonly BundledHostFile[];
+  /** The bundle format the manifest names; 1 by default. */
+  readonly format?: number;
 }
 
 /** An AI CLI's file in the bundle, under its host, kind and project's place. */
@@ -72,13 +74,18 @@ function onDiskOf(path: string): string {
   return join(BUNDLE, ...bundleFilePath('shop', path).split('/'));
 }
 
+function hostManifestLine(file: BundledHostFile): JsonRecord {
+  const bytes = Buffer.from(file.text, 'utf8');
+  return { host: file.host, kind: file.kind, ...(file.project === undefined ? {} : { project: file.project }), path: file.path, size: bytes.length, sha256: sha256Of(bytes) };
+}
+
 /** A tree with the schema beside the CLI and a bundle of team `shop`, each file as the manifest names it. */
 async function withBundle(shape: BundleShape = {}): Promise<CliHarness> {
   const kit = await treeHarness(shape.root);
   await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
   const files: Bundled[] = [{ path: 'config.json', text: shopConfig(shape.parent, shape.project, shape.budget), onDisk: shape.onDisk }, ...(shape.extra ?? [])];
   const manifest = {
-    v: 1,
+    v: shape.format ?? 1,
     teamrig: '1.2.3',
     teams: [shape.parent === undefined ? { name: 'shop' } : { name: 'shop', parent: shape.parent }],
     highestId: 0,
@@ -87,10 +94,7 @@ async function withBundle(shape: BundleShape = {}): Promise<CliHarness> {
       const bytes = file.bytes ?? Buffer.from(file.text, 'utf8');
       return { team: 'shop', path: file.path, size: bytes.length, sha256: sha256Of(bytes), ...(file.bytes === undefined ? {} : { binary: true }) };
     }),
-    hostFiles: (shape.hosts ?? []).map((file) => {
-      const bytes = Buffer.from(file.text, 'utf8');
-      return { host: file.host, kind: file.kind, ...(file.project === undefined ? {} : { project: file.project }), path: file.path, size: bytes.length, sha256: sha256Of(bytes) };
-    }),
+    ...(shape.hosts === undefined ? {} : { hostFiles: shape.hosts.map(hostManifestLine) }),
   };
   await kit.files.write(join(BUNDLE, BUNDLE_MANIFEST), JSON.stringify(manifest));
   for (const file of files) {
@@ -241,6 +245,15 @@ describe('teamrig team import', () => {
     assert.equal(undone.code, EXIT.ok, printed(undone));
     assert.deepEqual(startingWith(undone, 'REMOVED '), ['REMOVED config.json', 'REMOVED notes/shot.png']);
     assert.equal(await kit.files.readBytes(shot), undefined);
+  });
+
+  it("imports a format-2 bundle, which carries binary files and no AI CLI file, as its export wrote it (T6608)", async () => {
+    const kit = await withBundle({ format: 2, extra: [{ path: 'notes/shot.png', text: '', bytes: IMAGE_BYTES }] });
+    const result = await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.match(result.stdout[0] ?? '', /^BUNDLE .+: format 2, /);
+    assert.deepEqual(startingWith(result, 'WROTE '), ['WROTE shop: 2 file(s) and state/imported.json']);
+    assert.deepEqual(await kit.files.readBytes(join(teamHomeOf('shop'), 'notes', 'shot.png')), IMAGE_BYTES);
   });
 
   it('carries a ~ path key as written, with no token, and the new home reads it from its own folder', async () => {

@@ -77,12 +77,12 @@ describe('parseBundleManifest', () => {
     });
   });
 
-  it('reads the AI CLI files of a format-2 manifest, a project or none', () => {
+  it('reads the AI CLI files of a format-3 manifest, a project or none', () => {
     const hostFiles = [
       { host: 'claude-code', kind: 'project-memory', project: 'web', path: 'MEMORY.md', size: 4, sha256: SHA },
       { host: 'claude-code', kind: 'team-skill', path: 'web-ship/SKILL.md', size: 5, sha256: SHA },
     ];
-    const read = parseBundleManifest(2, manifest({ v: 2, hostFiles }));
+    const read = parseBundleManifest(3, manifest({ v: 3, hostFiles }));
     assert.deepEqual(read.ok && read.value.hostFiles, [
       { host: 'claude-code', kind: 'project-memory', project: 'web', path: 'MEMORY.md', size: 4, sha256: SHA },
       { host: 'claude-code', kind: 'team-skill', project: undefined, path: 'web-ship/SKILL.md', size: 5, sha256: SHA },
