@@ -107,6 +107,15 @@ describe('teamrig team export', () => {
     assert.match(team ?? '', /left out: machine 1, private \d+, unknown 1, skipped 0$/);
   });
 
+  it("carries each session's marks of the threads it read, one file per session (T6650)", async () => {
+    const kit = await treeHarness();
+    await kit.files.write(join(TEAM_HOME, 'state', 'seen', 'lead.json'), '{"version":1,"marks":[]}\n');
+    const result = await exportOf(kit, ['app']);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    const [team] = startingWith(result, 'TEAM app: ');
+    assert.match(team ?? '', /unknown 0, skipped 0$/);
+  });
+
   it('names a link under the folder and never walks into it', async () => {
     const kit = await treeHarness();
     await kit.files.write(join('/', 'elsewhere', 'other.md'), 'not the team');
