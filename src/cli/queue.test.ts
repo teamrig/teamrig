@@ -8,6 +8,7 @@ import { lineFrontPath, LineFrontStore } from '../delivery/line-front-store.ts';
 import { isLineSample } from '../delivery/line-sample.ts';
 import { LINE_SAMPLE_EVERY_MS } from './commands/queue-dispatch.ts';
 import { isRecord } from '../core/guards.ts';
+import { pathKey } from '../core/paths.ts';
 import { recordPass } from '../delivery/push-pass.ts';
 import { parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
 import { KIT_VERSION } from '../core/version.ts';
@@ -1523,6 +1524,42 @@ describe("teamrig queue runs a configured ship tool only from main's current cod
     assert.deepEqual([result.code, steps.ran.length, git.log], [EXIT.ok, 1, ['fetch /repo/ship origin', 'detachAt /repo/ship origin/main']]);
   });
 
+  /**
+   * A step that waits for po's lock, and whose reads of the tool's checkout git does not answer `unanswered` times once
+   * it waits; records what the host lock file held at each wait to read again.
+   */
+  async function unansweredUnderLock(unanswered: number): Promise<{ result: CliResult; steps: FakeSteps; heldAtReread: (string | undefined)[]; lockAfter: string | undefined }> {
+    const { kit, steps } = harness(SHIPPING);
+    await kit.files.write(LOCK, heldBy('2030-01-08T10:40:00.000Z'));
+    const git = shipGit();
+    const heldAtReread: (string | undefined)[] = [];
+    let waited = false;
+    const sleep = async (ms: number): Promise<void> => {
+      if (ms === SHIP_TOOL_REREAD_MS) {
+        heldAtReread.push(await kit.files.read(LOCK));
+      } else if (!waited) {
+        waited = true;
+        git.unanswered.push(...Array.from({ length: unanswered }, () => UNANSWERED));
+      }
+      await kit.clock.sleep(ms);
+    };
+    const result = await kit.run(SHIP_STEP, { steps, mergeGit: git, sleep, sessionProcesses: otherRuns() });
+    return { result, steps, heldAtReread, lockAfter: await kit.files.read(LOCK) };
+  }
+
+  it("lets the host lock go while it waits to read again a tool's checkout git did not answer under it, then runs (T4663)", async () => {
+    const { result, steps, heldAtReread } = await unansweredUnderLock(1);
+    const letGo = result.stdout.filter((line) => line.includes('the host lock is let go, and the step reads it again in 15 s in its place in line'));
+    assert.deepEqual([result.code, steps.ran.length, heldAtReread, letGo.length], [EXIT.ok, 1, [undefined], 1]);
+  });
+
+  it('refuses, holding no lock, a step whose reads under the lock git never answers, having let the lock go at each wait (T4663)', async () => {
+    const { result, steps, heldAtReread, lockAfter } = await unansweredUnderLock(10);
+    const unread = `could not read the checkout of the ship tool ${SHIP_TOOL}, so the step did not run: ${UNANSWERED}, at each of ${SHIP_TOOL_READS} reads 15 s apart; git gave no answer, which says nothing of the tool, so queue the step again once git answers on this host`;
+    const free = Array.from({ length: SHIP_TOOL_READS - 1 }, () => undefined);
+    assert.deepEqual([result.code, result.stdout.at(-1), steps.ran, heldAtReread, lockAfter], [EXIT.refused, `REFUSED ${unread}`, [], free, undefined]);
+  });
+
   it('runs a ship step whose tool moved on to the newest main while it waited', async () => {
     const { kit, steps } = harness(SHIPPING);
     await kit.files.write(LOCK, heldBy('2030-01-08T10:40:00.000Z'));
@@ -1774,7 +1811,7 @@ describe("teamrig queue gives a ship step the task its worktree's branch names (
   }
 
   /** The repository the share of a step queued with `args` records, its folder APP read through `git`. */
-  async function heldRepo(team: Readonly<Record<string, unknown>>, args: readonly string[], git: FakeMergeGit): Promise<unknown> {
+  async function heldRepo(team: Readonly<Record<string, unknown>>, args: readonly string[], git: FakeMergeGit, platform: NodeJS.Platform = 'linux'): Promise<unknown> {
     const { kit, steps } = harness(team);
     let held: unknown;
     steps.ends(0, MINUTE).whileRunning(async () => {
@@ -1782,7 +1819,7 @@ describe("teamrig queue gives a ship step the task its worktree's branch names (
       const request = isRecord(share) ? share['request'] : undefined;
       held = isRecord(request) ? request['repo'] : 'no request';
     });
-    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'step', ...args], { steps, mergeGit: git });
+    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'step', ...args], { steps, mergeGit: git, platform });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     return held;
   }
@@ -1842,6 +1879,24 @@ describe("teamrig queue gives a ship step the task its worktree's branch names (
     assert.equal(await heldRepo(team, ['--kind', 'ship', '--', 'node', SHIP_TOOL, 'merge', worktree], git), '/repo/b/.git');
     assert.equal(await heldRepo(team, ['--kind', 'ship', '--', 'node', SHIP_TOOL, worktree, '/tasks/T1/plan.json', '--merge'], git), '/repo/b/.git');
     assert.equal(await heldRepo(team, ['--kind', 'ship', '--', 'node', SHIP_TOOL, '/repo/none', '--merge'], git), undefined, 'a worktree in no repository');
+  });
+
+  it('records one repository for two spellings of its git folder where the filesystem ignores case, two where it does not (T4593)', async () => {
+    const git = shipGit();
+    const upper = '/repo/b/.claude/worktrees/t1-cli';
+    const lower = '/repo/b/.claude/worktrees/t2-cli';
+    git.checkouts.set(APP, { top: APP, branch: 'main', mainCheckout: '/repo/a', linked: true });
+    git.checkouts.set(upper, { top: upper, branch: 'feat/t1-cli', mainCheckout: '/Repo/B', linked: true });
+    git.checkouts.set(lower, { top: lower, branch: 'feat/t2-cli', mainCheckout: '/repo/b', linked: true });
+    const team = { ...SHIPPING, delivery: { ...SHIPPING.delivery, queue: { maxHeavyParallel: 3 } } };
+    const repoOn = async (platform: NodeJS.Platform): Promise<readonly unknown[]> => [
+      await heldRepo(team, ['--kind', 'ship', '--', 'node', SHIP_TOOL, 'merge', upper], git, platform),
+      await heldRepo(team, ['--kind', 'ship', '--', 'node', SHIP_TOOL, 'merge', lower], git, platform),
+    ];
+    const [first, second] = await repoOn('win32');
+    assert.equal(first, pathKey('/repo/b/.git', 'win32'));
+    assert.equal(second, first, 'one slot for both spellings');
+    assert.deepEqual(await repoOn('linux'), ['/Repo/B/.git', '/repo/b/.git']);
   });
 
   it('names no task for a step that runs no ship tool, whatever the branch of a folder it names', async () => {

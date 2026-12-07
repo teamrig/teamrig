@@ -6,7 +6,8 @@
 const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[()*+][0-9A-Za-z]|\u001b[@-Z\\-_]/g;
 const MAX_FRAMES = 3;
 const FRAME = /^\s*(?:at |❯ )\S/;
-const INTERNAL_FRAME = /\bnode:|node_modules|\((?:<anonymous>|index \d+)\)$/;
+/** A frame of Node's own code or a dependency's, or one with no file: `(<anonymous>)` or `(index N)` at its end. */
+const INTERNAL_FRAMES = [/\bnode:/, /node_modules/, /\((?:<anonymous>|index \d+)\)$/];
 /** The text a terminal would show: no colour codes, `\n` line ends, and a `\r` rewrite of a line kept as its result. */
 export function cleanOutput(raw) {
     return raw.replace(ANSI, '').replaceAll('\r\n', '\n').split('\n').map(overprint).join('\n');
@@ -26,7 +27,7 @@ export function parseTestOutput(output) {
 }
 /** The first stack frames of a run of them, skipping Node's own and dependencies' frames when the test's own are there. */
 export function chooseFrames(run) {
-    const own = run.filter((frame) => !INTERNAL_FRAME.test(frame));
+    const own = run.filter((frame) => !INTERNAL_FRAMES.some((internal) => internal.test(frame)));
     return (own.length > 0 ? own : run).slice(0, MAX_FRAMES);
 }
 /** The keys a summary line pattern names, each summed over every line it matches. */

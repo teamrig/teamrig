@@ -1,10 +1,10 @@
 import { errorMessage } from "../../core/guards.js";
 import { SessionAskStore } from "../../core/session-asks.js";
 import { parkRulesOf } from "../../register/park.js";
-import { readSpentClasses } from "../class-share.js";
 import { WARM_WAKE_W, wakeRestOf } from "../../wake/decide.js";
 import { keepWorkingOf, keepWorkingReason } from "../../wake/keep-working.js";
 import { teamZone } from "../kit.js";
+import { readStartGate } from "../start-gate.js";
 import { teamRegister } from "../team-register.js";
 import { budgetFactsOf } from "./hook-budget.js";
 /**
@@ -43,7 +43,7 @@ export async function keepWorkingReasonOf(runtime, scope) {
     const zone = teamZone(config, runtime);
     const { tasks } = snapshot.state;
     // As a start reads them (cli/commands/register.ts), so the push names only work a start would not hold.
-    const spentClasses = config.focus.wip.mode === 'off' ? new Set() : await readSpentClasses(runtime, kit.paths, config, tasks.values(), now);
+    const startGate = await readStartGate(runtime, kit.paths, config, tasks, now);
     const pushes = new SessionAskStore(runtime.files, kit.paths.keepWorkingPushes);
     const lastPush = await pushes.get(id);
     const lastPushAt = lastPush === undefined ? undefined : Date.parse(lastPush.at);
@@ -56,9 +56,7 @@ export async function keepWorkingReasonOf(runtime, scope) {
         zone,
         rest,
         parking: parkRulesOf(config),
-        focus: config.focus,
-        ownerSource: config.register.ownerSource,
-        spentClasses,
+        startGate,
         lastPushAt: lastPushAt === undefined || Number.isNaN(lastPushAt) ? undefined : lastPushAt,
     });
     if (work === undefined) {

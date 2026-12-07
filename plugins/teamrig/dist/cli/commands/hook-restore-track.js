@@ -30,6 +30,7 @@ import { hookParentSession, hookSession } from "../session-process.js";
 import { hookScopeOf, readHookInput } from "./hook-input.js";
 import { writeReply } from "../hook-reply.js";
 import { startOldKitSweep } from "./kit-sweep.js";
+import { trackKitAutoInstall } from "./kit-auto-install.js";
 /**
  * What a hook event reports to the tracker; undefined for one the tracker skips. A session start that follows a
  * compaction (`start: compacted`) is skipped: it comes mid-turn in the same process, and must not mark a working
@@ -309,6 +310,27 @@ async function trackOldKitSweep(event, kit, runtime, kitHome) {
     }
     return startOldKitSweep(runtime, kitHome, (await kit)?.installed === true);
 }
+/** The channel the start's team suggests [autoUpdate.suggestedChannel]; none for a tab of no team or a config that cannot be read. */
+async function suggestionOf(runtime, team) {
+    if (team === undefined) {
+        return undefined;
+    }
+    const { load } = await openKit(runtime, team);
+    const channel = load.status === 'loaded' ? load.config.autoUpdate.suggestedChannel : undefined;
+    return channel === undefined ? undefined : { team, channel };
+}
+/**
+ * At a start, once its own install is done, tells of a release installed by itself and starts the next check when
+ * the person turned `kit auto-update` on, else shows once the channel its team suggests (`trackKitAutoInstall`);
+ * other events do nothing.
+ */
+async function trackAutoInstall(event, facts, lookup, kit, runtime, kitHome) {
+    if (event.kind !== 'start') {
+        return undefined;
+    }
+    await kit;
+    return trackKitAutoInstall(runtime, kitHome, async () => suggestionOf(runtime, (await namedFacts(facts, lookup)).team).catch(() => undefined));
+}
 /** The start's notes joined one per line; undefined when it has none. */
 function joinedNotes(notes) {
     const present = notes.filter((note) => note !== undefined);
@@ -319,8 +341,8 @@ function joinedNotes(notes) {
  * a reply in the day-start probe, and at a session start refreshes the launchers and installs the running client into
  * the kit home; an event of no session, or one it skips, writes nothing. A marker, probe, refresh or install that
  * cannot be written (its lock busy) never keeps the entry from its update; an entry that cannot be written fails the
- * call once they are done. Returns the notes of a start that put teamrig on the user's PATH (`trackLaunchers`) or found
- * the install pinned (`trackKitVersion`), else undefined.
+ * call once they are done. Returns the notes of a start that put teamrig on the user's PATH (`trackLaunchers`), found
+ * the install pinned (`trackKitVersion`) or follows a release installed by itself (`trackAutoInstall`), else undefined.
  */
 export async function trackRestore(hook, runtime) {
     const hostSession = hook.session;
@@ -357,13 +379,14 @@ export async function trackRestore(hook, runtime) {
     const kit = trackKitVersion(event, runtime, kitHome).catch(() => undefined);
     const launchers = trackLaunchers(event, facts, kit, runtime, kitHome).catch(() => undefined);
     const sweep = trackOldKitSweep(event, kit, runtime, kitHome).catch(() => false);
+    const autoInstall = trackAutoInstall(event, facts, lookup, kit, runtime, kitHome).catch(() => undefined);
     try {
         await trackEntry(event, facts, lookup, runtime, kitHome);
     }
     finally {
-        await Promise.all([login, dayProbe, launchers, kit, sweep]);
+        await Promise.all([login, dayProbe, launchers, kit, sweep, autoInstall]);
     }
-    return joinedNotes([await launchers, (await kit)?.note]);
+    return joinedNotes([await launchers, (await kit)?.note, await autoInstall]);
 }
 /**
  * SessionStart, UserPromptSubmit, Stop, StopFailure and SessionEnd: records the session in the restore

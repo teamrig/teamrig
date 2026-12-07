@@ -1,10 +1,12 @@
 import { MS_PER_MINUTE, parseDeadline } from "../core/time.js";
 import { TaskTree } from "../register/tree.js";
+import { waitContext } from "../register/waits.js";
 import { isRightNow } from "../config/priorities.js";
 import { asksDecision, inputTextOf } from "../tabs/status.js";
 import { replyOf } from "../turn-log/reply.js";
 import { startableTasks } from "../wake/day-start.js";
 import { isNews } from "../wake/decide.js";
+import { startsNow } from "../wake/start-gate.js";
 /**
  * Whether an idle session closes and a closed one reopens, pure (T1100). One rule serves both: a session closes when
  * the wake check would not wake it (src/wake/decide.ts, src/wake/day-start.ts) and reopens when it would, so a closed
@@ -133,7 +135,9 @@ export function reopenVerdict(input) {
     if (waiting.length > 0) {
         return { kind: 'needed', waiting };
     }
-    const handed = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption).filter((task) => isNews(task, session, tasks, elsewhere, zone));
+    const context = waitContext(tasks, new Date(now), zone, elsewhere);
+    const starts = (task) => startsNow(task, tasks, context, input.startGate);
+    const handed = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption).filter((task) => isNews(task, session, tasks, elsewhere, zone) && starts(task));
     if (handed.length > 0) {
         return { kind: 'handed', tasks: handed };
     }
@@ -148,6 +152,6 @@ export function reopenVerdict(input) {
     if (dayStart === undefined || dayStart > now || dayStart <= input.closedAt) {
         return { kind: 'stay' };
     }
-    const startable = startableTasks(tasks, elsewhere, session, now, zone, parking);
+    const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter(starts);
     return startable.length === 0 ? { kind: 'stay' } : { kind: 'day-start', at: dayStart, tasks: startable };
 }

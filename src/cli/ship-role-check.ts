@@ -1,7 +1,7 @@
 import { dirname, isAbsolute, posix, resolve } from 'node:path';
 import type { DeliveryRepoConfig, KitConfig } from '../config/types.ts';
 import { taskFolder } from '../core/home.ts';
-import { isAtOrBelow, samePath } from '../core/paths.ts';
+import { isAtOrBelow, pathKey, samePath } from '../core/paths.ts';
 import { teamPlace } from '../delivery/places.ts';
 import { takesShipSlot, type StepKind } from '../delivery/process-request.ts';
 import type { Sleep } from '../core/lock.ts';
@@ -188,9 +188,16 @@ function pointsElsewhere(git: Pick<MergeGit, 'commonDir'>, word: string, cwd: st
  * other, the step's folder's, unless a word after the program may point it elsewhere (`pointsElsewhere`), the
  * program is a path in another repository, or the program word is a whole shell line (a step of one word runs as one,
  * `commandLine`), whose words are not read. Undefined when that is in doubt, so the step holds the slot of every
- * repository, as before.
+ * repository, as before. The folder is given as its `pathKey` on `platform`, so two spellings of one folder (a case
+ * git does not settle on a filesystem that ignores it) name one slot when `sharesShipSlot` compares them (T4593).
  */
-export function shipSlotRepoOf(git: Pick<MergeGit, 'commonDir'>, kit: Kit, config: KitConfig, words: readonly string[], cwd: string): string | undefined {
+export function shipSlotRepoOf(git: Pick<MergeGit, 'commonDir'>, kit: Kit, config: KitConfig, words: readonly string[], cwd: string, platform: NodeJS.Platform): string | undefined {
+  const repo = shipSlotFolderOf(git, kit, config, words, cwd);
+  return repo === undefined ? undefined : pathKey(repo, platform);
+}
+
+/** `shipSlotRepoOf`'s folder as git prints it. */
+function shipSlotFolderOf(git: Pick<MergeGit, 'commonDir'>, kit: Kit, config: KitConfig, words: readonly string[], cwd: string): string | undefined {
   const args = shipToolArgsOf(kit, config, words, cwd);
   if (args !== undefined) {
     const worktree = args[0] === 'merge' ? args[1] : args[0];
@@ -432,21 +439,35 @@ export function shipToolPinOf(git: MergeGit, kit: Kit, config: KitConfig, tool: 
  * code runs the newest reviewed tool instead of being refused; a checkout with a change is never moved, so it is
  * refused, as is one git fails to move, naming that step. A read git or the remote does not answer is read
  * again, {@link SHIP_TOOL_READS} times in all, then refused naming that read, never as a changed tool (T3368).
+ * Read where the step holds no lock: one that holds the host lock reads once at a time (`shipToolStartRead`) and lets
+ * the lock go before it waits to read again (T4663).
  */
-export async function shipToolStartRefusal(git: MergeGit, kit: Kit, config: KitConfig, pin: ShipToolPin, sleep: Sleep): Promise<string | undefined> {
+export async function shipToolStartRefusal(read: ShipToolRead, tool: string, sleep: Sleep): Promise<string | undefined> {
   for (let reads = 1; ; reads += 1) {
-    const read = startReadOf(git, kit, config, pin);
-    if (read.ok) {
-      return read.value;
+    const answer = read();
+    if (answer.ok) {
+      return answer.value;
     }
     if (reads >= SHIP_TOOL_READS) {
-      return `could not read the checkout of the ship tool ${pin.tool}, so the step did not run: ${read.reason}, at each of ${reads} reads ${SHIP_TOOL_REREAD_MS / 1000} s apart; git gave no answer, which says nothing of the tool, so queue the step again once git answers on this host`;
+      return unreadShipToolText(tool, answer.reason, reads);
     }
     await sleep(SHIP_TOOL_REREAD_MS);
   }
 }
 
-/** One read of {@link shipToolStartRefusal}: why the step may not run (undefined: it may), or which read did not answer. */
+/** The refusal of a ship step whose tool's checkout git did not answer at any of its `reads` reads (T3368). */
+export function unreadShipToolText(tool: string, reason: string, reads: number): string {
+  return `could not read the checkout of the ship tool ${tool}, so the step did not run: ${reason}, at each of ${reads} reads ${SHIP_TOOL_REREAD_MS / 1000} s apart; git gave no answer, which says nothing of the tool, so queue the step again once git answers on this host`;
+}
+
+/** One read of a ship tool's start check: why the step may not run (undefined: it may), or which read did not answer. */
+export type ShipToolRead = () => GitRead<string | undefined>;
+
+/** One read of {@link shipToolStartRefusal} for the tool `pin` names, the check of a step's start. */
+export function shipToolStartRead(git: MergeGit, kit: Kit, config: KitConfig, pin: ShipToolPin): ShipToolRead {
+  return () => startReadOf(git, kit, config, pin);
+}
+
 function startReadOf(git: MergeGit, kit: Kit, config: KitConfig, pin: ShipToolPin): GitRead<string | undefined> {
   const state = shipToolStateOf(git, kit, config, pin.tool);
   if (!state.ok) {

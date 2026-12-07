@@ -6,6 +6,7 @@ import { LockBusyError } from "../core/lock.js";
 import { compareVersions, parseVersion } from "../core/release-version.js";
 import { checkClient, CLIENT_MANIFEST, clientFileHash } from "../exec/client-integrity.js";
 import { cliLauncherFolder, cliLauncherPath, cmdShimPath, shShimPath } from "../restore/cli-launcher.js";
+import { kitAutoUpdatePath } from "./kit-auto-update.js";
 /**
  * teamrig's own install under the kit home (T5278, design D): one full copy of each release in `versions/<v>/`, and
  * the version in use named twice, by the one-line `current` the launcher reads first and by `current.json`, which adds
@@ -457,7 +458,14 @@ async function prunedUnderLock(ports) {
  * kit, then the shims that run it (src/restore/cli-launcher.ts), both kinds on every OS, as a home may move between.
  */
 function installFilePaths(kitHome) {
-    return [cliLauncherPath(kitHome), cmdShimPath(kitHome), shShimPath(kitHome), kitCurrentPath(kitHome), kitCurrentRecordPath(kitHome)];
+    return [
+        cliLauncherPath(kitHome),
+        cmdShimPath(kitHome),
+        shShimPath(kitHome),
+        kitCurrentPath(kitHome),
+        kitCurrentRecordPath(kitHome),
+        kitAutoUpdatePath(kitHome),
+    ];
 }
 /** The parts of teamrig's install the kit home holds now. */
 export async function kitInstallParts(files, kitHome) {

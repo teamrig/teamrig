@@ -3850,7 +3850,9 @@ would cut off, and one too big or idle to resume (`hiring.resumeMaxTokens`,
 starts fresh on its handover. Claude Code resumes a session only from the
 folder it started in, whose project folder holds its transcript: the project, or a worktree or subfolder its
 transcript's entries ran in. The close logs that folder for the reopen, and refuses a session whose transcript is
-filed under no such folder. Work its budget holds is not work it can start (p0 only while the budget holds it).
+filed under no such folder. Work its budget holds is not work it can start (p0 only while the budget holds it), nor is
+work the WIP rule would refuse at its start ([focus.wip]: held behind the session's Roadmap work, or its class past its
+share of the week by [focus.allocation]), so the pass neither wakes nor reopens a session for it.
 A team past [open.headroom.maxTabs] (its sessions running and its tabs still loading, the lead's too) lets the
 lowest-ranked sessions close with work they could start, as many as it has tabs over the cap: first one with no work,
 then the least urgent top task, the newest of equals; the line says so (`its work held: the team has 8 tabs open, over
@@ -5828,6 +5830,61 @@ attestation tool on PATH without `--no-attestation`, an attestation the tool can
 release from before attestations, a signature from another workflow or branch, or of no build provenance), one
 under another release's name or naming more than one subject, and a failed listing or clone.
 
+### teamrig kit auto-update
+
+Says, or sets, whether a session start installs teamrig's newest release of a channel by itself, so nobody has to
+type `teamrig kit update` after each release. It is off until you turn it on, and it holds for you on this machine
+(the choice lives in the kit home), for every team and every AI CLI. When on, a session start checks the channel now
+and then and installs a newer release exactly as `teamrig kit update` does, the tag's commit and the release
+workflow's attestation checked first; any failed check installs nothing and says so. It never moves current to an
+older release, and a version pinned with `teamrig kit use <version>` stays in use. The release takes effect at a
+later session start, never in one already running, and that start says what it installed and how to go back.
+A team may suggest a channel [autoUpdate.suggestedChannel]: while yours is not on, a session start of that team
+shows once the line that turns it on for that channel; the suggestion never turns it on. Bare, it prints the choice; `on` and `off` without `--yes` show the change and write nothing. It lets a session
+start move the code every host's guards run, so only the person writes it: `--yes` is refused where an agent runs it.
+
+Flags:
+
+- `--channel <stable|preview>`: with `on`, the release line to follow, stable by default; another name, or the flag
+  without `on`, is a usage error.
+- `--yes`: write the choice; without it, only show the change.
+
+Example:
+
+```sh
+teamrig kit auto-update on --channel preview --yes
+```
+
+Output:
+
+```text
+WROTE auto-update on, the preview channel (was off)
+```
+
+### teamrig kit auto-install
+
+What a session start runs, hidden in the background, while `teamrig kit auto-update` is on, so you do not run it
+yourself. It runs at most once every 6 hours and installs the chosen channel's newest release exactly as
+`teamrig kit update --yes` does, the tag's commit and the release workflow's attestation always checked: where the
+attestation cannot be checked it fails and installs nothing. It never moves current to an older release and leaves a version pinned with
+`teamrig kit use <version>` in use. Each run adds a `kit auto-install:` line to the restore log, and the next session
+start says what it installed and the `teamrig kit use` line that goes back. With auto-update off it checks nothing.
+Exit 0, or 1 when a check failed.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig kit auto-install
+```
+
+Output:
+
+```text
+UNCHANGED auto-update is off: nothing checked
+```
+
 ### teamrig kit uninstall
 
 Removes teamrig's own install from the kit home. First it takes teamrig's handlers out of each hooks file of yours
@@ -7588,7 +7645,10 @@ then queue the step again`), and so is a fetch or move that fails, naming it and
 stopped, or died starting, as under a burst of new processes) says nothing of the tool: as the step is queued it pins
 no commit, so only the newest main runs, and the check reads again up to 4 times, 15 s apart, before it is REFUSED
 naming the read and git's error (`REFUSED could not read the checkout of the ship tool ..., so the step did not run:
-git rev-parse ... did not answer: ...`), never as a changed tool. Such a step is REFUSED at once, too, when its
+git rev-parse ... did not answer: ...`), never as a changed tool. A step that holds the host lock lets it go before
+each wait (`git gave no answer reading the ship tool's checkout (...): the host lock is let go, and the step reads it
+again in 15 s in its place in line`), so other steps run meanwhile, and takes it back in its place in line before the
+next read. Such a step is REFUSED at once, too, when its
 kind does not fit it: a run without `--merge` moves no main branch, so it is `--kind test` and runs beside other
 steps while a merge holds the ship slot (`REFUSED a ship tool run without --merge moves no main branch, so it takes
 no ship slot: queue it with --kind test, not --kind ship`), and a run that merges (`--merge`, or the `merge` form)

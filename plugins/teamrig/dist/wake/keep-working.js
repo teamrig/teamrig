@@ -1,9 +1,9 @@
 import { KIT_NAME } from "../core/home.js";
 import { waitContext, waitsText } from "../register/waits.js";
-import { wipHold } from "../register/wip.js";
 import { startableTasks } from "./day-start.js";
 import { taskListText } from "./decide.js";
 import { isExemptFromRest, restExemptionOf } from "./exempt.js";
+import { startsNow } from "./start-gate.js";
 /**
  * A session whose task goes waiting keeps working its other tasks. `set` to waiting records a keep-working ask
  * for the task's owner (a `SessionAsk` in `paths.keepWorkingAsks`); the session's next stop takes it and, while the
@@ -12,7 +12,7 @@ import { isExemptFromRest, restExemptionOf } from "./exempt.js";
  * to its work). Work it can start
  * is its own task it can go on with besides the waiting one (`startableTasks`), so a task not started yet that comes
  * after the waiting one, directly or through another unfinished task, stays untouched, and so does one the WIP rule
- * would hold at its start (`wipHold`): a push to work the rule holds behind ranked work, or behind a class's spent
+ * would hold at its start (`startsNow`): a push to work the rule holds behind ranked work, or behind a class's spent
  * share of the week, leaves the session either breaking that order or looping on the hook (T2822). With nothing it
  * can start, the turn ends as it would. A session pushed once is not pushed again within {@link KEEP_WORKING_GAP_MS}
  * of that push (T2538, T2217 F4): a second push that hour mostly met a session already on that work, and woke a short
@@ -26,7 +26,7 @@ export const KEEP_WORKING_GAP_MS = 60 * 60_000;
  * A hold that yields still sends it to the work another session waits on, and to that alone (`restExemptionOf`, T4948).
  */
 export function keepWorkingOf(input) {
-    const { tasks, elsewhere, session, ask, now, zone, rest, parking, focus, ownerSource, spentClasses, lastPushAt } = input;
+    const { tasks, elsewhere, session, ask, now, zone, rest, parking, startGate, lastPushAt } = input;
     if (lastPushAt !== undefined && now - lastPushAt < KEEP_WORKING_GAP_MS) {
         return undefined;
     }
@@ -36,9 +36,8 @@ export function keepWorkingOf(input) {
         return undefined;
     }
     const context = waitContext(tasks, new Date(now), zone, elsewhere);
-    const startsNow = (task) => wipHold({ task, status: 'in-progress', spentClasses }, tasks.values(), context, focus, ownerSource) === undefined;
     const allowed = (task) => !rest.held || isExemptFromRest(task, exemption);
-    const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => task.id !== waiting.id && allowed(task) && startsNow(task));
+    const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => task.id !== waiting.id && allowed(task) && startsNow(task, tasks, context, startGate));
     return startable.length === 0 ? undefined : { waiting, startable };
 }
 /**

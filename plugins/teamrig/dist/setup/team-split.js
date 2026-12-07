@@ -65,6 +65,7 @@ const CHILD_TAKES = {
     needsYou: 'copy',
     pickerGuard: 'copy',
     cliOnPath: 'copy',
+    autoUpdate: 'copy',
     meeting: 'copy',
     turnLog: 'copy',
     ui: 'copy',

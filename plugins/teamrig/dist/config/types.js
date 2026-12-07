@@ -97,6 +97,11 @@ export const UI_MODES = ['terminal', 'window', 'both'];
 export function isUiMode(value) {
     return UI_MODES.some((mode) => mode === value);
 }
+/** The release channels a team may suggest to its members, as `teamrig kit auto-update on --channel` names them. */
+export const UPDATE_CHANNELS = ['stable', 'preview'];
+export function isUpdateChannel(value) {
+    return UPDATE_CHANNELS.some((channel) => channel === value);
+}
 /** The kinds of issue a task's issue is typed as (T3406): a design issue, a goal (a task planned after its parts), a bug, else a task. */
 export const ISSUE_KINDS = ['task', 'bug', 'goal', 'design'];
 export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];

@@ -79,7 +79,9 @@ describe('local (the local gate CLI)', () => {
     repo.write(`.git/local-ci/short/${tree}.json`, JSON.stringify({ tree, commit: head, checks: ['scrub: tree'], passedAt: '2026-10-15T10:00:00.000Z', node: 'v22.0.0' }));
     const reused = repo.run(CLI, ['--short', '--base', 'HEAD']);
     assert.equal(reused.status, 0, reused.stderr);
-    assert.match(reused.stdout, new RegExp(`^${intro(0, 'HEAD').replace(/[()]/g, '\\$&')}\nshort checks: passed earlier on tree [0-9a-f]{7} \\(commit [0-9a-f]{7}, 2026-10-15T10:00:00\\.000Z, 1 check\\(s\\)\\)\n$`));
+    const [reusedIntro, ...reusedRest] = reused.stdout.split('\n');
+    assert.equal(reusedIntro, intro(0, 'HEAD'));
+    assert.match(reusedRest.join('\n'), /^short checks: passed earlier on tree [0-9a-f]{7} \(commit [0-9a-f]{7}, 2026-10-15T10:00:00\.000Z, 1 check\(s\)\)\n$/);
 
     const full = repo.run(CLI);
     assert.equal(full.status, 1, 'a short record never passes a full proof');

@@ -2,11 +2,13 @@ import { chmod, lstat, readdir } from 'node:fs/promises';
 import { join, win32 } from 'node:path';
 import { powerShellRequest } from "../core/powershell.js";
 import { cliLauncherPath } from "../restore/cli-launcher.js";
+import { kitAutoUpdatePath } from "./kit-auto-update.js";
 import { kitCurrentPath, kitCurrentRecordPath, kitVersionsFolder } from "./kit-versions.js";
 /**
- * What the mark covers: `versions/` with every kept version, `current`, `current.json` and the kit launcher
+ * What the mark covers: `versions/` with every kept version, `current`, `current.json`, the kit launcher
  * `bin/teamrig.mjs` every hook line runs, whose one writer copies it under the install lock (hook-launcher.ts
- * syncKitLauncher). The shims beside the launcher stay unmarked: a session start rewrites them outside that lock.
+ * syncKitLauncher), and `auto-update.json`, the person's choice that a session start installs releases by itself,
+ * whose one writer is `teamrig kit auto-update`. The shims beside the launcher stay unmarked: a session start rewrites them outside that lock.
  */
 export function kitMarkedPaths(kitHome) {
     return [
@@ -14,6 +16,7 @@ export function kitMarkedPaths(kitHome) {
         { path: kitCurrentPath(kitHome), tree: false },
         { path: kitCurrentRecordPath(kitHome), tree: false },
         { path: cliLauncherPath(kitHome), tree: false },
+        { path: kitAutoUpdatePath(kitHome), tree: false },
     ];
 }
 /**

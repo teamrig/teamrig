@@ -1986,6 +1986,17 @@
         }
       }
     },
+    "autoUpdate": {
+      "description": "The team's word on teamrig kit auto-update, which each person turns on for themselves on their machine: the team only suggests a release channel. It never turns auto-update on.",
+      "type": "object",
+      "properties": {
+        "suggestedChannel": {
+          "description": "The release channel to suggest: a session start of a member who has not turned teamrig kit auto-update on shows once, per team and channel, the line that turns it on for this channel. Unset, no hint is shown.",
+          "type": "string",
+          "enum": ["stable", "preview"]
+        }
+      }
+    },
     "meeting": {
       "description": "The owner's daily meeting with the lead, in the lead's tab.",
       "type": "object",

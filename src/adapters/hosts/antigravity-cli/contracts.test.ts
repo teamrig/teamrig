@@ -9,7 +9,7 @@ import { hostSteps } from './steps.ts';
 /** Two Gemini models agy runs, and another provider's that it routes and teamrig cannot place. */
 const modelsWorld: ModelsWorld = { model: 'gemini-4-hydrogen', otherModel: 'gemini-4-neon', unplaced: 'claude-sonnet-5-5-medium' };
 
-/** An Antigravity CLI conversation id, as `ANTIGRAVITY_CONVERSATION_ID` and `agy --resume` carry it, and teamrig's plugin. */
+/** An Antigravity CLI conversation id, as `ANTIGRAVITY_CONVERSATION_ID` and `agy --conversation` carry it, and teamrig's plugin. */
 const stepsWorld: StepsWorld = { session: '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5', plugin: 'teamrig', marketplace: 'teamrig' };
 
 const BOUND = [

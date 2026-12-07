@@ -15,8 +15,8 @@ export const SETTINGS_WRITERS = new Map([
     ['automode', new Set(['install', 'uninstall'])],
     ['config', new Set(['migrate'])],
     // Moves the code behind every host's guards, a rollback to older guards or a release fetched by tag included (T5278
-    // design D, C1, C3), or takes it out with a host's hook lines.
-    ['kit', new Set(['use', 'install', 'update', 'uninstall'])],
+    // design D, C1, C3), or takes it out with a host's hook lines; auto-update lets a session start move it (T6180).
+    ['kit', new Set(['use', 'install', 'update', 'uninstall', 'auto-update'])],
     ['permissions', new Set(['trim'])],
     ['restore', new Set(['install'])],
     ['setup', new Set(['restore', 'hooks'])],

@@ -7,6 +7,7 @@ import { testConfig } from '../testing/config.ts';
 import { parkedFacts, TEST_PARKING } from '../testing/ranking.ts';
 import { testTask } from '../testing/task.ts';
 import type { WakeRest } from './decide.ts';
+import type { StartGate } from './start-gate.ts';
 import { keepWorkingOf, keepWorkingReason, type KeepWorking } from './keep-working.ts';
 
 const NOW = Date.parse('2030-01-08T10:00:00.000Z');
@@ -20,17 +21,17 @@ function tasksOf(...tasks: readonly Task[]): ReadonlyMap<string, Task> {
 const AWAKE: WakeRest = { quiet: false, held: false };
 
 const { focus, register } = testConfig();
-const NONE_SPENT: ReadonlySet<string> = new Set();
+/** The WIP rule as a start judges it, no class past its share and no goal records read. */
+const OPEN_GATE: StartGate = { focus, ownerSource: register.ownerSource, spentClasses: new Set(), goals: undefined };
 
 function workOf(
   tasks: ReadonlyMap<string, Task>,
   rest = AWAKE,
   elsewhere: TasksElsewhere = NO_TASKS_ELSEWHERE,
-  spentClasses = NONE_SPENT,
-  wipFocus = focus,
+  startGate = OPEN_GATE,
   lastPushAt: number | undefined = undefined,
 ): KeepWorking | undefined {
-  return keepWorkingOf({ tasks, elsewhere, session: 'alpha', ask: ASK, now: NOW, zone: TimeZone.UTC, rest, parking: TEST_PARKING, focus: wipFocus, ownerSource: register.ownerSource, spentClasses, lastPushAt });
+  return keepWorkingOf({ tasks, elsewhere, session: 'alpha', ask: ASK, now: NOW, zone: TimeZone.UTC, rest, parking: TEST_PARKING, startGate, lastPushAt });
 }
 
 function idsOf(tasks: ReadonlyMap<string, Task>, elsewhere: TasksElsewhere = NO_TASKS_ELSEWHERE): readonly string[] | undefined {
@@ -72,7 +73,7 @@ describe('keepWorkingOf', () => {
 
   it('pushes a session no second time within the hour after its last push, and again once the hour passed (T2538)', () => {
     const tasks = tasksOf(WAITING, testTask({ id: 'T2' }));
-    const pushed = (minutesAgo: number): readonly string[] | undefined => workOf(tasks, AWAKE, NO_TASKS_ELSEWHERE, NONE_SPENT, focus, NOW - minutesAgo * 60_000)?.startable.map((task) => task.id);
+    const pushed = (minutesAgo: number): readonly string[] | undefined => workOf(tasks, AWAKE, NO_TASKS_ELSEWHERE, OPEN_GATE, NOW - minutesAgo * 60_000)?.startable.map((task) => task.id);
     assert.equal(pushed(1), undefined);
     assert.equal(pushed(59), undefined);
     assert.deepEqual(pushed(60), ['T2']);
@@ -125,13 +126,13 @@ describe('keepWorkingOf', () => {
   });
 
   it('never sends the session to work the WIP rule would hold at its start, so the push breaks no ranking (T2822)', () => {
-    const spent = new Set(['Improvements']);
+    const spent: StartGate = { ...OPEN_GATE, spentClasses: new Set(['Improvements']) };
     const improvement = testTask({ id: 'T2', workClass: 'Improvements' });
     const started = testTask({ id: 'T3', workClass: 'Improvements', status: 'in-progress' });
     const fix = testTask({ id: 'T4', workClass: 'Maintenance' });
     assert.deepEqual(workOf(tasksOf(WAITING, improvement, started, fix), AWAKE, NO_TASKS_ELSEWHERE, spent)?.startable.map((task) => task.id), ['T3', 'T4'], 'started work and Maintenance still go on');
-    const fixed = { ...focus, allocationPolicy: 'fixed' as const };
-    assert.equal(workOf(tasksOf(WAITING, improvement), AWAKE, NO_TASKS_ELSEWHERE, spent, fixed), undefined, 'a lead whose other work is all held ends its turn');
+    const fixed: StartGate = { ...spent, focus: { ...focus, allocationPolicy: 'fixed' } };
+    assert.equal(workOf(tasksOf(WAITING, improvement), AWAKE, NO_TASKS_ELSEWHERE, fixed), undefined, 'a lead whose other work is all held ends its turn');
     const roadmap = testTask({ id: 'T5', workClass: 'Roadmap', priority: 3 });
     assert.deepEqual(idsOf(tasksOf(WAITING, improvement, roadmap)), ['T5'], 'Improvements waits behind Roadmap work that can move');
     const ordered = testTask({ id: 'T6', workClass: 'Improvements', source: 'owner' });
@@ -139,21 +140,28 @@ describe('keepWorkingOf', () => {
   });
 
   it('sends the session to work of a class past its share while nothing under its share can move, under work-conserving alone (#2769)', () => {
-    const spent = new Set(['Improvements']);
+    const spent: StartGate = { ...OPEN_GATE, spentClasses: new Set(['Improvements']) };
     const improvement = testTask({ id: 'T2', workClass: 'Improvements' });
     const fix = testTask({ id: 'T4', workClass: 'Maintenance' });
     assert.deepEqual(workOf(tasksOf(WAITING, improvement), AWAKE, NO_TASKS_ELSEWHERE, spent)?.startable.map((task) => task.id), ['T2'], 'nothing else to do: the class borrows the share no one uses');
     assert.deepEqual(workOf(tasksOf(WAITING, improvement, fix), AWAKE, NO_TASKS_ELSEWHERE, spent)?.startable.map((task) => task.id), ['T4'], 'Maintenance under its share goes first');
-    assert.equal(workOf(tasksOf(WAITING, improvement), AWAKE, NO_TASKS_ELSEWHERE, spent, { ...focus, allocationPolicy: 'fixed' }), undefined);
+    assert.equal(workOf(tasksOf(WAITING, improvement), AWAKE, NO_TASKS_ELSEWHERE, { ...spent, focus: { ...focus, allocationPolicy: 'fixed' } }), undefined);
   });
 
   it('never sends the session to a borrowed start past the daily stop or the week stop: borrowing changes which class starts, never how much is spent (#2769)', () => {
-    const spent = new Set(['Improvements']);
+    const spent: StartGate = { ...OPEN_GATE, spentClasses: new Set(['Improvements']) };
     const improvement = testTask({ id: 'T2', workClass: 'Improvements' });
     assert.deepEqual(workOf(tasksOf(WAITING, improvement), AWAKE, NO_TASKS_ELSEWHERE, spent)?.startable.map((task) => task.id), ['T2'], 'awake, the class borrows');
     assert.equal(workOf(tasksOf(WAITING, improvement), { quiet: false, held: true, yields: false }, NO_TASKS_ELSEWHERE, spent), undefined, 'past the daily stop it stays held');
     assert.equal(workOf(tasksOf(WAITING, improvement), { quiet: false, held: true, yields: true }, NO_TASKS_ELSEWHERE, spent), undefined, 'past a cap only waited-on work goes on');
     assert.equal(workOf(tasksOf(WAITING, improvement), { quiet: false, held: true, yields: false, weekStopped: true }, NO_TASKS_ELSEWHERE, spent), undefined, 'the week stop holds it');
+  });
+
+  it("sends the session to near-term prep of a ranked goal's open slice, which the rule lets start past a spent share under the fixed policy too (T6534)", () => {
+    const goals = new Map([['G', { parent: null, rank: 1, slice: 2 }]]);
+    const prep = testTask({ id: 'T2', workClass: 'Improvements', prepares: { goal: 'G', slice: 2 } });
+    const spent: StartGate = { ...OPEN_GATE, focus: { ...focus, allocationPolicy: 'fixed' }, spentClasses: new Set(['Improvements']), goals };
+    assert.deepEqual(workOf(tasksOf(WAITING, prep), AWAKE, NO_TASKS_ELSEWHERE, spent)?.startable.map((task) => task.id), ['T2']);
   });
 
   it('never sends the session to the waiting task itself, even once its waits cleared', () => {

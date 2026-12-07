@@ -9,7 +9,7 @@ import { workCutOffBy } from "../open/end-tab.js";
 import { readRunningWork } from "../refresh/running.js";
 import { RefreshStore } from "../refresh/store.js";
 import { parkRulesOf } from "../register/park.js";
-import { waitSpelling } from "../register/waits.js";
+import { waitContext, waitSpelling } from "../register/waits.js";
 import { lastTurnAtOf, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES } from "../sessions/idle.js";
 import { leaderHoldOf, leadNeverCloses } from "../sessions/leader-hold.js";
 import { measureSessions, runningPlaces } from "../sessions/measure.js";
@@ -18,8 +18,10 @@ import { REPLY_TAIL_BYTES } from "../turn-log/reply.js";
 import { seenLinesOf, unseenLinesOf } from "../inbox/inbox.js";
 import { asksNowOf, urgentLinesText, WakeAsks } from "../wake/asks.js";
 import { startableTasks } from "../wake/day-start.js";
+import { startsNow } from "../wake/start-gate.js";
 import { queuedTasksOf } from "../wake/rush-poke.js";
 import { inboxDepsOf } from "./commands/inbox.js";
+import { readStartGate } from "./start-gate.js";
 import { readIdlePassState } from "./idle-pass-check.js";
 import { measureTranscript } from "./commands/rehire.js";
 import { hostProgramsOf, recordHostNameOf, sessionProcessCheckOf, sessionTranscriptsIfKnown, transcriptsIfKept } from "./host.js";
@@ -64,7 +66,8 @@ export async function idleFactsOf(runtime, kit, config, roster) {
     const runs = await liveRunsOf({ files: runtime.files, alive: (pid) => runtime.sessionProcesses.alive(pid) }, detachedDirOf(config.delivery, kit.paths), kit.paths.team);
     const queued = new Map(roster.ids.map((id) => [id, queuedTasksOf(runs, id)]));
     const woken = (await readIdlePassState(runtime.files, kit.paths))?.woken ?? {};
-    return { records, places: measureSessions(records, rows), tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, now, zone: teamZone(config, runtime) };
+    const startGate = await readStartGate(runtime, kit.paths, config, snapshot.state.tasks, now);
+    return { records, places: measureSessions(records, rows), tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, startGate, now, zone: teamZone(config, runtime) };
 }
 /**
  * The transcript of `record`'s host session, measured: the one its start recorded while a file is there, else
@@ -154,9 +157,14 @@ export function neverClosedWhy(config, roster, facts, id) {
     const meeting = bookedMeetingOf(facts.meetings, id, facts.now);
     return meeting === undefined ? undefined : `is in the owner's open meeting ${meeting.id}: ${KIT_NAME} keeps it open until the meeting ends`;
 }
-/** The work `id` can start within `maxPriority` and its rest's exemption, most urgent first (`startableTasks`). */
+/**
+ * The work `id` can start within `maxPriority` and its rest's exemption, most urgent first (`startableTasks`), less the
+ * work the WIP rule would refuse at its start (`startsNow`, T6534).
+ */
 export function startableOf(config, facts, id, cap) {
-    return startableTasks(facts.tasks, facts.elsewhere, id, facts.now, facts.zone, parkRulesOf(config), cap.maxPriority, cap.exemption);
+    const { tasks, elsewhere, now, zone, startGate } = facts;
+    const context = waitContext(tasks, new Date(now), zone, elsewhere);
+    return startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption).filter((task) => startsNow(task, tasks, context, startGate));
 }
 /**
  * Whether `id` closes, with the checks in the order they cost: the delivery owner's role or a lead's that

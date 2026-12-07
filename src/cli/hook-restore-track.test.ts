@@ -17,7 +17,7 @@ import { RESTORE_CHECK_LAUNCHER_SCRIPT } from '../restore/launcher.ts';
 import { LAUNCHER_RECORD_FORMAT, launcherRecordPath } from '../restore/launcher-refresh.ts';
 import { AUTH_FAILED, loginMarkerPath, parseLoginMarker, type LoginMarker } from '../restore/login.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../restore/registry.ts';
-import { APP, CLAUDE_SESSION, CLI_PID, CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CLI_PID, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FakeUserPath, quietRestore } from '../testing/fake-restore.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { FakeWebhook } from '../testing/fake-webhook.ts';
@@ -33,6 +33,8 @@ import { MemoryKitTree } from '../testing/memory-kit-tree.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { SEEDED_LAUNCHER_TEXT, seedKitHome } from '../testing/kit-home.ts';
 import { oldKitSweepStampPath, OLD_KIT_SWEEP_EVERY_MS } from '../kit/old-kit-sweep.ts';
+import { KIT_AUTO_INSTALL_EVERY_MS, kitAutoInstallPath, recordKitAutoInstalled } from '../kit/kit-auto-install.ts';
+import { kitAutoUpdatePath } from '../kit/kit-auto-update.ts';
 import { RecordingMark } from '../testing/recording-mark.ts';
 import { kitMarkedPaths } from '../kit/install-mark.ts';
 import { treeHarness } from '../testing/team-tree.ts';
@@ -852,5 +854,79 @@ describe('hook restore-track: the old-version sweep (T5813)', () => {
       files,
     });
     assert.deepEqual([result.code, result.stdout, result.stderr, processes.hidden], [0, [], [], []]);
+  });
+});
+
+describe('hook restore-track: the auto-install (T6180)', () => {
+  const PLUGIN_ROOT = '/plugins/teamrig';
+  const SELF = { node: '/usr/bin/node', script: join(PLUGIN_ROOT, 'dist', 'cli', 'main.js'), execArgv: [] };
+  const AUTO = { command: SELF.node, args: [SELF.script, 'kit', 'auto-install'], cwd: '/usr/bin', env: { TEAMRIG_HOME: KIT, ...LAUNCHED } };
+
+  async function start(kit: CliHarness, processes: FakeProcesses): Promise<CliResult> {
+    const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), processes });
+    assert.deepEqual([result.code, result.stderr], [0, []]);
+    return result;
+  }
+
+  it('starts no check while auto-update is off', async () => {
+    const kit = new CliHarness();
+    const processes = new FakeProcesses();
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    await start(kit, processes);
+    assert.ok(processes.hidden.every((request) => !request.args.includes('auto-install')));
+    assert.equal(await kit.files.read(kitAutoInstallPath(KIT)), undefined);
+  });
+
+  it('starts kit auto-install hidden once in 6 hours when it is on, and tells of a release it installed once', async () => {
+    const kit = new CliHarness();
+    const processes = new FakeProcesses();
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    await kit.files.write(kitAutoUpdatePath(KIT), JSON.stringify({ v: 1, on: true, channel: 'stable' }));
+    await start(kit, processes);
+    await start(kit, processes);
+    assert.deepEqual(processes.hidden.filter((request) => request.args.includes('auto-install')), [AUTO]);
+    await recordKitAutoInstalled(kit.files, KIT, { version: '999.0.0', previous: KIT_VERSION });
+    kit.clock.advance(KIT_AUTO_INSTALL_EVERY_MS);
+    const told = await start(kit, processes);
+    assert.ok(told.stdout.join('\n').includes(`INSTALLED teamrig 999.0.0 automatically (teamrig kit auto-update is on); to go back: teamrig kit use ${KIT_VERSION}`), told.stdout.join('\n'));
+    assert.equal(processes.hidden.filter((request) => request.args.includes('auto-install')).length, 2);
+    const again = await start(kit, processes);
+    assert.ok(!again.stdout.join('\n').includes('INSTALLED'), again.stdout.join('\n'));
+  });
+
+  it("shows the channel the team suggests once while auto-update is off, and again only for another channel", async () => {
+    const HINT = 'NOTE team app suggests teamrig kit auto-update on the preview channel: a session start then installs each verified release by itself; to turn it on, type: teamrig kit auto-update on --channel preview --yes';
+    const hinted = (result: CliResult): number => result.stdout.join('\n').split('suggests teamrig kit auto-update').length - 1;
+    const processes = new FakeProcesses();
+    const kit = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'preview' } });
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    const first = await start(kit, processes);
+    assert.ok(first.stdout.join('\n').includes(HINT), first.stdout.join('\n'));
+    assert.equal(hinted(await start(kit, processes)), 0);
+    const stable = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'stable' } });
+    await seedKitHome(stable.files, KIT, KIT_VERSION);
+    await stable.files.write(kitAutoInstallPath(KIT), (await kit.files.read(kitAutoInstallPath(KIT))) ?? '');
+    assert.ok(hinted(await start(stable, processes)) > 0);
+    assert.ok(processes.hidden.every((request) => !request.args.includes('auto-install')), 'a hint never starts a check');
+  });
+
+  it('shows no suggestion once the person turned auto-update on, nor for a team that suggests none', async () => {
+    const processes = new FakeProcesses();
+    const on = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'preview' } });
+    await seedKitHome(on.files, KIT, KIT_VERSION);
+    await on.files.write(kitAutoUpdatePath(KIT), JSON.stringify({ v: 1, on: true, channel: 'stable' }));
+    assert.ok(!(await start(on, processes)).stdout.join('\n').includes('suggests'));
+    const none = new CliHarness();
+    await seedKitHome(none.files, KIT, KIT_VERSION);
+    assert.ok(!(await start(none, processes)).stdout.join('\n').includes('suggests'));
+  });
+
+  it("shows no suggestion, failing nothing, when the team's config cannot be read", async () => {
+    const kit = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'preview' } });
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    const files = new FaultyFiles(kit.files).fail('read', CONFIG_PATH, systemError('EACCES'));
+    const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), processes: new FakeProcesses(), files });
+    assert.deepEqual([result.code, result.stderr], [0, []]);
+    assert.ok(!result.stdout.join('\n').includes('suggests'), result.stdout.join('\n'));
   });
 });

@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.542.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.541.1...teamrig-v0.542.0) (2026-12-07)
+
+
+### Features
+
+* **config:** autoUpdate.suggestedChannel shows a team's members once the line that turns kit auto-update on (T6180) ([cc12e33](https://github.com/teamrig/teamrig/commit/cc12e333353639b041fbe45e2954db38fa96514f))
+* **kit:** a session start installs the chosen channel's verified release by itself when kit auto-update is on (T6180) ([92fb6a3](https://github.com/teamrig/teamrig/commit/92fb6a3c052d0279a7cac406c4d09635a38f287c))
+* **kit:** kit auto-update records the person's choice that a session start installs releases by itself (T6180) ([6968fab](https://github.com/teamrig/teamrig/commit/6968fab337cafcafa893ad81b59d4f16962dd410))
+
+
+### Bug Fixes
+
+* **antigravity:** resume a session by agy --conversation, the flag every studied version names (T6579) ([7c9117d](https://github.com/teamrig/teamrig/commit/7c9117dc392cd721cacafe804892f30db0612b37))
+* **idle:** the idle pass wakes and reopens a session only for work the WIP rule lets it start (T6534) ([6cf9060](https://github.com/teamrig/teamrig/commit/6cf9060d1ae2f282456942a2b2dada09e4fca1b0))
+* **keep-working:** the keep-working push judges a start by the shared start gate, near-term prep included (T6534) ([90b0c68](https://github.com/teamrig/teamrig/commit/90b0c68ef4acab5a1f9eb19c130388f839a8eeb3))
+* **kit:** the auto-install record keeps only release versions, so a start never prints another writer's text (T6180) ([1247263](https://github.com/teamrig/teamrig/commit/1247263a249c6333b9714f1f995f76bc4707dbb6))
+* **queue:** a ship step lets the host lock go while it waits to read the ship tool again (T4663) ([f6174f2](https://github.com/teamrig/teamrig/commit/f6174f2db4a22b757bc80b19dcc1479b1f54b322))
+* **queue:** two spellings of one repository's git folder share its ship slot (T4593) ([541f587](https://github.com/teamrig/teamrig/commit/541f5876852bd68ee682d3d3ff333275cd814a44))
+* **ship:** the ship tool's code holds every module run.ts loads by an inline import() (T4593) ([9c31dea](https://github.com/teamrig/teamrig/commit/9c31dea53ac0ccbaf905a76e94268e22becd000d))
+* **ship:** the ship tool's code holds moved-guard.ts, which run.ts loads inline for every write (T4593) ([879b8c8](https://github.com/teamrig/teamrig/commit/879b8c8629f7e103592e78edb3589c354c65e002))
+
 ## [0.541.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.541.0...teamrig-v0.541.1) (2026-12-07)
 
 

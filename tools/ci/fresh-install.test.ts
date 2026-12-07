@@ -233,7 +233,7 @@ describe('freshInstall', () => {
 
 describe('removeScratchHome', () => {
   const kitHome = kitHomeUnder(HOME);
-  const marked = `lift ${join(kitHome, 'versions')} ${join(kitHome, 'current')} ${join(kitHome, 'current.json')} ${join(kitHome, 'bin', 'teamrig.mjs')}`;
+  const marked = `lift ${join(kitHome, 'versions')} ${join(kitHome, 'current')} ${join(kitHome, 'current.json')} ${join(kitHome, 'bin', 'teamrig.mjs')} ${join(kitHome, 'auto-update.json')}`;
 
   it("lifts the kit home's install mark before it removes the scratch home, which the mark would refuse", async () => {
     const log: string[] = [];

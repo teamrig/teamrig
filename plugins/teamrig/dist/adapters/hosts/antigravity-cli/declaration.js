@@ -142,7 +142,7 @@ export const declaration = {
         'permissions.auto-mode-routes': NO_HOST_SUPPORT('Claude Code auto-mode routes'),
         // agy runs in a terminal and takes --model, --effort and --resume; what is missing is teamrig's launcher for it.
         'sessions.open': NEEDS_LAUNCHER('teamrig checks a configured model name and names the /model and /effort steps that switch to it'),
-        'sessions.resume': NEEDS_LAUNCHER('teamrig names the /exit and agy --resume steps that restart a tab whose hooks stopped'),
+        'sessions.resume': NEEDS_LAUNCHER('teamrig names the /exit and agy --conversation steps that restart a tab whose hooks stopped'),
         'sessions.identity': UNPROVED,
         'sessions.wake': NO_HOST_SUPPORT('in-tab wake mod'),
         'sessions.turn-end': UNPROVED,

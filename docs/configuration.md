@@ -56,6 +56,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `needsYou` | [object](#needsyou) |  | The needs-you band: every tab of the team shows which other tab asks the user something (a permission prompt, a question, a `Decision needed:` line), read from the tab files under state/tabs/, with a Focus button that brings that tab to the front. During an open meeting only a p0 task's ask gets the Focus button. |
 | `pickerGuard` | [object](#pickerguard) |  | Refuses Claude Code's question picker (AskUserQuestion) in every session and helper of the team, the lead's own thread included, in the owner's daily meeting too, where the lead asks each card in plain text: the picker stops the session until the person answers, and the owner may be away for hours, so none of its other tasks moves meanwhile. The refusal tells the session to decide it when it is its own, else to record it on its task (a waiting status with its decision card, --default included), which reaches the owner through the lead, and go on with its next task; only with no task left, to end its turn with the question and a `Decision needed:` line. A helper ends its report with the decision instead. Plan mode's ExitPlanMode stays allowed. It also refuses a session's Bash line that leads with `cd D &&` and runs git or leaves the session's folder, which Claude Code would hold on a permission prompt, quoting the line's git -C / env -C form to rerun (since 0.375.0). |
 | `cliOnPath` | [object](#clionpath) |  | Puts the teamrig command on the user's PATH, so it runs in any terminal: at each session start, a session of the team writes the teamrig launchers in the bin folder of the teamrig home and adds that folder to the user's PATH when it lacks it (on Windows the user's Path in the registry, elsewhere a marked block in the shell's startup file). Terminals opened before that keep their PATH. `teamrig doctor` names a teamrig home whose bin folder is not on the PATH. |
+| `autoUpdate` | [object](#autoupdate) |  | The team's word on teamrig kit auto-update, which each person turns on for themselves on their machine: the team only suggests a release channel. It never turns auto-update on. |
 | `meeting` | [object](#meeting) |  | The owner's daily meeting with the lead, in the lead's tab. |
 | `turnLog` | [object](#turnlog) |  | Each session's prompts and replies, kept in state/turn-log/\<session>/\<UTC hour>.jsonl for the task pane, so a /clear or a compaction never takes away what the person was reading in the tab. Secret shapes are redacted. |
 | `ui` | [object](#ui) |  | The dedicated UI that teamrig ui starts: always the released UI this teamrig pins. path, which named a UI build of your own, is reported until deleted; work on the UI runs with npm run ui:dev in teamrig-pane. |
@@ -810,6 +811,14 @@ Puts the teamrig command on the user's PATH, so it runs in any terminal: at each
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `enabled` | boolean | `true` | Writes the launchers and the PATH entry at a session start of the team. On unless a team sets it false; off, a session of the team writes neither, so an entry the user removed stays removed through each new version, while a session of another team that leaves it on still writes them. |
+
+## `autoUpdate`
+
+The team's word on teamrig kit auto-update, which each person turns on for themselves on their machine: the team only suggests a release channel. It never turns auto-update on.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `suggestedChannel` | one of `"stable"`, `"preview"` |  | The release channel to suggest: a session start of a member who has not turned teamrig kit auto-update on shows once, per team and channel, the line that turns it on for this channel. Unset, no hint is shown. |
 
 ## `meeting`
 
