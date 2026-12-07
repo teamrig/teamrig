@@ -221,7 +221,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'exec status': { effect: 'read', flags: ['team'], load: async () => (await execCommands()).status },
   'exec node-pin': { effect: 'write', flags: ['session'], load: async () => (await execCommands()).nodePin },
   'team create': { effect: 'write', flags: ['sessions', 'lead', 'parent', 'project', 'sandbox', 'approval', 'network'], switches: ['new', 'dry-run'], load: async () => (await setupCommands()).teamCreate },
-  'team export': { effect: 'write', flags: ['session', 'team', 'out', 'skip'], switches: ['subtree', 'include-private', 'yes'], load: async () => (await teamExportCommand()).teamExport },
+  'team export': { effect: 'write', flags: ['session', 'team', 'out', 'skip', 'skip-file'], switches: ['subtree', 'include-private', 'yes'], load: async () => (await teamExportCommand()).teamExport },
   'team import': { effect: 'write', flags: ['session', 'layout', 'map', 'drop-keys', 'manifest-sha', 'undo'], switches: ['yes'], load: async () => (await teamImportCommand()).teamImport },
   'team detach': { effect: 'write', flags: ['session', 'role'], switches: ['yes'], load: async () => (await teamDetachCommand()).teamDetach },
   'team moved': { effect: 'write', flags: ['session', 'to'], switches: ['yes'], load: async () => (await teamMovedCommands()).teamMoved },
@@ -493,12 +493,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       that team's lead in a tree of teams; --new refuses a team whose config is already there;
       --sandbox and --approval write the new team's open.restriction, refused when this AI CLI cannot pass them
   team export <team[,team]> --out <dir> [--team <team>] [--subtree] [--include-private]
-      [--skip <paths>] [--yes]
+      [--skip <paths>] [--skip-file <file>] [--yes]
       the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
       the team's files, a binary one byte for byte, and the AI CLIs' own files a move needs
       (each project's memory, the teams' own skills), rewrites machine paths to tokens, lists
       paths under no root (carried as written) and prints what the bundle would hold; exit 2 on
-      a file holding a secret or one it cannot read (--skip leaves out any file or folder); --yes,
+      a file holding a secret or one it cannot read (--skip leaves out any file or folder, --skip-file each path it
+      lists, one per line, # lines ignored); --yes,
       the owner's alone, writes the bundle, its manifest last, and prints the manifest's sha256
       for the import; in the person's own terminal it needs no session, and --team keeps it to
       that team's tree

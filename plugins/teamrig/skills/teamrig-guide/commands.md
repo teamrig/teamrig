@@ -2971,6 +2971,9 @@ Flags:
 - `--include-private`: the team's private files too.
 - `--skip <path,path>`: files or folders left out before any check, each listed in a `SKIPPED` line; a path that
   names no file of the teams exported is refused.
+- `--skip-file <file>`: the paths to leave out, one per line, as `--skip` takes them; blank lines and lines starting
+  with `#` are ignored, so the list judged at a dry run days before the move keeps each reason beside its path. A file
+  that is not there or cannot be read stops the export.
 - `--yes`: write the bundle (the owner's alone).
 
 Example:

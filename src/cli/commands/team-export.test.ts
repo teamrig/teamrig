@@ -198,7 +198,47 @@ describe('teamrig team export', () => {
     const typo = join(TEAM_HOME, 'notes', 'typo.md');
     const result = await exportOf(kit, ['app', '--skip', typo]);
     assert.equal(result.code, EXIT.refused, printed(result));
-    assert.match(printed(result), /--skip names no file of the teams exported: .*typo\.md; check the path/);
+    assert.match(printed(result), /--skip or --skip-file names no file of the teams exported: .*typo\.md; check the path/);
+  });
+
+  it('leaves out each path a --skip-file lists, blank and # lines left out, merged with --skip (T6653)', async () => {
+    const kit = await treeHarness();
+    const big = join(TEAM_HOME, 'notes', 'big.md');
+    const denied = join(TEAM_HOME, 'notes', 'denied.md');
+    await kit.files.write(big, 'x'.repeat(BUNDLE_FILE_MAX_BYTES + 1));
+    await kit.files.write(denied, 'no access\n');
+    kit.files.denyRead(denied);
+    const list = resolve('/', 'judged', 'skip.txt');
+    await kit.files.write(list, `# judged at the dry run: a dump, never read\r\n${big}\r\n\r\n  \n`);
+    const result = await exportOf(kit, ['app', '--skip-file', list, '--skip', denied]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'SKIPPED '), [
+      'SKIPPED app/notes/big.md: named in --skip',
+      'SKIPPED app/notes/denied.md: named in --skip',
+    ]);
+  });
+
+  it('refuses a --skip-file that is not there, and a path in it that names no file (T6653)', async () => {
+    const kit = await treeHarness();
+    const missing = await exportOf(kit, ['app', '--skip-file', resolve('/', 'judged', 'none.txt')]);
+    assert.equal(missing.code, EXIT.refused, printed(missing));
+    assert.match(printed(missing), /--skip-file .*none\.txt is not there; check the path/);
+    assert.deepEqual(startingWith(missing, 'BUNDLE '), [], 'nothing is planned before the list is read');
+    const list = resolve('/', 'judged', 'skip.txt');
+    await kit.files.write(list, `${join(TEAM_HOME, 'notes', 'typo.md')}\n`);
+    const typo = await exportOf(kit, ['app', '--skip-file', list]);
+    assert.equal(typo.code, EXIT.refused, printed(typo));
+    assert.match(printed(typo), /--skip or --skip-file names no file of the teams exported: .*typo\.md/);
+  });
+
+  it('refuses a --skip-file it cannot read (T6653)', async () => {
+    const kit = await treeHarness();
+    const list = resolve('/', 'judged', 'skip.txt');
+    await kit.files.write(list, 'anything\n');
+    kit.files.denyRead(list);
+    const result = await exportOf(kit, ['app', '--skip-file', list]);
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.match(printed(result), /--skip-file .*skip\.txt could not be read: /);
   });
 
   it('refuses an entry that is no file, folder or link, as one it cannot read', async () => {
