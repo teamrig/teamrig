@@ -9,6 +9,7 @@ npm run check         # that git runs the repo hooks, then CI's gates on your tr
 npm run docs:images   # redraws the pictures in docs/images
 npm run docs:config   # redraws docs/configuration.md from the config schema
 npm run docs:parity   # redraws docs/parity.md from what each adapter declares and the feature registry
+npm run docs:social   # redraws the logo's PNG and JPEG social kit in docs/images/brand/social through Chrome, Edge or Chromium (--browser <path> names one)
 npm run docs:check    # checks relative links, anchors and Mermaid diagram types in the top-level and docs/ Markdown
 node tools/ci/local.ts # the local gate: every CI check on the committed tree, once per tree (--light: the pre-push hook's checks)
 ```
