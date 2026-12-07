@@ -1,7 +1,8 @@
 import { after, before, describe, it, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -174,6 +175,50 @@ describe('nodeStepRunner', () => {
     const end = await runner.run({ command: 'node -e "console.log(\'out\'); console.error(\'err\')"', cwd: dir, env: process.env, timeoutMs: 30_000, log });
     const lines = (await readFile(log, 'utf8')).split(/\r?\n/).filter((line) => line !== '');
     assert.deepEqual([end, lines[0], [...lines.slice(1)].sort()], [{ kind: 'exited', code: 0 }, 'before', ['err', 'out']]);
+  });
+
+  it('lets a git hook, run by git’s own sh, write to its log: a detached merge’s pre-push hook died at its first echo (T6688)', async () => {
+    const repo = join(dir, 'hook-repo');
+    const git = (...args: string[]): void => {
+      const result = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    await mkdir(repo);
+    git('init', '-q');
+    const hook = join(repo, '.git', 'hooks', 'pre-commit');
+    await writeFile(hook, '#!/bin/sh\necho hook line one\necho hook line two\n');
+    await chmod(hook, 0o755);
+    const log = join(dir, 'hook.log');
+    const commit = 'git -c user.name=spec -c user.email= -c commit.gpgsign=false commit -q --allow-empty -m spec';
+    const end = await runner.run({ command: commit, cwd: repo, env: process.env, timeoutMs: 30_000, log });
+    assert.deepEqual([end, (await readFile(log, 'utf8')).split(/\r?\n/).filter((line) => line !== '')], [{ kind: 'exited', code: 0 }, ['hook line one', 'hook line two']]);
+  });
+
+  it('keeps the lines another writer appends to its log while it runs', async () => {
+    const log = join(dir, 'shared.log');
+    const go = join(dir, 'shared-go');
+    await writeFile(log, '');
+    await writeFile(join(dir, 'two-lines.cjs'), `const { existsSync } = require('node:fs'); console.log('step first'); const wait = setInterval(() => { if (existsSync(process.argv[2])) { clearInterval(wait); console.log('step second'); } }, 20);`);
+    const running = runner.run({ command: `node two-lines.cjs "${go}"`, cwd: dir, env: process.env, timeoutMs: 30_000, log });
+    for (let tries = 0; tries < 500 && !(await readFile(log, 'utf8')).includes('step first'); tries += 1) {
+      await wait(20);
+    }
+    await appendFile(log, 'other writer\n');
+    await writeFile(go, '');
+    assert.deepEqual(await running, { kind: 'exited', code: 0 });
+    assert.deepEqual((await readFile(log, 'utf8')).split(/\r?\n/).filter((line) => line !== ''), ['step first', 'other writer', 'step second']);
+  });
+
+  it('reports a logged step soon after it ends, though a program it left running still holds its output', async () => {
+    const started = join(dir, 'holder-started');
+    idlers.push(started);
+    await writeFile(join(dir, 'holder.cjs'), `${WRITE_PROCESS_SCRIPT}; setTimeout(() => undefined, ${IDLE_MS});`);
+    // cmd's start /b hands the program the step's own output handles; a Node child started by Node would get its own.
+    const command = process.platform === 'win32' ? `start /b node holder.cjs "${started}"` : `node holder.cjs "${started}" &`;
+    const startedAt = Date.now();
+    const end = await runner.run({ command, cwd: dir, env: process.env, timeoutMs: 60_000, log: join(dir, 'holder.log') });
+    assert.deepEqual(end, { kind: 'exited', code: 0 });
+    assert.ok(Date.now() - startedAt < IDLE_MS / 2, `reported after ${Date.now() - startedAt} ms`);
   });
 
   /** A step that starts a grandchild, which writes its pid and the time to `started` once it runs, then idles 10 s. */
