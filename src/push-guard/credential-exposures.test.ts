@@ -38,6 +38,13 @@ describe('credentialExposures (T5110)', () => {
     assert.deepEqual(exposures('git config http.https://host/.proxy "$P"'), ['config|git config http.https://host/.proxy $P']);
   });
 
+  it('finds a git config whose key is only known when it runs, as `-c` with one is', () => {
+    const [found] = exposures(`git config "credential.$(printf helper)" '!f() { cat; }; f' && git fetch`);
+    assert.match(found ?? '', /^config\|git config credential\.\$\(printf helper\) /);
+    assert.deepEqual(exposures('git config "$K" "$V"').length, 1);
+    assert.deepEqual(exposures('git config --unset "$K"'), []);
+  });
+
   it('leaves a setting on a command that reaches no remote, a reset, a read and a plain line', () => {
     for (const command of [
       'git -c http.sslVerify=false status',
