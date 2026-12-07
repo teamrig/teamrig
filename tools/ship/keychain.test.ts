@@ -36,6 +36,13 @@ test('a failed PowerShell run gives its first error line', () => {
   assert.deepEqual(killed, { kind: 'error', reason: 'powershell exited by a signal: no error text' });
 });
 
+test('a failure PowerShell writes as CLIXML (a fresh profile) gives its error line, not the #< CLIXML header (T6603)', () => {
+  const stderr = '#< CLIXML\r\n<Objs><Obj S="progress" RefId="0"><MS><PR N="Record"><AV>Preparing modules for first use.</AV></PR></MS></Obj>'
+    + '<S S="Error">Add-Type : Cannot add type._x000D__x000A_</S><S S="Error">At line:2_x000D__x000A_</S></Objs>';
+  const failed = readCredential('teamrig-ship-gh', () => ({ status: 1, stdout: '', stderr }));
+  assert.deepEqual(failed, { kind: 'error', reason: 'powershell exited 1: Add-Type : Cannot add type.' });
+});
+
 test('a blob that is not a printable token (stored in another encoding) is refused without echoing it', () => {
   const garbled = Buffer.from('QZXV\u0000QZXW', 'utf8').toString('base64');
   const result = readCredential('teamrig-ship-gh', () => ({ status: 0, stdout: garbled, stderr: '' }));

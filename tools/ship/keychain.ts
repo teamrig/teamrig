@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { powerShellErrorText } from '../../src/core/powershell.ts';
 import { SHIP_TOKEN } from '../../src/issues/token-names.ts';
 
 /**
@@ -68,7 +69,7 @@ export function readCredential(target: string, powershell: PowerShell): Credenti
   const result = powershell(credentialScript(target));
   if (result.status === NOT_FOUND_EXIT) return { kind: 'missing' };
   if (result.status !== 0) {
-    const firstLine = result.stderr.split(/\r?\n/).find(line => line.trim() !== '') ?? 'no error text';
+    const firstLine = powerShellErrorText(result.stderr).split(/\r?\n/).find(line => line.trim() !== '')?.trim() ?? 'no error text';
     return { kind: 'error', reason: `powershell exited ${result.status ?? 'by a signal'}: ${firstLine}` };
   }
   const secret = Buffer.from(result.stdout.trim(), 'base64').toString('utf8');

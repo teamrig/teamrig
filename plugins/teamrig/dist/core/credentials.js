@@ -1,6 +1,6 @@
 import { errorCode, errorMessage } from "./guards.js";
 import { isHostLabel } from "./host-label.js";
-import { powerShellRequest } from "./powershell.js";
+import { powerShellErrorText, powerShellRequest } from "./powershell.js";
 /** A credential's name: letters, digits, `.`, `_` or `-`, so it never needs quoting on any command line. */
 export const CREDENTIAL_NAME = /^[\w.-]{1,128}$/;
 /** A token is printable ASCII with no spaces; anything else was saved some other way. */
@@ -143,6 +143,7 @@ const WINDOWS = {
     request: (name) => powerShellRequest(windowsReadScript(name)),
     missing: (result) => result.end.kind === 'exited' && result.end.code === WINDOWS_MISSING_EXIT,
     secretOf: (stdout) => Buffer.from(stdout.trim(), 'base64').toString('utf8'),
+    errorOf: powerShellErrorText,
 };
 /** `security` exits 44 when the keychain has no such item. */
 const MACOS_MISSING_EXIT = 44;
@@ -159,6 +160,7 @@ const MACOS = {
     request: (name) => ({ program: 'security', args: ['find-generic-password', '-s', name, '-w'] }),
     missing: (result) => result.end.kind === 'exited' && result.end.code === MACOS_MISSING_EXIT,
     secretOf: (stdout) => stdout.trimEnd(),
+    errorOf: (stderr) => stderr,
 };
 /** libsecret's `secret-tool` exits 1 and prints nothing when no item matches; an error (no keyring running) prints why. */
 const LINUX = {
@@ -173,6 +175,7 @@ const LINUX = {
     request: (name) => ({ program: 'secret-tool', args: ['lookup', 'service', name] }),
     missing: (result) => result.end.kind === 'exited' && result.end.code === 1 && result.stdout === '' && result.stderr.trim() === '',
     secretOf: (stdout) => stdout.trimEnd(),
+    errorOf: (stderr) => stderr,
 };
 function toolFor(platform) {
     switch (platform) {
@@ -297,7 +300,7 @@ async function windowsRun(run, names) {
         return { kind: 'missing' };
     }
     if (result.end.kind !== 'exited' || result.end.code !== 0) {
-        return { kind: 'failed', index: 0, reason: `${WINDOWS.program} ${endText(result.end)}: ${firstLine(result.stderr)}` };
+        return { kind: 'failed', index: 0, reason: `${WINDOWS.program} ${endText(result.end)}: ${firstLine(WINDOWS.errorOf(result.stderr))}` };
     }
     const answer = /^(\d+) ([A-Za-z0-9+/=]*)$/u.exec(result.stdout.trim());
     const index = answer?.[1] === undefined ? -1 : Number(answer[1]);
@@ -328,7 +331,7 @@ async function readWith(tool, run, name, program) {
         return { kind: 'missing' };
     }
     if (result.end.kind !== 'exited' || result.end.code !== 0) {
-        return { kind: 'failed', reason: `${tool.program} ${endText(result.end)}: ${firstLine(result.stderr)}` };
+        return { kind: 'failed', reason: `${tool.program} ${endText(result.end)}: ${firstLine(tool.errorOf(result.stderr))}` };
     }
     const secret = tool.secretOf(result.stdout);
     if (!TOKEN_TEXT.test(secret)) {

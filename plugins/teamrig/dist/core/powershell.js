@@ -8,6 +8,31 @@ export function powerShellRequest(script) {
         args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
     };
 }
+/** The first line of a stderr Windows PowerShell wrote as CLIXML. */
+const CLIXML_HEADER = '#< CLIXML';
+/** One error line in CLIXML: `<S S="Error">text</S>`. */
+const CLIXML_ERROR = /<S S="Error">([^<]*)<\/S>/gu;
+/** A character CLIXML escapes as `_xHHHH_`: a line break, a control character, or the `_` of a literal `_x`. */
+const CLIXML_ESCAPE = /_x([0-9A-Fa-f]{4})_/gu;
+const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+/**
+ * The error text Windows PowerShell wrote on stderr, as a person reads it. Run with -EncodedCommand and its stderr
+ * redirected, PowerShell writes every error record, and every progress record (such as the "Preparing modules for first
+ * use" a fresh profile's first run shows), as CLIXML, so the stderr's first line is only `#< CLIXML` (T6603). That form
+ * gives its error lines joined, progress left out; any other stderr comes back as it is.
+ */
+export function powerShellErrorText(stderr) {
+    const text = stderr.trimStart();
+    if (!text.startsWith(CLIXML_HEADER)) {
+        return stderr;
+    }
+    return [...text.matchAll(CLIXML_ERROR)].map((match) => decodeClixml(match[1] ?? '')).join('');
+}
+function decodeClixml(text) {
+    return text
+        .replace(/&(amp|lt|gt|quot|apos);/gu, (whole, name) => XML_ENTITIES[name] ?? whole)
+        .replace(CLIXML_ESCAPE, (_whole, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+}
 /**
  * Makes Windows PowerShell write what a script prints as UTF-8. Left alone, its console writes in the OEM code page,
  * where a character such as `§` becomes the control byte 0x15, and JSON holding it no longer parses: one such command
