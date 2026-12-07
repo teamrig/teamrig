@@ -677,6 +677,36 @@ describe('parseShell: bindings the commands may not show', () => {
   });
 });
 
+describe('parseShell: a word only known when it runs that stays one word', () => {
+  /** Each dynamic word of the line's last command, `1` behind one the shell always hands on as one word. */
+  const oneWords = (line: string, dialect: ShellDialect = 'bash'): string[] =>
+    (parseShell(line, dialect).commands.at(-1)?.words ?? []).filter((word) => word.dynamic).map((word) => `${word.text}${word.oneWord === true ? ' 1' : ''}`);
+
+  it('marks a bash word whose every expansion is quoted', () => {
+    assert.deepEqual(oneWords('echo "$v" "a $v b" "$(x)" "`x`" "${v:-d}" "pre/$v" <(x)'), [
+      '$v 1',
+      'a $v b 1',
+      '$(x) 1',
+      '`x` 1',
+      '${v:-d} 1',
+      'pre/$v 1',
+      '<(x) 1',
+    ]);
+  });
+
+  it('leaves an unquoted expansion, a list expansion and a brace list, which may make several words or none', () => {
+    assert.deepEqual(oneWords('echo $v a$v $(x) `x` "$@" "${a[@]}" {a,b} "$v"$w'), ['$v', 'a$v', '$(x)', '`x`', '$@', '${a[@]}', '{a,b}', '$v$w']);
+  });
+
+  it('leaves every PowerShell and cmd word, whose shells may split a value', () => {
+    for (const [line, dialect] of [['echo "$v" $v', 'powershell'], ['echo "%v%" %v%', 'cmd']] as const) {
+      const found = oneWords(line, dialect);
+      assert.equal(found.length, 2, `${dialect}: ${found.join(', ')}`);
+      assert.ok(found.every((word) => !word.endsWith(' 1')), `${dialect}: ${found.join(', ')}`);
+    }
+  });
+});
+
 describe('isStaticWord', () => {
   /** Each word of the line's own command: the last one, after the commands of its substitutions. */
   const statics = (line: string): boolean[] => (parseShell(line, 'bash').commands.at(-1)?.words ?? []).map(isStaticWord);
