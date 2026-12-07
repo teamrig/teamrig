@@ -36,10 +36,13 @@ export function reachesRemote(subcommand: string): boolean {
   return REMOTE_COMMANDS.has(subcommand);
 }
 
-/** What a `git config` invocation writes that may expose a credential, as written; undefined for any other. */
+/**
+ * What a `git config` invocation writes that may expose a credential, as written; undefined for any other. A key only
+ * known when it runs may name any setting, so it counts, as it does for `-c`.
+ */
 function exposingWrite(invocation: GitInvocation): string | undefined {
   const write = configWrite(invocation.args);
-  if (write?.kind !== 'set' || write.key.dynamic || !exposingConfig(write.key.text.toLowerCase(), write.value)) {
+  if (write?.kind !== 'set' || (!write.key.dynamic && !exposingConfig(write.key.text.toLowerCase(), write.value))) {
     return undefined;
   }
   return `git config ${write.key.text} ${write.value.text}`;
