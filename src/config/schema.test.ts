@@ -30,7 +30,7 @@ import { SHARED_METHOD_NAMES } from '../db-write-guard/verbs.ts';
 import { PREFIX_PATTERN } from '../readonly-shell/rules.ts';
 import { CORE_RULE_KEYS } from '../rules/keys.ts';
 import { AUTO_LEVEL_NAMES, LEVEL_PRESET_NAMES, MAX_LEVEL_LABEL } from '../register/level-names.ts';
-import { AD_HOC_RUNNERS, COMMIT_GATES, CONFLICT_WINNERS, DB_CLIENT_VOCABULARIES, DB_PROGRAM_SHAPES, DB_WRITES, EFFORT_LEVELS, GOALS_MODES, HOOK_ASKS, PACKAGE_INSTALLS, PUSH_TO_PROTECTED, REVIEW_CLASSES, REVIEW_PATH_MODES, ROUTE_ALLOWS, VERIFY_GATES } from './types.ts';
+import { AD_HOC_RUNNERS, COMMIT_GATES, CONFLICT_WINNERS, DB_CLIENT_VOCABULARIES, DB_PROGRAM_SHAPES, DB_WRITES, EFFORT_LEVELS, GOALS_MODES, HOOK_ASKS, PACKAGE_INSTALLS, PUSH_TO_PROTECTED, REVIEW_CLASSES, REVIEW_PATH_MODES, ROUTE_ALLOWS, UNQUEUED_STEPS, VERIFY_GATES } from './types.ts';
 
 /** The roster has no default; everything else in the schema must state the code's default. */
 const ROSTER = { sessions: ['alpha', 'bravo'], roles: { lead: 'alpha' } };
@@ -448,6 +448,7 @@ describe('config.schema.json', () => {
     assert.deepEqual(nodeAt(schema, 'commits.gate')['enum'], [...COMMIT_GATES]);
     assert.deepEqual(nodeAt(schema, 'prompts.hookAsks')['enum'], [...HOOK_ASKS]);
     assert.deepEqual(nodeAt(schema, 'prompts.routeAllow')['enum'], [...ROUTE_ALLOWS]);
+    assert.deepEqual(nodeAt(schema, 'delivery.queue.unqueued')['enum'], [...UNQUEUED_STEPS]);
   });
 
   it('takes the read-only shell prefixes the parser takes', async () => {

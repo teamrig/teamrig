@@ -1039,6 +1039,12 @@
               "minimum": 0,
               "maximum": 100,
               "default": 25
+            },
+            "unqueued": {
+              "description": "A Bash or PowerShell call that runs a test suite or a build (npm test, npm run build, tsc, node --test, npx vitest) outside teamrig queue and teamrig test, so outside the host lock: allow lets it run, deny refuses it and hands back the teamrig queue call that runs it.",
+              "type": "string",
+              "enum": ["allow", "deny"],
+              "default": "allow"
             }
           }
         },

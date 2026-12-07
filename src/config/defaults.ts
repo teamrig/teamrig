@@ -543,6 +543,7 @@ export const QUEUE_TTL_MARGIN_MINUTES = 10;
  * step's priority rises a level each 15 minutes, at most 2 steps of one session run, and 2 heavy steps share the host
  * with the lock file free, the second let in only while 25% of the CPU is idle. A team whose own deploy tool takes the lock file without first waiting for the shares in
  * `<lock>.shared` to end sets `serial`, else that tool could start a roll beside 2 heavy builds.
+ * A test or build run outside it is let through, so a fresh team's first `npm test` is not refused.
  */
 export const DEFAULT_QUEUE: QueueConfig = {
   lockTtlMinutes: 150,
@@ -560,6 +561,7 @@ export const DEFAULT_QUEUE: QueueConfig = {
   maxHeavyParallel: 2,
   maxSmallParallel: 4,
   heavyIdleCpuPct: 25,
+  unqueued: 'allow',
 };
 
 /** A waiting delivery step looks again every 30 seconds; a deploy step waits up to an hour for freezes and the host lock. */

@@ -149,6 +149,7 @@ import {
   isExpiringResetKind,
   isResetKind,
   isReviewMode,
+  isUnqueuedSteps,
   isVerifyGate,
   isWeekday,
   RESET_KINDS,
@@ -167,6 +168,7 @@ import {
   SECRET_READS,
   SECRET_WRITES,
   SKIP_HOOKS,
+  UNQUEUED_STEPS,
   type AlertsConfig,
   type ChangesConfig,
   type LevelsConfig,
@@ -1643,6 +1645,7 @@ function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
     read.report(`${path}.smallMaxRunMinutes`, `must be at most maxRunMinutes (${longestRun})`);
   }
   const admission = read.string(raw, 'admission', path, DEFAULT_QUEUE.admission, oneOf(ADMISSION_MODES));
+  const unqueued = read.string(raw, 'unqueued', path, DEFAULT_QUEUE.unqueued, oneOf(UNQUEUED_STEPS));
   return {
     ...(lockPath === undefined ? {} : { lockPath }),
     lockTtlMinutes,
@@ -1660,6 +1663,7 @@ function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
     maxHeavyParallel: read.integer(raw, 'maxHeavyParallel', path, DEFAULT_QUEUE.maxHeavyParallel, CONFIG_LIMITS.queueMaxHeavyParallel),
     maxSmallParallel: read.integer(raw, 'maxSmallParallel', path, DEFAULT_QUEUE.maxSmallParallel, CONFIG_LIMITS.queueMaxSmallParallel),
     heavyIdleCpuPct: read.integer(raw, 'heavyIdleCpuPct', path, DEFAULT_QUEUE.heavyIdleCpuPct, CONFIG_LIMITS.queueHeavyIdleCpuPct),
+    unqueued: isUnqueuedSteps(unqueued) ? unqueued : DEFAULT_QUEUE.unqueued,
   };
 }
 

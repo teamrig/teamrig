@@ -1266,6 +1266,20 @@ export interface QueueConfig {
    * other until their time limits fire; a heavy step alone on the host never waits on CPU; 0 reads no CPU.
    */
   readonly heavyIdleCpuPct: number;
+  /** What a Bash or PowerShell call that runs a test suite or a build outside `teamrig queue` and `teamrig test` gets. */
+  readonly unqueued: UnqueuedSteps;
+}
+
+/**
+ * A test suite or a build run outside the host lock (`npm test`, `npm run build`, `tsc`, `node --test`): `allow` lets
+ * it run, `deny` refuses it and hands back the `teamrig queue` call that runs it.
+ */
+export type UnqueuedSteps = 'allow' | 'deny';
+
+export const UNQUEUED_STEPS: readonly UnqueuedSteps[] = ['allow', 'deny'];
+
+export function isUnqueuedSteps(value: unknown): value is UnqueuedSteps {
+  return UNQUEUED_STEPS.some((choice) => choice === value);
 }
 
 /** How a delivery step waits. */
