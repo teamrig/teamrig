@@ -118,6 +118,7 @@ export const DEFAULT_REGISTER: RegisterConfig = {
     notPickedUpAfterHours: 24,
     blockerOpenAfterHours: 4,
     prioritySkipAfterHours: 24,
+    caseDraftAfterHours: 24,
     maxSelfMadePerDay: 10,
     goalProgressDays: 1,
     overSizeMultiple: 2,

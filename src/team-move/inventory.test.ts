@@ -27,6 +27,7 @@ describe('teamInventory and sideOf', () => {
       join(HOME, 'notes', 'lead', 'board.md'),
       join(HOME, 'handover', 'lead.md'),
       join(HOME, 'tasks', 'T1', 'design.md'),
+      join(HOME, 'cases', 'C1-a-stale-lock.md'),
       join(STATE, 'meetings.jsonl'),
       join(STATE, 'prompt-answers.jsonl'),
       join(STATE, 'seen', 'lead.json'),

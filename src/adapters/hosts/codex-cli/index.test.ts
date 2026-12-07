@@ -31,6 +31,7 @@ describe('the Codex CLI adapter', () => {
     const claimed = (kind: string): readonly string[] => featuresOf('host').filter((row) => declaration.manifest[row.id].kind === kind).map((row) => row.id);
     assert.deepEqual(claimed('supported'), [
       'rules.session-start',
+      'rules.case-records',
       'inbox.prompt-line',
       'context.compact-hold',
       'context.size',

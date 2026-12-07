@@ -1,3 +1,4 @@
+import { HANDOVER_CASES_SECTION } from '../cases/handover.ts';
 import type { RefreshConfig } from '../config/types.ts';
 import { sessionDisplay } from '../core/ids.ts';
 import { lineHash } from '../inbox/line-hash.ts';
@@ -395,6 +396,14 @@ export function missingSections(handover: string): readonly string[] {
   });
 }
 
+/**
+ * The ask's line for the handover capture (#2931 point 6): the section is optional, so a handover without it is still
+ * taken as ready; the fresh start drafts each line as a case record (src/cli/case-draft.ts).
+ */
+export const HANDOVER_CASES_ASK =
+  `If the work block decided something or gave up an approach, add a \`## ${HANDOVER_CASES_SECTION}\` section too, a line each ` +
+  '(`- decision: <what> (T<id>)`, `- dead-end: <what was tried and why it failed> (T<id>)`): your fresh start drafts each as a case record. ';
+
 /** The sections as the ask and the fix name them: `## State` and `## Next steps`. */
 function sectionsText(sections: readonly string[]): string {
   return sections.map((section) => `\`## ${section}\``).join(' and ');
@@ -417,7 +426,7 @@ function handoverAsk(moment: AskMoment, cause: Cause, context: AskContext, runni
     'with only the state the register lacks (a how-to goes in a skill, a code map in a reference file it names), not task statuses, which your fresh start reads live from the register: ' +
     'a `## State` section (where things are; the scratchpad files, plan file and scheduled jobs the next session still needs; questions still open with the user) ' +
     'and a `## Next steps` section (the next step of each task in progress; what to check later, and when). ' +
-    `${runningLine(running)}Then end your turn${after}`
+    `${HANDOVER_CASES_ASK}${runningLine(running)}Then end your turn${after}`
   );
 }
 

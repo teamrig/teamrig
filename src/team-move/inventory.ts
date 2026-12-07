@@ -70,6 +70,7 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   refresh: machine(true),
   handover: team(true),
   tasks: team(true),
+  cases: team(true),
   notes: team(true),
   verifyNotices: machine(),
   modelNotices: machine(true),

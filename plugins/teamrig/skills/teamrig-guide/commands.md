@@ -1137,6 +1137,61 @@ DONE Wed 10-14 · 4 done · 1 dropped
   Other work (1) and dropped (1): teamrig report done --day 2026-10-14 --all
 ```
 
+### teamrig case confirm
+
+Confirms a draft case record, in one step, by adding why the case went as it did; only the owning session (the
+owner of the record's task) may. teamrig drafts a record in the team's `cases/` folder when a bug, an incident (a
+critical bug), a reopened task or a task the owner decided is set done, from its note, evidence and bug review, and
+`set` names it (`CASE C4 drafted (bug) from T12: api confirms it with teamrig case confirm C4 --why ".."`). No
+other finished task gets one. Only a confirmed record is meant to be recalled later.
+
+Flags:
+
+- `--session <id|name>`: the caller: the owning session.
+- `--why "<why>"`: required: 1 to 2000 characters, no secret; it fills the record's `## Why` section.
+
+Example:
+
+```sh
+teamrig case confirm C4 --why "An early return skipped the lock release" --session api
+```
+
+Output:
+
+```text
+CONFIRMED C4 (bug) Fix the blank-row skip
+```
+
+Refused, writing nothing: another session (`REFUSED C4 is confirmed by its owning session, api, not web`), a record
+confirmed or dropped already (`REFUSED C4 is confirmed already`), and an id with no readable record (`REFUSED there
+is no readable case record C9`).
+
+### teamrig case drop
+
+Turns a draft case record down, in one step, by adding why it is no lesson to keep; only the owning session may, as
+for `case confirm`. The record becomes `dropped`: its file stays, so what was proposed and turned down stays readable,
+and recall skips it. Only a draft is dropped: a confirmed record never is, nor a dropped one again.
+
+Flags:
+
+- `--session <id|name>`: the caller: the owning session.
+- `--why "<why not>"`: required: 1 to 2000 characters, no secret; it fills the record's `## Why` section.
+
+Example:
+
+```sh
+teamrig case drop C5 --why "A one-off typo, nothing to repeat" --session api
+```
+
+Output:
+
+```text
+DROPPED C5 (decision) Keep the old parser
+```
+
+Refused, writing nothing: another session (`REFUSED C5 is dropped by its owning session, api, not web`), a record
+confirmed or dropped already (`REFUSED C5 is dropped already`), and an id with no readable record.
+
 ### teamrig goal add
 
 Adds one of the team's goals; the lead only. A goal is a tag (`A1`, `A2.1`: a letter, then letters, digits, `.` or

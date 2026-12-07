@@ -81,6 +81,12 @@ export const declaration: HostDeclaration = {
       ],
     },
     'rules.memory': NO_HOST_SUPPORT('per-project memory index'),
+    'rules.case-records': {
+      kind: 'partial',
+      missing: "the handover's decisions and dead ends: they show at a fresh start, and Antigravity has no in-tab /clear mod (context.refresh)",
+      notice: 'drafts on done, confirm and drop run in the CLI; the handover capture waits on a fresh start agy cannot make in a tab',
+      proofs: [],
+    },
     'rules.start-size': UNPROVED,
     'inbox.prompt-line': provedWin('inboxprompt-line', '2026-11-27'),
     'context.compact-hold': NO_HOST_SUPPORT('PreCompact hook'),

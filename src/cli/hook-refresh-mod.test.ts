@@ -22,6 +22,8 @@ const ASK_130K =
   `Write your handover to ${HANDOVER}, replacing the whole file (your fresh start reads all of it), with only the state the register lacks (a how-to goes in a skill, a code map in a reference file it names), not task statuses, ` +
   'which your fresh start reads live from the register: a `## State` section (where things are; the scratchpad files, plan file and scheduled jobs the next session ' +
   'still needs; questions still open with the user) and a `## Next steps` section (the next step of each task in progress; what to check later, and when). ' +
+  'If the work block decided something or gave up an approach, add a `## Decisions and dead ends` section too, a line each ' +
+  '(`- decision: <what> (T<id>)`, `- dead-end: <what was tried and why it failed> (T<id>)`): your fresh start drafts each as a case record. ' +
   'Then end your turn: the turn end takes the handover as ready and the fresh start follows it.';
 
 /** The lines of a background command the main thread started at 09:30, before the harness's 10:00. */

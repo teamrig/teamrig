@@ -42,6 +42,7 @@ const checkCommands = () => import('./commands/check.ts');
 const statsCommands = () => import('./commands/stats.ts');
 const reportCommands = () => import('./commands/report.ts');
 const goalCommands = () => import('./commands/goal.ts');
+const caseCommands = () => import('./commands/case.ts');
 const inboxCommands = () => import('./commands/inbox.ts');
 const repliesCommands = () => import('./commands/replies.ts');
 const configCommands = () => import('./commands/config.ts');
@@ -197,6 +198,8 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   verify: { effect: 'read', flags: ['session'], load: async () => (await registerCommands()).verify },
   stats: { effect: 'read', flags: ['session', 'range'], switches: ['tree'], load: async () => (await statsCommands()).stats },
   'report done': { effect: 'read', flags: ['session', 'day'], switches: ['all'], load: async () => (await reportCommands()).reportDone },
+  'case confirm': { effect: 'write', flags: ['session', 'why'], load: async () => (await caseCommands()).caseConfirm },
+  'case drop': { effect: 'write', flags: ['session', 'why'], load: async () => (await caseCommands()).caseDrop },
   'goal add': { effect: 'write', flags: ['session', 'title', 'start', 'target', 'parent'], load: async () => (await goalCommands()).goalAdd },
   'goal set': { effect: 'write', flags: ['session', 'target', 'title', 'slice', 'note'], load: async () => (await goalCommands()).goalSet },
   'goal slice': { effect: 'write', flags: ['session', 'title', 'owner', 'ship', 'proof', 'tasks', 'size', 'proven', 'note'], load: async () => (await goalCommands()).goalSlice },
@@ -896,6 +899,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   report done [--day <YYYY-MM-DD>] [--session <id|name>] [--all]   one day of the team's done work
       (default yesterday) in groups: owner asked, each goal, urgent p1, this week's plan, each row shown;
       other work and dropped as one line, or their rows with --all; --session: one owner's tasks
+  case confirm <C<n>> --why "<why>"   the owning session confirms a draft case record (one a bug,
+      incident, reopened or owner-decided task gets when set done), adding why the case went as it did
+  case drop <C<n>> --why "<why not>"   the owning session turns a draft case record down, adding why
+      it is no lesson to keep; the file stays, and recall skips it
   goal add <tag> --title "<title>" --target <YYYY-MM-DD> [--start <YYYY-MM-DD>] [--parent <tag>]
       the lead adds one of the team's goals: a tag (A1, A2.1), a title and its planned window from
       --start (default today) to --target; --parent: the goal it is part of (a key result, refused past
