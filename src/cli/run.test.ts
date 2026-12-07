@@ -1066,13 +1066,15 @@ describe('runCli: hook pass-record-guard', () => {
     assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: bash(`cat ${handover('app', 'bravo.md')}`) }), { code: EXIT.ok, stdout: [], stderr: [] });
   });
 
-  it('on a broken config, still refuses a write of the owner turns and leaves a tab it cannot bind its <id>.md (T6385)', async () => {
+  it('on a broken config, refuses a tab it cannot bind every handover write, the owner turns and its own <id>.md (T6385, T6680)', async () => {
     const kit = new CliHarness('{ not json');
     const run: RunOptions = { env: { TEAMRIG_SESSION: 'alpha' }, platform: process.platform };
     const owner = await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(TEAM_HOME, 'handover', 'alpha.owner.md')) });
     assert.equal(decisionOf(owner), 'deny');
     assert.match(reasonOf(owner) ?? '', /teamrig handover guard/);
-    assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(TEAM_HOME, 'handover', 'alpha.md')) }), { code: EXIT.ok, stdout: [], stderr: [] });
+    const own = await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(TEAM_HOME, 'handover', 'alpha.md')) });
+    assert.equal(decisionOf(own), 'deny');
+    assert.match(reasonOf(own) ?? '', /teamrig handover guard: .*from a tab bound to no team session/);
   });
 
   it("prints nothing outside a team's projects or for input that is not a hook payload", async () => {

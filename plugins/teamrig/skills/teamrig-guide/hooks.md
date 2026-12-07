@@ -1073,9 +1073,9 @@ writes in any team's handover folder (each team's under the kit home, wherever i
 the session's own `<id>.md` in its own team's: another session's handover, any `<id>.owner.md`, a path below the
 folder or the folder itself, in any spelling of the path (slashes, `.` and `..`, case, a link or a short name). The
 reason starts "teamrig handover guard: this Write writes <path>, ..." and names why: not the session's own handover,
-or what the owner typed, which only teamrig writes. A tab not bound to a session of the team keeps every `<id>.md`
-writable, so a roster it cannot read never stops a session writing its handover before a refresh; `<id>.owner.md`
-stays refused. Read a handover with the Read tool; one that looks wrong goes to its session or the lead. Like the
+or what the owner typed, which only teamrig writes. A tab not bound to a session of the team (its team config or
+roster did not load, or no session is bound) is refused every handover write, its own team's folder too, as it cannot
+tell whose handover a file is: fix the config, or bind the tab, before a refresh. Read a handover with the Read tool; one that looks wrong goes to its session or the lead. Like the
 delivery guard it reads only file tools' calls.
 
 ## Before a write or a shell command: the service-role guard
