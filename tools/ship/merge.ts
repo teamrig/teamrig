@@ -475,6 +475,17 @@ async function pullAtHead(gh: Gh, request: MergeRequest, pull: PullRequest, sett
   return `the pull request head ${seen.slice(0, 7)} is still not the pushed ${head} ${sha.slice(0, 7)} after ${polling.timeoutMs / 1000} s: GitHub did not move #${pull.number} to the branch's head; close and reopen #${pull.number} on GitHub, or push ${head} again, then run merge again`;
 }
 
+/**
+ * Why a merge finding no open pull request for its head may not open one, or null when it may: the release pull request
+ * only its tool opens, and a note that lacks a template section, links no issue or states no reach opens nothing. One
+ * already open merges with these as warning lines, so no queued merge breaks (T3058).
+ */
+export function unopenedRefusal(request: Pick<MergeRequest, 'head' | 'base' | 'opens' | 'lacks' | 'unlinked' | 'reachRefused'>): string | null {
+  if (!request.opens) return `no open pull request from ${request.head} into ${request.base}: the release tool opens it, never a merge`;
+  if (request.lacks !== null) return lackingSections(request.lacks);
+  return request.unlinked ?? request.reachRefused;
+}
+
 export async function mergeThroughPull(
   request: MergeRequest,
   gh: Gh,
@@ -491,10 +502,8 @@ export async function mergeThroughPull(
   const unready = proof.before(sha);
   if (unready !== null) return { kind: 'refused', pull: null, reason: unready };
   const found = findOpenPull(gh, repo, head, base);
-  if (found === null && !request.opens) return { kind: 'refused', pull: null, reason: `no open pull request from ${head} into ${base}: the release tool opens it, never a merge` };
-  if (found === null && request.lacks !== null) return { kind: 'refused', pull: null, reason: lackingSections(request.lacks) };
-  if (found === null && request.unlinked !== null) return { kind: 'refused', pull: null, reason: request.unlinked };
-  if (found === null && request.reachRefused !== null) return { kind: 'refused', pull: null, reason: request.reachRefused };
+  const unopened = found === null ? unopenedRefusal(request) : null;
+  if (unopened !== null) return { kind: 'refused', pull: null, reason: unopened };
   const pull = found ?? openPull(gh, repo, head, base, request.title, request.body);
   log(`${found === null ? 'opened' : 'found'} pull request #${pull.number} ${pull.url}`);
   if (found !== null && request.lacks !== null) log(`warning: pull request #${pull.number} lacks ${request.lacks}, which this repo's template asks for: add it to its text`);
@@ -565,13 +574,20 @@ export interface MergeArgs {
    * a change branch, cleared on the task its name holds.
    */
   release: string | null;
+  /**
+   * `--preflight` (T6679): judge what the merge would refuse before it needs the host (the pushed head, the note, the
+   * approval) and exit, merging nothing; a queue runs it before the host-lock wait, so a bad note fails at once.
+   */
+  preflight: boolean;
 }
 
 export function parseArgs(argv: readonly string[]): MergeArgs {
-  const usage = 'usage: ship.ts merge <repo dir> [--head <branch> | --release <task>] [--approved <sha>] [--timeout-min <n>] [--interval-s <n>] [--note-file <path>]';
-  const [dir, ...rest] = argv;
+  const usage = 'usage: ship.ts merge <repo dir> [--head <branch> | --release <task>] [--approved <sha>] [--timeout-min <n>] [--interval-s <n>] [--note-file <path>] [--preflight]';
+  const [dir, ...flags] = argv;
   if (dir === undefined || dir.startsWith('--')) throw new Error(usage);
-  const parsed: MergeArgs = { dir, head: null, timeoutMin: 45, intervalS: 60, noteFile: null, approved: null, release: null };
+  // The one switch, taken out wherever it stands, so every other flag keeps its value after it.
+  const rest = flags.filter(flag => flag !== '--preflight');
+  const parsed: MergeArgs = { dir, head: null, timeoutMin: 45, intervalS: 60, noteFile: null, approved: null, release: null, preflight: rest.length < flags.length };
   for (let i = 0; i < rest.length; i += 2) {
     const [flag, value] = [rest[i], rest[i + 1]];
     if (value === undefined) throw new Error(`${flag ?? ''} needs a value`);
@@ -938,6 +954,7 @@ export const MERGE_MOVING_MS = 3 * 60 * 60_000;
  * (mergeBranch) gets the move back instead and goes again from its plan (T2696).
  */
 export async function runMerge(args: MergeArgs, deps: MergeDeps): Promise<number> {
+  if (args.preflight) return preflightRun(args, deps);
   let current = args;
   const release = args.release === null ? null : releaseGate(args.release, args, deps);
   const gate = release === null ? approvalGate(args, deps) : release.gate;
@@ -1020,12 +1037,26 @@ function releaseHead(deps: MergeDeps, profile: RepoProfile, repo: string): Merge
   return { head: release.head, sha, opens: false, refusal: deps.releaseRefusal(profile, release, sha) };
 }
 
-/** The merge itself; prints every outcome but a move of main past the head, which it returns to the caller. */
-export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate): Promise<RunExit> {
+/** A head a merge run judged mergeable before it read a credential: pushed, approved, its posted text scrubbed. */
+interface JudgedHead extends MergeHead {
+  readonly repo: string;
+  readonly profile: RepoProfile;
+  /** The subjects of the commits the head carries over main, oldest first. */
+  readonly subjects: readonly string[];
+  /** The `--note-file` text, or null with none. */
+  readonly note: string | null;
+}
+
+/**
+ * The checks of a merge run that need neither a credential nor the host: the head, its scrub, its approval and the
+ * callers of a renamed command. Returns the head, or why it may not merge; a usage or git error throws.
+ */
+async function judgedHead(args: MergeArgs, deps: MergeDeps, gate: MergeGate): Promise<JudgedHead | string> {
   const { git } = deps;
   const repo = slugOf(git('remote', 'get-url', 'origin'));
   const profile = profileFor(deps.profiles, repo);
-  const { head, sha, opens, refusal } = args.release === null ? changeHead(args, deps, profile) : releaseHead(deps, profile, repo);
+  const merged = args.release === null ? changeHead(args, deps, profile) : releaseHead(deps, profile, repo);
+  const { head, sha, opens, refusal } = merged;
   const subjects = git('log', '--reverse', '--format=%s', `refs/remotes/origin/${profile.main}..${sha}`).split('\n').filter(line => line !== '');
   if (subjects.length === 0) throw new Error(`${head} has nothing that ${profile.main} lacks`);
   const note = args.noteFile === null ? null : deps.gate.readText(args.noteFile);
@@ -1033,32 +1064,70 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
   // Only an opening run posts the text; a release pull request opens nothing (the release tool wrote it).
   if (opens) {
     const unscrubbed = postedTextRefusal(postedTextsOf(subjects, args.noteFile, note), await deps.scrubRules());
-    if (unscrubbed !== null) {
-      deps.err(`REFUSED ${unscrubbed}`);
-      return done(1);
-    }
+    if (unscrubbed !== null) return unscrubbed;
   }
-  if (refusal !== null) {
-    deps.err(`REFUSED ${refusal}`);
-    return done(1);
-  }
+  if (refusal !== null) return refusal;
   const unapproved = await gate(head, sha);
-  if (unapproved !== null) {
-    deps.err(`REFUSED ${unapproved}`);
-    return done(1);
-  }
+  if (unapproved !== null) return unapproved;
   const callers = deps.renamedCallers(`refs/remotes/origin/${profile.main}`, sha, repo);
-  if (callers !== null) {
-    deps.err(`REFUSED ${callers}`);
-    return done(1);
-  }
+  if (callers !== null) return callers;
+  return { ...merged, repo, profile, subjects, note };
+}
 
+/** The credential's gh, or null once the missing credential is told. */
+function ghOf(deps: MergeDeps): Gh | null {
   const credential = deps.credential();
-  if (credential.kind !== 'found') {
-    deps.err(describeCredential(credential));
+  if (credential.kind === 'found') return deps.ghFor(credential.secret);
+  deps.err(describeCredential(credential));
+  return null;
+}
+
+/** The request a judged head merges by: its pull request's title, body and labels, and why it may not open one. */
+async function requestOf(judged: JudgedHead, gh: Gh, deps: MergeDeps): Promise<MergeRequest> {
+  const { repo, profile, head, sha, opens, subjects, note } = judged;
+  // The release pull request is never opened here, so nothing dresses it: its tool wrote its title.
+  const face = opens ? pullFaceOf(gh, { repo, head, subjects, note, task: await deps.pullTask(head) }, deps.out) : { title: head, note, labels: [], unlinked: null };
+  // The release pull request states no reach: its tool writes its note.
+  const reachRefused = opens ? reachGate(note, profile.pullSections, () => changedFiles(deps.git, profile.main, sha)) : null;
+  return { repo, head, base: profile.main, sha, title: face.title, body: pullBody(subjects, face.note), lacks: missingSections(note, profile.pullSections), opens, labels: face.labels, unlinked: face.unlinked, reachRefused };
+}
+
+/**
+ * `ship.ts merge --preflight` (T6679): what the merge would refuse before it needs the host or writes anything, so a
+ * queue learns of a bad note, scrub word or approval at once rather than after the host-lock wait. It reads the pushed
+ * head, the approval and the open pull request, then exits 0 with `PREFLIGHT OK` or 1 with the merge's own refusal.
+ * A pull request already open takes a lacking note as a warning at the merge, so it passes here too.
+ */
+export async function preflightRun(args: MergeArgs, deps: MergeDeps): Promise<number> {
+  const gate = args.release === null ? approvalGate(args, deps) : releaseGate(args.release, args, deps).gate;
+  const judged = await judgedHead(args, deps, gate);
+  if (typeof judged === 'string') {
+    deps.err(`REFUSED ${judged}`);
+    return 1;
+  }
+  const gh = ghOf(deps);
+  if (gh === null) return 1;
+  const request = await requestOf(judged, gh, deps);
+  const unopened = findOpenPull(gh, judged.repo, judged.head, judged.profile.main) === null ? unopenedRefusal(request) : null;
+  if (unopened !== null) {
+    deps.err(`REFUSED ${unopened}`);
+    return 1;
+  }
+  deps.out(`PREFLIGHT OK ${judged.head} ${judged.sha.slice(0, 7)}`);
+  return 0;
+}
+
+/** The merge itself; prints every outcome but a move of main past the head, which it returns to the caller. */
+export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate): Promise<RunExit> {
+  const judged = await judgedHead(args, deps, gate);
+  if (typeof judged === 'string') {
+    deps.err(`REFUSED ${judged}`);
     return done(1);
   }
-  const gh = deps.ghFor(credential.secret);
+  const { git } = deps;
+  const { repo, profile, head, sha, opens } = judged;
+  const gh = ghOf(deps);
+  if (gh === null) return done(1);
   // The release tool's push starts runs GitHub may hold for approval; their checks would never report (T5915).
   if (args.release !== null) {
     const held = heldRunsOf(gh, repo, sha);
@@ -1076,12 +1145,8 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
     : profile.gate === 'ci'
       ? awayDuring(inTurn(checks(), deps.turn), deps.share)
       : { proof: localProof(args.dir, profile.local, deps.gate), away: () => false };
-  // The release pull request is never opened here, so nothing dresses it: its tool wrote its title.
-  const face = opens ? pullFaceOf(gh, { repo, head, subjects, note, task: await deps.pullTask(head) }, deps.out) : { title: head, note, labels: [], unlinked: null };
-  // The release pull request states no reach: its tool writes its note.
-  const reachRefused = opens ? reachGate(note, profile.pullSections, () => changedFiles(git, profile.main, sha)) : null;
   const result = await mergeThroughPull(
-    { repo, head, base: profile.main, sha, title: face.title, body: pullBody(subjects, face.note), lacks: missingSections(note, profile.pullSections), opens, labels: face.labels, unlinked: face.unlinked, reachRefused },
+    await requestOf(judged, gh, deps),
     gh,
     main,
     proof.proof,
