@@ -152,8 +152,10 @@ describe('hook picker-guard', () => {
     assert.equal(decisionOf(held), 'deny');
     assert.match(reasonOf(held) ?? '', /^teamrig picker guard: Claude Code asks a person before a `cd` compound/);
     assert.match(reasonOf(held) ?? '', /Drop the `cd`: run git as `git -C <dir> \.\.\.`/);
+    assert.match(reasonOf(held) ?? '', /a `cd` compound \(here `cd \$S`\)/);
     const midLine = await kit.run(HOOK, { stdin: bash('npm ci; cd sub; git status'), env: ALPHA });
     assert.match(reasonOf(midLine) ?? '', /Drop the `cd`/);
+    assert.match(reasonOf(midLine) ?? '', /\(here `cd sub`\)/);
   });
 
   it('lets a cd compound go that stays in the folder and runs no git', async () => {

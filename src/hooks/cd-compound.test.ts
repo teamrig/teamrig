@@ -68,33 +68,39 @@ describe('cdCompoundOf', () => {
   // T2802: with no form the line went on to Claude Code's prompt, which held the lead's tab 14 hours.
   it('tells the session to drop the cd of the line that held the lead tab, which has no rerun form', () => {
     assert.equal(cdCompoundForm(HELD, POSIX), undefined);
-    assert.deepEqual(cdCompoundOf(HELD, POSIX), { kind: 'drop-cd' });
-    assert.deepEqual(cdCompoundOf(HELD, WINDOWS), { kind: 'drop-cd' });
+    assert.deepEqual(cdCompoundOf(HELD, POSIX), { kind: 'drop-cd', cd: 'cd $S' });
+    assert.deepEqual(cdCompoundOf(HELD, WINDOWS), { kind: 'drop-cd', cd: 'cd $S' });
   });
 
-  it('refuses a line with no form whose cd runs git after it, inside the folder too', () => {
-    for (const command of ['set -e; cd sub; git status', 'npm ci && cd sub && git log -1', 'cd sub && git status > out.txt', '(cd sub && git status)']) {
-      assert.deepEqual(cdCompoundOf(command, POSIX), { kind: 'drop-cd' }, command);
-    }
-  });
-
-  it('refuses a line with no form whose cd may leave the folder: a run-time folder, home, -, an option, or out', () => {
+  it('refuses a line with no form whose cd runs git after it, inside the folder too, naming the first cd', () => {
     for (const command of [
-      'cd "$S" && npm test',
-      'cd $(mktemp -d) && npm test',
-      'cd && ls',
-      'cd ~/w && ls',
-      'cd - && ls',
-      'cd -P /other && ls',
-      'ls; cd /other && npm test',
-      'cd /other && ls *.ts',
-      'cd sub && cd ../.. && ls',
-      '(cd /other && make)',
-      'npm test; cd ..',
+      'set -e; cd sub; git status',
+      'npm ci && cd sub && git log -1',
+      'cd sub && git status > out.txt',
+      '(cd sub && git status)',
+      'cd sub && cd /other && git status',
     ]) {
-      assert.deepEqual(cdCompoundOf(command, POSIX), { kind: 'drop-cd' }, command);
+      assert.deepEqual(cdCompoundOf(command, POSIX), { kind: 'drop-cd', cd: 'cd sub' }, command);
     }
-    assert.deepEqual(cdCompoundOf('npm ci; cd /c/Projects/other; npm test', WINDOWS), { kind: 'drop-cd' });
+  });
+
+  it('refuses a line with no form whose cd may leave the folder, naming the cd that may: a run-time folder, home, -, an option, or out', () => {
+    for (const [command, cd] of [
+      ['cd "$S" && npm test', 'cd $S'],
+      ['cd $(mktemp -d) && npm test', 'cd $(mktemp -d)'],
+      ['cd && ls', 'cd'],
+      ['cd ~/w && ls', 'cd ~/w'],
+      ['cd - && ls', 'cd -'],
+      ['cd -P /other && ls', 'cd -P /other'],
+      ['ls; cd /other && npm test', 'cd /other'],
+      ['cd /other && ls *.ts', 'cd /other'],
+      ['cd sub && cd ../.. && ls', 'cd ../..'],
+      ['(cd /other && make)', 'cd /other'],
+      ['npm test; cd ..', 'cd ..'],
+    ] as const) {
+      assert.deepEqual(cdCompoundOf(command, POSIX), { kind: 'drop-cd', cd }, command);
+    }
+    assert.deepEqual(cdCompoundOf('npm ci; cd /c/Projects/other; npm test', WINDOWS), { kind: 'drop-cd', cd: 'cd /c/Projects/other' });
   });
 
   it('lets go a cd alone, a line with no cd, and one whose cds stay in the folder and run no git', () => {
@@ -121,7 +127,7 @@ describe('cdCompoundOfEvent', () => {
 
   it("reads the line of a hook event's shell call, and gives none without one", () => {
     assert.deepEqual(cdCompoundOfEvent(lineOf('cd sub && git status'), POSIX), { kind: 'rerun', form: 'git -C sub status' });
-    assert.deepEqual(cdCompoundOfEvent(lineOf('cd "$S" && npm test'), POSIX), { kind: 'drop-cd' });
+    assert.deepEqual(cdCompoundOfEvent(lineOf('cd "$S" && npm test'), POSIX), { kind: 'drop-cd', cd: 'cd $S' });
     assert.equal(cdCompoundOfEvent(hookEventOf({ tool_name: 'Bash', tool_input: {} }), POSIX), undefined);
     assert.equal(cdCompoundOfEvent(hookEventOf({ tool_name: 'Read', tool_input: { command: 'cd sub && git status' } }), POSIX), undefined);
     assert.equal(cdCompoundOfEvent(hookEventOf({}), POSIX), undefined);
@@ -147,13 +153,20 @@ describe('cdCompoundReason', () => {
   });
 
   it('says why and how to run the line with no cd when it has no form', () => {
-    const reason = cdCompoundReason({ kind: 'drop-cd' });
+    const reason = cdCompoundReason({ kind: 'drop-cd', cd: 'cd $S' });
     assert.match(reason, /^teamrig picker guard: Claude Code asks a person before a `cd` compound/);
     assert.match(reason, /Do not retry this line; a folder only known when it runs counts as leaving\. Drop the `cd`: run git as `git -C <dir> \.\.\.`/);
     assert.match(reason, /`env -C <dir> <command>`, or name files by absolute path\.$/);
   });
 
+  // T6731: triage read sightings as cd-free when the line's cd sat past its 200-character preview.
+  it('quotes the cd it found within the first 200 characters, which a cut preview still shows', () => {
+    const reason = cdCompoundReason({ kind: 'drop-cd', cd: 'cd $S' });
+    assert.match(reason.slice(0, 200), /a `cd` compound \(here `cd \$S`\) that runs git/);
+    assert.doesNotMatch(cdCompoundReason({ kind: 'rerun', form: 'git -C /w status' }), /\(here /);
+  });
+
   it('never sends the line into a script file, which the guards read less of than the line (T3291)', () => {
-    assert.doesNotMatch(cdCompoundReason({ kind: 'drop-cd' }), /script/);
+    assert.doesNotMatch(cdCompoundReason({ kind: 'drop-cd', cd: 'cd $S' }), /script/);
   });
 });

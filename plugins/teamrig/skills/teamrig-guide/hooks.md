@@ -1237,8 +1237,9 @@ line when git runs after the move or `D` lies outside the session's folder, in a
 session until someone answers. In a team session the hook refuses the line before the prompt opens, and its reason
 quotes the line's rerun form, which runs the same commands in the same folder with no `cd` (`git -C D ...`,
 `env -C D ...`). A line with no rerun form (a `cd` mid-line or after a `;`, a folder only known when it runs, such as
-`cd "$S"`) is refused too when git runs after its `cd` or the `cd` may leave the folder, and its reason says to drop
-the `cd`: `git -C <dir>`, `env -C <dir>` or absolute paths. A folder only known when it
+`cd "$S"`) is refused too when git runs after its `cd` or the `cd` may leave the folder, and its reason names that
+`cd` near its start, where a cut preview still shows it, and says to drop the `cd`: `git -C <dir>`, `env -C <dir>` or
+absolute paths. A folder only known when it
 runs, `cd` alone (home), `cd -` and a `cd` with options count as leaving. A line that stays in the folder and runs no
 git, a `cd` with nothing else on the line, and a PowerShell line are left to Claude Code.
 

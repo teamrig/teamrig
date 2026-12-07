@@ -10168,7 +10168,7 @@ parent lead in one inbox line instead of asking the owner. A helper's reason say
 instead. Before a Bash line, the same switch refuses a team session's line that leads with `cd D &&` and runs git or
 leaves the session's folder, which Claude Code would hold on a permission prompt, and its reason quotes the line's
 `git -C` / `env -C` form to rerun; a line with a `cd` that has no such form (a `cd` mid-line, a folder only known when
-it runs) is refused too when git runs after it or it may leave the folder, saying to drop the `cd`. See
+it runs) is refused too when git runs after it or it may leave the folder, naming that `cd` and saying to drop it. See
 [Hooks and permissions](hooks.md#before-a-question-the-picker-guard).
 
 Flags: none.
