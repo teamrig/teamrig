@@ -27,8 +27,15 @@ describe('Antigravity CLI steps', () => {
     assert.equal(hostSteps.updateHost, 'agy update');
   });
 
-  it("names only flags agy's own help lists", () => {
-    for (const step of [hostSteps.reloadPlugins, hostSteps.resume(SESSION), hostSteps.updatePlugin('teamrig', 'teamrig'), hostSteps.updateHost]) {
+  it("updates the plugin by its own kit and skills copy, naming no marketplace agy lacks (T6685)", () => {
+    assert.equal(
+      hostSteps.updatePlugin('teamrig', 'market-one'),
+      'teamrig kit update --yes, then teamrig setup skills --host antigravity-cli --yes',
+    );
+  });
+
+  it("names only flags agy's own help lists in the steps that run agy", () => {
+    for (const step of [hostSteps.reloadPlugins, hostSteps.resume(SESSION), hostSteps.updateHost]) {
       for (const flag of flagsOf(step)) {
         assert.ok(AGY_FLAGS.has(flag), `${step} names ${flag}, which agy 1.5.22's help lacks`);
       }
