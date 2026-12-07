@@ -196,6 +196,10 @@ describe('runsOf', () => {
     assert.deepEqual(opaque('teamrig $G approve R1', 'powershell'), ['powershell: teamrig $G approve R1']);
     assert.deepEqual(opaque('T=/opt/kit/bin/teamrig; $T exec status R1'), []);
     assert.deepEqual(opaque('teamrig exec status R1'), []);
+    // A function body defined in a literal loop takes the loop value only while no read or eval may change it (T3148).
+    const npx = (command: string): string[] => runs(command).filter((run) => run.startsWith('npx'));
+    assert.deepEqual(npx('for p in cowsay; do f() { npx $p; }; f; done'), [`npx cowsay @ ${APP}`]);
+    assert.deepEqual(npx('for p in cowsay; do f() { npx $p; }; done; read -r p <<< x; f'), [`npx $p @ ${APP}`]);
   });
 
   it('keeps each shell whose commands come down a pipe it cannot read, also one a nested script inherits the pipe for', () => {

@@ -112,7 +112,7 @@ interface LineBindings {
   readonly cut: number;
   /** The literal loops whose variable nothing else in the line assigns. */
   readonly loops: readonly LiteralLoop[];
-  /** Each command inside a `name() { }` function body, and the index of the innermost definition holding it. */
+  /** Each command inside a `name() { }` function body, and the index of the outermost definition holding it. */
   readonly functions: ReadonlyMap<number, number>;
 }
 
@@ -261,7 +261,9 @@ class LiteralBindings {
     }
     const fields = new Fields(this.patterns);
     for (const part of word.parts) {
-      const loopValue = part.kind === 'text' ? undefined : looped.get(part.name);
+      // A loop value obeys the same cut as a binding: a function body defined in the loop may be called after a
+      // program that sets the variable unseen, so it reads the loop value only where valueAt could resolve.
+      const loopValue = part.kind === 'text' || this.unresolvableAt(index) ? undefined : looped.get(part.name);
       const value = part.kind === 'text' ? undefined : loopValue === undefined ? this.valueAt(part.name, index) : [{ kind: 'text' as const, text: loopValue }];
       if (part.kind === 'text') {
         fields.addText(part.text, part.quoted);
@@ -280,10 +282,10 @@ class LiteralBindings {
    * body resolves nothing in a line that holds one anywhere.
    */
   private valueAt(name: string, index: number): readonly ValuePiece[] | undefined {
-    const definedAt = this.functions.get(index);
-    if (index >= this.cut || (definedAt !== undefined && this.cut < this.commands.length)) {
+    if (this.unresolvableAt(index)) {
       return undefined;
     }
+    const definedAt = this.functions.get(index);
     const inherited = this.inherited.get(name);
     if (inherited !== undefined) {
       return [{ kind: 'text', text: inherited }];
@@ -297,6 +299,14 @@ class LiteralBindings {
     return bound.value.flatMap((part): readonly ValuePiece[] =>
       part.kind === 'text' ? [part] : (this.valueAt(part.name, at) ?? [{ kind: 'unknown', written: `\${${part.name}}` }]),
     );
+  }
+
+  /**
+   * True when no variable resolves at command `index`: it is at or past the cut, or it sits in a function body in a
+   * line holding a cut anywhere, as a call may come after it.
+   */
+  private unresolvableAt(index: number): boolean {
+    return index >= this.cut || (this.functions.has(index) && this.cut < this.commands.length);
   }
 
   /**
@@ -467,11 +477,10 @@ function boundNames(commands: readonly ShellCommand[]): LineBindings | undefined
     taint,
     closeLoop: (loop) => loops.push(loop),
     closeFunction: (definedAt, to) => {
-      // An inner function closes first and keeps its own body.
+      // An outer function closes last and takes over its inner ones' bodies: an inner function is defined only when
+      // the outer one runs, so a binding that ran before the outer definition ran before the inner body too.
       for (let at = definedAt + 1; at <= to; at++) {
-        if (!functions.has(at)) {
-          functions.set(at, definedAt);
-        }
+        functions.set(at, definedAt);
       }
     },
   };
@@ -533,7 +542,8 @@ function boundNames(commands: readonly ShellCommand[]): LineBindings | undefined
 
 /**
  * The index of the `name()` header right before command `index` in its shell, past the substitutions it holds,
- * which come first: where a `{` there opens that function's body.
+ * which come first: where a `{` there opens that function's body. The keywords that start the header's command
+ * (`do f() {`, `then f() {`) are not its name.
  */
 function functionHeaderBefore(commands: readonly ShellCommand[], index: number): number | undefined {
   const command = commands[index];
@@ -542,7 +552,7 @@ function functionHeaderBefore(commands: readonly ShellCommand[], index: number):
     at -= 1;
   }
   const header = commands[at];
-  const [name, ...rest] = header?.words ?? [];
+  const [name, ...rest] = withoutReservedWords(header?.words ?? []);
   return header !== undefined && name !== undefined && rest.length === 0 && !name.dynamic && header.terminator.includes('()') && sameShell(header, command) ? at : undefined;
 }
 
@@ -725,6 +735,12 @@ function literalValues(words: readonly ShellWord[]): readonly string[] | undefin
 /** The reserved word `word` is, when it is one {@link Compounds} reads, written unquoted. */
 function reservedWord(word: ShellWord | undefined): string | undefined {
   return word !== undefined && RESERVED_WORDS.has(word.text) && reservedWordText(word) ? word.text : undefined;
+}
+
+/** `words` past the reserved words that start their command, as {@link Compounds} reads them. */
+function withoutReservedWords(words: readonly ShellWord[]): readonly ShellWord[] {
+  const first = words.findIndex((word) => reservedWord(word) === undefined);
+  return first < 0 ? [] : words.slice(first);
 }
 
 /** True when `word` is static text with no quote or escape in it, as a bash reserved word must be. */

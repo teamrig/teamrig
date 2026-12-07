@@ -664,6 +664,7 @@ describe('evaluatePushes: where a push hides', () => {
       ['G=git; f(){ $G push -f origin main; }; f', 'deny'],
       ['f(){ $G push origin feat; }; G=git; f', 'ask', 'doubt'],
       ['G=git; f(){ $G push origin feat; }; eval "$X"; f', 'ask', 'doubt'],
+      ['for b in feat; do f() { git push origin "$b"; }; done; read -r b <<< main; f', 'ask', 'doubt'],
     ]);
   });
 
