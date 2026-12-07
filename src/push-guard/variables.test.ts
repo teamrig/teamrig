@@ -30,6 +30,7 @@ describe('resolveLiteralVariables: a loop over literal words (T3148)', () => {
       ['B=main; for x in a; do git push origin $B $x; done', ['do git push origin main a']],
       ['for b in a; do git push origin $b > $b.log; done', ['do git push origin a']],
       ['for b in; do git push origin $b; done', []],
+      ['for b in feat; do f() { git push origin "$b"; }; f; done', ['{ git push origin feat']],
     ];
     for (const [line, expected] of rows) {
       assert.deepEqual(pushCommands(line), expected, line);
@@ -52,6 +53,8 @@ describe('resolveLiteralVariables: a loop over literal words (T3148)', () => {
       ['for IFS in x; do git push origin $IFS; done', ['do git push origin ~$IFS']],
       [`for b in ${values}; do git push origin $b; done`, ['do git push origin ~$b']],
       ['for b in x a; do eval "git push origin $b"; done', ['do eval ~git push origin $b']],
+      // A function body defined in the loop runs when called, maybe after a read gave the variable another value.
+      ['for b in feat; do f() { git push origin "$b"; }; done; read -r b <<< main; f', ['{ git push origin ~$b']],
     ];
     for (const [line, expected] of rows) {
       assert.deepEqual(pushCommands(line), expected, line);
@@ -311,6 +314,9 @@ describe('resolveLiteralVariables: a function body (T3148)', () => {
       // A call may come after a program that sets variables unseen, wherever it sits in the line.
       'G=git; f(){ $G push origin x; }; eval "$X"; f',
       'G=git; f(){ $G push origin x; }; f; read G; f',
+      // A header after a keyword defines a function too.
+      'G=git; if true; then f(){ $G push origin x; }; fi; eval "$X"; f',
+      'G=git; { f(){ $G push origin x; }; }; read G; f',
     ]) {
       assert.match(pushCommand(line), /~\$G/, line);
     }
