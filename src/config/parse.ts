@@ -1548,6 +1548,10 @@ function parseDeliveryRepos(read: ConfigReader, raw: JsonRecord): Record<string,
     reportRenamedKey(read, entry, path, 'followMainCheckout', 'updateMainCheckout');
     const worktreeFolder = read.optionalString(entry, 'worktreeFolder', path, isPathText);
     const shipTool = read.optionalString(entry, 'shipTool', path, isPathText);
+    const shipToolPreflight = entry['shipToolPreflight'] === undefined ? undefined : read.stringListItem(entry['shipToolPreflight'], `${path}.shipToolPreflight`, HOOK_ARGV_MAX_ITEMS);
+    if (shipToolPreflight !== undefined && shipTool === undefined) {
+      read.report(`${path}.shipToolPreflight`, 'runs only with shipTool set, so it never runs');
+    }
     const worktreeSetup = entry['worktreeSetup'] === undefined ? undefined : read.stringListItem(entry['worktreeSetup'], `${path}.worktreeSetup`, HOOK_ARGV_MAX_ITEMS);
     repos[name] = {
       mainCheckout,
@@ -1561,6 +1565,7 @@ function parseDeliveryRepos(read: ConfigReader, raw: JsonRecord): Record<string,
       updateMainCheckout: read.boolean(entry, 'updateMainCheckout', path, false),
       ...(worktreeFolder === undefined ? {} : { worktreeFolder }),
       ...(shipTool === undefined ? {} : { shipTool }),
+      ...(shipToolPreflight === undefined ? {} : { shipToolPreflight }),
       ...(worktreeSetup === undefined ? {} : { worktreeSetup }),
       ...(merge === undefined ? {} : { merge }),
       ...(deploy === undefined ? {} : { deploy }),

@@ -1377,6 +1377,23 @@ describe('parseConfig', () => {
     assert.equal(config.delivery.repos['bad']?.worktreeSetup, undefined);
   });
 
+  it('reads a ship tool’s preflight arguments, and reports a list that is no list of words or one with no ship tool to run (T6690)', () => {
+    const repos = {
+      set: { mainCheckout: 'repos/set', shipTool: 'tools/ship/ship.ts', shipToolPreflight: ['--preflight'] },
+      unset: { mainCheckout: 'repos/unset', shipTool: 'tools/ship/ship.ts' },
+      word: { mainCheckout: 'repos/word', shipTool: 'tools/ship/ship.ts', shipToolPreflight: '--preflight' },
+      empty: { mainCheckout: 'repos/empty', shipTool: 'tools/ship/ship.ts', shipToolPreflight: [] },
+      toolless: { mainCheckout: 'repos/toolless', shipToolPreflight: ['--preflight'] },
+    };
+    const { config, issues } = parseConfig({ ...ROSTER, delivery: { repos } });
+    assert.deepEqual(paths(issues).sort(), ['delivery.repos.empty.shipToolPreflight', 'delivery.repos.toolless.shipToolPreflight', 'delivery.repos.word.shipToolPreflight']);
+    assert.deepEqual(config.delivery.repos['set']?.shipToolPreflight, ['--preflight']);
+    assert.equal(config.delivery.repos['unset']?.shipToolPreflight, undefined);
+    assert.equal(config.delivery.repos['word']?.shipToolPreflight, undefined);
+    assert.equal(config.delivery.repos['empty']?.shipToolPreflight, undefined);
+    assert.ok(issues.some((issue) => issue.path === 'delivery.repos.toolless.shipToolPreflight' && /never runs/.test(issue.message)));
+  });
+
   it('reads the ship tool a service role may run, and reports a blank one (T2984)', () => {
     const repos = { set: { mainCheckout: 'repos/set', shipTool: '../.ship/tools/ship/ship.ts' }, unset: { mainCheckout: 'repos/unset' }, bad: { mainCheckout: 'repos/bad', shipTool: ' ' } };
     const { config, issues } = parseConfig({ ...ROSTER, delivery: { repos } });

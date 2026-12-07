@@ -1357,6 +1357,13 @@ export interface DeliveryRepoConfig {
    */
   readonly shipTool?: string;
   /**
+   * With `shipTool`, the arguments `teamrig queue` adds to a step that runs it, such as `--preflight`, to run the step
+   * once that way before it waits in line: anything but exit 0 refuses the step then, not after its wait. Arguments,
+   * not an environment variable, so a tool that does not know them fails its usage instead of running in full without
+   * the host lock. Unset: nothing runs before the wait.
+   */
+  readonly shipToolPreflight?: readonly string[];
+  /**
    * What `teamrig worktree add` runs in a new worktree, such as a link to the main checkout's node_modules: a program
    * and its arguments, run without a shell, with the main checkout's folder in `TEAMRIG_MAIN_CHECKOUT`. Anything but
    * exit 0 leaves the worktree in place and fails the add. Unset: nothing runs.
