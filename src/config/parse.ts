@@ -174,6 +174,7 @@ import {
   isExpiringResetKind,
   isResetKind,
   isReviewMode,
+  isUnqueuedSteps,
   isVerifyGate,
   isWeekday,
   RESET_KINDS,
@@ -194,6 +195,7 @@ import {
   SECRET_READS,
   SECRET_WRITES,
   SKIP_HOOKS,
+  UNQUEUED_STEPS,
   type AlertsConfig,
   type ChangesConfig,
   type LevelsConfig,
@@ -1858,6 +1860,7 @@ function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
     const text = read.stringItem(value, itemPath, oneOf(STEP_KINDS));
     return text !== undefined && isStepKind(text) ? text : undefined;
   };
+  const unqueued = read.string(raw, 'unqueued', path, DEFAULT_QUEUE.unqueued, oneOf(UNQUEUED_STEPS));
   return {
     ...(lockPath === undefined ? {} : { lockPath }),
     lockTtlMinutes,
@@ -1878,6 +1881,7 @@ function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
     allCoreKinds: read.list(raw, 'allCoreKinds', path, DEFAULT_QUEUE.allCoreKinds, stepKind, STEP_KINDS.length),
     waitOnAfter: read.boolean(raw, 'waitOnAfter', path, DEFAULT_QUEUE.waitOnAfter),
     afterAlertMinutes: read.integer(raw, 'afterAlertMinutes', path, DEFAULT_QUEUE.afterAlertMinutes, CONFIG_LIMITS.queueAfterAlertMinutes),
+    unqueued: isUnqueuedSteps(unqueued) ? unqueued : DEFAULT_QUEUE.unqueued,
   };
 }
 
