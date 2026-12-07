@@ -12,12 +12,14 @@ const ASSIGNMENT = /(?<![\w$])([A-Z][A-Z0-9_]*)=(<[^\s<>"'`;,&|()]*>[^\s"'`;,&|(
 /**
  * `NAME: value` as a YAML or JSON map writes a variable (a Kubernetes secret's `stringData`, a compose file's
  * `environment`, an env map in JSON): the same upper-case name, bare or quoted, right before a colon and a space, then
- * a quoted or a bare value. No space before the colon, as a map writes it, so code's `x ? SECRET_KEY : y` is no key. A
- * bare value here stops where a flow map or code goes on, past a `${NAME}` or an angle placeholder it opens with; a
- * block map's value is read again from the line, as `blockValue` says.
+ * a quoted or a bare value; a quoted name may have no space after its colon, as compact JSON writes it
+ * (`{"API_KEY":"..."}`, T2957 N2). No space before the colon, as a map writes it, so code's `x ? SECRET_KEY : y` is no
+ * key. A bare value here stops where a flow map or code goes on, past a `${NAME}` or an angle placeholder it opens with;
+ * one opening with `(`, `)`, `;` or `<`, which a flow map's never holds, matches empty, so a block map's still counts
+ * (T2957 F1b). A block map's value is read again from the line, as `blockValue` says.
  */
 const MAPPING =
-  /(?<![\w$])(["']?)([A-Z][A-Z0-9_]*)\1:[ \t]+(?:"([^"\r\n]*)"|'([^'\r\n]*)'|(\$\{[^\s{}]*\}[^\s"'`#,;{}[\]()<>]*|<[^\s<>"'`]*>[^\s"'`#,;{}[\]()<>]*|[^\s"'`#,;{}[\]()<>]+))/g;
+  /(?<![\w$])(["']?)([A-Z][A-Z0-9_]*)\1:(?:[ \t]+|(?<=["']:))(?:"([^"\r\n]*)"|'([^'\r\n]*)'|(\$\{[^\s{}]*\}[^\s"'`#,;{}[\]()<>]*|<[^\s<>"'`]*>[^\s"'`#,;{}[\]()<>]*|[^\s"'`#,;{}[\]()<>]+|(?=[();<])))/g;
 /** What a flow map's key follows on its line (`{API_KEY: v, PORT: 80}`): its opening brace or the comma before it. */
 const FLOW_OPENER = /[{,]/;
 /** The blank space a key may follow on its line. */
@@ -26,8 +28,8 @@ const BLANK = /[ \t]/;
 const LINE_END = /[\r\n]/;
 /** A YAML comment after a value: `#` after a blank; a `#` inside a value has none before it. */
 const COMMENT = /[ \t]#/;
-/** Where a block value's first word ends: a blank, as the `NAME=value` form stops there too. */
-const WORD_END = /\s/;
+/** The blanks between a block value's words. */
+const WORD_GAP = /\s+/;
 /**
  * A whole value that only refers to one filled in later: a GitHub workflow expression (`${{ secrets.GH_TOKEN }}`), a
  * Kubernetes `$(OTHER_VAR)` or a shell's `$(command)`. Anything glued on after it is still a value.
@@ -120,7 +122,7 @@ function mappedValue(text: string, at: number, end: number, quoted: string | und
   if (quoted !== undefined) return quoted === '' || SPACED.test(quoted) ? undefined : quoted;
   if (bare === undefined) return undefined;
   if (!opensFlowMap(text, at)) return blockValue(text, end - bare.length);
-  return BLOCK_SCALAR.test(bare) || isCodeName(bare, text[end]) ? undefined : bare;
+  return bare === '' || BLOCK_SCALAR.test(bare) || isCodeName(bare, text[end]) ? undefined : bare;
 }
 
 /** True when the key at `at` in `text` opens a flow map: a `{` or a `,` comes right before it on its line. */
@@ -142,21 +144,28 @@ function isCodeMember(line: string): boolean {
 }
 
 /**
- * A block map's value, from `start` in `text`: none for a block scalar's marker, a reference or a member of code, else
- * the line's first word, with no comment. YAML keeps `#`, `,`, `(`, `[`, `{`, `;`, `<` and `>` inside a
- * block value, so a generated password holding one is a value to its first blank, never cut where a flow map's would
- * be (T2957 N1).
+ * A block map's value, from `start` in `text`: none for a block scalar's marker, a reference, a member of code or a
+ * sentence, else the rest of the line, with no comment. YAML keeps `#`, `,`, `(`, `[`, `{`, `;`, `<`, `>` and blanks
+ * inside a block value, so a generated password holding one is a value to the line's end, never cut where a flow map's
+ * or a word would be (T2957 N1, F1).
  */
 function blockValue(text: string, start: number): string | undefined {
   const rest = text.slice(start);
   const lineEnd = rest.search(LINE_END);
   const line = lineEnd < 0 ? rest : rest.slice(0, lineEnd);
   const comment = line.search(COMMENT);
-  const value = (comment < 0 ? line : line.slice(0, comment)).trimEnd();
-  if (BLOCK_SCALAR.test(value) || REFERENCE.test(value) || isCodeMember(value)) return undefined;
-  const wordEnd = value.search(WORD_END);
-  const word = wordEnd < 0 ? value : value.slice(0, wordEnd);
-  return word === '' ? undefined : word;
+  const value = (comment < 0 ? line : line.slice(0, comment)).trim();
+  if (value === '' || BLOCK_SCALAR.test(value) || REFERENCE.test(value) || isCodeMember(value) || isSentence(value)) return undefined;
+  return value;
+}
+
+/**
+ * True when a block value of several words is a sentence (`token expired`): each word plain, as one plain word passes
+ * alone. One word that is not plain (`Xk9#mQ2 vR7pL4zT8wN3`) makes the whole line a value.
+ */
+function isSentence(value: string): boolean {
+  const words = value.split(WORD_GAP);
+  return words.length > 1 && words.every(isPlainValue);
 }
 
 /**
