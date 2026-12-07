@@ -8,10 +8,10 @@ import { scriptReadFindings } from './script-reads.ts';
 const KEY_READER = "const { execSync } = require('node:child_process');\nconst t = execSync('gh auth token').toString();\n";
 const PLAIN = "console.log('hello');\n";
 
-/** How the guard names each credential read in the scripts `line` starts, read in `dialect` from C:/w. */
+/** How the guard names each credential read or store write in the scripts `line` starts, read in `dialect` from C:/w. */
 function reads(line: string, scripts: FakeScripts, dialect: ShellDialect = 'bash'): string[] {
   const runs = runsOf(line, { cwd: 'C:/w', home: 'C:/u', dialect });
-  return scriptReadFindings(runs, scripts, 'C:/u').map((finding) => (finding.kind === 'credential' ? finding.via : finding.kind));
+  return scriptReadFindings(runs, scripts, 'C:/u').map((finding) => (finding.kind === 'credential' || finding.kind === 'store-write' ? finding.via : finding.kind));
 }
 
 describe('scriptReadFindings (T3038)', () => {
@@ -60,6 +60,12 @@ describe('scriptReadFindings (T3038)', () => {
     for (const [text, label] of cases) {
       assert.deepEqual(reads('node x.js', new FakeScripts({ 'C:/w/x.js': text })), [`${label} in x.js`], text);
     }
+  });
+
+  it('names a store write the script makes, by its command or API, with the script (T6681)', () => {
+    const scripts = new FakeScripts({ 'C:/w/x.js': "const { execSync } = require('node:child_process');\nexecSync('cmdkey /delete:' + name);\n" });
+    assert.deepEqual(reads('node x.js', scripts), ['cmdkey /add, /generic or /delete in x.js']);
+    assert.deepEqual(reads('node x.js', new FakeScripts({ 'C:/w/x.js': `${KEY_READER}CredWriteW(cred, 0);\n` })), ['gh auth token in x.js', 'CredWrite/CredDelete in x.js']);
   });
 
   it('passes a script that reads no store, and reads nothing for a line that runs no script file', () => {

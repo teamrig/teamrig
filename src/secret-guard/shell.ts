@@ -3,6 +3,7 @@ import type { ShellDialect } from '../push-guard/tokenizer.ts';
 import { commandFindings } from './commands.ts';
 import { Location } from '../push-guard/location.ts';
 import { credentialReadFindings, NO_SEARCH_START, type SearchStart } from './credential-reads.ts';
+import { credentialWriteFindings } from './credential-writes.ts';
 import { bareFindings, envFindings, environmentReads, readsEnvironment } from './env.ts';
 import { fileFindings } from './files.ts';
 import { uniqueFindings, type SecretFinding } from './findings.ts';
@@ -38,6 +39,7 @@ export function shellFindings(command: string, context: ShellContext, rules: Sec
   const start: SearchStart = context.inWorkTree === undefined ? NO_SEARCH_START : { dir: new Location(context.cwd, context.home).dir, inWorkTree: context.inWorkTree };
   return uniqueFindings([
     ...credentialReadFindings(command, runs, start),
+    ...credentialWriteFindings(command, runs),
     ...scriptReadFindings(runs, scripts, context.home),
     ...printing.flatMap((run) => [
       ...fileFindings(run, rules),

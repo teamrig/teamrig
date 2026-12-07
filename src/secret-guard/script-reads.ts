@@ -5,6 +5,7 @@ import type { LineRuns, ProgramRun } from '../package-guard/programs.ts';
 import { bashDrivePath, resolveDir } from '../push-guard/location.ts';
 import type { ShellDialect, ShellWord } from '../push-guard/tokenizer.ts';
 import { scriptCredentialFindings } from './credential-reads.ts';
+import { scriptCredentialWriteFindings } from './credential-writes.ts';
 import type { SecretFinding } from './findings.ts';
 
 /** Reads a script file for the guard. */
@@ -88,7 +89,7 @@ function scriptEntryOf(run: ProgramRun): ScriptEntry | undefined {
  * interpreter or runs as its program, and each file a shell runs (`bash x.sh`, `pwsh -File x.ps1`), read through
  * `scripts` and matched for the store commands, store APIs and teamrig's token names. A word only known when the line
  * runs, a relative path from a folder only known then, a path off this host's drives (`onLocalDrive`) and a file
- * `scripts` cannot read hold no finding.
+ * `scripts` cannot read hold no finding. The same text's store writes count too (T6681).
  */
 export function scriptReadFindings(runs: Pick<LineRuns, 'programs' | 'files'>, scripts: ScriptTexts, home: string): SecretFinding[] {
   const entries = [
@@ -102,6 +103,6 @@ export function scriptReadFindings(runs: Pick<LineRuns, 'programs' | 'files'>, s
     const written = entry.dialect === 'bash' ? bashDrivePath(entry.word.text, home) : entry.word.text;
     const path = resolveDir(entry.dir, written, home);
     const text = path === undefined || !onLocalDrive(path) ? undefined : scripts.text(path);
-    return text === undefined || (entry.needsShebang && !text.startsWith('#!')) ? [] : scriptCredentialFindings(text, entry.word.text);
+    return text === undefined || (entry.needsShebang && !text.startsWith('#!')) ? [] : [...scriptCredentialFindings(text, entry.word.text), ...scriptCredentialWriteFindings(text, entry.word.text)];
   });
 }
