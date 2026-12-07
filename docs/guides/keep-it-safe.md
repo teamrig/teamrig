@@ -168,10 +168,11 @@ keeps `deny`. A rule in a team's instructions can be missed; the guard holds it 
 
 A git command that reaches a remote hands it the credentials git's helpers give. The push guard's hook keeps where
 that connection goes, and which helpers get the credentials, as your own git config sets them: it refuses a line that
-turns TLS checks off, sets a proxy, trusted certificates or a credential helper of its own, or turns on wire tracing
-for a git command that reaches a remote, whether given for the run (`git -c`, a `GIT_SSL_*`, proxy or trace
-variable) or written with `git config`. No config key turns it off: a remote that needs a proxy or a certificate
-gets it in your own git config, set by you outside the session.
+turns TLS checks off, sets a proxy, trusted certificates or a credential helper of its own, turns on wire tracing, or
+points git at a config file of its choosing (an include, or a `HOME` or `GIT_CONFIG_GLOBAL` of its own) for a git
+command that reaches a remote, whether given for the run (`git -c`, a `GIT_SSL_*`, proxy or trace variable) or
+written with `git config`. No config key turns it off: a remote that needs a proxy or a certificate gets it in your
+own git config, set by you outside the session.
 
 git hands a key to every credential helper its config lists after the one that gave it, so before a git command that
 reaches a remote the hook also reads the helpers git would run in that folder, and refuses the line when one for the

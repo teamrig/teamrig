@@ -430,12 +430,16 @@ hook refuses a line that sets one for a git command that reaches a remote (`push
 `ls-remote`, `remote`, `submodule`, `archive`, `maintenance`, `credential` and git's transport commands):
 
 - `-c` or `--config-env` of `http.sslVerify` (unless true), `http.proxy`, `http.sslCAInfo`, `http.sslCAPath`,
-  `http.curloptResolve` or `credential.helper`, scoped to a URL or not; an empty value, which resets a list, does
-  not count, and a `-c` whose key is only known when the line runs does;
-- `GIT_SSL_NO_VERIFY` or `GIT_CURL_VERBOSE` (any value), a non-empty `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`,
-  `HTTPS_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE` or `SSL_CERT_DIR`, `GIT_TRACE_CURL` on, `GIT_TRACE_REDACT` off, or a
-  `GIT_CONFIG_PARAMETERS` or `GIT_CONFIG_KEY_<n>` naming one of the keys above;
-- a `git config` that sets one of those keys, which every later command reads.
+  `http.curloptResolve` or `credential.helper`, scoped to a URL or not, a remote's `remote.<name>.proxy`, or an
+  `include.path` or `includeIf.<condition>.path`, which reads a config file that may set any of them; an empty
+  value, which resets a list or includes nothing, does not count, and a `-c` whose key is only known when the line
+  runs does;
+- `GIT_SSL_NO_VERIFY` or `GIT_CURL_VERBOSE` (any value), `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `HOME` or
+  `XDG_CONFIG_HOME` (any value: each moves where git finds its global or system config), a non-empty
+  `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `HTTPS_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE` or `SSL_CERT_DIR`, `GIT_TRACE_CURL`
+  on, `GIT_TRACE_REDACT` off, or a `GIT_CONFIG_PARAMETERS` or `GIT_CONFIG_KEY_<n>` naming one of the keys above;
+- a `git config` that sets one of those keys, or one whose key is only known when the line runs, which every later
+  command reads.
 
 A setting counts as the commit guard's switches do: set for git, for a shell or git that runs it, or earlier in its
 shell, whatever its value there. The reason: "teamrig push guard: this changes how git connects to a remote or which
