@@ -12,7 +12,9 @@ const SPEC = 'src/auth/login.spec.ts';
 const noSecretFiles = (): boolean => false;
 
 const assigned = (value: string, shapes: readonly string[] = [ASSIGNED_SECRET.id]): FoundSecret => ({ value, kind: KIND, shapes });
-const read = (path: string, resolved: string | undefined = path): FixtureSource => ({ from: 'file', path, resolved });
+const read = (path: string, resolved: string = path): FixtureSource => ({ from: 'file', path, resolved });
+/** A file whose links did not resolve: its own helper, since an `undefined` argument would take `read`'s default. */
+const unresolved = (path: string): FixtureSource => ({ from: 'file', path, resolved: undefined });
 const search = (...texts: string[]): FixtureSource => ({ from: 'search', texts });
 
 describe('fixtureKinds', () => {
@@ -30,7 +32,7 @@ describe('fixtureKinds', () => {
 
   it('skips none for a link in a test folder that resolves outside one, nor for a file whose links did not resolve', () => {
     assert.equal(fixtureKinds([assigned(FIXTURE)], read('test/prod.yaml', 'config/prod.yaml'), noSecretFiles).size, 0);
-    assert.equal(fixtureKinds([assigned(FIXTURE)], read(SPEC, undefined), noSecretFiles).size, 0);
+    assert.equal(fixtureKinds([assigned(FIXTURE)], unresolved(SPEC), noSecretFiles).size, 0);
     assert.equal(fixtureKinds([assigned(FIXTURE)], read('test/a.ts', 'r/fixtures/a.ts'), noSecretFiles).size, 1);
   });
 
