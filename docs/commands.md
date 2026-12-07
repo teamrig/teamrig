@@ -22,13 +22,14 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       that team's lead in a tree of teams; --new refuses a team whose config is already there;
       --sandbox and --approval write the new team's open.restriction, refused when this AI CLI cannot pass them
   team export <team[,team]> --out <dir> [--team <team>] [--subtree] [--include-private]
-      [--skip <paths>] [--skip-file <file>] [--yes]
+      [--skip <paths>] [--skip-file <file>] [--reviewed <file>@<sha256>,...] [--yes]
       the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
       the team's files, a binary one byte for byte, and the AI CLIs' own files a move needs
       (each project's memory, the teams' own skills), rewrites machine paths to tokens, lists
       paths under no root (carried as written) and prints what the bundle would hold; exit 2 on
       a file holding a secret or one it cannot read (--skip leaves out any file or folder, --skip-file each path it
-      lists, one per line, # comments ignored); --yes,
+      lists, one per line, # comments ignored; --reviewed carries a file you read and found holding
+      none, pinned to the sha256 its refusal names, refused again once its bytes change); --yes,
       the owner's alone, writes the bundle, its manifest last, and prints the manifest's sha256
       for the import; in the person's own terminal it needs no session, and --team keeps it to
       that team's tree

@@ -59,6 +59,12 @@ export interface ExportInput {
    * skipped file never refuses the export, whether unreadable, secret-shaped or holding a token.
    */
   readonly skip: readonly string[];
+  /**
+   * Files the owner read and found holding no secret though a shape matches (a note describing a secret's shape, an
+   * archived event quoting a made-up one), each pinned to the sha256 of its bytes: such a file goes in as it is, and
+   * one whose bytes changed since is refused again, so a secret written into it later still stops the export.
+   */
+  readonly reviewed: readonly ReviewedFile[];
   readonly scanner: Pick<SecretScanner, 'find'>;
   /** The highest task id the exported registers hold, so an import never numbers a task over one it brought. */
   readonly highestId: number;
@@ -133,6 +139,22 @@ export interface UnknownFile {
   readonly path: string;
 }
 
+/** A file the owner reviewed (`--reviewed <file>@<sha256>`): its path as on this machine and the sha256 of its bytes. */
+export interface ReviewedFile {
+  readonly path: string;
+  readonly sha256: string;
+}
+
+/** A file a secret shape matches that goes in because the owner reviewed it at these bytes; `team` as in a refusal. */
+export interface CarriedReviewed {
+  readonly team: string;
+  readonly path: string;
+  /** The shape that matched, named as a refusal would name it, never the text. */
+  readonly description: string;
+  readonly line: number | undefined;
+  readonly sha256: string;
+}
+
 /** How many files each team left out, by why. */
 export interface LeftOut {
   machine: number;
@@ -151,6 +173,9 @@ export interface ExportPlan {
   readonly unknown: readonly UnknownFile[];
   /** Each `skip` entry no file of any team is at or under, as named: a mistyped path leaves out nothing it meant to. */
   readonly unusedSkips: readonly string[];
+  readonly reviewed: readonly CarriedReviewed[];
+  /** Each `reviewed` path that names no file a secret shape matches: a mistyped or stale review carries nothing. */
+  readonly unusedReviews: readonly string[];
   readonly leftOut: ReadonlyMap<string, LeftOut>;
   readonly manifest: JsonRecord;
 }
@@ -195,20 +220,68 @@ interface FileRefused {
 }
 
 /**
- * A binary file goes in byte for byte: no path is tokenized in it (rewriting bytes would break the file), but a
- * secret written in it as plain ASCII still stops the export. latin1 maps each byte to one character, so the scan
- * sees every byte and no decoding error hides one.
+ * What the whole export shares across its teams and AI CLI folders: the `--skip` and `--reviewed` entries some file
+ * used, so one naming only an AI CLI's file is not reported unused, and the reviewed files carried.
  */
-function planBinary(bytes: Uint8Array, input: ExportInput): FileIn<undefined> | FileRefused {
+interface Ledger {
+  readonly usedSkips: Set<string>;
+  readonly usedReviews: Set<string>;
+  readonly reviewed: CarriedReviewed[];
+}
+
+/** Where a file sits: `team` as a refusal names it, the file as on this machine (as `--reviewed` names it), its bundle path. */
+interface FilePlace {
+  readonly team: string;
+  readonly file: string;
+  readonly path: string;
+}
+
+/** What a secret shape matched in a file, and the bytes a review of it pins. */
+interface SecretHit {
+  readonly original: Uint8Array;
+  readonly description: string;
+  readonly line: number | undefined;
+}
+
+/**
+ * The refusal of a file a secret shape matches, or undefined when the owner reviewed it at exactly these bytes (T6652),
+ * which carries it and records it in `ledger`. A refusal names the shape and line, never the text, and the sha256 a
+ * review of these bytes would pin; a review of other bytes is refused naming both hashes.
+ */
+function secretRefusal(place: FilePlace, hit: SecretHit, input: ExportInput, rules: PathRules, ledger: Ledger): FileRefused | undefined {
+  const sha256 = sha256Of(hit.original);
+  const where = hit.line === undefined ? '' : ` on line ${hit.line}`;
+  const review = input.reviewed.find((named) => rules.relative(named.path, place.file) === '');
+  if (review !== undefined) {
+    ledger.usedReviews.add(review.path);
+  }
+  if (review !== undefined && review.sha256 === sha256) {
+    ledger.reviewed.push({ team: place.team, path: place.path, description: hit.description, line: hit.line, sha256 });
+    return undefined;
+  }
+  const reason =
+    review === undefined
+      ? `looks like it holds a secret (${hit.description})${where}; move the secret out of it or name it in --skip, then export again; once you read it and it holds none, --reviewed ${place.file}@${sha256} carries it as it is`
+      : `changed since it was reviewed: --reviewed pins sha256 ${review.sha256}, its bytes now hash to ${sha256}, and it looks like it holds a secret (${hit.description})${where}; read it again before you pin the new sha256`;
+  return { kind: 'refused', reason };
+}
+
+/**
+ * A binary file goes in byte for byte: no path is tokenized in it (rewriting bytes would break the file), but a
+ * secret written in it as plain ASCII still stops the export unless the owner reviewed it. latin1 maps each byte to one
+ * character, so the scan sees every byte and no decoding error hides one.
+ */
+function planBinary(bytes: Uint8Array, input: ExportInput, place: FilePlace, rules: PathRules, ledger: Ledger): FileIn<undefined> | FileRefused {
   const secret = input.scanner.find(Buffer.from(bytes).toString('latin1'));
-  if (secret !== undefined) {
-    return { kind: 'refused', reason: `looks like it holds a secret (${secret.description}); move the secret out of it or name it in --skip, then export again` };
+  const refused = secret === undefined ? undefined : secretRefusal(place, { original: bytes, description: secret.description, line: undefined }, input, rules, ledger);
+  if (refused !== undefined) {
+    return refused;
   }
   return { kind: 'in', text: undefined, bytes, size: bytes.length, sha256: sha256Of(bytes), tokens: new Map(), loose: [] };
 }
 
-/** The steps every text file takes, a team's or an AI CLI's: read, no token already, tokenized, no secret. */
-function planText(read: string | undefined, input: ExportInput, unread: string | undefined): FileIn<string> | FileRefused {
+/** The steps every text file takes, a team's or an AI CLI's: read, no token already, tokenized, no secret unless reviewed. */
+function planText(read: string | undefined, input: ExportInput, unread: string | undefined, place: FilePlace, rules: PathRules, ledger: Ledger): FileIn<string> | FileRefused {
   if (read === undefined) {
     const why = unread === undefined ? '' : ` (${unread})`;
     return { kind: 'refused', reason: `could not be read${why}; name it in --skip to leave it out, or fix it and export again` };
@@ -219,10 +292,11 @@ function planText(read: string | undefined, input: ExportInput, unread: string |
   }
   const { text, replaced } = tokenizeText(read, input.roots, input.platform, input.namings);
   const secret = input.scanner.find(text);
-  if (secret !== undefined) {
-    const line = secretLine(text, input.scanner);
-    const where = line === undefined ? '' : ` on line ${line}`;
-    return { kind: 'refused', reason: `looks like it holds a secret (${secret.description})${where}; move the secret out of it or name it in --skip, then export again` };
+  // The review pins the file as read, so the owner can hash it with any tool; the scan reads the tokenized text.
+  const hit = secret === undefined ? undefined : { original: Uint8Array.from(Buffer.from(read, 'utf8')), description: secret.description, line: secretLine(text, input.scanner) };
+  const refused = hit === undefined ? undefined : secretRefusal(place, hit, input, rules, ledger);
+  if (refused !== undefined) {
+    return refused;
   }
   const bytes = Uint8Array.from(Buffer.from(text, 'utf8'));
   return { kind: 'in', text, bytes, size: bytes.length, sha256: sha256Of(bytes), tokens: replaced, loose: absolutePathsIn(text) };
@@ -232,9 +306,9 @@ function planText(read: string | undefined, input: ExportInput, unread: string |
  * Whether the owner named `file`, or a folder above it, in `--skip`; each entry that names it is marked used in the
  * one set every team and AI CLI folder shares, so an entry naming only an AI CLI's file is not reported unused.
  */
-function isSkipped(file: string, input: ExportInput, rules: PathRules, usedSkips: Set<string>): boolean {
+function isSkipped(file: string, input: ExportInput, rules: PathRules, ledger: Ledger): boolean {
   const named = input.skip.filter((skip) => atOrUnder(skip, file, rules));
-  named.forEach((skip) => usedSkips.add(skip));
+  named.forEach((skip) => ledger.usedSkips.add(skip));
   return named.length > 0;
 }
 
@@ -247,7 +321,7 @@ interface TeamResult {
   readonly leftOut: LeftOut;
 }
 
-function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules, usedSkips: Set<string>): TeamResult {
+function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules, ledger: Ledger): TeamResult {
   const result: TeamResult = { files: [], refusals: [], loosePaths: [], skipped: [], unknown: [], leftOut: { machine: 0, private: 0, unknown: 0, skipped: 0 } };
   for (const file of team.files) {
     const path = bundlePath(team.folder, file.path, rules);
@@ -255,7 +329,7 @@ function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules, usedSk
       result.refusals.push({ team: team.name, path: file.path, reason: `is outside team ${team.name}'s folder` });
       continue;
     }
-    if (isSkipped(file.path, input, rules, usedSkips)) {
+    if (isSkipped(file.path, input, rules, ledger)) {
       result.skipped.push({ team: team.name, path });
       result.leftOut.skipped += 1;
       continue;
@@ -268,7 +342,8 @@ function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules, usedSk
       }
       continue;
     }
-    const planned = 'bytes' in file ? planBinary(file.bytes, input) : planText(file.text, input, file.unread);
+    const place = { team: team.name, file: file.path, path };
+    const planned = 'bytes' in file ? planBinary(file.bytes, input, place, rules, ledger) : planText(file.text, input, file.unread, place, rules, ledger);
     if (planned.kind === 'refused') {
       result.refusals.push({ team: team.name, path, reason: planned.reason });
       continue;
@@ -287,7 +362,7 @@ interface HostResult {
   readonly skipped: SkippedFile[];
 }
 
-function planHostFolder(folder: ExportHostFolder, input: ExportInput, rules: PathRules, usedSkips: Set<string>): HostResult {
+function planHostFolder(folder: ExportHostFolder, input: ExportInput, rules: PathRules, ledger: Ledger): HostResult {
   const place = bundleHostFolder(folder.host, folder.kind, folder.project);
   const result: HostResult = { files: [], count: { place, files: 0, skipped: 0 }, refusals: [], loosePaths: [], skipped: [] };
   if (folder.project !== undefined && !isProjectSegment(folder.project)) {
@@ -300,7 +375,7 @@ function planHostFolder(folder: ExportHostFolder, input: ExportInput, rules: Pat
       result.refusals.push({ team: place, path: file.path, reason: `is outside the ${folder.host} folder ${folder.folder}` });
       continue;
     }
-    if (isSkipped(file.path, input, rules, usedSkips)) {
+    if (isSkipped(file.path, input, rules, ledger)) {
       result.skipped.push({ team: place, path });
       continue;
     }
@@ -309,7 +384,7 @@ function planHostFolder(folder: ExportHostFolder, input: ExportInput, rules: Pat
       result.refusals.push({ team: place, path, reason: "is no UTF-8 text, and an AI CLI's file goes in only as text; name it in --skip" });
       continue;
     }
-    const planned = planText(file.text, input, file.unread);
+    const planned = planText(file.text, input, file.unread, { team: place, file: file.path, path }, rules, ledger);
     if (planned.kind === 'refused') {
       result.refusals.push({ team: place, path, reason: planned.reason });
       continue;
@@ -348,16 +423,18 @@ function hostPlace(file: PlannedHostFile): string {
 /** Each team's files, then the AI CLIs' files, planned in path order, with the manifest an import reads first. */
 export function planExport(input: ExportInput): ExportPlan {
   const rules = input.rules ?? nodePath;
-  const usedSkips = new Set<string>();
-  const results = input.teams.map((team) => ({ team, result: planTeam(team, input, rules, usedSkips) }));
-  const hosts = (input.hostFolders ?? []).map((folder) => planHostFolder(folder, input, rules, usedSkips));
+  const ledger: Ledger = { usedSkips: new Set(), usedReviews: new Set(), reviewed: [] };
+  const results = input.teams.map((team) => ({ team, result: planTeam(team, input, rules, ledger) }));
+  const hosts = (input.hostFolders ?? []).map((folder) => planHostFolder(folder, input, rules, ledger));
   const files = results.flatMap(({ result }) => result.files).sort(byTeamAndPath);
   const hostFiles = hosts.flatMap((host) => host.files).sort((a, b) => byText(hostPlace(a), hostPlace(b)));
   const refusals = [...results.flatMap(({ result }) => result.refusals), ...hosts.flatMap((host) => host.refusals)].sort(byTeamAndPath);
   const loosePaths = [...results.flatMap(({ result }) => result.loosePaths), ...hosts.flatMap((host) => host.loosePaths)];
   const skipped = [...results.flatMap(({ result }) => result.skipped), ...hosts.flatMap((host) => host.skipped)].sort(byTeamAndPath);
   const unknown = results.flatMap(({ result }) => result.unknown).sort(byTeamAndPath);
-  const unusedSkips = input.skip.filter((skip) => !usedSkips.has(skip));
+  const unusedSkips = input.skip.filter((skip) => !ledger.usedSkips.has(skip));
+  const reviewed = [...ledger.reviewed].sort(byTeamAndPath);
+  const unusedReviews = input.reviewed.map(({ path }) => path).filter((path) => !ledger.usedReviews.has(path));
   const leftOut = new Map(results.map(({ team, result }) => [team.name, result.leftOut]));
   const tokens = [...new Set([...files, ...hostFiles].flatMap((file) => [...file.tokens.keys()]))].sort();
   const manifest: JsonRecord = {
@@ -377,5 +454,5 @@ export function planExport(input: ExportInput): ExportPlan {
     })),
     leftOut: Object.fromEntries([...leftOut].map(([name, counts]) => [name, { ...counts }])),
   };
-  return { files, hostFiles, hostFolders: hosts.map((host) => host.count), refusals, loosePaths, skipped, unknown, unusedSkips, leftOut, manifest };
+  return { files, hostFiles, hostFolders: hosts.map((host) => host.count), refusals, loosePaths, skipped, unknown, unusedSkips, reviewed, unusedReviews, leftOut, manifest };
 }
