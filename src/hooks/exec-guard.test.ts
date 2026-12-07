@@ -897,6 +897,14 @@ describe("execGuardReply, a delivery command runs as the tab's own session (T537
     }
   });
 
+  it('reads a bind after a delivery word on the same line as a bind, so its word only known when it runs is still refused (F1)', async () => {
+    for (const command of ['bwrap --bind / / --setenv merge x teamrig inbox read "$F" bravo', 'env merge=1 teamrig start "$F" bravo']) {
+      const found = await verdict(bash(command));
+      assert.equal(found?.decision, 'deny', command);
+      assert.match(found.reason, /`teamrig (inbox read|start)` here has a word only known when it runs, so the guard cannot tell which session it binds this tab to/, command);
+    }
+  });
+
   it("passes the tab's own session, a call naming none, and any delivery command in a tab no mark binds yet", async () => {
     for (const command of ['teamrig merge C:/w --session alpha', 'teamrig pr approve 12 --session app-alpha', 'teamrig ci rerun --run 7', 'teamrig pr merge 12 --session nobody']) {
       assert.equal(await verdict(bash(command)), undefined, command);

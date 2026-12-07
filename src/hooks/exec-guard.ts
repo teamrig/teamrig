@@ -299,10 +299,17 @@ function deliveryCommandOf(words: readonly ShellWord[]): string | undefined {
   return pair !== undefined && DELIVERY_COMMANDS.has(pair) ? pair : undefined;
 }
 
-/** True when the words start a command a tab runs only as its own session: a bind or a delivery command. */
-function startsOwnSession(words: readonly ShellWord[]): boolean {
-  return startsBind(words) || deliveryCommandOf(words) !== undefined;
+/** True when the words start a delivery command. */
+function startsDelivery(words: readonly ShellWord[]): boolean {
+  return deliveryCommandOf(words) !== undefined;
 }
+
+/**
+ * What starts a command a tab runs only as its own session, each scanned for on its own: a scan takes the first start
+ * it finds, so one scan for both would let a delivery word earlier on the line (`--setenv merge x`) hide a bind after
+ * it, which a dynamic word leaves unread where a delivery's never would be (T5375 F1).
+ */
+const OWN_SESSION_STARTS: readonly ((words: readonly ShellWord[]) => boolean)[] = [startsBind, startsDelivery];
 
 /**
  * A call a line runs that acts as the tab's session: its command, whether it binds the tab (else it is a delivery
@@ -694,18 +701,18 @@ export async function execGuardReply(event: HookEvent, env: ExecGuardEnv): Promi
     const words = opaqueGuardedWords(run, startsHook);
     return words === undefined ? [] : [words];
   });
-  const ownCalls = [
+  const ownCalls = OWN_SESSION_STARTS.flatMap((starts) => [
     ...runs.programs.flatMap((run) => {
-      const launch = teamrigLaunchOf(run, startsOwnSession);
+      const launch = teamrigLaunchOf(run, starts);
       const call = launch === undefined ? undefined : ownSessionCallOf(launch.words);
       return call === undefined ? [] : [call];
     }),
     ...runs.opaque.flatMap((run) => {
-      const words = opaqueGuardedWords(run, startsOwnSession);
+      const words = opaqueGuardedWords(run, starts);
       const call = words === undefined ? undefined : ownSessionCallOf(words);
       return call === undefined ? [] : [call];
     }),
-  ];
+  ]);
   const unread = runs.opaque.some(hidesSubcommand) || calls.some(({ call }) => call.kind === 'unreadable');
   const fed = runs.fedShells.length > 0;
   const foreign = runs.foreignShells.length > 0;
