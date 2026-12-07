@@ -54,8 +54,8 @@ export interface IssueFields {
   read(repo: string): Promise<HostFieldRead>;
   /**
    * The enabled issue types of `repo` alone, without reading every open issue's values: what typing one new issue
-   * needs (T3349). Optional: a connector built before plugin API 2.5.0 has none, and {@link issueTypesOf} reads them
-   * through `read` instead.
+   * needs (T3349). Optional, as a new port member is (T6541): a connector without it has none, and
+   * {@link issueTypesOf} reads them through `read` instead.
    */
   types?(repo: string): Promise<HostTypesRead>;
   /** Sets `field` of the issue to `value`, which is of the field's kind. */
