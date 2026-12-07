@@ -5090,8 +5090,9 @@ The new tab takes the focus only when you typed the command yourself, outside Cl
 team of the tree has its meeting open. An `open` a session runs (a hire, say), `owner wake` during a meeting, the
 idle pass's reopen, the context refresh's restart and [teamrig restore](#teamrig-restore) all leave the focus on the
 tab you were in: tmux opens the window behind (`new-window -d`), macOS Terminal opens the tab without coming to the
-front, iTerm2 opens the tab behind and selects again the tab you were in, and Windows Terminal, which has no such flag, reselects the tabs that were selected and gives the window you
-were in the focus back (Windows may still refuse that last step; the tab selection holds). gnome-terminal, konsole
+front, iTerm2 opens the tab behind and selects again the tab you were in, and Windows Terminal, which has no such flag, waits for a
+1 s pause in your typing (up to 10 s), then, once its new tab is selected, reselects the tabs that were selected and
+hands the window you were in the foreground back. gnome-terminal, konsole
 and x-terminal-emulator have no way to keep it: their new tab comes to the front. `meet` and the meeting's own tab
 always take the focus.
 
