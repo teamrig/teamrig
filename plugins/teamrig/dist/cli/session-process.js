@@ -1,12 +1,5 @@
-import { lookUpSessionProcess, runsSession, sessionProcessOf, sessionRunOf } from "../open/session-processes.js";
+import { lookUpSessionProcess, sessionProcessOf, sessionRunOf } from "../open/session-processes.js";
 import { hooksIfRun, sessionProcessCheckOf } from "./host.js";
-/**
- * Whether `pid` still runs a session, in the program of a host teamrig ships with or of the running host
- * (`sessionProcessCheckOf`): a pid the system gave another program since does not count, nor one that is gone.
- */
-export function runsHostSession(runtime, pid) {
-    return runsSession(runtime.sessionProcesses, pid, sessionProcessCheckOf(runtime));
-}
 /**
  * What `pid` runs now (`sessionRunOf`): a session in the program of a host teamrig ships with or of the running host,
  * another program or none, or unknown when the system would not describe it. A caller that only keeps or refuses

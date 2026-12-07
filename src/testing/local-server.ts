@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { IncomingMessage, Server } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
 /** The whole body of a request a local test server received, as text. */
 export function readBody(request: IncomingMessage): Promise<string> {
@@ -13,8 +13,15 @@ export function readBody(request: IncomingMessage): Promise<string> {
   });
 }
 
-/** Starts `server` on a free port of this machine alone; its base URL. */
+/**
+ * Starts `server` on a free port of this machine alone; its base URL. Every answer closes its connection, so fetch
+ * never sends a request on a kept-alive socket: on a loaded host a spec can stall past the server's 5 s keep-alive
+ * timeout, and a socket the server closes as fetch reuses it resets the request (T5576).
+ */
 export async function listening(server: Server): Promise<string> {
+  server.prependListener('request', (_request: IncomingMessage, response: ServerResponse) => {
+    response.setHeader('connection', 'close');
+  });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const address = server.address();
   assert.ok(address !== null && typeof address === 'object', 'a TCP server has a port');

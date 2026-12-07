@@ -4,6 +4,7 @@ import { toJsonlLine } from '../core/jsonl.ts';
 import { eventRecord, TASK_LINE_VERSION, type ImportedEvent } from '../register/events.ts';
 import { sha256Of } from '../setup/backup.ts';
 import { EVENTS_PATH, type ImportChecks } from './import-checks.ts';
+import type { PlannedHostImport } from './import-host-plan.ts';
 import type { ImportPlan, PlannedTeam } from './import-plan.ts';
 import { withoutBudgetKeys } from './parent-supply.ts';
 
@@ -22,8 +23,12 @@ const RULES_PATH = 'rules.md';
 /** The import record's file in a team's folder; the install guard refuses a session's write to it. */
 export const IMPORT_RECORD_PATH = 'state/imported.json';
 
-/** The import record's format, raised when a field changes meaning, so an undo never misreads a newer record. */
-export const IMPORT_RECORD_FORMAT = 1;
+/**
+ * The import record's format, raised when a field changes meaning, so an undo never misreads a newer record. Format 2
+ * (T6608) adds `hostFiles`, the AI CLIs' own files the import wrote outside the teams folder; a format 1 record has
+ * none, and the undo still reads it.
+ */
+export const IMPORT_RECORD_FORMAT = 2;
 
 /** A file of one team, at its path in the team's folder (forward slashes), with its exact bytes and their sha256. */
 export interface ImportWrite {
@@ -48,6 +53,8 @@ export interface ImportWriteInput {
   readonly at: string;
   /** The session that runs the import, which writes each imported event. */
   readonly by: string;
+  /** The AI CLIs' own files the import writes once every team is in place: the first team's record lists them. */
+  readonly hostFiles: readonly PlannedHostImport[];
 }
 
 function writeOf(path: string, text: string): ImportWrite {
@@ -126,22 +133,44 @@ function filesOf(team: PlannedTeam, input: ImportWriteInput): ImportWrite[] {
   return files;
 }
 
+/**
+ * A host file as the record lists it: what the undo gives the host's move files port again to find its folder (the
+ * project's folder on this machine among them), and the sha256 of what the import wrote at its path below it.
+ */
+function recordedHostFile(file: PlannedHostImport): JsonRecord {
+  return {
+    host: file.host,
+    kind: file.kind,
+    ...(file.project === undefined ? {} : { project: file.project }),
+    ...(file.projectFolder === undefined ? {} : { projectFolder: file.projectFolder }),
+    path: file.path,
+    sha256: file.sha256,
+  };
+}
+
 /** The import record's text: what an undo needs to remove exactly what the import wrote and nothing changed since. */
-function recordOf(team: PlannedTeam, files: readonly ImportWrite[], input: ImportWriteInput): ImportWrite {
+function recordOf(team: PlannedTeam, files: readonly ImportWrite[], hostFiles: readonly PlannedHostImport[], input: ImportWriteInput): ImportWrite {
   const record: JsonRecord = {
     format: IMPORT_RECORD_FORMAT,
     team: team.name,
     at: input.at,
     manifestSha256: input.manifestSha256,
     files: files.map((file) => ({ path: file.path, sha256: file.sha256 })),
+    hostFiles: hostFiles.map(recordedHostFile),
   };
   return writeOf(IMPORT_RECORD_PATH, `${JSON.stringify(record, null, 2)}\n`);
 }
 
-/** Each planned team's writes, in the plan's order. */
+/**
+ * Each planned team's writes, in the plan's order. The AI CLIs' files go in the first team's record alone, so one
+ * undo takes them back; a plan with host files and no team has no record to hold them, and throws.
+ */
 export function importWrites(input: ImportWriteInput): TeamImportWrites[] {
-  return input.plan.teams.map((team) => {
+  if (input.plan.teams.length === 0 && input.hostFiles.length > 0) {
+    throw new Error('an import with AI CLI files and no team has no import record to list them in');
+  }
+  return input.plan.teams.map((team, index) => {
     const files = filesOf(team, input);
-    return { team: team.name, files, record: recordOf(team, files, input) };
+    return { team: team.name, files, record: recordOf(team, files, index === 0 ? input.hostFiles : [], input) };
   });
 }

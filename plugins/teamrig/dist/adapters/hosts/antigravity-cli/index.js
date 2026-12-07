@@ -37,6 +37,7 @@ export default defineHost({
             steps: hostSteps,
             userHooks: antigravityUserHooks(deps.platform),
             pluginSkills: antigravityPluginSkills(deps.platform),
+            moveFiles: unsupported('Antigravity CLI move files port is not built yet'),
         };
     },
 });

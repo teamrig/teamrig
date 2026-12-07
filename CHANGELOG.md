@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.543.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.542.0...teamrig-v0.543.0) (2026-12-07)
+
+
+### Features
+
+* **hosts:** a move files port names the AI CLI folders a team's move carries (T6608) ([d7052ed](https://github.com/teamrig/teamrig/commit/d7052ed61ed71c10123419904bee489633d9bb32))
+* **team-move:** team export carries the AI CLI's own files a move needs (T6608) ([28215b1](https://github.com/teamrig/teamrig/commit/28215b11aa3a7299c841f96d4099e2b8a5da1194))
+* **team-move:** team import --undo takes back the AI CLIs' own files the import wrote (T6608) ([2ca66fc](https://github.com/teamrig/teamrig/commit/2ca66fc100d576189db776011380cbfec81e6a55))
+* **team-move:** team import --yes writes the AI CLIs' own files and lists them in the import record (T6608) ([fbe3e75](https://github.com/teamrig/teamrig/commit/fbe3e757e1d85474966c5ae02b0887c492253fb8))
+* **team-move:** team import plans an AI CLI's own files (T6608) ([ebeec2c](https://github.com/teamrig/teamrig/commit/ebeec2c3bd1d10c1ec5e97353ffc8abc9d22a33c))
+* **team-move:** the bundle manifest reads an AI CLI's own files (T6608) ([7ab0d49](https://github.com/teamrig/teamrig/commit/7ab0d496198da8639de8968236be993e9bd4537b))
+* **team-move:** the import plans where an AI CLI's own files land on this machine (T6608) ([fb3e19e](https://github.com/teamrig/teamrig/commit/fb3e19efe4b7d7bc361be93ed1ebcc17416694e8))
+
+
+### Bug Fixes
+
+* **open:** refuse to open a session while the system cannot tell whether its recorded process still runs (T4041) ([9bfab7d](https://github.com/teamrig/teamrig/commit/9bfab7d624378cee61c4d257d56cc00888b1baba))
+* **push-guard:** a push with no refspec to a remote set to mirror is refused as the forced mirror push it is (T1938) ([e4fef8d](https://github.com/teamrig/teamrig/commit/e4fef8dfdfc98939f6198335099bc20c7319099e))
+* **push-guard:** a softening option counts only when every option word is written out (T2031) ([eb047f6](https://github.com/teamrig/teamrig/commit/eb047f6c7a1426a113b58707f443ce13e8e62159))
+* **restart:** the forked-worker check reads the live-run look, unknown as no fork (T4041) ([78b19d8](https://github.com/teamrig/teamrig/commit/78b19d83e4bfb5294545556eef710a75b2f65654))
+* **secret-guard:** a search pattern is a pattern, not a file, in git grep and after -e (T2175) ([235e7e5](https://github.com/teamrig/teamrig/commit/235e7e50238f4b026337f08c5e6ee514cbf81e42)), closes [#853](https://github.com/teamrig/teamrig/issues/853)
+* **testing:** a local test server closes each connection with its answer (T5576) ([c564318](https://github.com/teamrig/teamrig/commit/c564318f77c1f2f9f54a27ba062d87df862048a8))
+
 ## [0.542.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.541.1...teamrig-v0.542.0) (2026-12-07)
 
 

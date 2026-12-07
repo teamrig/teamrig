@@ -462,6 +462,24 @@ describe('teamrig open', () => {
     assert.deepEqual(processes.started, []);
   });
 
+  it('refuses a session while the system cannot tell whether its recorded Claude Code still runs, so it gets no second tab (T4041)', async () => {
+    const undescribed = new FakeSessionProcesses().add({ pid: 6900, parentPid: 1, name: 'claude.exe', commandLine: 'claude' }).failLookups(1);
+    for (const [cause, unsure] of [
+      ['the system would not describe it', { ...claudeRuns(6900), sessionProcesses: undescribed }],
+      ["the host's processes could not be listed", { ...claudeRuns(6900), memory: new FakeHostMemory().lists(undefined) }],
+    ] as const) {
+      const kit = new CliHarness(TEAM);
+      await recordStart(kit, 6900);
+      const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+      const refused = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32', ...unsure });
+      const line =
+        `REFUSED app-alpha (session alpha) may still run in Claude Code process 6900: ${cause}, so a second one could work beside it on the same tasks; ` +
+        'try again, or end that one first (teamrig sessions lists what runs)';
+      assert.deepEqual([refused.code, refused.stdout], [EXIT.refused, [line]]);
+      assert.deepEqual(processes.started, []);
+    }
+  });
+
   it("names the host the running session's record names, not the host open runs in (T6154)", async () => {
     const kit = new CliHarness(TEAM);
     const record = { claudePid: 6900, hostSession: 'c0', at: '2030-01-08T09:00:00.000Z', host: 'codex-cli' };

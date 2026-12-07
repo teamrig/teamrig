@@ -6,6 +6,7 @@ import { parseObject, toJsonlLine } from '../core/jsonl.ts';
 import { EVENT_VERSION, parseEvent, TASK_LINE_VERSION, type RegisterEvent } from '../register/events.ts';
 import { sha256Of } from '../setup/backup.ts';
 import { checkImport, EVENTS_PATH } from './import-checks.ts';
+import type { PlannedHostImport } from './import-host-plan.ts';
 import type { ImportPlan, PlannedImportFile, PlannedTeam } from './import-plan.ts';
 import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH, importWrites, type TeamImportWrites } from './import-writes.ts';
 
@@ -43,10 +44,10 @@ function planOf(teams: readonly PlannedTeam[], files: readonly PlannedImportFile
   return { teams, files, tokens: [], refusals: [], highestId: 41 };
 }
 
-async function writesOf(plan: ImportPlan, drops: ReadonlyMap<string, readonly string[]> = new Map()): Promise<TeamImportWrites[]> {
+async function writesOf(plan: ImportPlan, drops: ReadonlyMap<string, readonly string[]> = new Map(), hostFiles: readonly PlannedHostImport[] = []): Promise<TeamImportWrites[]> {
   const checks = await checkImport({ day: '2030-01-08', plan, schema: await schemaOf(), drops });
   assert.deepEqual(checks.refusals, []);
-  return importWrites({ plan, checks, manifestSha256: SHA, at: AT, by: BY });
+  return importWrites({ plan, checks, manifestSha256: SHA, at: AT, by: BY, hostFiles });
 }
 
 function fileIn(writes: readonly TeamImportWrites[], team: string, path: string): string | undefined {
@@ -80,6 +81,7 @@ describe('importWrites', () => {
       at: AT,
       manifestSha256: SHA,
       files: plan.files.filter((file) => file.team === 'app').map((file) => ({ path: file.path, sha256: file.sha256 })),
+      hostFiles: [],
     });
     assert.equal(writes[0]?.record.path, IMPORT_RECORD_PATH);
   });
@@ -176,5 +178,37 @@ describe('importWrites', () => {
     const writes = await writesOf(planOf([teamOf('app', undefined)], [configOf('app', APP), logo]));
     const written = writes[0]?.files.find((file) => file.path === 'notes/logo.png');
     assert.deepEqual(written && [[...written.bytes], written.sha256], [[...bytes], sha256Of(bytes)]);
+  });
+
+  it("lists the AI CLIs' own files in the first team's record alone, with what the undo needs to find them (T6608)", async () => {
+    const text = 'the memory\n';
+    const memory: PlannedHostImport = {
+      host: 'claude-code',
+      kind: 'project-memory',
+      project: 'shop',
+      projectFolder: '/w/code/shop',
+      folder: '/w/.claude/projects/w-code-shop/memory',
+      path: 'notes.md',
+      target: '/w/.claude/projects/w-code-shop/memory/notes.md',
+      text,
+      size: text.length,
+      sha256: sha256Of(Buffer.from(text, 'utf8')),
+    };
+    const skill: PlannedHostImport = { ...memory, kind: 'team-skill', project: undefined, projectFolder: undefined, folder: '/w/.claude/skills', path: 'lead-ship/SKILL.md' };
+    const plan = planOf([teamOf('app', undefined), teamOf('web', 'app')], [configOf('app', APP), configOf('web', WEB)]);
+    const writes = await writesOf(plan, new Map(), [memory, skill]);
+    assert.deepEqual(recordIn(writes, 'app')['hostFiles'], [
+      { host: 'claude-code', kind: 'project-memory', project: 'shop', projectFolder: '/w/code/shop', path: 'notes.md', sha256: memory.sha256 },
+      { host: 'claude-code', kind: 'team-skill', path: 'lead-ship/SKILL.md', sha256: memory.sha256 },
+    ]);
+    assert.deepEqual(recordIn(writes, 'web')['hostFiles'], [], 'a second undo never removes them again');
+    assert.equal(recordIn(writes, 'app')['format'], 2);
+  });
+
+  it('throws for AI CLI files with no team, which has no record to list them in', async () => {
+    const plan = planOf([], []);
+    const checks = await checkImport({ day: '2030-01-08', plan, schema: await schemaOf(), drops: new Map() });
+    const file: PlannedHostImport = { host: 'h', kind: 'team-skill', project: undefined, projectFolder: undefined, folder: '/f', path: 'a', target: '/f/a', text: '', size: 0, sha256: SHA };
+    assert.throws(() => importWrites({ plan, checks, manifestSha256: SHA, at: AT, by: BY, hostFiles: [file] }), /no import record to list them in/);
   });
 });

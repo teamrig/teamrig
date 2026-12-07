@@ -25,13 +25,6 @@ export async function sessionRunOf(processes, pid, isSessionProcess) {
     }
     return isSessionProcess(info) ? 'session' : 'other';
 }
-/**
- * Whether `pid` surely still runs a session's host program (`sessionRunOf`): a pid the system gave another program
- * since does not count, nor one the system would not describe.
- */
-export async function runsSession(processes, pid, isSessionProcess) {
-    return (await sessionRunOf(processes, pid, isSessionProcess)) === 'session';
-}
 /** How far up from a hook its session's host program may be: a hook run through a shell has the shell between. */
 const SESSION_HOPS = 3;
 /**

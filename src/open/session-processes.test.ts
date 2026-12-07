@@ -20,7 +20,6 @@ import {
   parseWindowsListing,
   parseWindowsProcess,
   parseWindowsProcesses,
-  runsSession,
   sessionProcessOf,
   sessionRunOf,
   type LineageLookup,
@@ -28,35 +27,23 @@ import {
   type ProcessInfo,
 } from './session-processes.ts';
 
-describe('runsSession', () => {
-  it("tells a pid that still runs a session's host program from none, a gone one and one another program has since", async () => {
+describe('sessionRunOf', () => {
+  const isDesk = (info: ProcessInfo): boolean => info.name === 'agent-desk';
+
+  it('tells a session, another program and none apart, asking the host of a running process alone', async () => {
     const processes = new FakeSessionProcesses().add({ pid: 41, parentPid: 1, name: 'agent-desk', commandLine: '' }).add({ pid: 42, parentPid: 1, name: 'notepad.exe', commandLine: '' });
     const asked: string[] = [];
     const isSessionProcess = (info: ProcessInfo): boolean => {
       asked.push(info.name);
-      return info.name === 'agent-desk';
+      return isDesk(info);
     };
-    assert.deepEqual(await Promise.all([41, 42, 43, undefined].map((pid) => runsSession(processes, pid, isSessionProcess))), [true, false, false, false]);
-    assert.deepEqual(asked, ['agent-desk', 'notepad.exe'], 'the host is asked of a running process alone');
+    assert.deepEqual(await Promise.all([41, 42, 43, undefined].map((pid) => sessionRunOf(processes, pid, isSessionProcess))), ['session', 'other', 'other', 'other']);
+    assert.deepEqual(asked, ['agent-desk', 'notepad.exe']);
   });
 
   it('knows no program itself: a process no host calls its own runs no session', async () => {
     const processes = new FakeSessionProcesses().add({ pid: 41, parentPid: 1, name: 'claude.exe', commandLine: '' });
-    assert.equal(await runsSession(processes, 41, () => false), false);
-  });
-
-  it('is not sure of a live pid the system would not describe (T3496)', async () => {
-    const processes = new FakeSessionProcesses().add({ pid: 41, parentPid: 1, name: 'agent-desk', commandLine: '' }).failLookups(1);
-    assert.equal(await runsSession(processes, 41, () => true), false);
-  });
-});
-
-describe('sessionRunOf', () => {
-  const isDesk = (info: ProcessInfo): boolean => info.name === 'agent-desk';
-
-  it('tells a session, another program and none apart', async () => {
-    const processes = new FakeSessionProcesses().add({ pid: 41, parentPid: 1, name: 'agent-desk', commandLine: '' }).add({ pid: 42, parentPid: 1, name: 'notepad.exe', commandLine: '' });
-    assert.deepEqual(await Promise.all([41, 42, 43, undefined].map((pid) => sessionRunOf(processes, pid, isDesk))), ['session', 'other', 'other', 'other']);
+    assert.equal(await sessionRunOf(processes, 41, () => false), 'other');
   });
 
   it('names a live pid the system would not describe unknown, never other (T3496)', async () => {

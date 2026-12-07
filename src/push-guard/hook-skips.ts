@@ -68,16 +68,28 @@ function isNoVerify(name: string): boolean {
 /**
  * What in `args` turns the hooks off, read as `options` says: the last of `--no-verify` (or `-n`) and `--verify`
  * wins, a value is never an option, and `--` or `--end-of-options` ends the options. A word only known when it runs
- * is not read.
+ * is not read as an option.
+ *
+ * A `--verify` cancels a skip only when every option word, values included, is written out: the shell drops an empty
+ * value and splits an unquoted one (5.1 also splits one holding a double quote), so a word only known when it runs may
+ * change which word git reads as an option. With such a word among them, the last skip written counts.
  */
 function skipOption(args: readonly ShellWord[], options: OptionSpec): string | undefined {
   let skip: string | undefined;
+  let written: string | undefined;
+  let doubtful = false;
+  /** Takes the word after `index` as a value, noting whether it is only known when it runs. */
+  const valueAfter = (index: number): number => {
+    doubtful ||= args[index + 1]?.dynamic === true;
+    return index + 1;
+  };
   for (let index = 0; index < args.length; index += 1) {
     const word = args[index];
     if (word === undefined || word.text === '--' || word.text === '--end-of-options') {
       break;
     }
     const { text } = word;
+    doubtful ||= word.dynamic;
     if (word.dynamic || !text.startsWith('-') || text === '-') {
       continue;
     }
@@ -86,10 +98,11 @@ function skipOption(args: readonly ShellWord[], options: OptionSpec): string | u
       const name = equals === -1 ? text : text.slice(0, equals);
       if (isNoVerify(name)) {
         skip = text;
+        written = text;
       } else if (name === '--verify') {
         skip = undefined;
       } else if (equals === -1 && options.valuedLongs.has(name)) {
-        index += 1;
+        index = valueAfter(index);
       }
       continue;
     }
@@ -97,15 +110,16 @@ function skipOption(args: readonly ShellWord[], options: OptionSpec): string | u
       const short = text.charAt(at);
       if (short === 'n' && options.shortSkips) {
         skip = '-n';
+        written = '-n';
       } else if (options.valuedShorts.includes(short)) {
-        index += at === text.length - 1 ? 1 : 0;
+        index = at === text.length - 1 ? valueAfter(index) : index;
         break;
       } else if (options.attachedShorts.includes(short)) {
         break;
       }
     }
   }
-  return skip;
+  return doubtful ? written : skip;
 }
 
 /** What a `git config` invocation does to `core.hooksPath`, as written; undefined when it leaves the key alone. */

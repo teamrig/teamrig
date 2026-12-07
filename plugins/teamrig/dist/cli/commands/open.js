@@ -29,7 +29,7 @@ import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { admitBusyText, admitTab, dropTabHold } from "../headroom.js";
 import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, modeVariablesOf, recordHostNameOf } from "../host.js";
 import { findTeam, issueText, loadedConfig, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
-import { liveRunOf, liveRunText } from "../live-run.js";
+import { liveRunOf, liveRunText, unknownRunText } from "../live-run.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { launchListing } from "../skill-listing.js";
 import { tabFocusOf } from "../tab-focus.js";
@@ -272,11 +272,17 @@ async function reopenOf(runtime, config, closed, project, given) {
     }
     return { verdict: await hostSessionVerdict(runtime, config.hiring, closed.hostSession, folder), folder };
 }
-/** Refuses a second Claude Code of session `id`, named `name`, while it runs in one (src/cli/live-run.ts). */
+/**
+ * Refuses a second Claude Code of session `id`, named `name`, while it runs in one, or while the system cannot tell
+ * whether its recorded one still runs (src/cli/live-run.ts).
+ */
 async function refuseLiveRun(runtime, kit, roster, id, name) {
-    const live = await liveRunOf(runtime, kit.paths, roster.ids, id);
-    if (live !== undefined) {
-        throw new RefusedError(liveRunText(name, id, live, recordHostNameOf(runtime, live.record)));
+    const look = await liveRunOf(runtime, kit.paths, roster.ids, id);
+    if (look.kind === 'running') {
+        throw new RefusedError(liveRunText(name, id, look.run, recordHostNameOf(runtime, look.run.record)));
+    }
+    if (look.kind === 'unknown') {
+        throw new RefusedError(unknownRunText(name, id, look, recordHostNameOf(runtime, look.record)));
     }
 }
 /**

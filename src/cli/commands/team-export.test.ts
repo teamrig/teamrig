@@ -4,7 +4,11 @@ import { join, resolve } from 'node:path';
 import { formatConfig } from '../../config/load.ts';
 import type { FolderEntry, FolderListing } from '../../core/folder-walk.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
+import type { HostSource } from '../../composition/host-ports.ts';
+import type { MoveScope } from '../../ports/host/index.ts';
 import { sha256Of } from '../../setup/backup.ts';
+import { bareHost } from '../../testing/bare-host.ts';
+import { shippedHost } from '../../testing/host.ts';
 import { TEAM_HOME, USER_HOME, type CliHarness, type CliResult, type RunOptions } from '../../testing/cli-harness.ts';
 import type { Files } from '../../core/files.ts';
 import { FaultyFiles } from '../../testing/faulty-files.ts';
@@ -280,6 +284,68 @@ describe('teamrig team export', () => {
     assert.equal(result.code, EXIT.refused, printed(result));
     assert.deepEqual(result.stdout, [`REFUSED ${settingsWriteRefusal('team export', 'CLAUDECODE')}`]);
     assert.deepEqual(await kit.files.list(OUT), []);
+  });
+
+  describe("an AI CLI's own files", () => {
+    const SKILLS = join(USER_HOME, '.fake-cli', 'skills');
+    const MEMORY = join(USER_HOME, '.fake-cli', 'memory', 'api');
+
+    /** A host whose move files port names one project's memory and the person's skills, and keeps the scope it got. */
+    function movingHost(scopes: MoveScope[]): HostSource {
+      return () => ({
+        ...bareHost(),
+        moveFiles: {
+          folders: (scope: MoveScope) => {
+            scopes.push(scope);
+            return [
+              { kind: 'project-memory', project: 'api', folder: MEMORY, namePrefixes: undefined },
+              { kind: 'team-skill', project: undefined, folder: SKILLS, namePrefixes: scope.skillPrefixes },
+            ];
+          },
+        },
+      });
+    }
+
+    async function kitWithHostFiles(): Promise<CliHarness> {
+      const kit = await treeHarness({ delivery: { repos: { api: { mainCheckout: 'checkouts/api' } } } });
+      await kit.files.write(join(MEMORY, 'MEMORY.md'), 'the memory\n');
+      await kit.files.write(join(SKILLS, 'team-x', 'SKILL.md'), 'the team skill\n');
+      await kit.files.write(join(SKILLS, 'mine', 'SKILL.md'), "the person's own\n");
+      return kit;
+    }
+
+    it("plans the folders the host's port names for the teams' projects and skill names, leaving the person's skills out", async () => {
+      const kit = await kitWithHostFiles();
+      const scopes: MoveScope[] = [];
+      const result = await exportOf(kit, ['app'], 'lead', { shippedHosts: { 'claude-code': shippedHost(movingHost(scopes)) } });
+      assert.equal(result.code, EXIT.ok, printed(result));
+      assert.equal(scopes[0]?.userHome, USER_HOME);
+      assert.equal(scopes[0]?.projects.has('api'), true);
+      assert.ok(scopes[0]?.skillPrefixes.includes('lead-'), scopes[0]?.skillPrefixes.join(','));
+      assert.ok(scopes[0]?.skillPrefixes.includes('team-'), scopes[0]?.skillPrefixes.join(','));
+      has(result, 'HOST hosts/claude-code/project-memory/api: 1 file(s) in; left out: skipped 0');
+      has(result, 'HOST hosts/claude-code/team-skill/-: 1 file(s) in; left out: skipped 0');
+    });
+
+    it('writes the host files with --yes under hosts/ of the bundle', async () => {
+      const kit = await kitWithHostFiles();
+      const result = await exportOf(kit, ['app', '--yes'], 'lead', { shippedHosts: { 'claude-code': shippedHost(movingHost([])) } });
+      assert.equal(result.code, EXIT.ok, printed(result));
+      assert.equal(await kit.files.read(join(OUT, 'hosts', 'claude-code', 'team-skill', '-', 'team-x', 'SKILL.md')), 'the team skill\n');
+      assert.equal(await kit.files.read(join(OUT, 'hosts', 'claude-code', 'project-memory', 'api', 'MEMORY.md')), 'the memory\n');
+      assert.equal(await kit.files.read(join(OUT, 'hosts', 'claude-code', 'team-skill', '-', 'mine', 'SKILL.md')), undefined);
+    });
+
+    it('says a host with no move files port, or one this teamrig does not ship, carries nothing', async () => {
+      const kit = await treeHarness({ hosts: ['claude-code', 'codex-cli', 'antigravity-cli'] });
+      const result = await exportOf(kit, ['app'], 'lead', {
+        shippedHosts: { 'claude-code': shippedHost(movingHost([])), 'codex-cli': shippedHost(() => bareHost()) },
+      });
+      assert.equal(result.code, EXIT.ok, printed(result));
+      has(result, 'HOST codex-cli: no file of the host moves with a team; its own files stay on this machine');
+      has(result, 'HOST antigravity-cli: not a host this teamrig ships; its own files stay on this machine');
+      assert.deepEqual(startingWith(result, 'WARN '), [], 'the config names only hosts it knows');
+    });
   });
 
   it('refuses an --out folder that already holds files', async () => {

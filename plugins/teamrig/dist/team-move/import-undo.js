@@ -1,12 +1,16 @@
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { isRecord } from "../core/guards.js";
 import { ID_PATTERN } from "../core/ids.js";
 import { parseObject } from "../core/jsonl.js";
+import { isHostMoveKind } from "../ports/host/index.js";
 import { sha256Of } from "../setup/backup.js";
+import { isProjectSegment } from "./bundle-format.js";
 import { bundlePathProblem } from "./bundle-manifest.js";
 import { linkOnPath } from "./import-apply.js";
 import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH } from "./import-writes.js";
 const SHA256 = /^[0-9a-f]{64}$/;
+/** The record format before T6608, which lists no AI CLI file; the undo still reads it. */
+const RECORD_FORMAT_TEAMS_ONLY = 1;
 function placed(folder, path) {
     return join(folder, ...path.split('/'));
 }
@@ -33,14 +37,59 @@ function recordedFileOf(entry) {
     }
     return { path, sha256 };
 }
+/** One listed AI CLI file, or why it is none: a host, a kind, a project name if any, a bundle path and a sha256. */
+function recordedHostFileOf(entry) {
+    if (!isRecord(entry)) {
+        return 'a hostFiles entry is no object';
+    }
+    const { host, kind, project, projectFolder, path, sha256 } = entry;
+    if (typeof host !== 'string' || !ID_PATTERN.test(host) || typeof kind !== 'string' || !isHostMoveKind(kind)) {
+        return 'a hostFiles entry names no host and kind this teamrig knows';
+    }
+    if ((project !== undefined && (typeof project !== 'string' || !isProjectSegment(project))) || (projectFolder !== undefined && typeof projectFolder !== 'string')) {
+        return 'a hostFiles entry has a project that is no project name, or a project folder that is no path';
+    }
+    if (typeof path !== 'string' || typeof sha256 !== 'string' || !SHA256.test(sha256)) {
+        return 'a hostFiles entry has no path and sha256';
+    }
+    const problem = bundlePathProblem(path);
+    if (problem !== undefined) {
+        return `the path ${JSON.stringify(path)} ${problem}`;
+    }
+    return { host, kind, project, projectFolder, path, sha256 };
+}
+/** The record's AI CLI files, none for a format 1 record, or why they cannot be read. */
+function recordedHostFilesOf(format, value) {
+    if (format === RECORD_FORMAT_TEAMS_ONLY) {
+        return [];
+    }
+    if (!Array.isArray(value)) {
+        return 'it has no hostFiles';
+    }
+    const listed = [];
+    const seen = new Set();
+    for (const entry of value) {
+        const file = recordedHostFileOf(entry);
+        if (typeof file === 'string') {
+            return file;
+        }
+        const key = [file.host, file.kind, file.project ?? '', file.path.toLowerCase()].join('\n');
+        if (seen.has(key)) {
+            return `it lists ${file.host}'s ${file.path} twice`;
+        }
+        seen.add(key);
+        listed.push(file);
+    }
+    return listed;
+}
 /** The record's fields, checked, or why it cannot be read as this teamrig wrote it for `team`. */
 function recordOf(text, team) {
     const record = parseObject(text);
     if (record === undefined) {
         return 'it is no JSON object';
     }
-    if (record['format'] !== IMPORT_RECORD_FORMAT) {
-        return `its format is not ${IMPORT_RECORD_FORMAT}, the one this teamrig writes`;
+    if (record['format'] !== IMPORT_RECORD_FORMAT && record['format'] !== RECORD_FORMAT_TEAMS_ONLY) {
+        return `its format is not ${RECORD_FORMAT_TEAMS_ONLY} or ${IMPORT_RECORD_FORMAT}, the ones this teamrig reads`;
     }
     if (record['team'] !== team) {
         return `it names another team than ${team}`;
@@ -63,7 +112,37 @@ function recordOf(text, team) {
         seen.add(file.path.toLowerCase());
         listed.push(file);
     }
-    return { at, manifestSha256, files: listed };
+    const hostFiles = recordedHostFilesOf(record['format'], record['hostFiles']);
+    if (typeof hostFiles === 'string') {
+        return hostFiles;
+    }
+    return { at, manifestSha256, files: listed, hostFiles };
+}
+/** Each listed AI CLI file as it stands now, or why the undo is refused: a folder the port no longer names, or a link. */
+async function planHostFiles(files, bytes, recorded, hostFolderOf) {
+    const planned = [];
+    for (const file of recorded) {
+        const folder = hostFolderOf(file);
+        if (folder === undefined) {
+            return `${file.host} names no ${file.kind} folder${file.project === undefined ? '' : ` of project ${file.project}`} on this machine, so ${file.path} cannot be found`;
+        }
+        const target = join(folder, ...file.path.split('/'));
+        const linked = await linkOnPath(files, folder, dirname(target));
+        if (linked !== undefined && (await files.realPath(dirname(target))) !== undefined) {
+            return `${linked} is a link, so ${target} may lie outside ${folder}; nothing is removed`;
+        }
+        const entry = { host: file.host, folder, target, sha256: file.sha256 };
+        if (await files.isPlainFile(target)) {
+            planned.push({ ...entry, state: (await shaOf(bytes, target)) === file.sha256 ? 'remove' : 'changed' });
+        }
+        else if ((await files.realPath(target)) === undefined) {
+            planned.push({ ...entry, state: 'gone' });
+        }
+        else {
+            return `${target} is a link or a folder, not the file the import wrote; nothing is removed`;
+        }
+    }
+    return planned;
 }
 /** Each folder the listed paths sit in, as its path from the team's folder, `state` for the record's own included. */
 function foldersOf(paths) {
@@ -145,16 +224,21 @@ export async function planUndo(input) {
             return refused(`${path} is a link or a folder, not the file the import wrote; nothing is removed`);
         }
     }
+    const hostFiles = await planHostFiles(files, input.bytes, record.hostFiles, input.hostFolderOf);
+    if (typeof hostFiles === 'string') {
+        return refused(hostFiles);
+    }
     const extras = await extrasIn(files, folder, record.files.map((file) => file.path));
-    return { kind: 'planned', team, folder, at: record.at, manifestSha256: record.manifestSha256, files: planned, extras, sha256s };
+    return { kind: 'planned', team, folder, at: record.at, manifestSha256: record.manifestSha256, files: planned, hostFiles, extras, sha256s };
 }
 /**
  * Removes each file the plan marks, each read again right before; the record and the emptied folders go only when
  * nothing was kept.
  */
 export async function applyUndo(files, bytes, home, plan) {
-    const removed = [];
-    const kept = [...plan.files.filter((file) => file.state === 'changed').map((file) => file.path), ...plan.extras];
+    const hosts = await undoHostFiles(files, bytes, plan.hostFiles);
+    const removed = [...hosts.removed];
+    const kept = [...hosts.kept, ...plan.files.filter((file) => file.state === 'changed').map((file) => file.path), ...plan.extras];
     for (const file of plan.files.filter((planned) => planned.state === 'remove')) {
         const path = placed(plan.folder, file.path);
         const sha = (await linkOnPath(files, home, dirname(path))) === undefined && (await files.isPlainFile(path)) ? await shaOf(bytes, path) : undefined;
@@ -176,4 +260,30 @@ export async function applyUndo(files, bytes, home, plan) {
     }
     await files.removeFolder(plan.folder);
     return { removed, kept, folderRemoved: (await files.realPath(plan.folder)) === undefined };
+}
+/**
+ * Removes each AI CLI file the plan marks, read again right before, then each folder below the port's folder that
+ * the removal left empty, deepest first; the port's folder stays.
+ */
+async function undoHostFiles(files, bytes, planned) {
+    const removed = [];
+    const kept = planned.filter((file) => file.state === 'changed').map((file) => file.target);
+    const emptied = new Set();
+    for (const file of planned.filter((entry) => entry.state === 'remove')) {
+        const linked = await linkOnPath(files, file.folder, dirname(file.target));
+        const sha = linked === undefined && (await files.isPlainFile(file.target)) ? await shaOf(bytes, file.target) : undefined;
+        if (sha !== file.sha256) {
+            kept.push(file.target);
+            continue;
+        }
+        await files.remove(file.target);
+        removed.push(file.target);
+        for (let folder = dirname(file.target); relative(file.folder, folder) !== '' && !relative(file.folder, folder).startsWith('..'); folder = dirname(folder)) {
+            emptied.add(folder);
+        }
+    }
+    for (const folder of [...emptied].sort((a, b) => b.length - a.length)) {
+        await files.removeFolder(folder);
+    }
+    return { removed, kept };
 }

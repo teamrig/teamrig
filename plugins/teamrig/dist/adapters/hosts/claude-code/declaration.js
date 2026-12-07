@@ -87,6 +87,7 @@ export const declaration = {
         'skills.session-listing': provedOnWindows('skills.session-listing', RESCAN),
         'helpers.start-rules': SUPPORTED,
         'helpers.agent-types': SUPPORTED,
+        'move.host-files': SUPPORTED,
         'plugin.hooks-file': provedOnWindows('plugin.hooks-file', SCAN),
         'plugin.hook-trust': SUPPORTED,
         'plugin.install-update': SUPPORTED,

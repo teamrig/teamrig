@@ -7,9 +7,11 @@ import { deliveryDirOf } from "../../delivery/places.js";
 import { taskNumber } from "../../register/fold.js";
 import { BUNDLE_FILE_MAX_BYTES } from "../../team-move/bundle-format.js";
 import { bundleWrites } from "../../team-move/bundle-write.js";
-import { planExport } from "../../team-move/export-plan.js";
+import { isCarried, planExport } from "../../team-move/export-plan.js";
+import { isUnsupported } from "../../ports/host/index.js";
 import { teamInventory } from "../../team-move/inventory.js";
 import { textOfBytes } from "../../team-move/file-text.js";
+import { moveScopeOf } from "../../team-move/move-scope.js";
 import { onePositional, requiredFlag } from "../args.js";
 import { callerOf, listOf } from "../inputs.js";
 import { leadOnly, openTeamKit, requireConfig, rosterOf } from "../kit.js";
@@ -36,7 +38,7 @@ function chosenTeams(names, subtree, loaded, own) {
     return chosen;
 }
 /** The named roots a path may be tokenized to: the kit home, the user's home, each team's folder, each project folder. */
-function rootsOf(runtime, loaded, chosen) {
+function rootsOf(runtime, loaded, projects) {
     const roots = [
         { name: 'kitHome', path: resolveKitHome(runtime.env, runtime.userHome) },
         { name: 'userHome', path: runtime.userHome },
@@ -44,20 +46,41 @@ function rootsOf(runtime, loaded, chosen) {
     for (const [team, { kit }] of loaded.teams) {
         roots.push({ name: `team:${team}`, path: kit.paths.home });
     }
-    const projects = new Map();
-    for (const { name: team, found } of chosen) {
-        for (const [repo, { mainCheckout }] of Object.entries(found.config.delivery.repos)) {
-            const path = resolve(found.kit.paths.home, mainCheckout);
-            const held = projects.get(repo);
-            // Two teams naming one repo name for two folders keep both, the second under its team's name.
-            const name = held === undefined || held === path ? repo : `${team}.${repo}`;
-            projects.set(name, path);
-        }
-    }
     for (const [name, path] of projects) {
         roots.push({ name: `project:${name}`, path });
     }
     return roots;
+}
+/**
+ * Reads the own files of each AI CLI the chosen teams run on (T6608): the host's move files port names its folders
+ * for this machine's scope, and each is walked without following a link and kept to the names the port gives. A
+ * host that ships no such port, or that this teamrig does not ship, carries nothing and says so.
+ */
+async function readHosts(runtime, chosen, scope) {
+    const folders = [];
+    const links = [];
+    const notices = [];
+    for (const host of [...new Set(chosen.flatMap(({ found }) => found.config.hosts))]) {
+        const shipped = runtime.shippedHosts[host];
+        const moveFiles = shipped === undefined ? undefined : shipped.ports({ env: runtime.env, platform: runtime.platform }).moveFiles;
+        if (moveFiles === undefined || isUnsupported(moveFiles)) {
+            const why = moveFiles === undefined ? 'not a host this teamrig ships' : moveFiles.notice;
+            notices.push(`HOST ${host}: ${why}; its own files stay on this machine`);
+            continue;
+        }
+        for (const { kind, project, folder, namePrefixes } of moveFiles.folders(scope)) {
+            const walked = await walkFolder(runtime.folders, folder, join);
+            const carried = (path) => isCarried(folder, path, namePrefixes);
+            const files = [];
+            for (const path of walked.files.filter(carried)) {
+                files.push(await fileOf(runtime, path));
+            }
+            files.push(...walked.others.filter(carried).map((path) => ({ path, text: undefined })));
+            links.push(...walked.links.filter(carried));
+            folders.push({ host, kind, project, folder, files });
+        }
+    }
+    return { folders, links, notices };
 }
 /** A file as the plan takes it: its UTF-8 text, its bytes when it is no text, or no text at all when unreadable or too big. */
 async function fileOf(runtime, path) {
@@ -91,21 +114,25 @@ async function readTeam(runtime, name, paths, config, parent) {
     const snapshot = await teamRegister(runtime, paths, config).snapshot();
     return { team: { name, parent, folder: paths.home, inventory, files }, links: walked.links, highestId: taskNumber(snapshot.state.nextId) - 1 };
 }
-function planLines(plan, out, reads, highestId, writes) {
-    const tokens = [...new Set(plan.files.flatMap((file) => [...file.tokens.keys()]))].sort();
-    const bytes = plan.files.reduce((sum, file) => sum + file.size, 0);
+function planLines(plan, out, reads, hosts, highestId, writes) {
+    const all = [...plan.files, ...plan.hostFiles];
+    const tokens = [...new Set(all.flatMap((file) => [...file.tokens.keys()]))].sort();
+    const bytes = all.reduce((sum, file) => sum + file.size, 0);
+    // Only a team's file can be binary: an AI CLI's goes in as text or is refused (export-plan.ts).
     const binary = plan.files.filter((file) => file.text === undefined).length;
     const tree = reads.map(({ team }) => (team.parent === undefined ? `${team.name} (root)` : `${team.name} under ${team.parent}`));
     return [
         ...(writes ? [] : ['DRY RUN nothing is written']),
-        `BUNDLE ${out}: ${plan.files.length} file(s)${binary === 0 ? '' : ` (${binary} binary, carried byte for byte)`}, ${bytes} byte(s); teams ${tree.join(', ')}`,
+        `BUNDLE ${out}: ${all.length} file(s)${binary === 0 ? '' : ` (${binary} binary, carried byte for byte)`}, ${bytes} byte(s); teams ${tree.join(', ')}`,
         ...reads.map(({ team }) => {
             const kept = plan.files.filter((file) => file.team === team.name).length;
             const left = plan.leftOut.get(team.name);
             const counts = left === undefined ? '' : `; left out: machine ${left.machine}, private ${left.private}, unknown ${left.unknown}, skipped ${left.skipped}`;
             return `TEAM ${team.name}: ${kept} file(s) in${counts}`;
         }),
-        ...reads.flatMap(({ links }) => links.map((link) => `LINK ${link}: a link, never followed or copied`)),
+        ...plan.hostFolders.map((folder) => `HOST ${folder.place}: ${folder.files} file(s) in; left out: skipped ${folder.skipped}`),
+        ...hosts.notices,
+        ...[...reads.flatMap(({ links }) => links), ...hosts.links].map((link) => `LINK ${link}: a link, never followed or copied`),
         `TOKENS ${tokens.length === 0 ? 'none' : tokens.join(', ')}`,
         `HIGHEST ID ${highestId === 0 ? 'none' : `T${highestId}`}`,
         'NOTE e-mail addresses, git authors and names in notes go in as written',
@@ -155,9 +182,12 @@ export async function teamExport(args, runtime) {
         reads.push(await readTeam(runtime, name, found.kit.paths, found.config, loaded.tree.parentOf(name)));
     }
     const highestId = Math.max(0, ...reads.map((read) => read.highestId));
+    const scope = moveScopeOf(runtime.userHome, chosen.map(({ name, found }) => ({ team: name, folder: found.kit.paths.home, config: found.config })));
+    const hosts = await readHosts(runtime, chosen, scope);
     const plan = planExport({
         teams: reads.map((read) => read.team),
-        roots: rootsOf(runtime, loaded, chosen),
+        hostFolders: hosts.folders,
+        roots: rootsOf(runtime, loaded, scope.projects),
         platform: runtime.platform,
         includePrivate: args.switches.has('include-private'),
         skip,
@@ -165,7 +195,7 @@ export async function teamExport(args, runtime) {
         highestId,
     });
     const writes = args.switches.has(WRITE_SWITCH);
-    planLines(plan, out, reads, highestId, writes).forEach((line) => runtime.out.stdout(line));
+    planLines(plan, out, reads, hosts, highestId, writes).forEach((line) => runtime.out.stdout(line));
     if (plan.unusedSkips.length > 0) {
         throw new RefusedError(`--skip names no file of the teams exported: ${plan.unusedSkips.join(', ')}; check the path`);
     }

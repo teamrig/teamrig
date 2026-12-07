@@ -163,6 +163,7 @@ export const declaration = {
         'skills.session-listing': UNPROVED,
         'helpers.start-rules': UNPROVED,
         'helpers.agent-types': UNPROVED,
+        'move.host-files': NOT_YET('carrying its files in a team move'),
         'plugin.hooks-file': provedWin('pluginhooks-file', '2026-11-25'),
         'plugin.hook-trust': UNPROVED,
         'plugin.install-update': NO_HOST_SUPPORT('in-tab plugin reload mod'),

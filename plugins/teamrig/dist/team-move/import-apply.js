@@ -63,7 +63,7 @@ export async function linkOnPath(files, home, folder) {
  * The first folder from below `home` down to `folder` that is a link, before any folder is made there (T6023 N1): a
  * missing step ends the walk, as the import makes it and all below it, so no folder is ever made through a link.
  */
-async function linkAbove(files, home, folder) {
+export async function linkAbove(files, home, folder) {
     return walkPath(files, home, folder, 'stop');
 }
 /** `linkOnPath`'s walk: a missing step is returned (`refuse`) or ends the walk with no link found (`stop`). */

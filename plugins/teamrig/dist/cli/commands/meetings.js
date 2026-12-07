@@ -380,15 +380,15 @@ async function spotlightMeeting(runtime, mk, meeting) {
  * Brings the opening prompt to the session met and returns what that prints. While its tab runs, the tab is brought
  * to the front, and gets an urgent line it wakes on once idle, a running turn ending first; with `wake.enabled`
  * false, nothing beyond its inbox line. With no tab, a new one opens, in front, with the prompt ahead of its own first
- * prompt, as the idle pass reopens a closed session; when none can open (no terminal, no room), the ask waits for its
- * next tab.
+ * prompt, as the idle pass reopens a closed session; when none can open (no terminal, no room, or the system cannot
+ * tell whether its tab still runs, as open refuses then), the ask waits for its next tab.
  */
 async function deliver(runtime, mk, meeting, posted) {
     const id = meeting.session;
     const name = nameOf(mk, id);
     const ask = openingAsk(mk, openingPrompt(meeting), posted);
     const asks = new WakeAsks(runtime.files, mk.kit.paths.wakeAsks);
-    if ((await liveRunOf(runtime, mk.kit.paths, mk.roster.ids, id)) !== undefined) {
+    if ((await liveRunOf(runtime, mk.kit.paths, mk.roster.ids, id)).kind === 'running') {
         const title = tabTitleOf(mk, id);
         const focused = focusLine(await focusTab(runtime, terminalOf(mk.config, id), title), name, title);
         if (!mk.config.wake.enabled) {

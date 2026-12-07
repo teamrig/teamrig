@@ -1,14 +1,20 @@
 import { posix, win32 } from 'node:path';
 import { sha256Of } from "../setup/backup.js";
-import { bundleFilePath } from "./bundle-format.js";
+import { bundleFilePath, bundleHostFilePath } from "./bundle-format.js";
 import { textOfBytes } from "./file-text.js";
 import { isTokenName, resolveTokens } from "./path-tokens.js";
 function pathRules(platform) {
     return platform === 'win32' ? win32 : posix;
 }
-/** Every bundle entry is a regular file the manifest lists; a link, junction or unlisted file refuses the bundle. */
+/**
+ * Every bundle entry is a regular file the manifest lists, a team's or an AI CLI's; a link, junction or unlisted
+ * file refuses the bundle.
+ */
 function checkEntries(input, refuse) {
-    const listed = new Set(input.manifest.files.map((file) => bundleFilePath(file.team, file.path)));
+    const listed = new Set([
+        ...input.manifest.files.map((file) => bundleFilePath(file.team, file.path)),
+        ...input.manifest.hostFiles.map((file) => bundleHostFilePath(file.host, file.kind, file.project, file.path)),
+    ]);
     const entries = new Map();
     for (const entry of input.entries) {
         if (entry.kind === 'link') {
@@ -95,6 +101,50 @@ function planTokens(input, refuse) {
     }
     return [...values.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
+/**
+ * The bundled file at bundle path `at`, checked against the size and sha256 the manifest records: a binary one as
+ * its bytes, a text one with its tokens resolved; or why it cannot be imported: missing, unreadable, changed since
+ * the export, or no text where the manifest carries text.
+ */
+export function resolvedEntry(entries, at, recorded, paths, platform) {
+    if (recorded.binary !== true) {
+        return resolvedTextEntry(entries, at, recorded, paths, platform);
+    }
+    const bytes = recordedBytes(entries, at, recorded);
+    return 'problem' in bytes ? bytes : { text: undefined, bytes: bytes.bytes, size: recorded.size, sha256: recorded.sha256, unmapped: [] };
+}
+/** A bundle entry the manifest carries as text, with its tokens resolved; a file that is no UTF-8 text is a problem. */
+export function resolvedTextEntry(entries, at, recorded, paths, platform) {
+    const read = recordedBytes(entries, at, recorded);
+    if ('problem' in read) {
+        return read;
+    }
+    const text = textOfBytes(read.bytes);
+    if (text === undefined) {
+        return { problem: 'is no UTF-8 text, but the manifest carries it as text' };
+    }
+    const resolved = resolveTokens(text, paths, platform);
+    const out = Uint8Array.from(Buffer.from(resolved.text, 'utf8'));
+    return { text: resolved.text, bytes: out, size: out.length, sha256: sha256Of(out), unmapped: resolved.unmapped };
+}
+/** A bundle entry's bytes, once they match the size and sha256 its manifest line records. */
+function recordedBytes(entries, at, recorded) {
+    const entry = entries.get(at);
+    if (entry === undefined) {
+        return { problem: 'is in the manifest but not in the bundle folder' };
+    }
+    if (entry.bytes === undefined) {
+        return { problem: 'could not be read' };
+    }
+    if (entry.bytes.length !== recorded.size || sha256Of(entry.bytes) !== recorded.sha256) {
+        return { problem: 'differs from the size or sha256 the manifest records; the bundle was changed after its export' };
+    }
+    return { bytes: entry.bytes };
+}
+/** The refusal of a token with no path on this machine, naming the first file that holds it. */
+export function unmappedRefusal(name, first) {
+    return { subject: `token ${name}`, reason: `has no path on this machine (first in ${first}); give one with --map ${name}=<path>` };
+}
 function planFiles(input, entries, tokens, refuse) {
     const rules = pathRules(input.platform);
     const paths = new Map(tokens.map((token) => [token.name, token.path]));
@@ -102,40 +152,20 @@ function planFiles(input, entries, tokens, refuse) {
     const files = [];
     for (const file of input.manifest.files) {
         const at = bundleFilePath(file.team, file.path);
-        const entry = entries.get(at);
-        if (entry === undefined) {
-            refuse(at, 'is in the manifest but not in the bundle folder');
+        const resolved = resolvedEntry(entries, at, file, paths, input.platform);
+        if ('problem' in resolved) {
+            refuse(at, resolved.problem);
             continue;
         }
-        if (entry.bytes === undefined) {
-            refuse(at, 'could not be read');
-            continue;
-        }
-        if (entry.bytes.length !== file.size || sha256Of(entry.bytes) !== file.sha256) {
-            refuse(at, 'differs from the size or sha256 the manifest records; the bundle was changed after its export');
-            continue;
+        for (const name of resolved.unmapped.filter((name) => !unmapped.has(name))) {
+            unmapped.set(name, at);
         }
         const target = rules.join(input.folderOf(file.team), ...file.path.split('/'));
-        if (file.binary) {
-            files.push({ team: file.team, path: file.path, target, text: undefined, bytes: entry.bytes, size: file.size, sha256: file.sha256 });
-            continue;
-        }
-        const text = textOfBytes(entry.bytes);
-        if (text === undefined) {
-            refuse(at, 'is no UTF-8 text, but the manifest carries it as text');
-            continue;
-        }
-        const resolved = resolveTokens(text, paths, input.platform);
-        for (const name of resolved.unmapped) {
-            if (!unmapped.has(name)) {
-                unmapped.set(name, at);
-            }
-        }
-        const out = Uint8Array.from(Buffer.from(resolved.text, 'utf8'));
-        files.push({ team: file.team, path: file.path, target, text: resolved.text, bytes: out, size: out.length, sha256: sha256Of(out) });
+        files.push({ team: file.team, path: file.path, target, text: resolved.text, bytes: resolved.bytes, size: resolved.size, sha256: resolved.sha256 });
     }
     for (const [name, first] of unmapped) {
-        refuse(`token ${name}`, `has no path on this machine (first in ${first}); give one with --map ${name}=<path>`);
+        const refusal = unmappedRefusal(name, first);
+        refuse(refusal.subject, refusal.reason);
     }
     return files;
 }

@@ -41,6 +41,7 @@ export const HOST_PORT_FEATURES = {
     steps: ['plugin.install-update', 'sessions.in-tab', 'sessions.resume'],
     userHooks: ['plugin.hooks-file', 'plugin.hook-trust'],
     pluginSkills: ['skills.plugin'],
+    moveFiles: ['move.host-files'],
 };
 export function isHostPortName(value) {
     return Object.hasOwn(HOST_PORT_FEATURES, value);

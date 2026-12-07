@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { SecretScanner } from '../core/secrets.ts';
 import { sha256Of } from '../setup/backup.ts';
 import { BUNDLE_FORMAT } from './bundle-format.ts';
-import { planExport, type ExportFile, type ExportInput, type ExportTeam } from './export-plan.ts';
+import { isCarried, planExport, type ExportFile, type ExportHostFolder, type ExportInput, type ExportTeam } from './export-plan.ts';
 import type { InventoryEntry } from './inventory.ts';
 
 const FOLDER = '/u/.teamrig/teams/a';
@@ -203,5 +203,124 @@ describe('planExport', () => {
     const plan = planExport(input([windowsTeam], { rules: win32, platform: 'win32', roots: [{ name: 'kitHome', path: 'D:\\u\\.teamrig' }] }));
     assert.equal(plan.files[0]?.path, 'notes/deep/n.md');
     assert.equal(plan.files[0]?.text, '{{tr:kitHome}}\\x');
+  });
+});
+
+const MEMORY = '/u/.claude/projects/-u-code-api/memory';
+
+function hostFolder(files: readonly ExportFile[], extra: Partial<ExportHostFolder> = {}): ExportHostFolder {
+  return { host: 'claude-code', kind: 'project-memory', project: 'api', folder: MEMORY, files, ...extra };
+}
+
+describe('planExport with an AI CLI folder', () => {
+  it('plans a host file tokenized, and names it in the manifest with its project', () => {
+    const plan = planExport(input([], { hostFolders: [hostFolder([{ path: `${MEMORY}/MEMORY.md`, text: 'see /u/code' }])] }));
+    assert.deepEqual(plan.refusals, []);
+    const text = 'see {{tr:userHome}}/code';
+    assert.deepEqual(plan.hostFiles, [
+      {
+        host: 'claude-code',
+        kind: 'project-memory',
+        project: 'api',
+        path: 'MEMORY.md',
+        text,
+        bytes: Uint8Array.from(Buffer.from(text, 'utf8')),
+        size: Buffer.byteLength(text),
+        sha256: sha256Of(Buffer.from(text)),
+        tokens: new Map([['userHome', 1]]),
+      },
+    ]);
+    assert.deepEqual(plan.manifest['hostFiles'], [
+      { host: 'claude-code', kind: 'project-memory', project: 'api', path: 'MEMORY.md', size: Buffer.byteLength(text), sha256: sha256Of(Buffer.from(text)) },
+    ]);
+    assert.deepEqual(plan.manifest['tokens'], ['userHome']);
+    assert.deepEqual(plan.hostFolders, [{ place: 'hosts/claude-code/project-memory/api', files: 1, skipped: 0 }]);
+  });
+
+  it("leaves the project key out of the manifest for a folder of the person's own", () => {
+    const skills = '/u/.claude/skills';
+    const folder = hostFolder([{ path: `${skills}/team-x/SKILL.md`, text: 'x' }], { kind: 'team-skill', project: undefined, folder: skills });
+    const plan = planExport(input([], { hostFolders: [folder] }));
+    assert.deepEqual(plan.manifest['hostFiles'], [
+      { host: 'claude-code', kind: 'team-skill', path: 'team-x/SKILL.md', size: 1, sha256: sha256Of(Buffer.from('x')) },
+    ]);
+    assert.equal(plan.hostFolders[0]?.place, 'hosts/claude-code/team-skill/-');
+  });
+
+  it("refuses a host file holding a secret, labelled by its folder's place in the bundle", () => {
+    const plan = planExport(input([], { hostFolders: [hostFolder([{ path: `${MEMORY}/notes.md`, text: 'key INTERNAL-1' }])] }));
+    assert.deepEqual(plan.hostFiles, []);
+    assert.equal(plan.refusals[0]?.team, 'hosts/claude-code/project-memory/api');
+    assert.equal(plan.refusals[0]?.path, 'notes.md');
+    assert.match(plan.refusals[0]?.reason ?? '', /looks like it holds a secret/);
+  });
+
+  it("joins host tokens with the teams' tokens in the manifest", () => {
+    const plan = planExport(
+      input([team([{ path: `${FOLDER}/notes/n.md`, text: '/u/.teamrig/x' }])], { hostFolders: [hostFolder([{ path: `${MEMORY}/m.md`, text: '/u/code' }])] }),
+    );
+    assert.deepEqual(plan.manifest['tokens'], ['kitHome', 'userHome']);
+  });
+
+  for (const project of ['-', '..', '.hidden', 'a/b', 'a\\b', '']) {
+    it(`refuses the project name ${JSON.stringify(project)}, which is no plain folder name`, () => {
+      const plan = planExport(input([], { hostFolders: [hostFolder([{ path: `${MEMORY}/m.md`, text: 'm' }], { project })] }));
+      assert.deepEqual(plan.hostFiles, []);
+      assert.match(plan.refusals[0]?.reason ?? '', /is no plain folder name/);
+    });
+  }
+
+  it('skips a host file --skip names, counting and listing it, and refuses an unreadable one not named', () => {
+    const files: readonly ExportFile[] = [{ path: `${MEMORY}/broken.md`, text: undefined }];
+    const refused = planExport(input([], { hostFolders: [hostFolder(files)] }));
+    assert.match(refused.refusals[0]?.reason ?? '', /could not be read; name it in --skip/);
+    const named = planExport(input([], { hostFolders: [hostFolder(files)], skip: [`${MEMORY}/broken.md`] }));
+    assert.deepEqual(named.refusals, []);
+    assert.deepEqual(named.unusedSkips, []);
+    assert.deepEqual(named.skipped, [{ team: 'hosts/claude-code/project-memory/api', path: 'broken.md' }]);
+    assert.deepEqual(named.hostFolders, [{ place: 'hosts/claude-code/project-memory/api', files: 0, skipped: 1 }]);
+  });
+
+  it('counts a --skip entry only a host file is under as used', () => {
+    const plan = planExport(
+      input([team([{ path: `${FOLDER}/notes/n.md`, text: 'n' }])], { hostFolders: [hostFolder([{ path: `${MEMORY}/m.md`, text: 'm' }])], skip: [MEMORY] }),
+    );
+    assert.deepEqual(plan.unusedSkips, []);
+    assert.deepEqual(plan.hostFiles, []);
+    assert.equal(plan.files.length, 1);
+  });
+
+  it("refuses a binary host file, since an AI CLI's file goes in only as text", () => {
+    const plan = planExport(input([], { hostFolders: [hostFolder([{ path: `${MEMORY}/m.bin`, bytes: Uint8Array.from([0xff, 0xfe, 0x00]) }])] }));
+    assert.deepEqual(plan.hostFiles, []);
+    assert.match(plan.refusals[0]?.reason ?? '', /is no UTF-8 text, and an AI CLI's file goes in only as text; name it in --skip/);
+  });
+
+  it('refuses a host file outside its folder', () => {
+    const plan = planExport(input([], { hostFolders: [hostFolder([{ path: '/u/elsewhere/m.md', text: 'm' }])] }));
+    assert.match(plan.refusals[0]?.reason ?? '', /outside the claude-code folder/);
+  });
+
+  it('lists a loose path in a host file under its place', () => {
+    const plan = planExport(input([], { hostFolders: [hostFolder([{ path: `${MEMORY}/m.md`, text: 'see /srv/x' }])] }));
+    assert.deepEqual(plan.loosePaths, [{ team: 'hosts/claude-code/project-memory/api', file: 'm.md', path: '/srv/x', line: 1 }]);
+  });
+});
+
+describe('isCarried', () => {
+  it('carries every file when the folder names no prefixes, and none for an empty list', () => {
+    assert.equal(isCarried('/s', '/s/mine/SKILL.md', undefined, posix), true);
+    assert.equal(isCarried('/s', '/s/team-x/SKILL.md', [], posix), false);
+  });
+
+  it('carries a file whose first name below the folder starts with a prefix', () => {
+    assert.equal(isCarried('/s', '/s/team-x/SKILL.md', ['team-', 'lead-'], posix), true);
+    assert.equal(isCarried('/s', '/s/mine/team-x.md', ['team-'], posix), false);
+    assert.equal(isCarried('/s', '/other/team-x/SKILL.md', ['team-'], posix), false);
+  });
+
+  it('reads Windows paths with backslashes', () => {
+    assert.equal(isCarried('C:\\s', 'C:\\s\\lead-a\\SKILL.md', ['lead-'], win32), true);
+    assert.equal(isCarried('C:\\s', 'C:\\s\\mine\\SKILL.md', ['lead-'], win32), false);
   });
 });

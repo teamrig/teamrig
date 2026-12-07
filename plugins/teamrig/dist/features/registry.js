@@ -6,6 +6,7 @@ import { ERRORS_FEATURES } from "./host/errors.js";
 import { HELPERS_FEATURES } from "./host/helpers.js";
 import { HOOKS_FEATURES } from "./host/hooks.js";
 import { INBOX_FEATURES } from "./host/inbox.js";
+import { MOVE_FEATURES } from "./host/move.js";
 import { OS_FEATURES } from "./host/os.js";
 import { PERMISSIONS_FEATURES } from "./host/permissions.js";
 import { PLUGIN_FEATURES } from "./host/plugin.js";
@@ -33,6 +34,7 @@ export const HOST_FEATURES = {
     ...WAKE_FEATURES,
     ...SKILLS_FEATURES,
     ...HELPERS_FEATURES,
+    ...MOVE_FEATURES,
     ...PLUGIN_FEATURES,
     ...BUDGET_FEATURES,
     ...ERRORS_FEATURES,

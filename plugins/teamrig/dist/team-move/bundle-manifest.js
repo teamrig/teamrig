@@ -1,6 +1,7 @@
 import { isNonNegativeInteger, isRecord, isStringArray, stringField } from "../core/guards.js";
 import { ID_PATTERN, ID_RULE } from "../core/ids.js";
-import { BUNDLE_MANIFEST, WRITER_FIELD } from "./bundle-format.js";
+import { HOST_MOVE_KINDS, isHostMoveKind } from "../ports/host/move-files.js";
+import { BUNDLE_MANIFEST, bundleHostFolder, isProjectSegment, WRITER_FIELD } from "./bundle-format.js";
 import { isTokenName } from "./path-tokens.js";
 /** A Windows device name, which a file name opens as the device whatever its extension or trailing spaces. */
 const DEVICE_NAME = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])\s*(?:\..*)?$/i;
@@ -100,6 +101,14 @@ function fileOf(entry, teams) {
     }
     return ok({ team, path, size, sha256, binary });
 }
+/**
+ * The key two paths under one place share when one file system reads them as one file: Windows and macOS read two
+ * paths that differ only by case as one file, and macOS also two that differ only by Unicode form (an é as one code
+ * point or as e and an accent), so the second would overwrite the first.
+ */
+function clashKey(place, path) {
+    return `${place}/${path.normalize('NFC').toLowerCase()}`;
+}
 function filesOf(value, teams) {
     if (!Array.isArray(value)) {
         return fail('"files" is no list of files');
@@ -111,12 +120,68 @@ function filesOf(value, teams) {
         if (!file.ok) {
             return file;
         }
-        // Windows and macOS read two paths that differ only by case as one file, and macOS also two that differ only by
-        // Unicode form (an é as one code point or as e and an accent), so the second would overwrite the first.
-        const key = `${file.value.team}/${file.value.path.normalize('NFC').toLowerCase()}`;
+        const key = clashKey(file.value.team, file.value.path);
         const held = keys.get(key);
         if (held !== undefined) {
             return fail(`file ${file.value.path} of team ${file.value.team} clashes with ${held}, which differs only by case or Unicode form`);
+        }
+        keys.set(key, file.value.path);
+        files.push(file.value);
+    }
+    return ok(files);
+}
+function hostFileOf(entry) {
+    if (!isRecord(entry)) {
+        return fail('"hostFiles" holds an entry that is no object');
+    }
+    const host = stringField(entry, 'host');
+    const kind = stringField(entry, 'kind');
+    const project = entry['project'];
+    const path = stringField(entry, 'path');
+    const size = entry['size'];
+    const sha256 = stringField(entry, 'sha256');
+    if (host === undefined || !ID_PATTERN.test(host)) {
+        return fail(`"hostFiles" holds ${path ?? 'a file'} with no AI CLI id (${ID_RULE})`);
+    }
+    if (kind === undefined || !isHostMoveKind(kind)) {
+        return fail(`"hostFiles" holds ${path ?? 'a file'} of ${host} with no kind this teamrig knows (${HOST_MOVE_KINDS.join(', ')})`);
+    }
+    if (project !== undefined && (typeof project !== 'string' || !isProjectSegment(project))) {
+        return fail(`"hostFiles" holds ${path ?? 'a file'} of ${host} whose "project" is no plain folder name`);
+    }
+    const place = bundleHostFolder(host, kind, project);
+    if (path === undefined) {
+        return fail(`"hostFiles" holds a file of ${place} with no path`);
+    }
+    const problem = bundlePathProblem(path);
+    if (problem !== undefined) {
+        return fail(`file ${JSON.stringify(path)} of ${place} ${problem}`);
+    }
+    if (!isNonNegativeInteger(size) || sha256 === undefined || !SHA256.test(sha256)) {
+        return fail(`file ${path} of ${place} has no size or sha256`);
+    }
+    return ok({ host, kind, project, path, size, sha256 });
+}
+/** The manifest's AI CLI files: none when the field is absent, as in a format-1 or format-2 bundle. */
+function hostFilesOf(value) {
+    if (value === undefined) {
+        return ok([]);
+    }
+    if (!Array.isArray(value)) {
+        return fail('"hostFiles" is no list of files');
+    }
+    const files = [];
+    const keys = new Map();
+    for (const entry of value) {
+        const file = hostFileOf(entry);
+        if (!file.ok) {
+            return file;
+        }
+        const place = bundleHostFolder(file.value.host, file.value.kind, file.value.project);
+        const key = clashKey(place, file.value.path);
+        const held = keys.get(key);
+        if (held !== undefined) {
+            return fail(`file ${file.value.path} of ${place} clashes with ${held}, which differs only by case or Unicode form`);
         }
         keys.set(key, file.value.path);
         files.push(file.value);
@@ -145,6 +210,10 @@ export function parseBundleManifest(format, manifest) {
     if (!files.ok) {
         return refused(files.problem);
     }
+    const hostFiles = hostFilesOf(manifest['hostFiles']);
+    if (!hostFiles.ok) {
+        return refused(hostFiles.problem);
+    }
     const writer = stringField(manifest, WRITER_FIELD);
-    return ok({ format, writer, teams: teams.value, highestId, tokens: [...tokens], files: files.value });
+    return ok({ format, writer, teams: teams.value, highestId, tokens: [...tokens], files: files.value, hostFiles: hostFiles.value });
 }

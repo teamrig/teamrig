@@ -307,6 +307,8 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
 
 - **Runs as usual**: no `git push` in it, a `--dry-run`, or a push that updates no protected branch
   (`main` and `master` by default [pushGuard.protectedBranches]; an empty list guards nothing, mirrors included).
+  A `--dry-run`, `--help` or `--no-force` counts only when every option word and value before `--` is written out,
+  none only known when the line runs.
 - **Refuses with the route**, when `pushGuard.pushToProtected` is `ask` (the default): a push that updates a
   protected branch. The reason: "This push updates a protected branch (main, master) while other sessions may be
   working. Push your own branch and rebase it onto the current one instead." Commits over the size rule (400 changed
@@ -337,7 +339,10 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
   [merge](commands.md#teamrig-merge), Gate holds). `--force-with-lease` and doubts are still refused with their
   route, and refusals and
   `commits.gate: refuse` stay.
-- **Refuses**: a force-push (`--force`, a `+` refspec), a delete or `--mirror` of a protected branch:
+- **Refuses**: a force-push (`--force`, a `+` refspec), a delete or `--mirror` of a protected branch, and a push with
+  no refspec, or with `--all` or `--branches`, to a remote whose `remote.<name>.mirror` is set, which git runs as
+  `--mirror --force` (for a push with no refspec, a value git may read either way is a doubt, as is a repository
+  with no `origin` address, where git picks its only remote):
   "Force-pushing, mirroring or deleting a protected branch (main, master) is refused: it can overwrite other
   sessions' commits. Push your own branch, or use --force-with-lease if you truly mean it."
 - **Refuses, in doubt**: when it cannot read part of the line (an unclosed quote, a branch or alias only known when
@@ -380,7 +385,8 @@ ships what they would have stopped. The push guard's hook also reads each line f
 
 - `--no-verify`, or an abbreviation git accepts such as `--no-ver`, on `git commit`, `push`, `merge`, `pull`,
   `rebase`, `am` or `send-email`, and `-n` where it means the same: on `git commit` and `git am`, never on
-  `git push -n` (a dry run) or `git merge -n`;
+  `git push -n` (a dry run) or `git merge -n`; a later `--verify` turns it back on only when every option word and
+  value before `--` is written out, none only known when the line runs;
 - a husky switch on any of those commands: `HUSKY=0` (or a value only known when the line runs) or a non-empty
   `HUSKY_SKIP_HOOKS`;
 - a `core.hooksPath` override for the run: `git -c core.hooksPath=...`, `--config-env`, or a
@@ -563,8 +569,9 @@ nested shells, `cd`, pipes and substitutions) and refuses a call that would prin
 
 - **a secret file's content**: a printer (`cat`, `head`, `grep`, `sed`, `jq`, `base64`, `Get-Content`,
   `Select-String`...), .NET's `[IO.File]::ReadAllText(".env")` and its kin when their result prints, or
-  `git show`, `diff` or `blame` naming one (the script or pattern a `sed`, `grep`, `awk` or
-  `jq` takes first is not a file, so `grep -n .env README.md` passes), a `<` feeding one, inline code that prints one
+  `git show`, `diff`, `blame` or `grep` naming one (the script or pattern a `sed`, `grep`, `git grep`, `awk` or
+  `jq` takes, first or after `-e`, is not a file, so `grep -n .env README.md` and `git grep -nE 'x\s*=\s*process\.env'`
+  pass), a `<` feeding one, inline code that prints one
   (`python -c "print(open('.env').read())"`; a wildcard in its strings counts only where the code can expand it, by
   a glob call or by starting a program, so `'*'` as a fallback or `'.*'` in a regex passes), the Read tool on one, or
   a Grep that shows content (`output_mode: content`) of one by its path or glob (each glob of the input apart, as
@@ -1114,7 +1121,9 @@ with no permission check when all of these hold:
 
 Each allow writes a line to `state/prompt-answers.jsonl` naming the session, the role, the command and the issue,
 the migrate's rows file and its issue rows' `count` or the ship's branch (`"answer": "role"`), never the text; the cap counts those lines, so a log it cannot write lets
-nothing past. A config with any issue, or one a newer teamrig wrote, gives no role, and `prompts.routeAllow: off`
+nothing past. It counts only the calls this allow answers: a close or migrate the AI CLI's own permission rules or
+mode already let run, such as a session's own `issue migrate --yes` for its tasks, never reaches the allow, writes no
+line and is not counted. A config with any issue, or one a newer teamrig wrote, gives no role, and `prompts.routeAllow: off`
 takes the allow away without a release. A permission rule or another hook that denies the call still wins: Claude
 Code applies a deny over any hook's allow. Anything else, a role call it does not allow included, goes on to the
 permission check.

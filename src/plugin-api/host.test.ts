@@ -74,6 +74,7 @@ describe('defineHost', () => {
         steps: unsupported('no steps are known'),
         userHooks: unsupported('no hooks file is kept'),
         pluginSkills: unsupported('no skills folder is kept'),
+        moveFiles: unsupported('no file moves'),
       }),
     });
     assert.equal(adapter.declaration, data);
@@ -93,6 +94,7 @@ describe('defineHost', () => {
       steps: { kind: 'unsupported', notice: 'no steps are known' },
       userHooks: { kind: 'unsupported', notice: 'no hooks file is kept' },
       pluginSkills: { kind: 'unsupported', notice: 'no skills folder is kept' },
+      moveFiles: { kind: 'unsupported', notice: 'no file moves' },
     });
     assert.equal(isHostAdapter(adapter), true);
   });

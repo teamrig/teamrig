@@ -282,4 +282,22 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
     assert.equal(notesOf(result), undefined);
     assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLAUDE_SESSION, at: '2030-01-08T10:00:00.000Z', modes: {} });
   });
+
+  it('keeps the record, with a note, while the system cannot tell whether the recorded Claude Code still runs (T4041)', async () => {
+    for (const [cause, unsure] of [
+      ['the system would not describe it', () => {
+        const live = host(true);
+        live.sessionProcesses.failLookups(1);
+        return live;
+      }],
+      ["the host's processes could not be listed", () => ({ ...host(true), memory: new FakeHostMemory().lists(undefined) })],
+    ] as const) {
+      const kit = new CliHarness(TEAM);
+      const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
+      await store.write('alpha', LIVE);
+      const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), ...unsure() });
+      assert.equal(notesOf(result), `teamrig kept session alpha's record on Claude Code process 6800: ${cause}, so it cannot tell whether that one still runs; the next start records again.`);
+      assert.deepEqual(await store.read('alpha'), LIVE);
+    }
+  });
 });

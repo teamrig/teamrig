@@ -2,6 +2,7 @@ import type { PushToProtected } from '../config/types.ts';
 import type { GitRead } from '../core/git-run.ts';
 import { BranchMoves, type BranchView } from './branch-moves.ts';
 import { findGitInvocations, type FinderContext, type GitConfigReader, type GitInvocation, type GitInvocations, type ReadingSpan } from './invocations.ts';
+import { bareMirror, type MirrorReading } from './mirror-remote.ts';
 import { namedPushTarget, type MapChange, type NamedPushTarget } from './named-push.ts';
 import type { ShellDialect, ShellWord } from './tokenizer.ts';
 
@@ -136,6 +137,30 @@ const CURRENT_BRANCH = new RegExp(String.raw`\$\(${CURRENT_BRANCH_QUERY}\)|` + '
 
 const NO_FLAGS: PushFlags = { force: false, leased: false, delete: false, dryRun: false, all: false, mirror: false, prune: false, help: false };
 const NO_WORD: ShellWord = { text: '', dynamic: false };
+/** The flags that make a push softer when on; every other flag makes it softer when a `--no-` turns it off. */
+const SOFT_WHEN_ON: ReadonlySet<keyof PushFlags> = new Set<keyof PushFlags>(['dryRun', 'help']);
+
+/** One flag an option word sets, in the order the line gives them. */
+interface FlagSetting {
+  readonly flag: keyof PushFlags;
+  readonly on: boolean;
+}
+
+/**
+ * The flags `settings` leave, the last setting of each winning. A setting that makes the push softer counts only when
+ * every option word, values included, is written out; with one only known when it runs (`doubtful`), wherever it
+ * stands, only harder settings count: the shell drops an empty value and splits an unquoted one, so such a word may
+ * change which words git reads as options and their values.
+ */
+function settledFlags(settings: readonly FlagSetting[], doubtful: boolean): PushFlags {
+  const flags: PushFlags = { ...NO_FLAGS };
+  for (const { flag, on } of settings) {
+    if (!doubtful || SOFT_WHEN_ON.has(flag) !== on) {
+      flags[flag] = on;
+    }
+  }
+  return flags;
+}
 
 /** The long option a word names, as git's option parser reads an unambiguous abbreviation; `negated` for `--no-x`. */
 function longOption(name: string): { readonly option: string; readonly negated: boolean } | undefined {
@@ -156,12 +181,19 @@ function longOption(name: string): { readonly option: string; readonly negated: 
 
 function readPushArgs(invocation: GitInvocation): PushCommand {
   const { args } = invocation;
-  const flags: PushFlags = { ...NO_FLAGS };
+  const settings: FlagSetting[] = [];
   const positionals: ShellWord[] = [];
   let endOfOptions = false;
+  let doubtful = false;
+  /** Takes the word after `index` as a value, noting whether it is only known when it runs. */
+  const valueAfter = (index: number): number => {
+    doubtful ||= args[index + 1]?.dynamic === true;
+    return index + 1;
+  };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? NO_WORD;
     const text = arg.text;
+    doubtful ||= !endOfOptions && arg.dynamic;
     if (endOfOptions || arg.dynamic || !text.startsWith('-') || text === '-') {
       positionals.push(arg);
     } else if (text === '--') {
@@ -170,50 +202,52 @@ function readPushArgs(invocation: GitInvocation): PushCommand {
       const equals = text.indexOf('=');
       const named = longOption(equals === -1 ? text.slice(2) : text.slice(2, equals));
       if (named !== undefined && !named.negated && PUSH_VALUED.has(named.option) && equals === -1) {
-        index += 1;
+        index = valueAfter(index);
       }
       const flag = named === undefined ? undefined : LONG_FLAGS.get(named.option);
       if (named !== undefined && flag !== undefined) {
-        flags[flag] = !named.negated;
+        settings.push({ flag, on: !named.negated });
       }
     } else {
       for (let at = 1; at < text.length; at += 1) {
         if (text.charAt(at) === 'o') {
           // -o takes a value: the rest of this word, else the next word.
-          index += at + 1 === text.length ? 1 : 0;
+          index = at + 1 === text.length ? valueAfter(index) : index;
           break;
         }
         const flag = SHORT_FLAGS.get(text.charAt(at));
         if (flag !== undefined) {
-          flags[flag] = true;
+          settings.push({ flag, on: true });
         }
       }
     }
   }
+  const flags = settledFlags(settings, doubtful);
   const [remote, ...refspecs] = positionals;
   return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: false, mapsNamed: true };
 }
 
 /**
  * `git send-pack` and `git http-push`: `--all`, `--force`, `--force-with-lease[=…]`, `--mirror`, `--stdin`; with no refs
- * they push the matching branches.
+ * they push the matching branches. A `--dry-run` counts only when no word is only known when it runs (see `settledFlags`).
  */
 function readSendPack(invocation: GitInvocation): PushCommand {
-  const flags: PushFlags = { ...NO_FLAGS };
+  const settings: FlagSetting[] = [];
   const positionals: ShellWord[] = [];
   let stdin = false;
   for (const arg of invocation.args) {
     const flag = arg.dynamic ? undefined : SEND_PACK_FLAGS.get(arg.text);
     if (flag !== undefined) {
-      flags[flag] = true;
+      settings.push({ flag, on: true });
     } else if (!arg.dynamic && (arg.text === '--force-with-lease' || arg.text.startsWith('--force-with-lease='))) {
-      flags.leased = true;
+      settings.push({ flag: 'leased', on: true });
     } else if (arg.text === '--stdin') {
       stdin = true;
     } else if (arg.dynamic || !arg.text.startsWith('-')) {
       positionals.push(arg);
     }
   }
+  const flags = settledFlags(settings, invocation.args.some((arg) => arg.dynamic));
   const [remote, ...refs] = positionals;
   const refspecs = stdin ? [...refs, { text: '<stdin>', dynamic: true }] : refs;
   return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false };
@@ -338,7 +372,7 @@ class PushJudge {
       return DENY;
     }
     if (push.all || push.matching) {
-      return push.force || push.prune ? DENY : ASK_UNLISTED;
+      return this.everyBranch(push, view);
     }
     if (push.refspecs.length > 0) {
       return this.explicit(push, view, change);
@@ -373,12 +407,20 @@ class PushJudge {
     if (push.configOverride) {
       return askInDoubt(CONFIG_OVERRIDE);
     }
+    // A remote's mirror setting wins over push.default: git then pushes every ref, forced, and deletes the rest.
+    const mirror = this.mirrorOf(push, dir, view);
+    if (mirror.kind === 'mirror') {
+      return DENY;
+    }
     const pushDefault = this.repo.config(dir, 'push.default');
     if (pushDefault.kind === 'set' && pushDefault.value.trim().toLowerCase() === 'matching') {
       return push.force || push.prune ? DENY : ASK_UNLISTED;
     }
     if (view.kind === 'unknown' || (view.kind === 'branch' && view.target === 'unknown')) {
       return askInDoubt('an earlier command in the line changes the branch or its upstream');
+    }
+    if (mirror.kind === 'doubt') {
+      return askInDoubt(mirror.doubt);
     }
     const targetRead = view.kind === 'branch' && view.target === 'same' ? NO_TARGET : this.repo.pushTarget(dir, view.kind === 'branch' ? view.branch : undefined);
     if (!targetRead.ok) {
@@ -399,6 +441,39 @@ class PushJudge {
     const via = push.remote === undefined ? (pushTarget?.split('/')[0] ?? 'origin') : push.remote.dynamic ? undefined : push.remote.text;
     const source = this.headSource(view);
     return { decision: 'ask', updates: via === undefined || source === undefined ? [] : [{ dir, base: `${via}/${target}`, source }] };
+  }
+
+  /**
+   * `--all`, `--branches` or a send-pack with no refs: every branch goes, so a force or prune is refused. A `git push`
+   * of every branch to a remote set to mirror runs as `--mirror --force` too, deleting each remote branch the repository
+   * lacks. Every other such push asks, doubts included, so only a readable mirror setting changes the answer.
+   */
+  private everyBranch(push: PushCommand, view: BranchView): Judgement {
+    if (push.force || push.prune) {
+      return DENY;
+    }
+    const dir = push.mapsNamed && push.remote?.dynamic !== true && !push.configOverride ? push.dir : undefined;
+    return dir !== undefined && this.mirrorOf(push, dir, view).kind === 'mirror' ? DENY : ASK_UNLISTED;
+  }
+
+  /**
+   * Whether a push with no refspec mirrors by its remote's config. Only `git push` reads `remote.<name>.mirror` (a
+   * send-pack takes no remote name, a subtree push names its branch). With no remote named, the checked-out branch
+   * picks one; when an earlier command moved the branch, or git did not answer which branch it is (T3384), that is a
+   * doubt.
+   */
+  private mirrorOf(push: PushCommand, dir: string, view: BranchView): MirrorReading {
+    if (push.remote !== undefined) {
+      return bareMirror(this.repo, dir, push.remote.text, undefined);
+    }
+    if (view.kind === 'unknown') {
+      return { kind: 'doubt', doubt: 'an earlier command in the line changes the branch that picks the remote' };
+    }
+    if (view.kind === 'branch') {
+      return bareMirror(this.repo, dir, undefined, view.branch);
+    }
+    const read = this.repo.branch(dir);
+    return read.ok ? bareMirror(this.repo, dir, undefined, read.value) : { kind: 'doubt', doubt: unansweredDoubt(read.reason) };
   }
 
   /** A push with refspecs: each destination that is (or, as a glob, covers) a protected branch asks, or denies when forced or deleted. */

@@ -2944,10 +2944,17 @@ each, on a file that looks like it holds a secret (the shape, never the text) an
 64 MiB; `--skip` leaves such a file, or its whole folder, out. E-mail addresses, git authors and names in notes go in
 as written.
 
+The move also carries the AI CLIs' own files a team needs on the new machine: for each AI CLI the teams run on, each
+project's memory and the teams' own skills (a skill folder whose name starts with a session's prefix or the shared
+one), read, tokened and scanned like the team's files. A `HOST` line counts each folder's files. An AI CLI whose
+folders teamrig cannot name yet carries none, and a `HOST` line says its files stay on this machine; the
+parity page (`docs/parity.md` in teamrig's repo) shows which AI CLIs carry them, in its `move.host-files` row.
+
 The write is the owner's step: `--yes` is refused where an agent runs it (an agent's tool call, a script it runs or a
 hook), so the owner types `/teamrig team export ... --yes` in a tab or runs it in their own terminal. It writes each
-file under `teams/<team>/` in the folder, then `bundle.json`, the manifest, last, and prints the manifest's sha256,
-which the owner gives `team import --yes --manifest-sha` on the new machine.
+file under `teams/<team>/` in the folder and each AI CLI file under `hosts/<ai cli>/`, then `bundle.json`, the
+manifest, last, and prints the manifest's sha256, which the owner gives `team import --yes --manifest-sha` on the new
+machine.
 
 Flags:
 
@@ -2969,8 +2976,10 @@ Output:
 
 ```text
 DRY RUN nothing is written
-BUNDLE /home/you/shop-bundle: 42 file(s), 81234 byte(s); teams shop (root)
+BUNDLE /home/you/shop-bundle: 45 file(s), 84410 byte(s); teams shop (root)
 TEAM shop: 42 file(s) in; left out: machine 9, private 1, unknown 0, skipped 0
+HOST hosts/claude-code/project-memory/shop: 2 file(s) in; left out: skipped 0
+HOST hosts/claude-code/team-skill/-: 1 file(s) in; left out: skipped 0
 TOKENS kitHome, team:shop
 HIGHEST ID T120
 NOTE e-mail addresses, git authors and names in notes go in as written
@@ -2979,7 +2988,7 @@ NOTE e-mail addresses, git authors and names in notes go in as written
 With `--yes`, the `DRY RUN` line goes and the write ends with:
 
 ```text
-WROTE /home/you/shop-bundle: 42 file(s) and bundle.json
+WROTE /home/you/shop-bundle: 45 file(s) and bundle.json
 MANIFEST SHA256 3f1c...e9a0
 NEXT on the new machine, after its dry run: teamrig team import <dir> --yes --manifest-sha 3f1c...e9a0
 ```
@@ -2997,18 +3006,25 @@ describe or a value it cannot read stops it, and the owner-gated keys a config s
 open owner cards and approvals not yet used were given on the old machine, so none crosses; each is listed. A team
 hung under a new parent lists each key of the account's week (`budget.weeklyLimitW` and the like) it sets that the
 new parent would supply, with both values: it keeps its own unless `--drop-keys` drops it, so the parent's applies.
-It stops with exit 2, naming each refusal.
+Each AI CLI file the bundle carries goes to that AI CLI's folder here, one `HOST` line per folder with its count; an
+AI CLI this teamrig does not ship or that keeps no such folder here, a file outside the teams' own skill names, a
+file already at its place (the import never overwrites one: move it aside first) and a link below the AI CLI's
+folder are refused. It stops with exit 2, naming each refusal.
 
 The write is the owner's step: `--yes` is refused where an agent runs it, so the owner types `/teamrig team import ...
 --yes --manifest-sha <sha256>` in a tab or runs it in their own terminal, with the sha256 `team export --yes`
 printed; a bundle whose `bundle.json` has another sha256 is refused before anything else is read. It writes every
 team into a staging folder under the kit home first, each file read back against its sha256, then moves each team's
 folder into place, never over a folder already there, each with `state/imported.json`, the record of what it wrote.
+Then it writes the AI CLIs' files, each read back against its sha256; the first team's record lists them, so when a
+write stops partway, `team import --undo <team>` for that team takes back what was written.
 
 `--undo <team>` takes an import back by that record, with no bundle: its dry run lists each file the import wrote,
 to remove when it still holds what was written, changed since (kept) or gone, and each entry the import did not
-write (kept). With the owner's `--yes` it removes the unchanged files, then the record and the folders that leaves
-empty; when anything was kept, the folder and the record stay, so the undo can run again. A record that is not
+write (kept). The first team's undo lists the AI CLIs' files the import wrote too, each found again below the folder
+its AI CLI names here, never at a path the record spells out. With the owner's `--yes` it removes the unchanged
+files, then the record and the folders that leaves empty, never the AI CLI's own folder; when anything was kept, the
+folder and the record stay, so the undo can run again. A record that is not
 one this teamrig wrote for that team, a path outside the team's folder or a link on the way refuses it, exit 2.
 Tasks the team added after the import are not listed apart: `tasks.jsonl` shows as changed and is kept.
 
@@ -3033,7 +3049,7 @@ Output:
 
 ```text
 DRY RUN nothing is written
-BUNDLE /home/you/shop-bundle: format 1, written by teamrig 0.514.0; 42 file(s), 81234 byte(s); highest id T120
+BUNDLE /home/you/shop-bundle: format 2, written by teamrig 0.514.0; 42 file(s), 81234 byte(s); highest id T120
 TEAM shop: root, into /home/you/.teamrig/teams/shop
 TOKEN kitHome = /home/you/.teamrig (machine)
 TOKEN project:shop = /home/you/code/shop (map)
@@ -5096,7 +5112,9 @@ start a new session`. A hook never adds it.
 
 It refuses any session, the lead too, that already runs in a Claude Code, as [teamrig sessions](#teamrig-sessions)
 tells it (its recorded process still runs Claude Code, started before the record and bound to no other session
-since), naming that process: a second one would work beside it on the same tasks. Use its tab, or end it first.
+since), naming that process: a second one would work beside it on the same tasks. Use its tab, or end it first. It
+refuses too while the system cannot tell whether that process still runs (it is alive but would not be described, as on
+a host at full CPU), saying why: try again, or end that one first.
 
 A session the lead closed while idle ([teamrig close](#teamrig-close)) goes on in its last Claude Code session (`claude --resume`) when that is small and
 recent enough by the `--resume` limits below, with a first prompt to read its inbox and list again; else it opens

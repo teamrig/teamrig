@@ -6,9 +6,12 @@ export const BUNDLE_MANIFEST = 'bundle.json';
  * The bundle format this teamrig writes and the newest it reads (T5476 design, early step 5). It starts at 1 so a
  * manifest without the field is never taken for a bundle; raise it with any change an older importer would misread.
  * Format 2 carries a binary file byte for byte (T6642): a format-1 importer would read it as text and refuse it as
- * changed after export, so it refuses the whole bundle up front and names the teamrig to install.
+ * changed after export, so it refuses the whole bundle up front and names the teamrig to install. Format 3 (T6608)
+ * adds an AI CLI's own files beside the teams' (`hostFiles`, under `hosts/`), which a format-2 importer would refuse
+ * as files the manifest does not name, not as a bundle to update teamrig for; a format-2 bundle has no `hostFiles`
+ * and still imports.
  */
-export const BUNDLE_FORMAT = 2;
+export const BUNDLE_FORMAT = 3;
 /**
  * The biggest file a bundle carries, read whole by the export and again by the import, so both refuse past one size
  * and an export never writes a file its import refuses. A real team holds logs and git bundles near 30 MiB, and its
@@ -22,6 +25,31 @@ export const BUNDLE_TEAMS = 'teams';
 /** Where a team's file sits in a bundle: under `teams/<team>/`, at its path under the team's folder (forward slashes). */
 export function bundleFilePath(team, path) {
     return `${BUNDLE_TEAMS}/${team}/${path}`;
+}
+/** The folder of a bundle that holds an AI CLI's own files a team's move carries (T6608), beside `teams/`. */
+export const BUNDLE_HOSTS = 'hosts';
+/** The folder name standing for no project: a host folder of the person's own, such as the team's skills. */
+export const NO_PROJECT = '-';
+/**
+ * A project's name as it goes in a bundle path: one plain folder name, never `-` (which stands for no project), a
+ * dot name or one with a separator, so a config's repo name, or a damaged manifest's, can never reach out of its host
+ * folder's place.
+ */
+const PROJECT_SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+/** Whether a project name may stand as one segment of a bundle path (see PROJECT_SEGMENT). */
+export function isProjectSegment(project) {
+    return project !== NO_PROJECT && PROJECT_SEGMENT.test(project);
+}
+/**
+ * Where one of a host's folders sits in a bundle: `hosts/<host>/<kind>/<project>/`, the project `-` for a folder
+ * of the person's own. The export also names a refused or loose host file by it, as it names a team's by the team.
+ */
+export function bundleHostFolder(host, kind, project) {
+    return `${BUNDLE_HOSTS}/${host}/${kind}/${project ?? NO_PROJECT}`;
+}
+/** Where a host's file sits in a bundle: under its folder's place, at its path below that folder (forward slashes). */
+export function bundleHostFilePath(host, kind, project, path) {
+    return `${bundleHostFolder(host, kind, project)}/${path}`;
 }
 /** The stamp an export writes first into its manifest. */
 export function bundleStamp(writer = KIT_VERSION) {

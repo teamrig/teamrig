@@ -2,6 +2,7 @@ import { defineHost, unsupported } from "../../../plugin-api/index.js";
 import { declaration } from "./declaration.js";
 import { hookBridge } from "./hook-bridge.js";
 import { hostModels } from "./models.js";
+import { hostMoveFiles } from "./move-files.js";
 import { hostPaths } from "./paths.js";
 import { hostPermissions } from "./permissions.js";
 import { hostPlugin } from "./plugin.js";
@@ -16,7 +17,7 @@ import { usageMeter } from "./usage.js";
 /**
  * The Claude Code adapter: its hook input and replies, its tools by kind, its transcripts, what its calls cost, its
  * status line, where it keeps its files, which of them are secrets, its permission rules, its plugin store, who it
- * says a run is, its models and the steps its person types. Each further port moves here from the core as the port
+ * says a run is, its models, the steps its person types and the files a team's move carries. Each further port moves here from the core as the port
  * split names it.
  */
 /** Claude Code runs teamrig's hooks from the installed plugin itself, so no hooks file of the person's needs them. */
@@ -43,6 +44,7 @@ export default defineHost({
             steps: hostSteps,
             userHooks: PLUGIN_HOOKS,
             pluginSkills: PLUGIN_SKILLS,
+            moveFiles: hostMoveFiles(paths),
         };
     },
 });

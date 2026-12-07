@@ -465,23 +465,26 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       --sandbox and --approval write the new team's open.restriction, refused when this AI CLI cannot pass them
   team export <team[,team]> --out <dir> [--subtree] [--include-private] [--skip <paths>] [--yes]
       the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
-      the team's files, a binary one byte for byte, rewrites machine paths to tokens, lists paths
-      under no root (carried as written) and prints what the bundle would hold; exit 2 on a file
-      holding a secret or one it cannot read (--skip leaves out any file or folder); --yes, the
-      owner's alone, writes the bundle, its manifest last, and prints the manifest's sha256 for
-      the import
+      the team's files, a binary one byte for byte, and the AI CLIs' own files a move needs
+      (each project's memory, the teams' own skills), rewrites machine paths to tokens, lists
+      paths under no root (carried as written) and prints what the bundle would hold; exit 2 on
+      a file holding a secret or one it cannot read (--skip leaves out any file or folder); --yes,
+      the owner's alone, writes the bundle, its manifest last, and prints the manifest's sha256
+      for the import
   team import <dir> [--layout <team>=root|<parent>,...] [--map <token>=<path>,...]
       [--drop-keys <team>=<key>+<key>,...] [--yes --manifest-sha <sha256>]
       the lead's dry run of a team move's import: checks every entry of the bundle against its
       manifest, places each team (one whose parent stayed behind becomes a root, planned as team
-      detach plans it) and each token, reads each config as this teamrig does and lists what does
-      not cross; a team hung under a new parent lists the week keys it sets that the parent would
-      supply, kept unless --drop-keys names them (budget.<key>); exit 2 on any refusal; --yes, the owner's alone, writes the teams of the bundle
-      whose manifest has the sha256 team export printed, each staged first, then moved into place
-      with its import record
+      detach plans it), each token and each AI CLI file's folder here, reads each config as this
+      teamrig does and lists what does not cross; a team hung under a new parent lists the week keys
+      it sets that the parent would supply, kept unless --drop-keys names them (budget.<key>); exit 2
+      on any refusal, an AI CLI file already there too; --yes, the owner's alone, writes the teams of
+      the bundle whose manifest has the sha256 team export printed, each staged first, then moved
+      into place with its import record, then the AI CLIs' files, never over one
   team import --undo <team> [--yes]
       the lead's dry run of taking an import back by the record it left in the team's folder: lists
-      each file it wrote, to remove, changed since (kept) or gone, and what it did not write (kept);
+      each file it wrote, the AI CLIs' too, to remove, changed since (kept) or gone, and what it did
+      not write (kept);
       --yes, the owner's alone, removes the unchanged ones, then the record and the emptied folders
       when nothing was kept
   team detach <team> [--role <role>=<session>,...] [--yes]

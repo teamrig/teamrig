@@ -2,7 +2,8 @@ import * as nodePath from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
 import type { SecretScanner } from '../core/secrets.ts';
 import { sha256Of } from '../setup/backup.ts';
-import { bundleStamp } from './bundle-format.ts';
+import type { HostMoveKind } from '../ports/host/move-files.ts';
+import { bundleHostFolder, bundleStamp, isProjectSegment } from './bundle-format.ts';
 import { sideOf, type InventoryEntry, type PathRules } from './inventory.ts';
 import { absolutePathsIn, tokenizeText, tokensIn, type PathRoot } from './path-tokens.ts';
 
@@ -30,8 +31,22 @@ export interface ExportTeam {
   readonly files: readonly ExportFile[];
 }
 
+/**
+ * One of an AI CLI's own folders a team's move carries (T6608): the host's id, the kind of its files, the project
+ * they belong to (undefined for the person's own), the folder, and the files the caller kept below it.
+ */
+export interface ExportHostFolder {
+  readonly host: string;
+  readonly kind: HostMoveKind;
+  readonly project: string | undefined;
+  readonly folder: string;
+  readonly files: readonly ExportFile[];
+}
+
 export interface ExportInput {
   readonly teams: readonly ExportTeam[];
+  /** The AI CLIs' own folders the move carries; none when omitted. */
+  readonly hostFolders?: readonly ExportHostFolder[];
   readonly roots: readonly PathRoot[];
   readonly platform: NodeJS.Platform;
   /** Private files (the secret incident log) go in only when the owner asks. */
@@ -61,14 +76,38 @@ export interface PlannedFile {
   readonly tokens: ReadonlyMap<string, number>;
 }
 
-/** Why a file stops the export; the reason names a secret's shape, never its text. */
+/** One of an AI CLI's files that goes in the bundle, at its path below its folder written with forward slashes. */
+export interface PlannedHostFile {
+  readonly host: string;
+  readonly kind: HostMoveKind;
+  readonly project: string | undefined;
+  readonly path: string;
+  readonly text: string;
+  /** The tokenized text's UTF-8, the exact bytes the bundle holds. */
+  readonly bytes: Uint8Array;
+  readonly size: number;
+  readonly sha256: string;
+  readonly tokens: ReadonlyMap<string, number>;
+}
+
+/** What one of an AI CLI's folders gave the bundle: its place in it, the files in, and those `--skip` left out. */
+export interface HostFolderCount {
+  readonly place: string;
+  readonly files: number;
+  readonly skipped: number;
+}
+
+/**
+ * Why a file stops the export; the reason names a secret's shape, never its text. `team` is the team's name, or for
+ * an AI CLI's file its folder's place in the bundle (`hosts/<host>/<kind>/<project|->`, bundle-format.ts).
+ */
 export interface ExportRefusal {
   readonly team: string;
   readonly path: string;
   readonly reason: string;
 }
 
-/** An absolute path no root covered, carried as written in a planned file and listed for the owner. */
+/** An absolute path no root covered, carried as written in a planned file and listed for the owner; `team` as in a refusal. */
 export interface LoosePath {
   readonly team: string;
   readonly file: string;
@@ -76,7 +115,7 @@ export interface LoosePath {
   readonly line: number;
 }
 
-/** A file left out because the owner named it, or a folder above it, in `--skip`. */
+/** A file left out because the owner named it, or a folder above it, in `--skip`; `team` as in a refusal. */
 export interface SkippedFile {
   readonly team: string;
   readonly path: string;
@@ -92,6 +131,8 @@ export interface LeftOut {
 
 export interface ExportPlan {
   readonly files: readonly PlannedFile[];
+  readonly hostFiles: readonly PlannedHostFile[];
+  readonly hostFolders: readonly HostFolderCount[];
   readonly refusals: readonly ExportRefusal[];
   readonly loosePaths: readonly LoosePath[];
   readonly skipped: readonly SkippedFile[];
@@ -124,13 +165,20 @@ function secretLine(text: string, scanner: Pick<SecretScanner, 'find'>): number 
   return index === -1 ? undefined : index + 1;
 }
 
-interface TeamResult {
-  readonly files: PlannedFile[];
-  readonly refusals: ExportRefusal[];
-  readonly loosePaths: LoosePath[];
-  readonly skipped: SkippedFile[];
-  readonly usedSkips: Set<string>;
-  readonly leftOut: LeftOut;
+/** A file as it goes in: its tokenized text (undefined for a binary file), bytes, size, hash and loose paths. */
+interface FileIn<Text extends string | undefined> {
+  readonly kind: 'in';
+  readonly text: Text;
+  readonly bytes: Uint8Array;
+  readonly size: number;
+  readonly sha256: string;
+  readonly tokens: ReadonlyMap<string, number>;
+  readonly loose: readonly { readonly path: string; readonly line: number }[];
+}
+
+interface FileRefused {
+  readonly kind: 'refused';
+  readonly reason: string;
 }
 
 /**
@@ -138,29 +186,61 @@ interface TeamResult {
  * secret written in it as plain ASCII still stops the export. latin1 maps each byte to one character, so the scan
  * sees every byte and no decoding error hides one.
  */
-function planBinary(team: string, path: string, bytes: Uint8Array, scanner: Pick<SecretScanner, 'find'>, result: TeamResult): void {
-  const secret = scanner.find(Buffer.from(bytes).toString('latin1'));
+function planBinary(bytes: Uint8Array, input: ExportInput): FileIn<undefined> | FileRefused {
+  const secret = input.scanner.find(Buffer.from(bytes).toString('latin1'));
   if (secret !== undefined) {
-    result.refusals.push({ team, path, reason: `looks like it holds a secret (${secret.description}); move the secret out of it or name it in --skip, then export again` });
-    return;
+    return { kind: 'refused', reason: `looks like it holds a secret (${secret.description}); move the secret out of it or name it in --skip, then export again` };
   }
-  result.files.push({ team, path, text: undefined, bytes, size: bytes.length, sha256: sha256Of(bytes), tokens: new Map() });
+  return { kind: 'in', text: undefined, bytes, size: bytes.length, sha256: sha256Of(bytes), tokens: new Map(), loose: [] };
 }
 
-function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules): TeamResult {
-  const result: TeamResult = { files: [], refusals: [], loosePaths: [], skipped: [], usedSkips: new Set(), leftOut: { machine: 0, private: 0, unknown: 0, skipped: 0 } };
-  const refuse = (path: string, reason: string): void => {
-    result.refusals.push({ team: team.name, path, reason });
-  };
+/** The steps every text file takes, a team's or an AI CLI's: read, no token already, tokenized, no secret. */
+function planText(read: string | undefined, input: ExportInput): FileIn<string> | FileRefused {
+  if (read === undefined) {
+    return { kind: 'refused', reason: 'could not be read; name it in --skip to leave it out, or fix it and export again' };
+  }
+  const held = tokensIn(read);
+  if (held.length > 0) {
+    return { kind: 'refused', reason: `already holds a teamrig path token on line ${held.map((token) => token.line).join(', ')}; an import would rewrite it, so name it in --skip or edit it` };
+  }
+  const { text, replaced } = tokenizeText(read, input.roots, input.platform);
+  const secret = input.scanner.find(text);
+  if (secret !== undefined) {
+    const line = secretLine(text, input.scanner);
+    const where = line === undefined ? '' : ` on line ${line}`;
+    return { kind: 'refused', reason: `looks like it holds a secret (${secret.description})${where}; move the secret out of it or name it in --skip, then export again` };
+  }
+  const bytes = Uint8Array.from(Buffer.from(text, 'utf8'));
+  return { kind: 'in', text, bytes, size: bytes.length, sha256: sha256Of(bytes), tokens: replaced, loose: absolutePathsIn(text) };
+}
+
+/**
+ * Whether the owner named `file`, or a folder above it, in `--skip`; each entry that names it is marked used in the
+ * one set every team and AI CLI folder shares, so an entry naming only an AI CLI's file is not reported unused.
+ */
+function isSkipped(file: string, input: ExportInput, rules: PathRules, usedSkips: Set<string>): boolean {
+  const named = input.skip.filter((skip) => atOrUnder(skip, file, rules));
+  named.forEach((skip) => usedSkips.add(skip));
+  return named.length > 0;
+}
+
+interface TeamResult {
+  readonly files: PlannedFile[];
+  readonly refusals: ExportRefusal[];
+  readonly loosePaths: LoosePath[];
+  readonly skipped: SkippedFile[];
+  readonly leftOut: LeftOut;
+}
+
+function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules, usedSkips: Set<string>): TeamResult {
+  const result: TeamResult = { files: [], refusals: [], loosePaths: [], skipped: [], leftOut: { machine: 0, private: 0, unknown: 0, skipped: 0 } };
   for (const file of team.files) {
     const path = bundlePath(team.folder, file.path, rules);
     if (path === undefined) {
-      refuse(file.path, `is outside team ${team.name}'s folder`);
+      result.refusals.push({ team: team.name, path: file.path, reason: `is outside team ${team.name}'s folder` });
       continue;
     }
-    const named = input.skip.filter((skip) => atOrUnder(skip, file.path, rules));
-    if (named.length > 0) {
-      named.forEach((skip) => result.usedSkips.add(skip));
+    if (isSkipped(file.path, input, rules, usedSkips)) {
       result.skipped.push({ team: team.name, path });
       result.leftOut.skipped += 1;
       continue;
@@ -170,51 +250,97 @@ function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules): TeamR
       result.leftOut[side] += 1;
       continue;
     }
-    if ('bytes' in file) {
-      planBinary(team.name, path, file.bytes, input.scanner, result);
+    const planned = 'bytes' in file ? planBinary(file.bytes, input) : planText(file.text, input);
+    if (planned.kind === 'refused') {
+      result.refusals.push({ team: team.name, path, reason: planned.reason });
       continue;
     }
-    if (file.text === undefined) {
-      refuse(path, 'could not be read; name it in --skip to leave it out, or fix it and export again');
-      continue;
-    }
-    const held = tokensIn(file.text);
-    if (held.length > 0) {
-      refuse(path, `already holds a teamrig path token on line ${held.map((token) => token.line).join(', ')}; an import would rewrite it, so name it in --skip or edit it`);
-      continue;
-    }
-    const { text, replaced } = tokenizeText(file.text, input.roots, input.platform);
-    const secret = input.scanner.find(text);
-    if (secret !== undefined) {
-      const line = secretLine(text, input.scanner);
-      const where = line === undefined ? '' : ` on line ${line}`;
-      refuse(path, `looks like it holds a secret (${secret.description})${where}; move the secret out of it or name it in --skip, then export again`);
-      continue;
-    }
-    const bytes = Uint8Array.from(Buffer.from(text, 'utf8'));
-    result.files.push({ team: team.name, path, text, bytes, size: bytes.length, sha256: sha256Of(bytes), tokens: replaced });
-    for (const loose of absolutePathsIn(text)) {
-      result.loosePaths.push({ team: team.name, file: path, path: loose.path, line: loose.line });
-    }
+    result.files.push({ team: team.name, path, text: planned.text, bytes: planned.bytes, size: planned.size, sha256: planned.sha256, tokens: planned.tokens });
+    result.loosePaths.push(...planned.loose.map((loose) => ({ team: team.name, file: path, path: loose.path, line: loose.line })));
   }
   return result;
 }
 
-function byTeamAndPath(a: { readonly team: string; readonly path: string }, b: { readonly team: string; readonly path: string }): number {
-  return a.team === b.team ? (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) : a.team < b.team ? -1 : 1;
+interface HostResult {
+  readonly files: PlannedHostFile[];
+  readonly count: HostFolderCount;
+  readonly refusals: ExportRefusal[];
+  readonly loosePaths: LoosePath[];
+  readonly skipped: SkippedFile[];
 }
 
-/** Each team's files planned in path order, with the manifest an import reads first. */
+function planHostFolder(folder: ExportHostFolder, input: ExportInput, rules: PathRules, usedSkips: Set<string>): HostResult {
+  const place = bundleHostFolder(folder.host, folder.kind, folder.project);
+  const result: HostResult = { files: [], count: { place, files: 0, skipped: 0 }, refusals: [], loosePaths: [], skipped: [] };
+  if (folder.project !== undefined && !isProjectSegment(folder.project)) {
+    result.refusals.push({ team: place, path: folder.folder, reason: `project name ${folder.project} is no plain folder name; rename the repo in the team's config` });
+    return result;
+  }
+  for (const file of folder.files) {
+    const path = bundlePath(folder.folder, file.path, rules);
+    if (path === undefined) {
+      result.refusals.push({ team: place, path: file.path, reason: `is outside the ${folder.host} folder ${folder.folder}` });
+      continue;
+    }
+    if (isSkipped(file.path, input, rules, usedSkips)) {
+      result.skipped.push({ team: place, path });
+      continue;
+    }
+    // An AI CLI reads its own files as text, and the import writes them back as text, so a binary one stays out.
+    if ('bytes' in file) {
+      result.refusals.push({ team: place, path, reason: "is no UTF-8 text, and an AI CLI's file goes in only as text; name it in --skip" });
+      continue;
+    }
+    const planned = planText(file.text, input);
+    if (planned.kind === 'refused') {
+      result.refusals.push({ team: place, path, reason: planned.reason });
+      continue;
+    }
+    const { host, kind, project } = folder;
+    result.files.push({ host, kind, project, path, text: planned.text, bytes: planned.bytes, size: planned.size, sha256: planned.sha256, tokens: planned.tokens });
+    result.loosePaths.push(...planned.loose.map((loose) => ({ team: place, file: path, path: loose.path, line: loose.line })));
+  }
+  return { ...result, count: { place, files: result.files.length, skipped: result.skipped.length } };
+}
+
+/**
+ * Whether a file the caller walked below one of an AI CLI's folders goes in: every file when the folder names no
+ * prefixes, else only one whose first name below the folder starts with one of them (`HostMoveFolder.namePrefixes`).
+ */
+export function isCarried(folder: string, file: string, namePrefixes: readonly string[] | undefined, rules: PathRules = nodePath): boolean {
+  if (namePrefixes === undefined) {
+    return true;
+  }
+  const first = bundlePath(folder, file, rules)?.split('/')[0];
+  return first !== undefined && namePrefixes.some((prefix) => first.startsWith(prefix));
+}
+
+function byTeamAndPath(a: { readonly team: string; readonly path: string }, b: { readonly team: string; readonly path: string }): number {
+  return a.team === b.team ? byText(a.path, b.path) : byText(a.team, b.team);
+}
+
+function byText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function hostPlace(file: PlannedHostFile): string {
+  return `${bundleHostFolder(file.host, file.kind, file.project)}/${file.path}`;
+}
+
+/** Each team's files, then the AI CLIs' files, planned in path order, with the manifest an import reads first. */
 export function planExport(input: ExportInput): ExportPlan {
   const rules = input.rules ?? nodePath;
-  const results = input.teams.map((team) => ({ team, result: planTeam(team, input, rules) }));
+  const usedSkips = new Set<string>();
+  const results = input.teams.map((team) => ({ team, result: planTeam(team, input, rules, usedSkips) }));
+  const hosts = (input.hostFolders ?? []).map((folder) => planHostFolder(folder, input, rules, usedSkips));
   const files = results.flatMap(({ result }) => result.files).sort(byTeamAndPath);
-  const refusals = results.flatMap(({ result }) => result.refusals).sort(byTeamAndPath);
-  const loosePaths = results.flatMap(({ result }) => result.loosePaths);
-  const skipped = results.flatMap(({ result }) => result.skipped).sort(byTeamAndPath);
-  const unusedSkips = input.skip.filter((skip) => !results.some(({ result }) => result.usedSkips.has(skip)));
+  const hostFiles = hosts.flatMap((host) => host.files).sort((a, b) => byText(hostPlace(a), hostPlace(b)));
+  const refusals = [...results.flatMap(({ result }) => result.refusals), ...hosts.flatMap((host) => host.refusals)].sort(byTeamAndPath);
+  const loosePaths = [...results.flatMap(({ result }) => result.loosePaths), ...hosts.flatMap((host) => host.loosePaths)];
+  const skipped = [...results.flatMap(({ result }) => result.skipped), ...hosts.flatMap((host) => host.skipped)].sort(byTeamAndPath);
+  const unusedSkips = input.skip.filter((skip) => !usedSkips.has(skip));
   const leftOut = new Map(results.map(({ team, result }) => [team.name, result.leftOut]));
-  const tokens = [...new Set(files.flatMap((file) => [...file.tokens.keys()]))].sort();
+  const tokens = [...new Set([...files, ...hostFiles].flatMap((file) => [...file.tokens.keys()]))].sort();
   const manifest: JsonRecord = {
     ...bundleStamp(input.writer),
     teams: input.teams.map((team) => (team.parent === undefined ? { name: team.name } : { name: team.name, parent: team.parent })),
@@ -222,7 +348,15 @@ export function planExport(input: ExportInput): ExportPlan {
     tokens,
     // `binary` only where true, so a text-only bundle's entries read as format 1's did.
     files: files.map((file) => ({ team: file.team, path: file.path, size: file.size, sha256: file.sha256, ...(file.text === undefined ? { binary: true } : {}) })),
+    hostFiles: hostFiles.map((file) => ({
+      host: file.host,
+      kind: file.kind,
+      ...(file.project === undefined ? {} : { project: file.project }),
+      path: file.path,
+      size: file.size,
+      sha256: file.sha256,
+    })),
     leftOut: Object.fromEntries([...leftOut].map(([name, counts]) => [name, { ...counts }])),
   };
-  return { files, refusals, loosePaths, skipped, unusedSkips, leftOut, manifest };
+  return { files, hostFiles, hostFolders: hosts.map((host) => host.count), refusals, loosePaths, skipped, unusedSkips, leftOut, manifest };
 }
