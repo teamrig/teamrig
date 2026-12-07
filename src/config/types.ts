@@ -1357,8 +1357,8 @@ export interface DeliveryRepoConfig {
    */
   readonly shipTool?: string;
   /**
-   * With `shipTool`, the arguments `teamrig queue` adds to a step that runs it, such as `--preflight`, to run the step
-   * once that way before it waits in line: anything but exit 0 refuses the step then, not after its wait. Arguments,
+   * With `shipTool`, the arguments `teamrig queue` adds to a step that runs it to merge (one that holds the ship slot),
+   * such as `--preflight`, to run the step once that way before it waits in line: anything but exit 0 refuses the step then, not after its wait. Arguments,
    * not an environment variable, so a tool that does not know them fails its usage instead of running in full without
    * the host lock. Unset: nothing runs before the wait.
    */

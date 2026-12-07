@@ -221,6 +221,27 @@ function shipToolArgsOf(kit: Kit, config: KitConfig, words: readonly string[], c
   return at < 0 ? undefined : words.slice(at + 1);
 }
 
+/** Whether a ship tool run merges, by the words after the tool: the `merge` form, or `--merge`. */
+function shipRunMerges(args: readonly string[]): boolean {
+  return args[0] === 'merge' || args.includes('--merge');
+}
+
+/**
+ * The words a step runs once before it waits in line (T6690): a step that runs a configured ship tool to merge, with
+ * its repository's `shipToolPreflight` after them, so the tool judges what it would refuse while no lock is held;
+ * undefined for a step that runs no ship tool, does not merge (it waits in no ship slot line, and its tool's other
+ * forms may not take the arguments), or whose repository sets no preflight.
+ */
+export function shipToolPreflightOf(kit: Kit, config: KitConfig, words: readonly string[], cwd: string): readonly string[] | undefined {
+  const tool = shipToolOfWords(kit, config, words, cwd);
+  const args = shipToolArgsOf(kit, config, words, cwd);
+  if (tool === undefined || args === undefined || !shipRunMerges(args)) {
+    return undefined;
+  }
+  const preflight = shipRepoOf(kit, config, tool)?.config.shipToolPreflight;
+  return preflight === undefined ? undefined : [...words, ...preflight];
+}
+
 /**
  * Why a step that runs a configured ship tool may not run under `kind` (T3414); undefined when the kind fits it, or
  * the step runs no ship tool. A run that merges (`--merge`, or the `merge` form) moves main, so it takes the host's
@@ -232,7 +253,7 @@ export function shipKindRefusal(kit: Kit, config: KitConfig, words: readonly str
   if (args === undefined) {
     return undefined;
   }
-  const merges = args[0] === 'merge' || args.includes('--merge');
+  const merges = shipRunMerges(args);
   if (merges && !takesShipSlot(kind)) {
     return `a ship tool run that merges moves main, so it holds the ship slot: queue it with --kind ship or --kind merge, not --kind ${kind}`;
   }

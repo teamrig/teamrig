@@ -7,6 +7,7 @@ import { parseQueuedStep, type QueuedStepRecord, type RefusalOutcome, type Refus
 import { lineFrontPath, LineFrontStore } from '../delivery/line-front-store.ts';
 import { isLineSample } from '../delivery/line-sample.ts';
 import { LINE_SAMPLE_EVERY_MS } from './commands/queue-dispatch.ts';
+import { PREFLIGHT_MAX_MS } from './commands/queue.ts';
 import { isRecord } from '../core/guards.ts';
 import { pathKey } from '../core/paths.ts';
 import { recordPass } from '../delivery/push-pass.ts';
@@ -1572,6 +1573,48 @@ describe("teamrig queue runs a configured ship tool only from main's current cod
     };
     const result = await kit.run(SHIP_STEP, { steps, mergeGit: git, sleep, sessionProcesses: otherRuns() });
     assert.deepEqual([result.code, steps.ran.length], [EXIT.ok, 1]);
+  });
+});
+
+describe("teamrig queue runs a merging ship step's preflight before it waits (T6690)", () => {
+  /** SHIPPING, with app's ship tool run once with --preflight before a merge waits. */
+  const PREFLIGHTED = { ...TEAM, delivery: { queue: { admission: 'serial' }, repos: { app: { mainCheckout: MAIN_CHECKOUT, shipTool: SHIP_TOOL, shipToolPreflight: ['--preflight'] } } } };
+  const MERGE_STEP = ['queue', '--session', 'alpha', '--what', 'merge T1', '--kind', 'merge', '--', 'node', SHIP_TOOL, 'merge', '/repo/app/.claude/worktrees/t1-cli', '--approved', 'abc1234'];
+  const detached = (argv: readonly string[]): string[] => [...argv.slice(0, 7), '--detach', ...argv.slice(7)];
+  const FAILED = "REFUSED the step's preflight (delivery.repos.<name>.shipToolPreflight) ended with exit 1, so it did not wait in line: fix what its output names, then queue the step again";
+
+  it('runs the merge once with the preflight arguments, then the merge itself', async () => {
+    const { kit, steps } = harness(PREFLIGHTED);
+    const result = await kit.run(MERGE_STEP, { steps, mergeGit: shipGit() });
+    const [preflight, merge] = steps.ran;
+    assert.deepEqual(
+      [result.code, steps.ran.length, preflight?.command.endsWith('--preflight'), preflight?.timeoutMs, merge?.command.includes('--preflight')],
+      [EXIT.ok, 2, true, PREFLIGHT_MAX_MS, false],
+    );
+  });
+
+  it('refuses a merge whose preflight fails before it waits for a held lock, running nothing else and recording nothing', async () => {
+    const { kit, steps } = harness(PREFLIGHTED);
+    await kit.files.write(LOCK, heldBy('2030-01-08T10:40:00.000Z'));
+    const result = await kit.run(MERGE_STEP, { steps: steps.ends(1), mergeGit: shipGit(), sessionProcesses: otherRuns() });
+    assert.deepEqual([result.code, result.stdout.at(-1), steps.ran.length, ledgerOf(kit)], [EXIT.refused, FAILED, 1, []]);
+  });
+
+  it('runs the preflight in the --detach call: a failing one starts no detached run, a passing one starts it', async () => {
+    for (const [code, starts] of [[1, 0], [0, 1]] as const) {
+      const { kit, steps } = harness(PREFLIGHTED);
+      const processes = new FakeProcesses();
+      const result = await kit.run(detached(MERGE_STEP), { steps: steps.ends(code), mergeGit: shipGit(), processes });
+      assert.deepEqual([result.code === EXIT.refused, steps.ran.length, processes.hidden.length], [code !== 0, 1, starts], `exit ${String(code)}`);
+    }
+  });
+
+  it('runs no preflight for a ship step that does not merge, nor when its repository sets none', async () => {
+    for (const [name, config, argv] of [['no merge', PREFLIGHTED, SHIP_STEP], ['key unset', SHIPPING, MERGE_STEP]] as const) {
+      const { kit, steps } = harness(config);
+      const result = await kit.run(argv, { steps, mergeGit: shipGit() });
+      assert.deepEqual([result.code, steps.ran.map((request) => request.command.includes('--preflight'))], [EXIT.ok, [false]], name);
+    }
   });
 });
 

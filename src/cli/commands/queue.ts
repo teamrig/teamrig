@@ -46,6 +46,7 @@ import {
   shipTaskOfWords,
   shipToolOfWords,
   shipToolPinOf,
+  shipToolPreflightOf,
   shipToolStartRead,
   shipToolStartRefusal,
   unreadShipToolText,
@@ -234,6 +235,29 @@ async function refuseUnstartable(runtime: CliRuntime, gate: StartGate): Promise<
   const reason = await startRefusal(runtime, gate);
   if (reason !== undefined) {
     throw new RefusedError(reason);
+  }
+}
+
+/** The longest a ship step's preflight runs: it only judges the step (no build, no tests), so minutes are plenty. */
+export const PREFLIGHT_MAX_MS = 5 * MINUTE_MS;
+
+/**
+ * Runs a merging ship step once with its repository's `shipToolPreflight` (T6690), before it waits in line, and refuses
+ * the step when that run ends with anything but exit 0: a merge the tool would refuse in its first second (a note
+ * lacking a section, an unapproved head) then refuses at once, not after the wait for the ship slot. Its output
+ * streams as the step's would; nothing is recorded, as nothing waited.
+ */
+async function refuseFailedPreflight(runtime: CliRuntime, say: Say, kit: Kit, config: KitConfig, words: readonly string[]): Promise<void> {
+  const preflight = shipToolPreflightOf(kit, config, words, runtime.cwd);
+  if (preflight === undefined) {
+    return;
+  }
+  const command = commandLine(preflight, runtime.platform);
+  say(`preflight before the wait: ${command}`);
+  const end = await runtime.steps.run({ command, cwd: runtime.cwd, env: withoutCredentials(runtime.env, config.delivery.passEnv), timeoutMs: PREFLIGHT_MAX_MS });
+  const code = exitCodeOf(end);
+  if (code !== 0) {
+    throw new RefusedError(`the step's preflight (delivery.repos.<name>.shipToolPreflight) ended with exit ${code}, so it did not wait in line: fix what its output names, then queue the step again`);
   }
 }
 
@@ -618,6 +642,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       throw new UsageError('--detach under a live host lock: a step a queued step starts runs at once under its lock, and that step waits for its result; run it without --detach');
     }
     await refuseUnstartable(runtime, gate);
+    await refuseFailedPreflight(runtime, say, kit, config, words);
     const id = detachedIdOf(runtime.clock.now(), runtime.pid);
     return await startQueueDetached(runtime, detachedPlacesOf(kit, config, id), args, { id, session, what, words });
   }
@@ -642,6 +667,10 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       return prePush === undefined ? code : await afterPrePush(runtime, prePush, what, code, 0);
     }
     await refuseUnstartable(runtime, gate);
+    if (detachedId === undefined) {
+      // A detached run's preflight ran in the --detach call (or the shell that handed it over) before it was started.
+      await refuseFailedPreflight(runtime, say, kit, config, words);
+    }
     // The register and the front are read only for a step that queues: a nested step or one refused at once records nothing.
     const shipped = withShipTask(request, () => shipTaskOfWords(runtime.mergeGit, kit, config, words, runtime.cwd));
     const line = withRepo(await requests.current(shipped), () => shipSlotRepoOf(runtime.mergeGit, kit, config, words, runtime.cwd, runtime.platform));

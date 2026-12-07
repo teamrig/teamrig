@@ -7668,7 +7668,11 @@ next read. Such a step is REFUSED at once, too, when its
 kind does not fit it: a run without `--merge` moves no main branch, so it is `--kind test` and runs beside other
 steps while a merge holds the ship slot (`REFUSED a ship tool run without --merge moves no main branch, so it takes
 no ship slot: queue it with --kind test, not --kind ship`), and a run that merges (`--merge`, or the `merge` form)
-is `--kind ship` or `merge`, never a kind that takes no slot. The slot is held per repository, by its shared git
+is `--kind ship` or `merge`, never a kind that takes no slot. A run that merges, of a repository whose
+`[delivery.repos.<name>.shipToolPreflight]` names arguments (such as `--preflight`), first runs once with them added,
+before it waits (in the `--detach` call itself), so what the tool would refuse at its start refuses at once: anything
+but exit 0 is `REFUSED the step's preflight (delivery.repos.<name>.shipToolPreflight) ended with exit <n>, so it did
+not wait in line: ...`, its output above it, and nothing waits or is recorded. The slot is held per repository, by its shared git
 folder, so every worktree of one repository shares it: for a ship tool run, the repository of the worktree it ships;
 for any other step, that of the folder it queued in. A ship of another repository runs beside it. A step whose
 repository is in doubt holds the slot of every repository: one queued outside any repository or by an older teamrig,
