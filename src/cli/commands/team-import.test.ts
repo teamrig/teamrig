@@ -11,7 +11,7 @@ import type { HostSource } from '../../composition/host-ports.ts';
 import type { HostMoveKind, MoveScope } from '../../ports/host/index.ts';
 import { BUNDLE_FILE_MAX_BYTES, BUNDLE_MANIFEST, bundleFilePath, bundleHostFilePath } from '../../team-move/bundle-format.ts';
 import { bareHost } from '../../testing/bare-host.ts';
-import { type CliHarness, type CliResult, type RunOptions, USER_HOME } from '../../testing/cli-harness.ts';
+import { CliHarness, type CliResult, type RunOptions, USER_HOME } from '../../testing/cli-harness.ts';
 import { shippedHost } from '../../testing/host.ts';
 import { teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { EXIT, type SelfLocation } from '../runtime.ts';
@@ -81,7 +81,11 @@ function hostManifestLine(file: BundledHostFile): JsonRecord {
 
 /** A tree with the schema beside the CLI and a bundle of team `shop`, each file as the manifest names it. */
 async function withBundle(shape: BundleShape = {}): Promise<CliHarness> {
-  const kit = await treeHarness(shape.root);
+  return bundleInto(await treeHarness(shape.root), shape);
+}
+
+/** The schema beside the CLI and the bundle of team `shop` written into `kit`'s files. */
+async function bundleInto(kit: CliHarness, shape: BundleShape = {}): Promise<CliHarness> {
   await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
   const files: Bundled[] = [{ path: 'config.json', text: shopConfig(shape.parent, shape.project, shape.budget), onDisk: shape.onDisk }, ...(shape.extra ?? [])];
   const manifest = {
@@ -305,6 +309,38 @@ describe('teamrig team import', () => {
     assert.equal(result.code, EXIT.refused, printed(result));
     assert.deepEqual(result.stdout, [`REFUSED ${settingsWriteRefusal('team import', 'CLAUDECODE')}`]);
     assert.deepEqual(await kit.files.list(teamHomeOf('shop')), []);
+  });
+});
+
+/** A machine with no team yet: an empty kit home and no project pointer, where the person's import is the way in. */
+function freshHome(): Promise<CliHarness> {
+  return bundleInto(new CliHarness(null, null));
+}
+
+describe('teamrig team import on a fresh machine (T6716)', () => {
+  it('plans and writes the team in the person\'s own run, with no team or session here', async () => {
+    const kit = await freshHome();
+    const dry = await kit.run(['team', 'import', BUNDLE], { self: SELF });
+    assert.equal(dry.code, EXIT.ok, printed(dry));
+    assert.deepEqual(startingWith(dry, 'TEAM '), [`TEAM shop: root, into ${teamHomeOf('shop')}`]);
+    const result = await kit.run(['team', 'import', BUNDLE, '--yes', '--manifest-sha', await manifestShaOf(kit)], { self: SELF });
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'WROTE shop:'), ['WROTE shop: 1 file(s) and state/imported.json']);
+    assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'config.json')), shopConfig());
+  });
+
+  it("takes back the person's import with --undo, still with no session", async () => {
+    const kit = await freshHome();
+    assert.equal((await kit.run(['team', 'import', BUNDLE, '--yes', '--manifest-sha', await manifestShaOf(kit)], { self: SELF })).code, EXIT.ok);
+    const result = await kit.run(['team', 'import', '--undo', 'shop', '--yes'], { self: SELF });
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'UNDONE '), ['UNDONE shop: its folder is gone']);
+  });
+
+  it("still needs a session in an agent's run, even its dry run", async () => {
+    const result = await (await freshHome()).run(['team', 'import', BUNDLE], { self: SELF, env: { CLAUDECODE: '1' } });
+    assert.equal(result.code, EXIT.usage, printed(result));
+    assert.match(printed(result), /--session \(or \$TEAMRIG_SESSION\) is required/);
   });
 });
 

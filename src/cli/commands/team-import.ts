@@ -15,12 +15,14 @@ import { applyHostImport } from '../../team-move/import-host-apply.ts';
 import { planHostImport, type HostImportPlan, type HostPlaces } from '../../team-move/import-host-plan.ts';
 import { planImport, type BundleEntry, type ImportPlan, type ImportRefusal, type PlannedTeam } from '../../team-move/import-plan.ts';
 import { applyUndo, planUndo, type RecordedHostFile, type UndoApplied, type UndoPlan } from '../../team-move/import-undo.ts';
-import { IMPORT_RECORD_PATH, importWrites, type TeamImportWrites } from '../../team-move/import-writes.ts';
+import { IMPORT_RECORD_PATH, importWrites, type ImportedBy, type TeamImportWrites } from '../../team-move/import-writes.ts';
 import { moveScopeOf } from '../../team-move/move-scope.ts';
 import { suppliedKeyPath, type ParentSupply } from '../../team-move/parent-supply.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
-import { callerOf, pairsOf } from '../inputs.ts';
-import { leadOnly, openTeamKit, readTeamConfig, requireConfig, rosterOf, teamZone, type KitReader } from '../kit.ts';
+import { TimeZone } from '../../core/zone.ts';
+import { pairsOf } from '../inputs.ts';
+import { readTeamConfig, teamZone, type KitReader } from '../kit.ts';
+import { moveCallerOf, type MoveCaller } from '../move-caller.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamsFolderOf } from '../tree.ts';
 import { configSchemaPathOf } from './config.ts';
@@ -276,10 +278,7 @@ async function undoImport(args: ParsedArgs, runtime: CliRuntime, team: string): 
   if (bundleFlag !== undefined) {
     throw new UsageError(`--undo reads no bundle, so --${bundleFlag} has no use with it`);
   }
-  const kit = await openTeamKit(runtime);
-  const config = requireConfig(kit, runtime, 'read');
-  const roster = await rosterOf(runtime, kit, config);
-  leadOnly(roster, callerOf(args.flags, runtime.env), 'undoes a team import');
+  await moveCallerOf(args, runtime, 'undoes a team import');
   const writes = args.switches.has(WRITE_SWITCH);
   const home = resolveKitHome(runtime.env, runtime.userHome);
   const plan = await planUndo({ files: runtime.files, bytes: runtime.fileBytes, home, teamsFolder: teamsFolderOf(runtime), team, hostFolderOf: (file) => hostFolderOf(runtime, file) });
@@ -299,10 +298,7 @@ export async function teamImport(args: ParsedArgs, runtime: CliRuntime): Promise
     return undoImport(args, runtime, undo.trim());
   }
   const dir = resolve(runtime.cwd, onePositional(args, 'dir'));
-  const kit = await openTeamKit(runtime);
-  const config = requireConfig(kit, runtime, 'read');
-  const roster = await rosterOf(runtime, kit, config);
-  const by = leadOnly(roster, callerOf(args.flags, runtime.env), 'imports a team');
+  const caller = await moveCallerOf(args, runtime, 'imports a team');
   const layout = layoutOf(args.flags.get('layout'));
   const map = pairsOf('map', args.flags.get('map'));
   const writes = args.switches.has(WRITE_SWITCH);
@@ -327,7 +323,8 @@ export async function teamImport(args: ParsedArgs, runtime: CliRuntime): Promise
     map,
   });
   const now = new Date(runtime.clock.now());
-  const day = teamZone(config, runtime).day(now);
+  // A fresh machine has no team to take a zone from (T6716): the person's own run reads the day in the machine's.
+  const day = (caller.kind === 'lead' ? teamZone(caller.config, runtime) : TimeZone.resolve(undefined, runtime.timeZone)).day(now);
   const checks = await checkImport({ plan, schema, day, budgetsHere: await budgetsHereOf(runtime, plan), drops: dropsOf(args.flags.get('drop-keys')) });
   const hosts = await planHosts(runtime, manifest, entries, plan, checks);
   importLines(dir, manifest, plan, checks, hosts, writes).forEach((line) => runtime.out.stdout(line));
@@ -336,11 +333,16 @@ export async function teamImport(args: ParsedArgs, runtime: CliRuntime): Promise
     throw new RefusedError(`the import stops: ${refused} refusal(s); nothing was written`);
   }
   if (writes) {
-    const writesOfTeams = importWrites({ plan, checks, hostFiles: hosts.files, manifestSha256: sha256, at: now.toISOString(), by });
+    const writesOfTeams = importWrites({ plan, checks, hostFiles: hosts.files, manifestSha256: sha256, at: now.toISOString(), by: importedByOf(caller) });
     await writeTeams(runtime, kitHome, join(kitHome, STAGING_FOLDER, stampOf(now)), plan, writesOfTeams);
     await writeHosts(runtime, plan, hosts);
   }
   return EXIT.ok;
+}
+
+/** Who the import's records name as running it: the lead's session, or the owner for the person's own run. */
+function importedByOf(caller: MoveCaller): ImportedBy {
+  return caller.kind === 'lead' ? { kind: 'session', id: caller.id } : { kind: 'owner' };
 }
 
 /** A run's staging folder name: its start, with no character a file name refuses on any system. */

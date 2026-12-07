@@ -1,3 +1,4 @@
+import { DEFAULT_REGISTER } from '../config/defaults.ts';
 import { formatConfig } from '../config/load.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { toJsonlLine } from '../core/jsonl.ts';
@@ -44,6 +45,12 @@ export interface TeamImportWrites {
   readonly record: ImportWrite;
 }
 
+/**
+ * Who runs an import: a team's lead by its session id, or the person in their own run (T6716), whom each imported
+ * event names by its team's owner marker (`register.ownerSource`), as the register names the owner everywhere.
+ */
+export type ImportedBy = { readonly kind: 'session'; readonly id: string } | { readonly kind: 'owner' };
+
 export interface ImportWriteInput {
   readonly plan: ImportPlan;
   readonly checks: ImportChecks;
@@ -51,8 +58,8 @@ export interface ImportWriteInput {
   readonly manifestSha256: string;
   /** When the import runs, as an ISO 8601 stamp. */
   readonly at: string;
-  /** The session that runs the import, which writes each imported event. */
-  readonly by: string;
+  /** Who runs the import, which writes each imported event. */
+  readonly by: ImportedBy;
   /** The AI CLIs' own files the import writes once every team is in place: the first team's record lists them. */
   readonly hostFiles: readonly PlannedHostImport[];
 }
@@ -91,12 +98,22 @@ function configOf(team: PlannedTeam, input: ImportWriteInput): string | undefine
  */
 function importedLinesOf(team: PlannedTeam, input: ImportWriteInput): string {
   const ids = new Set(input.checks.uncarried.filter((mark) => mark.team === team.name).map((mark) => mark.task));
+  const by = byOf(team, input);
   return [...ids]
     .map((id) => {
-      const event: ImportedEvent = { v: TASK_LINE_VERSION, type: 'imported', id, at: input.at, by: input.by, manifestSha256: input.manifestSha256 };
+      const event: ImportedEvent = { v: TASK_LINE_VERSION, type: 'imported', id, at: input.at, by, manifestSha256: input.manifestSha256 };
       return toJsonlLine(eventRecord(event));
     })
     .join('');
+}
+
+/** The name a team's imported events give who ran the import: the session, or the team's own owner marker. */
+function byOf(team: PlannedTeam, input: ImportWriteInput): string {
+  if (input.by.kind === 'session') {
+    return input.by.id;
+  }
+  // A team whose config the checks could not read refuses the import before any write, so the default is never reached there.
+  return input.checks.configs.find((config) => config.team === team.name)?.config.register.ownerSource ?? DEFAULT_REGISTER.ownerSource;
 }
 
 /** The bundled events text with the imported lines appended, on a line of their own. */

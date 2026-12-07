@@ -38,7 +38,7 @@ const APP: JsonRecord = { team: { id: 'app' }, sessions: ['lead', 'po'], roles: 
 const WEB: JsonRecord = { team: { id: 'web', parent: 'app' }, sessions: ['ann'], roles: { lead: 'ann', deliveryOwner: 'app/po' } };
 const SHA = 'a'.repeat(64);
 const AT = '2030-01-08T10:00:00.000Z';
-const BY = 'lead';
+const BY = { kind: 'session', id: 'lead' } as const;
 
 function planOf(teams: readonly PlannedTeam[], files: readonly PlannedImportFile[]): ImportPlan {
   return { teams, files, tokens: [], refusals: [], highestId: 41 };
@@ -140,7 +140,7 @@ describe('importWrites', () => {
     assert.equal(added.length, 1, 'one imported event per task, however many audits it held');
     const record = parseObject(added[0] ?? '');
     assert.ok(record !== undefined);
-    const imported: RegisterEvent = { v: TASK_LINE_VERSION, type: 'imported', id: 'T41', at: AT, by: BY, manifestSha256: SHA };
+    const imported: RegisterEvent = { v: TASK_LINE_VERSION, type: 'imported', id: 'T41', at: AT, by: BY.id, manifestSha256: SHA };
     assert.deepEqual(parseEvent({ lineNumber: 1, raw: added[0] ?? '', record, version: TASK_LINE_VERSION }), { kind: 'event', event: imported });
     const recorded = recordIn(writes, 'web')['files'];
     assert.ok(Array.isArray(recorded));
@@ -148,6 +148,21 @@ describe('importWrites', () => {
       recorded.find((entry) => isRecord(entry) && entry['path'] === EVENTS_PATH),
       { path: EVENTS_PATH, sha256: sha256Of(Buffer.from(text, 'utf8')) },
     );
+  });
+
+  it("names the team's owner marker in the imported event when the person runs the import (T6716)", async () => {
+    const audited = toJsonlLine({ v: TASK_LINE_VERSION, type: 'update', id: 'T41', at: '2030-01-07T10:00:00.000Z', by: 'ann', changes: {}, note: 'read it', audit: { path: '/w/a.ps1', sha256: 'b'.repeat(64) } });
+    const marked = (record: JsonRecord, owner: string): JsonRecord => ({ ...record, register: { ownerSource: owner } });
+    const plan = planOf(
+      [teamOf('app', undefined), teamOf('web', 'app')],
+      [configOf('app', APP), configOf('web', marked(WEB, 'boss')), fileOf('web', EVENTS_PATH, `${eventsOf('web', 'T41', 'ann').text}${audited}`)],
+    );
+    const checks = await checkImport({ day: '2030-01-08', plan, schema: await schemaOf(), drops: new Map() });
+    assert.deepEqual(checks.refusals, []);
+    const writes = importWrites({ plan, checks, manifestSha256: SHA, at: AT, by: { kind: 'owner' }, hostFiles: [] });
+    const added = (fileIn(writes, 'web', EVENTS_PATH) ?? '').split('\n').filter((line) => line.includes('"imported"'));
+    assert.equal(added.length, 1);
+    assert.equal(parseObject(added[0] ?? '')?.['by'], 'boss');
   });
 
   it('starts the appended event on a line of its own when the bundled events end without a newline', async () => {
