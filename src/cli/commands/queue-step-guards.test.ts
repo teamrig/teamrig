@@ -35,7 +35,7 @@ describe('unboundShellEventOf (T4265)', () => {
 });
 
 describe('a queued step under the queue guard (T838)', () => {
-  const guard: QueueGuardEnv = { cwd: '/repo', home: '/home/u', unqueued: 'deny', session: async () => undefined };
+  const guard: QueueGuardEnv = { cwd: '/repo', home: '/u', unqueued: 'deny', session: async () => undefined };
 
   it('passes the re-check of a test or build step: the queue starts its words under the host lock', async () => {
     for (const words of [['npm', 'test'], ['npm', 'run', 'build'], ['teamrig', 'test', '--', 'node', '--test', 'src/a.test.ts'], ['npm run lint && npm test']]) {
