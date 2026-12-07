@@ -208,6 +208,27 @@ describe('EnvAssignments', () => {
       assert.deepEqual(values(assignments, join('DB_PASS', 'WORD=', words)), [words]);
     });
 
+    it('reads a block value with a blank in it to the line end or its comment, not to its first blank (F1)', () => {
+      const spaced = join('Xk9#mQ2 vR7pL4', 'zT8wN3');
+      assert.deepEqual(values(assignments, join('  DB_PASS', 'WORD: ', spaced, '\n  PORT: 80\n')), [spaced]);
+      assert.deepEqual(values(assignments, join('DB_PASS', 'WORD: ', spaced, '  # rotated')), [spaced]);
+      assert.deepEqual(values(assignments, join('DB_PASS', 'WORD: token ', HEX)), [join('token ', HEX)]);
+    });
+
+    it('reads a block value that opens with a character a flow map value never holds (F1b)', () => {
+      for (const opener of ['(', ')', ';', '<']) {
+        const value = join(opener, 'Xk9mQ2vR7pL4', 'zT8wN3');
+        assert.deepEqual(values(assignments, join('DB_PASS', 'WORD: ', value)), [value], value);
+        assert.deepEqual(values(assignments, join('{DB_PASS', 'WORD: ', value, '}')), [], `flow ${value}`);
+      }
+    });
+
+    it('finds a value under a quoted name with no blank after its colon, as compact JSON writes it (F2)', () => {
+      assert.deepEqual(values(assignments, join('{"PORT":80,"SIGNING_', 'KEY":"', HEX, '"}')), [HEX]);
+      assert.deepEqual(values(assignments, join('{"SIGNING_', 'KEY":', HEX, '}')), [HEX]);
+      assert.deepEqual(values(assignments, join('SIGNING_', 'KEY:', HEX)), []);
+    });
+
     it('still stops a flow map value where the map goes on', () => {
       assert.deepEqual(values(assignments, join('{SIGNING_', 'KEY: ', HEX, ', PORT: 80}')), [HEX]);
       assert.deepEqual(values(assignments, join('env: {PORT: 80, SIGNING_', 'KEY: ', HEX, '}')), [HEX]);
