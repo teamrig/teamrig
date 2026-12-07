@@ -21,7 +21,17 @@ export function processStartWords(words: readonly ShellWord[]): ShellWord[] | un
   }
   // Start(fileName, userName, password, domain) takes no arguments; every other overload takes them second.
   const argumentWords = args === undefined || items.length === 4 ? [] : argumentsOf(args);
-  return [valueWord(program), ...argumentWords];
+  return [programWord(program), ...argumentWords];
+}
+
+/**
+ * The program's word. Windows starts a name it resolves its own way: it drops a `"` around it and trailing dots
+ * (`"git"` and `git.exe.` both start git), so a name holding a `"` or ending in a dot or a blank is dynamic; what
+ * Windows resolves is not the guard's to guess.
+ */
+function programWord(item: string): ShellWord {
+  const word = valueWord(item);
+  return /"|[. \t]$/.test(word.text) ? { text: word.text, dynamic: true } : word;
 }
 
 /** The text inside a `( )` or `@( )` group, without its brackets; one that never closes runs to the end. */
@@ -46,16 +56,23 @@ function listItems(text: string): string[] {
 }
 
 /**
- * The program's arguments: an array's items one word each, a string split on spaces and tabs. The program splits its
- * command line itself (CommandLineToArgvW): a `"` groups words and is removed, and backslashes before one escape it,
- * so a string holding one is read as one dynamic word. Windows PowerShell joins an array into one string first, so
- * an item holding a blank or a `"` is dynamic too. Backslashes before no `"` are plain text.
+ * The program's arguments, a string split on spaces and tabs. The program splits its command line itself
+ * (CommandLineToArgvW): a `"` groups words and is removed, and backslashes before one escape it, so a string holding
+ * one is read as one dynamic word. Backslashes before no `"` are plain text. Windows PowerShell has no array overload:
+ * it joins an array into one string with `$OFS`, which the same line can set to any text, so an array of two or more
+ * items is one dynamic word; a one-item array is that item's string, dynamic when it holds a blank or a `"`.
  */
 function argumentsOf(item: string): ShellWord[] {
   if (item.startsWith('(') || item.startsWith('@(')) {
-    return listItems(groupInside(item))
-      .map(valueWord)
-      .map((word) => (/[ \t"]/.test(word.text) ? { text: word.text, dynamic: true } : word));
+    const words = listItems(groupInside(item)).map(valueWord);
+    const [only] = words;
+    if (only === undefined) {
+      return [];
+    }
+    if (words.length > 1) {
+      return [{ text: words.map((word) => word.text).join(' '), dynamic: true }];
+    }
+    return [/[ \t"]/.test(only.text) ? { text: only.text, dynamic: true } : only];
   }
   const value = valueWord(item);
   if (value.dynamic || value.text.includes('"')) {

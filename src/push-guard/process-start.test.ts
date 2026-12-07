@@ -20,19 +20,34 @@ describe('processStartWords', () => {
     assert.deepEqual(started('("notepad")', '[System.Diagnostics.Process]::Start'), ['notepad']);
   });
 
-  it('reads an array of arguments one word each (T2018)', () => {
-    assert.deepEqual(started('("git", ("push", "-f"))'), ['git', 'push', '-f']);
-    assert.deepEqual(started('("git", @("push", $branch))'), ['git', 'push', '~$branch']);
-    assert.deepEqual(started("('git', @('add', 'C:\\work\\a.txt'))"), ['git', 'add', 'C:\\work\\a.txt']);
+  it('reads a one-item array of arguments as its string (T2018)', () => {
+    assert.deepEqual(started("('git', @('push'))"), ['git', 'push']);
+    assert.deepEqual(started('("git", ("push"))'), ['git', 'push']);
+    assert.deepEqual(started("('git', @('origin main'))"), ['git', '~origin main']);
+    assert.deepEqual(started('(\'git\', @(\'"main"\'))'), ['git', '~"main"']);
+    assert.deepEqual(started("('git', @())"), ['git']);
+  });
+
+  it('keeps an array of two or more arguments as one dynamic word: Windows PowerShell joins it with $OFS, which the line can set (T2018)', () => {
+    assert.deepEqual(started("('git', @('push', '-q'))"), ['git', '~push -q']);
+    assert.deepEqual(started('("git", ("push", "-f"))'), ['git', '~push -f']);
+    assert.deepEqual(started('("git", @("push", $branch))'), ['git', '~push $branch']);
   });
 
   it('keeps an argument the program splits by its own quote rules as one dynamic word, so the guards ask (T2018)', () => {
     assert.deepEqual(started('(\'git\', \'push origin "main"\')'), ['git', '~push origin "main"']);
     assert.deepEqual(started('(\'git\', \'push --force origin "ma"in\')'), ['git', '~push --force origin "ma"in']);
     assert.deepEqual(started('(\'git\', \'push origin \\"main\\"\')'), ['git', '~push origin \\"main\\"']);
-    assert.deepEqual(started("('git', @('push', 'origin main'))"), ['git', 'push', '~origin main']);
-    assert.deepEqual(started('(\'git\', @(\'push\', \'"main"\'))'), ['git', 'push', '~"main"']);
     assert.deepEqual(started("('git', 'add C:\\work\\a.txt')"), ['git', 'add', 'C:\\work\\a.txt']);
+  });
+
+  it('keeps a program name Windows resolves its own way as dynamic: a `"` in it, or a trailing dot or blank (T2018)', () => {
+    assert.deepEqual(started('(\'"git"\', \'push origin main\')'), ['~"git"', 'push', 'origin', 'main']);
+    assert.deepEqual(started("('git.exe.', 'push origin main')"), ['~git.exe.', 'push', 'origin', 'main']);
+    assert.deepEqual(started("('cmd.exe.....', '/c exit 7')"), ['~cmd.exe.....', '/c', 'exit', '7']);
+    assert.deepEqual(started("('git ', 'push')"), ['~git ', 'push']);
+    assert.deepEqual(started("('git', 'push')"), ['git', 'push']);
+    assert.deepEqual(started("('C:\\tools\\git.exe', 'push')"), ['C:\\tools\\git.exe', 'push']);
   });
 
   it('keeps what is only known when it runs as one dynamic word, so the guards ask about it (T2018)', () => {

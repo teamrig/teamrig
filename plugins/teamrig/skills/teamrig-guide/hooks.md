@@ -372,7 +372,8 @@ What to do: push your own branch and merge through a pull request, or write the 
 can read it. Never route around a refusal; report it to the lead. On Windows a Git Bash drive folder (`cd /c/work`,
 `git -C /c/work`) is read as `C:\work`. The guard reads chains, subshells, nested shells
 (PowerShell's `[Diagnostics.Process]::Start("git", "push ...")` as the program it starts, for every guard;
-an argument holding a `"` is a doubt, as the program splits it by its own rules),
+an argument holding a `"` is a doubt, as the program splits it by its own rules, and so are an array of two or
+more arguments, which Windows PowerShell joins with `$OFS`, and a program name holding a `"` or ending in a dot),
 wrappers (`su -c`, `flock`, `find -exec`, `trap`, `entr`, `systemd-run` and the like included) and git aliases (an `env -S` string and an alias value split by env's and git's own rules, a CR a plain
 space in both) and the command `teamrig queue` or `teamrig test` runs after its `--` (a word only known when it runs
 before that `--` leaves where the command starts unread, so the guard asks), but it does not see a push inside a

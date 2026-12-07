@@ -377,7 +377,10 @@ describe('launch: PowerShell expressions and launchers', () => {
     const outer = (line: string): string => summary(launch(parseShell(line, 'powershell').commands.find((command) => command.nesting === 0)?.words ?? [], 'powershell'));
     const lines: readonly (readonly [string, string])[] = [
       ['[Diagnostics.Process]::Start("git", "push --force origin main")', 'program git push --force origin main'],
-      ["[System.Diagnostics.Process]::Start('git', @('push', '-f'))", 'program git push -f'],
+      ["[System.Diagnostics.Process]::Start('git', @('push'))", 'program git push'],
+      ["[System.Diagnostics.Process]::Start('git', @('push', '-f'))", 'program git ~push -f'],
+      ["[Diagnostics.Process]::Start('\"git\"', 'push origin main')", 'opaque: the program it runs is only known when it runs'],
+      ["[Diagnostics.Process]::Start('git.exe.', 'push origin main')", 'opaque: the program it runs is only known when it runs'],
       ['$p = [diagnostics.process]::Start("cmd", "/c type .env")', 'script(cmd) type .env'],
       ['[Diagnostics.Process]::Start($psi)', 'opaque: the program it runs is only known when it runs'],
       ['[Diagnostics.Process]::Start("git", "push $remote main")', 'program git ~"push $remote main"'],
