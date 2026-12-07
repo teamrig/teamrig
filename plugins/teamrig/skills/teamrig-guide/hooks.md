@@ -448,16 +448,20 @@ tracing and credential helpers stay as the user's own git config sets them; run 
 a remote truly needs a change there, the human makes it outside the session." No config key turns it off: a remote
 that needs a proxy or a certificate gets it in the user's own git config.
 
-git runs every credential helper its config lists for a URL, in order, and hands a later one the key an earlier one
-gave. So before a git command that reaches a remote, the hook also reads the helpers git in that folder would run
-(`git config --get-regexp` there): when a helper or an empty reset for an overlapping URL, or a helper for every URL,
-comes after [teamrig git-credential](commands.md#teamrig-git-credential), it refuses the line: "teamrig push guard: git
-in /home/you/app lists a credential helper after teamrig's own for the same remote: credential.helper store. git would
-hand that helper the key teamrig's helper gives. Remove the later helper from the config that sets it, or start over
-with `git -C /home/you/app config --local --remove-section credential.https://git.example.com/acme` and wire teamrig's
-helper again with `teamrig worktree add`." The same line listed twice is fine. When git does not list them (a folder
-off the local drives, or git fails), it asks instead. A clone, whose new repository has no helpers yet, and a folder
-known only when the line runs are not read.
+git runs every credential helper its config lists for a URL, in order, and hands each one the key any of them gave.
+So before a git command that reaches a remote, the hook also reads the helpers git in that folder would run
+(`git config --get-regexp` there) and replays git's list for each URL
+[teamrig git-credential](commands.md#teamrig-git-credential) serves, as git builds it: a helper for that URL or an
+overlapping one, or a helper for every URL, joins the list, and an empty value resets it. When the list keeps a helper
+beside teamrig's, before or after it, or a reset drops teamrig's, it refuses the line: "teamrig push guard: git in
+/home/you/app lists a credential helper beside teamrig's own for the same remote: credential.helper store. git would
+hand that helper the key teamrig's helper gives. Remove that helper from the config that sets it, or start over with
+`git -C /home/you/app config --local --remove-section credential.https://git.example.com/acme` and wire teamrig's
+helper again with `teamrig worktree add`." URLs are compared loosely, so they may overlap where git's own match would
+not, never the other way: case, `%XX` escapes, a user part, a default port and a port's leading zeros do not set two
+apart. The same line listed twice is fine. When git does not list them (a folder off the local drives, or git fails),
+or the folder is only known when the line runs, it asks instead, together with any question about the push itself;
+a clone, whose new repository has no helpers yet, is not read.
 
 ## Before a shell command: the package guard
 

@@ -174,9 +174,10 @@ command that reaches a remote, whether given for the run (`git -c`, a `GIT_SSL_*
 written with `git config`. No config key turns it off: a remote that needs a proxy or a certificate gets it in your
 own git config, set by you outside the session.
 
-git hands a key to every credential helper its config lists after the one that gave it, so before a git command that
-reaches a remote the hook also reads the helpers git would run in that folder, and refuses the line when one for the
-same remote comes after `teamrig git-credential`, naming it and how to remove it. When git cannot list them, it asks.
+git hands a key to every credential helper its config lists for that remote, so before a git command that reaches a
+remote the hook also reads the helpers git would run in that folder, replaying the list as git builds it, and refuses
+the line when any helper but `teamrig git-credential` is left on it for the same remote, before or after it, naming it
+and how to remove it. When git cannot list them, or the folder is only known when the line runs, it asks.
 
 ## Unvetted packages
 
