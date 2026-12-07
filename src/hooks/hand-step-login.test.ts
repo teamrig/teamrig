@@ -101,6 +101,7 @@ describe('loginCallsOf', () => {
     const identity = ["if ((Get-GitConfig 'user.name') -eq '') { $name = Read-Host 'git user.name'; & $GitExe config --global user.name $name }", '& $GitExe status --short'].join('\n');
     assert.deepEqual(wordsOf(identity, '.ps1'), []);
     assert.deepEqual(wordsOf('& $Tool config set editor vim', '.ps1'), ['$Tool config set editor vim']);
+    assert.deepEqual(wordsOf('& $Tool config --host github.com set editor vim', '.ps1'), ['$Tool config --host github.com set editor vim']);
   });
 
   it("reads a .md file's fenced blocks by their info string, and a block with no shell word as bash and PowerShell", () => {

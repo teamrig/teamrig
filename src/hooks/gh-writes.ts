@@ -401,7 +401,7 @@ export function ghCallOf(words: readonly ShellWord[]): GhCall {
 }
 
 /** The commands `gh config` runs; a parent with no run of its own, it stops at any other word before it reads the login. */
-const CONFIG_COMMANDS: ReadonlySet<string> = setOf('get', 'set', 'list', 'clear-cache');
+const CONFIG_COMMANDS: ReadonlySet<string> = setOf('get', 'set', 'list', 'ls', 'clear-cache');
 
 /** The flags `gh status` takes besides help, each with a value. */
 const STATUS_FLAGS: ReadonlySet<string> = setOf('-o', '--org', '-e', '--exclude');
@@ -411,9 +411,24 @@ function isHelpFlag(text: string): boolean {
   return text === '-h' || text === '--help';
 }
 
+/**
+ * The words after `gh config` from its command on: gh finds the command past a leading `--host <v>` or `--host=<v>`
+ * (`gh config --host github.com set editor vim` is a `gh config set`), and git takes no `--host`.
+ */
+function configCommandWords(afterGroup: readonly ShellWord[]): readonly ShellWord[] {
+  const [first] = afterGroup;
+  if (first === undefined || first.dynamic) {
+    return afterGroup;
+  }
+  if (first.text === '--host') {
+    return configCommandWords(afterGroup.slice(2));
+  }
+  return first.text.startsWith('--host=') ? configCommandWords(afterGroup.slice(1)) : afterGroup;
+}
+
 /** True when `gh config` would take the words after it: a word only known when it runs, help, one of its commands, or none. */
 function fitsConfig(afterGroup: readonly ShellWord[]): boolean {
-  const [first] = afterGroup;
+  const [first] = configCommandWords(afterGroup);
   return first === undefined || first.dynamic || isHelpFlag(first.text) || CONFIG_COMMANDS.has(first.text);
 }
 

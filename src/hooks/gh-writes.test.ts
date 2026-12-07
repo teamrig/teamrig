@@ -212,7 +212,7 @@ describe('repository names (T3002)', () => {
     for (const line of ['config --global user.name $name', 'config --global --get user.email', 'config user.name', 'status --short', 'status -s', 'status --porcelain=v2']) {
       assert.equal(mayBeGhCall(words(line)), false, line);
     }
-    for (const line of ['config', 'config set editor vim', 'config get git_protocol', 'config -h', 'config $SUB x', 'status', 'status --org acme', 'status -e acme/web', 'status --exclude=acme/web', 'status --help', 'status $FLAG']) {
+    for (const line of ['config', 'config set editor vim', 'config get git_protocol', 'config -h', 'config $SUB x', 'config ls', 'config --host github.com set editor vim', 'config --host=github.com set editor vim', 'config --host $H set editor vim', 'status', 'status --org acme', 'status -e acme/web', 'status --exclude=acme/web', 'status --help', 'status $FLAG']) {
       assert.equal(mayBeGhCall(words(line)), true, line);
     }
   });
