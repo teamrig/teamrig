@@ -239,6 +239,16 @@ export function findBrowser(given: string | undefined, search: BrowserSearch, ex
   return found;
 }
 
+/** The CLI's options past --root: `--browser <path>`, else none. */
+export function kitOptions(rest: readonly string[]): { readonly browser: string | undefined } {
+  const at = rest.indexOf('--browser');
+  const browser = at === -1 ? undefined : rest[at + 1];
+  if (at !== -1 && (browser === undefined || browser.startsWith('--'))) throw new Error('--browser needs a path');
+  const unknown = rest.filter((_, index) => at === -1 || (index !== at && index !== at + 1));
+  if (unknown.length > 0) throw new Error(`unknown option ${unknown.join(' ')} (usage: social-kit-cli.ts [--browser <path>] [--root <repo>])`);
+  return { browser };
+}
+
 /** The headless browser's arguments: print the page after its script ran, in a throwaway profile. */
 export function browserArgs(pageUrl: string, profileDir: string): string[] {
   return [

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type BrowserRun, buildKit } from './social-kit-build.ts';
+import { type BrowserRun, buildKit, runBrowser } from './social-kit-build.ts';
 import { BRAND_DIR, kitFiles, SHOTS, SOCIAL_DIR, THEMES } from './social-kit.ts';
 import { fakeJpeg, fakePng, kitSvg } from './social-kit-fixtures.ts';
 
@@ -23,6 +23,21 @@ function fakeBrowser(width: number, height: number, seen: { args: readonly strin
     return `<html><body><pre id="kit">${JSON.stringify(out)}</pre></body></html>`;
   };
 }
+
+describe('runBrowser', () => {
+  // Node stands in for the browser: a real process, its output and its exit code, with no browser installed.
+  it('gives back what the process printed', () => {
+    assert.equal(runBrowser(process.execPath, ['-e', 'process.stdout.write("<pre id=kit></pre>")']), '<pre id=kit></pre>');
+  });
+
+  it('says the process exited with an error, with what it printed to stderr', () => {
+    assert.throws(() => runBrowser(process.execPath, ['-e', 'process.stderr.write("bad flag\\n"); process.exit(3)']), /exited 3: bad flag$/u);
+  });
+
+  it('says a browser that cannot start did not run', () => {
+    assert.throws(() => runBrowser(join(tmpdir(), 'no-such-browser-here'), []), /did not run: /u);
+  });
+});
 
 describe('buildKit', () => {
   let root = '';

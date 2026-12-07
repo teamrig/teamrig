@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +7,17 @@ import { BRAND_DIR, browserArgs, imageSize, type KitFile, kitFiles, kitPage, kit
 
 /** Runs the browser with these arguments and gives back what it printed, or throws when it failed. */
 export type BrowserRun = (browser: string, args: readonly string[]) => string;
+
+/** The page prints every image as a data URL, a few MB in all. */
+const MAX_OUTPUT = 64 * 1024 * 1024;
+
+/** Runs the browser as its own process, with no shell, and gives back its output, or throws when it failed. */
+export const runBrowser: BrowserRun = (browser, args) => {
+  const result = spawnSync(browser, args, { encoding: 'utf8', maxBuffer: MAX_OUTPUT, timeout: 120_000, windowsHide: true });
+  if (result.error !== undefined) throw new Error(`${browser} did not run: ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`${browser} exited ${String(result.status)}: ${result.stderr.trim()}`);
+  return result.stdout;
+};
 
 /**
  * Writes the social kit into `<root>/docs/images/brand/social`: reads the brand SVGs, has the browser draw every file
