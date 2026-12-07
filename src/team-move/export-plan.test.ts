@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import { posix, win32 } from 'node:path';
 import { describe, it } from 'node:test';
 import { SecretScanner } from '../core/secrets.ts';
+import { fileSecretFindersOf } from '../secret-guard/finders.ts';
 import { sha256Of } from '../setup/backup.ts';
 import { BUNDLE_FORMAT } from './bundle-format.ts';
 import { isCarried, planExport, type ExportFile, type ExportHostFolder, type ExportInput, type ExportTeam } from './export-plan.ts';
 import type { InventoryEntry } from './inventory.ts';
 
 const FOLDER = '/u/.teamrig/teams/a';
+
+/** Secret-shaped strings are assembled at runtime so none sits in the source for the scrub to flag. */
+const join = (...parts: readonly string[]): string => parts.join('');
 
 const INVENTORY: readonly InventoryEntry[] = [
   { path: `${FOLDER}/config.json`, kind: { side: 'team', folder: false } },
@@ -30,7 +34,7 @@ function input(teams: readonly ExportTeam[], extra: Partial<ExportInput> = {}): 
     platform: 'linux',
     includePrivate: false,
     skip: [],
-    scanner: new SecretScanner(['INTERNAL-[0-9]+']),
+    finders: fileSecretFindersOf(['INTERNAL-[0-9]+'], ['^MY_VAULT_']),
     highestId: 42,
     writer: '9.9.9',
     rules: posix,
@@ -130,6 +134,39 @@ describe('planExport', () => {
     const reason = plan.refusals[0]?.reason ?? '';
     assert.match(reason, /secret pattern from the team config/);
     assert.doesNotMatch(reason, /INTERNAL-1234/);
+  });
+
+  it('carries prose naming a secret variable or a password key, which the register text scan refuses (T6722)', () => {
+    const prose = [
+      'Usage: DB_PASSWORD=x sets the store login',
+      'the filter flags env-style keys (DB_PASSWORD=, CLIENT_SECRET=, api_secret=<value>)',
+      'the length is confirmed: JWT_SECRET = 64 characters',
+      "a login's password: `user` stays in the vault",
+    ];
+    prose.forEach((line) => assert.ok(new SecretScanner().find(line) !== undefined, line));
+    const plan = planExport(input([team(prose.map((text, index) => ({ path: `${FOLDER}/notes/n${index}.md`, text })))]));
+    assert.deepEqual(plan.refusals, []);
+    assert.equal(plan.files.length, prose.length);
+  });
+
+  it("still refuses a secret variable's value, the team's own variable names and a quoted literal, naming each shape", () => {
+    const value = join('Xk29', 'fjq0Lm', '7Pqa');
+    const files: readonly ExportFile[] = [
+      { path: `${FOLDER}/notes/env.md`, text: `see: ${join('DB_PASS', 'WORD=', value)}` },
+      { path: `${FOLDER}/notes/team.md`, text: join('MY_VAULT_', 'LOGIN=', value) },
+      { path: `${FOLDER}/notes/quoted.md`, text: `${join('pass', 'word')}: "${value}"` },
+    ];
+    const plan = planExport(input([team(files)]));
+    assert.deepEqual(plan.files, []);
+    assert.deepEqual(
+      plan.refusals.map((refusal) => [refusal.path, /\((.+?)\)/.exec(refusal.reason)?.[1]]),
+      [
+        ['notes/env.md', 'value of a secret variable'],
+        ['notes/quoted.md', 'literal value assigned to a secret-like name'],
+        ['notes/team.md', 'value of a secret variable'],
+      ],
+    );
+    plan.refusals.forEach((refusal) => assert.doesNotMatch(refusal.reason, new RegExp(value)));
   });
 
   it("names the secret's line, so a long file needs no search", () => {

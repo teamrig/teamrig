@@ -1,6 +1,7 @@
 import * as nodePath from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
-import type { SecretScanner } from '../core/secrets.ts';
+import type { SecretShapeHit } from '../core/secret-shapes.ts';
+import type { SecretFinder } from '../secret-guard/redactor.ts';
 import { sha256Of } from '../setup/backup.ts';
 import type { HostMoveKind } from '../ports/host/move-files.ts';
 import { bundleHostFolder, bundleStamp, isProjectSegment } from './bundle-format.ts';
@@ -57,7 +58,12 @@ export interface ExportInput {
    * skipped file never refuses the export, whether unreadable, secret-shaped or holding a token.
    */
   readonly skip: readonly string[];
-  readonly scanner: Pick<SecretScanner, 'find'>;
+  /**
+   * What finds a secret in a file: the finders the secret guard judges a file or a tool's output by (the write-time
+   * shapes and a secret variable's value), not the register's broad set, whose `password: x` shape flags prose by design
+   * and so stopped an export on a doc comment or a note naming a variable (T6722).
+   */
+  readonly finders: readonly SecretFinder[];
   /** The highest task id the exported registers hold, so an import never numbers a task over one it brought. */
   readonly highestId: number;
   readonly writer?: string;
@@ -171,9 +177,18 @@ function atOrUnder(named: string, file: string, rules: PathRules): boolean {
  * The first line a secret shape matches on its own, so the owner knows where to look in a long file; undefined when
  * the match only spans lines, and then the refusal names the file alone.
  */
-function secretLine(text: string, scanner: Pick<SecretScanner, 'find'>): number | undefined {
-  const index = text.split('\n').findIndex((line) => scanner.find(line) !== undefined);
+function secretLine(text: string, finders: readonly SecretFinder[]): number | undefined {
+  const index = text.split('\n').findIndex((line) => firstSecret(line, finders) !== undefined);
   return index === -1 ? undefined : index + 1;
+}
+
+/** The first secret any of `finders` finds in `text`, finder by finder; undefined when none finds one. */
+function firstSecret(text: string, finders: readonly SecretFinder[]): SecretShapeHit | undefined {
+  for (const finder of finders) {
+    const [hit] = finder.hitsIn(text);
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
 }
 
 /** A file as it goes in: its tokenized text (undefined for a binary file), bytes, size, hash and loose paths. */
@@ -198,7 +213,7 @@ interface FileRefused {
  * sees every byte and no decoding error hides one.
  */
 function planBinary(bytes: Uint8Array, input: ExportInput): FileIn<undefined> | FileRefused {
-  const secret = input.scanner.find(Buffer.from(bytes).toString('latin1'));
+  const secret = firstSecret(Buffer.from(bytes).toString('latin1'), input.finders);
   if (secret !== undefined) {
     return { kind: 'refused', reason: `looks like it holds a secret (${secret.description}); move the secret out of it or name it in --skip, then export again` };
   }
@@ -216,9 +231,9 @@ function planText(read: string | undefined, input: ExportInput, unread: string |
     return { kind: 'refused', reason: `already holds a teamrig path token on line ${held.map((token) => token.line).join(', ')}; an import would rewrite it, so name it in --skip or edit it` };
   }
   const { text, replaced } = tokenizeText(read, input.roots, input.platform);
-  const secret = input.scanner.find(text);
+  const secret = firstSecret(text, input.finders);
   if (secret !== undefined) {
-    const line = secretLine(text, input.scanner);
+    const line = secretLine(text, input.finders);
     const where = line === undefined ? '' : ` on line ${line}`;
     return { kind: 'refused', reason: `looks like it holds a secret (${secret.description})${where}; move the secret out of it or name it in --skip, then export again` };
   }

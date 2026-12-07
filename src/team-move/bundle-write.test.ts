@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { posix } from 'node:path';
 import { describe, it } from 'node:test';
-import { SecretScanner } from '../core/secrets.ts';
 import { sha256Of } from '../setup/backup.ts';
 import { BUNDLE_MANIFEST, readManifest } from './bundle-format.ts';
 import { parseBundleManifest } from './bundle-manifest.ts';
@@ -23,7 +22,7 @@ function planOf(files: readonly ExportFile[]): ExportPlan {
     platform: 'linux',
     includePrivate: false,
     skip: [],
-    scanner: new SecretScanner([]),
+    finders: [],
     highestId: 7,
     writer: '9.9.9',
     rules: posix,
@@ -75,7 +74,7 @@ describe('bundleWrites', () => {
       platform: 'linux',
       includePrivate: false,
       skip: [],
-      scanner: new SecretScanner([]),
+      finders: [],
       highestId: 0,
       writer: '9.9.9',
       rules: posix,
