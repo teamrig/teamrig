@@ -4,8 +4,9 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import type { Files } from '../core/files.ts';
 import { FileLock, type LockTimings } from '../core/lock.ts';
-import type { ProcessRow } from './memory.ts';
-import { parseSample, type ProcessSharing, sampleText, sharedProcessList } from './shared-processes.ts';
+import type { Every, ProcessRow } from './memory.ts';
+import { FakeHostMemory } from '../testing/fake-host-memory.ts';
+import { parseSample, type ProcessSharing, sampleText, sharedHostMemory, sharedProcessList } from './shared-processes.ts';
 
 const FILE = '/kit/process-sample.txt';
 const CLAIM = '/kit/process-sample.claim';
@@ -13,9 +14,10 @@ const INTERVAL = 15_000;
 const TIMINGS: LockTimings = { ttlMs: 60_000, pollMs: 50, waitMs: 0 };
 /** This process (42) and another step's (7). */
 const RUNNING = new Set([42, 7]);
+const MB = 1024 * 1024;
 const ROWS: readonly ProcessRow[] = [
-  { pid: 10, parent: 1, bytes: 2048, startedMs: 500, committed: 4096 },
-  { pid: 11, parent: 10, bytes: 1024 },
+  { pid: 10, parent: 1, bytes: 2000 * MB, startedMs: 500, committed: 2500 * MB },
+  { pid: 11, parent: 10, bytes: 1000 * MB },
 ];
 const OLD_ROWS: readonly ProcessRow[] = [{ pid: 3, parent: 1, bytes: 99 }];
 
@@ -169,5 +171,50 @@ describe('sharedProcessList', () => {
     const counted = lister(ROWS);
     assert.deepEqual(await sharedProcessList(failing, INTERVAL, counted.list)(), ROWS);
     assert.equal(counted.calls, 1);
+  });
+});
+
+/** Host memory that counts how often it lists the host's processes. */
+class CountingMemory extends FakeHostMemory {
+  listed = 0;
+
+  override async processes(): Promise<readonly ProcessRow[] | undefined> {
+    this.listed += 1;
+    return this.rows;
+  }
+}
+
+/** A timer that never ticks: a watch samples only once, when it starts. */
+const NO_TICKS: Every = () => () => undefined;
+
+describe('sharedHostMemory', () => {
+  it('two watches of one process list the processes once for both', async () => {
+    const clock = new FakeClock(100_000);
+    const memory = new CountingMemory().lists(ROWS);
+    const shared = sharedHostMemory(memory, sharingOf(new MemoryFiles({}, clock), clock), NO_TICKS);
+    const first = shared.watch(() => 10, INTERVAL);
+    const second = shared.watch(() => 11, INTERVAL);
+    assert.deepEqual(await first.stop(), { peakTreeMb: 3000, lowFreeMb: 8000, startFreeMb: 8000 });
+    await second.stop();
+    assert.equal(memory.listed, 1);
+  });
+
+  it('a watch in another process reads the sample the first one wrote', async () => {
+    const clock = new FakeClock(100_000);
+    const files = new MemoryFiles({}, clock);
+    const one = new CountingMemory().lists(ROWS);
+    const other = new CountingMemory().lists(OLD_ROWS);
+    await sharedHostMemory(one, sharingOf(files, clock, 42), NO_TICKS).watch(() => 10, INTERVAL).stop();
+    const peaks = await sharedHostMemory(other, sharingOf(files, clock, 7), NO_TICKS).watch(() => 10, INTERVAL).stop();
+    assert.deepEqual(peaks.peakTreeMb, 3000, 'measured from the shared sample, not its own list');
+    assert.equal(other.listed, 0);
+  });
+
+  it('a look at the processes outside a watch lists them fresh', async () => {
+    const clock = new FakeClock(100_000);
+    const files = new MemoryFiles({ [FILE]: sampleText(100_000, OLD_ROWS) }, clock);
+    const memory = new CountingMemory().lists(ROWS);
+    assert.deepEqual(await sharedHostMemory(memory, sharingOf(files, clock), NO_TICKS).processes(), ROWS);
+    assert.equal(memory.listed, 1);
   });
 });

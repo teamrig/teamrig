@@ -1,6 +1,6 @@
 import type { Files } from '../core/files.ts';
 import type { Clock, LockHold } from '../core/lock.ts';
-import { parseProcessRows, type ProcessRow } from './memory.ts';
+import { type Every, type HostMemory, parseProcessRows, type ProcessRow, watchMemory } from './memory.ts';
 
 /** The host's last process list, in the kit home beside the host lock, shared by every queued step's memory watch. */
 export const PROCESS_SAMPLE_FILE = 'process-sample.txt';
@@ -99,5 +99,32 @@ export function sharedProcessList(sharing: ProcessSharing, maxAgeMs: number, lis
       inFlight = undefined;
     });
     return inFlight;
+  };
+}
+
+/**
+ * `memory` whose watches sample the host's processes through one shared list per sampling interval
+ * (`sharedProcessList`), so ten running steps list them about once an interval instead of ten times. Only the watches
+ * share: a look at the processes outside a watch (`memory.processes`) still lists them fresh.
+ */
+export function sharedHostMemory(memory: HostMemory, sharing: ProcessSharing, every: Every): HostMemory {
+  const sources = new Map<number, ProcessSource>();
+  const sourceFor = (intervalMs: number): ProcessSource => {
+    const known = sources.get(intervalMs);
+    if (known !== undefined) {
+      return known;
+    }
+    const made = sharedProcessList(sharing, intervalMs, () => memory.processes());
+    sources.set(intervalMs, made);
+    return made;
+  };
+  return {
+    freeMb: () => memory.freeMb(),
+    totalMb: () => memory.totalMb(),
+    processes: () => memory.processes(),
+    commit: () => memory.commit(),
+    holders: () => memory.holders(),
+    watch: (root, intervalMs) =>
+      watchMemory({ freeMb: () => memory.freeMb(), totalMb: () => memory.totalMb(), processes: sourceFor(intervalMs), commit: () => memory.commit() }, root, intervalMs, every),
   };
 }
