@@ -33,6 +33,17 @@ describe('helperChainProblems (T5110)', () => {
 
   it('names an empty reset after teamrig\'s, which drops it', () => {
     assert.deepEqual(helperChainProblems([...WIRED, later(`credential.${URL}.helper`, '')]), [{ url: URL, by: `credential.${URL}.helper ""` }]);
+    assert.deepEqual(helperChainProblems([...WIRED, later('credential.helper', ''), later('credential.helper', 'store')]), [{ url: URL, by: 'credential.helper ""' }]);
+  });
+
+  it('names a helper before teamrig\'s that no reset clears, since git hands the credential to every helper of the list', () => {
+    const between = [later(`credential.${URL}.helper`, ''), later('credential.helper', 'store'), TEAMRIG_ENTRY];
+    assert.deepEqual(helperChainProblems(between), [{ url: URL, by: 'credential.helper store' }]);
+    assert.deepEqual(helperChainProblems([later('credential.https://example.test.helper', 'cache'), TEAMRIG_ENTRY]), [{ url: URL, by: 'credential.https://example.test.helper cache' }]);
+  });
+
+  it('keeps a reset that drops teamrig\'s line named only while teamrig\'s is not wired again after it', () => {
+    assert.deepEqual(helperChainProblems([...WIRED, later(`credential.${URL}.helper`, ''), TEAMRIG_ENTRY]), []);
   });
 
   it('names a later helper whose URL is teamrig\'s, above it or below it, however it is written', () => {
@@ -43,6 +54,10 @@ describe('helperChainProblems (T5110)', () => {
       'https://Example.TEST/team/',
       `https://${USER_PART}example.test/team`,
       'https://example.test:443/team',
+      'https://example.test:0443/team',
+      'https://example.test:/team',
+      'https://example.te%73t/team',
+      'https://example.test/te%61m',
       'https://example.test/team/repo.git',
       'example.test',
       'example.test/team',
