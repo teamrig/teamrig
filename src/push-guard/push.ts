@@ -548,7 +548,8 @@ class PushJudge {
         updates.push({ dir: push.dir, base: `${remote}/${branch}`, source: sent });
       }
     }
-    if (asked) {
+    // A doubt stands beside a protected refspec: the unread one may force or delete it, so it never reads as a normal push.
+    if (asked && doubt === undefined) {
       return { decision: 'ask', updates };
     }
     return doubt === undefined ? ALLOW : askInDoubt(doubt);
