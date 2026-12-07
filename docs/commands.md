@@ -21,14 +21,16 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       starts a root team's lead on its first task, setting the team up; --parent hangs it under
       that team's lead in a tree of teams; --new refuses a team whose config is already there;
       --sandbox and --approval write the new team's open.restriction, refused when this AI CLI cannot pass them
-  team export <team[,team]> --out <dir> [--subtree] [--include-private] [--skip <paths>] [--yes]
+  team export <team[,team]> --out <dir> [--team <team>] [--subtree] [--include-private]
+      [--skip <paths>] [--yes]
       the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
       the team's files, a binary one byte for byte, and the AI CLIs' own files a move needs
       (each project's memory, the teams' own skills), rewrites machine paths to tokens, lists
       paths under no root (carried as written) and prints what the bundle would hold; exit 2 on
       a file holding a secret or one it cannot read (--skip leaves out any file or folder); --yes,
       the owner's alone, writes the bundle, its manifest last, and prints the manifest's sha256
-      for the import
+      for the import; in the person's own terminal it needs no session, and --team keeps it to
+      that team's tree
   team import <dir> [--layout <team>=root|<parent>,...] [--map <token>=<path>,...]
       [--drop-keys <team>=<key>+<key>,...] [--yes --manifest-sha <sha256>]
       the lead's dry run of a team move's import: checks every entry of the bundle against its
@@ -38,7 +40,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       it sets that the parent would supply, kept unless --drop-keys names them (budget.<key>); exit 2
       on any refusal, an AI CLI file already there too; --yes, the owner's alone, writes the teams of
       the bundle whose manifest has the sha256 team export printed, each staged first, then moved
-      into place with its import record, then the AI CLIs' files, never over one
+      into place with its import record, then the AI CLIs' files, never over one; in the
+      person's own terminal it and --undo need no session or team here, as on a fresh machine
   team import --undo <team> [--yes]
       the lead's dry run of taking an import back by the record it left in the team's folder: lists
       each file it wrote, the AI CLIs' too, to remove, changed since (kept) or gone, and what it did

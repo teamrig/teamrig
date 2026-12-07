@@ -2954,11 +2954,14 @@ The write is the owner's step: `--yes` is refused where an agent runs it (an age
 hook), so the owner types `/teamrig team export ... --yes` in a tab or runs it in their own terminal. It writes each
 file under `teams/<team>/` in the folder and each AI CLI file under `hosts/<ai cli>/`, then `bundle.json`, the
 manifest, last, and prints the manifest's sha256, which the owner gives `team import --yes --manifest-sha` on the new
-machine.
+machine. In the owner's own terminal, the dry run and the write need no `--session`: the owner may export any team
+of this machine, or only the teams of one tree with `--team`.
 
 Flags:
 
-- `--session <id|name>`: the caller; it must be the lead.
+- `--session <id|name>`: the caller; it must be the lead. Left out in the owner's own terminal.
+- `--team <team>`: the team the caller runs for: the lead's team, or in the owner's own terminal the tree the teams
+  exported must be in.
 - `--out <dir>`: required: where the bundle goes; it must be missing or empty.
 - `--subtree`: every team below each named team too.
 - `--include-private`: the team's private files too.
@@ -3017,7 +3020,8 @@ printed; a bundle whose `bundle.json` has another sha256 is refused before anyth
 team into a staging folder under the kit home first, each file read back against its sha256, then moves each team's
 folder into place, never over a folder already there, each with `state/imported.json`, the record of what it wrote.
 Then it writes the AI CLIs' files, each read back against its sha256; the first team's record lists them, so when a
-write stops partway, `team import --undo <team>` for that team takes back what was written.
+write stops partway, `team import --undo <team>` for that team takes back what was written. On a fresh machine no
+team is here yet, so the owner runs the import, its dry run and `--undo` in their own terminal with no `--session`.
 
 `--undo <team>` takes an import back by that record, with no bundle: its dry run lists each file the import wrote,
 to remove when it still holds what was written, changed since (kept) or gone, and each entry the import did not
@@ -3030,7 +3034,7 @@ Tasks the team added after the import are not listed apart: `tasks.jsonl` shows 
 
 Flags:
 
-- `--session <id|name>`: the caller; it must be the lead.
+- `--session <id|name>`: the caller; it must be the lead. Left out in the owner's own terminal.
 - `--layout <team>=root|<parent>,...`: a team's new place: a root team, or under a bundled team or one already here.
 - `--map <token>=<path>,...`: a token's path on this machine; a `project:*` token always needs one.
 - `--drop-keys <team>=<key>+<key>,...`: the week keys a team hung under a new parent drops, so the parent's apply;
