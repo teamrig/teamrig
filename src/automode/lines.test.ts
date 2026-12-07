@@ -92,7 +92,7 @@ describe('kitLines', () => {
         "it builds, checks and commits there, and pushes nothing; `teamrig queue merge`, which queues the ship tool's merge of the holder's own task branch: " +
         'it pushes the branch and merges its pull request once the head is approved. ' +
         'A holder is covered only under its own session id: a call whose `--session` or session environment names any other session is not covered. ' +
-        'A `--comment` may be long and span many lines; it is public, so it never holds a private security finding, an @-mention or an invisible format character. ' +
+        'A `--comment` may be long and span many lines; a call whose `--comment` holds an @-mention, an invisible format character or a private security finding is not covered. ' +
         '`teamrig issue close` and `teamrig issue migrate` count toward 10 calls a role in 24 hours (prompts.serviceRoleDailyCap, each migrated issue row one), ' +
         'past which teamrig asks the owner, which this line does not answer. ' +
         "This covers nothing a command's own checks refuse, no other teamrig command, nor a raw gh write.",

@@ -273,7 +273,7 @@ function serviceRolesLine({ team, githubRepos, serviceRoles, roleDailyCap }: Aut
     `${listOf(githubRepos, 'github.repos')}: ${roles.join('. ')}. ` +
     "A holder is covered only under its own session id: a call whose `--session` or session environment names any other session is not covered. " +
     (commands.has('issue close')
-      ? 'A `--comment` may be long and span many lines; it is public, so it never holds a private security finding, an @-mention or an invisible format character. '
+      ? 'A `--comment` may be long and span many lines; a call whose `--comment` holds an @-mention, an invisible format character or a private security finding is not covered. '
       : '') +
     (capped.length === 0
       ? ''
