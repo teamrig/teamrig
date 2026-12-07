@@ -488,6 +488,36 @@ describe('pushGuardOutput: credential helpers after teamrig\'s (T5110)', () => {
     assert.equal(entriesOf.mock.callCount(), 1);
   });
 
+  it('keeps the refusal a push to a protected branch earns anyway, in place of the doubt about unread helpers', async () => {
+    const { env: unread, entriesOf } = listing({ ok: false, reason: 'not a git repository' });
+    // The folder a clone on the same line makes does not exist when the hook reads it.
+    const line = 'git clone https://example.test/team/a.git x && git -C x push -f origin HEAD:main';
+    const { decision, reason } = hookOutput(await pushGuardOutput(payload(line), unread));
+    assert.deepEqual(entriesOf.mock.calls.map((call) => call.arguments[0]), [resolve('/work/app/x')]);
+    assert.equal(decision, 'deny');
+    assert.equal(reason, hookOutput(await pushGuardOutput(payload(line), env())).reason);
+    assert.ok(!reason.startsWith(helperChainDoubt(resolve('/work/app/x'), 'not a git repository')), reason);
+    assert.ok(!reason.endsWith(ASK_REFUSED_NOTE), reason);
+  });
+
+  it('keeps an uncleared push refusal under pushToProtected lead, and the doubt over a cleared push note', async () => {
+    const NONE: Extract<PushClearance, { readonly kind: 'none' }> = { kind: 'none', approver: 'boss', why: 'no approval' };
+    const under = (clearance: PushClearance): PushGuardEnv => ({ ...listing({ ok: false, reason: 'stopped by SIGTERM' }).env, pushToProtected: 'lead', clearance: async () => clearance });
+    const uncleared = hookOutput(await pushGuardOutput(payload('git push origin main'), under(NONE)));
+    assert.deepEqual([uncleared.decision, uncleared.reason], ['deny', unclearedPushReason(NONE, ['main'], 'lead')]);
+    const cleared = hookOutput(await pushGuardOutput(payload('git push origin main'), under({ kind: 'lead', lead: 'boss' })));
+    assert.equal(cleared.decision, 'deny');
+    assert.ok(cleared.reason.startsWith(helperChainDoubt(resolve('/work/app'), 'stopped by SIGTERM')), cleared.reason);
+  });
+
+  it('refuses for a later helper before reading the clearance', async () => {
+    const clearance = mock.fn(async (): Promise<PushClearance> => ({ kind: 'lead', lead: 'boss' }));
+    const guarded: PushGuardEnv = { ...listing({ ok: true, value: [...WIRED, { key: 'credential.helper', value: 'store' }] }).env, pushToProtected: 'lead', clearance };
+    const { decision, reason } = hookOutput(await pushGuardOutput(payload('git push origin main'), guarded));
+    assert.deepEqual([decision, reason], ['deny', helperChainReason(resolve('/work/app'), [{ url: URL, by: 'credential.helper store' }])]);
+    assert.equal(clearance.mock.callCount(), 0);
+  });
+
   it('reads no helpers for a command that reaches no remote, a clone, or a folder known only when the line runs', async () => {
     const { env: unread, entriesOf } = listing({ ok: false, reason: 'not asked' });
     for (const command of ['git status', 'git commit -m x', 'git clone https://example.test/team/a.git', 'git -C "$DIR" fetch']) {

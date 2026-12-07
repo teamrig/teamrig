@@ -151,13 +151,31 @@ export function helperChainDoubt(dir: string, why: string): string {
   return `teamrig push guard: cannot read which credential helpers git in ${dir} would run (${why}), so it cannot tell whether one after teamrig's own would get its key.`;
 }
 
+/** What the guard makes of a line before it is worded as a reply: a stop, which `heldBack` words, or a note for the human. */
+type GuardOutcome =
+  | { readonly kind: 'stop'; readonly decision: HoldBack; readonly reason: string }
+  | { readonly kind: 'note'; readonly notice: string };
+
+type GuardStop = Extract<GuardOutcome, { readonly kind: 'stop' }>;
+
+function stop(decision: HoldBack, reason: string): GuardStop {
+  return { kind: 'stop', decision, reason };
+}
+
+function replyOf(outcome: GuardOutcome | undefined): HookReply | undefined {
+  if (outcome === undefined) {
+    return undefined;
+  }
+  return outcome.kind === 'stop' ? heldBack(outcome.decision, outcome.reason) : { notice: outcome.notice };
+}
+
 /**
- * The guard's reply to the credential helpers the line's remote commands would run (T5110): a refusal when a folder's
+ * The guard's stop for the credential helpers the line's remote commands would run (T5110): a refusal when a folder's
  * config lists one after teamrig's own for the same URL (`helperChainProblems`), a question when git did not list
  * them, none otherwise. A clone runs in a new repository, whose helpers its own config does not list yet, and a
  * folder known only when the line runs goes unread; each folder is read once.
  */
-function helperChainReply(invocations: readonly GitInvocation[], helpers: HelperChain): HookReply | undefined {
+function helperChainStop(invocations: readonly GitInvocation[], helpers: HelperChain): GuardStop | undefined {
   const dirs = new Set<string>();
   for (const invocation of invocations) {
     if (invocation.dir !== undefined && invocation.subcommand !== 'clone' && reachesRemote(invocation.subcommand)) {
@@ -167,11 +185,11 @@ function helperChainReply(invocations: readonly GitInvocation[], helpers: Helper
   for (const dir of dirs) {
     const read = helpers.entries(dir);
     if (!read.ok) {
-      return heldBack('ask', helperChainDoubt(dir, read.reason));
+      return stop('ask', helperChainDoubt(dir, read.reason));
     }
     const problems = helperChainProblems(read.value);
     if (problems.length > 0) {
-      return heldBack('deny', helperChainReason(dir, problems));
+      return stop('deny', helperChainReason(dir, problems));
     }
   }
   return undefined;
@@ -220,10 +238,10 @@ export function unclearedPushReason(clearance: Extract<PushClearance, { readonly
 }
 
 /** Under `pushToProtected: lead` or `gated`: the note when the push is cleared, else a refusal, whatever `hookAsks` says. */
-function clearedPushReply(clearance: PushClearance, listing: string, env: PushGuardEnv, choice: ClearedChoice): HookReply {
+function clearedPushOutcome(clearance: PushClearance, listing: string, env: PushGuardEnv, choice: ClearedChoice): GuardOutcome {
   return clearance.kind === 'none'
-    ? heldBack('deny', `${unclearedPushReason(clearance, env.protectedBranches, choice)}${listing}`)
-    : { notice: `${clearedPushNote(clearance, env.protectedBranches, choice)}${listing}` };
+    ? stop('deny', `${unclearedPushReason(clearance, env.protectedBranches, choice)}${listing}`)
+    : { kind: 'note', notice: `${clearedPushNote(clearance, env.protectedBranches, choice)}${listing}` };
 }
 
 /**
@@ -270,7 +288,9 @@ function strictestVerdict(verdicts: readonly PushVerdict[]): PushVerdict {
  * asked or allowed push also lists the large commits it sends (`warn`) or is refused for them
  * (`refuse`). A command the guard cannot read with confidence is asked about, with a reason that
  * says what it could not read. A line that changes how git connects or whom it hands credentials (see
- * `credentialExposures`) is refused before anything else. A line that runs git without the repository's hooks (see `hookSkips`) is refused or
+ * `credentialExposures`) is refused before anything else, then one whose folder lists a credential helper after
+ * teamrig's (`helperChainStop`); a folder whose helpers git did not list is held back only when nothing below refuses
+ * the line. A line that runs git without the repository's hooks (see `hookSkips`) is refused or
  * asked about first, as `skipHooks` says; a refused push stays refused under `ask`. Under `hookAsks: refuse`
  * every such question is a refusal instead, its reason saying what to do (see `heldBack`). A line is judged in
  * each reading its shell may run (the call's `readings`), keeping the strictest verdict and every hook skip.
@@ -293,19 +313,33 @@ export async function pushGuardReply(event: HookEvent, env: PushGuardEnv): Promi
     return { found, verdict: judgePushes(found, context) };
   });
   const verdict = strictestVerdict(readings.map((reading) => reading.verdict));
-  const exposures = readings.flatMap(({ found }) => credentialExposures(found.invocations));
+  const invocations = readings.flatMap(({ found }) => found.invocations);
+  const exposures = credentialExposures(invocations);
   if (exposures.length > 0) {
     return heldBack('deny', credentialExposureReason(exposures));
   }
-  const chain = helperChainReply(readings.flatMap(({ found }) => found.invocations), env.helpers);
-  if (chain !== undefined) {
-    return chain;
+  const chain = helperChainStop(invocations, env.helpers);
+  if (chain?.decision === 'deny') {
+    return replyOf(chain);
   }
+  const outcome = await pushOutcome(verdict, invocations, env);
+  // A question about the helpers yields to a refusal the line earns anyway: a push to a protected branch from a folder
+  // git cannot read yet (one a clone on the same line makes) keeps its own reason, not the doubt (T5110).
+  const refused = outcome?.kind === 'stop' && outcome.decision === 'deny';
+  return replyOf(chain !== undefined && !refused ? chain : outcome);
+}
+
+/**
+ * What the guard makes of the line's pushes and hook skips: a hook skip's stop first (a refused push stays refused
+ * under `ask`), then none for a line that touches no protected branch, a refusal for the large commits under the
+ * commits gate's `refuse`, the note or refusal `pushToProtected` gives a normal push, else the verdict's own stop.
+ */
+async function pushOutcome(verdict: PushVerdict, invocations: readonly GitInvocation[], env: PushGuardEnv): Promise<GuardOutcome | undefined> {
   if (env.skipHooks !== 'allow') {
     // A push the guard already holds back names its own doubt about the line, which says more than a hooks doubt.
-    const skips = readings.flatMap(({ found }) => hookSkips(found.invocations)).filter((skip) => !skip.doubt || verdict.decision === 'allow');
+    const skips = hookSkips(invocations).filter((skip) => !skip.doubt || verdict.decision === 'allow');
     if (skips.length > 0 && (env.skipHooks === 'deny' || verdict.decision !== 'deny')) {
-      return heldBack(skipHooksHold(env.skipHooks, skips), skipHooksReason(skips));
+      return stop(skipHooksHold(env.skipHooks, skips), skipHooksReason(skips));
     }
   }
   if (verdict.decision === 'allow' && verdict.protectedPush === undefined) {
@@ -314,13 +348,13 @@ export async function pushGuardReply(event: HookEvent, env: PushGuardEnv): Promi
   const large = verdict.decision === 'deny' ? [] : largeCommitsIn(verdict.updates, env);
   const listing = large.length === 0 ? '' : ` ${describeLargeCommits(large, env.commits)}`;
   if (large.length > 0 && env.commits.gate === 'refuse') {
-    return heldBack('deny', `This push to a protected branch (${env.protectedBranches.join(', ')}) is refused: ${describeLargeCommits(large, env.commits)}`);
+    return stop('deny', `This push to a protected branch (${env.protectedBranches.join(', ')}) is refused: ${describeLargeCommits(large, env.commits)}`);
   }
   if (verdict.decision === 'allow') {
     const choice = env.pushToProtected;
     return choice === 'lead' || choice === 'gated'
-      ? clearedPushReply(await env.clearance(), listing, env, choice)
-      : { notice: `${allowedPushNote(env.protectedBranches)}${listing}` };
+      ? clearedPushOutcome(await env.clearance(), listing, env, choice)
+      : { kind: 'note', notice: `${allowedPushNote(env.protectedBranches)}${listing}` };
   }
-  return heldBack(verdict.decision, `${stopReason(verdict, verdict.decision, env.protectedBranches)}${listing}`);
+  return stop(verdict.decision, `${stopReason(verdict, verdict.decision, env.protectedBranches)}${listing}`);
 }
