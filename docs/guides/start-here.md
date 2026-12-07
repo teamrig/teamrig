@@ -53,10 +53,11 @@ node Downloads/install-teamrig.ts --host codex --yes
 Run it from your home folder, not the downloads folder: on Windows it refuses a folder holding a git program. It
 clones the release under `~/.teamrig/install/teamrig` (a later run clones afresh and keeps the old install beside it,
 to delete once the new one works), writes each host's hooks file through `teamrig setup hooks` once
-`teamrig kit install` has copied it into the kit home those hooks run from, and puts `teamrig` on your PATH itself
+`teamrig kit install` has copied it into the kit home those hooks run from, gives each host teamrig's skills, the
+guided team setup among them, through `teamrig setup skills`, and puts `teamrig` on your PATH itself
 (`~/.teamrig/bin`, added to the Windows user Path or to `~/.profile` and your shell's start files, every entry kept):
-open a new terminal after it to run `teamrig`. Without `--yes` it only previews what it would write. It needs git and
-Node.js 22.18 or later.
+open a new terminal after it to run `teamrig`, and trust teamrig's hooks in your AI CLI's `/hooks`. Without `--yes` it
+only previews what it would write. It needs git and Node.js 22.18 or later.
 
 ### Requirements
 

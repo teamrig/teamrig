@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
-import { mock, test } from 'node:test';
+import { describe, it, mock, test } from 'node:test';
 import type { WorkCommit } from '../../src/merge/work-commits.ts';
 import type { MergeClearance } from '../../src/cli/approval-clearance.ts';
 import type { CatchUp } from './catch-up.ts';
 import type { Gh, RequiredChecks } from './github.ts';
 import type { Credential } from './keychain.ts';
 import type { GateDeps } from './local-gate.ts';
-import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, NO_CI_MINUTES, noCiRefusal, parseArgs, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
+import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, lackingSections, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, NO_CI_MINUTES, noCiRefusal, parseArgs, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
 import type { PullTask } from './pull-task.ts';
 import { parseProfiles } from './repos.ts';
 import { parseDenylist } from '../scrub/denylist.ts';
@@ -668,8 +668,8 @@ test("fetches main once more when the fetch lost a ref-store race with another f
 });
 
 test('reads the repo dir and the polling flags', () => {
-  assert.deepEqual(parseArgs(['C:/repo']), { dir: 'C:/repo', head: null, timeoutMin: 45, intervalS: 60, noteFile: null, approved: null, release: null });
-  assert.deepEqual(parseArgs(['C:/repo', '--head', 'feature/x', '--timeout-min', '5', '--interval-s', '10']), { dir: 'C:/repo', head: 'feature/x', timeoutMin: 5, intervalS: 10, noteFile: null, approved: null, release: null });
+  assert.deepEqual(parseArgs(['C:/repo']), { dir: 'C:/repo', head: null, timeoutMin: 45, intervalS: 60, noteFile: null, approved: null, release: null, preflight: false });
+  assert.deepEqual(parseArgs(['C:/repo', '--head', 'feature/x', '--timeout-min', '5', '--interval-s', '10']), { dir: 'C:/repo', head: 'feature/x', timeoutMin: 5, intervalS: 10, noteFile: null, approved: null, release: null, preflight: false });
   assert.equal(parseArgs(['C:/repo', '--approved', 'abc1234def']).approved, 'abc1234def');
   assert.throws(() => parseArgs(['C:/repo', '--approved', 'HEAD']), /usage: ship\.ts merge/);
   assert.throws(() => parseArgs([]), /usage: ship\.ts merge/);
@@ -745,6 +745,8 @@ interface RunFixture {
   repoLabels?: readonly string[];
   /** Each head's leading work commits main holds under other shas (work-commits.ts `landedRun`); none unless given. */
   landed?: Readonly<Record<string, readonly WorkCommit[]>>;
+  /** The head of a pull request already open from the change branch (T6679); none unless given. */
+  openPullSha?: string;
 }
 
 /** The queue's merge commit of the pull request, which main on origin holds once it landed. */
@@ -914,7 +916,7 @@ function runFixture(fixture: RunFixture = {}): {
   // A held head the merge pushed again is the pull request's at REBASED, as a caught-up one is.
   const repushedHead = fixture.heldAt?.includes(fixture.releaseAt ?? SHA) === true;
   const releasePull = fixture.release === undefined ? {} : { openPullSha: fixture.release.open === false ? null : caughtUpHead || repushedHead ? REBASED : (fixture.releaseAt ?? SHA), branch: RELEASE };
-  const { gh, writes } = fakeGitHub({ rounds: fixture.rounds ?? [green], openedSha: caughtUpHead ? REBASED : SHA, branch: caughtUpHead ? NEXT : BRANCH, ...(heads === undefined ? {} : { heads }), ...releasePull, ...(fixture.repoLabels === undefined ? {} : { repoLabels: fixture.repoLabels }) });
+  const { gh, writes } = fakeGitHub({ rounds: fixture.rounds ?? [green], openedSha: caughtUpHead ? REBASED : SHA, branch: caughtUpHead ? NEXT : BRANCH, ...(heads === undefined ? {} : { heads }), ...(fixture.openPullSha === undefined ? {} : { openPullSha: fixture.openPullSha }), ...releasePull, ...(fixture.repoLabels === undefined ? {} : { repoLabels: fixture.repoLabels }) });
   let mainReads = 0;
   let mainFetches = 0;
   let raced = fixture.racedFetches ?? 0;
@@ -1009,7 +1011,7 @@ function runFixture(fixture: RunFixture = {}): {
   return { deps, gitCalls, out, err, ghFor, ghWrites: writes, local, renamedCallers, sweep, clearMerge, clearTaskMerge, pullTask, releaseRefusal, catchUp, releaseCatchUp, releaseRepush, shareCalls, enqueued };
 }
 
-const ARGS: MergeArgs = { dir: 'C:/repo', head: BRANCH, timeoutMin: 10, intervalS: 60, noteFile: null, approved: null, release: null };
+const ARGS: MergeArgs = { dir: 'C:/repo', head: BRANCH, timeoutMin: 10, intervalS: 60, noteFile: null, approved: null, release: null, preflight: false };
 /** What `ship.ts merge` says once the lead's approval cleared the head (T2788). */
 const APPROVED_LINE = `merge of ${BRANCH} abc1234de: approved by lead`;
 
@@ -1768,6 +1770,85 @@ test('a branch whose task links no issue opens no pull request and says how to l
   assert.equal(err.length, 1);
   assert.match(err[0] ?? '', /^REFUSED T1 links no GitHub issue, so its pull request would close none: open its issue, then teamrig update T1 --ref gh:/);
   assert.deepEqual(ghWrites, []);
+});
+
+test('parseArgs takes --preflight wherever it stands, and every other flag keeps its value (T6679)', () => {
+  const merge = { dir: 'C:/repo', head: 'feature/x', timeoutMin: 45, intervalS: 60, noteFile: 'C:/n.md', approved: 'abc1234', release: null, preflight: true };
+  assert.deepEqual(parseArgs(['C:/repo', '--preflight', '--head', 'feature/x', '--approved', 'abc1234', '--note-file', 'C:/n.md']), merge);
+  assert.deepEqual(parseArgs(['C:/repo', '--head', 'feature/x', '--approved', 'abc1234', '--note-file', 'C:/n.md', '--preflight']), merge);
+  assert.equal(parseArgs(['C:/repo', '--head', 'feature/x']).preflight, false);
+});
+
+describe('ship.ts merge --preflight judges the merge before the host and writes nothing (T6679)', () => {
+  const NOTE_PATH = 'C:/notes/pr.md';
+  const REACH_PROFILE = parseProfiles(`{"${REPO}":{"main":"main","gate":"ci","checks":["gates","test"],"regenerated":["out/"],"pullSections":["Reach"]}}`);
+  const PREFLIGHT: MergeArgs = { ...ARGS, approved: 'abc1234', noteFile: NOTE_PATH, preflight: true };
+
+  /** A preflight on `fixture` with `note` as the note file, under a repo asking for ## Reach, of a head changing `files`. */
+  const preflight = async (note: string, fixture: RunFixture = {}, files = 'src/cli/a.ts\n'): Promise<{ code: number } & ReturnType<typeof runFixture>> => {
+    const run = runFixture(fixture);
+    const git: MergeDeps['git'] = (...args) => (args[0] === 'diff' ? files : run.deps.git(...args));
+    const gate: GateDeps = { ...run.deps.gate, readText: path => (path === NOTE_PATH ? note : null) };
+    const code = await runMerge(PREFLIGHT, { ...run.deps, git, profiles: REACH_PROFILE, gate });
+    return { code, ...run };
+  };
+
+  /** Nothing a merge does past its judging: no GitHub write, push, catch-up, landing turn or host share step. */
+  const assertNothingRan = (run: ReturnType<typeof runFixture>): void => {
+    assert.deepEqual(run.ghWrites, []);
+    assert.deepEqual(run.gitCalls.filter(call => call.startsWith('push') || call === 'turn wait'), []);
+    assert.equal(run.catchUp.mock.callCount(), 0);
+    assert.deepEqual(run.shareCalls, []);
+    assert.equal(run.sweep.mock.callCount(), 0);
+  };
+
+  it('passes an approved head whose note holds every section, opening, labelling and merging nothing', async () => {
+    const run = await preflight('## Reach\nplugin: every team\n');
+    assert.equal(run.code, 0, run.err.join('\n'));
+    assert.equal(run.out.at(-1), `PREFLIGHT OK ${BRANCH} ${SHA.slice(0, 7)}`);
+    assertNothingRan(run);
+  });
+
+  it('refuses a note lacking a section the template asks for, as the merge would before it opens the pull request', async () => {
+    const run = await preflight('## What\nno reach here\n');
+    assert.equal(run.code, 1);
+    assert.deepEqual(run.err, [`REFUSED ${lackingSections('## Reach')}`]);
+    assertNothingRan(run);
+  });
+
+  it('passes that note when its pull request is already open, where the merge only warns', async () => {
+    const run = await preflight('## What\nno reach here\n', { openPullSha: SHA });
+    assert.equal(run.code, 0, run.err.join('\n'));
+    assertNothingRan(run);
+  });
+
+  it('refuses a dev-only note naming no carrier on a tooling change', async () => {
+    const run = await preflight('## Reach\ndev-only (the ship tool)\n', {}, 'tools/ship/merge.ts\n');
+    assert.equal(run.code, 1);
+    assert.match(run.err.join('\n'), /^REFUSED the pull request note is dev-only and the change touches tools\/ship\/merge\.ts, but it names no plugin carrier/);
+    assertNothingRan(run);
+  });
+
+  it('refuses a scrub word or an unapproved head before the token is read', async () => {
+    const denylist: readonly ScrubRule[] = [...GENERIC_RULES, ...parseDenylist('acme-internal\n')];
+    const scrubbed = await preflight('## Reach\nplugin: the acme-internal feed\n', { scrubRules: denylist });
+    assert.equal(scrubbed.code, 1);
+    assert.match(scrubbed.err.join('\n'), /^REFUSED the pull request text fails the private-data scrub/);
+    assert.equal(scrubbed.ghFor.mock.callCount(), 0);
+
+    const unapproved = await preflight('## Reach\nplugin: every team\n', { clearance: { kind: 'refused', reason: 'T9 has no approval of abc1234de by lead' } });
+    assert.equal(unapproved.code, 1);
+    assert.deepEqual(unapproved.err, ['REFUSED T9 has no approval of abc1234de by lead']);
+    assert.equal(unapproved.ghFor.mock.callCount(), 0);
+    assertNothingRan(unapproved);
+  });
+
+  it('refuses a branch whose task links no issue, as its pull request would close none', async () => {
+    const run = await preflight('## Reach\nplugin: every team\n', { task: { ...TASK, ref: null } });
+    assert.equal(run.code, 1);
+    assert.match(run.err.join('\n'), /^REFUSED T1 links no GitHub issue/);
+    assertNothingRan(run);
+  });
 });
 
 const FLAKY: RequiredChecks = { names: ['gates', 'test'], summary: null, flaky: ['test'], conditional: [], checkMinutes: 30 };

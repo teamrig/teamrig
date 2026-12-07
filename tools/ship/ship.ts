@@ -18,6 +18,8 @@ import { realShipDeps } from './ship-deps.ts';
  *   node ship.ts check <repo dir>
  * And merges a pushed change branch into main (merge.ts: PR, its head proven by the repo's gate, rebase):
  *   node ship.ts merge <repo dir> [--head <branch>, default the checked-out one] [--timeout-min 45] [--interval-s 60]
+ * With --preflight it judges only what needs neither the host nor a write (the pushed head, the note, the approval)
+ * and exits 0 or 1, merging nothing, so a queue can refuse a bad step before its host-lock wait (T6679).
  * And opens the pull request of an approved head already pushed, with no gate and no merge (open-pull.ts):
  *   node ship.ts pr <repo dir> --head <branch> --approved <sha> [--note-file <path>]
  * And deletes the heads of closed, unmerged pull requests on origin, then lists the other branches against main (leftovers.ts):
