@@ -16,6 +16,14 @@ describe('tokenCheckDigitsOf', () => {
     assert.equal(value, crc32(BODY));
   });
 
+  it('matches a vector published outside this code, which the other alphabet order would miss', () => {
+    // Source: the README of base62-token.js (github.com/therootcompany/base62-token.js), whose example token is built
+    // to GitHub's classic format. Under a 0-9a-zA-Z alphabet the same CRC32 reads 0MlQ17, so this pins the order too.
+    const body = 'zQWBuTSOoRi4A9spHcVY5ncnsDkxkJ';
+    assert.equal(tokenCheckDigitsOf(body), '0mLq17');
+    assert.equal(failsTokenCheckDigits(join('gh', 'p_', body, '0mLq17')), false);
+  });
+
   it('pads a small checksum with leading zeros', () => {
     // CRC32 of the empty text is 0, the smallest checksum there is.
     assert.equal(tokenCheckDigitsOf(''), '000000');
