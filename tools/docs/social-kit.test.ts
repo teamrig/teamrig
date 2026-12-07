@@ -1,9 +1,23 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  browserArgs, browserCandidates, findBrowser, imageSize, kitFiles, kitPage, kitTable, readKitPage, SHOTS, svgSize, THEMES, themedSvg,
+  browserArgs, browserCandidates, findBrowser, imageSize, kitFiles, kitOptions, kitPage, kitTable, readKitPage, SHOTS, svgSize, THEMES, themedSvg,
 } from './social-kit.ts';
 import { fakeJpeg, fakePng, kitSvg } from './social-kit-fixtures.ts';
+
+describe('kitOptions', () => {
+  it('takes no option or --browser with its path, anywhere', () => {
+    assert.deepEqual(kitOptions([]), { browser: undefined });
+    assert.deepEqual(kitOptions(['--browser', '/x/chrome']), { browser: '/x/chrome' });
+  });
+
+  it('refuses --browser with no path and any other option', () => {
+    assert.throws(() => kitOptions(['--browser']), /--browser needs a path/u);
+    assert.throws(() => kitOptions(['--browser', '--x']), /--browser needs a path/u);
+    assert.throws(() => kitOptions(['--size', '9']), /unknown option --size 9 \(usage:/u);
+    assert.throws(() => kitOptions(['--browser', '/x/chrome', '--size']), /unknown option --size \(usage:/u);
+  });
+});
 
 describe('kitFiles', () => {
   it('draws every shot in both themes, as PNG and JPEG when solid and PNG alone when transparent', () => {
