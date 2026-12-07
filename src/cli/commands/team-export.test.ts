@@ -243,6 +243,23 @@ describe('teamrig team export', () => {
     assert.equal(result.code, EXIT.refused, printed(result));
   });
 
+  it("plans in the person's own run with no session or team found here, and with --team names the lead's team (T6716)", async () => {
+    const kit = await treeHarness();
+    const person = await kit.run(['team', 'export', 'app', '--out', OUT], { cwd: resolve('/', 'elsewhere') });
+    assert.equal(person.code, EXIT.ok, printed(person));
+    has(person, 'DRY RUN nothing is written');
+    const named = await kit.run(['team', 'export', 'app', '--out', OUT, '--team', 'app', '--session', 'lead'], { cwd: resolve('/', 'elsewhere') });
+    assert.equal(named.code, EXIT.ok, printed(named));
+    const narrowed = await kit.run(['team', 'export', 'app', '--out', OUT, '--team', 'web'], { cwd: resolve('/', 'elsewhere') });
+    assert.equal(narrowed.code, EXIT.refused, printed(narrowed));
+    assert.match(printed(narrowed), /team app is not web or a team below it/);
+  });
+
+  it("still needs a session in an agent's run", async () => {
+    const result = await (await treeHarness()).run(['team', 'export', 'app', '--out', OUT], { env: { CLAUDECODE: '1' } });
+    assert.equal(result.code, EXIT.usage, printed(result));
+  });
+
   it("refuses a team that is not the lead's own or below it", async () => {
     const result = await exportOf(await treeHarness(), ['app'], 'lead', { env: { TEAMRIG_TEAM: 'web' } });
     assert.equal(result.code, EXIT.refused, printed(result));

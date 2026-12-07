@@ -16,8 +16,8 @@ import { textOfBytes } from '../../team-move/file-text.ts';
 import { moveScopeOf } from '../../team-move/move-scope.ts';
 import type { PathRoot } from '../../team-move/path-tokens.ts';
 import { onePositional, requiredFlag, type ParsedArgs } from '../args.ts';
-import { callerOf, listOf } from '../inputs.ts';
-import { leadOnly, openTeamKit, requireConfig, rosterOf } from '../kit.ts';
+import { listOf } from '../inputs.ts';
+import { moveCallerOf, type MoveCaller } from '../move-caller.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamRegister } from '../team-register.ts';
 import { loadTree, type KitTree, type TreeTeam } from '../tree.ts';
@@ -37,16 +37,36 @@ interface ChosenTeam {
   readonly found: TreeTeam;
 }
 
+/** The teams an export may name, and how a refusal words them. */
+interface Reach {
+  readonly teams: ReadonlySet<string>;
+  readonly text: string;
+}
+
+/**
+ * The teams the caller may export: the lead's own team and those below it; for the person's own run (T6716), the
+ * team `--team` names and those below it, else every team here, as the owner moves the teams of the whole machine.
+ */
+function reachOf(caller: MoveCaller, team: string | undefined, loaded: KitTree): Reach {
+  const own = caller.kind === 'lead' ? caller.kit.paths.team : team;
+  if (own === undefined) {
+    return { teams: new Set(loaded.teams.keys()), text: 'a team here' };
+  }
+  if (caller.kind === 'person' && !loaded.teams.has(own)) {
+    throw new RefusedError(`--team ${own} names no team here with a config that loads`);
+  }
+  return { teams: new Set(loaded.tree.walk(own).map((step) => step.team)), text: `${own} or a team below it` };
+}
+
 /**
  * The teams to export: those named, and with --subtree every team below each, in walk order, each once. The tree holds
  * only teams whose config loaded, so each team it walks is in `loaded.teams`.
  */
-function chosenTeams(names: readonly string[], subtree: boolean, loaded: KitTree, own: string): ChosenTeam[] {
-  const reach = new Set(loaded.tree.walk(own).map((step) => step.team));
+function chosenTeams(names: readonly string[], subtree: boolean, loaded: KitTree, reach: Reach): ChosenTeam[] {
   const chosen: ChosenTeam[] = [];
   for (const name of names) {
-    if (!reach.has(name)) {
-      throw new RefusedError(`team ${name} is not ${own} or a team below it with a config that loads`);
+    if (!reach.teams.has(name)) {
+      throw new RefusedError(`team ${name} is not ${reach.text} with a config that loads`);
     }
     const teams = subtree ? loaded.tree.walk(name).map((step) => step.team) : [name];
     for (const team of teams.filter((team) => !chosen.some((held) => held.name === team))) {
@@ -201,10 +221,7 @@ function looseLines(loosePaths: readonly LoosePath[]): string[] {
 
 export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const names = listOf('<team>', onePositional(args, 'team'));
-  const kit = await openTeamKit(runtime);
-  const config = requireConfig(kit, runtime, 'read');
-  const roster = await rosterOf(runtime, kit, config);
-  leadOnly(roster, callerOf(args.flags, runtime.env), 'exports a team');
+  const caller = await moveCallerOf(args, runtime, 'exports a team');
   const out = resolve(runtime.cwd, requiredFlag(args.flags, 'out'));
   if ((await runtime.probe.kind(out)) === 'file' || (await runtime.files.list(out)).length > 0) {
     throw new RefusedError(`--out ${out} is not an empty folder; a bundle goes in a new one`);
@@ -212,7 +229,7 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
   const skipFlag = args.flags.get('skip');
   const skip = skipFlag === undefined ? [] : listOf('--skip', skipFlag).map((path) => resolve(runtime.cwd, path));
   const loaded = await loadTree(runtime);
-  const chosen = chosenTeams(names, args.switches.has('subtree'), loaded, kit.paths.team);
+  const chosen = chosenTeams(names, args.switches.has('subtree'), loaded, reachOf(caller, args.flags.get('team'), loaded));
   const reads: TeamRead[] = [];
   const patterns = new Set<string>();
   for (const { name, found } of chosen) {
