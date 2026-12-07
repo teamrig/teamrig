@@ -97,7 +97,7 @@ describe('teamrig team export', () => {
     assert.deepEqual(startingWith(result, 'TEAM ').map((line) => line.split(':')[0]), ['TEAM app', 'TEAM ops', 'TEAM web', 'TEAM ui']);
   });
 
-  it('counts the machine files and the files no inventory entry names, and leaves them out', async () => {
+  it('counts the machine files and the files no inventory entry names, leaves them out, and names each unknown one', async () => {
     const kit = await treeHarness();
     await kit.files.write(join(TEAM_HOME, 'backups', 'config.json'), '{}');
     await kit.files.write(join(TEAM_HOME, 'stray.txt'), 'what is this');
@@ -105,6 +105,7 @@ describe('teamrig team export', () => {
     assert.equal(result.code, EXIT.ok, printed(result));
     const [team] = startingWith(result, 'TEAM app: ');
     assert.match(team ?? '', /left out: machine 1, private \d+, unknown 1, skipped 0$/);
+    assert.deepEqual(startingWith(result, 'UNKNOWN '), ['UNKNOWN app/stray.txt: no file teamrig knows, left out; copy it by hand if the new machine needs it']);
   });
 
   it("carries each session's marks of the threads it read, one file per session (T6650)", async () => {

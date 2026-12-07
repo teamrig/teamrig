@@ -194,6 +194,7 @@ function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], ho
     'NOTE e-mail addresses, git authors and names in notes go in as written',
     ...looseLines(plan.loosePaths),
     ...plan.skipped.map((file) => `SKIPPED ${file.team}/${file.path}: named in --skip`),
+    ...plan.unknown.map((file) => `UNKNOWN ${file.team}/${file.path}: no file teamrig knows, left out; copy it by hand if the new machine needs it`),
     ...plan.refusals.map((refusal) => `REFUSED ${refusal.team}/${refusal.path}: ${refusal.reason}`),
   ];
 }

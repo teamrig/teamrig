@@ -66,6 +66,7 @@ describe('planExport', () => {
       ['notes/n.md'],
     );
     assert.deepEqual(plan.leftOut.get('a'), { machine: 1, private: 1, unknown: 1, skipped: 0 });
+    assert.deepEqual(plan.unknown, [{ team: 'a', path: 'stray.txt' }]);
     const withPrivate = planExport(input([team(files)], { includePrivate: true }));
     assert.deepEqual(
       withPrivate.files.map((file) => file.path),

@@ -2935,7 +2935,8 @@ old, it first prints one `WARN` line each ([the check](requirements.md#the-requi
 
 Prints what a bundle of your team, to move it to another machine, would hold, and with `--yes` writes it. It walks the
 team's folder, names a link (a symlink or a junction) without walking into it, and keeps the team's own files: the
-machine's (locks, backups, caches) and any file teamrig does not know are counted and left out, and so are the
+machine's (locks, backups, caches) and any file teamrig does not know are counted and left out, each file it does not
+know named in an `UNKNOWN` line so you can judge before the move whether the new machine needs it, and so are the
 private ones unless you add `--include-private`. In each file it keeps, a path under the kit home, your home, a
 team's folder or a project folder becomes a token an import turns back into that machine's path; a path under none of
 those folders goes in as written, listed in `UNRESOLVED` lines (one per file, then the total). A file that is no text
