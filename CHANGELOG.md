@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.544.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.543.0...teamrig-v0.544.0) (2026-12-07)
+
+
+### Features
+
+* **install:** the install script gives each host teamrig's skills after its hooks (T5641) ([6c2d334](https://github.com/teamrig/teamrig/commit/6c2d33484813beba2ca02c7d6f00002c3e3af6c3)), closes [#2476](https://github.com/teamrig/teamrig/issues/2476)
+
+
+### Bug Fixes
+
+* **conformance:** a host's plugin update step must name the plugin, not a marketplace (T6580) ([c04c9a8](https://github.com/teamrig/teamrig/commit/c04c9a8db6e7fc5dd163a161ec791b3dca3d8393))
+* **docs:** the reboot picture's countdown drops every carriage return, not only the first (T6552) ([4c0695f](https://github.com/teamrig/teamrig/commit/4c0695f46a9c85ca9f2c6dcaba609c381bc4333d))
+* **ship:** ship.ts merge --preflight judges the head, note and approval before the host (T6679) ([92fde49](https://github.com/teamrig/teamrig/commit/92fde49da5a17fa2a44a951e34b56dba023f62a9))
+* **team:** team export carries each session's thread read marks, a folder of one file per session (T6650) ([5ded0dc](https://github.com/teamrig/teamrig/commit/5ded0dc6be317a5e84020a6a88e76590f9f54070))
+
 ## [0.543.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.542.0...teamrig-v0.543.0) (2026-12-07)
 
 
