@@ -1,5 +1,7 @@
-import type { Files } from '../core/files.ts';
-import type { Clock, LockHold } from '../core/lock.ts';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { type Files, nodeFiles } from '../core/files.ts';
+import { type Clock, FileLock, type LockHold, type LockTimings, realSleep, systemClock } from '../core/lock.ts';
 import { type Every, type HostMemory, parseProcessRows, type ProcessRow, watchMemory } from './memory.ts';
 
 /** The host's last process list, in the kit home beside the host lock, shared by every queued step's memory watch. */
@@ -127,4 +129,24 @@ export function sharedHostMemory(memory: HostMemory, sharing: ProcessSharing, ev
     watch: (root, intervalMs) =>
       watchMemory({ freeMb: () => memory.freeMb(), totalMb: () => memory.totalMb(), processes: sourceFor(intervalMs), commit: () => memory.commit() }, root, intervalMs, every),
   };
+}
+
+/**
+ * How long a step may hold the claim: a list takes seconds (a WMI query on a busy Windows host), so a claim this old
+ * is a step that died mid-list, taken over. The claim is only ever tried, never waited on.
+ */
+export const PROCESS_CLAIM_TIMINGS: LockTimings = { ttlMs: 60_000, pollMs: 0, waitMs: 0 };
+
+/** The sharing of this host's process sample, in the kit home on real files; `alive` tells whether a claim's holder runs. */
+export function nodeProcessSharing(kitHome: string, alive: (pid: number) => boolean): ProcessSharing {
+  const files = nodeFiles(realSleep);
+  const claim = new FileLock(join(kitHome, PROCESS_SAMPLE_CLAIM_FILE), PROCESS_CLAIM_TIMINGS, {
+    files,
+    clock: systemClock,
+    sleep: realSleep,
+    pid: process.pid,
+    alive,
+    newId: () => randomUUID(),
+  });
+  return { file: join(kitHome, PROCESS_SAMPLE_FILE), files, clock: systemClock, claim };
 }

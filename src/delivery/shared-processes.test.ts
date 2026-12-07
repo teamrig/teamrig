@@ -1,4 +1,5 @@
 import { describe, it } from 'node:test';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
@@ -6,7 +7,7 @@ import type { Files } from '../core/files.ts';
 import { FileLock, type LockTimings } from '../core/lock.ts';
 import type { Every, ProcessRow } from './memory.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
-import { parseSample, type ProcessSharing, sampleText, sharedHostMemory, sharedProcessList } from './shared-processes.ts';
+import { nodeProcessSharing, parseSample, type ProcessSharing, sampleText, sharedHostMemory, sharedProcessList } from './shared-processes.ts';
 
 const FILE = '/kit/process-sample.txt';
 const CLAIM = '/kit/process-sample.claim';
@@ -216,5 +217,12 @@ describe('sharedHostMemory', () => {
     const memory = new CountingMemory().lists(ROWS);
     assert.deepEqual(await sharedHostMemory(memory, sharingOf(files, clock), NO_TICKS).processes(), ROWS);
     assert.equal(memory.listed, 1);
+  });
+});
+
+describe('nodeProcessSharing', () => {
+  it('keeps the sample in the kit home', () => {
+    const home = join('kit', 'home');
+    assert.equal(nodeProcessSharing(home, () => true).file, join(home, 'process-sample.txt'));
   });
 });
