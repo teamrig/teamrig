@@ -404,6 +404,18 @@ reason: "teamrig commit guard: this runs git without the repository's hooks: git
 are the repository's own checks: let them run and fix what they report; if a hook itself is broken, tell the lead.
 [commitGuard.skipHooks]"
 
+A word only known when the line runs may turn the hooks off too, and with none written out the guard refuses it as a
+question (as under `ask`, whatever `skipHooks` says unless `allow`), naming the word and how to write the line:
+
+- a word where git may read an option (`git commit -m fix $FLAGS`, `git push origin "$b"`), unless it starts with
+  written text other than a dash, such as `"feature/$b"`;
+- an option's value the shell may split into several words or drop: unquoted in bash (`-m $msg`), a `"$@"` or brace
+  list, or any PowerShell or cmd value (Windows PowerShell 5.1 splits one holding a double quote); in bash,
+  `-m "$msg"` and `-m "$(cat <<'EOF' ...)"` stay one word and pass;
+- a `git config` whose key is only known when the line runs.
+
+A word after `--` never counts. A push the push guard already holds back gives its own reason instead.
+
 `commitGuard.skipHooks` sets what such a line gets: `deny` (the default), `ask` (refused too, with the route to take), or `allow`; a missing or
 broken config keeps `deny`, so a config mistake never turns the guard off. It applies whatever
 `pushGuard.protectedBranches` lists, and under `ask` a push the push guard refuses stays refused. Like the push

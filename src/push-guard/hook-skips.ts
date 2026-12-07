@@ -1,13 +1,26 @@
 import { configWrite, HOOKS_PATH_KEY, type GitInvocation } from './invocations.ts';
 import { globs, type ShellWord } from './tokenizer.ts';
 
-/** A git command a line runs without the repository's hooks, and what in it turns them off, as written. */
-export interface HookSkip {
+/** What turns one git command's hooks off, as written. */
+interface Skip {
+  /**
+   * What turns the hooks off, such as `--no-verify`, `-n`, `HUSKY=0` or `-c core.hooksPath=/dev/null`; for a doubt,
+   * the word only known when it runs, such as `$FLAGS`.
+   */
+  readonly by: string;
+  /**
+   * True when nothing written turns the hooks off, but a word only known when it runs may: one git may read as an
+   * option (`git commit -m fix $FLAGS`), or an option's value the shell may split into several words or drop, so that
+   * git reads another word in its place. False for a skip written out.
+   */
+  readonly doubt: boolean;
+}
+
+/** A git command a line runs, or may run, without the repository's hooks, and what in it turns them off. */
+export interface HookSkip extends Skip {
   readonly dir: string | undefined;
   /** The git command, such as `commit`. */
   readonly subcommand: string;
-  /** What turns the hooks off, such as `--no-verify`, `-n`, `HUSKY=0` or `-c core.hooksPath=/dev/null`. */
-  readonly by: string;
 }
 
 /** How one hooked git command reads its options, so a value such as `-m "-n"` is never taken for a skip. */
@@ -65,24 +78,44 @@ function isNoVerify(name: string): boolean {
   return name.length >= MIN_NO_VERIFY && NO_VERIFY.startsWith(name);
 }
 
+/** True when the shell may hand `word` on as several words or none: see `ShellWord.oneWord`. */
+function maySplit(word: ShellWord): boolean {
+  return word.dynamic && word.oneWord !== true;
+}
+
+/**
+ * True when git may read `word`, only known when it runs and standing where an option may, as one or more options:
+ * unless it stays one word that starts with written text other than a dash, such as `"origin/$BRANCH"`.
+ */
+function mayBeOption(word: ShellWord): boolean {
+  const first = word.parts?.[0];
+  return maySplit(word) || first?.kind !== 'text' || first.text.startsWith('-');
+}
+
 /**
  * What in `args` turns the hooks off, read as `options` says: the last of `--no-verify` (or `-n`) and `--verify`
- * wins, a value is never an option, and `--` or `--end-of-options` ends the options. A word only known when it runs
- * is not read as an option.
+ * wins, a value is never an option, and `--` or `--end-of-options` ends the options.
  *
- * A `--verify` cancels a skip only when every option word, values included, is written out: the shell drops an empty
- * value and splits an unquoted one (5.1 also splits one holding a double quote), and puts the file names a glob matches
- * in its place, so a word only known when it runs, or a glob (`-?` may be `-m`), may change which word git reads as an
- * option. With such a word among them, the last skip written counts.
+ * A word only known when it runs may turn them off too: where an option may stand, it may hold `--no-verify` itself;
+ * as a value, the shell drops an empty one and splits an unquoted one (Windows PowerShell 5.1 also splits one holding
+ * a double quote), so git may read another word as an option. A glob may change which word git reads as an option
+ * too: the shell puts the file names it matches in its place (`-?` may be `-m`). With either among them a `--verify`
+ * cancels nothing: the last skip written counts, and with none written a word only known when it runs is a doubt.
  */
-function skipOption(args: readonly ShellWord[], options: OptionSpec): string | undefined {
+function skipOption(args: readonly ShellWord[], options: OptionSpec): Skip | undefined {
   let skip: string | undefined;
   let written: string | undefined;
-  let doubtful = false;
-  /** Takes the word after `index` as a value, noting whether it is only known when it runs. */
+  /** The first word only known when it runs that may change which words git reads as options. */
+  let unread: ShellWord | undefined;
+  /** True once a glob stands among the option words or their values. */
+  let globbed = false;
+  /** Takes the word after `index` as a value, noting one the shell may split, drop or expand to file names. */
   const valueAfter = (index: number): number => {
     const value = args[index + 1];
-    doubtful ||= value !== undefined && (value.dynamic || globs(value));
+    if (value !== undefined) {
+      unread ??= maySplit(value) ? value : undefined;
+      globbed ||= globs(value);
+    }
     return index + 1;
   };
   for (let index = 0; index < args.length; index += 1) {
@@ -91,8 +124,12 @@ function skipOption(args: readonly ShellWord[], options: OptionSpec): string | u
       break;
     }
     const { text } = word;
-    doubtful ||= word.dynamic || globs(word);
-    if (word.dynamic || !text.startsWith('-') || text === '-') {
+    globbed ||= globs(word);
+    if (word.dynamic) {
+      unread ??= mayBeOption(word) ? word : undefined;
+      continue;
+    }
+    if (!text.startsWith('-') || text === '-') {
       continue;
     }
     if (text.startsWith('--')) {
@@ -121,20 +158,35 @@ function skipOption(args: readonly ShellWord[], options: OptionSpec): string | u
       }
     }
   }
-  return doubtful ? written : skip;
+  if (unread === undefined) {
+    const settled = globbed ? written : skip;
+    return settled === undefined ? undefined : { by: settled, doubt: false };
+  }
+  return written === undefined ? { by: unread.text, doubt: true } : { by: written, doubt: false };
 }
 
-/** What a `git config` invocation does to `core.hooksPath`, as written; undefined when it leaves the key alone. */
-function hooksPathWrite(invocation: GitInvocation): string | undefined {
+/**
+ * What a `git config` invocation does to `core.hooksPath`, as written; a doubt when the key it writes is only known
+ * when it runs; undefined when it leaves the key alone.
+ */
+function hooksPathWrite(invocation: GitInvocation): Skip | undefined {
   const write = configWrite(invocation.args);
-  if (write === undefined || write.key.dynamic || write.key.text.toLowerCase() !== HOOKS_PATH_KEY) {
+  if (write === undefined) {
     return undefined;
   }
-  return write.kind === 'set' ? `git config ${write.key.text} ${write.value.text}` : `git config --unset ${write.key.text}`;
+  const { key } = write;
+  const by = write.kind === 'set' ? `git config ${key.text} ${write.value.text}` : `git config --unset ${key.text}`;
+  if (key.dynamic) {
+    return { by, doubt: true };
+  }
+  return key.text.toLowerCase() === HOOKS_PATH_KEY ? { by, doubt: false } : undefined;
 }
 
-/** What turns one invocation's hooks off: an option, an override it inherits, or a `git config` of the hooks folder. */
-function skipOf(invocation: GitInvocation): string | undefined {
+/**
+ * What turns one invocation's hooks off: an option, an override it inherits, or a `git config` of the hooks folder.
+ * A skip written out wins over a doubt.
+ */
+function skipOf(invocation: GitInvocation): Skip | undefined {
   if (invocation.subcommand === 'config') {
     return hooksPathWrite(invocation);
   }
@@ -142,18 +194,21 @@ function skipOf(invocation: GitInvocation): string | undefined {
   if (options === undefined) {
     return undefined;
   }
-  return skipOption(invocation.args, options) ?? invocation.hooksOverride;
+  const option = skipOption(invocation.args, options);
+  const { hooksOverride } = invocation;
+  return option?.doubt !== false && hooksOverride !== undefined ? { by: hooksOverride, doubt: false } : option;
 }
 
 /**
- * The git commands among `invocations` that run without the repository's hooks: a hooked command (commit, push,
- * merge, pull, rebase, am, send-email) given `--no-verify` (`-n` for commit and am) or run under a hooks override
- * (see `GitInvocation.hooksOverride`), and a `git config` that sets or unsets `core.hooksPath`, which moves every
- * later command off the hooks.
+ * The git commands among `invocations` that run, or may run, without the repository's hooks: a hooked command
+ * (commit, push, merge, pull, rebase, am, send-email) given `--no-verify` (`-n` for commit and am) or run under a
+ * hooks override (see `GitInvocation.hooksOverride`), and a `git config` that sets or unsets `core.hooksPath`, which
+ * moves every later command off the hooks. A word only known when it runs that may do the same is a doubt (see
+ * `HookSkip.doubt`).
  */
 export function hookSkips(invocations: readonly GitInvocation[]): HookSkip[] {
   return invocations.flatMap((invocation) => {
-    const by = skipOf(invocation);
-    return by === undefined ? [] : [{ dir: invocation.dir, subcommand: invocation.subcommand, by }];
+    const skip = skipOf(invocation);
+    return skip === undefined ? [] : [{ dir: invocation.dir, subcommand: invocation.subcommand, ...skip }];
   });
 }

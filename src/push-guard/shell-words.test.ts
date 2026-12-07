@@ -37,7 +37,8 @@ function answersFor(line: string, dialect: ShellDialect): Answers {
   const place = { cwd: CWD, home: HOME, dialect };
   const found = findGitInvocations(line, { ...place, git: { config: () => ({ kind: 'unset' }) } });
   return {
-    skips: hookSkips(found.invocations).map((skip) => `${skip.subcommand}|${skip.by}`),
+    // A doubt names its word as the line spells it, which differs between the readings: its command alone counts.
+    skips: hookSkips(found.invocations).map((skip) => `${skip.subcommand}|${skip.doubt ? '?' : skip.by}`),
     push: evaluatePushes(line, { ...place, protectedBranches: ['main', 'master'], pushToProtected: 'ask', repo }).decision,
     installs: installCallsOf(line, place).map(({ call }) => call),
     programs: programsOf(line, place).map((run) => [run.name, ...run.args.map((arg) => arg.text)].join(' ')),

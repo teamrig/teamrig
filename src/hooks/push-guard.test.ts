@@ -18,6 +18,7 @@ import {
   protectedBranchesOf,
   pushGuardReply,
   pushToProtectedOf,
+  skipHooksHold,
   skipHooksOf,
   skipHooksReason,
   unclearedPushReason,
@@ -144,9 +145,14 @@ describe('pushGuardOutput', () => {
   });
 
   it('emits nothing when no branch is protected, even for a mirror, a force-push or a line it cannot read', async () => {
-    for (const command of ['git push --mirror origin', 'git push -f origin main', 'git push $ARGS', 'git push origin main']) {
+    for (const command of ['git push --mirror origin', 'git push -f origin main', 'git push origin main']) {
       assert.equal(await pushGuardOutput(payload(command), { ...env(), protectedBranches: [] }), '', command);
     }
+    // A word read only when it runs may still be --no-verify: the commit guard asks about it on any branch.
+    assert.equal(await pushGuardOutput(payload('git push $ARGS'), { ...env(), protectedBranches: [], skipHooks: 'allow' }), '');
+    const unread = hookOutput(await pushGuardOutput(payload('git push $ARGS'), { ...env(), protectedBranches: [] }));
+    assert.equal(unread.decision, 'deny');
+    assert.match(unread.reason, /^teamrig commit guard: a word only known when it runs may turn the repository's hooks off: git push \(/);
   });
 
   it('runs a PowerShell call operator and a cmd /c line through the same rules', async () => {
@@ -372,8 +378,8 @@ describe('pushGuardOutput: skipped hooks', () => {
     const { decision, reason } = hookOutput(await pushGuardOutput(payload('git add -A && git commit --no-verify -m fix && HUSKY=0 git push origin feature'), skipping('deny')));
     assert.equal(decision, 'deny');
     assert.equal(reason, skipHooksReason([
-      { dir: resolve('/work/app'), subcommand: 'commit', by: '--no-verify' },
-      { dir: resolve('/work/app'), subcommand: 'push', by: 'HUSKY=0' },
+      { dir: resolve('/work/app'), subcommand: 'commit', by: '--no-verify', doubt: false },
+      { dir: resolve('/work/app'), subcommand: 'push', by: 'HUSKY=0', doubt: false },
     ]));
     assert.equal(
       reason,
@@ -395,9 +401,26 @@ describe('pushGuardOutput: skipped hooks', () => {
     const unguarded: PushGuardEnv = { ...env(), protectedBranches: [] };
     assert.equal(hookOutput(await pushGuardOutput(payload('git commit -nm fix'), unguarded)).decision, 'deny');
     assert.equal(hookOutput(await pushGuardOutput(payload('git -c core.hooksPath=NUL commit -m fix', { tool_name: 'PowerShell' }), env())).decision, 'deny');
-    for (const command of ['git commit -m "skip --no-verify next time"', 'git push -n origin feature', 'git config --get core.hooksPath']) {
+    for (const command of ['git commit -m "skip --no-verify next time"', 'git push -n origin feature', 'git config --get core.hooksPath', 'git commit -m "$msg"']) {
       assert.equal(await pushGuardOutput(payload(command), env()), '', command);
     }
+  });
+
+  it('refuses a word only known when it runs that may turn the hooks off as a question, saying how to write it (T4163)', async () => {
+    const { decision, reason } = hookOutput(await pushGuardOutput(payload('git commit -m fix $FLAGS'), skipping('deny')));
+    assert.equal(decision, 'deny');
+    const doubt = { dir: resolve('/work/app'), subcommand: 'commit', by: '$FLAGS', doubt: true };
+    assert.equal(reason, `${skipHooksReason([doubt])} ${ASK_REFUSED_NOTE}`);
+    assert.match(reason, /^teamrig commit guard: a word only known when it runs may turn the repository's hooks off: git commit \(\$FLAGS\)\. Write that word out, give an option's value in double quotes in bash \(-m "\$msg"\), or put a path or a branch after --\. /);
+  });
+
+  it('names a written skip before a doubt and holds the line as skipHooks says', () => {
+    const written = { dir: resolve('/work/app'), subcommand: 'commit', by: '--no-verify', doubt: false };
+    const doubt = { dir: resolve('/work/app'), subcommand: 'push', by: '$B', doubt: true };
+    assert.match(skipHooksReason([doubt, written]), /^teamrig commit guard: this runs git without the repository's hooks: git commit \(--no-verify\)\. A word only known when it runs may turn the repository's hooks off: git push \(\$B\)\./);
+    assert.equal(skipHooksHold('deny', [written, doubt]), 'deny');
+    assert.equal(skipHooksHold('ask', [written]), 'ask');
+    assert.equal(skipHooksHold('deny', [doubt]), 'ask');
   });
 });
 

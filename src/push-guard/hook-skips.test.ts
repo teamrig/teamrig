@@ -13,10 +13,10 @@ class AliasConfig implements GitConfigReader {
   }
 }
 
-/** Each skip a line runs, as `subcommand|what turns the hooks off`. */
+/** Each skip a line runs, as `subcommand|what turns the hooks off`, a doubt's word behind a `?`. */
 function skips(command: string, dialect: ShellDialect = 'bash'): string[] {
   const found = findGitInvocations(command, { cwd: resolve('/work/app'), home: '/u', dialect, git: new AliasConfig() });
-  return hookSkips(found.invocations).map((skip) => `${skip.subcommand}|${skip.by}`);
+  return hookSkips(found.invocations).map((skip) => `${skip.subcommand}|${skip.doubt ? '?' : ''}${skip.by}`);
 }
 
 function expectSkips(rows: readonly (readonly [string, readonly string[]])[], dialect: ShellDialect = 'bash'): void {
@@ -120,7 +120,48 @@ describe('hookSkips: git config', () => {
       ['git config core.hooksPath', []],
       ['git config user.name x', []],
       ['git config --unset user.name', []],
-      ['git config "$KEY" /dev/null', []],
+    ]);
+  });
+
+  it('doubts a write of a key only known when it runs, which may be core.hooksPath', () => {
+    expectSkips([
+      ['git config "$KEY" /dev/null', ['config|?git config $KEY /dev/null']],
+      ['git config $K /dev/null', ['config|?git config $K /dev/null']],
+      ['git config --unset "$KEY"', ['config|?git config --unset $KEY']],
+    ]);
+  });
+});
+
+describe('hookSkips: a word only known when it runs (T4163)', () => {
+  it('doubts one that may stand as an option, or a value the shell may split or drop', () => {
+    expectSkips([
+      ['git commit -m msg $X', ['commit|?$X']],
+      ['git commit -m msg "$X"', ['commit|?$X']],
+      ['git commit -m $msg', ['commit|?$msg']],
+      ['git commit -m "$@"', ['commit|?$@']],
+      ['git commit -m {a,b}', ['commit|?{a,b}']],
+      ['git push origin "$b"', ['push|?$b']],
+      ['git push origin $(git branch --show-current)', ['push|?$(git branch --show-current)']],
+    ]);
+    expectSkips([['git commit -m $msg', ['commit|?$msg']]], 'powershell');
+  });
+
+  it('trusts a quoted value, a word that starts with written text, and a word after --', () => {
+    expectSkips([
+      ['git commit -m "$msg"', []],
+      ["git commit -m \"$(cat <<'EOF'\nfix: x\nEOF\n)\"", []],
+      ['git push origin "refs/heads/$b"', []],
+      ['git push origin "feature/$b"', []],
+      ['git commit -m x -- $f', []],
+      ['git commit --no-verify --verify -m "$v"', []],
+    ]);
+  });
+
+  it('names a skip written out over a doubt', () => {
+    expectSkips([
+      ['git commit --no-verify -m $msg', ['commit|--no-verify']],
+      ['git commit $X --no-verify', ['commit|--no-verify']],
+      ['HUSKY=0 git commit -m $msg', ['commit|HUSKY=0']],
     ]);
   });
 });
