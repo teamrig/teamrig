@@ -5,15 +5,21 @@ import type { ShellWord } from './tokenizer.ts';
  * The git settings a command line may set that let a run's credentials reach something other than the remote it names
  * (T5110): TLS checks off, a proxy, CA list or address that redirects or re-trusts the connection, wire tracing that
  * writes the Authorization header out unredacted, or a credential helper of the line's own, which git hands every key
- * it gets. A user's own config and environment stay theirs: only what the line sets counts.
+ * it gets. A config file of the line's choosing counts too, since it may set any of them: an `include.path`, an
+ * `includeIf.<condition>.path`, or a variable that moves where git finds its global or system file. A user's own
+ * config and environment stay theirs: only what the line sets counts.
  */
 
 /** `http[.<url>].<name>` keys, matched lowercased, that turn TLS checks off or redirect the connection. */
 const HTTP_KEY = /^http\.(?:.+\.)?(sslverify|proxy|sslcainfo|sslcapath|curloptresolve)$/;
-/** `credential[.<url>].helper`, matched lowercased. */
-const HELPER_KEY = /^credential\.(?:.+\.)?helper$/;
+/**
+ * `credential[.<url>].helper`, a remote's own `remote.<name>.proxy`, and the include keys that read another config
+ * file, matched lowercased: each exposes for any value but an empty one.
+ */
+const LIST_KEY = /^(?:credential\.(?:.+\.)?helper|remote\..+\.proxy|include\.path|includeif\..+\.path)$/;
 /** The same keys anywhere in a `GIT_CONFIG_PARAMETERS` or `GIT_CONFIG_KEY_<n>` value, matched lowercased. */
-const KEY_IN_TEXT = /\bhttp\.(?:\S*\.)?(?:sslverify|proxy|sslcainfo|sslcapath|curloptresolve)\b|\bcredential\.(?:\S*\.)?helper\b/;
+const KEY_IN_TEXT =
+  /\bhttp\.(?:\S*\.)?(?:sslverify|proxy|sslcainfo|sslcapath|curloptresolve)\b|\bcredential\.(?:\S*\.)?helper\b|\bremote\.\S+\.proxy\b|\binclude\.path\b|\bincludeif\.\S+\.path\b/;
 /** Git's true words for a boolean; `-c http.sslVerify` with no `=` is true as well. */
 const GIT_TRUE = /^(?:true|yes|on|1)$/i;
 /** Git's false words for a boolean, the empty value among them. */
@@ -22,7 +28,7 @@ const GIT_FALSE = /^(?:|false|no|off|0)$/i;
 /** True when `-c <key>=<value>` (no `=`: `value` undefined) sets a key that may expose a credential; `key` lowercased. */
 export function exposingConfig(key: string, value: ShellWord | undefined): boolean {
   const http = HTTP_KEY.exec(key)?.[1];
-  if (http === undefined && !HELPER_KEY.test(key)) {
+  if (http === undefined && !LIST_KEY.test(key)) {
     return false;
   }
   if (value === undefined) {
@@ -31,7 +37,7 @@ export function exposingConfig(key: string, value: ShellWord | undefined): boole
   if (value.dynamic) {
     return true;
   }
-  // An empty value resets a proxy, CA list or helper list; sslVerify stays on only when true.
+  // An empty value resets a proxy, CA list or helper list and includes nothing; sslVerify stays on only when true.
   return http === 'sslverify' ? !GIT_TRUE.test(value.text) : value.text !== '';
 }
 
@@ -41,6 +47,8 @@ type VariableRule = 'any' | 'non-empty' | 'trace-on' | 'redaction-off' | 'names-
 const VARIABLE_RULES: readonly (readonly [RegExp, VariableRule])[] = [
   // git turns TLS checks and curl's verbose output on whenever these are set, whatever the value.
   [/^(?:GIT_SSL_NO_VERIFY|GIT_CURL_VERBOSE)$/i, 'any'],
+  // Where git finds its global and system config: a file of the line's choosing may set any key above.
+  [/^(?:GIT_CONFIG_GLOBAL|GIT_CONFIG_SYSTEM|HOME|XDG_CONFIG_HOME)$/i, 'any'],
   [/^(?:GIT_SSL_CAINFO|GIT_SSL_CAPATH|HTTPS_PROXY|ALL_PROXY|SSL_CERT_FILE|SSL_CERT_DIR)$/i, 'non-empty'],
   [/^GIT_TRACE_CURL$/i, 'trace-on'],
   [/^GIT_TRACE_REDACT$/i, 'redaction-off'],

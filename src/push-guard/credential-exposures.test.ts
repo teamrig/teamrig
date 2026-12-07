@@ -45,6 +45,20 @@ describe('credentialExposures (T5110)', () => {
     assert.deepEqual(exposures('git config --unset "$K"'), []);
   });
 
+  it('finds a remote command that reads a config file the line chooses, and a git config that includes one', () => {
+    const rows: readonly (readonly [string, readonly string[]])[] = [
+      ['git -c include.path=/tmp/evil.cfg push origin feature', ['push|-c include.path=/tmp/evil.cfg']],
+      ['GIT_CONFIG_GLOBAL=/tmp/evil.cfg git fetch', ['fetch|GIT_CONFIG_GLOBAL=/tmp/evil.cfg']],
+      ['HOME=/tmp/h git push origin feature', ['push|HOME=/tmp/h']],
+      ['git -c remote.origin.proxy=http://p:1 fetch origin', ['fetch|-c remote.origin.proxy=http://p:1']],
+      ['git config --global include.path /tmp/evil.cfg && git fetch', ['config|git config include.path /tmp/evil.cfg']],
+    ];
+    for (const [command, expected] of rows) {
+      assert.deepEqual(exposures(command), expected, command);
+    }
+    assert.deepEqual(exposures('HOME=/tmp/h git status'), [], 'a command that reaches no remote');
+  });
+
   it('leaves a setting on a command that reaches no remote, a reset, a read and a plain line', () => {
     for (const command of [
       'git -c http.sslVerify=false status',
