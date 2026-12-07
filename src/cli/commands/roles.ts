@@ -6,6 +6,7 @@ import { noPositionals, onePositional, UsageError, type ParsedArgs } from '../ar
 import { listOf } from '../inputs.ts';
 import { checkedNextConfig, checkedWholeConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rosterOf, sessionIdOf } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { rewriteInstalledLines } from './automode.ts';
 
 /**
  * `roles grant`, `roles revoke` and `roles list` (T2984): the team's service roles, each the teamrig commands for an
@@ -56,20 +57,25 @@ async function changeRoles(args: ParsedArgs, runtime: CliRuntime, name: string, 
       throw new RefusedError(planned.problem);
     }
     const next = withRoles(file, planned.value);
-    checkedNextConfig(next, runtime.userHome);
+    const nextConfig = checkedNextConfig(next, runtime.userHome);
     const role = planned.value[name];
     const what = describeRole(name, role);
     // A grant shows what its commands reach, pull requests included, so the owner says yes to that (T2984).
     const reach = change.verb === 'grant' && role !== undefined ? role.commands.map((command) => `REACH ${command}: ${SERVICE_COMMAND_REACH[command]}`) : [];
-    if (!args.switches.has('yes')) {
+    // Only a revoke rewrites the auto mode lines: a stale grant there narrows nothing the hook allows, a stale revoke
+    // widens it (T6672 F1). A grant's new line waits for the owner's own `automode install`, as `check` flags.
+    const rewrite = (write: boolean): Promise<boolean> => (change.verb === 'revoke' ? rewriteInstalledLines(runtime, kit, nextConfig, write) : Promise.resolve(true));
+    const yes = args.switches.has('yes');
+    if (!yes) {
       runtime.out.stdout(`PREVIEW roles ${change.verb} ${what}; nothing written (add --yes to write)`);
       reach.forEach((line) => runtime.out.stdout(line));
+      await rewrite(false);
       return EXIT.ok;
     }
     const backup = await writer.write(next, change.backupName);
     runtime.out.stdout(`${change.verb === 'grant' ? 'GRANTED' : 'REVOKED'} ${what}; the old config is at ${backup}`);
     reach.forEach((line) => runtime.out.stdout(line));
-    return EXIT.ok;
+    return (await rewrite(true)) ? EXIT.ok : EXIT.failed;
   });
 }
 

@@ -574,7 +574,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       every session only where each command checks its caller; teamrig's guard asks before a session's call;
       without --yes it writes nothing
   roles revoke <role> [--holder <id|name>] [--yes]   (the owner) takes the role off one holder, or off the
-      team when no --holder; the next call reads it; without --yes it shows the change and writes nothing
+      team when no --holder; the next call reads it; it rewrites the team's auto mode lines where they are
+      installed in your own settings, else names the install to run; without --yes it shows both, writing nothing
   roles list                   each service role, who holds it and what it runs
   refresh <id|name>            the lead asks a session to write its handover when it next sets a task done
   refresh --ready              the handover the turn end asked to fix is complete as it is (the turn end takes one with both sections itself)

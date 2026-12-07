@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { SERVICE_COMMAND_REACH } from '../permissions/service-commands.ts';
-import { CliHarness, CONFIG_PATH, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { CliHarness, CONFIG_PATH, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { ok } from '../testing/hired-team.ts';
 import { EXIT } from './runtime.ts';
 
@@ -14,6 +14,16 @@ function rolesOf(kit: CliHarness): unknown {
   const config: unknown = text === undefined ? undefined : JSON.parse(text);
   assert.ok(isRecord(config));
   return config['serviceRoles'];
+}
+
+/** The person's own host settings, where `automode install` puts the team's lines. */
+const SETTINGS = join(USER_HOME, '.claude', 'settings.json');
+
+/** The installed service roles line, as the host's automatic approval reads it. */
+function rolesLineOf(kit: CliHarness): string {
+  const line = (kit.files.get(SETTINGS) ?? '').split('\n').find((text) => text.includes('Service roles:'));
+  assert.ok(line !== undefined, 'the service roles line is installed');
+  return line;
 }
 
 function refusal(result: CliResult): string {
@@ -67,6 +77,38 @@ describe('roles grant, revoke and list', () => {
     assert.deepEqual(ok(await kit.run(['roles', 'list'])).stdout, [
       'no service roles; the owner grants one with `teamrig roles grant <role> --holder <id> --commands <a,b> --yes`',
     ]);
+  });
+
+  it("rewrites the installed auto mode lines on a revoke, so the host's approval no longer reads the holder as granted (T6672 F1)", async () => {
+    const kit = new CliHarness({ ...TEAM, serviceRoles: { github: { holders: ['alpha', 'bravo'], commands: ['issue close'] } } });
+    ok(await kit.run(['automode', 'install', '--yes']));
+    assert.ok(rolesLineOf(kit).includes('alpha'), rolesLineOf(kit));
+    const installed = kit.files.get(SETTINGS);
+    const preview = ok(await kit.run(['roles', 'revoke', 'github', '--holder', 'alpha']));
+    assert.match(preview.stdout.join('\n'), /\nAUTOMODE with --yes, would rewrite team \S+'s auto mode lines in .*settings\.json:\n {2}REMOVE .*\n {2}ADD /);
+    assert.equal(kit.files.get(SETTINGS), installed, 'a preview writes no settings');
+    const result = ok(await kit.run(['roles', 'revoke', 'github', '--holder', 'alpha', '--yes']));
+    assert.match(result.stdout[1] ?? '', /^REWROTE team \S+'s auto mode lines in .*settings\.json; the old settings file is at /);
+    assert.ok(!rolesLineOf(kit).includes('alpha') && rolesLineOf(kit).includes('bravo'), rolesLineOf(kit));
+    assert.match(ok(await kit.run(['roles', 'revoke', 'github', '--yes'])).stdout[1] ?? '', /^REWROTE /);
+    assert.match(rolesLineOf(kit), /grants none/);
+  });
+
+  it('names the install to run where the lines are not in the settings, writing none there', async () => {
+    const kit = new CliHarness({ ...TEAM, serviceRoles: { github: { holders: ['alpha'], commands: ['issue close'] } } });
+    const result = ok(await kit.run(['roles', 'revoke', 'github', '--yes']));
+    assert.match(result.stdout[1] ?? '', /^AUTOMODE team \S+'s auto mode lines are not in .*settings\.json; .*run `teamrig automode install --yes` there$/);
+    assert.equal(kit.files.get(SETTINGS), undefined);
+  });
+
+  it('keeps the revoke but fails, naming the install to run, when the settings cannot be read', async () => {
+    const kit = new CliHarness({ ...TEAM, serviceRoles: { github: { holders: ['alpha'], commands: ['issue close'] } } });
+    await kit.files.write(SETTINGS, '{ not json');
+    const result = await kit.run(['roles', 'revoke', 'github', '--yes']);
+    assert.equal(result.code, EXIT.failed, result.stdout.join('\n'));
+    assert.match(result.stdout[1] ?? '', /^NOT REWRITTEN team \S+'s auto mode lines in .*settings\.json: .*; fix that, then run `teamrig automode install --yes`$/);
+    assert.equal(rolesOf(kit), undefined, 'the revoke is written all the same');
+    assert.equal(kit.files.get(SETTINGS), '{ not json');
   });
 
   it('refuses a team holder for a command that acts as whoever runs it, writing nothing', async () => {

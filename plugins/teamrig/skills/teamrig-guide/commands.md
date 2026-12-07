@@ -4179,6 +4179,11 @@ Takes a service role off one holder (`teamrig roles revoke <role> --holder <id|n
 team without `--holder`; the last holder's leaving drops the role. A session cannot be taken off a role `team`
 holds: revoke the role. The owner runs it, as for a grant (see `teamrig roles grant`).
 
+A revoke also rewrites the team's auto mode lines (`teamrig automode install`) where they are installed in the
+settings of the person running it, routes only, keeping the old file: a revoke left only in the config would still
+read as granted to the host's automatic approval. Where the lines are not there, it names the install to run in the
+settings that hold them. Without `--yes` it shows that rewrite too.
+
 Flags:
 
 - `--holder <id|name>`: the session to take the role off.
@@ -4194,6 +4199,9 @@ Output:
 
 ```text
 REVOKED github: no role; the old config is at ~/.teamrig/teams/shop/backups/config.roles-revoke.json
+REWROTE team shop's auto mode lines in ~/.claude/settings.json; the old settings file is at ~/.teamrig/backups/claude-settings.json
+  REMOVE ~/.claude/settings.json autoMode.environment: [teamrig shop] Service roles: ...
+  ADD ~/.claude/settings.json autoMode.environment: [teamrig shop] Service roles: team shop grants none ...
 ```
 
 ### teamrig roles list

@@ -8,10 +8,11 @@ import { readAllowRecord, sameRecord, withOwned, writeAllowRecord } from '../all
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import type { PermissionsDocument } from '../../ports/host/index.ts';
 import { checked } from '../user-settings.ts';
-import { permissionsOf } from '../host.ts';
+import type { KitConfig } from '../../config/types.ts';
+import { permissionsIfKept, permissionsOf } from '../host.ts';
 import { permissionsTargetOf, readPermissionsFile, writePermissionsFile } from '../permissions-file.ts';
-import { openTeamKit, requireConfig } from '../kit.ts';
-import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { openTeamKit, requireConfig, type Kit } from '../kit.ts';
+import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 
 /**
  * `automode install` and `automode uninstall`: put the team's tagged lines into the host's trusted routes setting, the
@@ -69,6 +70,57 @@ export async function uninstall(args: ParsedArgs, runtime: CliRuntime): Promise<
     return { settings: removal.settings, changes: [{ setting: routes.routesSetting, removed: removal.removed, added: removal.added }], owned: undefined };
   };
   return apply(args, runtime, permissions.document, plan, `team ${team} has no lines there`);
+}
+
+/**
+ * After `roles revoke` (T6672 F1): rewrites the team's trusted routes in the settings of the person running it, if they
+ * are there, from `config`, the config just written. A revoke left only in the config would still read as granted to
+ * the host's automatic approval, which then approves what the permission hook no longer does: a stale revoke widens.
+ * Only the routes change, never the allow rules or the program pin, which install keeps. Lines installed in another
+ * user's settings are named with the command to run there. Returns false when the lines are there but could not be
+ * rewritten, after saying why.
+ */
+export async function rewriteInstalledLines(runtime: CliRuntime, kit: Pick<Kit, 'paths'>, config: KitConfig, write: boolean): Promise<boolean> {
+  const permissions = permissionsIfKept(runtime);
+  const routes = permissions?.routes;
+  if (permissions === undefined || routes === undefined) {
+    // Such a host has no trusted routes, so no line of the team's grants anything there.
+    return true;
+  }
+  const facts = autoModeFactsOf(kit.paths.team, homeRelative(kit.paths.home, runtime.userHome), config);
+  const target = permissionsTargetOf(runtime, permissions.document);
+  const where = `team ${facts.team}'s auto mode lines in ${target.settingsPath}`;
+  try {
+    const settings = await readPermissionsFile(runtime, permissions.document, target.settingsPath);
+    const tag = kitTag(facts.team);
+    if (checked(routes.uninstallRoutes(settings.json, tag)).removed.length === 0) {
+      runtime.out.stdout(
+        `AUTOMODE team ${facts.team}'s auto mode lines are not in ${target.settingsPath}; where they are installed in another user's settings, run \`teamrig automode install --yes\` there`,
+      );
+      return true;
+    }
+    const routed = checked(routes.installRoutes(settings.json, tag, kitLines(facts)));
+    if (routed.settings === undefined) {
+      runtime.out.stdout(`AUTOMODE ${where} already match the config`);
+      return true;
+    }
+    const steps = stepsOf(target.settingsPath, [{ setting: routes.routesSetting, removed: routed.removed, added: routed.added }]);
+    if (!write) {
+      runtime.out.stdout(`AUTOMODE with --yes, would rewrite ${where}:`);
+      steps.forEach((line) => runtime.out.stdout(line));
+      return true;
+    }
+    const backup = await writePermissionsFile(runtime, permissions.document, target, settings, routed.settings);
+    runtime.out.stdout(`REWROTE ${where}${backup === undefined ? '' : `; the old settings file is at ${backup}`}`);
+    steps.forEach((line) => runtime.out.stdout(line));
+    return true;
+  } catch (error) {
+    if (!(error instanceof RefusedError)) {
+      throw error;
+    }
+    runtime.out.stdout(`NOT REWRITTEN ${where}: ${error.message}; fix that, then run \`teamrig automode install --yes\``);
+    return false;
+  }
 }
 
 async function factsOf(runtime: CliRuntime): Promise<AutoModeFacts> {
