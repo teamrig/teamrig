@@ -137,15 +137,15 @@ export function sharedHostMemory(memory: HostMemory, sharing: ProcessSharing, ev
  */
 export const PROCESS_CLAIM_TIMINGS: LockTimings = { ttlMs: 60_000, pollMs: 0, waitMs: 0 };
 
-/** The sharing of this host's process sample, in the kit home on real files; `alive` tells whether a claim's holder runs. */
-export function nodeProcessSharing(kitHome: string, alive: (pid: number) => boolean): ProcessSharing {
+/** The sharing of this host's process sample, in the kit home on real files; `processes` tells whether a claim's holder runs. */
+export function nodeProcessSharing(kitHome: string, processes: { alive(pid: number): boolean }): ProcessSharing {
   const files = nodeFiles(realSleep);
   const claim = new FileLock(join(kitHome, PROCESS_SAMPLE_CLAIM_FILE), PROCESS_CLAIM_TIMINGS, {
     files,
     clock: systemClock,
     sleep: realSleep,
     pid: process.pid,
-    alive,
+    alive: (pid) => processes.alive(pid),
     newId: () => randomUUID(),
   });
   return { file: join(kitHome, PROCESS_SAMPLE_FILE), files, clock: systemClock, claim };

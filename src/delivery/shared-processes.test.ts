@@ -1,4 +1,6 @@
 import { describe, it } from 'node:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { FakeClock } from '../testing/fake-clock.ts';
@@ -47,6 +49,10 @@ describe('sampleText and parseSample', () => {
   it('write a start of 0 for a row that tells only what it committed, so the commit stays in its column', () => {
     const text = sampleText(5, [{ pid: 4, parent: 1, bytes: 8, committed: 16 }]);
     assert.equal(text, 'taken 5\n4,1,8,0,16\n');
+  });
+
+  it('keep the start of a ps row that tells no commit', () => {
+    assert.equal(sampleText(5, [{ pid: 4, parent: 1, bytes: 8, startedMs: 3 }]), 'taken 5\n4,1,8,3\n');
   });
 
   it('find no sample in text without a taken line', () => {
@@ -223,6 +229,30 @@ describe('sharedHostMemory', () => {
 describe('nodeProcessSharing', () => {
   it('keeps the sample in the kit home', () => {
     const home = join('kit', 'home');
-    assert.equal(nodeProcessSharing(home, () => true).file, join(home, 'process-sample.txt'));
+    assert.equal(nodeProcessSharing(home, { alive: () => true }).file, join(home, 'process-sample.txt'));
+  });
+});
+
+describe('sharedHostMemory, outside its watches', () => {
+  it('answers free memory, RAM, commit charge and holders as the host memory does', async () => {
+    const clock = new FakeClock(100_000);
+    const memory = new CountingMemory(6000);
+    memory.charge = { usedMb: 10, limitMb: 20 };
+    const shared = sharedHostMemory(memory, sharingOf(new MemoryFiles({}, clock), clock), NO_TICKS);
+    assert.deepEqual([shared.freeMb(), shared.totalMb(), await shared.commit(), await shared.holders()], [6000, 32768, { usedMb: 10, limitMb: 20 }, []]);
+  });
+});
+
+describe('nodeProcessSharing, on real files', () => {
+  it('takes over a claim whose holder has ended, then writes the sample beside it', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'teamrig-sample-'));
+    try {
+      await writeFile(join(home, 'process-sample.claim'), JSON.stringify({ pid: 999_999, at: Date.now(), id: 'gone' }));
+      const sharing = nodeProcessSharing(home, { alive: (pid) => pid !== 999_999 });
+      assert.deepEqual(await sharedProcessList(sharing, INTERVAL, lister(ROWS).list)(), ROWS);
+      assert.deepEqual(parseSample((await sharing.files.read(sharing.file)) ?? '')?.rows, ROWS);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });

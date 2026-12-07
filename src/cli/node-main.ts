@@ -155,7 +155,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     steps: nodeStepRunner(process.platform),
     memory: sharedHostMemory(
       nodeHostMemory(process.platform),
-      nodeProcessSharing(resolveKitHome(process.env, homedir()), (pid) => sessionProcesses.alive(pid)),
+      nodeProcessSharing(resolveKitHome(process.env, homedir()), sessionProcesses),
       nodeEvery,
     ),
     cpu: nodeHostCpu(),
