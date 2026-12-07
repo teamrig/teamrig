@@ -147,8 +147,8 @@ export class FakeIssueHost implements IssueHost {
 
   /**
    * From now on, it has issue fields: a read of any repository gives `read`, and each field or type write is recorded
-   * and ends with `end`. Given `types`, a types read gives them, as a tracker on plugin API 2.5.0 has; without, it has
-   * no types read, as one built before.
+   * and ends with `end`. Given `types`, a types read gives them, as a tracker with the optional types read has;
+   * without, it has no types read, as a tracker lacking that member.
    */
   hasFields(read: HostFieldRead, end: HostEnd = { kind: 'done' }, types?: HostTypesRead): this {
     this.fields = {
