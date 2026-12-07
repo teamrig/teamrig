@@ -31,6 +31,7 @@ function input(teams: readonly ExportTeam[], extra: Partial<ExportInput> = {}): 
     namings: new Map(),
     includePrivate: false,
     skip: [],
+    reviewed: [],
     scanner: new SecretScanner(['INTERNAL-[0-9]+']),
     highestId: 42,
     writer: '9.9.9',
@@ -136,6 +137,76 @@ describe('planExport', () => {
   it("names the secret's line, so a long file needs no search", () => {
     const plan = planExport(input([team([{ path: `${FOLDER}/notes/n.md`, text: 'a\nb\nkey INTERNAL-1234\nc' }])]));
     assert.match(plan.refusals[0]?.reason ?? '', /\) on line 3; move the secret/);
+  });
+
+  describe('a file the owner reviewed', () => {
+    const NOTE = `${FOLDER}/notes/n.md`;
+    // A path rewritten to a token, so the review pins the file as read, not the text the bundle holds.
+    const TEXT = 'a\n/u/.teamrig/x\nkey INTERNAL-1234';
+    const SHA = sha256Of(Buffer.from(TEXT, 'utf8'));
+
+    it('refuses an unreviewed secret, naming the sha256 a review pins and --reviewed, never the text', () => {
+      const reason = planExport(input([team([{ path: NOTE, text: TEXT }])])).refusals[0]?.reason ?? '';
+      assert.match(reason, new RegExp(`--reviewed ${NOTE}@${SHA} carries it as it is$`));
+      assert.doesNotMatch(reason, /INTERNAL-1234/);
+    });
+
+    it('carries it at the reviewed sha256, tokenized, listing what matched and where', () => {
+      const plan = planExport(input([team([{ path: NOTE, text: TEXT }])], { reviewed: [{ path: NOTE, sha256: SHA }] }));
+      assert.deepEqual(plan.refusals, []);
+      assert.deepEqual(
+        plan.files.map((file) => [file.path, file.text]),
+        [['notes/n.md', 'a\n{{tr:kitHome}}/x\nkey INTERNAL-1234']],
+      );
+      assert.deepEqual(plan.reviewed, [{ team: 'a', path: 'notes/n.md', description: 'secret pattern from the team config', line: 3, sha256: SHA }]);
+      assert.deepEqual(plan.unusedReviews, []);
+    });
+
+    it('refuses it again once its bytes changed, naming both hashes', () => {
+      const changed = `${TEXT}\nkey INTERNAL-5678`;
+      const plan = planExport(input([team([{ path: NOTE, text: changed }])], { reviewed: [{ path: NOTE, sha256: SHA }] }));
+      assert.deepEqual(plan.files, []);
+      assert.deepEqual(plan.reviewed, []);
+      const reason = plan.refusals[0]?.reason ?? '';
+      assert.match(reason, new RegExp(`^changed since it was reviewed: --reviewed pins sha256 ${SHA}, its bytes now hash to ${sha256Of(Buffer.from(changed))}`));
+      assert.doesNotMatch(reason, /INTERNAL-/);
+    });
+
+    it('names a review of a file no secret shape matches, so a stale or mistyped one is caught', () => {
+      const plan = planExport(
+        input([team([{ path: NOTE, text: 'plain' }])], {
+          reviewed: [
+            { path: NOTE, sha256: sha256Of(Buffer.from('plain')) },
+            { path: `${FOLDER}/notes/typo.md`, sha256: SHA },
+          ],
+        }),
+      );
+      assert.deepEqual(plan.unusedReviews, [NOTE, `${FOLDER}/notes/typo.md`]);
+      assert.deepEqual(
+        plan.files.map((file) => file.path),
+        ['notes/n.md'],
+      );
+    });
+
+    it('carries a reviewed binary file at the sha256 of its bytes', () => {
+      const bytes = Uint8Array.from([0x00, 0xff, ...Buffer.from('INTERNAL-1234')]);
+      const path = `${FOLDER}/notes/blob.bin`;
+      const refused = planExport(input([team([{ path, bytes }])]));
+      assert.match(refused.refusals[0]?.reason ?? '', new RegExp(`--reviewed ${path}@${sha256Of(bytes)} `));
+      const carried = planExport(input([team([{ path, bytes }])], { reviewed: [{ path, sha256: sha256Of(bytes) }] }));
+      assert.deepEqual(carried.refusals, []);
+      assert.deepEqual(
+        carried.reviewed.map((file) => [file.path, file.line]),
+        [['notes/blob.bin', undefined]],
+      );
+    });
+
+    it('matches the exact file only: a review of its folder carries nothing', () => {
+      const plan = planExport(input([team([{ path: NOTE, text: TEXT }])], { reviewed: [{ path: `${FOLDER}/notes`, sha256: SHA }] }));
+      assert.deepEqual(plan.files, []);
+      assert.equal(plan.refusals.length, 1);
+      assert.deepEqual(plan.unusedReviews, [`${FOLDER}/notes`]);
+    });
   });
 
   it('carries a binary file byte for byte, marked binary in the manifest, tokenizing no path in it', () => {
@@ -261,6 +332,19 @@ describe('planExport with an AI CLI folder', () => {
     assert.equal(plan.refusals[0]?.team, 'hosts/claude-code/project-memory/api');
     assert.equal(plan.refusals[0]?.path, 'notes.md');
     assert.match(plan.refusals[0]?.reason ?? '', /looks like it holds a secret/);
+  });
+
+  it("carries a host file the owner reviewed, as a team's file, its --reviewed entry counted used (T6652)", () => {
+    const path = `${MEMORY}/notes.md`;
+    const sha256 = sha256Of(Buffer.from('key INTERNAL-1', 'utf8'));
+    const plan = planExport(input([], { hostFolders: [hostFolder([{ path, text: 'key INTERNAL-1' }])], reviewed: [{ path, sha256 }] }));
+    assert.deepEqual(plan.refusals, []);
+    assert.deepEqual(
+      plan.hostFiles.map((file) => file.path),
+      ['notes.md'],
+    );
+    assert.deepEqual(plan.reviewed, [{ team: 'hosts/claude-code/project-memory/api', path: 'notes.md', description: 'secret pattern from the team config', line: 1, sha256 }]);
+    assert.deepEqual(plan.unusedReviews, []);
   });
 
   it("carries a root's folder name as a host names it, by the naming the caller passes", () => {

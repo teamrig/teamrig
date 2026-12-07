@@ -2991,7 +2991,10 @@ those folders goes in as written, listed in `UNRESOLVED` lines (one per file, th
 (an image, an archive) goes in byte for byte, counted as binary on the `BUNDLE` line. It stops with exit 2, naming
 each, on a file that looks like it holds a secret (the shape, never the text) and one it cannot read or bigger than
 64 MiB, saying why (the OS error's code and message, as a synced folder gives for a file not yet on this machine);
-`--skip` leaves such a file, or its whole folder, out. E-mail addresses, git authors and names in notes go in as
+`--skip` leaves such a file, or its whole folder, out. A file a secret shape matches that you read and found holding
+no secret (a note about a secret's shape, an archived event quoting a made-up one) goes in with `--reviewed`, pinned
+to the sha256 of its bytes that its refusal names; it is listed in a `REVIEWED` line, and refused again once its bytes
+change. E-mail addresses, git authors and names in notes go in as
 written.
 
 The move also carries the AI CLIs' own files a team needs on the new machine: for each AI CLI the teams run on, each
@@ -3020,6 +3023,9 @@ Flags:
 - `--skip-file <file>`: the paths to leave out, one per line, as `--skip` takes them; blank lines and a `#` at a
   line's start or after a space start a comment, so the list judged at a dry run days before the move keeps each reason beside its path. A file
   that is not there or cannot be read stops the export.
+- `--reviewed <file>@<sha256>,...`: files you read and found holding no secret though a shape matches, each pinned to
+  the sha256 of its bytes (the refusal names it, and any sha256 tool gives the same); one whose bytes differ is refused
+  with both hashes, and a file that is not refused for a secret is refused as a review that matches nothing.
 - `--yes`: write the bundle (the owner's alone).
 
 Example:
