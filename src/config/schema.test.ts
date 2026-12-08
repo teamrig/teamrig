@@ -211,6 +211,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   registerSimilarThreshold: 'register.similarThreshold',
   githubFollowMax: 'github.followMax',
   githubDesignAssignees: 'github.designAssignees',
+  runApproveRefusePaths: 'github.runApproveRefusePaths',
   syncScopeLabels: 'sync.scope.labels',
   syncMaxOpen: 'sync.maxOpen',
   syncMaxNewPerSync: 'sync.maxNewPerSync',

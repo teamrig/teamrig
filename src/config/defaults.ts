@@ -425,6 +425,7 @@ export const DEFAULT_GITHUB: GithubConfig = {
   acceptLabel: 'teamrig',
   designAssignees: [],
   similarThreshold: 0.35,
+  runApproveRefusePaths: [],
   activity: true,
   followMax: 20,
   stamp: true,

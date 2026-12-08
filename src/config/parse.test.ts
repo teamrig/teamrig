@@ -46,7 +46,7 @@ describe('parseConfig', () => {
     assert.deepEqual(config.meetingNotices, { enabled: true, beforeMinutes: 5, atStart: true, missedAfterMinutes: 5, osToast: true, tabToast: true, leadInbox: true });
     assert.deepEqual(config.tests, { maxFailureChars: 4000 });
     assert.deepEqual(config.steps, { backupDays: 7 });
-    assert.deepEqual(config.github, { repos: [], owners: {}, areaOwners: {}, areaPaths: {}, sessions: {}, closedDays: 14, probeSeconds: 60, statusPush: false, acceptLabel: 'teamrig', designAssignees: [], similarThreshold: 0.35, activity: true, followMax: 20, stamp: true, fields: DEFAULT_ISSUE_FIELDS });
+    assert.deepEqual(config.github, { repos: [], owners: {}, areaOwners: {}, areaPaths: {}, sessions: {}, closedDays: 14, probeSeconds: 60, statusPush: false, acceptLabel: 'teamrig', designAssignees: [], similarThreshold: 0.35, runApproveRefusePaths: [], activity: true, followMax: 20, stamp: true, fields: DEFAULT_ISSUE_FIELDS });
     assert.deepEqual(config.sync, { scope: { all: false, assigned: 'team', labels: ['teamrig'] }, maxOpen: 200, maxNewPerSync: 50 });
     assert.deepEqual(config.register, DEFAULT_REGISTER);
     assert.deepEqual(config.budget, DEFAULT_BUDGET);
@@ -728,6 +728,7 @@ describe('parseConfig', () => {
       acceptLabel: 'teamrig',
       designAssignees: [],
       similarThreshold: 0.35,
+      runApproveRefusePaths: [],
       activity: true,
       followMax: 20,
       stamp: true,
@@ -878,6 +879,20 @@ describe('parseConfig', () => {
       assert.ok(paths(parsed.issues).every((path) => path.startsWith('github.designAssignees')) && parsed.issues.length > 0, JSON.stringify(wrong));
       assert.ok(parsed.config.github.designAssignees.every((login) => /^[a-z0-9][a-z0-9-]{0,38}$/u.test(login)), JSON.stringify(wrong));
     }
+  });
+
+  it('reads the github run-approve refused paths as globs of one line, leaving out and reporting a bad one (T3200)', () => {
+    const { config, issues } = parseConfig({ ...ROSTER, github: { runApproveRefusePaths: ['tools/ci/**', 'Makefile'] } });
+    assert.deepEqual(issues, []);
+    assert.deepEqual(config.github.runApproveRefusePaths, ['tools/ci/**', 'Makefile']);
+    for (const wrong of ['', 7, 'a\nb', 'x'.repeat(201)]) {
+      const parsed = parseConfig({ ...ROSTER, github: { runApproveRefusePaths: ['tools/ci/**', wrong] } });
+      assert.deepEqual(paths(parsed.issues), ['github.runApproveRefusePaths[1]'], JSON.stringify(wrong));
+      assert.deepEqual(parsed.config.github.runApproveRefusePaths, ['tools/ci/**']);
+    }
+    const many = parseConfig({ ...ROSTER, github: { runApproveRefusePaths: Array.from({ length: 33 }, (_, at) => `p${at}/**`) } });
+    assert.deepEqual(paths(many.issues), ['github.runApproveRefusePaths']);
+    assert.deepEqual(parseConfig({ ...ROSTER, github: { runApproveRefusePaths: 'tools/ci/**' } }).config.github.runApproveRefusePaths, []);
   });
 
   it('reads no service roles by default', () => {

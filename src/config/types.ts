@@ -884,6 +884,12 @@ export interface GithubConfig {
    */
   readonly similarThreshold: number;
   /**
+   * Globs of paths, read as `pushGuard.reviewPaths` reads them, whose change keeps `pr run-approve` from approving a
+   * pull request's held CI runs (T3200), beside the built-in ones (the code host's CI paths and merge/run-approve.ts:
+   * package manifests, lockfiles, registry settings), which no team removes. Empty by default.
+   */
+  readonly runApproveRefusePaths: readonly string[];
+  /**
    * Whether the automatic sync tells a task's owner each new comment, review, CI result, label, close and merge on the
    * issue or pull request the task holds, and each session the same on the items it follows (`teamrig follow`): what
    * asks it to act (changes requested, a failed check, a question, a mention) wakes it, the rest are quiet inbox lines.
