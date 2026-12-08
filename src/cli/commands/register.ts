@@ -910,7 +910,7 @@ export async function update(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   }
   const changes = { ...changesOf(args.flags, typedTimes(runtime, team.zone)), ...criticalOf(args.switches), ...pinOf(args.switches, by), ...exemptOf(args.switches, by) };
   const sizeBase = typeof changes.size === 'number' ? await readSizeBase(runtime, team.paths, team.config.sessions, id, runtime.clock.now()) : undefined;
-  const verdict = await team.register.update(by, id, changeIds(team.roster, changes), args.flags.get('note'), sizeBase);
+  const verdict = await team.register.update(by, id, changeIds(team.roster, changes), args.flags.get('note'), sizeBase, args.flags.get('why'));
   const code = report(runtime, verdict, 'UPDATED', team);
   warnNotelessOwnerCall(runtime, team, verdict);
   const told = [...(await tellNewOwner(runtime, team, by, verdict)), ...(await tellLeadersOfBlocker(runtime, team, by, verdict))];
