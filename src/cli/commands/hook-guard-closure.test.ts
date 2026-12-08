@@ -46,6 +46,13 @@ describe('what a guard hook loads at its start (T6807)', () => {
     assert.ok(loads.length <= GUARD_CEILING, `node-main.ts loads ${loads.length} files`);
   });
 
+  it(`hook-tool-end.ts loads neither hook.ts, the wake hook, the inbox command nor a guard but the picker's tab check, and stays under ${GUARD_CEILING} files`, () => {
+    const loads = loadsOf('hook-tool-end.ts');
+    const banned = ['hook.ts', 'hook-wake.ts', 'inbox.ts', 'hook-guard-set.ts', ...GUARD_MODULES, 'hook-readonly-allow.ts', 'hook-route-allow.ts', 'hook-sandbox-writer.ts'];
+    assert.deepEqual(loads.filter((file) => banned.includes(file)), []);
+    assert.ok(loads.length <= GUARD_CEILING, `hook-tool-end.ts loads ${loads.length} files`);
+  });
+
   it('hook-guard-set.ts loads no member until the set runs it, and no hook.ts', () => {
     const loads = loadsOf('hook-guard-set.ts');
     assert.deepEqual(loads.filter((file) => ['hook.ts', ...GUARD_MODULES, ...SET_ONLY_MODULES].includes(file)), []);
