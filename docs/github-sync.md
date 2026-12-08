@@ -50,7 +50,8 @@ the lead. An `area:` label on open issues that `areaOwners` lacks shows the lead
 per label, from what the last writing sync read, so the map is fixed once rather than issue by issue. After the
 import the owner is the team's: reassigning the task in teamrig sticks. So is
 closing it: a task the team sets done or dropped while its issue is open stays closed until the issue changes on
-GitHub after that (reopened, edited or commented on).
+GitHub after that (reopened, edited or commented on). Once the register archives such a task (finished over 8 days
+ago and in no current week plan), the issue stays its: the sync adds no new task for it and changes nothing.
 
 ### Whose issues become tasks
 
