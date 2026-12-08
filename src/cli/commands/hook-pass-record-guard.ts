@@ -60,7 +60,7 @@ export async function handoverWriteGuardReplyOf(runtime: CliRuntime, guard: Guar
  * config.
  */
 export async function passRecordGuardReplyOf(runtime: CliRuntime, event: HookEvent, guard: () => Promise<GuardLoad | undefined>): Promise<HookReply | undefined> {
-  const passRecord = passRecordGuardReply(event);
+  const passRecord = passRecordGuardReply(event, runtime.userHome);
   if (passRecord !== undefined || !writesAFile(event)) {
     return passRecord;
   }

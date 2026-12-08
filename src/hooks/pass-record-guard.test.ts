@@ -5,14 +5,15 @@ import { editEventOf, hookEventOf, replyText } from '../testing/host.ts';
 import { passRecordGuardReply, passRecordReach as reachOf, passRecordReason } from './pass-record-guard.ts';
 
 const RECORD = 'C:/work/repo/.git/local-ci/0123abcd.json';
+const HOME = 'C:/Users/someone';
 
 const call = (tool_name: string, tool_input: Record<string, string>): JsonRecord => ({ hook_event_name: 'PreToolUse', tool_name, tool_input });
 const shell = (command: string, tool = 'Bash'): JsonRecord => call(tool, { command });
 
 /** The guard on a hook payload, as the shipped host reads it. */
-const passRecordReach = (payload: JsonRecord): string | undefined => reachOf(hookEventOf(payload));
+const passRecordReach = (payload: JsonRecord): string | undefined => reachOf(hookEventOf(payload), HOME);
 /** What the hook prints for a payload. */
-const passRecordGuardOutput = (payload: JsonRecord): string => replyText('tool-start', passRecordGuardReply(hookEventOf(payload)));
+const passRecordGuardOutput = (payload: JsonRecord): string => replyText('tool-start', passRecordGuardReply(hookEventOf(payload), HOME));
 
 describe('passRecordReach', () => {
   it('names a file tool writing in the records folder, whatever its slashes, case or root', () => {
@@ -30,8 +31,8 @@ describe('passRecordReach', () => {
   it('names an edit of several files when any one is in the records folder, not only the first', () => {
     const other = { path: 'C:/work/repo/src/a.ts', texts: ['x'], change: undefined };
     const record = { path: RECORD, texts: ['{}'], change: undefined };
-    assert.equal(reachOf(editEventOf({ tool_name: 'apply_patch' }, [other, record])), `this apply_patch writes ${RECORD}, in the folder of the trees' pass records`);
-    assert.equal(reachOf(editEventOf({ tool_name: 'apply_patch' }, [other, { ...other, path: undefined }])), undefined);
+    assert.equal(reachOf(editEventOf({ tool_name: 'apply_patch' }, [other, record]), HOME), `this apply_patch writes ${RECORD}, in the folder of the trees' pass records`);
+    assert.equal(reachOf(editEventOf({ tool_name: 'apply_patch' }, [other, { ...other, path: undefined }]), HOME), undefined);
   });
 
   it('passes a file tool writing anywhere else, the code that names the folder too', () => {
@@ -57,6 +58,31 @@ describe('passRecordReach', () => {
     }
   });
 
+  it("passes a teamrig record command's prose that names the folder: text the register stores (T6785)", () => {
+    for (const [command, tool] of [
+      [`teamrig add --owner tr-guards --description 'the guard refused a line naming local-ci'`, 'Bash'],
+      [`teamrig inbox add teamrig --text "a record in .git/local-ci/ looked stale"`, 'Bash'],
+      [`teamrig set T1 --status verifying --note 'local-ci record written'; teamrig update T1 --proof 'local-ci'`, 'Bash'],
+      [`teamrig add --owner tr-guards --description 'names local-ci'`, 'PowerShell'],
+    ] as const) {
+      assert.equal(passRecordReach(shell(command, tool)), undefined, command);
+    }
+  });
+
+  it("names a teamrig line that reaches the folder outside its prose, or whose prose runs, or that is not teamrig's", () => {
+    for (const command of [
+      `teamrig add --description 'x' > .git/local-ci/0123abcd.json`,
+      `teamrig add --owner local-ci --description 'x'`,
+      `teamrig add --description "$(cp a .git/local-ci/)"`,
+      `teamrig add --description 'local-ci' && cp a .git/local-ci/`,
+      `./teamrig add --description 'local-ci'`,
+      `npx teamrig add --description 'local-ci'`,
+      `teamrig gh -- api repos/x --description 'local-ci'`,
+    ]) {
+      assert.equal(passRecordReach(shell(command)), `this Bash line names local-ci, the folder of the trees' pass records`, command);
+    }
+  });
+
   it('passes the tools that only read, and a call it cannot read', () => {
     assert.equal(passRecordReach(call('Read', { file_path: RECORD })), undefined);
     assert.equal(passRecordReach(call('Grep', { pattern: 'local-ci', path: 'src' })), undefined);
@@ -76,8 +102,8 @@ describe('passRecordGuardReply', () => {
 
   it('gives no reply for a call that does not, or an event with no call', () => {
     assert.equal(passRecordGuardOutput(shell('git status')), '');
-    assert.equal(passRecordGuardReply(hookEventOf(shell('git status'))), undefined);
-    assert.equal(passRecordGuardReply(hookEventOf({ hook_event_name: 'PreToolUse' })), undefined);
+    assert.equal(passRecordGuardReply(hookEventOf(shell('git status')), HOME), undefined);
+    assert.equal(passRecordGuardReply(hookEventOf({ hook_event_name: 'PreToolUse' }), HOME), undefined);
   });
 
   it('says what to do instead and that it is not to be routed around', () => {
