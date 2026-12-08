@@ -360,10 +360,10 @@ flowchart LR
   core --- pm
 ```
 
-Each kind of tool is a port in the plugin API (`src/plugin-api`): an AI tool's host, a task tool's connector and a
-terminal. Each tool's adapter sits in its own folder under `src/adapters` (Claude Code's host; the local, GitHub and
-Jira connectors; the six built-in terminals), declares what it supports, and is held to the same contract suites as
-every other adapter of its kind.
+Each kind of tool is a port in the plugin API (`src/plugin-api`): an AI CLI's host, a task tool's tracker and a
+terminal. Each tool's part sits in its own folder under `src/adapters` (the AI CLI adapters; the local, GitHub and
+Jira connectors; the six built-in terminal adapters), declares what it supports, and is held to the same contract
+suites as every other part of its kind. [The glossary](glossary.md) gives each of these words its one meaning.
 
 A terminal or editor plugs in as a host program that speaks the terminal protocol, with no change to teamrig's code:
 its own guide is [Build your own terminal host](guides/build-a-terminal-host.md).

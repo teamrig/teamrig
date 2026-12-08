@@ -93,11 +93,16 @@ function searchFindings(call: SearchCall, dir: string, rules: SecretRules): Secr
 
 /**
  * True when a Grep `glob` may pick a secret file in `target`: one of its `{a,b}` alternatives may, or it is too long
- * or has too many alternatives to read.
+ * or has too many alternatives to read. ripgrep reads a `--glob` as a gitignore line: one with no `/` anywhere in its
+ * text, before its groups are spelled out, is `**\/<glob>`, a file's name at any depth below the searched path. The
+ * guard reads an alternative so only where it spells a secret's own name (`namesFileOf`, lead ruling T2882 B): a
+ * wildcard over a spelled-out name (`*.json`) stays beside the path, so it refuses nothing a Grep with no glob passes.
  */
 function mayPick(rules: SecretRules, target: string, glob: string): boolean {
   const globs = glob.length > MAX_GREP_GLOB_LENGTH ? undefined : braceAlternatives(glob, MAX_GREP_ALTERNATIVES);
-  return globs === undefined || globs.some((one) => rules.paths.mayName(`${target}/${one}`, { dotfiles: true, sets: 'ripgrep' }));
+  const anyDepth = !glob.includes('/');
+  const baseOf = (one: string): string => (anyDepth && rules.paths.namesFileOf(one) ? `${target}/**` : target);
+  return globs === undefined || globs.some((one) => rules.paths.mayName(`${baseOf(one)}/${one}`, { dotfiles: true, sets: 'ripgrep' }));
 }
 
 /**

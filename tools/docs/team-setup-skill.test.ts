@@ -70,6 +70,13 @@ describe('the team-setup skill', () => {
     }
   });
 
+  it('has a team-wide hold name an end time and a re-check, and prefers a narrow hold', () => {
+    const checkpoint = stepTextOf('Checkpoint');
+    for (const text of ['`teamrig queue --exclusive`', 'waits on its task', 'names an end time about an hour out at most', 'never only an event', 'At the end time, re-check']) {
+      assert.ok(checkpoint.includes(text), `the checkpoint does not name ${text}`);
+    }
+  });
+
   it('asks for the main lead when a second root team joins the account', () => {
     assert.match(stepTextOf('Turn on the daily budget'), /`"accountLead": "<team>"` under `budget` in every root team's `config\.json` on the\saccount/);
   });

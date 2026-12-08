@@ -19,7 +19,7 @@ import { verdictIsCurrent, verdictReadOf, type SecurityVerdictPin } from './secu
 import { ITEM_TYPES, sizeProblem, type ApprovalVerdict, type ItemType, type TaskFieldName, type TaskFields, type TaskLevel, type TaskPrep } from './events.ts';
 import { droppedApproval, isRepark, taskNumber, type RegisterState, type Task } from './fold.ts';
 import { commitsNamed } from './head-sha.ts';
-import { ACTIVE_STATUSES, BLOCKER_PRIORITY_ID, FOLLOWUP_STATUSES, GITHUB_SOURCE, hasIssueOrReason, IMPORT_SOURCES, isImportSource, isIssueRef, isTopPriority, priorityText, SESSION_NAME, WAIT_STATUSES, type ImportSource, type TaskStatus } from './model.ts';
+import { ACTIVE_STATUSES, BLOCKER_PRIORITY_ID, FOLLOWUP_STATUSES, GITHUB_SOURCE, hasIssueOrReason, IMPORT_SOURCES, isImportSource, isIssueRef, isLocalRef, isTopPriority, ISSUE_LATER_REF_PREFIX, LOCAL_REF_PREFIX, priorityText, SESSION_NAME, WAIT_STATUSES, type ImportSource, type TaskStatus } from './model.ts';
 import { ITEM_TYPE_TRAITS, traitsOf } from './item-types.ts';
 import { waitsOnOwner } from './owner-waits.ts';
 import { asksReview, missedTaskIds, reviewGap, reviewGapText, reviewProblem, reviewTexts, type ProblemReview } from './review.ts';
@@ -364,6 +364,15 @@ export class RegisterPolicy {
     }
     const [only] = approvers;
     return only !== undefined && only === this.tree.above ? `the parent team's lead (${only})` : `the lead (${this.config.roles.lead})`;
+  }
+
+  /**
+   * Why the issue migrate role's holder may not link `task`, kept local, to an issue (T5220): the mark, not the role,
+   * holds it, so the words name the mark and the ref a task whose issue another session opens carries instead. Its
+   * reason is not repeated: it may say why the task stays private.
+   */
+  private keptLocalProblem(task: Task): string {
+    return `${task.id} is kept off GitHub (its ref starts "${LOCAL_REF_PREFIX.trim()}"): only its owner (${task.owner}) or ${this.approversText(task.owner)} lifts that mark; a task whose issue another session opens takes an "${ISSUE_LATER_REF_PREFIX.trim()}" ref (add --issue-later)`;
   }
 
   /** Who answers a `kind` wait on the owner's task in words: its approvers, and the security reviewer too when it answers one. */
@@ -1553,18 +1562,20 @@ export class RegisterPolicy {
    * issue for each task of the team and links it, replacing a note ref, while a task's issue stays its issue), and a
    * sub-lead hands a task only to itself or a session it leads, so work never leaves its group by a sub-lead's hand. A
    * holder of a service role giving `issue migrate` (T4606) may make that one change, the ref alone, on any task but one
-   * kept local (`local: <why>`, a security hole among them): lifting that mark stays its owner's or a leader's call.
+   * kept local (`local: <why>`, a security hole among them): lifting that mark stays its owner's or a leader's call,
+   * and the holder's refusal names the mark, so it is not read as a gap in the role (T5220).
    */
   private leaderUpdateProblem(task: Task, caller: string, names: readonly TaskFieldName[], changes: Partial<TaskFields>): string | undefined {
     const isLead = caller === this.tree.lead;
     const linksIssue = linksAnIssue(task, changes);
     // The migrate role's holder links every team task to the issue its run opened for it (T4606), and nothing else; a
     // task kept local is never one, so a holder's --yes run skips its row (migrate.ts skipReason asks this judge).
-    if (linksIssue && names.length === 1 && !hasIssueOrReason(task.ref) && roleHolding(this.config.serviceRoles, MIGRATE_COMMAND, caller) !== undefined) {
+    const migrates = linksIssue && names.length === 1 && roleHolding(this.config.serviceRoles, MIGRATE_COMMAND, caller) !== undefined;
+    if (migrates && !hasIssueOrReason(task.ref)) {
       return undefined;
     }
     if (!isLead && !this.tree.leads(caller, task.owner)) {
-      return `only the owner (${task.owner}) or ${this.approversText(task.owner)} changes ${task.id}`;
+      return migrates && isLocalRef(task.ref) ? this.keptLocalProblem(task) : `only the owner (${task.owner}) or ${this.approversText(task.owner)} changes ${task.id}`;
     }
     const allowed = isLead && (linksIssue || !this.config.sessions.includes(task.owner)) ? LEFT_OWNER_LEAD_FIELDS : LEAD_FIELDS;
     const notLead = names.filter((name) => !allowed.includes(name));

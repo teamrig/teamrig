@@ -11,6 +11,7 @@ import { nodeFolderSignals } from "../core/folder-signals.js";
 import { GIT_TREES } from "../delivery/git-tree.js";
 import { nodeHostCpu } from "../delivery/cpu.js";
 import { nodeHostMemory } from "../delivery/memory.js";
+import { nodeProcessSharing, sharedHostMemory } from "../delivery/shared-processes.js";
 import { launchingShellsOf, nodeEvery, starterWatch } from "../delivery/starter-watch.js";
 import { nodeStepRunner } from "../delivery/steps.js";
 import { idleSleep, realSleep, systemClock } from "../core/lock.js";
@@ -135,7 +136,7 @@ export async function runWithNode(argv, entry) {
         folderSignals: nodeFolderSignals,
         shell: nodeShellRunner(),
         steps: nodeStepRunner(process.platform),
-        memory: nodeHostMemory(process.platform),
+        memory: sharedHostMemory(nodeHostMemory(process.platform), nodeProcessSharing(resolveKitHome(process.env, homedir()), sessionProcesses), nodeEvery),
         cpu: nodeHostCpu(),
         run: nodeProgramRunner(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
         terminalPrograms: nodeTerminalPrograms(resolveKitHome(process.env, homedir()), process.pid),

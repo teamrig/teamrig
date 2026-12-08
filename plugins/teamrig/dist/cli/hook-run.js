@@ -53,7 +53,7 @@ async function runCarryOf(runtime, readStdin) {
         return undefined;
     }
     const folder = carryFolder(resolveKitHome(runtime.env, runtime.userHome), hostIdOf(runtime));
-    return { store: new HookCarry(runtime.files, folder, () => runtime.newId()), session: event.session, on: event.name };
+    return { store: new HookCarry(runtime.files, folder, () => runtime.newId(), runtime.clock), session: event.session, on: event.name };
 }
 /**
  * After a prompt hook: text taken for its reply that no reply gave goes out alone when the hook passed with nothing to
@@ -86,9 +86,11 @@ export async function runHook(command, args, runtime, report = reportByTeam, dea
     let input;
     const readStdin = () => (input ??= runtime.readStdin());
     const carry = await runCarryOf(runtime, readStdin);
-    const taken = carry?.on === 'prompt' && runtime.carried === undefined
-        ? await quietly(() => carry.store.take(carry.session))
-        : undefined;
+    const takes = carry?.on === 'prompt' && runtime.carried === undefined;
+    const taken = takes ? await quietly(() => carry.store.take(carry.session)) : undefined;
+    if (takes) {
+        await quietly(() => carry.store.sweep());
+    }
     const ownCarry = taken === undefined ? undefined : new PromptCarry(taken);
     const carried = ownCarry ?? runtime.carried;
     let refusal;

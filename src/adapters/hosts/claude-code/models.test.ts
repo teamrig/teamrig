@@ -60,3 +60,43 @@ describe('the Claude Code models', () => {
     assert.equal(hostModels.switchNoteOf('opus'), undefined);
   });
 });
+
+describe('the Claude Code model ladder', () => {
+  const ladder = hostModels.ladder;
+
+  it('ranks haiku, sonnet, opus and fable, cheapest first, each launched by its alias', () => {
+    assert.deepEqual(
+      ladder?.families.map(({ name, rank, launchName }) => [name, rank, launchName]),
+      [
+        ['haiku', 1, 'haiku'],
+        ['sonnet', 2, 'sonnet'],
+        ['opus', 3, 'opus'],
+        ['fable', 4, 'fable'],
+      ],
+    );
+  });
+
+  it('places an alias, a full id and the 1M window in the family, whatever the release', () => {
+    for (const model of ['opus', 'opus[1m]', OPUS, 'claude-opus-5-5[1m]', 'claude-opus-6', 'us.anthropic.claude-opus-5-5-v1:0']) {
+      assert.deepEqual(ladder?.placeOf(model), { floor: 'opus', ceiling: 'opus' }, model);
+    }
+    assert.deepEqual(ladder?.placeOf(FABLE), { floor: 'fable', ceiling: 'fable' });
+    assert.deepEqual(ladder?.placeOf('claude-haiku-5-5'), { floor: 'haiku', ceiling: 'haiku' });
+  });
+
+  it('counts opusplan as sonnet against the floor and opus against the ceiling, and best as opus to fable', () => {
+    assert.deepEqual(ladder?.placeOf('opusplan'), { floor: 'sonnet', ceiling: 'opus' });
+    assert.deepEqual(ladder?.placeOf('opusplan[1m]'), { floor: 'sonnet', ceiling: 'opus' });
+    assert.deepEqual(ladder?.placeOf('best'), { floor: 'opus', ceiling: 'fable' });
+  });
+
+  it('leaves the default name and a model of no known family unplaced', () => {
+    for (const model of ['default', 'claude-nova-1', 'gpt-6-luna']) {
+      assert.equal(ladder?.placeOf(model), undefined, model);
+    }
+  });
+
+  it('cannot tell a model\'s effort levels before it runs', () => {
+    assert.equal(ladder?.effortsOf('opus'), undefined);
+  });
+});

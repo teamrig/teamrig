@@ -215,7 +215,7 @@ describe('renderCorePack', () => {
     const pack = renderCorePack(testConfig({ roles: { lead: 'lead', securityReviewer: 'alpha' } }), COMMAND, 'win32', RULES_CLOCK);
     assert.match(
       pack,
-      /before any TTL\. A human's hand step that changes anything or touches a secret follows the `hand-step` skill: a file the security reviewer audited, never code in chat\. Never print secrets;/,
+      /before any TTL\. A human's hand step comes as numbered steps \(where, what to do and expect, what to report\); one that changes anything or touches a secret follows the `hand-step` skill: a file the security reviewer audited, never code in chat\. Never print secrets;/,
     );
     assert.match(pack, /; alpha reviews `teamrig exec` and hand steps \[roles\.securityReviewer\]; others own/);
     // The sha256 pin and the new audit after an edit are the skill's steps.
@@ -522,6 +522,14 @@ describe('renderSessionContext', () => {
   const own = (text: string, path = 'rules.md'): TeamRules => ({ ancestor: undefined, path, text });
   const above = (team: string, text: string): TeamRules => ({ ancestor: team, path: `teams/${team}/rules.md`, text });
   const ROOT_TITLE = "Team app's rules (a team above yours; they win over a lower team's)";
+
+  it('fits a core pack at its cap and a team rules file at its cap together under Claude Code\'s context cap', () => {
+    const atCap = 'c'.repeat(CORE_PACK_MAX_CHARS);
+    const text = 'x'.repeat(TEAM_RULES_MAX_CHARS);
+    const full = renderSessionContext(atCap, [own(text)], COMMAND);
+    assert.ok(full.endsWith(`# Your team's rules\n${text}`), 'the team file shows in full, not as a pointer');
+    assert.ok(full.length <= CONTEXT_MAX_CHARS, `${full.length} > ${CONTEXT_MAX_CHARS}`);
+  });
 
   it('is the core pack alone without team rules', () => {
     assert.equal(context(), core);

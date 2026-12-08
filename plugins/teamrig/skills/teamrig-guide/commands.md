@@ -1696,7 +1696,9 @@ others by `#number`), refuses the whole file, naming the line. Write each body b
 Without `--yes` it writes nothing. It prints a `REPLACES` line for each task whose ref is not an issue (the issue
 takes the ref's place; the update's note keeps `ref was: <old>`), a `SKIPPED` line for each row it will not act on
 (no such task in the working set, the task is finished, the task holds its issue already, the repository is not
-one of `github.repos`, or the register would refuse the ref), a `NO ROW` line naming the live tasks no row covers
+one of `github.repos`, or the register would refuse the ref: for the holder of a role giving `issue migrate`, a task
+kept local by a `local: <why>` ref, a mark only its owner or a leader lifts, which the line names without the
+reason), a `NO ROW` line naming the live tasks no row covers
 (the first 20, then how many more), and the counts. `--out` also writes a Markdown preview with every issue in
 full (task, repository, labels, title, body), the tasks kept local with their reasons and the skipped rows, for a
 reviewer to read before anything is posted.
@@ -2935,7 +2937,8 @@ old, it first prints one `WARN` line each ([the check](requirements.md#the-requi
 
 Prints what a bundle of your team, to move it to another machine, would hold, and with `--yes` writes it. It walks the
 team's folder, names a link (a symlink or a junction) without walking into it, and keeps the team's own files: the
-machine's (locks, backups, caches) and any file teamrig does not know are counted and left out, and so are the
+machine's (locks, backups, caches) and any file teamrig does not know are counted and left out, each file it does not
+know named in an `UNKNOWN` line so you can judge before the move whether the new machine needs it, and so are the
 private ones unless you add `--include-private`. In each file it keeps, a path under the kit home, your home, a
 team's folder or a project folder becomes a token an import turns back into that machine's path; a path under none of
 those folders goes in as written, listed in `UNRESOLVED` lines (one per file, then the total). A file that is no text
@@ -2954,11 +2957,14 @@ The write is the owner's step: `--yes` is refused where an agent runs it (an age
 hook), so the owner types `/teamrig team export ... --yes` in a tab or runs it in their own terminal. It writes each
 file under `teams/<team>/` in the folder and each AI CLI file under `hosts/<ai cli>/`, then `bundle.json`, the
 manifest, last, and prints the manifest's sha256, which the owner gives `team import --yes --manifest-sha` on the new
-machine.
+machine. In the owner's own terminal, the dry run and the write need no `--session`: the owner may export any team
+of this machine, or only the teams of one tree with `--team`.
 
 Flags:
 
-- `--session <id|name>`: the caller; it must be the lead.
+- `--session <id|name>`: the caller; it must be the lead. Left out in the owner's own terminal.
+- `--team <team>`: the team the caller runs for: the lead's team, or in the owner's own terminal the tree the teams
+  exported must be in.
 - `--out <dir>`: required: where the bundle goes; it must be missing or empty.
 - `--subtree`: every team below each named team too.
 - `--include-private`: the team's private files too.
@@ -3017,7 +3023,8 @@ printed; a bundle whose `bundle.json` has another sha256 is refused before anyth
 team into a staging folder under the kit home first, each file read back against its sha256, then moves each team's
 folder into place, never over a folder already there, each with `state/imported.json`, the record of what it wrote.
 Then it writes the AI CLIs' files, each read back against its sha256; the first team's record lists them, so when a
-write stops partway, `team import --undo <team>` for that team takes back what was written.
+write stops partway, `team import --undo <team>` for that team takes back what was written. On a fresh machine no
+team is here yet, so the owner runs the import, its dry run and `--undo` in their own terminal with no `--session`.
 
 `--undo <team>` takes an import back by that record, with no bundle: its dry run lists each file the import wrote,
 to remove when it still holds what was written, changed since (kept) or gone, and each entry the import did not
@@ -3030,7 +3037,7 @@ Tasks the team added after the import are not listed apart: `tasks.jsonl` shows 
 
 Flags:
 
-- `--session <id|name>`: the caller; it must be the lead.
+- `--session <id|name>`: the caller; it must be the lead. Left out in the owner's own terminal.
 - `--layout <team>=root|<parent>,...`: a team's new place: a root team, or under a bundled team or one already here.
 - `--map <token>=<path>,...`: a token's path on this machine; a `project:*` token always needs one.
 - `--drop-keys <team>=<key>+<key>,...`: the week keys a team hung under a new parent drops, so the parent's apply;
@@ -3801,8 +3808,8 @@ and `AWAY` one not running that teamrig did not close; then a `PASS` total. A se
 (`launch.<id>.project`, else `team.project`, else the folder holding the team's pointer) is no folder holds only
 itself: running, it is `KEEP`, closed, its reopen `LATER`, the refusal its why; the pass goes on for the rest. A tab
 opened while a plugin install is copied runs without teamrig's hooks, so the install is not settled, and the reopen is
-`LATER` with why, while a teamrig install the folder uses lacks its hooks file, a mod module that file names or
-`dist/cli/main.js`, or anything in the plugin store an install writes changed in the last 30 seconds.
+`LATER` with why, while a teamrig install the folder uses lacks its hooks file, a mod module that file names or a
+script its hooks run (`dist/cli/main.js`, `dist/cli/guard-main.js`), or anything in the plugin store an install writes changed in the last 30 seconds.
 
 With `open.idle.mode: dry-run` the wake check runs this pass itself, at most once a minute across the team and every 10 minutes in a quiet one
 ([the idle pass](hooks.md#the-idle-pass)), and appends to `state/idle-pass.jsonl` each step whose kind changed since
@@ -4798,6 +4805,49 @@ MEETING ended Thu 10-15 11:25 IDT after 25 min: messages to shop-lead go again; 
 RECORDED 1 decision(s), each told to its task's owner
   web T7: owner decided: the middle tier ships first (its wait on the owner cleared: act on it, set its next status)
 CARRIED 1 card(s) with no answer to the next meeting, asked there first: T9
+```
+
+### teamrig meeting postpone
+
+The owner stops a meeting before its cards are done, and what is still open moves to a later slot; what was decided
+stays recorded.
+
+The daily meeting ends as `meeting end` does: the answers go to their tasks' owners, and every card asked with no
+answer carries to the next daily meeting, asked there first. `--tomorrow` leaves them for it. `--in` or `--at` also
+books the rest as a meeting with the lead (`M<n>`, 30 min) on the open cards of the lead's own team; a card of a team
+under the lead stays carried to the next daily meeting. When every card got an answer, none is booked. The time is
+read before the end, so a wrong one ends nothing.
+
+With a meeting id, `meeting postpone M3` postpones a booked meeting. A scheduled one moves, as `meeting move` does. A
+started one goes back to scheduled at the new time with only its tasks that got no Decided or Later since its start
+(whoever recorded it: the session met records its own), and a note of the part held; its spotlight lifts. Its
+notices fire again at the new time, and the session met and those joining, but the caller, are told by one inbox line.
+
+Flags:
+
+- `--in <n>m|<n>h`: from now, at most a day.
+- `--at <time>`: a time ahead, on the team's clock unless marked.
+- `--tomorrow`: the daily meeting only: the open cards wait for the next daily meeting.
+- `--note "<why>"`: with a meeting id only, one line kept after the part-held note.
+- `--session <area>`: who you are: the lead, or for a booked meeting the session met.
+
+Example:
+
+```sh
+teamrig meeting postpone --in 1h --session lead
+teamrig meeting postpone M3 --at "2030-01-09 10:00" --note "the owner was called away" --session lead
+```
+
+Output:
+
+```text
+MEETING ended Thu 10-15 11:25 IDT after 25 min: messages to shop-lead go again; told 1 session(s) the decisions on their tasks
+RECORDED 1 decision(s), each told to its task's owner
+  web T7: owner decided: the middle tier ships first (its wait on the owner cleared: act on it, set its next status)
+CARRIED 2 card(s) with no answer to the next meeting, asked there first: T9, T11
+POSTPONED the rest to M4 scheduled, Thu 10-15 12:25 IDT, 30 min, lead, tasks T9 T11 | the rest of the daily meeting of Thu 10-15 11:00 IDT: 2 open card(s)
+POSTPONED M3 scheduled, Fri 10-16 10:00 IDT, 30 min, web, tasks T12 | the pricing review
+TOLD web
 ```
 
 With nothing recorded it says so: a decision the register lacks reaches no one. The `CARRIED` line shows only when a

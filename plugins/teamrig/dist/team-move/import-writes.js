@@ -1,3 +1,4 @@
+import { DEFAULT_REGISTER } from "../config/defaults.js";
 import { formatConfig } from "../config/load.js";
 import { isRecord } from "../core/guards.js";
 import { toJsonlLine } from "../core/jsonl.js";
@@ -55,12 +56,21 @@ function configOf(team, input) {
  */
 function importedLinesOf(team, input) {
     const ids = new Set(input.checks.uncarried.filter((mark) => mark.team === team.name).map((mark) => mark.task));
+    const by = byOf(team, input);
     return [...ids]
         .map((id) => {
-        const event = { v: TASK_LINE_VERSION, type: 'imported', id, at: input.at, by: input.by, manifestSha256: input.manifestSha256 };
+        const event = { v: TASK_LINE_VERSION, type: 'imported', id, at: input.at, by, manifestSha256: input.manifestSha256 };
         return toJsonlLine(eventRecord(event));
     })
         .join('');
+}
+/** The name a team's imported events give who ran the import: the session, or the team's own owner marker. */
+function byOf(team, input) {
+    if (input.by.kind === 'session') {
+        return input.by.id;
+    }
+    // A team whose config the checks could not read refuses the import before any write, so the default is never reached there.
+    return input.checks.configs.find((config) => config.team === team.name)?.config.register.ownerSource ?? DEFAULT_REGISTER.ownerSource;
 }
 /** The bundled events text with the imported lines appended, on a line of their own. */
 function withImported(text, lines) {

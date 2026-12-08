@@ -220,7 +220,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'exec status': { effect: 'read', flags: ['team'], load: async () => (await execCommands()).status },
   'exec node-pin': { effect: 'write', flags: ['session'], load: async () => (await execCommands()).nodePin },
   'team create': { effect: 'write', flags: ['sessions', 'lead', 'parent', 'project', 'sandbox', 'approval', 'network'], switches: ['new', 'dry-run'], load: async () => (await setupCommands()).teamCreate },
-  'team export': { effect: 'write', flags: ['session', 'out', 'skip'], switches: ['subtree', 'include-private', 'yes'], load: async () => (await teamExportCommand()).teamExport },
+  'team export': { effect: 'write', flags: ['session', 'team', 'out', 'skip'], switches: ['subtree', 'include-private', 'yes'], load: async () => (await teamExportCommand()).teamExport },
   'team import': { effect: 'write', flags: ['session', 'layout', 'map', 'drop-keys', 'manifest-sha', 'undo'], switches: ['yes'], load: async () => (await teamImportCommand()).teamImport },
   'team detach': { effect: 'write', flags: ['session', 'role'], switches: ['yes'], load: async () => (await teamDetachCommand()).teamDetach },
   'team moved': { effect: 'write', flags: ['session', 'to'], switches: ['yes'], load: async () => (await teamMovedCommands()).teamMoved },
@@ -247,6 +247,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'meeting list': { effect: 'read', flags: ['session'], switches: ['all', 'json'], load: async () => (await meetingsCommands()).meetingList },
   'meeting move': { effect: 'write', flags: ['session', 'at', 'in', 'note'], load: async () => (await meetingsCommands()).meetingMove },
   'meeting drop': { effect: 'write', flags: ['session', 'note'], load: async () => (await meetingsCommands()).meetingDrop },
+  'meeting postpone': { effect: 'write', flags: ['session', 'in', 'at', 'note'], switches: ['tomorrow'], load: async () => (await meetingCommands()).meetingPostpone },
   decisions: { effect: 'read', flags: ['session'], load: async () => (await decisionsCommands()).decisions },
   'decisions asked': { effect: 'write', flags: ['session'], load: async () => (await decisionsCommands()).decisionsAsked },
   open: { effect: 'write', flags: ['prompt', 'terminal', 'project'], switches: ['resume', 'fresh'], load: async () => (await openCommands()).open },
@@ -489,14 +490,16 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       starts a root team's lead on its first task, setting the team up; --parent hangs it under
       that team's lead in a tree of teams; --new refuses a team whose config is already there;
       --sandbox and --approval write the new team's open.restriction, refused when this AI CLI cannot pass them
-  team export <team[,team]> --out <dir> [--subtree] [--include-private] [--skip <paths>] [--yes]
+  team export <team[,team]> --out <dir> [--team <team>] [--subtree] [--include-private]
+      [--skip <paths>] [--yes]
       the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
       the team's files, a binary one byte for byte, and the AI CLIs' own files a move needs
       (each project's memory, the teams' own skills), rewrites machine paths to tokens, lists
       paths under no root (carried as written) and prints what the bundle would hold; exit 2 on
       a file holding a secret or one it cannot read (--skip leaves out any file or folder); --yes,
       the owner's alone, writes the bundle, its manifest last, and prints the manifest's sha256
-      for the import
+      for the import; in the person's own terminal it needs no session, and --team keeps it to
+      that team's tree
   team import <dir> [--layout <team>=root|<parent>,...] [--map <token>=<path>,...]
       [--drop-keys <team>=<key>+<key>,...] [--yes --manifest-sha <sha256>]
       the lead's dry run of a team move's import: checks every entry of the bundle against its
@@ -506,7 +509,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       it sets that the parent would supply, kept unless --drop-keys names them (budget.<key>); exit 2
       on any refusal, an AI CLI file already there too; --yes, the owner's alone, writes the teams of
       the bundle whose manifest has the sha256 team export printed, each staged first, then moved
-      into place with its import record, then the AI CLIs' files, never over one
+      into place with its import record, then the AI CLIs' files, never over one; in the
+      person's own terminal it and --undo need no session or team here, as on a fresh machine
   team import --undo <team> [--yes]
       the lead's dry run of taking an import back by the record it left in the team's folder: lists
       each file it wrote, the AI CLIs' too, to remove, changed since (kept) or gone, and what it did
@@ -708,6 +712,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   meeting end <id> [--note "<what came of it>"] | meeting drop <id> --note "<why>"   the meeting was
       held, or will not be; those it meets are told what came of it, or why; meeting end with no id
       ends the meeting on in the caller's tab (the lead's daily one first)
+  meeting postpone (--in <n>m|<n>h | --at <time> | --tomorrow) [--session <id|name>]   the lead stops
+      the daily meeting before its cards are done: it ends as meeting end does, the open cards carried
+      to the next daily meeting; --in or --at also books the rest with the lead (M<n>) on the open cards
+      of the lead's own team, none when every card got an answer
+  meeting postpone <id> (--in <n>m|<n>h | --at <time>) [--note "<why>"]   a booked meeting later: a
+      scheduled one moves; a started one goes back to scheduled with only its tasks that got no Decided
+      or Later since its start, and a note of the part held; those it meets are told
   decisions | decisions asked [--session <id|name>]   the owner's decisions the lead asks in batches:
       decisions prints the waits on the owner not yet asked and the asked ones past due, as card facts,
       and whether a batch is due (a wait due before the next batch, decisions.batchAt not yet asked, or a

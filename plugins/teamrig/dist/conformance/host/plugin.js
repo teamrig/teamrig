@@ -157,7 +157,7 @@ const WORLD = {
     cacheRoot: (marketplace, plugin, version) => `/plugins/cache/${marketplace}/${plugin}/${version}`,
     pluginsFolder: '/plugins',
 };
-const FILES = { listFile: 'plugins.json', marketplacesFile: 'marketplaces.json' };
+const FILES = { listFile: 'plugins.json', marketplacesFile: 'marketplaces.json', rootVariable: '${ROOT}' };
 /** A liar that claims the port and does nothing: no install, no marketplace, no cache, no step and no branch. */
 export function nothingPlugin() {
     return {

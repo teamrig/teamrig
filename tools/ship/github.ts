@@ -82,8 +82,9 @@ export interface CommitStatus {
 }
 
 /**
- * `unstarted`: every run of the check that did not pass is a job GitHub cancelled before any step ran, in a run's first
- * attempt. `flaky`: the same, but among them a check listed as flaky failed in its run's first attempt (T2988).
+ * `unstarted`: every run of the check that did not pass is a job GitHub cancelled before any step ran, within the
+ * re-run cap (UNSTARTED_LAST_RERUN_ATTEMPT). `flaky`: the same, but among them a check listed as flaky failed in its
+ * run's first attempt (T2988).
  */
 export type CheckState = 'passed' | 'failed' | 'pending' | 'missing' | 'unstarted' | 'flaky';
 
@@ -91,8 +92,8 @@ export interface CheckOutcome {
   name: string;
   state: CheckState;
   detail: string;
-  /** For an `unstarted` or `flaky` check, the runs whose jobs a re-run would start again; empty otherwise. */
-  reruns: readonly number[];
+  /** For an `unstarted` or `flaky` check, the run attempts whose jobs a re-run would start again; empty otherwise. */
+  reruns: readonly RunAttempt[];
 }
 
 function runOf(run: Record<string, unknown>): Run {
@@ -236,7 +237,20 @@ export function plannedOut(outcomes: readonly CheckOutcome[], summary: string | 
   );
 }
 
-const firstAttemptUnstarted = (job: Job): boolean => cancelledUnstarted(job) && job.runAttempt === 1;
+/**
+ * The last attempt of a run whose legs cancelled before any step ran are re-run: GitHub's hosted macOS arm64 runners
+ * can stay out of capacity past one re-run (T6492), and a re-run from attempt 2 makes attempt 3, the most `teamrig ci
+ * rerun` allows (run-state.ts, T5077), so a runner that never comes still ends the wait.
+ */
+export const UNSTARTED_LAST_RERUN_ATTEMPT = 2;
+
+const rerunnableUnstarted = (job: Job): boolean => cancelledUnstarted(job) && job.runAttempt <= UNSTARTED_LAST_RERUN_ATTEMPT;
+
+/** One attempt of a run, which a re-run moves on to the next: the wait re-runs each attempt at most once. */
+export interface RunAttempt {
+  runId: number;
+  attempt: number;
+}
 
 /**
  * A job of a check listed as flaky that failed in its run's first attempt: a test that fails under load and passes
@@ -247,8 +261,8 @@ const firstAttemptFlaky = (flaky: readonly string[]) => (job: Job): boolean =>
 
 /**
  * The runs whose summary job's failure only echoes legs a re-run may still prove: every other job of the run that
- * did not succeed was cancelled before any step ran, or is a flaky check's failure, in the run's first attempt. A
- * re-run starts the summary again with them.
+ * did not succeed was cancelled before any step ran within the re-run cap, or is a flaky check's failure in the run's
+ * first attempt. A re-run starts the summary again with them.
  */
 function echoingRuns(jobs: readonly Job[], summary: string | null, rerunnable: (job: Job) => boolean): ReadonlySet<number> {
   if (summary === null) return new Set();
@@ -265,17 +279,18 @@ const FLAKY_ECHO = "an echo of a flaky leg's failure";
 
 /**
  * Each listed check must show up and every run of it must pass; skipped or neutral is not a pass. A check whose only
- * runs short of a pass are jobs cancelled before any step ran, in a run's first attempt, is `unstarted`: a re-run may
- * still prove it. The same in a later attempt is a fail, so a runner that never comes is re-run once only. A check in
- * `flaky` whose only runs short of a pass failed in a run's first attempt is `flaky`, re-run once the same way (T2988).
+ * runs short of a pass are jobs cancelled before any step ran, up to attempt UNSTARTED_LAST_RERUN_ATTEMPT, is
+ * `unstarted`: a re-run may still prove it. The same in a later attempt is a fail, so a runner that never comes ends
+ * the wait at the re-run cap. A check in `flaky` whose only runs short of a pass failed in a run's first attempt is
+ * `flaky`, re-run once only (T2988): a second failure is the change's.
  * The `summary` job's failure counts as such a job when it only echoes them (`echoingRuns`); any other failure fails.
  */
 export function evaluate(required: readonly string[], jobs: readonly Job[], statuses: readonly CommitStatus[], summary: string | null = null, flaky: readonly string[] = []): CheckOutcome[] {
   const flakyFailure = firstAttemptFlaky(flaky);
-  const echoing = echoingRuns(jobs, summary, (job) => firstAttemptUnstarted(job) || flakyFailure(job));
+  const echoing = echoingRuns(jobs, summary, (job) => rerunnableUnstarted(job) || flakyFailure(job));
   const flakyRuns = new Set(jobs.filter(flakyFailure).map((job) => job.runId));
   const echoes = (job: Job): boolean => job.name === summary && job.status === 'completed' && job.conclusion === 'failure' && echoing.has(job.runId);
-  const awaitsRerun = (job: Job): boolean => firstAttemptUnstarted(job) || flakyFailure(job) || echoes(job);
+  const awaitsRerun = (job: Job): boolean => rerunnableUnstarted(job) || flakyFailure(job) || echoes(job);
   const isFlaky = (job: Job): boolean => flakyFailure(job) || (echoes(job) && flakyRuns.has(job.runId));
   const jobResult = (job: Job): string => {
     if (job.status !== 'completed') return job.status;
@@ -296,7 +311,8 @@ export function evaluate(required: readonly string[], jobs: readonly Job[], stat
     if (running) return { name, state: 'pending', detail, reruns: [] };
     const short = ownJobs.filter(job => job.conclusion !== 'success');
     if (short.every(awaitsRerun) && ownStatuses.every(status => status.state === 'success')) {
-      return { name, state: short.some(isFlaky) ? 'flaky' : 'unstarted', detail, reruns: [...new Set(short.map(job => job.runId))] };
+      const attempts = new Map(short.map(job => [job.runId, job.runAttempt]));
+      return { name, state: short.some(isFlaky) ? 'flaky' : 'unstarted', detail, reruns: [...attempts].map(([runId, attempt]) => ({ runId, attempt })) };
     }
     return { name, state: 'failed', detail, reruns: [] };
   });

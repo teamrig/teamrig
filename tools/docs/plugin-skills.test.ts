@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { descriptionOf } from '../../src/skills/lint.ts';
+import { isStepId } from '../../src/features/steps.ts';
 import { checkDocs, type DocFile } from './doc-check.ts';
 
 /**
@@ -61,8 +62,54 @@ describe('the plugin skills', () => {
         const report = checkDocs(docs, (target) => existsSync(join(ROOT, target)));
         assert.deepEqual(report.problems.filter((problem) => problem.path.startsWith(`${SKILLS}/${folder}/`)), []);
       });
+
+      // A skill sends a tool's own way of doing a step to `teamrig skills step`, which refuses an id it does not know.
+      it('names only registered steps for `teamrig skills step`', () => {
+        const named = docs
+          .filter((doc) => doc.path.startsWith(`${SKILLS}/${folder}/`))
+          .flatMap((doc) => [...doc.text.matchAll(/teamrig skills\s+step\s+([a-z]+\.[a-z-]+)/gu)].map((match) => match[1] ?? ''));
+        assert.deepEqual(named.filter((id) => !isStepId(id)), []);
+      });
     });
   }
+});
+
+describe('the intake skill', () => {
+  const skill = read(`${SKILLS}/intake/SKILL.md`);
+  const text = skill.replace(/\s+/g, ' ');
+
+  it('reads an outside diff before any checkout, and never runs one touching a guarded kind of file on this host', () => {
+    for (const rule of ['Read its full diff before any checkout', 'is never checked out on this host', 'a package manifest, a lockfile', 'the host\'s instruction files or settings folder', '`teamrig skills step codehost.fetch-outside-change`']) {
+      assert.ok(text.includes(rule), rule);
+    }
+  });
+
+  it('takes an outside change in through the area reviews, and answers its author only once every verdict is in', () => {
+    for (const rule of ['`teamrig issue intake <owner/name#n> --priority <p>`', 'answer the author only once every verdict is in', 'Best fix first']) {
+      assert.ok(text.includes(rule), rule);
+    }
+  });
+
+  it('sets the thread state before the words, and keeps the thread current the same day', () => {
+    for (const rule of ['sets the state first and posts the words last', "`--status 'in progress' --assign <login>`", '**Each step on your side gets a comment the same day**']) {
+      assert.ok(text.includes(rule), rule);
+    }
+  });
+
+  it('runs a design issue: nothing taken until agreed, and a reviewer weighs the delivery plan', () => {
+    for (const rule of ['no claim, assignee, branch or change request until it is agreed', 'Review the delivery plan as closely as the pick', 'ship working value early', 'pitfall (with the check that catches it)', 'time, memory, CPU, tokens, network', 'only where the subject has it', 'never a count of comments']) {
+      assert.ok(text.includes(rule), rule);
+    }
+  });
+
+  it('says what needs the maintainer, and moves a public security hole to a private report', () => {
+    assert.ok(skill.includes('## What needs the maintainer'));
+    assert.ok(text.includes('`teamrig skills step codehost.private-report`'));
+  });
+
+  it("stays generic: no repository, session or task id of teamrig's own", () => {
+    assert.doesNotMatch(skill, /GeneralA6|teamrig\/teamrig|\bT\d+\b|teamrig-github|tr-[a-z]/u);
+  });
 });
 
 describe('the security skill', () => {

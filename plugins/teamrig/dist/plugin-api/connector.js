@@ -20,7 +20,7 @@ function strayKeyProblem(declaration) {
     const known = Object.keys(declaration.configKeys);
     return `is no key of the ${declaration.name} connector; it takes ${known.length === 0 ? 'none' : known.join(', ')}`;
 }
-/** The default export of a connector adapter's entry. */
+/** The default export of a connector's entry. */
 export function defineConnector(spec) {
     const { declaration } = spec;
     return {
@@ -79,7 +79,7 @@ export function connectorDeclarationProblems(value) {
 export function isConnectorDeclaration(value) {
     return connectorDeclarationProblems(value).length === 0;
 }
-/** What stops `value` from being a connector adapter's entry; empty when it is one. */
+/** What stops `value` from being a connector's entry; empty when it is one. */
 export function connectorAdapterProblems(value) {
     const entry = adapterEntry(value, 'configure');
     return entry === undefined ? ['its entry is not made by defineConnector: it needs a declaration and a configure function'] : connectorDeclarationProblems(entry.declaration);

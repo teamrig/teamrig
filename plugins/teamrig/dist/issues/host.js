@@ -20,7 +20,7 @@ export function targetText(target) {
 /**
  * An issue's page on GitHub, built from its repository and number. Every address teamrig keeps or serves for an
  * issue is this one, never the string GitHub's API sent: that string is outside text, and a kept field is served
- * as the team's own. The sync writes it as a closed issue's evidence, and the GitHub adapter serves it as a ref's
+ * as the team's own. The sync writes it as a closed issue's evidence, and the GitHub connector serves it as a ref's
  * page, so it sits beside the issue ref both read.
  */
 export function issuePage(repo, number) {

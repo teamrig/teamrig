@@ -6,6 +6,8 @@
  */
 const LIST_FILE = 'installed_plugins.json';
 const MARKETPLACES_FILE = 'known_marketplaces.json';
+/** The variable Claude Code expands to a plugin's install folder in that plugin's hook commands. */
+const ROOT_VARIABLE = '${CLAUDE_PLUGIN_ROOT}';
 function isFields(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -175,6 +177,7 @@ function channelPlan(settings, marketplacesText, plugin, marketplace, ref) {
 export const hostPlugin = {
     listFile: LIST_FILE,
     marketplacesFile: MARKETPLACES_FILE,
+    rootVariable: ROOT_VARIABLE,
     installs,
     marketplaceSource,
     pluginsFolderOf,

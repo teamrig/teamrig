@@ -172,13 +172,13 @@ export interface HookBridge {
    * What process starts a hook: `session`, the host's own session process, as Claude Code starts its hooks (exec
    * form, no shell); `shell`, a shell the host starts for the hook's line (`cmd /C`, `$SHELL -lc`), which ends with
    * the hook. teamrig records the session's process from it: the hook's parent for `session`, else the host program
-   * above that shell. Optional (plugin API 2.1.0): left out, a hook may run under a shell.
+   * above that shell. Optional: left out, a hook may run under a shell.
    */
   readonly hookParent?: HookParent | undefined;
   /**
    * Where a tool-end or tool-failed reply's `context` and `notice` go: `reply`, the host reads them in that reply;
    * `next-prompt`, the host's reply after a tool has no field for them, so teamrig keeps them and gives them with the
-   * session's next prompt reply (T5583). Optional (plugin API 2.4.0): left out, `reply`.
+   * session's next prompt reply (T5583). Optional: left out, `reply`.
    */
   readonly toolEndText?: 'reply' | 'next-prompt' | undefined;
 }

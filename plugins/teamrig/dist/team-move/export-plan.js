@@ -64,7 +64,7 @@ function isSkipped(file, input, rules, usedSkips) {
     return named.length > 0;
 }
 function planTeam(team, input, rules, usedSkips) {
-    const result = { files: [], refusals: [], loosePaths: [], skipped: [], leftOut: { machine: 0, private: 0, unknown: 0, skipped: 0 } };
+    const result = { files: [], refusals: [], loosePaths: [], skipped: [], unknown: [], leftOut: { machine: 0, private: 0, unknown: 0, skipped: 0 } };
     for (const file of team.files) {
         const path = bundlePath(team.folder, file.path, rules);
         if (path === undefined) {
@@ -79,6 +79,9 @@ function planTeam(team, input, rules, usedSkips) {
         const side = sideOf(team.inventory, file.path, rules);
         if (side === 'machine' || side === 'unknown' || (side === 'private' && !input.includePrivate)) {
             result.leftOut[side] += 1;
+            if (side === 'unknown') {
+                result.unknown.push({ team: team.name, path });
+            }
             continue;
         }
         const planned = 'bytes' in file ? planBinary(file.bytes, input) : planText(file.text, input);
@@ -155,6 +158,7 @@ export function planExport(input) {
     const refusals = [...results.flatMap(({ result }) => result.refusals), ...hosts.flatMap((host) => host.refusals)].sort(byTeamAndPath);
     const loosePaths = [...results.flatMap(({ result }) => result.loosePaths), ...hosts.flatMap((host) => host.loosePaths)];
     const skipped = [...results.flatMap(({ result }) => result.skipped), ...hosts.flatMap((host) => host.skipped)].sort(byTeamAndPath);
+    const unknown = results.flatMap(({ result }) => result.unknown).sort(byTeamAndPath);
     const unusedSkips = input.skip.filter((skip) => !usedSkips.has(skip));
     const leftOut = new Map(results.map(({ team, result }) => [team.name, result.leftOut]));
     const tokens = [...new Set([...files, ...hostFiles].flatMap((file) => [...file.tokens.keys()]))].sort();
@@ -175,5 +179,5 @@ export function planExport(input) {
         })),
         leftOut: Object.fromEntries([...leftOut].map(([name, counts]) => [name, { ...counts }])),
     };
-    return { files, hostFiles, hostFolders: hosts.map((host) => host.count), refusals, loosePaths, skipped, unusedSkips, leftOut, manifest };
+    return { files, hostFiles, hostFolders: hosts.map((host) => host.count), refusals, loosePaths, skipped, unknown, unusedSkips, leftOut, manifest };
 }

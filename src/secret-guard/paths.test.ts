@@ -136,6 +136,23 @@ describe('SecretPaths.listed', () => {
   });
 });
 
+describe('SecretPaths.namesFileOf (T2882)', () => {
+  it("is true for a file-name glob that spells a secret glob's own last name", () => {
+    for (const name of ['secrets.yaml', 'SECRETS.YAML', '.env', '*.pem', 'server.pem', 'settings.local.json', 'id_rsa']) {
+      assert.equal(secrets.namesFileOf(name), true, name);
+    }
+  });
+
+  it("is false for a wildcard over a secret's spelled-out name, a name no secret has, and a last name of wildcards alone", () => {
+    for (const name of ['*.json', '*.yaml', 'secrets.y*ml', '*.ts', '*', 'notes.md']) {
+      assert.equal(secrets.namesFileOf(name), false, name);
+    }
+    const kept = new SecretPaths(['**/.ssh/**', '!**/public.pem'], HOME, true);
+    assert.equal(kept.namesFileOf('x.ts'), false, 'a folder glob of ** names no file, and a !glob names none');
+    assert.equal(kept.namesFileOf('public.pem'), false);
+  });
+});
+
 describe('SecretPaths.mayName', () => {
   it('takes a word with wildcards as naming a secret when a secret name fits it', () => {
     assert.equal(secrets.mayName(`${REPO}/.env*`, BASH_WORD), true);

@@ -62,6 +62,11 @@ export interface HostPlugin {
   /** The marketplace list's file name, beside the plugin list; an update rewrites it as it ends. */
   readonly marketplacesFile: string;
   /**
+   * The word a hook command in an install's own hooks file names that install's folder by, before the host expands it:
+   * a script the hooks run is this word, a slash, then its path in the folder.
+   */
+  readonly rootVariable: string;
+  /**
    * Every install the plugin list holds, in its order. Undefined for a text of another shape, an install of another
    * shape included, so a file mid-write or of another version reads as none.
    */

@@ -9,17 +9,17 @@ export function sectionOf(sections, id) {
     return (Object.hasOwn(sections, id) ? sections[id] : undefined) ?? {};
 }
 /**
- * A host's connector adapter gave no host. The adapters ship with teamrig, so this is teamrig's own fault and never
+ * A host's connector gave no host. The adapters ship with teamrig, so this is teamrig's own fault and never
  * something the caller asked wrongly: it ends the command as a failure, not a refusal.
  */
 export class HostAdapterError extends Error {
     name = 'HostAdapterError';
     constructor(kind, reasons) {
-        super(`the ${kind} connector adapter gave no host: ${reasons.join('; ')}`);
+        super(`the ${kind} connector gave no host: ${reasons.join('; ')}`);
     }
 }
 /**
- * The tracker and the code host of a host kind (issues/host.ts), built by the connector adapter whose id the kind
+ * The tracker and the code host of a host kind (issues/host.ts), built by the connector whose id the kind
  * is: the one place the CLI reaches a host's code, and it names none. A command asks once per run and keeps the
  * answer, so the run reads each owner's saved key once. `stamp` is the team's github.stamp: whether each text posted
  * ends with the made-with-teamrig footer. `sections` is the team's `connectors` map: the adapter reads and checks the

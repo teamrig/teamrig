@@ -406,15 +406,40 @@ test('a job GitHub cancelled before any step ran is re-run once, and the merge g
   const result = await mergeOnCi(gh, fakeMain(), line => log.push(line));
   assert.equal(result.kind, 'merged');
   assert.deepEqual(writes.filter(args => args[1] === RERUN_PATH), [['api', RERUN_PATH, '-X', 'POST']]);
-  assert.ok(log.includes('re-ran run 1: test cancelled before any step ran (no runner came); waiting again, once'), log.join('\n'));
+  assert.ok(log.includes('re-ran run 1: test cancelled before any step ran (no runner came); waiting on its attempt 2'), log.join('\n'));
   assert.ok(!writes.some(args => args[1] === COMMENT_PATH), 'a job no runner came for is no flake: the pull request gets no flake note');
 });
 
-test('a second cancel before any step ran refuses, and is never re-run again (T2675)', async () => {
+test('a leg no runner came for is re-run again on its second attempt, and refused on its third (T2675, T6492)', async () => {
   const { gh, writes } = fakeGitHub({ rounds: [[['gates', 'completed', 'success'], macosUnstarted]] });
-  const result = await mergeOnCi(gh, fakeMain(), () => undefined);
-  assert.deepEqual(result.kind === 'refused' ? result.reason : result, 'failed: test (cancelled before any step ran, again on attempt 2)');
-  assert.equal(writes.filter(args => args[1] === RERUN_PATH).length, 1);
+  const log: string[] = [];
+  const result = await mergeOnCi(gh, fakeMain(), line => log.push(line));
+  assert.deepEqual(result.kind === 'refused' ? result.reason : result, 'failed: test (cancelled before any step ran, again on attempt 3)');
+  assert.equal(writes.filter(args => args[1] === RERUN_PATH).length, 2);
+  assert.ok(log.includes('re-ran run 1: test cancelled before any step ran (no runner came); waiting on its attempt 3'), log.join('\n'));
+});
+
+test('each re-run of a leg no runner came for waits a fresh window, so a late second attempt still lands (T6492)', async () => {
+  const queued: readonly JobState[] = [['gates', 'completed', 'success'], ['test', 'queued', null]];
+  const starved: readonly JobState[] = [['gates', 'completed', 'success'], macosUnstarted];
+  // Minute 0 starves and is re-run; minute 9 starves again, one minute short of the 10 min window; minute 15 passes.
+  const rounds = [starved, ...Array<readonly JobState[]>(8).fill(queued), starved, ...Array<readonly JobState[]>(5).fill(queued), green];
+  const { gh, writes } = fakeGitHub({ rounds });
+  const waiter = fakeWaiter();
+  const result = await waitForChecks(gh, REPO, SHA, HEAD, CHECKS, waiter, POLLING);
+  assert.equal(result.verdict, 'passed');
+  assert.equal(writes.filter(args => args[1] === RERUN_PATH).length, 2);
+  assert.equal(waiter.now(), 15 * MINUTE);
+});
+
+test('a timeout after a re-run names the minutes it really waited (T6492)', async () => {
+  const queued: readonly JobState[] = [['gates', 'completed', 'success'], ['test', 'queued', null]];
+  const starved: readonly JobState[] = [['gates', 'completed', 'success'], macosUnstarted];
+  // A 4 min window: the re-run at minute 3 waits to minute 7, not to minute 4.
+  const rounds = [starved, queued, queued, starved, queued];
+  const proof = ciProof(fakeGitHub({ rounds }).gh, REPO, HEAD, CHECKS, fakeWaiter(), { timeoutMs: 4 * MINUTE, intervalMs: MINUTE });
+  const result = await proof.prove(SHA, () => undefined);
+  assert.deepEqual(result, { passed: false, reason: 'not green after 7 min: test (queued)' });
 });
 
 test('a job cancelled after a step ran, or a failure beside an unstarted job, refuses without a re-run (T2675)', async () => {
@@ -456,7 +481,7 @@ test('a re-run GitHub refuses fails the unstarted check with its error; one stil
   assert.deepEqual(timedOut, { passed: false, reason: 'not green after 1 min: test (cancelled before any step ran)' });
 });
 
-test('the summary job failing beside an unstarted leg is re-run with it; failing again on the next attempt refuses (T2675)', async () => {
+test('the summary job failing beside an unstarted leg is re-run with it; failing again past the re-run cap refuses (T2675)', async () => {
   const withSummary: RequiredChecks = { names: ['gates', 'test', 'all'], summary: 'all', flaky: [], conditional: [], checkMinutes: 30 };
   const echo: readonly JobState[] = [['gates', 'completed', 'success'], macosUnstarted, ['all', 'completed', 'failure']];
   const recovers = fakeGitHub({ rounds: [echo, [...green, ['all', 'completed', 'success']]] });
@@ -467,7 +492,7 @@ test('the summary job failing beside an unstarted leg is re-run with it; failing
   const again = await waitForChecks(fakeGitHub({ rounds: [echo] }).gh, REPO, SHA, HEAD, withSummary,fakeWaiter(), POLLING);
   assert.equal(again.verdict, 'failed');
   assert.deepEqual(again.outcomes.filter(({ state }) => state === 'failed').map(({ name, detail }) => `${name}: ${detail}`), [
-    'test: cancelled before any step ran, again on attempt 2',
+    'test: cancelled before any step ran, again on attempt 3',
     'all: failure',
   ]);
 });
@@ -1864,7 +1889,7 @@ test('a flaky check failing in the first attempt is re-run once on the same sha 
   assert.equal(passed.verdict, 'passed');
   assert.deepEqual(passed.passedOnRerun, ['test']);
   assert.equal(recovers.writes.filter(args => args[1] === RERUN_PATH).length, 1);
-  assert.deepEqual(log, ['re-ran run 1: test failed on a check listed as flaky (repos.json), so the same sha goes once more; waiting again, once']);
+  assert.deepEqual(log, ['re-ran run 1: test failed on a check listed as flaky (repos.json), so the same sha goes once more; waiting on its attempt 2']);
 
   const again = fakeGitHub({ rounds: [testFails] });
   const failed = await waitForChecks(again.gh, REPO, SHA, HEAD, FLAKY, fakeWaiter(), POLLING);

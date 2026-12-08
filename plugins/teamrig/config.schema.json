@@ -966,7 +966,7 @@
               "default": 60
             },
             "memorySampleSeconds": {
-              "description": "While a queued step runs, its process tree's memory and the host's free memory are sampled this often, for its ledger record's peakTreeMb and lowFreeMb; 0 samples nothing.",
+              "description": "While a queued step runs, its process tree's memory and the host's free memory are sampled this often, for its ledger record's peakTreeMb and lowFreeMb; 0 samples nothing. The running steps of the host share one list of its processes per interval (process-sample.txt in the kit home), so it is listed about once an interval however many steps run.",
               "type": "integer",
               "minimum": 0,
               "maximum": 600,

@@ -255,6 +255,12 @@ While the budget is enabled, the week is split by plans, top down:
   at your next split at the latest; one that wins changes the next split. An appeal to the owner goes to the main
   lead, which carries it in the week report (`daily-meeting` skill); unanswered, the decision stands.
 
+Hold as little as you can, for as short as you can. A step that must run alone goes through `teamrig queue --exclusive`;
+work that must wait for one change waits on its task. When the whole team must stop merges, tests or builds, the hold
+line names an end time about an hour out at most (`hold until 09:30 IST`), never only an event such as another task
+landing: an event that slips freezes the team for hours. At the end time, re-check and lift the hold or send a new
+end time in one inbox line.
+
 Act on each flag:
 
 - `PRIORITY-SKIP`: a session works below an open task of its own that outranks it. Send it one inbox line to park the

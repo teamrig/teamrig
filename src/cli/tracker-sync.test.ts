@@ -166,11 +166,11 @@ function engIssue(number: number): HostIssue {
 }
 
 describe('syncTrackers', () => {
-  it('fails only that connector when the loader refuses its adapter, and names why', async () => {
+  it('fails only that connector when the loader refuses it, and names why', async () => {
     const lines: string[] = [];
     const load: ConnectorLoader = (id) => Promise.resolve({ kind: 'refused', id, notices: ['it needs a name'] });
     const end = await syncTrackers(runWith(load), (line) => lines.push(line));
-    const reason = 'the jira connector adapter gave no host: it needs a name';
+    const reason = 'the jira connector gave no host: it needs a name';
     assert.deepEqual(lines, [`FAILED the jira import: ${reason}; nothing of it was read or written`]);
     assert.deepEqual(end, { ends: ['failed'], written: 0, added: [], failures: [{ repo: 'jira', reason }], scopeHolds: [], threads: [], clocked: [] });
   });

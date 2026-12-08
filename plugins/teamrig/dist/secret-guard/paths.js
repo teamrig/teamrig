@@ -93,6 +93,15 @@ export class SecretPaths {
         return fitsSecret(word, walked, characterClasses(chars, [word, ...this.globs.map(({ automaton }) => automaton)]), MAX_WALK_STATES);
     }
     /**
+     * True when `name`, a file-name glob with no `/` (a Grep glob ripgrep reads at any depth, T2882), spells a secret
+     * glob's own last name: that last name, read as a glob, fits `name` read as plain text (`*.yaml` and `secrets.yaml`
+     * for `k8s/secrets/*.yaml`). A wildcard over a secret's spelled-out name (`*.json` for `settings.local.json`) names
+     * no secret's text, so it passes, as a Grep with no glob does.
+     */
+    namesFileOf(name) {
+        return this.globs.some((glob) => glob.name?.test(name) === true);
+    }
+    /**
      * The globs' decision on one file, except that a `.pub.pem` file listed by `**\/*.pem` alone, no later glob of the
      * team's naming it, is no secret while its text holds public keys and nothing else (#875). The text is read here,
      * from `source`, so a private key saved under that name, a file that cannot be read and a word with wildcards stay
@@ -141,6 +150,7 @@ function compileGlob(listed, home, ignoreCase) {
         pattern: globRegExp(anchored, options),
         automaton: new GlobAutomaton(globNodes(anchored, options), ignoreCase),
         wildcardAlone: last === '**' || (!hasWildcard(last, 'bash') && (folderSpelled || last.startsWith('.'))),
+        name: keep || /^(?:[*?]|\[[^\]]*\])*$/.test(last) ? undefined : globRegExp(last, options),
     };
 }
 function isAbsolute(path) {

@@ -6,7 +6,8 @@ on:
   # once a day and a late run catches up. By hand with a tag and its sha, it promotes that hotfix at once, no soak; the
   # lead approves the tag and its sha on the release task first. GitHub ran the hourly schedule only 2 or 3 times a day,
   # so stable lagged (T6269): it also runs when a release merge or release slot run ends, which happens at each preview
-  # slot, and the hour is only a catch-up.
+  # slot, and the hour is only a catch-up. A release merge itself runs on workflow_run of ci, so this is the third
+  # workflow_run level, the deepest GitHub starts: a workflow set to run when this one ends would never run.
   schedule:
     - cron: '25 * * * *'
   workflow_run:

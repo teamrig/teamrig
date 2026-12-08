@@ -1,5 +1,6 @@
 import { readConnectorSteps, readHostSteps, type Load, type ServedSteps } from '../../composition/loader.ts';
 import { teamConnectors } from '../../composition/team-connectors.ts';
+import type { FeatureSide } from '../../features/feature.ts';
 import { STEPS, isStepId, type StepId } from '../../features/steps.ts';
 import type { ConnectorDeclaration, HostDeclaration } from '../../plugin-api/index.ts';
 import { UsageError, type ParsedArgs } from '../args.ts';
@@ -35,16 +36,19 @@ function connectorOfRef(servers: readonly (Server & { readonly declaration: Conn
   return named.id;
 }
 
-/** The lines printed for `step`: each chosen adapter's text headed by its name, else the fallback and who would serve it. */
+/** The word for the part that serves a step of each side (docs/glossary.md). */
+const PART_WORD: Readonly<Record<FeatureSide, string>> = { host: 'adapter', connector: 'connector', terminal: 'terminal adapter' };
+
+/** The lines printed for `step`: each chosen adapter's or connector's text headed by its name, else the fallback and who would serve it. */
 export function stepLines(step: StepId, chosen: readonly Server[], everyServer: readonly Server[]): readonly string[] {
   const served = chosen.filter((server) => server.text !== undefined);
   if (served.length > 0) {
     return served.flatMap((server, index) => [...(index === 0 ? [] : ['']), `${server.name}:`, server.text ?? '']);
   }
   const would = everyServer.filter((server) => server.text !== undefined).map((server) => server.name);
-  const side = STEPS[step].side;
+  const part = PART_WORD[STEPS[step].side];
   return [
-    `No ${side} adapter in use here serves ${step}${would.length === 0 ? '.' : `; ${would.join(', ')} would.`}`,
+    `No ${part} in use here serves ${step}${would.length === 0 ? '.' : `; ${would.join(', ')} would.`}`,
     STEPS[step].fallback,
   ];
 }

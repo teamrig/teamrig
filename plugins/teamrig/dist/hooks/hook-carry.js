@@ -4,6 +4,14 @@ import { parseJsonl, toJsonlLine } from "../core/jsonl.js";
 import { refusalOf } from "../ports/host/index.js";
 export const CARRY_VERSION = 1;
 /**
+ * How long a carried file outlives its last write before a sweep removes it. A session that ended after a tool call
+ * never takes its file, and a host with no session-end hook (Antigravity CLI) or a killed tab gives no end to act on,
+ * so age is the one sign every host gives; text a day old answers a turn the session has long moved past.
+ */
+export const CARRY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** The files a carry folder holds: a session's file and one a take was reading when its process died. */
+const CARRY_FILE = /\.(jsonl|taking)$/;
+/**
  * The most of a session's carried file a take reads, from its end: a session whose tools run for long with no prompt
  * between gives the model the latest text, never an unbounded file.
  */
@@ -35,10 +43,31 @@ export class HookCarry {
     files;
     folder;
     newId;
-    constructor(files, folder, newId) {
+    clock;
+    constructor(files, folder, newId, clock) {
         this.files = files;
         this.folder = folder;
         this.newId = newId;
+        this.clock = clock;
+    }
+    /**
+     * Removes every carried file of the folder last written over `CARRY_MAX_AGE_MS` ago: those of sessions that ended
+     * with text no prompt took. Returns how many went.
+     */
+    async sweep() {
+        const oldest = this.clock.now() - CARRY_MAX_AGE_MS;
+        let removed = 0;
+        for (const name of await this.files.list(this.folder)) {
+            if (!CARRY_FILE.test(name)) {
+                continue;
+            }
+            const path = join(this.folder, name);
+            const at = await this.files.modifiedAt(path);
+            if (at !== undefined && at < oldest && (await this.files.remove(path))) {
+                removed += 1;
+            }
+        }
+        return removed;
     }
     /** Adds `text` to what the session's next prompt reply gives; nothing for an unsafe session id or empty text. */
     async keep(session, text) {

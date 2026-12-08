@@ -221,7 +221,7 @@ export const SERVICE_ROLE_LIMITS = {
 };
 /**
  * Bounds on `connectors`: how many connectors a team gives a section, and the shape of a connector's id. The id is
- * the one a connector adapter declares, so the pattern is the plugin API's (plugin-api/declaration.ts), written again
+ * the one a connector declares, so the pattern is the plugin API's (plugin-api/declaration.ts), written again
  * here because the config reads nothing of that API; a spec holds the two equal.
  */
 export const CONNECTOR_LIMITS = {

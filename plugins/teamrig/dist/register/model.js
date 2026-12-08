@@ -80,7 +80,11 @@ export const ISSUE_LATER_REF_PREFIX = 'issue later: ';
  * NO-ISSUE on it until its issue is linked, and the migrate role's holder may link it.
  */
 export function hasIssueOrReason(ref) {
-    return isIssueRef(ref) || (ref !== null && ref.startsWith(LOCAL_REF_PREFIX));
+    return isIssueRef(ref) || isLocalRef(ref);
+}
+/** Whether a task's ref keeps it off GitHub (`local: <why>`), a mark only its owner or a leader lifts. */
+export function isLocalRef(ref) {
+    return ref !== null && ref.startsWith(LOCAL_REF_PREFIX);
 }
 /**
  * The blocker level (T4329), above p0: drop everything and fix it now. Lower is more urgent, so every sort and every

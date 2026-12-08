@@ -82,6 +82,35 @@ const CASES: readonly ModelsCase[] = [
     },
   },
   {
+    id: 'models.ladder',
+    title: 'ranks its model families apart, launches each by a name it takes and places there, and leaves its default unplaced',
+    features: ['sessions.open'],
+    run: ({ port }) => {
+      const { ladder } = port;
+      if (ladder === undefined) {
+        return;
+      }
+      assert.notEqual(ladder.families.length, 0, 'the ladder has no family');
+      const ranks = ladder.families.map(({ rank }) => rank);
+      assert.equal(new Set(ranks).size, ranks.length, `two families share a rank: ${ranks.join(', ')}`);
+      const names = ladder.families.map(({ name }) => name);
+      for (const { name, launchName } of ladder.families) {
+        assert.equal(port.problemOf(launchName), undefined, `${name} launches by ${launchName}, which is refused`);
+        assert.deepEqual(ladder.placeOf(launchName), { floor: name, ceiling: name }, `${launchName} is not placed in ${name}`);
+      }
+      assert.equal(ladder.placeOf(port.defaultName), undefined, 'the default name, which the host moves, is placed');
+      for (const name of [...port.aliases, ...names]) {
+        const place = ladder.placeOf(name);
+        if (place !== undefined) {
+          assert.ok(names.includes(place.floor) && names.includes(place.ceiling), `${name} is placed in a family the ladder lacks`);
+        }
+        for (const level of ladder.effortsOf(name) ?? []) {
+          assert.ok(EFFORT_LEVELS.some((known) => known === level), `${name} has the effort ${level}, not one of ${EFFORT_LEVELS.join(', ')}`);
+        }
+      }
+    },
+  },
+  {
     id: 'models.routing-overrides',
     title: 'names each variable that overrides an effort or helper model once, as a variable name, with what it does',
     features: ['sessions.open'],
@@ -118,13 +147,21 @@ export function nothingModels(): ModelsSubject {
 }
 
 /**
- * A liar that says yes to all: it takes every name, calls every running model another, has one fixed step and names
- * one variable twice.
+ * A liar that says yes to all: it takes every name, calls every running model another, has one fixed step, names
+ * one variable twice, and ranks two families alike, placing every name, its default among them, in one.
  */
 export function yesModels(): ModelsSubject {
   return {
     world: WORLD,
     port: {
+      ladder: {
+        families: [
+          { name: 'any', rank: 1, launchName: 'any' },
+          { name: 'other', rank: 1, launchName: 'any' },
+        ],
+        placeOf: () => ({ floor: 'any', ceiling: 'any' }),
+        effortsOf: () => ['any'],
+      },
       routingOverrides: [
         { kind: 'effort', variable: 'ANY', effect: () => 'always' },
         { kind: 'model', variable: 'ANY', effect: () => 'always' },

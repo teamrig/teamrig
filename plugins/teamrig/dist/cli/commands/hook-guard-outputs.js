@@ -24,7 +24,7 @@ import { diskScriptTexts } from "../../secret-guard/script-files.js";
 import { STAGING_FOLDER } from "../../team-move/import-apply.js";
 import { IMPORT_RECORD_PATH } from "../../team-move/import-writes.js";
 import { runBy } from "../agent-run.js";
-import { hookFilePlacesOf, secretFilesOf, sessionVariablesOf } from "../host.js";
+import { hookFilePlacesOf, secretFilesOf, sessionVariablesOf, skillFolderPlacesOf } from "../host.js";
 import { rosterOf } from "../kit.js";
 import { leadAboveOf, teamsFolderOf } from "../tree.js";
 import { teamSessionOf } from "./hook-input.js";
@@ -277,7 +277,7 @@ export async function installGuardReplyOf(runtime, event) {
         home: runtime.userHome,
         platform: runtime.platform,
         variables: runtime.env,
-        places: [install, staging, overlay, ...hookFilePlacesOf(runtime), ...(await importRecordPlacesOf(runtime))],
+        places: [install, staging, overlay, ...hookFilePlacesOf(runtime), ...skillFolderPlacesOf(runtime), ...(await importRecordPlacesOf(runtime))],
         canonical: (path) => runtime.worktrees.files.canonical(path),
     });
 }

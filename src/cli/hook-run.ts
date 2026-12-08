@@ -71,7 +71,7 @@ async function runCarryOf(runtime: CliRuntime, readStdin: () => Promise<string>)
     return undefined;
   }
   const folder = carryFolder(resolveKitHome(runtime.env, runtime.userHome), hostIdOf(runtime));
-  return { store: new HookCarry(runtime.files, folder, () => runtime.newId()), session: event.session, on: event.name };
+  return { store: new HookCarry(runtime.files, folder, () => runtime.newId(), runtime.clock), session: event.session, on: event.name };
 }
 
 /**
@@ -113,9 +113,11 @@ export async function runHook(
   let input: Promise<string> | undefined;
   const readStdin = (): Promise<string> => (input ??= runtime.readStdin());
   const carry = await runCarryOf(runtime, readStdin);
-  const taken = carry?.on === 'prompt' && runtime.carried === undefined
-    ? await quietly(() => carry.store.take(carry.session))
-    : undefined;
+  const takes = carry?.on === 'prompt' && runtime.carried === undefined;
+  const taken = takes ? await quietly(() => carry.store.take(carry.session)) : undefined;
+  if (takes) {
+    await quietly(() => carry.store.sweep());
+  }
   const ownCarry = taken === undefined ? undefined : new PromptCarry(taken);
   const carried = ownCarry ?? runtime.carried;
   let refusal: CallRefusal | undefined;

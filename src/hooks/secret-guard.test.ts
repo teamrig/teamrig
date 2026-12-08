@@ -98,6 +98,30 @@ describe('secretFindingsOf', () => {
     assert.deepEqual(findings(call('Grep', { pattern: 'x', path: 'src', glob: '*.ts', output_mode: 'content' })), []);
   });
 
+  it("reads a Grep glob with no / at any depth below the path it searches, as ripgrep does, where it spells a secret's name (T2882)", () => {
+    const rules = secretRulesOf({ ...DEFAULT_SECRET_GUARD, paths: ['C:/w/k8s/secrets/*.yaml'] }, 'C:/u', 'win32', testSecrets());
+    const grep = (glob: string): string[] => findings(call('Grep', { pattern: 'x', path: 'C:/w', glob, output_mode: 'content' }), rules);
+    assert.deepEqual(grep('*.yaml'), ['*.yaml']);
+    assert.deepEqual(grep('k8s/secrets/*.yaml'), ['k8s/secrets/*.yaml']);
+    assert.deepEqual(grep('k8s/*.yaml'), [], 'a glob with a / is anchored at the searched path, as ripgrep anchors it');
+    assert.deepEqual(grep('{deploy/x,*.yaml}'), [], 'the / in one alternative anchors them all: ripgrep reads the line before its groups');
+    assert.deepEqual(grep('*.json'), []);
+    const named = secretRulesOf({ ...DEFAULT_SECRET_GUARD, paths: ['k8s/secrets/secrets.yaml'] }, 'C:/u', 'win32', testSecrets());
+    const grepNamed = (glob: string): string[] => findings(call('Grep', { pattern: 'x', path: 'C:/w', glob, output_mode: 'content' }), named);
+    assert.deepEqual(grepNamed('secrets.yaml'), ['secrets.yaml']);
+    assert.deepEqual(grepNamed('{values,secrets}.yaml'), ['{values,secrets}.yaml']);
+    assert.deepEqual(grepNamed('*.yaml'), [], "a wildcard over the secret's spelled-out name stays beside the path");
+    assert.deepEqual(grepNamed('secrets.y*ml'), []);
+  });
+
+  it('passes a wildcard over a default secret\'s spelled-out name at a repo root, as a Grep with no glob passes (T2882 B)', () => {
+    const grep = (glob: string): string[] => findings(call('Grep', { pattern: 'x', path: 'C:/w', glob, output_mode: 'content' }));
+    assert.deepEqual(grep('*.json'), []);
+    assert.deepEqual(grep('*.ts'), []);
+    assert.deepEqual(findings(call('Grep', { pattern: 'x', path: 'C:/w', output_mode: 'content' })), []);
+    assert.deepEqual(grep('settings.local.json'), ['settings.local.json'], "the secret's own name, at any depth");
+  });
+
   it("reads a Grep's glob input as ripgrep gets it: each glob apart, a !glob skipping files and naming none", () => {
     const grep = (glob: string): string[] => findings(call('Grep', { pattern: 'pushToProtected', path: 'C:/w/t', glob, output_mode: 'content' }));
     assert.deepEqual(grep('!{dist,node_modules}/**'), []);

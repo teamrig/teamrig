@@ -105,7 +105,7 @@ function loadAll(part, importer) {
 export function loadHost(id, importer = importModule) {
     return load(HOST_ENTRY, id, importer);
 }
-/** The connector adapter named `id`, checked and ready to build its ports. */
+/** The connector named `id`, checked and ready to build its ports. */
 export function loadConnector(id, importer = importModule) {
     return load(CONNECTOR_ENTRY, id, importer);
 }
@@ -167,7 +167,7 @@ async function readServed(part, id, importer) {
 export function readHostSteps(importer = importModule) {
     return Promise.all(Object.keys(HOST_ADAPTERS).map((id) => readServed(HOST_DECLARATION, id, importer)));
 }
-/** The steps each connector adapter serves, in table order: the declaration and the step texts alone, no adapter code. */
+/** The steps each connector serves, in table order: the declaration and the step texts alone, no adapter code. */
 export function readConnectorSteps(importer = importModule) {
     return Promise.all(Object.keys(CONNECTOR_ADAPTERS).map((id) => readServed(CONNECTOR_DECLARATION, id, importer)));
 }

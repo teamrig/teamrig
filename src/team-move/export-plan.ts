@@ -121,6 +121,15 @@ export interface SkippedFile {
   readonly path: string;
 }
 
+/**
+ * A team's file no inventory entry names, so teamrig does not know whether the new machine needs it: left out, and
+ * named so the lead can judge each before the move instead of re-deriving them from a count.
+ */
+export interface UnknownFile {
+  readonly team: string;
+  readonly path: string;
+}
+
 /** How many files each team left out, by why. */
 export interface LeftOut {
   machine: number;
@@ -136,6 +145,7 @@ export interface ExportPlan {
   readonly refusals: readonly ExportRefusal[];
   readonly loosePaths: readonly LoosePath[];
   readonly skipped: readonly SkippedFile[];
+  readonly unknown: readonly UnknownFile[];
   /** Each `skip` entry no file of any team is at or under, as named: a mistyped path leaves out nothing it meant to. */
   readonly unusedSkips: readonly string[];
   readonly leftOut: ReadonlyMap<string, LeftOut>;
@@ -229,11 +239,12 @@ interface TeamResult {
   readonly refusals: ExportRefusal[];
   readonly loosePaths: LoosePath[];
   readonly skipped: SkippedFile[];
+  readonly unknown: UnknownFile[];
   readonly leftOut: LeftOut;
 }
 
 function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules, usedSkips: Set<string>): TeamResult {
-  const result: TeamResult = { files: [], refusals: [], loosePaths: [], skipped: [], leftOut: { machine: 0, private: 0, unknown: 0, skipped: 0 } };
+  const result: TeamResult = { files: [], refusals: [], loosePaths: [], skipped: [], unknown: [], leftOut: { machine: 0, private: 0, unknown: 0, skipped: 0 } };
   for (const file of team.files) {
     const path = bundlePath(team.folder, file.path, rules);
     if (path === undefined) {
@@ -248,6 +259,9 @@ function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules, usedSk
     const side = sideOf(team.inventory, file.path, rules);
     if (side === 'machine' || side === 'unknown' || (side === 'private' && !input.includePrivate)) {
       result.leftOut[side] += 1;
+      if (side === 'unknown') {
+        result.unknown.push({ team: team.name, path });
+      }
       continue;
     }
     const planned = 'bytes' in file ? planBinary(file.bytes, input) : planText(file.text, input);
@@ -338,6 +352,7 @@ export function planExport(input: ExportInput): ExportPlan {
   const refusals = [...results.flatMap(({ result }) => result.refusals), ...hosts.flatMap((host) => host.refusals)].sort(byTeamAndPath);
   const loosePaths = [...results.flatMap(({ result }) => result.loosePaths), ...hosts.flatMap((host) => host.loosePaths)];
   const skipped = [...results.flatMap(({ result }) => result.skipped), ...hosts.flatMap((host) => host.skipped)].sort(byTeamAndPath);
+  const unknown = results.flatMap(({ result }) => result.unknown).sort(byTeamAndPath);
   const unusedSkips = input.skip.filter((skip) => !usedSkips.has(skip));
   const leftOut = new Map(results.map(({ team, result }) => [team.name, result.leftOut]));
   const tokens = [...new Set([...files, ...hostFiles].flatMap((file) => [...file.tokens.keys()]))].sort();
@@ -358,5 +373,5 @@ export function planExport(input: ExportInput): ExportPlan {
     })),
     leftOut: Object.fromEntries([...leftOut].map(([name, counts]) => [name, { ...counts }])),
   };
-  return { files, hostFiles, hostFolders: hosts.map((host) => host.count), refusals, loosePaths, skipped, unusedSkips, leftOut, manifest };
+  return { files, hostFiles, hostFolders: hosts.map((host) => host.count), refusals, loosePaths, skipped, unknown, unusedSkips, leftOut, manifest };
 }

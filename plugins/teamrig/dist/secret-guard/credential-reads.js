@@ -36,11 +36,11 @@ function literally(text) {
  */
 const STORE_TEXTS = [
     { label: 'teamrig git-credential get', pattern: /(?<![\w-])git-credential["']?\s+["']?get(?![\w-])/i },
-    { label: 'CredRead', pattern: /\bCred(?:Read|Enumerate)[AW]?\b/i },
-    { label: 'PasswordVault', pattern: /\bPasswordVault\b/i },
-    { label: 'Get-StoredCredential', pattern: /\bGet-StoredCredential\b/i },
-    { label: 'keyring.get_password', pattern: /\bkeyring\.get_(?:password|credential)\b/i },
-    { label: 'keytar', pattern: /\bkeytar\b/i },
+    { label: 'CredRead', pattern: /\bCred(?:Read|Enumerate)[AW]?\b/i, api: true },
+    { label: 'PasswordVault', pattern: /\bPasswordVault\b/i, api: true },
+    { label: 'Get-StoredCredential', pattern: /\bGet-StoredCredential\b/i, api: true },
+    { label: 'keyring.get_password', pattern: /\bkeyring\.get_(?:password|credential)\b/i, api: true },
+    { label: 'keytar', pattern: /\bkeytar\b/i, api: true },
     { label: `${TOKEN_PREFIX}<owner>`, pattern: new RegExp(`\\b${literally(TOKEN_PREFIX)}`, 'i'), name: true },
     { label: SHIP_TOKEN, pattern: new RegExp(`\\b${literally(SHIP_TOKEN)}\\b`, 'i'), name: true },
 ];
@@ -140,6 +140,46 @@ function onlyRepoSearches(runs, start) {
         start.inWorkTree(dir));
 }
 /**
+ * Programs that only list files or search their text and start nothing they are given, whatever their options: none
+ * loads a library, so a store API it names (a dependency folder `ls`, a `grep` for the API in source) is only text to
+ * it (#2200). `find` passes with no action predicate (`FIND_ACTIONS`), and `git grep` by `repoSearch`'s allow-lists.
+ */
+const LISTERS = new Set([
+    ...['ls', 'dir', 'stat', 'du', 'find', 'grep', 'egrep', 'fgrep', 'head', 'tail', 'wc'],
+    ...['get-childitem', 'gci', 'get-item', 'gi', 'test-path'],
+]);
+/** The `find` predicates that start a program or write a file, which no plain listing holds. */
+const FIND_ACTIONS = new Set(['-exec', '-execdir', '-ok', '-okdir', '-delete', '-fls', '-fprint', '-fprint0', '-fprintf']);
+/**
+ * True when `run` only lists or searches files: a `git grep` of the repository, or a bare-named program of `LISTERS`
+ * (a PATH lookup, not a file of that name), started by no package runner, with no argument fed from stdin or expanded
+ * by the shell (`$X` may become `-exec`), and for `find` no action predicate.
+ */
+function listsOnly(run) {
+    if (repoSearch(run))
+        return true;
+    const plain = run.dialect === 'bash' ? isStaticWord : (arg) => !arg.dynamic;
+    const program = run.program.text.toLowerCase();
+    if (!LISTERS.has(program) || !plain(run.program) || run.packageRunner !== undefined || run.stdinArgs || !run.args.every(plain))
+        return false;
+    return program !== 'find' || !run.args.some((arg) => FIND_ACTIONS.has(arg.text));
+}
+/**
+ * True when the line only lists or searches files (`listsOnly`) and runs no code another way: no command that starts no
+ * program (a PowerShell expression can call a store API itself), none whose program the walker cannot name, no shell
+ * fed from a pipe or read from a file, and no environment set for what it starts (`LD_PRELOAD=x.so ls`).
+ */
+function onlyListings(runs) {
+    return (runs.programs.length > 0 &&
+        runs.programs.every(listsOnly) &&
+        runs.bare.length === 0 &&
+        runs.opaque.length === 0 &&
+        runs.fedShells.length === 0 &&
+        runs.foreignShells.length === 0 &&
+        runs.envEdits.length === 0 &&
+        runs.files.length === 0);
+}
+/**
  * The store commands as a script's text writes them, wherever they stand: a script that runs one through a child
  * process or a shell holds it as one string (`execSync('gh auth token')`).
  */
@@ -169,7 +209,7 @@ export function scriptCredentialFindings(text, script) {
  * or teamrig credential name the line's text holds. Once the guard refuses these, a key saved for one tool draws a line
  * between sessions; until then any session could read every key its user saved. A credential name stands aside on a
  * line that runs only repository searches: it is text being looked for there, and a search of tracked files reads no
- * store.
+ * store. A store API stands aside on a line that only lists or searches files, which loads no code to call it.
  */
 export function credentialReadFindings(command, runs, start) {
     const lines = runs.programs.map((run) => [run.name, ...run.args.map((arg) => arg.text)].join(' '));
@@ -177,6 +217,7 @@ export function credentialReadFindings(command, runs, start) {
     const named = STORE_TEXTS.filter(({ pattern }) => pattern.test(command));
     // Asked only when a credential name is on the line, as the work-tree check starts git.
     const onlySearches = named.some(({ name }) => name === true) && onlyRepoSearches(runs, start);
-    const byText = named.filter(({ name }) => !(name === true && onlySearches));
+    const onlyLists = named.some(({ api }) => api === true) && onlyListings(runs);
+    const byText = named.filter(({ name, api }) => !((name === true && onlySearches) || (api === true && onlyLists)));
     return [...byRun, ...byText].map(({ label }) => ({ kind: 'credential', via: label }));
 }

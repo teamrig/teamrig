@@ -5,7 +5,7 @@ import { defineConnector } from '../../../plugin-api/index.ts';
 import { declaration } from './declaration.ts';
 
 /**
- * The GitHub adapter. GitHub is the tracker and the code host of its repositories, so one host is both ports, and
+ * The GitHub connector. GitHub is the tracker and the code host of its repositories, so one host is both ports, and
  * the two share one read of each owner's saved key. Every run of `gh` goes through one gh runner over the program
  * runner it is handed, which keeps the allow list and the label-file memory (gh.ts). All of the host's code is in
  * this folder and reads teamrig through the plugin API alone.

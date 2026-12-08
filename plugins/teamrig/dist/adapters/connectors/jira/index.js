@@ -11,7 +11,7 @@ function targetsOf(config) {
     return site === undefined ? [] : config.projects.map(({ key }) => `${site}/${key.toLowerCase()}`);
 }
 /**
- * The Jira adapter: the tracker of a Jira Cloud project, reached over Jira's REST API with the credential saved for
+ * The Jira connector: the tracker of a Jira Cloud project, reached over Jira's REST API with the credential saved for
  * its site, the targets its section names and the refs of that site's issues. Jira holds no code, so it builds no code host. A rate limit is waited
  * out on a real timer, stretched by chance so sessions limited together do not all return together.
  */

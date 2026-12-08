@@ -40,7 +40,7 @@ import { describeCredential } from './token-check.ts';
  * PR's head sha by the repo's gate in repos.json, refuse again if main moved meanwhile, then rebase-merge
  * pinned to that sha and confirm main's new tree is the tree the checks ran on. The gate is `ci` (wait until
  * every listed check passed on GitHub; a failed one stops at once, a missing or running one at the deadline
- * is a fail, and a job GitHub cancelled before any step ran is re-run once) or `local` (the head checked out
+ * is a fail, and a job GitHub cancelled before any step ran is re-run up to the cap, each with a fresh window) or `local` (the head checked out
  * clean in the repo dir, with a pass record for its tree, else the local checks run there; see local-gate.ts). Before any GitHub call it refuses a change that renames a teamrig
  * command while a consumer on this machine still calls only the old name (see renamed-callers.ts). Once merged,
  * it deletes on origin the merged head while it is still at the merged sha, the branches an earlier push of the
@@ -125,9 +125,11 @@ function readAgain(read: () => ChecksRead, failedInRow: number, log: (line: stri
 
 /**
  * Polls the required checks until they pass, one fails, or the deadline. A run whose required jobs GitHub cancelled
- * before any step ran (no runner came), or whose only failures are checks listed as flaky (T2532, T2988), is re-run
- * once, then waited on again; `evaluate` fails the same in a later attempt, and a run already re-run here is not
- * re-run again while GitHub starts the new attempt. A read with no answer from GitHub is tried again (readAgain). A
+ * before any step ran (no runner came), or whose only failures are checks listed as flaky (T2532, T2988), is re-run,
+ * then waited on again; `evaluate` fails it past its cap (a flaky failure on attempt 2, a cancel on attempt 3), and an
+ * attempt already re-run here is not re-run again while GitHub starts the next one. Each re-run waits a fresh
+ * `polling.timeoutMs` from when it starts, since a re-run leg queues behind the same runner shortage as the first
+ * (T6492). A read with no answer from GitHub is tried again (readAgain). A
  * head GitHub shows no CI of at all for NO_CI_MINUTES ends the wait as `no-ci`, not at the deadline. One jobs memo
  * spans the wait, so a run GitHub has not changed costs no jobs call (T6376).
  */
@@ -141,9 +143,9 @@ export async function waitForChecks(
   polling: Polling,
   log: (line: string) => void = () => {},
 ): Promise<ChecksResult> {
-  const deadline = waiter.now() + polling.timeoutMs;
+  let deadline = waiter.now() + polling.timeoutMs;
   const noCiBy = waiter.now() + NO_CI_MINUTES * 60_000;
-  const rerun = new Set<number>();
+  const rerun = new Set<string>();
   const memo: JobsMemo = new Map();
   // A job no runner came for is re-run too, but is no flake, so only the checks re-run as flaky are named.
   const flaked = new Set<string>();
@@ -162,10 +164,11 @@ export async function waitForChecks(
     if (verdict === 'passed' || verdict === 'failed') return { verdict, outcomes, passedOnRerun: recovered(outcomes) };
     if (!ciStarted && waiter.now() >= noCiBy) return { verdict: 'no-ci', outcomes, passedOnRerun: [] };
     if (verdict === 'rerun') {
-      for (const runId of new Set(outcomes.flatMap(outcome => outcome.reruns))) {
-        if (rerun.has(runId)) continue;
-        rerun.add(runId);
-        const waiting = outcomes.filter(outcome => outcome.reruns.includes(runId));
+      for (const { runId, attempt } of outcomes.flatMap(outcome => outcome.reruns)) {
+        const key = `${runId}:${attempt}`;
+        if (rerun.has(key)) continue;
+        rerun.add(key);
+        const waiting = outcomes.filter(outcome => outcome.reruns.some(run => run.runId === runId));
         const names = waiting.map(outcome => outcome.name);
         try {
           rerunFailedJobs(gh, repo, runId);
@@ -173,7 +176,8 @@ export async function waitForChecks(
           return rerunRefused(outcomes, error instanceof Error ? error.message : String(error));
         }
         for (const outcome of waiting) if (outcome.state === 'flaky') flaked.add(outcome.name);
-        log(`re-ran run ${runId}: ${names.join(', ')} ${rerunWhy(waiting)}; waiting again, once`);
+        deadline = Math.max(deadline, waiter.now() + polling.timeoutMs);
+        log(`re-ran run ${runId}: ${names.join(', ')} ${rerunWhy(waiting)}; waiting on its attempt ${attempt + 1}`);
       }
     }
     if (waiter.now() >= deadline) return { verdict: 'timeout', outcomes, passedOnRerun: recovered(outcomes) };
@@ -234,13 +238,15 @@ export function ciProof(gh: Gh, repo: string, branch: string, required: Required
   return {
     before: () => null,
     prove: async (sha, log) => {
+      const started = waiter.now();
       const checks = await waitForChecks(gh, repo, sha, branch, required, waiter, polling, log);
       for (const outcome of checks.outcomes) log(`check ${outcome.state}: ${outcome.name} (${outcome.detail})`);
       if (checks.verdict === 'failed') return { passed: false, reason: `failed: ${listed(checks.outcomes, 'failed')}` };
       if (checks.verdict === 'no-ci') return { passed: false, reason: noCiRefusal(sha, branch) };
       if (checks.verdict === 'timeout') {
         const open = [listed(checks.outcomes, 'pending'), listed(checks.outcomes, 'missing'), listed(checks.outcomes, 'unstarted'), listed(checks.outcomes, 'flaky')].filter(part => part !== '').join('; ');
-        return { passed: false, reason: `not green after ${Math.round(polling.timeoutMs / 60_000)} min: ${open}` };
+        // A re-run gives the wait a fresh window, so it can run past polling.timeoutMs: name what it really waited.
+        return { passed: false, reason: `not green after ${Math.round((waiter.now() - started) / 60_000)} min: ${open}` };
       }
       return { passed: true, passedOnRerun: checks.passedOnRerun };
     },

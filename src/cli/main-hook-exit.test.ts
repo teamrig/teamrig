@@ -56,6 +56,13 @@ function runCopy(args: readonly string[]): Promise<Ended> {
       clearTimeout(kill);
       resolve({ status, stdout, ms: Date.now() - started });
     });
+    // The stand-in never reads its input, so it can end before this write reaches the pipe (macOS CI, T6697): a
+    // closed pipe is no failure of the run, any other error is.
+    child.stdin.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EPIPE') {
+        reject(error);
+      }
+    });
     child.stdin.end('{}');
   }).finally(() => rmSync(folder, { recursive: true, force: true }));
 }
