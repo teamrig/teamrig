@@ -225,7 +225,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     const scoped = scopePlace(
       { kind: runKind, source: GITHUB_SOURCE, target: repo, sync: config.sync, request, taken: places.get(repo), active: active.length, plannedAdds: planned.adds, refOf: (issue) => issueRef(repo, issue.number), cut: read.cut === true },
       read.issues,
-      (issues) => planSync(issues, planHolders.imported, rules, GITHUB_TRACKER, planHolders.linked),
+      (issues) => planSync(issues, planHolders.imported, rules, GITHUB_TRACKER, planHolders.linked, planHolders.archived),
     );
     if (scoped.place !== undefined) {
       places.set(repo, scoped.place);

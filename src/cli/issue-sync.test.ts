@@ -170,6 +170,21 @@ describe('teamrig issue sync', () => {
     assert.deepEqual((await expectRun(kit, ['issue', 'sync', '--yes'], withNine, EXIT.ok)).slice(0, 2), ['REPO acme/web: 1 added, 0 changed, 2 unchanged', 'ADD T3 gh:acme/web#9 p2 lead: "New one"']);
   });
 
+  it('adds a task again, naming the retired one, once its issue changed on GitHub after that task closed (T6771)', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    await expectRun(kit, ['issue', 'sync', '--yes'], twoIssues(), EXIT.ok);
+    const dropped = await kit.run(['set', 'T1', '--status', 'dropped', '--note', 'not ours to fix'], AS_BRAVO);
+    assert.equal(dropped.code, EXIT.ok, dropped.stdout.join('\n'));
+    kit.clock.advance((RETAIN_DAYS + 1) * DAY_MS);
+    assert.deepEqual((await rotateRegister(kit.files, EVENTS_PATH, { now: new Date(kit.clock.now()) })).retiredNow, ['T1']);
+    const commented = new FakeGh()
+      .holds('acme/web', [ghIssue('acme/web', 7, { title: 'Fix login', updatedAt: new Date(kit.clock.now()).toISOString() }), ghIssue('acme/web', 8, { title: 'Add search' })])
+      .holds('acme/api', []);
+    assert.deepEqual((await expectRun(kit, ['issue', 'sync', '--yes'], commented, EXIT.ok)).slice(0, 2), ['REPO acme/web: 1 added, 0 changed, 1 unchanged', 'ADD T3 gh:acme/web#7 p2 lead: "Fix login"']);
+    const notes = readEvents(kit.files.get(EVENTS_PATH) ?? '').events.flatMap((event) => (event.id === 'T3' && event.type === 'update' ? [[event.by, event.note]] : []));
+    assert.deepEqual(notes, [['github', "follows T1, archived dropped: the issue changed on GitHub after that task's last change"]]);
+  });
+
   it('carries the issue body as the description, follows its edits by length only, and keeps a secret out', async () => {
     const kit = new CliHarness(GITHUB_TEAM);
     const described = (body: string): FakeGh => new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Fix login', body })]).holds('acme/api', []);

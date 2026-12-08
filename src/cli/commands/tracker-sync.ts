@@ -279,7 +279,7 @@ async function syncTarget(run: TrackerSyncRun, on: TrackerRun, target: string, s
   const scoped = scopePlace(
     { kind: run.kind, source: on.tracker.source, target, sync: run.config.sync, request: { ...request, people: read.people ?? [], ...(read.pick === undefined ? {} : { pick: read.pick }) }, taken: on.places.get(target), active: active.length, plannedAdds: on.planned.adds, refOf, cut: read.cut === true },
     read.issues,
-    (issues) => planSync(issues, planHolders.imported, on.rules, on.tracker, planHolders.linked),
+    (issues) => planSync(issues, planHolders.imported, on.rules, on.tracker, planHolders.linked, planHolders.archived),
   );
   if (scoped.place !== undefined) {
     on.places.set(target, scoped.place);
