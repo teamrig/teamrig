@@ -351,7 +351,8 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
   when another refspec of the push names a protected branch, a branch or push target git gave no answer for, as when it did not start or was stopped by its 5 s
   limit, never read as a branch with no upstream, a branch, push target or config read in a folder off this host's
   drives, such as `//host/share`, where the guard runs no git, a push held in quoted text such as `x='$(git push)'`, which bash runs if `${x@P}` or `$((x))`
-  reads it again, in any word, though not quoted backticks that never close, which run nothing; other quoted text
+  reads it again, in any word, though not quoted backticks that never close, which run nothing, nor the prose of a
+  bare `teamrig add`, `set`, `update`, `approve` or `inbox add` (`--note '...'`), which teamrig stores as text; other quoted text
   it cannot read counts only where bash may read it again: an assignment, a builtin's argument, a word a redirection
   other than to `/dev/null`, a pipe into `tee` or an in-place edit (`sed -i`) writes for a later line, never a plain
   argument of another program such as a perl or sed pattern; a bash variable counts as known when the line set it earlier to text and other known variables,
