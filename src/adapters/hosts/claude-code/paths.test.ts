@@ -146,6 +146,13 @@ describe("Claude Code's paths", () => {
     assert.equal(skillOf('.claude/skills/web-deploy/SKILL.md'), 'web-deploy');
   });
 
+  it('names a project skill in any case only where the filesystem ignores case', () => {
+    const path = 'C:\\Repo\\.Claude\\Skills\\web-deploy\\SKILL.md';
+    assert.equal(hostPaths({}, 'win32').skillOf?.(path), 'web-deploy');
+    assert.equal(hostPaths({}, 'darwin').skillOf?.('/repo/.CLAUDE/skills/web-deploy/run.ts'), 'web-deploy');
+    assert.equal(hostPaths({}, 'linux').skillOf?.('/repo/.Claude/Skills/web-deploy/SKILL.md'), undefined);
+  });
+
   it('names no skill for the skill folder itself, a file beside it, or a plugin skill', () => {
     const paths = hostPaths({}, 'linux');
     for (const path of ['/repo/.claude/skills/web-deploy', '/repo/.claude/skills/web-deploy/', '/repo/.claude/skills.md', '/repo/plugins/kit/skills/kit-guide/SKILL.md', '/repo/src/skills/lint.ts']) {

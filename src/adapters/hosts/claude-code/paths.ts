@@ -19,8 +19,12 @@ const FOLDER_INSTRUCTIONS: readonly (readonly string[])[] = [['CLAUDE.md'], ['CL
 /** The index of a project's memory, the one memory file Claude Code loads at a session's start. */
 const MEMORY_INDEX = 'MEMORY.md';
 
-/** A file in a project's skill folder or the default own one, `.claude/skills/<name>/<file>`, with forward slashes. */
+/**
+ * A file in a project's skill folder or the default own one, `.claude/skills/<name>/<file>`, with forward slashes;
+ * the any-case form is for platforms whose filesystems ignore case.
+ */
 const SKILL_FILE = /(?:^|\/)\.claude\/skills\/([^/]+)\/[^/]/;
+const SKILL_FILE_ANY_CASE = new RegExp(SKILL_FILE.source, 'i');
 
 /**
  * The skill a file is in: below `.claude/skills/<name>/`, or below `<CLAUDE_CONFIG_DIR>/skills/<name>/` when that
@@ -28,7 +32,7 @@ const SKILL_FILE = /(?:^|\/)\.claude\/skills\/([^/]+)\/[^/]/;
  */
 function skillOfFile(path: string, env: HostDeps['env'], platform: HostDeps['platform']): string | undefined {
   const slashed = path.replaceAll('\\', '/');
-  const inProject = SKILL_FILE.exec(slashed)?.[1];
+  const inProject = (CASE_BLIND.has(platform) ? SKILL_FILE_ANY_CASE : SKILL_FILE).exec(slashed)?.[1];
   const configDir = setIn(env, CONFIG_DIR);
   if (inProject !== undefined || configDir === undefined) {
     return inProject;
