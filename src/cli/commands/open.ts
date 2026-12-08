@@ -273,14 +273,15 @@ export async function openSession(caller: CliRuntime, kit: Kit, config: KitConfi
   const runtime = await ownHostRun(caller, kit, id);
   const name = roster.nameOf(id) ?? id;
   await refuseLiveRun(runtime, kit, roster, id, name);
-  const from = rehiredFrom((await new HiringLog(runtime.files, kit.paths.hires).read()).records, id);
+  const store = new RefreshStore(runtime.files, kit.paths);
+  const from = await rehiredOn(store, rehiredFrom((await new HiringLog(runtime.files, kit.paths.hires).read()).records, id), id);
   const sessionLog = new SessionLog(runtime.files, kit.paths.sessionLog);
   const closed = closedOf((await sessionLog.read()).records, id);
   const fresh = request.fresh === true;
   // A closed session whose refresh is ready starts from its handover: a resume keeps the old context, and a start
   // takes a ready handover only when fresh, so a resume would lose it (T2354). An asked fresh start takes it too, as
   // the first prompt unless the opener gives its own (meet's).
-  const handover = closed === undefined ? undefined : await new RefreshStore(runtime.files, kit.paths).readyHandover(id);
+  const handover = closed === undefined ? undefined : await store.readyHandover(id);
   const closedIn = closed?.hostSession === undefined || fresh ? undefined : handover === undefined ? await reopenOf(runtime, config, closed, project, request.projectGiven === true) : { verdict: READY_FRESH, folder: project };
   const reopen = closedIn?.verdict;
   // A closed session opened fresh still logs its reopen below, so the idle pass knows it runs again.
@@ -418,6 +419,11 @@ interface StartOf {
   readonly from: RetireRecord | undefined;
   readonly resume: string | undefined;
   readonly reopen: ResumeVerdict | undefined;
+}
+
+/** A rehired session's retire record, its handover named where it is now (RefreshStore.handoverNow). */
+async function rehiredOn(store: RefreshStore, from: RetireRecord | undefined, id: string): Promise<RetireRecord | undefined> {
+  return from?.handover === undefined ? from : { ...from, handover: await store.handoverNow(id, from.handover) };
 }
 
 /**

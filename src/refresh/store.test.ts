@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { NewerDataError } from '../core/jsonl.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import type { ParkedRestart, RestartRequest } from './state.ts';
@@ -169,12 +169,60 @@ describe('RefreshStore', () => {
     assert.equal(await store.carried('alpha'), undefined);
   });
 
-  it('reads the handover from the handover folder', async () => {
+  it("reads the handover from the session's own folder, which holds no other session's file nor its .owner.md (T6412)", async () => {
     const files = new MemoryFiles();
     const store = new RefreshStore(files, PATHS);
-    assert.equal(store.handoverPath('alpha'), join(PATHS.handover, 'alpha.md'));
+    assert.equal(store.handoverFolder('alpha'), join(PATHS.handover, 'alpha'));
+    assert.equal(store.handoverPath('alpha'), join(PATHS.handover, 'alpha', 'alpha.md'));
+    assert.equal(dirname(store.ownerTurnsPath('alpha')), PATHS.handover, 'teamrig writes the .owner.md: no granted folder holds it');
     assert.equal(await store.handover('alpha'), undefined);
     await files.write(store.handoverPath('alpha'), '# In progress\n');
     assert.equal(await store.handover('alpha'), '# In progress\n');
+    assert.equal(await store.handover('alphabet'), undefined);
+  });
+
+  it('moves a handover an older teamrig wrote straight in the handover folder into the session folder (T6412)', async () => {
+    const files = new MemoryFiles();
+    const store = new RefreshStore(files, PATHS);
+    const older = join(PATHS.handover, 'alpha.md');
+    await files.write(older, '# Older\n');
+    assert.equal(await store.handover('alpha'), '# Older\n');
+    assert.deepEqual([files.get(older), files.get(store.handoverPath('alpha'))], [undefined, '# Older\n']);
+    await store.adoptOlderHandover('alpha');
+    assert.equal(files.get(store.handoverPath('alpha')), '# Older\n', 'a second adopt finds nothing to move');
+  });
+
+  it("keeps the session folder's handover over an older one, which is from before it (T6412)", async () => {
+    const files = new MemoryFiles();
+    const store = new RefreshStore(files, PATHS);
+    const older = join(PATHS.handover, 'alpha.md');
+    await files.write(older, '# Older\n');
+    await files.write(store.handoverPath('alpha'), '# Newer\n');
+    assert.equal(await store.handover('alpha'), '# Newer\n');
+    assert.equal(files.get(older), '# Older\n', 'never moved over the newer one');
+  });
+
+  it('gives the handover of a session whose refresh is ready where it is now, moved from the older place (T6412)', async () => {
+    const files = new MemoryFiles();
+    const store = new RefreshStore(files, PATHS);
+    await files.write(join(PATHS.handover, 'alpha.md'), '# Older\n');
+    assert.equal(await store.readyHandover('alpha'), undefined, 'not ready: nothing moves');
+    assert.equal(files.get(join(PATHS.handover, 'alpha.md')), '# Older\n');
+    await store.setState('alpha', { phase: 'ready', task: 'T3', at: AT, finished: 1, ask: null });
+    assert.equal(await store.readyHandover('alpha'), store.handoverPath('alpha'));
+    assert.equal(files.get(store.handoverPath('alpha')), '# Older\n');
+  });
+
+  it("names a retire record's older handover path where the handover is now, and any other path as recorded (T6412)", async () => {
+    const files = new MemoryFiles();
+    const store = new RefreshStore(files, PATHS);
+    const older = join(PATHS.handover, 'alpha.md');
+    await files.write(older, '# Retired\n');
+    assert.equal(await store.handoverNow('alpha', store.handoverPath('alpha')), store.handoverPath('alpha'));
+    assert.equal(files.get(older), '# Retired\n', 'a record of the new path moves nothing');
+    const elsewhere = join('/', 'other', 'alpha.md');
+    assert.equal(await store.handoverNow('alpha', elsewhere), elsewhere);
+    assert.equal(await store.handoverNow('alpha', older), store.handoverPath('alpha'));
+    assert.deepEqual([files.get(older), files.get(store.handoverPath('alpha'))], [undefined, '# Retired\n']);
   });
 });
