@@ -412,6 +412,11 @@ matrix.
   the GitHub environment `npm`: no npm token exists, and the package refuses tokens. A bad version on npm is fixed
   forward, by a hotfix promote that publishes a newer one, or deprecated (`npm deprecate`); never unpublished, which
   burns the version anyway.
+- Then the `npm-watch` job, with a read-only token and no environment, checks every version a dist-tag names and
+  every one published in the last 48 hours (`tools/release/npm-watch.ts`): a release tag of its own, npm provenance
+  `gh attestation verify` proves was signed by `release-promote.yml` on main, exactly the files the `npm` job packs,
+  and the install script that release's attested integrity list holds. Any other version, or a read that fails, fails
+  the run, so a publish by hand or with a stolen credential shows within the hour.
 - Installs take the version in `plugins/teamrig/.claude-plugin/plugin.json`, not the newest commit:
   `claude plugin update` moves an install only when that version rises. A pull request never raises it: the release
   pull request does, from the commit subjects since the last release. While it is 0.x, a `feat` or a breaking
