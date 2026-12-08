@@ -17,7 +17,7 @@ export interface AgePolicy {
 }
 
 /**
- * The hooks' aged logs (cli/hook-logs.ts). A dedup record (inbox-shown, bind-hints) older than a week belongs to a
+ * The hooks' aged logs (cli/aged-logs.ts). A dedup record (inbox-shown, bind-hints) older than a week belongs to a
  * Claude Code session that has almost always ended; one still running past it is shown an unread line or a hint once
  * more. The prompt answers feed a daily triage, which a week of them covers.
  */
@@ -28,6 +28,12 @@ export const HOOK_LOG_AGE: AgePolicy = { keepDays: 7, slackDays: 1 };
  * undefined for a record that is no key's, which is never superseded.
  */
 export type RecordKey = (record: JsonRecord) => string | undefined;
+
+/**
+ * The state logs a person or a proof reads back (wakes, idle-pass, cli/aged-logs.ts). Two weeks cover the 7-day
+ * average of a wake's cost and a week of proofs twice over; older records stay readable in the archive.
+ */
+export const STATE_LOG_AGE: AgePolicy = { keepDays: 14, slackDays: 1 };
 
 export interface AgeSplit {
   /**

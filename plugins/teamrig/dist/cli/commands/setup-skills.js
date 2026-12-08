@@ -19,8 +19,22 @@ const PLUGIN_SKILLS = 'skills';
 export async function skills(args, runtime) {
     noPositionals(args);
     const port = pluginSkillsOf(runtime, requiredFlag(args.flags, 'host'));
-    const path = runtime.platform === 'win32' ? win32 : posix;
-    const source = path.join(pluginRootOf(runtime.self.script, path, 'setup skills'), PLUGIN_SKILLS);
+    const pluginRoot = pluginRootOf(runtime, 'setup skills');
+    const lines = await skillsSetupLines(runtime, port, pluginRoot, args.switches.has('yes'));
+    lines.forEach((line) => runtime.out.stdout(line));
+    return EXIT.ok;
+}
+function pathOf(runtime) {
+    return runtime.platform === 'win32' ? win32 : posix;
+}
+/**
+ * Copies the skills of the plugin at `pluginRoot` into the host's skills folder `port` names (with `write`; else
+ * previews), and returns the lines saying what it found or did, so `setup hosts` can show them under the host's own
+ * line. Throws RefusedError, nothing written, as `setup skills` refuses.
+ */
+export async function skillsSetupLines(runtime, port, pluginRoot, write) {
+    const path = pathOf(runtime);
+    const source = path.join(pluginRoot, PLUGIN_SKILLS);
     const shipped = await filesBelow(runtime.files, source, path);
     if (shipped.size === 0) {
         throw new RefusedError(`the plugin's skills folder ${source} holds no file; nothing written`);
@@ -31,12 +45,10 @@ export async function skills(args, runtime) {
     const stale = await staleMarkers(runtime.files, port.markers?.(runtime.userHome) ?? []);
     const counted = `inserted ${counts.inserted}, unchanged ${counts.unchanged}, changed ${counts.changed}, removed ${counts.removed}${stale.length === 0 ? '' : `; marker files to write: ${stale.map((marker) => marker.path).join(', ')}`}`;
     if (counts.inserted + counts.changed + counts.removed + stale.length === 0) {
-        runtime.out.stdout(`UNCHANGED ${target}: teamrig's skills are already in it (${counted})`);
-        return EXIT.ok;
+        return [`UNCHANGED ${target}: teamrig's skills are already in it (${counted})`];
     }
-    if (!args.switches.has('yes')) {
-        runtime.out.stdout(`PREVIEW nothing written (add --yes to write) ${target}: ${counted}`);
-        return EXIT.ok;
+    if (!write) {
+        return [`PREVIEW nothing written (add --yes to write) ${target}: ${counted}`];
     }
     const moved = counts.inserted + counts.changed + counts.removed > 0;
     const backup = moved && current.size > 0 ? await movedAside(runtime, target, port.host, path) : undefined;
@@ -47,9 +59,7 @@ export async function skills(args, runtime) {
     }
     for (const marker of stale)
         await runtime.files.write(marker.path, marker.text);
-    runtime.out.stdout(`WROTE ${target}: ${counted}${backup === undefined ? '' : `; the old folder is at ${backup}`}`);
-    port.afterWrite.forEach((line) => runtime.out.stdout(`  NOTE ${line}`));
-    return EXIT.ok;
+    return [`WROTE ${target}: ${counted}${backup === undefined ? '' : `; the old folder is at ${backup}`}`, ...port.afterWrite.map((line) => `  NOTE ${line}`)];
 }
 /**
  * Every regular file below `folder`, by its path below it in `/` spelling, with its text; empty when the folder is

@@ -3,7 +3,7 @@ import { guardsPassed, preToolUseRouteOf, routeAllowOn, routeAllowRecord, routeA
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import type { CommandTable } from '../../slash/plan.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { hookLogOf } from '../hook-logs.ts';
+import { agedLogOf } from '../aged-logs.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { guardLoadOf, type GuardLoad } from './hook-guard-load.ts';
 import { bashGuardAnswersOf } from './hook-guard-outputs.ts';
@@ -49,7 +49,7 @@ export async function routeAllowReplyOf(runtime: CliRuntime, event: HookEvent, d
   }
   const record = routeAllowRecord({ at: new Date(runtime.clock.now()), session: envSession(runtime), hostSession: event.session ?? null, route: route.id });
   // Best effort, like the prompt answers: a full disk or a held lock must not take the allow away.
-  await hookLogOf(runtime, kit.paths, 'prompt-answers').append(toJsonlLine(record)).catch(() => undefined);
+  await agedLogOf(runtime, kit.paths, 'prompt-answers').append(toJsonlLine(record)).catch(() => undefined);
   return routeAllowReply(route);
 }
 

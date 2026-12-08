@@ -6,6 +6,7 @@ import { isUnsupported } from "../ports/host/index.js";
 import { SessionRecordStore } from "../sessions/record.js";
 import { logWake } from "../wake/store.js";
 import { wakeAnswerOf } from "./commands/hook-wake.js";
+import { agedLogOf } from "./aged-logs.js";
 /**
  * The running session `id` of a host that wakes its sessions through its own program, from its record; undefined for
  * one of the default host (its tab's mod wakes it), with no record, no longer running, or on a host with no such wake.
@@ -67,7 +68,7 @@ async function wakeOne(session, kit, config, roster) {
     }
     // The decision kept the wake as sent: a wake the host did not take waits for the next re-wake (wake.maxGapMinutes).
     const reason = delivery.kind === 'failed' ? delivery.reason : 'the host runs no session of that id';
-    await logWake(runtime.files, kit.paths.wakeLog, { kind: 'dropped', at: runtime.clock.now(), session: id, tab, reason });
+    await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'dropped', at: runtime.clock.now(), session: id, tab, reason });
     return delivery.kind === 'failed' ? { id, kind: 'failed', reason } : { id, kind: 'no-session' };
 }
 /**

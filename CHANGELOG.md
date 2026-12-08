@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.546.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.545.0...teamrig-v0.546.0) (2026-12-08)
+
+
+### Features
+
+* **plugin-api:** a plugin store names the steps that install a plugin (T6211) ([3e1186a](https://github.com/teamrig/teamrig/commit/3e1186a6157471665b4434a2993b8ec507fe5343))
+* **setup:** setup hosts sets teamrig up in every AI CLI found on PATH (T6211) ([b133b58](https://github.com/teamrig/teamrig/commit/b133b58902a61a3727a9be2dd7aa76ef0f1dbf75))
+* **state:** wakes and idle-pass logs move records over 14 days old to the archive (T4689) ([fdf89bb](https://github.com/teamrig/teamrig/commit/fdf89bbaf3f87a4a6460230623bdf4586588a77b))
+
+
+### Bug Fixes
+
+* **hooks:** the config guard passes a config.json in the kit home that reaches no team config ([#2199](https://github.com/teamrig/teamrig/issues/2199)) ([bcf9bab](https://github.com/teamrig/teamrig/commit/bcf9bab0416a577a6cea35badc884755050fc3f3))
+* **hooks:** the picker guard's drop-cd refusal names the cd it found (T6731) ([bb9e833](https://github.com/teamrig/teamrig/commit/bb9e833ad99e0e4805ab3bc4f3579b2609b7c9d8))
+* **terminal:** keep-focus restores the tabs once Windows Terminal selected the new one, and hands the foreground back (T6723) ([555229b](https://github.com/teamrig/teamrig/commit/555229b051c603f535628cb8ec9373dd0a831e93))
+* **update:** a failed plugin step is named by the host's own program (T6211) ([f7fc4da](https://github.com/teamrig/teamrig/commit/f7fc4da6f426bef3c149407962865b43d768c0e8))
+
 ## [0.545.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.544.0...teamrig-v0.545.0) (2026-12-08)
 
 

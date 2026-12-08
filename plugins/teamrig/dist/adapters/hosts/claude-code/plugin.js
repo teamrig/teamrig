@@ -115,6 +115,14 @@ function updateSteps(plugin, marketplace) {
         ['plugin', 'update', `${plugin}@${marketplace}`],
     ];
 }
+/**
+ * The marketplace added from its GitHub repository unless Claude Code already lists it, then the plugin installed at
+ * Claude Code's default user scope, which serves every project: the way `/plugin` lands a first install.
+ */
+function installSteps(marketplacesText, plugin, marketplace, repository) {
+    const install = ['plugin', 'install', `${plugin}@${marketplace}`];
+    return marketplaceSource(marketplacesText, marketplace) === undefined ? [['plugin', 'marketplace', 'add', repository], install] : [install];
+}
 function cloneSourceOf(source) {
     if (!isFields(source)) {
         return undefined;
@@ -183,6 +191,7 @@ export const hostPlugin = {
     pluginsFolderOf,
     isCacheBin,
     updateSteps,
+    installSteps,
     marketplaceRef,
     channelPlan,
 };

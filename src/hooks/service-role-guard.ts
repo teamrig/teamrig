@@ -7,6 +7,7 @@ import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { opaqueGuardedWords, runsOfReadings, teamrigLaunchOf } from './exec-guard.ts';
 import { aliasFormOf, nativePathOf, openedNameOf, samePathKey } from './path-spelling.ts';
 import { heldBack, refusal } from './permission.ts';
+import { namesTeamConfig, TEAM_CONFIG_FILE } from './team-config-line.ts';
 
 /**
  * The service-role guard (T2984, security condition C2): a service role lets its holders run a few teamrig commands
@@ -16,9 +17,9 @@ import { heldBack, refusal } from './permission.ts';
  * (CONFIG_GUARD_KEYS: `serviceRoles`, the roles, the guards and allow rules, the commands teamrig runs, T3083; and
  * the retired keys an older teamrig still acts on, T5129)
  * is refused: a file tool whose result changes one in any team's config, or cannot be read, by any spelling that
- * reaches the file (T2984), and a shell line naming a team config file at all, since a shell line's writes cannot be
- * told from its reads (the Read tool stays open). The config's other keys stay a session's to edit. Like
- * the pass-record guard it reads only the call: a script the session writes and starts still reaches the file, as
+ * reaches the file (T2984), and a shell line that may name a team config file at all (`namesTeamConfig`, #2199),
+ * since a shell line's writes cannot be told from its reads (the Read tool stays open). The config's other keys stay a
+ * session's to edit. Like the pass-record guard it reads only the call: a script the session writes and starts still reaches the file, as
  * sessions and the owner share one account (stopgap T791). A teamrig call whose subcommand is only known when it runs,
  * and a shell fed by a pipe, are the exec guard's to refuse.
  *
@@ -29,18 +30,6 @@ import { heldBack, refusal } from './permission.ts';
 
 /** The `teamrig roles` commands that change who holds a role. */
 export const ROLE_CHANGES: ReadonlySet<string> = new Set(['grant', 'revoke']);
-
-/**
- * A team config path in a line: `teams/<team>/config.json`, any slash, a glob or variable as the team too, its 8.3
- * short name (`CONFIG~1.JSO`) and the trailing dots Windows drops (`config.json.`) included.
- */
-const TEAM_CONFIG_TAIL = /teams[\\/]+[^\s\\/'"]+[\\/]+config(?:\.json|~\d+\.jso)(?![\w-]|\.+[\w-])/i;
-
-/** `config.json` as a file name of its own (its short name too): not `tsconfig.json`, `config.json5` or `config.json.bak`. */
-const CONFIG_FILE_WORD = /(?<![\w.-])config(?:\.json|~\d+\.jso)(?![\w-]|\.+[\w-])/i;
-
-/** A line reaching into the kit home: its folder, or the variable that moves it. */
-const KIT_HOME_WORD = /(?<![\w-])\.teamrig(?![\w-])|TEAMRIG_HOME/i;
 
 export interface ServiceRoleGuardEnv {
   /** The folder the call runs in when the event names none. */
@@ -81,18 +70,6 @@ function startsRoleChange(words: readonly ShellWord[]): boolean {
   const [group, action] = words;
   return group !== undefined && !group.dynamic && group.text === 'roles' && action !== undefined && (action.dynamic || ROLE_CHANGES.has(action.text));
 }
-
-/** The kit home a team config sits in: `<home>/teams/<team>/config.json`. */
-function kitHomeOf(configPath: string, platform: NodeJS.Platform): string {
-  const path = platform === 'win32' ? win32 : posix;
-  return path.dirname(path.dirname(path.dirname(configPath)));
-}
-
-/**
- * A team config by its tail, `teams/<team>/config.json`, on a path in its compare form (one slash kind). Its 8.3 short
- * name (`CONFIG~1.JSO`) counts too: Windows opens the config by it, and the real path gives it back unchanged.
- */
-const TEAM_CONFIG_FILE = /(?:^|\/)teams\/+[^/]+\/+config(?:\.json|~\d+\.jso)$/i;
 
 /**
  * The absolute path of the team config a file tool's path names, or undefined for another file. Any team's config
@@ -214,19 +191,6 @@ async function fileRefusal(call: EditCall, file: EditedFile, path: string, confi
   return changed.length === 0 ? undefined : `this ${call.name} changes ${changed.join(', ')} in the team config (${path})`;
 }
 
-/** True when the shell line names the team config file. */
-function namesTeamConfig(command: string, cwd: string, env: ServiceRoleGuardEnv, configPath: string): boolean {
-  if (TEAM_CONFIG_TAIL.test(command)) {
-    return true;
-  }
-  if (!CONFIG_FILE_WORD.test(command)) {
-    return false;
-  }
-  const home = samePathKey(kitHomeOf(configPath, env.platform), env.cwd, env.platform);
-  const here = samePathKey(cwd, env.cwd, env.platform);
-  return KIT_HOME_WORD.test(command) || here === home || here.startsWith(`${home}/`);
-}
-
 const ROLE_CHANGE_ASK =
   'teamrig service-role guard: `teamrig roles grant` and `revoke` change who may run a service role\'s commands past ' +
   'every permission check, a permission only the owner gives, so teamrig refuses it at every session\'s call, ' +
@@ -287,11 +251,12 @@ export async function serviceRoleGuardReply(event: HookEvent, env: ServiceRoleGu
   if (namesExecLog(call.command, cwd, env)) {
     return refusal(execLogRefusalOf(`this ${call.name} line names a team's exec audit log, and a shell line's writes cannot be told from its reads`));
   }
-  if (env.configPath !== undefined && namesTeamConfig(call.command, cwd, env, env.configPath)) {
-    return refusal(editRefusalOf(`this ${call.name} line names the team config file, and a shell line's writes cannot be told from its reads`));
-  }
   const context: ProgramsContext = { cwd, home: env.home, dialect: call.dialect };
   const runs = runsOfReadings(call.readings, context);
+  const line = { command: call.command, readings: call.readings, dialect: call.dialect, runs, cwd };
+  if (env.configPath !== undefined && (await namesTeamConfig(line, { ...env, configPath: env.configPath }))) {
+    return refusal(editRefusalOf(`this ${call.name} line names the team config file, and a shell line's writes cannot be told from its reads`));
+  }
   const changes =
     runs.programs.some((run) => {
       const launch = teamrigLaunchOf(run, startsRoleChange);

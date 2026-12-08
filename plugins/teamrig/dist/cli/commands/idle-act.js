@@ -9,6 +9,7 @@ import { closeSession } from "../close-session.js";
 import { closableText, idleFactsOf } from "../idle-check.js";
 import { judgeSession, reopeningText, runningVerdictOf } from "../idle-pass.js";
 import { formatIdlePassRecord } from "../idle-pass-log.js";
+import { agedLogOf } from "../aged-logs.js";
 import { openKit, requireConfig, rosterOf, teamZone } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { installStateOf, settleWaitText } from "../settled-install.js";
@@ -162,7 +163,7 @@ async function untakenText(asks, id, stored) {
  */
 async function report(runtime, kit, record) {
     try {
-        await runtime.files.append(kit.paths.idlePassLog, formatIdlePassRecord(record));
+        await agedLogOf(runtime, kit.paths, 'idle-pass').append(formatIdlePassRecord(record));
     }
     catch (error) {
         runtime.out.stderr(`WARN the idle pass log was not written: ${errorMessage(error)}`);

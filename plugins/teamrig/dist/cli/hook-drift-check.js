@@ -8,7 +8,7 @@ const SOURCE = 'the hook drift check [hosts]';
 /** The plugin folder this run's CLI belongs to, or undefined for a run from a source checkout, which plans nothing. */
 function installedPluginRoot(runtime) {
     try {
-        return pluginRootOf(runtime.self.script, runtime.platform === 'win32' ? win32 : posix, 'check');
+        return pluginRootOf(runtime, 'check');
     }
     catch (error) {
         if (error instanceof RefusedError) {

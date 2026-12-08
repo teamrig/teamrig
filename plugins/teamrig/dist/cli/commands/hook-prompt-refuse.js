@@ -6,7 +6,7 @@ import { callReads } from "../../hooks/readonly-shell.js";
 import { allowRulesOf } from "../../permissions/allow-sync.js";
 import { routeHintOf } from "../../permissions/route-hint.js";
 import { noPositionals } from "../args.js";
-import { hookLogOf } from "../hook-logs.js";
+import { agedLogOf } from "../aged-logs.js";
 import { hostNameIfKnown, permissionsIfKept } from "../host.js";
 import { openKit } from "../kit.js";
 import { EXIT } from "../runtime.js";
@@ -51,7 +51,7 @@ async function promptRefuseReplyOf(runtime, event, deps) {
     const facts = { at: new Date(runtime.clock.now()), session: envSession(runtime), hostSession: event.session ?? null, call, answer };
     const record = promptAnswerRecord(facts, new SecretScanner(kit.load.config.register.secretPatterns));
     // Best effort: the log feeds the daily triage, and a full disk or a held lock must not turn the answer into an open prompt.
-    await hookLogOf(runtime, kit.paths, 'prompt-answers').append(toJsonlLine(record)).catch(() => undefined);
+    await agedLogOf(runtime, kit.paths, 'prompt-answers').append(toJsonlLine(record)).catch(() => undefined);
     return promptAnswerReply(hostNameIfKnown(runtime), call.name, answer);
 }
 /**
@@ -61,7 +61,7 @@ async function promptRefuseReplyOf(runtime, event, deps) {
  * with a reason that says to record the step as waiting for the owner and take the next task, and that names, for a
  * bash line of one of teamrig's own commands, the route form or synced allow rule it takes. It logs each answer to
  * `state/prompt-answers.jsonl`, its command masked (hooks/log-mask.ts), a route's only by its id; the log's records
- * over a week old move to `state/archive/` (cli/hook-logs.ts). Outside a team, with asks on or the config missing or
+ * over a week old move to `state/archive/` (cli/aged-logs.ts). Outside a team, with asks on or the config missing or
  * broken, for the question picker or plan mode's exit, for input that is not a hook payload or on any error, it prints
  * nothing, so the prompt opens.
  */

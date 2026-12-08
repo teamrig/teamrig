@@ -1,5 +1,5 @@
 import { firstHint, JsonlHintLog } from "../../hooks/hint-log.js";
-import { hookLogOf } from "../hook-logs.js";
+import { agedLogOf } from "../aged-logs.js";
 import { launcherIfTold } from "../host.js";
 import { WEEK_TAIL_BYTES } from "./hook-turn-end-week.js";
 /**
@@ -59,6 +59,6 @@ export async function restrictionStopLines(runtime, paths, event, command) {
         return [];
     }
     const line = restrictionLine(restriction, command);
-    const log = new JsonlHintLog(hookLogOf(runtime, paths, 'bind-hints'));
+    const log = new JsonlHintLog(agedLogOf(runtime, paths, 'bind-hints'));
     return (await firstHint(log, event.session, `restriction ${line}`, new Date(runtime.clock.now()))) ? [line] : [];
 }

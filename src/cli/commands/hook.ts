@@ -51,7 +51,7 @@ import type { PromptOrigin } from '../../refresh/state.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { readContextTokens } from '../../refresh/usage.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { hookLogOf } from '../hook-logs.ts';
+import { agedLogOf } from '../aged-logs.ts';
 import { contextSourceIfTold, hostHomeIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from '../host.ts';
 import { openKit, renameDepsOf, rosterOf, rulesClockOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -1105,7 +1105,7 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
   const requirementsNote = await requirementsNoteOnce({
     // The status line an opening session shows names what the node and git steps find: the note keeps the rest.
     problems: (await runtime.requirements.problems()).filter((problem) => !opens || !shownByInstallSteps(problem)),
-    log: new JsonlHintLog(hookLogOf(runtime, kit.paths, 'bind-hints')),
+    log: new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints')),
     hostSession: event?.session ?? null,
     now: new Date(runtime.clock.now()),
     command: KIT_NAME,

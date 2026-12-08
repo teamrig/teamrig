@@ -1066,8 +1066,14 @@ script `teamrig ui` runs) and the guards (`pushGuard`, `secretGuard`, `packageGu
 MultiEdit of any team's config (a path ending in `teams/<team>/config.json`, the session's own and every other
 team's, in any spelling: a Git Bash `/c/` drive is read as `C:`, and its 8.3 short name `CONFIG~1.JSO` or a link to it counts too) whose result changes one (the guard applies the edit to that file as it is now and compares
 each key, a key the file lacks reading as unset), or that it cannot work out (text not found, a notebook edit), and a shell line naming the team config file (`teams/<team>/config.json`, or
-`config.json` with `.teamrig` or `$TEAMRIG_HOME` on the line or the line running in the kit home), its reads too,
-since a shell line's writes cannot be told from its reads. On Windows a file tool's device path (`\\?\`, `\\.\`),
+`config.json` with `.teamrig` or `$TEAMRIG_HOME` on the line, or any `config.json` on a line running inside a team's
+folder or the `teams` folder), its reads too, since a shell line's writes cannot be told from its reads. Elsewhere in
+the kit home a `config.json` is refused only where it may land on a team config: a line the guard cannot read word by
+word (a folder move, a program run in another folder, a word only known when it runs, a script file or a shell fed by
+a pipe), one naming a `teams` folder, a name or pattern a folder walker matches at any depth (`find -name
+config.json`, a glob), a spelling whose folder the line does not fix (`~/`, `D:config.json`, a device or share path),
+or a path that resolves, written or through a link, to a team config; so `cat other-repo/config.json` run from the
+kit home passes. On Windows a file tool's device path (`\\?\`, `\\.\`),
 share path or data stream naming a `config.json` is refused too, as no spelling check holds it to one file. An edit
 of the config's other keys stays open, and so
 does the Read tool. The reason names the keys the call changes: "teamrig config guard: this Edit changes roles, exec in the team config (...). Its owner-gated keys (...) are permissions or owner gates, the owner's to change: a service role's holders with `teamrig roles grant` or `revoke`, which ask the owner, the rest in the owner's own editor. ..."
@@ -1237,8 +1243,9 @@ line when git runs after the move or `D` lies outside the session's folder, in a
 session until someone answers. In a team session the hook refuses the line before the prompt opens, and its reason
 quotes the line's rerun form, which runs the same commands in the same folder with no `cd` (`git -C D ...`,
 `env -C D ...`). A line with no rerun form (a `cd` mid-line or after a `;`, a folder only known when it runs, such as
-`cd "$S"`) is refused too when git runs after its `cd` or the `cd` may leave the folder, and its reason says to drop
-the `cd`: `git -C <dir>`, `env -C <dir>` or absolute paths. A folder only known when it
+`cd "$S"`) is refused too when git runs after its `cd` or the `cd` may leave the folder, and its reason names that
+`cd` near its start, where a cut preview still shows it, and says to drop the `cd`: `git -C <dir>`, `env -C <dir>` or
+absolute paths. A folder only known when it
 runs, `cd` alone (home), `cd -` and a `cd` with options count as leaving. A line that stays in the folder and runs no
 git, a `cd` with nothing else on the line, and a PowerShell line are left to Claude Code.
 
@@ -1586,7 +1593,8 @@ plugin, so the session takes a turn of its own: nothing is typed into the termin
 in it are left alone. The prompt and a toast name the tasks and the cost: about 27k W while the cache is warm, about
 210k W once idle `messages.coldAfterMinutes` (60) or more, with its share of the week. Each wake is a line in
 `state/wakes.jsonl`; a wake a prompt hook refused is logged there with its reason
-([`hook wake-dropped`](commands.md#teamrig-hook-wake-dropped)). `wake.enabled: false` turns it off. A session open
+([`hook wake-dropped`](commands.md#teamrig-hook-wake-dropped)); records over 14 days old move to `state/archive/`
+([`teamrig compact`](commands.md#teamrig-compact)). `wake.enabled: false` turns it off. A session open
 in two tabs at once is not woken (each tab's first check starts the count over), nor is a Claude Code that does not
 load mods.
 
@@ -1666,7 +1674,7 @@ tab's mod asks every 10 minutes, so a quiet team's pass runs that often and its 
 [`teamrig sessions --pass`](commands.md#teamrig-sessions) prints, keeps the pass's time and each session's step kind in
 `state/idle-pass.json`, and appends to `state/idle-pass.jsonl` the steps whose kind changed, and every step once its
 last pass record is an hour old (so a log silent for longer means the pass stopped), with the host's commit charge,
-and a failure once until its error changes. In `dry-run` it closes and reopens no one. In `on` it also
+and a failure once until its error changes; records over 14 days old move to `state/archive/`. In `dry-run` it closes and reopens no one. In `on` it also
 starts, hidden, the [`idle-close`](commands.md#teamrig-idle-close) of each session it would close and the
 [`idle-open`](commands.md#teamrig-idle-open) of the one it would reopen (urgent lines first); each weighs its session again and logs its
 own outcome; a close tells no one. A session in the owner's open booked meeting stays open however long it is

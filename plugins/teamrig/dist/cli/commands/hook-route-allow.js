@@ -1,7 +1,7 @@
 import { toJsonlLine } from "../../core/jsonl.js";
 import { guardsPassed, preToolUseRouteOf, routeAllowOn, routeAllowRecord, routeAllowReply } from "../../hooks/route-allow.js";
 import { noPositionals } from "../args.js";
-import { hookLogOf } from "../hook-logs.js";
+import { agedLogOf } from "../aged-logs.js";
 import { EXIT } from "../runtime.js";
 import { guardLoadOf } from "./hook-guard-load.js";
 import { bashGuardAnswersOf } from "./hook-guard-outputs.js";
@@ -37,7 +37,7 @@ export async function routeAllowReplyOf(runtime, event, deps) {
     }
     const record = routeAllowRecord({ at: new Date(runtime.clock.now()), session: envSession(runtime), hostSession: event.session ?? null, route: route.id });
     // Best effort, like the prompt answers: a full disk or a held lock must not take the allow away.
-    await hookLogOf(runtime, kit.paths, 'prompt-answers').append(toJsonlLine(record)).catch(() => undefined);
+    await agedLogOf(runtime, kit.paths, 'prompt-answers').append(toJsonlLine(record)).catch(() => undefined);
     return routeAllowReply(route);
 }
 /**

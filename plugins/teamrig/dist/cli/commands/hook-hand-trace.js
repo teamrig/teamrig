@@ -1,7 +1,7 @@
 import { errorMessage, numberField, stringField } from "../../core/guards.js";
 import { TRACE_ERROR_CHARS } from "../../mod/hand-watch.js";
 import { noPositionals } from "../args.js";
-import { hookLogOf } from "../hook-logs.js";
+import { agedLogOf } from "../aged-logs.js";
 import { EXIT } from "../runtime.js";
 import { readModRequest } from "./hook-input.js";
 import { wakeScopeOf } from "./hook-wake.js";
@@ -38,7 +38,7 @@ export async function handTrace(args, runtime) {
     }
     const line = { v: 1, at: new Date(runtime.clock.now()).toISOString(), session: scope.id, tab: scope.tab, hand, kind, ...detail };
     try {
-        await hookLogOf(runtime, scope.kit.paths, 'hand-trace').append(`${JSON.stringify(line)}\n`);
+        await agedLogOf(runtime, scope.kit.paths, 'hand-trace').append(`${JSON.stringify(line)}\n`);
     }
     catch (error) {
         runtime.out.stderr(`teamrig hook hand-trace: could not append to ${scope.kit.paths.handTraceLog}: ${errorMessage(error)}`);

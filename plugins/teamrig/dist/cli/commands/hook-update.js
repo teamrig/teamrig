@@ -91,7 +91,7 @@ export async function updateApply(args, runtime) {
     if (claude.kind === 'missing') {
         return answer(runtime, { kind: 'failed', why: 'Claude Code is not on PATH' });
     }
-    const outcome = await applyUpdate({ hooks: runtime.hooks, env: runtime.env, claude: claude.program, cwd: runtime.userHome, plugin: store }, notice.plugin, notice.marketplace);
+    const outcome = await applyUpdate({ hooks: runtime.hooks, env: runtime.env, program: claude.program, name: launcher.program, cwd: runtime.userHome, plugin: store }, notice.plugin, notice.marketplace);
     if (!outcome.ok) {
         const said = outcome.said === '' ? '' : `: ${outcome.said.slice(0, 300)}`;
         return answer(runtime, { kind: 'failed', why: `${outcome.step} failed${said}` });

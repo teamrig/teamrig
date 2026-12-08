@@ -43,6 +43,7 @@ import { runTreeIdlePasses } from "./hook-tree-idle-pass.js";
 import { sessionFoldersOf } from "./setup.js";
 import { readHookInput, readModRequest, sessionTeam, teamSessionOf } from "./hook-input.js";
 import { armParkedRestart, parkedHere, rearmDeadRestart } from "./hook-restart.js";
+import { agedLogOf } from "../aged-logs.js";
 import { fileLockOf } from "../file-locks.js";
 import { dayStartFor } from "../day-schedule.js";
 const SECOND_MS = 1000;
@@ -465,32 +466,32 @@ export async function wakeAnswerOf(runtime, scope, cwd) {
     const measured = await readMeasuredTurns(runtime, kit.paths, id, config.sessions, now);
     const cost = wakeCost(last === undefined ? undefined : now - last, config.messages.coldAfterMinutes, wPerPct, measured);
     if (verdict.kind === 'login') {
-        await logWake(runtime.files, kit.paths.wakeLog, { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'login' });
+        await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'login' });
         await runtime.files.append(login.log, `${new Date(now).toISOString()} ${loginRetryLine(`${kit.paths.team}/${id} (${tab})`, verdict.why)}\n`);
         const text = loginRetryPrompt(id, verdict.failAt, verdict.why, cost, teamZone(config, runtime));
         return rememberWake(runtime, scope, { kind: 'wake', ids: [], text, toast: loginRetryToast(verdict.why, cost) });
     }
     if (verdict.kind === 'api') {
         const { retry } = verdict;
-        await logWake(runtime.files, kit.paths.wakeLog, { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'api' });
+        await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'api' });
         await runtime.files.append(login.log, `${new Date(now).toISOString()} ${apiRetryLine(`${kit.paths.team}/${id} (${tab})`, retry.code, retry.n)}\n`);
         const text = apiRetryPrompt(id, retry, cost, teamZone(config, runtime));
         return rememberWake(runtime, scope, { kind: 'wake', ids: [], text, toast: apiRetryToast(retry, cost) });
     }
     if (verdict.kind === 'poke') {
         const { rush, task, idleMs, plannedAfter } = verdict;
-        await logWake(runtime.files, kit.paths.wakeLog, { kind: 'wake', at: now, session: id, tab, ids: [task.id], cost, poke: true });
+        await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [task.id], cost, poke: true });
         return rememberWake(runtime, scope, { kind: 'wake', ids: [task.id], text: rushPokePrompt(id, rush, task, idleMs, cost, plannedAfter), toast: rushPokeToast(rush, task, idleMs, cost) });
     }
     const ids = verdict.tasks.map((task) => task.id);
     if (verdict.kind === 'handed') {
         const { tasks, asks } = verdict;
-        await logWake(runtime.files, kit.paths.wakeLog, { kind: 'wake', at: now, session: id, tab, ids, cost, ...(asks.length === 0 ? {} : { asks: asks.length }) });
+        await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids, cost, ...(asks.length === 0 ? {} : { asks: asks.length }) });
         const text = handedPrompt(id, tasks, asks, cost, teamZone(config, runtime));
         return rememberWake(runtime, scope, { kind: 'wake', ids, text, toast: handedToast(tasks, asks, cost) });
     }
     const moments = verdict.moments.map((moment) => moment.kind);
-    await logWake(runtime.files, kit.paths.wakeLog, { kind: 'wake', at: now, session: id, tab, ids, cost, moments });
+    await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids, cost, moments });
     const text = dayStartPrompt(id, scope.roster.nameOf(id) ?? id, verdict.moments, verdict.tasks, cost, teamZone(config, runtime));
     return rememberWake(runtime, scope, { kind: 'wake', ids, text, toast: dayStartToast(verdict.moments, verdict.tasks, cost) });
 }
@@ -516,7 +517,7 @@ export async function wakeDropped(args, runtime) {
     }
     // The request's own reason, the mod's word for why the wake was dropped: never the event's, which is a session end's.
     const reason = (request === undefined ? undefined : stringField(request.fields, 'reason')) ?? 'no reason given';
-    await logWake(runtime.files, scope.kit.paths.wakeLog, { kind: 'dropped', at: runtime.clock.now(), session: scope.id, tab: scope.tab, reason });
+    await logWake(agedLogOf(runtime, scope.kit.paths, 'wakes'), { kind: 'dropped', at: runtime.clock.now(), session: scope.id, tab: scope.tab, reason });
     await new WakePrompts(runtime.files, scope.kit.paths.wake).forget(scope.id, scope.tab);
     return EXIT.ok;
 }

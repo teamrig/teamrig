@@ -5,7 +5,7 @@ import { bindByEnv, bindByProcess, bindByTitle, bindHint, hintReason, processBou
 import { firstHint, JsonlHintLog } from "../../hooks/hint-log.js";
 import { injectFor } from "../../inbox/inject.js";
 import { RefreshStore } from "../../refresh/store.js";
-import { hookLogOf } from "../hook-logs.js";
+import { agedLogOf } from "../aged-logs.js";
 import { hostNameOf, transcriptsIfKept } from "../host.js";
 import { hostSessionAbove } from "../session-process.js";
 import { loadTree } from "../tree.js";
@@ -88,7 +88,7 @@ export async function bindHintOnce(runtime, kit, binding, hostSession) {
     if (hint === undefined || reason === undefined) {
         return undefined;
     }
-    const log = new JsonlHintLog(hookLogOf(runtime, kit.paths, 'bind-hints'));
+    const log = new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints'));
     return (await firstHint(log, hostSession, reason, new Date(runtime.clock.now()))) ? hint : undefined;
 }
 /**

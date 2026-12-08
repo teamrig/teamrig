@@ -216,8 +216,10 @@ export interface TeamPaths {
   readonly idlePass: string;
   /** Held while a wake check runs the idle pass. */
   readonly idlePassLock: string;
-  /** Each idle pass that changed a session's step, and each new failure of one, an append-only log. */
+  /** Each idle pass that changed a session's step, and each new failure of one; records over 14 days old move to the archive. */
   readonly idlePassLog: string;
+  /** Taken by every write of `idlePassLog`, which archives its records older than 14 days (core/aged-log.ts). */
+  readonly idlePassLogLock: string;
   /**
    * What the wake check kept for each session (src/wake/), `<id>.json` each, its lock, `<id>.lock`, and its last
    * wake's prompt until the turn log takes it, `<id>.prompt.json` (src/wake/prompts.ts).
@@ -225,8 +227,10 @@ export interface TeamPaths {
   readonly wake: string;
   /** The lines waiting to wake each session at its next wake check (src/wake/asks.ts), `<id>/<at>-<n>.json` each. */
   readonly wakeAsks: string;
-  /** Every wake and every wake Claude Code dropped, with its cost, an append-only log. */
+  /** Every wake and every wake Claude Code dropped, with its cost; records over 14 days old move to the archive. */
   readonly wakeLog: string;
+  /** Taken by every write of `wakeLog`, which archives its records older than 14 days (core/aged-log.ts). */
+  readonly wakeLogLock: string;
   /** Each mod hand's tick that threw or stayed unsettled past its limit (src/mod/hand-watch.ts); records over a week old move to the archive. */
   readonly handTraceLog: string;
   /** Taken by every write of `handTraceLog`, which archives its records older than a week (core/aged-log.ts). */
@@ -386,9 +390,11 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     idlePass: join(state, 'idle-pass.json'),
     idlePassLock: join(state, 'idle-pass.lock'),
     idlePassLog: join(state, 'idle-pass.jsonl'),
+    idlePassLogLock: join(state, 'idle-pass-log.lock'),
     wake: join(state, 'wake'),
     wakeAsks: join(state, 'wake-asks'),
     wakeLog: join(state, 'wakes.jsonl'),
+    wakeLogLock: join(state, 'wakes.lock'),
     handTraceLog: join(state, 'hand-trace.jsonl'),
     handTraceLock: join(state, 'hand-trace.lock'),
     launchSettings: join(state, 'launch'),

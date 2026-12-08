@@ -25,7 +25,7 @@ import { wakeCost } from '../../wake/decide.ts';
 import { refuseUnlessPerson, runBy, untoldRefusal } from '../agent-run.ts';
 import { noPositionals, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { closedByTeamrig, closedTimedWakeLine, closedWakeLine, wakeClosedSession } from '../closed-wake.ts';
-import { hookLogOf } from '../hook-logs.ts';
+import { agedLogOf } from '../aged-logs.ts';
 import { wakeHostedSessions } from '../hosted-wake.ts';
 import { identityOf, sessionTranscriptsIfKnown } from '../host.ts';
 import { callerOf, instantOf, sessionRef } from '../inputs.ts';
@@ -40,7 +40,7 @@ export function inboxDepsOf(runtime: CliRuntime, paths: TeamPaths): InboxDeps {
   return {
     inboxes: new InboxDir(runtime.files, paths.inbox),
     marks: new JsonlMarkLog(new PlainLogFile(runtime.files, paths.inboxMarks)),
-    shown: new JsonlMarkLog(hookLogOf(runtime, paths, 'inbox-shown')),
+    shown: new JsonlMarkLog(agedLogOf(runtime, paths, 'inbox-shown')),
   };
 }
 

@@ -8,6 +8,7 @@ import { isUnsupported, type SessionWake, type WakeDelivery } from '../ports/hos
 import { SessionRecordStore, type SessionRecord } from '../sessions/record.ts';
 import { logWake } from '../wake/store.ts';
 import { wakeAnswerOf, type WakeAnswer, type WakeTarget } from './commands/hook-wake.ts';
+import { agedLogOf } from './aged-logs.ts';
 import type { Kit } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
 
@@ -91,7 +92,7 @@ async function wakeOne(session: HostedSession, kit: Kit, config: KitConfig, rost
   }
   // The decision kept the wake as sent: a wake the host did not take waits for the next re-wake (wake.maxGapMinutes).
   const reason = delivery.kind === 'failed' ? delivery.reason : 'the host runs no session of that id';
-  await logWake(runtime.files, kit.paths.wakeLog, { kind: 'dropped', at: runtime.clock.now(), session: id, tab, reason });
+  await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'dropped', at: runtime.clock.now(), session: id, tab, reason });
   return delivery.kind === 'failed' ? { id, kind: 'failed', reason } : { id, kind: 'no-session' };
 }
 

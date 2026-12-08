@@ -107,6 +107,8 @@ describe('teamPaths', () => {
     assert.equal(paths.logs, join(TEAM_HOME, 'state', 'logs'));
     assert.equal(paths.wake, join(TEAM_HOME, 'state', 'wake'));
     assert.equal(paths.wakeLog, join(TEAM_HOME, 'state', 'wakes.jsonl'));
+    assert.equal(paths.wakeLogLock, join(TEAM_HOME, 'state', 'wakes.lock'));
+    assert.equal(paths.idlePassLogLock, join(TEAM_HOME, 'state', 'idle-pass-log.lock'));
     assert.equal(paths.handTraceLog, join(TEAM_HOME, 'state', 'hand-trace.jsonl'));
     assert.equal(paths.launchSettings, join(TEAM_HOME, 'state', 'launch'));
     assert.equal(paths.sessions, join(TEAM_HOME, 'state', 'sessions'));

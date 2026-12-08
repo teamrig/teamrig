@@ -136,7 +136,7 @@ export function formatWakeRecord(record) {
         ...(record.poke === undefined ? {} : { poke: true }),
     });
 }
-/** Appends a record to the team's wake log, an append-only file the person reads to see each wake and its cost. */
-export async function logWake(files, path, record) {
-    await files.append(path, formatWakeRecord(record));
+/** Appends a record to the team's wake log, which the person reads to see each wake and its cost. */
+export async function logWake(log, record) {
+    await log.append(formatWakeRecord(record));
 }

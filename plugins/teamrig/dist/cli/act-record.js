@@ -1,13 +1,11 @@
-import { ACT_LOG_AGE, ActLog } from "../acts/act-log.js";
-import { DEFAULT_LOCK } from "../config/defaults.js";
-import { AgedLogFile } from "../core/aged-log.js";
+import { ActLog } from "../acts/act-log.js";
 import { errorMessage } from "../core/guards.js";
 import { ENV } from "../core/home.js";
 import { SecretScanner } from "../core/secrets.js";
 import { actingTeamOf } from "./acting-team.js";
 import { runBy } from "./agent-run.js";
 import { UsageError } from "./args.js";
-import { fileLockOf } from "./file-locks.js";
+import { agedLogOf } from "./aged-logs.js";
 import { openKit } from "./kit.js";
 import { EXIT, RefusedError } from "./runtime.js";
 /** What `runCli` prints before a refusal's reason (stdout) and a failure's (stderr). */
@@ -92,9 +90,7 @@ async function logAct(act, args, runtime) {
     const { load, paths } = await openKit(runtime, team);
     if (load.status === 'missing')
         return;
-    const { files, clock } = runtime;
-    // Default lock timings, as the hook logs: every writer of one lock must agree on when it is stale, config or none.
-    const log = new AgedLogFile({ files, clock, mutex: fileLockOf(runtime, paths.actsLock, DEFAULT_LOCK) }, { live: paths.acts, archive: paths.archive, name: 'acts' }, ACT_LOG_AGE);
+    const log = agedLogOf(runtime, paths, 'acts');
     const scanner = new SecretScanner(load.status === 'loaded' ? load.config.register.secretPatterns : []);
     await new ActLog(log, scanner).append(act);
 }

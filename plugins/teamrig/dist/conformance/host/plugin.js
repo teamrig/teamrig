@@ -112,6 +112,22 @@ const CASES = [
         },
     },
     {
+        id: 'plugin.install-steps',
+        title: 'names the steps that install a plugin, adding its marketplace from the repository only when not listed yet',
+        features: ['plugin.install-update'],
+        run: ({ port, world }) => {
+            if (port.installSteps === undefined) {
+                return;
+            }
+            const fresh = port.installSteps(world.marketplaces([]), 'helper', CLONE.name, 'acme/tools').flat().join(' ');
+            assert.ok(fresh.includes('helper') && fresh.includes('acme/tools'), `the steps ${fresh} do not name the plugin and the repository its marketplace comes from`);
+            const steps = port.installSteps(world.marketplaces([CLONE]), 'helper', CLONE.name, 'acme/tools');
+            assert.ok(steps.length > 0 && steps.every((step) => step.length > 0 && step.every((word) => word.trim() !== '')), `a step of ${JSON.stringify(steps)} has an empty word`);
+            const words = steps.flat().join(' ');
+            assert.ok(words.includes('helper') && !words.includes('acme/tools'), `the steps ${words} add a marketplace the list already holds`);
+        },
+    },
+    {
         id: 'plugin.channel-ref',
         title: 'reads the branch a cloned marketplace follows, its default branch apart from one not listed',
         features: ['plugin.install-update'],
@@ -180,6 +196,7 @@ export function yesPlugin() {
             pluginsFolderOf: () => '/',
             isCacheBin: () => true,
             updateSteps: () => [['update']],
+            installSteps: () => [['install']],
             marketplaceRef: () => ({ ref: undefined }),
             channelPlan: () => ({ ok: true, value: { settings: {}, before: undefined, after: undefined, steps: [['update']] } }),
         },

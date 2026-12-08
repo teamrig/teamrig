@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { layoutPaths } from "../register/layout.js";
+import { AGED_LOGS, agedLogSpec } from "./aged-logs.js";
 const MIB = 1024 * 1024;
 /** The most the teamrig task pane reads of one file at once: it refuses a file past this, so its view of it stops. */
 export const PANE_READ_LIMIT_BYTES = 4 * MIB;
@@ -10,11 +11,12 @@ function mib(bytes) {
 }
 /**
  * What shrinks the file, as `teamrig compact` does it (cli/commands/compact.ts): it archives the register's tail
- * whole, rewrites the snapshot one line per kept task with the tasks done longest ago retired, and moves the hooks'
- * aged logs' records older than a week to the archive. No command trims any other file of the two folders, so the
- * warning says so rather than send the lead to a compact that leaves the file as it is.
+ * whole, rewrites the snapshot one line per kept task with the tasks done longest ago retired, and moves each aged
+ * log's records past its keep window to the archive (cli/aged-logs.ts). No command trims any other file of the two
+ * folders, so the warning says so rather than send the lead to a compact that leaves the file as it is.
  */
 function remedyOf(path, paths) {
+    const aged = AGED_LOGS.map((log) => agedLogSpec(paths, log)).find((spec) => spec.live === path);
     const register = layoutPaths(paths.events);
     if (path === register.snapshot) {
         return 'teamrig compact rewrites it one line per kept task, the tasks done longest ago retired to the archive';
@@ -22,8 +24,8 @@ function remedyOf(path, paths) {
     if (path === register.tail) {
         return 'teamrig compact archives it whole and folds it into the snapshot';
     }
-    if (path === paths.inboxShown || path === paths.bindHints || path === paths.promptAnswers || path === paths.handTraceLog) {
-        return 'teamrig compact moves its records older than a week to the archive';
+    if (aged !== undefined) {
+        return `teamrig compact moves its records older than ${aged.policy.keepDays} days to the archive`;
     }
     return 'no teamrig command trims it yet, so archive or trim it by hand';
 }

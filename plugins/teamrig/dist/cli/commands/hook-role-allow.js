@@ -5,7 +5,7 @@ import { isCappedCommand, MIGRATE_COMMAND } from "../../permissions/service-comm
 import { shellRoleCallOf, shellShipNearMissOf } from "../../permissions/service-role-call.js";
 import { migrateRowsFileOf, migrateWeightOf } from "../migrate-role-check.js";
 import { shipBranchOf, shipToolTest } from "../ship-role-check.js";
-import { hookLogOf } from "../hook-logs.js";
+import { agedLogOf } from "../aged-logs.js";
 import { rosterOf } from "../kit.js";
 import { tabSessionOf } from "../tab-session.js";
 import { kitContextOf } from "./hook-route-context.js";
@@ -68,7 +68,7 @@ export async function roleAllowReplyOf(runtime, kit, event, cli, guardsPass) {
     if (target === undefined || (migrates && count === undefined) || !(await guardsPass())) {
         return undefined;
     }
-    const log = hookLogOf(runtime, kit.paths, 'prompt-answers');
+    const log = agedLogOf(runtime, kit.paths, 'prompt-answers');
     const now = runtime.clock.now();
     const cap = config.prompts.serviceRoleDailyCap;
     const weight = count ?? 1;

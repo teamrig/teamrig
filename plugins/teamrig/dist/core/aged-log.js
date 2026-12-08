@@ -3,11 +3,16 @@ import { stringField } from "./guards.js";
 import { parseObject } from "./jsonl.js";
 const DAY_MS = 24 * 60 * 60 * 1000;
 /**
- * The hooks' aged logs (cli/hook-logs.ts). A dedup record (inbox-shown, bind-hints) older than a week belongs to a
+ * The hooks' aged logs (cli/aged-logs.ts). A dedup record (inbox-shown, bind-hints) older than a week belongs to a
  * Claude Code session that has almost always ended; one still running past it is shown an unread line or a hint once
  * more. The prompt answers feed a daily triage, which a week of them covers.
  */
 export const HOOK_LOG_AGE = { keepDays: 7, slackDays: 1 };
+/**
+ * The state logs a person or a proof reads back (wakes, idle-pass, cli/aged-logs.ts). Two weeks cover the 7-day
+ * average of a wake's cost and a week of proofs twice over; older records stay readable in the archive.
+ */
+export const STATE_LOG_AGE = { keepDays: 14, slackDays: 1 };
 /** A line's `at` in epoch milliseconds; undefined for a line that is not a record with a readable `at`. */
 function dateOf(line) {
     const record = parseObject(line.trim());

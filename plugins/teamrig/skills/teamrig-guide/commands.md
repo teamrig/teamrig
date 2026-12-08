@@ -834,7 +834,7 @@ session stalls until that reset; it is raised once a window, and a plan with no 
 RESET-EXPIRING: a reset grant in [budget.resets] with uses left expires within 14 days, and one not spent by then is
 lost; it is raised once a grant and again after each use, LOG-SIZE: a file of the team's `state` or `inbox` folder
 has reached 3 MiB, near the 4 MiB the task pane reads of a file at once, past which the pane stops reading it, with
-that file's remedy (compact for the register and the hooks' aged logs, none yet for an inbox); it is raised once a
+that file's remedy (compact for the register and the aged logs, none yet for an inbox); it is raised once a
 file, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming the sessions `teamrig close` closes
 first, lowest-ranked work first; it is raised once while the team stands over its cap, and a team with no cap never
 shows it, HOST-CHANGED: the files of an outside terminal host pinned in [terminalHosts] no longer match its pin, naming
@@ -5090,8 +5090,9 @@ The new tab takes the focus only when you typed the command yourself, outside Cl
 team of the tree has its meeting open. An `open` a session runs (a hire, say), `owner wake` during a meeting, the
 idle pass's reopen, the context refresh's restart and [teamrig restore](#teamrig-restore) all leave the focus on the
 tab you were in: tmux opens the window behind (`new-window -d`), macOS Terminal opens the tab without coming to the
-front, iTerm2 opens the tab behind and selects again the tab you were in, and Windows Terminal, which has no such flag, reselects the tabs that were selected and gives the window you
-were in the focus back (Windows may still refuse that last step; the tab selection holds). gnome-terminal, konsole
+front, iTerm2 opens the tab behind and selects again the tab you were in, and Windows Terminal, which has no such flag, waits for a
+1 s pause in your typing (up to 10 s), then, once its new tab is selected, reselects the tabs that were selected and
+hands the window you were in the foreground back. gnome-terminal, konsole
 and x-terminal-emulator have no way to keep it: their new tab comes to the front. `meet` and the meeting's own tab
 always take the focus.
 
@@ -6449,13 +6450,14 @@ leaves the log over 512 KiB archives it the same way, the first time too, and pr
 `NOTE the task list's log is archived as segment N; ...`, naming the switch that turns this off:
 `register.autoArchive: false` in the team's `config.json`. With it off, only `teamrig compact` archives.
 
-It also moves the hooks' records over 7 days old, from `state/inbox-shown.jsonl`, `state/bind-hints.jsonl`,
-`state/prompt-answers.jsonl` and `state/hand-trace.jsonl`, to `state/archive/<log>-YYYYMMDD.jsonl` (the run's UTC
-day), never deleted. Those logs' own writes do the
-same once their oldest record is over 8 days old, so a run by hand is rarely needed. Only the oldest lines move, up to
-the first record of the last 7 days.
+It also moves each aged log's records past its keep window to `state/archive/<name>-YYYYMMDD.jsonl` (the run's UTC
+day), never deleted: the hooks' `state/inbox-shown.jsonl`, `state/bind-hints.jsonl`, `state/prompt-answers.jsonl`
+and `state/hand-trace.jsonl` after 7 days, the wake log `state/wakes.jsonl` and the idle pass's
+`state/idle-pass.jsonl` after 14, and the act log `state/acts.jsonl` after 30. Those logs' own writes do the same once
+their oldest record is a day past the window, so a run by hand is rarely needed. Only the oldest lines move, up to the
+first record inside the window.
 
-Before a run replaces a file (the log, the snapshot, a segment a stopped run left, a hook log it trims), it copies
+Before a run replaces a file (the log, the snapshot, a segment a stopped run left, an aged log it trims), it copies
 it into the team's `backups/compact-<UTC time>/` (`-1`, `-2` when a run that second took the name), reads the copy
 back, and prints `BACKUP N file(s) as they were before this run: <folder>`. A copy that fails refuses the run with
 nothing written: `FAILED the copy of <file> could not be kept, so nothing was written: <reason>`.
@@ -6489,12 +6491,15 @@ AGED inbox-shown: 120 line(s) older than 7 days to archive/inbox-shown-20301020.
 AGED bind-hints: no line older than 7 days, 7 kept
 AGED prompt-answers: 12 line(s) older than 7 days to archive/prompt-answers-20301020.jsonl, 40 kept
 AGED hand-trace: no line older than 7 days, 3 kept
+AGED acts: no line older than 30 days, 512 kept
+AGED wakes: 96 line(s) older than 14 days to archive/wakes-20301020.jsonl, 1104 kept
+AGED idle-pass: no line older than 14 days, 310 kept
 DRY RUN: nothing was written; teamrig compact writes the above
 ```
 
 A run prints the same lines, then `DONE the tail is archived as archive/events-000001.jsonl; ...`,
-`DONE the hook records over 7 days old are archived; ...` when only those moved, or `NOTHING TO DO` when nothing came
-since the last run and no hook record is over 7 days old. On any difference it prints
+`DONE the aged log records past their keep window are archived; ...` when only those moved, or `NOTHING TO DO` when
+nothing came since the last run and no aged log holds a record past its keep window. On any difference it prints
 `FAILED the rotation is refused, nothing was written: <each problem>` and exits 1.
 
 ### teamrig config validate
@@ -7117,6 +7122,37 @@ Output:
 ```text
 WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, removed 0
   NOTE The host reads its skills when a session starts: start a new session to load the new ones
+```
+
+### teamrig setup hosts
+
+Sets teamrig up in every AI CLI teamrig ships an adapter for and finds on this machine's PATH, one line per CLI. A CLI
+that installs plugins gets teamrig's plugin through its own program: the teamrig marketplace is added when its list
+lacks it, then the plugin is installed (`PREVIEW` names each `RUN` line; `INSTALLED` once done); where teamrig is
+already installed it prints `UNCHANGED` and a `NOTE` naming the update step, and runs nothing. A CLI that loads no
+plugin gets `setup hooks` and `setup skills` for it, their lines indented under a `SETUP` line, so their refusals and
+notes hold here too, and the run must come from the installed plugin. A CLI not on PATH, or one whose sessions teamrig
+is not told of, prints `SKIPPED` with why. A CLI whose step fails prints `FAILED` with the step and what it said; the
+others still run, and the run exits 1.
+
+Flags:
+
+- `--yes`: run the install steps and write the files; without it, only show them.
+
+Example:
+
+```sh
+teamrig setup hosts --yes
+```
+
+Output:
+
+```text
+INSTALLED <plugin-loading CLI>: teamrig from the teamrig marketplace (teamrig/teamrig); a new session runs it
+SETUP <CLI with no plugins>: teamrig's hooks and skills in your own files
+  WROTE /home/me/<host home>/hooks.json: inserted 42, unchanged 0, changed 0, removed 0
+  WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, removed 0
+SKIPPED <another CLI>: <its program> is not on PATH
 ```
 
 ### teamrig commits check
@@ -10168,7 +10204,7 @@ parent lead in one inbox line instead of asking the owner. A helper's reason say
 instead. Before a Bash line, the same switch refuses a team session's line that leads with `cd D &&` and runs git or
 leaves the session's folder, which Claude Code would hold on a permission prompt, and its reason quotes the line's
 `git -C` / `env -C` form to rerun; a line with a `cd` that has no such form (a `cd` mid-line, a folder only known when
-it runs) is refused too when git runs after it or it may leave the folder, saying to drop the `cd`. See
+it runs) is refused too when git runs after it or it may leave the folder, naming that `cd` and saying to drop it. See
 [Hooks and permissions](hooks.md#before-a-question-the-picker-guard).
 
 Flags: none.

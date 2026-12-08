@@ -8,7 +8,7 @@ import { firstHint, JsonlHintLog } from '../../hooks/hint-log.ts';
 import { injectFor } from '../../inbox/inject.ts';
 import type { RefreshState } from '../../refresh/state.ts';
 import { RefreshStore } from '../../refresh/store.ts';
-import { hookLogOf } from '../hook-logs.ts';
+import { agedLogOf } from '../aged-logs.ts';
 import { hostNameOf, transcriptsIfKept } from '../host.ts';
 import type { Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -113,7 +113,7 @@ export async function bindHintOnce(runtime: CliRuntime, kit: Kit, binding: TabBi
   if (hint === undefined || reason === undefined) {
     return undefined;
   }
-  const log = new JsonlHintLog(hookLogOf(runtime, kit.paths, 'bind-hints'));
+  const log = new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints'));
   return (await firstHint(log, hostSession, reason, new Date(runtime.clock.now()))) ? hint : undefined;
 }
 

@@ -1,7 +1,7 @@
 import { errorMessage, numberField, stringField } from '../../core/guards.ts';
 import { TRACE_ERROR_CHARS } from '../../mod/hand-watch.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { hookLogOf } from '../hook-logs.ts';
+import { agedLogOf } from '../aged-logs.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readModRequest } from './hook-input.ts';
 import { wakeScopeOf } from './hook-wake.ts';
@@ -41,7 +41,7 @@ export async function handTrace(args: ParsedArgs, runtime: CliRuntime): Promise<
   }
   const line = { v: 1, at: new Date(runtime.clock.now()).toISOString(), session: scope.id, tab: scope.tab, hand, kind, ...detail };
   try {
-    await hookLogOf(runtime, scope.kit.paths, 'hand-trace').append(`${JSON.stringify(line)}\n`);
+    await agedLogOf(runtime, scope.kit.paths, 'hand-trace').append(`${JSON.stringify(line)}\n`);
   } catch (error) {
     runtime.out.stderr(`teamrig hook hand-trace: could not append to ${scope.kit.paths.handTraceLog}: ${errorMessage(error)}`);
   }

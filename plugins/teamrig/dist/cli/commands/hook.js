@@ -38,7 +38,7 @@ import { firedBySchedule } from "../../refresh/scheduled-prompt.js";
 import { RefreshStore } from "../../refresh/store.js";
 import { readContextTokens } from "../../refresh/usage.js";
 import { noPositionals } from "../args.js";
-import { hookLogOf } from "../hook-logs.js";
+import { agedLogOf } from "../aged-logs.js";
 import { contextSourceIfTold, hostHomeIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from "../host.js";
 import { openKit, renameDepsOf, rosterOf, rulesClockOf, teamZone } from "../kit.js";
 import { EXIT } from "../runtime.js";
@@ -1008,7 +1008,7 @@ export async function sessionStart(args, runtime) {
     const requirementsNote = await requirementsNoteOnce({
         // The status line an opening session shows names what the node and git steps find: the note keeps the rest.
         problems: (await runtime.requirements.problems()).filter((problem) => !opens || !shownByInstallSteps(problem)),
-        log: new JsonlHintLog(hookLogOf(runtime, kit.paths, 'bind-hints')),
+        log: new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints')),
         hostSession: event?.session ?? null,
         now: new Date(runtime.clock.now()),
         command: KIT_NAME,

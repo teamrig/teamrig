@@ -140,6 +140,23 @@ describe("Claude Code's plugin store", () => {
     ]);
   });
 
+  describe('installSteps', () => {
+    const listed = JSON.stringify({ teamrig: { source: { source: 'github', repo: 'teamrig/teamrig' }, installLocation: '/clones/teamrig' } });
+
+    it('adds the marketplace from its repository, then installs the plugin under its key', () => {
+      for (const text of ['{}', 'not json']) {
+        assert.deepEqual(hostPlugin.installSteps?.(text, 'teamrig', 'teamrig', 'teamrig/teamrig'), [
+          ['plugin', 'marketplace', 'add', 'teamrig/teamrig'],
+          ['plugin', 'install', 'teamrig@teamrig'],
+        ], text);
+      }
+    });
+
+    it('only installs the plugin when Claude Code already lists the marketplace', () => {
+      assert.deepEqual(hostPlugin.installSteps?.(listed, 'teamrig', 'teamrig', 'teamrig/teamrig'), [['plugin', 'install', 'teamrig@teamrig']]);
+    });
+  });
+
   describe('channelPlan', () => {
     const known = (source: Record<string, string>): string => JSON.stringify({ kit: { source, installLocation: '/clones/kit' } });
     const settingsWith = (source: Record<string, string>) => ({ model: 'opus', extraKnownMarketplaces: { kit: { source, autoUpdate: true }, other: { source: { source: 'github', repo: 'o/o' } } } });

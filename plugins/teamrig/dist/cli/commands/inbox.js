@@ -22,7 +22,7 @@ import { wakeCost } from "../../wake/decide.js";
 import { refuseUnlessPerson, runBy, untoldRefusal } from "../agent-run.js";
 import { noPositionals, requiredFlag, UsageError } from "../args.js";
 import { closedByTeamrig, closedTimedWakeLine, closedWakeLine, wakeClosedSession } from "../closed-wake.js";
-import { hookLogOf } from "../hook-logs.js";
+import { agedLogOf } from "../aged-logs.js";
 import { wakeHostedSessions } from "../hosted-wake.js";
 import { identityOf, sessionTranscriptsIfKnown } from "../host.js";
 import { callerOf, instantOf, sessionRef } from "../inputs.js";
@@ -36,7 +36,7 @@ export function inboxDepsOf(runtime, paths) {
     return {
         inboxes: new InboxDir(runtime.files, paths.inbox),
         marks: new JsonlMarkLog(new PlainLogFile(runtime.files, paths.inboxMarks)),
-        shown: new JsonlMarkLog(hookLogOf(runtime, paths, 'inbox-shown')),
+        shown: new JsonlMarkLog(agedLogOf(runtime, paths, 'inbox-shown')),
     };
 }
 /** The host's session running the command, as its host tells it, so the reminder hook can follow it; null outside one. */

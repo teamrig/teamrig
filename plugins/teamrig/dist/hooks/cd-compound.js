@@ -24,7 +24,8 @@ export function cdCompoundForm(command, place) {
 /**
  * What the guard holds against a Bash `command` Claude Code asks about: its rerun form when {@link cdCompoundForm}
  * gives one, else `drop-cd` for a line of two or more commands with a `cd` after which git runs or that may leave
- * `place.cwd`. Undefined for any other line: no `cd`, a `cd` alone, or one that stays in the folder and runs no git.
+ * `place.cwd`, naming the first such `cd`. Undefined for any other line: no `cd`, a `cd` alone, or one that stays in
+ * the folder and runs no git.
  */
 export function cdCompoundOf(command, place) {
     const form = cdCompoundForm(command, place);
@@ -33,21 +34,27 @@ export function cdCompoundOf(command, place) {
     }
     const commands = parseShell(command, 'bash').commands;
     const first = commands.findIndex(isCd);
-    if (first === -1 || commands.length < 2) {
+    const cd = commands[first];
+    if (cd === undefined || commands.length < 2) {
         return undefined;
     }
     const after = commands.slice(first);
-    return after.some((each) => programOf(each) === 'git') || movesOut(after, place) ? { kind: 'drop-cd' } : undefined;
+    const found = after.some((each) => programOf(each) === 'git') ? cd : cdMovingOut(after, place);
+    return found === undefined ? undefined : { kind: 'drop-cd', cd: found.words.map((word) => word.text).join(' ') };
 }
 /** What the guard holds against the line of a hook event's shell call, as {@link cdCompoundOf} gives it. */
 export function cdCompoundOfEvent(event, place) {
     const { call } = event;
     return call?.kind !== 'shell' || call.command === undefined ? undefined : cdCompoundOf(call.command, place);
 }
-/** Why the line is refused: the rerun form to run instead, or the ways to run it with no `cd`. */
+/**
+ * Why the line is refused: the rerun form to run instead, or the `cd` found and the ways to run the line with no `cd`.
+ * The found `cd` comes early, as a triage preview cuts a long reason too.
+ */
 export function cdCompoundReason(compound) {
-    const why = `${KIT_NAME} picker guard: Claude Code asks a person before a \`cd\` compound that runs git or leaves the session's folder,` +
-        ' and that prompt holds this session until someone answers. Do not retry this line;';
+    const found = compound.kind === 'drop-cd' ? ` (here \`${compound.cd}\`)` : '';
+    const why = `${KIT_NAME} picker guard: Claude Code asks a person before a \`cd\` compound${found} that runs git or leaves the session's` +
+        ' folder, and that prompt holds this session until someone answers. Do not retry this line;';
     if (compound.kind === 'rerun') {
         return `${why} rerun it as: ${compound.form}`;
     }
@@ -63,24 +70,24 @@ function programOf(command) {
     return command.words.find((word) => !ASSIGNMENT.test(word.text))?.text;
 }
 /**
- * True when a `cd` of `commands` may move outside the session's folder: its folder is only known when it runs (a
+ * The first `cd` of `commands` that may move outside the session's folder: its folder is only known when it runs (a
  * variable, `~`, `-`, an option, none at all), or it resolves outside from where the cds before it left the line. A
- * `cd` inside a subshell moves no command after it, so the walk goes on from where the line was.
+ * `cd` inside a subshell moves no command after it, so the walk goes on from where the line was. Undefined when none does.
  */
-function movesOut(commands, place) {
+function cdMovingOut(commands, place) {
     const cwd = sessionFolder(place);
     let at = cwd;
     for (const command of commands.filter(isCd)) {
         const folder = cdFolder(command);
         const target = folder === undefined ? undefined : resolveFrom(at, folder, place);
         if (outside(cwd, target, place)) {
-            return true;
+            return command;
         }
         if (command.subshells.length === 0) {
             at = target;
         }
     }
-    return false;
+    return undefined;
 }
 /** The folder a `cd` names when its one word is static text, not an option or `-`; else undefined. */
 function cdFolder(command) {
