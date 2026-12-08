@@ -36,6 +36,9 @@ import {
   type HostReach,
   type HostRepoName,
   type HostRerun,
+  type HeldRunApproval,
+  type HostHeldRunPull,
+  type HostHeldRuns,
   type HostSearch,
   type HostThread,
   type HostThreadRead,
@@ -96,6 +99,10 @@ import {
   pullCompareArgs,
   runReadArgs,
   runRerunArgs,
+  heldRunsReadArgs,
+  runApproveArgs,
+  FILES_PAGES_MAX,
+  isFullSha,
   labelReadArgs,
   labelCreateArgs,
   labelFileReadArgs,
@@ -121,6 +128,7 @@ import { listLinks } from './links.ts';
 import { githubPostMarks } from './post-marks.ts';
 import { readPosts } from './posts.ts';
 import { pullStandIn } from './pull-stand.ts';
+import { GITHUB_CI_PATHS, GITHUB_FILES_MAX, heldRunPullIn, heldRunsIn } from './held-runs.ts';
 import { COMMIT_FILES_MAX, COMPARE_COMMITS_MAX, commitIn, compareIn } from './pull-work.ts';
 import { listPulls, PULL_LIMIT } from './pulls.ts';
 import { PULL_PAGE_SIZE } from './queries.ts';
@@ -526,6 +534,106 @@ export class GitHubIssueHost implements IssueHost {
 
   /** The changed files of a pull request (codehost.pull-files), read as pullFiles reads them. */
   readonly changedFiles: PullFileRead = { pullFiles: (target) => this.pullFiles(target) };
+
+  /** Its held CI runs, read and approved (codehost.run-approve, T3200), each call one allowlisted gh line (gh.ts). */
+  readonly runApprovals: HeldRunApproval = {
+    ciPaths: GITHUB_CI_PATHS,
+    filesMax: GITHUB_FILES_MAX,
+    heldRunPull: (target) => this.heldRunPull(target),
+    allPullFiles: (target, count) => this.allPullFiles(target, count),
+    heldRuns: (repo, head) => this.heldRuns(repo, head),
+    approveRun: (repo, runId) => this.approveRun(repo, runId),
+  };
+
+  /** The pull request's own REST read (gh.ts pullReadArgs), for its state, head, head repository and file count. */
+  private async heldRunPull(target: IssueTarget): Promise<HostHeldRunPull> {
+    const shown = targetText(target);
+    const read = await this.read(target.repo, pullReadArgs(target), `pull request ${shown}`);
+    if (read.kind !== 'found') {
+      return read;
+    }
+    const pull = heldRunPullIn(read.stdout);
+    return pull === undefined ? { kind: 'failed', reason: `gh printed no state, head and file count for pull request ${shown}` } : { kind: 'read', pull };
+  }
+
+  /**
+   * Every changed file of the pull request, a page of PULL_FILES_PAGE at a time (gh.ts pullFilesArgs), as many pages
+   * as `count` needs up to FILES_PAGES_MAX, stopping at a short page. The paths are kept once each; names that are no
+   * plain path are counted in leftOut, and `listed` counts every file the pages listed.
+   */
+  private async allPullFiles(target: IssueTarget, count: number): Promise<HostPullFiles> {
+    const shown = `the changed files of ${targetText(target)}`;
+    const pages = Math.min(FILES_PAGES_MAX, Math.max(1, Math.ceil(count / PULL_FILES_PAGE)));
+    const paths = new Set<string>();
+    let leftOut = 0;
+    let listed = 0;
+    for (let page = 1; page <= pages; page += 1) {
+      const read = await this.read(target.repo, pullFilesArgs(target, page), shown);
+      if (read.kind === 'missing') {
+        return { kind: 'failed', reason: `GitHub shows no pull request ${targetText(target)}: it is an issue, or one this access cannot see` };
+      }
+      if (read.kind === 'failed') {
+        return read;
+      }
+      const files = readPullFilesIn(read.stdout);
+      if (files === undefined) {
+        return { kind: 'failed', reason: `gh printed no file list for ${shown}` };
+      }
+      files.paths.forEach((path) => paths.add(path));
+      leftOut += files.leftOut;
+      listed += files.listed;
+      if (files.listed < PULL_FILES_PAGE) {
+        break;
+      }
+    }
+    return { kind: 'read', paths: [...paths], leftOut, listed, perRead: PULL_FILES_PAGE };
+  }
+
+  /** The runs of `repo` at the full sha `head` that wait for approval (gh.ts heldRunsReadArgs), one page of HELD_RUNS_PAGE. */
+  private async heldRuns(repo: string, head: string): Promise<HostHeldRuns> {
+    if (!isFullSha(head)) {
+      return { kind: 'failed', reason: `${JSON.stringify(head)} is no full commit sha` };
+    }
+    const shown = `the held runs of ${repo} at ${head.slice(0, 12)}`;
+    const read = await this.read(repo, heldRunsReadArgs(repo, head), shown);
+    if (read.kind === 'missing') {
+      return { kind: 'failed', reason: `GitHub shows no workflow runs of ${repo}: a repository this access cannot see, or one with Actions off` };
+    }
+    if (read.kind === 'failed') {
+      return read;
+    }
+    const runs = heldRunsIn(read.stdout);
+    return runs === undefined ? { kind: 'failed', reason: `gh printed no run list for ${shown}` } : { kind: 'read', runs };
+  }
+
+  /**
+   * Approves the held run (gh.ts runApproveArgs) with the owner's saved token, which needs Actions Read and write; a
+   * token without it is told how to get it. A run stopped by a signal may still have started it, so its line says to
+   * look first. GitHub's own refusal is the reason, any secret shape redacted.
+   */
+  private async approveRun(repo: string, runId: number): Promise<HostEnd> {
+    const access = await this.tokens.accessFor(repo);
+    if (access instanceof NoAccessError) {
+      return { kind: 'failed', reason: access.message };
+    }
+    let result: GhResult;
+    try {
+      result = await this.gh.run({ args: runApproveArgs(repo, runId), env: access.env });
+    } catch (error) {
+      return { kind: 'failed', reason: startFailureText(error) };
+    }
+    if (result.end.kind === 'signal') {
+      return { kind: 'failed', reason: `gh was stopped (${result.end.signal}) on its way to approve run ${String(runId)} of ${repo}: look on GitHub before a rerun` };
+    }
+    if (result.end.code === 0) {
+      return { kind: 'done' };
+    }
+    const reason =
+      ghFailureKind(result.end.code, result.stderr) === 'no-permission'
+        ? `the token saved as ${access.credential} may not approve run ${String(runId)} of ${repo}: on GitHub, edit that token and set Actions to Read and write; its text stays the same, so nothing needs saving again`
+        : plainLine(`gh api to approve run ${String(runId)} of ${repo} ${exitText(result.end.code, result.stderr)}`);
+    return { kind: 'failed', reason: this.scanner.redact(reason) };
+  }
 
   /**
    * Reads one page of the pull request's changed files (gh.ts pullFilesArgs) and keeps their paths. An issue that is

@@ -41,6 +41,8 @@ import {
   isReviewRead,
   isRunRead,
   isRunRerun,
+  isHeldRunsRead,
+  isRunApprove,
   isWatchProbe,
   LabelFileReads,
   labelFileRepoOf,
@@ -525,6 +527,10 @@ export class FakeGh implements GhRunner {
   /** How often each `<repo> <probe path>` changed: its entity tag is `W/"v<count>"`. */
   private readonly versions = new Map<string, number>();
   private readonly probeFailures = new Map<string, GhResult>();
+  /** By `owner/name#n`: whole pull request records a REST read prints (`holdsPullRecord`), ahead of `pullReads`. */
+  private readonly pullRecords = new Map<string, JsonRecord>();
+  /** By `owner/name@sha`: the runs a held runs read lists (`holdsHeldRuns`); a commit given none lists none. */
+  private readonly heldRunLists = new Map<string, readonly JsonRecord[]>();
   /** By `owner/name#n`: the pull requests whose own REST reads `holdsPullRead` set. */
   private readonly pullReads = new Map<string, PullMark>();
   /** By `owner/name#n`: what the issue writes taken did to the thread, which its REST read shows. */
@@ -537,6 +543,18 @@ export class FakeGh implements GhRunner {
   holdsPullRead(repo: string, number: number, mark: PullMark): this {
     this.pullReads.set(`${repo}#${number}`, mark);
     this.reviews.set(`${repo}#${number}`, Array.from({ length: mark.reviews }, (_, at) => ({ id: at + 1, state: 'COMMENTED' })));
+    return this;
+  }
+
+  /** From now on, a REST read of pull request `number` of `repo` prints `record` as it is. */
+  holdsPullRecord(repo: string, number: number, record: JsonRecord): this {
+    this.pullRecords.set(`${repo}#${number}`, record);
+    return this;
+  }
+
+  /** From now on, a held runs read of `repo` at `head` lists these runs (`workflow_runs` items) as GitHub prints them. */
+  holdsHeldRuns(repo: string, head: string, runs: readonly JsonRecord[]): this {
+    this.heldRunLists.set(`${repo}@${head}`, runs);
     return this;
   }
 
@@ -813,7 +831,12 @@ export class FakeGh implements GhRunner {
       return this.viewerAnswer ?? { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ login: FAKE_VIEWER, type: 'User' }), stderr: '' };
     }
     if (isPullFilesRead(request.args)) {
-      return this.filesRead(request.args[1] ?? '');
+      return this.filesRead(request.args[1] ?? '', Number(fieldOf(request.args, 'page') ?? '1'));
+    }
+    if (isHeldRunsRead(request.args)) {
+      const repo = (request.args[1] ?? '').slice('repos/'.length, -'/actions/runs'.length);
+      const runs = this.heldRunLists.get(`${repo}@${fieldOf(request.args, 'head_sha') ?? ''}`) ?? [];
+      return this.canned.get(repo) ?? { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ total_count: runs.length, workflow_runs: runs }), stderr: '' };
     }
     if (isRepoRead(request.args)) {
       return this.repoRead((request.args[1] ?? '').slice('repos/'.length));
@@ -877,7 +900,7 @@ export class FakeGh implements GhRunner {
         this.runs.set(Number(runId), { ...run, status: 'queued', conclusion: null, run_attempt: Number(run['run_attempt']) + 1 });
       }
     }
-    if (isPullApprove(request.args) || isPullEnqueue(request.args) || isPullMerge(request.args) || isRunRerun(request.args)) {
+    if (isPullApprove(request.args) || isPullEnqueue(request.args) || isPullMerge(request.args) || isRunRerun(request.args) || isRunApprove(request.args)) {
       return this.writeFailure ?? { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' };
     }
     const repo = ghRepoOf(request.args);
@@ -1092,7 +1115,8 @@ export class FakeGh implements GhRunner {
   }
 
   /** One page of the pull request's files, in REST's shape with a patch beside each name; Not Found for one it does not hold. */
-  private filesRead(path: string): GhResult {
+  /** One page (from 1) of a pull request's files, PULL_FILES_PAGE at a time. */
+  private filesRead(path: string, page: number): GhResult {
     const [, owner = '', name = '', , number = ''] = path.split('/');
     const canned = this.canned.get(`${owner}/${name}`);
     if (canned !== undefined) {
@@ -1102,10 +1126,10 @@ export class FakeGh implements GhRunner {
     if (files === undefined) {
       return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' };
     }
-    const page = files
-      .slice(0, PULL_FILES_PAGE)
+    const listed = files
+      .slice((page - 1) * PULL_FILES_PAGE, page * PULL_FILES_PAGE)
       .map((file) => (typeof file === 'string' ? { filename: file, status: 'modified', patch: '@@ -1 +1 @@' } : { filename: file.filename, previous_filename: file.from, status: 'renamed' }));
-    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(page), stderr: '' };
+    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(listed), stderr: '' };
   }
 
   private issueRead(path: string): GhResult {
@@ -1127,6 +1151,10 @@ export class FakeGh implements GhRunner {
     const canned = this.canned.get(`${owner}/${name}`);
     if (canned !== undefined) {
       return canned;
+    }
+    const record = this.pullRecords.get(`${owner}/${name}#${number}`);
+    if (record !== undefined) {
+      return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(record), stderr: '' };
     }
     const mark = this.pullReads.get(`${owner}/${name}#${number}`);
     return mark === undefined

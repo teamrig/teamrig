@@ -1036,6 +1036,11 @@ export function isIssueTypeSet(args: readonly string[]): boolean {
 /** A full commit sha, as a landing pins one: GitHub's own `expectedHeadOid` and `sha` take only these. */
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
+/** True for a full commit sha as GitHub prints one: 40 lowercase hex digits. */
+export function isFullSha(value: string): boolean {
+  return FULL_SHA.test(value);
+}
+
 /** A pull request's GraphQL node id as GitHub writes one: `PR_` then a bounded run of base64url characters. */
 const PULL_NODE_ID = /^PR_[A-Za-z0-9_-]{1,100}$/;
 
