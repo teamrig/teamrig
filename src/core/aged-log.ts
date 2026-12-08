@@ -102,6 +102,29 @@ export function splitByAge(text: string, cutoffMs: number, keyOf?: RecordKey): A
   };
 }
 
+/**
+ * How an aged log picks what an archive run moves: `split` at the run's cutoff (keep days back), and `due`, whether a
+ * write that finds the log as it is archives now, at the cutoff keep days plus slack back.
+ */
+export interface AgeRule {
+  split(text: string, cutoffMs: number): AgeSplit;
+  due(text: string, cutoffMs: number): boolean;
+}
+
+/**
+ * The leading records dated before the cutoff move (splitByAge); given `keyOf`, so does every later record a newer one
+ * of its key supersedes. Only age makes a write due: superseded records alone wait for the next aged run.
+ */
+export function byAge(keyOf?: RecordKey): AgeRule {
+  return {
+    split: (text, cutoffMs) => splitByAge(text, cutoffMs, keyOf),
+    due: (text, cutoffMs) => splitByAge(text, cutoffMs).moved !== '',
+  };
+}
+
+/** Records by age alone, no key: every aged log's rule but inbox-shown's. */
+export const BY_AGE: AgeRule = byAge();
+
 /** Where an aged log lives, and where its old records go. */
 export interface AgedLogPaths {
   readonly live: string;
@@ -120,28 +143,28 @@ export interface AgedLogDeps {
 /** What an archive run moves, keeps and writes to. */
 export interface AgeArchivePlan {
   readonly name: string;
-  /** Records dated before this move, and with a key, every record a newer one of its key supersedes. */
+  /** The cutoff the run split at: what its rule moves is dated before it. */
   readonly cutoff: Date;
   readonly split: AgeSplit;
   readonly archiveFile: string;
 }
 
 /**
- * A log whose writes keep it short: an append that finds its oldest record over `keepDays` + `slackDays` old moves
- * every record older than `keepDays` to the state archive, in the same lock (T336); given `keyOf`, that run also moves
- * every record a newer one of its key supersedes.
+ * A log whose writes keep it short: an append that its rule finds due at `keepDays` + `slackDays` moves what the rule
+ * splits off at `keepDays` to the state archive, in the same lock (T336). The default rule, BY_AGE, moves every record
+ * older than `keepDays`, due once the oldest is past the slack too.
  */
 export class AgedLogFile implements LogFile {
   private readonly deps: AgedLogDeps;
   private readonly paths: AgedLogPaths;
   private readonly policy: AgePolicy;
-  private readonly keyOf: RecordKey | undefined;
+  private readonly rule: AgeRule;
 
-  constructor(deps: AgedLogDeps, paths: AgedLogPaths, policy: AgePolicy = HOOK_LOG_AGE, keyOf?: RecordKey) {
+  constructor(deps: AgedLogDeps, paths: AgedLogPaths, policy: AgePolicy = HOOK_LOG_AGE, rule: AgeRule = BY_AGE) {
     this.deps = deps;
     this.paths = paths;
     this.policy = policy;
-    this.keyOf = keyOf;
+    this.rule = rule;
   }
 
   /** The file the log's writes append to, which an archive run rewrites. */
@@ -177,7 +200,7 @@ export class AgedLogFile implements LogFile {
 
   private async archiveIfDue(): Promise<void> {
     const text = (await this.deps.files.read(this.paths.live)) ?? '';
-    if (splitByAge(text, this.cutoffMs(this.policy.keepDays + this.policy.slackDays)).moved !== '') {
+    if (this.rule.due(text, this.cutoffMs(this.policy.keepDays + this.policy.slackDays))) {
       await this.archiveBefore(this.cutoffMs(this.policy.keepDays));
     }
   }
@@ -198,7 +221,7 @@ export class AgedLogFile implements LogFile {
     return {
       name: this.paths.name,
       cutoff: new Date(cutoffMs),
-      split: splitByAge(text, cutoffMs, this.keyOf),
+      split: this.rule.split(text, cutoffMs),
       archiveFile: join(this.paths.archive, `${this.paths.name}-${day}.jsonl`),
     };
   }

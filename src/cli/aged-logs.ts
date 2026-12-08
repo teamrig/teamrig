@@ -1,6 +1,6 @@
 import { ACT_LOG_AGE } from '../acts/act-log.ts';
 import { DEFAULT_LOCK } from '../config/defaults.ts';
-import { AgedLogFile, HOOK_LOG_AGE, STATE_LOG_AGE, type AgePolicy, type RecordKey } from '../core/aged-log.ts';
+import { AgedLogFile, BY_AGE, byAge, HOOK_LOG_AGE, STATE_LOG_AGE, type AgePolicy, type AgeRule, type RecordKey } from '../core/aged-log.ts';
 import { stringField } from '../core/guards.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { markHostSessionOf } from '../inbox/marks.ts';
@@ -42,42 +42,45 @@ export type AgedLogTeamPaths = Pick<
 >;
 
 /**
- * Where an aged log lives, the lock every write of it takes, how long it keeps a record in place, and, for a log
- * whose newer record supersedes an older one, the key they share.
+ * Where an aged log lives, the lock every write of it takes, how long it keeps a record in place, and the rule that
+ * picks what an archive run moves.
  */
 export interface AgedLogSpec {
   readonly live: string;
   readonly lock: string;
   readonly policy: AgePolicy;
-  readonly keyOf?: RecordKey;
+  readonly rule: AgeRule;
 }
 
 /**
  * The key inbox/shown.ts takes a shown mark's newest by: its inbox and host session. A mark naming no session
  * is no key's, so it stays until it ages out; `lastShownOf` (newest on an inbox, any session) still finds its own.
  */
-const shownMarkKey: RecordKey = (record) => {
+export const shownMarkKey: RecordKey = (record) => {
   const area = stringField(record, 'area');
   const hostSession = markHostSessionOf(record);
   return area === undefined || typeof hostSession !== 'string' ? undefined : JSON.stringify([area, hostSession]);
 };
 
+/** inbox-shown's rule: by age, and each mark a newer one of its inbox and session supersedes. */
+const SHOWN_MARKS: AgeRule = byAge(shownMarkKey);
+
 export function agedLogSpec(paths: AgedLogTeamPaths, log: AgedLog): AgedLogSpec {
   switch (log) {
     case 'inbox-shown':
-      return { live: paths.inboxShown, lock: paths.inboxShownLock, policy: HOOK_LOG_AGE, keyOf: shownMarkKey };
+      return { live: paths.inboxShown, lock: paths.inboxShownLock, policy: HOOK_LOG_AGE, rule: SHOWN_MARKS };
     case 'bind-hints':
-      return { live: paths.bindHints, lock: paths.bindHintsLock, policy: HOOK_LOG_AGE };
+      return { live: paths.bindHints, lock: paths.bindHintsLock, policy: HOOK_LOG_AGE, rule: BY_AGE };
     case 'prompt-answers':
-      return { live: paths.promptAnswers, lock: paths.promptAnswersLock, policy: HOOK_LOG_AGE };
+      return { live: paths.promptAnswers, lock: paths.promptAnswersLock, policy: HOOK_LOG_AGE, rule: BY_AGE };
     case 'hand-trace':
-      return { live: paths.handTraceLog, lock: paths.handTraceLock, policy: HOOK_LOG_AGE };
+      return { live: paths.handTraceLog, lock: paths.handTraceLock, policy: HOOK_LOG_AGE, rule: BY_AGE };
     case 'acts':
-      return { live: paths.acts, lock: paths.actsLock, policy: ACT_LOG_AGE };
+      return { live: paths.acts, lock: paths.actsLock, policy: ACT_LOG_AGE, rule: BY_AGE };
     case 'wakes':
-      return { live: paths.wakeLog, lock: paths.wakeLogLock, policy: STATE_LOG_AGE };
+      return { live: paths.wakeLog, lock: paths.wakeLogLock, policy: STATE_LOG_AGE, rule: BY_AGE };
     case 'idle-pass':
-      return { live: paths.idlePassLog, lock: paths.idlePassLogLock, policy: STATE_LOG_AGE };
+      return { live: paths.idlePassLog, lock: paths.idlePassLogLock, policy: STATE_LOG_AGE, rule: BY_AGE };
   }
 }
 
@@ -89,6 +92,6 @@ export function agedLogSpec(paths: AgedLogTeamPaths, log: AgedLog): AgedLogSpec 
  */
 export function agedLogOf(runtime: CliRuntime, paths: AgedLogTeamPaths, log: AgedLog): AgedLogFile {
   const { files, clock } = runtime;
-  const { live, lock, policy, keyOf } = agedLogSpec(paths, log);
-  return new AgedLogFile({ files, clock, mutex: fileLockOf(runtime, lock, DEFAULT_LOCK) }, { live, archive: paths.archive, name: log }, policy, keyOf);
+  const { live, lock, policy, rule } = agedLogSpec(paths, log);
+  return new AgedLogFile({ files, clock, mutex: fileLockOf(runtime, lock, DEFAULT_LOCK) }, { live, archive: paths.archive, name: log }, policy, rule);
 }
