@@ -5,7 +5,8 @@ import { TimeZone } from '../core/zone.ts';
 import type { SessionLogRecord } from '../sessions/log.ts';
 import type { SessionRecord } from '../sessions/record.ts';
 import { OTHER_STEPS, shippedSteps } from '../testing/shipped-steps.ts';
-import { FIRST_HOOK_MS, hooklessReopenLine, hooklessReopensOf } from './hookless-reopen.ts';
+import type { RunningProgram } from '../ports/host/index.ts';
+import { FIRST_HOOK_MS, hooklessReopenLine, hooklessReopensOf, runningReopensOf, type HooklessReopen } from './hookless-reopen.ts';
 
 const STEPS = shippedSteps();
 const ROSTER = new Roster({ sessions: ['lead', 'alpha', 'bravo'], names: { alpha: 'api' }, roles: { lead: 'lead' } }, 'app');
@@ -79,5 +80,31 @@ describe('hooklessReopenLine', () => {
       hooklessReopenLine({ id: 'lead', at: REOPEN, resumed: undefined }, 'app/lead', ROSTER, STEPS, TimeZone.UTC, now),
       /^HOOKLESS app-lead \(session app\/lead\): .*: \/exit that tab and run teamrig open app\/lead$/,
     );
+  });
+});
+
+describe('runningReopensOf (T6038)', () => {
+  const RESUMED: HooklessReopen = { id: 'alpha', at: REOPEN, resumed: 'c-alpha' };
+  const FRESH: HooklessReopen = { id: 'bravo', at: REOPEN, resumed: undefined };
+  const isSession = (process: RunningProgram): boolean => process.name === 'claude.exe';
+  const claude = (commandLine: string): RunningProgram => ({ name: 'claude.exe', commandLine });
+
+  it('drops a resumed reopen no session process names any more: its tab ended, so there is no tab to exit', () => {
+    assert.deepEqual(runningReopensOf([RESUMED], [], isSession), []);
+    assert.deepEqual(runningReopensOf([RESUMED], [claude('claude --resume c-other')], isSession), [], 'another session');
+    assert.deepEqual(runningReopensOf([RESUMED], [claude('claude --resume c-alpha-2')], isSession), [], 'an id that only starts with it');
+    assert.deepEqual(runningReopensOf([RESUMED], [{ name: 'node.exe', commandLine: 'node tail c-alpha' }], isSession), [], 'a process that is no session');
+  });
+
+  it('keeps a resumed reopen a session process still names, a flag value and a fork of it included', () => {
+    for (const line of ['claude --resume c-alpha', 'claude --resume=c-alpha', 'claude\0-r\0c-alpha', 'claude --resume c-alpha --fork-session']) {
+      assert.deepEqual(runningReopensOf([RESUMED], [claude(line)], isSession), [RESUMED], line);
+    }
+  });
+
+  it('keeps what it cannot rule out: an unlisted host, a fresh open, and a session process whose command line is hidden', () => {
+    assert.deepEqual(runningReopensOf([RESUMED, FRESH], undefined, isSession), [RESUMED, FRESH], 'unlisted');
+    assert.deepEqual(runningReopensOf([RESUMED, FRESH], [], isSession), [FRESH], 'a fresh open has no id to look for');
+    assert.deepEqual(runningReopensOf([RESUMED], [claude('')], isSession), [RESUMED], 'hidden command line');
   });
 });

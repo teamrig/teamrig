@@ -9,8 +9,8 @@ import { hooklessReader } from '../../restore/hookless.ts';
 import { SessionLog } from '../../sessions/log.ts';
 import { SessionRecordStore } from '../../sessions/record.ts';
 import { postToHolder, sessionNameOn } from '../holder-team.ts';
-import { stepsIfKnown } from '../host.ts';
-import { hooklessReopenLine, hooklessReopensOf, type HooklessReopen } from '../hookless-reopen.ts';
+import { sessionProcessCheckOf, stepsIfKnown } from '../host.ts';
+import { hooklessReopenLine, hooklessReopensOf, runningReopensOf, type HooklessReopen } from '../hookless-reopen.ts';
 import { idlePassOf, passLineOf, type PassStep, type SessionFolderOf } from '../idle-pass.ts';
 import { readIdlePassState } from '../idle-pass-check.ts';
 import {
@@ -44,10 +44,19 @@ type PassRun =
   | { readonly kind: 'ran'; readonly steps: readonly PassStep[]; readonly hookless: readonly HooklessReopen[] }
   | { readonly kind: 'failed'; readonly error: string };
 
-/** The team's reopened tabs no teamrig hook started in, from its session log and its sessions' start records. */
+/**
+ * The team's reopened tabs no teamrig hook started in, from its session log and its sessions' start records, less
+ * those whose host session no process runs any more (`runningReopensOf`). The host's processes are listed only when
+ * the log names such a reopen, so most passes list none.
+ */
 async function hooklessReopensNow(runtime: CliRuntime, kit: Kit, roster: Roster, now: number): Promise<HooklessReopen[]> {
   const { records } = await new SessionLog(runtime.files, kit.paths.sessionLog).read();
-  return hooklessReopensOf(records, await new SessionRecordStore(runtime.files, kit.paths).readEach(roster.ids), roster.ids, now);
+  const hookless = hooklessReopensOf(records, await new SessionRecordStore(runtime.files, kit.paths).readEach(roster.ids), roster.ids, now);
+  if (hookless.length === 0) {
+    return hookless;
+  }
+  const listed = await runtime.sessionProcesses.list();
+  return runningReopensOf(hookless, listed?.map(({ info }) => info), sessionProcessCheckOf(runtime));
 }
 
 /**

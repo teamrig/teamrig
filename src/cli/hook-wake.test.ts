@@ -910,6 +910,8 @@ describe('hook wake-check runs the idle pass', () => {
   const AWAY_ALPHA = { kind: 'away', id: 'alpha', line: 'AWAY app-alpha (session alpha): not running, and teamrig did not close it' };
   const CLOSED_BRAVO = { kind: 'closed', id: 'bravo', line: 'CLOSED app-bravo (session bravo): nothing it can start' };
   const REOPEN_BRAVO = { kind: 'reopen', id: 'bravo', line: 'REOPEN app-bravo (session bravo): work handed to it since its close: T1' };
+  /** Bravo's reopened tab, still running the Claude Code session it resumed, though no teamrig hook started in it. */
+  const RESUMED_BRAVO = { pid: 8300, parentPid: 1, name: 'claude.exe', commandLine: 'claude --resume claude-bravo' };
 
   it('runs once a minute across the team in dry-run, logging only the steps whose kind changed, and the wake answer stands', async () => {
     const kit = await idleTeam();
@@ -1263,6 +1265,7 @@ describe('hook wake-check runs the idle pass', () => {
     for (const mode of ['dry-run', 'on'] as const) {
       const kit = await idleTeam(mode === 'on' ? ON : DRY_RUN);
       await new SessionLog(kit.files, SESSION_LOG).append({ kind: 'reopen', session: 'bravo', at: new Date(kit.clock.now()).toISOString(), resumed: 'claude-bravo' });
+      kit.sessionProcesses.add(RESUMED_BRAVO);
       kit.clock.advance(5 * MINUTE);
       await passCheck(kit);
       const line = 'HOOKLESS app-bravo (session bravo): reopened 01-08 10:00 UTC, and no teamrig hook has started in its tab in the 5 min since, so it gets no inbox, guards or tab status: /exit that tab and run claude --resume claude-bravo in its terminal';
@@ -1283,6 +1286,18 @@ describe('hook wake-check runs the idle pass', () => {
     }
   });
 
+  it('names no reopened tab whose resumed session no process runs any more, as the pass calls it AWAY (T6038)', async () => {
+    const kit = await idleTeam(ON);
+    await new SessionLog(kit.files, SESSION_LOG).append({ kind: 'reopen', session: 'bravo', at: new Date(kit.clock.now()).toISOString(), resumed: 'claude-bravo' });
+    kit.sessionProcesses.add({ pid: 8300, parentPid: 1, name: 'claude.exe', commandLine: 'claude --resume claude-other' });
+    kit.clock.advance(5 * MINUTE);
+    await passCheck(kit);
+    const records = await logLines(kit, PASS_LOG);
+    assert.equal(records.some((record) => JSON.stringify(record).includes('"kind":"hookless"')), false, 'no HOOKLESS line with an /exit step');
+    assert.ok(records.some((record) => JSON.stringify(record).includes('AWAY app-bravo (session bravo)')), 'the pass still calls it AWAY');
+    assert.deepEqual(await new WakeAsks(kit.files, ASKS).read('lead'), []);
+  });
+
   it('names no reopened tab on a host that names no steps, and its pass still runs', async () => {
     const kit = await idleTeam(ON);
     await new SessionLog(kit.files, SESSION_LOG).append({ kind: 'reopen', session: 'bravo', at: new Date(kit.clock.now()).toISOString(), resumed: 'claude-bravo' });
@@ -1298,6 +1313,7 @@ describe('hook wake-check runs the idle pass', () => {
     const kit = await idleTeam({ ...ON, team: { id: 'app', parent: 'root' }, roles: { lead: 'lead', deliveryOwner: 'root/po' } });
     await kit.files.write(teamConfigOf('root'), formatConfig({ configVersion: 1, team: { id: 'root' }, sessions: ['lead', 'po'], roles: { lead: 'lead', deliveryOwner: 'po' } }));
     await new SessionLog(kit.files, SESSION_LOG).append({ kind: 'reopen', session: 'lead', at: new Date(kit.clock.now()).toISOString(), resumed: 'claude-lead' });
+    kit.sessionProcesses.add({ pid: 8400, parentPid: 1, name: 'claude.exe', commandLine: 'claude --resume claude-lead' });
     kit.clock.advance(5 * MINUTE);
     await passCheck(kit);
     const line = 'HOOKLESS app-lead (session app/lead): reopened 01-08 10:00 UTC, and no teamrig hook has started in its tab in the 5 min since, so it gets no inbox, guards or tab status: /exit that tab and run claude --resume claude-lead in its terminal';
