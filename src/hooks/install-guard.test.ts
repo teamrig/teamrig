@@ -202,6 +202,32 @@ describe('installGuardReply: shell lines', () => {
     }
   });
 
+  it("passes a guarded entry named only in a teamrig record command's prose (T6785)", async () => {
+    const bash = [
+      "teamrig set T1 --status verifying --note 'rm -rf ~/.teamrig/versions then reinstall'",
+      'teamrig inbox add --to x --text "C:/u/.teamrig/current.json moved" && teamrig update T1 --proof \'~/.codex/hooks.json\'',
+      "teamrig approve T1 --note 'cd ~/.teamrig && rm current'",
+    ];
+    for (const command of bash) {
+      assert.equal(await decisionOf(call('Bash', { command }, 'C:/u')), undefined, command);
+    }
+    assert.equal(await decisionOf(call('PowerShell', { command: "teamrig set T1 --note '$env:USERPROFILE\\.teamrig\\current'" })), undefined);
+  });
+
+  it('still refuses a record command whose own words, a substitution or another program reach a guarded entry (T6785)', async () => {
+    const bash = [
+      "teamrig set T1 --note 'x' > ~/.teamrig/current",
+      "teamrig set T1 --note 'x' > C:/u/.teamrig/current",
+      'teamrig set T1 --note "$(rm -rf C:/u/.teamrig/versions)"',
+      "teamrig set T1 --note 'x' && rm -rf C:/u/.teamrig/versions",
+      "teamrig key add --note 'C:/u/.teamrig/current'",
+      "teamrig set C:/u/.teamrig/current --note 'x'",
+    ];
+    for (const command of bash) {
+      assert.equal(await decisionOf(call('Bash', { command }, 'C:/u')), 'deny', command);
+    }
+  });
+
   it('refuses a guarded entry as a word of its own once the line names the folder, or runs in it', async () => {
     assert.equal(await decisionOf(call('Bash', { command: 'cd ~/.teamrig && rm current' })), 'deny');
     assert.equal(await decisionOf(call('Bash', { command: 'rm ./current.json' }, 'C:/u/.teamrig')), 'deny');
