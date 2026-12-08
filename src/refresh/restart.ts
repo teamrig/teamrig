@@ -13,8 +13,8 @@ import type { PromptOrigin, RestartRequest } from './state.ts';
 import type { RefreshStore } from './store.ts';
 import { TURN_TAIL_BYTES, turnRunning } from './turn.ts';
 
-/** Whether a new tab for the session opened, or why none did. */
-export type TabOpening = { readonly kind: 'opened' } | { readonly kind: 'none'; readonly reasons: readonly string[] };
+/** Whether a new tab for the session opened, and whether the terminal lost the focus to it (T6723), or why none did. */
+export type TabOpening = { readonly kind: 'opened'; readonly focusLost?: true } | { readonly kind: 'none'; readonly reasons: readonly string[] };
 
 export interface RestartDeps extends TabEnder {
   readonly store: RefreshStore;
@@ -71,7 +71,8 @@ export type RestartResult =
     }
   /** The tab's mod ran /clear, which runs Claude Code's own SessionEnd and SessionStart `clear` hooks. */
   | { readonly kind: 'cleared' }
-  | { readonly kind: 'restarted'; readonly where: 'same tab' | 'new tab'; readonly endCommand: FeedOutcome | undefined }
+  /** `focusLost`: the new tab opened, but the terminal could not hand the focus back to the window the person worked in. */
+  | { readonly kind: 'restarted'; readonly where: 'same tab' | 'new tab'; readonly endCommand: FeedOutcome | undefined; readonly focusLost?: true }
   /** No restart: the session should be told to type /clear. */
   | { readonly kind: 'failed'; readonly why: string };
 
@@ -360,7 +361,7 @@ async function endSession(deps: RestartDeps, plan: RestartPlan, request: Restart
   if (problem !== undefined) {
     return { kind: 'failed', why: `${problem}; the fresh session runs in a new tab, so close the old one` };
   }
-  return { kind: 'restarted', where: 'new tab', endCommand: await endHooks(deps, plan, request) };
+  return { kind: 'restarted', where: 'new tab', endCommand: await endHooks(deps, plan, request), ...(opened.focusLost === true ? { focusLost: true } : {}) };
 }
 
 /**

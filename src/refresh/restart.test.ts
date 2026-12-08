@@ -253,6 +253,12 @@ describe('runRestart', () => {
     assert.equal((await world.deps.restore.read(SESSION))?.hostSession, SESSION);
   });
 
+  it('says the focus did not come back when the new tab took it (T6723)', async () => {
+    const world = await new World().arm({ supervised: false });
+    world.opening = { kind: 'opened', focusLost: true };
+    assert.deepEqual(await runRestart(world.deps, PLAN), { kind: 'restarted', where: 'new tab', endCommand: { kind: 'done' }, focusLost: true });
+  });
+
   it('opens the fresh tab first, then closes the old one by ending the shell it runs in (Windows)', async () => {
     const world = await new World().arm({ supervised: false });
     const tabsWhenEnded: number[] = [];

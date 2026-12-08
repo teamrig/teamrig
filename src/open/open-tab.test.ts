@@ -4,7 +4,7 @@ import type { ModuleImporter } from '../composition/loader.ts';
 import type { PaneOpen } from '../plugin-api/index.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { terminalDeclarationData } from '../testing/manifests.ts';
-import { besideOf, candidatesOf, mintWakeToken, openedWords, openSplit, openTab } from './open-tab.ts';
+import { besideOf, candidatesOf, FOCUS_LOST_NOTE, mintWakeToken, openedWords, openSplit, openTab } from './open-tab.ts';
 import type { TabRequest } from './terminals.ts';
 
 const TAB: TabRequest = { title: 'shop-api', folder: '/w/shop', argv: ['/usr/bin/node', '/kit/main.js', 'launch', 'api'], window: undefined, focus: 'take' };
@@ -73,6 +73,11 @@ describe('openTab', () => {
     assert.notEqual(opened[0]?.wakeToken, opened[1]?.wakeToken, 'no two panes share a token');
   });
 
+  it('carries a port saying the focus did not come back into the outcome (T6723)', async () => {
+    const deps = { processes: new FakeProcesses(), env: {}, platform: 'linux' as const, cwd: CWD, importer: recordingTmux([], { kind: 'opened', pane: '%7', focusLost: true }) };
+    assert.deepEqual(await openTab(deps, 'tmux', { ...TAB, focus: 'keep' }), { kind: 'opened', terminal: 'tmux', label: 'Some Terminal tab', pane: '%7', focusLost: true });
+  });
+
   it('says so of a terminal whose port opens no tab, or whose adapter does not load', async () => {
     const unserved = { processes: new FakeProcesses(), env: {}, platform: 'linux' as const, cwd: CWD, importer: recordingTmux([], { kind: 'unserved' }) };
     assert.deepEqual(await openTab(unserved, 'tmux', TAB), { kind: 'none', reasons: ['tmux opens no tab'] });
@@ -129,6 +134,14 @@ describe('mintWakeToken', () => {
 describe('openedWords', () => {
   it('names the terminal that opened the tab, for the restore log (T1705)', () => {
     assert.equal(openedWords({ kind: 'opened', terminal: 'windows-terminal', label: 'Windows Terminal tab', pane: '[app] alpha' }), 'windows-terminal opened it');
+  });
+
+  it('says when the focus did not come back, so the log counts each failed hand-back (T6723)', () => {
+    assert.equal(
+      openedWords({ kind: 'opened', terminal: 'windows-terminal', label: 'Windows Terminal tab', pane: '[app] alpha', focusLost: true }),
+      `windows-terminal opened it${FOCUS_LOST_NOTE}`,
+    );
+    assert.equal(FOCUS_LOST_NOTE, '; the focus did not come back to the window the person worked in');
   });
 });
 

@@ -10,11 +10,12 @@ import { autoOrder, besideTerminal, paneLabel, windowClassAmong } from './termin
 import type { TabRequest, Terminal } from './terminals.ts';
 
 /**
- * A tab opened in `terminal`, with the terminal's own id of it and the words a person reads for it (`paneLabel`), or
- * none, with why each terminal tried could not open it.
+ * A tab opened in `terminal`, with the terminal's own id of it and the words a person reads for it (`paneLabel`), and
+ * `focusLost` when the terminal could not hand the focus back after an open that kept it; or none, with why each
+ * terminal tried could not open it.
  */
 export type OpenOutcome =
-  | { readonly kind: 'opened'; readonly terminal: Terminal; readonly label: string; readonly pane: string }
+  | { readonly kind: 'opened'; readonly terminal: Terminal; readonly label: string; readonly pane: string; readonly focusLost?: true }
   | { readonly kind: 'none'; readonly reasons: readonly string[] };
 
 /** A split of the run's own window opened in `terminal`, or none, with why. */
@@ -41,9 +42,20 @@ export async function besideOf(env: Env): Promise<Beside | undefined> {
   return found === undefined || !isTerminalId(found.id) ? undefined : { terminal: found.id, beside: found.beside };
 }
 
-/** An opened tab in words for a log: `windows-terminal opened it`. A port answers no more of the launch than that it opened. */
+/**
+ * An opened tab in words for a log: `windows-terminal opened it`, and that the focus did not come back when the port
+ * says so, so the log counts how often the hand-back fails (T6723).
+ */
 export function openedWords(outcome: Extract<OpenOutcome, { kind: 'opened' }>): string {
-  return `${outcome.terminal} opened it`;
+  return `${outcome.terminal} opened it${focusLostNote(outcome.focusLost)}`;
+}
+
+/** What a line about an opened tab adds when the terminal lost the focus to it, one wording for every log to count by (T6723). */
+export const FOCUS_LOST_NOTE = '; the focus did not come back to the window the person worked in';
+
+/** `FOCUS_LOST_NOTE` when the focus was lost, else nothing. */
+export function focusLostNote(focusLost: true | undefined): string {
+  return focusLost === true ? FOCUS_LOST_NOTE : '';
 }
 
 export interface OpenTabDeps {
@@ -94,7 +106,7 @@ export async function openTab(deps: OpenTabDeps, choice: TerminalChoice, tab: Ta
     const answer = await reach.port.open({ ...tab, identity: {}, wakeToken: mintWakeToken() });
     switch (answer.kind) {
       case 'opened':
-        return { kind: 'opened', terminal, label: paneLabel(reach.declaration), pane: answer.pane };
+        return { kind: 'opened', terminal, label: paneLabel(reach.declaration), pane: answer.pane, ...(answer.focusLost === true ? { focusLost: true } : {}) };
       case 'unserved':
         reasons.push(`${terminal} opens no tab`);
         break;
