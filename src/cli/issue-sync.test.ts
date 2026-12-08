@@ -8,6 +8,8 @@ import { isIssueQuery, isRepoRead } from '../adapters/connectors/github/gh.ts';
 import { ISSUE_LIMIT } from '../adapters/connectors/github/issues.ts';
 import { foldEvents, type Task } from '../register/fold.ts';
 import { readEvents } from '../register/snapshot.ts';
+import { RETAIN_DAYS } from '../register/compaction.ts';
+import { rotateRegister } from '../testing/rotation.ts';
 import { CliHarness, CONFIG_PATH, EVENTS_PATH, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FakeGh, ghIssue, ghPull, ghRepoOf } from '../testing/fake-gh.ts';
@@ -19,6 +21,7 @@ const WIDE_TEAM: JsonRecord = { ...TEAM, sync: { scope: { all: true } } };
 const GITHUB_TEAM: JsonRecord = { ...WIDE_TEAM, github: { repos: ['acme/web', 'acme/api'], owners: { octocat: 'bravo' } } };
 const AS_LEAD = { env: { TEAMRIG_SESSION: 'lead' } };
 const AS_BRAVO = { env: { TEAMRIG_SESSION: 'bravo' } };
+const DAY_MS = 86_400_000;
 
 /** A gh holding two open issues of acme/web and none of acme/api. */
 function twoIssues(): FakeGh {
@@ -148,6 +151,23 @@ describe('teamrig issue sync', () => {
       'SET T1 gh:acme/web#7 open: open on GitHub, changed there since this task closed',
     ]);
     assert.equal(register(kit).tasks.get('T1')?.status, 'open');
+  });
+
+  it("adds no task again for an open issue whose finished task a rotation retired from the working set (T6771)", async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    await expectRun(kit, ['issue', 'sync', '--yes'], twoIssues(), EXIT.ok);
+    const dropped = await kit.run(['set', 'T1', '--status', 'dropped', '--note', 'not ours to fix'], AS_BRAVO);
+    assert.equal(dropped.code, EXIT.ok, dropped.stdout.join('\n'));
+    kit.clock.advance((RETAIN_DAYS + 1) * DAY_MS);
+    const rotated = await rotateRegister(kit.files, EVENTS_PATH, { now: new Date(kit.clock.now()) });
+    assert.deepEqual(rotated.retiredNow, ['T1']);
+    assert.deepEqual(await expectRun(kit, ['issue', 'sync', '--yes'], twoIssues(), EXIT.ok), [
+      'REPO acme/web: 0 added, 0 changed, 2 unchanged',
+      'REPO acme/api: 0 added, 0 changed, 0 unchanged',
+      'WROTE 0 change(s) to the task list as github; GitHub was only read',
+    ]);
+    const withNine = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Fix login' }), ghIssue('acme/web', 8, { title: 'Add search' }), ghIssue('acme/web', 9, { title: 'New one' })]).holds('acme/api', []);
+    assert.deepEqual((await expectRun(kit, ['issue', 'sync', '--yes'], withNine, EXIT.ok)).slice(0, 2), ['REPO acme/web: 1 added, 0 changed, 2 unchanged', 'ADD T3 gh:acme/web#9 p2 lead: "New one"']);
   });
 
   it('carries the issue body as the description, follows its edits by length only, and keeps a secret out', async () => {

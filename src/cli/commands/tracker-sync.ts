@@ -9,7 +9,8 @@ import type { Register } from '../../register/register.ts';
 import { GITHUB_SOURCE, isImportSource, type ImportSource } from '../../register/model.ts';
 import { addedTasks, type AddedTask, type RepoFailure } from '../../sync/auto.ts';
 import type { ImportRules, ImportTracker } from '../../sync/map.ts';
-import { importedTasks, linkedRefs, planSync } from '../../sync/plan.ts';
+import { importedTasks, planSync } from '../../sync/plan.ts';
+import { syncHolders, type HistoryTasks } from '../../sync/retired.ts';
 import { formatReportersFile, insideReporters, parseReportersFile, reporterLines } from '../../sync/reporters.ts';
 import { ACTIVE_STATUSES } from '../../register/model.ts';
 import type { HostIssue } from '../../issues/issue.ts';
@@ -32,6 +33,8 @@ export interface TrackerSyncRun {
   readonly runtime: HostRuntime;
   readonly config: KitConfig;
   readonly register: TrackerRegister;
+  /** Every task the register ever held, read once a run and only by a place whose plan would add (retired.ts). */
+  readonly history: HistoryTasks;
   /** The import's rules for GitHub (map.ts); the GitHub-only keys are dropped before another tracker reads them. */
   readonly rules: ImportRules;
   /** The oldest close a list still reads (closedSince). */
@@ -272,10 +275,11 @@ async function syncTarget(run: TrackerSyncRun, on: TrackerRun, target: string, s
   }
   read.notes.forEach((note) => say(`NOTE ${target}: ${note}`));
   const refOf = (issue: HostIssue): string | undefined => on.tracker.refOf({ repo: target, number: issue.number });
+  const planHolders = await syncHolders(read.issues, tasks, on.tracker.source, on.rules, on.tracker, run.history);
   const scoped = scopePlace(
     { kind: run.kind, source: on.tracker.source, target, sync: run.config.sync, request: { ...request, people: read.people ?? [], ...(read.pick === undefined ? {} : { pick: read.pick }) }, taken: on.places.get(target), active: active.length, plannedAdds: on.planned.adds, refOf, cut: read.cut === true },
     read.issues,
-    (issues) => planSync(issues, imported, on.rules, on.tracker, linkedRefs(tasks)),
+    (issues) => planSync(issues, planHolders.imported, on.rules, on.tracker, planHolders.linked),
   );
   if (scoped.place !== undefined) {
     on.places.set(target, scoped.place);
