@@ -748,6 +748,12 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   pr merge <owner/name#n> --head <sha> [--check]   lands that pull request with the same gates, also
       refused while it conflicts, is queued already or its head's checks have not all passed: into its
       merge queue where the repository has one, else merged by rebase, both pinned to the head read
+  pr run-approve <owner/name#n> --head <sha>   approves the CI runs the code host holds for a maintainer
+      because the pull request's author is new to the repository, with the token saved for the owner
+      (which needs Actions Read and write); refused, approving nothing, unless the caller read it last
+      (issue read), it is open at the head --head names and no file it changes is a CI file, package
+      manifest, lockfile, registry setting or a github.runApproveRefusePaths glob; approves only its
+      own unprivileged runs of that head
   ci rerun <owner/name> --run <id>   starts the failed jobs of one CI run of one of the team's
       repositories again, with the token saved for its owner (which needs Actions Read and write), for a
       run a glitch on the host's side failed; refused unless the run ended failed, cancelled or timed

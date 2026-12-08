@@ -91,6 +91,7 @@ Give the token only what the commands you run need:
 | `teamrig issue reply`, `teamrig issue label`, `teamrig issue edit`, `teamrig issue assign`, `teamrig issue close` | **Issues: Read and write** and **Pull requests: Read and write** (a pull request's comments, labels, description, assignees and state are written through its issue) |
 | `teamrig issue links` | **Issues: Read-only** for the preview, **Issues: Read and write** with `--yes` |
 | `teamrig issue intake` | **Pull requests: Read-only** (the paths a pull request changes) |
+| `teamrig pr run-approve` | **Pull requests: Read-only** (the pull request and the paths it changes) and **Actions: Read and write** |
 
 ### Why one token per owner
 
@@ -670,6 +671,26 @@ Then `teamrig issue intake acme/web#7 --priority p2` reads the paths the pull re
 session a best-fix and overlap review task, and the security reviewer one when it changes a guarded path. Your own
 task to answer the author comes last, planned after every review, so the answer waits for each verdict; it lists the
 paths no area holds, which you judge yourself. Nothing is written to GitHub.
+
+## A first-time contributor's held CI runs
+
+GitHub holds the workflow runs of a pull request whose author is new to the repository until a maintainer approves
+them. `teamrig pr run-approve` approves them from the terminal, once it has checked that they run what you read:
+
+```sh
+teamrig issue read acme/web#7
+teamrig pr run-approve acme/web#7 --head d00d5ee
+```
+
+```text
+APPROVED acme/web#7 at d00d5ee: run 11 "CI"
+```
+
+It approves only the `pull_request` runs of the head named, from the pull request's own fork, while the pull request
+is open and as your session read it. A pull request that changes what its CI runs as the author wrote it (a workflow
+under `.github/`, a package manifest or lockfile at any depth, registry settings, or a path of
+`github.runApproveRefusePaths`) is refused: read those files and approve on GitHub by hand, or not at all. A
+`pull_request_target` run, which runs with the base repository's secrets, is never approved here.
 
 ## Showing each task's status on its issue
 

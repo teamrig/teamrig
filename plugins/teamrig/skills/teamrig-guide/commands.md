@@ -2289,6 +2289,40 @@ Output:
 ENQUEUED acme/web#12 at d00d5ee: it lands once the merge queue's checks pass
 ```
 
+### teamrig pr run-approve
+
+GitHub holds the workflow runs of a PR whose author is new to the repository until a maintainer approves them. This
+approves them from the terminal, with the token saved for the repository's owner, once it has checked what the runs
+would run. Read the PR first (`teamrig issue read`) and name the head you read with `--head`: the approve is refused,
+approving nothing, while the PR is closed, its head is another commit, it changes a file its CI would run as the author
+wrote it (a workflow under `.github/`, a package manifest or lockfile at any depth, registry settings such as
+`.npmrc`, or a glob of [github.runApproveRefusePaths]), or no unprivileged run of that head from the PR's own fork
+waits. Such a PR needs a person to read those files and approve on the code host, or not at all. A privileged run
+(GitHub's `pull_request_target` and the like), which runs with the base repository's secrets, is never approved here,
+and a code host whose connector cannot approve held runs is refused.
+
+The token needs the Actions permission set to Read and write; a token without it fails, naming that setting. It
+prints an `APPROVED` line for each run, a `left` line counting the held runs of that commit it did not approve, and
+a `FAILED` line, with the runs approved before it, when a read or an approve failed. Exit 1 when it failed, 2 when
+refused, else 0.
+
+Flags:
+
+- `--head <sha>`: the PR's head commit as you read it, 7 to 40 hex digits.
+- `--session <id|name>`: the caller, a session of the team.
+
+Example:
+
+```sh
+teamrig pr run-approve acme/web#7 --head d00d5ee
+```
+
+Output:
+
+```text
+APPROVED acme/web#7 at d00d5ee: run 11 "CI"
+```
+
 ### teamrig ci rerun
 
 Starts the failed jobs of one CI run of one of the team's repositories again, with the token saved for its owner, for
