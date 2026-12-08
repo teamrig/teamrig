@@ -6,6 +6,9 @@ import { definitionsOf, resolvedNode } from './settings.ts';
  * may read them, but `team import` refuses them, so a bundle brings in no setting this teamrig cannot show. A key is
  * described when its object's schema lists it under `properties`, or when that object takes any key by an
  * `additionalProperties` schema or `true`; a node this walk cannot follow (`oneOf`, `anyOf`) passes as described.
+ * A key starting with `_` that its object does not describe is a comment (`_note`), at any depth: the loader ignores
+ * it as it does any key it does not read, so it holds no setting and never stops an import (T6781). In a map it is
+ * still an entry, checked like any other.
  */
 export function unknownConfigKeys(schema: JsonRecord, raw: JsonRecord): string[] {
   const definitions = definitionsOf(schema);
@@ -30,11 +33,16 @@ export function unknownConfigKeys(schema: JsonRecord, raw: JsonRecord): string[]
         walk(resolvedNode(properties[key], definitions), child, at);
       } else if (isRecord(extra)) {
         walk(resolvedNode(extra, definitions), child, at);
-      } else if (extra !== true) {
+      } else if (extra !== true && !isCommentKey(key)) {
         unknown.push(at);
       }
     }
   };
   walk(schema, raw, '');
   return unknown;
+}
+
+/** Whether a config key is a comment: one starting with `_`, which no setting's name does. */
+export function isCommentKey(key: string): boolean {
+  return key.startsWith('_');
 }

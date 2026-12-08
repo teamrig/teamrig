@@ -8,7 +8,7 @@ Values are shown as JSON; a map's keys as `*`, an array's items as `[]`.
 
 ## Top level
 
-Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is required; every other key has a default. Unknown keys are kept as they are.
+Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is required; every other key has a default. Unknown keys are kept as they are; team import refuses one, but an undescribed key starting with \_ (such as \_note) is a comment at any depth, never a setting.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |

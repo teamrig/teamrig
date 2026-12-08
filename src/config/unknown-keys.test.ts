@@ -34,6 +34,22 @@ describe('unknownConfigKeys', () => {
     assert.deepEqual(unknownConfigKeys(SCHEMA, raw), ['roles.boss', 'repos.web.run', 'hooks[1].shell', 'extra']);
   });
 
+  it('passes a comment key starting with _ at any depth, where a closed object or a list item would refuse it (T6781)', () => {
+    const raw = { _note: 'why', roles: { lead: 'a', _note: 'x' }, repos: { web: { dir: '/w', _why: 'y' } }, hooks: [{ run: 'x', _note: 'z' }] };
+    assert.deepEqual(unknownConfigKeys(SCHEMA, raw), []);
+    assert.deepEqual(unknownConfigKeys(SCHEMA, { roles: { lead: 'a', note: 'x' } }), ['roles.note']);
+  });
+
+  it('checks a map entry named with _ like any other entry, as the loader reads it as one', () => {
+    assert.deepEqual(unknownConfigKeys(SCHEMA, { repos: { _web: { dir: '/w', run: 'x' } } }), ['repos._web.run']);
+  });
+
+  it('passes the _note keys a real config keeps under prompts, delivery.queue and refresh (T6781)', async () => {
+    const schema = await realSchema();
+    const raw = { sessions: ['ann'], roles: { lead: 'ann' }, prompts: { _note: 'a' }, delivery: { queue: { _note: 'b' } }, refresh: { _note: 'c' } };
+    assert.deepEqual(unknownConfigKeys(schema, raw), []);
+  });
+
   it('finds nothing unknown in a config of the shipped schema, and names a key it lacks', async () => {
     const schema = await realSchema();
     assert.deepEqual(unknownConfigKeys(schema, { sessions: ['ann'], roles: { lead: 'ann' }, delivery: { repos: {} } }), []);
