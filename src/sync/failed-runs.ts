@@ -1,5 +1,6 @@
 import { isRecord } from '../core/guards.ts';
-import type { HostWorkflowRun } from '../issues/host.ts';
+import type { HostWorkflowRun, WorkflowRunRead } from '../issues/host.ts';
+import { parseWorkflowRef } from './workflow-ref.ts';
 
 /**
  * The failed-run part of the GitHub sync (T6803, `github.failedRuns`): each run reads the latest finished run of each
@@ -112,4 +113,62 @@ export function parseWatches(value: unknown): Map<string, WorkflowWatch> | undef
     watches.set(workflow, { id, failed });
   }
   return watches;
+}
+
+/** A watched workflow whose read failed, keyed by its ref, as the sync's failing list keeps it beside the repositories. */
+export interface RunReadFailure {
+  readonly repo: string;
+  readonly reason: string;
+}
+
+/** What reading every watched workflow leaves: the watches to keep, the turns to tell, and the reads that failed. */
+export interface WatchedRuns {
+  readonly runs: ReadonlyMap<string, WorkflowWatch>;
+  readonly news: readonly RunNews[];
+  readonly failures: readonly RunReadFailure[];
+}
+
+/** Why a watched workflow could not be judged, for the lead's failing line; undefined for a read that judges it. */
+function readProblem(read: HostWorkflowRun): string | undefined {
+  switch (read.kind) {
+    case 'failed':
+      return `workflow runs: ${read.reason}`;
+    case 'missing':
+      // GitHub answers 404 both for a workflow that is not there and for a token without Actions: Read.
+      return 'workflow runs: GitHub shows no such workflow (renamed, removed, or the token cannot read Actions)';
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Reads the latest finished run of each workflow in `workflows` (`owner/name/file.yml`, the config's refs) through
+ * `reader`, one at a time, and steps each watch from `before`: a workflow taken off the list is forgotten, one whose
+ * read failed or that GitHub does not show keeps its watch and is a failure.
+ */
+export async function readWatchedRuns(reader: WorkflowRunRead, workflows: readonly string[], before: ReadonlyMap<string, WorkflowWatch>): Promise<WatchedRuns> {
+  const runs = keptWatches(before, workflows);
+  const news: RunNews[] = [];
+  const failures: RunReadFailure[] = [];
+  for (const workflow of workflows) {
+    const ref = parseWorkflowRef(workflow);
+    if (ref === undefined) {
+      // The config read refuses such a ref, so only a hand-built config reaches here.
+      failures.push({ repo: workflow, reason: 'workflow runs: not an owner/name/file.yml ref' });
+      continue;
+    }
+    const read = await reader.latestRun(ref.repo, ref.file);
+    const problem = readProblem(read);
+    if (problem !== undefined) {
+      failures.push({ repo: workflow, reason: problem });
+    }
+    const step = watchStep(workflow, runs.get(workflow), read);
+    if (step.watch !== undefined) {
+      runs.set(workflow, step.watch);
+    }
+    if (step.news !== undefined) {
+      news.push(step.news);
+    }
+  }
+  return { runs, news, failures };
 }
