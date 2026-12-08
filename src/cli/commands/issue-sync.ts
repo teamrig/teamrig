@@ -6,7 +6,8 @@ import { followersOf, parseFollows } from '../../sync/follows.ts';
 import { issueMarkStep, type IssueAudience, type IssueChangeRoute, type IssueMark } from '../../sync/issue-marks.ts';
 import { GITHUB_TRACKER, importRules, issueOwner, issueRef } from '../../sync/map.ts';
 import { matchMoved } from '../../sync/moved.ts';
-import { importedTasks, linkedRefs, planSync, refHolders, type SyncStep } from '../../sync/plan.ts';
+import { importedTasks, planSync, refHolders, type SyncStep } from '../../sync/plan.ts';
+import { historyOnce, syncHolders } from '../../sync/retired.ts';
 import { withCiExcerpts } from '../../sync/ci-excerpt.ts';
 import {
   firstMentionWatch,
@@ -108,7 +109,9 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   // --repo names one GitHub repository, so a run given it reads no other tracker.
   const runKind: ScopeRunKind = auto ? 'auto' : write ? 'yes' : 'preview';
   const scopeStore = fileScopeStore(runtime.files, kit.paths);
-  const others = args.flags.has('repo') ? NO_TRACKER_SYNC : await syncTrackers({ runtime, config, register, rules, since, kind: runKind, scopes: scopeStore, reporters: fileReporterStore(runtime.files, kit.paths) }, say);
+  // Read only by a place whose plan would add, and once for every place and tracker (retired.ts).
+  const history = historyOnce(async () => (await register.history()).state.tasks.values());
+  const others = args.flags.has('repo') ? NO_TRACKER_SYNC : await syncTrackers({ runtime, config, register, history, rules, since, kind: runKind, scopes: scopeStore, reporters: fileReporterStore(runtime.files, kit.paths) }, say);
   const ours = ourLogins(config.github);
   const offBy = githubOffBy(runtime.env);
   const noGithub =
@@ -218,10 +221,11 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     const active = [...imported.values()].filter((task) => ACTIVE_STATUSES.includes(task.status));
     // GitHub names the team's people by the logins of github.owners, so the request carries them itself.
     const request: ScopeRequest = { ...scopeRequestOf(config.sync.scope, rules.acceptLabel, heldAt(repo, active, parseRef)), people: [...ours] };
+    const planHolders = await syncHolders(read.issues, tasks, GITHUB_SOURCE, rules, GITHUB_TRACKER, history);
     const scoped = scopePlace(
       { kind: runKind, source: GITHUB_SOURCE, target: repo, sync: config.sync, request, taken: places.get(repo), active: active.length, plannedAdds: planned.adds, refOf: (issue) => issueRef(repo, issue.number), cut: read.cut === true },
       read.issues,
-      (issues) => planSync(issues, imported, rules, GITHUB_TRACKER, linkedRefs(tasks)),
+      (issues) => planSync(issues, planHolders.imported, rules, GITHUB_TRACKER, planHolders.linked),
     );
     if (scoped.place !== undefined) {
       places.set(repo, scoped.place);

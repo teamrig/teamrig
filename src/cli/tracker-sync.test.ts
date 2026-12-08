@@ -13,6 +13,7 @@ import { RegisterPolicy } from '../register/policy.ts';
 import { NO_GOAL_RECORDS, NOTHING_ELSEWHERE, Register } from '../register/register.ts';
 import { JsonlEventLog } from '../register/store.ts';
 import { importRules } from '../sync/map.ts';
+import { historyOnce } from '../sync/retired.ts';
 import { testConfig } from '../testing/config.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
@@ -130,7 +131,8 @@ function importer(load: ConnectorLoader): { readonly files: MemoryFiles; readonl
   const runtime = { run: () => Promise.reject(new Error('no program runs here')), http: new FakeHttp(), credentials: savedToken(), env: {} };
   const scopes = fileScopeStore(files, PATHS);
   const reporters = fileReporterStore(files, PATHS);
-  return { files, run: (kind) => ({ runtime, config, register, rules: importRules(config), since: '2030-01-01', kind, scopes, reporters, load }) };
+  const history = historyOnce(async () => (await register.history()).state.tasks.values());
+  return { files, run: (kind) => ({ runtime, config, register, history, rules: importRules(config), since: '2030-01-01', kind, scopes, reporters, load }) };
 }
 
 /** The team folders the scope files of `importer` are kept under. */
