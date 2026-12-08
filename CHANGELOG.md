@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.545.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.544.0...teamrig-v0.545.0) (2026-12-08)
+
+
+### Features
+
+* **ci:** a glossary gives port, adapter, connector and plugin one meaning each, held by a term check (T5458) ([b726231](https://github.com/teamrig/teamrig/commit/b7262316840959237a9d2ebb10f6b9c82fcb2c88))
+* **cli:** meeting postpone moves a booked meeting, or ends the daily one and books its open cards (T2775) ([fb25716](https://github.com/teamrig/teamrig/commit/fb2571608fea492ae6b5a1f6a0a03bbf389d0dc3))
+* **meeting:** the answered cards of a meeting by any session, and the delay and rest a postpone books (T2775) ([7daad16](https://github.com/teamrig/teamrig/commit/7daad165067dea33597af8adefe199edc2af033d))
+* **model-range:** resolve a range's band and clamp a launch into it (T5959) ([cabc2f3](https://github.com/teamrig/teamrig/commit/cabc2f35b1a426209784ba33092c5ca79ff5aebc))
+* **models:** a host's model ladder (T5959) ([f37eeb8](https://github.com/teamrig/teamrig/commit/f37eeb856a2adbca4dc5610187e9f14ee3910036))
+* **queue:** a host-wide process sample that running steps share (T6353) ([9ad2584](https://github.com/teamrig/teamrig/commit/9ad25840c96eaba1ab4cb58b021dad2108bd1dff))
+* **queue:** memory watches sample the host's processes through the shared list (T6353) ([718a854](https://github.com/teamrig/teamrig/commit/718a854e6102d1382c0a2760b67db851ce981466))
+* **queue:** the CLI's memory watches share the host's process sample (T6353) ([272541d](https://github.com/teamrig/teamrig/commit/272541d12fccb8df9bead4bbbc6e82ccb39aa31b))
+* **rules:** rule 11 gives every hand step numbered steps (T2973) ([68fa708](https://github.com/teamrig/teamrig/commit/68fa708dee2c196dbabe60937387ddab5474b2d3))
+* **skills:** every hand step comes with a numbered guide (T2973) ([9ab095a](https://github.com/teamrig/teamrig/commit/9ab095a82f24165e97b4bd3d1d602b59c2b33caa))
+* **skills:** the plugin ships the intake skill for maintainers, in neutral words (T3191) ([c405b88](https://github.com/teamrig/teamrig/commit/c405b88d5ee680b0e0f7f71007adb339668c6d69))
+* **team-move:** team export names each file it does not know in an UNKNOWN line (T6651) ([93267ce](https://github.com/teamrig/teamrig/commit/93267ce4250d123af282fe48c08e00945533d7ad))
+
+
+### Bug Fixes
+
+* **antigravity:** update teamrig by its own kit and skills copy, not a marketplace agy lacks (T6685) ([c2e00d3](https://github.com/teamrig/teamrig/commit/c2e00d328c98fead0deb195984dc0f5927b2e7ba))
+* **cli:** step and connector-load messages say connector or adapter, never connector adapter (T5458) ([3228ee2](https://github.com/teamrig/teamrig/commit/3228ee2239cbbe47fc26a7fe02e053032c1a4b39))
+* **guards:** a slashless Grep glob that spells a secret's name reads at any depth (T2882) ([c9505da](https://github.com/teamrig/teamrig/commit/c9505da108d807170928af132434591351df822b))
+* **hooks:** a prompt hook sweeps carried tool-end files a day old (T6331) ([50861b1](https://github.com/teamrig/teamrig/commit/50861b1c0f50541e0e2997404a8dc8555f606038))
+* **hooks:** the install guard keeps teamrig's skills a host copies into its own skills folder (T5632) ([4d4b6af](https://github.com/teamrig/teamrig/commit/4d4b6affc122efd54bfab472b6abe18e3a7a6f6a))
+* **register:** the issue migrate holder's refusal on a task kept local names the mark, not the role (T5220) ([16a628f](https://github.com/teamrig/teamrig/commit/16a628fb95e3912ac754f71c4fdac177f1315dd7))
+* **secret-guard:** a line that only lists or searches files may name a store API ([#2200](https://github.com/teamrig/teamrig/issues/2200)) ([f0dcfb4](https://github.com/teamrig/teamrig/commit/f0dcfb4120fd26378fe510dc12d2afbb156d8cc3))
+* **settled-install:** hold a reopen until every script the hooks run is there (T1854) ([98f3d5d](https://github.com/teamrig/teamrig/commit/98f3d5d03ea5dbf7abf8035ebce95f29c968e560))
+* **ship:** re-run a leg no runner came for up to the re-run cap, each with a fresh window (T6492) ([c7b77ca](https://github.com/teamrig/teamrig/commit/c7b77ca81c23bd0c94fa0bb32aa7222d50f392ff))
+* **ship:** teamrig-pane's merge requires its Node 24 test jobs again, its main runs Node 24 only (T5288) ([1f2a2a3](https://github.com/teamrig/teamrig/commit/1f2a2a37d55a98dfbf6c2ce73f62cf0aa0871f13))
+* **team-move:** team export takes --team, and the person's own run needs no session (T6716) ([81520af](https://github.com/teamrig/teamrig/commit/81520af4568678b5d7553ed6492a70ccfac8c716))
+* **team-move:** team import runs in the person's own terminal on a fresh machine, with no team or session (T6716) ([705b023](https://github.com/teamrig/teamrig/commit/705b0232bbf00132915da0aa7056d4d5d16a2aab))
+
 ## [0.544.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.543.0...teamrig-v0.544.0) (2026-12-07)
 
 
