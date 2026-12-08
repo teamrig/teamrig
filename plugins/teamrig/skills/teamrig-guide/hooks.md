@@ -668,7 +668,12 @@ may stand on a line whose every program only lists or searches files and starts 
 `-execdir`, `-ok`, `-okdir`, `-delete` or `-fprint` action, `grep`, `egrep`, `fgrep`, `head`, `tail`, `wc`,
 `Get-ChildItem`, `Get-Item`, `Test-Path` and the `git grep` above, each a bare name with no package runner, no word
 the shell expands and no arguments from stdin; any other command on the line, an environment set for one
-(`LD_PRELOAD=x.so ls`), a script file or a fed shell keeps it refused. `secretGuard.secretReads` settles it; no `!pattern` lets one through. The
+(`LD_PRELOAD=x.so ls`), a script file or a fed shell keeps it refused. A credential name or a store API may also stand
+on a line whose every program only writes text, on the same terms: `echo`, `printf`, `tee`, `Write-Output`,
+`Set-Content`, `Add-Content`, `Out-File`, a `cat` with no word after it (a here-document saved to a file), and a bare
+`teamrig add`, `set`, `update`, `approve` or `inbox add` (a note that names the store's entry). `sed` is no writer
+here, as its `e` command runs a shell, and a `cat` that names a file may print one holding a key.
+`secretGuard.secretReads` settles it; no `!pattern` lets one through. The
 reason: "teamrig secret guard: this call reads a saved credential out of the host's credential store (gh auth token),
 printed or not. A session never reads the store: each tool's key stays with the tool that reads it (teamrig's own
 commands read theirs themselves). To check a saved key, ask the owner to look in their own terminal.

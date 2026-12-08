@@ -225,6 +225,54 @@ export function onlyListings(runs: LineRuns): boolean {
 }
 
 /**
+ * Programs that only print the words they are given, or copy their stdin, and start nothing: a here-document written
+ * to a file through one is text, whatever it names. `cat` passes only with no word after it, so it copies the line's
+ * own stdin and opens no file that could hold a saved key; `sed` stays out, as its `e` command runs a shell.
+ */
+const TEXT_WRITERS: ReadonlySet<string> = new Set(['echo', 'printf', 'tee', 'write-output', 'set-content', 'add-content', 'out-file']);
+
+/**
+ * The teamrig commands that only write the register or the inbox: a credential name in their text (`--text`, `--note`,
+ * `--proof`) is prose about it, and none of them opens the store (T6785, items 4 and 7 of security's 12-08 triage).
+ */
+const RECORD_COMMANDS: ReadonlySet<string> = new Set(['add', 'set', 'update', 'approve', 'inbox add']);
+
+/**
+ * True when `run` only writes text: a bare-named program of `TEXT_WRITERS`, a bare `cat` with no word, or a bare
+ * `teamrig` running one of `RECORD_COMMANDS`, started by no package runner and with no argument fed from stdin or
+ * expanded by the shell (`"$(gh auth token)"` runs a program, which the walker reads as its own run).
+ */
+function writesTextOnly(run: ProgramRun): boolean {
+  const plain = run.dialect === 'bash' ? isStaticWord : (arg: ShellWord): boolean => !arg.dynamic;
+  if (!plain(run.program) || run.packageRunner !== undefined || run.stdinArgs || !run.args.every(plain)) return false;
+  const program = run.program.text.toLowerCase();
+  if (program === 'cat') return run.args.length === 0;
+  if (program === 'teamrig') {
+    const [first, second] = run.args.map((arg) => arg.text);
+    return first !== undefined && (RECORD_COMMANDS.has(first) || (second !== undefined && RECORD_COMMANDS.has(`${first} ${second}`)));
+  }
+  return TEXT_WRITERS.has(program);
+}
+
+/**
+ * True when the line only writes text (`writesTextOnly`) and runs no code another way, held to the same terms as
+ * `onlyListings`: a heredoc saved to a file and run on the same line (`cat > x.js <<EOF ... EOF; node x.js`) starts a
+ * program no writer is.
+ */
+function onlyTextWrites(runs: LineRuns): boolean {
+  return (
+    runs.programs.length > 0 &&
+    runs.programs.every(writesTextOnly) &&
+    runs.bare.length === 0 &&
+    runs.opaque.length === 0 &&
+    runs.fedShells.length === 0 &&
+    runs.foreignShells.length === 0 &&
+    runs.envEdits.length === 0 &&
+    runs.files.length === 0
+  );
+}
+
+/**
  * The store commands as a script's text writes them, wherever they stand: a script that runs one through a child
  * process or a shell holds it as one string (`execSync('gh auth token')`).
  */
@@ -256,15 +304,18 @@ export function scriptCredentialFindings(text: string, script: string): SecretFi
  * or teamrig credential name the line's text holds. Once the guard refuses these, a key saved for one tool draws a line
  * between sessions; until then any session could read every key its user saved. A credential name stands aside on a
  * line that runs only repository searches: it is text being looked for there, and a search of tracked files reads no
- * store. A store API stands aside on a line that only lists or searches files, which loads no code to call it.
+ * store. A store API stands aside on a line that only lists or searches files, which loads no code to call it. Both
+ * stand aside on a line that only writes text (`onlyTextWrites`): a spec saved through a here-document, or a register
+ * note that names the store's entry, reads no key.
  */
 export function credentialReadFindings(command: string, runs: LineRuns, start: SearchStart): SecretFinding[] {
   const lines = runs.programs.map((run) => [run.name, ...run.args.map((arg) => arg.text)].join(' '));
   const byRun = STORE_COMMANDS.filter(({ pattern }) => lines.some((line) => pattern.test(line)));
   const named = STORE_TEXTS.filter(({ pattern }) => pattern.test(command));
+  const onlyText = named.some(({ name, api }) => name === true || api === true) && onlyTextWrites(runs);
   // Asked only when a credential name is on the line, as the work-tree check starts git.
-  const onlySearches = named.some(({ name }) => name === true) && onlyRepoSearches(runs, start);
+  const onlySearches = !onlyText && named.some(({ name }) => name === true) && onlyRepoSearches(runs, start);
   const onlyLists = named.some(({ api }) => api === true) && onlyListings(runs);
-  const byText = named.filter(({ name, api }) => !((name === true && onlySearches) || (api === true && onlyLists)));
+  const byText = named.filter(({ name, api }) => !((name === true && (onlyText || onlySearches)) || (api === true && (onlyText || onlyLists))));
   return [...byRun, ...byText].map(({ label }): SecretFinding => ({ kind: 'credential', via: label }));
 }

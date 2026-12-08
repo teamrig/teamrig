@@ -181,6 +181,41 @@ describe('credentialReadFindings', () => {
     }
   });
 
+  it('lets a line that only writes text name a credential or a store API: a spec saved through a here-document, a register note (T6785)', () => {
+    for (const line of [
+      // Item 4 of security's 12-08 triage: a session's own spec, written through a here-document.
+      "cat > src/x.test.ts <<'EOF'\nassert.deepEqual(reads('cmdkey /generic:teamrig-gh-acme'), ['teamrig-gh-<owner>']);\nEOF",
+      "cat >> docs/keys.md <<'EOF'\nThe key is saved as teamrig-ship-gh; keytar is not used.\nEOF",
+      'printf "%s\\n" teamrig-gh-acme > names.txt',
+      'echo teamrig-gh-acme | tee -a names.txt',
+      // Item 7: the entry's name inside a quoted register note.
+      'teamrig inbox add --to teamrig --text "the key teamrig-gh-acme is saved; keytar stays out"',
+      'teamrig set T1 --status verifying --proof "the guard refuses cmdkey /generic:teamrig-gh-acme"',
+      'teamrig add --owner tr-guards --text "rename TEAMRIG-SHIP-GH" && teamrig update T2 --note "teamrig-gh-acme"',
+    ]) {
+      assert.deepEqual(reads(line, 'bash', NO_SEARCH_START), [], line);
+    }
+    assert.deepEqual(reads("Set-Content -Path names.txt -Value 'teamrig-gh-acme'", 'powershell', NO_SEARCH_START), []);
+  });
+
+  it('still names the credential on a text-writing line that opens a file, runs what it wrote, or a command it does not know (T6785)', () => {
+    const cases: readonly (readonly [string, readonly string[]])[] = [
+      ['cat C:/u/.store/teamrig-gh-acme', ['teamrig-gh-<owner>']],
+      ["cat > x.js <<'EOF'\nrequire('keytar').getPassword('teamrig-gh-acme')\nEOF\nnode x.js", ['keytar', 'teamrig-gh-<owner>']],
+      ["cat <<'EOF' | bash\ncmdkey /generic:teamrig-gh-acme\nEOF", ['teamrig-gh-<owner>']],
+      ['echo teamrig-gh-acme | xargs cmdkey /delete', ['teamrig-gh-<owner>']],
+      ['echo teamrig-gh-acme $X', ['teamrig-gh-<owner>']],
+      ['teamrig key remove teamrig-gh-acme', ['teamrig-gh-<owner>']],
+      ['teamrig inbox read teamrig-gh-acme', ['teamrig-gh-<owner>']],
+      ['npx teamrig add --text teamrig-gh-acme', ['teamrig-gh-<owner>']],
+      ['teamrig add --text "$(gh auth token) teamrig-gh-acme"', ['gh auth token', 'teamrig-gh-<owner>']],
+      ["sed -i 's/x/teamrig-gh-acme/' notes.md", ['teamrig-gh-<owner>']],
+    ];
+    for (const [line, via] of cases) {
+      assert.deepEqual(reads(line, 'bash', NO_SEARCH_START), via, line);
+    }
+  });
+
   it('still names a store API on a line that runs code or a program it cannot read', () => {
     const cases: readonly (readonly [string, readonly string[], ShellDialect])[] = [
       ["ls -d node_modules/keytar && node -e \"require(process.argv[1])\" keytar", ['keytar'], 'bash'],
