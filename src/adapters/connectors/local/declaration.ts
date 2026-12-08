@@ -42,5 +42,6 @@ export const declaration: ConnectorDeclaration = {
     'codehost.review-posts': NONE,
     'codehost.linked-pulls': NONE,
     'codehost.pull-files': NONE,
+    'codehost.failed-runs': NONE,
   },
 };

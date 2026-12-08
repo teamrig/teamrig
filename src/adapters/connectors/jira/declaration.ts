@@ -88,5 +88,6 @@ export const declaration: ConnectorDeclaration = {
     'codehost.review-posts': NOT_A_CODE_HOST,
     'codehost.linked-pulls': NOT_A_CODE_HOST,
     'codehost.pull-files': NOT_A_CODE_HOST,
+    'codehost.failed-runs': NOT_A_CODE_HOST,
   },
 };

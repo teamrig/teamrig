@@ -313,6 +313,8 @@ export {
   type HostPulls,
   type HostPullFiles,
   type PullFileRead,
+  type HostWorkflowRun,
+  type WorkflowRunRead,
   type HostPullStand,
   type HostPullWork,
   type HostReach,

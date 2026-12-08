@@ -42,6 +42,7 @@ import {
   isRunRead,
   isRunRerun,
   isWatchProbe,
+  isWorkflowRunsRead,
   LabelFileReads,
   labelFileRepoOf,
   PULL_FILES_PAGE,
@@ -549,6 +550,22 @@ export class FakeGh implements GhRunner {
   /** Repositories renamed or moved: each former name, in lowercase, to the name it answers under now. */
   private readonly moves = new Map<string, string>();
 
+  /** Default branches by repository, as a repository read prints `default_branch`; `main` when a test set none. */
+  private readonly defaultBranches = new Map<string, string>();
+
+  /** Finished workflow runs, newest first, by `<repo> <file> <branch>`, as a workflow runs read pages them. */
+  private readonly workflowRuns = new Map<string, readonly JsonRecord[]>();
+
+  /**
+   * From now on, `repo` is a repository whose default branch is `branch`, and its workflow `file` has these finished
+   * runs on that branch, newest first; a workflow a test set none for is Not Found.
+   */
+  holdsWorkflowRuns(repo: string, file: string, runs: readonly JsonRecord[], branch = 'main'): this {
+    this.defaultBranches.set(repo, branch);
+    this.workflowRuns.set(`${repo} ${file} ${branch}`, runs);
+    return this;
+  }
+
   /**
    * From now on, `repo` has these issue fields and types, and its open issues these values, as the fields query
    * prints them (the adapter's queries.ts ISSUE_FIELDS_QUERY); a repository a test gave none has no fields and no types.
@@ -842,6 +859,11 @@ export class FakeGh implements GhRunner {
       const log = this.jobLogs.get(Number(request.args[3]));
       return this.canned.get(repo) ?? (log === undefined ? notVisible(repo) : { end: { kind: 'exited', code: 0 }, stdout: log, stderr: '' });
     }
+    if (isWorkflowRunsRead(request.args)) {
+      const [, repo = '', file = '', branch = ''] = /^repos\/([^/]+\/[^/]+)\/actions\/workflows\/([^/?]+)\/runs\?branch=([^&]+)&/u.exec(request.args[1] ?? '') ?? [];
+      const runs = this.workflowRuns.get(`${repo} ${file} ${decodeURIComponent(branch)}`);
+      return this.canned.get(repo) ?? (runs === undefined ? notVisible(repo) : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ total_count: runs.length, workflow_runs: runs.slice(0, 1) }), stderr: '' });
+    }
     if (isRunRead(request.args)) {
       const [, repo = '', runId = ''] = /^repos\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)$/u.exec(request.args[1] ?? '') ?? [];
       const run = this.runs.get(Number(runId));
@@ -999,10 +1021,10 @@ export class FakeGh implements GhRunner {
     if (canned !== undefined) {
       return canned;
     }
-    const name = this.moves.get(repo.toLowerCase()) ?? (this.issues.has(repo) || this.pulls.has(repo) ? repo : undefined);
+    const name = this.moves.get(repo.toLowerCase()) ?? (this.issues.has(repo) || this.pulls.has(repo) || this.defaultBranches.has(repo) ? repo : undefined);
     return name === undefined
       ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' }
-      : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ full_name: name, private: false }), stderr: '' };
+      : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ full_name: name, private: false, default_branch: this.defaultBranches.get(name) ?? 'main' }), stderr: '' };
   }
 
   /** A user read as GitHub answers it: the user with its login as GitHub spells it, whatever case the path names. */

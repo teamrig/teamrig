@@ -41,6 +41,7 @@ describe('a connector declaration', () => {
       'codehost.review-posts is not unsupported, but its kinds do not list codehost',
       'codehost.linked-pulls is not unsupported, but its kinds do not list codehost',
       'codehost.pull-files is not unsupported, but its kinds do not list codehost',
+      'codehost.failed-runs is not unsupported, but its kinds do not list codehost',
     ]);
     const honest = manifestOf('connector', UNSUPPORTED, { 'tracker.comment': SUPPORTED });
     assert.deepEqual(connectorDeclarationProblems(connectorDeclarationData({ kinds: ['tracker'], manifest: honest })), []);

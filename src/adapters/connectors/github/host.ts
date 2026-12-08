@@ -33,6 +33,8 @@ import {
   type HostPullWork,
   type HostPullFiles,
   type PullFileRead,
+  type HostWorkflowRun,
+  type WorkflowRunRead,
   type HostReach,
   type HostRepoName,
   type HostRerun,
@@ -107,6 +109,7 @@ import {
   viewerReadArgs,
   isRepoName,
   repoReadArgs,
+  workflowRunsArgs,
   type GhCall,
   type GhResult,
   type GhRunner,
@@ -125,6 +128,7 @@ import { COMMIT_FILES_MAX, COMPARE_COMMITS_MAX, commitIn, compareIn } from './pu
 import { listPulls, PULL_LIMIT } from './pulls.ts';
 import { PULL_PAGE_SIZE } from './queries.ts';
 import { type RunState, rerunRefusal, runStateOf } from './run-state.ts';
+import { defaultBranchIn, latestRunIn } from './workflow-runs.ts';
 import { NoAccessError, type RepoAccess, type RepoTokens } from './tokens.ts';
 
 /** A failed job's log read, as a failure line words it: the Actions permission lets a token read it. */
@@ -542,6 +546,30 @@ export class GitHubIssueHost implements IssueHost {
     }
     const files = readPullFilesIn(read.stdout);
     return files === undefined ? { kind: 'failed', reason: `gh printed no file list for ${shown}` } : { kind: 'read', ...files, perRead: PULL_FILES_PAGE };
+  }
+
+  /** The latest finished run of a workflow on the default branch (codehost.failed-runs, T6803). */
+  readonly workflowRuns: WorkflowRunRead = { latestRun: (repo, file) => this.latestRun(repo, file) };
+
+  /**
+   * Reads the repository for its default branch, then one page of one finished run of the workflow on it (gh.ts
+   * workflowRunsArgs). The branch is read each time, so a renamed default branch never reads as a branch with no runs.
+   */
+  private async latestRun(repo: string, file: string): Promise<HostWorkflowRun> {
+    const repoRead = await this.read(repo, repoReadArgs(repo), `the repository ${repo}`);
+    if (repoRead.kind !== 'found') {
+      return repoRead;
+    }
+    const branch = defaultBranchIn(repoRead.stdout);
+    if (branch === undefined) {
+      return { kind: 'failed', reason: `gh printed no default branch for ${repo}` };
+    }
+    const shown = `the runs of ${repo}/${file}`;
+    const runs = await this.read(repo, workflowRunsArgs(repo, file, branch), shown);
+    if (runs.kind !== 'found') {
+      return runs;
+    }
+    return latestRunIn(runs.stdout) ?? { kind: 'failed', reason: `gh printed no run list for ${shown}` };
   }
 
   /**

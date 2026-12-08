@@ -190,6 +190,17 @@ export type HostRerun =
   | { readonly kind: 'refused'; readonly reason: string }
   | { readonly kind: 'failed'; readonly reason: string };
 
+/**
+ * One read of a workflow's latest finished run on the default branch (T6803): the run, with its id, its conclusion as
+ * the host words it (`success`, `failure`, `timed_out`), the page showing it and the commit it ran on; none when the
+ * branch has no finished run yet; missing when the access sees no such repository or workflow; else failed.
+ */
+export type HostWorkflowRun =
+  | { readonly kind: 'run'; readonly id: number; readonly conclusion: string; readonly url: string; readonly sha: string }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'failed'; readonly reason: string };
+
 /** One issue to open: its repository (`owner/name`), title, body and labels. */
 export interface IssueDraft {
   readonly repo: string;
@@ -464,6 +475,17 @@ export interface Checks {
    * (T5063), only once a read shows the run may be re-run (HostRerun); any other run is refused unwritten.
    */
   rerunRun(repo: string, runId: number): Promise<HostRerun>;
+  /**
+   * A capability (feature `codehost.failed-runs`, T6803): the latest finished run of a workflow on the repository's
+   * default branch. A code host that cannot read one leaves it out, and the sync reports no failed run.
+   */
+  readonly workflowRuns?: WorkflowRunRead;
+}
+
+/** A code host's read of one workflow's runs. */
+export interface WorkflowRunRead {
+  /** The latest finished run of the workflow file `file` (`release.yml`) of `repo` on its default branch. */
+  latestRun(repo: string, file: string): Promise<HostWorkflowRun>;
 }
 
 /** A code host's posts: what was written on its pull requests and issues, read. */

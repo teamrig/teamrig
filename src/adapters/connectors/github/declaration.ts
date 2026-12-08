@@ -66,5 +66,6 @@ export const declaration: ConnectorDeclaration = {
     'codehost.review-posts': SUPPORTED,
     'codehost.linked-pulls': SUPPORTED,
     'codehost.pull-files': SUPPORTED,
+    'codehost.failed-runs': SUPPORTED,
   },
 };

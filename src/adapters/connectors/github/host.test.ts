@@ -48,6 +48,8 @@ import {
   PULL_FILES_PAGE,
   userReadArgs,
   repoReadArgs,
+  workflowRunsArgs,
+  isWorkflowRunsRead,
   type GhRequest,
   type GhResult,
   type GhRunner,
@@ -825,6 +827,27 @@ describe('GitHubIssueHost', () => {
     assert.ok(gh.ran.every((request) => isRepoRead(request.args) && isAllowedGh(request.args)));
     const odd = new FakeGh().answers('acme/old', { end: { kind: 'exited', code: 0 }, stdout: '{"id":1}', stderr: '' });
     assert.deepEqual(await hostWith(odd).renames.repoName('acme/web', 'acme/old'), { kind: 'failed', reason: 'gh printed no repository name for acme/old' });
+  });
+
+  it("reads a workflow's latest finished run on the default branch the repository read names (T6803)", async () => {
+    const sha = 'a'.repeat(40);
+    const run = { id: 9, status: 'completed', conclusion: 'failure', html_url: 'https://github.com/acme/web/actions/runs/9', head_sha: sha };
+    const gh = new FakeGh().holdsWorkflowRuns('acme/web', 'release.yml', [run, { ...run, id: 8, conclusion: 'success' }], 'trunk');
+    const { workflowRuns } = hostWith(gh);
+    assert.deepEqual(await workflowRuns.latestRun('acme/web', 'release.yml'), { kind: 'run', id: 9, conclusion: 'failure', url: run.html_url, sha });
+    assert.deepEqual(gh.ran.map((request) => request.args), [repoReadArgs('acme/web'), workflowRunsArgs('acme/web', 'release.yml', 'trunk')]);
+    assert.ok(gh.ran.every((request) => isAllowedGh(request.args)));
+    assert.ok(isWorkflowRunsRead(gh.ran[1]?.args ?? []));
+  });
+
+  it('reads none for a workflow with no finished run, missing for one GitHub does not show, and fails on an odd answer (T6803)', async () => {
+    const gh = new FakeGh().holdsWorkflowRuns('acme/web', 'release.yml', []);
+    const { workflowRuns } = hostWith(gh);
+    assert.deepEqual(await workflowRuns.latestRun('acme/web', 'release.yml'), { kind: 'none' });
+    assert.deepEqual(await workflowRuns.latestRun('acme/web', 'gone.yml'), { kind: 'missing' });
+    assert.deepEqual(await workflowRuns.latestRun('acme/gone', 'release.yml'), { kind: 'missing' });
+    const noBranch = new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 0 }, stdout: '{"full_name":"acme/web"}', stderr: '' });
+    assert.deepEqual(await hostWith(noBranch).workflowRuns.latestRun('acme/web', 'release.yml'), { kind: 'failed', reason: 'gh printed no default branch for acme/web' });
   });
 
   it('takes as a repository name only a string of that shape in the printed repository', () => {

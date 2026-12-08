@@ -864,6 +864,42 @@ export function isRunRead(args: readonly string[]): boolean {
   return REPO_NAME.test(repo) && JOB_ID.test(runId) && sameArgs(args, runReadArgs(repo, Number(runId)));
 }
 
+/** A workflow file's name: one segment under `.github/workflows`, never a path. */
+const WORKFLOW_FILE = /^[A-Za-z0-9._-]{1,95}\.ya?ml$/u;
+
+/**
+ * The command line that reads the latest finished run of the workflow `file` of `repo` on `branch`, its default branch
+ * (T6803): one run, newest first, a GET.
+ */
+export function workflowRunsArgs(repo: string, file: string, branch: string): string[] {
+  return ['api', `repos/${repo}/actions/workflows/${file}/runs?branch=${encodeURIComponent(branch)}&status=completed&per_page=1`];
+}
+
+/** `repos/<owner>/<name>/actions/workflows/<file>/runs?branch=<branch>&status=completed&per_page=1`. */
+const WORKFLOW_RUNS_PATH = /^repos\/([^/]+\/[^/]+)\/actions\/workflows\/([^/?]+)\/runs\?branch=([A-Za-z0-9._%-]{1,300})&status=completed&per_page=1$/u;
+
+/**
+ * True for workflowRunsArgs's line and nothing more: one page of one run of one workflow read, a GET. The file is one
+ * name (WORKFLOW_FILE) and the branch one encoded query value, so no other path, field or flag (`-X`, `-f`,
+ * `--paginate`) gets through.
+ */
+export function isWorkflowRunsRead(args: readonly string[]): boolean {
+  const match = WORKFLOW_RUNS_PATH.exec(args[1] ?? '');
+  const repo = match?.[1] ?? '';
+  const file = match?.[2] ?? '';
+  const branch = decodedQueryValue(match?.[3] ?? '');
+  return REPO_NAME.test(repo) && WORKFLOW_FILE.test(file) && branch !== undefined && sameArgs(args, workflowRunsArgs(repo, file, branch));
+}
+
+/** A query value decoded, or undefined for one that does not decode (a lone `%`). */
+function decodedQueryValue(value: string): string | undefined {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The command line that re-runs the failed jobs of one Actions run of `repo`, and the jobs that need them, the run
  * named by its id (T5063). Never the whole run: the jobs that passed (a release's publish or tag) stay done (T5077 C2).
@@ -1217,6 +1253,7 @@ export function isAllowedGh(args: readonly string[]): boolean {
     isWatchProbe(args) ||
     isJobLogRead(args) ||
     isRunRead(args) ||
+    isWorkflowRunsRead(args) ||
     isRunRerun(args) ||
     isMentionRead(args) ||
     isReviewRead(args) ||
