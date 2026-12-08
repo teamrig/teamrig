@@ -2944,8 +2944,9 @@ team's folder or a project folder becomes a token an import turns back into that
 those folders goes in as written, listed in `UNRESOLVED` lines (one per file, then the total). A file that is no text
 (an image, an archive) goes in byte for byte, counted as binary on the `BUNDLE` line. It stops with exit 2, naming
 each, on a file that looks like it holds a secret (the shape, never the text) and one it cannot read or bigger than
-64 MiB; `--skip` leaves such a file, or its whole folder, out. E-mail addresses, git authors and names in notes go in
-as written.
+64 MiB, saying why (the OS error's code and message, as a synced folder gives for a file not yet on this machine);
+`--skip` leaves such a file, or its whole folder, out. E-mail addresses, git authors and names in notes go in as
+written.
 
 The move also carries the AI CLIs' own files a team needs on the new machine: for each AI CLI the teams run on, each
 project's memory and the teams' own skills (a skill folder whose name starts with a session's prefix or the shared
@@ -3003,13 +3004,16 @@ NEXT on the new machine, after its dry run: teamrig team import <dir> --yes --ma
 
 Prints what importing a bundle `team export` made would do on this machine; it writes nothing yet. It reads the
 bundle's manifest first and refuses one in a newer format than this teamrig reads, then checks every entry under the
-folder against it: a link, an entry the manifest does not list, a missing file or one whose size or sha256 differs
-stops it. Each team keeps its bundle parent when that parent came along, else it becomes a root team, planned as
+folder against it: a link, an entry the manifest does not list, a missing file, one it cannot read (the refusal says
+why: the OS error's code and message, or its size past the limit) or one whose size or sha256 differs stops it. Each team keeps its bundle parent when that parent came along, else it becomes a root team, planned as
 `team detach` plans one (the roles a team above held go to its lead, its ids go on past the tree's highest, the rules
 above are appended); `--layout` chooses another place. Each token gets this machine's path: `--map` first, then the
 kit home, your home and each team's new folder. Each team config is read as this teamrig reads it: a key it does not
-describe or a value it cannot read stops it, and the owner-gated keys a config sets are listed for your check. Audits,
-open owner cards and approvals not yet used were given on the old machine, so none crosses; each is listed. A team
+describe or a value it cannot read stops it (a comment key starting with `_`, which the loader ignores, passes), and
+the owner-gated keys a config sets are listed for your check. Audits, open owner cards and approvals not yet used were
+given on the old machine, so none crosses; each is listed. A team made root whose task waits on an approval of a
+session it leaves behind is refused, even one already approved there, with how to keep it moving: use the approval
+first, or set the task waiting on a session of its own team. A team
 hung under a new parent lists each key of the account's week (`budget.weeklyLimitW` and the like) it sets that the
 new parent would supply, with both values: it keeps its own unless `--drop-keys` drops it, so the parent's applies.
 Each AI CLI file the bundle carries goes to that AI CLI's folder here, one `HOST` line per folder with its count; an
