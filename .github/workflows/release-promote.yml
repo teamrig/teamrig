@@ -102,3 +102,30 @@ jobs:
       - run: node tools/release/npm-publish-cli.ts --stable stable
         env:
           GH_TOKEN: ${{ github.token }}
+
+  npm-watch:
+    name: watch npm
+    # After each promote and publish run, whatever they did, checks every version npm lists for teamrig is one the npm
+    # job made (tools/release/npm-watch.ts): its provenance signed by this file on main, its files and install script
+    # the release's attested ones. It fails on any other version, so a hand or stolen-credential publish is seen within
+    # the hour. It publishes nothing: no environment, no secret, no OIDC token.
+    if: ${{ always() && !github.event.repository.private && github.ref == 'refs/heads/main' }}
+    needs: [promote, npm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      # Every branch and tag, so each version's release tag and attested integrity list can be read as data.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # No package install and no Node cache, so main's tools run on Node alone with the runner's npm, gh, git and tar.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.3
+      - run: node tools/release/npm-watch-cli.ts
+        env:
+          GH_TOKEN: ${{ github.token }}

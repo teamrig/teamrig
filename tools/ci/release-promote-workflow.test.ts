@@ -12,6 +12,7 @@ const jobs: ReadonlyMap<string, string> = new Map(
 );
 const promote = jobs.get('promote') ?? '';
 const npm = jobs.get('npm') ?? '';
+const watch = jobs.get('npm-watch') ?? '';
 
 const permissionsOf = (text: string): readonly string[] => [...(/^ {4}permissions:\n((?: {6}.+\n)+)/m.exec(text)?.[1] ?? '').matchAll(/^ {6}([^#].*)$/gm)].map((match) => match[1] ?? '');
 
@@ -32,7 +33,7 @@ describe('release-promote.yml', () => {
   });
 
   it('has the promote job, skipped on a private copy, off main, or after a run that did nothing, stopped within 10 minutes', () => {
-    assert.deepEqual([...jobs.keys()].filter((id) => id !== ''), ['promote', 'npm']);
+    assert.deepEqual([...jobs.keys()].filter((id) => id !== ''), ['promote', 'npm', 'npm-watch']);
     const condition = (/^ {4}if: >-\n {6}\$\{\{\n((?: {8}.+\n)+) {6}\}\}$/m.exec(promote)?.[1] ?? '').replace(/\s+/g, ' ').trim();
     assert.equal(
       condition,
@@ -81,5 +82,25 @@ describe('release-promote.yml', () => {
 
   it('pins the exact Node whose bundled npm publishes through trusted publishing', () => {
     assert.match(npm, /^ {6}- uses: actions\/setup-node@[0-9a-f]{40} # v[\d.]+\n {8}with:\n {10}node-version: \d+\.\d+\.\d+\n/m);
+  });
+
+  it('watches npm after every promote and publish run, whatever they did, on main alone, within 10 minutes', () => {
+    assert.match(watch, /^ {4}if: \$\{\{ always\(\) && !github\.event\.repository\.private && github\.ref == 'refs\/heads\/main' \}\}$/m);
+    assert.match(watch, /^ {4}needs: \[promote, npm\]$/m);
+    assert.match(watch, /^ {4}timeout-minutes: 10$/m);
+  });
+
+  it('watches with a read-only token alone: no environment, no secret, no OIDC token', () => {
+    assert.deepEqual(permissionsOf(watch), ['contents: read', 'attestations: read']);
+    assert.doesNotMatch(watch, /^ {4}environment:|secrets\.|id-token/m);
+  });
+
+  it("runs main's own watch tool over a checkout holding every tag, keeping no credential", () => {
+    const checkouts = [...watch.matchAll(/^ {6}- uses: actions\/checkout@[0-9a-f]{40} # v[\d.]+\n((?: {8}.+\n)+)/gm)].map((match) => match[1] ?? '');
+    assert.deepEqual(checkouts, ['        with:\n          fetch-depth: 0\n          persist-credentials: false\n']);
+    assert.match(watch, /^ {6}- uses: actions\/setup-node@[0-9a-f]{40} # v[\d.]+\n {8}with:\n {10}node-version: \d+\.\d+\.\d+\n/m);
+    assert.match(watch, /^ {6}- run: node tools\/release\/npm-watch-cli\.ts$/m);
+    assert.match(watch, /^ {10}GH_TOKEN: \$\{\{ github\.token \}\}$/m);
+    assert.equal([...watch.matchAll(/^ {6}- run: /gm)].length, 1);
   });
 });
