@@ -48,6 +48,21 @@ describe('nodeProgramRunner', () => {
     assert.deepEqual(result, { end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' });
   });
 
+  it('ends at its time limit a run whose program exited but left a child holding its output open', async () => {
+    // The program prints its child's pid and exits; the child keeps the inherited stdout for a minute.
+    const leave = [
+      '-e',
+      'const c = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "inherit", detached: true }); c.unref(); process.stdout.write(String(c.pid))',
+    ];
+    const started = Date.now();
+    const result = await nodeProgramRunner(1000)({ program: process.execPath, args: leave });
+    const took = Date.now() - started;
+    process.kill(Number(result.stdout));
+    assert.deepEqual(result.end, { kind: 'exited', code: 0 });
+    assert.match(result.stdout, /^\d+$/u);
+    assert.ok(took < 20_000, `the run took ${took} ms past its 1000 ms limit`);
+  });
+
   it('stops a program that prints more than its cap, stdout and stderr together, and uses none of it', async () => {
     const flood = ['-e', 'process.stderr.write("e".repeat(2048)); setInterval(() => process.stdout.write("o".repeat(1024)), 5)'];
     await assert.rejects(
