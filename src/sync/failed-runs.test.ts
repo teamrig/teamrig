@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostWorkflowRun } from '../issues/host.ts';
-import { failedRunPage, keptWatches, parseWatches, runNewsLine, runVerdict, watchesRecord, watchStep, type WorkflowWatch } from './failed-runs.ts';
+import { FakeIssueHost } from '../testing/fake-issue-host.ts';
+import { failedRunPage, keptWatches, parseWatches, readWatchedRuns, runNewsLine, runVerdict, watchesRecord, watchStep, type WorkflowWatch } from './failed-runs.ts';
 
 const WORKFLOW = 'acme/web/release.yml';
 const SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -87,5 +88,44 @@ describe('the stored watches', () => {
     for (const value of [[], 'x', { [WORKFLOW]: 1 }, { [WORKFLOW]: { id: 0, failed: true } }, { [WORKFLOW]: { id: 1.5, failed: true } }, { [WORKFLOW]: { id: 9, failed: 'yes' } }]) {
       assert.equal(parseWatches(value), undefined, JSON.stringify(value));
     }
+  });
+});
+
+describe('readWatchedRuns', () => {
+  const OTHER = 'acme/api/ci.yml';
+
+  it('reads each watched workflow, steps its watch and gives the turns, forgetting one taken off the list', async () => {
+    const host = new FakeIssueHost().ranWorkflow(WORKFLOW, ran(9, 'failure')).ranWorkflow(OTHER, ran(4, 'success'));
+    const reader = host.workflowRuns;
+    assert.ok(reader !== undefined);
+    const before = new Map<string, WorkflowWatch>([[OTHER, { id: 3, failed: true }], ['acme/old/gone.yml', { id: 1, failed: true }]]);
+    const read = await readWatchedRuns(reader, [WORKFLOW, OTHER], before);
+    assert.deepEqual(read.runs, new Map([[OTHER, { id: 4, failed: false }], [WORKFLOW, { id: 9, failed: true }]]));
+    assert.deepEqual(read.news.map((news) => [news.workflow, news.kind]), [[WORKFLOW, 'failed'], [OTHER, 'passed']]);
+    assert.deepEqual(read.failures, []);
+    assert.deepEqual(host.runReads, [WORKFLOW, OTHER]);
+  });
+
+  it('keeps the watch of a workflow GitHub does not show or whose read failed, and names each as a failure', async () => {
+    const host = new FakeIssueHost().ranWorkflow(WORKFLOW, { kind: 'missing' }).ranWorkflow(OTHER, { kind: 'failed', reason: 'HTTP 502' });
+    const reader = host.workflowRuns;
+    assert.ok(reader !== undefined);
+    const before = new Map<string, WorkflowWatch>([[WORKFLOW, { id: 9, failed: true }], [OTHER, { id: 4, failed: false }]]);
+    const read = await readWatchedRuns(reader, [WORKFLOW, OTHER], before);
+    assert.deepEqual(read.runs, before);
+    assert.deepEqual(read.news, []);
+    assert.deepEqual(read.failures, [
+      { repo: WORKFLOW, reason: 'workflow runs: GitHub shows no such workflow (renamed, removed, or the token cannot read Actions)' },
+      { repo: OTHER, reason: 'workflow runs: HTTP 502' },
+    ]);
+  });
+
+  it('reads no workflow for a ref that is not one, and names it as a failure', async () => {
+    const host = new FakeIssueHost().ranWorkflow(WORKFLOW, ran(9, 'success'));
+    const reader = host.workflowRuns;
+    assert.ok(reader !== undefined);
+    const read = await readWatchedRuns(reader, ['acme/web'], new Map());
+    assert.deepEqual(read.failures, [{ repo: 'acme/web', reason: 'workflow runs: not an owner/name/file.yml ref' }]);
+    assert.deepEqual(host.runReads, []);
   });
 });
