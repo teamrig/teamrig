@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 import type { KitConfig } from '../../config/types.ts';
-import { errorCode, errorMessage } from '../../core/guards.ts';
+import { osErrorText } from '../../core/guards.ts';
 import type { TeamPaths } from '../../core/home.ts';
 import { resolveKitHome } from '../../core/home.ts';
 import { walkFolder } from '../../core/folder-walk.ts';
@@ -162,13 +162,6 @@ async function fileOf(runtime: CliRuntime, path: string): Promise<ExportFile> {
 /** An entry that is no regular file, folder or link (a device, a pipe): nothing a bundle can carry. */
 function notAFileOf(path: string): ExportFile {
   return { path, text: undefined, unread: 'it is no regular file, folder or link' };
-}
-
-/** An OS error as its code and message (`EIO: i/o error, read`), the message alone when it has no code. */
-function osErrorText(error: unknown): string {
-  const code = errorCode(error);
-  const message = errorMessage(error);
-  return code === undefined || message.startsWith(code) ? message : `${code}: ${message}`;
 }
 
 interface TeamRead {
