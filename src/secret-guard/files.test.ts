@@ -4,9 +4,11 @@ import { generateKeyPairSync } from 'node:crypto';
 import { DEFAULT_SECRET_GUARD } from '../config/defaults.ts';
 import { programsOf } from '../package-guard/programs.ts';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
+import { FakeGitPicks } from '../testing/fake-git-picks.ts';
 import { testSecrets } from '../testing/host.ts';
 import { fileFindings, isPrinter, pathspecPattern } from './files.ts';
 import { describeFinding } from './findings.ts';
+import { NO_GIT_PICKS, type GitPicks } from './git-picks.ts';
 import { DEFAULT_SECRET_PATHS, SecretPaths } from './paths.ts';
 import { secretRulesOf } from './rules.ts';
 
@@ -14,10 +16,10 @@ const rules = secretRulesOf(DEFAULT_SECRET_GUARD, 'C:/u', 'win32', testSecrets()
 // Made at run time, so no key-shaped text sits in the source.
 const PUBLIC = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString();
 
-/** What the line's programs print by file, each program's output taken as printed. */
-function printed(command: string, dialect: ShellDialect = 'bash'): string[] {
+/** What the line's programs print by file, each program's output taken as printed; `picks` answers a `git grep`'s ask. */
+function printed(command: string, dialect: ShellDialect = 'bash', picks: GitPicks = NO_GIT_PICKS): string[] {
   return programsOf(command, { cwd: 'C:/w', home: 'C:/u', dialect })
-    .flatMap((run) => fileFindings(run, rules))
+    .flatMap((run) => fileFindings(run, rules, picks))
     .map(describeFinding);
 }
 
@@ -70,7 +72,7 @@ describe('fileFindings', () => {
     const keyed = { ...rules, paths: new SecretPaths(DEFAULT_SECRET_PATHS, 'C:/u', true, () => PUBLIC) };
     const keyedPrinted = (command: string): string[] =>
       programsOf(command, { cwd: 'C:/w', home: 'C:/u', dialect: 'bash' })
-        .flatMap((run) => fileFindings(run, keyed))
+        .flatMap((run) => fileFindings(run, keyed, NO_GIT_PICKS))
         .map(describeFinding);
     assert.deepEqual(keyedPrinted('cat k.pub.pem'), []);
     assert.deepEqual(keyedPrinted('git show HEAD~1:k.pub.pem; git diff HEAD~1 -- k.pub.pem; git log -p -- k.pub.pem'), [
@@ -112,6 +114,51 @@ describe('fileFindings', () => {
     // A revision's file is named before --; after it, git reads every word as a path.
     assert.deepEqual(printed('git diff -- HEAD:.env; git show HEAD:.env --'), ['the content of .env']);
     assert.deepEqual(printed("git --literal-pathspecs diff -- ':!.env'; git --literal-pathspecs diff -- .env"), ['the content of .env']);
+  });
+
+  describe('a git grep pathspec its text refuses, judged by the tracked files git says it picks (T6785)', () => {
+    const LINE = "git grep -n x origin/main -- 'src/**' ':!src/testing/**'";
+
+    it('passes when git lists the files and none is a secret, asking with the trees and every pathspec', () => {
+      assert.deepEqual(printed(LINE), ['the content of src/**'], 'with no ask the text rule refuses it');
+      const picks = new FakeGitPicks(['C:/w/src/a.ts', 'C:/w/src/db-backup.ts']);
+      assert.deepEqual(printed(LINE, 'bash', picks), []);
+      assert.deepEqual(picks.asked, [{ dir: 'C:/w', search: { trees: ['origin/main'], cached: false, pathspecs: ['src/**', ':!src/testing/**'] } }]);
+    });
+
+    it('refuses when git lists a secret file, or settles nothing', () => {
+      assert.deepEqual(printed(LINE, 'bash', new FakeGitPicks(['C:/w/src/a.ts', 'C:/w/src/.env'])), ['the content of src/**']);
+      assert.deepEqual(printed(LINE, 'bash', new FakeGitPicks(undefined)), ['the content of src/**']);
+    });
+
+    it('reads the revisions apart from the pattern and the option values, and --cached in any abbreviation', () => {
+      const picks = new FakeGitPicks([]);
+      printed("git grep -A 3 -e x HEAD main -- 'src/**'; git grep --cached x -- 'src/**'; git grep --cach -e x -- 'src/**'", 'bash', picks);
+      assert.deepEqual(
+        picks.asked.map(({ search }) => [search.trees, search.cached]),
+        [
+          [['HEAD', 'main'], false],
+          [[], true],
+          [[], true],
+        ],
+      );
+    });
+
+    it('asks nothing for a line whose text passes, or one an ask could read differently', () => {
+      const picks = new FakeGitPicks([]);
+      assert.deepEqual(printed('git grep x -- src; git grep x origin/main -- src', 'bash', picks), []);
+      const unsettled = [
+        "git -C /w grep x -- 'src/**'",
+        "git grep --untracked x -- 'src/**'",
+        "git grep --no-index x -- 'src/**'",
+        "git grep --recurse x -- 'src/**'",
+        "git grep x HEAD:src -- 'src/**'",
+      ];
+      for (const line of unsettled) {
+        assert.deepEqual(printed(line, 'bash', picks), ['the content of src/**'], line);
+      }
+      assert.deepEqual(picks.asked, []);
+    });
   });
 
   it('takes the magic off a pathspec, naming nothing for one that excludes', () => {

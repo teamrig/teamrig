@@ -57,7 +57,7 @@ export function secretFindingsOf(event: HookEvent, cwd: string, rules: SecretRul
   const dir = event.cwd ?? cwd;
   switch (call?.kind) {
     case 'shell': {
-      const context = { cwd: dir, home: rules.home, dialect: call.dialect, inWorkTree: gitWorkTree };
+      const context = { cwd: dir, home: rules.home, dialect: call.dialect, inWorkTree: gitWorkTree, gitPicks: lookups.gitPicks };
       return call.readings.flatMap((text) => [...literalFindings(text, rules.shapes), ...shellFindings(text, context, rules, scripts)]);
     }
     case 'read':

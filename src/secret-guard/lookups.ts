@@ -1,3 +1,4 @@
+import { DISK_GIT_PICKS, NO_GIT_PICKS, type GitPicks } from './git-picks.ts';
 import { DISK_FOLDERS, NO_FOLDERS, type GuardFolders } from './glob-files.ts';
 
 /**
@@ -8,10 +9,12 @@ import { DISK_FOLDERS, NO_FOLDERS, type GuardFolders } from './glob-files.ts';
 export interface GuardLookups {
   /** Lists the folders a Grep glob picks files in (glob-files.ts). */
   readonly folders: GuardFolders;
+  /** Asks git which tracked files a `git grep` pathspec picks (git-picks.ts). */
+  readonly gitPicks: GitPicks;
 }
 
 /** For a call whose files are not on this host: every glob is judged by its text. */
-export const NO_LOOKUPS: GuardLookups = { folders: NO_FOLDERS };
+export const NO_LOOKUPS: GuardLookups = { folders: NO_FOLDERS, gitPicks: NO_GIT_PICKS };
 
-/** This host's disk. */
-export const DISK_LOOKUPS: GuardLookups = { folders: DISK_FOLDERS };
+/** This host's disk and git. */
+export const DISK_LOOKUPS: GuardLookups = { folders: DISK_FOLDERS, gitPicks: DISK_GIT_PICKS };
