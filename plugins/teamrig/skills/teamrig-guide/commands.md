@@ -8732,8 +8732,9 @@ view is open, what you type and what the program draws are held back from each o
 packages are not installed yet, or no person types in this terminal), the program runs as usual after a one-line note
 saying why, so `teamrig run` is never the reason an AI CLI does not start. The exit code is the program's own,
 `128 + n` when it ends on signal n, and 1 when the program is not found on PATH. With no session, or one not on the
-team, the view opens with a notice saying so instead of tasks. With [open.overlay] on (it ships off), every start of a
-session's AI CLI by `teamrig open`, a refresh restart and a reopen runs it this way, in the session's own tab.
+team, the view opens with a notice saying so instead of tasks. When the view fails to read or draw, it shows why
+instead, or closes when not even that can be drawn; the program runs on. With [open.overlay] on (it ships off), every
+start of a session's AI CLI by `teamrig open`, a refresh restart and a reopen runs it this way, in the session's own tab.
 
 Flags:
 
