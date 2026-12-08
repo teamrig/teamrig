@@ -208,7 +208,7 @@ describe('RefreshStore', () => {
     await files.write(join(PATHS.handover, 'alpha.md'), '# Older\n');
     assert.equal(await store.readyHandover('alpha'), undefined, 'not ready: nothing moves');
     assert.equal(files.get(join(PATHS.handover, 'alpha.md')), '# Older\n');
-    await store.setState('alpha', { phase: 'ready', task: 'T3', at: AT, finished: 1, ask: null });
+    await store.setState('alpha', { phase: 'ready', task: 'T3', at: AT, tokens: null, noticed: false, transcript: null, claudePid: null });
     assert.equal(await store.readyHandover('alpha'), store.handoverPath('alpha'));
     assert.equal(files.get(store.handoverPath('alpha')), '# Older\n');
   });
