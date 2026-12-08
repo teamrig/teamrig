@@ -1,20 +1,6 @@
 import { runsOf, type LineRuns, type ProgramRun, type ProgramsContext } from '../package-guard/programs.ts';
+import { recordProseWords } from '../push-guard/record-commands.ts';
 import { isStaticWord, parseShell, type ShellWord } from '../push-guard/tokenizer.ts';
-
-/**
- * The teamrig commands that only write the register or an inbox, each named by the CLI's first one or two words
- * (src/cli/args.ts): what their prose flags hold is stored as text, never opened, run or pushed.
- */
-const RECORD_COMMANDS: ReadonlySet<string> = new Set(['add', 'set', 'update', 'approve', 'inbox add']);
-
-/**
- * The flags of a record command whose value is prose: a message, note or proof, a card's texts, a pointer. teamrig
- * takes a flag's value only as the next word, never joined by `=`.
- */
-const PROSE_FLAGS: ReadonlySet<string> = new Set([
-  ...['--text', '--note', '--proof', '--evidence', '--watch', '--met', '--reason', '--title', '--description'],
-  ...['--about', '--ref', '--why', '--question', '--options', '--recommend', '--default', '--why-ask', '--affects'],
-]);
 
 /** True when the word's text is its value: bash's quotes and expansions read, any other shell's only known part. */
 function isPlain(word: ShellWord, run: ProgramRun): boolean {
@@ -30,19 +16,7 @@ export function recordProseOf(run: ProgramRun): ReadonlySet<ShellWord> | undefin
   if (run.program.text !== 'teamrig' || run.packageRunner !== undefined || run.stdinArgs || !run.args.every((word) => isPlain(word, run))) {
     return undefined;
   }
-  const [first, second] = run.args.map((word) => word.text);
-  const command = first === 'inbox' ? `${first} ${second ?? ''}` : first;
-  if (command === undefined || !RECORD_COMMANDS.has(command)) {
-    return undefined;
-  }
-  const prose = new Set<ShellWord>();
-  run.args.forEach((word, index) => {
-    const flag = run.args[index - 1];
-    if (flag !== undefined && PROSE_FLAGS.has(flag.text) && !prose.has(flag)) {
-      prose.add(word);
-    }
-  });
-  return prose;
+  return recordProseWords(run.args);
 }
 
 /**
