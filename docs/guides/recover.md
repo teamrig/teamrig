@@ -96,7 +96,7 @@ sequenceDiagram
   participant Y as You
   W->>H: teamrig set T2 --status done, then the turn ends
   H-->>W: Stop: your context is 132k (refresh at 120k), write your handover
-  W->>H: writes handover/web.md (## State, ## Next steps), ends its turn
+  W->>H: writes handover/web/web.md (## State, ## Next steps), ends its turn
   H-->>Y: Stop: web finished T2 and wrote its handover, it restarts once idle (the tab title reads "[shop] web: restarting")
   H->>W: idle 15 s: teamrig's mod runs /clear in the tab
   H-->>W: SessionStart: you were refreshed after T2, read your handover first

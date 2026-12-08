@@ -4044,7 +4044,7 @@ NEXT give it its first task: teamrig add --owner importer --title "<task>" --des
 A rehire adds two lines after the HIRED line, and its NEXT names how to open it:
 
 ```text
-REHIRE importer retired 2030-01-10 (its job is done); its handover: ~/.teamrig/teams/shop/handover/importer.md
+REHIRE importer retired 2030-01-10 (its job is done); its handover: ~/.teamrig/teams/shop/handover/importer/importer.md
   its last Claude Code session can be resumed: its last Claude Code session 0123abcd-0000-4000-8000-00000000000a holds 120000 tokens of context, idle 2.0 day(s)
 NEXT ... then resume its last Claude Code session: teamrig open importer --resume, or open it fresh on its handover: teamrig open importer
 ```
@@ -4096,7 +4096,7 @@ teamrig retire importer --to backend --session lead --yes
 Output:
 
 ```text
-RETIRED importer (name shop-importer, hired): its job is done; its open task(s) T12 go to backend; handover ~/.teamrig/teams/shop/handover/importer.md; the old config is at ~/.teamrig/teams/shop/backups/config.retire.json
+RETIRED importer (name shop-importer, hired): its job is done; its open task(s) T12 go to backend; handover ~/.teamrig/teams/shop/handover/importer/importer.md; the old config is at ~/.teamrig/teams/shop/backups/config.retire.json
 NEXT its records stay readable by its id (teamrig list --session importer --all); close its tab if it is open
 ```
 
@@ -6164,7 +6164,7 @@ teamrig refresh web --session lead
 Output:
 
 ```text
-REQUESTED a refresh of shop-web: at its next turn end it writes its handover to /home/you/.teamrig/teams/shop/handover/web.md; then type /clear in its tab
+REQUESTED a refresh of shop-web: at its next turn end it writes its handover to /home/you/.teamrig/teams/shop/handover/web/web.md; then type /clear in its tab
 ```
 
 `teamrig refresh --ready --session web` prints `Ready. Ask the user to type /clear; your next start reads

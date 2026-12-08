@@ -1395,7 +1395,7 @@ the lead's tab (`roles.lead`), the same hook counts the turn's calls that are wo
   the like);
 - a test run or a build;
 - research: a `WebFetch` or `WebSearch`, or a search (a `Grep` or `Glob`, a shell `grep`, `rg` or `find`) of another
-  session's place in the team's teamrig folder (`notes/<session>`, `handover/<session>.md`, the folder `tasks/T<id>`
+  session's place in the team's teamrig folder (`notes/<session>`, `handover/<session>/`, the folder `tasks/T<id>`
   of a task the register gives another owner) or of a shared folder there, such as all the notes, or of a sub-team's
   folder, whose questions go to the lead of the child team it hangs under (`web/lead`, for a grandchild team `ui`
   under `web` too);
@@ -1436,7 +1436,7 @@ is the point.
 At the end of every turn, the Stop hook measures your context from the transcript. At or over
 `refresh.contextTokens` (120,000 by default), at a task end after every `refresh.everyTasks` finished tasks (3) with the context at
 `refresh.everyTasksMinTokens` (80,000) or more, or when the lead asked with `teamrig refresh <id>`, it keeps you going with one instruction: write your handover to
-`<home>/teams/<team>/handover/<id>.md`, replacing the whole file, with only the state the register lacks (a how-to goes
+`<home>/teams/<team>/handover/<id>/<id>.md`, replacing the whole file, with only the state the register lacks (a how-to goes
 in a skill, a code map in a reference file it names), not task statuses (the fresh start
 [lists them live](#session-start)), in a `## State` and a `## Next steps` section, then end your turn and start
 nothing new (mid-task it says `refresh now rather than at a task end`). The turn's end takes a handover written since

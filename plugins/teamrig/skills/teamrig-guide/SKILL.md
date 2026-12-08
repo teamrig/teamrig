@@ -98,7 +98,7 @@ current folder or above it, else in `$CLAUDE_PROJECT_DIR` or above. Everything e
   config.json            sessions, roles, names and every setting (teamrig config validate checks it)
   rules.md               the team's own rules, injected after the core rules and the teams' above (optional)
   backups/               old configs kept by teamrig config migrate
-  handover/<id>.md       a session's handover, written before a context refresh
+  handover/<id>/<id>.md  a session's handover, in a folder of its own, written before a context refresh
   tasks/T<id>/           a task's files: design.md, build.md, plan.md, review.md, evidence/, scripts/, out/
                          (teamrig files T<id> prints and makes it, in the team that holds the task)
   notes/<id>/            a session's notes that belong to no task (teamrig files --notes)
