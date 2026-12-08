@@ -52,7 +52,7 @@ export function prePushChecks(base: string): readonly LocalCheck[] {
  */
 const TYPECHECKS: readonly LocalCheck[] = [
   { name: 'typecheck', argv: ['node', TSC, '-p', 'tsconfig.json'] },
-  { name: 'typecheck: mod', argv: ['node', TSC, '-p', 'tsconfig.mod.json'] },
+  { name: 'typecheck: mod', argv: ['node', 'tools/ci/mod-typecheck-cli.ts'] },
 ];
 
 /**
