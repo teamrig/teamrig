@@ -1043,8 +1043,10 @@ push or a merge of the same tree skips them. Only the repo's local runner writes
 rebased tree. Before Claude runs a Write, Edit, MultiEdit or NotebookEdit call, `hook pass-record-guard` refuses
 one whose file sits in a `local-ci` folder; before a Bash or PowerShell call, one whose line names `local-ci` as a
 word of its own (`.git/local-ci/x.json`, `'local-ci'` in inline code, not `my-local-ci`), its reads too, since a
-shell line's writes cannot be told from its reads. The Read and Grep tools stay open for reading a record and
-searching code. The reason: "teamrig pass-record guard: this Write writes .git/local-ci/x.json, in the folder of the trees' pass records. Only the repo's local runner writes a record, after every check passed on the tree (its pre-push hook, `ship.ts check`); one a session writes, moves or deletes would let a push or a merge skip the tree's tests. Run the repo's local checks instead; read a record with the Read tool and search code with the Grep tool. Do not retry this or route around it: a record that looks wrong goes to the lead."
+shell line's writes cannot be told from its reads. A line of only teamrig record commands (`add`, `set`, `update`,
+`approve`, `inbox add`, every word known before it runs) is judged without its prose flags' values, so a note naming
+the folder is text the register stores; a redirection or any other program on the line is still judged. The Read and
+Grep tools stay open for reading a record and searching code. The reason: "teamrig pass-record guard: this Write writes .git/local-ci/x.json, in the folder of the trees' pass records. Only the repo's local runner writes a record, after every check passed on the tree (its pre-push hook, `ship.ts check`); one a session writes, moves or deletes would let a push or a merge skip the tree's tests. Run the repo's local checks instead; read a record with the Read tool and search code with the Grep tool. Do not retry this or route around it: a record that looks wrong goes to the lead."
 
 It has no setting, and a missing or broken config keeps it on. It reads only the call, so it cannot see a script the
 line starts (`node write-record.js`), a path built when the line runs, or a write by a program that is not a Claude
