@@ -68,6 +68,9 @@ or take it to the lead.
 | `REFUSED --watch needs --evidence: the tests or dry run that proved the change` | Add `--evidence` naming them. |
 | `REFUSED --proof goes only with --status verifying` | Drop `--proof`, or set `verifying`. |
 | `REFUSED --due goes only with --status verifying; teamrig update T1 --due sets it otherwise` | Use `teamrig update T1 --due <date>`. |
+| `REFUSED T1 is p1 and rests on T2, due ... UTC: date it at most a day after that, or give --why "<what holds it later: the owner's time, a freeze window>"` | A top task's date follows its blocker's: date T1 at most a day after T2's due, or, if something else really holds it later, add `--why` saying what; the reason joins the note. |
+| `REFUSED T1 is p1: a due more than a day later than ... UTC needs --why "<what holds it later>"; ...` | T1 rests on no dated task: if it waits on one, plan it `--after T<id>` and date it from that task's due; otherwise add `--why` saying what holds it later. |
+| `REFUSED --why gives the reason a due date goes later: it goes only with --due` | Give `--due` with `--why`, or drop `--why`. |
 | `REFUSED T2 needs T1, still verifying (proof: ..., owner api); start T2 once T1 is done, or with --met "..."` | T1's owner got an inbox line: work on something else until it proves T1 (`done`) or reopens it. If the proof already exists, start T2 with `--met "<what shows it>"`; T1's owner is asked to confirm it. |
 | `REFUSED --met goes only with a start that a verifying task it needs holds` | `--met` names what met a held proof: drop it, since nothing verifying holds this change. |
 | `REFUSED T2 is Improvements work and api holds Roadmap work that can move: T1; work that first [focus.wip], or, for a one-commit fix, start it with --one-commit` | Work T1 first. If T2 is a one-commit fix, start it with `--one-commit`. |
