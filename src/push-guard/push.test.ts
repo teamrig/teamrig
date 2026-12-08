@@ -305,6 +305,21 @@ describe('evaluatePushes: where a push hides', () => {
     expectRows([["x='a[$(git p)]'; echo $((x))", 'ask', 'doubt']], { config: { 'alias.p': 'push origin main' } });
   });
 
+  it("reads a teamrig record command's quoted prose as text it stores, but still its other words and live substitutions (T6785)", () => {
+    expectRows([
+      ["teamrig set T1 --proof \"the guard asks on x='\\$(git push origin main)' bash -c 'echo \\${x@P}'\"", 'allow'],
+      ['teamrig approve T1 --note "ran \\`git push origin main\\` by hand"', 'allow'],
+      ["teamrig inbox add --to lead --text 'x=$(git push -f origin main)'", 'allow'],
+      ["teamrig add --title 'a' --description '$(git push origin main)'", 'allow'],
+      ["teamrig set T1 '$(git push origin main)'", 'ask', 'doubt'],
+      ["teamrig queue --what '$(git push origin main)' -- npm test", 'ask', 'doubt'],
+      ["teamrig set T1 --note '$(git push origin main)' --session $S", 'ask', 'doubt'],
+      ["echo x | xargs teamrig set T1 --note '$(git push origin main)'", 'ask', 'doubt'],
+      ["./teamrig set T1 --note '$(git push origin main)'", 'ask', 'doubt'],
+      ['teamrig set T1 --note "$(git push origin main)"', 'ask'],
+    ]);
+  });
+
   it('allows quoted text whose backticks never close, as bash runs nothing there (T2764)', () => {
     expectRows([
       ["printf '%s' 'then `\\`' ; git push origin t1-x", 'allow'],
