@@ -25,6 +25,11 @@ export const RUN_APPROVE_REFUSE_PATHS: readonly string[] = [
 /** A head as a person names it: 7 to 40 hex digits, a prefix of the full sha. */
 const HEAD_PREFIX = /^[0-9a-f]{7,40}$/iu;
 
+/** Whether `text` names a commit as `approveHeldRuns` takes a head: 7 to 40 hex digits, in any case. */
+export function isHeadPrefix(text: string): boolean {
+  return HEAD_PREFIX.test(text);
+}
+
 /** Each of `paths` that one of `globs` covers, in the order of `paths`, each once. */
 export function refusedFiles(paths: readonly string[], globs: readonly string[]): string[] {
   const matchers = globs.map(reviewPathMatcher);
@@ -53,7 +58,7 @@ function counted(n: number, one: string, many: string): string {
  */
 export async function approveHeldRuns(host: HeldRunApproval, target: IssueTarget, head: string, extraPaths: readonly string[]): Promise<RunApproveEnd> {
   const shown = targetText(target);
-  if (!HEAD_PREFIX.test(head)) {
+  if (!isHeadPrefix(head)) {
     return { kind: 'refused', reason: `${head} is no commit id: name the pull request's head by 7 to 40 hex digits` };
   }
   const read = await host.heldRunPull(target);

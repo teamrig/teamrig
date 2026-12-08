@@ -1,8 +1,9 @@
-import { parseIssueTarget, targetText, type IssueTarget, type PullStand } from '../../issues/host.ts';
+import { parseIssueTarget, targetText, type HeldRun, type IssueTarget, type PullStand } from '../../issues/host.ts';
 import { printable } from '../../core/printable.ts';
 import { holderOf } from '../../issues/status-push.ts';
 import { pullCarry } from '../../merge/pull-carry.ts';
 import { pullPathsOf } from '../../merge/pull-paths.ts';
+import { approveHeldRuns, isHeadPrefix } from '../../merge/run-approve.ts';
 import { answerNamesFullHead, approvedTaskOf, isFullCommitSha } from '../../register/approval.ts';
 import type { Task } from '../../register/fold.ts';
 import { pullConflicts } from '../../sync/pull-conflicts.ts';
@@ -14,7 +15,7 @@ import type { Hosts } from '../issue-hosts.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { approversIn, sensitiveGlobsOf } from '../ship-approval.ts';
 import type { ParsedArgs } from '../args.ts';
-import { checkedRepo, hostsAfter, type CheckedRepo } from './team-repo.ts';
+import { checkedRepo, gated, hostsAfter, type CheckedRepo } from './team-repo.ts';
 
 /** A commit id as the report prints it. */
 const SHORT_SHA = 7;
@@ -53,6 +54,59 @@ export async function prConflicts(args: ParsedArgs, runtime: CliRuntime): Promis
       return EXIT.ok;
     }
   }
+}
+
+/** A held run as the report names it: its id and its workflow's name, which the pull request's author may have written. */
+function runText(run: HeldRun): string {
+  return `run ${String(run.id)} "${printable(run.name)}"`;
+}
+
+/**
+ * `pr run-approve <owner/name#n> --head <sha>` (T3200): approves the CI runs the code host holds for a maintainer
+ * because the pull request's author is new to the repository, with the token saved for the owner, so a session takes
+ * an outside pull request through CI without the host's page. Behind the stale-write gate (`issue read` it first), and
+ * only once the pull request is open at the head `--head` names and no file it changes sets what CI runs (the host's
+ * CI files, package manifests, lockfiles, registry settings, [github.runApproveRefusePaths]); only its own
+ * unprivileged runs of that head are approved (merge/run-approve.ts). A host without the capability
+ * (codehost.run-approve) is refused. Exit 0 with an APPROVED line per run, 2 refused, 1 when a read or approval failed.
+ */
+export async function prRunApprove(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  const text = onePositional(args, 'pull request');
+  const target = parseIssueTarget(text);
+  if (target === undefined) {
+    throw new RefusedError(`${text} names no pull request: give it as owner/name#number, such as acme/web#7`);
+  }
+  const head = requiredFlag(args.flags, 'head').trim();
+  if (!isHeadPrefix(head)) {
+    throw new RefusedError(`--head ${printable(head)} is no commit id: give the pull request's head as you read it, 7 to 40 hex digits; nothing was written`);
+  }
+  const checked = await checkedRepo(args, runtime, target.repo);
+  const name = targetText(target);
+  return gated(checked, runtime, undefined, [target], async (hosts) => {
+    const approvals = hosts.codeHost.runApprovals;
+    if (approvals === undefined) {
+      throw new RefusedError(`the code host of ${target.repo} holds no CI runs for approval (its connector lacks codehost.run-approve); nothing was written`);
+    }
+    const end = await approveHeldRuns(approvals, target, head, checked.config.github.runApproveRefusePaths);
+    switch (end.kind) {
+      case 'refused':
+        throw new RefusedError(`${end.reason}; nothing was approved`);
+      case 'failed':
+        runtime.out.stderr(`FAILED ${name}: ${end.reason}`);
+        for (const run of end.approved) {
+          runtime.out.stderr(`  approved before it: ${runText(run)}`);
+        }
+        return EXIT.failed;
+      case 'approved':
+        for (const run of end.runs) {
+          runtime.out.stdout(`APPROVED ${name} at ${end.head.slice(0, SHORT_SHA)}: ${runText(run)}`);
+        }
+        if (end.passed > 0) {
+          runtime.out.stdout(`  left ${String(end.passed)} held run(s) of that commit: privileged, or not the pull request's own`);
+        }
+        return EXIT.ok;
+    }
+  });
 }
 
 /** Which write a landing makes: an approving review, or the landing itself. */

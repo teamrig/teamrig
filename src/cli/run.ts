@@ -327,6 +327,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'pr conflicts': { effect: 'write', flags: ['base'], load: async () => (await prCommands()).prConflicts },
   'pr approve': { effect: 'write', flags: ['session', 'head'], switches: ['check'], load: async () => (await prCommands()).prApprove },
   'pr merge': { effect: 'write', flags: ['session', 'head'], switches: ['check'], load: async () => (await prCommands()).prMerge },
+  'pr run-approve': { effect: 'write', flags: ['session', 'head'], load: async () => (await prCommands()).prRunApprove },
   'ci rerun': { effect: 'write', flags: ['session', 'run'], load: async () => (await ciCommands()).ciRerun },
   'issue links': { effect: 'write', flags: ['repo'], switches: ['yes'], load: async () => (await issueLinksCommands()).issueLinks },
   follow: { effect: 'write', flags: ['session'], switches: ['list'], load: async () => (await followCommands()).follow },
@@ -1219,6 +1220,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   pr merge <owner/name#n> --head <sha> [--check]   lands that pull request with the same gates, also
       refused while it conflicts, is queued already or its head's checks have not all passed: into its
       merge queue where the repository has one, else merged by rebase, both pinned to the head read
+  pr run-approve <owner/name#n> --head <sha>   approves the CI runs the code host holds for a maintainer
+      because the pull request's author is new to the repository, with the token saved for the owner
+      (which needs Actions Read and write); refused, approving nothing, unless the caller read it last
+      (issue read), it is open at the head --head names and no file it changes is a CI file, package
+      manifest, lockfile, registry setting or a github.runApproveRefusePaths glob; approves only its
+      own unprivileged runs of that head
   ci rerun <owner/name> --run <id>   starts the failed jobs of one CI run of one of the team's
       repositories again, with the token saved for its owner (which needs Actions Read and write), for a
       run a glitch on the host's side failed; refused unless the run ended failed, cancelled or timed

@@ -1,9 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPullApprove, isPullEnqueue, isPullMerge, pullApproveArgs } from '../adapters/connectors/github/gh.ts';
+import { isPullApprove, isPullEnqueue, isPullMerge, isRunApprove, pullApproveArgs } from '../adapters/connectors/github/gh.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { CliHarness, TEAM } from '../testing/cli-harness.ts';
-import { FakeGh, ghCommit, ghPullStand, STAND_HEAD, type PullStandSpec } from '../testing/fake-gh.ts';
+import { FakeGh, ghCommit, ghIssue, ghPullStand, STAND_HEAD, type FakePullFile, type PullStandSpec } from '../testing/fake-gh.ts';
 import { FakePullGit } from '../testing/fake-pull-git.ts';
 import { EXIT } from './runtime.ts';
 
@@ -344,5 +344,95 @@ describe('teamrig pr approve and pr merge (T4817)', () => {
     const result = await (await landingKit()).run(['pr', 'approve', 'acme/web#12', '--head', HEAD], { ...AS_ALPHA, gh });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.equal(writes(gh).length, 1);
+  });
+});
+
+describe('teamrig pr run-approve (T3200)', () => {
+  const AS_ALPHA = { env: { TEAMRIG_SESSION: 'alpha' } };
+  const GITHUB_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web'] } };
+  const HEAD = '1234567abcdef1234567abcdef1234567abcdef0';
+
+  /** A held pull_request run of HEAD from the author's fork, as GitHub lists it. */
+  function heldRun(id: number, more: JsonRecord = {}): JsonRecord {
+    return { id, name: 'CI', event: 'pull_request', status: 'action_required', head_sha: HEAD, head_repository: { full_name: 'Outsider/Web' }, ...more };
+  }
+
+  /** GitHub holding acme/web#7 open at HEAD from outsider/web, changing `files`, with `runs` held at HEAD. */
+  function holding(files: readonly FakePullFile[] = ['src/app.ts'], runs: readonly JsonRecord[] = [heldRun(11)]): FakeGh {
+    const record = { number: 7, state: 'open', head: { sha: HEAD, repo: { full_name: 'Outsider/Web' } }, base: { ref: 'main' }, commits: 1, review_comments: 0, changed_files: files.length };
+    return new FakeGh()
+      .holds('acme/web', [ghIssue('acme/web', 7)])
+      .holdsPullRead('acme/web', 7, { head: HEAD, base: 'main', commits: 1, reviews: 0, reviewComments: 0 })
+      .holdsPullRecord('acme/web', 7, record)
+      .pullFiles('acme/web#7', files)
+      .holdsHeldRuns('acme/web', HEAD, runs);
+  }
+
+  /** A harness whose alpha read acme/web#7, so a write there passes the stale-write gate; what gh ran so far is dropped. */
+  async function readFirst(gh: FakeGh, team: JsonRecord = GITHUB_TEAM): Promise<CliHarness> {
+    const kit = new CliHarness(team);
+    const read = await kit.run(['issue', 'read', 'acme/web#7'], { ...AS_ALPHA, gh });
+    assert.equal(read.code, EXIT.ok, [...read.stdout, ...read.stderr].join('\n'));
+    gh.forget();
+    return kit;
+  }
+
+  /** The run ids gh approved. */
+  function approved(gh: FakeGh): readonly string[] {
+    return gh.ran.map((request) => request.args).filter((args) => isRunApprove(args)).map((args) => args[1] ?? '');
+  }
+
+  it('approves the held pull_request run of the head named and leaves a pull_request_target one', async () => {
+    const gh = holding(['src/app.ts'], [heldRun(11), heldRun(12, { event: 'pull_request_target' })]);
+    const result = await (await readFirst(gh)).run(['pr', 'run-approve', 'acme/web#7', '--head', '1234567'], { ...AS_ALPHA, gh });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.deepEqual(result.stdout, ['APPROVED acme/web#7 at 1234567: run 11 "CI"', "  left 1 held run(s) of that commit: privileged, or not the pull request's own"]);
+    assert.deepEqual(approved(gh), ['repos/acme/web/actions/runs/11/approve']);
+  });
+
+  it('refuses a pull request the session has not read, approving nothing', async () => {
+    const gh = holding();
+    const result = await new CliHarness(GITHUB_TEAM).run(['pr', 'run-approve', 'acme/web#7', '--head', '1234567'], { ...AS_ALPHA, gh });
+    assert.equal(result.code, EXIT.refused, [...result.stdout, ...result.stderr].join('\n'));
+    assert.match(result.stdout.join('\n'), /nothing was written/u);
+    assert.deepEqual(approved(gh), []);
+  });
+
+  it('refuses a --head that is no commit id before any read', async () => {
+    const gh = holding();
+    for (const head of ['abc12', 'xyz1234', 'a'.repeat(41)]) {
+      const result = await new CliHarness(GITHUB_TEAM).run(['pr', 'run-approve', 'acme/web#7', '--head', head], { ...AS_ALPHA, gh });
+      assert.equal(result.code, EXIT.refused, head);
+      assert.match(result.stdout.join('\n'), /is no commit id/u);
+    }
+    assert.deepEqual(gh.ran, []);
+  });
+
+  it('refuses a head other than the one the pull request has', async () => {
+    const gh = holding();
+    const result = await (await readFirst(gh)).run(['pr', 'run-approve', 'acme/web#7', '--head', 'fedcba9'], { ...AS_ALPHA, gh });
+    assert.equal(result.code, EXIT.refused);
+    assert.match(result.stdout.join('\n'), /acme\/web#7's head is 1234567abcde now, not fedcba9: .*; nothing was approved/u);
+    assert.deepEqual(approved(gh), []);
+  });
+
+  it("refuses a change to a workflow, or to a path the team's github.runApproveRefusePaths adds", async () => {
+    const workflow = holding(['.github/workflows/ci.yml']);
+    const refused = await (await readFirst(workflow)).run(['pr', 'run-approve', 'acme/web#7', '--head', HEAD], { ...AS_ALPHA, gh: workflow });
+    assert.equal(refused.code, EXIT.refused);
+    assert.match(refused.stdout.join('\n'), /\(\.github\/workflows\/ci\.yml\)/u);
+    const script = holding(['tools/ci/run.mjs']);
+    const team = { ...TEAM, github: { repos: ['acme/web'], runApproveRefusePaths: ['tools/ci/**'] } };
+    const extra = await (await readFirst(script, team)).run(['pr', 'run-approve', 'acme/web#7', '--head', HEAD], { ...AS_ALPHA, gh: script });
+    assert.equal(extra.code, EXIT.refused);
+    assert.match(extra.stdout.join('\n'), /\(tools\/ci\/run\.mjs\)/u);
+    assert.deepEqual([...approved(workflow), ...approved(script)], []);
+  });
+
+  it('fails, naming why, when GitHub refuses the approval', async () => {
+    const gh = holding().failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by personal access token (HTTP 403)\n' });
+    const result = await (await readFirst(gh)).run(['pr', 'run-approve', 'acme/web#7', '--head', HEAD], { ...AS_ALPHA, gh });
+    assert.equal(result.code, EXIT.failed);
+    assert.match(result.stderr.join('\n'), /^FAILED acme\/web#7: .*set Actions to Read and write/u);
   });
 });

@@ -144,6 +144,7 @@ const EXPECTED = {
   'pr conflicts': 'write',
   'pr approve': 'write',
   'pr merge': 'write',
+  'pr run-approve': 'write',
   'issue links': 'write',
   follow: 'write',
   unfollow: 'write',
