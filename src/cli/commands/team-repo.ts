@@ -1,6 +1,8 @@
 import { SecretScanner } from '../../core/secrets.ts';
 import type { KitConfig } from '../../config/types.ts';
-import { hostKindOf, type HostKind } from '../../issues/host.ts';
+import { hostKindOf, targetText, type HostKind, type IssueTarget } from '../../issues/host.ts';
+import { SeenStore } from '../../issues/seen-store.ts';
+import { StaleGuardTracker } from '../../issues/stale-guard.ts';
 import { postRefusal } from '../../issues/write.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
 import type { ParsedArgs } from '../args.ts';
@@ -8,7 +10,7 @@ import { CONNECTOR_OFF } from '../connector-off.ts';
 import { callerOf } from '../inputs.ts';
 import { hostsOf, type Hosts } from '../issue-hosts.ts';
 import { sessionIdOf } from '../kit.ts';
-import { RefusedError, type CliRuntime } from '../runtime.ts';
+import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { githubOffBy } from './issue-sync-auto.ts';
 import { openTeam, type Team } from './register-team.ts';
 
@@ -65,4 +67,34 @@ export async function hostsAfter(checked: CheckedRepo, runtime: CliRuntime, post
     return undefined;
   }
   return hostsOf(kind, runtime, scanner, config.github.stamp, config.connectors);
+}
+
+/**
+ * Runs `run` on the repository's hosts behind the stale-write gate (T3211, issues/stale-guard.ts): refused, writing
+ * nothing, unless each of `threads` is as the calling session last read it (`issue read`); after the run, its marks
+ * move by what its writes did, so the session's next write there goes. Exit 1, writing nothing, when a thread could
+ * not be read to check; exit 0, after an OFF line, while GitHub is off.
+ */
+export async function gated(checked: CheckedRepo, runtime: CliRuntime, posted: Posted | undefined, threads: readonly IssueTarget[], run: (hosts: Hosts) => Promise<ExitCode>): Promise<ExitCode> {
+  const hosts = await hostsAfter(checked, runtime, posted);
+  if (hosts === undefined) {
+    return EXIT.ok;
+  }
+  const store = new SeenStore(runtime.files, checked.team.paths.seen);
+  const guard = new StaleGuardTracker(hosts.tracker, await store.marks(checked.caller), runtime.clock.now());
+  for (const thread of threads) {
+    const stop = await guard.check(thread);
+    if (stop?.kind === 'stale') {
+      throw new RefusedError(`${stop.reason}; nothing was written`);
+    }
+    if (stop?.kind === 'failed') {
+      runtime.out.stdout(`FAILED ${targetText(thread)}: ${stop.reason}; nothing was written`);
+      return EXIT.failed;
+    }
+  }
+  try {
+    return await run({ ...hosts, tracker: guard });
+  } finally {
+    await store.keep(checked.caller, guard.kept());
+  }
 }

@@ -13,7 +13,6 @@ import { issueDoc, mirroredIssues, mirrorsIssue, similarIssues } from '../../iss
 import { markChanges, markOf } from '../../issues/seen.ts';
 import type { ThreadRead } from '../../issues/thread-read.ts';
 import { SeenStore, seenRef } from '../../issues/seen-store.ts';
-import { StaleGuardTracker } from '../../issues/stale-guard.ts';
 import { holderOf } from '../../issues/status-push.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
 import { editIssueBody, labelIssue, labelRefusal, postRefusal, reopenIssue, writeIssue, type IssueWrite, type ReopenWrite } from '../../issues/write.ts';
@@ -27,7 +26,7 @@ import type { Hosts } from '../issue-hosts.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { set } from './register.ts';
 import { openTeam } from './register-team.ts';
-import { checkedRepo, hostsAfter, type CheckedRepo, type Posted } from './team-repo.ts';
+import { checkedRepo, gated, hostsAfter, type CheckedRepo, type Posted } from './team-repo.ts';
 
 /**
  * `issue reply <owner/name#n> --body-file <path> [--status <status>] [--pr <n>] [--followup <title>
@@ -489,36 +488,6 @@ export function targetOf(args: ParsedArgs): IssueTarget {
 async function writeOn(args: ParsedArgs, runtime: CliRuntime, write: IssueWrite, textFlag: string): Promise<ExitCode> {
   const posted = write.comment === undefined ? undefined : { flag: textFlag, text: write.comment };
   return gated(await checkedRepo(args, runtime, write.target.repo), runtime, posted, [write.target], async (hosts) => ((await writeIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
-}
-
-/**
- * Runs `run` on the repository's hosts behind the stale-write gate (T3211, issues/stale-guard.ts): refused, writing
- * nothing, unless each of `threads` is as the calling session last read it (`issue read`); after the run, its marks
- * move by what its writes did, so the session's next write there goes. Exit 1, writing nothing, when a thread could
- * not be read to check; exit 0, after an OFF line, while GitHub is off.
- */
-async function gated(checked: CheckedRepo, runtime: CliRuntime, posted: Posted | undefined, threads: readonly IssueTarget[], run: (hosts: Hosts) => Promise<ExitCode>): Promise<ExitCode> {
-  const hosts = await hostsAfter(checked, runtime, posted);
-  if (hosts === undefined) {
-    return EXIT.ok;
-  }
-  const store = new SeenStore(runtime.files, checked.team.paths.seen);
-  const guard = new StaleGuardTracker(hosts.tracker, await store.marks(checked.caller), runtime.clock.now());
-  for (const thread of threads) {
-    const stop = await guard.check(thread);
-    if (stop?.kind === 'stale') {
-      throw new RefusedError(`${stop.reason}; nothing was written`);
-    }
-    if (stop?.kind === 'failed') {
-      runtime.out.stdout(`FAILED ${targetText(thread)}: ${stop.reason}; nothing was written`);
-      return EXIT.failed;
-    }
-  }
-  try {
-    return await run({ ...hosts, tracker: guard });
-  } finally {
-    await store.keep(checked.caller, guard.kept());
-  }
 }
 
 /**
