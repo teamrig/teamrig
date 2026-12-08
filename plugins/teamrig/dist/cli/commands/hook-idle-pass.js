@@ -6,8 +6,8 @@ import { hooklessReader } from "../../restore/hookless.js";
 import { SessionLog } from "../../sessions/log.js";
 import { SessionRecordStore } from "../../sessions/record.js";
 import { postToHolder, sessionNameOn } from "../holder-team.js";
-import { stepsIfKnown } from "../host.js";
-import { hooklessReopenLine, hooklessReopensOf } from "../hookless-reopen.js";
+import { sessionProcessCheckOf, stepsIfKnown } from "../host.js";
+import { hooklessReopenLine, hooklessReopensOf, runningReopensOf } from "../hookless-reopen.js";
 import { idlePassOf, passLineOf } from "../idle-pass.js";
 import { readIdlePassState } from "../idle-pass-check.js";
 import { actsToStart, failedState, formatIdlePassRecord, formatIdlePassState, heldActs, isPassDue, passedState, stepsToLog, wokenAfter, } from "../idle-pass-log.js";
@@ -19,10 +19,19 @@ import { fileLockOf } from "../file-locks.js";
 import { sweepDeadDetachedRuns } from "../detached-sweep.js";
 import { pagePromptHolds } from "../prompt-hold-page.js";
 import { wakeHostedSessions } from "../hosted-wake.js";
-/** The team's reopened tabs no teamrig hook started in, from its session log and its sessions' start records. */
+/**
+ * The team's reopened tabs no teamrig hook started in, from its session log and its sessions' start records, less
+ * those whose host session no process runs any more (`runningReopensOf`). The host's processes are listed only when
+ * the log names such a reopen, so most passes list none.
+ */
 async function hooklessReopensNow(runtime, kit, roster, now) {
     const { records } = await new SessionLog(runtime.files, kit.paths.sessionLog).read();
-    return hooklessReopensOf(records, await new SessionRecordStore(runtime.files, kit.paths).readEach(roster.ids), roster.ids, now);
+    const hookless = hooklessReopensOf(records, await new SessionRecordStore(runtime.files, kit.paths).readEach(roster.ids), roster.ids, now);
+    if (hookless.length === 0) {
+        return hookless;
+    }
+    const listed = await runtime.sessionProcesses.list();
+    return runningReopensOf(hookless, listed?.map(({ info }) => info), sessionProcessCheckOf(runtime));
 }
 /**
  * Runs the pass, each session in the folder `folderOf` names, as `teamrig sessions --pass` does. The pass reads

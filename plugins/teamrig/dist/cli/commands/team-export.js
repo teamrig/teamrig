@@ -1,4 +1,5 @@
 import { join, resolve } from 'node:path';
+import { osErrorText } from "../../core/guards.js";
 import { resolveKitHome } from "../../core/home.js";
 import { walkFolder } from "../../core/folder-walk.js";
 import { SecretScanner } from "../../core/secrets.js";
@@ -88,31 +89,43 @@ async function readHosts(runtime, chosen, scope) {
             for (const path of walked.files.filter(carried)) {
                 files.push(await fileOf(runtime, path));
             }
-            files.push(...walked.others.filter(carried).map((path) => ({ path, text: undefined })));
+            files.push(...walked.others.filter(carried).map(notAFileOf));
             links.push(...walked.links.filter(carried));
             folders.push({ host, kind, project, folder, files });
         }
     }
     return { folders, links, notices };
 }
-/** A file as the plan takes it: its UTF-8 text, its bytes when it is no text, or no text at all when unreadable or too big. */
+/**
+ * A file as the plan takes it: its UTF-8 text, its bytes when it is no text, or no text at all when unreadable or too
+ * big, with why: the OS error's code and message (a synced folder's file its provider will not hand over, T6781), so
+ * the refusal says what to fix.
+ */
 async function fileOf(runtime, path) {
-    const size = await runtime.files.size(path);
-    if (size === undefined || size > BUNDLE_FILE_MAX_BYTES) {
-        return { path, text: undefined };
-    }
+    let size;
     let bytes;
     try {
+        size = await runtime.files.size(path);
+        if (size === undefined) {
+            return { path, text: undefined, unread: 'it was gone or no regular file when read' };
+        }
+        if (size > BUNDLE_FILE_MAX_BYTES) {
+            return { path, text: undefined, unread: `${size} bytes, past the bundle's limit of ${BUNDLE_FILE_MAX_BYTES}` };
+        }
         bytes = await runtime.fileBytes.read(path);
     }
-    catch {
-        return { path, text: undefined };
+    catch (error) {
+        return { path, text: undefined, unread: osErrorText(error) };
     }
     if (bytes === undefined) {
-        return { path, text: undefined };
+        return { path, text: undefined, unread: 'it was gone when read' };
     }
     const text = textOfBytes(bytes);
     return text === undefined ? { path, bytes } : { path, text };
+}
+/** An entry that is no regular file, folder or link (a device, a pipe): nothing a bundle can carry. */
+function notAFileOf(path) {
+    return { path, text: undefined, unread: 'it is no regular file, folder or link' };
 }
 async function readTeam(runtime, name, paths, config, parent) {
     const walked = await walkFolder(runtime.folders, paths.home, join);
@@ -120,9 +133,7 @@ async function readTeam(runtime, name, paths, config, parent) {
     for (const path of walked.files) {
         files.push(await fileOf(runtime, path));
     }
-    for (const path of walked.others) {
-        files.push({ path, text: undefined });
-    }
+    files.push(...walked.others.map(notAFileOf));
     const inventory = teamInventory(paths, { deliveryDir: deliveryDirOf(config.delivery, paths) });
     const snapshot = await teamRegister(runtime, paths, config).snapshot();
     return { team: { name, parent, folder: paths.home, inventory, files }, links: walked.links, highestId: taskNumber(snapshot.state.nextId) - 1 };

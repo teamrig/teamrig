@@ -204,6 +204,16 @@ describe('checkImport detaches', () => {
     assert.deepEqual(reasons(checks), ["team web: team web's tasks wait on sessions it leaves behind; resolve them first: T2 waits on approval:app/po"]);
   });
 
+  it('names an approval the session left behind already gave, which the import would clear, and how to keep the task moving (T6781)', async () => {
+    const waiting = toJsonlLine({ v: EVENT_VERSION, type: 'status', id: 'T2', at: '2030-01-07T10:00:00.000Z', by: 'ann', status: 'waiting', note: 'n', waits: [{ kind: 'approval', who: 'app/po' }] });
+    const approved = toJsonlLine({ v: EVENT_VERSION, type: 'update', id: 'T2', at: '2030-01-07T11:00:00.000Z', by: 'app/po', changes: {}, note: null, verdict: 'approved' });
+    const plan = planOf([teamOf('app', undefined), teamOf('web', undefined, 'app')], [configOf('app', APP), configOf('web', WEB), eventsOf('web', createLine('T2', 'ann'), waiting, approved)]);
+    const checks = await checkImport({ day: DAY, plan, schema: await schemaOf() });
+    assert.deepEqual(reasons(checks), [
+      "team web: team web's tasks wait on sessions it leaves behind; resolve them first: T2 waits on approval:app/po, approved there, but no approval crosses: use it first, or set T2 waiting on a session of team web",
+    ]);
+  });
+
   it('appends the rules of the bundled teams above and lists the tasks there that name its own', async () => {
     const files = [
       configOf('app', APP),

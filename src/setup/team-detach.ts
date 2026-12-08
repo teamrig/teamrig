@@ -6,6 +6,7 @@ import { splitAddress } from '../core/address.ts';
 import { isRecord, recordField, type JsonRecord } from '../core/guards.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { teamPlace } from '../delivery/places.ts';
+import { approvalCleared } from '../register/approval.ts';
 import type { Task } from '../register/fold.ts';
 import type { TaskElsewhere } from '../register/tree.ts';
 import type { KeptRule, TeamRules } from '../rules/pack.ts';
@@ -123,12 +124,23 @@ function roleMovesOf(team: DetachingTeam, choices: DetachChoices): Checked<RoleM
   return ok(moves);
 }
 
-/** The own tasks waiting on a decision or an approval of a session on another team, which no session of its own can give. */
+/**
+ * The own tasks waiting on a decision or an approval of a session on another team, which no session of its own can
+ * give. One already approved still blocks, and says so with what to do (T6781): a detached team's leaders no longer
+ * count that session's approval, and an import clears every answer (its `imported` event), so the task would wait on
+ * a session it can no longer reach.
+ */
 function blockedWaitsOf(team: string, tasks: ReadonlyMap<string, Task>): string[] {
   return [...tasks.values()].flatMap((task) =>
-    task.waits.flatMap((wait) =>
-      (wait.kind === 'decision' || wait.kind === 'approval') && heldElsewhere(wait.who, team) !== undefined ? [`${task.id} waits on ${wait.kind}:${wait.who}`] : [],
-    ),
+    task.waits.flatMap((wait) => {
+      if ((wait.kind !== 'decision' && wait.kind !== 'approval') || heldElsewhere(wait.who, team) === undefined) {
+        return [];
+      }
+      const named = `${task.id} waits on ${wait.kind}:${wait.who}`;
+      return approvalCleared(task, wait)
+        ? [`${named}, approved there, but no approval crosses: use it first, or set ${task.id} waiting on a session of team ${team}`]
+        : [named];
+    }),
   );
 }
 

@@ -25,8 +25,11 @@ function placerOf({ rolled, history }, runtime) {
         return { workClass: classOf({ workClass: task?.workClass ?? null }, focus), planned: week !== null && inWeek(week, noon, zone, register.check.weekLengthDays) };
     };
 }
-/** The team's rollup files of `days`; a damaged one is named and left out, so it shows as a day short and never as a low day. */
-async function rolledDays(runtime, { paths }, days) {
+/**
+ * The team's rollup files of `days`; a damaged one is named on stderr as left out of `lines` and left out, so it shows
+ * as a day short and never as a low day.
+ */
+export async function rolledDays(runtime, { paths }, days, lines = 'USE lines') {
     const read = [];
     for (const name of (await runtime.files.list(paths.rollup)).sort()) {
         const day = rollupDayOf(name);
@@ -36,7 +39,7 @@ async function rolledDays(runtime, { paths }, days) {
         const path = join(paths.rollup, name);
         const parsed = parseRollup((await runtime.files.read(path)) ?? '');
         if (parsed === undefined) {
-            runtime.out.stderr(`WARN ${path}: damaged or from a newer teamrig, left out of the USE lines`);
+            runtime.out.stderr(`WARN ${path}: damaged or from a newer teamrig, left out of the ${lines}`);
         }
         else {
             read.push(parsed);

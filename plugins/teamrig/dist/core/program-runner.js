@@ -12,11 +12,23 @@ export class ProgramOutputCapError extends Error {
  * caller's time limit. With `maxBytes`, a run that prints more than that, stdout and stderr together, is stopped and
  * rejects with ProgramOutputCapError: the cap of a tool whose output holds text people post, so no run's memory grows
  * without bound. Without it nothing is capped.
+ *
+ * The time limit bounds the whole run, not only the program: one that exits but leaves a child holding its stdout or
+ * stderr open (a helper or a compiler it started) would keep `close` from coming until that child ends, so at the
+ * limit the runner stops the program if it still runs and stops reading its pipes, and the run ends with what came.
  */
 export function nodeProgramRunner(timeoutMs, maxBytes = Number.POSITIVE_INFINITY) {
     return (request) => new Promise((resolve, reject) => {
         const env = request.env === undefined ? {} : { env: request.env };
-        const child = spawn(request.program, [...request.args], { ...env, stdio: ['pipe', 'pipe', 'pipe'], timeout: timeoutMs, windowsHide: true });
+        const child = spawn(request.program, [...request.args], { ...env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+        const limit = setTimeout(() => {
+            child.kill();
+            child.stdout.destroy();
+            child.stderr.destroy();
+        }, timeoutMs);
+        // Cleared on a failed start too, so its timer never holds the process open (Node 22 keeps spawn's own).
+        child.once('error', () => clearTimeout(limit));
+        child.once('close', () => clearTimeout(limit));
         // A program may end without reading its input; the broken pipe that leaves is its end's business, not a crash.
         child.stdin.on('error', () => undefined);
         // Closed at once without input: the program reads end of file, as from a closed stdin.

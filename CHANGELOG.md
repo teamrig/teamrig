@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.547.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.546.0...teamrig-v0.547.0) (2026-12-08)
+
+
+### Features
+
+* **budget:** --usage --by session, project or task: where a range's W went ([#3114](https://github.com/teamrig/teamrig/issues/3114)) ([44e83fe](https://github.com/teamrig/teamrig/commit/44e83fece035d412e4082026ff2a8334a554ae1f))
+* **budget:** budget --usage lists at most 20 rows a cut, the rest on one other row ([#3114](https://github.com/teamrig/teamrig/issues/3114)) ([8edc5db](https://github.com/teamrig/teamrig/commit/8edc5dbe3d84128d66720a256c34928004523a41))
+
+
+### Bug Fixes
+
+* **budget:** --usage ranges end at the last closed day, so trends compare like days ([7986c06](https://github.com/teamrig/teamrig/commit/7986c066933c3c96e297c21283c7347a9b5652c3))
+* **budget:** budget --usage --by project shows the home folder as ~ on every OS ([#3114](https://github.com/teamrig/teamrig/issues/3114)) ([6a3a9ff](https://github.com/teamrig/teamrig/commit/6a3a9ffdb7a80a7b2b1328e8002109ed9d7d3872))
+* **budget:** budget --usage weighs W as budget counts it before pricing a share of the week ([#3114](https://github.com/teamrig/teamrig/issues/3114)) ([a03cfb8](https://github.com/teamrig/teamrig/commit/a03cfb8bbcfc5f5f5c874be48ab3ed47cd8d253c))
+* **core:** a program run ends at its time limit even when a child it left holds its output open (T6040) ([6286570](https://github.com/teamrig/teamrig/commit/6286570dd865819d22a6959b36fc71fb1844cacd))
+* **idle:** name no reopened tab HOOKLESS once its resumed session no longer runs (T6038) ([00ad564](https://github.com/teamrig/teamrig/commit/00ad564e924407dfda751f2c0001fdbce1109c5c))
+* **queue:** a step's output reaches its log through pipes on Windows, so git's sh can write to it (T6688) ([3e768a4](https://github.com/teamrig/teamrig/commit/3e768a4cb1709fadfbada6fb30423eb25340f17a))
+* **team-move:** a granted approval on a team left behind says how to keep its task moving (T6781) ([3b2d053](https://github.com/teamrig/teamrig/commit/3b2d053d83e93c4d14b0862cb7e3e22c53faee16))
+* **team-move:** team export names the OS error of a file it could not read (T6781) ([232a450](https://github.com/teamrig/teamrig/commit/232a4506ea73d17a0ee7886a41acd8acc2a607bd))
+* **team-move:** team import names why a bundle file could not be read (T6781) ([6db4420](https://github.com/teamrig/teamrig/commit/6db442087e8d99d0a88fa1cc6396edf769785323))
+* **team-move:** team import passes a config's _note comment keys the loader ignores (T6781) ([7e3b4ca](https://github.com/teamrig/teamrig/commit/7e3b4cad00d1519b0325fc64b5161343f6335f34))
+
 ## [0.546.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.545.0...teamrig-v0.546.0) (2026-12-08)
 
 

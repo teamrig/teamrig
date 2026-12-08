@@ -37,6 +37,30 @@ export function hooklessReopensOf(records, starts, ids, now) {
         return start === undefined || !(Date.parse(start.at) > since) ? [{ id, at, resumed: reopen.resumed }] : [];
     });
 }
+/** Whether `commandLine` names host session `session`: as a word of its own (`--resume <id>`, `resume <id>`) or a flag's value (`--resume=<id>`). */
+function namesSession(commandLine, session) {
+    return commandLine
+        .split(/[\s\0]+/)
+        .some((word) => word === session || word.endsWith(`=${session}`));
+}
+/**
+ * The hookless reopens whose tab may still run (T6038). A reopen that resumed a host session runs only while one of
+ * the host's session processes (`isSessionProcess`) names that session on its command line, a fork of it included;
+ * with none, its tab ended and there is no tab to exit: the pass already calls such a session AWAY, with the reopen
+ * as its route, so a HOOKLESS line would hand the reader a wrong step. Kept, as it cannot be ruled out: every reopen
+ * when the processes could not be listed (`listed` undefined), one that opened fresh (no session id to look for),
+ * and one while a session process's command line is hidden from this user.
+ */
+export function runningReopensOf(hookless, listed, isSessionProcess) {
+    if (listed === undefined) {
+        return [...hookless];
+    }
+    const sessions = listed.filter(isSessionProcess);
+    if (sessions.some((process) => process.commandLine === '')) {
+        return [...hookless];
+    }
+    return hookless.filter(({ resumed }) => resumed === undefined || sessions.some((process) => namesSession(process.commandLine, resumed)));
+}
 /**
  * The line naming a hookless reopen, written at `now`: a tab that resumed its host session resumes it again in the
  * same terminal once the plugins settled, and one that opened fresh lost nothing, so it opens again. The exit and the

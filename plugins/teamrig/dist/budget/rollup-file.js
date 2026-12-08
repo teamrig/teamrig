@@ -20,6 +20,8 @@ export const ROLLUP_IN_STATE = ['usage', 'rollup'];
 /** The rollup's format; a field added to it raises this. */
 export const ROLLUP_FORMAT = 1;
 export const USE_CLASSES = ['coordination-turn', 'coordination-call', 'lead-coordination', 'lead-work', 'work', 'helper'];
+/** The classes that do a task's work, so the only ones charged to a task: coordination stays its own class (T2077). */
+export const TASK_WORK_CLASSES = new Set(['work', 'lead-work', 'helper']);
 const ROLLUP_DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** The file a team's rollup of `day` sits in, under the team's rollup folder. */
 export function rollupFileName(day) {

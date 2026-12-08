@@ -25,6 +25,9 @@ export const ROLLUP_FORMAT = 1;
 export const USE_CLASSES = ['coordination-turn', 'coordination-call', 'lead-coordination', 'lead-work', 'work', 'helper'] as const;
 export type UseClass = (typeof USE_CLASSES)[number];
 
+/** The classes that do a task's work, so the only ones charged to a task: coordination stays its own class (T2077). */
+export const TASK_WORK_CLASSES: ReadonlySet<UseClass> = new Set<UseClass>(['work', 'lead-work', 'helper']);
+
 /** One session's use of a class on a model and effort, in a day. */
 export interface UseRow {
   readonly session: string;

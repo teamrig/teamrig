@@ -44,3 +44,10 @@ export function errorMessage(error: unknown): string {
 export function errorCode(error: unknown): string | undefined {
   return isRecord(error) && typeof error['code'] === 'string' ? error['code'] : undefined;
 }
+
+/** An OS error as its code and message (`EIO: i/o error, read`), the message alone when it has no code or starts with it. */
+export function osErrorText(error: unknown): string {
+  const code = errorCode(error);
+  const message = errorMessage(error);
+  return code === undefined || message.startsWith(code) ? message : `${code}: ${message}`;
+}

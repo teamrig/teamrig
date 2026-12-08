@@ -2944,8 +2944,9 @@ team's folder or a project folder becomes a token an import turns back into that
 those folders goes in as written, listed in `UNRESOLVED` lines (one per file, then the total). A file that is no text
 (an image, an archive) goes in byte for byte, counted as binary on the `BUNDLE` line. It stops with exit 2, naming
 each, on a file that looks like it holds a secret (the shape, never the text) and one it cannot read or bigger than
-64 MiB; `--skip` leaves such a file, or its whole folder, out. E-mail addresses, git authors and names in notes go in
-as written.
+64 MiB, saying why (the OS error's code and message, as a synced folder gives for a file not yet on this machine);
+`--skip` leaves such a file, or its whole folder, out. E-mail addresses, git authors and names in notes go in as
+written.
 
 The move also carries the AI CLIs' own files a team needs on the new machine: for each AI CLI the teams run on, each
 project's memory and the teams' own skills (a skill folder whose name starts with a session's prefix or the shared
@@ -3003,13 +3004,16 @@ NEXT on the new machine, after its dry run: teamrig team import <dir> --yes --ma
 
 Prints what importing a bundle `team export` made would do on this machine; it writes nothing yet. It reads the
 bundle's manifest first and refuses one in a newer format than this teamrig reads, then checks every entry under the
-folder against it: a link, an entry the manifest does not list, a missing file or one whose size or sha256 differs
-stops it. Each team keeps its bundle parent when that parent came along, else it becomes a root team, planned as
+folder against it: a link, an entry the manifest does not list, a missing file, one it cannot read (the refusal says
+why: the OS error's code and message, or its size past the limit) or one whose size or sha256 differs stops it. Each team keeps its bundle parent when that parent came along, else it becomes a root team, planned as
 `team detach` plans one (the roles a team above held go to its lead, its ids go on past the tree's highest, the rules
 above are appended); `--layout` chooses another place. Each token gets this machine's path: `--map` first, then the
 kit home, your home and each team's new folder. Each team config is read as this teamrig reads it: a key it does not
-describe or a value it cannot read stops it, and the owner-gated keys a config sets are listed for your check. Audits,
-open owner cards and approvals not yet used were given on the old machine, so none crosses; each is listed. A team
+describe or a value it cannot read stops it (a comment key starting with `_`, which the loader ignores, passes), and
+the owner-gated keys a config sets are listed for your check. Audits, open owner cards and approvals not yet used were
+given on the old machine, so none crosses; each is listed. A team made root whose task waits on an approval of a
+session it leaves behind is refused, even one already approved there, with how to keep it moving: use the approval
+first, or set the task waiting on a session of its own team. A team
 hung under a new parent lists each key of the account's week (`budget.weeklyLimitW` and the like) it sets that the
 new parent would supply, with both values: it keeps its own unless `--drop-keys` drops it, so the parent's applies.
 Each AI CLI file the bundle carries goes to that AI CLI's folder here, one `HOST` line per folder with its count; an
@@ -9233,6 +9237,42 @@ Flags:
   the next prompt ends the turn; a turn still open counts its share at once. Helpers' W goes to no task. Reads
   alone: no session, table, `--day` or `--all` with it.
 - `--all`: every session, idle ones too, every outside title, and with `--loops`, `--burn` or `--misses` all 8 days.
+- `--usage --by session|project|task [--range 7d|30d|90d|180d|1y|all] [--tree] [--json]`: where the range's W went,
+  in place of all the above, from the daily rollups (`budget rollup`), so only closed UTC days count, against the
+  same number of days before. The first USAGE line gives the range's W, active time and turns and its change;
+  then one line per row, most W first, at most 20, the rest summed on one `USAGE other: N more ..` line (W and
+  minutes; `other` in `--json`, null when nothing was folded):
+  - `session`: its W, active minutes, turns, W a turn, coordination share (W that did no task's work), no-task share
+    (task work that named no task), change (`new` when it used none before; left out when no day before is rolled
+    up) and top three tasks by W.
+  - `project`: the sessions of each project folder summed: a session's own `launch` project, else its team's
+    (`no project` when neither is set), the home folder as `~`; its session count and top three sessions. A
+    session counts in the folder it is in now, the days before too. A session with no W in the range is in no
+    folder's change, though the total's change counts it, so the folders' changes need not add up to the total's.
+  - `task`: each task's W (the task work of the turns that named it, split as `--task` splits it), minutes, change
+    and the up to three sessions that spent it; work that named no task stays in the total only.
+
+  A range of up to 7 days gives each W in percent of one account's week (the week's rate, as `budget` reads it);
+  a longer one, or one while no rate is known, gives each row's share of the range. `<id|name>` keeps one session's
+  rows. W is weighted, as `budget` counts it: each model's `budget.modelWeights`, a helper's times
+  `budget.subagentWeight`. A task row names no model, so a task's W is an estimate: its session-day's task work
+  weighted over raw.
+
+  ```text
+  USAGE 2030-01-03..2030-01-09, 7 of 7 days rolled up: 2.41M W (24.1% of a week), 1012 min, 640 turns; +18% on the 7 days before
+  USAGE alpha: 1.52M W (15.2% of a week), 610 min, 390 turns, 4k W a turn; coordination 16%, no task 9%; +25%; top T12 610k W, T9 220k W
+  USAGE ~/dev/app: 1.9M W (19.0% of a week), 800 min, 500 turns, 3 sessions; +20%; top alpha 1.52M W, lead 300k W
+  USAGE T12: 610k W (6.1% of a week), 240 min; +40%; by alpha 610k W
+  ```
+- `--by session|project|task`: the cut of `--usage`; it needs `--usage`.
+- `--range 7d|30d|90d|180d|1y|all`: the closed UTC days `--usage` counts, through yesterday (default `7d`): today has
+  no rollup yet, so it would set one day fewer against the days before; `all` starts at the oldest rollup.
+- `--tree`: with `--usage`, the lead only: its team and every team under it, each session named `<team>/<id>` and
+  each task `<team>/T<n>`, as two teams' `T1` are two tasks.
+- `--session <id|name>`: the caller, which `--tree` needs to be the lead.
+- `--json`: with `--usage`, the table as one JSON object: `by`, `first`, `last`, `days`, `rolledUp`,
+  `previousRolledUp`, `wPerPct` (null when the rows are not priced), `w`, `seconds`, `turns`, `previousW`, and the
+  rows under `sessions`, `projects` or `tasks`.
 
 Example:
 

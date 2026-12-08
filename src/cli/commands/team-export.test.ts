@@ -10,6 +10,7 @@ import { sha256Of } from '../../setup/backup.ts';
 import { bareHost } from '../../testing/bare-host.ts';
 import { shippedHost } from '../../testing/host.ts';
 import { TEAM_HOME, USER_HOME, type CliHarness, type CliResult, type RunOptions } from '../../testing/cli-harness.ts';
+import type { FileBytes } from '../../core/file-bytes.ts';
 import type { Files } from '../../core/files.ts';
 import { FaultyFiles } from '../../testing/faulty-files.ts';
 import { normalisePath } from '../../testing/memory-files.ts';
@@ -159,6 +160,9 @@ describe('teamrig team export', () => {
     const result = await exportOf(kit, ['app']);
     assert.equal(result.code, EXIT.refused, printed(result));
     assert.deepEqual(startingWith(result, 'REFUSED app/').map((line) => line.split(':')[0]), ['REFUSED app/notes/big.md', 'REFUSED app/notes/denied.md']);
+    const [bigLine, deniedLine] = startingWith(result, 'REFUSED app/');
+    assert.match(bigLine ?? '', new RegExp(`could not be read \\(${BUNDLE_FILE_MAX_BYTES + 1} bytes, past the bundle's limit of ${BUNDLE_FILE_MAX_BYTES}\\); name it in --skip`));
+    assert.match(deniedLine ?? '', /could not be read \(EACCES: permission denied, open '.+denied\.md'\); name it in --skip/);
     assert.match(startingWith(result, 'BUNDLE ')[0] ?? '', /\(1 binary, carried byte for byte\)/);
     const skipped = await exportOf(kit, ['app', '--skip', [denied, big, binary].join(',')]);
     assert.equal(skipped.code, EXIT.ok, printed(skipped));
@@ -204,6 +208,29 @@ describe('teamrig team export', () => {
     const result = await exportOf(kit, ['app'], 'lead', { folders: new WithPipe(new MemoryFolderListing(kit.files), notes) });
     assert.equal(result.code, EXIT.refused, printed(result));
     assert.deepEqual(startingWith(result, 'REFUSED app/').map((line) => line.split(':')[0]), ['REFUSED app/notes/pipe']);
+    assert.match(startingWith(result, 'REFUSED app/')[0] ?? '', /could not be read \(it is no regular file, folder or link\)/);
+  });
+
+  it("names the OS error's code and message of a file its folder's sync provider will not hand over (T6781)", async () => {
+    const kit = await treeHarness();
+    const synced = join(TEAM_HOME, 'notes', 'synced.md');
+    await kit.files.write(synced, 'a reply\n');
+    const fileBytes: FileBytes = {
+      read: async (path) => {
+        if (normalisePath(path) === normalisePath(synced)) {
+          throw Object.assign(new Error('the cloud file provider is not running'), { code: 'EIO' });
+        }
+        const text = await kit.files.read(path);
+        return text === undefined ? undefined : new TextEncoder().encode(text);
+      },
+      write: async () => undefined,
+      createExclusive: async () => true,
+    };
+    const result = await exportOf(kit, ['app'], 'lead', { fileBytes });
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.deepEqual(startingWith(result, 'REFUSED app/'), [
+      'REFUSED app/notes/synced.md: could not be read (EIO: the cloud file provider is not running); name it in --skip to leave it out, or fix it and export again',
+    ]);
   });
 
   it('prints the highest task id the bundle carries', async () => {

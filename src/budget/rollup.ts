@@ -1,7 +1,7 @@
 import { formatUtcDay } from '../core/time.ts';
 import type { TranscriptReader, UsageMeter } from '../ports/host/index.ts';
 import { stopFeedbackOf, transcriptLineOf, type CallLine, type ToolUse, type TranscriptLine } from './line.ts';
-import type { DayRollup, TaskRow, UseClass, UseRow } from './rollup-file.ts';
+import { TASK_WORK_CLASSES, type DayRollup, type TaskRow, type UseClass, type UseRow } from './rollup-file.ts';
 import { TASKS_PER_TURN, tasksNamedBy } from './tasks.ts';
 import { isCoordinationTool } from './use-class.ts';
 
@@ -11,8 +11,6 @@ import { isCoordinationTool } from './use-class.ts';
  * whichever weight it needs.
  */
 
-/** The classes that do a task's work, so the only ones charged to a task: coordination stays its own class (T2077). */
-const TASK_WORK_CLASSES: ReadonlySet<UseClass> = new Set<UseClass>(['work', 'lead-work', 'helper']);
 /** The longest time one call is charged: a foreground Bash call stops at 10 minutes, so a longer gap is an idle session. */
 const MAX_CALL_MS = 600_000;
 

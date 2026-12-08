@@ -1,5 +1,6 @@
 import { formatUtcDay } from "../core/time.js";
 import { stopFeedbackOf, transcriptLineOf } from "./line.js";
+import { TASK_WORK_CLASSES } from "./rollup-file.js";
 import { TASKS_PER_TURN, tasksNamedBy } from "./tasks.js";
 import { isCoordinationTool } from "./use-class.js";
 /**
@@ -7,8 +8,6 @@ import { isCoordinationTool } from "./use-class.js";
  * does its work. W here is raw, with no `budget.subagentWeight` and no `budget.modelWeights`, so a reader can apply
  * whichever weight it needs.
  */
-/** The classes that do a task's work, so the only ones charged to a task: coordination stays its own class (T2077). */
-const TASK_WORK_CLASSES = new Set(['work', 'lead-work', 'helper']);
 /** The longest time one call is charged: a foreground Bash call stops at 10 minutes, so a longer gap is an idle session. */
 const MAX_CALL_MS = 600_000;
 /** One line of a transcript as the rollup reads it: the meter's lines, and the Stop hook's push that starts a turn here only. */

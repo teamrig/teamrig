@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/teamrig/teamrig/plugins/teamrig/config.schema.json",
   "title": "teamrig config",
-  "description": "Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is required; every other key has a default. Unknown keys are kept as they are.",
+  "description": "Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is required; every other key has a default. Unknown keys are kept as they are; team import refuses one, but an undescribed key starting with _ (such as _note) is a comment at any depth, never a setting.",
   "type": "object",
   "required": ["sessions", "roles"],
   "properties": {

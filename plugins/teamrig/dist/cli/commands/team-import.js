@@ -1,5 +1,6 @@
 import { join, relative, resolve, sep } from 'node:path';
 import { walkFolder } from "../../core/folder-walk.js";
+import { osErrorText } from "../../core/guards.js";
 import { resolveKitHome } from "../../core/home.js";
 import { parseObject } from "../../core/jsonl.js";
 import { WRITE_SWITCH } from "../../core/settings-writers.js";
@@ -74,17 +75,25 @@ function valueText(value) {
 function suppliedLines(supply) {
     return supply.keys.map((key) => `SUPPLIED ${supply.team}: ${suppliedKeyPath(key.key)} ${valueText(key.own)}, which ${supply.parent} would supply as ${valueText(key.parentValue)}: ${key.dropped ? "dropped, so the parent's applies" : 'kept; --drop-keys drops it'}`);
 }
-/** A bundled file's bytes, or undefined when it cannot be read: unreadable or too big. */
-async function bytesOf(runtime, path) {
-    const size = await runtime.files.size(path);
-    if (size === undefined || size > BUNDLE_FILE_MAX_BYTES) {
-        return undefined;
-    }
+/**
+ * A bundled file's bytes, or why it cannot be read: gone, too big, or the OS error's code and message (a bundle on a
+ * synced folder its provider will not hand over, T6781), so the refusal says what to fix.
+ */
+async function fileEntryOf(runtime, path, at) {
+    const unread = (why) => ({ path: at, kind: 'file', bytes: undefined, unread: why });
     try {
-        return await runtime.fileBytes.read(path);
+        const size = await runtime.files.size(path);
+        if (size === undefined) {
+            return unread('it was gone or no regular file when read');
+        }
+        if (size > BUNDLE_FILE_MAX_BYTES) {
+            return unread(`${size} bytes, past the bundle's limit of ${BUNDLE_FILE_MAX_BYTES}`);
+        }
+        const bytes = await runtime.fileBytes.read(path);
+        return bytes === undefined ? unread('it was gone when read') : { path: at, kind: 'file', bytes };
     }
-    catch {
-        return undefined;
+    catch (error) {
+        return unread(osErrorText(error));
     }
 }
 /** Every entry under the bundle folder but the manifest, at its bundle path with forward slashes. */
@@ -93,7 +102,7 @@ async function entriesOf(runtime, dir) {
     const pathOf = (path) => relative(dir, path).split(sep).join('/');
     const entries = [];
     for (const path of walked.files.filter((file) => pathOf(file) !== BUNDLE_MANIFEST)) {
-        entries.push({ path: pathOf(path), kind: 'file', bytes: await bytesOf(runtime, path) });
+        entries.push(await fileEntryOf(runtime, path, pathOf(path)));
     }
     entries.push(...walked.links.map((path) => ({ path: pathOf(path), kind: 'link', bytes: undefined })));
     entries.push(...walked.others.map((path) => ({ path: pathOf(path), kind: 'other', bytes: undefined })));

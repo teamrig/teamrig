@@ -1,6 +1,21 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { instantField, numberField } from './guards.ts';
+import { instantField, numberField, osErrorText } from './guards.ts';
+
+describe('osErrorText', () => {
+  it('puts the code before a message that lacks it', () => {
+    assert.equal(osErrorText(Object.assign(new Error('i/o error, read'), { code: 'EIO' })), 'EIO: i/o error, read');
+  });
+
+  it('keeps a message that starts with its code as it is', () => {
+    assert.equal(osErrorText(Object.assign(new Error('EACCES: permission denied, open'), { code: 'EACCES' })), 'EACCES: permission denied, open');
+  });
+
+  it('gives the message alone, or the thrown value as text, with no code', () => {
+    assert.equal(osErrorText(new Error('gone')), 'gone');
+    assert.equal(osErrorText('odd'), 'odd');
+  });
+});
 
 describe('numberField', () => {
   it('reads a finite number, and nothing for one absent, not a number, NaN or infinite', () => {

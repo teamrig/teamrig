@@ -64,6 +64,7 @@ import type { RepoState } from '../../push-guard/push.ts';
 import { TASK_ID } from '../../register/model.ts';
 import { accountWeekOn, kitHomeAccountsOf, otherTeamsOnAccount, peerMarksOf } from '../account-teams.ts';
 import { UsageError, onePositional, requiredFlag, type Flags, type ParsedArgs } from '../args.ts';
+import { budgetUsage, usageOnlyFlags } from '../budget-usage.ts';
 import { hostNameIfKnown, hostOf, sessionTranscriptsIfKnown, transcriptsOf, usageIfMetered, usageOf } from '../host.ts';
 import { isUnsupported } from '../../ports/host/index.ts';
 import { callerOf, type TypedTimes } from '../inputs.ts';
@@ -293,6 +294,10 @@ function taskReadingLines(reading: Reading, roster: Roster, task: string): strin
 
 /** `budget [<session>] [--loops|--burn|--misses] [--day <day>] [--all]`, or `budget --task <id>` alone. */
 export async function budget(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  if (args.switches.has('usage')) {
+    return budgetUsage(args, runtime);
+  }
+  usageOnlyFlags(args);
   const [target, extra] = args.positionals;
   if (extra !== undefined) {
     throw new UsageError(`unexpected "${extra}"`);

@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
-import { closeSync, openSync } from 'node:fs';
 import { endOf } from "../core/shell-end.js";
 import { constants } from 'node:os';
 import { lowerStep, NODE_PRIORITIES, STEP_PRIORITY } from "./priority.js";
+import { stepOutputOf } from "./step-output.js";
 import { nodeLeftoverKill, nodeTreeKill } from "./tree-kill.js";
 /** The exit code recorded for a step killed at its time limit, as `timeout(1)` reports one. */
 export const TIMED_OUT_EXIT = 124;
@@ -86,8 +86,7 @@ export function nodeStepRunner(platform, kill = nodeTreeKill(platform), prioriti
     return {
         run: (request, started) => new Promise((resolve, reject) => {
             const launch = stepLaunchOf(platform, request.command, ownPriorityOf(priorities));
-            // The child holds its own handle on the log; this process's copy closes once the child has it.
-            const logFd = request.log === undefined ? undefined : openSync(request.log, 'a');
+            const output = stepOutputOf(platform, request.log);
             // Taken before the spawn, so it is at or before the step's start, as the Windows orphan sweep needs.
             const startedMs = Date.now();
             let child;
@@ -96,16 +95,16 @@ export function nodeStepRunner(platform, kill = nodeTreeKill(platform), prioriti
                     shell: launch.shell,
                     cwd: request.cwd,
                     env: { ...request.env },
-                    stdio: logFd === undefined ? 'inherit' : ['ignore', logFd, logFd],
+                    stdio: output.stdio,
                     windowsHide: true,
                     detached: platform !== 'win32',
                 });
             }
             finally {
-                if (logFd !== undefined) {
-                    closeSync(logFd);
-                }
+                output.spawned();
             }
+            // The step is reported once its output is all in its log, so the end line written after it comes last.
+            const written = output.follow(child);
             if (child.pid !== undefined) {
                 if (launch.lowerAfter) {
                     lowerStep(priorities, child.pid);
@@ -140,11 +139,11 @@ export function nodeStepRunner(platform, kill = nodeTreeKill(platform), prioriti
                 if (killed === undefined) {
                     const { pid } = child;
                     const ended = pid === undefined ? Promise.resolve() : leftovers(pid, startedMs, Date.now()).catch(() => undefined);
-                    void ended.then(() => resolve(endOf(code, signal)));
+                    void Promise.all([ended, written]).then(() => resolve(endOf(code, signal)));
                 }
                 else {
                     const { why, done } = killed;
-                    void done.then(() => resolve({ kind: why }));
+                    void Promise.all([done, written]).then(() => resolve({ kind: why }));
                 }
             });
         }),

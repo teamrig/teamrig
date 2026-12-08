@@ -247,10 +247,18 @@ describe('resolvedEntry', () => {
     assert.deepEqual(resolvedEntry(binary, 'x/a.png', { size: at.size, sha256: at.sha256 }, new Map(), 'linux'), { problem: 'is no UTF-8 text, but the manifest carries it as text' });
   });
 
-  it('names the problem of a missing, unreadable or changed entry', () => {
+  it('names the problem of a missing or unreadable entry', () => {
     assert.deepEqual(resolvedEntry(entries, 'x/two.md', recorded, new Map(), 'linux'), { problem: 'is in the manifest but not in the bundle folder' });
     const unread = new Map<string, BundleEntry>([['x/one.md', { path: 'x/one.md', kind: 'file', bytes: undefined }]]);
     assert.deepEqual(resolvedEntry(unread, 'x/one.md', recorded, new Map(), 'linux'), { problem: 'could not be read' });
+  });
+
+  it('says why an entry could not be read when the caller knows (T6781)', () => {
+    const unread = new Map<string, BundleEntry>([['x/one.md', { path: 'x/one.md', kind: 'file', bytes: undefined, unread: 'EIO: i/o error, read' }]]);
+    assert.deepEqual(resolvedEntry(unread, 'x/one.md', recorded, new Map(), 'linux'), { problem: 'could not be read (EIO: i/o error, read)' });
+  });
+
+  it('names the problem of a changed entry', () => {
     assert.deepEqual(resolvedEntry(entries, 'x/one.md', { ...recorded, size: recorded.size + 1 }, new Map(), 'linux'), {
       problem: 'differs from the size or sha256 the manifest records; the bundle was changed after its export',
     });

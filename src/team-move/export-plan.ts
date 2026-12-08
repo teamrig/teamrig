@@ -14,11 +14,12 @@ import { absolutePathsIn, tokenizeText, tokensIn, type PathRoot } from './path-t
  */
 
 /**
- * One file under a team's folder, as the caller read it: its `text` (undefined when it could not be read), or the
- * `bytes` of a file that is no UTF-8 text (an image, an archive), carried byte for byte.
+ * One file under a team's folder, as the caller read it: its `text` (undefined when it could not be read, with
+ * `unread` saying why: the OS error, a size past the bundle's limit), or the `bytes` of a file that is no UTF-8 text
+ * (an image, an archive), carried byte for byte.
  */
 export type ExportFile =
-  | { readonly path: string; readonly text: string | undefined }
+  | { readonly path: string; readonly text: string | undefined; readonly unread?: string }
   | { readonly path: string; readonly bytes: Uint8Array };
 
 /** One team to export: its folder, the files listed under it, and the inventory that sides them. */
@@ -205,9 +206,10 @@ function planBinary(bytes: Uint8Array, input: ExportInput): FileIn<undefined> | 
 }
 
 /** The steps every text file takes, a team's or an AI CLI's: read, no token already, tokenized, no secret. */
-function planText(read: string | undefined, input: ExportInput): FileIn<string> | FileRefused {
+function planText(read: string | undefined, input: ExportInput, unread: string | undefined): FileIn<string> | FileRefused {
   if (read === undefined) {
-    return { kind: 'refused', reason: 'could not be read; name it in --skip to leave it out, or fix it and export again' };
+    const why = unread === undefined ? '' : ` (${unread})`;
+    return { kind: 'refused', reason: `could not be read${why}; name it in --skip to leave it out, or fix it and export again` };
   }
   const held = tokensIn(read);
   if (held.length > 0) {
@@ -264,7 +266,7 @@ function planTeam(team: ExportTeam, input: ExportInput, rules: PathRules, usedSk
       }
       continue;
     }
-    const planned = 'bytes' in file ? planBinary(file.bytes, input) : planText(file.text, input);
+    const planned = 'bytes' in file ? planBinary(file.bytes, input) : planText(file.text, input, file.unread);
     if (planned.kind === 'refused') {
       result.refusals.push({ team: team.name, path, reason: planned.reason });
       continue;
@@ -305,7 +307,7 @@ function planHostFolder(folder: ExportHostFolder, input: ExportInput, rules: Pat
       result.refusals.push({ team: place, path, reason: "is no UTF-8 text, and an AI CLI's file goes in only as text; name it in --skip" });
       continue;
     }
-    const planned = planText(file.text, input);
+    const planned = planText(file.text, input, file.unread);
     if (planned.kind === 'refused') {
       result.refusals.push({ team: place, path, reason: planned.reason });
       continue;

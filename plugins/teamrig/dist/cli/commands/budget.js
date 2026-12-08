@@ -36,6 +36,7 @@ import { indexMarks } from "../../inbox/marks.js";
 import { TASK_ID } from "../../register/model.js";
 import { accountWeekOn, kitHomeAccountsOf, otherTeamsOnAccount, peerMarksOf } from "../account-teams.js";
 import { UsageError, onePositional, requiredFlag } from "../args.js";
+import { budgetUsage, usageOnlyFlags } from "../budget-usage.js";
 import { hostNameIfKnown, hostOf, sessionTranscriptsIfKnown, transcriptsOf, usageIfMetered, usageOf } from "../host.js";
 import { isUnsupported } from "../../ports/host/index.js";
 import { callerOf } from "../inputs.js";
@@ -216,6 +217,10 @@ function taskReadingLines(reading, roster, task) {
 }
 /** `budget [<session>] [--loops|--burn|--misses] [--day <day>] [--all]`, or `budget --task <id>` alone. */
 export async function budget(args, runtime) {
+    if (args.switches.has('usage')) {
+        return budgetUsage(args, runtime);
+    }
+    usageOnlyFlags(args);
     const [target, extra] = args.positionals;
     if (extra !== undefined) {
         throw new UsageError(`unexpected "${extra}"`);

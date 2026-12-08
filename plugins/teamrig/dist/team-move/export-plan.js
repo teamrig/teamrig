@@ -36,9 +36,10 @@ function planBinary(bytes, input) {
     return { kind: 'in', text: undefined, bytes, size: bytes.length, sha256: sha256Of(bytes), tokens: new Map(), loose: [] };
 }
 /** The steps every text file takes, a team's or an AI CLI's: read, no token already, tokenized, no secret. */
-function planText(read, input) {
+function planText(read, input, unread) {
     if (read === undefined) {
-        return { kind: 'refused', reason: 'could not be read; name it in --skip to leave it out, or fix it and export again' };
+        const why = unread === undefined ? '' : ` (${unread})`;
+        return { kind: 'refused', reason: `could not be read${why}; name it in --skip to leave it out, or fix it and export again` };
     }
     const held = tokensIn(read);
     if (held.length > 0) {
@@ -84,7 +85,7 @@ function planTeam(team, input, rules, usedSkips) {
             }
             continue;
         }
-        const planned = 'bytes' in file ? planBinary(file.bytes, input) : planText(file.text, input);
+        const planned = 'bytes' in file ? planBinary(file.bytes, input) : planText(file.text, input, file.unread);
         if (planned.kind === 'refused') {
             result.refusals.push({ team: team.name, path, reason: planned.reason });
             continue;
@@ -116,7 +117,7 @@ function planHostFolder(folder, input, rules, usedSkips) {
             result.refusals.push({ team: place, path, reason: "is no UTF-8 text, and an AI CLI's file goes in only as text; name it in --skip" });
             continue;
         }
-        const planned = planText(file.text, input);
+        const planned = planText(file.text, input, file.unread);
         if (planned.kind === 'refused') {
             result.refusals.push({ team: place, path, reason: planned.reason });
             continue;

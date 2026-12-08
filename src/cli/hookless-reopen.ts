@@ -2,7 +2,7 @@ import type { Roster } from '../config/roster.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import type { TimeZone } from '../core/zone.ts';
-import type { HostSteps } from '../ports/host/index.ts';
+import type { HostSteps, RunningProgram } from '../ports/host/index.ts';
 import type { CloseRecord, SessionLogRecord } from '../sessions/log.ts';
 import type { SessionRecord } from '../sessions/record.ts';
 
@@ -54,6 +54,32 @@ export function hooklessReopensOf(records: readonly SessionLogRecord[], starts: 
     const start = starts.get(id);
     return start === undefined || !(Date.parse(start.at) > since) ? [{ id, at, resumed: reopen.resumed }] : [];
   });
+}
+
+/** Whether `commandLine` names host session `session`: as a word of its own (`--resume <id>`, `resume <id>`) or a flag's value (`--resume=<id>`). */
+function namesSession(commandLine: string, session: string): boolean {
+  return commandLine
+    .split(/[\s\0]+/)
+    .some((word) => word === session || word.endsWith(`=${session}`));
+}
+
+/**
+ * The hookless reopens whose tab may still run (T6038). A reopen that resumed a host session runs only while one of
+ * the host's session processes (`isSessionProcess`) names that session on its command line, a fork of it included;
+ * with none, its tab ended and there is no tab to exit: the pass already calls such a session AWAY, with the reopen
+ * as its route, so a HOOKLESS line would hand the reader a wrong step. Kept, as it cannot be ruled out: every reopen
+ * when the processes could not be listed (`listed` undefined), one that opened fresh (no session id to look for),
+ * and one while a session process's command line is hidden from this user.
+ */
+export function runningReopensOf(hookless: readonly HooklessReopen[], listed: readonly RunningProgram[] | undefined, isSessionProcess: (process: RunningProgram) => boolean): HooklessReopen[] {
+  if (listed === undefined) {
+    return [...hookless];
+  }
+  const sessions = listed.filter(isSessionProcess);
+  if (sessions.some((process) => process.commandLine === '')) {
+    return [...hookless];
+  }
+  return hookless.filter(({ resumed }) => resumed === undefined || sessions.some((process) => namesSession(process.commandLine, resumed)));
 }
 
 /**
