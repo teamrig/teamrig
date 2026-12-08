@@ -1,12 +1,14 @@
-import type { HookEvent, HookReply } from '../ports/host/index.ts';
+import type { HookEvent, HookReply, ShellCall } from '../ports/host/index.ts';
 import { PASS_RECORD_FOLDER } from '../push-guard/pass-record.ts';
 import { refusal } from './permission.ts';
+import { recordWordsOfLine } from './record-prose.ts';
 
 /**
  * The pass-record guard: a tree's pass record (src/push-guard/pass-record.ts) lets a push or a merge skip the checks
  * that tree already passed, so only the repo's local runner may write one. The guard refuses a session's own write of
  * one: a file-writing call naming a path in the records' folder, and a shell line naming the folder at all (the line's
- * reads too, since a shell line's writes cannot be told from its reads; the tools that only read or search stay open).
+ * reads too, since a shell line's writes cannot be told from its reads; the tools that only read or search stay open,
+ * and so does the prose of a line of only teamrig record commands).
  * It reads only the call: a script the line starts, or a path built when it runs, still reaches the folder, since
  * sessions and the runner share one account (stopgap T791: phase 2 runs the runner on an account of its own).
  */
@@ -17,16 +19,31 @@ const IN_RECORD_FOLDER = new RegExp(`(^|[\\\\/])${PASS_RECORD_FOLDER}[\\\\/]`, '
 /** The folder's name as a word of its own: `.git/local-ci/x.json`, `'local-ci'`, not `my-local-ci`. */
 const NAMES_RECORD_FOLDER = new RegExp(`(?<![\\w-])${PASS_RECORD_FOLDER}(?![\\w-])`, 'i');
 
+/**
+ * The texts of a shell line the guard judges: the line as written, or, when every text its shell may run is only
+ * teamrig record commands (`recordWordsOfLine`), their words without the prose, so a note naming the folder is text
+ * the register stores (T6785: a `teamrig add --description` naming it was refused).
+ */
+function judgedTexts(call: ShellCall, cwd: string | undefined, home: string): readonly string[] {
+  const line = call.command;
+  if (line === undefined) {
+    return [];
+  }
+  const readings = call.readings.length === 0 ? [line] : call.readings;
+  const record = recordWordsOfLine(readings, { cwd, home, dialect: call.dialect });
+  return record === undefined ? [line] : record.map((word) => word.text);
+}
+
 /** What in the call reaches the pass records, for the reason; undefined when nothing does. */
-export function passRecordReach(event: HookEvent): string | undefined {
+export function passRecordReach(event: HookEvent, home: string): string | undefined {
   const { call } = event;
   if (call?.kind === 'edit') {
     const path = call.files.map((file) => file.path).find((each) => each !== undefined && IN_RECORD_FOLDER.test(each));
     return path === undefined ? undefined : `this ${call.name} writes ${path}, in the folder of the trees' pass records`;
   }
   if (call?.kind === 'shell') {
-    const line = call.command;
-    return line !== undefined && NAMES_RECORD_FOLDER.test(line) ? `this ${call.name} line names ${PASS_RECORD_FOLDER}, the folder of the trees' pass records` : undefined;
+    const named = judgedTexts(call, event.cwd, home).some((text) => NAMES_RECORD_FOLDER.test(text));
+    return named ? `this ${call.name} line names ${PASS_RECORD_FOLDER}, the folder of the trees' pass records` : undefined;
   }
   return undefined;
 }
@@ -41,8 +58,11 @@ export function passRecordReason(reach: string): string {
   );
 }
 
-/** The reply to a file write or a shell call about to run: a refusal when it reaches the pass records, else none. */
-export function passRecordGuardReply(event: HookEvent): HookReply | undefined {
-  const reach = passRecordReach(event);
+/**
+ * The reply to a file write or a shell call about to run: a refusal when it reaches the pass records, else none.
+ * `home` is the user's home, where a `~` in the line's program words points.
+ */
+export function passRecordGuardReply(event: HookEvent, home: string): HookReply | undefined {
+  const reach = passRecordReach(event, home);
   return reach === undefined ? undefined : refusal(passRecordReason(reach));
 }
