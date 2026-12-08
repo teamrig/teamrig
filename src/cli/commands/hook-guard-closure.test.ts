@@ -39,6 +39,13 @@ describe('what a guard hook loads at its start (T6807)', () => {
     });
   }
 
+  it('the CLI start a guard thread loads (node-main.ts) loads no conformance kit and no command but the merge and queue argument readers', () => {
+    const loads = loadsOf('../node-main.ts');
+    assert.deepEqual(loads.filter((file) => file.endsWith('composition/terminal-kit.ts') || file.endsWith('conformance/index.ts')), []);
+    assert.deepEqual(loads.filter((file) => !file.startsWith('../')), ['merge-args.ts', 'queue-args.ts']);
+    assert.ok(loads.length <= GUARD_CEILING, `node-main.ts loads ${loads.length} files`);
+  });
+
   it('hook-guard-set.ts loads no member until the set runs it, and no hook.ts', () => {
     const loads = loadsOf('hook-guard-set.ts');
     assert.deepEqual(loads.filter((file) => ['hook.ts', ...GUARD_MODULES, ...SET_ONLY_MODULES].includes(file)), []);

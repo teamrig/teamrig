@@ -53,7 +53,7 @@ import type { TreeState } from '../delivery/push-pass.ts';
 import type { PackageRegistry } from '../package-guard/registry.ts';
 import { CONTEXT_MAX_CHARS, TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
 import type { ExecPorts } from '../exec/ports.ts';
-import type { TerminalPrograms } from '../composition/terminal-kit.ts';
+import type { TerminalPrograms } from '../composition/terminal-programs.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
 import type { OwnerProofAdapters } from '../owner-proof/port.ts';
 import type { PointerGit } from '../setup/pointer-ignore.ts';
