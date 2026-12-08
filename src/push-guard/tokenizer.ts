@@ -537,6 +537,20 @@ export function isStaticWord(word: ShellWord): boolean {
   return !word.dynamic && word.parts !== undefined && word.parts.every((part) => part.kind === 'text' && (part.quoted || !EXPANDS.test(part.text)));
 }
 
+/** Characters bash reads as a glob in unquoted text. */
+const GLOB = /[*?[]/;
+
+/**
+ * True for a bash word whose unquoted text holds a glob (`*`, `?` or `[`): when a file name in the folder matches it,
+ * bash puts every matching name in its place, any number of words, so `--no-dry-ru?` may reach git as `--no-dry-run`.
+ * It is not part of {@link ShellWord.dynamic}, as guards read a pattern as written on purpose (an rm of `~/.t*`,
+ * `pnpm add lib@workspace:*`). A guard whose softer reading needs every word known asks this too. PowerShell and cmd
+ * hand a glob to the program as written; their words carry no parts.
+ */
+export function globs(word: ShellWord): boolean {
+  return word.parts?.some((part) => part.kind === 'text' && !part.quoted && GLOB.test(part.text)) === true;
+}
+
 /** How a piece of a word was written: unquoted text, quoted or escaped text, or something only known when it runs. */
 type Piece = 'unquoted' | 'quoted' | 'dynamic';
 

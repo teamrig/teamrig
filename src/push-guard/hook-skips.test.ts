@@ -60,6 +60,14 @@ describe('hookSkips: options', () => {
       ['git log --no-verify', []],
     ]);
   });
+
+  it('keeps a written skip when a glob ahead of --verify may turn into an option that takes it as a value', () => {
+    expectSkips([
+      ['git commit --no-verify -? --verify', ['commit|--no-verify']],
+      ['git commit --no-verify -[m] --verify', ['commit|--no-verify']],
+      ["git commit --no-verify '-?' --verify", []],
+    ]);
+  });
 });
 
 describe('hookSkips: overrides', () => {

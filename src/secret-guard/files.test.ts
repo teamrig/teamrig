@@ -5,7 +5,7 @@ import { DEFAULT_SECRET_GUARD } from '../config/defaults.ts';
 import { programsOf } from '../package-guard/programs.ts';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
 import { testSecrets } from '../testing/host.ts';
-import { fileFindings, isPrinter } from './files.ts';
+import { fileFindings, isPrinter, pathspecPattern } from './files.ts';
 import { describeFinding } from './findings.ts';
 import { DEFAULT_SECRET_PATHS, SecretPaths } from './paths.ts';
 import { secretRulesOf } from './rules.ts';
@@ -90,6 +90,35 @@ describe('fileFindings', () => {
       'the content of .env',
       'the content of .env',
     ]);
+  });
+
+  it('reads the words after -- as pathspecs: one that excludes names nothing, magic comes off the rest (T6689)', () => {
+    for (const dialect of ['bash', 'powershell'] as const) {
+      assert.deepEqual(
+        printed(
+          "git grep -n x -- src ':!*.test.ts' ':!src/testing/recorded/**'; git diff a b -- . ':!docs/**'; git diff -- ':(exclude).env' ':^.env' ':(top,exclude).env' ':/!.env'",
+          dialect,
+        ),
+        [],
+        dialect,
+      );
+    }
+    assert.deepEqual(printed("git diff -- ':(top).env'; git show HEAD -- ':/.env'; git log -p -- ':!src' .env; git grep x -- '::.env'"), [
+      'the content of .env',
+      'the content of .env',
+      'the content of .env',
+      'the content of .env',
+    ]);
+    // A revision's file is named before --; after it, git reads every word as a path.
+    assert.deepEqual(printed('git diff -- HEAD:.env; git show HEAD:.env --'), ['the content of .env']);
+    assert.deepEqual(printed("git --literal-pathspecs diff -- ':!.env'; git --literal-pathspecs diff -- .env"), ['the content of .env']);
+  });
+
+  it('takes the magic off a pathspec, naming nothing for one that excludes', () => {
+    assert.deepEqual(
+      [':!x/**', ':^x', ':(exclude)x', ':(top, exclude)x', ':/!:x', ':(top)x', ':/x', '::x', ':x', ':', ':()', 'x', '!x'].map(pathspecPattern),
+      [[], [], [], [], [], ['x'], ['x'], ['x'], ['x'], ['.'], ['.'], ['x'], ['!x']],
+    );
   });
 
   it('reads PowerShell and cmd printers', () => {

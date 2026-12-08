@@ -2,11 +2,15 @@
 const TEXT_IN_WILDCARD = 1;
 /** A part of the word's wildcard read by text of the glob. */
 const WILDCARD_IN_TEXT = 2;
-/** Both: the word and the glob only meet where each one's wildcard covers the other's text, a coincidence. */
+/**
+ * Both, within one name: the word and the glob only meet where each one's wildcard covers the other's text, a
+ * coincidence. A glob's `*` and `?` never reach a `/`, so the coincidence lives inside one name; two one-way crossings
+ * in different names are two facts, each of which counts (T5446).
+ */
 const CROSSED = TEXT_IN_WILDCARD | WILDCARD_IN_TEXT;
 /**
- * True when some path fits `word` and is a secret: a tried glob accepts it on a reading that does not cross both ways,
- * and the last glob that accepts it is no `!glob`. A word meets a glob by coincidence when its text needs a wildcard
+ * True when some path fits `word` and is a secret: a tried glob accepts it on a reading that does not cross both ways
+ * within one name, and the last glob that accepts it is no `!glob`. A word meets a glob by coincidence when its text needs a wildcard
  * of the glob and its wildcard needs text of the glob: `*.ts` fits `.env.*` only as `.env.ts`, where the `*` stands
  * for `.env` and the glob's `*` for `ts`, and `grep x *.ts` reads no secret. A word whose text the glob spells
  * (`.env.l*`, `deploy/id_*`) or whose wildcard the glob's wildcard covers (`b*.pem`, `b[./]pem`) crosses one way at
@@ -141,6 +145,15 @@ function crossing(word, glob) {
     }
     return (word === 'star' || word === 'folders') && glob === 'literal' ? WILDCARD_IN_TEXT : 0;
 }
+/**
+ * True when `char` is a `/` both sides read at a name boundary: neither reads it with a wildcard of one name (`one`,
+ * a ripgrep set that reaches a slash; `star` never does). There the next name starts its crossings afresh: the slash's
+ * own crossing included, since a `**` or a literal `/` on either side leaves the names lined up.
+ */
+function atNameBoundary(char, word, glob) {
+    const inName = (role) => role === 'one' || role === 'star';
+    return char === '/' && !inName(word) && !inName(glob);
+}
 /** The sets of pairs of the word with the tried globs, numbered, with their steps and whether any pair accepts. */
 class PairSteps {
     start;
@@ -179,13 +192,16 @@ class PairSteps {
         this.accepting.set(id, accepts);
         return accepts;
     }
-    /** The pairs after reading `char`, without those that crossed both ways or that a pair with no crossing stands for. */
+    /**
+     * The pairs after reading `char`, without those that crossed both ways within one name or that a pair with no
+     * crossing stands for.
+     */
     stepped(pairs, char) {
         const next = new Map();
         for (const pair of pairs) {
             for (const wordMove of this.movesOf(0, pair.word, char)) {
                 for (const globMove of this.movesOf(pair.glob + 1, pair.at, char)) {
-                    const crossed = pair.crossed | crossing(wordMove.role, globMove.role);
+                    const crossed = atNameBoundary(char, wordMove.role, globMove.role) ? 0 : pair.crossed | crossing(wordMove.role, globMove.role);
                     if (crossed !== CROSSED) {
                         const made = { word: wordMove.to, glob: pair.glob, at: globMove.to, crossed };
                         next.set(this.key(made), made);

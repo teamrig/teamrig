@@ -1,4 +1,5 @@
 import { configWrite, HOOKS_PATH_KEY } from "./invocations.js";
+import { globs } from "./tokenizer.js";
 function spec(shortSkips, valuedShorts, attachedShorts, valuedLongs) {
     return { shortSkips, valuedShorts, attachedShorts, valuedLongs: new Set(valuedLongs.map((name) => `--${name}`)) };
 }
@@ -44,8 +45,9 @@ function isNoVerify(name) {
  * is not read as an option.
  *
  * A `--verify` cancels a skip only when every option word, values included, is written out: the shell drops an empty
- * value and splits an unquoted one (5.1 also splits one holding a double quote), so a word only known when it runs may
- * change which word git reads as an option. With such a word among them, the last skip written counts.
+ * value and splits an unquoted one (5.1 also splits one holding a double quote), and puts the file names a glob matches
+ * in its place, so a word only known when it runs, or a glob (`-?` may be `-m`), may change which word git reads as an
+ * option. With such a word among them, the last skip written counts.
  */
 function skipOption(args, options) {
     let skip;
@@ -53,7 +55,8 @@ function skipOption(args, options) {
     let doubtful = false;
     /** Takes the word after `index` as a value, noting whether it is only known when it runs. */
     const valueAfter = (index) => {
-        doubtful ||= args[index + 1]?.dynamic === true;
+        const value = args[index + 1];
+        doubtful ||= value !== undefined && (value.dynamic || globs(value));
         return index + 1;
     };
     for (let index = 0; index < args.length; index += 1) {
@@ -62,7 +65,7 @@ function skipOption(args, options) {
             break;
         }
         const { text } = word;
-        doubtful ||= word.dynamic;
+        doubtful ||= word.dynamic || globs(word);
         if (word.dynamic || !text.startsWith('-') || text === '-') {
             continue;
         }

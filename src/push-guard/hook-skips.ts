@@ -1,5 +1,5 @@
 import { configWrite, HOOKS_PATH_KEY, type GitInvocation } from './invocations.ts';
-import type { ShellWord } from './tokenizer.ts';
+import { globs, type ShellWord } from './tokenizer.ts';
 
 /** A git command a line runs without the repository's hooks, and what in it turns them off, as written. */
 export interface HookSkip {
@@ -71,8 +71,9 @@ function isNoVerify(name: string): boolean {
  * is not read as an option.
  *
  * A `--verify` cancels a skip only when every option word, values included, is written out: the shell drops an empty
- * value and splits an unquoted one (5.1 also splits one holding a double quote), so a word only known when it runs may
- * change which word git reads as an option. With such a word among them, the last skip written counts.
+ * value and splits an unquoted one (5.1 also splits one holding a double quote), and puts the file names a glob matches
+ * in its place, so a word only known when it runs, or a glob (`-?` may be `-m`), may change which word git reads as an
+ * option. With such a word among them, the last skip written counts.
  */
 function skipOption(args: readonly ShellWord[], options: OptionSpec): string | undefined {
   let skip: string | undefined;
@@ -80,7 +81,8 @@ function skipOption(args: readonly ShellWord[], options: OptionSpec): string | u
   let doubtful = false;
   /** Takes the word after `index` as a value, noting whether it is only known when it runs. */
   const valueAfter = (index: number): number => {
-    doubtful ||= args[index + 1]?.dynamic === true;
+    const value = args[index + 1];
+    doubtful ||= value !== undefined && (value.dynamic || globs(value));
     return index + 1;
   };
   for (let index = 0; index < args.length; index += 1) {
@@ -89,7 +91,7 @@ function skipOption(args: readonly ShellWord[], options: OptionSpec): string | u
       break;
     }
     const { text } = word;
-    doubtful ||= word.dynamic;
+    doubtful ||= word.dynamic || globs(word);
     if (word.dynamic || !text.startsWith('-') || text === '-') {
       continue;
     }

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.547.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.547.0...teamrig-v0.547.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **push-guard:** keep a refspec's doubt when another refspec pushes a protected branch (T6682) ([8cbdf30](https://github.com/teamrig/teamrig/commit/8cbdf30bb61db7d21287c9f2a7fa3844aef61806))
+* **push-guard:** read an unquoted glob as a word the shell may turn into file names (T6682) ([2307512](https://github.com/teamrig/teamrig/commit/2307512496f38e7d40bba5061cd963227008278c))
+* **secret-guard:** a git pathspec that excludes a path names nothing it prints (T6689) ([aa2e2f6](https://github.com/teamrig/teamrig/commit/aa2e2f6f57b43f0de4dcbdeaaf0958ba29a42b9f))
+* **secret-guard:** crossings are counted per name (T5446) ([b9cd23a](https://github.com/teamrig/teamrig/commit/b9cd23adc1844b875d038ecbf52e52a5d709b891))
+
 ## [0.547.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.546.0...teamrig-v0.547.0) (2026-12-08)
 
 

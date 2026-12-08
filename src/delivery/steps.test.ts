@@ -210,15 +210,18 @@ describe('nodeStepRunner', () => {
   });
 
   it('reports a logged step soon after it ends, though a program it left running still holds its output', async () => {
+    // The holder idles far past the bound, so a loaded host's slow sweep of what the step left (24 s seen, T6774)
+    // stays under it, while a runner that waited for the holder's end would still run past it; `after` ends it.
+    const holderIdleMs = 120_000;
     const started = join(dir, 'holder-started');
     idlers.push(started);
-    await writeFile(join(dir, 'holder.cjs'), `${WRITE_PROCESS_SCRIPT}; setTimeout(() => undefined, ${IDLE_MS});`);
+    await writeFile(join(dir, 'holder.cjs'), `${WRITE_PROCESS_SCRIPT}; setTimeout(() => undefined, ${holderIdleMs});`);
     // cmd's start /b hands the program the step's own output handles; a Node child started by Node would get its own.
     const command = process.platform === 'win32' ? `start /b node holder.cjs "${started}"` : `node holder.cjs "${started}" &`;
     const startedAt = Date.now();
-    const end = await runner.run({ command, cwd: dir, env: process.env, timeoutMs: 60_000, log: join(dir, 'holder.log') });
+    const end = await runner.run({ command, cwd: dir, env: process.env, timeoutMs: holderIdleMs, log: join(dir, 'holder.log') });
     assert.deepEqual(end, { kind: 'exited', code: 0 });
-    assert.ok(Date.now() - startedAt < IDLE_MS / 2, `reported after ${Date.now() - startedAt} ms`);
+    assert.ok(Date.now() - startedAt < holderIdleMs / 2, `reported after ${Date.now() - startedAt} ms`);
   });
 
   /** A step that starts a grandchild, which writes its pid and the time to `started` once it runs, then idles 10 s. */

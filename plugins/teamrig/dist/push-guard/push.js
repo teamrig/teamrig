@@ -2,6 +2,7 @@ import { BranchMoves } from "./branch-moves.js";
 import { findGitInvocations } from "./invocations.js";
 import { bareMirror } from "./mirror-remote.js";
 import { namedPushTarget } from "./named-push.js";
+import { globs } from "./tokenizer.js";
 /** `git push` long options, so an abbreviation (`--dry`, `--mirr`) reads as git reads it. */
 const PUSH_LONG_OPTIONS = [
     'all', 'branches', 'mirror', 'delete', 'tags', 'dry-run', 'porcelain', 'force', 'force-with-lease', 'force-if-includes', 'repo',
@@ -41,6 +42,10 @@ const CURRENT_BRANCH_QUERY = String.raw `\s*git\s+(?:branch\s+--show-current|rev
 const CURRENT_BRANCH = new RegExp(String.raw `\$\(${CURRENT_BRANCH_QUERY}\)|` + '`' + CURRENT_BRANCH_QUERY + '`', 'g');
 const NO_FLAGS = { force: false, leased: false, delete: false, dryRun: false, all: false, mirror: false, prune: false, help: false };
 const NO_WORD = { text: '', dynamic: false };
+/** True for a word bash may hand git as other text, or as more or fewer words: one only known when it runs, or a glob. */
+function unsettled(word) {
+    return word !== undefined && (word.dynamic || globs(word));
+}
 /** The flags that make a push softer when on; every other flag makes it softer when a `--no-` turns it off. */
 const SOFT_WHEN_ON = new Set(['dryRun', 'help']);
 /**
@@ -82,13 +87,13 @@ function readPushArgs(invocation) {
     let doubtful = false;
     /** Takes the word after `index` as a value, noting whether it is only known when it runs. */
     const valueAfter = (index) => {
-        doubtful ||= args[index + 1]?.dynamic === true;
+        doubtful ||= unsettled(args[index + 1]);
         return index + 1;
     };
     for (let index = 0; index < args.length; index += 1) {
         const arg = args[index] ?? NO_WORD;
         const text = arg.text;
-        doubtful ||= !endOfOptions && arg.dynamic;
+        doubtful ||= !endOfOptions && unsettled(arg);
         if (endOfOptions || arg.dynamic || !text.startsWith('-') || text === '-') {
             positionals.push(arg);
         }
@@ -147,7 +152,7 @@ function readSendPack(invocation) {
             positionals.push(arg);
         }
     }
-    const flags = settledFlags(settings, invocation.args.some((arg) => arg.dynamic));
+    const flags = settledFlags(settings, invocation.args.some(unsettled));
     const [remote, ...refs] = positionals;
     const refspecs = stdin ? [...refs, { text: '<stdin>', dynamic: true }] : refs;
     return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false };
@@ -217,6 +222,8 @@ const askInDoubt = (doubt) => ({ decision: 'ask', updates: [], doubt });
 const DYNAMIC_REMOTE = 'its remote is only known when it runs, and may carry refspecs or flags';
 /** `-c remote.<name>.push=...` or a GIT_CONFIG file can map a bare push, or a refspec with no `:<dst>`, onto any remote branch. */
 const CONFIG_OVERRIDE = 'a -c option or GIT_CONFIG variable can change where it pushes';
+/** bash puts the file names a glob matches in its place, so `ma?n` may push `main`, and `fe*` a refspec such as `+HEAD:main`. */
+const GLOB_REFSPEC = 'a refspec holds a glob the shell may turn into file names';
 /** The doubt of a push whose branch or push target git did not answer for (T3384): where it goes is not known. */
 function unansweredDoubt(reason) {
     return `git did not answer a read of where it pushes (${reason})`;
@@ -266,7 +273,7 @@ class PushJudge {
     }
     /** A push with no refspec: it updates the branch's push target, else the branch of the same name. */
     bare(push, dir, view) {
-        if (push.remote?.dynamic === true) {
+        if (unsettled(push.remote)) {
             return askInDoubt(DYNAMIC_REMOTE);
         }
         if (push.configOverride) {
@@ -303,7 +310,7 @@ class PushJudge {
         if (push.force) {
             return DENY;
         }
-        const via = push.remote === undefined ? (pushTarget?.split('/')[0] ?? 'origin') : push.remote.dynamic ? undefined : push.remote.text;
+        const via = push.remote === undefined ? (pushTarget?.split('/')[0] ?? 'origin') : unsettled(push.remote) ? undefined : push.remote.text;
         const source = this.headSource(view);
         return { decision: 'ask', updates: via === undefined || source === undefined ? [] : [{ dir, base: `${via}/${target}`, source }] };
     }
@@ -316,7 +323,7 @@ class PushJudge {
         if (push.force || push.prune) {
             return DENY;
         }
-        const dir = push.mapsNamed && push.remote?.dynamic !== true && !push.configOverride ? push.dir : undefined;
+        const dir = push.mapsNamed && !unsettled(push.remote) && !push.configOverride ? push.dir : undefined;
         return dir !== undefined && this.mirrorOf(push, dir, view).kind === 'mirror' ? DENY : ASK_UNLISTED;
     }
     /**
@@ -341,9 +348,9 @@ class PushJudge {
     /** A push with refspecs: each destination that is (or, as a glob, covers) a protected branch asks, or denies when forced or deleted. */
     explicit(push, view, change) {
         let asked = false;
-        let doubt = push.remote?.dynamic === true ? DYNAMIC_REMOTE : undefined;
+        let doubt = unsettled(push.remote) ? DYNAMIC_REMOTE : undefined;
         const updates = [];
-        const remote = push.remote === undefined || push.remote.dynamic ? undefined : push.remote.text;
+        const remote = push.remote === undefined || unsettled(push.remote) ? undefined : push.remote.text;
         for (let index = 0; index < push.refspecs.length; index += 1) {
             const word = push.refspecs[index] ?? NO_WORD;
             if (!word.dynamic && word.text === 'tag') {
@@ -354,6 +361,10 @@ class PushJudge {
             if (text === undefined) {
                 doubt ??= 'a refspec is only known when it runs';
                 continue;
+            }
+            if (globs(word)) {
+                // Still read as written: with no file matching it, bash hands git the glob itself.
+                doubt ??= GLOB_REFSPEC;
             }
             if (text === ':' || text === '+:') {
                 // `:` pushes every branch the remote also has, protected ones included.
@@ -399,7 +410,8 @@ class PushJudge {
                 updates.push({ dir: push.dir, base: `${remote}/${branch}`, source: sent });
             }
         }
-        if (asked) {
+        // A doubt stands beside a protected refspec: the unread one may force or delete it, so it never reads as a normal push.
+        if (asked && doubt === undefined) {
             return { decision: 'ask', updates };
         }
         return doubt === undefined ? ALLOW : askInDoubt(doubt);
@@ -412,7 +424,7 @@ class PushJudge {
         if (push.configOverride) {
             return { kind: 'doubt', doubt: CONFIG_OVERRIDE };
         }
-        if (push.remote === undefined || push.remote.dynamic) {
+        if (push.remote === undefined || unsettled(push.remote)) {
             return { kind: 'doubt', doubt: DYNAMIC_REMOTE };
         }
         if (push.dir === undefined) {

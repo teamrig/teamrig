@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isStaticWord, parseHeldText, parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
+import { globs, isStaticWord, parseHeldText, parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
 
 const show = (word: ShellWord): string => (word.dynamic ? `~${word.text}` : word.text);
 
@@ -688,5 +688,20 @@ describe('isStaticWord', () => {
   it('refuses a word only known when it runs, or unquoted text bash expands', () => {
     assert.deepEqual(statics('echo $B "$B" $(x) {a,b} *.ts a?b [ab] ~/x'), [true, false, false, false, false, false, false, false, false]);
     assert.equal(isStaticWord({ text: 'a', dynamic: false }), false);
+  });
+});
+
+describe('globs', () => {
+  /** Each word of a line's last command, as `globs` reads it in `dialect`. */
+  const globbing = (line: string, dialect: ShellDialect = 'bash'): boolean[] => (parseShell(line, dialect).commands.at(-1)?.words ?? []).map(globs);
+
+  it('finds unquoted *, ? or [ in a bash word, wherever it stands', () => {
+    assert.deepEqual(globbing('git push -n --no-dry-ru? origin ma?n m[a]in fe* "$B"*'), [false, false, false, true, false, true, true, true, true]);
+  });
+
+  it('leaves quoted or escaped glob characters, ~ and words with no parts alone', () => {
+    assert.deepEqual(globbing(String.raw`echo 'a*' "b?" c\[ ~/x $B`), [false, false, false, false, false, false]);
+    assert.deepEqual(globbing('git push origin ma?n', 'powershell'), [false, false, false, false]);
+    assert.equal(globs({ text: 'a*', dynamic: false }), false);
   });
 });

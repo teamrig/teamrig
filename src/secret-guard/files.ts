@@ -123,12 +123,15 @@ function stdinFiles(run: ProgramRun): string[] {
 
 /**
  * What a git call prints by name: each path and `rev:path` of `show`, `diff`, `blame` and their kind, and those of
- * `log` with a patch option. A diff with no path, or a search, may print a tracked secret it never names: a gap.
+ * `log` with a patch option; after `--`, each pathspec's pattern, none for one that excludes. A diff with no path, or
+ * a search, may print a tracked secret it never names: a gap.
  */
 function gitNamed(args: readonly ShellWord[]): string[] {
   const texts = args.map((arg) => arg.text);
   let index = 0;
+  let literal = false;
   while (index < texts.length && (texts[index] ?? '').startsWith('-')) {
+    literal ||= texts[index] === '--literal-pathspecs';
     index += GIT_VALUED.has(texts[index] ?? '') ? 2 : 1;
   }
   const subcommand = texts[index];
@@ -139,8 +142,41 @@ function gitNamed(args: readonly ShellWord[]): string[] {
     return [];
   }
   const named = subcommand === 'grep' ? gitGrepOperands(restWords).map((word) => word.text) : rest;
-  return named.filter((text) => !text.startsWith('-')).flatMap((text) => {
-    const revision = /^(?![A-Za-z]:[\\/])[^:]*:(.+)$/.exec(text);
-    return revision === null ? [text] : [revision[1] ?? ''];
-  });
+  const end = named.indexOf('--');
+  const before = end === -1 ? named : named.slice(0, end);
+  const pathspecs = end === -1 ? [] : named.slice(end + 1);
+  return [
+    ...before.filter((text) => !text.startsWith('-')).flatMap((text) => {
+      const revision = /^(?![A-Za-z]:[\\/])[^:]*:(.+)$/.exec(text);
+      return revision === null ? [text] : [revision[1] ?? ''];
+    }),
+    // After `--` git reads every word as a path, never a revision or an option.
+    ...pathspecs.flatMap((text) => (literal ? [text] : pathspecPattern(text))),
+  ];
+}
+
+/** Long pathspec magic: `:(top,icase)pattern`. */
+const LONG_MAGIC = /^:\(([^)]*)\)(.*)$/s;
+/** Short pathspec magic: `:` then any of `/`, `!`, `^`, then an optional `:` before the pattern. */
+const SHORT_MAGIC = /^:([/!^]*):?(.*)$/s;
+
+/**
+ * The pattern a git pathspec names files by, its magic taken off; none for one that excludes (`:!x`, `:^x`,
+ * `:(exclude)x`), as git never prints what it leaves out. A pattern that is empty names the whole tree.
+ */
+export function pathspecPattern(text: string): string[] {
+  const long = LONG_MAGIC.exec(text);
+  const short = long === null ? SHORT_MAGIC.exec(text) : null;
+  const excludes =
+    long !== null
+      ? (long[1] ?? '')
+          .split(',')
+          .map((word) => word.trim())
+          .includes('exclude')
+      : /[!^]/.test(short?.[1] ?? '');
+  if (excludes) {
+    return [];
+  }
+  const pattern = long?.[2] ?? short?.[2] ?? text;
+  return [pattern === '' ? '.' : pattern];
 }

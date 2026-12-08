@@ -550,7 +550,8 @@ describe('evaluatePushes: where a push hides', () => {
       ['git push origin tag v1', 'allow'],
       ["git push origin 'refs/heads/*:refs/heads/*'", 'ask'],
       ["git push --prune origin 'refs/heads/*:refs/heads/*'", 'deny'],
-      ['git push origin feature:ma*', 'ask'],
+      ["git push origin 'feature:ma*'", 'ask'],
+      ['git push origin feature:ma*', 'ask', 'doubt'],
       ['git push origin :', 'ask'],
       ['git push origin +:', 'deny'],
       ['git push --mirr origin', 'deny'],
@@ -894,6 +895,34 @@ describe('evaluatePushes: the fail-safe', () => {
       ['GIT_CONFIG_GLOBAL=/tmp/x git push', 'ask', 'doubt'],
       ['GIT_COMMON_DIR=x git push', 'ask', 'doubt'],
     ]);
+  });
+
+  it('reads a glob as a word the shell may turn into file names: no softer flag, and a doubt for a remote or refspec', () => {
+    expectRows([
+      ['git push -n --no-dry-ru? origin main', 'ask'],
+      ['git push --dry-run --forc[e] origin main', 'ask'],
+      ['git send-pack --dry-run --forc? origin main', 'ask'],
+      ['git push origin ma?n', 'ask', 'doubt'],
+      ['git push origin m[a]in', 'ask', 'doubt'],
+      ['git push o* feature', 'ask', 'doubt'],
+      ['git push o*', 'ask', 'doubt'],
+      ['git push --prune origin refs/heads/*:refs/heads/*', 'deny'],
+      ['git push -n --no-dry-run origin main', 'ask'],
+      ["git push -n '--no-dry-ru?' origin main", 'allow'],
+      ["git push origin 'ma?n'", 'allow'],
+      ['git push origin feature', 'allow'],
+    ]);
+  });
+
+  it('keeps the doubt of one refspec when another pushes a protected branch, so the line never reads as a normal push', () => {
+    expectRows([
+      ['git push origin main fe*', 'ask', 'doubt'],
+      ['git push origin main "$B"', 'ask', 'doubt'],
+      ['git push origin feature main', 'ask'],
+    ]);
+    const verdict = judge('git push origin main "$B"', { pushToProtected: 'lead' });
+    assert.equal(verdict.protectedPush, undefined);
+    assert.equal(verdict.decision, 'ask');
   });
 
   it('asks about a variable it cannot prove holds one literal when the push runs', () => {
