@@ -19,6 +19,8 @@ export interface BundleEntry {
   readonly kind: 'file' | 'link' | 'other';
   /** The file's bytes, or undefined when it could not be read. */
   readonly bytes: Uint8Array | undefined;
+  /** Why the file could not be read (an OS error, past the limit), when the caller knows: the refusal names it. */
+  readonly unread?: string;
 }
 
 export interface ImportInput {
@@ -247,7 +249,7 @@ function recordedBytes(
     return { problem: 'is in the manifest but not in the bundle folder' };
   }
   if (entry.bytes === undefined) {
-    return { problem: 'could not be read' };
+    return { problem: entry.unread === undefined ? 'could not be read' : `could not be read (${entry.unread})` };
   }
   if (entry.bytes.length !== recorded.size || sha256Of(entry.bytes) !== recorded.sha256) {
     return { problem: 'differs from the size or sha256 the manifest records; the bundle was changed after its export' };

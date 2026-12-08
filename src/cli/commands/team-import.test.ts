@@ -213,6 +213,9 @@ describe('teamrig team import', () => {
     for (const path of ['notes/denied.md', 'notes/big.md', 'notes/out']) {
       assert.ok(refused.includes(path), `${path}\n---\n${printed(result)}`);
     }
+    // T6781: each unread file says why, so the person knows what to fix on the new machine.
+    assert.match(refused, /notes\/denied\.md.*could not be read \(EACCES: permission denied, open '.+denied\.md'\)/);
+    assert.match(refused, new RegExp(`notes/big\\.md.*could not be read \\(${BUNDLE_FILE_MAX_BYTES + 1} bytes, past the bundle's limit of ${BUNDLE_FILE_MAX_BYTES}\\)`));
   });
 
   it('plans the detach of a team whose parent stays behind, made a root here', async () => {

@@ -1,5 +1,6 @@
 import { join, relative, resolve, sep } from 'node:path';
 import { walkFolder } from '../../core/folder-walk.ts';
+import { osErrorText } from '../../core/guards.ts';
 import { resolveKitHome } from '../../core/home.ts';
 import type { AccountBudget } from '../../config/types.ts';
 import { parseObject } from '../../core/jsonl.ts';
@@ -87,16 +88,24 @@ function suppliedLines(supply: ParentSupply): string[] {
   );
 }
 
-/** A bundled file's bytes, or undefined when it cannot be read: unreadable or too big. */
-async function bytesOf(runtime: CliRuntime, path: string): Promise<Uint8Array | undefined> {
-  const size = await runtime.files.size(path);
-  if (size === undefined || size > BUNDLE_FILE_MAX_BYTES) {
-    return undefined;
-  }
+/**
+ * A bundled file's bytes, or why it cannot be read: gone, too big, or the OS error's code and message (a bundle on a
+ * synced folder its provider will not hand over, T6781), so the refusal says what to fix.
+ */
+async function fileEntryOf(runtime: CliRuntime, path: string, at: string): Promise<BundleEntry> {
+  const unread = (why: string): BundleEntry => ({ path: at, kind: 'file', bytes: undefined, unread: why });
   try {
-    return await runtime.fileBytes.read(path);
-  } catch {
-    return undefined;
+    const size = await runtime.files.size(path);
+    if (size === undefined) {
+      return unread('it was gone or no regular file when read');
+    }
+    if (size > BUNDLE_FILE_MAX_BYTES) {
+      return unread(`${size} bytes, past the bundle's limit of ${BUNDLE_FILE_MAX_BYTES}`);
+    }
+    const bytes = await runtime.fileBytes.read(path);
+    return bytes === undefined ? unread('it was gone when read') : { path: at, kind: 'file', bytes };
+  } catch (error) {
+    return unread(osErrorText(error));
   }
 }
 
@@ -106,7 +115,7 @@ async function entriesOf(runtime: CliRuntime, dir: string): Promise<BundleEntry[
   const pathOf = (path: string): string => relative(dir, path).split(sep).join('/');
   const entries: BundleEntry[] = [];
   for (const path of walked.files.filter((file) => pathOf(file) !== BUNDLE_MANIFEST)) {
-    entries.push({ path: pathOf(path), kind: 'file', bytes: await bytesOf(runtime, path) });
+    entries.push(await fileEntryOf(runtime, path, pathOf(path)));
   }
   entries.push(...walked.links.map((path): BundleEntry => ({ path: pathOf(path), kind: 'link', bytes: undefined })));
   entries.push(...walked.others.map((path): BundleEntry => ({ path: pathOf(path), kind: 'other', bytes: undefined })));
