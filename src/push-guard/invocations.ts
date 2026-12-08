@@ -3,6 +3,7 @@ import { isAssignmentWord, LineCommands, rereadingCommands } from './held-reread
 import { isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
 import { bashNativeWord, Location, resolveDir } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
+import { recordProseWords } from './record-commands.ts';
 import { redirectsInput, stdinUse } from './stdin.ts';
 import { parseHeldText, parseShell, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from './tokenizer.ts';
 import { resolveLiteralVariables } from './variables.ts';
@@ -257,6 +258,18 @@ export function configWrite(args: readonly ShellWord[]): ConfigWrite | undefined
 }
 
 /** Quotes a word for a bash command line, so a git shell alias gets its arguments as typed. */
+/**
+ * The prose words of a teamrig record command (`teamrig set T1 --note '...'`, see {@link recordProseWords}), whose
+ * quoted text teamrig stores and never runs; undefined for any other program. The program must be a bare `teamrig`
+ * with every word known before it runs and none fed from stdin, so an expansion cannot turn it into a runner.
+ */
+function recordProse(launched: ProgramLaunch): ReadonlySet<ShellWord> | undefined {
+  if (launched.program.text !== 'teamrig' || launched.program.dynamic || launched.stdinArgs || launched.args.some((word) => word.dynamic)) {
+    return undefined;
+  }
+  return recordProseWords(launched.args);
+}
+
 function shellQuote(word: ShellWord): string {
   return word.dynamic ? word.text : `'${word.text.replace(/'/g, `'\\''`)}'`;
 }
@@ -662,15 +675,17 @@ class GitInvocationFinder {
    * with no stdin, a git command built at run time) count only in an assignment word and where bash may read it again,
    * `rereads` (see {@link rereadingCommands}): a plain argument of another program, such as a perl or sed regex, is
    * data (#1471). Text that only never closes, such as a grep pattern's escaped backtick, still shows every
-   * substitution bash runs there (see {@link parseHeldText}).
+   * substitution bash runs there (see {@link parseHeldText}). A teamrig record command's prose is the exception: teamrig
+   * stores it as text and runs none of it (see {@link recordProse}).
    */
   private visitHeld(command: ShellCommand, launched: Launch | undefined, rereads: boolean, location: Location, depth: number): void {
     const from = launched?.kind === 'script' ? launched.from : [];
+    const prose = launched?.kind === 'program' ? recordProse(launched) : undefined;
     for (const word of command.words) {
       // A shell that runs a word as a script reads its substitutions as commands already; the command's other words,
       // the variables set for it (`PS4='...' bash -xc`) and its positional arguments (`bash -c '...' _ '...'`), are
       // values it may read again.
-      if (word.held === undefined || from.includes(word)) {
+      if (word.held === undefined || from.includes(word) || prose?.has(word) === true) {
         continue;
       }
       this.readHeld(word.held, rereads || isAssignmentWord(word.text), location, depth);
