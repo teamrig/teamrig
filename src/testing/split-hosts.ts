@@ -52,6 +52,7 @@ export function codeHostOnly(fake: FakeIssueHost): CodeHost {
     ...(fake.changedFiles === undefined ? {} : { changedFiles: fake.changedFiles }),
     jobLog: (repo, jobId) => fake.jobLog(repo, jobId),
     rerunRun: (repo, runId) => fake.rerunRun(repo, runId),
+    ...(fake.workflowRuns === undefined ? {} : { workflowRuns: fake.workflowRuns }),
     posts: (repo, since) => fake.posts(repo, since),
     labelFile: (repo) => fake.labelFile(repo),
     pullStand: (target) => fake.pullStand(target),

@@ -70,8 +70,10 @@ import {
   isRunRead,
   isRunRerun,
   isWatchProbe,
+  isWorkflowRunsRead,
   runReadArgs,
   runRerunArgs,
+  workflowRunsArgs,
   issueAssignArgs,
   issueAssigneeReadArgs,
   issueBodyCall,
@@ -1218,6 +1220,42 @@ describe('isRunRead', () => {
     ];
     for (const args of refused) {
       assert.equal(isRunRead(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
+  });
+});
+
+describe('isWorkflowRunsRead', () => {
+  it('takes the read of the latest finished run of one workflow on a branch, as workflowRunsArgs makes it', () => {
+    const args = workflowRunsArgs('acme/web', 'release-promote.yml', 'main');
+    assert.deepEqual(args, ['api', 'repos/acme/web/actions/workflows/release-promote.yml/runs?branch=main&status=completed&per_page=1']);
+    assert.equal(isWorkflowRunsRead(args), true);
+    assert.equal(isAllowedGh(args), true);
+    const slashed = workflowRunsArgs('acme/web', 'ci.yaml', 'release/2.x');
+    assert.equal(slashed[1], 'repos/acme/web/actions/workflows/ci.yaml/runs?branch=release%2F2.x&status=completed&per_page=1');
+    assert.equal(isWorkflowRunsRead(slashed), true);
+  });
+
+  it('refuses a write, a flag, another page or field, a path for the file, or a repository that is not one', () => {
+    const READ = workflowRunsArgs('acme/web', 'ci.yml', 'main');
+    const refused: string[][] = [
+      [...READ, '-X', 'POST'],
+      [...READ, '-f', 'status=completed'],
+      [...READ, '--paginate'],
+      ['api', 'repos/acme/web/actions/workflows/ci.yml/runs'],
+      ['api', 'repos/acme/web/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100'],
+      ['api', 'repos/acme/web/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=1&page=2'],
+      ['api', 'repos/acme/web/actions/workflows/ci.yml/dispatches?branch=main&status=completed&per_page=1'],
+      ['api', 'repos/acme/web/actions/workflows/ci.json/runs?branch=main&status=completed&per_page=1'],
+      ['api', 'repos/acme/web/actions/workflows/..%2Fci.yml/runs?branch=main&status=completed&per_page=1'],
+      ['api', 'repos/acme/web/actions/workflows/ci.yml/runs?branch=%&status=completed&per_page=1'],
+      ['api', 'repos/acme/web/actions/workflows/ci.yml/runs?branch=release%2f2.x&status=completed&per_page=1'],
+      ['api', 'repos/acme/../actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=1'],
+      ['api', '/repos/acme/web/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=1'],
+      READ.slice(0, 1),
+    ];
+    for (const args of refused) {
+      assert.equal(isWorkflowRunsRead(args), false, args.join(' '));
       assert.equal(isAllowedGh(args), false, args.join(' '));
     }
   });

@@ -1,4 +1,4 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks, type HostWorkflowRun, type WorkflowRunRead } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
@@ -509,6 +509,29 @@ export class FakeIssueHost implements IssueHost {
   rerunRun(repo: string, runId: number): Promise<HostRerun> {
     this.calls.push({ kind: 'rerun', repo, runId });
     return Promise.resolve(this.rerunEnd);
+  }
+
+  /** Each workflow run read, as `<repo>/<file>`, in order. */
+  readonly runReads: string[] = [];
+  private readonly latestRuns = new Map<string, HostWorkflowRun>();
+
+  /**
+   * No workflow run capability until a test gives a run (`ranWorkflow`), as a code host built without
+   * codehost.failed-runs has none; from then on a workflow with none given reads as having no finished run.
+   */
+  workflowRuns?: WorkflowRunRead;
+
+  /** From now on, a read of the workflow `<repo>/<file>` gives `run`. */
+  ranWorkflow(workflow: string, run: HostWorkflowRun): this {
+    this.latestRuns.set(workflow, run);
+    this.workflowRuns ??= {
+      latestRun: (repo: string, file: string): Promise<HostWorkflowRun> => {
+        const key = `${repo}/${file}`;
+        this.runReads.push(key);
+        return Promise.resolve(this.latestRuns.get(key) ?? { kind: 'none' });
+      },
+    };
+    return this;
   }
 
   pulls(repo: string, since: string | undefined): Promise<HostPulls> {
