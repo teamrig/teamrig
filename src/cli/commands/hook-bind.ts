@@ -14,7 +14,7 @@ import type { Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { hostSessionAbove } from '../session-process.ts';
 import { loadTree } from '../tree.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 
 /**
  * The hooks' side of a tab's identity: binding a hand-started tab by its Claude Code title, the one

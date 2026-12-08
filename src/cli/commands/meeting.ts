@@ -36,7 +36,8 @@ import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.t
 import { KitTreeGoals } from '../tree-goals.ts';
 import { loadTree, type KitTree } from '../tree.ts';
 import { weekLineOf } from './budget.ts';
-import { inboxDepsOf, read } from './inbox.ts';
+import { read } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { decidedByOf, decisionAgendaOf } from './meeting-registers.ts';
 import { agendaMeetingLines, bookDailyRest, clearForDailyStart, meetingEndScheduled, meetingPostponeScheduled, meetingStartNow, meetingStartScheduled, ownMeetingIdOf, postponeToOf } from './meetings.ts';
 import { taskTreeOf, weekFitOf } from './register.ts';

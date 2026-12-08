@@ -21,7 +21,7 @@ import type { CliRuntime } from '../runtime.ts';
 import { leadAboveOf } from '../tree.ts';
 import { teamRegister } from '../team-register.ts';
 import { askWake } from '../urgent-line.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 
 /** A team a register command reads or writes: its config, register and roster, and the zone its people read times in. */
 export interface Team {

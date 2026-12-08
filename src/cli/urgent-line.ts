@@ -6,7 +6,7 @@ import { SecretScanner } from '../core/secrets.ts';
 import { inboxLineOf, postLine } from '../inbox/inbox.ts';
 import { lineHash } from '../inbox/line-hash.ts';
 import { WakeAsks, type WakeAsk } from '../wake/asks.ts';
-import { inboxDepsOf } from './commands/inbox.ts';
+import { inboxDepsOf } from './inbox-deps.ts';
 import { closedByTeamrig, closedWakeLine, wakeClosedSession } from './closed-wake.ts';
 import { wakeHostedSessions } from './hosted-wake.ts';
 import { rosterOf, type Kit } from './kit.ts';

@@ -6,7 +6,6 @@ import { changedSincePoke, decideRushPoke, pokeMarkOf, queuedTasksOf, rushPokePr
 import { BurstLog } from '../../budget/burst-log.ts';
 import { pathsIfKnown, sessionTranscriptsIfKnown } from '../host.ts';
 import { autoRestartOf } from '../../config/refresh.ts';
-import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { stringField } from '../../core/guards.ts';
 import { LockBusyError } from '../../core/lock.ts';
@@ -43,7 +42,7 @@ import { loginRetryPrompt, loginRetryToast } from '../../wake/login-retry.ts';
 import { WakePrompts } from '../../wake/prompts.ts';
 import { logWake, WakeStore } from '../../wake/store.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { openKit, rosterOf, teamZone, type Kit } from '../kit.ts';
+import { teamZone } from '../kit.ts';
 import { startDailyRollup } from '../rollup-start.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readMeasuredTurns, readTodayWPerPct } from '../stored-week.ts';
@@ -51,11 +50,12 @@ import { teamRegister } from '../team-register.ts';
 import { mayWeekStopHold } from '../../budget/team-week-file.ts';
 import { BLOCKER_PRIORITY_ID } from '../../register/model.ts';
 import { budgetFactsOf } from './hook-budget.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { runIdlePass } from './hook-idle-pass.ts';
 import { runTreeIdlePasses } from './hook-tree-idle-pass.ts';
 import { sessionFoldersOf } from './setup.ts';
-import { readHookInput, readModRequest, sessionTeam, teamSessionOf, type HookOrigin } from './hook-input.ts';
+import { readHookInput, readModRequest, type HookOrigin } from './hook-input.ts';
+import { wakeScopeOf, type WakeScope, type WakeTarget } from './hook-wake-scope.ts';
 import { armParkedRestart, parkedHere, rearmDeadRestart, type RearmScope } from './hook-restart.ts';
 import { agedLogOf } from '../aged-logs.ts';
 import { fileLockOf } from '../file-locks.ts';
@@ -134,37 +134,6 @@ function loginWatchOf(login: LoginScope): string[] {
 async function dayLoginOf(runtime: CliRuntime, login: LoginScope): Promise<DayStartLogin> {
   return loginHoldsDayStart(await login.store.read(), await credentialsAtOf(runtime, login)) ? { kind: 'expired' } : { kind: 'ok' };
 }
-
-/** Where the check stands: the team session the tab is, and the kit it is in, found from the pointer `from`. */
-export type WakeScope =
-  | { readonly kind: 'found'; readonly kit: Kit; readonly config: KitConfig; readonly roster: Roster; readonly id: string; readonly tab: string; readonly from: string }
-  | { readonly kind: 'off'; readonly why: string };
-
-/** The scope of the call `origin` names: the hook event's, or the mod's own request; undefined when the input was no JSON record. */
-export async function wakeScopeOf(runtime: CliRuntime, origin: HookOrigin | undefined, needsWake: boolean): Promise<WakeScope> {
-  const tab = origin?.session;
-  if (origin === undefined || tab === undefined) {
-    return { kind: 'off', why: 'no session id' };
-  }
-  const found = await sessionTeam(origin.cwd, runtime);
-  if (found.kind !== 'team') {
-    return { kind: 'off', why: 'not in a team' };
-  }
-  const kit = await openKit(runtime, found.team);
-  if (kit.load.status !== 'loaded') {
-    return { kind: 'off', why: 'the team config does not load' };
-  }
-  const { config } = kit.load;
-  if (needsWake && !config.wake.enabled) {
-    return { kind: 'off', why: 'wake.enabled is false' };
-  }
-  const roster = await rosterOf(runtime, kit, config);
-  const id = await teamSessionOf(runtime, kit, roster, tab);
-  return id === undefined ? { kind: 'off', why: 'this tab is not a team session' } : { kind: 'found', kit, config, roster, id, tab, from: found.from };
-}
-
-/** The session a wake is decided for: a found scope, less the folder its team was found from, which only the idle pass reads. */
-export type WakeTarget = Omit<Extract<WakeScope, { kind: 'found' }>, 'from'>;
 
 /** The W of the turn a wake would start in a tab whose last turn was at `lastTurnAt` (undefined: unknown, counted cold). */
 function wakeWOf(config: KitConfig, lastTurnAt: number | undefined, now: number): number {

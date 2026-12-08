@@ -10,7 +10,7 @@ import { SessionRecordStore } from '../../sessions/record.ts';
 import { teamZone, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { postUrgentLine } from '../urgent-line.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 
 /**
  * The closed-send hold for a message a call sends (T1100), as the hook's reply; undefined lets the message go. A message

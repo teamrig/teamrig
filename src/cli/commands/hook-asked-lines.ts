@@ -9,8 +9,8 @@ import { asksNowOf, WakeAsks } from '../../wake/asks.ts';
 import { WakeStore } from '../../wake/store.ts';
 import { teamZone } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { wakeScopeOf } from './hook-wake.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { wakeScopeOf } from './hook-wake-scope.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { fileLockOf } from '../file-locks.ts';
 
 /**

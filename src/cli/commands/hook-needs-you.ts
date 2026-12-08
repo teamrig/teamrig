@@ -14,7 +14,7 @@ import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { teamRegister } from '../team-register.ts';
 import { readHookInput, readModRequest, type HookOrigin } from './hook-input.ts';
-import { wakeScopeOf, type WakeScope } from './hook-wake.ts';
+import { wakeScopeOf, type WakeScope } from './hook-wake-scope.ts';
 
 /** A team tab found for this hook's caller. */
 type Found = Extract<WakeScope, { kind: 'found' }>;

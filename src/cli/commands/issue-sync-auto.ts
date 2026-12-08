@@ -30,7 +30,7 @@ import { GITHUB_ACTOR } from '../../register/policy.ts';
 import type { Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { postUrgentLine } from '../urgent-line.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { githubWatcher } from '../../sync/watcher.ts';
 import { githubState } from '../github-state.ts';

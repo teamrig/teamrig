@@ -4,7 +4,7 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import { agedLogOf } from '../aged-logs.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readModRequest } from './hook-input.ts';
-import { wakeScopeOf } from './hook-wake.ts';
+import { wakeScopeOf } from './hook-wake-scope.ts';
 
 /** How long a hand's name may be in the log; the mod's hands have one-word names. */
 const HAND_CHARS = 40;

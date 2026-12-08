@@ -11,7 +11,7 @@ import { subtreeOf } from '../roll-up.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
 import { readHookInput } from './hook-input.ts';
-import { wakeScopeOf } from './hook-wake.ts';
+import { wakeScopeOf } from './hook-wake-scope.ts';
 import { agendaRegisterOf, decidedByOf, decisionAgendaOf } from './meeting-registers.ts';
 
 /**
