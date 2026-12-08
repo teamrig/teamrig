@@ -3585,9 +3585,11 @@ is your own.
   for the root; the two counts are its sessions and its retired ones). Since interface 1.8 each also has `week`: the
   team's own part of the account's week as its budget hooks last wrote it, `{ "usedPct", "plannedPct",
   "accountUsedPct", "resetsAt", "start", "at" }` (percents of the account's week; `start` `null` when none was
-  named), or `null` when no readable file holds one. A child team's part is in its own row: add the rows of one week
-  for a team with its children, and drop a week whose `resetsAt` has passed. Its file moves as the team works, and
-  each write is a new revision.
+  named), or `null` when no readable file holds one. Since 1.20 the week also has `account`: an opaque key of the
+  Claude account it is of, never the account's name or config dir, `null` from an old file that names none. A child
+  team's part is in its own row: add the rows of one week for a team with its children, one week being the rows of
+  one `account` and one `resetsAt` (two accounts can reset at the same time), and drop a week whose `resetsAt` has
+  passed. Its file moves as the team works, and each write is a new revision.
 - `sessions`: each team's sessions in its config's order, then its retired ones. A row holds `team`, `id`, `name`,
   `formerNames`, `roles`, `serviceRoles` (the service roles naming it among their holders, in name order; a role
   held by `team` is named on no one), `githubWatcher` (`true` for the one session hearing the team's repository news

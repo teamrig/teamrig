@@ -106,6 +106,12 @@ function sessionOf(answer: JsonRecord, team: string, id: string): JsonRecord {
   return found;
 }
 
+/** The week the answer serves on a team's row; undefined when the row has none or there is no such team. */
+function weekOfTeam(answer: JsonRecord, team: string): JsonRecord | undefined {
+  const week = rowsOf(answer, 'teams').find((row) => row['id'] === team)?.['week'];
+  return isRecord(week) ? week : undefined;
+}
+
 function tabOf(team: string, id: string): string {
   return join(teamHomeOf(team), 'state', 'tabs', `${id}.json`);
 }
@@ -550,18 +556,38 @@ describe('teamrig read sessions', () => {
     await kit.files.write(join(teamHomeOf('ops'), 'state', ...TEAM_WEEK_IN_STATE), '{"torn');
     const before = served(await kit.run(READ_SESSIONS));
     const teams = Array.isArray(before['teams']) ? before['teams'] : [];
+    const webWeek = weekOfTeam(before, 'web');
+    const account = webWeek === undefined ? undefined : webWeek['account'];
+    assert.equal(typeof account === 'string' && /^[0-9a-f]{16}$/u.test(account), true, `an opaque account key, not ${String(account)}`);
     assert.deepEqual(
       teams.map((team: unknown) => (isRecord(team) ? [team['id'], team['week']] : [])),
       [
         ['app', null],
         ['ops', null],
-        ['web', { usedPct: 4.5, plannedPct: 10, accountUsedPct: 48, resetsAt: '2030-01-09T01:00:00.000Z', start: '2030-01-03T01:00:00.000Z', at: new Date(at).toISOString() }],
+        ['web', { usedPct: 4.5, plannedPct: 10, accountUsedPct: 48, resetsAt: '2030-01-09T01:00:00.000Z', start: '2030-01-03T01:00:00.000Z', at: new Date(at).toISOString(), account }],
         ['ui', null],
       ],
     );
     assert.equal(JSON.stringify(before).includes('"main"'), false, 'the account is not served');
     await kit.files.write(join(teamHomeOf('app'), 'state', ...TEAM_WEEK_IN_STATE), formatTeamWeek({ account: 'main', usedPct: 1, plannedPct: 2, accountUsedPct: 48, resetsAt, start, startPct: 0, at, limits: [] }));
     assert.notEqual(served(await kit.run(READ_SESSIONS))['revision'], before['revision']);
+  });
+
+  it("keys each team's week by its account, so weeks on two accounts with one reset tell apart, and a format 1 file by none", async () => {
+    const kit = await treeHarness();
+    const resetsAt = Date.parse('2030-01-09T01:00:00.000Z');
+    const at = kit.clock.now();
+    const week = { usedPct: 1, plannedPct: 2, accountUsedPct: 48, resetsAt, start: resetsAt - 6 * 24 * 60 * 60 * 1000, startPct: 0, at, limits: [] };
+    await kit.files.write(join(teamHomeOf('app'), 'state', ...TEAM_WEEK_IN_STATE), formatTeamWeek({ ...week, account: 'main' }));
+    await kit.files.write(join(teamHomeOf('web'), 'state', ...TEAM_WEEK_IN_STATE), formatTeamWeek({ ...week, account: 'main' }));
+    await kit.files.write(join(teamHomeOf('ops'), 'state', ...TEAM_WEEK_IN_STATE), formatTeamWeek({ ...week, account: 'side' }));
+    await kit.files.write(join(teamHomeOf('ui'), 'state', ...TEAM_WEEK_IN_STATE), JSON.stringify({ v: 1, usedPct: 1, plannedPct: 2, accountUsedPct: 48, resetsAt, at }));
+    const answer = served(await kit.run(READ_SESSIONS));
+    const keyOf = (team: string): unknown => weekOfTeam(answer, team)?.['account'];
+    assert.equal(keyOf('app'), keyOf('web'), 'one account, one key');
+    assert.notEqual(keyOf('app'), keyOf('ops'), 'two accounts, two keys');
+    assert.equal(keyOf('ui'), null, 'a format 1 file names no account');
+    assert.equal(/"(main|side)"/u.test(JSON.stringify(answer)), false, 'no account name is served');
   });
 
   it('serves a retired session after its team\'s own, on no team and with its retirement', async () => {

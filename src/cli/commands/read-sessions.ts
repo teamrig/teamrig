@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
 import { describeLaunch, launchOf } from '../../config/launch.ts';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
@@ -94,7 +95,16 @@ function servedWeekOf(text: string | undefined): ServedWeek | null {
     resetsAt: iso(week.resetsAt),
     start: week.start === undefined ? null : iso(week.start),
     at: iso(week.at),
+    account: week.account === undefined ? null : accountKeyOf(week.account),
   };
+}
+
+/**
+ * The account's served key: a hash of how teamrig tells the account apart (a `budget.account` name or a config dir),
+ * so a reader can match two weeks' accounts without the document carrying the name or a path.
+ */
+function accountKeyOf(account: string): string {
+  return createHash('sha256').update(`teamrig-week-account\0${account}`).digest('hex').slice(0, 16);
 }
 
 interface TeamRead {
