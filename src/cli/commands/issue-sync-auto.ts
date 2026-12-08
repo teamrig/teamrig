@@ -131,14 +131,14 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
   const team = kit.paths.team;
   for (const issue of each) {
     posts.push({ to: issue.to, text: securityLine(issue), wake: true });
-    const page = await securityPage(runtime, team, `security issue ${issueRef(issue.repo, issue.number)}`, (clock) => securityPageText(issue, team, clock));
+    const page = await ownerPage(runtime, team, `security issue ${issueRef(issue.repo, issue.number)}`, (clock) => securityPageText(issue, team, clock));
     lines.push(page.line);
     if (page.why !== undefined) {
       posts.push({ to: config.roles.lead, text: unpagedLine(issue, page.why), wake: true });
     }
   }
   if (overCap.length > 0) {
-    const page = await securityPage(runtime, team, `${overCap.length} security issues past the cap`, (clock) => overCapPageText(overCap, team, config.roles.lead, clock));
+    const page = await ownerPage(runtime, team, `${overCap.length} security issues past the cap`, (clock) => overCapPageText(overCap, team, config.roles.lead, clock));
     lines.push(page.line);
     posts.push({ to: config.roles.lead, text: overCapLine(overCap, page.why), wake: true });
   }
@@ -158,7 +158,7 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
 }
 
 /** Pages the owner with `text` about `what`: the run's line, and why no page went (undefined once one did). */
-async function securityPage(runtime: CliRuntime, team: string, what: string, text: (clock: string) => string): Promise<{ readonly line: string; readonly why: string | undefined }> {
+async function ownerPage(runtime: CliRuntime, team: string, what: string, text: (clock: string) => string): Promise<{ readonly line: string; readonly why: string | undefined }> {
   try {
     const sent = await sendOwnerPage(runtime, team, (zone) => text(zone.clock(new Date(runtime.clock.now()))));
     if (sent.status === 'ok') {
