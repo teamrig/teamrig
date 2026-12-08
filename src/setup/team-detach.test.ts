@@ -121,6 +121,13 @@ describe('planTeamDetach', () => {
     assert.match(problem, /resolve them first: T7 waits on approval:app\/lead/);
   });
 
+  it('names an approval already given by a session it leaves, with how to keep the task moving (T6781)', () => {
+    const answer = { verdict: 'approved' as const, by: 'app/lead', at: '2026-11-28T10:00:00.000Z', note: null };
+    const granted = testTask({ id: 'T7', owner: 'bob', status: 'waiting', waits: [{ kind: 'approval', who: 'app/lead' }], answer });
+    const problem = problemOf(planTeamDetach(webOf(), treeOf({ tasks: tasksOf(granted) }), CHOICES));
+    assert.match(problem, /T7 waits on approval:app\/lead, approved there, but no approval crosses: use it first, or set T7 waiting on a session of team web$/);
+  });
+
   it("goes on with a wait on the team's own session or the owner", () => {
     const own = testTask({ id: 'T7', owner: 'bob', status: 'waiting', waits: [{ kind: 'approval', who: 'ann' }] });
     const owner = testTask({ id: 'T8', owner: 'bob', status: 'waiting', waits: [{ kind: 'decision', who: 'owner' }] });
