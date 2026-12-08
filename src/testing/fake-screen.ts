@@ -13,6 +13,7 @@ export class FakeScreenModel implements ScreenModel {
   isDisposed = false;
   private held: (() => void)[] | null = null;
   private refusing = 0;
+  private breaking = 0;
 
   readonly size: PtySize;
 
@@ -43,6 +44,10 @@ export class FakeScreenModel implements ScreenModel {
   }
 
   redraw(): string {
+    if (this.breaking > 0) {
+      this.breaking -= 1;
+      throw new Error('the emulator could not draw the screen');
+    }
     return FakeScreenModel.redrawOf(this.fed);
   }
 
@@ -53,6 +58,11 @@ export class FakeScreenModel implements ScreenModel {
   /** Refuses the next `count` writes, as an emulator that failed does, keeping nothing of them. */
   refuse(count = 1): void {
     this.refusing = count;
+  }
+
+  /** Throws on the next `count` redraws, as an emulator that broke does. */
+  breakRedraw(count = 1): void {
+    this.breaking = count;
   }
 
   /** From now on, each write waits for release(). */
