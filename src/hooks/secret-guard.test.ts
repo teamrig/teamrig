@@ -6,8 +6,11 @@ import { join as pathJoin } from 'node:path';
 import { DEFAULT_SECRET_GUARD } from '../config/defaults.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
 import { secretRulesOf } from '../secret-guard/rules.ts';
+import { NO_FOLDERS, type GuardFolders } from '../secret-guard/glob-files.ts';
+import { NO_LOOKUPS } from '../secret-guard/lookups.ts';
 import { NO_SCRIPTS } from '../secret-guard/script-reads.ts';
 import { testConfig } from '../testing/config.ts';
+import { FakeGuardFolders } from '../testing/fake-guard-folders.ts';
 import { FakeScripts } from '../testing/fake-scripts.ts';
 import { editEventOf, hookEventOf, replyText, testSecrets } from '../testing/host.ts';
 import { secretFindingsOf, secretGuardOf, secretGuardReply, secretPatternsOf, secretReason, type SecretGuardEnv } from './secret-guard.ts';
@@ -21,7 +24,7 @@ const PASSWORD = join('s3', 'cret', 'Value9');
 type SpecEnv = SecretGuardEnv & { readonly platform?: NodeJS.Platform };
 
 function env(overrides: Partial<SpecEnv> = {}): SpecEnv {
-  return { cwd: 'C:/w', rules: RULES, secretReads: 'deny', writes: 'deny', scripts: NO_SCRIPTS, ...overrides };
+  return { cwd: 'C:/w', rules: RULES, secretReads: 'deny', writes: 'deny', scripts: NO_SCRIPTS, lookups: NO_LOOKUPS, ...overrides };
 }
 
 /** What the shipped host is handed for the guard's reply to this hook input. */
@@ -33,8 +36,8 @@ function call(tool_name: string, tool_input: JsonRecord, extra: JsonRecord = {})
   return { tool_name, tool_input, ...extra };
 }
 
-function findings(payload: JsonRecord, rules = RULES): string[] {
-  return secretFindingsOf(hookEventOf(payload), 'C:/w', rules, NO_SCRIPTS).map((finding) => {
+function findings(payload: JsonRecord, rules = RULES, folders: GuardFolders = NO_FOLDERS): string[] {
+  return secretFindingsOf(hookEventOf(payload), 'C:/w', rules, NO_SCRIPTS, { ...NO_LOOKUPS, folders }).map((finding) => {
     switch (finding.kind) {
       case 'file':
         return finding.path;
@@ -177,6 +180,52 @@ describe('secretFindingsOf', () => {
     assert.deepEqual(grep(padded(1025)), [padded(1025)]);
   });
 
+  describe('on the files a Grep glob picks, where a walk of the searched folder settles them (T6785)', () => {
+    const SOURCE = ['C:/w/docs/guide.md', 'C:/w/docs/pages/hooks.md', 'C:/w/src/doctor/run.ts', 'C:/w/tools/ship/token-check.ts', 'C:/w/tools/ship/ship.ts'];
+    const grepOn = (disk: GuardFolders, glob: string): string[] =>
+      findings(call('Grep', { pattern: 'x', path: 'C:/w', glob, output_mode: 'content' }), RULES, disk);
+
+    it('passes a glob over source folders that hold no secret file, which its text alone refuses', () => {
+      const disk = new FakeGuardFolders({ files: SOURCE });
+      for (const glob of ['docs/**', 'src/doctor/**', '{docs,src/doctor}/**', 'tools/ship/*.ts']) {
+        assert.deepEqual(grepOn(disk, glob), [], glob);
+      }
+      assert.deepEqual(grepOn(NO_FOLDERS, 'docs/**'), ['docs/**'], 'with no walk the text rule still refuses it');
+    });
+
+    it('refuses a glob that picks a secret file on disk, at any depth for one with no /', () => {
+      const disk = new FakeGuardFolders({ files: [...SOURCE, 'C:/w/docs/pages/.env', 'C:/w/certs/server.pem'] });
+      assert.deepEqual(grepOn(disk, 'docs/**'), ['docs/**']);
+      assert.deepEqual(grepOn(disk, '{src,docs}/**'), ['{src,docs}/**']);
+      assert.deepEqual(grepOn(disk, '*.pem'), ['*.pem']);
+      assert.deepEqual(grepOn(disk, 'src/**'), []);
+      assert.deepEqual(grepOn(new FakeGuardFolders({ files: SOURCE }), '*.pem'), [], 'no .pem file below the path: ripgrep reads none');
+    });
+
+    it('walks only an alternative its text refuses: a glob its text passes reads no folder', () => {
+      const disk = new FakeGuardFolders({ files: SOURCE });
+      for (const glob of ['src/**/*.ts', '*.md', '{docs,src}/**/*.md']) {
+        assert.deepEqual(grepOn(disk, glob), [], glob);
+      }
+      assert.deepEqual(disk.read, []);
+      assert.deepEqual(grepOn(disk, '{*.md,docs/**}'), []);
+      assert.deepEqual(disk.read.filter((dir) => !dir.startsWith('C:/w/docs')), [], 'only the docs/** alternative was walked');
+    });
+
+    it("reads the glob's text alone when any alternative's walk does not settle", () => {
+      const linked = new FakeGuardFolders({ files: SOURCE, links: ['C:/w/docs/shared'] });
+      assert.deepEqual(grepOn(linked, 'docs/**'), ['docs/**']);
+      assert.deepEqual(grepOn(linked, '{src/doctor,docs}/**'), ['{src/doctor,docs}/**']);
+      assert.deepEqual(grepOn(linked, 'src/doctor/**'), []);
+    });
+
+    it('wires the walk into the hook reply', () => {
+      const input = call('Grep', { pattern: 'x', path: 'C:/w', glob: 'docs/**', output_mode: 'content' });
+      assert.equal(secretGuardOutput(input, env({ lookups: { ...NO_LOOKUPS, folders: new FakeGuardFolders({ files: SOURCE }) } })), '');
+      assert.equal(verdictOf(secretGuardOutput(input, env()))?.decision, 'deny');
+    });
+  });
+
   it('reads no other tool', () => {
     assert.deepEqual(findings(call('Glob', { pattern: '**/.env' })), []);
   });
@@ -203,7 +252,7 @@ describe('secretFindingsOf on the text a file-writing call writes (T1369 R3)', (
 
   it('reads every file of an edit that touches several: a secret in a second file is found, one in a secret file passes', () => {
     const kinds = (files: Parameters<typeof editEventOf>[1]): string[] =>
-      secretFindingsOf(editEventOf({ tool_name: 'apply_patch' }, files), 'C:/w', RULES, NO_SCRIPTS).map((finding) => finding.kind);
+      secretFindingsOf(editEventOf({ tool_name: 'apply_patch' }, files), 'C:/w', RULES, NO_SCRIPTS, NO_LOOKUPS).map((finding) => finding.kind);
     const secretFile = { path: 'C:/w/.env', texts: [join('GH=', TOKEN)], change: undefined };
     const plain = { path: 'C:/w/src/a.ts', texts: ['const a = 1;'], change: undefined };
     assert.deepEqual(kinds([secretFile, { ...plain, texts: [TOKEN] }]), ['written']);

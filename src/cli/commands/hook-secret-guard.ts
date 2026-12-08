@@ -1,6 +1,7 @@
 import { secretGuardOf, secretGuardReply, secretPatternsOf } from '../../hooks/secret-guard.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
+import { DISK_LOOKUPS } from '../../secret-guard/lookups.ts';
 import { diskScriptTexts } from '../../secret-guard/script-files.ts';
 import { secretFilesOf } from '../host.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -16,6 +17,7 @@ export function secretGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, event:
     secretReads: config.secretReads,
     writes: config.writes,
     scripts: diskScriptTexts(),
+    lookups: DISK_LOOKUPS,
   });
 }
 

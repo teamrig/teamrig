@@ -6,6 +6,8 @@ import { resolveDir } from '../push-guard/location.ts';
 import { gitWorkTree } from '../secret-guard/credential-reads.ts';
 import { describeFinding, uniqueFindings, type SecretFinding } from '../secret-guard/findings.ts';
 import { braceAlternatives } from '../secret-guard/glob.ts';
+import { globFiles, type GuardFolders } from '../secret-guard/glob-files.ts';
+import type { GuardLookups } from '../secret-guard/lookups.ts';
 import { literalFindings, writtenFindings } from '../secret-guard/literals.ts';
 import type { SecretRules } from '../secret-guard/rules.ts';
 import type { ScriptTexts } from '../secret-guard/script-reads.ts';
@@ -32,6 +34,8 @@ export interface SecretGuardEnv {
   readonly writes: SecretWrites;
   /** Reads the script files a line starts, for the saved credentials they read (secret-guard/script-reads.ts). */
   readonly scripts: ScriptTexts;
+  /** What the guard looks up on this host to judge a glob by the files it picks (secret-guard/lookups.ts). */
+  readonly lookups: GuardLookups;
 }
 
 /** The secret guard's config. A missing or unreadable config keeps the default, so a broken config never switches the guard off. */
@@ -44,10 +48,11 @@ export function secretGuardOf(load: ConfigLoad | undefined): SecretGuardConfig {
  * file a read opens, and the file or glob a search that shows content reads. A shell line is read in each text its
  * shell may run (the call's `readings`), so a secret the line as written hides behind a run the host rewrites is still
  * found; a finding both readings make comes once per reading. A search that lists file names or counts prints no
- * content; one over a folder with no glob, or only `!globs`, may still show a secret file's lines: a gap. Also the
- * secrets a file-writing call writes as text (T1369 R3), unless it writes a secret file.
+ * content; one over a folder with no glob, or only `!globs`, may still show a secret file's lines: a gap. A search's
+ * glob is judged by the files `lookups.folders` shows it picks, where a walk settles them. Also the secrets a file-writing call
+ * writes as text (T1369 R3), unless it writes a secret file.
  */
-export function secretFindingsOf(event: HookEvent, cwd: string, rules: SecretRules, scripts: ScriptTexts): SecretFinding[] {
+export function secretFindingsOf(event: HookEvent, cwd: string, rules: SecretRules, scripts: ScriptTexts, lookups: GuardLookups): SecretFinding[] {
   const { call } = event;
   const dir = event.cwd ?? cwd;
   switch (call?.kind) {
@@ -58,7 +63,7 @@ export function secretFindingsOf(event: HookEvent, cwd: string, rules: SecretRul
     case 'read':
       return call.path !== undefined && rules.paths.listed(toolPath(call.path, dir, rules.home)) ? [{ kind: 'file', path: call.path }] : [];
     case 'search':
-      return searchFindings(call, dir, rules);
+      return searchFindings(call, dir, rules, lookups.folders);
     case 'edit':
       return writeFindings(call, dir, rules);
     default:
@@ -77,7 +82,7 @@ function writeFindings(call: EditCall, dir: string, rules: SecretRules): SecretF
 }
 
 /** The secret file a search that shows content reads, named by its path or by a glob that picks the files it reads. */
-function searchFindings(call: SearchCall, dir: string, rules: SecretRules): SecretFinding[] {
+function searchFindings(call: SearchCall, dir: string, rules: SecretRules, folders: GuardFolders): SecretFinding[] {
   if (!call.showsContent) {
     return [];
   }
@@ -87,22 +92,30 @@ function searchFindings(call: SearchCall, dir: string, rules: SecretRules): Secr
     return [{ kind: 'file', path }];
   }
   return grepIncludes(call.glob ?? '')
-    .filter((glob) => mayPick(rules, target, glob))
+    .filter((glob) => mayPick(rules, folders, target, glob))
     .map((glob): SecretFinding => ({ kind: 'file', path: glob }));
 }
 
 /**
- * True when a Grep `glob` may pick a secret file in `target`: one of its `{a,b}` alternatives may, or it is too long
- * or has too many alternatives to read. ripgrep reads a `--glob` as a gitignore line: one with no `/` anywhere in its
- * text, before its groups are spelled out, is `**\/<glob>`, a file's name at any depth below the searched path. The
- * guard reads an alternative so only where it spells a secret's own name (`namesFileOf`, lead ruling T2882 B): a
- * wildcard over a spelled-out name (`*.json`) stays beside the path, so it refuses nothing a Grep with no glob passes.
+ * True when a Grep `glob` may pick a secret file in `target`: it is too long or has too many `{a,b}` alternatives to
+ * read, or one of its alternatives may name a secret by its text and no walk of `target` proves otherwise. ripgrep
+ * reads a `--glob` as a gitignore line: one with no `/` anywhere in its text, before its groups are spelled out, is
+ * `**\/<glob>`, a file's name at any depth below the searched path. Its text is read so only where it spells a
+ * secret's own name (`namesFileOf`, lead ruling T2882 B): a wildcard over a spelled-out name (`*.json`) stays beside
+ * the path, so it refuses nothing a Grep with no glob passes. An alternative its text refuses still passes where a
+ * walk lists every file it picks and none is a secret (T6785); the walk only ever lets more through, and runs only for
+ * an alternative the text refuses, so a glob that passes costs no disk read.
  */
-function mayPick(rules: SecretRules, target: string, glob: string): boolean {
+function mayPick(rules: SecretRules, folders: GuardFolders, target: string, glob: string): boolean {
   const globs = glob.length > MAX_GREP_GLOB_LENGTH ? undefined : braceAlternatives(glob, MAX_GREP_ALTERNATIVES);
+  if (globs === undefined) {
+    return true;
+  }
   const anyDepth = !glob.includes('/');
   const baseOf = (one: string): string => (anyDepth && rules.paths.namesFileOf(one) ? `${target}/**` : target);
-  return globs === undefined || globs.some((one) => rules.paths.mayName(`${baseOf(one)}/${one}`, { dotfiles: true, sets: 'ripgrep' }));
+  return globs
+    .filter((one) => rules.paths.mayName(`${baseOf(one)}/${one}`, { dotfiles: true, sets: 'ripgrep' }))
+    .some((one) => globFiles(target, one, anyDepth, folders)?.some((file) => rules.paths.listed(file)) ?? true);
 }
 
 /**
@@ -206,7 +219,7 @@ export function secretGuardReply(event: HookEvent, env: SecretGuardEnv): HookRep
   if (env.secretReads === 'allow' && env.writes === 'allow') {
     return undefined;
   }
-  const findings = uniqueFindings(secretFindingsOf(event, env.cwd, env.rules, env.scripts)).filter((finding) => actionOf(finding, env) !== 'allow');
+  const findings = uniqueFindings(secretFindingsOf(event, env.cwd, env.rules, env.scripts, env.lookups)).filter((finding) => actionOf(finding, env) !== 'allow');
   if (findings.length === 0) {
     return undefined;
   }

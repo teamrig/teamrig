@@ -5,6 +5,7 @@ import { secretFindingsOf } from '../../hooks/secret-guard.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { newestSnapshotExports, UNREAD_SNAPSHOT } from '../../readonly-shell/snapshot.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
+import { DISK_LOOKUPS } from '../../secret-guard/lookups.ts';
 import { diskScriptTexts } from '../../secret-guard/script-files.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { pathsIfKnown, secretFilesOf } from '../host.ts';
@@ -27,7 +28,7 @@ export async function readonlyCheckOf(runtime: CliRuntime, config: KitConfig): P
   const scripts = diskScriptTexts();
   return {
     rules: readonlyRulesOf(config.readonlyShell, runtime.env, snapshot),
-    printsSecret: (event) => secretFindingsOf(event, runtime.cwd, secrets, scripts).length > 0,
+    printsSecret: (event) => secretFindingsOf(event, runtime.cwd, secrets, scripts, DISK_LOOKUPS).length > 0,
   };
 }
 
