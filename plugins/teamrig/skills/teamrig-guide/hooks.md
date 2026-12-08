@@ -2264,7 +2264,9 @@ hook once, all of them hooks that can run in a set (the eight guards before `col
 the CLI loads, so the guard entry is no second way into the CLI's commands.
 
 A set runs its guards side by side in one process, on one load of the CLI and the team config, where each guard once
-started its own Node.js and loaded the CLI again: a shell line ran four `PreToolUse` processes, now one. The set
+started its own Node.js and loaded the CLI again: a shell line ran four `PreToolUse` processes, now one. Each guard
+loads only its own code: the set loads a guard's module when it runs that guard, and a guard run alone loads no other
+hook's, so a call costs the start of the guards it meets, not of every hook. The set
 answers as the host combines separate hooks: any guard's refusal refuses the call, with every refusing guard's
 reason; else any allow; and every guard's notes are kept. A guard of the set that throws refuses the call, naming it
 (`its <name> guard crashed (...)`), whatever the others said; `picker-guard`, `readonly-allow` and `route-allow`
