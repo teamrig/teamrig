@@ -3,6 +3,7 @@ import type { LineRuns } from '../package-guard/programs.ts';
 import { Location } from '../push-guard/location.ts';
 import { isStaticWord, parseShell, type Redirection, type ShellDialect, type ShellWord } from '../push-guard/tokenizer.ts';
 import { aliasFormOf, nativePathOf, samePathKey } from './path-spelling.ts';
+import { recordWordsOfLine } from './record-prose.ts';
 
 /**
  * Whether a shell line names a team config (#2199), for the config guard: a shell line's writes cannot be told from
@@ -15,7 +16,8 @@ import { aliasFormOf, nativePathOf, samePathKey } from './path-spelling.ts';
  * folder, a name or pattern a folder walker matches at any depth (`find -name config.json`, `--include=config.json`, a
  * glob), a spelling whose folder the line does not fix (`~/`, a drive's own folder `D:config.json`, a device or share
  * path), or a path that resolves, written or through a link, to a team config. So another folder's `config.json`, a URL
- * and search or body text pass.
+ * and search or body text pass. A line of only teamrig record commands is judged without its prose (`recordWordsOfLine`):
+ * a path in a note is text the register stores.
  * It reads only the line: inline code that builds `teams` out of pieces, or a link in the kit home used as a `-C`
  * folder, still reaches the file, like a script the session writes (stopgap T791).
  */
@@ -189,7 +191,9 @@ async function reachesTeamConfig(spelling: Spelling, cwd: string, env: TeamConfi
 
 /** True when the shell line names a team config, by its path or by a `config.json` that may land on one. */
 export async function namesTeamConfig(line: TeamConfigLine, env: TeamConfigLineEnv): Promise<boolean> {
-  const texts = [line.command, ...line.readings];
+  const readings = line.readings.length === 0 ? [line.command] : line.readings;
+  const record = recordWordsOfLine(readings, { cwd: line.cwd, home: env.home, dialect: line.dialect });
+  const texts = record === undefined ? [line.command, ...line.readings] : record.map((word) => word.text);
   if (texts.some((text) => TEAM_CONFIG_TAIL.test(text))) {
     return true;
   }
@@ -207,7 +211,7 @@ export async function namesTeamConfig(line: TeamConfigLine, env: TeamConfigLineE
   if (TEAMS_FOLDER.test(here.slice(home.length))) {
     return true;
   }
-  const words = plainWordsOf(line, env);
+  const words = record ?? plainWordsOf(line, env);
   if (words === undefined || [...texts, ...words.map((word) => word.text)].some((text) => TEAMS_WORD.test(text))) {
     return true;
   }

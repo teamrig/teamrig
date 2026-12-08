@@ -345,6 +345,32 @@ describe('config guard: a config.json in the kit home that reaches no team confi
     assert.equal(await decide(call('Bash', { command: 'cat config.json' }, '/srv/kit/teams/shop'), posixEnv), 'deny');
     assert.equal(await decide(call('Bash', { command: 'tar -C teams/shop -xf a.tar config.json' }, '/srv/kit'), posixEnv), 'deny');
   });
+
+  it("passes a team config named only in a teamrig record command's prose, from anywhere (T6785)", async () => {
+    const passed = [
+      "teamrig add --owner x --ref 'C:/u/.teamrig/teams/shop/config.json' --text 'read it'",
+      'teamrig set T1 --status done --note "edited ~/.teamrig/teams/shop/config.json"',
+      "teamrig inbox add --to teamrig --text 'config.json in the kit home' && teamrig update T1 --proof 'teams/x/config.json'",
+    ];
+    for (const command of passed) {
+      assert.equal(await decide(call('Bash', { command }, `${KIT}/teams/shop`)), undefined, command);
+    }
+    assert.equal(await decide(call('PowerShell', { command: "teamrig set T1 --note 'C:\\u\\.teamrig\\teams\\shop\\config.json'" }, KIT)), undefined);
+  });
+
+  it('still refuses a record command that writes, runs or reads the config beside its prose (T6785)', async () => {
+    const refused = [
+      "teamrig add --text 'x' > config.json",
+      'teamrig add --text "$(cat config.json)"',
+      "teamrig add --text 'x' && cat config.json",
+      "teamrig key add --note 'C:/u/.teamrig/teams/shop/config.json'",
+      "npx teamrig add --text 'teams/shop/config.json'",
+      "teamrig add --owner teams/shop/config.json --text 'x'",
+    ];
+    for (const command of refused) {
+      assert.equal(await decide(call('Bash', { command }, `${KIT}/teams/shop`)), 'deny', command);
+    }
+  });
 });
 
 describe('config guard: every owner-gated key (T3083)', () => {
