@@ -2290,6 +2290,67 @@ describe('RegisterPolicy: a blocker (T4329)', () => {
   });
 });
 
+describe("RegisterPolicy.update: a top task's later due follows its blocker (T6721)", () => {
+  const policy = new RegisterPolicy(testConfig());
+  const BLOCKING = testTask({ id: 'T4', title: 'Fix the feed', status: 'open', due: '2030-01-12' });
+  const TOP: Task = { ...TASK, priority: 1, due: '2030-01-10', after: ['T4'] };
+  const state = stateOf(TOP, BLOCKING);
+
+  it('takes a due up to a day after the latest due of a task it is planned after, and refuses one later', () => {
+    assert.equal(error(policy.update(TOP, 'alpha', { due: '2030-01-13' }, undefined, state)), 'allowed');
+    assert.equal(error(policy.update(TOP, 'alpha', { due: '2030-01-13 00:00' }, undefined, state)), 'allowed', 'a day to the minute');
+    assert.match(error(policy.update(TOP, 'alpha', { due: '2030-01-13 00:01' }, undefined, state)), /^T1 is p1 and rests on T4, due 2030-01-12 UTC: date it at most a day after that, or give --why/);
+    const later = stateOf(TOP, BLOCKING, testTask({ id: 'T5', status: 'in-progress', due: '2030-01-20' }));
+    assert.equal(error(policy.update({ ...TOP, after: ['T4', 'T5'] }, 'alpha', { due: '2030-01-21' }, undefined, later)), 'allowed', 'the latest blocker sets the bound');
+  });
+
+  it('judges the after list the update gives, not the old one', () => {
+    const open: Task = { ...TOP, after: [] };
+    assert.match(error(policy.update(open, 'alpha', { due: '2030-01-14', after: ['T4'] }, undefined, state)), /rests on T4/);
+  });
+
+  it('reads a task wait as a blocker, on this register or another of the tree', () => {
+    const waiting: Task = { ...TOP, status: 'waiting', after: [], waits: [{ kind: 'task', id: 'T4' }] };
+    assert.match(error(policy.update(waiting, 'alpha', { due: '2030-01-14' }, undefined, stateOf(waiting, BLOCKING))), /rests on T4, due 2030-01-12/);
+    assert.match(error(policy.update(waiting, 'alpha', { due: '2030-01-14' }, undefined, stateOf(waiting), elsewhereOf(BLOCKING))), /rests on T4/);
+  });
+
+  it('takes a later due with --why and records the reason in the note', () => {
+    const verdict = policy.update(TOP, 'alpha', { due: '2030-01-14' }, 'moved', state, undefined, undefined, 'the owner is away until the 14th');
+    assert.equal(verdict.ok ? verdict.value.note : verdict.error, 'moved Later because: the owner is away until the 14th');
+    const bare = policy.update(TOP, 'alpha', { due: '2030-01-14' }, undefined, state, undefined, undefined, 'a freeze window');
+    assert.equal(bare.ok ? bare.value.note : bare.error, 'Later because: a freeze window');
+  });
+
+  it('refuses --why without --due', () => {
+    assert.equal(error(policy.update(TOP, 'alpha', { title: 'Renamed' }, undefined, state, undefined, undefined, 'why')), '--why gives the reason a due date goes later: it goes only with --due');
+    assert.equal(error(policy.update(TOP, 'alpha', { title: 'Renamed' }, undefined, state, undefined, undefined, '  ')), 'allowed', 'a blank reason is none');
+  });
+
+  it('refuses a slip of more than a day with no dated blocker, the 12-07 case, and takes a smaller one', () => {
+    const unlinked: Task = { ...TASK, priority: 1, due: '2030-01-07 20:00' };
+    const alone = stateOf(unlinked);
+    assert.match(error(policy.update(unlinked, 'alpha', { due: '2030-01-12 12:00' }, undefined, alone)), /^T1 is p1: a due more than a day later than 2030-01-07 20:00 UTC needs --why/);
+    assert.equal(error(policy.update(unlinked, 'alpha', { due: '2030-01-08 18:00' }, undefined, alone)), 'allowed');
+    assert.equal(error(policy.update(unlinked, 'alpha', { due: '2030-01-05' }, undefined, alone)), 'allowed', 'an earlier date');
+    assert.equal(error(policy.update({ ...unlinked, due: null }, 'alpha', { due: '2030-02-01' }, undefined, alone)), 'allowed', 'a first date');
+  });
+
+  it('falls back to the old due when the only blocker is done or undated', () => {
+    const done = stateOf(TOP, { ...BLOCKING, status: 'done' });
+    assert.match(error(policy.update(TOP, 'alpha', { due: '2030-01-12' }, undefined, done)), /later than 2030-01-10 UTC needs --why/);
+    const undated = stateOf(TOP, { ...BLOCKING, due: null });
+    assert.equal(error(policy.update(TOP, 'alpha', { due: '2030-01-11' }, undefined, undated)), 'allowed');
+  });
+
+  it('holds p0 as it holds p1, and leaves p2, a task made p2 by the same update and a done task alone', () => {
+    assert.match(error(policy.update({ ...TOP, priority: 0 }, 'alpha', { due: '2030-01-20' }, undefined, state)), /^T1 is p0 and rests on T4/);
+    assert.equal(error(policy.update({ ...TOP, priority: 2 }, 'alpha', { due: '2030-01-20' }, undefined, state)), 'allowed');
+    assert.equal(error(policy.update(TOP, 'alpha', { due: '2030-01-20', priority: 2 }, undefined, state)), 'allowed');
+    assert.equal(error(policy.update({ ...TOP, status: 'done' }, 'alpha', { due: '2030-01-20' }, undefined, state)), 'allowed');
+  });
+});
+
 describe('RegisterPolicy.ownerDecide: a security card needs its current verdict (#1517)', () => {
   const policy = new RegisterPolicy(testConfig({ roles: { lead: 'lead', securityReviewer: 'bravo' } }));
   const verdictOn = (card: DecisionCard): NonNullable<Task['securityVerdict']> => ({

@@ -102,7 +102,7 @@ export const WRITER_COMMANDS: Readonly<Record<string, WriterCommand>> = {
   list: { flags: ['session', 'status', 'source', 'priority', 'due-before', 'week', 'goal', 'type'], switches: ['tree', 'all', 'parked', 'untriaged'] },
   show: { flags: ['session'], switches: ['tree', 'history'] },
   add: { flags: ['session', 'source', 'team', ...TASK_FIELDS, 'local', 'issue-later'], switches: ['critical'] },
-  update: { flags: ['session', 'note', 'later', 'prepares', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'] },
+  update: { flags: ['session', 'note', 'why', 'later', 'prepares', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'] },
   set: {
     flags: [
       'session', 'status', 'note', 'evidence', 'skill', 'followups', 'waits', 'question', 'options', 'recommend', 'default', 'why-ask', 'gate', 'affects',

@@ -353,8 +353,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       each part at least 3 words besides task ids, kept across sets; tasks a missed part names join
       --followups; verifying and done need every part (requireOn; mode refuse, warn or off)
   update <id> [--title ..] [--description ..|none] [--owner ..] [--priority p<n>|blocker] [--ref ..|none]
-      [--due <date>|none] [--goals a,b|none] [--week <date>|none] [--after T5,T6|none] [--size <pct>|none]
-      [--type task|bug] [--class <name>|none] [--critical|--not-critical] [--pin|--unpin]
+      [--due <date>|none [--why ..]] [--goals a,b|none] [--week <date>|none] [--after T5,T6|none]
+      [--size <pct>|none] [--type task|bug] [--class <name>|none] [--critical|--not-critical] [--pin|--unpin]
       [--exempt|--not-exempt] [--prepares <goal>:<slice>|none] [--level feature|none] [--note ..]
       the lead may change owner, priority, due, week, after, size, type, class, critical, pin, exempt and
       level on any task; --level none makes a feature a plain task again
@@ -366,6 +366,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       a leader above the owner (the lead on its own tasks too); while the slice is the goal's open one or the
       next, the task runs outside the slice cap; none clears it
       a --note from the task's owner also replaces the note show and the waiting text print
+      --due on a p1 or higher task is refused more than a day past the latest due of a task it comes after or
+      waits on, or with none, more than a day past its old due, unless --why "<what holds it later>" says why;
+      the reason joins the note
   update <id> --later <date>|none --note ..   puts a card waiting on the owner off to that time, out of the
       meeting's DECISIONS and the batches until then (its owner or a leader above it); none brings it back
   update <id> --decided --note "<owner> decided: .."   records the owner's answer to a card: drops its wait on

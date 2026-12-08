@@ -388,7 +388,13 @@ Flags:
 - `--priority p<n>`: a new priority, `blocker` included; making a task a blocker posts its owner's leader and the
   lead a line with a wake ask.
 - `--ref <where>|none`: a new pointer, or `none` to clear it.
-- `--due <date>|none`: a new deadline, or `none` to clear it.
+- `--due <date>|none`: a new deadline, or `none` to clear it. On an active p1 or higher task a later date follows
+  what it rests on: it is refused more than a day past the latest due of an active task it comes after (`--after`)
+  or waits on (`task:` wait), or, resting on no dated task, more than a day past its own old due, unless `--why`
+  says what holds it later. A fallback date is only for when no fix date exists: plan it `--after` its blocker and
+  date it from that.
+- `--why "<what holds it later>"`: with `--due` only, the reason a top task's date goes past that bound (the owner's
+  time, a freeze window); it joins the note as `Later because: ...`. Without `--due` it is refused.
 - `--goals a,b|none`: new goal tags, or `none`: the task serves no goal. Under `register.goals` `checked` or
   `required` each tag must be a goal of the team or a team above it, as on `add`.
 - `--week <date>|none`: plan it into a week, or `none` to take it out.
