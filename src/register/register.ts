@@ -207,10 +207,19 @@ export class Register {
   /**
    * An import's writes (sync/sync.ts): each is judged again under the lock, on the register as it then stands,
    * and written by its source (`github`, `jira`), which is on no roster. The policy limits them to that import's
-   * own tasks: a new one per issue, its title and priority, and open, done or dropped as the tracker has it.
+   * own tasks: a new one per issue, its title and priority, and open, done or dropped as the tracker has it. A new
+   * task's note follows its create as an update changing nothing, as a note on any task is written.
    */
   importAdd(source: ImportSource, input: ImportInput): Promise<Verdict<WriteResult>> {
-    return this.writeNew(({ state }, id) => single(this.created(source, id, this.deps.policy.importAdd(source, input, state))));
+    return this.writeNew(({ state }, id) => {
+      const add = this.deps.policy.importAdd(source, input, state);
+      if (!add.ok) {
+        return add;
+      }
+      const created: CreateEvent = { ...this.base(id, source), type: 'create', task: add.value.fields };
+      const noted: readonly UpdateEvent[] = add.value.note === null ? [] : [{ ...this.base(id, source), type: 'update', changes: {}, note: add.value.note }];
+      return { ok: true, value: [created, ...noted] };
+    });
   }
 
   importUpdate(source: ImportSource, id: string, changes: ImportChanges, note: string): Promise<Verdict<WriteResult>> {

@@ -1412,7 +1412,7 @@ describe('RegisterPolicy, the GitHub import', () => {
     const team = testTask({ title: 'Fix login', ref: 'gh:acme/web#8' });
     assert.deepEqual(policy.importAdd('github', ISSUE, stateOf(team)), {
       ok: true,
-      value: { title: 'Fix login', description: null, owner: 'bravo', source: 'github', ref: 'gh:acme/web#7', priority: 1, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null },
+      value: { fields: { title: 'Fix login', description: null, owner: 'bravo', source: 'github', ref: 'gh:acme/web#7', priority: 1, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null }, note: null },
     });
     assert.equal(error(policy.importAdd('github', ISSUE, stateOf(team, IMPORTED))), 'T2 already has ref gh:acme/web#7');
     assert.equal(error(policy.importAdd('github', { ...ISSUE, owner: 'octocat' }, EMPTY)), 'owner octocat is not a session on this team');
@@ -1421,6 +1421,13 @@ describe('RegisterPolicy, the GitHub import', () => {
   it('refuses a task for an issue a team task links to: that task tracks it', () => {
     const linked = testTask({ id: 'T5', title: 'Login fails', ref: 'gh:acme/web#7' });
     assert.equal(error(policy.importAdd('github', ISSUE, stateOf(linked))), 'T5 already has ref gh:acme/web#7');
+  });
+
+  it('keeps a note the add comes with out of the fields, judged as any note is (T6771)', () => {
+    const added = policy.importAdd('github', { ...ISSUE, note: 'follows T2' }, EMPTY);
+    assert.deepEqual(added.ok && [added.value.note, 'note' in added.value.fields], ['follows T2', false]);
+    const long = 'x'.repeat(testConfig().register.maxText + 1);
+    assert.equal(error(policy.importAdd('github', { ...ISSUE, note: long }, EMPTY)), `note has ${long.length} characters; the limit is ${testConfig().register.maxText}`);
   });
 
   it('keeps the github source for the import: a session can neither add nor move a task to it', () => {
@@ -1441,7 +1448,7 @@ describe('RegisterPolicy, the GitHub import', () => {
 
   it('carries the issue body as the description, and follows it, emptied too, whatever the add demands', () => {
     const added = policy.importAdd('github', { ...ISSUE, description: 'Steps:\n1. log in' }, EMPTY);
-    assert.equal(added.ok && added.value.description, 'Steps:\n1. log in');
+    assert.equal(added.ok && added.value.fields.description, 'Steps:\n1. log in');
     assert.deepEqual(policy.importUpdate('github', IMPORTED, { description: 'Now with steps.' }, 'description as on GitHub'), {
       ok: true,
       value: { changes: { description: 'Now with steps.' }, note: 'description as on GitHub' },
@@ -1496,7 +1503,7 @@ describe('RegisterPolicy, an import per tracker', () => {
 
   it('sources a Jira task jira, and refuses a ref of another tracker for it', () => {
     const added = policy.importAdd('jira', JIRA_ISSUE, EMPTY);
-    assert.equal(added.ok && added.value.source, 'jira');
+    assert.equal(added.ok && added.value.fields.source, 'jira');
     assert.equal(error(policy.importAdd('jira', { ...JIRA_ISSUE, ref: 'gh:acme/web#7' }, EMPTY)), 'ref gh:acme/web#7 is not a jira ref: it starts with jira:');
     assert.equal(error(policy.importAdd('github', JIRA_ISSUE, EMPTY)), 'ref jira:ENG-12 is not a github ref: it starts with gh:');
   });
