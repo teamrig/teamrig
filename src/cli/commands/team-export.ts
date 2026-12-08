@@ -1,5 +1,6 @@
 import { join, resolve } from 'node:path';
 import type { KitConfig } from '../../config/types.ts';
+import { errorCode, errorMessage } from '../../core/guards.ts';
 import type { TeamPaths } from '../../core/home.ts';
 import { resolveKitHome } from '../../core/home.ts';
 import { walkFolder } from '../../core/folder-walk.ts';
@@ -123,7 +124,7 @@ async function readHosts(runtime: CliRuntime, chosen: readonly ChosenTeam[], sco
       for (const path of walked.files.filter(carried)) {
         files.push(await fileOf(runtime, path));
       }
-      files.push(...walked.others.filter(carried).map((path) => ({ path, text: undefined })));
+      files.push(...walked.others.filter(carried).map(notAFileOf));
       links.push(...walked.links.filter(carried));
       folders.push({ host, kind, project, folder, files });
     }
@@ -131,23 +132,43 @@ async function readHosts(runtime: CliRuntime, chosen: readonly ChosenTeam[], sco
   return { folders, links, notices };
 }
 
-/** A file as the plan takes it: its UTF-8 text, its bytes when it is no text, or no text at all when unreadable or too big. */
+/**
+ * A file as the plan takes it: its UTF-8 text, its bytes when it is no text, or no text at all when unreadable or too
+ * big, with why: the OS error's code and message (a synced folder's file its provider will not hand over, T6781), so
+ * the refusal says what to fix.
+ */
 async function fileOf(runtime: CliRuntime, path: string): Promise<ExportFile> {
-  const size = await runtime.files.size(path);
-  if (size === undefined || size > BUNDLE_FILE_MAX_BYTES) {
-    return { path, text: undefined };
-  }
+  let size: number | undefined;
   let bytes: Uint8Array | undefined;
   try {
+    size = await runtime.files.size(path);
+    if (size === undefined) {
+      return { path, text: undefined, unread: 'it was gone or no regular file when read' };
+    }
+    if (size > BUNDLE_FILE_MAX_BYTES) {
+      return { path, text: undefined, unread: `${size} bytes, past the bundle's limit of ${BUNDLE_FILE_MAX_BYTES}` };
+    }
     bytes = await runtime.fileBytes.read(path);
-  } catch {
-    return { path, text: undefined };
+  } catch (error) {
+    return { path, text: undefined, unread: osErrorText(error) };
   }
   if (bytes === undefined) {
-    return { path, text: undefined };
+    return { path, text: undefined, unread: 'it was gone when read' };
   }
   const text = textOfBytes(bytes);
   return text === undefined ? { path, bytes } : { path, text };
+}
+
+/** An entry that is no regular file, folder or link (a device, a pipe): nothing a bundle can carry. */
+function notAFileOf(path: string): ExportFile {
+  return { path, text: undefined, unread: 'it is no regular file, folder or link' };
+}
+
+/** An OS error as its code and message (`EIO: i/o error, read`), the message alone when it has no code. */
+function osErrorText(error: unknown): string {
+  const code = errorCode(error);
+  const message = errorMessage(error);
+  return code === undefined || message.startsWith(code) ? message : `${code}: ${message}`;
 }
 
 interface TeamRead {
@@ -162,9 +183,7 @@ async function readTeam(runtime: CliRuntime, name: string, paths: TeamPaths, con
   for (const path of walked.files) {
     files.push(await fileOf(runtime, path));
   }
-  for (const path of walked.others) {
-    files.push({ path, text: undefined });
-  }
+  files.push(...walked.others.map(notAFileOf));
   const inventory = teamInventory(paths, { deliveryDir: deliveryDirOf(config.delivery, paths) });
   const snapshot = await teamRegister(runtime, paths, config).snapshot();
   return { team: { name, parent, folder: paths.home, inventory, files }, links: walked.links, highestId: taskNumber(snapshot.state.nextId) - 1 };

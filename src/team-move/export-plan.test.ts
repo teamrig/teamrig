@@ -86,6 +86,12 @@ describe('planExport', () => {
     assert.deepEqual(named.unusedSkips, []);
   });
 
+  it('says why a file could not be read when the caller knows (T6781)', () => {
+    const files: readonly ExportFile[] = [{ path: `${FOLDER}/notes/synced.md`, text: undefined, unread: 'EIO: i/o error, read' }];
+    const refused = planExport(input([team(files)]));
+    assert.equal(refused.refusals[0]?.reason, 'could not be read (EIO: i/o error, read); name it in --skip to leave it out, or fix it and export again');
+  });
+
   it('leaves out every file under a named folder before any check, so a secret or a token in it stops nothing', () => {
     const files: readonly ExportFile[] = [
       { path: `${FOLDER}/notes/old/key.md`, text: 'key INTERNAL-1234' },
