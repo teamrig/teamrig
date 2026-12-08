@@ -53,6 +53,14 @@ const repliesCommands = () => import('./commands/replies.ts');
 const configCommands = () => import('./commands/config.ts');
 const stepsCommands = () => import('./commands/steps.ts');
 const hookCommands = () => import('./commands/hook.ts');
+const pushGuardCommand = () => import('./commands/hook-push-guard.ts');
+const packageGuardCommand = () => import('./commands/hook-package-guard.ts');
+const secretGuardCommand = () => import('./commands/hook-secret-guard.ts');
+const dbWriteGuardCommand = () => import('./commands/hook-db-write-guard.ts');
+const execGuardCommand = () => import('./commands/hook-exec-guard.ts');
+const passRecordGuardCommand = () => import('./commands/hook-pass-record-guard.ts');
+const installGuardCommand = () => import('./commands/hook-install-guard.ts');
+const serviceRoleGuardCommand = () => import('./commands/hook-service-role-guard.ts');
 const loopNudgeCommand = () => import('./commands/hook-loop-nudge.ts');
 const secretRedactCommand = () => import('./commands/hook-secret-redact.ts');
 const refreshWakeCommand = () => import('./commands/hook-refresh-wake.ts');
@@ -424,14 +432,14 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'deploy-status': { effect: 'read', flags: [], load: async () => (await deployStatusCommand()).deployStatus },
   'hook guards': { effect: 'internal', flags: [], load: async () => (await guardSetCommand()).guardSet({ table: COMMAND_TABLE, run: runCli }) },
   'hook after': { effect: 'internal', flags: [], load: async () => (await afterSetCommand()).hookAfter },
-  'hook push-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).pushGuard },
-  'hook package-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).packageGuard },
-  'hook secret-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).secretGuard },
-  'hook db-write-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).dbWriteGuard },
-  'hook exec-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).execGuard },
-  'hook pass-record-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).passRecordGuard },
-  'hook install-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).installGuard },
-  'hook service-role-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).serviceRoleGuard },
+  'hook push-guard': { effect: 'internal', flags: [], load: async () => (await pushGuardCommand()).pushGuard },
+  'hook package-guard': { effect: 'internal', flags: [], load: async () => (await packageGuardCommand()).packageGuard },
+  'hook secret-guard': { effect: 'internal', flags: [], load: async () => (await secretGuardCommand()).secretGuard },
+  'hook db-write-guard': { effect: 'internal', flags: [], load: async () => (await dbWriteGuardCommand()).dbWriteGuard },
+  'hook exec-guard': { effect: 'internal', flags: [], load: async () => (await execGuardCommand()).execGuard },
+  'hook pass-record-guard': { effect: 'internal', flags: [], load: async () => (await passRecordGuardCommand()).passRecordGuard },
+  'hook install-guard': { effect: 'internal', flags: [], load: async () => (await installGuardCommand()).installGuard },
+  'hook service-role-guard': { effect: 'internal', flags: [], load: async () => (await serviceRoleGuardCommand()).serviceRoleGuard },
   'hook cold-send': { effect: 'internal', flags: [], load: async () => (await hookCommands()).coldSend },
   'hook failed-send': { effect: 'internal', flags: [], load: async () => (await hookCommands()).failedSend },
   'hook missing-cli': { effect: 'internal', flags: [], load: async () => (await missingCliCommand()).missingCli },

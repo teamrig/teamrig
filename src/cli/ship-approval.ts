@@ -14,7 +14,7 @@ import { leadAboveOf } from './tree.ts';
 /**
  * What the ship tool's merge reads from the register before it lets a branch merge (tools/ship/approval.ts, T2788):
  * who calls, the branch's task, and who may approve the caller's merge, read the way the push guard reads them
- * (hook-guard-outputs.ts `pushClearanceOf`).
+ * (hook-push-guard.ts `pushClearanceOf`).
  */
 export interface MergeStanding {
   /** The calling session's id. */
