@@ -7,7 +7,8 @@ import type { LedgerRecord } from '../delivery/ledger.ts';
 import { isRecord } from '../core/guards.ts';
 import { CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
-import { LEDGER_TAIL_BYTES } from './commands/queue-json.ts';
+import type { ParsedArgs } from './args.ts';
+import { LEDGER_TAIL_BYTES, refuseStepWords } from './commands/queue-json.ts';
 
 const LOCK = join(KIT, 'host.lock');
 const DEPLOYS = join(TEAM_HOME, 'state', 'deploys');
@@ -127,5 +128,20 @@ describe('teamrig queue --json (T3364)', () => {
       assert.equal(result.code, 64, words.join(' '));
       assert.match(result.stderr.join('\n'), /--json prints the queue and runs nothing/);
     }
+  });
+
+  it('refuses any flag but the caller beside --json, a step flag queue gains later too', () => {
+    const argsOf = (flags: [string, string][], switches: string[]): ParsedArgs => ({
+      command: 'queue',
+      positionals: [],
+      flags: new Map(flags),
+      switches: new Set(['json', ...switches]),
+      rest: [],
+      help: false,
+      common: new Map(),
+    });
+    assert.doesNotThrow(() => refuseStepWords(argsOf([['session', 'dev']], [])));
+    assert.throws(() => refuseStepWords(argsOf([['retries', '2']], [])), /runs nothing: drop --retries/);
+    assert.throws(() => refuseStepWords(argsOf([], ['quiet'])), /runs nothing: drop --quiet/);
   });
 });

@@ -14,12 +14,15 @@ import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
  */
 export const LEDGER_TAIL_BYTES = 512 * 1024;
 
-/** Flags `--json` takes beside itself: none of a queued step's, as it prints the queue and runs nothing. */
-const STEP_FLAGS = ['what', 'max-minutes', 'kind', 'task', 'memory-mb', 'detached-run', 'arrived-at'];
-const STEP_SWITCHES = ['small', 'exclusive', 'pre-push', 'detach'];
+/**
+ * The only words `--json` takes beside itself: the caller. Every other flag is a queued step's, as it prints the
+ * queue and runs nothing; an allow-list, so a step flag added to `queue` later is refused here without a second list.
+ */
+const JSON_FLAGS: ReadonlySet<string> = new Set(['session']);
+const JSON_SWITCH = 'json';
 
-function refuseStepWords(args: ParsedArgs): void {
-  const given = [...STEP_FLAGS.filter((flag) => args.flags.has(flag)), ...STEP_SWITCHES.filter((name) => args.switches.has(name))];
+export function refuseStepWords(args: ParsedArgs): void {
+  const given = [...[...args.flags.keys()].filter((flag) => !JSON_FLAGS.has(flag)), ...[...args.switches].filter((name) => name !== JSON_SWITCH)];
   if (given.length > 0 || args.rest.length > 0) {
     throw new UsageError(`--json prints the queue and runs nothing: drop ${given.length > 0 ? given.map((name) => `--${name}`).join(', ') : 'the command after --'}`);
   }
