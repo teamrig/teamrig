@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { readTextIfPresent } from '../lib/files.ts';
 import { createGit, type Git } from '../lib/git.ts';
+import { errorCode } from '../../src/core/guards.ts';
 import { parsePassRecord, type PassRecord } from '../../src/push-guard/pass-record.ts';
 import { type CheckScope, recordPathOf, recordPathsFor } from './check-scope.ts';
 import { protectedPushRefusal } from './protected-refs.ts';
@@ -27,11 +28,18 @@ export interface LocalCheck {
   readonly cwd?: string;
   /** Runs with an empty home and Claude config folder, so no account, settings or other plugins reach it. */
   readonly isolatedHome?: boolean;
+  /**
+   * When its program is not installed here, a proof short of full skips it, printing this note (where the check is
+   * still proven) instead of failing; a full proof still fails. For a program a contributor need not have (T6787).
+   */
+  readonly skipWhenAbsent?: string;
 }
 
 export interface CheckRun {
   /** The exit code; null when the program did not start or was killed. */
   readonly status: number | null;
+  /** True when the program did not start because it is not installed (not found). */
+  readonly missing?: boolean;
   /** Its stdout, then its stderr. */
   readonly output: string;
   readonly ms: number;
@@ -97,14 +105,20 @@ export async function proveHead(checks: readonly LocalCheck[], deps: GateDeps, s
   }
   if (checks.length === 0) return { passed: false, reason: 'no checks are listed: nothing would prove the tree' };
 
+  const ran: string[] = [];
   for (const check of checks) {
     const result = deps.run(check);
+    if (result.missing === true && check.skipWhenAbsent !== undefined && scope !== 'full') {
+      deps.out(`skip: ${check.name} (${check.argv[0]} is not installed): ${check.skipWhenAbsent}`);
+      continue;
+    }
     if (result.status !== 0) {
       deps.out(`FAIL: ${check.name} (exit ${result.status ?? 'none: it did not start or was killed'}, ${seconds(result.ms)})`);
       deps.out(result.output.trimEnd());
       return { passed: false, reason: `${check.name} failed on tree ${short(tree)}` };
     }
     deps.out(`pass: ${check.name} (${seconds(result.ms)})`);
+    ran.push(check.name);
   }
 
   const statusAfter = (await deps.git.text(['status', '--porcelain'])).trim();
@@ -113,10 +127,12 @@ export async function proveHead(checks: readonly LocalCheck[], deps: GateDeps, s
     const what = statusAfter !== '' ? firstLines(statusAfter) : `HEAD now holds tree ${short(treeAfter)}`;
     return { passed: false, reason: `the checks left the checkout changed (${what}): a generated file differs from the committed one, commit it and push again` };
   }
-  const record: PassRecord = { tree, commit, checks: checks.map((check) => check.name), passedAt: deps.now().toISOString(), node: deps.node };
+  // The record lists only the checks that ran, so it never claims a skipped one passed.
+  const record: PassRecord = { tree, commit, checks: ran, passedAt: deps.now().toISOString(), node: deps.node };
   const path = recordPathOf(scope, deps.root, commonDir, tree);
   deps.writeText(path, `${JSON.stringify(record, null, 2)}\n`);
-  deps.out(`${LABEL[scope]}: ${checks.length} passed on tree ${short(tree)}, recorded in ${path}`);
+  const skipped = checks.length - ran.length;
+  deps.out(`${LABEL[scope]}: ${ran.length} passed${skipped === 0 ? '' : `, ${skipped} skipped`} on tree ${short(tree)}, recorded in ${path}`);
   return PASSED;
 }
 
@@ -204,7 +220,10 @@ export function spawnChecks(root: string, env: NodeJS.ProcessEnv): (check: Local
         windowsHide: true,
       });
       const failed = result.error === undefined ? '' : `${program} did not start: ${result.error.message}\n`;
-      return { status: result.error === undefined ? result.status : null, output: `${failed}${result.stdout ?? ''}${result.stderr ?? ''}`, ms: Date.now() - started };
+      const output = `${failed}${result.stdout ?? ''}${result.stderr ?? ''}`;
+      const ms = Date.now() - started;
+      if (result.error === undefined) return { status: result.status, output, ms };
+      return errorCode(result.error) === 'ENOENT' ? { status: null, missing: true, output, ms } : { status: null, output, ms };
     } finally {
       if (home !== undefined) rmSync(home, { recursive: true, force: true });
     }
