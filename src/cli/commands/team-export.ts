@@ -233,7 +233,7 @@ function looseLines(loosePaths: readonly LoosePath[]): string[] {
 }
 
 /**
- * The paths a `--skip-file` lists (T6653): one per line, blank lines and `#` lines left out, so the lead keeps the
+ * The paths a `--skip-file` lists (T6653): one per line, blank lines and `#` comments left out, so the lead keeps the
  * list judged at the dry run days before move day, each with its reason, and runs the move with the same list. A
  * file that cannot be read stops the export: a list silently taken as empty would carry what it was written to leave out.
  */
@@ -251,10 +251,11 @@ async function skipFileLines(runtime: CliRuntime, flag: string | undefined): Pro
   if (text === undefined) {
     throw new RefusedError(`--skip-file ${path} is not there; check the path`);
   }
+  // A `#` opening a line, or after a space or tab, starts the reason; one inside a name such as `c#.md` stays in it.
   return text
     .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== '' && !line.startsWith('#'));
+    .map((line) => line.replace(/(^|\s)#.*$/, '').trim())
+    .filter((line) => line !== '');
 }
 
 export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {

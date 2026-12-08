@@ -218,6 +218,22 @@ describe('teamrig team export', () => {
     ]);
   });
 
+  it('reads a reason written after a path, behind a space and #, as a comment (T6653)', async () => {
+    const kit = await treeHarness();
+    const big = join(TEAM_HOME, 'notes', 'big.md');
+    const sharp = join(TEAM_HOME, 'notes', 'c#.md');
+    await kit.files.write(big, 'x'.repeat(BUNDLE_FILE_MAX_BYTES + 1));
+    await kit.files.write(sharp, 'kept out\n');
+    const list = resolve('/', 'judged', 'skip.txt');
+    await kit.files.write(list, `${big} # a dump, never read\n${sharp}\t# a # with no space before it stays in the path\n`);
+    const result = await exportOf(kit, ['app', '--skip-file', list]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'SKIPPED '), [
+      'SKIPPED app/notes/big.md: named in --skip',
+      'SKIPPED app/notes/c#.md: named in --skip',
+    ]);
+  });
+
   it('refuses a --skip-file that is not there, and a path in it that names no file (T6653)', async () => {
     const kit = await treeHarness();
     const missing = await exportOf(kit, ['app', '--skip-file', resolve('/', 'judged', 'none.txt')]);

@@ -499,7 +499,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       (each project's memory, the teams' own skills), rewrites machine paths to tokens, lists
       paths under no root (carried as written) and prints what the bundle would hold; exit 2 on
       a file holding a secret or one it cannot read (--skip leaves out any file or folder, --skip-file each path it
-      lists, one per line, # lines ignored); --yes,
+      lists, one per line, # comments ignored); --yes,
       the owner's alone, writes the bundle, its manifest last, and prints the manifest's sha256
       for the import; in the person's own terminal it needs no session, and --team keeps it to
       that team's tree
