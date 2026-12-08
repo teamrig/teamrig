@@ -384,7 +384,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (auto) {
     const duplicates = await newIssueDuplicates(register, issueAdded, new Date(runtime.clock.now()), config.github);
     duplicates.forEach((find) => say(duplicateRunLine(find, config.github.similarThreshold)));
-    (await reportAutoSync(runtime, kit, config, { added, failures, leftOut, pulls, pullNews: news, security, mentions, mentionRoutes, mentionCuts, activityRoutes: activity, issues: issueMarks, issueRoutes, scopeHolds, duplicates })).forEach(say);
+    (await reportAutoSync(runtime, kit, config, { added, failures, leftOut, pulls, pullNews: news, security, mentions, mentionRoutes, mentionCuts, activityRoutes: activity, issues: issueMarks, runs: new Map(), runNews: [], issueRoutes, scopeHolds, duplicates })).forEach(say);
   } else if (news.size > 0) {
     say(`NOTE only ${KIT_NAME} issue sync --auto tells the pull request news and keeps what it read, so the next run names it again`);
   }

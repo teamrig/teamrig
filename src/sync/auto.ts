@@ -8,6 +8,7 @@ import type { IssueChangeRoute, IssueMark } from './issue-marks.ts';
 import { issueRef } from './map.ts';
 import type { MentionRoute, MentionWatch, SeenMention } from './mention-route.ts';
 import type { PullEvent, PullMark, PullWatch } from './pull-news.ts';
+import { parseWatches, watchesRecord, type RunNews, type WorkflowWatch } from './failed-runs.ts';
 import { pagedAfter, type SecurityIssue } from './security-alert.ts';
 import type { StepOutcome } from './sync.ts';
 
@@ -21,20 +22,22 @@ import type { StepOutcome } from './sync.ts';
 
 /**
  * The format of the sync state file this code writes: 2 added `leftOut`, 3 `pulls`, 4 `paged`, 5 `mentions` and
- * `mentionWakes`, 6 `issues`. It reads format 1 as having left nothing out, formats 1 and 2 as having watched no pull
+ * `mentionWakes`, 6 `issues`, 7 `runs`. It reads format 1 as having left nothing out, formats 1 and 2 as having watched no pull
  * request, so the next read of each is a first read, formats 1 to 3 as having paged no security issue, so each one open
  * pages once, formats 1 to 4 as having watched no mention, so each repository's scan starts at its next read, and
- * formats 1 to 5 as having marked no issue, so each watched one is first seen at its next read; a file in another
- * format reads as no sync yet.
+ * formats 1 to 5 as having marked no issue, so each watched one is first seen at its next read, and formats 1 to 6 as
+ * having watched no workflow run, so a failing one is told at its next read; a file in another format reads as no sync
+ * yet.
  */
-export const SYNC_STATE_FORMAT = 6;
+export const SYNC_STATE_FORMAT = 7;
 /** The older formats this code still reads. */
 const NO_LEFT_OUT_FORMAT = 1;
 const NO_PULLS_FORMAT = 2;
 const NO_PAGED_FORMAT = 3;
 const NO_MENTIONS_FORMAT = 4;
 const NO_ISSUE_MARKS_FORMAT = 5;
-const READ_FORMATS: readonly number[] = [NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, SYNC_STATE_FORMAT];
+const NO_RUNS_FORMAT = 6;
+const READ_FORMATS: readonly number[] = [NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, NO_RUNS_FORMAT, SYNC_STATE_FORMAT];
 
 /** The new tasks one inbox line names; the rest are counted. */
 const NAMED_TASKS = 5;
@@ -49,7 +52,8 @@ const TITLE_CHARS = 60;
  * what the pull request monitor last read (pull-news.ts), by repository the numbers, lowest first, of the open
  * security issues the owner was paged for (security-alert.ts), by repository the mention scan's watch, when each
  * session was last woken for mentions on an item, by `<session> <ref>` (mention-route.ts), and by repository the
- * marks of the watched issues, by number (issue-marks.ts).
+ * marks of the watched issues, by number (issue-marks.ts), and by workflow the latest run of each watched one with a
+ * verdict (failed-runs.ts).
  */
 export interface SyncState {
   readonly startedAt: number;
@@ -61,6 +65,7 @@ export interface SyncState {
   readonly mentions: ReadonlyMap<string, MentionWatch>;
   readonly mentionWakes: ReadonlyMap<string, number>;
   readonly issues: ReadonlyMap<string, ReadonlyMap<number, IssueMark>>;
+  readonly runs: ReadonlyMap<string, WorkflowWatch>;
 }
 
 /**
@@ -90,6 +95,10 @@ export interface SyncRun {
   readonly scopeHolds: readonly string[];
   /** The duplicate candidates of each issue it added, scored over the register's mirrors (duplicates.ts). */
   readonly duplicates: readonly DuplicateFind[];
+  /** The watch of every workflow github.failedRuns names, after this run's reads (failed-runs.ts); none while it names none. */
+  readonly runs: ReadonlyMap<string, WorkflowWatch>;
+  /** The workflows whose verdict this run turned, failed or passed again (failed-runs.ts). */
+  readonly runNews: readonly RunNews[];
 }
 
 /** A repository a sync could not read, or whose tasks the task list refused, and why. */
@@ -109,7 +118,7 @@ export interface AddedTask {
 /**
  * The state file's content; undefined when it is damaged or from another format, which reads as no sync yet. A
  * format-1 file left nothing out, neither format 1 nor 2 watched a pull request, no format before 4 paged, none
- * before 5 watched a mention, and none before 6 marked an issue.
+ * before 5 watched a mention, none before 6 marked an issue, and none before 7 watched a workflow run.
  */
 export function parseSyncState(text: string): SyncState | undefined {
   const record = parseObject(text.trim());
@@ -124,13 +133,15 @@ export function parseSyncState(text: string): SyncState | undefined {
   const repos = failing.filter((repo): repo is string => typeof repo === 'string');
   const leftOut = format === NO_LEFT_OUT_FORMAT ? new Map<string, readonly number[]>() : parseNumbers(record['leftOut']);
   const pulls = format === NO_LEFT_OUT_FORMAT || format === NO_PULLS_FORMAT ? new Map<string, PullWatch>() : parsePulls(record['pulls']);
-  const scans = format === SYNC_STATE_FORMAT || format === NO_ISSUE_MARKS_FORMAT;
+  const marks = format === SYNC_STATE_FORMAT || format === NO_RUNS_FORMAT;
+  const scans = marks || format === NO_ISSUE_MARKS_FORMAT;
   const paged = scans || format === NO_MENTIONS_FORMAT ? parseNumbers(record['paged']) : new Map<string, readonly number[]>();
   const mentions = scans ? parseMentions(record['mentions']) : new Map<string, MentionWatch>();
   const mentionWakes = scans ? parseWakes(record['mentionWakes']) : new Map<string, number>();
-  const issues = format === SYNC_STATE_FORMAT ? parseIssueMarks(record['issues']) : new Map<string, ReadonlyMap<number, IssueMark>>();
-  return repos.length === failing.length && leftOut !== undefined && pulls !== undefined && paged !== undefined && mentions !== undefined && mentionWakes !== undefined && issues !== undefined
-    ? { startedAt, finishedAt, failing: repos, leftOut, pulls, paged, mentions, mentionWakes, issues }
+  const issues = marks ? parseIssueMarks(record['issues']) : new Map<string, ReadonlyMap<number, IssueMark>>();
+  const runs = format === SYNC_STATE_FORMAT ? parseWatches(record['runs']) : new Map<string, WorkflowWatch>();
+  return repos.length === failing.length && leftOut !== undefined && pulls !== undefined && paged !== undefined && mentions !== undefined && mentionWakes !== undefined && issues !== undefined && runs !== undefined
+    ? { startedAt, finishedAt, failing: repos, leftOut, pulls, paged, mentions, mentionWakes, issues, runs }
     : undefined;
 }
 
@@ -307,6 +318,7 @@ export function formatSyncState(state: SyncState): string {
     ...(state.mentions.size === 0 ? {} : { mentions: Object.fromEntries([...state.mentions].map(([repo, watch]) => [repo, mentionRecord(watch)])) }),
     ...(state.mentionWakes.size === 0 ? {} : { mentionWakes: Object.fromEntries(state.mentionWakes) }),
     ...(state.issues.size === 0 ? {} : { issues: Object.fromEntries([...state.issues].map(([repo, marks]) => [repo, Object.fromEntries([...marks].map(([number, mark]) => [number, { open: mark.open, labels: [...mark.labels] }]))])) }),
+    ...(state.runs.size === 0 ? {} : { runs: watchesRecord(state.runs) }),
   });
 }
 
@@ -330,11 +342,12 @@ function isTime(value: unknown): value is number {
  * watch of a repository no longer synced. The paged numbers are kept for good, with those of the open security issues
  * this run found added (`pagedAfter`), so none pages twice. A repository whose posts it could not read keeps its mention
  * watch, so its scan goes on from there, and its issue marks; `mentionWakes` are the wakes after this run's (`wakeRoutes`).
+ * The run's workflow watches are written as they are: the run carries every watched workflow's, read or not.
  */
 export function finishState(
   state: SyncState | undefined,
   now: number,
-  run: Pick<SyncRun, 'failures' | 'leftOut' | 'pulls' | 'security' | 'mentions' | 'issues'>,
+  run: Pick<SyncRun, 'failures' | 'leftOut' | 'pulls' | 'security' | 'mentions' | 'issues' | 'runs'>,
   mentionWakes: ReadonlyMap<string, number>,
 ): SyncState {
   const failing = run.failures.map((failure) => failure.repo);
@@ -352,6 +365,7 @@ export function finishState(
     mentions: new Map([...run.mentions, ...scanned]),
     mentionWakes,
     issues: new Map([...run.issues, ...marked]),
+    runs: new Map(run.runs),
   };
 }
 
