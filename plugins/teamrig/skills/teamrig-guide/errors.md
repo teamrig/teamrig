@@ -10,6 +10,7 @@ or take it to the lead.
 | Output | Fix |
 | --- | --- |
 | `REFUSED no team here: create one with teamrig team create <team> --sessions <id,id>, set $TEAMRIG_TEAM, or put .teamrig.json {"team": "<id>"} in the project folder` | Run the command from the project folder, or set `$TEAMRIG_TEAM`. Create a team only if the user wants one. |
+| `REFUSED teamrig who runs for this team (app) only; --team web names another team: run it from a folder of team web, or set TEAMRIG_TEAM=web for it` | The command runs only for the team it finds here. Run it from a project folder of team web, or with `TEAMRIG_TEAM=web` set for that one run; when `$TEAMRIG_TEAM` found this team, only changing it helps, and the line says so. |
 | `--session (or $TEAMRIG_SESSION) is required` | Add `--session <your id>`. If you do not know it, run `teamrig who` and ask the user. |
 | `REFUSED this tab is alpha's: a session runs teamrig's writes only as itself, not as lead` | This tab is bound to alpha, and a write runs only as the tab's own session. Run it as `--session alpha`, or ask the session it names (here lead) to run it. |
 | `REFUSED this tab is web's front: a session runs teamrig's writes only as itself, in its own team, not as app's lead` | This tab is bound to front of team web, and `$TEAMRIG_TEAM` or the project folder's team pointer ran the write in team app. Run it from a tab of team app, or ask the session it names (here app's lead) to run it. |
