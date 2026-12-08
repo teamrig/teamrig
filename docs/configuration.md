@@ -691,6 +691,7 @@ The team's GitHub repositories. teamrig issue sync reads their issues into the r
 | `issueAtAdd` | string (at least 1 character) |  | The repository, one of repos, a new task's issue opens in. While set, teamrig add opens the task's issue there with the public wording given (--issue and --issue-body), records why the task stays local (--local) or why its issue opens later from the holder of the issue migrate role (--issue-later), and adds no task with none of them, so every task has its issue from the start or says why not. Unset, the default: an add opens an issue only when asked. |
 | `acceptLabel` | string (1 to 50 characters, matching `^[^\r\n]+$`) | `"teamrig"` | The label that lets an issue by an author outside the repository (not its owner, an organization member or a collaborator) become a task: it counts when someone other than the author added it last and the title and body were not edited after that. Matched without case. |
 | `designAssignees` | array (at most 10 items) of string (at most 39 characters, matching `^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`) | `[]` | The GitHub logins design issues go to, such as the team owner: the status push assigns an open design issue no one is assigned to all of them, teamrig issue migrate each design issue it opens, and teamrig issue assign may add them before it is agreed; matched without case. Every other login stays refused on a design issue until its design label comes off. Empty, the default: no one. |
+| `failedRuns` | [object](#githubfailedruns) | `{"workflows":[],"notify":[]}` | The workflows whose failed runs on the repository's default branch the automatic sync reports, such as a release or publish workflow: the first run that ends failed, timed out or unable to start sends each notify session an urgent inbox line and pages the owner through alerts. A workflow that keeps failing is told once, and once more, quietly, when a run passes again. Off by default. |
 
 ## `github.fields`
 
@@ -716,6 +717,15 @@ The issue types each kind of task is set as, the first one the repository has wi
 | `bug` | array (at most 5 items) of string (1 to 100 characters) | `["Bug"]` | The types a bug is set as. |
 | `goal` | array (at most 5 items) of string (1 to 100 characters) | `["Feature","Goal"]` | The types a goal is set as: a Feature, as an issue opened for one is typed, else a Goal where the organization made that type. |
 | `design` | array (at most 5 items) of string (1 to 100 characters) | `["Design"]` | The types a design issue is set as. |
+
+## `github.failedRuns`
+
+The workflows whose failed runs on the repository's default branch the automatic sync reports, such as a release or publish workflow: the first run that ends failed, timed out or unable to start sends each notify session an urgent inbox line and pages the owner through alerts. A workflow that keeps failing is told once, and once more, quietly, when a run passes again. Off by default.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `workflows` | array (at most 20 items) of string (at most 241 characters, matching `^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,95}\.ya?ml$`) | `[]` | Each workflow as owner/name/file.yml, its file under .github/workflows of a repository of github.repos; empty, the default, watches none. |
+| `notify` | array (at most 10 items) of string (at most 32 characters, matching `^[a-z][a-z0-9-]{0,31}$`) | `[]` | The sessions of this team told of a failed run; empty, the default, tells the lead. A team above hears it through its lead. |
 
 ## `sync`
 

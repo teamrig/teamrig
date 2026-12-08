@@ -915,6 +915,21 @@ export interface GithubConfig {
    * (core/stamp.ts, #1102). On by default; false posts the text as given.
    */
   readonly stamp: boolean;
+  /** The workflows whose failed runs on the default branch the automatic sync reports (T6803); none by default. */
+  readonly failedRuns: FailedRunsConfig;
+}
+
+/**
+ * `github.failedRuns` (T6803): a run of a listed workflow on its repository's default branch that ends failed tells
+ * `notify` with an urgent inbox line and pages the owner through `alerts`, once per change: a workflow that keeps
+ * failing is not told again until a run passes. Only sessions of this team are told; a team above hears it through
+ * its lead.
+ */
+export interface FailedRunsConfig {
+  /** Each workflow as `owner/name/file.yml`, its repository one of `repos` (kept in lowercase); empty turns it off. */
+  readonly workflows: readonly string[];
+  /** The sessions told; empty tells the lead. */
+  readonly notify: readonly string[];
 }
 
 /**

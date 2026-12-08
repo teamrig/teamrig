@@ -1,6 +1,7 @@
 import { HOST_ADAPTERS } from '../composition/adapters.ts';
 import { ADMISSION_MODES, isAdmissionMode } from '../delivery/admission.ts';
 import { ASSIGNED_SCOPES, isAssignedScope } from '../sync/scope.ts';
+import { parseWorkflowRef, workflowRefText } from '../sync/workflow-ref.ts';
 import { CHANGE_SOURCE_IDS, isChangeSourceId } from '../changes/ids.ts';
 import { deployTargetsOf } from '../delivery/targets.ts';
 import { ADDRESS_PATTERN, splitAddress } from '../core/address.ts';
@@ -193,6 +194,7 @@ import {
   type DeployConfig,
   type DeployCheckConfig,
   type CommitsConfig,
+  type FailedRunsConfig,
   type GithubConfig,
   type SyncConfig,
   type IssueFieldsConfig,
@@ -958,8 +960,48 @@ function parseGithub(read: ConfigReader, raw: JsonRecord, sessions: readonly str
     ...readGithubWatcher(read, raw, sessions),
     ...(issueAtAdd === undefined ? {} : { issueAtAdd }),
     stamp: read.boolean(raw, 'stamp', 'github', DEFAULT_GITHUB.stamp),
+    failedRuns: readFailedRuns(read, read.section(raw, 'failedRuns', 'github'), repos, sessions),
   };
 }
+
+/**
+ * `github.failedRuns` (T6803): workflows of `repos` only, as the read reaches no other repository, and sessions of this
+ * team only, as an inbox line to another team's session would skip its lead; anything else is reported and left out,
+ * each kept once.
+ */
+function readFailedRuns(read: ConfigReader, raw: JsonRecord, repos: readonly string[], team: readonly string[]): FailedRunsConfig {
+  const path = 'github.failedRuns';
+  const workflows: string[] = [];
+  const listed = CONFIG_LIMITS.githubFailedRunWorkflows;
+  for (const entry of read.stringList(raw, 'workflows', path, DEFAULT_GITHUB.failedRuns.workflows, shortLine(listed.maxLength, isWorkflowRef), listed.maxItems)) {
+    const ref = parseWorkflowRef(entry);
+    if (ref === undefined) {
+      continue;
+    }
+    const key = workflowRefText(ref);
+    if (!repos.includes(ref.repo)) {
+      read.report(`${path}.workflows`, `${describe(entry)} is not in one of github.repos`);
+    } else if (workflows.includes(key)) {
+      read.report(`${path}.workflows`, `${describe(entry)} is listed twice`);
+    } else {
+      workflows.push(key);
+    }
+  }
+  const notify: string[] = [];
+  const told = CONFIG_LIMITS.githubFailedRunNotify;
+  for (const session of read.stringList(raw, 'notify', path, DEFAULT_GITHUB.failedRuns.notify, shortLine(told.maxLength, isSessionName), told.maxItems)) {
+    if (!team.includes(session)) {
+      read.report(`${path}.notify`, `${describe(session)} is not one of the sessions`);
+    } else if (notify.includes(session)) {
+      read.report(`${path}.notify`, `${describe(session)} is listed twice`);
+    } else {
+      notify.push(session);
+    }
+  }
+  return { workflows, notify };
+}
+
+const isWorkflowRef: Check<string> = (ref) => (parseWorkflowRef(ref) === undefined ? 'expected a workflow as owner/name/file.yml' : undefined);
 
 /**
  * `sync` (T5013): the import scope, `assigned` one of its words and each label one line, kept once whatever its case

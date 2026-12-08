@@ -46,7 +46,7 @@ describe('parseConfig', () => {
     assert.deepEqual(config.meetingNotices, { enabled: true, beforeMinutes: 5, atStart: true, missedAfterMinutes: 5, osToast: true, tabToast: true, leadInbox: true });
     assert.deepEqual(config.tests, { maxFailureChars: 4000, idleStopSeconds: 600 });
     assert.deepEqual(config.steps, { backupDays: 7 });
-    assert.deepEqual(config.github, { repos: [], owners: {}, areaOwners: {}, areaPaths: {}, sessions: {}, closedDays: 14, probeSeconds: 60, statusPush: false, acceptLabel: 'teamrig', designAssignees: [], similarThreshold: 0.35, activity: true, followMax: 20, stamp: true, fields: DEFAULT_ISSUE_FIELDS });
+    assert.deepEqual(config.github, { repos: [], owners: {}, areaOwners: {}, areaPaths: {}, sessions: {}, closedDays: 14, probeSeconds: 60, statusPush: false, acceptLabel: 'teamrig', designAssignees: [], similarThreshold: 0.35, activity: true, followMax: 20, stamp: true, fields: DEFAULT_ISSUE_FIELDS, failedRuns: { workflows: [], notify: [] } });
     assert.deepEqual(config.sync, { scope: { all: false, assigned: 'team', labels: ['teamrig'] }, maxOpen: 200, maxNewPerSync: 50 });
     assert.deepEqual(config.register, DEFAULT_REGISTER);
     assert.deepEqual(config.budget, DEFAULT_BUDGET);
@@ -741,6 +741,7 @@ describe('parseConfig', () => {
       activity: true,
       followMax: 20,
       stamp: true,
+      failedRuns: { workflows: [], notify: [] },
     });
     assert.equal(parseConfig({ ...ROSTER, github: { statusPush: true } }).config.github.statusPush, true);
     assert.equal(parseConfig({ ...ROSTER, github: { stamp: false } }).config.github.stamp, false);
@@ -887,6 +888,31 @@ describe('parseConfig', () => {
       const parsed = parseConfig({ ...ROSTER, github: { designAssignees: wrong } });
       assert.ok(paths(parsed.issues).every((path) => path.startsWith('github.designAssignees')) && parsed.issues.length > 0, JSON.stringify(wrong));
       assert.ok(parsed.config.github.designAssignees.every((login) => /^[a-z0-9][a-z0-9-]{0,38}$/u.test(login)), JSON.stringify(wrong));
+    }
+  });
+
+  it('reads the watched workflows of the listed repositories and the sessions told of their failed runs (T6803)', () => {
+    const { config, issues } = parseConfig({
+      ...ROSTER,
+      github: { repos: ['Acme/Web'], failedRuns: { workflows: ['ACME/web/Release-Promote.yml', 'acme/web/ci.yaml'], notify: ['bravo', 'alpha'] } },
+    });
+    assert.deepEqual(issues, []);
+    assert.deepEqual(config.github.failedRuns, { workflows: ['acme/web/Release-Promote.yml', 'acme/web/ci.yaml'], notify: ['bravo', 'alpha'] });
+    const kept = parseConfig({
+      ...ROSTER,
+      github: { repos: ['acme/web'], failedRuns: { workflows: ['acme/web/ci.yml', 'Acme/Web/ci.yml', 'acme/other/ci.yml'], notify: ['bravo', 'bravo', 'charlie'] } },
+    });
+    assert.deepEqual(kept.issues.map((issue) => issue.message), [
+      '"Acme/Web/ci.yml" is listed twice',
+      '"acme/other/ci.yml" is not in one of github.repos',
+      '"bravo" is listed twice',
+      '"charlie" is not one of the sessions',
+    ]);
+    assert.deepEqual(kept.config.github.failedRuns, { workflows: ['acme/web/ci.yml'], notify: ['bravo'] });
+    for (const wrong of [{ workflows: ['acme/web'] }, { workflows: ['acme/web/dir/ci.yml'] }, { workflows: 'acme/web/ci.yml' }, { notify: ['Bravo'] }, { notify: [7] }, { workflows: Array.from({ length: 21 }, (_, at) => `acme/web/ci${at}.yml`) }, 'on']) {
+      const parsed = parseConfig({ ...ROSTER, github: { repos: ['acme/web'], failedRuns: wrong } });
+      assert.ok(parsed.issues.length > 0 && paths(parsed.issues).every((path) => path.startsWith('github.failedRuns')), JSON.stringify(wrong));
+      assert.deepEqual(parsed.config.github.failedRuns, { workflows: [], notify: [] }, JSON.stringify(wrong));
     }
   });
 

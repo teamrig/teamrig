@@ -1749,6 +1749,39 @@
           },
           "maxItems": 10,
           "default": []
+        },
+        "failedRuns": {
+          "description": "The workflows whose failed runs on the repository's default branch the automatic sync reports, such as a release or publish workflow: the first run that ends failed, timed out or unable to start sends each notify session an urgent inbox line and pages the owner through alerts. A workflow that keeps failing is told once, and once more, quietly, when a run passes again. Off by default.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "workflows": {
+              "description": "Each workflow as owner/name/file.yml, its file under .github/workflows of a repository of github.repos; empty, the default, watches none.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,95}\\.ya?ml$",
+                "maxLength": 241
+              },
+              "maxItems": 20,
+              "default": []
+            },
+            "notify": {
+              "description": "The sessions of this team told of a failed run; empty, the default, tells the lead. A team above hears it through its lead.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "maxLength": 32
+              },
+              "maxItems": 10,
+              "default": []
+            }
+          },
+          "default": {
+            "workflows": [],
+            "notify": []
+          }
         }
       }
     },
