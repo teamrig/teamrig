@@ -289,6 +289,9 @@ Act on each flag:
 - `HIRE REVIEW-DUE`: a hired session's review day passed. While the team still needs it, keep it to a new review
   day (`teamrig hire <id> --review <YYYY-MM-DD> --reason "<why>" --session lead --yes`), else retire it.
 - `OVERDUE` or `STALE`: ask the owning session what blocks it, then re-date it (`--due`), have it split a `STALE` task at a proof point, or tell the user.
+  Re-date a top task to the earliest date its blocker allows: plan it `--after` the blocking task and date it at most
+  a day past that task's due. A fallback date is only for when no fix date exists; a later one takes
+  `--why "<what holds it later>"`, which `update` asks for on a p1 or higher task.
 - `READY`: a waiting task whose reasons have all cleared (its tasks finished, its time passed). Tell the owning
   session in one inbox line to go on.
 - `ANSWERED?`: the party a task waits on answered it by inbox line, not in the register. Tell the owning session in
