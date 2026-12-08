@@ -172,3 +172,21 @@ export async function readWatchedRuns(reader: WorkflowRunRead, workflows: readon
   }
   return { runs, news, failures };
 }
+
+/** The lead's line when the owner was not paged for a failure: which workflow, and why no page went. */
+export function unpagedRunLine(news: RunNews, why: string): string {
+  return `GitHub workflow ${news.workflow} failed on its default branch, but the owner was not paged: ${why}`;
+}
+
+/**
+ * The watched workflows' runs for one automatic sync: read through the code host's `reader`, or, for a host without
+ * one (no codehost.failed-runs), every watch kept and each workflow a failure, so the lead hears the config names
+ * workflows nothing reads.
+ */
+export async function syncWatchedRuns(reader: WorkflowRunRead | undefined, workflows: readonly string[], before: ReadonlyMap<string, WorkflowWatch>): Promise<WatchedRuns> {
+  if (reader !== undefined) {
+    return readWatchedRuns(reader, workflows, before);
+  }
+  const failures = workflows.map((workflow) => ({ repo: workflow, reason: 'workflow runs: the code host reads no workflow runs' }));
+  return { runs: keptWatches(before, workflows), news: [], failures };
+}
