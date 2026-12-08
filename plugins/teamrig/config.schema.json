@@ -2348,7 +2348,7 @@
               "pattern": "^[a-z][a-z-]{0,39}$"
             },
             "network": {
-              "description": "Whether a session's commands reach the network under the workspace-write sandbox; read-only reaches none and none reaches it anyway. Under workspace-write, Codex CLI pins it, with no write root past the workspace but the team's task folder, and neither temp folder, over a project's .codex/config.toml, so unset is off there. An AI CLI that cannot pin it refuses a start that sets it, and any start that sets it without sandbox workspace-write is refused, as nothing pins it there.",
+              "description": "Whether a session's commands reach the network under the workspace-write sandbox; read-only reaches none and none reaches it anyway. Under workspace-write, Codex CLI pins it, with no write root past the workspace but the team's task folder and the session's own handover folder, and neither temp folder, over a project's .codex/config.toml, so unset is off there. An AI CLI that cannot pin it refuses a start that sets it, and any start that sets it without sandbox workspace-write is refused, as nothing pins it there.",
               "type": "boolean"
             },
             "sessions": {

@@ -225,4 +225,15 @@ describe('RefreshStore', () => {
     assert.equal(await store.handoverNow('alpha', older), store.handoverPath('alpha'));
     assert.deepEqual([files.get(older), files.get(store.handoverPath('alpha'))], [undefined, '# Retired\n']);
   });
+
+  it("makes the session's handover folder for a start that grants it, with an older handover moved in (T6412)", async () => {
+    const files = new MemoryFiles();
+    const store = new RefreshStore(files, PATHS);
+    assert.equal(await store.writableHandoverFolder('alpha'), join(PATHS.handover, 'alpha'));
+    assert.ok(files.madeFolder(join(PATHS.handover, 'alpha')), 'there before the session writes in it');
+    await files.write(join(PATHS.handover, 'bravo.md'), '# Older\n');
+    assert.equal(await store.writableHandoverFolder('bravo'), store.handoverFolder('bravo'));
+    assert.equal(files.get(store.handoverPath('bravo')), '# Older\n');
+    assert.equal(files.get(join(PATHS.handover, 'bravo.md')), undefined);
+  });
 });

@@ -56,28 +56,39 @@ describe('teamWriteFoldersOf', () => {
   const HOME = join(sep, 'kit', 'teams', 'app');
   const TASKS = join(HOME, 'tasks');
 
-  it("names the team's task folder only, never the team folder that holds its config, rules and state (T5989)", () => {
-    const paths = { home: HOME, tasks: TASKS, handover: join(HOME, 'handover') };
-    assert.deepEqual(teamWriteFoldersOf(paths), [TASKS]);
-    assert.ok(!teamWriteFoldersOf(paths).includes(paths.home));
+  const HANDOVER = join(HOME, 'handover');
+  const own = (handover: string): string => join(handover, 'alpha');
+
+  it("names the team's task folder and the session's own handover folder, never the team folder that holds its config, rules and state (T5989, T6412)", () => {
+    const paths = { home: HOME, tasks: TASKS, handover: HANDOVER };
+    assert.deepEqual(teamWriteFoldersOf(paths, own(HANDOVER)), [TASKS, own(HANDOVER)]);
+    assert.ok(!teamWriteFoldersOf(paths, own(HANDOVER)).includes(paths.home));
   });
 
-  it("grants no folder holding any session's handover or .owner.md, wherever the config moves it (security verdict T6381)", () => {
-    const handovers = [join(HOME, 'handover'), join(sep, 'elsewhere', 'handover'), TASKS, join(TASKS, 'handover'), join(TASKS, 'a', 'b')];
+  it("grants no folder holding another session's handover or any .owner.md, wherever the config moves it (security verdict T6381)", () => {
+    const handovers = [HANDOVER, join(sep, 'elsewhere', 'handover'), TASKS, join(TASKS, 'handover'), join(TASKS, 'a', 'b')];
     for (const handover of handovers) {
-      const granted = teamWriteFoldersOf({ tasks: TASKS, handover });
-      const owners = [join(handover, 'alpha.md'), join(handover, 'alpha.owner.md'), join(handover, 'lead.owner.md')];
+      const granted = teamWriteFoldersOf({ tasks: TASKS, handover }, own(handover));
+      const others = [join(handover, 'alpha.owner.md'), join(handover, 'lead.owner.md'), join(handover, 'bravo', 'bravo.md'), join(handover, 'alpha.md')];
       for (const folder of granted) {
-        for (const file of owners) {
+        for (const file of others) {
           const rest = relative(folder, file);
           assert.ok(isAbsolute(rest) || rest.startsWith('..'), `${folder} grants ${file}`);
         }
       }
+      assert.ok(granted.includes(own(handover)), `the session's own folder in ${handover}`);
+    }
+  });
+
+  it('grants no handover folder that is not one name directly inside the handover folder (T6412)', () => {
+    for (const bad of [HANDOVER, HOME, join(HANDOVER, '..'), join(HANDOVER, 'alpha', 'deeper'), join(sep, 'elsewhere', 'alpha')]) {
+      assert.deepEqual(teamWriteFoldersOf({ tasks: TASKS, handover: HANDOVER }, bad), [TASKS], bad);
     }
   });
 
   it('keeps the task folder when the handover folder only shares its name prefix', () => {
-    assert.deepEqual(teamWriteFoldersOf({ tasks: TASKS, handover: `${TASKS}-handover` }), [TASKS]);
+    const handover = `${TASKS}-handover`;
+    assert.deepEqual(teamWriteFoldersOf({ tasks: TASKS, handover }, own(handover)), [TASKS, own(handover)]);
   });
 });
 

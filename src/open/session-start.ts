@@ -29,10 +29,18 @@ export function sessionStartOf(
  * orders, so one sandboxed session could speak as another or as the owner (security verdict T6381 C1). The task
  * folder is safe to share because its files are data to their readers: a hand step there runs only by its sha256 pin
  * (`teamrig audit` and the run line's hash check), so an edit stops its run; nothing may lean on task files being
- * trustworthy (T6381 N1).
+ * trustworthy (T6381 N1). The one handover folder granted is `ownHandover`, the session's own (`handover/<id>`), which
+ * holds its handover alone: every `.owner.md` stays in the handover folder above it (T6412, T6381 R1). A folder that
+ * is not one name directly inside the handover folder is not granted, so a bad id never grants the folder above.
  */
-export function teamWriteFoldersOf(paths: Pick<TeamPaths, 'tasks' | 'handover'>): readonly string[] {
-  return isSameOrInside(paths.handover, paths.tasks) ? [] : [paths.tasks];
+export function teamWriteFoldersOf(paths: Pick<TeamPaths, 'tasks' | 'handover'>, ownHandover: string): readonly string[] {
+  return [...(isSameOrInside(paths.handover, paths.tasks) ? [] : [paths.tasks]), ...(isChildOf(ownHandover, paths.handover) ? [ownHandover] : [])];
+}
+
+/** Whether `path` is one name directly inside `folder`, never the folder itself or the one above it. */
+function isChildOf(path: string, folder: string): boolean {
+  const rest = relative(folder, path);
+  return rest !== '' && rest !== '.' && rest !== '..' && !isAbsolute(rest) && !rest.includes(sep) && !rest.includes('/');
 }
 
 /** Whether `path` is `folder` or lies inside it. */

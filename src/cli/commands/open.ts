@@ -713,7 +713,7 @@ async function runOf(ctx: LaunchContext, start: LaunchStart): Promise<RunRequest
         resume: start.resuming,
         settingsFile: start.listing.settingsFile,
         prompt: start.first,
-        writeFolders: teamWriteFoldersOf(ctx.kit.paths),
+        writeFolders: teamWriteFoldersOf(ctx.kit.paths, await ctx.store.writableHandoverFolder(id)),
       }),
       ctx.launcher.configEffort,
       where,

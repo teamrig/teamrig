@@ -5139,7 +5139,7 @@ again`.
 
 Under `workspace-write`, the key's network part, [open.restriction.network] (true or false), says whether the
 session's commands reach the network. An AI CLI that pins it starts with no extra write roots but the team's task
-folder (never the handover folder), its temp folders left out, and the network off unless the key says true, whatever its own
+folder and the session's own handover folder (never the one holding every `.owner.md`), its temp folders left out, and the network off unless the key says true, whatever its own
 config file widened. A network set without `sandbox: workspace-write` is pinned by nothing, so that start is refused
 (`... under network off without sandbox workspace-write ...`), and `team create --network` without `--sandbox
 workspace-write` too. A start under the key is

@@ -141,7 +141,10 @@ export interface TeamPaths {
   readonly refresh: string;
   /** Each session's marks of the issues and pull requests it read, `<id>.json` each, which a write checks first (src/issues/seen-store.ts). */
   readonly seen: string;
-  /** The handover notes a session writes before a refresh, `<id>.md` each. */
+  /**
+   * The handover notes a session writes before a refresh, each in the session's own folder (`<id>/<id>.md`), and what
+   * the owner typed in a refreshed session, `<id>.owner.md` here, outside every session's folder (T6412).
+   */
   readonly handover: string;
   /** Each task's files (design, build notes, plan, evidence), `T<id>/` each: see {@link taskFolder} (T1457). */
   readonly tasks: string;

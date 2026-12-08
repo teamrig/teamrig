@@ -76,6 +76,17 @@ export class RefreshStore {
   }
 
   /**
+   * The session's handover folder, made now with any older handover moved in, for a start that grants it as a write
+   * root: a sandbox grants a folder that is there, so the session can write its handover from its first turn.
+   */
+  async writableHandoverFolder(id: string): Promise<string> {
+    await this.adoptOlderHandover(id);
+    const folder = this.handoverFolder(id);
+    await this.files.makeFolder(folder);
+    return folder;
+  }
+
+  /**
    * Where a handover a record names is now: a retire before T6412 recorded the older path, so its handover is moved
    * into the session's folder and that path given; any other path as recorded.
    */
