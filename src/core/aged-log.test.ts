@@ -5,7 +5,7 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { AgedLogFile, splitByAge, SUPERSEDED_KEEP_MS, type AgePolicy, type RecordKey, type Superseding } from './aged-log.ts';
+import { AgedLogFile, BY_AGE, byAge, splitByAge, SUPERSEDED_KEEP_MS, type AgePolicy, type AgeRule, type RecordKey, type Superseding } from './aged-log.ts';
 import { stringField } from './guards.ts';
 import type { Files } from './files.ts';
 
@@ -37,8 +37,8 @@ const KEY_OF: RecordKey = (record) => stringField(record, 'key');
 /** Superseding as a run at NOW reads it: a record goes once a newer one of its key is a day old. */
 const SUPERSEDING: Superseding = { keyOf: KEY_OF, beforeMs: Date.parse(NOW) - SUPERSEDED_KEEP_MS };
 
-function logOn(files: Files, clock: FakeClock, mutex = new InlineMutex(), keyOf?: RecordKey): AgedLogFile {
-  return new AgedLogFile({ files, mutex, clock }, { live: LIVE, archive: ARCHIVE, name: 'inbox-shown' }, POLICY, keyOf);
+function logOn(files: Files, clock: FakeClock, mutex = new InlineMutex(), rule: AgeRule = BY_AGE): AgedLogFile {
+  return new AgedLogFile({ files, mutex, clock }, { live: LIVE, archive: ARCHIVE, name: 'inbox-shown' }, POLICY, rule);
 }
 
 describe('splitByAge', () => {
@@ -167,7 +167,7 @@ describe('AgedLogFile', () => {
 
   it('given a key, moves the superseded records with the old ones once a write finds the log due, never before', async () => {
     const files = new MemoryFiles();
-    const log = logOn(files, new FakeClock(NOW), new InlineMutex(), KEY_OF);
+    const log = logOn(files, new FakeClock(NOW), new InlineMutex(), byAge(KEY_OF));
     const recent = line('a', '2030-01-14T00:00:00Z') + line('a', '2030-01-15T00:00:00Z') + line('b', '2030-01-15T00:00:00Z');
     await files.write(LIVE, recent);
     await log.append(line('b', NOW));

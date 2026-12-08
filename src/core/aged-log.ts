@@ -120,6 +120,31 @@ export function splitByAge(text: string, cutoffMs: number, superseding?: Superse
   };
 }
 
+/**
+ * How an aged log picks what an archive run moves: `split` at the run's cutoff (keep days back) and its time, and
+ * `due`, whether a write that finds the log as it is archives now, at the cutoff keep days plus slack back.
+ */
+export interface AgeRule {
+  split(text: string, cutoffMs: number, nowMs: number): AgeSplit;
+  due(text: string, cutoffMs: number): boolean;
+}
+
+/**
+ * The leading records dated before the cutoff move (splitByAge); given `keyOf`, so does every later record that one of
+ * its key, itself over a day old (SUPERSEDED_KEEP_MS), supersedes. Only age makes a write due: superseded records alone
+ * wait for the next aged run.
+ */
+export function byAge(keyOf?: RecordKey): AgeRule {
+  return {
+    split: (text, cutoffMs, nowMs) =>
+      splitByAge(text, cutoffMs, keyOf === undefined ? undefined : { keyOf, beforeMs: nowMs - SUPERSEDED_KEEP_MS }),
+    due: (text, cutoffMs) => splitByAge(text, cutoffMs).moved !== '',
+  };
+}
+
+/** Records by age alone, no key: every aged log's rule but inbox-shown's. */
+export const BY_AGE: AgeRule = byAge();
+
 /** Where an aged log lives, and where its old records go. */
 export interface AgedLogPaths {
   readonly live: string;
@@ -138,28 +163,28 @@ export interface AgedLogDeps {
 /** What an archive run moves, keeps and writes to. */
 export interface AgeArchivePlan {
   readonly name: string;
-  /** Records dated before this move, and with a key, every record that one of its key over a day old supersedes. */
+  /** The keep days' cutoff the run's rule split at. */
   readonly cutoff: Date;
   readonly split: AgeSplit;
   readonly archiveFile: string;
 }
 
 /**
- * A log whose writes keep it short: an append that finds its oldest record over `keepDays` + `slackDays` old moves
- * every record older than `keepDays` to the state archive, in the same lock (T336); given `keyOf`, that run also moves
- * every record that a newer one of its key, itself over a day old, supersedes.
+ * A log whose writes keep it short: an append that its rule finds due at `keepDays` + `slackDays` moves what the rule
+ * splits off at `keepDays` to the state archive, in the same lock (T336). The default rule, BY_AGE, moves every record
+ * older than `keepDays`, due once the oldest is past the slack too.
  */
 export class AgedLogFile implements LogFile {
   private readonly deps: AgedLogDeps;
   private readonly paths: AgedLogPaths;
   private readonly policy: AgePolicy;
-  private readonly keyOf: RecordKey | undefined;
+  private readonly rule: AgeRule;
 
-  constructor(deps: AgedLogDeps, paths: AgedLogPaths, policy: AgePolicy = HOOK_LOG_AGE, keyOf?: RecordKey) {
+  constructor(deps: AgedLogDeps, paths: AgedLogPaths, policy: AgePolicy = HOOK_LOG_AGE, rule: AgeRule = BY_AGE) {
     this.deps = deps;
     this.paths = paths;
     this.policy = policy;
-    this.keyOf = keyOf;
+    this.rule = rule;
   }
 
   /** The file the log's writes append to, which an archive run rewrites. */
@@ -186,8 +211,8 @@ export class AgedLogFile implements LogFile {
   }
 
   /**
-   * Moves every record older than `keepDays`, and every one superseded over a day ago, to the archive under the log's
-   * lock, due or not, and returns what it moved.
+   * Moves what the rule splits off at `keepDays` to the archive under the log's lock, due or not, and returns what it
+   * moved.
    */
   archive(): Promise<AgeArchivePlan> {
     return this.deps.mutex.run(() => this.archiveBefore(this.cutoffMs(this.policy.keepDays)));
@@ -195,7 +220,7 @@ export class AgedLogFile implements LogFile {
 
   private async archiveIfDue(): Promise<void> {
     const text = (await this.deps.files.read(this.paths.live)) ?? '';
-    if (splitByAge(text, this.cutoffMs(this.policy.keepDays + this.policy.slackDays)).moved !== '') {
+    if (this.rule.due(text, this.cutoffMs(this.policy.keepDays + this.policy.slackDays))) {
       await this.archiveBefore(this.cutoffMs(this.policy.keepDays));
     }
   }
@@ -214,11 +239,10 @@ export class AgedLogFile implements LogFile {
     const text = (await this.deps.files.read(this.paths.live)) ?? '';
     const now = this.deps.clock.now();
     const day = new Date(now).toISOString().slice(0, 10).replaceAll('-', '');
-    const superseding = this.keyOf === undefined ? undefined : { keyOf: this.keyOf, beforeMs: now - SUPERSEDED_KEEP_MS };
     return {
       name: this.paths.name,
       cutoff: new Date(cutoffMs),
-      split: splitByAge(text, cutoffMs, superseding),
+      split: this.rule.split(text, cutoffMs, now),
       archiveFile: join(this.paths.archive, `${this.paths.name}-${day}.jsonl`),
     };
   }
