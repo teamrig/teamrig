@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { DIST_DIR } from '../build/dist-dir.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
 import { runMain } from '../lib/run-main.ts';
+import { ENV } from '../../src/core/home.ts';
 import { nodeProgramRunner } from '../../src/core/program-runner.ts';
 import { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } from '../../src/kit/install-mark.ts';
 import { freshInstall, inheritedValue, installEnv, removeScratchHome, type InstallInput, type InstallRunner } from './fresh-install.ts';
@@ -26,6 +27,7 @@ async function main(): Promise<number> {
       path: inheritedValue(process.env, 'PATH', ''),
       nodePath: process.execPath,
       comspec: inheritedValue(process.env, 'ComSpec', 'cmd.exe'),
+      underQueuedStep: process.env[ENV.hostLock] !== undefined,
     };
     const env = installEnv(input, process.env);
     const run: InstallRunner = (request, cwd) => spawnRun(request, { env, cwd, timeout: 120_000 });

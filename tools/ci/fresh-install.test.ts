@@ -9,8 +9,8 @@ const HOME = join('scratch', 'home');
 const { clone, plugin, project } = layoutOf(HOME);
 const DIST = join('work', 'teamrig', 'plugins', 'teamrig', 'dist');
 
-function inputOf(platform: NodeJS.Platform): InstallInput {
-  return { platform, source: 'file:///work/teamrig', dist: DIST, home: HOME, path: join('usr', 'bin'), nodePath: 'node', comspec: 'cmd.exe' };
+function inputOf(platform: NodeJS.Platform, underQueuedStep = false): InstallInput {
+  return { platform, source: 'file:///work/teamrig', dist: DIST, home: HOME, path: join('usr', 'bin'), nodePath: 'node', comspec: 'cmd.exe', underQueuedStep };
 }
 
 /** hooks.json with one exec-form hook per event, as the plugin ships it. */
@@ -94,6 +94,20 @@ describe('installSteps', () => {
     );
     // The first queued step runs as a small one, so a new host holds only the small reserve for it.
     assert.deepEqual(steps.at(-1)?.request.args, ['queue', '--session', 'web', '--what', 'first step', '--small', '--', 'git', '--version']);
+  });
+
+  it('under a queued step, has the lead set the team\'s floor to 0 just before the first queued step, its step unchanged (T6753)', () => {
+    const steps = installSteps(inputOf('linux', true));
+    assert.deepEqual(steps.slice(-2), [
+      {
+        label: 'config set, the floor its queued parent step keeps',
+        request: { file: 'teamrig', args: ['config', 'set', 'delivery.queue.memoryFloorMb', '0', '--yes', '--session', 'lead'], input: '' },
+        cwd: project,
+        expect: 'SET delivery.queue.memoryFloorMb',
+      },
+      installSteps(inputOf('linux')).at(-1),
+    ]);
+    assert.equal(steps.length, installSteps(inputOf('linux')).length + 1);
   });
 
   it('runs the .cmd launcher through cmd.exe on Windows, each argument as cmd takes it', () => {

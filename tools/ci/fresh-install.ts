@@ -24,6 +24,11 @@ export interface InstallInput {
   readonly nodePath: string;
   /** cmd.exe, which runs the `.cmd` launcher on Windows, as cmd and PowerShell do. */
   readonly comspec: string;
+  /**
+   * Whether the run is itself a queued step's (`$TEAMRIG_HOST_LOCK` set, as in `npm run check` under `teamrig queue`):
+   * that step was admitted on the host's memory and holds it for all it starts, this run's own queued step included.
+   */
+  readonly underQueuedStep: boolean;
 }
 
 /** Runs one program with no shell in between, in `cwd`, with the developer's environment. */
@@ -176,6 +181,11 @@ export function installSteps(input: InstallInput): readonly InstallStep[] {
     teamrig('inbox read', ['inbox', 'read', '--session', WORKER], `T2 is yours (p1): ${TASK_TITLE}`),
     // The free memory the queue's gate reads: on macOS from vm_stat's reclaimable pages, not only its free ones (T2634).
     { ...teamrig('sessions, the host memory the queue reads', ['sessions'], 'MB free'), show: /host: \d+ MB free/ },
+    // Under a queued step the host's floor is already kept by that step's admission: asking it again of the step
+    // below counts the parent's own use against it, and a busy host then holds the smoke past its time limit (T6753).
+    ...(input.underQueuedStep
+      ? [teamrig('config set, the floor its queued parent step keeps', ['config', 'set', 'delivery.queue.memoryFloorMb', '0', '--yes', '--session', LEAD], 'SET delivery.queue.memoryFloorMb')]
+      : []),
     // A first queued step: the queue admits it on the host's memory, runs it and records its end.
     teamrig('queue a first step', ['queue', '--session', WORKER, '--what', 'first step', '--small', '--', 'git', '--version'], 'DONE exit 0'),
   ];

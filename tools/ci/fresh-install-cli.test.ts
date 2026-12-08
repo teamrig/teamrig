@@ -29,6 +29,7 @@ const said = {
   set: 'SET T2 in-progress, p1, owner web, from lead | Build the signup form',
   inbox: '- lead: T2 is yours (p1): Build the signup form',
   sessions: 'host: 6000 MB free; commit charge unknown',
+  config: args.join(' ') === 'config set delivery.queue.memoryFloorMb 0 --yes --session lead' ? 'SET delivery.queue.memoryFloorMb 4096 -> 0; the old config is at backup' : 'the set was cut',
   queue: args.slice(args.indexOf('--') + 1).join(' ') === 'git --version' ? 'DONE exit 0' : 'the step was cut',
 };
 if (args[0] === ${JSON.stringify(fail)} || process.env.TEAMRIG_TEAM !== 'demo') {
@@ -78,8 +79,10 @@ describe('fresh-install-cli', () => {
   it('clones the committed tree, adds the built dist it does not track, runs every step from the PATH in a new team, then its hook', () => {
     commitPlugin('none');
     assert.equal(repo.git('ls-files', 'plugins/teamrig/dist').trim(), '');
-    const result = repo.run(CLI);
+    // Run as a developer's shell runs it, outside any queued step, whether or not this spec runs under one.
+    const result = repo.run(CLI, [], { TEAMRIG_HOST_LOCK: undefined });
     assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+    assert.doesNotMatch(result.stdout, /config set/);
     assert.match(result.stdout, /^ {2}exit 0 git clone, no login$/m);
     assert.match(result.stdout, /^ {2}exit 0 copy in the built dist, as the release branch carries it$/m);
     assert.match(result.stdout, /^ {2}exit 0 inbox read$/m);
@@ -88,6 +91,13 @@ describe('fresh-install-cli', () => {
     assert.match(result.stdout, /^ {2}exit 0 SessionStart hook \(hook session-start\)$/m);
     assert.match(result.stdout, /^ {2}node os\.freemem\(\): \d+ MB free$/m);
     assert.match(result.stdout, new RegExp(`^fresh-install: a new team runs from a fresh clone on ${process.platform}\\n$`, 'm'));
+  });
+
+  it('under a queued step, sets its team\'s floor to 0 before its own queued step, as the parent step keeps it (T6753)', () => {
+    commitPlugin('none');
+    const result = repo.run(CLI, [], { TEAMRIG_HOST_LOCK: 'parent-step' });
+    assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /^ {2}exit 0 config set, the floor its queued parent step keeps\n {2}exit 0 queue a first step$/m);
   });
 
   it('names the step that failed and exits 1', () => {
