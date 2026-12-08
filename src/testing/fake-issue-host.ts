@@ -1,4 +1,4 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HeldRunApproval, type HostHeldRunPull, type HostHeldRuns, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
@@ -37,7 +37,8 @@ export type HostCall =
   | { readonly kind: 'type'; readonly target: IssueTarget; readonly type: string }
   | { readonly kind: 'approve'; readonly target: IssueTarget; readonly head: string }
   | { readonly kind: 'land'; readonly target: IssueTarget; readonly pull: PullStand }
-  | { readonly kind: 'rerun'; readonly repo: string; readonly runId: number };
+  | { readonly kind: 'rerun'; readonly repo: string; readonly runId: number }
+  | { readonly kind: 'run-approve'; readonly repo: string; readonly runId: number };
 
 /**
  * An issue host that reaches nothing: a list gives the issues a test gave it, none until then, a pull request read gives what a test set,
@@ -509,6 +510,62 @@ export class FakeIssueHost implements IssueHost {
   rerunRun(repo: string, runId: number): Promise<HostRerun> {
     this.calls.push({ kind: 'rerun', repo, runId });
     return Promise.resolve(this.rerunEnd);
+  }
+
+  private readonly heldPulls = new Map<string, HostHeldRunPull>();
+  private readonly allFiles = new Map<string, HostPullFiles>();
+  private readonly heldRunReads = new Map<string, HostHeldRuns>();
+  private readonly runApproveFailures = new Map<number, string>();
+  /** Each files read for a held run's approval, with the count it was given, in order. */
+  readonly allFileReads: { readonly pull: string; readonly count: number }[] = [];
+  /**
+   * No held-run capability until a test gives a pull request (`holdsPull`), as a code host with no such hold has none.
+   * From then on it is GitHub's: `.github/**` sets what CI runs and one pull request lists at most 3000 files.
+   */
+  runApprovals?: HeldRunApproval;
+
+  private approvesRuns(): void {
+    this.runApprovals = {
+      ciPaths: ['.github/**'],
+      filesMax: 3000,
+      heldRunPull: (target) => Promise.resolve(this.heldPulls.get(targetText(target)) ?? { kind: 'missing' }),
+      allPullFiles: (target, count) => {
+        const pull = targetText(target);
+        this.allFileReads.push({ pull, count });
+        return Promise.resolve(this.allFiles.get(pull) ?? { kind: 'failed', reason: `GitHub shows no pull request ${pull}` });
+      },
+      heldRuns: (repo, head) => Promise.resolve(this.heldRunReads.get(`${repo}@${head}`) ?? { kind: 'read', runs: [] }),
+      approveRun: (repo, runId) => {
+        this.calls.push({ kind: 'run-approve', repo, runId });
+        const reason = this.runApproveFailures.get(runId);
+        return Promise.resolve(reason === undefined ? { kind: 'done' } : { kind: 'failed', reason });
+      },
+    };
+  }
+
+  /**
+   * From now on, a held run's approval reads the pull request `<repo>#<number>` as `read` and its files as `files`
+   * (a pull request it was given none for reads as missing).
+   */
+  holdsPull(pull: string, read: HostHeldRunPull, files: HostPullFiles): this {
+    this.heldPulls.set(pull, read);
+    this.allFiles.set(pull, files);
+    this.approvesRuns();
+    return this;
+  }
+
+  /** From now on, the held runs read of `repo` at the commit `head` gives `read` (one given none lists no run). */
+  holdsRuns(repo: string, head: string, read: HostHeldRuns): this {
+    this.heldRunReads.set(`${repo}@${head}`, read);
+    this.approvesRuns();
+    return this;
+  }
+
+  /** From now on, approving the held run `runId` fails for `reason`; the others are approved. */
+  failsRunApprove(runId: number, reason: string): this {
+    this.runApproveFailures.set(runId, reason);
+    this.approvesRuns();
+    return this;
   }
 
   pulls(repo: string, since: string | undefined): Promise<HostPulls> {

@@ -464,6 +464,68 @@ export interface Checks {
    * (T5063), only once a read shows the run may be re-run (HostRerun); any other run is refused unwritten.
    */
   rerunRun(repo: string, runId: number): Promise<HostRerun>;
+  /**
+   * A capability (feature `codehost.run-approve`): the CI runs the host holds for a maintainer's approval, read and
+   * approved. A code host with no such hold leaves it out, and `pr run-approve` says so.
+   */
+  readonly runApprovals?: HeldRunApproval;
+}
+
+/**
+ * One pull request as a held run's approval reads it (T3200): whether it is open, the full sha of its head, the
+ * repository its head commit comes from (`owner/name` in lowercase, a fork's for an outside pull request; undefined
+ * when that repository is gone, as a deleted fork is), and how many files the host says it changes.
+ */
+export interface HeldRunPull {
+  readonly open: boolean;
+  readonly head: string;
+  readonly headRepo: string | undefined;
+  readonly changedFiles: number;
+}
+
+/** One read of a pull request for a held run's approval: read, missing (no pull request the access can see), or the read failed. */
+export type HostHeldRunPull = { readonly kind: 'read'; readonly pull: HeldRunPull } | { readonly kind: 'missing' } | { readonly kind: 'failed'; readonly reason: string };
+
+/**
+ * One CI run the host holds until a maintainer approves it, as it does a run of an outside author's pull request: its
+ * id, its workflow's name (text the pull request's author may have written), the full sha it runs, the repository that
+ * commit comes from (lowercase, undefined when it is gone), and whether it is privileged: started by an event that
+ * runs with the repository's own secrets or write access (GitHub's `pull_request_target` or `workflow_run`), which an
+ * approval never starts.
+ */
+export interface HeldRun {
+  readonly id: number;
+  readonly name: string;
+  readonly head: string;
+  readonly headRepo: string | undefined;
+  readonly privileged: boolean;
+}
+
+/** The held runs of one commit as one read found them, or why the read failed. */
+export type HostHeldRuns = { readonly kind: 'read'; readonly runs: readonly HeldRun[] } | { readonly kind: 'failed'; readonly reason: string };
+
+/**
+ * A code host's approval of the CI runs it holds for a maintainer (T3200, `pr run-approve`): the reads that let the
+ * core check a pull request first, and the one write. The core approves only a run of the head a person named, from
+ * the pull request's own head repository, not privileged, once no file it changes is one of `ciPaths` or another path
+ * a run would take as the pull request wrote it.
+ */
+export interface HeldRunApproval {
+  /** Globs (as review paths read them) of the files whose change sets what the host's CI runs: GitHub's `.github/**`. */
+  readonly ciPaths: readonly string[];
+  /** The most files the host lists of one pull request: one that changes more cannot have every file checked. */
+  readonly filesMax: number;
+  /** The pull request as it stands now. */
+  heldRunPull(target: IssueTarget): Promise<HostHeldRunPull>;
+  /**
+   * Every file the pull request changes, a renamed file's earlier path among them, reading as many pages as `count`
+   * (the number heldRunPull gave) needs, up to `filesMax`; `listed` says how many files the reads listed.
+   */
+  allPullFiles(target: IssueTarget, count: number): Promise<HostPullFiles>;
+  /** The runs of `repo` at the commit `head` (a full sha) that wait for a maintainer's approval. */
+  heldRuns(repo: string, head: string): Promise<HostHeldRuns>;
+  /** Approves the held run `runId` of `repo`, which starts it. */
+  approveRun(repo: string, runId: number): Promise<HostEnd>;
 }
 
 /** A code host's posts: what was written on its pull requests and issues, read. */
