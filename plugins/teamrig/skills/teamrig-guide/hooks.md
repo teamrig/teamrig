@@ -1064,7 +1064,10 @@ spelling (an 8.3 short name, trailing dots, a Git Bash drive, a link); before a 
 names a guarded place at all, its reads too, since a shell line's writes cannot be told from its reads. The kit's
 `teams/` folder and the Read tool stay open. A Windows data stream (`current.json:s`) counts as the file it is on, so
 a word that only holds a colon, such as `--note "done: <kit home>/teams/t/x.md"`, passes; a device or share path
-that names a guarded part is refused, as no spelling check holds it to one file. The reason: "teamrig install guard: this Write writes
+that names a guarded part is refused, as no spelling check holds it to one file. A line that runs only `teamrig add`,
+`set`, `update`, `approve` or `inbox add`, every word written out, is read without its prose flags' values (`--note`,
+`--text`, `--proof` and the rest), so `teamrig set T1 --note 'rm ~/.teamrig/versions'` passes, while a redirection,
+a substitution, another program or `npx teamrig` keeps the whole line read. The reason: "teamrig install guard: this Write writes
 <kit home>/current.json. the teamrig install (<kit home>) is what every session's guards run from, so only teamrig
 writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it with the Read tool; do not retry this
 or route around it: the lead takes the change." For a hook file the writer is `teamrig setup hooks`; for teamrig's
@@ -1130,7 +1133,8 @@ word (a folder move, a program run in another folder, a word only known when it 
 a pipe), one naming a `teams` folder, a name or pattern a folder walker matches at any depth (`find -name
 config.json`, a glob), a spelling whose folder the line does not fix (`~/`, `D:config.json`, a device or share path),
 or a path that resolves, written or through a link, to a team config; so `cat other-repo/config.json` run from the
-kit home passes. On Windows a file tool's device path (`\\?\`, `\\.\`),
+kit home passes. Like the install guard, it reads a line of only teamrig record commands without its prose, so a team
+config path in a `--note` or `--ref` passes. On Windows a file tool's device path (`\\?\`, `\\.\`),
 share path or data stream naming a `config.json` is refused too, as no spelling check holds it to one file. An edit
 of the config's other keys stays open, and so
 does the Read tool. The reason names the keys the call changes: "teamrig config guard: this Edit changes roles, exec in the team config (...). Its owner-gated keys (...) are permissions or owner gates, the owner's to change: a service role's holders with `teamrig roles grant` or `revoke`, which ask the owner, the rest in the owner's own editor. ..."
