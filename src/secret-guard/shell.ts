@@ -7,6 +7,7 @@ import { credentialWriteFindings } from './credential-writes.ts';
 import { bareFindings, envFindings, environmentReads, readsEnvironment } from './env.ts';
 import { fileFindings } from './files.ts';
 import { uniqueFindings, type SecretFinding } from './findings.ts';
+import { NO_GIT_PICKS, type GitPicks } from './git-picks.ts';
 import { inlineFindings } from './inline.ts';
 import { quiet } from './output.ts';
 import { remoteFindings } from './remote.ts';
@@ -14,9 +15,14 @@ import type { SecretRules } from './rules.ts';
 import { NO_SCRIPTS, scriptReadFindings, type ScriptTexts } from './script-reads.ts';
 import { consoleWriteFindings, fileReadFindings } from './static-calls.ts';
 
-/** Where a line runs; `inWorkTree` asks git about the folder it starts in, and without it no repository search is let by. */
+/**
+ * Where a line runs; `inWorkTree` asks git about the folder it starts in, and without it no repository search is let
+ * by. `gitPicks` asks git which tracked files a `git grep` reads (git-picks.ts); without it a pathspec is judged by
+ * its text alone.
+ */
 export interface ShellContext extends ProgramsContext {
   readonly inWorkTree?: (dir: string) => boolean;
+  readonly gitPicks?: GitPicks;
 }
 
 /** Lines run in a container or on a remote host deeper than this are not read. */
@@ -42,7 +48,7 @@ export function shellFindings(command: string, context: ShellContext, rules: Sec
     ...credentialWriteFindings(command, runs),
     ...scriptReadFindings(runs, scripts, context.home),
     ...printing.flatMap((run) => [
-      ...fileFindings(run, rules),
+      ...fileFindings(run, rules, context.gitPicks ?? NO_GIT_PICKS),
       ...envFindings(run, rules.names),
       ...commandFindings(run, rules.commands),
       ...inlineFindings(run, rules),
