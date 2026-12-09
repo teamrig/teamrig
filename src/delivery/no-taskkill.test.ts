@@ -17,6 +17,8 @@ import ts from 'typescript';
 const PROGRAM = /^taskkill(\.exe)?$/i;
 /** Command text that runs taskkill with a flag, as a shell line would. */
 const COMMAND = /\btaskkill(\.exe)?\s+\//i;
+/** Pre-filter before parsing: a source without `taskkill` anywhere has no string literal naming it. */
+const CANDIDATE = /taskkill/i;
 /** The files the scan reads: TypeScript and JavaScript sources. */
 const SOURCES = new Set(['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs']);
 /** Folders the scan never enters: installed packages and built output. */
@@ -44,6 +46,9 @@ function literalText(node: ts.Node): string | undefined {
 
 /** The strings of a source that run taskkill; comments are no tokens, so a comment naming it is not one. */
 function taskkillUses(fileName: string, source: string): TaskkillUse[] {
+  if (!CANDIDATE.test(source)) {
+    return [];
+  }
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
   const found: TaskkillUse[] = [];
   const visit = (node: ts.Node): void => {
@@ -101,6 +106,10 @@ describe('taskkillUses', () => {
 
   it('reads JavaScript sources too', () => {
     assert.equal(taskkillUses('a.cjs', "require('child_process').spawnSync('taskkill', ['/PID', '7']);").length, 1);
+  });
+
+  it('returns nothing without parsing when taskkill never appears in the source', () => {
+    assert.deepEqual(taskkillUses('a.ts', "spawnSync('git', ['status']);"), []);
   });
 });
 
