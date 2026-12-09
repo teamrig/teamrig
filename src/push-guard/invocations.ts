@@ -522,6 +522,14 @@ function splitOption(text: string): readonly [string, string | undefined] {
 }
 
 /**
+ * The git global options taking a value that a glob option word may name: alone (`-[c]`, its value the next word) or
+ * with its value attached (`--git-d?r=<dir>`).
+ */
+function globbedValuedOptions(glob: RegExp, attached: string | undefined): readonly string[] {
+  return [...GIT_VALUED_OPTIONS].filter((option) => glob.test(option) || (attached !== undefined && option.startsWith('--') && glob.test(`${option}=${attached}`)));
+}
+
+/**
  * Finds every git command a command line runs. It reads the line as its shell would (see `parseShell`),
  * follows `cd` and friends, sees through launchers (see `launch`) into nested scripts, reads git's global
  * options, and expands git aliases (from `-c`, from a `git config alias.x` earlier in the line, or from git
@@ -943,13 +951,50 @@ class GitInvocationFinder {
   private visitGit(words: readonly ShellWord[], start: GitState, depth: number, aliasDepth: number): void {
     let { dir, gitDir, configOverride, aliasesUnknown, hooksOverride } = start;
     const aliases = new Map(start.aliases);
+    const setOption = (name: string, value: ShellWord, known: boolean): void => {
+      if (name === '-C') {
+        dir = !known || value.dynamic ? undefined : value.text === '' ? dir : resolveDir(dir, value.text, this.context.home);
+      } else if (name === '--git-dir') {
+        gitDir = known ? value : { text: value.text, dynamic: true };
+      } else if (name === '-c' || name === '--config-env') {
+        const setting = /^([A-Za-z][\w.-]*)(?:=(.*))?$/s.exec(value.text);
+        const key = setting?.[1]?.toLowerCase();
+        if (key === undefined || (value.dynamic && /[$`%]/.test(key))) {
+          configOverride = true;
+          aliasesUnknown = true;
+          hooksOverride ??= `${name} ${value.text}`;
+        } else if (key.startsWith('alias.')) {
+          aliases.set(key.slice('alias.'.length), !known || value.dynamic || name === '--config-env' ? undefined : (setting?.[2] ?? 'true'));
+        } else {
+          configOverride ||= PUSH_CONFIG.test(key);
+          hooksOverride ??= key === HOOKS_PATH_KEY ? `${name} ${value.text}` : undefined;
+        }
+      }
+    };
     let index = 0;
     for (; index < words.length; index += 1) {
       const word = words[index] ?? staticWord('');
+      const [name, attached] = splitOption(word.text);
+      const glob = globbedText(word);
+      const named = glob === undefined ? [] : globbedValuedOptions(glob, attached);
+      if (glob !== undefined && named.length > 0 && (word.text.startsWith('-') || ![...GIT_BUILTINS].some((builtin) => glob.test(builtin)))) {
+        // bash turns the glob into a file name of the folder, which may be an option taking a value (`git -[c]
+        // core.hooksPath=/dev/null commit`) or one taking none (`git -? push`): the line is read both ways, so a hook
+        // skip or a push after it is still found; past the line's read budget it is refused.
+        this.doubt('a git option is a glob the shell may turn into any file name', true);
+        if (this.spendRead()) {
+          this.visitGit(words.slice(index + 1), { dir, gitDir, configOverride, aliases, aliasesUnknown, hooksOverride }, depth, aliasDepth);
+        }
+        const value = attached === undefined ? words[(index += 1)] : { text: attached, dynamic: word.dynamic };
+        if (value === undefined) {
+          return;
+        }
+        named.forEach((option) => setOption(option, value, false));
+        continue;
+      }
       if (!word.text.startsWith('-')) {
         break;
       }
-      const [name, attached] = splitOption(word.text);
       if (word.dynamic && /[$`%@(]/.test(name)) {
         break;
       }
@@ -963,24 +1008,7 @@ class GitInvocationFinder {
       if (value === undefined) {
         return;
       }
-      if (name === '-C') {
-        dir = value.dynamic ? undefined : value.text === '' ? dir : resolveDir(dir, value.text, this.context.home);
-      } else if (name === '--git-dir') {
-        gitDir = value;
-      } else if (name === '-c' || name === '--config-env') {
-        const setting = /^([A-Za-z][\w.-]*)(?:=(.*))?$/s.exec(value.text);
-        const key = setting?.[1]?.toLowerCase();
-        if (key === undefined || (value.dynamic && /[$`%]/.test(key))) {
-          configOverride = true;
-          aliasesUnknown = true;
-          hooksOverride ??= `${name} ${value.text}`;
-        } else if (key.startsWith('alias.')) {
-          aliases.set(key.slice('alias.'.length), value.dynamic || name === '--config-env' ? undefined : (setting?.[2] ?? 'true'));
-        } else {
-          configOverride ||= PUSH_CONFIG.test(key);
-          hooksOverride ??= key === HOOKS_PATH_KEY ? `${name} ${value.text}` : undefined;
-        }
-      }
+      setOption(name, value, true);
     }
     const sub = words[index];
     if (sub === undefined) {

@@ -939,6 +939,16 @@ describe('evaluatePushes: the fail-safe', () => {
     ]);
   });
 
+  it('reads a git option that is a glob as each valued option it may name and as one taking no value, with a doubt (T6784)', () => {
+    expectRows([
+      ['git -? push --force origin main', 'deny'],
+      ['git --git-d?r /w push --force origin main', 'deny'],
+      ['git -[c] x.y=z push origin feature', 'ask', 'doubt'],
+      ['git -[C] /w status', 'allow'],
+      ["git '-[c]' x.y=z push origin feature", 'allow'],
+    ]);
+  });
+
   it('keeps the doubt of one refspec when another pushes a protected branch, so the line never reads as a normal push', () => {
     expectRows([
       ['git push origin main fe*', 'ask', 'doubt'],

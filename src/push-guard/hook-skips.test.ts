@@ -84,6 +84,17 @@ describe('hookSkips: options', () => {
       ['git st?tus --no-verify', []],
     ]);
   });
+
+  it('finds a skip under a git option that is a glob, read as each valued option it may name and as one taking no value (T6784)', () => {
+    expectSkips([
+      ['git -[c] core.hooksPath=/dev/null commit -m x', ['commit|-c core.hooksPath=/dev/null']],
+      ['git --config-en? core.hooksPath=HOOKS commit -m x', ['commit|--config-env core.hooksPath=HOOKS']],
+      ['git [-]c core.hooksPath=/dev/null commit -m x', ['commit|-c core.hooksPath=/dev/null']],
+      ['git -? commit --no-verify -m x', ['commit|--no-verify']],
+      ['git -[c] user.name=x commit -m x', []],
+      ["git '-[c]' core.hooksPath=/dev/null commit -m x", []],
+    ]);
+  });
 });
 
 describe('hookSkips: overrides', () => {
