@@ -95,7 +95,7 @@ export interface SyncRun {
   readonly scopeHolds: readonly string[];
   /** The duplicate candidates of each issue it added, scored over the register's mirrors (duplicates.ts). */
   readonly duplicates: readonly DuplicateFind[];
-  /** The watch of every workflow github.failedRuns names, after this run's reads (failed-runs.ts); none while it names none. */
+  /** The watch of every watched workflow, after this run's reads (failed-runs.ts); none while it names none. */
   readonly runs: ReadonlyMap<string, WorkflowWatch>;
   /** The workflows whose verdict this run turned, failed or passed again (failed-runs.ts). */
   readonly runNews: readonly RunNews[];
