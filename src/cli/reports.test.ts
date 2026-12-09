@@ -84,6 +84,17 @@ describe('listLines', () => {
     assert.deepEqual(listLines(rows, true), [`${formatTask(testTask({ id: 'T5', status: 'in-progress' }), undefined, TREE)} · ahead: in progress`, formatTask(testTask(), undefined, TREE)]);
   });
 
+  it('prints the open subtasks of a row under it, two spaces deeper, in both forms (T5202)', () => {
+    const at = NOW.toISOString();
+    const subtasks = [
+      { n: 1, title: 'Write the specs', status: 'done', at, by: 'alpha' },
+      { n: 2, title: 'Ship it', status: 'open', at, by: 'alpha' },
+    ] as const;
+    const rows = [row({ id: 'T1', subtasks })];
+    assert.deepEqual(listLines(rows, true), [formatTask(testTask({ subtasks }), undefined, TREE), '  T1.2 Ship it']);
+    assert.deepEqual(listLines(rows, false), ['LIST 1 task(s) (short rows; --all for every field)', 'T1 open, p2, owner alpha | Add a health check', '  T1.2 Ship it']);
+  });
+
   it("prints one owner's tasks as short rows in plan order, without an owner summary", () => {
     const rows = [row({ id: 'T3', priority: 2 }), row({ id: 'T1', priority: 2, due: '2030-01-09' }), row({ id: 'T2', priority: 1, title: LONG_TITLE })];
     assert.deepEqual(listLines(rows, false), [

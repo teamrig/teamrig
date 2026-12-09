@@ -42,6 +42,7 @@ const checkCommands = () => import('./commands/check.ts');
 const statsCommands = () => import('./commands/stats.ts');
 const reportCommands = () => import('./commands/report.ts');
 const goalCommands = () => import('./commands/goal.ts');
+const subtaskCommands = () => import('./commands/subtask.ts');
 const inboxCommands = () => import('./commands/inbox.ts');
 const repliesCommands = () => import('./commands/replies.ts');
 const configCommands = () => import('./commands/config.ts');
@@ -184,6 +185,10 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   sweep: { effect: 'write', flags: ['session', 'out'], switches: ['tree'], load: async () => (await sweepCommands()).sweep },
   'sweep apply': { effect: 'write', flags: ['session'], switches: ['apply'], load: async () => (await sweepCommands()).apply },
   approve: { effect: 'write', flags: ['session', 'note'], switches: ['decline'], load: async () => (await registerCommands()).approve },
+  'subtask add': { effect: 'write', flags: ['session', 'title'], load: async () => (await subtaskCommands()).subtaskAdd },
+  'subtask done': { effect: 'write', flags: ['session'], load: async () => (await subtaskCommands()).subtaskDone },
+  'subtask drop': { effect: 'write', flags: ['session'], load: async () => (await subtaskCommands()).subtaskDrop },
+  'subtask reopen': { effect: 'write', flags: ['session'], load: async () => (await subtaskCommands()).subtaskReopen },
   audit: { effect: 'write', flags: ['session', 'file', 'verdict', 'note', 'team'], load: async () => (await auditCommand()).audit },
   list: {
     effect: 'read',
@@ -867,6 +872,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       merge (or to fix the note's point and ask again), and check flags the approved task READY
   approve <team>/<id> --note .. [--decline]   the lead of a team's parent team answers a task of that
       team's lead waiting on its approval (approval:app/lead), named as its inbox line prints it: web/T3
+  subtask add <id> --title "<one line>"   the task's owner or a leader above it adds the task's next step,
+      numbered after its last one, and prints that number, which a commit subject may end with: (T5.2)
+  subtask done <id>.<n> | subtask drop <id>.<n> | subtask reopen <id>.<n>   the same marks step n done,
+      dropped (its number stays taken) or open again: subtask done T5.2
   audit T<n> --file <path> [--note "<what you checked>"] [--team <child>]   the security reviewer
       (roles.securityReviewer; with none set, any session but the task's owner) pins a hand step file
       (.ps1, .sh or .md) for a task still to finish at the sha256 of its bytes now (core rule 11), so a

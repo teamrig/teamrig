@@ -984,3 +984,37 @@ describe("Register: the owner's Note and Next from the pane (T1298)", () => {
     assert.deepEqual([files.get(LOG) === afterStart, before !== afterStart, mutex.runs], [true, true, runs + 1], 'only the start took the lock');
   });
 });
+
+describe('Register.subtask: the steps of a task (T5202)', () => {
+  async function owned() {
+    const kit = setup();
+    written(await kit.register.add('lead', { title: 'Ship it', description: 'what and why', owner: 'alpha', source: 'lead', priority: 1 }));
+    return kit;
+  }
+
+  it('writes one subtask line per change, numbering each add after the last step, a dropped one too', async () => {
+    const { files, register } = await owned();
+    const appended = files.get(LOG)?.length ?? 0;
+    const first = written(await register.subtask('alpha', 'T1', { action: 'add', title: 'Write the specs' }));
+    assert.deepEqual(readEvents((files.get(LOG) ?? '').slice(appended)).events, [first.event]);
+    assert.deepEqual(first.event, { v: TASK_LINE_VERSION, type: 'subtask', id: 'T1', at: START, by: 'alpha', action: 'add', n: 1, title: 'Write the specs' });
+    written(await register.subtask('alpha', 'T1', { action: 'drop', n: 1 }));
+    const second = written(await register.subtask('lead', 'T1', { action: 'add', title: 'Ship it' }));
+    assert.deepEqual(
+      second.task.subtasks.map(({ n, status, by }) => [n, status, by]),
+      [
+        [1, 'dropped', 'alpha'],
+        [2, 'open', 'lead'],
+      ],
+    );
+  });
+
+  it('writes nothing when the policy refuses it or the task is missing', async () => {
+    const { files, register } = await owned();
+    const before = files.get(LOG);
+    assert.equal(errorOf(await register.subtask('alpha', 'T1', { action: 'done', n: 1 })), 'T1: there is no subtask 1');
+    assert.match(errorOf(await register.subtask('bravo', 'T1', { action: 'add', title: 'x' })), /^only the owner \(alpha\) .* changes the subtasks of T1$/);
+    assert.equal(errorOf(await register.subtask('alpha', 'T9', { action: 'add', title: 'x' })), 'no task T9');
+    assert.equal(files.get(LOG), before);
+  });
+});

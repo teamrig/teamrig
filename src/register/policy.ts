@@ -16,6 +16,7 @@ import { cardDigest } from './card-digest.ts';
 import { holdsDescription } from './description-cut.ts';
 import { auditOf, HAND_STEP_KINDS, handStepFileProblem, shortSha256, type AuditPin } from './hand-step.ts';
 import { verdictIsCurrent, verdictReadOf, type SecurityVerdictPin } from './security-verdict.ts';
+import { subtaskChangeProblem, subtaskTitleProblem, type SubtaskChange } from './subtasks.ts';
 import { ITEM_TYPES, sizeProblem, type ApprovalVerdict, type ItemType, type TaskFieldName, type TaskFields, type TaskLevel, type TaskPrep } from './events.ts';
 import { droppedApproval, isRepark, taskNumber, type RegisterState, type Task } from './fold.ts';
 import { commitsNamed } from './head-sha.ts';
@@ -1021,6 +1022,20 @@ export class RegisterPolicy {
     }
     const problem = this.checkText('note', text);
     return problem === undefined ? ok({ changes: {}, note: text, verdict }) : refuse(problem);
+  }
+
+  /**
+   * A step of a task added, done, dropped or opened again (T5202): only the task's owner or a leader above it keeps
+   * its steps; an add's title is one line the text checks pass, and the change must fit the steps the task has
+   * (subtaskChangeProblem). A finished task's steps still move, so a commit that lands after it is done marks its step.
+   */
+  subtask(task: Task, caller: string, change: SubtaskChange): Verdict<SubtaskChange> {
+    if (caller !== task.owner && caller !== this.tree.lead && !this.tree.leads(caller, task.owner)) {
+      return refuse(`only the owner (${task.owner}) or ${this.approversText(task.owner)} changes the subtasks of ${task.id}`);
+    }
+    const titleProblem = change.title === undefined ? undefined : (subtaskTitleProblem(change.title) ?? this.checkText('title', change.title));
+    const problem = titleProblem ?? subtaskChangeProblem(task.subtasks, change);
+    return problem === undefined ? ok(change) : refuse(`${task.id}: ${problem}`);
   }
 
   /**

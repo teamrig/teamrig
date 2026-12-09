@@ -2,7 +2,7 @@ import { errorMessage } from '../core/guards.ts';
 import { NewerDataError } from '../core/jsonl.ts';
 import type { Clock, Mutex } from '../core/lock.ts';
 import type { TimeZone } from '../core/zone.ts';
-import { EVENT_VERSION, TASK_LINE_VERSION, type ApprovalVerdict, type CreateEvent, type RegisterEvent, type SizeBase, type StatusEvent, type TaskFields, type UpdateEvent } from './events.ts';
+import { EVENT_VERSION, TASK_LINE_VERSION, type ApprovalVerdict, type CreateEvent, type RegisterEvent, type SizeBase, type StatusEvent, type SubtaskEvent, type TaskFields, type UpdateEvent } from './events.ts';
 import { foldEvents, taskNumber, type RegisterState, type Task } from './fold.ts';
 import { NO_SLICED_GOALS, type SlicedGoal } from './focus.ts';
 import { NO_GOAL_TAGS } from './goals.ts';
@@ -13,6 +13,7 @@ import type { OwnerAnswer } from './owner-answer.ts';
 import { ACTIVE_STATUSES, type ImportSource } from './model.ts';
 import type { TaskNumbering } from './numbering.ts';
 import { isWritable, type RegisterSnapshot } from './snapshot.ts';
+import { subtaskChangeOf, type SubtaskRequest } from './subtasks.ts';
 import type { EventLog } from './store.ts';
 import { needsElsewhere, NO_TASKS_ELSEWHERE, type TasksElsewhere } from './tree.ts';
 import type { WaitReason } from './waits.ts';
@@ -401,6 +402,23 @@ export class Register {
     }
     const { by, ...update } = change.value;
     return { ok: true, value: { ...this.base(task.id, by), type: 'update', ...update } };
+  }
+
+  /**
+   * `subtask add|done|drop|reopen` (T5202): a step of a task, judged by RegisterPolicy.subtask; an add takes the next
+   * number here, under the register's lock, so two adds at once never share one.
+   */
+  subtask(caller: string, id: string, request: SubtaskRequest): Promise<Verdict<WriteResult>> {
+    return this.commit(caller, (snapshot, elsewhere) =>
+      onTask(snapshot, elsewhere, id, (task) => {
+        const change = this.deps.policy.subtask(task, caller, subtaskChangeOf(task.subtasks, request));
+        if (!change.ok) {
+          return change;
+        }
+        const event: SubtaskEvent = { ...this.base(id, caller), type: 'subtask', ...change.value };
+        return { ok: true, value: [event] };
+      }),
+    );
   }
 
   /** `approve`: the lead's answer to a task's approval wait, an update that changes no field (T684). */

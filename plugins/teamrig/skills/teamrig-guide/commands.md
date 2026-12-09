@@ -615,6 +615,94 @@ Output:
 APPROVED T1 waiting, p1, owner web, from web | Fix the broken login form (waiting: approval lead · lead approved; branch web-login, tests green)
 ```
 
+### teamrig subtask add
+
+A task's numbered steps: the owner, or the lead or a sub-lead above it, adds one at a time, and each takes the next
+number after the last one added, a dropped one too, so a number never moves to another step. The step's full name is
+the task's id, a dot and its number (`T1.2`), which a commit subject may end with. A finished task's steps still
+move, so a commit that lands after it is done can still mark its step. Refused, writing nothing: anyone else, a
+blank title or one of more than one line, and a title the team's text checks refuse.
+
+Flags:
+
+- `--session <id|name>`: the caller, the task's owner or a leader above it.
+- `--title "<one line>"`: what the step does; required.
+
+Example:
+
+```sh
+teamrig subtask add T1 --session web --title "Write the form's specs"
+```
+
+Output:
+
+```text
+SUBTASK 1 ADDED T1 in-progress, p1, owner web | Fix the broken login form
+```
+
+### teamrig subtask done
+
+Marks an open step done: `subtask done T1.2`. The same callers as `subtask add`. Refused for a step the task lacks
+or one not open.
+
+Flags:
+
+- `--session <id|name>`: the caller, the task's owner or a leader above it.
+
+Example:
+
+```sh
+teamrig subtask done T1.1 --session web
+```
+
+Output:
+
+```text
+SUBTASK 1 DONE T1 in-progress, p1, owner web | Fix the broken login form
+```
+
+### teamrig subtask drop
+
+Marks an open step dropped: it will not be done, and its number stays taken. The same callers and refusals as
+`subtask done`.
+
+Flags:
+
+- `--session <id|name>`: the caller, the task's owner or a leader above it.
+
+Example:
+
+```sh
+teamrig subtask drop T1.2 --session web
+```
+
+Output:
+
+```text
+SUBTASK 2 DROPPED T1 in-progress, p1, owner web | Fix the broken login form
+```
+
+### teamrig subtask reopen
+
+Opens a done or dropped step again: `subtask reopen T1.2`. The same callers as `subtask add`. Refused for a step the
+task lacks or one already open.
+
+Flags:
+
+- `--session <id|name>`: the caller, the task's owner or a leader above it.
+
+Example:
+
+```sh
+teamrig subtask reopen T1.2 --session web
+```
+
+Output:
+
+```text
+SUBTASK 2 REOPENED T1 in-progress, p1, owner web | Fix the broken login form
+```
+
 ### teamrig audit
 
 The security reviewer's audit of a hand step: a file the task's owner will hand the human to run, say a settings
@@ -668,7 +756,8 @@ Lists tasks, most valuable first, in plan order: pinned, band, can move, score, 
 it unblocks, in the week plan in force, size, then id (tasks.md, Plan order). By default only
 active tasks (open, in progress, verifying, waiting), in a short form within 3,000 characters: a count per owner
 when there are several, then one short row per task (its title cut to 60 characters) and `+N more` for the rows
-left out. `--all` prints every field of every task. A task's effective due is its own due date, or the earlier one
+left out. `--all` prints every field of every task. Either way, a task's open
+[subtasks](#teamrig-subtask-add) follow its row, two spaces deeper (`  T5.2 Ship it`). A task's effective due is its own due date, or the earlier one
 of an active task that needs it (planned after it or waiting on it), so the work a dated task needs comes first;
 `--due-before` reads it too. A parked task stays out of every list but `--parked`: an open task holding a class other
 than the roadmap and maintenance ones, quiet for [focus.parkAfterDays] days, with no pin, not critical, not the human's
@@ -729,7 +818,8 @@ marked `ready` has cleared: its task is done or dropped, or its time has passed.
 
 Prints one task with its description, pointer, latest note, decision card (while it waits), evidence, skill, its
 files and its last 3 history events. The description comes right under the task line; its later lines are indented
-two spaces. The files line names the task's folder (the one [`teamrig files`](#teamrig-files) gives) and what it
+two spaces. A task with [subtasks](#teamrig-subtask-add) counts them (`subtasks: 1 of 3 done, 1 dropped`, a dropped
+one counted in neither number) and lists its open ones under the count. The files line names the task's folder (the one [`teamrig files`](#teamrig-files) gives) and what it
 holds, a folder marked with a slash, or `none yet`; for a task another team of your tree holds, the folder is in that
 team. A task with more events heads them `history (last 3 of 9; --history prints all):`. The history prints a changed
 description on one line, cut to 80 characters. Last come the team's inbox lines that name

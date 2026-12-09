@@ -10,7 +10,7 @@ import type { Task } from '../register/fold.ts';
 import { DEFAULT_LEVEL_NAMES, type LevelNames } from '../register/level-names.ts';
 import type { TaskStatus } from '../register/model.ts';
 import { planOrder, type TaskTree, type WaitingOnYou } from '../register/tree.ts';
-import { aheadText, formatShortTask, formatTask, formatWaitingOnYou, type PlacedRow } from '../register/views.ts';
+import { aheadText, formatShortTask, formatTask, formatWaitingOnYou, openSubtaskLines, type PlacedRow } from '../register/views.ts';
 import { formatSkillFlag, type SkillFlag } from '../skills/lint.ts';
 import { unownedHeading, unownedRow, type UnownedWarning } from './unowned.ts';
 
@@ -147,10 +147,13 @@ function firstOf(lines: readonly string[], shown: number): string[] {
 
 /**
  * `list`: every field of every row with `all`, in the given order, else the short form; each row ends with why it
- * sorts ahead of the next one ({@link aheadText}); `names` labels each level.
+ * sorts ahead of the next one ({@link aheadText}), and its open subtasks follow it two spaces deeper (T5202); `names`
+ * labels each level.
  */
 export function listLines(rows: readonly TaskRow[], all: boolean, names: LevelNames = DEFAULT_LEVEL_NAMES): string[] {
-  return all ? rows.map((row, index) => `${formatTask(row.task, row.team, row.tree, names)}${aheadText(row, rows[index + 1])}`) : shortList(rows, names);
+  return all
+    ? rows.flatMap((row, index) => [`${formatTask(row.task, row.team, row.tree, names)}${aheadText(row, rows[index + 1])}`, ...openSubtaskLines(row.task, '  ')])
+    : shortList(rows, names);
 }
 
 function ownerOf({ task, team }: TaskRow): string {
@@ -187,12 +190,13 @@ function shortList(rows: readonly TaskRow[], names: LevelNames): string[] {
   const grouped = groupUnderFeatures([...rows].sort(byRowPlanOrder));
   const tops = grouped.filter(({ depth }) => depth === 0).map(({ row }) => row);
   const nextTop = new Map(tops.map((row, index) => [row, tops[index + 1]]));
-  const line = ({ row, depth }: GroupedRow<TaskRow>) => {
+  const lines = ({ row, depth }: GroupedRow<TaskRow>) => {
     const ahead = depth === 0 ? aheadText(row, nextTop.get(row)) : '';
-    return `${'  '.repeat(depth)}${formatShortTask(row.task, SHORT_TITLE_CHARS, row.team, row.tree, names)}${ahead}`;
+    const steps = openSubtaskLines(row.task, '  '.repeat(depth + 1));
+    return [`${'  '.repeat(depth)}${formatShortTask(row.task, SHORT_TITLE_CHARS, row.team, row.tree, names)}${ahead}`, ...steps];
   };
   return fitBudget(
-    [`LIST ${rows.length} task(s)${ownerCount}${hint}`, ...summary, ...grouped.map(line)],
+    [`LIST ${rows.length} task(s)${ownerCount}${hint}`, ...summary, ...grouped.flatMap(lines)],
     SHORT_FORM_CHARS,
     (left) => `+${left} more (--all lists every task in full)`,
   );
