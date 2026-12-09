@@ -4,7 +4,7 @@ import { ACT_LOG_AGE } from '../acts/act-log.ts';
 import { BY_AGE, HOOK_LOG_AGE, STATE_LOG_AGE } from '../core/aged-log.ts';
 import { teamPaths } from '../core/home.ts';
 import { KIT } from '../testing/cli-harness.ts';
-import { AGED_LOGS, agedLogSpec, shownMarkKey } from './aged-logs.ts';
+import { AGED_LOGS, agedLogSpec, readMarkKey, shownMarkKey } from './aged-logs.ts';
 
 const PATHS = teamPaths(KIT, 'app', undefined);
 
@@ -43,8 +43,35 @@ describe('agedLogSpec', () => {
     const text = mark('dev') + mark('dev');
     const cutoff = Date.parse('2030-01-13T00:00:00Z');
     assert.equal(agedLogSpec(PATHS, 'inbox-shown').rule.split(text, cutoff).moved, mark('dev'));
-    for (const log of AGED_LOGS.filter((name) => name !== 'inbox-shown')) {
+    for (const log of AGED_LOGS.filter((name) => name !== 'inbox-shown' && name !== 'inbox-marks')) {
       assert.equal(agedLogSpec(PATHS, log).rule, BY_AGE, log);
     }
+  });
+});
+
+describe('inbox-marks (T4689)', () => {
+  const cutoff = Date.parse('2030-01-06T00:00:00Z');
+  const mark = (area: string, at: string, claudeSession?: string): string =>
+    `${JSON.stringify({ v: 1, area, line: 1, at, ...(claudeSession === undefined ? {} : { claudeSession }) })}\n`;
+
+  it('gives the read marks two weeks, their own file and lock', () => {
+    const spec = agedLogSpec(PATHS, 'inbox-marks');
+    assert.deepEqual({ live: spec.live, lock: spec.lock, policy: spec.policy }, { live: PATHS.inboxMarks, lock: PATHS.inboxMarksLock, policy: STATE_LOG_AGE });
+  });
+
+  it('keys a mark by its area and host session, a mark naming no session by its area alone', () => {
+    assert.equal(readMarkKey({ area: 'dev', claudeSession: 'abc' }), JSON.stringify(['dev', 'abc']));
+    assert.equal(readMarkKey({ area: 'dev' }), JSON.stringify(['dev', null]));
+    assert.equal(readMarkKey({ claudeSession: 'abc' }), undefined);
+  });
+
+  it("never ages out an area's last mark of a tab, however old; moves only an old one a newer old one supersedes", () => {
+    const first = mark('dev', '2030-01-01T00:00:00Z', 'abc');
+    const second = mark('dev', '2030-01-02T00:00:00Z', 'abc');
+    const otherTab = mark('dev', '2030-01-01T00:00:00Z', 'xyz');
+    const noTab = mark('ops', '2030-01-01T00:00:00Z');
+    const split = agedLogSpec(PATHS, 'inbox-marks').rule.split(first + otherTab + noTab + second, cutoff);
+    assert.equal(split.moved, first);
+    assert.equal(split.kept, otherTab + noTab + second);
   });
 });

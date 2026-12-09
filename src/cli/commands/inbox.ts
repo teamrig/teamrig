@@ -6,7 +6,6 @@ import { errorMessage } from '../../core/guards.ts';
 import { KIT_NAME, type TeamPaths } from '../../core/home.ts';
 import { isHostSessionId } from '../../core/host-session.ts';
 import { NAME_RULE } from '../../core/ids.ts';
-import { PlainLogFile } from '../../core/log-file.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { priorityText } from '../../register/model.ts';
 import type { TimeZone } from '../../core/zone.ts';
@@ -39,7 +38,7 @@ import { verifyNoteOf } from './verify-queue.ts';
 export function inboxDepsOf(runtime: CliRuntime, paths: TeamPaths): InboxDeps {
   return {
     inboxes: new InboxDir(runtime.files, paths.inbox),
-    marks: new JsonlMarkLog(new PlainLogFile(runtime.files, paths.inboxMarks)),
+    marks: new JsonlMarkLog(agedLogOf(runtime, paths, 'inbox-marks')),
     shown: new JsonlMarkLog(agedLogOf(runtime, paths, 'inbox-shown')),
   };
 }

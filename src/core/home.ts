@@ -91,6 +91,8 @@ export interface TeamPaths {
   readonly idsLock: string;
   readonly inbox: string;
   readonly inboxMarks: string;
+  /** Taken by every write of `inboxMarks`, which archives its marks a newer one supersedes after two weeks (T4689). */
+  readonly inboxMarksLock: string;
   /** What the prompt hook showed each Claude Code session of its inbox, so each line is shown once. */
   readonly inboxShown: string;
   /** Taken by every write of `inboxShown`, which archives its records older than a week (core/aged-log.ts). */
@@ -329,6 +331,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     idsLock: join(state, 'ids.lock'),
     inbox: inHome(overrides.inbox) ?? join(state, 'inbox'),
     inboxMarks: join(state, 'inbox-marks.jsonl'),
+    inboxMarksLock: join(state, 'inbox-marks.lock'),
     inboxShown: join(state, 'inbox-shown.jsonl'),
     inboxShownLock: join(state, 'inbox-shown.lock'),
     bindHints: join(state, 'bind-hints.jsonl'),

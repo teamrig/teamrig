@@ -28,6 +28,8 @@ const PATHS: LogSizePaths = {
   wakeLogLock: join(STATE, 'wakes.lock'),
   idlePassLog: join(STATE, 'idle-pass.jsonl'),
   idlePassLogLock: join(STATE, 'idle-pass-log.lock'),
+  inboxMarks: join(STATE, 'inbox-marks.jsonl'),
+  inboxMarksLock: join(STATE, 'inbox-marks.lock'),
 };
 
 /** A text of `bytes` bytes. */
@@ -87,8 +89,15 @@ describe("logSizeWarnings: each file's own remedy, as teamrig compact really shr
     assert.equal(await remedyFor(PATHS.acts), 'teamrig compact moves its records older than 30 days to the archive');
   });
 
+  it('says compact moves only the read marks a newer one of their area and session supersedes (T4689)', async () => {
+    assert.equal(
+      await remedyFor(PATHS.inboxMarks),
+      'teamrig compact moves its records older than 14 days that a newer one of their area and session supersedes to the archive',
+    );
+  });
+
   it('says no command trims an inbox or another state log, never compact, which leaves them as they are', async () => {
-    for (const path of [join(INBOX, 'lead.md'), join(STATE, 'inbox-marks.jsonl')]) {
+    for (const path of [join(INBOX, 'lead.md'), join(STATE, 'goals.jsonl')]) {
       assert.equal(await remedyFor(path), 'no teamrig command trims it yet, so archive or trim it by hand', path);
     }
   });

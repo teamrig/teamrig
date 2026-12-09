@@ -52,7 +52,12 @@ export interface AgeSplit {
 /** A line's `at` in epoch milliseconds; undefined for a line that is not a record with a readable `at`. */
 function dateOf(line: string): number | undefined {
   const record = parseObject(line.trim());
-  const at = record === undefined ? undefined : stringField(record, 'at');
+  return record === undefined ? undefined : recordDateOf(record);
+}
+
+/** A record's `at` in epoch milliseconds; undefined when it has no readable one. */
+function recordDateOf(record: JsonRecord): number | undefined {
+  const at = stringField(record, 'at');
   const ms = at === undefined ? Number.NaN : Date.parse(at);
   return Number.isNaN(ms) ? undefined : ms;
 }
@@ -109,6 +114,8 @@ export function splitByAge(text: string, cutoffMs: number, keyOf?: RecordKey): A
 export interface AgeRule {
   split(text: string, cutoffMs: number): AgeSplit;
   due(text: string, cutoffMs: number): boolean;
+  /** The records an archive run moves, for a person: `check` LOG-SIZE's remedy (cli/log-size-check.ts). */
+  moves(keepDays: number): string;
 }
 
 /**
@@ -119,11 +126,52 @@ export function byAge(keyOf?: RecordKey): AgeRule {
   return {
     split: (text, cutoffMs) => splitByAge(text, cutoffMs, keyOf),
     due: (text, cutoffMs) => splitByAge(text, cutoffMs).moved !== '',
+    moves: (keepDays) => `its records older than ${keepDays} days`,
   };
 }
 
-/** Records by age alone, no key: every aged log's rule but inbox-shown's. */
+/** Records by age alone, no key: the rule of every aged log but inbox-shown's and inbox-marks'. */
 export const BY_AGE: AgeRule = byAge();
+
+/**
+ * Splits off each record dated before `cutoffMs` that a later record of its key, also dated before it, supersedes:
+ * every key keeps its newest record from before the cutoff and all its records after. A reader that takes a key's
+ * newest record as of any time since the cutoff (inbox/inbox.ts readSinceOf: the newest mark at or before a handover)
+ * finds the one it found before. Undated and keyless lines stay, at any age.
+ */
+export function splitSupersededBefore(text: string, cutoffMs: number, keyOf: RecordKey): AgeSplit {
+  const lines = text.split(/(?<=\n)/);
+  const newestBefore = new Map<string, number>();
+  const oldKeys = lines.map((line, index) => {
+    const record = parseObject(line.trim());
+    const ms = record === undefined ? undefined : recordDateOf(record);
+    const key = record === undefined || ms === undefined || ms >= cutoffMs ? undefined : keyOf(record);
+    if (key !== undefined) {
+      newestBefore.set(key, index);
+    }
+    return key;
+  });
+  const moves = (index: number): boolean => {
+    const key = oldKeys[index];
+    return key !== undefined && newestBefore.get(key) !== index;
+  };
+  const moved = lines.filter((_, index) => moves(index));
+  const kept = lines.filter((_, index) => !moves(index));
+  return { moved: moved.join(''), movedLines: moved.length, supersededLines: moved.length, kept: kept.join(''), keptLines: countLines(kept) };
+}
+
+/**
+ * Only superseded old records move (splitSupersededBefore), never a key's last one: for a log whose every key's newest
+ * record is read at any age, such as the inbox read marks. Due once a record past the slack has a newer old one.
+ */
+export function supersededBefore(keyOf: RecordKey, keyName: string): AgeRule {
+  const split = (text: string, cutoffMs: number): AgeSplit => splitSupersededBefore(text, cutoffMs, keyOf);
+  return {
+    split,
+    due: (text, cutoffMs) => split(text, cutoffMs).moved !== '',
+    moves: (keepDays) => `its records older than ${keepDays} days that a newer one of their ${keyName} supersedes`,
+  };
+}
 
 /** Where an aged log lives, and where its old records go. */
 export interface AgedLogPaths {

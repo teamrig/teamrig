@@ -5,8 +5,9 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { AgedLogFile, BY_AGE, byAge, splitByAge, type AgePolicy, type AgeRule, type RecordKey } from './aged-log.ts';
+import { AgedLogFile, BY_AGE, byAge, splitByAge, splitSupersededBefore, supersededBefore, type AgePolicy, type AgeRule, type RecordKey } from './aged-log.ts';
 import { stringField } from './guards.ts';
+import { parseObject } from './jsonl.ts';
 import type { Files } from './files.ts';
 
 const LIVE = 'state/inbox-shown.jsonl';
@@ -85,6 +86,65 @@ describe('splitByAge', () => {
     assert.equal(splitByAge(recent, cutoff).moved, '');
     const old = line('a', '2030-01-01T00:00:00Z') + line('b', '2030-01-02T00:00:00Z');
     assert.deepEqual(splitByAge(old, cutoff), { moved: old, movedLines: 2, supersededLines: 0, kept: '', keptLines: 0 });
+  });
+});
+
+describe('splitSupersededBefore (T4689)', () => {
+  const cutoff = Date.parse('2030-01-13T10:00:00Z');
+
+  /** The newest line of `key` dated at or before `atMs`, by file order: how readSinceOf picks a handover's mark. */
+  function newestAsOf(text: string, key: string, atMs: number): string | undefined {
+    return text
+      .split(/(?<=\n)/)
+      .filter((entry) => {
+        const record = parseObject(entry.trim());
+        const at = record === undefined ? undefined : stringField(record, 'at');
+        return record !== undefined && KEY_OF(record) === key && at !== undefined && Date.parse(at) <= atMs;
+      })
+      .at(-1);
+  }
+
+  it("keeps each key's newest old record and all its recent ones, moving only old records a newer old one supersedes", () => {
+    const a1 = line('a', '2030-01-01T00:00:00Z');
+    const b1 = line('b', '2030-01-02T00:00:00Z');
+    const a2 = line('a', '2030-01-03T00:00:00Z');
+    const a3 = line('a', '2030-01-14T00:00:00Z');
+    const a4 = line('a', '2030-01-15T00:00:00Z');
+    const split = splitSupersededBefore(a1 + b1 + a2 + a3 + a4, cutoff, KEY_OF);
+    assert.equal(split.moved, a1);
+    assert.equal(split.kept, b1 + a2 + a3 + a4);
+    assert.deepEqual([split.movedLines, split.supersededLines, split.keptLines], [1, 1, 4]);
+  });
+
+  it('keeps keyless, undated and damaged lines at any age', () => {
+    const keyless = `${JSON.stringify({ v: 1, at: '2030-01-01T00:00:00Z' })}\n`;
+    const undated = `${JSON.stringify({ v: 1, key: 'a' })}\n`;
+    const text = keyless + keyless + undated + 'torn {\n' + undated + line('a', '2030-01-02T00:00:00Z');
+    assert.deepEqual(splitSupersededBefore(text, cutoff, KEY_OF), { moved: '', movedLines: 0, supersededLines: 0, kept: text, keptLines: 6 });
+  });
+
+  it("leaves every key's newest record as of any time since the cutoff as it was", () => {
+    const text =
+      line('a', '2030-01-01T00:00:00Z') +
+      line('b', '2030-01-04T00:00:00Z') +
+      line('a', '2030-01-05T00:00:00Z') +
+      line('b', '2030-01-06T00:00:00Z') +
+      line('a', '2030-01-16T00:00:00Z') +
+      line('b', '2030-01-18T00:00:00Z');
+    const kept = splitSupersededBefore(text, cutoff, KEY_OF).kept;
+    for (const at of ['2030-01-13T10:00:00Z', '2030-01-16T00:00:00Z', '2030-01-17T00:00:00Z', '2030-01-20T00:00:00Z']) {
+      for (const key of ['a', 'b']) {
+        assert.equal(newestAsOf(kept, key, Date.parse(at)), newestAsOf(text, key, Date.parse(at)), `${key} at ${at}`);
+      }
+    }
+  });
+
+  it('is due only once an old record has a newer old one of its key, and says what it moves', () => {
+    const rule = supersededBefore(KEY_OF, 'key');
+    assert.equal(rule.due(line('a', '2030-01-01T00:00:00Z') + line('b', '2030-01-02T00:00:00Z'), cutoff), false);
+    assert.equal(rule.due(line('a', '2030-01-01T00:00:00Z') + line('a', '2030-01-02T00:00:00Z'), cutoff), true);
+    assert.equal(rule.moves(14), 'its records older than 14 days that a newer one of their key supersedes');
+    assert.equal(BY_AGE.moves(7), 'its records older than 7 days');
   });
 });
 
