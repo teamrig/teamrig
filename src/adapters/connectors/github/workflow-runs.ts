@@ -1,5 +1,4 @@
-import type { HostWorkflowRun } from '../../../issues/host.ts';
-import { isRecord, stringField } from '../../../plugin-api/index.ts';
+import { type HostWorkflowRun, isRecord, stringField } from '../../../plugin-api/index.ts';
 
 /** A branch name as GitHub prints `default_branch`: path characters only, never a control or a space. */
 const BRANCH = /^[A-Za-z0-9._/-]{1,255}$/u;
