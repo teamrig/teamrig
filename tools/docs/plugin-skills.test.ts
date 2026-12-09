@@ -84,6 +84,12 @@ describe('the intake skill', () => {
     }
   });
 
+  it("relabels an outsider's issue of a maintainers' type to the outsider's type, with a comment (T6827)", () => {
+    for (const rule of ['A type the contributing guide keeps for maintainers', 'is relabelled to the type an outsider asks with', 'waits for triage like any feature request']) {
+      assert.ok(text.includes(rule), rule);
+    }
+  });
+
   it('takes an outside change in through the area reviews, and answers its author only once every verdict is in', () => {
     for (const rule of ['`teamrig issue intake <owner/name#n> --priority <p>`', 'answer the author only once every verdict is in', 'Best fix first']) {
       assert.ok(text.includes(rule), rule);
