@@ -3,21 +3,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { nodeFiles } from '../../src/core/files.ts';
+import { nodeHttpClient } from '../../src/core/http.ts';
 import { realSleep } from '../../src/core/lock.ts';
 import { nodeProgramRunner } from '../../src/core/program-runner.ts';
 import { runMain } from '../lib/run-main.ts';
-import { reportOf, watchNpm, type FetchedText } from './npm-watch.ts';
+import { reportOf, watchNpm } from './npm-watch.ts';
 
 /** One npm, gh, git or tar run's time limit: a pack downloads one small tarball, an attestation check reads a bundle. */
 const RUN_LIMIT_MS = 300_000;
-
-/** One registry read's time limit. */
-const FETCH_LIMIT_MS = 60_000;
-
-async function fetchText(url: string): Promise<FetchedText> {
-  const answer = await fetch(url, { signal: AbortSignal.timeout(FETCH_LIMIT_MS) });
-  return { status: answer.status, text: await answer.text() };
-}
 
 /**
  * Run by .github/workflows/release-promote.yml's `npm-watch` job from main's checkout, which holds the release tags
@@ -45,7 +38,7 @@ async function main(): Promise<number> {
     gh: values.gh,
     git: values.git,
     tar: values.tar,
-    fetchText,
+    http: nodeHttpClient(),
     files: nodeFiles(realSleep),
     print: console.log,
   };

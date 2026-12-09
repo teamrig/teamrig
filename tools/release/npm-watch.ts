@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { Files } from '../../src/core/files.ts';
+import type { HttpClient } from '../../src/core/http.ts';
 import type { ProgramRequest, ProgramRunner } from '../../src/core/program-runner.ts';
 import { CLIENT_MANIFEST, clientFileHash, parseClientManifest } from '../../src/exec/client-integrity.ts';
 import { checkAttestation, KIT_PROVENANCE_PREDICATE, KIT_RELEASE_REF, releaseSlugOf } from '../../src/kit/kit-attestation.ts';
@@ -33,12 +34,6 @@ export const PLACEHOLDER_VERSION = '0.0.0';
  */
 export const RECENT_HOURS = 48;
 
-/** The registry's text answer to one GET: its HTTP status and body. */
-export interface FetchedText {
-  readonly status: number;
-  readonly text: string;
-}
-
 /** The programs the watch runs, each started without a shell, the registry reads and the files it writes. */
 export interface NpmWatchPorts {
   readonly run: ProgramRunner;
@@ -46,7 +41,8 @@ export interface NpmWatchPorts {
   readonly gh: string;
   readonly git: string;
   readonly tar: string;
-  readonly fetchText: (url: string) => Promise<FetchedText>;
+  /** The registry's reads, over https only. */
+  readonly http: HttpClient;
   readonly files: Pick<Files, 'read' | 'write' | 'makeFolder'>;
   readonly print: (line: string) => void;
 }
@@ -173,9 +169,10 @@ async function downloadTarball(ports: NpmWatchPorts, version: string, folder: st
 /** Checks npm's provenance of the tarball: signed by the publish workflow on main of the release repository. */
 async function checkProvenance(ports: NpmWatchPorts, version: string, tarball: string, folder: string): Promise<void> {
   const url = `${NPM_REGISTRY}-/npm/v1/attestations/${PACKAGE_NAME}@${version}`;
-  const answer = await ports.fetchText(url);
+  const answer = await ports.http.send({ method: 'GET', url });
+  if (answer.kind === 'failed') throw new Finding(`${PACKAGE_NAME}@${version}: the registry's attestations could not be read (${answer.reason})`);
   if (answer.status !== 200) throw new Finding(`${PACKAGE_NAME}@${version} has no provenance on the registry (${url} answered ${String(answer.status)})`);
-  const bundle = provenanceBundleOf(answer.text);
+  const bundle = provenanceBundleOf(answer.body);
   if (bundle === undefined) throw new Finding(`${PACKAGE_NAME}@${version}'s attestations hold no ${KIT_PROVENANCE_PREDICATE} provenance`);
   const bundlePath = join(folder, 'provenance.json');
   await ports.files.write(bundlePath, bundle);

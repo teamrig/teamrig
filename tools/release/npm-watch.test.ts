@@ -4,6 +4,7 @@ import { beforeEach, describe, it } from 'node:test';
 import type { ProgramRequest, ProgramResult } from '../../src/core/program-runner.ts';
 import { CLIENT_MANIFEST, clientFileHash } from '../../src/exec/client-integrity.ts';
 import { attestedListName, KIT_PROVENANCE_PREDICATE, KIT_RELEASE_REF } from '../../src/kit/kit-attestation.ts';
+import { FakeHttp } from '../../src/testing/fake-http.ts';
 import { MemoryFiles } from '../../src/testing/memory-files.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
 import { INSTALL_SCRIPT, NODE_LINE, NPM_REGISTRY, PACKAGE_BIN, PACKED_FILES } from './npm-publish.ts';
@@ -18,7 +19,6 @@ import {
   verifiedSubjectNames,
   versionsToCheck,
   watchNpm,
-  type FetchedText,
   type NpmWatchInput,
   type NpmWatchPorts,
 } from './npm-watch.ts';
@@ -72,10 +72,18 @@ interface Rule {
 describe('npm watch', () => {
   let files: MemoryFiles;
   let asked: ProgramRequest[];
-  let fetched: string[];
   let printed: string[];
   let rules: Rule[];
-  let answers: Map<string, FetchedText>;
+  let http: FakeHttp;
+
+  /** The registry URLs read, in order. */
+  const fetched = (): string[] => http.requests.map((request) => request.url);
+
+  /** Drops every scripted registry answer, so a spec's own answer is the one read. */
+  const registry = (): FakeHttp => {
+    http = new FakeHttp();
+    return http;
+  };
 
   const matches = (rule: Rule, request: ProgramRequest): boolean =>
     rule.program === request.program && rule.args.every((word, index) => request.args[index] === word);
@@ -89,7 +97,7 @@ describe('npm watch', () => {
   /** Scripts every read one good release `version` answers with, its tag, list, tarball and both attestations. */
   async function release(version: string, script: string = SCRIPT): Promise<void> {
     rule('npm', ['pack', `teamrig@${version}`], exited(0, packOutput(version)));
-    answers.set(attestationsUrl(version), { status: 200, text: attestationsText([{ predicateType: KIT_PROVENANCE_PREDICATE, bundle: BUNDLE }]) });
+    http.answers('GET', attestationsUrl(version), 200, attestationsText([{ predicateType: KIT_PROVENANCE_PREDICATE, bundle: BUNDLE }]));
     rule('gh', ['attestation', 'verify', tarballOf(version)], exited(0, verifyOutput([{ name: npmSubjectName(version), sha256: OTHER_HASH }])));
     rule('git', ['-C', REPO, 'rev-parse', '--verify', '--quiet', `refs/tags/v${version}^{commit}`], exited(0, `${COMMIT}\n`));
     rule('git', ['-C', REPO, 'show', `${COMMIT}:plugins/teamrig/${CLIENT_MANIFEST}`], exited(0, listText(SCRIPT)));
@@ -113,10 +121,7 @@ describe('npm watch', () => {
     gh: 'gh',
     git: 'git',
     tar: 'tar',
-    fetchText: (url) => {
-      fetched.push(url);
-      return Promise.resolve(answers.get(url) ?? { status: 404, text: '{"error":"not found"}' });
-    },
+    http,
     files,
     print: (line) => printed.push(line),
   });
@@ -128,10 +133,9 @@ describe('npm watch', () => {
   beforeEach(async () => {
     files = new MemoryFiles();
     asked = [];
-    fetched = [];
     printed = [];
     rules = [];
-    answers = new Map();
+    http = new FakeHttp();
     view({ latest: VERSION }, { [PLACEHOLDER_VERSION]: OLD, [VERSION]: RECENT });
     await release(VERSION);
   });
@@ -141,7 +145,7 @@ describe('npm watch', () => {
 
     assert.deepEqual(result, { checked: [VERSION], findings: [] });
     assert.deepEqual(printed, [`npm-watch: teamrig@${VERSION} is ours`]);
-    assert.deepEqual(fetched, [attestationsUrl(VERSION)]);
+    assert.deepEqual(fetched(), [attestationsUrl(VERSION)]);
     const provenance = asked.find((request) => request.program === 'gh' && request.args[2] === tarballOf(VERSION));
     assert.deepEqual(provenance?.args, [
       'attestation',
@@ -175,7 +179,7 @@ describe('npm watch', () => {
 
     assert.deepEqual(result, { checked: [PLACEHOLDER_VERSION], findings: [] });
     assert.deepEqual(asked.length, 1);
-    assert.deepEqual(fetched, []);
+    assert.deepEqual(fetched(), []);
   });
 
   it('finds a dist-tag on the placeholder once a real version exists', async () => {
@@ -198,7 +202,7 @@ describe('npm watch', () => {
   });
 
   it('finds a version with no provenance on the registry, as a hand publish has', async () => {
-    answers.delete(attestationsUrl(VERSION));
+    registry().answers('GET', attestationsUrl(VERSION), 404, '{"error":"not found"}');
 
     const result = await watchNpm(ports(), input);
 
@@ -206,8 +210,17 @@ describe('npm watch', () => {
     assert.deepEqual(printed, []);
   });
 
+  it('finds a version whose attestations the registry could not be reached for, so a watch that cannot see never passes', async () => {
+    registry().failsOn('GET', attestationsUrl(VERSION), 'the registry did not answer within 30000 ms');
+
+    const result = await watchNpm(ports(), input);
+
+    assert.deepEqual(result.findings, [`teamrig@${VERSION}: the registry's attestations could not be read (the registry did not answer within 30000 ms)`]);
+    assert.deepEqual(printed, []);
+  });
+
   it('finds attestations that hold no SLSA provenance', async () => {
-    answers.set(attestationsUrl(VERSION), { status: 200, text: attestationsText([{ predicateType: 'https://github.com/npm/attestation/tree/main/specs/publish/v0.1', bundle: BUNDLE }]) });
+    registry().answers('GET', attestationsUrl(VERSION), 200, attestationsText([{ predicateType: 'https://github.com/npm/attestation/tree/main/specs/publish/v0.1', bundle: BUNDLE }]));
 
     const result = await watchNpm(ports(), input);
 
@@ -263,7 +276,7 @@ describe('npm watch', () => {
     const result = await watchNpm(ports(), input);
 
     assert.deepEqual(result.findings, [`teamrig@${VERSION} holds ${[...PACKED_FILES, 'postinstall.js'].sort().join(', ')}, not exactly ${PACKED_FILES.join(', ')}`]);
-    assert.deepEqual(fetched, []);
+    assert.deepEqual(fetched(), []);
   });
 
   it('reports a failed registry read as a finding, so a watch that cannot see never passes', async () => {
@@ -288,7 +301,7 @@ describe('npm watch', () => {
     const other = '0.541.0';
     view({ latest: other }, { [VERSION]: RECENT, [other]: RECENT });
     await release(other);
-    answers.delete(attestationsUrl(other));
+    registry().answers('GET', attestationsUrl(other), 404);
     rule('npm', ['pack', `teamrig@${VERSION}`], exited(1, '', 'npm error code E404\n'));
 
     const result = await watchNpm(ports(), input);
