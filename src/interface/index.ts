@@ -18,6 +18,7 @@ export {
 export { type Connector, type ConnectorItem, type ConnectorName } from './connector.ts';
 export { answerOf, DOCUMENTS, isDocumentName, unchangedAnswer, type Answer, type DocumentName, type EnvelopeHead, type UnchangedAnswer } from './envelope.ts';
 export { changedFrame, EVENTS, helloFrame, movedDocuments, type DocumentRevision, type EventFrame, type EventName } from './events.ts';
+export { DOCTOR_VALID_MS, doctorBody, homeShown, type CheckInput, type DoctorBody, type DoctorInput, type FindingInput, type ServedCheck, type ServedCheckState, type ServedFinding } from './doctor.ts';
 export { goalsBody, type GoalsBody, type GoalsInput, type HeldGoals, type ServedGoal, type ServedSlip } from './goals.ts';
 export {
   eventKeyOf,
