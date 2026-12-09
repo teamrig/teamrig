@@ -484,6 +484,19 @@ function gaps(coverage: Coverage, floors: Partial<Floors>): string[] {
   });
 }
 
+/** How many `not ok` names a failing-test finding lists before it gives the rest as a count. */
+export const NAMED_NOT_OK_LIMIT = 10;
+
+/** The failing tests and the suites holding them, as a finding's tail: the first few by name, the rest counted. */
+function namedNotOk(names: readonly string[]): string {
+  if (names.length === 0) {
+    return '';
+  }
+  const shownNames = names.slice(0, NAMED_NOT_OK_LIMIT).join('; ');
+  const rest = names.length - NAMED_NOT_OK_LIMIT;
+  return rest > 0 ? ` (with their suites): ${shownNames}; and ${rest} more` : ` (with their suites): ${shownNames}`;
+}
+
 function runFindings(summary: TestSummary | undefined, status: number | null): string[] {
   if (summary === undefined) {
     return [`the test run wrote no TAP summary (exit status ${String(status)}); it crashed or found no test files`];
@@ -493,7 +506,8 @@ function runFindings(summary: TestSummary | undefined, status: number | null): s
     findings.push('the test run found no tests');
   }
   if (summary.fail > 0 || summary.cancelled > 0) {
-    findings.push(`${summary.fail} failing and ${summary.cancelled} cancelled test(s)`);
+    // A merge or push log keeps only the gate's last lines, so the names go here, where that tail still shows them.
+    findings.push(`${summary.fail} failing and ${summary.cancelled} cancelled test(s)${namedNotOk(summary.notOk)}`);
   } else if (summary.notOk.length > 0) {
     // node 22 counts a suite whose body throws before any test runs as no failure and exits 0: only its `not ok` shows it.
     findings.push(`${summary.notOk.length} suite(s) failed outside any test, which the run counted as no failure (the error is above): ${summary.notOk.join('; ')}`);
