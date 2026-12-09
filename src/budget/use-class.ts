@@ -39,7 +39,7 @@ const NEUTRAL_PROGRAMS: ReadonlySet<string> = new Set(['echo', 'date', 'printf',
 /** Programs that count as coordination only on a handover, which is the session's own hand-off, not a file of the work. */
 const HANDOVER_PROGRAMS: ReadonlySet<string> = new Set(['cat', 'sed', 'head', 'tail', 'type', 'get-content', 'cp', 'tee', 'mv']);
 const HANDOVER_TOOLS: ReadonlySet<string> = new Set(['Read', 'Edit', 'Write']);
-const HANDOVER_PATH = /[\\/]handover[\\/]/;
+export const HANDOVER_PATH = /[\\/]handover[\\/]/;
 const MESSAGE_TOOLS: ReadonlySet<string> = new Set(['SendMessage', 'ListAgents']);
 const COORDINATION_SKILLS: ReadonlySet<string> = new Set([
   'team-start-of-block',
@@ -54,7 +54,7 @@ const COORDINATION_SKILLS: ReadonlySet<string> = new Set([
 const TEAMRIG_SOURCE = /(?:^|[\\/])cli[\\/]main\.ts$/;
 
 /** A teamrig command's own arguments, from the build or the sources; undefined for any other program. */
-function teamrigWordsOf(run: ProgramRun): readonly ShellWord[] | undefined {
+export function teamrigWordsOf(run: ProgramRun): readonly ShellWord[] | undefined {
   const built = teamrigArgsOf(run);
   if (built !== undefined || run.name !== 'node') {
     return built;
@@ -64,7 +64,7 @@ function teamrigWordsOf(run: ProgramRun): readonly ShellWord[] | undefined {
 }
 
 /** Whether `run` reads or writes a handover: named as an argument, or as the file a redirection opens. */
-function touchesHandover(run: ProgramRun): boolean {
+export function touchesHandover(run: ProgramRun): boolean {
   const targets = run.redirections.flatMap(({ target }) => (target === undefined ? [] : [target]));
   return [...run.args, ...targets].some((word) => HANDOVER_PATH.test(word.text));
 }
