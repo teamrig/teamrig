@@ -15,4 +15,4 @@ async function main(): Promise<number> {
   return 0;
 }
 
-process.exitCode = await runMain('mod-typecheck', main, (line) => console.error(line));
+process.exitCode = await runMain('mod-typecheck', main, console.error);
