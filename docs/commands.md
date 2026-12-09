@@ -513,15 +513,17 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       (the steps teamrig needs its person to take, as teamrig steps lists them: each one's title, why,
       what it changes and what the person types), replies (the replies the team owes on its trackers,
       as teamrig replies lists them, first due first: each thread's ref and page, title, author, owner,
-      assignee and due time; --owner keeps the ones one session answers), inbox (--session's own
-      lines, marking none read: the unread ones and the read ones of the last --since hours, 24
-      unless given), sessions (every
+      assignee and due time; --owner keeps the ones one session answers), doctor (what teamrig
+      doctor prints, probed live: each install and setup check with its state and fix, and the
+      team's health findings, the user's home shown as ~; validUntil says when to ask again; your
+      own team only), inbox (--session's own lines, marking none read: the unread ones and the read
+      ones of the last --since hours, 24 unless given), sessions (every
       session of your tree of teams: its place, hire, state and unread count; a hire's and a
       retirement's words only for your own team and the teams above it), meetings (the team's
       scheduled and started meetings by time, as meeting list --json prints them), config (the team,
       its zone, its priorities and every key of the team config as config get --json reads it, a key
-      naming where a secret is kept without its value; with no team here config alone is answered,
-      with the teams of this machine to join).
+      naming where a secret is kept without its value; with no team here config and doctor alone are
+      answered, config with the teams of this machine to join, doctor with its install checks).
       --conversation: the host's id of the conversation the program runs in; sessions then names the
       session holding it (self), and inbox serves that session's when no --session is given. --team: a
       team above yours, for tasks, plan, goals, history, stats, meetings and config. --task: the one

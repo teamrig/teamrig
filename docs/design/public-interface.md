@@ -107,12 +107,13 @@ event, a team import that carried the task to this machine and cleared what was 
 the published index's `at` for each document, when its file was built, since the publisher builds a document past its
 `validUntil` again with no revision moved; 1.17 added `tasks`' `decided.of` and `history`'s update `decidedOf`, the
 leader whose own decision wait a Decided answered, absent on the owner's; 1.18 added `tasks`' `card.securityVerdict`,
-the security reviewer's verdict, who gave it, when, and whether the card still asks what it read; 1.19: `replies`); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
+the security reviewer's verdict, who gave it, when, and whether the card still asks what it read; 1.19: `replies`; 1.20: `doctor`); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
 the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and
   nothing else is written there: a refusal is one line on stderr. A run answers every document asked or none. With
-  no team yet, `config` alone is answered, with the machine's teams to join, so a setup screen has something to read.
+  no team yet, `config` and `doctor` alone are answered, `config` with the machine's teams to join and `doctor` with
+  the install checks, so a setup screen has something to read.
 - **`revision`.** 16 hex characters of a hash over the interface version, the document's name, the arguments that
   shape it and the stamp (size and change time) of every file it reads, a missing file counted as missing.
   teamrig's own version is hashed in too: a release may serve the same files differently with no new interface
@@ -134,7 +135,7 @@ the design above left open is settled this way:
 - **No place on a disk is served.** `problems` names a file from its team's folder down and carries fixed texts
   with counts, never a parser's words, which may quote the line; `failures[].reason` is one fixed text. A meeting's
   `brief` is served as typed when it has no root, from the team's folder down when it is inside it, and by its file
-  name alone otherwise.
+  name alone otherwise. `doctor` is the one exception, below.
 - **`config`.** Each key of the schema is a row, as `teamrig config get --json` prints it. The schema marks a key
   that names where a secret is kept (`x-teamrig-served: location`): its value is never served, only a fixed note,
   and a key of that kind with no mark is read as marked. A value comes less every key the schema does not name.
@@ -189,6 +190,14 @@ the design above left open is settled this way:
   author are served as outside text. Whether a reply is late is left out, as `revision` leaves out the clock: the
   reader compares `due` with its own clock. A replies file missing, damaged or from a newer teamrig serves no reply
   and says why in `problems`, never a refusal.
+- **`doctor` (1.20).** What `teamrig doctor` finds was only printed, so a health screen could not show it. `doctor`
+  serves the same checks as data: each install step and team setup check with its state (`ok`, `missing` with its
+  fix, or `unknown` when a probe could not tell) and the team's health findings, each with its kind and the line
+  that says its fix. Its checks probe this machine, so it serves the caller's own team only and refuses `--team`;
+  with no team it serves the install checks alone. It is the one document that names places on a disk, since a fix
+  names the file to open or the folder to add; the user's home, the part that tells who the person is, is shown as
+  `~`. No file stamp follows a live probe, so its revision hashes what the probes found: `--unless` saves a reader
+  the bytes of an unchanged answer, not the probes, and `validUntil`, a minute after `at`, says when to ask again.
 
 ## Act
 

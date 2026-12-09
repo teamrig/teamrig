@@ -3327,15 +3327,15 @@ Nothing else is written to stdout, so every line there parses; a refusal is one 
 and no document, where other commands print it to stdout. It writes no file, marks nothing read and takes no lock.
 
 The five documents of interface 1.0 are served, and `plan`, which 1.1 added, `goals`, which 1.2 added, `history`,
-which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, and `replies`, which 1.19 added. `tasks` is the register's working set, the active tasks and the
+which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, `replies`, which 1.19 added, and `doctor`, which 1.20 added. `tasks` is the register's working set, the active tasks and the
 finished ones not yet archived. `plan` is the team's active tasks in plan order, each as teamrig's own lists place
 it. `goals` is the goals a task of the team may serve. `history` is every event of the one task `--task` names.
 `stats` is the register's numbers over `--range`, as `teamrig stats` counts them. `steps` is the one-time steps
 teamrig needs its person to take, as `teamrig steps` lists them. `replies` is the replies the team owes on its
-trackers, as `teamrig replies` lists them. `inbox` is the asking
+trackers, as `teamrig replies` lists them. `doctor` is what `teamrig doctor` finds, probed live. `inbox` is the asking
 session's own inbox. `sessions` is every session of your tree of teams. `meetings` is the team's meetings still
-scheduled or started. `config` is the team's config key by key, and the one document a run with no team is
-answered.
+scheduled or started. `config` is the team's config key by key, and with `doctor` the documents a run with no team
+is answered.
 
 Every document carries:
 
@@ -3567,6 +3567,17 @@ UTC times. Whether a reply is late is not served, since it moves with the clock 
 clock. With no replies file yet, an unreadable one or one a newer teamrig wrote, no reply is served and `problems`
 says why; damaged rows are left out and counted there.
 
+`doctor` (since interface 1.20) holds `team`, `at`, `validUntil`, `install`, `setup`, `findings` and `cuts`: what
+`teamrig doctor` prints, probed live on this machine. `install` and `setup` are checks in `doctor`'s order, each
+`{ "id", "title", "state" }`, `state` one of `{ "kind": "ok", "detail" }`, `{ "kind": "missing", "detail", "fix" }`
+or `{ "kind": "unknown", "why" }` (a probe that threw or ran past its limit). `findings` are the team's health
+findings, each `{ "kind", "detail" }`, `detail` the line that says its fix. It is the one document whose texts name
+places on a disk, since a fix names the file to open; the user's home is shown as `~`. A cut names a check by `id`, a
+finding as `<kind>#<n>`, its place among the findings. It serves your own team only: `--team` is refused. No file
+stamp follows a probe, so `revision` hashes what the probes found and `--unless` saves the bytes, not the probes; ask
+again after `validUntil`, a minute after `at`. With no team, `team` is `null`, `setup` and `findings` are empty and
+`install` holds the install checks.
+
 `inbox` adds `session` (`{ "id", "name" }`), `unread` (how many lines the session has not read; `null` when it never
 ran `teamrig inbox read`, and then every line counts as unread), `lines` and `cuts`. `lines` holds every unread line
 and the read ones posted in the last 24 hours (`--since`), in file order, each `{ "key", "at", "from", "text",
@@ -3642,7 +3653,7 @@ key has none.
   validate` says why.
 - With the schema beside teamrig missing, `settings` is empty and `problems` says so.
 
-A run with no team (no `$TEAMRIG_TEAM` and no pointer file) that asks `config` alone, with no `--team`, is still
+A run with no team (no `$TEAMRIG_TEAM` and no pointer file) that asks `config` or `doctor` alone, with no `--team`, is still
 answered, so a setup screen has something to read: `team` is `null`, `teams` lists the teams of this machine by id
 (each team folder of the kit home whose config can be read), `timeZone` is the machine's, and `priorities` and
 `settings` are empty. Any other document asked in that run, or a `--team`, is refused as every command with no team
