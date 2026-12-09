@@ -5,7 +5,7 @@ import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import type { PathProbe } from '../../core/path-probe.ts';
 import { readContextFiles } from '../../doctor/context-files.ts';
 import { readDenyRules } from '../../doctor/deny-lines.ts';
-import { doctorFindings, formatFinding, type CliPathState, type ConfiguredProject, type ContextInput, type HandoverSize, type PageProblem, type SecretDeny, type SessionLaunch } from '../../doctor/doctor.ts';
+import { doctorFindings, formatFinding, type CliPathState, type Finding, type ConfiguredProject, type ContextInput, type HandoverSize, type PageProblem, type SecretDeny, type SessionLaunch } from '../../doctor/doctor.ts';
 import { readSessionLists } from '../../doctor/session-lists.ts';
 import { readSettingsEnv, sessionSettingsFiles } from '../../doctor/settings-env.ts';
 import { readShellHistory } from '../../doctor/shell-history.ts';
@@ -113,9 +113,9 @@ async function cliPathOf(runtime: CliRuntime, config: KitConfig): Promise<CliPat
 }
 
 /** What doctor found for a team: its kit, or the refusal a team command gives where there is none. */
-type KitLook = { readonly kind: 'found'; readonly team: string; readonly kit: Kit } | { readonly kind: 'none'; readonly refusal: RefusedError };
+export type KitLook = { readonly kind: 'found'; readonly team: string; readonly kit: Kit } | { readonly kind: 'none'; readonly refusal: RefusedError };
 
-async function lookForKit(runtime: CliRuntime): Promise<KitLook> {
+export async function lookForKit(runtime: CliRuntime): Promise<KitLook> {
   try {
     const { team } = await findTeam(runtime);
     return { kind: 'found', team, kit: await openKit(runtime, team) };
@@ -135,7 +135,7 @@ function teamLookOf(look: KitLook): TeamLook {
  * The status report doctor opens with (status/report.ts): the line a session opens with, from the same report. A tab's
  * seat is told by `$TEAMRIG_SESSION`; a plain terminal names none, so its seat is unknown, not a problem.
  */
-async function doctorStatus(runtime: CliRuntime, look: KitLook): Promise<StatusReport> {
+export async function doctorStatus(runtime: CliRuntime, look: KitLook): Promise<StatusReport> {
   if (look.kind === 'none') {
     return readStatus(runtime, { kind: 'none' }, teamLookOf(look));
   }
@@ -185,7 +185,18 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     return EXIT.ok;
   }
   const { kit } = look;
-  const config = requireConfig(kit, runtime, 'read');
+  const findings = await doctorFindingsOf(runtime, kit, requireConfig(kit, runtime, 'read'));
+  runtime.out.stdout(findings.length === 0 ? `DOCTOR clean, team ${kit.paths.team}` : `DOCTOR ${findings.length} finding(s), team ${kit.paths.team}`);
+  findings.forEach((finding) => runtime.out.stdout(formatFinding(finding)));
+  steps.forEach((line) => runtime.out.stdout(line));
+  return EXIT.ok;
+}
+
+/**
+ * The team's health findings `doctor` prints between its STATUS line and its INSTALL section, read from the stores and
+ * the machine and written nowhere: `doctor` prints them, and `read doctor` serves them.
+ */
+export async function doctorFindingsOf(runtime: CliRuntime, kit: Kit, config: KitConfig): Promise<Finding[]> {
   const { paths } = kit;
   const renameLog = await new JsonlRenameLog(runtime.files, paths.renames).read();
   const kitTree = await loadTree(runtime);
@@ -193,7 +204,7 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const project = await projectFolder(runtime, config);
   const roster = new Roster(config, paths.team, renameLog.renames);
   const { records } = await new HiringLog(runtime.files, paths.hires).read();
-  const findings = doctorFindings({
+  return doctorFindings({
     requirements: await runtime.requirements.problems(),
     roster,
     configNames: config.names,
@@ -220,8 +231,4 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     zone: teamZone(config, runtime),
     command: KIT_NAME,
   });
-  runtime.out.stdout(findings.length === 0 ? `DOCTOR clean, team ${paths.team}` : `DOCTOR ${findings.length} finding(s), team ${paths.team}`);
-  findings.forEach((finding) => runtime.out.stdout(formatFinding(finding)));
-  steps.forEach((line) => runtime.out.stdout(line));
-  return EXIT.ok;
 }
