@@ -217,6 +217,7 @@ const EXPECTED = {
   'hook pass-record-guard': 'internal',
   'hook install-guard': 'internal',
   'hook service-role-guard': 'internal',
+  'hook endpoint-guard': 'internal',
   'hook cold-send': 'internal',
   'hook failed-send': 'internal',
   'hook guards': 'internal',

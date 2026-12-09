@@ -9,6 +9,7 @@ import { checkClient, clientRootOf } from '../../exec/client-integrity.ts';
 import { ClientInstalls, ShellPathSearch } from '../../exec/client-launch.ts';
 import { dbWriteGuardOf, dbWriteGuardReply } from '../../hooks/db-write-guard.ts';
 import { deliveryWriteGuardReply, deliveryWritePlacesOf, writesAFile } from '../../hooks/delivery-write-guard.ts';
+import { endpointGuardOf, endpointGuardReply } from '../../hooks/endpoint-guard.ts';
 import { execGuardReply, type TabIdentity } from '../../hooks/exec-guard.ts';
 import { githubReposOf } from '../../hooks/gh-write-refusals.ts';
 import { remoteReposOf } from '../../hooks/gh-writes.ts';
@@ -22,7 +23,7 @@ import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { approvedTaskOf } from '../../register/approval.ts';
 import { JsonlEventLog } from '../../register/store.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
-import { diskScriptTexts } from '../../secret-guard/script-files.ts';
+import { diskScriptTexts } from '../../scripts/files.ts';
 import { STAGING_FOLDER } from '../../team-move/import-apply.ts';
 import { IMPORT_RECORD_PATH } from '../../team-move/import-writes.ts';
 import { runBy } from '../agent-run.ts';
@@ -150,6 +151,20 @@ export function secretGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, event:
     rules: secretRulesOf(config, runtime.userHome, runtime.platform, secretFilesOf(runtime), secretPatternsOf(guard.load)),
     secretReads: config.secretReads,
     writes: config.writes,
+    scripts: diskScriptTexts(),
+  });
+}
+
+/**
+ * The endpoint guard's reply: it refuses a call that reaches an endpoint the team keeps from agents
+ * (`endpointGuard.endpoints`), in a shell line or a script it starts, a page fetch or another tool's input; none when
+ * it lets the call go.
+ */
+export function endpointGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, event: HookEvent): HookReply | undefined {
+  return endpointGuardReply(event, {
+    ...endpointGuardOf(guard.load),
+    cwd: runtime.cwd,
+    home: runtime.userHome,
     scripts: diskScriptTexts(),
   });
 }
@@ -300,8 +315,8 @@ export async function installGuardReplyOf(runtime: CliRuntime, event: HookEvent)
 
 /**
  * Every Bash guard's answer for one call, as plugins/teamrig/hooks/hooks.json runs them on PreToolUse Bash: push,
- * package, exec, db-write, service-role, install, secret and pass-record. One list, so a check that must know they
- * all passed (the route allow, a queued step's re-check) never misses a guard its hook runs.
+ * package, exec, db-write, service-role, install, secret, endpoint and pass-record. One list, so a check that must know
+ * they all passed (the route allow, a queued step's re-check) never misses a guard its hook runs.
  */
 export async function bashGuardAnswersOf(runtime: CliRuntime, guard: GuardLoad, event: HookEvent): Promise<readonly (HookReply | undefined)[]> {
   const answers = await Promise.all([
@@ -312,5 +327,5 @@ export async function bashGuardAnswersOf(runtime: CliRuntime, guard: GuardLoad, 
     serviceRoleGuardReplyOf(runtime, guard, event),
     installGuardReplyOf(runtime, event),
   ]);
-  return [...answers, secretGuardReplyOf(runtime, guard, event), passRecordGuardReply(event)];
+  return [...answers, secretGuardReplyOf(runtime, guard, event), endpointGuardReplyOf(runtime, guard, event), passRecordGuardReply(event)];
 }

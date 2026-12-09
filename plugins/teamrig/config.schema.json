@@ -710,6 +710,25 @@
         }
       }
     },
+    "endpointGuard": {
+      "description": "Refuses an agent's tool call that reaches a local endpoint the team keeps from agents, such as a console or proxy on this machine that adds a credential to each request it forwards: a Bash, PowerShell or Monitor line, a script such a line runs, a web fetch or an MCP tool call that names one. The owner runs such a call in their own terminal. With no endpoint listed, the guard refuses nothing.",
+      "type": "object",
+      "properties": {
+        "endpoints": {
+          "description": "Each endpoint to refuse: a port (7300, on any host of this machine), a host and port (192.0.2.10:7302; localhost, 127.0.0.1 and ::1 count as one host) or a Kubernetes resource name (admin-proxy, matched in a cluster URL, a service and port, and kubectl port-forward or exec).",
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string", "maxLength": 64 },
+          "default": []
+        },
+        "reason": {
+          "description": "The team's own sentence the refusal adds: what the endpoint is and who runs it instead. Empty adds none.",
+          "type": "string",
+          "maxLength": 300,
+          "default": ""
+        }
+      }
+    },
     "commits": {
       "description": "The small-commits rule: one logical change per commit; a commit over either bound needs a reason line.",
       "type": "object",

@@ -5,7 +5,7 @@ import type { ShellDialect } from '../push-guard/tokenizer.ts';
 import { testSecrets } from '../testing/host.ts';
 import { describeFinding } from './findings.ts';
 import { secretRulesOf } from './rules.ts';
-import { NO_SCRIPTS } from './script-reads.ts';
+import { NO_SCRIPTS } from '../scripts/texts.ts';
 import { shellFindings } from './shell.ts';
 
 const rules = secretRulesOf(DEFAULT_SECRET_GUARD, 'C:/u', 'win32', testSecrets());

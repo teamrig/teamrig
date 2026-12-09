@@ -1989,6 +1989,34 @@ describe('parseConfig', () => {
     assert.deepEqual(bad.config.dbWriteGuard, { writes: 'ask', entrypoints: [kept], programs: [program], nodeClients: [client], clientReceivers: ['cache'] });
   });
 
+  it('reads the endpoint guard, listing no endpoint by default, and keeps each port, host and port, or resource name', () => {
+    assert.deepEqual(parseConfig(ROSTER).config.endpointGuard, { endpoints: [], reason: '' });
+    const own = { endpoints: ['7300', '192.0.2.10:7302', 'LocalHost:7301', '[::1]:7303', 'admin-proxy'], reason: 'The admin console adds its own key: the owner runs it.' };
+    const set = parseConfig({ ...ROSTER, endpointGuard: own });
+    assert.deepEqual(set.issues, []);
+    assert.deepEqual(set.config.endpointGuard, own);
+  });
+
+  it('drops each endpoint the guard cannot read with its issue, and a reason past one short line', () => {
+    const bad = parseConfig({
+      ...ROSTER,
+      endpointGuard: { endpoints: ['7300', '0', '70000', 'Admin_Proxy', 'http://admin-proxy', 'host:', 'x'.repeat(65), 7301], reason: `two\nlines` },
+    });
+    assert.deepEqual(paths(bad.issues), [
+      'endpointGuard.endpoints[1]',
+      'endpointGuard.endpoints[2]',
+      'endpointGuard.endpoints[3]',
+      'endpointGuard.endpoints[4]',
+      'endpointGuard.endpoints[5]',
+      'endpointGuard.endpoints[6]',
+      'endpointGuard.endpoints[7]',
+      'endpointGuard.reason',
+    ]);
+    assert.match(bad.issues[0]?.message ?? '', /a port \(7300\), a host and port/);
+    assert.match(bad.issues[5]?.message ?? '', /at most 64 characters/);
+    assert.deepEqual(bad.config.endpointGuard, { endpoints: ['7300'], reason: '' });
+  });
+
   it('reads the secret guard, refusing with the default secrets alone and redacting unless the team says otherwise', () => {
     const none = { secretReads: 'deny', writes: 'deny', paths: [], envNames: [], commands: [], redact: true };
     assert.deepEqual(parseConfig(ROSTER).config.secretGuard, none);

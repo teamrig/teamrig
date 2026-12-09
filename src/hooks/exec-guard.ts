@@ -62,6 +62,7 @@ export const HOOK_COMMANDS: ReadonlySet<string> = new Set([
   'compact-check',
   'db-write-guard',
   'effort-writeback',
+  'endpoint-guard',
   'exec-guard',
   'failed-send',
   'guards',

@@ -1200,6 +1200,32 @@ describe('runCli: hook db-write-guard', () => {
   });
 });
 
+describe('runCli: hook endpoint-guard (T813)', () => {
+  const LISTED: JsonRecord = { ...TEAM, endpointGuard: { endpoints: ['7300'], reason: 'The admin proxy signs each request.' } };
+  const call = (tool: string, input: JsonRecord): string => JSON.stringify({ tool_name: tool, tool_input: input, cwd: APP });
+
+  it('refuses a shell line, a page fetch and an MCP call that reach a listed endpoint, with the team reason', async () => {
+    const kit = new CliHarness(LISTED);
+    const line = await kit.run(['hook', 'endpoint-guard'], { stdin: bash('curl http://127.0.0.1:7300/v1/items') });
+    assert.equal(decisionOf(line), 'deny');
+    assert.match(reasonOf(line) ?? '', /reaches 7300.*The admin proxy signs each request\./u);
+    assert.equal(decisionOf(await kit.run(['hook', 'endpoint-guard'], { stdin: call('WebFetch', { url: 'http://localhost:7300/', prompt: 'read' }) })), 'deny');
+    assert.equal(decisionOf(await kit.run(['hook', 'endpoint-guard'], { stdin: call('mcp__http__get', { target: { url: 'http://127.0.0.1:7300/x' } }) })), 'deny');
+  });
+
+  it('lets a call through that reaches no listed endpoint, a file read that names one, and every call when none is listed', async () => {
+    const kit = new CliHarness(LISTED);
+    assert.deepEqual((await kit.run(['hook', 'endpoint-guard'], { stdin: bash('curl http://127.0.0.1:7301/') })).stdout, []);
+    assert.deepEqual((await kit.run(['hook', 'endpoint-guard'], { stdin: call('Read', { file_path: join(APP, 'proxy-7300.md') }) })).stdout, []);
+    assert.deepEqual((await new CliHarness().run(['hook', 'endpoint-guard'], { stdin: bash('curl http://127.0.0.1:7300/') })).stdout, []);
+  });
+
+  it("prints nothing outside a team's projects or for input that is not a hook payload", async () => {
+    assert.deepEqual(await new CliHarness(null, null).run(['hook', 'endpoint-guard'], { stdin: bash('curl http://127.0.0.1:7300/') }), { code: EXIT.ok, stdout: [], stderr: [] });
+    assert.deepEqual(await new CliHarness(LISTED).run(['hook', 'endpoint-guard'], { stdin: 'not json' }), { code: EXIT.ok, stdout: [], stderr: [] });
+  });
+});
+
 describe('runCli: hook package-guard', () => {
   it('refuses an npx of a tool not installed and lets one in node_modules/.bin run', async () => {
     const kit = new CliHarness();

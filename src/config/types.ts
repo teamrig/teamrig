@@ -457,6 +457,19 @@ export type SecretReads = 'deny' | 'ask' | 'allow';
 export type SecretWrites = 'deny' | 'ask' | 'allow';
 
 /**
+ * The hook that refuses an agent tool call reaching a local endpoint the team keeps from agents (hook-endpoint-guard,
+ * T813): a console or proxy on this machine that adds a credential to each request it forwards, which any call that
+ * reaches it would use while holding no credential itself. Empty by default, so the guard does nothing until a team
+ * lists one.
+ */
+export interface EndpointGuardConfig {
+  /** Each endpoint: a port (`7300`, on any host), a host and port (`192.0.2.10:7302`) or a Kubernetes resource name (`admin-proxy`). */
+  readonly endpoints: readonly string[];
+  /** The team's own sentence the refusal adds: what the endpoint is, and who runs it instead. Empty adds none. */
+  readonly reason: string;
+}
+
+/**
  * The hook that asks before a Bash or PowerShell call writes to a database by hand (hook-db-write-guard). The SQL
  * clients are built in; a team adds the programs and Node client modules its own stores take, since a store named by
  * its product is the team's to add. A team's list only adds: a missing or broken key never switches a built-in off.
@@ -2133,6 +2146,8 @@ export interface KitConfig {
   readonly secretGuard: SecretGuardConfig;
   /** Asks before a call that writes to a database by hand (hook-db-write-guard). */
   readonly dbWriteGuard: DbWriteGuardConfig;
+  /** Refuses a call that reaches a local endpoint the team lists, or runs a script that names one (hook-endpoint-guard). */
+  readonly endpointGuard: EndpointGuardConfig;
   readonly commits: CommitsConfig;
   readonly delivery: DeliveryConfig;
   readonly budget: BudgetConfig;

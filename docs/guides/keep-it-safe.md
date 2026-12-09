@@ -16,6 +16,7 @@ your main branch on your git host too.
 - [Secrets kept out of the conversation](#secrets-kept-out-of-the-conversation)
 - [Secrets kept out of commits](#secrets-kept-out-of-commits)
 - [Database writes after a preview](#database-writes-after-a-preview)
+- [Local endpoints kept from agents](#local-endpoints-kept-from-agents)
 - [Privileged commands on review](#privileged-commands-on-review)
 - [Hand steps you run yourself](#hand-steps-you-run-yourself)
 - [Who did what](#who-did-what)
@@ -296,6 +297,15 @@ default, `deny` or `allow`) sets what such a call gets: `ask` refuses it with th
 records the write for you and goes on. A write you approve and want reviewed runs as a
 [privileged command](#privileged-commands-on-review) of kind `db-write`
 ([what it cannot see](../../plugins/teamrig/skills/teamrig-guide/hooks.md#before-a-shell-command-the-db-write-guard)).
+
+## Local endpoints kept from agents
+
+An admin console or a proxy on your machine or in your cluster that adds a credential to each request it forwards
+acts with your rights for whoever calls it. List each in `endpointGuard.endpoints` (a port such as `7300`, a host and
+port, or a Kubernetes resource name), and the endpoint guard refuses a session's Bash, PowerShell, WebFetch, Monitor
+or MCP tool call that reaches one, in the line, a script the line runs, a page's address or a tool's input. You run
+such a call in your own terminal; `endpointGuard.reason` adds your own sentence to the refusal. Only you change the
+list ([the endpoint guard](../../plugins/teamrig/skills/teamrig-guide/hooks.md#before-a-shell-command-a-fetch-or-an-mcp-tool-the-endpoint-guard)).
 
 ## Privileged commands on review
 

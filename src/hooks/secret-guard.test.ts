@@ -6,7 +6,7 @@ import { join as pathJoin } from 'node:path';
 import { DEFAULT_SECRET_GUARD } from '../config/defaults.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
 import { secretRulesOf } from '../secret-guard/rules.ts';
-import { NO_SCRIPTS } from '../secret-guard/script-reads.ts';
+import { NO_SCRIPTS } from '../scripts/texts.ts';
 import { testConfig } from '../testing/config.ts';
 import { FakeScripts } from '../testing/fake-scripts.ts';
 import { editEventOf, hookEventOf, replyText, testSecrets } from '../testing/host.ts';
