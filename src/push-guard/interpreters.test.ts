@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { interpreterText, isDevicePath, isTestPath, MAX_LINE_SCRIPT_BYTES, readScriptFile, scriptMayPush, trustedScriptMatcher } from './interpreters.ts';
 import type { ProgramLaunch } from './launchers.ts';
 import { findGitInvocations, type FinderContext } from './invocations.ts';
+import type { ShellWord } from './tokenizer.ts';
 
 // Interpreter scripts are judged by their text, not read as shell words.
 
@@ -163,7 +164,8 @@ describe('interpreterText: the read budget of a line', () => {
       return body?.slice(0, maxBytes);
     };
     const budget = { left: MAX_LINE_SCRIPT_BYTES };
-    const launched = (script: string) => ({ kind: 'program', program: { text: 'python3', dynamic: false }, args: [{ text: script, dynamic: false }], env: [], chdirs: [], stdinArgs: false }) as unknown as ProgramLaunch;
+    const word = (text: string): ShellWord => ({ text, dynamic: false });
+    const launched = (script: string): ProgramLaunch => ({ kind: 'program', program: word('python3'), args: [word(script)], env: [], chdirs: [], runner: false, captured: false, stdinArgs: false });
     interpreterText(launched('/w/a.py'), undefined, '/w', readScript, budget);
     interpreterText(launched('/w/b.py'), undefined, '/w', readScript, budget);
     interpreterText(launched('/w/c.py'), undefined, '/w', readScript, budget);
