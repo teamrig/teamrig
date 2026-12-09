@@ -114,7 +114,9 @@ PowerShell or cmd, each measured on the real shell), so it finds a push wherever
   start and only ever sets again to digits or such arithmetic, as in `n=0; for f in *; do n=$((n + 1)); done`.
 
 When it cannot read part of a line with confidence, it refuses it and says why, so the push is written out plainly: a quote that never closes, a git
-command, alias, folder, remote or refspec only known when the line runs, an alias git cannot read, scripts nested
+command, alias, folder, remote or refspec only known when the line runs (a file name pattern such as `ma?n` or
+`@(main)`, or a `~-`, `~+` or `~N` folder; a pattern in the program, subcommand or option reads as each one it may
+name), an alias git cannot read, scripts nested
 too deep, a push held in quoted text as a command substitution (`x='a[$(git push origin main)]'`), which bash runs
 if an expansion reads the text again (`${x@P}`, `${!x}`, `$((x))`, `let`, `[[ -eq ]]`, or `read`, `printf -v`,
 `unset` or `declare` given it as a name), in this line or a later one. Quoted text whose backticks never close, as
