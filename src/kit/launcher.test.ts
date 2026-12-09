@@ -32,6 +32,7 @@ const MAIN = 'dist/cli/main.js';
 const SHIPPED: Readonly<Record<string, string>> = {
   'dist/cli/main.js': 'export {};\n',
   'dist/cli/guard-main.js': 'export const guard = 1;\n',
+  'dist/statusline/entry-main.js': 'export const line = 3;\n',
   'dist/core/words.js': 'export const words = 2;\r\n',
 };
 
@@ -236,6 +237,13 @@ describe('launch', () => {
     const host = fakeProcess([ENTRY_FLAG, 'guard-main', EVENT_FLAG, 'PreToolUse', 'hook', 'exec-guard'], installed());
     await launch(host);
     assert.deepEqual(host.runs, [[join(FOLDER, 'dist/cli/guard-main.js'), ['hook', 'exec-guard']]]);
+    assert.deepEqual(host.exits, []);
+  });
+
+  it("runs the status line's lean entry of an intact install, checked as every entry is (T6808)", async () => {
+    const host = fakeProcess([ENTRY_FLAG, 'statusline', '--pass'], installed());
+    await launch(host);
+    assert.deepEqual(host.runs, [[join(FOLDER, 'dist/statusline/entry-main.js'), ['--pass']]]);
     assert.deepEqual(host.exits, []);
   });
 
