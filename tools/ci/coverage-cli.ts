@@ -6,11 +6,11 @@ import { readTextIfPresent } from '../lib/files.ts';
 import { createGit } from '../lib/git.ts';
 import { takeRoot } from '../lib/repo-root.ts';
 import { runMain } from '../lib/run-main.ts';
+import { SHARD_COVERAGE_ENV } from './child-coverage.ts';
 import {
   COVERAGE_USAGE,
   coverageFindings,
   coverageOptions,
-  coverageRun,
   coverageTempBase,
   coverageTotals,
   parsePolicy,
@@ -19,18 +19,34 @@ import {
   runDirPrefix,
   SOURCE_DIRS,
   staleRunDirs,
-  suiteArgs,
   suiteEnv,
   suiteWorkers,
 } from './coverage.ts';
-import { hangFinding, runSuite } from './suite-run.ts';
+import { COLLECT_FROM_ENV } from './coverage-collect.ts';
+import {
+  collectArgs,
+  fileWeight,
+  mergeShardsRun,
+  parseBatchTimings,
+  planBatches,
+  shardArgs,
+  testFilesOf,
+  type BatchOutput,
+  type CollectorOutput,
+} from './coverage-shards.ts';
+import { slowestReport, type Finished } from './slowest-reporter.ts';
+import { hangFinding, runSuite, type SuiteEnd } from './suite-run.ts';
 
 /**
  * Runs the whole test suite of this repo (or `--root <repo>`) once with coverage, then fails on a failing, skipped or
  * todo test, a source file no test loads, or a file or total below the floors in tools/ci/coverage.json.
- * `--alone` (CI, where the runner's VM runs this job only) runs a test file a core at once, not half (suiteWorkers).
- * A suite that prints nothing for the policy's suiteIdleSeconds is stopped with its tree and fails as hung.
- * The run keeps its temporary files, Node's coverage folder among them, in one folder under teamrig's home
+ * Test files are planned into LPT/locality-balanced shared-isolation shards (`--experimental-test-isolation=none` on
+ * Node 22, `--test-isolation=none` on Node 24+) plus process-isolated batches for any test listed under
+ * `isolatedTests` in coverage.json, writing raw V8 coverage into one shared folder that Node's own coverage engine
+ * merges once at the end for exact byte-offset line, branch, and function accuracy.
+ * `--alone` (CI, where the runner's VM runs this job only) runs one worker per core, not half (suiteWorkers).
+ * A batch that prints nothing for the policy's suiteIdleSeconds stops every running batch with its tree and fails as
+ * hung. The run keeps its temporary files, Node's coverage folders among them, in one folder under teamrig's home
  * (`<home>/tmp/coverage`) that it removes at the end; a later run removes the folders of runs that were killed before
  * they could (#1585). A folder a leftover process still holds is reported and kept, never a failed gate (T4233).
  */
@@ -48,23 +64,97 @@ async function main(args: readonly string[]): Promise<number> {
   // Untracked files count too, so a new file fails here before it is committed.
   const listed = await createGit(root).text(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...SOURCE_DIRS]);
   const listing = listed.split('\0').filter((path) => path !== '' && existsSync(join(root, path)));
+  const testFiles = testFilesOf(listing);
+  const weights = new Map(testFiles.map((file) => [file, fileWeight(readFileSync(join(root, file), 'utf8'))]));
+  const workers = suiteWorkers(availableParallelism(), options.host);
+  const batches = planBatches(testFiles, weights, new Set(policy.isolatedTests.keys()), workers);
+
   const base = coverageTempBase(process.env, homedir());
   mkdirSync(base, { recursive: true });
   reportLeft(removeRunDirs(staleRunDirs(readdirSync(base), isAlive).map((name) => join(base, name)), removeFolder));
   const out = mkdtempSync(join(base, runDirPrefix(process.pid)));
   const temp = join(out, 'tmp');
+  const covDir = join(out, 'v8-cov');
   mkdirSync(temp);
+  mkdirSync(covDir);
   try {
-    const lcovPath = join(out, 'lcov.info');
-    const tapPath = join(out, 'tap.txt');
     const idleMs = policy.suiteIdleSeconds * 1000;
-    const end = await runSuite({ program: process.execPath, args: suiteArgs(policy, lcovPath, tapPath, suiteWorkers(availableParallelism(), options.host)), cwd: root, env: suiteEnv(process.env, temp), idleMs });
-    if (end.kind === 'idle') {
-      console.log(`coverage: ${hangFinding(end.silentMs, process.versions.node)}`);
+    const abort = new AbortController();
+    let hung: Extract<SuiteEnd, { readonly kind: 'idle' }> | undefined;
+    const outputs: BatchOutput[] = new Array(batches.length);
+    const allFinished: Finished[] = [];
+    let nextBatch = 0;
+
+    const runWorker = async (): Promise<void> => {
+      while (!abort.signal.aborted) {
+        const index = nextBatch;
+        if (index >= batches.length) return;
+        nextBatch += 1;
+        const batch = batches[index];
+        if (batch === undefined) return;
+        const batchTemp = join(temp, String(index));
+        mkdirSync(batchTemp);
+        const tapPath = join(out, `tap-${index}.txt`);
+        const timingsPath = join(out, `timings-${index}.json`);
+        const baseEnv = { ...suiteEnv(process.env, batchTemp), NODE_V8_COVERAGE: covDir };
+        const env = batch.isolated ? baseEnv : { ...baseEnv, [SHARD_COVERAGE_ENV]: '1' };
+        const end = await runSuite(
+          {
+            program: process.execPath,
+            args: shardArgs(tapPath, timingsPath, batch, process.versions.node),
+            cwd: root,
+            env,
+            idleMs,
+          },
+          process.platform,
+          undefined,
+          undefined,
+          undefined,
+          abort.signal,
+        );
+        if (end.kind === 'idle') {
+          hung ??= end;
+          abort.abort();
+          return;
+        }
+        outputs[index] = { tap: readTextIfPresent(tapPath), status: end.status };
+        allFinished.push(...parseBatchTimings(readTextIfPresent(timingsPath)));
+      }
+    };
+
+    const concurrency = Math.min(workers, batches.length);
+    await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
+
+    if (hung !== undefined) {
+      console.log(`coverage: ${hangFinding(hung.silentMs, process.versions.node)}`);
       return EXIT_FINDINGS;
     }
-    const run = coverageRun(
-      { lcov: readTextIfPresent(lcovPath), tap: readTextIfPresent(tapPath), status: end.status },
+
+    let collector: CollectorOutput = { lcov: undefined, status: 0 };
+    if (batches.length > 0) {
+      const lcovPath = join(out, 'lcov.info');
+      const collectTemp = join(temp, 'collect');
+      mkdirSync(collectTemp);
+      const collectEnd = await runSuite({
+        program: process.execPath,
+        args: collectArgs(policy, lcovPath, process.versions.node),
+        cwd: root,
+        env: { ...suiteEnv(process.env, collectTemp), [COLLECT_FROM_ENV]: covDir },
+        idleMs,
+      });
+      if (collectEnd.kind === 'idle') {
+        console.log(`coverage: ${hangFinding(collectEnd.silentMs, process.versions.node)}`);
+        return EXIT_FINDINGS;
+      }
+      collector = { lcov: readTextIfPresent(lcovPath), status: collectEnd.status };
+    }
+
+    if (allFinished.length > 0) {
+      process.stdout.write(slowestReport(allFinished, root));
+    }
+    const run = mergeShardsRun(
+      outputs,
+      collector,
       listing,
       // The suite ran in root, so its lcov paths resolve from there, not from this run's cwd.
       (path) => relative(root, resolve(root, path)).split(sep).join('/'),
