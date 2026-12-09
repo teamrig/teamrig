@@ -231,11 +231,11 @@ export type ShellOpener = (spec: LineShellSpec) => ScriptShell;
  * The Windows host over one PowerShell kept open for the sweep, from `openShell`. A sweep lists, kills and lists again
  * at least, and a fresh PowerShell costs about 0.45 s to launch and 0.6 s more to load the CIM module before its first
  * list; one shell pays that once, and its later lists take about 0.4 s (T5031). A call that hangs ends that shell, and
- * the next call starts another. Closing the session closes the shell.
+ * the next call starts another, whose start is bounded apart from the call. Closing the session closes the shell.
  */
 export function windowsSweepOpenerOf(openShell: ShellOpener): SweepOpener {
   return () => {
-    const shell = openShell(powerShellSpec(HOST_CALL_TIMEOUT_MS, LIST_MAX_BUFFER));
+    const shell = openShell(powerShellSpec(HOST_CALL_TIMEOUT_MS, HOST_CALL_TIMEOUT_MS, LIST_MAX_BUFFER));
     return { host: windowsSweepHostOf(shell.run), close: shell.close };
   };
 }

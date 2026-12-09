@@ -19,17 +19,23 @@ export interface LineShellSpec {
   echo(marker: string): string;
   /** Bounds each script, so a hung one cannot hold its caller forever. */
   readonly timeoutMs: number;
+  /**
+   * Time a fresh shell's first script gets on top of `timeoutMs`, for the shell's own start: on a loaded host a
+   * start can outlast a script's whole limit, which would end a shell that never hung (T5667).
+   */
+  readonly startMs: number;
   /** Bytes one script may print. */
   readonly maxBytes: number;
 }
 
 /** PowerShell reading its commands from standard input, each line run as it arrives. */
-export function powerShellSpec(timeoutMs: number, maxBytes: number): LineShellSpec {
+export function powerShellSpec(timeoutMs: number, startMs: number, maxBytes: number): LineShellSpec {
   return {
     file: 'powershell.exe',
     args: ['-NoProfile', '-NonInteractive', '-Command', '-'],
     echo: (marker) => `'${marker}'`,
     timeoutMs,
+    startMs,
     maxBytes,
   };
 }
@@ -122,9 +128,10 @@ export function lineShellOf(spec: LineShellSpec): ScriptShell {
     }
     count += 1;
     const marker = `teamrig-shell-done-${id}-${count}`;
+    const fresh = child === undefined;
     return new Promise((settle) => {
       waiting = { marker, settle };
-      timer = setTimeout(fail, spec.timeoutMs);
+      timer = setTimeout(fail, fresh ? spec.timeoutMs + spec.startMs : spec.timeoutMs);
       started().stdin.write(`${script}\n${spec.echo(marker)}\n`);
     });
   };

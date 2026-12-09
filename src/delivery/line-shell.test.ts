@@ -32,9 +32,22 @@ process.stdin.on('data', (chunk) => {
 });
 `;
 
-function nodeShell(timeoutMs = 5_000, maxBytes = 1_024): LineShellSpec {
-  return { file: process.execPath, args: ['-e', PROGRAM], echo: (marker) => `mark ${marker}`, timeoutMs, maxBytes };
+/** Room for Node's own start, which took over 5 s while the whole suite ran on a loaded host (T5667). */
+const START_MS = 30_000;
+
+function nodeShell(timeoutMs = 5_000, maxBytes = 1_024, program = PROGRAM): LineShellSpec {
+  return {
+    file: process.execPath,
+    args: ['-e', program],
+    echo: (marker) => `mark ${marker}`,
+    timeoutMs,
+    startMs: START_MS,
+    maxBytes,
+  };
 }
+
+/** PROGRAM behind a 400 ms busy start, as a shell loading its modules on a loaded host would be. */
+const SLOW_START = `const until = Date.now() + 400; while (Date.now() < until);\n${PROGRAM}`;
 
 describe('lineShellOf', () => {
   it('runs each script in the one shell and settles with what that script alone printed', async () => {
@@ -49,11 +62,24 @@ describe('lineShellOf', () => {
   });
 
   it('settles a hung script with nothing at its time limit, and starts a fresh shell for the next one', async () => {
-    // The limit covers the fresh shell's start too, which took Node over 2 s while the whole suite ran.
-    const shell = lineShellOf(nodeShell());
+    // The shell is started first, so the hang gets the script limit alone, not the start's allowance on top.
+    const shell = lineShellOf(nodeShell(500));
     try {
+      assert.equal(await shell.run('say up'), 'up\r\n');
+      const hangAt = Date.now();
       assert.equal(await shell.run('hang'), undefined);
+      assert.ok(Date.now() - hangAt < START_MS, 'the hang on a running shell waited out the start allowance');
       assert.equal(await shell.run('say back'), 'back\r\n');
+    } finally {
+      shell.close();
+    }
+  });
+
+  it("gives a fresh shell's first script the start allowance on top of its time limit", async () => {
+    // The start alone outlasts the 100 ms script limit; without the allowance the shell is ended before it reads.
+    const shell = lineShellOf(nodeShell(100, 1_024, SLOW_START));
+    try {
+      assert.equal(await shell.run('say first'), 'first\r\n');
     } finally {
       shell.close();
     }
@@ -107,10 +133,10 @@ describe('lineShellOf', () => {
 
 describe('powerShellSpec', () => {
   it('reads commands from standard input and echoes the marker as a string', () => {
-    const spec = powerShellSpec(30_000, 100);
+    const spec = powerShellSpec(30_000, 20_000, 100);
     assert.equal(spec.file, 'powershell.exe');
     assert.deepEqual(spec.args, ['-NoProfile', '-NonInteractive', '-Command', '-']);
     assert.equal(spec.echo('done-1'), "'done-1'");
-    assert.deepEqual([spec.timeoutMs, spec.maxBytes], [30_000, 100]);
+    assert.deepEqual([spec.timeoutMs, spec.startMs, spec.maxBytes], [30_000, 20_000, 100]);
   });
 });
