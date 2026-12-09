@@ -60,6 +60,13 @@ export function sweepChildCoverage(from: string, to: string): string[] {
   return dropped;
 }
 
+/**
+ * Env flag set by the sharded coverage runner on `--experimental-test-isolation=none` / `--test-isolation=none`
+ * shard processes, where `NODE_TEST_CONTEXT` is absent so `routeChildCoverage` routes children into their own
+ * subfolder and sweeps whole files into the run's coverage folder at process exit.
+ */
+export const SHARD_COVERAGE_ENV = 'TEAMRIG_SHARD_COVERAGE';
+
 /** What routing a test-file process's child coverage needs from its process. */
 export interface RouteDeps {
   readonly env: NodeJS.ProcessEnv;
@@ -104,7 +111,13 @@ export function processDeps(proc: ProcessView): RouteDeps {
  */
 export function routeChildCoverage(deps: RouteDeps): void {
   const runFolder = deps.env['NODE_V8_COVERAGE'];
-  if (runFolder === undefined || runFolder === '' || deps.env['NODE_TEST_CONTEXT'] === undefined) return;
+  const inChildContext = deps.env['NODE_TEST_CONTEXT'] !== undefined;
+  const inSharedShard = deps.env[SHARD_COVERAGE_ENV] === '1';
+  if (runFolder === undefined || runFolder === '' || (!inChildContext && !inSharedShard)) return;
+  if (inSharedShard) {
+    // Clear so child Node processes spawned by tests do not re-enter shard mode.
+    delete deps.env[SHARD_COVERAGE_ENV];
+  }
   const folder = childFolder(runFolder, deps.pid);
   mkdirSync(folder, { recursive: true });
   deps.env['NODE_V8_COVERAGE'] = folder;
