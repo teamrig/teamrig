@@ -32,6 +32,7 @@ import type { StepHandoff } from '../open/step-handoff.ts';
 import type { CommitLog } from '../push-guard/commit-size.ts';
 import type { ChangeGit } from '../changes/source.ts';
 import type { RepoState } from '../push-guard/push.ts';
+import type { Checkout } from '../statusline/head-file.ts';
 import type { SecretsGit } from '../secret-guard/secrets-git.ts';
 import type { CredentialStore } from '../core/credentials.ts';
 import type { KeyPorts } from '../core/terminal.ts';
@@ -190,6 +191,8 @@ export interface RunOptions {
   readonly branch?: string;
   /** The repository git reads, such as one on a detached HEAD; default one on `branch` with no push target or config. */
   readonly git?: RepoState;
+  /** The checkout a reader that only shows the branch reads (the status line); default `git`, else the repository on `branch`. */
+  readonly checkout?: Checkout;
   /** Where git puts the team pointer `team create` writes; default outside any repository. */
   readonly pointerGit?: PointerGit;
   readonly cwd?: string;
@@ -374,7 +377,8 @@ export class CliHarness {
       ...quietWorld(options.branch, options.stdin),
       ...(options.idleSleep === undefined ? {} : { idleSleep: options.idleSleep }),
       ...(options.releasedUi === undefined ? {} : { releasedUi: options.releasedUi }),
-      ...(options.git === undefined ? {} : { git: options.git }),
+      ...(options.git === undefined ? {} : { git: options.git, checkout: options.git }),
+      ...(options.checkout === undefined ? {} : { checkout: options.checkout }),
       ...(options.pointerGit === undefined ? {} : { pointerGit: options.pointerGit }),
       ...(options.commitLog === undefined ? {} : { commitLog: options.commitLog }),
       ...(options.changeGit === undefined ? {} : { changeGit: options.changeGit }),

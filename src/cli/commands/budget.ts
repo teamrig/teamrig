@@ -60,7 +60,7 @@ import { readWeek, wSince, type WeekReading } from '../../budget/week.ts';
 import { NO_WORK, queuedWork, readTasks, readWork, type WorkByPriority } from '../../budget/work.ts';
 import { JsonlMarkLog } from '../../inbox/store.ts';
 import { indexMarks } from '../../inbox/marks.ts';
-import type { RepoState } from '../../push-guard/push.ts';
+import type { Checkout } from '../../statusline/head-file.ts';
 import { TASK_ID } from '../../register/model.ts';
 import { accountWeekOn, kitHomeAccountsOf, otherTeamsOnAccount, peerMarksOf } from '../account-teams.ts';
 import { UsageError, onePositional, requiredFlag, type Flags, type ParsedArgs } from '../args.ts';
@@ -794,10 +794,10 @@ async function pacePctOf(runtime: CliRuntime, snapshot: StatusSnapshot, shown: S
 }
 
 /**
- * The session's reading and where the session in `dir` works, as far as `show` asks: git is asked only for a branch
- * it shows, and for the commit only on a detached HEAD.
+ * The session's reading and where the session in `dir` works, as far as `show` asks: the checkout is read only for a
+ * branch it shows, and for the commit only on a detached HEAD.
  */
-function statusLineView(git: Pick<RepoState, 'branch' | 'head'>, dir: string, show: StatusLineConfig, reading: StatusLineReading): StatusLineView {
+function statusLineView(git: Checkout, dir: string, show: StatusLineConfig, reading: StatusLineReading): StatusLineView {
   // A branch read git did not answer shows nothing: the status line only shows it, so it never judges by it (T3384).
   const read = show.branch ? git.branch(dir) : undefined;
   const branch = read?.ok === true ? read.value : undefined;
@@ -875,6 +875,6 @@ export async function statusline(args: ParsedArgs, runtime: CliRuntime): Promise
     meeting: await meetingMarkOf(runtime, shown.team, snapshot.sessionId),
     rush: rushSegmentOf(runtime, shown.team),
   };
-  runtime.out.stdout(statusLineText(snapshot, statusLineView(runtime.git, dir, shown.show, reading)));
+  runtime.out.stdout(statusLineText(snapshot, statusLineView(runtime.checkout, dir, shown.show, reading)));
   return EXIT.ok;
 }

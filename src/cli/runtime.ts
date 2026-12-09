@@ -43,6 +43,7 @@ import type { CommitLog } from '../push-guard/commit-size.ts';
 import type { ChangeGit } from '../changes/source.ts';
 import type { RepoState } from '../push-guard/push.ts';
 import type { SecretsGit } from '../secret-guard/secrets-git.ts';
+import type { Checkout } from '../statusline/head-file.ts';
 import type { PointerGit } from '../setup/pointer-ignore.ts';
 import type { ShellRunner } from '../test-run/shell.ts';
 
@@ -85,6 +86,12 @@ export interface CliRuntime {
   /** The task UI this teamrig's release pins (`RELEASED_UI`, ui/pin.ts), which a spec swaps for one it can install. */
   readonly releasedUi: UiPin | undefined;
   readonly git: RepoState;
+  /**
+   * The checked-out branch and commit for a reader that only shows them, read from the HEAD file with no git process
+   * (statusline/head-file.ts): the status line reads it on every refresh (T6808). A guard that judges by the branch
+   * reads `git`.
+   */
+  readonly checkout: Checkout;
   /** Whether git tracks or ignores a team pointer, for `team create`. */
   readonly pointerGit: PointerGit;
   /** The commits of a range, for the small-commits rule. */
