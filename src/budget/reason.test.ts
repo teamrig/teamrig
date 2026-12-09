@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeReasonContext } from '../testing/fake-reason-context.ts';
 import { toolUseFrom } from './line.ts';
-import { NO_REASON_CONTEXT, reasonsOf, signalOf, type Reason, type ReasonContext, type ReasonTool, type TurnOpening } from './reason.ts';
+import { NO_REASON_CONTEXT, reasonsOf, signalOf, type ReasonContext, type ReasonTool, type TurnOpening } from './reason.ts';
+import type { Reason } from './reasons.ts';
 
 const bash = (command: string): ReasonTool => toolUseFrom('t', 'Bash', { command });
 const powershell = (command: string): ReasonTool => toolUseFrom('t', 'PowerShell', { command });
