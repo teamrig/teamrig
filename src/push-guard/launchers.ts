@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { decodePrompt } from '../open/prompt.ts';
 import { longOption, OPTION_TABLES, shortArgument, type OptionArgument, type OptionTable } from './option-tables.ts';
 import { splitEnvString } from './program-split.ts';
-import { assignedWords, isExpressionHead, parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
+import { assignedWords, globbedName, isExpressionHead, parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
 
 /** A `NAME=value` a launcher sets in the environment of the program it starts. */
 export interface Assignment {
@@ -83,6 +83,11 @@ export interface OpaqueLaunch {
   readonly command?: { readonly program: ShellWord; readonly args: readonly ShellWord[] };
   /** True when what it cannot read is the commands a shell takes from stdin, which a pipe into it may carry. */
   readonly stdinScript?: true;
+  /**
+   * The command read as the program its glob word names as written (`gi? push`), for a guard to follow when the glob
+   * may name a program it watches; see {@link globMayName}.
+   */
+  readonly globbed?: ProgramLaunch;
 }
 
 /** What one simple command starts: nothing (a keyword line, an expression), a script file, a program, a script, or something unreadable. */
@@ -270,6 +275,15 @@ export function programName(text: string): string {
   return base.replace(/\.(?:exe|cmd|bat|com)$/, '');
 }
 
+/** The endings {@link programName} drops, and none, as a glob program word may name each. */
+const PROGRAM_ENDINGS = ['', '.exe', '.cmd', '.bat', '.com'];
+
+/** Whether a program word whose file name is a glob (see {@link globbedName}) may name the program `name`. */
+export function globMayName(word: ShellWord, name: string): boolean {
+  const pattern = globbedName(word);
+  return pattern !== undefined && PROGRAM_ENDINGS.some((ending) => pattern.test(`${name}${ending}`));
+}
+
 /** Whether a word names a shell. */
 export function isShell(text: string): boolean {
   const name = programName(text);
@@ -446,7 +460,29 @@ class LaunchReader {
     if (head.dynamic || (this.dialect === 'powershell' && !this.called && isExpressionHead(head))) {
       return this.dynamicHead(words, head);
     }
+    if (this.dialect === 'bash' && globbedName(head) !== undefined) {
+      return this.globbedHead(words.slice(1), head);
+    }
     return this.named(programName(head.text), words.slice(1), head);
+  }
+
+  /**
+   * A program word whose file name is a glob (`gi? push`, `/mingw64/bin/g[i]t.exe push`): bash runs whichever file it
+   * expands to, so no name the guard knows can be trusted. A glob only in a folder's name (`/c/Prog?am Files/Git/bin/git`)
+   * still names its program, and is read as that.
+   */
+  private globbedHead(args: readonly ShellWord[], head: ShellWord): Step {
+    const globbed: ProgramLaunch = {
+      kind: 'program',
+      program: head,
+      args,
+      env: [...this.env],
+      chdirs: [...this.chdirs],
+      stdinArgs: this.stdinArgs,
+      runner: this.runner,
+      captured: this.captured,
+    };
+    return { kind: 'opaque', reason: 'the program it runs is a glob the shell may turn into any file name', gated: true, command: { program: head, args }, globbed };
   }
 
   /** A keyword at a command's start: skipped, a line of data, or a named block. */

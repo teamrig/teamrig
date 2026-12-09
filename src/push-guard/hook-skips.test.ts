@@ -68,6 +68,14 @@ describe('hookSkips: options', () => {
       ["git commit --no-verify '-?' --verify", []],
     ]);
   });
+
+  it('finds a skip under a program word whose file name is a glob that may name git (T6784)', () => {
+    expectSkips([
+      ['/usr/bin/gi? commit --no-verify', ['commit|--no-verify']],
+      ['g[i]t push --no-verify origin feature', ['push|--no-verify']],
+      ['l? commit --no-verify', []],
+    ]);
+  });
 });
 
 describe('hookSkips: overrides', () => {

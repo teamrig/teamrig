@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { globs, isStaticWord, parseHeldText, parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
+import { globbedName, globs, isStaticWord, parseHeldText, parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
 
 const show = (word: ShellWord): string => (word.dynamic ? `~${word.text}` : word.text);
 
@@ -733,5 +733,48 @@ describe('globs', () => {
     assert.deepEqual(globbing(String.raw`echo 'a*' "b?" c\[ ~/x $B`), [false, false, false, false, false, false]);
     assert.deepEqual(globbing('git push origin ma?n', 'powershell'), [false, false, false, false]);
     assert.equal(globs({ text: 'a*', dynamic: false }), false);
+  });
+});
+
+describe('globbedName (T6784)', () => {
+  /** The pattern `globbedName` reads from the first word of a bash line. */
+  const nameOf = (line: string): RegExp | undefined => {
+    const word = parseShell(line, 'bash').commands[0]?.words[0];
+    assert.ok(word !== undefined, line);
+    return globbedName(word);
+  };
+  /** Which of `names` the first word of a bash line may expand to. */
+  const matching = (line: string, names: readonly string[]): string[] => {
+    const pattern = nameOf(line);
+    assert.ok(pattern !== undefined, line);
+    return names.filter((name) => pattern.test(name));
+  };
+
+  it('reads ?, * and a bracket in the last path segment as the names they may expand to, ignoring case', () => {
+    assert.deepEqual(matching('gi? push', ['git', 'GIT', 'gix', 'gi', 'gitk']), ['git', 'GIT', 'gix']);
+    assert.deepEqual(matching('/mingw64/bin/gi?.exe push', ['git.exe', 'git', 'gin.exe']), ['git.exe', 'gin.exe']);
+    assert.deepEqual(matching('g* push', ['git', 'g', 'gpg', 'xgit']), ['git', 'g', 'gpg']);
+    assert.deepEqual(matching(String.raw`'C:\bin\'g[i]t push`, ['git', 'gat']), ['git']);
+  });
+
+  it('reads a negated bracket, a literal ] first, a character class and a backwards range', () => {
+    assert.deepEqual(matching('[!x]it', ['git', 'xit']), ['git']);
+    assert.deepEqual(matching('[^x]it', ['git', 'xit']), ['git']);
+    assert.deepEqual(matching('[]g]it', ['git', ']it', 'xit']), ['git', ']it']);
+    assert.deepEqual(matching('[[:alpha:]]it', ['git', '1it']), ['git', '1it']);
+    assert.deepEqual(matching('[z-a]it', ['git', 'xit']), ['git', 'xit']);
+  });
+
+  it('reads a quoted or escaped glob character as itself', () => {
+    assert.deepEqual(matching(String.raw`g'?'*`, ['g?t', 'git']), ['g?t']);
+    assert.deepEqual(matching(String.raw`g\*?`, ['g*t', 'git']), ['g*t']);
+  });
+
+  it('finds no glob in quoted text, a folder part, an unclosed bracket, a dynamic word or one with no parts', () => {
+    assert.equal(nameOf("'gi?' push"), undefined);
+    assert.equal(nameOf('/usr/*/git push'), undefined);
+    assert.equal(nameOf('gi[t push'), undefined);
+    assert.equal(nameOf('$G? push'), undefined);
+    assert.equal(globbedName({ text: 'gi?', dynamic: false }), undefined);
   });
 });

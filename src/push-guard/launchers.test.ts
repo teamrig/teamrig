@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { isAssignment, isShell, launch, programName, staticWord, type Launch } from './launchers.ts';
+import { globMayName, isAssignment, isShell, launch, programName, staticWord, type Launch } from './launchers.ts';
 import { parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
 
 const show = (word: ShellWord): string => (word.dynamic ? `~${word.text}` : word.text);
@@ -38,6 +38,13 @@ function expectLaunches(rows: readonly (readonly [string, string])[], dialect: S
   for (const [line, expected] of rows) {
     assert.equal(of(line, dialect), expected, line);
   }
+}
+
+/** The first word of a bash line. */
+function firstWord(line: string): ShellWord {
+  const word = parseShell(line, 'bash').commands[0]?.words[0];
+  assert.ok(word !== undefined, line);
+  return word;
 }
 
 const STDIN = 'opaque: a shell reads its commands from stdin';
@@ -162,6 +169,24 @@ describe('launch: programs and wrappers', () => {
   it('marks a program only known when it runs', () => {
     assert.equal(of('$GIT push'), UNKNOWN_PROGRAM);
     assert.equal(of('& $git push', 'powershell'), UNKNOWN_PROGRAM);
+  });
+
+  it('marks a program whose file name is a glob, keeping it as written for a guard to follow (T6784)', () => {
+    const globbed = 'opaque: the program it runs is a glob the shell may turn into any file name';
+    expectLaunches([
+      ['gi? push origin main', globbed],
+      ['A=1 /mingw64/bin/g[i]t.exe push', globbed],
+      ['/c/Prog?am/Git/bin/git.exe push', 'program /c/Prog?am/Git/bin/git.exe push'],
+      ["'gi?' push", 'program gi? push'],
+    ]);
+    const launched = launch(parseShell('A=1 env -C /x gi? push', 'bash').commands[0]?.words ?? [], 'bash');
+    assert.ok(launched.kind === 'opaque' && launched.globbed !== undefined);
+    assert.equal(summary(launched.globbed), 'program gi? push env=A=1 cd=/x');
+    assert.ok(globMayName(launched.globbed.program, 'git'));
+    assert.equal(globMayName(launched.globbed.program, 'gitk'), false);
+    assert.ok(globMayName(firstWord('/mingw64/bin/g*.exe'), 'git'));
+    assert.ok(globMayName(firstWord('gi?.c?d'), 'git'));
+    assert.equal(globMayName(firstWord('git'), 'git'), false);
   });
 
   it('keeps the command from a program word only known when it runs, so a guard can still read its arguments', () => {

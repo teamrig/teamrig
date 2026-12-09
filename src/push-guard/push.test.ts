@@ -915,6 +915,19 @@ describe('evaluatePushes: the fail-safe', () => {
     ]);
   });
 
+  it('reads a program whose file name is a glob as unknown, and as git when it may name git (T6784)', () => {
+    expectRows([
+      ['/mingw64/bin/gi?.exe push --force origin main', 'deny'],
+      ['g[i]t push --force origin main', 'deny'],
+      ['gi? push origin main', 'ask'],
+      ['gi? push origin feature', 'ask', 'doubt'],
+      ['g* push origin feature', 'ask', 'doubt'],
+      ['/c/Prog?am/Git/bin/git.exe push --force origin main', 'deny'],
+      ['l? -la', 'allow'],
+      ["'gi?' push origin main", 'allow'],
+    ]);
+  });
+
   it('keeps the doubt of one refspec when another pushes a protected branch, so the line never reads as a normal push', () => {
     expectRows([
       ['git push origin main fe*', 'ask', 'doubt'],

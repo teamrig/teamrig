@@ -559,6 +559,101 @@ export function globs(word: ShellWord): boolean {
   return word.parts?.some((part) => part.kind === 'text' && !part.quoted && GLOB.test(part.text)) === true;
 }
 
+/** One character of a bash word after quote removal, and whether a quote or escape kept it as text. */
+interface WordChar {
+  readonly char: string;
+  readonly quoted: boolean;
+}
+
+/** A character as a regular expression source that matches only itself, inside a class or out of one. */
+function literal(char: string): string {
+  return /[\\^$.*+?()[\]{}|/-]/.test(char) ? `\\${char}` : char;
+}
+
+/** The index after the `:]`, `=]` or `.]` that closes a class inside a bracket from `from` on; undefined when none does. */
+function classCloseAt(chars: readonly WordChar[], from: number, mark: string): number | undefined {
+  for (let at = from; at + 1 < chars.length; at += 1) {
+    if (chars[at]?.char === mark && chars[at + 1]?.char === ']' && chars[at + 1]?.quoted === false) {
+      return at + 2;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The bracket expression opening at `chars[open]`, as a regular expression source for one character, and the index
+ * after its closing `]`; undefined when no unquoted `]` closes it, where bash reads the `[` as text. A character class
+ * (`[[:alpha:]]`, `[[=a=]]`, `[[.a.]]`) or a range whose ends run backwards reads as any character: never fewer names
+ * than bash may match.
+ */
+function bracketAt(chars: readonly WordChar[], open: number): { readonly source: string; readonly end: number } | undefined {
+  let at = open + 1;
+  const negated = chars[at]?.quoted === false && (chars[at]?.char === '!' || chars[at]?.char === '^');
+  at += negated ? 1 : 0;
+  const members: string[] = [];
+  let anyChar = false;
+  for (let first = true; at < chars.length; first = false) {
+    const current = chars[at];
+    if (current === undefined) {
+      break;
+    }
+    if (!current.quoted && current.char === ']' && !first) {
+      return { source: anyChar ? '.' : `[${negated ? '^' : ''}${members.join('')}]`, end: at + 1 };
+    }
+    const next = chars[at + 1];
+    const classEnd = !current.quoted && current.char === '[' && next?.quoted === false && ':=.'.includes(next.char) ? classCloseAt(chars, at + 2, next.char) : undefined;
+    if (classEnd !== undefined) {
+      anyChar = true;
+      at = classEnd;
+      continue;
+    }
+    const last = chars[at + 2];
+    if (next?.quoted === false && next.char === '-' && last !== undefined && !(last.quoted === false && last.char === ']')) {
+      anyChar ||= last.char < current.char;
+      members.push(`${literal(current.char)}-${literal(last.char)}`);
+      at += 3;
+    } else {
+      members.push(literal(current.char));
+      at += 1;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The file names the last path segment of a bash word may expand to, as a case-blind pattern, when that segment holds a
+ * glob (`gi?`, `/mingw64/bin/g[i]t.exe`); undefined when it holds none, or part of the word is only known when it runs
+ * (see {@link globs}). The segment starts after the last `/` or `\`, as {@link programName} reads a program word.
+ * Ignoring case reads a Windows file name as the shell finds it, and elsewhere only names more than bash may match.
+ */
+export function globbedName(word: ShellWord): RegExp | undefined {
+  if (word.dynamic || word.parts === undefined) {
+    return undefined;
+  }
+  const chars = word.parts.flatMap((part): WordChar[] => (part.kind === 'text' ? [...part.text].map((char) => ({ char, quoted: part.quoted })) : []));
+  const start = chars.findLastIndex((entry) => entry.char === '/' || entry.char === '\\') + 1;
+  let source = '';
+  let globbing = false;
+  for (let at = start; at < chars.length; ) {
+    const current = chars[at];
+    if (current === undefined) {
+      break;
+    }
+    const bracket = !current.quoted && current.char === '[' ? bracketAt(chars, at) : undefined;
+    if (bracket !== undefined) {
+      source += bracket.source;
+      globbing = true;
+      at = bracket.end;
+      continue;
+    }
+    const wildcard = !current.quoted && (current.char === '*' || current.char === '?');
+    source += wildcard ? (current.char === '*' ? '.*' : '.') : literal(current.char);
+    globbing ||= wildcard;
+    at += 1;
+  }
+  return globbing ? new RegExp(`^${source}$`, 'is') : undefined;
+}
+
 /** How a piece of a word was written: unquoted text, quoted or escaped text, or something only known when it runs. */
 type Piece = 'unquoted' | 'quoted' | 'dynamic';
 

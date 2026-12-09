@@ -1,6 +1,6 @@
 import { packagedStartOf, type PackagedStart } from '../package-guard/packaged.ts';
 import { isAssignmentWord, LineCommands, rereadingCommands } from './held-reread.ts';
-import { isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
+import { globMayName, isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
 import { bashNativeWord, Location, resolveDir } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
 import { redirectsInput, stdinUse } from './stdin.ts';
@@ -715,6 +715,11 @@ class GitInvocationFinder {
         break;
       case 'opaque':
         this.doubt(launched.reason, launched.gated);
+        // A glob that may name git runs git, so a push it makes is still refused and its hook skips still read; a
+        // `git-<builtin>` it may name keeps only the doubt.
+        if (launched.globbed !== undefined && globMayName(launched.globbed.program, 'git')) {
+          this.visitProgram(launched.globbed, 'git', dialect, location, depth, stdin, fedByPipe, pipeText);
+        }
         break;
       case 'script': {
         const inner = location.child();
@@ -728,27 +733,30 @@ class GitInvocationFinder {
         }
         break;
       }
-      case 'program': {
-        const name = programName(launched.program.text);
-        const packaged = packagedStartOf(name, launched.args, launched.env);
-        if (packaged.length > 0) {
-          this.visitPackaged(packaged, launched, dialect, location, depth, stdin);
-          break;
-        }
-        this.visitRunner(name, launched.args, stdin ?? pipeText, fedByPipe, location, depth);
-        const subcommand = name.startsWith('git-') ? name.slice(4) : undefined;
-        if (name !== 'git' && (subcommand === undefined || !GIT_BUILTINS.has(subcommand))) {
-          break;
-        }
-        const inner = location.child();
-        launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-        const words = dialect === 'bash' ? launched.args.map((word) => bashNativeWord(word, location.home)) : launched.args;
-        const args = subcommand === undefined ? words : [staticWord(subcommand), ...words];
-        const tail = launched.stdinArgs ? [...args, { text: '<stdin>', dynamic: true }] : args;
-        this.visitGit(tail, this.gitState(inner.dir, launched.env), depth, 0);
-      }
+      case 'program':
+        this.visitProgram(launched, programName(launched.program.text), dialect, location, depth, stdin, fedByPipe, pipeText);
     }
     return launched;
+  }
+
+  /** Visits a program a command starts, read as `name`: a packaged start, a runner of other commands, or git. */
+  private visitProgram(launched: ProgramLaunch, name: string, dialect: ShellDialect, location: Location, depth: number, stdin: ShellWord | undefined, fedByPipe: boolean, pipeText: ShellWord | undefined): void {
+    const packaged = packagedStartOf(name, launched.args, launched.env);
+    if (packaged.length > 0) {
+      this.visitPackaged(packaged, launched, dialect, location, depth, stdin);
+      return;
+    }
+    this.visitRunner(name, launched.args, stdin ?? pipeText, fedByPipe, location, depth);
+    const subcommand = name.startsWith('git-') ? name.slice(4) : undefined;
+    if (name !== 'git' && (subcommand === undefined || !GIT_BUILTINS.has(subcommand))) {
+      return;
+    }
+    const inner = location.child();
+    launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
+    const words = dialect === 'bash' ? launched.args.map((word) => bashNativeWord(word, location.home)) : launched.args;
+    const args = subcommand === undefined ? words : [staticWord(subcommand), ...words];
+    const tail = launched.stdinArgs ? [...args, { text: '<stdin>', dynamic: true }] : args;
+    this.visitGit(tail, this.gitState(inner.dir, launched.env), depth, 0);
   }
 
   /**
