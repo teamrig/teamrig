@@ -87,6 +87,10 @@ const richTask: Task = testTask({
   sizeBase: { day: '2030-01-08', w: 12.5 },
   audits: [{ path: 'steps/grant.ps1', sha256: 'a'.repeat(64), by: 'security', at: '2030-01-08T09:00:00.000Z' }],
   securityVerdict: { text: 'PASS', read: { question: 'Ship it?', options: ['yes', 'no'], recommend: 'yes' }, by: 'security', at: '2030-01-08T09:30:00.000Z' },
+  subtasks: [
+    { n: 1, title: 'Write the specs', status: 'done', at: '2030-01-08T08:00:00.000Z', by: 'alpha' },
+    { n: 2, title: 'Ship it', status: 'open', at: '2030-01-08T08:30:00.000Z', by: 'alpha' },
+  ],
   startedAt: '2030-01-07T10:00:00.000Z',
   ownerSeenAt: '2030-01-08T12:00:00.000Z',
 });
@@ -134,6 +138,15 @@ describe('task lines', () => {
 
   it('reads a line written before approvals existed as none asked, so its snapshot stays usable (T5900)', () => {
     assert.deepEqual(parseTaskLine(editedLine(richTask, { approvals: undefined })), { ...richTask, approvals: { asked: [], decided: null } });
+  });
+
+  it('reads a line written before subtasks existed as none, so its snapshot stays usable (T5202)', () => {
+    assert.deepEqual(parseTaskLine(editedLine(richTask, { subtasks: undefined })), { ...richTask, subtasks: [] });
+  });
+
+  it('refuses bad subtasks', () => {
+    assert.match(String(parseTaskLine(editedLine(richTask, { subtasks: {} }))), /^T42: subtasks is not a list/);
+    assert.match(String(parseTaskLine(editedLine(richTask, { subtasks: [{ n: 1, title: 'x', status: 'closed', at: 'a', by: 'b' }] }))), /^T42: bad subtask /);
   });
 
   it('refuses bad approvals', () => {

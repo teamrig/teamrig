@@ -10,6 +10,7 @@ import { EVENT_VERSION, type ApprovalVerdict, type RegisterEvent, type TaskField
 import { droppedApproval, foldEvents, RegisterFold, timeInProgress, type Task } from './fold.ts';
 import type { TaskStatus } from './model.ts';
 import type { ProblemReview } from './review.ts';
+import type { SubtaskChange } from './subtasks.ts';
 import type { WaitReason } from './waits.ts';
 
 const FIELDS: TaskFields = { title: 'Ship it', description: null, owner: 'alpha', source: 'lead', ref: null, priority: 2, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null };
@@ -387,6 +388,43 @@ describe('foldEvents: a task a team import carried here (T5950)', () => {
 
   it('counts an imported line naming no task as an orphan', () => {
     assert.equal(foldEvents([imported(9, 'T5')]).orphans, 1);
+  });
+});
+
+describe('foldEvents: a task\'s subtasks (T5202)', () => {
+  const subtask = (hour: number, change: SubtaskChange, by = 'alpha'): RegisterEvent => ({ v: EVENT_VERSION, type: 'subtask', id: 'T1', at: at(hour), by, ...change });
+  const started = [create(9), status(10, 'in-progress')];
+
+  it('starts a task with none', () => {
+    assert.deepEqual(taskAfter([create(9)]).subtasks, []);
+  });
+
+  it('adds numbered steps, marks one done and opens it again, each stamped by its event', () => {
+    const task = taskAfter([...started, subtask(11, { action: 'add', n: 1, title: 'One' }), subtask(12, { action: 'add', n: 2, title: 'Two' }), subtask(13, { action: 'done', n: 1 })]);
+    assert.deepEqual(task.subtasks, [
+      { n: 1, title: 'One', status: 'done', at: at(13), by: 'alpha' },
+      { n: 2, title: 'Two', status: 'open', at: at(12), by: 'alpha' },
+    ]);
+    const reopened = taskAfter([...started, subtask(11, { action: 'add', n: 1, title: 'One' }), subtask(12, { action: 'done', n: 1 }), subtask(13, { action: 'reopen', n: 1 }, 'lead')]);
+    assert.deepEqual(reopened.subtasks, [{ n: 1, title: 'One', status: 'open', at: at(13), by: 'lead' }]);
+  });
+
+  it('keeps the task\'s status and note, and marks the update and the owner\'s sighting', () => {
+    const task = taskAfter([...started, subtask(11, { action: 'add', n: 1, title: 'One' })]);
+    assert.deepEqual([task.status, task.statusAt, task.note, task.updatedAt, task.updatedBy, task.ownerSeenAt], ['in-progress', at(10), 'n', at(11), 'alpha', at(11)]);
+    const byLead = taskAfter([...started, subtask(11, { action: 'add', n: 1, title: 'One' }, 'lead')]);
+    assert.equal(byLead.ownerSeenAt, at(10), 'a leader\'s step is no sighting by the owner');
+  });
+
+  it('skips a change that does not apply, a gap in the numbers or a step moved from where it is not', () => {
+    const given = [...started, subtask(11, { action: 'add', n: 1, title: 'One' })];
+    const task = taskAfter([...given, subtask(12, { action: 'add', n: 3, title: 'Gap' }), subtask(13, { action: 'reopen', n: 1 }), subtask(14, { action: 'done', n: 7 })]);
+    assert.deepEqual(task.subtasks, taskAfter(given).subtasks);
+  });
+
+  it('keeps the steps through a status change', () => {
+    const task = taskAfter([...started, subtask(11, { action: 'add', n: 1, title: 'One' }), status(12, 'done')]);
+    assert.equal(task.subtasks.length, 1);
   });
 });
 

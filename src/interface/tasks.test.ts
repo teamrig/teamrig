@@ -65,6 +65,7 @@ const SERVED_FIELDS = [
   'noGoal',
   'startedAt',
   'waitsAt',
+  'subtasks',
 ];
 
 function bodyOf(tasks: readonly Task[], owner: string | null = null, page: TasksPage | null = null, finishedSince: string | null = null): TasksBody {
@@ -127,6 +128,7 @@ describe('the tasks document', () => {
       evidence: null,
       skill: null,
       statusAt: '2030-01-07T09:00:00.000Z',
+      subtasks: [],
       source: { kind: 'session', id: 'lead', name: 'app-lead' },
       ref: { text: 'src/cli/run.ts:136', connector: null, id: null, label: null, url: null },
       goals: ['g1', 'g2'],
@@ -290,6 +292,16 @@ describe('the tasks document', () => {
       [task.descriptionCut, task.sizeBase, task.prepares, task.noGoal, task.startedAt, task.waitsAt],
       [{ chars: 812, hash: '1a2b3c4d' }, { day: '2030-01-06', w: 1200 }, { goal: 'g1', slice: 2 }, true, '2030-01-07T10:00:00.000Z', '2030-01-07T11:00:00.000Z'],
     );
+  });
+
+  it('serves the steps of a task, done and dropped ones too (1.20)', () => {
+    const subtasks = [
+      { n: 1, title: 'One', status: 'done', at: '2030-01-07T10:00:00.000Z', by: 'alpha' },
+      { n: 2, title: 'Two', status: 'dropped', at: '2030-01-07T11:00:00.000Z', by: 'lead' },
+      { n: 3, title: 'Three', status: 'open', at: '2030-01-07T12:00:00.000Z', by: 'alpha' },
+    ] as const;
+    assert.deepEqual(only(bodyOf([testTask({ subtasks })])).subtasks, subtasks);
+    assert.deepEqual(only(bodyOf([testTask()])).subtasks, []);
   });
 
   it('cuts every free text that matches a secret shape and lists each cut by task and field', () => {

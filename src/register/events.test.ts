@@ -551,6 +551,23 @@ describe('parseEvent: a task a team import carried here (T5950)', () => {
   });
 });
 
+describe('parseEvent: a step of a task added, done, dropped or opened again (T5202)', () => {
+  it('reads a subtask line of the task line version, and writes it back as it is', () => {
+    const added: RegisterEvent = { ...BASE, v: TASK_LINE_VERSION, type: 'subtask', action: 'add', n: 1, title: 'Write the specs' };
+    assert.deepEqual(parse(eventRecord(added), TASK_LINE_VERSION), { kind: 'event', event: added });
+    const done: RegisterEvent = { ...BASE, v: TASK_LINE_VERSION, type: 'subtask', action: 'done', n: 1 };
+    assert.deepEqual(eventRecord(done), done, 'a step moved holds no title');
+    assert.deepEqual(parse(eventRecord(done), TASK_LINE_VERSION), { kind: 'event', event: done });
+  });
+
+  it('cannot read a subtask line with an unknown action, a bad number, an add without a title or a title on any other action', () => {
+    assert.match(reason(parse({ ...BASE, type: 'subtask', action: 'close', n: 1 }, TASK_LINE_VERSION)), /unknown subtask action "close"/);
+    assert.match(reason(parse({ ...BASE, type: 'subtask', action: 'done', n: 0 }, TASK_LINE_VERSION)), /bad subtask number 0/);
+    assert.match(reason(parse({ ...BASE, type: 'subtask', action: 'add', n: 1 }, TASK_LINE_VERSION)), /a subtask add holds no title/);
+    assert.match(reason(parse({ ...BASE, type: 'subtask', action: 'drop', n: 1, title: 'x' }, TASK_LINE_VERSION)), /only a subtask add holds a title/);
+  });
+});
+
 describe('parseEvent: a task moved to another team (T1144)', () => {
   it('reads a moved line of this version, and writes it back as it is', () => {
     const moved: RegisterEvent = { ...BASE, v: EVENT_VERSION, type: 'moved', to: 'web' };

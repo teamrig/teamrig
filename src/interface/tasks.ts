@@ -95,6 +95,17 @@ export interface ServedTask {
   readonly startedAt: string | null;
   /** Since 1.6: when it last asked for something new, its creation at the latest; "waiting since". */
   readonly waitsAt: string;
+  /** Since 1.20: its steps, numbered inside the task, done and dropped ones too; empty when it has none. */
+  readonly subtasks: readonly ServedSubtask[];
+}
+
+/** One step of a task: `status` is a plain string, since a minor may add one; `at` and `by` set it last. */
+export interface ServedSubtask {
+  readonly n: number;
+  readonly title: string;
+  readonly status: string;
+  readonly at: string;
+  readonly by: string;
 }
 
 /** A description the register's snapshot left out. */
@@ -289,6 +300,7 @@ function servedTask(task: Task, served: ServedText, input: Pick<TasksInput, 'con
     noGoal: task.noGoal,
     startedAt: task.startedAt,
     waitsAt: task.waitsAt,
+    subtasks: task.subtasks.map(({ n, title, status, at, by }) => ({ n, title: served.plain(task.id, `subtasks.${n}.title`, title), status, at, by })),
   };
 }
 

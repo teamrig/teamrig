@@ -10,6 +10,7 @@ import { GOAL_TAG, isSlice } from './goals.ts';
 import { parseAuditPin, type AuditPin } from './hand-step.ts';
 import { parseReview, type ProblemReview } from './review.ts';
 import { parseSecurityVerdictPin, type SecurityVerdictPin } from './security-verdict.ts';
+import { parseSubtaskChange, type SubtaskChange } from './subtasks.ts';
 import { parseWaits, type WaitReason } from './waits.ts';
 
 /**
@@ -26,7 +27,7 @@ import { parseWaits, type WaitReason } from './waits.ts';
  * (T1306), an update's `waits` (T1295), a task's `noGoal` mark (T1730), an update's `decided` mark (T1366) and its
  * `sizeBase` (T649), a task's `workClass` (T2076), a start's `oneCommit` mark (T2110), an update's hand step `audit`
  * (T2312), a card's `affects` (T2623), a task's `prepares` marker (T2453), an update's `securityVerdict` (T2761), a task's `blocker` mark on p0 (T4329)
- * and its `level` (T5201), which an older reader ignores, and the `imported` record (T5950), which it skips as unreadable:
+ * and its `level` (T5201), which an older reader ignores, and the `imported` (T5950) and `subtask` (T5202) records, which it skips as unreadable:
  * each reads there as none (an answered update as a note alone). An older teamrig re-serialized the events of the snapshot a rotation or
  * `compact` rewrites, so it dropped such a field there (the archive keeps the lines as written); this one copies
  * each kept line as written (compaction.ts).
@@ -301,7 +302,15 @@ export interface ImportedEvent extends EventBase {
 /** A sha256 as the register writes one: 64 lowercase hex digits. */
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
-export type RegisterEvent = CreateEvent | StatusEvent | UpdateEvent | MovedEvent | ImportedEvent;
+/**
+ * A step of the task added, done, dropped or opened again (T5202, subtasks.ts), its number inside the task and, on an
+ * add, its title. Written with TASK_LINE_VERSION: an older reader skips it as an unreadable line, so it sees no steps.
+ */
+export interface SubtaskEvent extends EventBase, SubtaskChange {
+  readonly type: 'subtask';
+}
+
+export type RegisterEvent = CreateEvent | StatusEvent | UpdateEvent | MovedEvent | ImportedEvent | SubtaskEvent;
 
 export type EventParse =
   | { readonly kind: 'event'; readonly event: RegisterEvent }
@@ -500,6 +509,10 @@ export function parseEvent(line: JsonlRecord): EventParse {
       return typeof sha === 'string' && SHA256_HEX.test(sha)
         ? { kind: 'event', event: { ...base, type: 'imported', manifestSha256: sha } }
         : unreadable(`bad manifestSha256 ${JSON.stringify(sha)}`);
+    }
+    case 'subtask': {
+      const change = parseSubtaskChange(record);
+      return typeof change === 'string' ? unreadable(change) : { kind: 'event', event: { ...base, type: 'subtask', ...change } };
     }
     default:
       return unreadable(`unknown event type ${JSON.stringify(record['type'])}`);

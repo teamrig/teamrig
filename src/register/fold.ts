@@ -6,8 +6,9 @@ import { withAudit, type HandStepAudit } from './hand-step.ts';
 import { namesApprovedHead, namesUnapprovedCommit } from './head-sha.ts';
 import type { ProblemReview } from './review.ts';
 import type { SecurityVerdict } from './security-verdict.ts';
-import type { ApprovalVerdict, ImportedEvent, RegisterEvent, SizeBase, TaskFields, UpdateEvent } from './events.ts';
+import type { ApprovalVerdict, ImportedEvent, RegisterEvent, SizeBase, SubtaskEvent, TaskFields, UpdateEvent } from './events.ts';
 import { WAIT_STATUSES, type TaskStatus } from './model.ts';
+import { withSubtaskChange, type Subtask } from './subtasks.ts';
 import { namesNewWait, sameWait, type WaitReason } from './waits.ts';
 
 /** The lead's answer to a task's approval wait (T684), as `approve` wrote it. */
@@ -144,6 +145,8 @@ export interface Task extends TaskFields {
    * when none was given.
    */
   readonly securityVerdict: SecurityVerdict | null;
+  /** Its steps (T5202, subtasks.ts), in number order, done and dropped ones too; a status change keeps them. Empty when none. */
+  readonly subtasks: readonly Subtask[];
   /** When the task first went in progress (or verifying): only a started task can wait on another task. */
   readonly startedAt: string | null;
   readonly createdAt: string;
@@ -240,6 +243,10 @@ export class RegisterFold {
       this.tasks.set(event.id, imported(current, event));
       return true;
     }
+    if (event.type === 'subtask') {
+      this.tasks.set(event.id, withSubtask(current, event));
+      return true;
+    }
     this.tasks.set(event.id, event.type === 'status' ? withStatus(current, event) : withChanges(current, event));
     return true;
   }
@@ -284,6 +291,7 @@ function created(id: string, fields: TaskFields, at: string, by: string): Task {
     sizeBase: null,
     audits: [],
     securityVerdict: null,
+    subtasks: [],
     startedAt: null,
     createdAt: at,
     createdBy: by,
@@ -393,6 +401,12 @@ function reparksAfter(task: Task, event: Extract<RegisterEvent, { type: 'status'
  */
 function imported(task: Task, { at, by }: ImportedEvent): Task {
   return { ...task, audits: [], card: null, answer: null, decided: null, securityVerdict: null, updatedAt: at, updatedBy: by, ownerSeenAt: by === task.owner ? at : task.ownerSeenAt };
+}
+
+/** A step added, done, dropped or opened again (T5202): the task's own status, waits and answers stay as they are. */
+function withSubtask(task: Task, event: SubtaskEvent): Task {
+  const { at, by } = event;
+  return { ...task, subtasks: withSubtaskChange(task.subtasks, event, at, by), updatedAt: at, updatedBy: by, ownerSeenAt: by === task.owner ? at : task.ownerSeenAt };
 }
 
 /**

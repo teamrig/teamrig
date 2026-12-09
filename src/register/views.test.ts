@@ -24,6 +24,8 @@ import {
   formatVerifyRow,
   formatVerifySummary,
   formatWaitingOnYou,
+  openSubtaskLines,
+  subtaskDetailLines,
   formatWatchRow,
   personWaitNotice,
   selectTasks,
@@ -527,6 +529,13 @@ describe('formatEvent and formatTaskDetail', () => {
     assert.equal(formatEvent(event, TimeZone.UTC), '2030-01-07 09:00 UTC owner imported manifest=abcdef12');
   });
 
+  it('prints a subtask line with its action, number and, on an add, its title (T5202)', () => {
+    const added: RegisterEvent = { v: 2, type: 'subtask', id: 'T1', at: AT, by: 'alpha', action: 'add', n: 3, title: 'Write it' };
+    assert.equal(formatEvent(added, TimeZone.UTC), '2030-01-07 09:00 UTC alpha subtask add=3 "Write it"');
+    const dropped: RegisterEvent = { v: 2, type: 'subtask', id: 'T1', at: AT, by: 'alpha', action: 'drop', n: 3 };
+    assert.equal(formatEvent(dropped, TimeZone.UTC), '2030-01-07 09:00 UTC alpha subtask drop=3');
+  });
+
   it('prints each event type on one line', () => {
     assert.deepEqual(events.map((event) => formatEvent(event, TimeZone.UTC)), [
       '2030-01-07 09:00 UTC lead create owner=alpha source=owner priority=p1 ref=inbox:3 due=2030-01-08 goals=G1',
@@ -869,5 +878,33 @@ describe('a feature in show (T5201)', () => {
     assert.equal(featurePartsText(feature, treeOf(feature)), 'parts: none yet');
     assert.match(formatTaskDetail(feature, [], treeOf(feature), EXTRAS), /^ref: gh:acme\/web#7\nparts: none yet$/m);
     assert.doesNotMatch(formatTaskDetail({ ...feature, level: null }, [], treeOf(feature), EXTRAS), /^parts:/m);
+  });
+});
+
+describe('subtasks in show and list (T5202)', () => {
+  const at = NOW.toISOString();
+  const task = testTask({
+    id: 'T5',
+    subtasks: [
+      { n: 1, title: 'Write the specs', status: 'done', at, by: 'alpha' },
+      { n: 2, title: 'Try the old route', status: 'dropped', at, by: 'alpha' },
+      { n: 3, title: 'Ship it', status: 'open', at, by: 'alpha' },
+      { n: 4, title: 'Tell the lead', status: 'open', at, by: 'lead' },
+    ],
+  });
+
+  it('names each open step by its full name, in number order', () => {
+    assert.deepEqual(openSubtaskLines(task, '    '), ['    T5.3 Ship it', '    T5.4 Tell the lead']);
+  });
+
+  it('counts the done steps of those kept, says how many were dropped, then lists the open ones', () => {
+    assert.deepEqual(subtaskDetailLines(task), ['subtasks: 1 of 3 done, 1 dropped', '  T5.3 Ship it', '  T5.4 Tell the lead']);
+    assert.deepEqual(subtaskDetailLines({ ...task, subtasks: task.subtasks.slice(0, 1) }), ['subtasks: 1 of 1 done']);
+  });
+
+  it('shows them in show after the ref, and nothing for a task with none', () => {
+    assert.match(formatTaskDetail({ ...task, ref: 'gh:acme/web#7' }, [], TREE, EXTRAS), /^ref: gh:acme\/web#7\nsubtasks: 1 of 3 done, 1 dropped\n {2}T5\.3 Ship it\n/m);
+    assert.equal(subtaskDetailLines(testTask()).length, 0);
+    assert.doesNotMatch(formatTaskDetail(testTask(), [], TREE, EXTRAS), /^subtasks:/m);
   });
 });

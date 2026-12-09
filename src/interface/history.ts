@@ -102,8 +102,20 @@ export interface ServedImported extends ServedEventHead {
   readonly manifestSha256: string;
 }
 
+/**
+ * Since 1.20: a step of the task was added, done, dropped or opened again, by its number inside the task; `title` is
+ * set on an add and null on the rest.
+ */
+export interface ServedSubtaskChange extends ServedEventHead {
+  readonly kind: 'subtask';
+  /** A plain string, not the register's own list: a minor may add an action. */
+  readonly action: string;
+  readonly n: number;
+  readonly title: string | null;
+}
+
 /** One event of a task's history. A minor may add a kind, so a reader passes over one it does not know. */
-export type ServedEvent = ServedCreate | ServedStatusChange | ServedUpdate | ServedMoved | ServedImported;
+export type ServedEvent = ServedCreate | ServedStatusChange | ServedUpdate | ServedMoved | ServedImported | ServedSubtaskChange;
 
 /** The `history` document's own fields. */
 export interface HistoryBody {
@@ -155,6 +167,7 @@ function sourceAfter(event: RegisterEvent, before: string | null): string | null
     case 'status':
     case 'moved':
     case 'imported':
+    case 'subtask':
       return before;
   }
 }
@@ -181,6 +194,8 @@ function servedEvent(event: RegisterEvent, context: EventContext): ServedEvent {
       return { kind: 'moved', at: event.at, by: event.by, to: event.to };
     case 'imported':
       return { kind: 'imported', at: event.at, by: event.by, manifestSha256: event.manifestSha256 };
+    case 'subtask':
+      return { kind: 'subtask', at: event.at, by: event.by, action: event.action, n: event.n, title: context.served.plainOrNull(context.record, 'title', event.title ?? null) };
   }
 }
 

@@ -279,6 +279,14 @@ describe('historyBody', () => {
     assert.deepEqual(at(bodyOf(create(), imported), 1), { kind: 'imported', at: '2030-01-07T12:00:00.000Z', by: 'lead', manifestSha256: 'c'.repeat(64) });
   });
 
+  it('serves a step added with its title, and a step moved with a null one (1.20)', () => {
+    const added: RegisterEvent = { ...HEAD, at: '2030-01-07T12:00:00.000Z', type: 'subtask', action: 'add', n: 1, title: 'Write it' };
+    const done: RegisterEvent = { ...HEAD, at: '2030-01-07T13:00:00.000Z', type: 'subtask', action: 'done', n: 1 };
+    const body = bodyOf(create(), added, done);
+    assert.deepEqual(at(body, 1), { kind: 'subtask', at: '2030-01-07T12:00:00.000Z', by: 'lead', action: 'add', n: 1, title: 'Write it' });
+    assert.deepEqual(at(body, 2), { kind: 'subtask', at: '2030-01-07T13:00:00.000Z', by: 'lead', action: 'done', n: 1, title: null });
+  });
+
   it('marks the title and description of a tracker import as outside text and escapes their control characters', () => {
     const [served] = bodyOf(create({ source: 'tracker', title: 'Fix \u001b[31mlogin', description: 'steps‮ reversed' })).events;
     assert.ok(served?.kind === 'create');

@@ -10,6 +10,7 @@ import { SHORT_TASK_LINES_LAYOUT_VERSION } from './marker.ts';
 import { isTaskStatus, TASK_ID } from './model.ts';
 import { parseReview } from './review.ts';
 import { parseSecurityVerdictPin, type SecurityVerdict } from './security-verdict.ts';
+import { parseSubtasks } from './subtasks.ts';
 import { parseWaits } from './waits.ts';
 
 // No node: import here: the layout reads task lines, and the read entry (src/read) runs without Node's modules.
@@ -23,7 +24,9 @@ import { parseWaits } from './waits.ts';
  * written before it existed (before 0.508.0) is only rewritten at the next archive, so skipping it folded the whole
  * history on every read for days. Its absence reads as 0, which only drops in-progress stretches that ended before the
  * snapshot (the current one counts from `statusAt`); `teamrig compact --from-history` restores them exactly. So is
- * `approvals` (T5900): its absence reads as no approval asked, which only forgets asks from before the snapshot.
+ * `approvals` (T5900): its absence reads as no approval asked, which only forgets asks from before the snapshot. So are
+ * `subtasks` (T5202): their absence reads as none, exact for every line written before subtasks existed; only a
+ * snapshot an older teamrig wrote over a newer one's subtask lines forgets them.
  */
 
 /** The `type` of a task line. */
@@ -82,6 +85,7 @@ function foldFieldDefaults(): JsonRecord {
     inProgressMs: 0,
     ownerSeenAt: null,
     approvals: { asked: [], decided: null },
+    subtasks: [],
   };
 }
 
@@ -337,6 +341,11 @@ export function parseTaskLine(record: JsonRecord): Task | string {
   if (typeof securityVerdict === 'string') {
     return problem(securityVerdict);
   }
+  // Absent on a line written before subtasks existed (T5202): read as none, see the file comment.
+  const subtasks = Object.hasOwn(task, 'subtasks') ? parseSubtasks(task['subtasks']) : [];
+  if (typeof subtasks === 'string') {
+    return problem(subtasks);
+  }
   const descriptionCut = parseDescriptionCut(task['descriptionCut']);
   if (typeof descriptionCut === 'string') {
     return problem(descriptionCut);
@@ -344,5 +353,5 @@ export function parseTaskLine(record: JsonRecord): Task | string {
   if (descriptionCut !== null && fields.description !== null) {
     return problem('holds a description and the mark of a cut one');
   }
-  return { ...fields, id, status, descriptionCut, ...nullable, waits, card, answer, decided, approvals, reparks, inProgressMs, followups, review, sizeBase, audits, securityVerdict, ...texts };
+  return { ...fields, id, status, descriptionCut, ...nullable, waits, card, answer, decided, approvals, reparks, inProgressMs, followups, review, sizeBase, audits, securityVerdict, subtasks, ...texts };
 }
