@@ -2298,14 +2298,14 @@ describe("RegisterPolicy.update: a top task's later due follows its blocker (T67
 
   it('takes a due up to a day after the latest due of a task it is planned after, and refuses one later', () => {
     assert.equal(error(policy.update(TOP, 'alpha', { due: '2030-01-13' }, undefined, state)), 'allowed');
-    assert.equal(error(policy.update(TOP, 'alpha', { due: '2030-01-13 00:00' }, undefined, state)), 'allowed', 'a day to the minute');
-    assert.match(error(policy.update(TOP, 'alpha', { due: '2030-01-13 00:01' }, undefined, state)), /^T1 is p1 and rests on T4, due 2030-01-12 UTC: date it at most a day after that, or give --why/);
+    assert.equal(error(policy.update(TOP, 'alpha', { due: '2030-01-13 23:59' }, undefined, state)), 'allowed', 'a day past the end of its bare day, to the minute');
+    assert.match(error(policy.update(TOP, 'alpha', { due: '2030-01-14 00:00' }, undefined, state)), /^T1 is p1 and rests on T4, due 2030-01-12 UTC: date it at most a day after that, or give --why/);
     const later = stateOf(TOP, BLOCKING, testTask({ id: 'T5', status: 'in-progress', due: '2030-01-20' }));
     assert.equal(error(policy.update({ ...TOP, after: ['T4', 'T5'] }, 'alpha', { due: '2030-01-21' }, undefined, later)), 'allowed', 'the latest blocker sets the bound');
   });
 
   it('judges the after list the update gives, not the old one', () => {
-    const open: Task = { ...TOP, after: [] };
+    const open: Task = { ...TOP, status: 'open', startedAt: null, after: [] };
     assert.match(error(policy.update(open, 'alpha', { due: '2030-01-14', after: ['T4'] }, undefined, state)), /rests on T4/);
   });
 

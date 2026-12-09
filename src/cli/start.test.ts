@@ -94,7 +94,7 @@ describe('runCli: start prints the start of a work block in one call', () => {
     const check = checkPart((await kit.run(['start', '--session', 'alpha'])).stdout);
     assert.match(check[0] ?? '', /^CHECK [1-9]\d* flag\(s\), alpha's tasks and skills, its group's tasks \(bravo\), /);
     assert.ok(check.some((line) => /\bT1\b/.test(line)) && check.some((line) => /\bT2\b/.test(line)), check.join('\n'));
-    const reordered = await kit.run(['update', 'T2', '--priority', 'p1', '--due', '2030-01-12', '--session', 'alpha']);
+    const reordered = await kit.run(['update', 'T2', '--priority', 'p1', '--due', '2030-01-12', '--why', 'the wiki move set the new date', '--session', 'alpha']);
     assert.equal(reordered.code, EXIT.ok, reordered.stderr.join('\n'));
     const handed = await kit.run(['update', 'T2', '--owner', 'lead', '--session', 'alpha']);
     assert.notEqual(handed.code, EXIT.ok);
