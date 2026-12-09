@@ -33,7 +33,7 @@ const LINGER_LIMITS_MS = [5_000, 15_000, 45_000];
  */
 const KILL_MS = 60_000;
 /** The modules the entry runs on, copied beside it as they are. */
-const COPIED = ['guard-main.ts', 'guard-thread.ts', 'guard-thread-messages.ts', 'guard-worker.ts'];
+const COPIED = ['guard-main.ts', 'guard-host.ts', 'guard-thread.ts', 'guard-thread-messages.ts', 'guard-worker.ts'];
 
 interface Ended {
   readonly status: number | null;
