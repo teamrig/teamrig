@@ -903,7 +903,7 @@ describe('teamrig read --unless', () => {
     await post(kit, 'lead', 'alpha', 'the gate is merged');
     assert.deepEqual(
       unchangedOf(allServed(await kit.run([...READ_ALL, '--unless', held]))),
-      [['tasks', true], ['inbox', false], ['sessions', false], ['meetings', true], ['config', true], ['plan', true], ['goals', true], ['history', true], ['stats', true], ['steps', true], ['replies', true], ['doctor', false]],
+      [['tasks', true], ['inbox', false], ['sessions', false], ['meetings', true], ['config', true], ['plan', true], ['goals', true], ['history', true], ['stats', true], ['steps', true], ['replies', true], ['doctor', true]],
     );
   });
 
