@@ -247,6 +247,30 @@ class Interleaved extends MemoryFiles {
   }
 }
 
+/**
+ * Files in memory where replacing the lock at `path` once it exists fails with `code`, past the real write's own
+ * retries, as Windows refuses to replace a file another process holds open (T6816); creating it still works.
+ */
+class RefusedRenew extends MemoryFiles {
+  refused = 0;
+  private readonly path: string;
+  private readonly code: string;
+
+  constructor(initial: Readonly<Record<string, string>>, path: string, code: string) {
+    super(initial);
+    this.path = normalisePath(path);
+    this.code = code;
+  }
+
+  override async write(path: string, text: string): Promise<void> {
+    if (normalisePath(path) === this.path && this.get(path) !== undefined) {
+      this.refused += 1;
+      throw systemError(this.code, `${this.code}: operation not permitted, rename '${path}.1.1.tmp' -> '${path}'`);
+    }
+    await super.write(path, text);
+  }
+}
+
 /** Files in memory where the first removal of `path` comes while its waiter renews it: it finds no file, and the file is back at once. */
 class Renewing extends MemoryFiles {
   private readonly path: string;
@@ -880,6 +904,41 @@ describe('HostLock shares', () => {
     assert.deepEqual([clock.sleeps, holders], [[FIRST_IN_LINE_POLL_MS, FIRST_IN_LINE_POLL_MS], ['alpha', 'alpha']], 'it holds the lock while it waits');
     const renewed = { id: 't1', pid: ME, session: 'alpha', purpose: 'heavy: build', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:04.000Z' };
     assert.deepEqual([taking, fileOf(files)], [{ kind: 'taken', lock: renewed }, onDisk(renewed)]);
+  });
+
+  it('keeps the lock it took when Windows refuses the renew and the lock still outlives its longest run (T6816)', async () => {
+    const [path, text] = shareFile(shareOf());
+    const files = new RefusedRenew({ [path]: text }, PATH, 'EPERM');
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const lock = lockOver(files, clock, ME, async (ms) => {
+      await clock.sleep(ms);
+      await files.remove(path);
+    });
+    const taking = await lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined);
+    const taken = { id: 't1', pid: ME, session: 'alpha', purpose: 'heavy: build', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:00.000Z' };
+    assert.deepEqual([taking, fileOf(files), files.refused], [{ kind: 'taken', lock: taken }, onDisk(taken), 1]);
+  });
+
+  it('throws a refused renew once the lock it took would expire before its longest run ends (T6816)', async () => {
+    const [path, text] = shareFile(shareOf());
+    const files = new RefusedRenew({ [path]: text }, PATH, 'EPERM');
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const lock = lockOver(files, clock, ME, async () => {
+      await clock.sleep(11 * 60_000);
+      await files.remove(path);
+    });
+    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined), /EPERM/);
+  });
+
+  it('throws a renew that fails with an error no reader causes (T6816)', async () => {
+    const [path, text] = shareFile(shareOf());
+    const files = new RefusedRenew({ [path]: text }, PATH, 'ENOSPC');
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const lock = lockOver(files, clock, ME, async (ms) => {
+      await clock.sleep(ms);
+      await files.remove(path);
+    });
+    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined), /ENOSPC/);
   });
 
   it('gives up when the shares outlast its wait, releasing the lock it took', async () => {

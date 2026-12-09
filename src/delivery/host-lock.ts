@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { QUEUE_TTL_MARGIN_MINUTES } from '../config/defaults.ts';
 import { isNonNegativeInteger, isRecord } from '../core/guards.ts';
 import type { Files } from '../core/files.ts';
 import { ENV, type Env } from '../core/home.ts';
@@ -1558,10 +1559,25 @@ export class HostLock {
     return (await files.remove(path)) || ((await files.list(this.queue)).includes(name) && (await files.remove(path)));
   }
 
-  /** The lock this step holds, its expiry moved to a whole TTL from now. */
+  /**
+   * The lock this step holds, its expiry moved to a whole TTL from now. The renew replaces the file every waiter polls,
+   * which Windows refuses while any process holds it open; the write already retries for about 10 s, yet a merge died
+   * on it once (T6816). A refused renew keeps the lock as taken while it still outlives the step's longest run (the TTL
+   * less QUEUE_TTL_MARGIN_MINUTES, the bound every step's run is held to), so the step goes on; past that the error is
+   * thrown, as a lock expiring mid-run would let a second step start beside it.
+   */
   private async renew(lock: HostLockInfo): Promise<HostLockInfo> {
-    const renewed: HostLockInfo = { ...lock, expiresAt: new Date(this.ports.clock.now() + this.ttlMs).toISOString() };
-    await this.ports.files.write(this.path, stored(renewed));
+    const now = this.ports.clock.now();
+    const renewed: HostLockInfo = { ...lock, expiresAt: new Date(now + this.ttlMs).toISOString() };
+    try {
+      await this.ports.files.write(this.path, stored(renewed));
+    } catch (error) {
+      const longestRunMs = this.ttlMs - QUEUE_TTL_MARGIN_MINUTES * 60_000;
+      if (isTransientFileError(error) && Date.parse(lock.expiresAt) - now >= longestRunMs) {
+        return lock;
+      }
+      throw error;
+    }
     return renewed;
   }
 
