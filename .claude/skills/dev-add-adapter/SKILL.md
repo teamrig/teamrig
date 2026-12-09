@@ -69,6 +69,9 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
   needs no `--write`.
 - `tools/ci/provider-words.json` counts provider words per file the same way; `node tools/ci/provider-words-cli.ts
   --write` records a fall and refuses a rise.
+- `tools/ci/plugin-api-surface.json` holds the plugin API's exported surface: a port member the adapter needs added
+  as optional raises nothing, only `node tools/ci/plugin-api-surface-cli.ts --write` to record it; one removed, renamed
+  or made required needs `API_VERSION`'s major to rise first, or `npm run check` fails.
 - `tools/ci/host-words.json` counts each host's product word (the first word of its declared name) in the code of
   `src` outside `src/adapters/hosts`: a new host's word counts from the day it ships, so the core asks a port and only
   the adapter names the host.
