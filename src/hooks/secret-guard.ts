@@ -5,7 +5,7 @@ import type { EditCall, HookEvent, HookReply, SearchCall } from '../ports/host/i
 import { resolveDir } from '../push-guard/location.ts';
 import { gitWorkTree } from '../secret-guard/credential-reads.ts';
 import { describeFinding, uniqueFindings, type SecretFinding } from '../secret-guard/findings.ts';
-import { braceAlternatives } from '../secret-guard/glob.ts';
+import { braceAlternatives, hasWildcard } from '../secret-guard/glob.ts';
 import { globFiles, type GuardFolders } from '../secret-guard/glob-files.ts';
 import type { GuardLookups } from '../secret-guard/lookups.ts';
 import { literalFindings, writtenFindings } from '../secret-guard/literals.ts';
@@ -104,7 +104,9 @@ function searchFindings(call: SearchCall, dir: string, rules: SecretRules, folde
  * secret's own name (`namesFileOf`, lead ruling T2882 B): a wildcard over a spelled-out name (`*.json`) stays beside
  * the path, so it refuses nothing a Grep with no glob passes. An alternative its text refuses still passes where a
  * walk lists every file it picks and none is a secret (T6785); the walk only ever lets more through, and runs only for
- * an alternative the text refuses, so a glob that passes costs no disk read.
+ * an alternative the text refuses, so a glob that passes costs no disk read. One whose file name has no wildcard
+ * (`**\/.credentials.json`) names its file outright and is refused with no walk, as a Read of that path is whether
+ * or not the file is there yet (T4870).
  */
 function mayPick(rules: SecretRules, folders: GuardFolders, target: string, glob: string): boolean {
   const globs = glob.length > MAX_GREP_GLOB_LENGTH ? undefined : braceAlternatives(glob, MAX_GREP_ALTERNATIVES);
@@ -113,9 +115,10 @@ function mayPick(rules: SecretRules, folders: GuardFolders, target: string, glob
   }
   const anyDepth = !glob.includes('/');
   const baseOf = (one: string): string => (anyDepth && rules.paths.namesFileOf(one) ? `${target}/**` : target);
+  const namedOutright = (one: string): boolean => !hasWildcard(one.split('/').at(-1) ?? '', 'ripgrep');
   return globs
     .filter((one) => rules.paths.mayName(`${baseOf(one)}/${one}`, { dotfiles: true, sets: 'ripgrep' }))
-    .some((one) => globFiles(target, one, anyDepth, folders)?.some((file) => rules.paths.listed(file)) ?? true);
+    .some((one) => namedOutright(one) || (globFiles(target, one, anyDepth, folders)?.some((file) => rules.paths.listed(file)) ?? true));
 }
 
 /**
