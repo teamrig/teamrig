@@ -6,7 +6,8 @@ import type { SessionTranscripts, TranscriptReader, TranscriptSet, UsageMeter } 
 import { attribute, type OutsideSession, type PeerTeam } from './attribute.ts';
 import type { TranscriptSource } from './discover.ts';
 import { runMeter } from './meter.ts';
-import { MemoryUsageStore, type UsageState, type UsageStorage } from './store.ts';
+import { sumUsage } from './report.ts';
+import { MemoryUsageStore, type DayUsage, type UsageState, type UsageStorage } from './store.ts';
 import { formatUtcDay, MS_PER_DAY } from '../core/time.ts';
 
 /** The id use outside the team and its peer teams on the account is kept under, in its own store. */
@@ -72,6 +73,8 @@ export interface Measured {
   readonly outsideSessions: number;
   /** The titled ones among them with that day's W, the most first. */
   readonly outsideTop: readonly OutsideTitled[];
+  /** Their use that day by the place each ran (`HostSessionFiles.place`), the most W first (#3070). */
+  readonly outsidePlaces: readonly OutsidePlace[];
   /** Sessions whose transcripts still had unread lines after the most runs. */
   readonly behind: readonly string[];
 }
@@ -80,6 +83,16 @@ export interface Measured {
 export interface OutsideTitled {
   readonly title: string;
   readonly w: number;
+}
+
+/**
+ * The outside sessions that ran in one place on the day, and their use there: W, calls and the burn counters. The
+ * place is undefined for the sessions of a host that names none.
+ */
+export interface OutsidePlace {
+  readonly place: string | undefined;
+  readonly sessions: number;
+  readonly usage: DayUsage;
 }
 
 interface Metered {
@@ -106,14 +119,16 @@ async function meterSession(deps: MeasureDeps, store: UsageStorage, session: str
  * What the outside sessions spent on the clock's UTC day, session by session: each session a transcript of which
  * changed that day is metered into a throwaway store from the day's first line, as the meter starts a transcript
  * it has not seen, and counts when it had a call that day. The stored outside totals are one sum over all of them,
- * so neither a count nor a title could be told per day from them; a session that only ran on another day is out.
+ * so neither a count, a title nor a place could be told per day from them; a session that only ran on another day is
+ * out. Each place's use is summed from the same reads, so the split by place costs no read of its own.
  */
-async function outsideOnDay(deps: MeasureDeps, input: MeasureInput, each: readonly OutsideSession[]): Promise<{ sessions: number; top: OutsideTitled[] }> {
+async function outsideOnDay(deps: MeasureDeps, input: MeasureInput, each: readonly OutsideSession[]): Promise<{ sessions: number; top: OutsideTitled[]; places: OutsidePlace[] }> {
   const now = deps.clock.now();
   const day = formatUtcDay(new Date(now));
   const dayStart = now - (now % MS_PER_DAY);
   let sessions = 0;
   const top: OutsideTitled[] = [];
+  const byPlace = new Map<string | undefined, { sessions: number; usage: DayUsage }>();
   for (const { files, title } of each) {
     const paths = [...files.main, ...files.subagents];
     const changed = await Promise.all(paths.map((path) => deps.transcripts.changedAt(path)));
@@ -129,8 +144,11 @@ async function outsideOnDay(deps: MeasureDeps, input: MeasureInput, each: readon
     if (title !== undefined) {
       top.push({ title, w: used.w });
     }
+    const there = byPlace.get(files.place);
+    byPlace.set(files.place, { sessions: (there?.sessions ?? 0) + 1, usage: sumUsage([there?.usage, used]) });
   }
-  return { sessions, top };
+  const places = [...byPlace].map(([place, { sessions: count, usage }]) => ({ place, sessions: count, usage })).sort((a, b) => b.usage.w - a.usage.w);
+  return { sessions, top, places };
 }
 
 /**
@@ -161,7 +179,7 @@ export async function measure(deps: MeasureDeps, input: MeasureInput): Promise<M
     behind.push(OUTSIDE_ID);
   }
   const day = await outsideOnDay(deps, input, found.outsideEach);
-  return { bySession, outside: outside.state, outsideSessions: day.sessions, outsideTop: mergedTitles(day.top), behind };
+  return { bySession, outside: outside.state, outsideSessions: day.sessions, outsideTop: mergedTitles(day.top), outsidePlaces: day.places, behind };
 }
 
 /** One entry per title (two sessions may share one), W summed, the most first. */

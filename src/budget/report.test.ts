@@ -14,6 +14,7 @@ import {
   loopLines,
   missLines,
   missMatrixLines,
+  outsideBurnLines,
   OVER_BUDGET_ADVICE,
   recountLines,
   sessionLines,
@@ -116,8 +117,8 @@ function inBurst(id: string, w: number): SessionToday {
 }
 
 const SESSIONS: readonly SessionToday[] = [session('lead', 7_500_000, 310), session('alpha', 30_000_000, 1_000), session('bravo', 0, 0, 2, LIFT)];
-const OUTSIDE: OutsideToday = { w: 1_200_000, calls: 40, sessions: 2, top: [{ title: 'release checks', w: 1_100_000 }, { title: 'Docs', w: 100_000 }] };
-const NOBODY_OUTSIDE: OutsideToday = { w: 0, calls: 0, sessions: 0, top: [] };
+const OUTSIDE: OutsideToday = { w: 1_200_000, calls: 40, sessions: 2, top: [{ title: 'release checks', w: 1_100_000 }, { title: 'Docs', w: 100_000 }], places: [] };
+const NOBODY_OUTSIDE: OutsideToday = { w: 0, calls: 0, sessions: 0, top: [], places: [] };
 const REPORT: TodayReport = { week: WEEK, fiveHour: undefined, teamPct: WEEK.allowancePct, sessions: SESSIONS, groups: [], classes: undefined, peers: [], outside: OUTSIDE, behind: [], all: false, zone: TimeZone.UTC, overAction: 'ask-lead' };
 /** At WEEK's 7.5M W per percent: Roadmap 2% today and 10% of the week, Improvements past its 15%, a class the config dropped, and the rest. */
 const CLASSES: readonly ClassRow[] = [
@@ -510,6 +511,46 @@ describe('recountLines', () => {
     const short = recountLines('2026-10-14', { week: UNKNOWN, sessions: SESSIONS, outside: { ...OUTSIDE, sessions: 6, top }, all: false });
     assert.equal(short[4], 'Not on the team: 6 Claude Code sessions (top by W: a 600k, b 500k, c 400k, d 300k, e 200k, +1 more titled), 1.20M W in 40 calls.');
   });
+
+  it('breaks the use outside down by folder that day, the most W first (#3070)', () => {
+    const places = [
+      { place: '~-shop', sessions: 2, w: 900_000 },
+      { place: '~-docs', sessions: 1, w: 300_000 },
+    ];
+    const lines = recountLines('2026-10-14', { week: UNKNOWN, sessions: SESSIONS, outside: { ...OUTSIDE, places }, all: false });
+    const at = lines.findIndex((line) => line.startsWith('Not on the team'));
+    assert.deepEqual(lines.slice(at + 1, at + 4), ['  By folder, that day, the most W first:', '  ~-shop  900k W  2 sessions', '  ~-docs  300k W   1 session']);
+  });
+});
+
+describe('the use outside the team by folder (#3070)', () => {
+  const outsideBlock = (places: OutsideToday['places']): string[] => {
+    const lines = todayLines({ ...REPORT, outside: { ...OUTSIDE, places } });
+    const at = lines.findIndex((line) => line.startsWith('Not on the team'));
+    return lines.slice(at + 1).filter((line) => line.startsWith('  '));
+  };
+
+  it('shows each folder with its W and sessions today, the most W first', () => {
+    assert.deepEqual(outsideBlock([{ place: '~-shop', sessions: 3, w: 1_000_000 }, { place: '~-docs', sessions: 1, w: 200_000 }]), [
+      '  By folder, today, the most W first:',
+      '  ~-shop  1.00M W  3 sessions',
+      '  ~-docs   200k W   1 session',
+    ]);
+  });
+
+  it('shows the 8 folders with the most W, and the rest on one line', () => {
+    const places = Array.from({ length: 11 }, (_, index) => ({ place: `~-p${index}`, sessions: 1, w: (11 - index) * 100_000 }));
+    const block = outsideBlock(places);
+    assert.equal(block.length, 1 + 8 + 1);
+    assert.equal(block[1]?.trim().split(/\s+/)[0], '~-p0');
+    assert.match(block.at(-1) ?? '', /^ {2}3 more folders\s+600k W\s+3 sessions$/);
+  });
+
+  it('names the sessions of a host that names no folder apart, and shows nothing while none names one', () => {
+    assert.match(outsideBlock([{ place: '~-shop', sessions: 1, w: 500_000 }, { place: undefined, sessions: 2, w: 100_000 }]).at(-1) ?? '', /^ {2}\(no folder named\)\s+100k W\s+2 sessions$/);
+    assert.deepEqual(outsideBlock([{ place: undefined, sessions: 2, w: 100_000 }]), []);
+    assert.deepEqual(outsideBlock([]), []);
+  });
 });
 
 function usage(w: number, calls: number, patterns: Partial<Record<PatternField, number>> = {}): DayUsage {
@@ -592,6 +633,26 @@ describe('loop patterns', () => {
       'Loop patterns, lead: count, then W (UTC days)',
       'Left out, nothing metered: 10-13, 10-14 (add --day 2026-10-13 to read one).',
     ]);
+  });
+});
+
+describe('outsideBurnLines (#3070)', () => {
+  it('splits the outside W by folder and by what started the turns, the 8 folders with the most W first, the rest on one row', () => {
+    const shop = usage(900_000, 30, { ownerW: 100_000, notificationW: 800_000 });
+    const docs = usage(300_000, 10, { peerW: 300_000 });
+    const tail = Array.from({ length: 8 }, (_, index) => ({ place: `~-p${index}`, usage: usage(10_000, 1, { otherW: 10_000 }) }));
+    const lines = outsideBurnLines('2026-10-14', [{ place: '~-shop', usage: shop }, { place: '~-docs', usage: docs }, ...tail]);
+    assert.equal(lines[0], 'Burn outside the team by folder, 2026-10-14 (UTC): W by what started the turn');
+    assert.deepEqual(lines[1]?.trim().split(/\s{2,}/), ['owner turns', 'peer messages', 'notifications', 'scheduled wakes', 'subagent runs', 'other turns', 'all W']);
+    assert.deepEqual(lines[2]?.trim().split(/\s+/), ['~-shop', '100k', '0', '800k', '0', '0', '0', '900k']);
+    assert.deepEqual(lines[3]?.trim().split(/\s+/), ['~-docs', '0', '300k', '0', '0', '0', '0', '300k']);
+    assert.equal(lines.length, 2 + 8 + 1);
+    assert.deepEqual(lines.at(-1)?.trim().split(/\s{2,}/), ['2 more folders', '0', '0', '0', '0', '0', '20k', '20k']);
+  });
+
+  it('shows nothing while no session names a folder', () => {
+    assert.deepEqual(outsideBurnLines('2026-10-14', [{ place: undefined, usage: usage(5, 1) }]), []);
+    assert.deepEqual(outsideBurnLines('2026-10-14', []), []);
   });
 });
 

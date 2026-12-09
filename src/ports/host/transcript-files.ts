@@ -39,6 +39,12 @@ export interface TranscriptSet {
 /** The transcripts of one host session: its own (none when only its helpers wrote), then its helpers'. */
 export interface HostSessionFiles extends TranscriptSet {
   readonly hostSession: string;
+  /**
+   * Where the session ran, as a local report may print it: the project folder, a worktree's folded into its
+   * repository's, the person's home folder shown as `~`. One place per session, though it may have run in more.
+   * Left out by a host that files sessions by date, not by folder.
+   */
+  readonly place?: string;
 }
 
 /** The transcripts of the person of one run, found through its folders. */

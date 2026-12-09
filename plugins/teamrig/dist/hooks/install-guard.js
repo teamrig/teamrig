@@ -455,7 +455,7 @@ function nestedRun(command, launched, dialect, held) {
         return fed.kind === 'script' ? fed : undefined;
     }
     if (dialect === 'bash' && launched.kind === 'program' && !launched.program.dynamic && SOURCES.has(programName(launched.program.text))) {
-        return { kind: 'script', script: body, dialect, sameShell: true, env: launched.env, chdirs: [], runner: launched.runner, captured: launched.captured };
+        return { kind: 'script', script: body, dialect, sameShell: true, from: [], env: launched.env, chdirs: [], runner: launched.runner, captured: launched.captured };
     }
     return undefined;
 }

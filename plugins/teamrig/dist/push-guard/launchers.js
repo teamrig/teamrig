@@ -158,14 +158,15 @@ function assignmentOf(word) {
 const COMMAND_OPTIONS = new Set(['-c', '--command', '--session-command']);
 /**
  * su, runuser or script's words as their getopt reads them, which takes options anywhere before `--`: the last
- * `-c` command line (null when its value is missing), the `-u` user (runuser), and the operands in order.
- * Undefined when a word is an option the program does not have.
+ * `-c` command line with the word it is read from (null when its value is missing), the `-u` user (runuser), and the
+ * operands in order. Undefined when a word is an option the program does not have.
  */
 function permutedOptions(table, args) {
     const read = { operands: [] };
-    const take = (option, value) => {
+    // `word` is the argument `value` is read from: the option's own word for an attached value (`-cX`, `--command=X`).
+    const take = (option, value, word = value) => {
         if (COMMAND_OPTIONS.has(option)) {
-            read.command = value;
+            read.command = value === null || word === null ? null : { value, word };
         }
         else if ((option === '-u' || option === '--user') && value !== null) {
             read.user = value;
@@ -185,7 +186,7 @@ function permutedOptions(table, args) {
                 return undefined;
             }
             if (equals !== -1 && found.argument !== 'none') {
-                take(`--${found.name}`, { text: text.slice(equals + 1), dynamic: word.dynamic });
+                take(`--${found.name}`, { text: text.slice(equals + 1), dynamic: word.dynamic }, word);
             }
             else if (found.argument === 'required') {
                 index += 1;
@@ -203,7 +204,12 @@ function permutedOptions(table, args) {
                     if (rest === undefined && argument === 'required') {
                         index += 1;
                     }
-                    take(`-${text.charAt(at)}`, rest ?? (argument === 'required' ? (args[index] ?? null) : null));
+                    if (rest === undefined) {
+                        take(`-${text.charAt(at)}`, argument === 'required' ? (args[index] ?? null) : null);
+                    }
+                    else {
+                        take(`-${text.charAt(at)}`, rest, word);
+                    }
                     break;
                 }
             }
@@ -349,7 +355,7 @@ class LaunchReader {
             const handler = args.find((arg) => arg.text !== '--');
             const first = args[0]?.text ?? '';
             if (handler !== undefined && first !== '-l' && first !== '-p' && handler.text !== '-' && handler.text !== '' && args.length >= 2) {
-                return this.script(handler, 'bash', true);
+                return this.script(handler, 'bash', true, [handler]);
             }
         }
         if (this.dialect === 'bash' && name === 'entr') {
@@ -370,12 +376,12 @@ class LaunchReader {
             return this.cmd(args);
         }
         if (name === 'eval' && this.dialect === 'bash') {
-            return args.length === 0 ? NOTHING : this.script(joinWords(args, false), 'bash', true);
+            return args.length === 0 ? NOTHING : this.script(joinWords(args, false), 'bash', true, args);
         }
         if ((name === 'invoke-expression' || name === 'iex') && this.dialect === 'powershell') {
             const script = args.find((arg) => !arg.text.startsWith('-'));
             // With no script of its own it runs what the pipeline hands it: `'...' | iex`.
-            return script === undefined ? this.fromStdin('powershell') : this.script(script, 'powershell', true);
+            return script === undefined ? this.fromStdin('powershell') : this.script(script, 'powershell', true, [script]);
         }
         if (this.dialect === 'powershell' && (name === 'start-process' || name === 'saps' || name === 'start')) {
             return this.startProcess(args);
@@ -410,7 +416,7 @@ class LaunchReader {
                 return undefined;
             }
             const command = args[lockFile + 2];
-            return command === undefined ? missing : this.script(command, 'bash', false);
+            return command === undefined ? missing : this.script(command, 'bash', false, [command]);
         }
         const read = permutedOptions(table, args);
         if (read === undefined) {
@@ -421,7 +427,7 @@ class LaunchReader {
         }
         if (read.command !== undefined) {
             // runuser refuses -u with -c; the guard reads both rather than guess which one runs.
-            return name === 'runuser' && read.user !== undefined ? { kind: 'opaque', reason: 'runuser gets both -u and -c', gated: true } : this.script(read.command, 'bash', false);
+            return name === 'runuser' && read.user !== undefined ? { kind: 'opaque', reason: 'runuser gets both -u and -c', gated: true } : this.script(read.command.value, 'bash', false, [read.command.word]);
         }
         if (name === 'script') {
             return undefined;
@@ -488,7 +494,7 @@ class LaunchReader {
         if (command === undefined) {
             return NOTHING;
         }
-        return shell ? this.script(command, 'bash', false) : { kind: 'next', words: args.slice(index) };
+        return shell ? this.script(command, 'bash', false, [command]) : { kind: 'next', words: args.slice(index) };
     }
     /**
      * `find ... -exec cmd args ;` runs `cmd args` for each file: the
@@ -511,8 +517,8 @@ class LaunchReader {
         const end = rest.findIndex((arg) => arg.text === ';' || arg.text === '+');
         return { kind: 'next', words: end === -1 ? rest : rest.slice(0, end) };
     }
-    script(script, dialect, sameShell) {
-        return { kind: 'script', script, dialect, sameShell, env: this.env, chdirs: this.chdirs, runner: this.runner, captured: this.captured };
+    script(script, dialect, sameShell, from) {
+        return { kind: 'script', script, dialect, sameShell, from, env: this.env, chdirs: this.chdirs, runner: this.runner, captured: this.captured };
     }
     file(file, dialect, command) {
         return { kind: 'file', file, dialect, command, env: this.env, chdirs: this.chdirs, runner: this.runner, captured: this.captured };
@@ -522,7 +528,7 @@ class LaunchReader {
      * of its own. Without one, or under `xargs`, which feeds stdin to the arguments, the commands are unknown.
      */
     fromStdin(dialect) {
-        return this.stdin === undefined || this.stdinArgs ? STDIN_SCRIPT : this.script(this.stdin, dialect, false);
+        return this.stdin === undefined || this.stdinArgs ? STDIN_SCRIPT : this.script(this.stdin, dialect, false, []);
     }
     /**
      * Reads a wrapper's options, getopt style, and returns the words of the program it runs. A program with an
@@ -676,7 +682,7 @@ class LaunchReader {
             if (this.stdinArgs && (operand === undefined || !/\s/.test(operand.text) || replaced)) {
                 return STDIN_SCRIPT;
             }
-            return operand === undefined ? NOTHING : this.script(operand, 'bash', false);
+            return operand === undefined ? NOTHING : this.script(operand, 'bash', false, [operand]);
         }
         return operand === undefined || stdin ? this.fromStdin('bash') : this.file(operand, 'bash', [head, ...args]);
     }
@@ -694,13 +700,13 @@ class LaunchReader {
             }
             const option = powerShellOption(word.text);
             if (option === undefined) {
-                return name === 'powershell' ? this.script(joinWords(args.slice(index), false), 'powershell', false) : this.file(word, 'powershell', command);
+                return name === 'powershell' ? this.script(joinWords(args.slice(index), false), 'powershell', false, args.slice(index)) : this.file(word, 'powershell', command);
             }
             const value = args[index + 1];
             switch (option) {
                 case 'command': {
                     const rest = args.slice(index + 1);
-                    return rest[0]?.text === '-' ? this.fromStdin('powershell') : rest.length === 0 ? NOTHING : this.script(joinWords(rest, false), 'powershell', false);
+                    return rest[0]?.text === '-' ? this.fromStdin('powershell') : rest.length === 0 ? NOTHING : this.script(joinWords(rest, false), 'powershell', false, rest);
                 }
                 case 'encoded':
                     return value === undefined ? NOTHING : this.encoded(value);
@@ -725,7 +731,7 @@ class LaunchReader {
         if (value.dynamic || !/^[A-Za-z0-9+/]+={0,2}$/.test(value.text)) {
             return { kind: 'opaque', reason: 'an encoded PowerShell command cannot be read', gated: false };
         }
-        return this.script(staticWord(Buffer.from(value.text, 'base64').toString('utf16le')), 'powershell', false);
+        return this.script(staticWord(Buffer.from(value.text, 'base64').toString('utf16le')), 'powershell', false, [value]);
     }
     /** `cmd /c` and `/k` run the rest of the line (`//c` from Git Bash, or attached: `/cgit`); otherwise cmd reads stdin. */
     cmd(args) {
@@ -735,7 +741,7 @@ class LaunchReader {
             if (run !== null) {
                 const attached = run[1] ?? '';
                 const rest = [...(attached === '' ? [] : [{ text: attached, dynamic: word.dynamic }]), ...args.slice(index + 1)];
-                return rest.length === 0 ? NOTHING : this.script(joinWords(rest, true), 'cmd', false);
+                return rest.length === 0 ? NOTHING : this.script(joinWords(rest, true), 'cmd', false, [word, ...args.slice(index + 1)]);
             }
             if (!word.text.startsWith('/')) {
                 break;
@@ -845,7 +851,7 @@ class LaunchReader {
                     return { kind: 'opaque', reason: 'the encoded command redact-exec runs cannot be decoded', gated: true, command: { program: head, args } };
                 }
                 this.runner = true;
-                return this.script({ text: decoded, dynamic: false }, shell, false);
+                return this.script({ text: decoded, dynamic: false }, shell, false, [encoded]);
             }
         }
         if (end === -1) {
@@ -861,7 +867,7 @@ class LaunchReader {
         }
         this.runner = true;
         if (words.length === 1) {
-            return this.script(only, shell, false);
+            return this.script(only, shell, false, [only]);
         }
         this.called = true;
         return { kind: 'next', words };

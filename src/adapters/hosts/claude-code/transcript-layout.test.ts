@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { MemoryTranscripts } from '../../../testing/memory-transcripts.ts';
-import { claudeProjectSlug, discoverTranscripts, findTranscript, lastWriteOf, newestProjectTranscript, projectTranscriptPath } from './transcript-layout.ts';
+import { claudePlaceOf, claudeProjectSlug, discoverTranscripts, findTranscript, lastWriteOf, newestProjectTranscript, projectTranscriptPath } from './transcript-layout.ts';
 
 const ROOT = join('/', 'u', '.claude', 'projects');
 const A = '0123abcd-0000-4000-8000-00000000000a';
@@ -22,6 +22,28 @@ describe('claudeProjectSlug', () => {
   it('names a project folder as Claude Code does: every character but a letter or digit becomes -', () => {
     assert.equal(claudeProjectSlug(String.raw`D:\work\shop-app`), 'D--work-shop-app');
     assert.equal(claudeProjectSlug('/srv/my.app'), '-srv-my-app');
+  });
+});
+
+describe('claudePlaceOf', () => {
+  it("folds a worktree's folder into its repository's, Claude Code's own worktrees and .worktrees alike", () => {
+    assert.equal(claudePlaceOf('-srv-shop--claude-worktrees-fix-login', undefined), '-srv-shop');
+    assert.equal(claudePlaceOf('-srv-shop--worktrees-feat-cart', undefined), '-srv-shop');
+    assert.equal(claudePlaceOf(claudeProjectSlug(String.raw`D:\work\shop\.worktrees\x`), undefined), 'D--work-shop');
+  });
+
+  it("leaves a folder that only looks like a worktree's as it is", () => {
+    assert.equal(claudePlaceOf('-srv-my-worktrees-app', undefined), '-srv-my-worktrees-app');
+    assert.equal(claudePlaceOf('-srv-claude-worktrees', undefined), '-srv-claude-worktrees');
+  });
+
+  it('shows the home folder as ~, and a folder under it from ~, never another account whose name starts the same', () => {
+    const home = join('/', 'people', 'u');
+    assert.equal(claudePlaceOf('-people-u', home), '~');
+    assert.equal(claudePlaceOf('-people-u-dev-shop--claude-worktrees-x', home), '~-dev-shop');
+    assert.equal(claudePlaceOf('-people-u--teamrig-team', home), '~--teamrig-team');
+    assert.equal(claudePlaceOf('-people-user2-shop', home), '-people-user2-shop');
+    assert.equal(claudePlaceOf('D--people-u-shop', String.raw`D:\people\u`), '~-shop');
   });
 });
 
@@ -45,9 +67,18 @@ describe('discoverTranscripts', () => {
         hostSession: A,
         main: [join(ROOT, 'p1', `${A}.jsonl`), join(ROOT, 'p2', `${A}.jsonl`)],
         subagents: [join(ROOT, 'p1', A, 'subagents', 'agent-1.jsonl'), join(ROOT, 'p1', A, 'subagents', 'agent-2.jsonl')],
+        place: 'p1',
       },
-      { hostSession: C, main: [], subagents: [join(ROOT, 'p2', C, 'subagents', 'agent-9.jsonl')] },
+      { hostSession: C, main: [], subagents: [join(ROOT, 'p2', C, 'subagents', 'agent-9.jsonl')], place: 'p2' },
     ]);
+  });
+
+  it("places a session by its own transcript's folder before a folder only its helpers wrote in, the home folder as ~ (#3070)", async () => {
+    const transcripts = new MemoryTranscripts();
+    transcripts.set(join(ROOT, '-a-helpers-only', A, 'subagents', 'agent-1.jsonl'), 's', TODAY);
+    transcripts.set(join(ROOT, '-people-u-shop', `${A}.jsonl`), 'a', TODAY);
+    const [found] = await discoverTranscripts(transcripts, ROOT, SINCE, join('/', 'people', 'u'));
+    assert.equal(found?.place, '~-shop');
   });
 
   it('finds nothing in a missing folder', async () => {

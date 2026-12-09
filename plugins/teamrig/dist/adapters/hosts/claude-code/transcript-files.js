@@ -8,14 +8,17 @@ export function transcriptFiles(paths, platform) {
     return {
         of: (folders, userHome) => {
             const projectsDir = paths.transcriptsFolder(userHome);
-            return projectsDir === undefined ? undefined : claudeSessionTranscripts(folders, projectsDir, platform);
+            return projectsDir === undefined ? undefined : claudeSessionTranscripts(folders, projectsDir, platform, userHome);
         },
     };
 }
-/** The Claude Code transcripts kept in `projectsDir`, one folder per project, listed through `folders`. */
-export function claudeSessionTranscripts(folders, projectsDir, platform) {
+/**
+ * The Claude Code transcripts kept in `projectsDir`, one folder per project, listed through `folders`; a session's
+ * place shows `userHome` as `~`.
+ */
+export function claudeSessionTranscripts(folders, projectsDir, platform, userHome) {
     return {
-        sessionsSince: (since) => discoverTranscripts(folders, projectsDir, since),
+        sessionsSince: (since) => discoverTranscripts(folders, projectsDir, since, userHome),
         fileOf: (hostSession, project) => findTranscript(folders, projectsDir, project, hostSession),
         resumeFileOf: (project, hostSession) => projectTranscriptIn(folders, projectsDir, project, hostSession),
         newestIn: (project) => newestProjectTranscript(folders, projectsDir, project),

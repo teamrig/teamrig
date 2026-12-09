@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { attribute } from "./attribute.js";
 import { runMeter } from "./meter.js";
+import { sumUsage } from "./report.js";
 import { MemoryUsageStore } from "./store.js";
 import { formatUtcDay, MS_PER_DAY } from "../core/time.js";
 /** The id use outside the team and its peer teams on the account is kept under, in its own store. */
@@ -36,7 +37,8 @@ async function meterSession(deps, store, session, transcripts, input) {
  * What the outside sessions spent on the clock's UTC day, session by session: each session a transcript of which
  * changed that day is metered into a throwaway store from the day's first line, as the meter starts a transcript
  * it has not seen, and counts when it had a call that day. The stored outside totals are one sum over all of them,
- * so neither a count nor a title could be told per day from them; a session that only ran on another day is out.
+ * so neither a count, a title nor a place could be told per day from them; a session that only ran on another day is
+ * out. Each place's use is summed from the same reads, so the split by place costs no read of its own.
  */
 async function outsideOnDay(deps, input, each) {
     const now = deps.clock.now();
@@ -44,6 +46,7 @@ async function outsideOnDay(deps, input, each) {
     const dayStart = now - (now % MS_PER_DAY);
     let sessions = 0;
     const top = [];
+    const byPlace = new Map();
     for (const { files, title } of each) {
         const paths = [...files.main, ...files.subagents];
         const changed = await Promise.all(paths.map((path) => deps.transcripts.changedAt(path)));
@@ -59,8 +62,11 @@ async function outsideOnDay(deps, input, each) {
         if (title !== undefined) {
             top.push({ title, w: used.w });
         }
+        const there = byPlace.get(files.place);
+        byPlace.set(files.place, { sessions: (there?.sessions ?? 0) + 1, usage: sumUsage([there?.usage, used]) });
     }
-    return { sessions, top };
+    const places = [...byPlace].map(([place, { sessions: count, usage }]) => ({ place, sessions: count, usage })).sort((a, b) => b.usage.w - a.usage.w);
+    return { sessions, top, places };
 }
 /**
  * Counts every Claude Code session's use up to now into the stores: each team session's transcripts
@@ -89,7 +95,7 @@ export async function measure(deps, input) {
         behind.push(OUTSIDE_ID);
     }
     const day = await outsideOnDay(deps, input, found.outsideEach);
-    return { bySession, outside: outside.state, outsideSessions: day.sessions, outsideTop: mergedTitles(day.top), behind };
+    return { bySession, outside: outside.state, outsideSessions: day.sessions, outsideTop: mergedTitles(day.top), outsidePlaces: day.places, behind };
 }
 /** One entry per title (two sessions may share one), W summed, the most first. */
 function mergedTitles(top) {

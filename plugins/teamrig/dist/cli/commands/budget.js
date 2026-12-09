@@ -22,7 +22,7 @@ import { resetStockLines } from "../../budget/resets.js";
 import { budgetSplitOf, crossLiftPlaceOf, dailyBudgetOf, groupPartsOf, liftPlaceOf, liftWeekPctOf, teamPartOf } from "../../budget/parts.js";
 import { fundForDay, isPaused, pausableOf } from "../../budget/pause.js";
 import { nextPeriod, sightOf } from "../../budget/period.js";
-import { burnLines, loopLines, missLines, missMatrixLines, recountLines, sessionLines, sumDays, sumUsage, taskLines, todayLines, unmeasuredWeekLine, weekLine, } from "../../budget/report.js";
+import { burnLines, loopLines, missLines, missMatrixLines, outsideBurnLines, recountLines, sessionLines, sumDays, sumUsage, taskLines, todayLines, unmeasuredWeekLine, weekLine, } from "../../budget/report.js";
 import { effortOfStatus, snapshotDirOf, snapshotOfStatus, statusLineText, } from "../../budget/snapshot.js";
 import { readFolderFiveHour } from "../../budget/five-hour-summary.js";
 import { CURSOR_DAYS_KEPT, DAYS_KEPT, EMPTY_USAGE, MemoryUsageStore, UsageStore } from "../../budget/store.js";
@@ -273,6 +273,10 @@ export async function budget(args, runtime) {
         const states = id === undefined ? [...measured.bySession.values(), measured.outside] : [measured.bySession.get(id) ?? EMPTY_USAGE];
         const table = loops ? loopLines : burn ? burnLines : missLines;
         lines = table(id === undefined ? 'every session, outside the team too' : (roster.nameOf(id) ?? id), days, sumDays(states, days), source);
+        if (burn && id === undefined) {
+            // The day measured (today, or the one recounted) is the only one split by folder.
+            lines.push(...outsideBurnLines(formatUtcDay(new Date(now)), measured.outsidePlaces));
+        }
     }
     else if (id !== undefined) {
         const session = sessions.find((each) => each.id === id);
@@ -282,7 +286,10 @@ export async function budget(args, runtime) {
     else {
         const today = formatUtcDay(new Date(now));
         const outsideToday = measured.outside.byDay[today];
-        const outside = { w: wSince([measured.outside], week.todayFrom, now), calls: outsideToday?.calls ?? 0, sessions: measured.outsideSessions, top: measured.outsideTop };
+        const outside = { w: wSince([measured.outside], week.todayFrom, now), calls: outsideToday?.calls ?? 0, sessions: measured.outsideSessions,
+            top: measured.outsideTop,
+            places: measured.outsidePlaces.map(({ place, sessions: count, usage }) => ({ place, sessions: count, w: usage.w })),
+        };
         const behind = measured.behind.map((each) => (each === OUTSIDE_ID ? 'outside the team' : (roster.nameOf(each) ?? each)));
         // The team's sessions alone, so the rows add up to the team's row of the table above them.
         const classes = tasks === undefined ? undefined : classRowsOf({ states: [...measured.bySession.values()], tasks, focus: config.focus, todayFrom: week.todayFrom, weekFrom: week.window?.start, now });

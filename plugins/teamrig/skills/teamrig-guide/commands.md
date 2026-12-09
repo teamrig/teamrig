@@ -9212,8 +9212,11 @@ Flags:
   finished background task or a helper's report), a scheduled wake, a subagent or anything else, with their W;
   cold calls (at least 20,000 tokens and half the context re-written to the cache, after an idle hour or a
   compaction) with that write's W; compactions; and read after read's share of the W (goal: under 12%). A day
-  metered before teamrig 0.34.0 sorted its turns is left out and named. The lead reads `budget --burn --all`
-  weekly to see where the week went.
+  metered before teamrig 0.34.0 sorted its turns is left out and named. With no session named, a second table
+  splits the use outside the team on the day measured (today, or the `--day` recounted) by folder, as `By folder`
+  above does, with the W of each kind of turn, so notifications and owner turns outside the team show where they
+  ran; earlier days have no such split, as the store keeps the outside use as one sum. The lead reads
+  `budget --burn --all` weekly to see where the week went.
 - `--misses`: rule misses, each out of the times the rule applied (`misses/chances`), one row per session over
   the last days; with a session, that session by day. Each is read from a command's own words, never from text
   that only quotes one:
@@ -9324,7 +9327,12 @@ of (`the team` or `group <sub-lead>`), and its heading says that quiet hours do 
 to a group's. With no status line snapshot and no `budget.weeklyLimitW`, the week line says its use is
 unknown and the table gives W and calls only. `Not on the team: N Claude Code sessions (top by W: <title> <W>, ...)`
 counts the tabs not tied to a session that made a call that day (with `--day`, the day picked) and names the top
-ones by that day's W.
+ones by that day's W. Under it, `By folder` lists where that use ran, the most W first: the 8 folders with the most
+on lines of their own (W, sessions), the rest on one `N more folders` line. A folder is the project folder the AI
+CLI files a session under, a worktree's folded into its repository's (the worktree folders, `.worktrees/` and the AI
+CLI's own), the
+home folder shown as `~`; an AI CLI that files sessions by date names none, and its sessions share a
+`(no folder named)` line. Only this local report prints folder names.
 With other teams on the same Claude account that have the budget on, a `team <id> (<n>)` row for each follows the
 sessions: the use of its n sessions as its own meter last stored it, against its part of the account's daily budget
 (`-` when it has none). The rows and the outside use then add up to the account's day, and the outside line reads

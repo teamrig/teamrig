@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { MemoryTranscripts } from '../../../testing/memory-transcripts.ts';
 import { hostPaths } from './paths.ts';
 import { transcriptFiles } from './transcript-files.ts';
+import { claudeProjectSlug } from './transcript-layout.ts';
 
 const HOME = join('/', 'u');
 const PATHS = hostPaths({}, process.platform);
@@ -33,8 +34,15 @@ describe('Claude Code transcriptFiles', () => {
   it('finds the sessions written since a time, with their subagents, in its transcripts folder', async () => {
     const files = transcriptFiles(PATHS, process.platform).of(world(), HOME) ?? assert.fail('the folder is known');
     assert.deepEqual(await files.sessionsSince(SINCE), [
-      { hostSession: A, main: [join(ROOT, SLUG, `${A}.jsonl`), join(ROOT, 'other', `${A}.jsonl`)].sort(), subagents: [join(ROOT, SLUG, A, 'subagents', 'agent-1.jsonl')] },
+      { hostSession: A, main: [join(ROOT, SLUG, `${A}.jsonl`), join(ROOT, 'other', `${A}.jsonl`)].sort(), subagents: [join(ROOT, SLUG, A, 'subagents', 'agent-1.jsonl')], place: SLUG },
     ]);
+  });
+
+  it('names the place of a session that ran under the home folder from the home folder it is given, as ~', async () => {
+    const files = new MemoryTranscripts();
+    files.set(join(ROOT, claudeProjectSlug(join(HOME, 'app')), `${A}.jsonl`), 'a', TODAY);
+    const found = transcriptFiles(PATHS, process.platform).of(files, HOME) ?? assert.fail('the folder is known');
+    assert.deepEqual((await found.sessionsSince(SINCE)).map(({ place }) => place), ['~-app']);
   });
 
   it("finds a session's transcript in its project's folder first, else its newest anywhere", async () => {

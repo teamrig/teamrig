@@ -762,10 +762,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       any other failure stops a repository, and a rerun adds only what is still missing
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
-      and the team's spend by class against focus.allocation;
+      the team's spend by class against focus.allocation, and the use outside the team by folder;
       <id|name>: that session by day; --loops: the loop patterns by day; --burn: what started the
-      turns, cold calls and compactions by day; --misses: rule misses out of their chances, per
-      session, or by day for one; --day: a past day recounted
+      turns, cold calls and compactions by day, and the outside use on the day by folder; --misses:
+      rule misses out of their chances, per session, or by day for one; --day: a past day recounted
   budget --task <T<n>>
       each session's W on that task by UTC day; a turn's W splits equally over the task ids its calls
       name: T<n> in a command, t<n>- in a branch or path, not one a teamrig text, note, proof or

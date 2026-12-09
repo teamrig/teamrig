@@ -286,6 +286,7 @@ describe('evaluatePushes: where a push hides', () => {
       [`x='${'$('.repeat(20)}git push origin main${')'.repeat(20)}'; echo \${x@P}`, 'ask', 'doubt'],
       ["git commit -m 'run $(git log -1) first'", 'allow'],
       ["bash -c 'echo $(git push origin feature)'", 'allow'],
+      ["bash -c 'echo ${1@P}' _ '$(git push origin main)'", 'ask', 'doubt'],
       [`grep -n "^##\\|push(\\\`##\\|'## " src/push-guard/push.ts`, 'allow'],
     ]);
   });

@@ -157,10 +157,6 @@ export function configWrite(args) {
     }
     return value === undefined ? undefined : { kind: 'set', key, value };
 }
-/** True when `word` is one of the variables a launcher sets for the shell it starts, as written. */
-function setsFor(script, word) {
-    return isAssignmentWord(word.text) && script.env.some(({ name, value }) => word.text === `${name}=${value.text}`);
-}
 /** Quotes a word for a bash command line, so a git shell alias gets its arguments as typed. */
 function shellQuote(word) {
     return word.dynamic ? word.text : `'${word.text.replace(/'/g, `'\\''`)}'`;
@@ -552,11 +548,12 @@ class GitInvocationFinder {
      * substitution bash runs there (see {@link parseHeldText}).
      */
     visitHeld(command, launched, rereads, location, depth) {
-        const script = launched?.kind === 'script' ? launched : undefined;
+        const from = launched?.kind === 'script' ? launched.from : [];
         for (const word of command.words) {
-            // A shell that runs a word as a script reads its substitutions as commands already; the variables set for it
-            // (`PS4='...' bash -xc`) are values it may read again.
-            if (word.held === undefined || (script !== undefined && !setsFor(script, word))) {
+            // A shell that runs a word as a script reads its substitutions as commands already; the command's other words,
+            // the variables set for it (`PS4='...' bash -xc`) and its positional arguments (`bash -c '...' _ '...'`), are
+            // values it may read again.
+            if (word.held === undefined || from.includes(word)) {
                 continue;
             }
             this.readHeld(word.held, rereads || isAssignmentWord(word.text), location, depth);

@@ -127,6 +127,33 @@ describe('measure: the outside sessions of one UTC day (#75)', () => {
   });
 });
 
+describe('measure: the outside sessions of one UTC day by folder (#3070)', () => {
+  const SHOP = '00000012-0000-4000-8000-000000000009';
+  const SHOP_TREE = '00000013-0000-4000-8000-00000000000a';
+  const DOCS = '00000014-0000-4000-8000-00000000000b';
+  const YESTERDAY_ONLY = '00000015-0000-4000-8000-00000000000c';
+
+  it("shows each folder outside the team with that day's W and sessions, the most first, a worktree's in its repository's", async () => {
+    const transcripts = new MemoryTranscripts();
+    const changed = Date.parse(NOW);
+    transcripts.set(join(PROJECTS, '-u-shop', `${SHOP}.jsonl`), transcript([replyOn(DAY, 'p1', 300)]), changed);
+    transcripts.set(join(PROJECTS, '-u-shop--claude-worktrees-fix', `${SHOP_TREE}.jsonl`), transcript([replyOn(DAY, 'p2', 200)]), changed);
+    transcripts.set(join(PROJECTS, '-u-docs', `${DOCS}.jsonl`), transcript([replyOn(DAY, 'p3', 600)]), changed);
+    transcripts.set(join(PROJECTS, '-u-old', `${YESTERDAY_ONLY}.jsonl`), transcript([replyOn('2030-01-07', 'p4', 9_000)]), Date.parse('2030-01-07T20:00:00Z'));
+    const { input } = world();
+    const deps: MeasureDeps = { transcripts, reader: shippedTranscripts(), usage: shippedUsage(), titleOf: async () => undefined, team: new MemoryUsageStore(), outside: new MemoryUsageStore(), clock: new FakeClock(NOW) };
+    const measured = await measure(deps, { ...input, sessions: claudeSessionTranscripts(transcripts, PROJECTS, 'linux', join('/', 'u')), areaBySession: new Map() });
+    // docs' one session has a later id than shop's, so only the order by W puts docs first.
+    assert.deepEqual(
+      measured.outsidePlaces.map(({ place, sessions, usage }) => ({ place, sessions, w: usage.w, calls: usage.calls })),
+      [
+        { place: '~-docs', sessions: 1, w: 600, calls: 1 },
+        { place: '~-shop', sessions: 2, w: 500, calls: 2 },
+      ],
+    );
+  });
+});
+
 describe('measure', () => {
   it("meters each team session's transcripts under its id and everyone else's under the outside id", async () => {
     const { deps, input, team, outside } = world();

@@ -61,7 +61,7 @@ describe('nodeTranscriptFolders', () => {
 
   it('discovers through the real filesystem and reads the bytes', async () => {
     const found = await discoverTranscripts(nodeTranscriptSource, dir, SINCE);
-    assert.deepEqual(found, [{ hostSession: A, main: [join(dir, 'p1', `${A}.jsonl`)], subagents: [] }]);
+    assert.deepEqual(found, [{ hostSession: A, main: [join(dir, 'p1', `${A}.jsonl`)], subagents: [], place: 'p1' }]);
     assert.equal(await nodeTranscriptSource.size(join(dir, 'p1', `${A}.jsonl`)), 3);
   });
 });

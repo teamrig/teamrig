@@ -8,6 +8,25 @@ const CLAUDE_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export function claudeProjectSlug(project) {
     return project.replace(/[^A-Za-z0-9]/g, '-');
 }
+/**
+ * The parts of a project folder's name where a worktree's path goes on from its repository's: Claude Code's own
+ * `<repo>/.claude/worktrees/<name>` and the common `<repo>/.worktrees/<branch>`, each `.` and `/` made `-`.
+ */
+const WORKTREE_MARKS = ['--claude-worktrees-', '--worktrees-'];
+/**
+ * A project folder's name as a local report prints it (#3070): a worktree's folder folded into its repository's, so
+ * a team working in worktrees reads as one project, and the person's home folder as `~`, so the name holds no
+ * account name. A name that only looks like a worktree's (`-srv-my-worktrees-app`, no dot) stays as it is.
+ */
+export function claudePlaceOf(folder, userHome) {
+    const cuts = WORKTREE_MARKS.map((mark) => folder.indexOf(mark)).filter((at) => at > 0);
+    const repo = cuts.length === 0 ? folder : folder.slice(0, Math.min(...cuts));
+    if (userHome === undefined) {
+        return repo;
+    }
+    const home = claudeProjectSlug(userHome);
+    return repo === home ? '~' : repo.startsWith(`${home}-`) ? `~${repo.slice(home.length)}` : repo;
+}
 /** Where Claude Code keeps a session's own transcript for a project folder: `<projects>/<project slug>/<session>.jsonl`. */
 export function projectTranscriptPath(projectsDir, project, hostSession) {
     return join(projectsDir, claudeProjectSlug(project), `${hostSession}${TRANSCRIPT}`);
@@ -63,6 +82,11 @@ export async function newestProjectTranscript(folders, projectsDir, project) {
     }
     return newest === undefined ? undefined : join(dir, newest.name);
 }
+/** A session's place: the first by name of the folders its own transcripts are in, else of its helpers'. */
+function placeOfFound(files, userHome) {
+    const folder = [...(files.own.size > 0 ? files.own : files.helpers)].sort()[0];
+    return folder === undefined ? undefined : claudePlaceOf(folder, userHome);
+}
 const TRANSCRIPT = '.jsonl';
 const SUBAGENTS = 'subagents';
 function jsonlChangedSince(entry, since) {
@@ -71,10 +95,11 @@ function jsonlChangedSince(entry, since) {
 /**
  * Every Claude Code session with a transcript written since `since`: `<projects>/<project>/<session>.jsonl`,
  * and its subagents' `<projects>/<project>/<session>/subagents/*.jsonl`, which count as the session's.
- * Sorted by session id, so a run reads them in the same order every time. None when `projectsDir` is undefined: a host
- * whose transcripts folder teamrig does not know.
+ * Sorted by session id, so a run reads them in the same order every time, each with its place (`claudePlaceOf`, the
+ * home folder told by `userHome`). None when `projectsDir` is undefined: a host whose transcripts folder teamrig does
+ * not know.
  */
-export async function discoverTranscripts(folders, projectsDir, since) {
+export async function discoverTranscripts(folders, projectsDir, since, userHome) {
     if (projectsDir === undefined) {
         return [];
     }
@@ -84,7 +109,7 @@ export async function discoverTranscripts(folders, projectsDir, since) {
         if (existing !== undefined) {
             return existing;
         }
-        const created = { main: [], subagents: [] };
+        const created = { main: [], subagents: [], own: new Set(), helpers: new Set() };
         found.set(id, created);
         return created;
     };
@@ -100,20 +125,27 @@ export async function discoverTranscripts(folders, projectsDir, since) {
             }
             if (!entry.folder) {
                 if (jsonlChangedSince(entry, since)) {
-                    sessionOf(id).main.push(join(projectDir, entry.name));
+                    const session = sessionOf(id);
+                    session.main.push(join(projectDir, entry.name));
+                    session.own.add(project.name);
                 }
                 continue;
             }
             const subagentDir = join(projectDir, entry.name, SUBAGENTS);
             const written = (await folders.entries(subagentDir)).filter((sub) => jsonlChangedSince(sub, since));
             if (written.length > 0) {
-                sessionOf(id).subagents.push(...written.map((sub) => join(subagentDir, sub.name)).sort());
+                const session = sessionOf(id);
+                session.subagents.push(...written.map((sub) => join(subagentDir, sub.name)).sort());
+                session.helpers.add(project.name);
             }
         }
     }
     return [...found.entries()]
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([hostSession, files]) => ({ hostSession, main: files.main.sort(), subagents: files.subagents }));
+        .map(([hostSession, files]) => {
+        const place = placeOfFound(files, userHome);
+        return { hostSession, main: files.main.sort(), subagents: files.subagents, ...(place === undefined ? {} : { place }) };
+    });
 }
 /**
  * When any of these Claude Code sessions last wrote its own transcript, in any project folder (epoch
