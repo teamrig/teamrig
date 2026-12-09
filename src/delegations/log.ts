@@ -12,8 +12,19 @@ import type { TimeZone } from '../core/zone.ts';
 /** The format of each record; a record of any other version suspends the log. */
 export const DELEGATION_FORMAT = 1;
 
-/** Owner gates no grant covers, whatever `ownerGates` lists: the owner's power over permissions and budget stays theirs. */
+/**
+ * Owner gates no grant covers, whatever `ownerGates` lists: the owner's power over permissions and budget stays theirs.
+ * Matched trimmed and in any case, as config keeps a gate as the team spells it (security F3).
+ */
 export const UNDELEGABLE_GATES: readonly string[] = ['permissions', 'budget'];
+
+const gateKey = (gate: string): string => gate.trim().toLowerCase();
+
+/** Whether no grant may cover `gate`: one of UNDELEGABLE_GATES in any spelling, or a gate the team marks a security gate. */
+export function undelegable(gate: string, securityGates: readonly string[]): boolean {
+  const key = gateKey(gate);
+  return UNDELEGABLE_GATES.includes(key) || securityGates.some((security) => gateKey(security) === key);
+}
 
 /** A grant ends at most this many days after it was written, so one never lingers; granting again renews it. */
 export const MAX_GRANT_DAYS = 90;
@@ -71,6 +82,8 @@ const REVOKE_FIELDS: ReadonlySet<string> = new Set(['v', 'kind', 'class', 'by', 
 /** What a grant is checked against on every read. */
 export interface DelegationRules {
   readonly ownerGates: readonly string[];
+  /** The owner gates whose cards need the security verdict [securityGates]: never delegated either. */
+  readonly securityGates: readonly string[];
   readonly ownerSource: string;
   /** The session a grant's `to` names, when it leads others (the lead by role, or a leader by id); else undefined. */
   readonly delegateOf: (to: string) => string | undefined;
@@ -188,7 +201,7 @@ export function grantProblem(grant: Grant, rules: DelegationRules, now: Date): s
   if (!rules.ownerGates.includes(grant.gate)) {
     return `gate "${grant.gate}" is not one of ownerGates`;
   }
-  if (UNDELEGABLE_GATES.includes(grant.gate)) {
+  if (undelegable(grant.gate, rules.securityGates)) {
     return `gate "${grant.gate}" is never delegated`;
   }
   if (grant.by !== rules.ownerSource) {
