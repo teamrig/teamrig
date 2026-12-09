@@ -37,7 +37,7 @@ describe('signalOf, the reviews', () => {
     assert.equal(signal(bash('teamrig gh -- pr view 7 --comments'), context), 'review:outside-pr');
     assert.equal(signal(bash('teamrig gh -- pr diff https://github.com/o/r/pull/7'), context), 'review:outside-pr');
     assert.equal(signal(bash('teamrig gh -- pr review 8 --approve'), context), 'review:own-pr');
-    assert.equal(signal(bash('gh pr checkout #9'), context), 'review:external-tool');
+    assert.equal(signal(bash('gh pr checkout 9'), context), 'review:external-tool');
   });
 
   it('counts a pull request of an unknown author, or the branch\'s own, as the team\'s', () => {
