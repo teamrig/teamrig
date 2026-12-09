@@ -105,6 +105,7 @@ import {
 } from './limits.ts';
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from './migrate.ts';
 import { ConfigReader, describe, isRepoName, isValidRegex, shortLine, type Check, type ConfigIssue } from './reader.ts';
+import { parseWatchRoles } from './parse-watch-roles.ts';
 import { splitAreaGlob } from './areas.ts';
 import {
   AUTO_RESTART_LEAD,
@@ -609,10 +610,15 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
   reportRenamedKey(read, rolesRaw, 'roles', 'coordinatorOwner', 'deliveryOwner');
   const deliveryOwner = read.optionalString(rolesRaw, 'deliveryOwner', 'roles', isRoleHolder);
   const securityReviewer = read.optionalString(rolesRaw, 'securityReviewer', 'roles', isRoleHolder);
+  // A watch role adds its findings to this team's register, so its holder is a session of the team (#2325).
+  const boardKeeper = read.optionalString(rolesRaw, 'boardKeeper', 'roles', isSessionName);
+  const deliveryWatcher = read.optionalString(rolesRaw, 'deliveryWatcher', 'roles', isSessionName);
   for (const [key, name] of [
     ['lead', lead],
     ['deliveryOwner', deliveryOwner],
     ['securityReviewer', securityReviewer],
+    ['boardKeeper', boardKeeper],
+    ['deliveryWatcher', deliveryWatcher],
   ] as const) {
     // A holder on a team above is the tree's to check (tree-role), as only the tree sees that team.
     if (name !== undefined && name !== '' && sessions.length > 0 && !ADDRESS_PATTERN.test(name) && !sessions.includes(name)) {
@@ -667,6 +673,8 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
       lead,
       ...(deliveryOwner === undefined ? {} : { deliveryOwner }),
       ...(securityReviewer === undefined ? {} : { securityReviewer }),
+      ...(boardKeeper === undefined ? {} : { boardKeeper }),
+      ...(deliveryWatcher === undefined ? {} : { deliveryWatcher }),
     },
     leads,
     ownerGates,
@@ -751,6 +759,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     },
     github: parseGithub(read, read.section(raw, 'github', ''), sessions),
     sync: parseSync(read, read.section(raw, 'sync', '')),
+    watchRoles: parseWatchRoles(read, read.section(raw, 'watchRoles', '')),
     serviceRoles: parseServiceRoles(read, read.section(raw, 'serviceRoles', ''), sessions),
     connectors: parseConnectors(read, read.section(raw, 'connectors', '')),
     terminalHosts: parseTerminalHosts(read, read.section(raw, 'terminalHosts', '')),

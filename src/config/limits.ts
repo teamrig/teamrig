@@ -78,6 +78,12 @@ export const CONFIG_LIMITS = {
   areaPaths: { maxItems: 64, maxLength: 240 },
   closedDays: { min: 1, max: 365 },
   githubProbeSeconds: { min: 0, max: 3600 },
+  /** A sweep at most once an hour (#2325). */
+  watchTimesLocal: { maxItems: 24 },
+  watchPollSeconds: { min: 0, max: 3600 },
+  watchMaxDailyW: { min: 1, max: 1_000_000_000_000 },
+  /** The repositories (owner/name) or projects a sweep reads by name. */
+  watchScopeItems: { maxItems: 50, maxLength: 200 },
   similarThreshold: { min: 0, max: 1 },
   registerSimilarThreshold: { min: 0, max: 1 },
   githubFollowMax: { min: 0, max: 100 },

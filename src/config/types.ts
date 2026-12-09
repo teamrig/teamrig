@@ -8,6 +8,7 @@ import type { NeedKind } from '../tabs/need-kind.ts';
 import type { ServiceCommand } from '../permissions/service-commands.ts';
 import type { ChangeSourceId } from '../changes/ids.ts';
 import type { ImportScope } from '../sync/scope.ts';
+import type { WatchScope } from '../sweeps/scope.ts';
 import type { LevelNamesSetting } from '../register/level-names.ts';
 import type { OwnerProofAdapterId } from '../owner-proof/port.ts';
 import type { PinnedKey } from '../owner-proof/pin.ts';
@@ -28,6 +29,16 @@ export interface RolesConfig {
    * A session id of the team, or `<team>/<id>`, the reviewer of a team above it (T1143).
    */
   readonly securityReviewer?: string;
+  /**
+   * Sweeps the issue tracker at `watchRoles.board`'s times (#2325): unanswered, unlabelled or untaken issues, a task
+   * whose issue closed. A session id of the team; unset, the tracker's watcher (sweeps/holders.ts).
+   */
+  readonly boardKeeper?: string;
+  /**
+   * Sweeps the delivery pipeline at `watchRoles.delivery`'s times (#2325): failed or long-queued CI, a waiting release,
+   * a failing deploy, new security alerts. A session id of the team; unset, the delivery owner, else the lead.
+   */
+  readonly deliveryWatcher?: string;
 }
 
 /** One priority level; tasks print it as `p<id>`, and p1 is the most urgent. */
@@ -923,6 +934,30 @@ export interface SyncConfig {
   readonly maxOpen: number;
   /** The most tasks one run adds per tracker, the rest left for the next run; 0 adds none. */
   readonly maxNewPerSync: number;
+}
+
+/** When a watch role's full sweep runs (#2325). */
+export interface WatchScheduleConfig {
+  /** The times of day, `HH:MM` on the team's clock (`timeZone`), a full sweep runs at; empty runs none. */
+  readonly timesLocal: readonly string[];
+  /** The most weighted tokens the role's sweeps spend in a day; past it the day's later sweeps wait for the next. Unset: no cap. */
+  readonly maxDailyW?: number;
+  /** The day, `YYYY-MM-DD` on the team's clock, from which no sweep runs; unset, they run on. */
+  readonly stopAt?: string;
+}
+
+/** One watch role's sweeps (#2325): when, how often the tracker is probed between them, and what they read. */
+export interface WatchRoleConfig {
+  readonly schedule: WatchScheduleConfig;
+  /** How often, in seconds, a fast probe looks for a new candidate between sweeps; 0 turns it off. */
+  readonly pollSeconds: number;
+  readonly scope: WatchScope;
+}
+
+/** The two watch roles' sweeps (#2325): `board` for `roles.boardKeeper`, `delivery` for `roles.deliveryWatcher`. */
+export interface WatchRolesConfig {
+  readonly board: WatchRoleConfig;
+  readonly delivery: WatchRoleConfig;
 }
 
 /**
@@ -2143,6 +2178,7 @@ export interface KitConfig {
   readonly steps: StepsConfig;
   readonly github: GithubConfig;
   readonly sync: SyncConfig;
+  readonly watchRoles: WatchRolesConfig;
   /** Each service role by name: the teamrig commands it holds and the sessions that hold it (T2984). */
   readonly serviceRoles: Readonly<Record<string, ServiceRoleConfig>>;
   /**

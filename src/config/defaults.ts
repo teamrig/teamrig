@@ -43,6 +43,8 @@ import type {
   StepsConfig,
   SyncConfig,
   TestsConfig,
+  WatchRoleConfig,
+  WatchRolesConfig,
   TurnLogConfig,
   NeedsYouConfig,
   MeetingNoticesConfig,
@@ -52,6 +54,7 @@ import type {
   MeetingConfig,
 } from './types.ts';
 import { DEFAULT_CAPS, DEFAULT_SCOPE } from '../sync/scope.ts';
+import { DEFAULT_WATCH_SCOPE } from '../sweeps/scope.ts';
 import { AUTO_LEVEL_NAMES } from '../register/level-names.ts';
 
 /** Defaults for every key except the roster (`sessions`, `roles.lead`), which each team supplies. */
@@ -436,6 +439,20 @@ export const DEFAULT_GITHUB: GithubConfig = {
  * tasks per tracker and 50 new ones a run, so a large project never floods the register.
  */
 export const DEFAULT_SYNC: SyncConfig = { scope: DEFAULT_SCOPE, ...DEFAULT_CAPS };
+
+/**
+ * The watch roles' sweeps a team gets with no setup (#2325): the board four times a day and the pipeline three, at
+ * other hours so the two never start together, each reading only the user's own items (`mine`), a fast probe once a
+ * minute as the tracker probe has, and no daily cap past the week's budget.
+ */
+export const DEFAULT_WATCH_ROLES: WatchRolesConfig = {
+  board: watchRole(['08:00', '12:00', '16:00', '20:00']),
+  delivery: watchRole(['09:00', '15:00', '21:00']),
+};
+
+function watchRole(timesLocal: readonly string[]): WatchRoleConfig {
+  return { schedule: { timesLocal }, pollSeconds: 60, scope: DEFAULT_WATCH_SCOPE };
+}
 
 /**
  * Claude Code compacts a 200k window at about 167k, so 120k refreshes before that; every 3 tasks catches a

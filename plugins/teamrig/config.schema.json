@@ -114,6 +114,14 @@
         "securityReviewer": {
           "description": "Reviews the privileged commands sessions ask to run (exec) and the hand steps they give the human (core rule 11), when the team has that role; the owner always may too. A child team may leave it to a team above.",
           "$ref": "#/$defs/roleHolder"
+        },
+        "boardKeeper": {
+          "description": "Sweeps the issue tracker at watchRoles.board's times: issues no one answered, labelled or took, and tasks whose issue closed. A session of this team; unset, github.watcher's session (the session that answers on GitHub, else the lead).",
+          "$ref": "#/$defs/sessionName"
+        },
+        "deliveryWatcher": {
+          "description": "Sweeps the delivery pipeline at watchRoles.delivery's times: failed or long-queued CI runs, a waiting release, a failing deploy, new security alerts. A session of this team; unset, the delivery owner when it is one of this team's sessions, else the lead.",
+          "$ref": "#/$defs/sessionName"
         }
       }
     },
@@ -1791,6 +1799,132 @@
           "minimum": 0,
           "maximum": 1000,
           "default": 50
+        }
+      }
+    },
+    "watchRoles": {
+      "description": "When the two watch roles sweep and what they read: board for roles.boardKeeper (the issue tracker), delivery for roles.deliveryWatcher (the delivery pipeline). A sweep reads its scope in full at each of its times; between them a fast probe looks for a new candidate.",
+      "type": "object",
+      "properties": {
+        "board": {
+          "description": "The board keeper's sweeps of the issue tracker.",
+          "type": "object",
+          "properties": {
+            "schedule": {
+              "description": "When the full sweeps run.",
+              "type": "object",
+              "properties": {
+                "timesLocal": {
+                  "description": "The times of day a full sweep runs, HH:MM on the team's clock (timeZone), each once; empty runs none.",
+                  "type": "array",
+                  "maxItems": 24,
+                  "items": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+                  "default": ["08:00", "12:00", "16:00", "20:00"]
+                },
+                "maxDailyW": {
+                  "description": "The most weighted tokens the role's sweeps spend in a day; past it the day's later sweeps wait for the next day. Unset: no cap past the week's budget. Only the owner changes it, as it sets budget.",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000000
+                },
+                "stopAt": {
+                  "description": "The day, YYYY-MM-DD on the team's clock, from which no sweep runs. Unset: they run on.",
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                }
+              }
+            },
+            "pollSeconds": {
+              "description": "How often, in seconds, a fast probe looks for a new candidate between the sweeps: 0 turns it off, else at least 30.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3600,
+              "default": 60
+            },
+            "scope": {
+              "description": "What a sweep reads: mine, the items assigned to, written by or mentioning the user's own accounts; team, the items a task of the team holds and the trackers the team imports; subtree, the team's and its child teams'; all, every item the connector can read. Or an object naming the repositories (repos, owner/name) or the projects a sweep reads.",
+              "anyOf": [
+                { "enum": ["mine", "team", "subtree", "all"] },
+                {
+                  "type": "object",
+                  "properties": {
+                    "repos": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$" } }
+                  },
+                  "required": ["repos"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "projects": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$" } }
+                  },
+                  "required": ["projects"],
+                  "additionalProperties": false
+                }
+              ],
+              "default": "mine"
+            }
+          }
+        },
+        "delivery": {
+          "description": "The delivery watcher's sweeps of the delivery pipeline.",
+          "type": "object",
+          "properties": {
+            "schedule": {
+              "description": "When the full sweeps run.",
+              "type": "object",
+              "properties": {
+                "timesLocal": {
+                  "description": "The times of day a full sweep runs, HH:MM on the team's clock (timeZone), each once; empty runs none.",
+                  "type": "array",
+                  "maxItems": 24,
+                  "items": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+                  "default": ["09:00", "15:00", "21:00"]
+                },
+                "maxDailyW": {
+                  "description": "The most weighted tokens the role's sweeps spend in a day; past it the day's later sweeps wait for the next day. Unset: no cap past the week's budget. Only the owner changes it, as it sets budget.",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000000
+                },
+                "stopAt": {
+                  "description": "The day, YYYY-MM-DD on the team's clock, from which no sweep runs. Unset: they run on.",
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                }
+              }
+            },
+            "pollSeconds": {
+              "description": "How often, in seconds, a fast probe looks for a new candidate between the sweeps: 0 turns it off, else at least 30.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3600,
+              "default": 60
+            },
+            "scope": {
+              "description": "What a sweep reads: mine, the items assigned to, written by or mentioning the user's own accounts; team, the items a task of the team holds and the trackers the team imports; subtree, the team's and its child teams'; all, every item the connector can read. Or an object naming the repositories (repos, owner/name) or the projects a sweep reads.",
+              "anyOf": [
+                { "enum": ["mine", "team", "subtree", "all"] },
+                {
+                  "type": "object",
+                  "properties": {
+                    "repos": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$" } }
+                  },
+                  "required": ["repos"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "projects": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$" } }
+                  },
+                  "required": ["projects"],
+                  "additionalProperties": false
+                }
+              ],
+              "default": "mine"
+            }
+          }
         }
       }
     },

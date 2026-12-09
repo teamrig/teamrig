@@ -2,9 +2,9 @@
   "$comment": "The layer boundary check (tools/ci/boundaries-cli.ts): how many findings each rule has. A count may fall, never rise; `--write` records the counts and refuses a rise.",
   "rules": {
     "adapter-imports": 1,
-    "adapter-reach": 3,
+    "adapter-reach": 2,
     "core-imports": 5,
     "fakes-reach": 0,
-    "tool-names": 1981
+    "tool-names": 1977
   }
 }

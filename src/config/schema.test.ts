@@ -207,6 +207,10 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   issueTypeNames: 'github.fields.types.task',
   closedDays: 'github.closedDays',
   githubProbeSeconds: 'github.probeSeconds',
+  watchTimesLocal: 'watchRoles.board.schedule.timesLocal',
+  watchPollSeconds: 'watchRoles.board.pollSeconds',
+  watchMaxDailyW: 'watchRoles.board.schedule.maxDailyW',
+  watchScopeItems: 'watchRoles.board.scope.repos',
   similarThreshold: 'github.similarThreshold',
   registerSimilarThreshold: 'register.similarThreshold',
   githubFollowMax: 'github.followMax',
@@ -287,18 +291,24 @@ function isLimitName(name: string): name is keyof typeof CONFIG_LIMITS {
 
 /**
  * The schema node at a dotted config path such as `skills.maxPerArea`; `*` stands for any key of a map, and a key
- * ending in `[]` for the items of its list.
+ * ending in `[]` for the items of its list; a key a node's own properties lack is looked for in its `anyOf` branches.
  */
 function nodeAt(schema: JsonRecord, path: string): JsonRecord {
   const node = path.split('.').reduce<JsonRecord | undefined>((parent, key) => {
     const list = key.endsWith('[]');
     const name = list ? key.slice(0, -2) : key;
-    const child = parent === undefined ? undefined : name === '*' ? anyProperty(parent) : properties(parent)[name];
+    const child = parent === undefined ? undefined : name === '*' ? anyProperty(parent) : (properties(parent)[name] ?? branchProperty(parent, name));
     const found = list && isRecord(child) ? child['items'] : child;
     return isRecord(found) ? found : undefined;
   }, schema);
   assert.ok(node !== undefined, `${path} is not in the schema`);
   return node;
+}
+
+/** The first `anyOf` branch's property `name`, for a key whose value is one of several shapes. */
+function branchProperty(schema: JsonRecord, name: string): unknown {
+  const branches = schema['anyOf'];
+  return Array.isArray(branches) ? branches.filter(isRecord).map((branch) => properties(branch)[name]).find((child) => child !== undefined) : undefined;
 }
 
 /**

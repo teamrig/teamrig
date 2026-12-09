@@ -32,6 +32,10 @@ export const LEAD_KEYS: ReadonlySet<string> = new Set([
   'tests.maxFailureChars',
   'github.repos', 'github.watcher', 'github.closedDays', 'github.probeSeconds', 'github.similarThreshold', 'github.acceptLabel',
   'sync.scope.all', 'sync.scope.assigned', 'sync.scope.labels', 'sync.maxOpen', 'sync.maxNewPerSync',
+  // The watch roles' timing, like the tracker probe's; each maxDailyW stays the owner's, as it sets budget. Their
+  // holders are roles keys, set through the roster, and a scope (a word or an object) is no single value to set.
+  'watchRoles.board.schedule.timesLocal', 'watchRoles.board.schedule.stopAt', 'watchRoles.board.pollSeconds',
+  'watchRoles.delivery.schedule.timesLocal', 'watchRoles.delivery.schedule.stopAt', 'watchRoles.delivery.pollSeconds',
   'decisions.batchTimesUtc', 'decisions.batchAt',
   'tabStatus.enabled', 'autoUpdate.suggestedChannel',
   'needsYou.enabled', 'needsYou.kinds', 'needsYou.osToast',

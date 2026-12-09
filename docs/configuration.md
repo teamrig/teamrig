@@ -47,6 +47,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `steps` | [object](#steps) |  | The one-time steps teamrig needs its person to take, listed by teamrig steps and taken with teamrig steps run. |
 | `github` | [object](#github) |  | The team's GitHub repositories. teamrig issue sync reads their issues into the register as tasks of source github, and never writes to GitHub; local tasks stay local. teamrig issue migrate, teamrig issue reply, teamrig issue assign, teamrig issue label, teamrig issue edit and teamrig issue close, run by hand, write only to these repositories. Each owner's repositories are reached with the token saved as teamrig-gh-\<owner> in the system's credential store, never the gh login; no saved token, or one that cannot be read, stops the read or write for that owner (docs/github-sync.md). |
 | `sync` | [object](#sync) |  | What teamrig issue sync takes from each tracker (GitHub, Jira and every other connector): the scope each place's list is read with, and the caps on the tasks one tracker's import adds. A task the register already imports keeps following whatever the scope. A changed scope adds nothing on an automatic run until a session runs teamrig issue sync --yes once by hand. |
+| `watchRoles` | [object](#watchroles) |  | When the two watch roles sweep and what they read: board for roles.boardKeeper (the issue tracker), delivery for roles.deliveryWatcher (the delivery pipeline). A sweep reads its scope in full at each of its times; between them a fast probe looks for a new candidate. |
 | `serviceRoles` | map (at most 16 keys) from string (matching `^[a-z][a-z0-9-]{0,31}$`) to [object](#serviceroles) | `{}` | Service roles, by name: each lets the sessions that hold it run a few teamrig commands for an outside service past every permission check, Claude Code's auto mode included, from their own tab only. Commands are names from teamrig's fixed table, never free text; a holder not on the team, a misspelt key or a command that is not a name fails the load. A command name this teamrig's table lacks, which a newer teamrig may have written, is a config warning instead: it is not granted in that tab (a role left with no known command is left out), and writes keep running until the tab reloads. Written by teamrig roles grant and teamrig roles revoke, which the owner runs; a session's own edit of it is refused. |
 | `connectors` | map (at most 16 keys) from string (matching `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`) to object | `{}` | Each connector's own settings, by the connector's id: a connector is the adapter that reaches an outside tool holding issues or code. The keys under an id are that connector's, so it reads and checks them itself, and a key it does not take is refused by the command that reaches the connector, naming the keys it takes. Only the owner changes it, since it says what outside tool a connector reaches and how. |
 | `terminalHosts` | map (at most 8 keys) from string (matching `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`) to [object](#terminalhosts) | `{}` | The outside terminal hosts teamrig may run, by name: each a program that speaks the terminal protocol, pinned by its sha256. Give one of path, for a host of one file, and manifest, for a host of more files. teamrig runs no host whose files no longer match its pin, and check says so (HOST-CHANGED). Only the owner changes it, since it says which programs teamrig runs. |
@@ -115,6 +116,8 @@ Each role's session, by id.
 | `lead` (required) | [session name](#shared-types) |  | Owns priorities, team rules and the owner's decision queue. |
 | `deliveryOwner` | [role holder](#shared-types) |  | Owns the delivery flow and fleet health, when the team has that role; a child team may leave it to a team above. |
 | `securityReviewer` | [role holder](#shared-types) |  | Reviews the privileged commands sessions ask to run (exec) and the hand steps they give the human (core rule 11), when the team has that role; the owner always may too. A child team may leave it to a team above. |
+| `boardKeeper` | [session name](#shared-types) |  | Sweeps the issue tracker at watchRoles.board's times: issues no one answered, labelled or took, and tasks whose issue closed. A session of this team; unset, github.watcher's session (the session that answers on GitHub, else the lead). |
+| `deliveryWatcher` | [session name](#shared-types) |  | Sweeps the delivery pipeline at watchRoles.delivery's times: failed or long-queued CI runs, a waiting release, a failing deploy, new security alerts. A session of this team; unset, the delivery owner when it is one of this team's sessions, else the lead. |
 
 ## `ruleConflicts[]`
 
@@ -735,6 +738,55 @@ Which issues of each place are read. With no setup: those assigned to one of the
 | `all` | boolean | `false` | Every open issue of each place, whoever it is assigned to and whatever its labels. Off by default, so a large project never floods the register. |
 | `assigned` | one of `"team"`, `"none"` | `"team"` | team takes an issue assigned to one of the team's people (GitHub logins in github.owners, Jira account ids in connectors.jira.people, else the saved token's own account); none takes labelled issues only. |
 | `labels` | array (at most 20 items) of string (1 to 255 characters, matching `^[^ ]+$`) | `["teamrig"]` | An issue carrying one of these labels is in scope, whoever it is assigned to. Matched without case. |
+
+## `watchRoles`
+
+When the two watch roles sweep and what they read: board for roles.boardKeeper (the issue tracker), delivery for roles.deliveryWatcher (the delivery pipeline). A sweep reads its scope in full at each of its times; between them a fast probe looks for a new candidate.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `board` | [object](#watchrolesboard) |  | The board keeper's sweeps of the issue tracker. |
+| `delivery` | [object](#watchrolesdelivery) |  | The delivery watcher's sweeps of the delivery pipeline. |
+
+## `watchRoles.board`
+
+The board keeper's sweeps of the issue tracker.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `schedule` | [object](#watchrolesboardschedule) |  | When the full sweeps run. |
+| `pollSeconds` | integer (0 to 3600) | `60` | How often, in seconds, a fast probe looks for a new candidate between the sweeps: 0 turns it off, else at least 30. |
+| `scope` | one of `"mine"`, `"team"`, `"subtree"`, `"all"` or object or object | `"mine"` | What a sweep reads: mine, the items assigned to, written by or mentioning the user's own accounts; team, the items a task of the team holds and the trackers the team imports; subtree, the team's and its child teams'; all, every item the connector can read. Or an object naming the repositories (repos, owner/name) or the projects a sweep reads. |
+
+## `watchRoles.board.schedule`
+
+When the full sweeps run.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `timesLocal` | array (at most 24 items) of string (matching `^([01]\d\|2[0-3]):[0-5]\d$`) | `["08:00","12:00","16:00","20:00"]` | The times of day a full sweep runs, HH:MM on the team's clock (timeZone), each once; empty runs none. |
+| `maxDailyW` | integer (1 to 1000000000000) |  | The most weighted tokens the role's sweeps spend in a day; past it the day's later sweeps wait for the next day. Unset: no cap past the week's budget. Only the owner changes it, as it sets budget. |
+| `stopAt` | string (matching `^\d{4}-\d{2}-\d{2}$`) |  | The day, YYYY-MM-DD on the team's clock, from which no sweep runs. Unset: they run on. |
+
+## `watchRoles.delivery`
+
+The delivery watcher's sweeps of the delivery pipeline.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `schedule` | [object](#watchrolesdeliveryschedule) |  | When the full sweeps run. |
+| `pollSeconds` | integer (0 to 3600) | `60` | How often, in seconds, a fast probe looks for a new candidate between the sweeps: 0 turns it off, else at least 30. |
+| `scope` | one of `"mine"`, `"team"`, `"subtree"`, `"all"` or object or object | `"mine"` | What a sweep reads: mine, the items assigned to, written by or mentioning the user's own accounts; team, the items a task of the team holds and the trackers the team imports; subtree, the team's and its child teams'; all, every item the connector can read. Or an object naming the repositories (repos, owner/name) or the projects a sweep reads. |
+
+## `watchRoles.delivery.schedule`
+
+When the full sweeps run.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `timesLocal` | array (at most 24 items) of string (matching `^([01]\d\|2[0-3]):[0-5]\d$`) | `["09:00","15:00","21:00"]` | The times of day a full sweep runs, HH:MM on the team's clock (timeZone), each once; empty runs none. |
+| `maxDailyW` | integer (1 to 1000000000000) |  | The most weighted tokens the role's sweeps spend in a day; past it the day's later sweeps wait for the next day. Unset: no cap past the week's budget. Only the owner changes it, as it sets budget. |
+| `stopAt` | string (matching `^\d{4}-\d{2}-\d{2}$`) |  | The day, YYYY-MM-DD on the team's clock, from which no sweep runs. Unset: they run on. |
 
 ## `serviceRoles.*`
 
