@@ -5,7 +5,7 @@ import { HOST_PORT_NAMES } from '../ports/host/index.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
 import { hostDeclarationData } from '../testing/manifests.ts';
 import { DEFAULT_HOST, HOST_ADAPTERS } from './adapters.ts';
-import { loadHostPorts, loadShippedHosts } from './host-ports.ts';
+import { loadHostPorts, loadRunningHost, loadShippedHosts } from './host-ports.ts';
 import { loadHost, type ModuleImporter } from './loader.ts';
 
 const run: ProgramRunner = () => Promise.reject(new Error('no program runs here'));
@@ -88,6 +88,32 @@ describe('loadHostPorts', () => {
   it('refuses an adapter whose create builds nothing', async () => {
     const source = await loadHostPorts(run, building(undefined));
     assert.throws(() => source({ env: {}, platform: 'linux' }), { message: `the host adapter ${DEFAULT_HOST} cannot be used: its create function built no ports` });
+  });
+});
+
+describe('loadRunningHost', () => {
+  it('loads only the host teamrig runs in, its name the declaration names beside the way to build its ports (T6808)', async () => {
+    const asked: string[] = [];
+    const importer: ModuleImporter = (specifier) => {
+      asked.push(specifier);
+      return Promise.resolve({ default: { declaration: hostDeclarationData({ id: DEFAULT_HOST, name: 'Standin Host' }), create: () => everyPortUnsupported() } });
+    };
+    const running = await loadRunningHost(run, importer);
+    assert.deepEqual(asked, [`../adapters/hosts/${DEFAULT_HOST}/index.ts`]);
+    assert.equal(running.name, 'Standin Host');
+    assert.deepEqual(running.ports({ env: {}, platform: 'linux' }), everyPortUnsupported());
+  });
+
+  it('names the running host as loadShippedHosts names it', async () => {
+    const running = await loadRunningHost(run);
+    const shipped = await loadShippedHosts(run);
+    assert.equal(running.name, shipped[DEFAULT_HOST]?.name);
+    assert.equal(isUnsupported(running.ports({ env: {}, platform: 'linux' }).statusLine), false);
+  });
+
+  it('throws every reason the running adapter was refused for', async () => {
+    const missing: ModuleImporter = (specifier) => Promise.reject(new Error(`Cannot find module ${specifier}`));
+    await assert.rejects(loadRunningHost(run, missing), { message: new RegExp(`^the host adapter ${DEFAULT_HOST} did not load: `) });
   });
 });
 
