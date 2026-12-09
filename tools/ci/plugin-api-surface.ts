@@ -1,4 +1,4 @@
-import { basename, dirname, join, relative } from 'node:path';
+import { basename, dirname, join, posix, relative, sep } from 'node:path';
 import ts from 'typescript';
 
 /**
@@ -17,18 +17,34 @@ export type Surface = Readonly<Record<string, SurfaceEntry>>;
 /** The entry file whose exports are the plugin API, from the repo root. */
 export const API_ENTRY = 'src/plugin-api/index.ts';
 
-/** Whole types, by their names, never an import path, which would hold the machine's own folders. */
-const PRINT = ts.TypeFormatFlags.NoTruncation;
+/**
+ * Whole types, each repo type qualified by its file so two of one name print apart; `print` swaps that file, which
+ * holds the machine's own folders, for the type's key.
+ */
+const PRINT = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseFullyQualifiedType;
+
+/** A qualified name as the compiler prints it: `import("<file without extension>").Name`. */
+const QUALIFIED = /import\("([^"]+)"\)\.([A-Za-z_$][\w$]*)/gu;
+
+/** The compiler's own path form: forward slashes on every OS, which its Windows config reader asserts. */
+function compilerPath(path: string): string {
+  return path.split(sep).join(posix.sep);
+}
+
+/** A source file's name as a qualified print shows it, extension dropped. */
+function printedFile(fileName: string): string {
+  return fileName.replace(/(\.d)?\.[cm]?tsx?$/u, '');
+}
 
 /** Reads the surface of `entry` under the repo's own compiler options (`tsconfig.json` beside `root`). */
 export function readSurface(root: string, entry = API_ENTRY): Surface {
-  const configPath = join(root, 'tsconfig.json');
+  const configPath = compilerPath(join(root, 'tsconfig.json'));
   const read = ts.readConfigFile(configPath, (path) => ts.sys.readFile(path));
   if (read.error !== undefined) {
     throw new Error(`cannot read ${configPath}: ${ts.flattenDiagnosticMessageText(read.error.messageText, '\n')}`);
   }
   const { options } = ts.parseJsonConfigFileContent(read.config, ts.sys, dirname(configPath));
-  const entryPath = join(root, entry);
+  const entryPath = compilerPath(join(root, entry));
   const program = ts.createProgram([entryPath], options);
   const checker = program.getTypeChecker();
   const source = program.getSourceFile(entryPath);
@@ -36,7 +52,11 @@ export function readSurface(root: string, entry = API_ENTRY): Surface {
   if (module === undefined) {
     throw new Error(`${entry} is no module the compiler can read`);
   }
-  return new SurfaceReader(checker, root).read(checker.getExportsOfModule(module));
+  const exports = checker.getExportsOfModule(module);
+  if (exports.length === 0) {
+    throw new Error(`${entry} exports nothing, so it is no plugin API`);
+  }
+  return new SurfaceReader(checker, root).read(exports);
 }
 
 /** Walks the exports and every named repo type they reach, each once. */
@@ -46,6 +66,8 @@ class SurfaceReader {
   private readonly queue: ts.Symbol[] = [];
   private readonly names = new Map<ts.Symbol, string>();
   private readonly taken = new Set<string>();
+  /** Each named type's key by its printed file and own name, for `print`. */
+  private readonly printed = new Map<string, string>();
   private readonly checker: ts.TypeChecker;
   private readonly root: string;
 
@@ -75,11 +97,11 @@ class SurfaceReader {
       return;
     }
     const type = this.checker.getTypeOfSymbolAtLocation(symbol, declaration);
-    this.entries.set(exported.name, { optional: false, text: this.print(type) });
     if ((symbol.flags & ts.SymbolFlags.Class) !== 0) {
       this.enqueue(symbol, exported.name);
     }
     this.reach(type, new Set());
+    this.entries.set(exported.name, { optional: false, text: this.print(type) });
   }
 
   private readNamed(symbol: ts.Symbol): void {
@@ -90,8 +112,8 @@ class SurfaceReader {
     }
     if (ts.isTypeAliasDeclaration(declaration)) {
       const type = this.checker.getTypeAtLocation(declaration.type);
-      this.entries.set(name, { optional: false, text: this.print(type) });
       this.reach(type, new Set());
+      this.entries.set(name, { optional: false, text: this.print(type, ts.TypeFormatFlags.InTypeAlias) });
       if ((type.flags & ts.TypeFlags.Object) === 0 || type.aliasSymbol !== undefined) {
         return;
       }
@@ -107,12 +129,12 @@ class SurfaceReader {
     for (const property of this.checker.getPropertiesOfType(type)) {
       const propertyType = this.checker.getTypeOfSymbolAtLocation(property, at);
       const optional = (property.flags & ts.SymbolFlags.Optional) !== 0;
-      this.entries.set(`${name}.${property.name}`, { optional, text: this.print(propertyType) });
       this.reach(propertyType, new Set());
+      this.entries.set(`${name}.${property.name}`, { optional, text: this.print(propertyType) });
     }
     for (const [index, signature] of this.checker.getSignaturesOfType(type, ts.SignatureKind.Call).entries()) {
-      this.entries.set(`${name}(${index})`, { optional: false, text: this.checker.signatureToString(signature, undefined, PRINT) });
       this.reachSignature(signature, new Set());
+      this.entries.set(`${name}(${index})`, { optional: false, text: this.keyed(this.checker.signatureToString(signature, undefined, PRINT)) });
     }
   }
 
@@ -198,6 +220,7 @@ class SurfaceReader {
     const name = this.taken.has(own) ? `${basename(file, '.ts')}:${own}` : own;
     this.taken.add(name);
     this.names.set(symbol, name);
+    this.printed.set(`${printedFile(file)}\0${symbol.name}`, name);
     return name;
   }
 
@@ -205,7 +228,12 @@ class SurfaceReader {
     return (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? this.checker.getAliasedSymbol(symbol) : symbol;
   }
 
-  private print(type: ts.Type): string {
-    return this.checker.typeToString(type, undefined, PRINT);
+  private print(type: ts.Type, flags = ts.TypeFormatFlags.None): string {
+    return this.keyed(this.checker.typeToString(type, undefined, PRINT | flags));
+  }
+
+  /** `text` with each qualified name swapped for its type's key, or its bare name for a type outside the walk. */
+  private keyed(text: string): string {
+    return text.replace(QUALIFIED, (_whole, file: string, name: string) => this.printed.get(`${file}\0${name}`) ?? name);
   }
 }
