@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { FakeGuardFolders } from '../testing/fake-guard-folders.ts';
-import { globFiles, NO_FOLDERS } from './glob-files.ts';
+import { DISK_FOLDERS, globFiles, NO_FOLDERS } from './glob-files.ts';
 
 const TREE = [
   'C:/w/tools/ship/ship.ts',
@@ -61,5 +64,24 @@ describe('globFiles', () => {
     for (const glob of ['../w/*.pem', 'docs/./*.md', 'docs/', '']) {
       assert.equal(globFiles('C:/w', glob, false, folders()), undefined, glob);
     }
+  });
+});
+
+describe('DISK_FOLDERS', () => {
+  it('reads a real folder by kind, a junction or symlink as a link, and a missing folder or a file as empty', (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'glob-files-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    mkdirSync(join(root, 'inner'));
+    writeFileSync(join(root, 'a.txt'), 'x');
+    // A junction needs no privilege on Windows; elsewhere the type is ignored and a symlink is made.
+    symlinkSync(join(root, 'inner'), join(root, 'linked'), 'junction');
+    const entries = [...(DISK_FOLDERS.entries(root) ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+    assert.deepEqual(entries, [
+      { name: 'a.txt', kind: 'file' },
+      { name: 'inner', kind: 'folder' },
+      { name: 'linked', kind: 'link' },
+    ]);
+    assert.deepEqual(DISK_FOLDERS.entries(join(root, 'gone')), []);
+    assert.deepEqual(DISK_FOLDERS.entries(join(root, 'a.txt')), []);
   });
 });
