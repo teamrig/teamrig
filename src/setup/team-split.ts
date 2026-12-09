@@ -72,6 +72,7 @@ const CHILD_TAKES: Readonly<Record<Exclude<keyof KitConfig, keyof typeof REWORKE
   github: 'own',
   connectors: 'own',
   sync: 'own',
+  watchRoles: 'copy',
   serviceRoles: 'own',
   terminalHosts: 'own',
   paths: 'own',
@@ -242,10 +243,11 @@ function sessionProblem(parent: SplitParent, spec: TeamSpec): string | undefined
   if (lead !== undefined && spec.sessions.includes(lead)) {
     return `${lead} leads team ${team}, which keeps its lead; a split moves other sessions`;
   }
+  // Every roles key, the watch roles too: a moved holder would leave the parent's config naming a session it lost.
   for (const id of spec.sessions) {
-    const [role] = roster.rolesOf(id);
+    const role = Object.entries(parent.config.roles).find(([, holder]) => holder === id);
     if (role !== undefined) {
-      return `${id} is team ${team}'s ${role}; give that role to a session that stays, then split`;
+      return `${id} is team ${team}'s ${role[0]}; give that role to a session that stays, then split`;
     }
   }
   return undefined;

@@ -254,6 +254,11 @@ describe('planTeamSplit', () => {
     assert.equal(problemOf(plan(new Map(), parentOf(), specOf('dave'))), "dave is team app's securityReviewer; give that role to a session that stays, then split");
   });
 
+  it('refuses moving the holder of a roles key the roster does not list, as a watch role', () => {
+    const record: JsonRecord = { ...RECORD, roles: { lead: 'lead', securityReviewer: 'dave', boardKeeper: 'bravo' } };
+    assert.equal(problemOf(plan(new Map(), parentOf(record), specOf('bravo,carol'))), "bravo is team app's boardKeeper; give that role to a session that stays, then split");
+  });
+
   it('refuses a child id another team has, and a parent the tree lacks', () => {
     const parent = parentOf();
     const web = teamNodeOfSpec({ team: 'web', lead: 'lead', sessions: ['lead', 'dev'], parent: undefined });
