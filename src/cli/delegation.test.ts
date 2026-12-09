@@ -181,4 +181,14 @@ describe('delegation list', () => {
     assert.match(listed[0] ?? '', /^SUSPENDED every delegation: line 2: not JSON of .*; the owner fixes or moves that file by hand$/);
     assert.match(listed[1] ?? '', /^ACTIVE rebuildable-data/);
   });
+
+  it('prints text read from the log with its escapes and bidi marks shown, not acted on (security F4)', async () => {
+    const kit = await team();
+    ok(await kit.run(GRANT, AT_TERMINAL));
+    const revoke = { v: 1, kind: 'revoke', class: 'rebuildable-data', by: 'owner', at: '2031-01-01T00:00:00.000Z', note: 'done\u001b[2J‮evil' };
+    await kit.files.write(LOG, `${kit.files.get(LOG) ?? ''}${JSON.stringify(revoke)}\n`);
+    const listed = ok(await kit.run(['delegation', 'list'])).stdout.join('\n');
+    assert.ok(!listed.includes('\u001b') && !listed.includes('‮'), listed);
+    assert.match(listed, /^REVOKED rebuildable-data \(revoked 2031-01-01T00:00:00\.000Z: done\\x1b\[2J\\u202eevil\)/);
+  });
 });

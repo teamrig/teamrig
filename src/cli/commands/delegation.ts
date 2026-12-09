@@ -9,6 +9,7 @@ import type { TimeZone } from '../../core/zone.ts';
 import {
   activeDelegations,
   CLASS_PATTERN,
+  EVIDENCE_NAME,
   foldDelegations,
   grantProblem,
   LEAD_ROLE,
@@ -33,7 +34,6 @@ export const DEFAULT_TRIAL_USES = 3;
 export const DEFAULT_VETO_HOURS = 24;
 
 const DAY_TEXT = /^\d{4}-\d{2}-\d{2}$/;
-const EVIDENCE_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
 /**
  * What a grant is checked against, for the caller's team: `to` names the lead by role, or a session (by id or name)
@@ -117,10 +117,14 @@ function countOf(args: ParsedArgs, flag: string, fallback: number, least: number
   return value;
 }
 
-/** Refuses a log whose fold suspended every delegation: a write would not lift it, the owner's hand fix does. */
+/**
+ * Refuses a log whose fold suspended every delegation: a write would not lift it, the owner's hand fix does. Text
+ * read from the log prints through `printable` here and in the list, as a hand-written line may carry terminal
+ * escapes or bidi marks to the owner's terminal or an agent's tool result (security F4).
+ */
 function refuseSuspended(fold: DelegationFold, path: string): void {
   if (fold.suspended !== undefined) {
-    throw new RefusedError(`every delegation is suspended, ${fold.suspended} of ${path}: fix or move that file by hand, then run this again`);
+    throw new RefusedError(`every delegation is suspended, ${printable(fold.suspended)} of ${path}: fix or move that file by hand, then run this again`);
   }
 }
 
@@ -177,7 +181,7 @@ export async function delegationGrant(args: ParsedArgs, runtime: CliRuntime): Pr
   };
   const problem = grantProblem(grant, rules, now);
   if (problem !== undefined) {
-    throw new RefusedError(`no grant of ${name}: ${problem}${problem.startsWith('gate') ? ` (the owner gates: ${team.config.ownerGates.join('; ')})` : ''}`);
+    throw new RefusedError(`no grant of ${name}: ${printable(problem)}${problem.startsWith('gate') ? ` (the owner gates: ${team.config.ownerGates.join('; ')})` : ''}`);
   }
   const log = logOf(runtime, team);
   await log.append(grant, (current) => refuseSuspended(foldDelegations(current, rules, now), log.path));
@@ -206,7 +210,7 @@ export async function delegationRevoke(args: ParsedArgs, runtime: CliRuntime): P
       throw new RefusedError(`no grant of ${name} to revoke; ${KIT_NAME} delegation list shows each class`);
     }
     if (held.status === 'revoked') {
-      throw new RefusedError(`${name} is revoked already (${held.reason ?? ''})`);
+      throw new RefusedError(`${name} is revoked already (${printable(held.reason ?? '')})`);
     }
   });
   runtime.out.stdout(`REVOKED ${name}: from now only you approve it again`);
@@ -218,7 +222,7 @@ function classLine(entry: ClassDelegation, nameOf: (id: string) => string, zone:
   const delegate = entry.delegate === undefined ? grant.to : nameOf(entry.delegate);
   const status = entry.status.toUpperCase();
   const why = entry.reason === undefined ? '' : ` (${entry.reason})`;
-  return (
+  return printable(
     `${status} ${grant.class}${why}: ${delegate} approves "${grant.gate}" until ${grant.until}, granted ${zone.minute(new Date(grant.at))}; ` +
     `conditions ${grant.conditions} (sha256 ${grant.sha256.slice(0, 12)}); evidence ${grant.evidence.join(', ')}; the first ${grant.trialUses} use(s) wait ${grant.vetoHours} h for a veto`
   );
@@ -230,7 +234,7 @@ export async function delegationList(_args: ParsedArgs, runtime: CliRuntime): Pr
   const log = logOf(runtime, team);
   const fold = await log.read(delegationRules(team.config, team), new Date(runtime.clock.now()));
   if (fold.suspended !== undefined) {
-    runtime.out.stdout(`SUSPENDED every delegation: ${fold.suspended} of ${log.path}; the owner fixes or moves that file by hand`);
+    runtime.out.stdout(`SUSPENDED every delegation: ${printable(fold.suspended)} of ${log.path}; the owner fixes or moves that file by hand`);
   }
   if (fold.classes.length === 0 && fold.suspended === undefined) {
     runtime.out.stdout(`NONE the owner delegated nothing; the owner grants a class with ${KIT_NAME} delegation grant`);

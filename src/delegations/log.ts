@@ -32,6 +32,9 @@ export const MAX_GRANT_DAYS = 90;
 /** A class name: lowercase words joined by hyphens, as the conditions doc and the task lines spell it. */
 export const CLASS_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
+/** An evidence file's name: lowercase words joined by hyphens (archive, dry-run, parity), on write and on read. */
+export const EVIDENCE_NAME = /^[a-z0-9][a-z0-9-]*$/;
+
 /** `to` naming the team's lead by role, so a grant follows `roles.lead` when the lead session changes. */
 export const LEAD_ROLE = 'lead';
 
@@ -167,7 +170,7 @@ function parseGrant(record: JsonRecord): Grant | string {
   if (sha256 === undefined || !SHA256_PATTERN.test(sha256)) return `grant of ${cls} with no sha256 of its conditions doc`;
   if (until === undefined || !DAY_PATTERN.test(until)) return `grant of ${cls} with no until day`;
   if (at === undefined || !isInstant(at)) return `grant of ${cls} with no valid at`;
-  if (!isStringArray(evidence) || evidence.length === 0 || evidence.some((name) => name === '')) return `grant of ${cls} with no evidence names`;
+  if (!isStringArray(evidence) || evidence.length === 0 || evidence.some((name) => !EVIDENCE_NAME.test(name))) return `grant of ${cls} with no evidence names`;
   if (!isNonNegativeInteger(trialUses)) return `grant of ${cls} with a bad trialUses`;
   if (typeof vetoHours !== 'number' || !Number.isFinite(vetoHours) || vetoHours <= 0) return `grant of ${cls} with a bad vetoHours`;
   return { kind: 'grant', class: cls, gate, to, conditions, sha256, until, evidence, trialUses, vetoHours, by, at };
