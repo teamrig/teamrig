@@ -191,6 +191,39 @@ describe('coverage-cli', () => {
     }
   });
 
+  it('merges branch coverage across shards and runs isolatedTests in their own process context', () => {
+    const negTest = testFile(
+      "it('neg in shared shard', () => {\n  assert.equal(process.env.NODE_TEST_CONTEXT, undefined);\n  assert.equal(sign(-1), 'negative');\n});",
+    );
+    const posTest = testFile(
+      "it('pos in shared shard', () => {\n  assert.equal(process.env.NODE_TEST_CONTEXT, undefined);\n  assert.equal(sign(1), 'positive');\n});",
+    );
+    const isoTest = [
+      "import { it } from 'node:test';",
+      "import assert from 'node:assert/strict';",
+      "it('runs process-isolated', () => {",
+      "  assert.notEqual(process.env.NODE_TEST_CONTEXT, undefined);",
+      '});',
+      '',
+    ].join('\n');
+    const { status, output } = gate({
+      'tools/ci/coverage.json': JSON.stringify({ ...POLICY, isolatedTests: { 'src/iso.test.ts': 'needs own process' } }),
+      'src/sign.test.ts': null,
+      'src/neg.test.ts': negTest,
+      'src/pos.test.ts': posTest,
+      'src/iso.test.ts': isoTest,
+    });
+    assert.equal(status, 0, output);
+    assert.match(output, /slowest 3 of 3 test files/);
+    assert.match(output, /coverage: 3 tests; 1 files: lines 100%, branches 100%, functions 100%/);
+  });
+
+  it('fails cleanly when a repo has no test files at all', () => {
+    const { status, output } = gate({ 'src/sign.test.ts': null });
+    assert.equal(status, 1, output);
+    assert.match(output, /the test run found no tests/);
+  });
+
   it('names its run folders with a pid no live process has, so the gate reads that run as gone', () => {
     assert.throws(() => process.kill(NEVER_ALIVE_PID, 0), { code: 'ESRCH' });
   });
