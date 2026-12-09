@@ -174,7 +174,7 @@ export async function delegationGrant(args: ParsedArgs, runtime: CliRuntime): Pr
     by: team.config.register.ownerSource,
     at: now.toISOString(),
   };
-  const problem = grantProblem(grant, rules);
+  const problem = grantProblem(grant, rules, now);
   if (problem !== undefined) {
     throw new RefusedError(`no grant of ${name}: ${problem}${problem.startsWith('gate') ? ` (the owner gates: ${team.config.ownerGates.join('; ')})` : ''}`);
   }

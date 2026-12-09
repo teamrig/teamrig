@@ -110,6 +110,14 @@ describe('foldDelegations', () => {
     }
   });
 
+  it('holds a grant dated ahead of now invalid, past a few minutes of clock drift (security F2)', () => {
+    const ahead = foldDelegations(log(grant({ at: '2027-11-15T10:00:00.000Z', until: '2027-12-15' })), RULES, NOW);
+    assert.deepEqual(ahead.classes.map((entry) => [entry.status, entry.reason]), [['invalid', 'granted at 2027-11-15T10:00:00.000Z, later than now']]);
+    assert.deepEqual(activeDelegations(ahead), []);
+    const drift = foldDelegations(log(grant({ at: '2026-11-15T10:04:00.000Z' })), RULES, NOW);
+    assert.equal(drift.classes[0]?.status, 'active');
+  });
+
   it('allows a grant up to exactly 90 days', () => {
     const at = new Date('2026-11-14T22:00:00.000Z');
     assert.equal(latestUntil(at, TimeZone.UTC), '2027-02-12');

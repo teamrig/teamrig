@@ -27,6 +27,8 @@ export const LEAD_ROLE = 'lead';
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+/** How far ahead of the reader's clock a grant's `at` may be: two hosts' clocks drift, a log written in the future does not. */
+export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 export interface Grant {
   readonly kind: 'grant';
@@ -178,8 +180,11 @@ export function latestUntil(at: Date, zone: TimeZone): string {
   return zone.day(new Date(at.getTime() + MAX_GRANT_DAYS * MS_PER_DAY));
 }
 
-/** Why a grant fails the read-time checks (security C2), or undefined when it passes them. */
-export function grantProblem(grant: Grant, rules: DelegationRules): string | undefined {
+/**
+ * Why a grant fails the read-time checks (security C2) at `now`, or undefined when it passes them. `until` is bounded
+ * from `at`, so `at` is bounded by `now`: a grant dated ahead would otherwise hold past the 90 days (security F2).
+ */
+export function grantProblem(grant: Grant, rules: DelegationRules, now: Date): string | undefined {
   if (!rules.ownerGates.includes(grant.gate)) {
     return `gate "${grant.gate}" is not one of ownerGates`;
   }
@@ -190,6 +195,9 @@ export function grantProblem(grant: Grant, rules: DelegationRules): string | und
     return `written by "${grant.by}", not the owner source "${rules.ownerSource}"`;
   }
   const at = new Date(grant.at);
+  if (at.getTime() > now.getTime() + MAX_CLOCK_SKEW_MS) {
+    return `granted at ${grant.at}, later than now`;
+  }
   if (grant.until < rules.zone.day(at)) {
     return `until ${grant.until} is before the day it was granted`;
   }
@@ -246,7 +254,7 @@ export function foldDelegations(text: string, rules: DelegationRules, now: Date)
     if (revoke !== undefined) {
       return { ...shown, status: 'revoked', reason: `revoked ${revoke.at}${revoke.note === undefined ? '' : `: ${revoke.note}`}` };
     }
-    const problem = grantProblem(grant, rules);
+    const problem = grantProblem(grant, rules, now);
     if (problem !== undefined) {
       return { ...shown, status: 'invalid', reason: problem };
     }
