@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import type { Writable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { nodeTranscriptSource } from '../budget/discover.ts';
 import { HOST_PROGRAM_TIMEOUT_MS, loadHostPorts, loadShippedHosts } from '../composition/host-ports.ts';
@@ -76,31 +75,6 @@ export interface NodeEntry {
    * its guard thread, which is given none: a thread with a stdin stream it never reads stays alive (T2433).
    */
   readonly readStdin: () => Promise<string>;
-}
-
-/** The process's own stdout and stderr, a line at a time; `stdoutClosed` is what `ignoreClosedPipe` gave for stdout. */
-export function processOutput(stdoutClosed: AbortSignal): Output {
-  return {
-    stdout: (line) => process.stdout.write(`${line}\n`),
-    stderr: (line) => process.stderr.write(`${line}\n`),
-    closed: stdoutClosed,
-  };
-}
-
-/**
- * Ends the stack dump a reader that closed early causes (`teamrig show T1 | head -2`): the write fails with EPIPE, and
- * with no 'error' listener node throws it as an uncaught exception. The run goes on to its own exit code, since a
- * command that also writes files must not stop halfway because nobody reads its output; any other stream error still
- * throws as before. The signal it returns aborts at that EPIPE, for the command that only prints and so has to end
- * with its reader (`Output.closed`).
- */
-export function ignoreClosedPipe(stream: Writable): AbortSignal {
-  const closed = new AbortController();
-  stream.on('error', (error: NodeJS.ErrnoException) => {
-    if (error.code !== 'EPIPE') throw error;
-    closed.abort();
-  });
-  return closed.signal;
 }
 
 /**
