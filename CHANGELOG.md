@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.548.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.547.1...teamrig-v0.548.0) (2026-12-09)
+
+
+### Features
+
+* **budget:** budget --burn splits the use outside the team by folder and by what started the turns ([#3070](https://github.com/teamrig/teamrig/issues/3070)) ([da9d1c8](https://github.com/teamrig/teamrig/commit/da9d1c8e42976aac863069330e76f4360a4e8ff6))
+* **budget:** the use outside the team is broken down by folder, the 8 with the most W on lines of their own ([#3070](https://github.com/teamrig/teamrig/issues/3070)) ([7e8b7c5](https://github.com/teamrig/teamrig/commit/7e8b7c59f9e7d0eb9a4e841f74be7e9cc36532de))
+* **plugin-api:** a host session's files may name the place it ran, Claude Code's project folder with worktrees folded and home as ~ ([#3070](https://github.com/teamrig/teamrig/issues/3070)) ([8c44ae2](https://github.com/teamrig/teamrig/commit/8c44ae267c5ac28c638597983466dd9de12dc611))
+
+
+### Bug Fixes
+
+* **push-guard:** read the held text of a launched shell's words other than its script (T6606) ([5d6e972](https://github.com/teamrig/teamrig/commit/5d6e97271149b64ccb574099987b7dc8d83cee35))
+
 ## [0.547.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.547.0...teamrig-v0.547.1) (2026-12-08)
 
 
