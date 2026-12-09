@@ -299,9 +299,13 @@ function hostNamed(node: ts.Node, file: ts.SourceFile): string | undefined {
   return undefined;
 }
 
+/** A source that matches none of these cannot contain any of the host identifiers or a Unicode escape spelling one. */
+const MAY_NAME_HOST = /(?:GitHubIssueHost|hostsOf|trackerOf|trackerPortsOf|\\u)/;
+
 /** The places a source names a host; a comment is no token, so an example in one is not a naming. */
 function hostNamings(fileName: string, source: string): HostNaming[] {
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
+  if (!MAY_NAME_HOST.test(source)) return [];
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false);
   const found: HostNaming[] = [];
   const visit = (node: ts.Node): void => {
     const text = hostNamed(node, file);
@@ -322,6 +326,7 @@ describe('hostNamings', () => {
       'const more = await hostsOf(`github`, runtime, scanner, stamp);',
       'const nested = wrap(() => new GitHubIssueHost(gh, tokens, scanner, stamp));',
       "const tracker = await trackerOf('jira', runtime, scanner, stamp, sections);",
+      "const escaped = await hosts\\u004ff('github', runtime, scanner, stamp);",
     ].join('\n');
     assert.deepEqual(hostNamings('a.ts', source), [
       { line: 1, text: 'new GitHubIssueHost' },
@@ -329,6 +334,7 @@ describe('hostNamings', () => {
       { line: 3, text: 'hostsOf(`github`)' },
       { line: 4, text: 'new GitHubIssueHost' },
       { line: 5, text: "trackerOf('jira')" },
+      { line: 6, text: "hostsOf('github')" },
     ]);
   });
 
