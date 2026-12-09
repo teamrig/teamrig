@@ -88,6 +88,8 @@ const PR_URL = /\/pull\/(\d+)(?:\D|$)/;
 const PR_NUMBER = /^#?(\d+)$/;
 /** The teamrig commands that only read status. */
 const STATUS_SUBCOMMANDS: ReadonlySet<string> = new Set(['list', 'show', 'inbox', 'verify']);
+/** `teamrig queue` and its old name, whose steps the ledger records. */
+const QUEUE_SUBCOMMANDS: ReadonlySet<string> = new Set(['queue', 'heavy']);
 const STATUS_GIT: ReadonlySet<string> = new Set(['log', 'status']);
 const STATUS_PROGRAMS: ReadonlySet<string> = new Set(['tail', 'echo', 'date']);
 
@@ -155,15 +157,29 @@ function teamrigReasonOf(words: readonly string[], context: ReasonContext): Reas
       return ghReasonOf(words.slice(1), context);
     case 'refresh':
       return 'refresh';
-    case 'queue':
     case 'merge':
-      return context.failedBefore({ what: optionOf(words, '--what'), task: optionOf(words, '--task') }) ? 'rerun' : undefined;
+      return rerunOf(words, context);
     default:
       return undefined;
   }
 }
 
+/** A step the ledger holds as failed, run again: its `--what` and `--task` name it. */
+function rerunOf(words: readonly string[], context: ReasonContext): Reason | undefined {
+  return context.failedBefore({ what: optionOf(words, '--what'), task: optionOf(words, '--task') }) ? 'rerun' : undefined;
+}
+
+/** A queued step's rerun: the parser starts the step's command as the run, and keeps the queue's own words on it. */
+function queuedRerunOf(run: ProgramRun, context: ReasonContext): Reason | undefined {
+  const words = run.runnerArgs === undefined ? [] : textsOf(run.runnerArgs);
+  return words[0] !== undefined && QUEUE_SUBCOMMANDS.has(words[0]) ? rerunOf(words, context) : undefined;
+}
+
 function runReasonOf(run: ProgramRun, context: ReasonContext): Reason | undefined {
+  const rerun = queuedRerunOf(run, context);
+  if (rerun !== undefined) {
+    return rerun;
+  }
   const teamrigWords = teamrigWordsOf(run);
   if (teamrigWords !== undefined) {
     return teamrigReasonOf(textsOf(teamrigWords), context);
@@ -232,8 +248,10 @@ function callReasonsOf(turn: ReasonTurn, context: ReasonContext): readonly Reaso
     } else if (tools.length === 0) {
       held ??= coordination;
     } else if (held === undefined || !HELD.has(held)) {
-      const coordinating = tools.every(isCoordinationTool);
-      held = coordinating && held !== undefined && OPENING.has(held) ? held : coordinating ? coordination : 'work';
+      // A status read (git log, a log's tail) checks on what woke the turn, so it keeps the opening as coordination does.
+      const opening = held !== undefined && OPENING.has(held) ? held : undefined;
+      const keepsOpening = opening !== undefined && tools.every((tool) => isCoordinationTool(tool) || onlyReadsStatus(tool));
+      held = keepsOpening ? opening : tools.every(isCoordinationTool) ? coordination : 'work';
     }
     return held;
   });

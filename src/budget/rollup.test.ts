@@ -44,8 +44,13 @@ function tasksOf(rollups: ReadonlyMap<string, DayRollup>, day: string = DAY): re
   return rollups.get(day)?.tasks ?? [];
 }
 
+/** Each class's calls, summed over its rows: a class now splits into a row per reason. */
 function classCalls(rollups: ReadonlyMap<string, DayRollup>): Readonly<Partial<Record<UseClass, number>>> {
-  return Object.fromEntries(rowsOf(rollups).map((row) => [row.useClass, row.calls]));
+  const calls: Partial<Record<UseClass, number>> = {};
+  for (const row of rowsOf(rollups)) {
+    calls[row.useClass] = (calls[row.useClass] ?? 0) + row.calls;
+  }
+  return calls;
 }
 
 describe('RollupFold classes', () => {
