@@ -15,6 +15,8 @@ describe('plugin API surface', () => {
   beforeEach(() => {
     repo = new TempRepo('plugin-api-surface');
     repo.write('tsconfig.json', TSCONFIG);
+    // An ES module package, as teamrig is, so a qualified name prints with its resolution-mode.
+    repo.write('package.json', '{ "type": "module" }\n');
     repo.write('src/plugin-api/version.ts', "export const API_VERSION = '2.0.0';\n");
     repo.write('src/core/issue.ts', 'export interface Issue {\n  readonly id: string;\n  readonly title?: string;\n}\n');
     repo.write('src/core/other.ts', 'export interface Issue {\n  readonly key: number;\n}\n');

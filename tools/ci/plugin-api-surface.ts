@@ -23,8 +23,11 @@ export const API_ENTRY = 'src/plugin-api/index.ts';
  */
 const PRINT = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseFullyQualifiedType;
 
-/** A qualified name as the compiler prints it: `import("<file without extension>").Name`. */
-const QUALIFIED = /import\("([^"]+)"\)\.([A-Za-z_$][\w$]*)/gu;
+/**
+ * A qualified name as the compiler prints it: `import("<file without extension>").Name`, with a resolution-mode
+ * attribute after the file when an ES module names a type (`import("<file>", { with: { "resolution-mode": "import" } })`).
+ */
+const QUALIFIED = /import\("([^"]+)"(?:, \{ with: \{ "resolution-mode": "(?:import|require)" \} \})?\)\.([A-Za-z_$][\w$]*)/gu;
 
 /** The compiler's own path form: forward slashes on every OS, which its Windows config reader asserts. */
 function compilerPath(path: string): string {
