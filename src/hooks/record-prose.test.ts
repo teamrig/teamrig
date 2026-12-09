@@ -9,7 +9,7 @@ const CONTEXT = { cwd: resolve('/', 'work', 'app'), home: resolve('/', 'u') };
 
 /** The texts of the words the guards judge on `command`, or undefined when it is not a line of only record commands. */
 function judged(command: string, dialect: ShellDialect = 'bash'): string[] | undefined {
-  return recordLineWordsOf(runsOf(command, { ...CONTEXT, dialect }))?.map((word) => word.text);
+  return recordLineWordsOf(command, { ...CONTEXT, dialect })?.map((word) => word.text);
 }
 
 /** The texts of the prose words of the line's first program, or undefined when it is no record command. */
