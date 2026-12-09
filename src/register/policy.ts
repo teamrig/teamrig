@@ -291,6 +291,8 @@ const PROOF_TASK_STATUSES: readonly TaskStatus[] = ['in-progress', 'verifying'];
 export interface UpdateChange {
   readonly changes: Partial<TaskFields>;
   readonly note: string | null;
+  /** What holds a new due later than its blockers allow (`update --due --why`, T6721); the check flag reads it. */
+  readonly why?: string;
 }
 
 /** The fields a confirmed sweep row writes. */
@@ -1498,7 +1500,7 @@ export class RegisterPolicy {
     const dated = changes.due === undefined || why !== null ? undefined : laterDueProblem(task, merged, treeTasks(state, elsewhere));
     const recorded = why === null ? text : [text, `Later because: ${why}`].filter((part) => part !== null).join(' ');
     const problem = after ?? this.checkFields(merged, sourceRule, task) ?? blocker ?? dated ?? goals ?? this.checkText('note', recorded);
-    return problem === undefined ? ok({ changes, note: recorded }) : refuse(problem);
+    return problem === undefined ? ok({ changes, note: recorded, ...(why === null ? {} : { why }) }) : refuse(problem);
   }
 
   /**

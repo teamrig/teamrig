@@ -26,7 +26,7 @@ import { parseWaits, type WaitReason } from './waits.ts';
  * (T1306), an update's `waits` (T1295), a task's `noGoal` mark (T1730), an update's `decided` mark (T1366) and its
  * `sizeBase` (T649), a task's `workClass` (T2076), a start's `oneCommit` mark (T2110), an update's hand step `audit`
  * (T2312), a card's `affects` (T2623), a task's `prepares` marker (T2453), an update's `securityVerdict` (T2761), a task's `blocker` mark on p0 (T4329)
- * and its `level` (T5201), which an older reader ignores, and the `imported` record (T5950), which it skips as unreadable:
+ * and its `level` (T5201), an update's `why` (T6721), which an older reader ignores, and the `imported` record (T5950), which it skips as unreadable:
  * each reads there as none (an answered update as a note alone). An older teamrig re-serialized the events of the snapshot a rotation or
  * `compact` rewrites, so it dropped such a field there (the archive keeps the lines as written); this one copies
  * each kept line as written (compaction.ts).
@@ -251,6 +251,11 @@ export interface UpdateEvent extends EventBase {
   readonly audit?: AuditPin;
   /** The security reviewer's verdict on the task's card, with the card parts it read (T2761); only `audit --verdict` writes it. */
   readonly securityVerdict?: SecurityVerdictPin;
+  /**
+   * What holds a top task's new due later than the date its blockers allow (T6721), as `update --due --why` gave it;
+   * only an update that gives a due writes it, and the task keeps it until its due changes again.
+   */
+  readonly why?: string;
 }
 
 /**
@@ -474,6 +479,13 @@ export function parseEvent(line: JsonlRecord): EventParse {
       if (typeof securityVerdict === 'string') {
         return unreadable(securityVerdict);
       }
+      const why = record['why'];
+      if (why !== undefined && (typeof why !== 'string' || why.trim() === '')) {
+        return unreadable('why is not text');
+      }
+      if (why !== undefined && changes.due === undefined) {
+        return unreadable('why is only kept on an update that gives a due');
+      }
       const event: UpdateEvent = {
         ...base,
         type: 'update',
@@ -488,6 +500,7 @@ export function parseEvent(line: JsonlRecord): EventParse {
         ...(sizeBase === undefined ? {} : { sizeBase }),
         ...(audit === undefined ? {} : { audit }),
         ...(securityVerdict === undefined ? {} : { securityVerdict }),
+        ...(why === undefined ? {} : { why }),
       };
       return { kind: 'event', event };
     }

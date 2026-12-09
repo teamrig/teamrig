@@ -134,6 +134,11 @@ export interface Task extends TaskFields {
    */
   readonly sizeBase: SizeBase | null;
   /**
+   * What holds its due later than the date its blockers allow, as the update that gave its current due said (`--why`,
+   * T6721): DATED-PAST-BLOCKER skips a task that gave one. Null when that update gave none; a new due replaces it.
+   */
+  readonly dueWhy: string | null;
+  /**
    * The hand step files audited for the task (T2312), each pinned at its sha256, one per path in the order first
    * audited, a later audit of a path replacing the one before; a status change keeps them. Empty when none.
    */
@@ -282,6 +287,7 @@ function created(id: string, fields: TaskFields, at: string, by: string): Task {
     followups: [],
     review: {},
     sizeBase: null,
+    dueWhy: null,
     audits: [],
     securityVerdict: null,
     startedAt: null,
@@ -405,9 +411,9 @@ function imported(task: Task, { at, by }: ImportedEvent): Task {
  * handing the task on clears it, unless the same update pins it (T637). An update that gives a size, or clears it,
  * gives its size base too (T649). An update with an `audit` pins a hand step file for the task, by the session that
  * wrote it (T2312). An update that gives a description, or clears it, ends the mark of a cut one (T4781): the task
- * holds its text whole again.
+ * holds its text whole again. An update that gives a due, or clears it, gives its reason too (T6721): its `why`, or none.
  */
-function withChanges(task: Task, { changes, note, at, by, verdict, waits, decided, decidedOf, ownerProof, answer: ownerAnswer, sizeBase, audit, securityVerdict }: UpdateEvent): Task {
+function withChanges(task: Task, { changes, note, at, by, verdict, waits, decided, decidedOf, ownerProof, answer: ownerAnswer, sizeBase, audit, securityVerdict, why }: UpdateEvent): Task {
   const priorityAt = changes.priority === undefined || changes.priority === task.priority ? task.priorityAt : at;
   const shown = note !== null && by === task.owner ? note : task.note;
   const answer = verdict === undefined ? task.answer : { verdict, by, at, note };
@@ -439,6 +445,7 @@ function withChanges(task: Task, { changes, note, at, by, verdict, waits, decide
     waits: kept,
     waitsAt: namesNewWait(task.waits, kept) ? at : task.waitsAt,
     sizeBase: base,
+    dueWhy: changes.due === undefined ? task.dueWhy : (why ?? null),
     audits: audit === undefined ? task.audits : withAudit(task.audits, { ...audit, by, at }),
     securityVerdict: securityVerdict === undefined ? task.securityVerdict : { ...securityVerdict, by, at },
     updatedAt: at,

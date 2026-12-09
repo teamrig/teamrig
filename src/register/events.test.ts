@@ -233,6 +233,14 @@ describe('parseEvent', () => {
     assert.equal(reason(parse({ ...BASE, type: 'update', changes: { size: 0.5 }, sizeBase: 5 }, 2)), 'sizeBase is not an object');
   });
 
+  it("reads the reason an update's due goes later, round trips it, and refuses one not text or with no due (T6721)", () => {
+    const redated: RegisterEvent = { ...BASE, v: 2, type: 'update', changes: { due: '2030-01-20' }, note: null, why: 'the release train leaves then' };
+    assert.deepEqual(parse(eventRecord(redated), 2), { kind: 'event', event: redated });
+    assert.equal(reason(parse({ ...BASE, type: 'update', changes: { due: '2030-01-20' }, why: 5 }, 2)), 'why is not text');
+    assert.equal(reason(parse({ ...BASE, type: 'update', changes: { due: '2030-01-20' }, why: ' ' }, 2)), 'why is not text');
+    assert.equal(reason(parse({ ...BASE, type: 'update', changes: { size: 1 }, why: 'later' }, 2)), 'why is only kept on an update that gives a due');
+  });
+
   it("reads an update's hand step audit, round trips it, and refuses a bad one (T2312)", () => {
     const sha256 = 'a'.repeat(64);
     const audited: RegisterEvent = { ...BASE, v: 2, type: 'update', changes: {}, note: 'read every line', audit: { path: '/work/steps/add-key.ps1', sha256 } };

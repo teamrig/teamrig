@@ -75,6 +75,20 @@ describe('foldEvents: the size base OVER-SIZE counts from (T649)', () => {
   });
 });
 
+describe('foldEvents: the reason a due goes later (T6721)', () => {
+  const dated = (hour: number, due: string | null, why?: string): RegisterEvent => ({ ...update(hour, { due }), ...(why === undefined ? {} : { why }) });
+
+  it('takes the why of the update that gives the due, and keeps it through other updates', () => {
+    assert.equal(taskAfter([create(9)]).dueWhy, null);
+    assert.equal(taskAfter([create(9), dated(10, '2030-01-20', 'the freeze ends then'), update(11, { priority: 1 })]).dueWhy, 'the freeze ends then');
+  });
+
+  it('drops it when a new due comes with no why, or the due is cleared', () => {
+    assert.equal(taskAfter([create(9), dated(10, '2030-01-20', 'the freeze ends then'), dated(11, '2030-01-12')]).dueWhy, null);
+    assert.equal(taskAfter([create(9), dated(10, '2030-01-20', 'the freeze ends then'), dated(11, null)]).dueWhy, null);
+  });
+});
+
 describe("foldEvents: the security verdict on a task's card (T2761)", () => {
   const read = { question: TEST_CARD.question, options: TEST_CARD.options, recommend: TEST_CARD.recommend };
   const judged = (hour: number, by: string, text: string): RegisterEvent => ({ v: EVENT_VERSION, type: 'update', id: 'T1', at: at(hour), by, changes: {}, note: null, securityVerdict: { text, read } });

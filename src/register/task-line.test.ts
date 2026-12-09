@@ -85,6 +85,7 @@ const richTask: Task = testTask({
   followups: ['T43'],
   review: { cause: 'web.ts:12', how: 'a refactor', prevent: 'a spec', harden: 'a type', missedTest: 'T44', missedMonitor: 'none fits', missedLog: 'T45' },
   sizeBase: { day: '2030-01-08', w: 12.5 },
+  dueWhy: 'the owner is away until the 12th',
   audits: [{ path: 'steps/grant.ps1', sha256: 'a'.repeat(64), by: 'security', at: '2030-01-08T09:00:00.000Z' }],
   securityVerdict: { text: 'PASS', read: { question: 'Ship it?', options: ['yes', 'no'], recommend: 'yes' }, by: 'security', at: '2030-01-08T09:30:00.000Z' },
   startedAt: '2030-01-07T10:00:00.000Z',
@@ -130,6 +131,11 @@ describe('task lines', () => {
   it('reads a line written before inProgressMs existed as none spent, so its snapshot stays usable (#2584)', () => {
     const task = testTask({ id: 'T9', status: 'in-progress', inProgressMs: 5_400_000 });
     assert.deepEqual(parseTaskLine(editedLine(task, { inProgressMs: undefined })), { ...task, inProgressMs: 0 });
+  });
+
+  it('reads a line written before dueWhy existed as no reason given (T6721)', () => {
+    assert.deepEqual(parseTaskLine(editedLine(richTask, { dueWhy: undefined })), { ...richTask, dueWhy: null });
+    assert.match(String(parseTaskLine(editedLine(richTask, { dueWhy: 5 }))), /dueWhy is neither text nor null/);
   });
 
   it('reads a line written before approvals existed as none asked, so its snapshot stays usable (T5900)', () => {

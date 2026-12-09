@@ -39,6 +39,7 @@ export function testTask(overrides: Partial<Task> = {}): Task {
     followups: [],
     review: {},
     sizeBase: null,
+    dueWhy: null,
     audits: [],
     securityVerdict: null,
     startedAt: null,

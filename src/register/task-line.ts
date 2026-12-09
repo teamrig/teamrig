@@ -76,6 +76,8 @@ function foldFieldDefaults(): JsonRecord {
     followups: [],
     review: {},
     sizeBase: null,
+    // Absent on a line from before T6721 too, which reads as the same none (parseTaskLine), so no layout of its own.
+    dueWhy: null,
     audits: [],
     securityVerdict: null,
     startedAt: null,
@@ -272,6 +274,8 @@ export function parseTaskLine(record: JsonRecord): Task | string {
   // Absent on a line written before 0.508.0 (#2584): read as none spent, see the file comment. A short line (layout 6)
   // leaves it out at 0 like the other fold fields, and the defaults above put it back.
   const inProgressMs = Object.hasOwn(task, 'inProgressMs') ? task['inProgressMs'] : 0;
+  // Absent on a line written before T6721: read as no reason given, which only lets DATED-PAST-BLOCKER flag it.
+  const dueWhy = Object.hasOwn(task, 'dueWhy') ? task['dueWhy'] : null;
   if (typeof id !== 'string' || !TASK_ID.test(id)) {
     return `id ${JSON.stringify(id)} is not a task id`;
   }
@@ -284,6 +288,9 @@ export function parseTaskLine(record: JsonRecord): Task | string {
   }
   if (!isNonNegativeInteger(inProgressMs)) {
     return problem('inProgressMs is not a count');
+  }
+  if (dueWhy !== null && typeof dueWhy !== 'string') {
+    return problem('dueWhy is neither text nor null');
   }
   const fields = parseCompleteTaskFields(task);
   if (typeof fields === 'string') {
@@ -344,5 +351,5 @@ export function parseTaskLine(record: JsonRecord): Task | string {
   if (descriptionCut !== null && fields.description !== null) {
     return problem('holds a description and the mark of a cut one');
   }
-  return { ...fields, id, status, descriptionCut, ...nullable, waits, card, answer, decided, approvals, reparks, inProgressMs, followups, review, sizeBase, audits, securityVerdict, ...texts };
+  return { ...fields, id, status, descriptionCut, ...nullable, waits, card, answer, decided, approvals, reparks, inProgressMs, followups, review, sizeBase, dueWhy, audits, securityVerdict, ...texts };
 }

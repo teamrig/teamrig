@@ -236,6 +236,9 @@ describe('Register', () => {
     assert.match(refused.ok ? 'written' : refused.error, /^T1 is p1: a due more than a day later than 2030-01-08 UTC needs --why/);
     const later = written(await register.update('alpha', 'T1', { due: '2030-01-12' }, 'moved', undefined, 'the owner is away'));
     assert.deepEqual([later.task.due, later.event.type === 'update' ? later.event.note : 'not an update'], ['2030-01-12', 'moved Later because: the owner is away']);
+    assert.deepEqual([later.task.dueWhy, later.event.type === 'update' ? later.event.why : 'not an update'], ['the owner is away', 'the owner is away'], 'the reason is kept for the check flag');
+    const earlier = written(await register.update('alpha', 'T1', { due: '2030-01-11' }, undefined));
+    assert.equal(earlier.task.dueWhy, null, 'a new due given with no reason clears the old one');
   });
 
   it("keeps one pin per owner: a new pin first unpins the owner's earlier one, in the same append (T637)", async () => {
