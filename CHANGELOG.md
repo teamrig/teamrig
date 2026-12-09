@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.548.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.548.0...teamrig-v0.548.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **secret-guard:** refuse a write to the host's credential store under any name (T6681) ([1cebe41](https://github.com/teamrig/teamrig/commit/1cebe4108d59660e79ff47772c0dfbfd15710a5e))
+
 ## [0.548.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.547.1...teamrig-v0.548.0) (2026-12-09)
 
 
