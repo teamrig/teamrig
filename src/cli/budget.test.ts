@@ -1261,6 +1261,16 @@ describe('teamrig statusline', () => {
     assert.deepEqual(repo.head.mock.calls.map((call) => call.arguments), [[APP]]);
   });
 
+  it('reads the branch from the checkout, never asking git, so a refresh starts no git process (T6808)', async () => {
+    const repo = countedRepo('main', undefined);
+    const checkout = countedRepo('feat/x', undefined);
+    const kit = new CliHarness(LIMITED);
+    assert.deepEqual(ok(await kit.run(['statusline'], { stdin: status(APP), git: repo, checkout })), [
+      `Opus 5.5, ${basename(APP)} on feat/x, week 30% (pace 20%), 5h 6%`,
+    ]);
+    assert.equal(repo.branch.mock.callCount() + repo.head.mock.callCount(), 0);
+  });
+
   it('shows no branch or commit when git did not answer the branch read, asking it nothing more (T3384)', async () => {
     const repo = { ...countedRepo('main', '1a2b3c4'), branch: mock.fn((_dir: string): GitRead<string | undefined> => ({ ok: false, reason: 'git symbolic-ref did not answer: stopped by SIGTERM' })) };
     const kit = new CliHarness(LIMITED);
