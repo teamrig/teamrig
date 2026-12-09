@@ -18,6 +18,8 @@ export interface KitFixture {
   readonly cliText?: string;
   /** The plugins' CLI text when it must differ from the kit launcher's; `cliText` when undefined. */
   readonly pluginText?: string;
+  /** The text of each plugin's lean status line entry, `dist/statusline/entry-main.js`; no file when undefined. */
+  readonly entryText?: string;
 }
 
 /** Where a fixture was written: the kit home, and the config folder for CLAUDE_CONFIG_DIR. */
@@ -29,7 +31,7 @@ export interface KitScene {
 /**
  * Writes the fixture under `root`: the kit home `kitName` with its `current` and stand-in kit launcher, and a Claude
  * Code config folder whose plugin list names the fixture's plugins, each with a `dist/cli/main.js` and the module
- * package.json a real plugin folder has. `defaultCli` is the CLI text when the fixture names none.
+ * package.json a real plugin folder has, and the lean status line entry when the fixture gives one. `defaultCli` is the CLI text when the fixture names none.
  */
 export function writeKit(root: string, fixture: KitFixture, defaultCli: string, kitName = 'kit'): KitScene {
   const kitHome = join(root, kitName);
@@ -43,6 +45,10 @@ export function writeKit(root: string, fixture: KitFixture, defaultCli: string, 
     mkdirSync(join(folder, 'dist', 'cli'), { recursive: true });
     writeFileSync(join(folder, 'package.json'), '{ "type": "module" }');
     writeFileSync(join(folder, 'dist', 'cli', 'main.js'), text);
+    if (fixture.entryText !== undefined) {
+      mkdirSync(join(folder, 'dist', 'statusline'), { recursive: true });
+      writeFileSync(join(folder, 'dist', 'statusline', 'entry-main.js'), fixture.entryText);
+    }
     return folder;
   };
   const plugins: Record<string, unknown> = {};

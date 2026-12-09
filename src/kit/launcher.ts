@@ -21,10 +21,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const ENTRY_FLAG = '--launcher-entry';
 export const EVENT_FLAG = '--launcher-event';
 
-/** The entry scripts a hook line may name, by the word it names them with; `main` when it names none. */
+/**
+ * The entry scripts a hook or status line may name, by the word it names them with; `main` when it names none.
+ * `statusline` is the status line's lean entry (T6808), which the status line launcher names for each refresh.
+ */
 export const LAUNCHER_ENTRIES: ReadonlyMap<string, string> = new Map([
   ['main', 'dist/cli/main.js'],
   ['guard-main', 'dist/cli/guard-main.js'],
+  ['statusline', 'dist/statusline/entry-main.js'],
 ]);
 
 /** Where the build writes the integrity list, relative to a version folder (client-integrity.ts CLIENT_MANIFEST). */
