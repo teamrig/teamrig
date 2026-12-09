@@ -1,7 +1,8 @@
 import { formatUtcDay } from '../core/time.ts';
 import type { TranscriptReader, UsageMeter } from '../ports/host/index.ts';
 import { stopFeedbackOf, transcriptLineOf, type CallLine, type ToolUse, type TranscriptLine } from './line.ts';
-import { NO_REASON_CONTEXT, reasonsOf, type Reason, type ReasonContext, type TurnOpening } from './reason.ts';
+import { NO_REASON_CONTEXT, reasonsOf, type ReasonContext, type TurnOpening } from './reason.ts';
+import type { Reason } from './reasons.ts';
 import { TASK_WORK_CLASSES, type DayRollup, type TaskRow, type UseClass, type UseRow } from './rollup-file.ts';
 import { TASKS_PER_TURN, tasksNamedBy } from './tasks.ts';
 import { isCoordinationTool } from './use-class.ts';

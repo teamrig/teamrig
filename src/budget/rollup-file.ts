@@ -1,7 +1,7 @@
 import { isRecord, numberField, stringField, type JsonRecord } from '../core/guards.ts';
 import { parseObject, recordVersion, VERSION_FIELD } from '../core/jsonl.ts';
 import { parseUtcDay } from '../core/time.ts';
-import { REASONS } from './reason.ts';
+import { REASONS } from './reasons.ts';
 
 /**
  * The team's usage rollup: what each session spent in a closed UTC day, by what the use was for, written once a day by

@@ -1,6 +1,7 @@
 import type { ProgramRun } from '../package-guard/programs.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import type { ToolUse } from './line.ts';
+import { REASONS, type Reason } from './reasons.ts';
 import { shellRunsOf } from './run-work.ts';
 import { HANDOVER_PATH, isCoordinationTool, teamrigWordsOf, touchesHandover } from './use-class.ts';
 
@@ -11,24 +12,6 @@ import { HANDOVER_PATH, isCoordinationTool, teamrigWordsOf, touchesHandover } fr
  * register, the GitHub sync or the queue ledger knows comes through a `ReasonContext`; without one those reasons
  * are never found, and their calls count under the reason their own signals give.
  */
-
-/** The reasons, strongest first: a call with several signals takes the first one here. */
-export const REASONS = [
-  'review:lead-approval',
-  'review:security',
-  'review:outside-pr',
-  'review:own-pr',
-  'review:ci',
-  'review:external-tool',
-  'review:re-review',
-  'rerun',
-  'wait',
-  'wake',
-  'refresh',
-  'coordination',
-  'work',
-] as const;
-export type Reason = (typeof REASONS)[number];
 
 /** Who opened a pull request, as the GitHub sync records it. */
 export type PrAuthor = 'team' | 'outside' | 'bot';
