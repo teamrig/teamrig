@@ -675,12 +675,13 @@ class GitInvocationFinder {
    * with no stdin, a git command built at run time) count only in an assignment word and where bash may read it again,
    * `rereads` (see {@link rereadingCommands}): a plain argument of another program, such as a perl or sed regex, is
    * data (#1471). Text that only never closes, such as a grep pattern's escaped backtick, still shows every
-   * substitution bash runs there (see {@link parseHeldText}). A teamrig record command's prose is the exception: teamrig
-   * stores it as text and runs none of it (see {@link recordProse}).
+   * substitution bash runs there (see {@link parseHeldText}). A teamrig record command's prose is the exception where
+   * bash never reads it again: teamrig stores it as text and runs none of it (see {@link recordProse}).
    */
   private visitHeld(command: ShellCommand, launched: Launch | undefined, rereads: boolean, location: Location, depth: number): void {
     const from = launched?.kind === 'script' ? launched.from : [];
-    const prose = launched?.kind === 'program' ? recordProse(launched) : undefined;
+    // Output written to a file or piped on, or a `teamrig` the line defines, may be read again as shell.
+    const prose = !rereads && launched?.kind === 'program' ? recordProse(launched) : undefined;
     for (const word of command.words) {
       // A shell that runs a word as a script reads its substitutions as commands already; the command's other words,
       // the variables set for it (`PS4='...' bash -xc`) and its positional arguments (`bash -c '...' _ '...'`), are
