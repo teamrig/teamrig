@@ -16,6 +16,7 @@ function weekOf(event: RegisterEvent): string | null | undefined {
     case 'status':
     case 'moved':
     case 'imported':
+    case 'subtask':
       return undefined;
   }
 }
