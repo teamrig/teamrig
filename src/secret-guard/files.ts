@@ -3,7 +3,7 @@ import type { ShellWord } from '../push-guard/tokenizer.ts';
 import type { SecretFinding } from './findings.ts';
 import type { GitGrepSearch, GitPicks } from './git-picks.ts';
 import { fileOperands, gitGrepOperands, gitGrepRevisions } from './operands.ts';
-import { BY_NAME, FROM_DISK, wordPath, type KeySource, type WordPlace } from './paths.ts';
+import { BY_NAME, FROM_DISK, wordPath, type KeySource, type WordPlace, type WordReading } from './paths.ts';
 import type { SecretRules } from './rules.ts';
 
 /** Programs that print the content of the files they name, or of what they read on stdin. */
@@ -98,17 +98,34 @@ export function fileFindings(run: ProgramRun, rules: SecretRules, picks: GitPick
   if (run.name === 'git') {
     return gitFindings(run, rules, picks);
   }
-  return isPrinter(run.name) ? namedFindings([...fileOperands(run.name, run.args).flatMap(fileWords), ...stdinFiles(run)], run, rules, FROM_DISK) : [];
+  if (!isPrinter(run.name)) {
+    return [];
+  }
+  // A bash word's wildcards that reach a printer are the shell's, which skips a leading dot.
+  const reading: WordReading = { dotfiles: run.dialect !== 'bash', sets: 'bash' };
+  return namedFindings([...fileOperands(run.name, run.args).flatMap(fileWords), ...stdinFiles(run)], run, rules, { reading, source: FROM_DISK });
 }
 
-/** The secret file each text may name, `source` saying where a `.pub.pem` file's text is read for the key check. */
-function namedFindings(texts: readonly string[], run: ProgramRun, rules: SecretRules, source: KeySource): SecretFinding[] {
+/**
+ * Git matches each path it is given as a pathspec, whose `*` takes a leading dot, in every shell: bash expands only an
+ * unquoted word, and passes one that matches nothing on as written.
+ */
+const GIT_NAMED: Judging = { reading: { dotfiles: true, sets: 'bash' }, source: BY_NAME };
+
+/** How a text's wildcards read, and where a `.pub.pem` file's text is read for the key check. */
+interface Judging {
+  readonly reading: WordReading;
+  readonly source: KeySource;
+}
+
+/** The secret file each text may name. */
+function namedFindings(texts: readonly string[], run: ProgramRun, rules: SecretRules, { reading, source }: Judging): SecretFinding[] {
   const place: WordPlace = { dialect: run.dialect, dir: run.dir, home: rules.home };
   return texts.flatMap((text): SecretFinding[] => {
     if (ENVIRON.test(text)) {
       return [{ kind: 'environment' }];
     }
-    return rules.paths.mayName(wordPath(text, place), { dotfiles: run.dialect !== 'bash', sets: 'bash' }, source) ? [{ kind: 'file', path: text }] : [];
+    return rules.paths.mayName(wordPath(text, place), reading, source) ? [{ kind: 'file', path: text }] : [];
   });
 }
 
@@ -120,10 +137,10 @@ function namedFindings(texts: readonly string[], run: ProgramRun, rules: SecretR
  */
 function gitFindings(run: ProgramRun, rules: SecretRules, picks: GitPicks): SecretFinding[] {
   const named = gitNamed(run.args);
-  const bySpec = namedFindings(named.pathspecs, run, rules, BY_NAME);
+  const bySpec = namedFindings(named.pathspecs, run, rules, GIT_NAMED);
   const settled = bySpec.length > 0 && named.search !== undefined && run.dir !== undefined ? picks.files(run.dir, named.search) : undefined;
   const picksSecret = settled === undefined || settled.some((file) => rules.paths.listed(file, BY_NAME));
-  return [...namedFindings(named.before, run, rules, BY_NAME), ...(picksSecret ? bySpec : [])];
+  return [...namedFindings(named.before, run, rules, GIT_NAMED), ...(picksSecret ? bySpec : [])];
 }
 
 /** The texts a word may name a file by: the word, a `--file=x` option's value, `dd if=x`; never a bare option. */

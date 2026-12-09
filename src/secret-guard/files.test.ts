@@ -116,6 +116,15 @@ describe('fileFindings', () => {
     assert.deepEqual(printed("git --literal-pathspecs diff -- ':!.env'; git --literal-pathspecs diff -- .env"), ['the content of .env']);
   });
 
+  it('reads the wildcards of a path git takes as git does, a leading dot included, in bash too (T6785)', () => {
+    assert.deepEqual(printed("git diff -- 'src/*'; git log -p -- src/*; git show HEAD -- '*'"), [
+      'the content of src/*',
+      'the content of src/*',
+      'the content of *',
+    ]);
+    assert.deepEqual(printed('cat src/*'), [], "the shell expands a printer's word, skipping a leading dot");
+  });
+
   describe('a git grep pathspec its text refuses, judged by the tracked files git says it picks (T6785)', () => {
     const LINE = "git grep -n x origin/main -- 'src/**' ':!src/testing/**'";
 
@@ -123,7 +132,8 @@ describe('fileFindings', () => {
       assert.deepEqual(printed(LINE), ['the content of src/**'], 'with no ask the text rule refuses it');
       const picks = new FakeGitPicks(['C:/w/src/a.ts', 'C:/w/src/db-backup.ts']);
       assert.deepEqual(printed(LINE, 'bash', picks), []);
-      assert.deepEqual(picks.asked, [{ dir: 'C:/w', search: { trees: ['origin/main'], cached: false, pathspecs: ['src/**', ':!src/testing/**'] } }]);
+      // A drive path's folder resolves by Windows rules on every host.
+      assert.deepEqual(picks.asked, [{ dir: 'C:\\w', search: { trees: ['origin/main'], cached: false, pathspecs: ['src/**', ':!src/testing/**'] } }]);
     });
 
     it('refuses when git lists a secret file, or settles nothing', () => {
