@@ -96,7 +96,9 @@ has read the same for 10 s and nothing in the plugin store changed for 10 s (an 
 cache), it runs `/reload-plugins` in the tab while no turn runs. It runs at most one reload per 5
 minutes in a tab and never two for the same installs; a refused one goes to Claude Code's debug log and is tried again
 5 minutes later. A tab that does not load mods (an older Claude Code, mods off) or a plugin loaded with `--plugin-dir`
-still needs `/reload-plugins` typed, or a restart. Claude Code does not check this marketplace for updates by itself
+still needs `/reload-plugins` typed, or a restart. Until a tab reloads, a command the new version added reads as an
+unknown one; teamrig then adds a note naming the newer version installed and the step that loads it (`/reload-plugins`
+in Claude Code). Claude Code does not check this marketplace for updates by itself
 unless you turn on its auto-update in `/plugin`, under Marketplaces.
 
 teamrig's mod tells you instead: once a newer teamrig or teamrig-pane is published, a band above the prompt names it
