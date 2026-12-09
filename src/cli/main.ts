@@ -1,7 +1,8 @@
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { exitHook, isHookRun } from './hook-exit.ts';
-import { ignoreClosedPipe, processOutput, runWithNode } from './node-main.ts';
+import { ignoreClosedPipe, processOutput } from './closed-pipe.ts';
+import { runWithNode } from './node-main.ts';
 
 const stdoutClosed = ignoreClosedPipe(process.stdout);
 ignoreClosedPipe(process.stderr);

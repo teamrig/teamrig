@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { ignoreClosedPipe, processOutput } from './node-main.ts';
+import { ignoreClosedPipe, processOutput } from './closed-pipe.ts';
 
 const MAIN = fileURLToPath(new URL('main.ts', import.meta.url));
 
