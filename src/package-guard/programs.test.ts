@@ -93,6 +93,15 @@ describe('programsOf', () => {
     assert.deepEqual(marked('teamrig start --session a; teamrig queue --what x'), ['teamrig', 'teamrig']);
   });
 
+  it("keeps the innermost teamrig runner's own words up to its -- on what it starts", () => {
+    const words = (command: string): string[] =>
+      programsOf(command, { cwd: APP, home: HOME, dialect: 'bash' }).map((run) => `${run.name}: ${run.runnerArgs?.map((arg) => arg.text).join(' ') ?? '-'}`);
+    assert.deepEqual(words('teamrig queue --what check --task T1 -- npm run check && npm test'), ['npm: queue --what check --task T1', 'npm: -']);
+    assert.deepEqual(words('teamrig queue --what x -- "tsc && bash -c \'node --test\'"'), ['tsc: queue --what x', 'node: queue --what x']);
+    assert.deepEqual(words('teamrig test -- teamrig queue --what x -- npx jest').slice(0, 1), ['npx: queue --what x']);
+    assert.deepEqual(words('teamrig queue --what x'), ['teamrig: -']);
+  });
+
   it('runs the command teamrig queue and teamrig test start after their --', () => {
     assert.deepEqual(runs('teamrig queue --session a --what "x y" -- npx tsc -p .'), [`npx tsc -p . @ ${APP}`]);
     assert.deepEqual(runs('teamrig test -- teamrig queue --what x -- npx jest'), [`npx jest @ ${APP}`]);
