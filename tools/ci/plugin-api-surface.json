@@ -1,0 +1,5910 @@
+{
+  "$comment": "The plugin API surface as it shipped (T6419): node tools/ci/plugin-api-surface-cli.ts fails a change that breaks an adapter without a major rise of API_VERSION, and --write records the surface.",
+  "apiVersion": "2.0.0",
+  "surface": {
+    "ADAPTER_ID": {
+      "optional": false,
+      "text": "RegExp"
+    },
+    "API_VERSION": {
+      "optional": false,
+      "text": "\"2.0.0\""
+    },
+    "AdapterDeclaration": {
+      "optional": false,
+      "text": "interface"
+    },
+    "AdapterDeclaration.apiVersion": {
+      "optional": false,
+      "text": "string"
+    },
+    "AdapterDeclaration.id": {
+      "optional": false,
+      "text": "string"
+    },
+    "AdapterDeclaration.manifest": {
+      "optional": false,
+      "text": "Manifest<Side>"
+    },
+    "AdapterDeclaration.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "AdapterDeclaration.steps": {
+      "optional": true,
+      "text": "readonly StepIdOf<Side>[]"
+    },
+    "AdapterDeclaration.terms": {
+      "optional": true,
+      "text": "readonly string[]"
+    },
+    "AdapterEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "AdapterEntry.declaration": {
+      "optional": false,
+      "text": "unknown"
+    },
+    "AskCall": {
+      "optional": false,
+      "text": "interface"
+    },
+    "AskCall.asks": {
+      "optional": false,
+      "text": "\"plan\" | \"question\""
+    },
+    "AskCall.id": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "AskCall.input": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>>"
+    },
+    "AskCall.kind": {
+      "optional": false,
+      "text": "\"ask\""
+    },
+    "AskCall.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "AskCall.question": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "AskCall.replaceable": {
+      "optional": true,
+      "text": "ToolAnswer | undefined"
+    },
+    "AskCall.response": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "AskCall.withheldOnBlock": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "AssignedScope": {
+      "optional": false,
+      "text": "\"team\" | \"none\""
+    },
+    "Awaitable": {
+      "optional": false,
+      "text": "T | Promise<T>"
+    },
+    "BackgroundMark": {
+      "optional": false,
+      "text": "interface"
+    },
+    "BackgroundMark.started": {
+      "optional": false,
+      "text": "\"task\" | \"helper\" | \"command\" | undefined"
+    },
+    "BackgroundMark.stopped": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "BackgroundMark.task": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "Beside": {
+      "optional": false,
+      "text": "\"split\" | \"tab\" | \"none\""
+    },
+    "CONNECTOR_FEATURES": {
+      "optional": false,
+      "text": "{ readonly 'codehost.pull-news': { readonly kind: \"codehost\"; readonly doc: \"opened, merged, conflicting, failing and reviewed pull requests reach their session\"; readonly byDefault: \"on\"; }; readonly 'codehost.ci-excerpt': { readonly kind: \"codehost\"; readonly doc: \"the end of a failed CI job's log\"; readonly byDefault: \"on\"; }; readonly 'codehost.pr-conflicts': { readonly kind: \"codehost\"; readonly doc: \"the files a pull request conflicts on (`pr conflicts`)\"; readonly byDefault: \"on\"; }; readonly 'codehost.pr-land': { readonly kind: \"codehost\"; readonly doc: \"approve and land a lead-approved pull request at its head (`pr approve`, `pr merge`)\"; readonly byDefault: \"on\"; }; readonly 'codehost.review-posts': { readonly kind: \"codehost\"; readonly doc: \"review comments and reviews in the mention scan\"; readonly byDefault: \"on\"; }; readonly 'codehost.linked-pulls': { readonly kind: \"codehost\"; readonly doc: \"how many open pull requests close an issue\"; readonly byDefault: \"on\"; }; readonly 'codehost.pull-files': { readonly kind: \"codehost\"; readonly doc: \"the paths a pull request changes, so issue intake asks only the owners of its areas\"; readonly byDefault: \"on\"; }; readonly 'tracker.issue-import': { readonly kind: \"tracker\"; readonly doc: \"a task per open issue, kept in step with it (`issue sync`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.issue-read': { readonly kind: \"tracker\"; readonly doc: \"one issue read as it is now: its title, body, state, labels and assignees (`issue show`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.thread-read': { readonly kind: \"tracker\"; readonly doc: \"a thread read whole and marked, so each write first checks no one changed it (`issue read`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.accept-label': { readonly kind: \"tracker\"; readonly doc: \"an outsider's issue is taken once one of the team's people labels it accepted\"; readonly byDefault: \"on\"; }; readonly 'tracker.watch': { readonly kind: \"tracker\"; readonly doc: \"a look for changes every few seconds, a sync only after one (`issue watch`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.issue-open': { readonly kind: \"tracker\"; readonly doc: \"opening a task's issue with its labels (`add --issue`, `issue migrate`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.comment': { readonly kind: \"tracker\"; readonly doc: \"a comment on an issue (`issue reply`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.edit-body': { readonly kind: \"tracker\"; readonly doc: \"rewriting an issue's body (`issue edit-body`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.close': { readonly kind: \"tracker\"; readonly doc: \"closing an issue as completed, not planned or duplicate (`issue close`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.reopen': { readonly kind: \"tracker\"; readonly doc: \"reopening a closed issue or pull request (`issue reopen`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.labels': { readonly kind: \"tracker\"; readonly doc: \"adding, removing and making labels (`issue label`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.status-push': { readonly kind: \"tracker\"; readonly doc: \"a status label per active task, its owner as assignee (`issue push`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.assign': { readonly kind: \"tracker\"; readonly doc: \"assigning and unassigning people (`issue assign`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.claims': { readonly kind: \"tracker\"; readonly doc: \"a commenter's take line assigns them, and an idle claim is taken off\"; readonly byDefault: \"on\"; }; readonly 'tracker.clocks': { readonly kind: \"tracker\"; readonly doc: \"the response clock: threads waiting on an answer from the team\"; readonly byDefault: \"on\"; }; readonly 'tracker.mentions': { readonly kind: \"tracker\"; readonly doc: \"a post naming one of the team's people wakes their session\"; readonly byDefault: \"on\"; }; readonly 'tracker.follow': { readonly kind: \"tracker\"; readonly doc: \"a session hears the changes on an item it follows (`follow`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.links': { readonly kind: \"tracker\"; readonly doc: \"parent and blocker links between issues (`issue links`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.fields': { readonly kind: \"tracker\"; readonly doc: \"a task's priority and type written to issue fields\"; readonly byDefault: \"on\"; }; readonly 'tracker.similar': { readonly kind: \"tracker\"; readonly doc: \"finding imported issues alike (`issue similar`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.search': { readonly kind: \"tracker\"; readonly doc: \"finding issues and pull requests by their words, of one state and kind (`issue search`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.security-alert': { readonly kind: \"tracker\"; readonly doc: \"a security-labelled issue pages the lead\"; readonly byDefault: \"on\"; }; readonly 'tracker.stamp': { readonly kind: \"tracker\"; readonly doc: \"posted text ends with the made-with-teamrig footer\"; readonly byDefault: \"on\"; }; readonly 'tracker.hidden-mark': { readonly kind: \"tracker\"; readonly doc: \"a mark on an issue that its readers do not see\"; readonly byDefault: \"on\"; }; }"
+    },
+    "CONNECTOR_KINDS": {
+      "optional": false,
+      "text": "readonly [\"tracker\", \"codehost\"]"
+    },
+    "CONNECTOR_RUN_MAX_BYTES": {
+      "optional": false,
+      "text": "number"
+    },
+    "CONNECTOR_RUN_TIMEOUT_MS": {
+      "optional": false,
+      "text": "60000"
+    },
+    "CREDENTIAL_QUIT": {
+      "optional": false,
+      "text": "\"quit=1\\n\""
+    },
+    "CallUsage": {
+      "optional": false,
+      "text": "interface"
+    },
+    "CallUsage.cacheRead": {
+      "optional": false,
+      "text": "number"
+    },
+    "CallUsage.cacheWrite1h": {
+      "optional": false,
+      "text": "number"
+    },
+    "CallUsage.cacheWrite5m": {
+      "optional": false,
+      "text": "number"
+    },
+    "CallUsage.cacheWriteUnsplit": {
+      "optional": false,
+      "text": "number"
+    },
+    "CallUsage.input": {
+      "optional": false,
+      "text": "number"
+    },
+    "CallUsage.output": {
+      "optional": false,
+      "text": "number"
+    },
+    "ChannelAnswer": {
+      "optional": false,
+      "text": "{ readonly ok: true; readonly value: ChannelPlan; } | { readonly ok: false; readonly problem: string; }"
+    },
+    "ChannelPlan": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ChannelPlan.after": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ChannelPlan.before": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ChannelPlan.settings": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>> | undefined"
+    },
+    "ChannelPlan.steps": {
+      "optional": false,
+      "text": "readonly (readonly string[])[]"
+    },
+    "ChildEnvironment": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ChildEnvironment.login": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "ChildEnvironment.modes": {
+      "optional": true,
+      "text": "readonly string[]"
+    },
+    "ChildEnvironment.parked": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "ChildEnvironment.session": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "Clocked": {
+      "optional": false,
+      "text": "interface"
+    },
+    "Clocked.clocks": {
+      "optional": true,
+      "text": "PostMarks"
+    },
+    "CloseReason": {
+      "optional": false,
+      "text": "\"completed\" | \"not-planned\" | \"duplicate\""
+    },
+    "CodeHost": {
+      "optional": false,
+      "text": "interface"
+    },
+    "CodeHost.approvePull": {
+      "optional": false,
+      "text": "(target: IssueTarget, head: string) => Promise<HostEnd>"
+    },
+    "CodeHost.changedFiles": {
+      "optional": true,
+      "text": "PullFileRead"
+    },
+    "CodeHost.jobLog": {
+      "optional": false,
+      "text": "(repo: string, jobId: number) => Promise<HostJobLog>"
+    },
+    "CodeHost.labelFile": {
+      "optional": false,
+      "text": "(repo: string) => Promise<HostLabelFile>"
+    },
+    "CodeHost.landPull": {
+      "optional": false,
+      "text": "(target: IssueTarget, pull: PullStand) => Promise<HostLanding>"
+    },
+    "CodeHost.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "CodeHost.posts": {
+      "optional": false,
+      "text": "(repo: string, since: string) => Promise<HostPosts>"
+    },
+    "CodeHost.pullStand": {
+      "optional": false,
+      "text": "(target: IssueTarget) => Promise<HostPullStand>"
+    },
+    "CodeHost.pullWork": {
+      "optional": false,
+      "text": "(target: IssueTarget, base: string, head: string) => Promise<HostPullWork>"
+    },
+    "CodeHost.pulls": {
+      "optional": false,
+      "text": "(repo: string, since: string | undefined) => Promise<HostPulls>"
+    },
+    "CodeHost.reach": {
+      "optional": false,
+      "text": "(repo: string, use: HostUse) => Promise<HostReach>"
+    },
+    "CodeHost.rerunRun": {
+      "optional": false,
+      "text": "(repo: string, runId: number) => Promise<HostRerun>"
+    },
+    "CompactEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "CompactEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "CompactEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "CompactEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "CompactEntry.kind": {
+      "optional": false,
+      "text": "\"compact\""
+    },
+    "CompactEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "CompactEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "CompactEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "CompactEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "ConfigEffort": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ConfigEffort.effortOf": {
+      "optional": false,
+      "text": "(text: string) => string | undefined"
+    },
+    "ConfigEffort.overFiles": {
+      "optional": false,
+      "text": "(project: string, userHome: string) => readonly string[]"
+    },
+    "ConfigEffort.ownFile": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "ConfigLinesAnswer": {
+      "optional": false,
+      "text": "{ readonly ok: true; readonly text: string | undefined; } | { readonly ok: false; readonly problem: string; }"
+    },
+    "ConfigPins": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ConfigPins.holds": {
+      "optional": false,
+      "text": "(text: string, pinned: PinnedStart) => boolean"
+    },
+    "ConfigPins.ownFile": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "ConfigReport": {
+      "optional": false,
+      "text": "(key: string, problem: string) => void"
+    },
+    "Connector": {
+      "optional": false,
+      "text": "interface"
+    },
+    "Connector.id": {
+      "optional": false,
+      "text": "string"
+    },
+    "Connector.itemOf": {
+      "optional": false,
+      "text": "(ref: string) => ConnectorItem | undefined"
+    },
+    "Connector.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "ConnectorAdapter": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ConnectorAdapter.configure": {
+      "optional": false,
+      "text": "(section: Readonly<Record<string, unknown>>, report: ConfigReport) => (deps: ConnectorDeps) => Ports"
+    },
+    "ConnectorAdapter.declaration": {
+      "optional": false,
+      "text": "ConnectorDeclaration"
+    },
+    "ConnectorDeclaration": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ConnectorDeclaration.apiVersion": {
+      "optional": false,
+      "text": "string"
+    },
+    "ConnectorDeclaration.configKeys": {
+      "optional": false,
+      "text": "Readonly<Record<string, string>>"
+    },
+    "ConnectorDeclaration.id": {
+      "optional": false,
+      "text": "string"
+    },
+    "ConnectorDeclaration.kinds": {
+      "optional": false,
+      "text": "readonly (\"tracker\" | \"codehost\")[]"
+    },
+    "ConnectorDeclaration.levelNames": {
+      "optional": true,
+      "text": "Readonly<Record<\"goal\" | \"feature\" | \"task\" | \"subtask\", LevelName>>"
+    },
+    "ConnectorDeclaration.manifest": {
+      "optional": false,
+      "text": "Manifest<\"connector\">"
+    },
+    "ConnectorDeclaration.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "ConnectorDeclaration.refPrefix": {
+      "optional": false,
+      "text": "string"
+    },
+    "ConnectorDeclaration.steps": {
+      "optional": true,
+      "text": "readonly StepIdOf<\"connector\">[]"
+    },
+    "ConnectorDeclaration.terms": {
+      "optional": true,
+      "text": "readonly string[]"
+    },
+    "ConnectorDeps": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ConnectorDeps.credentials": {
+      "optional": false,
+      "text": "CredentialStore"
+    },
+    "ConnectorDeps.env": {
+      "optional": false,
+      "text": "Readonly<Record<string, string | undefined>>"
+    },
+    "ConnectorDeps.http": {
+      "optional": false,
+      "text": "HttpClient"
+    },
+    "ConnectorDeps.run": {
+      "optional": false,
+      "text": "ProgramRunner"
+    },
+    "ConnectorDeps.scanner": {
+      "optional": false,
+      "text": "SecretScanner"
+    },
+    "ConnectorDeps.stamp": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "ConnectorFeatureId": {
+      "optional": false,
+      "text": "\"tracker.issue-import\" | \"tracker.issue-read\" | \"tracker.thread-read\" | \"tracker.accept-label\" | \"tracker.watch\" | \"tracker.issue-open\" | \"tracker.comment\" | \"tracker.edit-body\" | \"tracker.close\" | \"tracker.reopen\" | \"tracker.labels\" | \"tracker.status-push\" | \"tracker.assign\" | \"tracker.claims\" | \"tracker.clocks\" | \"tracker.mentions\" | \"tracker.follow\" | \"tracker.links\" | \"tracker.fields\" | \"tracker.similar\" | \"tracker.search\" | \"tracker.security-alert\" | \"tracker.stamp\" | \"tracker.hidden-mark\" | \"codehost.pull-news\" | \"codehost.ci-excerpt\" | \"codehost.pr-conflicts\" | \"codehost.pr-land\" | \"codehost.review-posts\" | \"codehost.linked-pulls\" | \"codehost.pull-files\""
+    },
+    "ConnectorItem": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ConnectorItem.id": {
+      "optional": false,
+      "text": "string"
+    },
+    "ConnectorItem.url": {
+      "optional": false,
+      "text": "string | null"
+    },
+    "ConnectorKind": {
+      "optional": false,
+      "text": "\"tracker\" | \"codehost\""
+    },
+    "ConnectorName": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ConnectorName.id": {
+      "optional": false,
+      "text": "string"
+    },
+    "ConnectorName.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "ConnectorPorts": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ConnectorPorts.codeHost": {
+      "optional": true,
+      "text": "CodeHost"
+    },
+    "ConnectorPorts.refs": {
+      "optional": true,
+      "text": "RefCodec"
+    },
+    "ConnectorPorts.targets": {
+      "optional": true,
+      "text": "readonly string[]"
+    },
+    "ConnectorPorts.tracker": {
+      "optional": true,
+      "text": "Tracker"
+    },
+    "ConnectorSpec": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ConnectorSpec.create": {
+      "optional": false,
+      "text": "(deps: ConnectorDeps, config: Config) => Ports"
+    },
+    "ConnectorSpec.declaration": {
+      "optional": false,
+      "text": "ConnectorDeclaration"
+    },
+    "ConnectorSpec.parseConfig": {
+      "optional": false,
+      "text": "(section: Readonly<Record<string, unknown>>, report: ConfigReport) => Config"
+    },
+    "ContinuedEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ContinuedEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "ContinuedEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ContinuedEntry.into": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ContinuedEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "ContinuedEntry.kind": {
+      "optional": false,
+      "text": "\"continued\""
+    },
+    "ContinuedEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "ContinuedEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ContinuedEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ContinuedEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "CredentialAsk": {
+      "optional": false,
+      "text": "interface"
+    },
+    "CredentialAsk.host": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "CredentialAsk.path": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "CredentialAsk.protocol": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "CredentialAsk.username": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "CredentialRead": {
+      "optional": false,
+      "text": "{ readonly kind: \"found\"; readonly secret: string; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "CredentialStore": {
+      "optional": false,
+      "text": "interface"
+    },
+    "CredentialStore.label": {
+      "optional": false,
+      "text": "string"
+    },
+    "CredentialStore.read": {
+      "optional": false,
+      "text": "(name: string) => Promise<CredentialRead>"
+    },
+    "CredentialStore.readFirst": {
+      "optional": false,
+      "text": "(names: readonly string[]) => Promise<FirstRead>"
+    },
+    "CredentialStore.saveCommand": {
+      "optional": false,
+      "text": "(name: string) => string"
+    },
+    "DatedRateLimits": {
+      "optional": false,
+      "text": "interface"
+    },
+    "DatedRateLimits.at": {
+      "optional": false,
+      "text": "number"
+    },
+    "DatedRateLimits.limits": {
+      "optional": false,
+      "text": "RateLimits"
+    },
+    "DeliverAnswer": {
+      "optional": false,
+      "text": "{ readonly kind: \"delivered\"; } | { readonly kind: \"held\"; readonly why: HeldWhy; } | { readonly kind: \"refused\"; readonly why: string; } | Unserved | TerminalFailure"
+    },
+    "EXIT_WAIT_MS": {
+      "optional": false,
+      "text": "10000"
+    },
+    "EditCall": {
+      "optional": false,
+      "text": "interface"
+    },
+    "EditCall.files": {
+      "optional": false,
+      "text": "readonly EditedFile[]"
+    },
+    "EditCall.id": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "EditCall.input": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>>"
+    },
+    "EditCall.kind": {
+      "optional": false,
+      "text": "\"edit\""
+    },
+    "EditCall.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "EditCall.replaceable": {
+      "optional": true,
+      "text": "ToolAnswer | undefined"
+    },
+    "EditCall.response": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "EditCall.withheldOnBlock": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "EditedFile": {
+      "optional": false,
+      "text": "interface"
+    },
+    "EditedFile.change": {
+      "optional": false,
+      "text": "TextChange | undefined"
+    },
+    "EditedFile.path": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "EditedFile.texts": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "EffectiveConfig": {
+      "optional": false,
+      "text": "interface"
+    },
+    "EffectiveConfig.effort": {
+      "optional": false,
+      "text": "Known<string>"
+    },
+    "EffectiveConfig.model": {
+      "optional": false,
+      "text": "Known<string>"
+    },
+    "EffectiveConfig.permissionMode": {
+      "optional": false,
+      "text": "Known<ObservedPermission>"
+    },
+    "EntryFunction": {
+      "optional": false,
+      "text": "\"create\" | \"configure\""
+    },
+    "EntryKind": {
+      "optional": false,
+      "text": "\"turn-end\" | \"other\" | \"environment\" | \"title\" | \"compact\" | \"continued\" | \"input\" | \"reply\" | \"hook-note\" | \"scheduled-carry\" | \"scheduled-fire\" | \"queued-prompt\" | \"model-switch\""
+    },
+    "EntryThread": {
+      "optional": false,
+      "text": "\"helper\" | \"main\""
+    },
+    "Env": {
+      "optional": false,
+      "text": "{ readonly [x: string]: string | undefined; }"
+    },
+    "EnvironmentEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "EnvironmentEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "EnvironmentEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "EnvironmentEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "EnvironmentEntry.kind": {
+      "optional": false,
+      "text": "\"environment\""
+    },
+    "EnvironmentEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "EnvironmentEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "EnvironmentEntry.scratchpad": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "EnvironmentEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "EnvironmentEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "FailedJob": {
+      "optional": false,
+      "text": "interface"
+    },
+    "FailedJob.id": {
+      "optional": false,
+      "text": "number"
+    },
+    "FailedJob.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "FeatureId": {
+      "optional": false,
+      "text": "\"rules.session-start\" | \"rules.instruction-files\" | \"rules.rules-folder\" | \"rules.memory\" | \"rules.start-size\" | \"inbox.prompt-line\" | \"context.compact-hold\" | \"context.size\" | \"context.refresh\" | \"hooks.pretool-guard\" | \"hooks.file-guard\" | \"hooks.exec-review\" | \"hooks.readonly-allow\" | \"hooks.ask-refuse\" | \"hooks.permission-refuse\" | \"hooks.output-redact\" | \"hooks.prompt-secret\" | \"hooks.tool-failure\" | \"hooks.sandbox-writer\" | \"permissions.deny-lines\" | \"permissions.allow-sync\" | \"permissions.auto-mode-routes\" | \"sessions.open\" | \"sessions.resume\" | \"sessions.identity\" | \"sessions.wake\" | \"sessions.turn-end\" | \"sessions.process\" | \"sessions.in-tab\" | \"sessions.carry\" | \"sessions.effort-writeback\" | \"tabs.title-status\" | \"tabs.waiting-state\" | \"tabs.memory\" | \"wake.api-retry\" | \"wake.cost\" | \"skills.plugin\" | \"skills.team\" | \"skills.session-listing\" | \"helpers.start-rules\" | \"helpers.agent-types\" | \"move.host-files\" | \"plugin.hooks-file\" | \"plugin.hook-trust\" | \"plugin.install-update\" | \"plugin.cli-on-path\" | \"budget.transcripts\" | \"budget.usage\" | \"budget.model-share\" | \"budget.week-reading\" | \"budget.five-hour\" | \"budget.status-line\" | \"budget.helper-weight\" | \"budget.pools\" | \"budget.windows\" | \"budget.tuning\" | \"errors.kinds\" | \"os.windows-sessions\" | \"os.windows-hooks\" | \"os.linux\" | \"tracker.issue-import\" | \"tracker.issue-read\" | \"tracker.thread-read\" | \"tracker.accept-label\" | \"tracker.watch\" | \"tracker.issue-open\" | \"tracker.comment\" | \"tracker.edit-body\" | \"tracker.close\" | \"tracker.reopen\" | \"tracker.labels\" | \"tracker.status-push\" | \"tracker.assign\" | \"tracker.claims\" | \"tracker.clocks\" | \"tracker.mentions\" | \"tracker.follow\" | \"tracker.links\" | \"tracker.fields\" | \"tracker.similar\" | \"tracker.search\" | \"tracker.security-alert\" | \"tracker.stamp\" | \"tracker.hidden-mark\" | \"codehost.pull-news\" | \"codehost.ci-excerpt\" | \"codehost.pr-conflicts\" | \"codehost.pr-land\" | \"codehost.review-posts\" | \"codehost.linked-pulls\" | \"codehost.pull-files\" | \"pane.open\" | \"pane.split\" | \"pane.window\" | \"pane.focus\" | \"pane.close\" | \"pane.restart\" | \"pane.rename\" | \"pane.deliver\" | \"pane.is-idle\" | \"pane.list\" | \"pane.sees-draft\""
+    },
+    "FeatureIdOf": {
+      "optional": false,
+      "text": "FeatureIdBySide[Side]"
+    },
+    "FeatureRow": {
+      "optional": false,
+      "text": "interface"
+    },
+    "FeatureRow.byDefault": {
+      "optional": false,
+      "text": "Toggle"
+    },
+    "FeatureRow.doc": {
+      "optional": false,
+      "text": "string"
+    },
+    "FeatureRow.group": {
+      "optional": false,
+      "text": "string"
+    },
+    "FeatureRow.id": {
+      "optional": false,
+      "text": "Id"
+    },
+    "FeatureSide": {
+      "optional": false,
+      "text": "\"host\" | \"connector\" | \"terminal\""
+    },
+    "FieldKind": {
+      "optional": false,
+      "text": "\"number\" | \"date\" | \"single-select\" | \"text\""
+    },
+    "FieldValue": {
+      "optional": false,
+      "text": "string | number"
+    },
+    "FieldedIssue": {
+      "optional": false,
+      "text": "interface"
+    },
+    "FieldedIssue.number": {
+      "optional": false,
+      "text": "number"
+    },
+    "FieldedIssue.type": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "FieldedIssue.values": {
+      "optional": false,
+      "text": "ReadonlyMap<string, FieldValue>"
+    },
+    "FirstRead": {
+      "optional": false,
+      "text": "{ readonly kind: \"found\"; readonly index: number; readonly secret: string; } | { readonly kind: \"failed\"; readonly index: number; readonly reason: string; } | { readonly kind: \"missing\"; }"
+    },
+    "FolderEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "FolderEntry.changedAt": {
+      "optional": false,
+      "text": "number"
+    },
+    "FolderEntry.folder": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "FolderEntry.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "FolderSettings": {
+      "optional": false,
+      "text": "interface"
+    },
+    "FolderSettings.kind": {
+      "optional": false,
+      "text": "\"shared\" | \"local\""
+    },
+    "FolderSettings.path": {
+      "optional": false,
+      "text": "string"
+    },
+    "FoundIssue": {
+      "optional": false,
+      "text": "interface"
+    },
+    "FoundIssue.pull": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "FoundIssue.state": {
+      "optional": false,
+      "text": "IssueState"
+    },
+    "FoundIssue.target": {
+      "optional": false,
+      "text": "IssueTarget"
+    },
+    "FoundIssue.title": {
+      "optional": false,
+      "text": "string"
+    },
+    "HOOK_EVENTS": {
+      "optional": false,
+      "text": "readonly [\"session-start\", \"session-end\", \"prompt\", \"tool-start\", \"permission-prompt\", \"tool-end\", \"tool-failed\", \"stop\", \"stop-failed\", \"helper-start\", \"helper-stop\", \"compact-start\", \"compact-end\", \"form-start\", \"form-end\"]"
+    },
+    "HOST_FEATURES": {
+      "optional": false,
+      "text": "{ readonly 'os.windows-sessions': { readonly doc: \"native Windows sessions and Windows Terminal tabs\"; readonly byDefault: \"on\"; }; readonly 'os.windows-hooks': { readonly doc: \"hooks on Windows\"; readonly byDefault: \"on\"; }; readonly 'os.linux': { readonly doc: \"sessions and hooks on Linux and macOS\"; readonly byDefault: \"on\"; }; readonly 'errors.kinds': { readonly doc: \"a failed turn told apart by kind: rate limit, overload, auth, context too long, other\"; readonly byDefault: \"on\"; }; readonly 'budget.transcripts': { readonly doc: \"finding the transcripts\"; readonly byDefault: \"on\"; }; readonly 'budget.usage': { readonly doc: \"the usage and weighted cost of each call\"; readonly byDefault: \"on\"; }; readonly 'budget.model-share': { readonly doc: \"the share of each model and effort level\"; readonly byDefault: \"on\"; }; readonly 'budget.week-reading': { readonly doc: \"the week reading and the pace line\"; readonly byDefault: \"on\"; }; readonly 'budget.five-hour': { readonly doc: \"the five-hour forecast\"; readonly byDefault: \"on\"; }; readonly 'budget.status-line': { readonly doc: \"teamrig's status-line text\"; readonly byDefault: \"on\"; }; readonly 'budget.helper-weight': { readonly doc: \"the weight of a helper\"; readonly byDefault: \"on\"; }; readonly 'budget.pools': { readonly doc: \"a budget pool per CLI and account, never added to another\"; readonly byDefault: \"on\"; }; readonly 'budget.windows': { readonly doc: \"the usage windows beside the week, each with its share used and its reset\"; readonly byDefault: \"on\"; }; readonly 'budget.tuning': { readonly doc: \"model and effort tuned from the user's own results, on evidence only\"; readonly byDefault: \"off\"; }; readonly 'plugin.hooks-file': { readonly doc: \"teamrig's hooks file loads as shipped\"; readonly byDefault: \"on\"; }; readonly 'plugin.hook-trust': { readonly doc: \"guards stay on across a teamrig update\"; readonly byDefault: \"on\"; }; readonly 'plugin.install-update': { readonly doc: \"installing and updating teamrig, and reading its version\"; readonly byDefault: \"on\"; }; readonly 'plugin.cli-on-path': { readonly doc: \"`teamrig` on the path\"; readonly byDefault: \"on\"; }; readonly 'move.host-files': { readonly doc: \"the AI CLI's files of a moved team: project memory and team skills\"; readonly byDefault: \"on\"; }; readonly 'helpers.start-rules': { readonly doc: \"helpers, and the rules at their start\"; readonly byDefault: \"on\"; }; readonly 'helpers.agent-types': { readonly doc: \"teamrig's agent types\"; readonly byDefault: \"on\"; }; readonly 'skills.plugin': { readonly doc: \"the plugin skills\"; readonly byDefault: \"on\"; }; readonly 'skills.team': { readonly doc: \"team and session skills\"; readonly byDefault: \"on\"; }; readonly 'skills.session-listing': { readonly doc: \"a session's own skill listing\"; readonly byDefault: \"on\"; }; readonly 'wake.api-retry': { readonly doc: \"sending a turn again after an API error\"; readonly byDefault: \"on\"; }; readonly 'wake.cost': { readonly doc: \"what a wake turn costs, from the CLI's prompt-cache lifetime and the measured turns\"; readonly byDefault: \"on\"; }; readonly 'tabs.title-status': { readonly doc: \"tab titles and status circles\"; readonly byDefault: \"on\"; }; readonly 'tabs.waiting-state': { readonly doc: \"the tab's waiting-on-a-decision state\"; readonly byDefault: \"on\"; }; readonly 'tabs.memory': { readonly doc: \"what one tab's processes hold in memory, and the notice of a step killed for memory\"; readonly byDefault: \"on\"; }; readonly 'sessions.open': { readonly doc: \"opening a tab on its model, effort and name\"; readonly byDefault: \"on\"; }; readonly 'sessions.resume': { readonly doc: \"resuming a session, and restoring it after a reboot\"; readonly byDefault: \"on\"; }; readonly 'sessions.identity': { readonly doc: \"the session's own id in the CLI\"; readonly byDefault: \"on\"; }; readonly 'sessions.wake': { readonly doc: \"waking an idle session\"; readonly byDefault: \"on\"; }; readonly 'sessions.turn-end': { readonly doc: \"the checks and metering at a turn end\"; readonly byDefault: \"on\"; }; readonly 'sessions.process': { readonly doc: \"finding the session's process\"; readonly byDefault: \"on\"; }; readonly 'sessions.in-tab': { readonly doc: \"the in-tab command, bands, toasts and the refresh inside a turn\"; readonly byDefault: \"on\"; }; readonly 'sessions.carry': { readonly doc: \"crons, scheduled wakes, the plan and the scratchpad carried over a refresh\"; readonly byDefault: \"on\"; }; readonly 'sessions.effort-writeback': { readonly doc: \"a typed effort level written back to the session\"; readonly byDefault: \"on\"; }; readonly 'permissions.deny-lines': { readonly doc: \"the permission deny lines, their doctor checks and trim\"; readonly byDefault: \"on\"; }; readonly 'permissions.allow-sync': { readonly doc: \"teamrig's own allow rules that automode install syncs into the permission rules\"; readonly byDefault: \"on\"; }; readonly 'permissions.auto-mode-routes': { readonly doc: \"the push and deploy routes granted to auto mode\"; readonly byDefault: \"on\"; }; readonly 'hooks.pretool-guard': { readonly doc: \"the push, package, database-write and directory-hop guards on shell calls\"; readonly byDefault: \"on\"; }; readonly 'hooks.file-guard': { readonly doc: \"the secret, service-role and pass-record guards on reads and edits\"; readonly byDefault: \"on\"; }; readonly 'hooks.exec-review': { readonly doc: \"privileged commands run on review (`teamrig exec`)\"; readonly byDefault: \"on\"; }; readonly 'hooks.readonly-allow': { readonly doc: \"read-only commands run without a prompt\"; readonly byDefault: \"on\"; }; readonly 'hooks.ask-refuse': { readonly doc: \"refusing a question to the person when asks are off\"; readonly byDefault: \"on\"; }; readonly 'hooks.permission-refuse': { readonly doc: \"refusing a permission prompt when asks are off\"; readonly byDefault: \"on\"; }; readonly 'hooks.output-redact': { readonly doc: \"redacting a secret in tool output\"; readonly byDefault: \"on\"; }; readonly 'hooks.prompt-secret': { readonly doc: \"stopping a secret pasted in a prompt\"; readonly byDefault: \"on\"; }; readonly 'hooks.tool-failure': { readonly doc: \"the status at a tool call end and the missing-command hint\"; readonly byDefault: \"on\"; }; readonly 'hooks.sandbox-writer': { readonly doc: \"a sandboxed model's teamrig line run outside the sandbox, as its session (the sandbox writer)\"; readonly byDefault: \"on\"; }; readonly 'context.compact-hold': { readonly doc: \"holding a compaction while a handover is written\"; readonly byDefault: \"on\"; }; readonly 'context.size': { readonly doc: \"the context size and its refresh thresholds\"; readonly byDefault: \"on\"; }; readonly 'context.refresh': { readonly doc: \"how the CLI starts fresh (clear, compaction or a new process), with the handover read after\"; readonly byDefault: \"on\"; }; readonly 'inbox.prompt-line': { readonly doc: \"inbox lines, the digest and the budget line at each prompt\"; readonly byDefault: \"on\"; }; readonly 'rules.session-start': { readonly doc: \"team rules, identity and live tasks at a session start\"; readonly byDefault: \"on\"; }; readonly 'rules.instruction-files': { readonly doc: \"the rules files read on every turn\"; readonly byDefault: \"on\"; }; readonly 'rules.rules-folder': { readonly doc: \"the rules folder of a project\"; readonly byDefault: \"on\"; }; readonly 'rules.memory': { readonly doc: \"memory files kept between sessions\"; readonly byDefault: \"on\"; }; readonly 'rules.start-size': { readonly doc: \"the CLI's limits on the start text, a rules file and a skill's listing\"; readonly byDefault: \"on\"; }; }"
+    },
+    "HOST_PORT_FEATURES": {
+      "optional": false,
+      "text": "{ readonly hooks: readonly [\"rules.session-start\", \"inbox.prompt-line\", \"context.compact-hold\", \"hooks.pretool-guard\", \"hooks.file-guard\", \"hooks.exec-review\", \"hooks.readonly-allow\", \"hooks.ask-refuse\", \"hooks.permission-refuse\", \"hooks.output-redact\", \"hooks.prompt-secret\", \"hooks.tool-failure\", \"hooks.sandbox-writer\", \"sessions.turn-end\", \"sessions.effort-writeback\", \"sessions.identity\", \"wake.api-retry\", \"errors.kinds\", \"os.windows-hooks\"]; readonly toolCall: readonly [\"hooks.pretool-guard\", \"hooks.file-guard\", \"hooks.exec-review\", \"hooks.readonly-allow\", \"hooks.ask-refuse\", \"hooks.output-redact\", \"hooks.tool-failure\", \"hooks.sandbox-writer\"]; readonly transcripts: readonly [\"tabs.title-status\", \"sessions.turn-end\", \"sessions.carry\", \"context.size\", \"budget.transcripts\", \"budget.model-share\", \"budget.helper-weight\"]; readonly transcriptFiles: readonly [\"budget.transcripts\", \"sessions.resume\", \"sessions.carry\"]; readonly usage: readonly [\"budget.usage\", \"context.size\", \"budget.week-reading\", \"budget.five-hour\", \"budget.pools\", \"budget.windows\"]; readonly statusLine: readonly [\"budget.status-line\"]; readonly paths: readonly [\"rules.instruction-files\", \"rules.rules-folder\", \"rules.memory\", \"rules.start-size\", \"skills.team\", \"helpers.agent-types\", \"hooks.readonly-allow\"]; readonly secrets: readonly [\"hooks.file-guard\", \"hooks.output-redact\", \"hooks.prompt-secret\"]; readonly permissions: readonly [\"permissions.deny-lines\", \"permissions.allow-sync\", \"permissions.auto-mode-routes\"]; readonly plugin: readonly [\"plugin.install-update\", \"plugin.cli-on-path\"]; readonly launcher: readonly [\"sessions.open\", \"sessions.identity\", \"sessions.resume\", \"sessions.process\", \"os.windows-sessions\"]; readonly models: readonly [\"sessions.open\"]; readonly steps: readonly [\"plugin.install-update\", \"sessions.in-tab\", \"sessions.resume\"]; readonly userHooks: readonly [\"plugin.hooks-file\", \"plugin.hook-trust\"]; readonly pluginSkills: readonly [\"skills.plugin\"]; readonly moveFiles: readonly [\"move.host-files\"]; }"
+    },
+    "HeldWhy": {
+      "optional": false,
+      "text": "\"busy\" | \"asking\" | \"draft\" | \"gone\""
+    },
+    "HelperCall": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HelperCall.id": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "HelperCall.input": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>>"
+    },
+    "HelperCall.kind": {
+      "optional": false,
+      "text": "\"helper\""
+    },
+    "HelperCall.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "HelperCall.replaceable": {
+      "optional": true,
+      "text": "ToolAnswer | undefined"
+    },
+    "HelperCall.response": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "HelperCall.type": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HelperCall.withheldOnBlock": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "HelperScope": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HelperScope.owner": {
+      "optional": false,
+      "text": "string"
+    },
+    "HelperScope.urlPrefix": {
+      "optional": false,
+      "text": "string"
+    },
+    "HelperSkip": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HelperSkip.skip": {
+      "optional": false,
+      "text": "string"
+    },
+    "HookBridge": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HookBridge.hookParent": {
+      "optional": true,
+      "text": "HookParent | undefined"
+    },
+    "HookBridge.inputRewrite": {
+      "optional": true,
+      "text": "boolean | undefined"
+    },
+    "HookBridge.parse": {
+      "optional": false,
+      "text": "(raw: string, hostEvent?: string | undefined) => HookEvent | undefined"
+    },
+    "HookBridge.reply": {
+      "optional": false,
+      "text": "(on: \"session-start\" | \"session-end\" | \"prompt\" | \"tool-start\" | \"permission-prompt\" | \"tool-end\" | \"tool-failed\" | \"stop\" | \"stop-failed\" | \"helper-start\" | \"helper-stop\" | \"compact-start\" | \"compact-end\" | \"form-start\" | \"form-end\", reply: HookReply) => string"
+    },
+    "HookBridge.titleSwitch": {
+      "optional": false,
+      "text": "TitleSwitch | undefined"
+    },
+    "HookBridge.toolEndText": {
+      "optional": true,
+      "text": "\"reply\" | \"next-prompt\" | undefined"
+    },
+    "HookBridge.unreadable": {
+      "optional": true,
+      "text": "(raw: string, hostEvent: string) => string | undefined"
+    },
+    "HookEvent": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HookEvent.call": {
+      "optional": false,
+      "text": "ToolCall | undefined"
+    },
+    "HookEvent.cwd": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEvent.effort": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEvent.error": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEvent.helper": {
+      "optional": false,
+      "text": "HookHelper | undefined"
+    },
+    "HookEvent.hostName": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEvent.hostPrompt": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "HookEvent.lastReply": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEvent.message": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEvent.model": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEvent.name": {
+      "optional": false,
+      "text": "\"session-start\" | \"session-end\" | \"prompt\" | \"tool-start\" | \"permission-prompt\" | \"tool-end\" | \"tool-failed\" | \"stop\" | \"stop-failed\" | \"helper-start\" | \"helper-stop\" | \"compact-start\" | \"compact-end\" | \"form-start\" | \"form-end\" | \"other\""
+    },
+    "HookEvent.permission": {
+      "optional": false,
+      "text": "ObservedPermission | undefined"
+    },
+    "HookEvent.prompt": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEvent.reason": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEvent.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEvent.start": {
+      "optional": false,
+      "text": "\"new\" | \"resumed\" | \"cleared\" | \"compacted\" | \"forked\" | undefined"
+    },
+    "HookEvent.stopActive": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "HookEvent.title": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEvent.transcript": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEvent.trigger": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookEventName": {
+      "optional": false,
+      "text": "\"session-start\" | \"session-end\" | \"prompt\" | \"tool-start\" | \"permission-prompt\" | \"tool-end\" | \"tool-failed\" | \"stop\" | \"stop-failed\" | \"helper-start\" | \"helper-stop\" | \"compact-start\" | \"compact-end\" | \"form-start\" | \"form-end\""
+    },
+    "HookHelper": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HookHelper.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookHelper.transcript": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookHelper.type": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookLauncher": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HookLauncher.entries": {
+      "optional": false,
+      "text": "ReadonlyMap<string, string>"
+    },
+    "HookLauncher.entryFlag": {
+      "optional": false,
+      "text": "string"
+    },
+    "HookLauncher.eventFlag": {
+      "optional": false,
+      "text": "string"
+    },
+    "HookLauncher.path": {
+      "optional": false,
+      "text": "string"
+    },
+    "HookNoteEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HookNoteEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "HookNoteEntry.atStart": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "HookNoteEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookNoteEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "HookNoteEntry.kind": {
+      "optional": false,
+      "text": "\"hook-note\""
+    },
+    "HookNoteEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "HookNoteEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookNoteEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HookNoteEntry.texts": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "HookNoteEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "HookParent": {
+      "optional": false,
+      "text": "\"shell\" | \"session\""
+    },
+    "HookRefusal": {
+      "optional": false,
+      "text": "{ readonly kind: \"deny\"; readonly reason: string; } | { readonly kind: \"block\"; readonly reason: string; readonly hidePrompt?: boolean | undefined; }"
+    },
+    "HookReply": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HookReply.context": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "HookReply.notice": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "HookReply.sessionTitle": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "HookReply.tabTitle": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "HookReply.toolOutput": {
+      "optional": true,
+      "text": "ToolAnswer | undefined"
+    },
+    "HookReply.verdict": {
+      "optional": true,
+      "text": "HookVerdict | undefined"
+    },
+    "HookVerdict": {
+      "optional": false,
+      "text": "{ readonly kind: \"allow\"; readonly reason?: string | undefined; } | { readonly kind: \"deny\"; readonly reason: string; } | { readonly kind: \"block\"; readonly reason: string; readonly hidePrompt?: boolean | undefined; } | { readonly kind: \"rewrite\"; readonly input: Readonly<Record<string, unknown>>; readonly reason?: string | undefined; }"
+    },
+    "HostAdapter": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostAdapter.create": {
+      "optional": false,
+      "text": "(deps: HostDeps) => Ports"
+    },
+    "HostAdapter.declaration": {
+      "optional": false,
+      "text": "HostDeclaration"
+    },
+    "HostAllowGrammar": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostAllowGrammar.covering": {
+      "optional": false,
+      "text": "(normal: string) => readonly string[]"
+    },
+    "HostAllowGrammar.normal": {
+      "optional": false,
+      "text": "(rule: string) => string"
+    },
+    "HostAllowGrammar.toolClass": {
+      "optional": false,
+      "text": "(rule: string) => string"
+    },
+    "HostAllowGrammar.wide": {
+      "optional": false,
+      "text": "(rule: string) => boolean"
+    },
+    "HostAssignee": {
+      "optional": false,
+      "text": "{ readonly kind: \"found\"; readonly login: string; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostBypassFiles": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostBypassFiles.places": {
+      "optional": false,
+      "text": "readonly HostBypassPlace[]"
+    },
+    "HostBypassFiles.read": {
+      "optional": false,
+      "text": "(text: string) => string | undefined"
+    },
+    "HostBypassPlace": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostBypassPlace.folder": {
+      "optional": false,
+      "text": "(userHome: string, project: string) => string"
+    },
+    "HostBypassPlace.holds": {
+      "optional": false,
+      "text": "(name: string) => boolean"
+    },
+    "HostComments": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly comments: readonly ReadComment[]; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostCommit": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostCommit.files": {
+      "optional": false,
+      "text": "readonly HostCommitFile[]"
+    },
+    "HostCommit.parents": {
+      "optional": false,
+      "text": "number"
+    },
+    "HostCommit.sha": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostCommit.subject": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostCommitFile": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostCommitFile.blob": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostCommitFile.patch": {
+      "optional": false,
+      "text": "string | null"
+    },
+    "HostCommitFile.path": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostCommitFile.previousPath": {
+      "optional": false,
+      "text": "string | null"
+    },
+    "HostCommitFile.status": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostConfigFileSet": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostConfigFileSet.folder": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "HostConfigFileSet.holds": {
+      "optional": false,
+      "text": "(name: string) => boolean"
+    },
+    "HostConfigFileSet.merge": {
+      "optional": false,
+      "text": "(current: string) => ConfigLinesAnswer"
+    },
+    "HostConfigFileSet.setting": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostConfigFileSet.suffix": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostConfigLines": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostConfigLines.file": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "HostConfigLines.merge": {
+      "optional": false,
+      "text": "(current: string) => ConfigLinesAnswer"
+    },
+    "HostConfigLines.setting": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostDeclaration": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostDeclaration.apiVersion": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostDeclaration.id": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostDeclaration.manifest": {
+      "optional": false,
+      "text": "Manifest<\"host\">"
+    },
+    "HostDeclaration.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostDeclaration.repoGlobs": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "HostDeclaration.sessionVariables": {
+      "optional": false,
+      "text": "SessionVariables"
+    },
+    "HostDeclaration.steps": {
+      "optional": true,
+      "text": "readonly StepIdOf<\"host\">[]"
+    },
+    "HostDeclaration.terms": {
+      "optional": true,
+      "text": "readonly string[]"
+    },
+    "HostDenyRules": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostDenyRules.addTo": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "HostDenyRules.howToAdd": {
+      "optional": false,
+      "text": "(file: string, lines: readonly string[]) => string"
+    },
+    "HostDenyRules.places": {
+      "optional": false,
+      "text": "(userHome: string, project: string) => readonly HostRulesPlace[]"
+    },
+    "HostDenyRules.read": {
+      "optional": false,
+      "text": "(text: string) => PermissionsAnswer<readonly string[]>"
+    },
+    "HostDenyRules.unreadableDropsAll": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "HostDeps": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostDeps.env": {
+      "optional": false,
+      "text": "Readonly<Record<string, string | undefined>>"
+    },
+    "HostDeps.platform": {
+      "optional": false,
+      "text": "NodeJS.Platform"
+    },
+    "HostDeps.run": {
+      "optional": false,
+      "text": "ProgramRunner"
+    },
+    "HostEnd": {
+      "optional": false,
+      "text": "{ readonly kind: \"done\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostFeatureId": {
+      "optional": false,
+      "text": "\"rules.session-start\" | \"rules.instruction-files\" | \"rules.rules-folder\" | \"rules.memory\" | \"rules.start-size\" | \"inbox.prompt-line\" | \"context.compact-hold\" | \"context.size\" | \"context.refresh\" | \"hooks.pretool-guard\" | \"hooks.file-guard\" | \"hooks.exec-review\" | \"hooks.readonly-allow\" | \"hooks.ask-refuse\" | \"hooks.permission-refuse\" | \"hooks.output-redact\" | \"hooks.prompt-secret\" | \"hooks.tool-failure\" | \"hooks.sandbox-writer\" | \"permissions.deny-lines\" | \"permissions.allow-sync\" | \"permissions.auto-mode-routes\" | \"sessions.open\" | \"sessions.resume\" | \"sessions.identity\" | \"sessions.wake\" | \"sessions.turn-end\" | \"sessions.process\" | \"sessions.in-tab\" | \"sessions.carry\" | \"sessions.effort-writeback\" | \"tabs.title-status\" | \"tabs.waiting-state\" | \"tabs.memory\" | \"wake.api-retry\" | \"wake.cost\" | \"skills.plugin\" | \"skills.team\" | \"skills.session-listing\" | \"helpers.start-rules\" | \"helpers.agent-types\" | \"move.host-files\" | \"plugin.hooks-file\" | \"plugin.hook-trust\" | \"plugin.install-update\" | \"plugin.cli-on-path\" | \"budget.transcripts\" | \"budget.usage\" | \"budget.model-share\" | \"budget.week-reading\" | \"budget.five-hour\" | \"budget.status-line\" | \"budget.helper-weight\" | \"budget.pools\" | \"budget.windows\" | \"budget.tuning\" | \"errors.kinds\" | \"os.windows-sessions\" | \"os.windows-hooks\" | \"os.linux\""
+    },
+    "HostField": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostField.id": {
+      "optional": false,
+      "text": "number"
+    },
+    "HostField.kind": {
+      "optional": false,
+      "text": "FieldKind"
+    },
+    "HostField.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostField.options": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "HostFieldRead": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly fields: readonly HostField[]; readonly types: readonly string[]; readonly issues: readonly FieldedIssue[]; readonly notes: readonly string[]; } | { readonly kind: \"none\"; readonly reason: string; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostIssue": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostIssue.assignees": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "HostIssue.author": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostIssue.authorAssociation": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostIssue.authorKind": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostIssue.authorName": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostIssue.body": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostIssue.closedAt": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HostIssue.comments": {
+      "optional": false,
+      "text": "readonly IssueComment[]"
+    },
+    "HostIssue.createdAt": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HostIssue.labelEvents": {
+      "optional": false,
+      "text": "readonly LabelEvent[]"
+    },
+    "HostIssue.labels": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "HostIssue.lastEditedAt": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HostIssue.linkedPulls": {
+      "optional": false,
+      "text": "number"
+    },
+    "HostIssue.number": {
+      "optional": false,
+      "text": "number"
+    },
+    "HostIssue.renamedAt": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HostIssue.repo": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostIssue.ruled": {
+      "optional": false,
+      "text": "TrustVerdict | undefined"
+    },
+    "HostIssue.state": {
+      "optional": false,
+      "text": "IssueState"
+    },
+    "HostIssue.stateReason": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostIssue.title": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostIssue.updatedAt": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HostIssue.url": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostIssueId": {
+      "optional": false,
+      "text": "{ readonly kind: \"found\"; readonly id: number; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostIssueLabels": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly labels: readonly string[]; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostJobLog": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly step: string | undefined; readonly lines: readonly string[]; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostLabel": {
+      "optional": false,
+      "text": "{ readonly kind: \"found\"; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostLabelFile": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly labels: readonly LabelSpec[]; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostLanding": {
+      "optional": false,
+      "text": "{ readonly kind: \"enqueued\"; } | { readonly kind: \"merged\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostLinks": {
+      "optional": false,
+      "text": "{ readonly kind: \"listed\"; readonly issues: readonly LinkedIssue[]; readonly notes: readonly string[]; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostList": {
+      "optional": false,
+      "text": "{ readonly kind: \"listed\"; readonly issues: readonly HostIssue[]; readonly notes: readonly string[]; readonly cut?: boolean; readonly pick?: string; readonly people?: readonly string[]; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostModels": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostModels.aliases": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "HostModels.defaultName": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostModels.isOtherModel": {
+      "optional": false,
+      "text": "(wanted: string, running: string) => boolean"
+    },
+    "HostModels.ladder": {
+      "optional": true,
+      "text": "ModelLadder"
+    },
+    "HostModels.leadDefault": {
+      "optional": false,
+      "text": "{ readonly model: string; readonly effort: string; }"
+    },
+    "HostModels.problemOf": {
+      "optional": false,
+      "text": "(model: string) => string | undefined"
+    },
+    "HostModels.routingOverrides": {
+      "optional": false,
+      "text": "readonly RoutingOverride[]"
+    },
+    "HostModels.switchEffortStep": {
+      "optional": false,
+      "text": "(effort: string) => string"
+    },
+    "HostModels.switchModelStep": {
+      "optional": false,
+      "text": "(model: string) => string"
+    },
+    "HostModels.switchNoteOf": {
+      "optional": false,
+      "text": "(model: string) => string | undefined"
+    },
+    "HostMoveFiles": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostMoveFiles.folders": {
+      "optional": false,
+      "text": "(scope: MoveScope) => readonly HostMoveFolder[]"
+    },
+    "HostMoveFolder": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostMoveFolder.folder": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostMoveFolder.kind": {
+      "optional": false,
+      "text": "\"project-memory\" | \"team-skill\""
+    },
+    "HostMoveFolder.namePrefixes": {
+      "optional": false,
+      "text": "readonly string[] | undefined"
+    },
+    "HostMoveFolder.project": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HostMoveKind": {
+      "optional": false,
+      "text": "\"project-memory\" | \"team-skill\""
+    },
+    "HostOpen": {
+      "optional": false,
+      "text": "{ readonly kind: \"opened\"; readonly target: IssueTarget; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostPaths": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostPaths.folderInstructions": {
+      "optional": false,
+      "text": "(folder: string) => readonly string[]"
+    },
+    "HostPaths.folderSettings": {
+      "optional": false,
+      "text": "(folder: string) => readonly FolderSettings[]"
+    },
+    "HostPaths.home": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "HostPaths.loginFile": {
+      "optional": false,
+      "text": "(userHome: string) => string | undefined"
+    },
+    "HostPaths.memoryFolder": {
+      "optional": false,
+      "text": "(userHome: string, project: string) => string | undefined"
+    },
+    "HostPaths.memoryFolders": {
+      "optional": false,
+      "text": "(userHome: string) => string | undefined"
+    },
+    "HostPaths.memoryIndex": {
+      "optional": false,
+      "text": "(userHome: string, project: string) => string | undefined"
+    },
+    "HostPaths.planFile": {
+      "optional": false,
+      "text": "(userHome: string, slug: string) => string | undefined"
+    },
+    "HostPaths.pluginsFolder": {
+      "optional": false,
+      "text": "(userHome: string) => string | undefined"
+    },
+    "HostPaths.projectAgents": {
+      "optional": false,
+      "text": "(project: string) => string"
+    },
+    "HostPaths.projectRules": {
+      "optional": false,
+      "text": "(project: string) => string"
+    },
+    "HostPaths.projectSkills": {
+      "optional": false,
+      "text": "(project: string) => string"
+    },
+    "HostPaths.scratchpadOf": {
+      "optional": false,
+      "text": "(transcript: string, systemTemp: string) => string | undefined"
+    },
+    "HostPaths.scratchpads": {
+      "optional": false,
+      "text": "(systemTemp: string) => string | undefined"
+    },
+    "HostPaths.shellSnapshots": {
+      "optional": false,
+      "text": "(userHome: string) => string | undefined"
+    },
+    "HostPaths.skills": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "HostPaths.transcriptsFolder": {
+      "optional": false,
+      "text": "(userHome: string) => string | undefined"
+    },
+    "HostPaths.userAgents": {
+      "optional": false,
+      "text": "(userHome: string) => string | undefined"
+    },
+    "HostPaths.userInstructions": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "HostPaths.userRules": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "HostPaths.userSettings": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "HostPaths.worktreeRepo": {
+      "optional": false,
+      "text": "(path: string) => string | undefined"
+    },
+    "HostPaths.worktrees": {
+      "optional": false,
+      "text": "(project: string) => string | undefined"
+    },
+    "HostPermissions": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostPermissions.allowGrammar": {
+      "optional": false,
+      "text": "HostAllowGrammar | undefined"
+    },
+    "HostPermissions.allowSetting": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPermissions.bypassFiles": {
+      "optional": false,
+      "text": "HostBypassFiles | undefined"
+    },
+    "HostPermissions.denyLines": {
+      "optional": false,
+      "text": "(platform: NodeJS.Platform) => readonly string[]"
+    },
+    "HostPermissions.denyRules": {
+      "optional": false,
+      "text": "HostDenyRules"
+    },
+    "HostPermissions.denySetting": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPermissions.document": {
+      "optional": false,
+      "text": "PermissionsDocument"
+    },
+    "HostPermissions.prefixAllowRules": {
+      "optional": false,
+      "text": "(prefix: string) => readonly string[]"
+    },
+    "HostPermissions.programPins": {
+      "optional": false,
+      "text": "HostProgramPins | undefined"
+    },
+    "HostPermissions.read": {
+      "optional": false,
+      "text": "(settings: Readonly<Record<string, unknown>>) => PermissionsReading"
+    },
+    "HostPermissions.routes": {
+      "optional": false,
+      "text": "HostTrustedRoutes | undefined"
+    },
+    "HostPermissions.writeAllow": {
+      "optional": false,
+      "text": "(settings: Readonly<Record<string, unknown>>, allow: readonly string[]) => PermissionsAnswer<Readonly<Record<string, unknown>>>"
+    },
+    "HostPlugin": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostPlugin.channelPlan": {
+      "optional": false,
+      "text": "(settings: Readonly<Record<string, unknown>>, marketplacesText: string, plugin: string, marketplace: string, ref: string | undefined) => ChannelAnswer"
+    },
+    "HostPlugin.installSteps": {
+      "optional": true,
+      "text": "(marketplacesText: string, plugin: string, marketplace: string, repository: string) => readonly (readonly string[])[]"
+    },
+    "HostPlugin.installs": {
+      "optional": false,
+      "text": "(listText: string) => readonly PluginInstall[] | undefined"
+    },
+    "HostPlugin.isCacheBin": {
+      "optional": false,
+      "text": "(folder: string) => boolean"
+    },
+    "HostPlugin.listFile": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPlugin.marketplaceRef": {
+      "optional": false,
+      "text": "(marketplacesText: string, name: string) => MarketplaceRef | undefined"
+    },
+    "HostPlugin.marketplaceSource": {
+      "optional": false,
+      "text": "(marketplacesText: string, name: string) => MarketplaceSource | undefined"
+    },
+    "HostPlugin.marketplacesFile": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPlugin.pluginsFolderOf": {
+      "optional": false,
+      "text": "(pluginRoot: string) => string | undefined"
+    },
+    "HostPlugin.rootVariable": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPlugin.updateSteps": {
+      "optional": false,
+      "text": "(plugin: string, marketplace: string) => readonly (readonly string[])[]"
+    },
+    "HostPluginSkills": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostPluginSkills.afterWrite": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "HostPluginSkills.folder": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "HostPluginSkills.host": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPluginSkills.markers": {
+      "optional": true,
+      "text": "(userHome: string) => readonly HostSkillsMarker[]"
+    },
+    "HostPorts": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostPorts.hooks": {
+      "optional": false,
+      "text": "Unsupported | HookBridge"
+    },
+    "HostPorts.launcher": {
+      "optional": false,
+      "text": "Unsupported | SessionLauncher"
+    },
+    "HostPorts.models": {
+      "optional": false,
+      "text": "Unsupported | HostModels"
+    },
+    "HostPorts.moveFiles": {
+      "optional": false,
+      "text": "Unsupported | HostMoveFiles"
+    },
+    "HostPorts.paths": {
+      "optional": false,
+      "text": "Unsupported | HostPaths"
+    },
+    "HostPorts.permissions": {
+      "optional": false,
+      "text": "Unsupported | HostPermissions"
+    },
+    "HostPorts.plugin": {
+      "optional": false,
+      "text": "Unsupported | HostPlugin"
+    },
+    "HostPorts.pluginSkills": {
+      "optional": false,
+      "text": "Unsupported | HostPluginSkills"
+    },
+    "HostPorts.secrets": {
+      "optional": false,
+      "text": "Unsupported | HostSecrets"
+    },
+    "HostPorts.statusLine": {
+      "optional": false,
+      "text": "Unsupported | StatusLine"
+    },
+    "HostPorts.steps": {
+      "optional": false,
+      "text": "Unsupported | HostSteps"
+    },
+    "HostPorts.toolCall": {
+      "optional": false,
+      "text": "Unsupported | ToolCallShape"
+    },
+    "HostPorts.transcriptFiles": {
+      "optional": false,
+      "text": "Unsupported | TranscriptFiles"
+    },
+    "HostPorts.transcripts": {
+      "optional": false,
+      "text": "Unsupported | TranscriptReader"
+    },
+    "HostPorts.usage": {
+      "optional": false,
+      "text": "Unsupported | UsageMeter"
+    },
+    "HostPorts.userHooks": {
+      "optional": false,
+      "text": "Unsupported | HostUserHooks"
+    },
+    "HostPost": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostPost.author": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPost.key": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPost.number": {
+      "optional": false,
+      "text": "number"
+    },
+    "HostPost.text": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPost.updatedAt": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPost.url": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPosts": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly posts: readonly HostPost[]; readonly cutAt: string | undefined; readonly notes: readonly string[]; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostProgramPins": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostProgramPins.pinsSetting": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostProgramPins.read": {
+      "optional": false,
+      "text": "(settings: Readonly<Record<string, unknown>>, program: string) => readonly string[]"
+    },
+    "HostProgramPins.write": {
+      "optional": false,
+      "text": "(settings: Readonly<Record<string, unknown>>, program: string, files: readonly string[]) => PermissionsAnswer<Readonly<Record<string, unknown>>>"
+    },
+    "HostPull": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostPull.author": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPull.authorAssociation": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPull.authorKind": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPull.checks": {
+      "optional": false,
+      "text": "\"none\" | \"passing\" | \"failing\" | \"pending\""
+    },
+    "HostPull.closedAt": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HostPull.closes": {
+      "optional": false,
+      "text": "readonly number[]"
+    },
+    "HostPull.createdAt": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPull.draft": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "HostPull.failedJobs": {
+      "optional": false,
+      "text": "readonly FailedJob[]"
+    },
+    "HostPull.fork": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "HostPull.head": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPull.mergeable": {
+      "optional": false,
+      "text": "\"unknown\" | \"mergeable\" | \"conflicting\""
+    },
+    "HostPull.mergedAt": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "HostPull.number": {
+      "optional": false,
+      "text": "number"
+    },
+    "HostPull.posts": {
+      "optional": false,
+      "text": "readonly IssueComment[]"
+    },
+    "HostPull.repo": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPull.review": {
+      "optional": false,
+      "text": "\"none\" | \"approved\" | \"changes-requested\" | \"review-required\""
+    },
+    "HostPull.state": {
+      "optional": false,
+      "text": "PullState"
+    },
+    "HostPull.title": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPull.updatedAt": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPull.url": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostPullFiles": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly paths: readonly string[]; readonly leftOut: number; readonly listed: number; readonly perRead: number; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostPullStand": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly pull: PullStand; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostPullWork": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly commits: readonly HostCommit[]; } | { readonly kind: \"missing\"; } | { readonly kind: \"partial\"; readonly reason: string; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostPulls": {
+      "optional": false,
+      "text": "{ readonly kind: \"listed\"; readonly open: readonly HostPull[]; readonly changed: readonly HostPull[]; readonly notes: readonly string[]; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostReach": {
+      "optional": false,
+      "text": "{ readonly kind: \"reached\"; readonly access: string; readonly scope: string; } | { readonly kind: \"unreachable\"; readonly reason: string; }"
+    },
+    "HostRepoName": {
+      "optional": false,
+      "text": "{ readonly kind: \"found\"; readonly name: string; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostRerun": {
+      "optional": false,
+      "text": "{ readonly kind: \"done\"; readonly workflow: string; readonly event: string; readonly attempt: number; } | { readonly kind: \"refused\"; readonly reason: string; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostRulesPlace": {
+      "optional": false,
+      "text": "{ readonly loads: \"always\" | \"trusted-project\"; } & ({ readonly kind: \"file\"; readonly path: string; } | { readonly kind: \"folder\"; readonly folder: string; pathOf(name: string): string | undefined; })"
+    },
+    "HostSearch": {
+      "optional": false,
+      "text": "{ readonly kind: \"found\"; readonly issues: readonly FoundIssue[]; readonly more: boolean; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostSecrets": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostSecrets.namedFiles": {
+      "optional": true,
+      "text": "() => readonly string[]"
+    },
+    "HostSecrets.secretFiles": {
+      "optional": false,
+      "text": "() => readonly string[]"
+    },
+    "HostSessionFiles": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostSessionFiles.hostSession": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostSessionFiles.main": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "HostSessionFiles.place": {
+      "optional": true,
+      "text": "string"
+    },
+    "HostSessionFiles.subagents": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "HostSkillsMarker": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostSkillsMarker.path": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostSkillsMarker.text": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostSteps": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostSteps.exit": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostSteps.pluginCommand": {
+      "optional": false,
+      "text": "(name: string) => string"
+    },
+    "HostSteps.reloadPlugins": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostSteps.resume": {
+      "optional": false,
+      "text": "(id: string) => string"
+    },
+    "HostSteps.updateHost": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostSteps.updatePlugin": {
+      "optional": false,
+      "text": "(plugin: string, marketplace: string) => string"
+    },
+    "HostThread": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly thread: IssueThread; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostThreadRead": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly read: ThreadRead; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostTrustedRoutes": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostTrustedRoutes.installRoutes": {
+      "optional": false,
+      "text": "(settings: Readonly<Record<string, unknown>>, tag: string, lines: readonly string[]) => PermissionsAnswer<TrustedRoutesPlan>"
+    },
+    "HostTrustedRoutes.routesSetting": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostTrustedRoutes.uninstallRoutes": {
+      "optional": false,
+      "text": "(settings: Readonly<Record<string, unknown>>, tag: string) => PermissionsAnswer<TrustedRoutesPlan>"
+    },
+    "HostUse": {
+      "optional": false,
+      "text": "\"open\" | \"read\" | \"write\""
+    },
+    "HostUserHooks": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostUserHooks.afterWrite": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "HostUserHooks.configFileSets": {
+      "optional": true,
+      "text": "readonly HostConfigFileSet[]"
+    },
+    "HostUserHooks.configLines": {
+      "optional": false,
+      "text": "readonly HostConfigLines[]"
+    },
+    "HostUserHooks.file": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "HostUserHooks.host": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostUserHooks.instructionLines": {
+      "optional": true,
+      "text": "(names: readonly string[]) => readonly HostConfigLines[]"
+    },
+    "HostUserHooks.instructionsAtStart": {
+      "optional": true,
+      "text": "true"
+    },
+    "HostUserHooks.kitLauncher": {
+      "optional": true,
+      "text": "KitLauncherLines"
+    },
+    "HostUserHooks.merge": {
+      "optional": false,
+      "text": "(current: Readonly<Record<string, unknown>>, source: unknown, pluginRoot: string, launcher?: HookLauncher | undefined) => UserHooksAnswer"
+    },
+    "HostViewer": {
+      "optional": false,
+      "text": "{ readonly kind: \"found\"; readonly login: string; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HostWatch": {
+      "optional": false,
+      "text": "{ readonly kind: \"changed\"; readonly marks: WatchMarks; } | { readonly kind: \"unchanged\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HttpClient": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HttpClient.send": {
+      "optional": false,
+      "text": "(request: HttpRequest) => Promise<HttpResult>"
+    },
+    "HttpMethod": {
+      "optional": false,
+      "text": "\"GET\" | \"POST\" | \"PUT\" | \"DELETE\""
+    },
+    "HttpRequest": {
+      "optional": false,
+      "text": "(HttpTarget & { readonly method: \"GET\"; }) | (HttpTarget & { readonly method: \"POST\" | \"PUT\" | \"DELETE\"; readonly body?: string; })"
+    },
+    "HttpResult": {
+      "optional": false,
+      "text": "{ readonly kind: \"answered\"; readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly body: string; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "HttpTarget": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HttpTarget.headers": {
+      "optional": true,
+      "text": "Readonly<Record<string, string>>"
+    },
+    "HttpTarget.url": {
+      "optional": false,
+      "text": "string"
+    },
+    "INPUT_ORIGINS": {
+      "optional": false,
+      "text": "readonly [\"person\", \"peer\", \"handback\", \"notification\", \"scheduled\", \"unknown\"]"
+    },
+    "INTERFACE_MAJOR": {
+      "optional": false,
+      "text": "1"
+    },
+    "INTERFACE_VERSION": {
+      "optional": false,
+      "text": "\"1.19\""
+    },
+    "IdleAnswer": {
+      "optional": false,
+      "text": "Unserved | TerminalFailure | { readonly kind: \"state\"; readonly state: \"idle\" | \"busy\" | \"asking\" | \"draft\" | \"gone\"; }"
+    },
+    "ImportScope": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ImportScope.all": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "ImportScope.assigned": {
+      "optional": false,
+      "text": "\"team\" | \"none\""
+    },
+    "ImportScope.labels": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "InputEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "InputEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "InputEntry.background": {
+      "optional": false,
+      "text": "BackgroundMark | undefined"
+    },
+    "InputEntry.continuation": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "InputEntry.fromTool": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "InputEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "InputEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "InputEntry.kind": {
+      "optional": false,
+      "text": "\"input\""
+    },
+    "InputEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "InputEntry.origin": {
+      "optional": false,
+      "text": "\"person\" | \"peer\" | \"handback\" | \"notification\" | \"scheduled\" | \"unknown\" | undefined"
+    },
+    "InputEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "InputEntry.parts": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "InputEntry.results": {
+      "optional": false,
+      "text": "readonly ToolOutcome[]"
+    },
+    "InputEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "InputEntry.text": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "InputEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "InputEntry.turnOrigin": {
+      "optional": false,
+      "text": "\"person\" | \"peer\" | \"handback\" | \"notification\" | \"scheduled\" | \"unknown\" | undefined"
+    },
+    "InputOrigin": {
+      "optional": false,
+      "text": "\"person\" | \"peer\" | \"handback\" | \"notification\" | \"scheduled\" | \"unknown\""
+    },
+    "InstallReach": {
+      "optional": false,
+      "text": "{ readonly kind: \"every project\"; } | { readonly kind: \"project\"; readonly path: string; } | { readonly kind: \"unknown\"; }"
+    },
+    "InterfaceVersion": {
+      "optional": false,
+      "text": "interface"
+    },
+    "InterfaceVersion.major": {
+      "optional": false,
+      "text": "number"
+    },
+    "InterfaceVersion.minor": {
+      "optional": false,
+      "text": "number"
+    },
+    "IssueComment": {
+      "optional": false,
+      "text": "interface"
+    },
+    "IssueComment.at": {
+      "optional": false,
+      "text": "string"
+    },
+    "IssueComment.authorAssociation": {
+      "optional": false,
+      "text": "string"
+    },
+    "IssueComment.authorKind": {
+      "optional": false,
+      "text": "string"
+    },
+    "IssueComment.login": {
+      "optional": false,
+      "text": "string"
+    },
+    "IssueDraft": {
+      "optional": false,
+      "text": "interface"
+    },
+    "IssueDraft.body": {
+      "optional": false,
+      "text": "string"
+    },
+    "IssueDraft.labels": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "IssueDraft.repo": {
+      "optional": false,
+      "text": "string"
+    },
+    "IssueDraft.title": {
+      "optional": false,
+      "text": "string"
+    },
+    "IssueFields": {
+      "optional": false,
+      "text": "interface"
+    },
+    "IssueFields.read": {
+      "optional": false,
+      "text": "(repo: string) => Promise<HostFieldRead>"
+    },
+    "IssueFields.setField": {
+      "optional": false,
+      "text": "(target: IssueTarget, field: HostField, value: FieldValue) => Promise<HostEnd>"
+    },
+    "IssueFields.setType": {
+      "optional": false,
+      "text": "(target: IssueTarget, type: string) => Promise<HostEnd>"
+    },
+    "IssueHost": {
+      "optional": false,
+      "text": "interface"
+    },
+    "IssueHost.addBlockedBy": {
+      "optional": false,
+      "text": "(target: IssueTarget, blockerId: number) => Promise<LinkEnd>"
+    },
+    "IssueHost.addLabels": {
+      "optional": false,
+      "text": "(target: IssueTarget, labels: readonly string[]) => Promise<HostEnd>"
+    },
+    "IssueHost.addSubIssue": {
+      "optional": false,
+      "text": "(parent: IssueTarget, childId: number) => Promise<LinkEnd>"
+    },
+    "IssueHost.approvePull": {
+      "optional": false,
+      "text": "(target: IssueTarget, head: string) => Promise<HostEnd>"
+    },
+    "IssueHost.assign": {
+      "optional": false,
+      "text": "(target: IssueTarget, logins: readonly string[]) => Promise<HostEnd>"
+    },
+    "IssueHost.assignableOn": {
+      "optional": false,
+      "text": "(target: IssueTarget, login: string) => Promise<HostAssignee>"
+    },
+    "IssueHost.assigneeExists": {
+      "optional": false,
+      "text": "(repo: string, login: string) => Promise<HostAssignee>"
+    },
+    "IssueHost.changedFiles": {
+      "optional": true,
+      "text": "PullFileRead"
+    },
+    "IssueHost.clocks": {
+      "optional": true,
+      "text": "PostMarks"
+    },
+    "IssueHost.close": {
+      "optional": false,
+      "text": "(target: IssueTarget, reason?: \"completed\" | \"not-planned\" | \"duplicate\" | undefined, duplicateId?: number | undefined) => Promise<HostEnd>"
+    },
+    "IssueHost.comment": {
+      "optional": false,
+      "text": "(target: IssueTarget, body: string) => Promise<HostEnd>"
+    },
+    "IssueHost.createLabel": {
+      "optional": false,
+      "text": "(repo: string, label: LabelSpec) => Promise<HostEnd>"
+    },
+    "IssueHost.editBody": {
+      "optional": false,
+      "text": "(target: IssueTarget, body: string) => Promise<HostEnd>"
+    },
+    "IssueHost.fields": {
+      "optional": true,
+      "text": "IssueFields"
+    },
+    "IssueHost.issueId": {
+      "optional": false,
+      "text": "(target: IssueTarget) => Promise<HostIssueId>"
+    },
+    "IssueHost.issueLabels": {
+      "optional": false,
+      "text": "(target: IssueTarget) => Promise<HostIssueLabels>"
+    },
+    "IssueHost.jobLog": {
+      "optional": false,
+      "text": "(repo: string, jobId: number) => Promise<HostJobLog>"
+    },
+    "IssueHost.labelExists": {
+      "optional": false,
+      "text": "(repo: string, label: string) => Promise<HostLabel>"
+    },
+    "IssueHost.labelFile": {
+      "optional": false,
+      "text": "(repo: string) => Promise<HostLabelFile>"
+    },
+    "IssueHost.labelName": {
+      "optional": false,
+      "text": "(label: string) => string"
+    },
+    "IssueHost.landPull": {
+      "optional": false,
+      "text": "(target: IssueTarget, pull: PullStand) => Promise<HostLanding>"
+    },
+    "IssueHost.links": {
+      "optional": false,
+      "text": "(repo: string) => Promise<HostLinks>"
+    },
+    "IssueHost.list": {
+      "optional": false,
+      "text": "(repo: string, closedSince: string, request?: ScopeRequest | undefined) => Promise<HostList>"
+    },
+    "IssueHost.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "IssueHost.newComments": {
+      "optional": false,
+      "text": "(target: IssueTarget, since: number) => Promise<HostComments>"
+    },
+    "IssueHost.open": {
+      "optional": false,
+      "text": "(draft: IssueDraft) => Promise<HostOpen>"
+    },
+    "IssueHost.posts": {
+      "optional": false,
+      "text": "(repo: string, since: string) => Promise<HostPosts>"
+    },
+    "IssueHost.pullStand": {
+      "optional": false,
+      "text": "(target: IssueTarget) => Promise<HostPullStand>"
+    },
+    "IssueHost.pullWork": {
+      "optional": false,
+      "text": "(target: IssueTarget, base: string, head: string) => Promise<HostPullWork>"
+    },
+    "IssueHost.pulls": {
+      "optional": false,
+      "text": "(repo: string, since: string | undefined) => Promise<HostPulls>"
+    },
+    "IssueHost.reach": {
+      "optional": false,
+      "text": "(repo: string, use: HostUse) => Promise<HostReach>"
+    },
+    "IssueHost.removeLabel": {
+      "optional": false,
+      "text": "(target: IssueTarget, label: string) => Promise<HostEnd>"
+    },
+    "IssueHost.renames": {
+      "optional": true,
+      "text": "RepoRenames"
+    },
+    "IssueHost.reopen": {
+      "optional": true,
+      "text": "IssueReopen"
+    },
+    "IssueHost.rerunRun": {
+      "optional": false,
+      "text": "(repo: string, runId: number) => Promise<HostRerun>"
+    },
+    "IssueHost.search": {
+      "optional": true,
+      "text": "IssueSearch"
+    },
+    "IssueHost.thread": {
+      "optional": false,
+      "text": "(target: IssueTarget) => Promise<HostThread>"
+    },
+    "IssueHost.threadReads": {
+      "optional": true,
+      "text": "ThreadReads"
+    },
+    "IssueHost.unassign": {
+      "optional": false,
+      "text": "(target: IssueTarget, login: string) => Promise<HostEnd>"
+    },
+    "IssueHost.viewer": {
+      "optional": false,
+      "text": "(repo: string) => Promise<HostViewer>"
+    },
+    "IssueHost.watch": {
+      "optional": false,
+      "text": "(repo: string, marks: WatchMarks) => Promise<HostWatch>"
+    },
+    "IssueQuery": {
+      "optional": false,
+      "text": "interface"
+    },
+    "IssueQuery.kind": {
+      "optional": false,
+      "text": "\"all\" | \"issue\" | \"pull\""
+    },
+    "IssueQuery.state": {
+      "optional": false,
+      "text": "IssueState | \"all\""
+    },
+    "IssueQuery.words": {
+      "optional": false,
+      "text": "string"
+    },
+    "IssueReopen": {
+      "optional": false,
+      "text": "interface"
+    },
+    "IssueReopen.reopenIssue": {
+      "optional": false,
+      "text": "(target: IssueTarget) => Promise<HostEnd>"
+    },
+    "IssueSearch": {
+      "optional": false,
+      "text": "interface"
+    },
+    "IssueSearch.searchIssues": {
+      "optional": false,
+      "text": "(repo: string, query: IssueQuery) => Promise<HostSearch>"
+    },
+    "IssueState": {
+      "optional": false,
+      "text": "\"open\" | \"closed\""
+    },
+    "IssueTarget": {
+      "optional": false,
+      "text": "interface"
+    },
+    "IssueTarget.number": {
+      "optional": false,
+      "text": "number"
+    },
+    "IssueTarget.repo": {
+      "optional": false,
+      "text": "string"
+    },
+    "IssueThread": {
+      "optional": false,
+      "text": "interface"
+    },
+    "IssueThread.assignees": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "IssueThread.body": {
+      "optional": false,
+      "text": "string"
+    },
+    "IssueThread.labels": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "IssueThread.pull": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "IssueThread.state": {
+      "optional": false,
+      "text": "IssueState"
+    },
+    "IssueThread.title": {
+      "optional": true,
+      "text": "string"
+    },
+    "JsonRecord": {
+      "optional": false,
+      "text": "{ readonly [x: string]: unknown; }"
+    },
+    "KIT_MODE_ENV": {
+      "optional": false,
+      "text": "\"TEAMRIG_KIT\""
+    },
+    "KIT_REQUESTS": {
+      "optional": false,
+      "text": "readonly [\"kit.panes\", \"kit.front\", \"kit.put\", \"kit.openByHand\", \"kit.wakes\", \"kit.restarts\"]"
+    },
+    "KeyCandidate": {
+      "optional": false,
+      "text": "interface"
+    },
+    "KeyCandidate.credential": {
+      "optional": false,
+      "text": "string"
+    },
+    "KeyCandidate.scope": {
+      "optional": false,
+      "text": "string"
+    },
+    "KeyPick": {
+      "optional": false,
+      "text": "{ readonly kind: \"found\"; readonly secret: string; readonly scope: string; readonly credential: string; } | { readonly kind: \"missing\"; readonly tried: readonly KeyCandidate[]; } | { readonly kind: \"failed\"; readonly scope: string; readonly credential: string; readonly reason: string; }"
+    },
+    "KitLauncherLines": {
+      "optional": false,
+      "text": "interface"
+    },
+    "KitLauncherLines.remove": {
+      "optional": false,
+      "text": "(current: Readonly<Record<string, unknown>>, launcher: HookLauncher) => UserHooksAnswer"
+    },
+    "KitRequest": {
+      "optional": false,
+      "text": "\"kit.panes\" | \"kit.front\" | \"kit.put\" | \"kit.openByHand\" | \"kit.wakes\" | \"kit.restarts\""
+    },
+    "Known": {
+      "optional": false,
+      "text": "{ readonly known: true; readonly value: T; readonly source: \"status-line\" | \"hook-input\" | \"environment\" | \"transcript\"; } | { readonly known: false; readonly why: \"not-told\" | \"host-cannot-tell\"; }"
+    },
+    "LABEL_FILE": {
+      "optional": false,
+      "text": "\".github/labels.json\""
+    },
+    "LabelEvent": {
+      "optional": false,
+      "text": "interface"
+    },
+    "LabelEvent.actor": {
+      "optional": false,
+      "text": "string"
+    },
+    "LabelEvent.actorKind": {
+      "optional": false,
+      "text": "string"
+    },
+    "LabelEvent.at": {
+      "optional": false,
+      "text": "string"
+    },
+    "LabelEvent.label": {
+      "optional": false,
+      "text": "string"
+    },
+    "LabelSpec": {
+      "optional": false,
+      "text": "interface"
+    },
+    "LabelSpec.color": {
+      "optional": false,
+      "text": "string"
+    },
+    "LabelSpec.description": {
+      "optional": false,
+      "text": "string"
+    },
+    "LabelSpec.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "LaunchEnd": {
+      "optional": false,
+      "text": "\"exited\" | \"running\" | \"spawned\""
+    },
+    "LevelName": {
+      "optional": false,
+      "text": "interface"
+    },
+    "LevelName.plural": {
+      "optional": false,
+      "text": "string"
+    },
+    "LevelName.singular": {
+      "optional": false,
+      "text": "string"
+    },
+    "LevelNames": {
+      "optional": false,
+      "text": "{ readonly goal: LevelName; readonly feature: LevelName; readonly task: LevelName; readonly subtask: LevelName; }"
+    },
+    "LinkEnd": {
+      "optional": false,
+      "text": "HostEnd | { readonly kind: \"refused\"; readonly reason: string; }"
+    },
+    "LinkedIssue": {
+      "optional": false,
+      "text": "interface"
+    },
+    "LinkedIssue.blockedBy": {
+      "optional": false,
+      "text": "readonly number[]"
+    },
+    "LinkedIssue.hostId": {
+      "optional": false,
+      "text": "number"
+    },
+    "LinkedIssue.number": {
+      "optional": false,
+      "text": "number"
+    },
+    "LinkedIssue.parent": {
+      "optional": false,
+      "text": "{ readonly repo: string; readonly number: number; } | undefined"
+    },
+    "ListAnswer": {
+      "optional": false,
+      "text": "Unserved | TerminalFailure | { readonly kind: \"listed\"; readonly panes: readonly ListedPane[]; }"
+    },
+    "ListedPane": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ListedPane.identity": {
+      "optional": false,
+      "text": "Readonly<Record<string, string>>"
+    },
+    "ListedPane.pane": {
+      "optional": false,
+      "text": "string"
+    },
+    "ListedPane.state": {
+      "optional": false,
+      "text": "\"idle\" | \"busy\" | \"asking\" | \"draft\" | \"gone\""
+    },
+    "MANAGED_LABEL_SPECS": {
+      "optional": false,
+      "text": "readonly LabelSpec[]"
+    },
+    "MAX_COMMENT": {
+      "optional": false,
+      "text": "65536"
+    },
+    "MAX_LEVEL_LABEL": {
+      "optional": false,
+      "text": "40"
+    },
+    "MENTION_PAGES_MAX": {
+      "optional": false,
+      "text": "10"
+    },
+    "MENTION_PAGE_SIZE": {
+      "optional": false,
+      "text": "100"
+    },
+    "Manifest": {
+      "optional": false,
+      "text": "{ readonly [Id in FeatureIdOf<Side>]: Support; }"
+    },
+    "MappedPermissionMode": {
+      "optional": false,
+      "text": "\"ask\" | \"accept-edits\" | \"plan\" | \"no-prompts\" | \"auto\" | \"bypass\""
+    },
+    "MarketplaceRef": {
+      "optional": false,
+      "text": "interface"
+    },
+    "MarketplaceRef.ref": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "MarketplaceSource": {
+      "optional": false,
+      "text": "{ readonly kind: \"directory\"; readonly path: string; } | { readonly kind: \"clone\"; readonly installLocation: string; }"
+    },
+    "MessageCall": {
+      "optional": false,
+      "text": "interface"
+    },
+    "MessageCall.id": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "MessageCall.input": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>>"
+    },
+    "MessageCall.kind": {
+      "optional": false,
+      "text": "\"message\""
+    },
+    "MessageCall.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "MessageCall.replaceable": {
+      "optional": true,
+      "text": "ToolAnswer | undefined"
+    },
+    "MessageCall.response": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "MessageCall.text": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "MessageCall.to": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "MessageCall.withheldOnBlock": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "ModelFamily": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ModelFamily.launchName": {
+      "optional": false,
+      "text": "string"
+    },
+    "ModelFamily.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "ModelFamily.rank": {
+      "optional": false,
+      "text": "number"
+    },
+    "ModelLadder": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ModelLadder.effortsOf": {
+      "optional": false,
+      "text": "(model: string) => readonly string[] | undefined"
+    },
+    "ModelLadder.families": {
+      "optional": false,
+      "text": "readonly ModelFamily[]"
+    },
+    "ModelLadder.placeOf": {
+      "optional": false,
+      "text": "(model: string) => ModelPlace | undefined"
+    },
+    "ModelPlace": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ModelPlace.ceiling": {
+      "optional": false,
+      "text": "string"
+    },
+    "ModelPlace.floor": {
+      "optional": false,
+      "text": "string"
+    },
+    "ModelSwitchEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ModelSwitchEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "ModelSwitchEntry.from": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ModelSwitchEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ModelSwitchEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "ModelSwitchEntry.kind": {
+      "optional": false,
+      "text": "\"model-switch\""
+    },
+    "ModelSwitchEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "ModelSwitchEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ModelSwitchEntry.reason": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ModelSwitchEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ModelSwitchEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "ModelSwitchEntry.to": {
+      "optional": false,
+      "text": "string"
+    },
+    "MoveScope": {
+      "optional": false,
+      "text": "interface"
+    },
+    "MoveScope.projects": {
+      "optional": false,
+      "text": "ReadonlyMap<string, string>"
+    },
+    "MoveScope.skillPrefixes": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "MoveScope.userHome": {
+      "optional": false,
+      "text": "string"
+    },
+    "NAMED_LEVELS": {
+      "optional": false,
+      "text": "readonly [\"goal\", \"feature\", \"task\", \"subtask\"]"
+    },
+    "NO_TRUST_RULE": {
+      "optional": false,
+      "text": "SiteTrust"
+    },
+    "NamedLevel": {
+      "optional": false,
+      "text": "\"goal\" | \"feature\" | \"task\" | \"subtask\""
+    },
+    "OBSERVED_FROM": {
+      "optional": false,
+      "text": "readonly [\"hook-input\", \"status-line\", \"environment\", \"transcript\"]"
+    },
+    "OSES": {
+      "optional": false,
+      "text": "readonly [\"windows\", \"linux\", \"macos\"]"
+    },
+    "ObservedFrom": {
+      "optional": false,
+      "text": "\"status-line\" | \"hook-input\" | \"environment\" | \"transcript\""
+    },
+    "ObservedPermission": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ObservedPermission.hostWord": {
+      "optional": false,
+      "text": "string"
+    },
+    "ObservedPermission.mode": {
+      "optional": false,
+      "text": "\"ask\" | \"accept-edits\" | \"plan\" | \"no-prompts\" | \"auto\" | \"bypass\" | \"unmapped\""
+    },
+    "OpenAnswer": {
+      "optional": false,
+      "text": "Unserved | TerminalFailure | { readonly kind: \"opened\"; readonly pane: string; }"
+    },
+    "Os": {
+      "optional": false,
+      "text": "\"windows\" | \"linux\" | \"macos\""
+    },
+    "OtherEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "OtherEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "OtherEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "OtherEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "OtherEntry.kind": {
+      "optional": false,
+      "text": "\"other\""
+    },
+    "OtherEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "OtherEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "OtherEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "OtherEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "OtherEntry.type": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "OurLogins": {
+      "optional": false,
+      "text": "ReadonlySet<string>"
+    },
+    "PANE_STATES": {
+      "optional": false,
+      "text": "readonly [\"idle\", \"busy\", \"asking\", \"draft\", \"gone\"]"
+    },
+    "PERMISSION_MODES": {
+      "optional": false,
+      "text": "readonly [\"ask\", \"accept-edits\", \"plan\", \"no-prompts\", \"auto\", \"bypass\", \"unmapped\"]"
+    },
+    "PLATFORMS": {
+      "optional": false,
+      "text": "readonly [\"aix\", \"android\", \"cygwin\", \"darwin\", \"freebsd\", \"haiku\", \"linux\", \"netbsd\", \"openbsd\", \"sunos\", \"win32\"]"
+    },
+    "PaneAnswer": {
+      "optional": false,
+      "text": "Unserved | TerminalFailure | { readonly kind: \"done\"; } | { readonly kind: \"selected\"; } | { readonly kind: \"gone\"; }"
+    },
+    "PaneIdentity": {
+      "optional": false,
+      "text": "{ readonly [x: string]: string; }"
+    },
+    "PaneOpen": {
+      "optional": false,
+      "text": "interface"
+    },
+    "PaneOpen.argv": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "PaneOpen.focus": {
+      "optional": false,
+      "text": "\"take\" | \"keep\""
+    },
+    "PaneOpen.folder": {
+      "optional": false,
+      "text": "string"
+    },
+    "PaneOpen.identity": {
+      "optional": false,
+      "text": "Readonly<Record<string, string>>"
+    },
+    "PaneOpen.title": {
+      "optional": false,
+      "text": "string"
+    },
+    "PaneOpen.wakeToken": {
+      "optional": false,
+      "text": "string"
+    },
+    "PaneOpen.window": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "PaneSplit": {
+      "optional": false,
+      "text": "{ readonly identity: Readonly<Record<string, string>>; readonly focus: \"take\" | \"keep\"; readonly title: string; readonly folder: string; readonly argv: readonly string[]; readonly wakeToken: string; }"
+    },
+    "PaneState": {
+      "optional": false,
+      "text": "\"idle\" | \"busy\" | \"asking\" | \"draft\" | \"gone\""
+    },
+    "PermissionMode": {
+      "optional": false,
+      "text": "\"ask\" | \"accept-edits\" | \"plan\" | \"no-prompts\" | \"auto\" | \"bypass\" | \"unmapped\""
+    },
+    "PermissionsAnswer": {
+      "optional": false,
+      "text": "{ readonly ok: true; readonly value: T; } | { readonly ok: false; readonly problem: string; }"
+    },
+    "PermissionsDocument": {
+      "optional": false,
+      "text": "interface"
+    },
+    "PermissionsDocument.backupExtension": {
+      "optional": false,
+      "text": "string"
+    },
+    "PermissionsDocument.backupName": {
+      "optional": false,
+      "text": "string"
+    },
+    "PermissionsDocument.format": {
+      "optional": false,
+      "text": "(record: Readonly<Record<string, unknown>>) => string"
+    },
+    "PermissionsDocument.parse": {
+      "optional": false,
+      "text": "(text: string) => PermissionsAnswer<Readonly<Record<string, unknown>>>"
+    },
+    "PermissionsDocument.path": {
+      "optional": false,
+      "text": "(userHome: string) => string"
+    },
+    "PermissionsReading": {
+      "optional": false,
+      "text": "interface"
+    },
+    "PermissionsReading.allow": {
+      "optional": false,
+      "text": "PermissionsAnswer<readonly string[]>"
+    },
+    "PermissionsReading.bypass": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "PermissionsReading.deny": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "PinnedStart": {
+      "optional": false,
+      "text": "{ readonly sandbox: StartSandbox | undefined; readonly approval: string | undefined; readonly network: boolean | undefined; readonly pinsInConfig: boolean; }"
+    },
+    "PlainCall": {
+      "optional": false,
+      "text": "interface"
+    },
+    "PlainCall.id": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "PlainCall.input": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>>"
+    },
+    "PlainCall.kind": {
+      "optional": false,
+      "text": "\"schedule\" | \"task-input\" | \"other\""
+    },
+    "PlainCall.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "PlainCall.replaceable": {
+      "optional": true,
+      "text": "ToolAnswer | undefined"
+    },
+    "PlainCall.response": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "PlainCall.withheldOnBlock": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "PluginInstall": {
+      "optional": false,
+      "text": "interface"
+    },
+    "PluginInstall.installPath": {
+      "optional": false,
+      "text": "string"
+    },
+    "PluginInstall.key": {
+      "optional": false,
+      "text": "string"
+    },
+    "PluginInstall.marketplace": {
+      "optional": false,
+      "text": "string"
+    },
+    "PluginInstall.plugin": {
+      "optional": false,
+      "text": "string"
+    },
+    "PluginInstall.reach": {
+      "optional": false,
+      "text": "InstallReach"
+    },
+    "PluginInstall.revision": {
+      "optional": false,
+      "text": "string"
+    },
+    "PluginInstall.version": {
+      "optional": false,
+      "text": "string"
+    },
+    "PostMark": {
+      "optional": false,
+      "text": "\"none\" | \"ours\" | \"theirs\""
+    },
+    "PostMarks": {
+      "optional": false,
+      "text": "interface"
+    },
+    "PostMarks.markPost": {
+      "optional": false,
+      "text": "(post: IssueComment, team: ReadonlySet<string>) => PostMark"
+    },
+    "PowerShellRequest": {
+      "optional": false,
+      "text": "interface"
+    },
+    "PowerShellRequest.args": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "PowerShellRequest.program": {
+      "optional": false,
+      "text": "string"
+    },
+    "ProgramOutputCapError": {
+      "optional": false,
+      "text": "typeof ProgramOutputCapError"
+    },
+    "ProgramOutputCapError.cause": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "ProgramOutputCapError.message": {
+      "optional": false,
+      "text": "string"
+    },
+    "ProgramOutputCapError.name": {
+      "optional": false,
+      "text": "\"ProgramOutputCapError\""
+    },
+    "ProgramOutputCapError.stack": {
+      "optional": true,
+      "text": "string"
+    },
+    "ProgramRequest": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ProgramRequest.args": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "ProgramRequest.env": {
+      "optional": true,
+      "text": "Readonly<Record<string, string | undefined>>"
+    },
+    "ProgramRequest.input": {
+      "optional": true,
+      "text": "string"
+    },
+    "ProgramRequest.program": {
+      "optional": false,
+      "text": "string"
+    },
+    "ProgramResult": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ProgramResult.end": {
+      "optional": false,
+      "text": "ShellEnd"
+    },
+    "ProgramResult.stderr": {
+      "optional": false,
+      "text": "string"
+    },
+    "ProgramResult.stdout": {
+      "optional": false,
+      "text": "string"
+    },
+    "ProgramRunner": {
+      "optional": false,
+      "text": "(request: ProgramRequest) => Promise<ProgramResult>"
+    },
+    "ProjectLoosening": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ProjectLoosening.files": {
+      "optional": false,
+      "text": "(project: string, userHome: string) => readonly string[]"
+    },
+    "ProjectLoosening.problem": {
+      "optional": false,
+      "text": "(file: string, text: string, pinned: PinnedStart) => string | undefined"
+    },
+    "ProofRef": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ProofRef.date": {
+      "optional": false,
+      "text": "string"
+    },
+    "ProofRef.evidence": {
+      "optional": false,
+      "text": "string"
+    },
+    "ProofRef.os": {
+      "optional": false,
+      "text": "\"windows\" | \"linux\" | \"macos\""
+    },
+    "ProofRef.toolVersion": {
+      "optional": false,
+      "text": "string"
+    },
+    "PullChecks": {
+      "optional": false,
+      "text": "\"none\" | \"passing\" | \"failing\" | \"pending\""
+    },
+    "PullFileRead": {
+      "optional": false,
+      "text": "interface"
+    },
+    "PullFileRead.pullFiles": {
+      "optional": false,
+      "text": "(target: IssueTarget) => Promise<HostPullFiles>"
+    },
+    "PullLanding": {
+      "optional": false,
+      "text": "interface"
+    },
+    "PullLanding.approvePull": {
+      "optional": false,
+      "text": "(target: IssueTarget, head: string) => Promise<HostEnd>"
+    },
+    "PullLanding.landPull": {
+      "optional": false,
+      "text": "(target: IssueTarget, pull: PullStand) => Promise<HostLanding>"
+    },
+    "PullLanding.pullStand": {
+      "optional": false,
+      "text": "(target: IssueTarget) => Promise<HostPullStand>"
+    },
+    "PullLanding.pullWork": {
+      "optional": false,
+      "text": "(target: IssueTarget, base: string, head: string) => Promise<HostPullWork>"
+    },
+    "PullMark": {
+      "optional": false,
+      "text": "interface"
+    },
+    "PullMark.base": {
+      "optional": false,
+      "text": "string"
+    },
+    "PullMark.commits": {
+      "optional": false,
+      "text": "number"
+    },
+    "PullMark.head": {
+      "optional": false,
+      "text": "string"
+    },
+    "PullMark.reviewComments": {
+      "optional": false,
+      "text": "number"
+    },
+    "PullMark.reviews": {
+      "optional": false,
+      "text": "number"
+    },
+    "PullMergeable": {
+      "optional": false,
+      "text": "\"unknown\" | \"mergeable\" | \"conflicting\""
+    },
+    "PullReview": {
+      "optional": false,
+      "text": "\"none\" | \"approved\" | \"changes-requested\" | \"review-required\""
+    },
+    "PullStand": {
+      "optional": false,
+      "text": "interface"
+    },
+    "PullStand.base": {
+      "optional": false,
+      "text": "string"
+    },
+    "PullStand.checks": {
+      "optional": false,
+      "text": "\"none\" | \"passing\" | \"failing\" | \"pending\""
+    },
+    "PullStand.conflicts": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "PullStand.defaultBranch": {
+      "optional": false,
+      "text": "string"
+    },
+    "PullStand.draft": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "PullStand.head": {
+      "optional": false,
+      "text": "string"
+    },
+    "PullStand.id": {
+      "optional": false,
+      "text": "string"
+    },
+    "PullStand.mergeQueue": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "PullStand.queued": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "PullStand.state": {
+      "optional": false,
+      "text": "PullState"
+    },
+    "PullState": {
+      "optional": false,
+      "text": "\"open\" | \"merged\" | \"closed\""
+    },
+    "QueuedPromptEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "QueuedPromptEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "QueuedPromptEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "QueuedPromptEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "QueuedPromptEntry.kind": {
+      "optional": false,
+      "text": "\"queued-prompt\""
+    },
+    "QueuedPromptEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "QueuedPromptEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "QueuedPromptEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "QueuedPromptEntry.text": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "QueuedPromptEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "REVIEW_READS_MAX": {
+      "optional": false,
+      "text": "20"
+    },
+    "RateLimits": {
+      "optional": false,
+      "text": "interface"
+    },
+    "RateLimits.fiveHour": {
+      "optional": false,
+      "text": "RateWindow | null"
+    },
+    "RateLimits.sevenDay": {
+      "optional": false,
+      "text": "RateWindow | null"
+    },
+    "RateWindow": {
+      "optional": false,
+      "text": "interface"
+    },
+    "RateWindow.resetsAt": {
+      "optional": false,
+      "text": "number"
+    },
+    "RateWindow.usedPct": {
+      "optional": false,
+      "text": "number"
+    },
+    "ReadCall": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ReadCall.id": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "ReadCall.input": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>>"
+    },
+    "ReadCall.kind": {
+      "optional": false,
+      "text": "\"read\""
+    },
+    "ReadCall.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "ReadCall.path": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ReadCall.replaceable": {
+      "optional": true,
+      "text": "ToolAnswer | undefined"
+    },
+    "ReadCall.response": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "ReadCall.withheldOnBlock": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "ReadComment": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ReadComment.at": {
+      "optional": false,
+      "text": "string"
+    },
+    "ReadComment.authorAssociation": {
+      "optional": false,
+      "text": "string"
+    },
+    "ReadComment.authorKind": {
+      "optional": false,
+      "text": "string"
+    },
+    "ReadComment.claims": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "ReadComment.login": {
+      "optional": false,
+      "text": "string"
+    },
+    "RefCodec": {
+      "optional": false,
+      "text": "interface"
+    },
+    "RefCodec.pageOf": {
+      "optional": false,
+      "text": "(target: IssueTarget) => string | undefined"
+    },
+    "RefCodec.parseRef": {
+      "optional": false,
+      "text": "(ref: string) => IssueTarget | undefined"
+    },
+    "RefCodec.refOf": {
+      "optional": false,
+      "text": "(target: IssueTarget) => string | undefined"
+    },
+    "Renamable": {
+      "optional": false,
+      "text": "interface"
+    },
+    "Renamable.renames": {
+      "optional": true,
+      "text": "RepoRenames"
+    },
+    "Reopenable": {
+      "optional": false,
+      "text": "interface"
+    },
+    "Reopenable.reopen": {
+      "optional": true,
+      "text": "IssueReopen"
+    },
+    "ReplyCall": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ReplyCall.id": {
+      "optional": false,
+      "text": "string"
+    },
+    "ReplyCall.input": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>> | undefined"
+    },
+    "ReplyCall.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "ReplyEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ReplyEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "ReplyEntry.calls": {
+      "optional": false,
+      "text": "readonly ReplyCall[]"
+    },
+    "ReplyEntry.effort": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ReplyEntry.error": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ReplyEntry.failed": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "ReplyEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ReplyEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "ReplyEntry.key": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ReplyEntry.kind": {
+      "optional": false,
+      "text": "\"reply\""
+    },
+    "ReplyEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "ReplyEntry.model": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ReplyEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ReplyEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ReplyEntry.synthetic": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "ReplyEntry.texts": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "ReplyEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "ReplyEntry.usage": {
+      "optional": false,
+      "text": "CallUsage | \"unreadable\" | undefined"
+    },
+    "RepoRenames": {
+      "optional": false,
+      "text": "interface"
+    },
+    "RepoRenames.repoName": {
+      "optional": false,
+      "text": "(via: string, repo: string) => Promise<HostRepoName>"
+    },
+    "ResolvedTrust": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ResolvedTrust.edits": {
+      "optional": false,
+      "text": "TrustEdits"
+    },
+    "ResolvedTrust.heldDefault": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ResolvedTrust.inside": {
+      "optional": false,
+      "text": "readonly TrustMatcher[]"
+    },
+    "ResolvedTrust.never": {
+      "optional": false,
+      "text": "readonly TrustMatcher[]"
+    },
+    "RoutingOverride": {
+      "optional": false,
+      "text": "interface"
+    },
+    "RoutingOverride.effect": {
+      "optional": false,
+      "text": "(value: string) => string"
+    },
+    "RoutingOverride.kind": {
+      "optional": false,
+      "text": "\"model\" | \"effort\""
+    },
+    "RoutingOverride.variable": {
+      "optional": false,
+      "text": "string"
+    },
+    "RunOutcome": {
+      "optional": false,
+      "text": "{ readonly kind: \"exited\"; readonly code: number; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly error: string; }"
+    },
+    "RunRequest": {
+      "optional": false,
+      "text": "interface"
+    },
+    "RunRequest.args": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "RunRequest.command": {
+      "optional": false,
+      "text": "string"
+    },
+    "RunRequest.cwd": {
+      "optional": false,
+      "text": "string"
+    },
+    "RunRequest.env": {
+      "optional": false,
+      "text": "Readonly<Record<string, string | undefined>>"
+    },
+    "RunningProgram": {
+      "optional": false,
+      "text": "interface"
+    },
+    "RunningProgram.commandLine": {
+      "optional": false,
+      "text": "string"
+    },
+    "RunningProgram.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "SEARCH_PAGE": {
+      "optional": false,
+      "text": "30"
+    },
+    "SHELL_DIALECTS": {
+      "optional": false,
+      "text": "readonly [\"bash\", \"powershell\"]"
+    },
+    "START_KINDS": {
+      "optional": false,
+      "text": "readonly [\"new\", \"resumed\", \"cleared\", \"compacted\", \"forked\"]"
+    },
+    "SandboxKind": {
+      "optional": false,
+      "text": "\"none\" | \"read-only\" | \"workspace-write\" | \"external\""
+    },
+    "ScheduledCarryEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ScheduledCarryEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "ScheduledCarryEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ScheduledCarryEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "ScheduledCarryEntry.jobs": {
+      "optional": false,
+      "text": "readonly ScheduledJob[]"
+    },
+    "ScheduledCarryEntry.kind": {
+      "optional": false,
+      "text": "\"scheduled-carry\""
+    },
+    "ScheduledCarryEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "ScheduledCarryEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ScheduledCarryEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ScheduledCarryEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "ScheduledFireEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ScheduledFireEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "ScheduledFireEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ScheduledFireEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "ScheduledFireEntry.kind": {
+      "optional": false,
+      "text": "\"scheduled-fire\""
+    },
+    "ScheduledFireEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "ScheduledFireEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ScheduledFireEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ScheduledFireEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "ScheduledJob": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ScheduledJob.createdAt": {
+      "optional": false,
+      "text": "number"
+    },
+    "ScheduledJob.cron": {
+      "optional": false,
+      "text": "string"
+    },
+    "ScheduledJob.id": {
+      "optional": false,
+      "text": "string"
+    },
+    "ScheduledJob.prompt": {
+      "optional": false,
+      "text": "string"
+    },
+    "ScheduledJob.recurring": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "ScopeRequest": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ScopeRequest.held": {
+      "optional": false,
+      "text": "readonly number[]"
+    },
+    "ScopeRequest.people": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "ScopeRequest.pick": {
+      "optional": true,
+      "text": "string"
+    },
+    "ScopeRequest.scope": {
+      "optional": false,
+      "text": "ImportScope"
+    },
+    "SearchCall": {
+      "optional": false,
+      "text": "interface"
+    },
+    "SearchCall.glob": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SearchCall.id": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "SearchCall.input": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>>"
+    },
+    "SearchCall.kind": {
+      "optional": false,
+      "text": "\"search\""
+    },
+    "SearchCall.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "SearchCall.path": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SearchCall.replaceable": {
+      "optional": true,
+      "text": "ToolAnswer | undefined"
+    },
+    "SearchCall.response": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "SearchCall.showsContent": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "SearchCall.withheldOnBlock": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "Searchable": {
+      "optional": false,
+      "text": "interface"
+    },
+    "Searchable.search": {
+      "optional": true,
+      "text": "IssueSearch"
+    },
+    "SecretPattern": {
+      "optional": false,
+      "text": "interface"
+    },
+    "SecretPattern.description": {
+      "optional": false,
+      "text": "string"
+    },
+    "SecretPattern.id": {
+      "optional": false,
+      "text": "string"
+    },
+    "SecretPattern.isAllowedValue": {
+      "optional": true,
+      "text": "(value: string, match: RegExpMatchArray) => boolean"
+    },
+    "SecretPattern.pattern": {
+      "optional": false,
+      "text": "RegExp"
+    },
+    "SecretPattern.secretGroup": {
+      "optional": true,
+      "text": "number"
+    },
+    "SecretScanner": {
+      "optional": false,
+      "text": "typeof SecretScanner"
+    },
+    "SecretScanner.find": {
+      "optional": false,
+      "text": "(text: string) => SecretPattern | undefined"
+    },
+    "SecretScanner.patterns": {
+      "optional": false,
+      "text": "readonly SecretPattern[]"
+    },
+    "SecretScanner.redact": {
+      "optional": false,
+      "text": "(text: string) => string"
+    },
+    "SecretScanner.refusal": {
+      "optional": false,
+      "text": "(subject: string, text: string) => string | undefined"
+    },
+    "SessionIdentity": {
+      "optional": false,
+      "text": "interface"
+    },
+    "SessionIdentity.forcedEffort": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionIdentity.projectDir": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionIdentity.sessionId": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionIdentity.sessionKind": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionIdentity.startedAs": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionLauncher": {
+      "optional": false,
+      "text": "interface"
+    },
+    "SessionLauncher.backgroundJobSession": {
+      "optional": false,
+      "text": "(lineage: readonly RunningProgram[]) => string | undefined"
+    },
+    "SessionLauncher.childEnv": {
+      "optional": false,
+      "text": "ChildEnvironment"
+    },
+    "SessionLauncher.configEffort": {
+      "optional": true,
+      "text": "ConfigEffort"
+    },
+    "SessionLauncher.configPins": {
+      "optional": true,
+      "text": "ConfigPins"
+    },
+    "SessionLauncher.identity": {
+      "optional": false,
+      "text": "() => SessionIdentity"
+    },
+    "SessionLauncher.isForkOf": {
+      "optional": false,
+      "text": "(commandLine: string, session: string) => boolean"
+    },
+    "SessionLauncher.isSessionProcess": {
+      "optional": false,
+      "text": "(process: RunningProgram) => boolean"
+    },
+    "SessionLauncher.launchArgs": {
+      "optional": false,
+      "text": "(start: SessionStart) => readonly string[]"
+    },
+    "SessionLauncher.program": {
+      "optional": false,
+      "text": "string"
+    },
+    "SessionLauncher.programName": {
+      "optional": false,
+      "text": "string"
+    },
+    "SessionLauncher.projectLoosening": {
+      "optional": true,
+      "text": "ProjectLoosening"
+    },
+    "SessionLauncher.restrictionReading": {
+      "optional": true,
+      "text": "(tail: string) => SessionRestriction | undefined"
+    },
+    "SessionLauncher.restrictions": {
+      "optional": true,
+      "text": "StartRestrictions"
+    },
+    "SessionLauncher.sessionPlaceOf": {
+      "optional": false,
+      "text": "(told: Pick<SessionIdentity, \"startedAs\" | \"sessionKind\">) => SessionPlace | undefined"
+    },
+    "SessionLauncher.variables": {
+      "optional": false,
+      "text": "SessionVariables"
+    },
+    "SessionLauncher.wake": {
+      "optional": false,
+      "text": "Unsupported | SessionWake"
+    },
+    "SessionPlace": {
+      "optional": false,
+      "text": "\"tab\" | \"background\" | \"elsewhere\""
+    },
+    "SessionRestriction": {
+      "optional": false,
+      "text": "interface"
+    },
+    "SessionRestriction.approval": {
+      "optional": false,
+      "text": "string"
+    },
+    "SessionRestriction.network": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "SessionRestriction.profile": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionRestriction.sandbox": {
+      "optional": false,
+      "text": "SandboxKind"
+    },
+    "SessionStart": {
+      "optional": false,
+      "text": "interface"
+    },
+    "SessionStart.approval": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionStart.effort": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionStart.model": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionStart.name": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionStart.network": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "SessionStart.pinsInConfig": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "SessionStart.prompt": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionStart.resume": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionStart.sandbox": {
+      "optional": false,
+      "text": "StartSandbox | undefined"
+    },
+    "SessionStart.settingsFile": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SessionStart.writeFolders": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "SessionTranscripts": {
+      "optional": false,
+      "text": "interface"
+    },
+    "SessionTranscripts.fileOf": {
+      "optional": false,
+      "text": "(hostSession: string, project: string | undefined) => Promise<string | undefined>"
+    },
+    "SessionTranscripts.lastWriteOf": {
+      "optional": false,
+      "text": "(hostSessions: readonly string[]) => Promise<number | undefined>"
+    },
+    "SessionTranscripts.newestIn": {
+      "optional": false,
+      "text": "(project: string) => Promise<string | undefined>"
+    },
+    "SessionTranscripts.resumeFileOf": {
+      "optional": false,
+      "text": "(project: string, hostSession: string) => Promise<string | undefined>"
+    },
+    "SessionTranscripts.resumeFolderOf": {
+      "optional": false,
+      "text": "(transcript: string, tail: string, project: string) => string | undefined"
+    },
+    "SessionTranscripts.sessionsSince": {
+      "optional": false,
+      "text": "(since: number) => Promise<HostSessionFiles[]>"
+    },
+    "SessionVariables": {
+      "optional": false,
+      "text": "interface"
+    },
+    "SessionVariables.identity": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "SessionVariables.marks": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "SessionWake": {
+      "optional": false,
+      "text": "interface"
+    },
+    "SessionWake.args": {
+      "optional": false,
+      "text": "(session: string, text: string) => readonly string[]"
+    },
+    "SessionWake.outcome": {
+      "optional": false,
+      "text": "(result: ProgramResult) => WakeDelivery"
+    },
+    "ShellCall": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ShellCall.command": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ShellCall.dialect": {
+      "optional": false,
+      "text": "\"bash\" | \"powershell\""
+    },
+    "ShellCall.id": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "ShellCall.input": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>>"
+    },
+    "ShellCall.kind": {
+      "optional": false,
+      "text": "\"shell\""
+    },
+    "ShellCall.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "ShellCall.readings": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "ShellCall.replaceable": {
+      "optional": true,
+      "text": "ToolAnswer | undefined"
+    },
+    "ShellCall.response": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "ShellCall.withheldOnBlock": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "ShellDialect": {
+      "optional": false,
+      "text": "\"bash\" | \"powershell\""
+    },
+    "ShellEnd": {
+      "optional": false,
+      "text": "{ readonly kind: \"exited\"; readonly code: number; } | { readonly kind: \"signal\"; readonly signal: string; }"
+    },
+    "ShownPane": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ShownPane.argv": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "ShownPane.folder": {
+      "optional": false,
+      "text": "string"
+    },
+    "ShownPane.pane": {
+      "optional": false,
+      "text": "string"
+    },
+    "ShownPane.title": {
+      "optional": false,
+      "text": "string"
+    },
+    "ShownPane.window": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SiteTrust": {
+      "optional": false,
+      "text": "interface"
+    },
+    "SiteTrust.edits": {
+      "optional": false,
+      "text": "TrustEdits | undefined"
+    },
+    "SiteTrust.inside": {
+      "optional": false,
+      "text": "readonly TrustMatcher[] | undefined"
+    },
+    "SiteTrust.never": {
+      "optional": false,
+      "text": "readonly TrustMatcher[]"
+    },
+    "SiteTrust.projects": {
+      "optional": false,
+      "text": "ReadonlyMap<string, TrustLevel>"
+    },
+    "SkillCall": {
+      "optional": false,
+      "text": "interface"
+    },
+    "SkillCall.id": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "SkillCall.input": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>>"
+    },
+    "SkillCall.kind": {
+      "optional": false,
+      "text": "\"skill\""
+    },
+    "SkillCall.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "SkillCall.replaceable": {
+      "optional": true,
+      "text": "ToolAnswer | undefined"
+    },
+    "SkillCall.response": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "SkillCall.skill": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "SkillCall.withheldOnBlock": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "SkippedUserHook": {
+      "optional": false,
+      "text": "interface"
+    },
+    "SkippedUserHook.event": {
+      "optional": false,
+      "text": "string"
+    },
+    "SkippedUserHook.matcher": {
+      "optional": true,
+      "text": "string"
+    },
+    "SkippedUserHook.reason": {
+      "optional": false,
+      "text": "string"
+    },
+    "SkippedUserHook.words": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "SplitAnswer": {
+      "optional": false,
+      "text": "Unserved | TerminalFailure | { readonly kind: \"split\"; }"
+    },
+    "StampCredit": {
+      "optional": false,
+      "text": "interface"
+    },
+    "StampCredit.link": {
+      "optional": false,
+      "text": "string"
+    },
+    "StampCredit.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "StampCredit.version": {
+      "optional": false,
+      "text": "string"
+    },
+    "StartKind": {
+      "optional": false,
+      "text": "\"new\" | \"resumed\" | \"cleared\" | \"compacted\" | \"forked\""
+    },
+    "StartMode": {
+      "optional": false,
+      "text": "\"exit\" | \"spawn\""
+    },
+    "StartOutcome": {
+      "optional": false,
+      "text": "{ readonly kind: \"started\"; readonly end: LaunchEnd; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly error: string; }"
+    },
+    "StartRequest": {
+      "optional": false,
+      "text": "interface"
+    },
+    "StartRequest.args": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "StartRequest.command": {
+      "optional": false,
+      "text": "string"
+    },
+    "StartRequest.cwd": {
+      "optional": false,
+      "text": "string"
+    },
+    "StartRequest.mode": {
+      "optional": false,
+      "text": "StartMode"
+    },
+    "StartRestrictions": {
+      "optional": false,
+      "text": "interface"
+    },
+    "StartRestrictions.approvals": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "StartRestrictions.network": {
+      "optional": true,
+      "text": "boolean"
+    },
+    "StartRestrictions.sandboxes": {
+      "optional": false,
+      "text": "readonly StartSandbox[]"
+    },
+    "StartSandbox": {
+      "optional": false,
+      "text": "\"none\" | \"read-only\" | \"workspace-write\""
+    },
+    "StatusLine": {
+      "optional": false,
+      "text": "interface"
+    },
+    "StatusLine.install": {
+      "optional": false,
+      "text": "(settings: Readonly<Record<string, unknown>>, launcher: string) => StatusLineAnswer"
+    },
+    "StatusLine.parse": {
+      "optional": false,
+      "text": "(input: string) => StatusReading | undefined"
+    },
+    "StatusLine.setting": {
+      "optional": false,
+      "text": "string"
+    },
+    "StatusLine.uninstall": {
+      "optional": false,
+      "text": "(settings: Readonly<Record<string, unknown>>, launcher: string) => StatusLineAnswer"
+    },
+    "StatusLineAnswer": {
+      "optional": false,
+      "text": "{ readonly ok: true; readonly value: StatusLinePlan; } | { readonly ok: false; readonly problem: string; }"
+    },
+    "StatusLinePlan": {
+      "optional": false,
+      "text": "interface"
+    },
+    "StatusLinePlan.after": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "StatusLinePlan.before": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "StatusLinePlan.settings": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>> | undefined"
+    },
+    "StatusReading": {
+      "optional": false,
+      "text": "interface"
+    },
+    "StatusReading.agentName": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "StatusReading.contextInputTokens": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "StatusReading.contextUsedPct": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "StatusReading.costUsd": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "StatusReading.cwd": {
+      "optional": false,
+      "text": "string"
+    },
+    "StatusReading.effort": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "StatusReading.hostVersion": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "StatusReading.model": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "StatusReading.sessionId": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "StepId": {
+      "optional": false,
+      "text": "\"tracker.link-child\" | \"codehost.private-report\" | \"codehost.fetch-outside-change\" | \"host.rename\" | \"host.slim-setup\" | \"host.denial-sources\" | \"host.hooks-file\" | \"host.skills-folder\""
+    },
+    "StepIdOf": {
+      "optional": false,
+      "text": "(\"connector\" extends Side ? \"tracker.link-child\" : never) | (\"connector\" extends Side ? \"codehost.private-report\" : never) | (\"connector\" extends Side ? \"codehost.fetch-outside-change\" : never) | (\"host\" extends Side ? \"host.rename\" : never) | (\"host\" extends Side ? \"host.slim-setup\" : never) | (\"host\" extends Side ? \"host.denial-sources\" : never) | (\"host\" extends Side ? \"host.hooks-file\" : never) | (\"host\" extends Side ? \"host.skills-folder\" : never)"
+    },
+    "StepTexts": {
+      "optional": false,
+      "text": "{ readonly [Id in StepIdOf<Side>]?: string; }"
+    },
+    "Support": {
+      "optional": false,
+      "text": "{ readonly kind: \"supported\"; readonly proofs: readonly ProofRef[]; } | { readonly kind: \"partial\"; readonly missing: string; readonly notice: string; readonly proofs: readonly ProofRef[]; } | { readonly kind: \"unsupported\"; readonly notice: string; }"
+    },
+    "TERMINAL_FEATURES": {
+      "optional": false,
+      "text": "{ readonly 'pane.open': { readonly doc: \"opens a pane for a session and answers its own id of it\"; readonly byDefault: \"on\"; }; readonly 'pane.split': { readonly doc: \"splits the pane the person works in to show a pane beside it, in its own window\"; readonly byDefault: \"on\"; }; readonly 'pane.window': { readonly doc: \"opens a pane in the window teamrig names, made when none of that name is open\"; readonly byDefault: \"on\"; }; readonly 'pane.focus': { readonly doc: \"brings a session's pane forward\"; readonly byDefault: \"on\"; }; readonly 'pane.close': { readonly doc: \"closes a session's pane\"; readonly byDefault: \"on\"; }; readonly 'pane.restart': { readonly doc: \"restarts a pane's command, resuming the conversation when asked\"; readonly byDefault: \"on\"; }; readonly 'pane.rename': { readonly doc: \"changes a pane's title\"; readonly byDefault: \"on\"; }; readonly 'pane.deliver': { readonly doc: \"delivers a wake only to an idle pane, with its token; else says what held it\"; readonly byDefault: \"on\"; }; readonly 'pane.is-idle': { readonly doc: \"says whether a pane is idle, busy, asking, holding a draft or gone\"; readonly byDefault: \"on\"; }; readonly 'pane.list': { readonly doc: \"lists every pane it has, each with its state and its identity label\"; readonly byDefault: \"on\"; }; readonly 'pane.sees-draft': { readonly doc: \"sees a pane's unsent input, so a wake never lands on a person's text\"; readonly byDefault: \"on\"; }; }"
+    },
+    "TERMINAL_REQUESTS": {
+      "optional": false,
+      "text": "readonly [\"open\", \"split\", \"focus\", \"close\", \"restart\", \"rename\", \"deliver\", \"isIdle\", \"list\"]"
+    },
+    "TOOL_KINDS": {
+      "optional": false,
+      "text": "readonly [\"shell\", \"read\", \"edit\", \"search\", \"web\", \"helper\", \"skill\", \"ask\", \"schedule\", \"message\", \"task-input\", \"other\"]"
+    },
+    "TerminalAdapter": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TerminalAdapter.create": {
+      "optional": false,
+      "text": "(deps: TerminalDeps) => TerminalPorts"
+    },
+    "TerminalAdapter.declaration": {
+      "optional": false,
+      "text": "TerminalDeclaration"
+    },
+    "TerminalCapabilities": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TerminalCapabilities.interfaces": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "TerminalCapabilities.requests": {
+      "optional": false,
+      "text": "readonly (\"open\" | \"close\" | \"split\" | \"focus\" | \"restart\" | \"rename\" | \"deliver\" | \"list\" | \"isIdle\")[]"
+    },
+    "TerminalCapabilities.seesDraft": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "TerminalDeclaration": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TerminalDeclaration.apiVersion": {
+      "optional": false,
+      "text": "string"
+    },
+    "TerminalDeclaration.id": {
+      "optional": false,
+      "text": "string"
+    },
+    "TerminalDeclaration.manifest": {
+      "optional": false,
+      "text": "Manifest<\"terminal\">"
+    },
+    "TerminalDeclaration.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "TerminalDeclaration.place": {
+      "optional": true,
+      "text": "TerminalPlace"
+    },
+    "TerminalDeclaration.steps": {
+      "optional": true,
+      "text": "readonly never[]"
+    },
+    "TerminalDeclaration.terms": {
+      "optional": true,
+      "text": "readonly string[]"
+    },
+    "TerminalDeps": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TerminalDeps.cwd": {
+      "optional": false,
+      "text": "string"
+    },
+    "TerminalDeps.env": {
+      "optional": false,
+      "text": "Readonly<Record<string, string | undefined>>"
+    },
+    "TerminalDeps.platform": {
+      "optional": false,
+      "text": "NodeJS.Platform"
+    },
+    "TerminalDeps.processes": {
+      "optional": false,
+      "text": "TerminalProcesses"
+    },
+    "TerminalFailure": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TerminalFailure.kind": {
+      "optional": false,
+      "text": "\"failed\""
+    },
+    "TerminalFailure.why": {
+      "optional": false,
+      "text": "string"
+    },
+    "TerminalFeatureId": {
+      "optional": false,
+      "text": "\"pane.open\" | \"pane.split\" | \"pane.window\" | \"pane.focus\" | \"pane.close\" | \"pane.restart\" | \"pane.rename\" | \"pane.deliver\" | \"pane.is-idle\" | \"pane.list\" | \"pane.sees-draft\""
+    },
+    "TerminalPlace": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TerminalPlace.beside": {
+      "optional": false,
+      "text": "\"split\" | \"tab\" | \"none\""
+    },
+    "TerminalPlace.defaultOn": {
+      "optional": false,
+      "text": "readonly NodeJS.Platform[]"
+    },
+    "TerminalPlace.inside": {
+      "optional": true,
+      "text": "string"
+    },
+    "TerminalPlace.label": {
+      "optional": false,
+      "text": "string"
+    },
+    "TerminalPlace.platforms": {
+      "optional": true,
+      "text": "readonly NodeJS.Platform[]"
+    },
+    "TerminalPlace.windowClass": {
+      "optional": true,
+      "text": "string"
+    },
+    "TerminalPort": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TerminalPort.capabilities": {
+      "optional": false,
+      "text": "() => Promise<TerminalCapabilities>"
+    },
+    "TerminalPort.close": {
+      "optional": false,
+      "text": "(pane: string) => Promise<PaneAnswer>"
+    },
+    "TerminalPort.deliver": {
+      "optional": false,
+      "text": "(pane: string, wake: Wake) => Promise<DeliverAnswer>"
+    },
+    "TerminalPort.focus": {
+      "optional": false,
+      "text": "(pane: string) => Promise<PaneAnswer>"
+    },
+    "TerminalPort.isIdle": {
+      "optional": false,
+      "text": "(pane: string) => Promise<IdleAnswer>"
+    },
+    "TerminalPort.list": {
+      "optional": false,
+      "text": "() => Promise<ListAnswer>"
+    },
+    "TerminalPort.open": {
+      "optional": false,
+      "text": "(request: PaneOpen) => Promise<OpenAnswer>"
+    },
+    "TerminalPort.rename": {
+      "optional": false,
+      "text": "(pane: string, title: string) => Promise<PaneAnswer>"
+    },
+    "TerminalPort.restart": {
+      "optional": false,
+      "text": "(pane: string, resume: boolean) => Promise<PaneAnswer>"
+    },
+    "TerminalPort.split": {
+      "optional": false,
+      "text": "(request: PaneSplit) => Promise<SplitAnswer>"
+    },
+    "TerminalPorts": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TerminalPorts.terminal": {
+      "optional": true,
+      "text": "TerminalPort"
+    },
+    "TerminalProcesses": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TerminalProcesses.run": {
+      "optional": false,
+      "text": "(request: RunRequest) => Promise<RunOutcome>"
+    },
+    "TerminalProcesses.runHidden": {
+      "optional": false,
+      "text": "(request: RunRequest) => Promise<RunOutcome>"
+    },
+    "TerminalProcesses.start": {
+      "optional": false,
+      "text": "(request: StartRequest) => Promise<StartOutcome>"
+    },
+    "TerminalRequest": {
+      "optional": false,
+      "text": "\"open\" | \"close\" | \"split\" | \"focus\" | \"restart\" | \"rename\" | \"deliver\" | \"list\" | \"isIdle\""
+    },
+    "TerminalWorld": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TerminalWorld.front": {
+      "optional": false,
+      "text": "() => Awaitable<string | undefined>"
+    },
+    "TerminalWorld.openByHand": {
+      "optional": false,
+      "text": "(title: string) => Awaitable<string>"
+    },
+    "TerminalWorld.panes": {
+      "optional": false,
+      "text": "() => Awaitable<readonly ShownPane[]>"
+    },
+    "TerminalWorld.put": {
+      "optional": false,
+      "text": "(pane: string, state: \"idle\" | \"busy\" | \"asking\" | \"draft\" | \"gone\") => Awaitable<void>"
+    },
+    "TerminalWorld.restarts": {
+      "optional": false,
+      "text": "(pane: string) => Awaitable<readonly boolean[]>"
+    },
+    "TerminalWorld.wakes": {
+      "optional": false,
+      "text": "(pane: string) => Awaitable<readonly string[]>"
+    },
+    "TextChange": {
+      "optional": false,
+      "text": "{ readonly kind: \"whole\"; readonly text: string; } | { readonly kind: \"replacements\"; readonly replacements: readonly TextReplacement[]; }"
+    },
+    "TextReplacement": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TextReplacement.all": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "TextReplacement.from": {
+      "optional": false,
+      "text": "string"
+    },
+    "TextReplacement.to": {
+      "optional": false,
+      "text": "string"
+    },
+    "ThreadRead": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ThreadRead.assignees": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "ThreadRead.body": {
+      "optional": false,
+      "text": "string"
+    },
+    "ThreadRead.comments": {
+      "optional": false,
+      "text": "number"
+    },
+    "ThreadRead.labels": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "ThreadRead.pull": {
+      "optional": false,
+      "text": "PullMark | null"
+    },
+    "ThreadRead.state": {
+      "optional": false,
+      "text": "\"open\" | \"closed\""
+    },
+    "ThreadRead.title": {
+      "optional": false,
+      "text": "string"
+    },
+    "ThreadReadable": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ThreadReadable.threadReads": {
+      "optional": true,
+      "text": "ThreadReads"
+    },
+    "ThreadReads": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ThreadReads.threadRead": {
+      "optional": false,
+      "text": "(target: IssueTarget) => Promise<HostThreadRead>"
+    },
+    "TitleEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TitleEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "TitleEntry.by": {
+      "optional": false,
+      "text": "\"host\" | \"person\""
+    },
+    "TitleEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "TitleEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "TitleEntry.kind": {
+      "optional": false,
+      "text": "\"title\""
+    },
+    "TitleEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "TitleEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "TitleEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "TitleEntry.text": {
+      "optional": false,
+      "text": "string"
+    },
+    "TitleEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "TitleSwitch": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TitleSwitch.on": {
+      "optional": false,
+      "text": "(env: Readonly<Record<string, string | undefined>>) => boolean"
+    },
+    "TitleSwitch.value": {
+      "optional": false,
+      "text": "string"
+    },
+    "TitleSwitch.variable": {
+      "optional": false,
+      "text": "string"
+    },
+    "Toggle": {
+      "optional": false,
+      "text": "\"on\" | \"off\""
+    },
+    "TokenWeights": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TokenWeights.cacheRead": {
+      "optional": false,
+      "text": "number"
+    },
+    "TokenWeights.cacheWrite1h": {
+      "optional": false,
+      "text": "number"
+    },
+    "TokenWeights.cacheWrite5m": {
+      "optional": false,
+      "text": "number"
+    },
+    "TokenWeights.cacheWriteUnsplit": {
+      "optional": false,
+      "text": "number"
+    },
+    "TokenWeights.input": {
+      "optional": false,
+      "text": "number"
+    },
+    "TokenWeights.output": {
+      "optional": false,
+      "text": "number"
+    },
+    "ToolAnswer": {
+      "optional": false,
+      "text": "string | Readonly<Record<string, unknown>> | readonly unknown[]"
+    },
+    "ToolCall": {
+      "optional": false,
+      "text": "AskCall | EditCall | HelperCall | ShellCall | ReadCall | SearchCall | WebCall | SkillCall | MessageCall | PlainCall"
+    },
+    "ToolCallShape": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ToolCallShape.normalize": {
+      "optional": false,
+      "text": "(name: string, input: Readonly<Record<string, unknown>>) => ToolCall"
+    },
+    "ToolKind": {
+      "optional": false,
+      "text": "\"search\" | \"shell\" | \"read\" | \"edit\" | \"web\" | \"helper\" | \"skill\" | \"ask\" | \"schedule\" | \"message\" | \"task-input\" | \"other\""
+    },
+    "ToolOutcome": {
+      "optional": false,
+      "text": "interface"
+    },
+    "ToolOutcome.call": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "ToolOutcome.data": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>> | undefined"
+    },
+    "ToolOutcome.isError": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "ToolOutcome.text": {
+      "optional": false,
+      "text": "string"
+    },
+    "Tracker": {
+      "optional": false,
+      "text": "interface"
+    },
+    "Tracker.addBlockedBy": {
+      "optional": false,
+      "text": "(target: IssueTarget, blockerId: number) => Promise<LinkEnd>"
+    },
+    "Tracker.addLabels": {
+      "optional": false,
+      "text": "(target: IssueTarget, labels: readonly string[]) => Promise<HostEnd>"
+    },
+    "Tracker.addSubIssue": {
+      "optional": false,
+      "text": "(parent: IssueTarget, childId: number) => Promise<LinkEnd>"
+    },
+    "Tracker.assign": {
+      "optional": false,
+      "text": "(target: IssueTarget, logins: readonly string[]) => Promise<HostEnd>"
+    },
+    "Tracker.assignableOn": {
+      "optional": false,
+      "text": "(target: IssueTarget, login: string) => Promise<HostAssignee>"
+    },
+    "Tracker.assigneeExists": {
+      "optional": false,
+      "text": "(repo: string, login: string) => Promise<HostAssignee>"
+    },
+    "Tracker.clocks": {
+      "optional": true,
+      "text": "PostMarks"
+    },
+    "Tracker.close": {
+      "optional": false,
+      "text": "(target: IssueTarget, reason?: \"completed\" | \"not-planned\" | \"duplicate\" | undefined, duplicateId?: number | undefined) => Promise<HostEnd>"
+    },
+    "Tracker.comment": {
+      "optional": false,
+      "text": "(target: IssueTarget, body: string) => Promise<HostEnd>"
+    },
+    "Tracker.createLabel": {
+      "optional": false,
+      "text": "(repo: string, label: LabelSpec) => Promise<HostEnd>"
+    },
+    "Tracker.editBody": {
+      "optional": false,
+      "text": "(target: IssueTarget, body: string) => Promise<HostEnd>"
+    },
+    "Tracker.fields": {
+      "optional": true,
+      "text": "IssueFields"
+    },
+    "Tracker.issueId": {
+      "optional": false,
+      "text": "(target: IssueTarget) => Promise<HostIssueId>"
+    },
+    "Tracker.issueLabels": {
+      "optional": false,
+      "text": "(target: IssueTarget) => Promise<HostIssueLabels>"
+    },
+    "Tracker.labelExists": {
+      "optional": false,
+      "text": "(repo: string, label: string) => Promise<HostLabel>"
+    },
+    "Tracker.labelName": {
+      "optional": false,
+      "text": "(label: string) => string"
+    },
+    "Tracker.links": {
+      "optional": false,
+      "text": "(repo: string) => Promise<HostLinks>"
+    },
+    "Tracker.list": {
+      "optional": false,
+      "text": "(repo: string, closedSince: string, request?: ScopeRequest | undefined) => Promise<HostList>"
+    },
+    "Tracker.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "Tracker.newComments": {
+      "optional": false,
+      "text": "(target: IssueTarget, since: number) => Promise<HostComments>"
+    },
+    "Tracker.open": {
+      "optional": false,
+      "text": "(draft: IssueDraft) => Promise<HostOpen>"
+    },
+    "Tracker.reach": {
+      "optional": false,
+      "text": "(repo: string, use: HostUse) => Promise<HostReach>"
+    },
+    "Tracker.removeLabel": {
+      "optional": false,
+      "text": "(target: IssueTarget, label: string) => Promise<HostEnd>"
+    },
+    "Tracker.renames": {
+      "optional": true,
+      "text": "RepoRenames"
+    },
+    "Tracker.reopen": {
+      "optional": true,
+      "text": "IssueReopen"
+    },
+    "Tracker.search": {
+      "optional": true,
+      "text": "IssueSearch"
+    },
+    "Tracker.thread": {
+      "optional": false,
+      "text": "(target: IssueTarget) => Promise<HostThread>"
+    },
+    "Tracker.threadReads": {
+      "optional": true,
+      "text": "ThreadReads"
+    },
+    "Tracker.unassign": {
+      "optional": false,
+      "text": "(target: IssueTarget, login: string) => Promise<HostEnd>"
+    },
+    "Tracker.viewer": {
+      "optional": false,
+      "text": "(repo: string) => Promise<HostViewer>"
+    },
+    "Tracker.watch": {
+      "optional": false,
+      "text": "(repo: string, marks: WatchMarks) => Promise<HostWatch>"
+    },
+    "TranscriptEntry": {
+      "optional": false,
+      "text": "CompactEntry | ContinuedEntry | InputEntry | ReplyEntry | TurnEndEntry | HookNoteEntry | ScheduledCarryEntry | ScheduledFireEntry | EnvironmentEntry | QueuedPromptEntry | ModelSwitchEntry | TitleEntry | OtherEntry"
+    },
+    "TranscriptFiles": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TranscriptFiles.of": {
+      "optional": false,
+      "text": "(places: TranscriptPlaces, userHome: string) => SessionTranscripts | undefined"
+    },
+    "TranscriptFolders": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TranscriptFolders.changedAt": {
+      "optional": false,
+      "text": "(path: string) => Promise<number | undefined>"
+    },
+    "TranscriptFolders.entries": {
+      "optional": false,
+      "text": "(dir: string) => Promise<readonly FolderEntry[]>"
+    },
+    "TranscriptPlaces": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TranscriptPlaces.changedAt": {
+      "optional": false,
+      "text": "(path: string) => Promise<number | undefined>"
+    },
+    "TranscriptPlaces.entries": {
+      "optional": false,
+      "text": "(dir: string) => Promise<readonly FolderEntry[]>"
+    },
+    "TranscriptPlaces.read": {
+      "optional": false,
+      "text": "(path: string, offset: number, length: number) => Promise<Uint8Array<ArrayBufferLike>>"
+    },
+    "TranscriptReader": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TranscriptReader.entry": {
+      "optional": false,
+      "text": "(line: string, only?: readonly (\"turn-end\" | \"other\" | \"environment\" | \"title\" | \"compact\" | \"continued\" | \"input\" | \"reply\" | \"hook-note\" | \"scheduled-carry\" | \"scheduled-fire\" | \"queued-prompt\" | \"model-switch\")[] | undefined) => TranscriptEntry | UnreadLine | undefined"
+    },
+    "TranscriptReader.lastPlanSlug": {
+      "optional": false,
+      "text": "(text: string) => string | undefined"
+    },
+    "TranscriptSet": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TranscriptSet.main": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "TranscriptSet.subagents": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "TrustAuthor": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TrustAuthor.accountId": {
+      "optional": false,
+      "text": "string"
+    },
+    "TrustAuthor.accountType": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "TrustDefaults": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TrustDefaults.edits": {
+      "optional": false,
+      "text": "TrustEdits"
+    },
+    "TrustDefaults.inside": {
+      "optional": false,
+      "text": "readonly TrustMatcher[]"
+    },
+    "TrustEditors": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly editors: readonly TrustAuthor[]; } | { readonly kind: \"unread\"; readonly why: string; }"
+    },
+    "TrustEdits": {
+      "optional": false,
+      "text": "\"inside\" | \"any\""
+    },
+    "TrustFacts": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TrustFacts.author": {
+      "optional": false,
+      "text": "TrustAuthor | undefined"
+    },
+    "TrustFacts.editors": {
+      "optional": false,
+      "text": "TrustEditors"
+    },
+    "TrustLevel": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TrustLevel.edits": {
+      "optional": false,
+      "text": "TrustEdits | undefined"
+    },
+    "TrustLevel.inside": {
+      "optional": false,
+      "text": "readonly TrustMatcher[] | undefined"
+    },
+    "TrustLevel.never": {
+      "optional": false,
+      "text": "readonly TrustMatcher[]"
+    },
+    "TrustMatcher": {
+      "optional": false,
+      "text": "{ readonly kind: \"accountType\"; readonly types: readonly string[]; } | { readonly kind: \"accounts\"; readonly ids: readonly string[]; }"
+    },
+    "TrustSyntax": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TrustSyntax.accountId": {
+      "optional": false,
+      "text": "RegExp"
+    },
+    "TrustSyntax.accountTypes": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "TrustSyntax.projectKey": {
+      "optional": false,
+      "text": "(text: string) => string | undefined"
+    },
+    "TrustVerdict": {
+      "optional": false,
+      "text": "{ readonly trusted: true; readonly why: string; } | { readonly trusted: false; readonly why: string; readonly failed: string | undefined; }"
+    },
+    "TrustedRoutesPlan": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TrustedRoutesPlan.added": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "TrustedRoutesPlan.removed": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "TrustedRoutesPlan.settings": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>> | undefined"
+    },
+    "TurnEndEntry": {
+      "optional": false,
+      "text": "interface"
+    },
+    "TurnEndEntry.at": {
+      "optional": false,
+      "text": "number | undefined"
+    },
+    "TurnEndEntry.id": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "TurnEndEntry.job": {
+      "optional": false,
+      "text": "boolean | undefined"
+    },
+    "TurnEndEntry.kind": {
+      "optional": false,
+      "text": "\"turn-end\""
+    },
+    "TurnEndEntry.meta": {
+      "optional": false,
+      "text": "boolean"
+    },
+    "TurnEndEntry.parent": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "TurnEndEntry.session": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "TurnEndEntry.thread": {
+      "optional": false,
+      "text": "EntryThread | undefined"
+    },
+    "UNIX_DESKTOPS": {
+      "optional": false,
+      "text": "readonly NodeJS.Platform[]"
+    },
+    "UNKNOWN_WHY": {
+      "optional": false,
+      "text": "readonly [\"not-told\", \"host-cannot-tell\"]"
+    },
+    "UnknownWhy": {
+      "optional": false,
+      "text": "\"not-told\" | \"host-cannot-tell\""
+    },
+    "UnreadLine": {
+      "optional": false,
+      "text": "interface"
+    },
+    "UnreadLine.kind": {
+      "optional": false,
+      "text": "\"unread\""
+    },
+    "UnreadLine.reason": {
+      "optional": false,
+      "text": "\"damaged\" | \"not-an-object\""
+    },
+    "Unserved": {
+      "optional": false,
+      "text": "interface"
+    },
+    "Unserved.kind": {
+      "optional": false,
+      "text": "\"unserved\""
+    },
+    "Unsupported": {
+      "optional": false,
+      "text": "interface"
+    },
+    "Unsupported.kind": {
+      "optional": false,
+      "text": "\"unsupported\""
+    },
+    "Unsupported.notice": {
+      "optional": false,
+      "text": "string"
+    },
+    "UsageMeter": {
+      "optional": false,
+      "text": "interface"
+    },
+    "UsageMeter.charsPerToken": {
+      "optional": false,
+      "text": "number"
+    },
+    "UsageMeter.contextReading": {
+      "optional": false,
+      "text": "(usage: CallUsage) => number"
+    },
+    "UsageMeter.ofCall": {
+      "optional": false,
+      "text": "(usage: CallUsage) => number"
+    },
+    "UsageMeter.transcriptWeekReading": {
+      "optional": true,
+      "text": "(tail: string) => DatedRateLimits | undefined"
+    },
+    "UsageMeter.weekReading": {
+      "optional": false,
+      "text": "(status: string) => RateLimits | undefined"
+    },
+    "UsageMeter.weights": {
+      "optional": false,
+      "text": "TokenWeights"
+    },
+    "UserHooksAnswer": {
+      "optional": false,
+      "text": "{ readonly ok: true; readonly value: UserHooksPlan; } | { readonly ok: false; readonly problem: string; }"
+    },
+    "UserHooksCounts": {
+      "optional": false,
+      "text": "interface"
+    },
+    "UserHooksCounts.changed": {
+      "optional": false,
+      "text": "number"
+    },
+    "UserHooksCounts.inserted": {
+      "optional": false,
+      "text": "number"
+    },
+    "UserHooksCounts.removed": {
+      "optional": false,
+      "text": "number"
+    },
+    "UserHooksCounts.unchanged": {
+      "optional": false,
+      "text": "number"
+    },
+    "UserHooksPlan": {
+      "optional": false,
+      "text": "interface"
+    },
+    "UserHooksPlan.counts": {
+      "optional": false,
+      "text": "UserHooksCounts"
+    },
+    "UserHooksPlan.file": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>> | undefined"
+    },
+    "UserHooksPlan.skipped": {
+      "optional": false,
+      "text": "readonly string[]"
+    },
+    "Wake": {
+      "optional": false,
+      "text": "interface"
+    },
+    "Wake.text": {
+      "optional": false,
+      "text": "string"
+    },
+    "Wake.token": {
+      "optional": false,
+      "text": "string"
+    },
+    "WakeDelivery": {
+      "optional": false,
+      "text": "{ readonly kind: \"delivered\"; } | { readonly kind: \"no-session\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
+    "WatchMarks": {
+      "optional": false,
+      "text": "ReadonlyMap<string, string>"
+    },
+    "WebCall": {
+      "optional": false,
+      "text": "interface"
+    },
+    "WebCall.id": {
+      "optional": true,
+      "text": "string | undefined"
+    },
+    "WebCall.input": {
+      "optional": false,
+      "text": "Readonly<Record<string, unknown>>"
+    },
+    "WebCall.kind": {
+      "optional": false,
+      "text": "\"web\""
+    },
+    "WebCall.name": {
+      "optional": false,
+      "text": "string"
+    },
+    "WebCall.replaceable": {
+      "optional": true,
+      "text": "ToolAnswer | undefined"
+    },
+    "WebCall.response": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "WebCall.url": {
+      "optional": false,
+      "text": "string | undefined"
+    },
+    "WebCall.withheldOnBlock": {
+      "optional": true,
+      "text": "unknown"
+    },
+    "adapterEntry": {
+      "optional": false,
+      "text": "(value: unknown, needs: EntryFunction) => AdapterEntry | undefined"
+    },
+    "apiVersionNotice": {
+      "optional": false,
+      "text": "(declared: string, current: string) => string | undefined"
+    },
+    "areaLabelSpec": {
+      "optional": false,
+      "text": "(name: string) => LabelSpec"
+    },
+    "connectorAdapterProblems": {
+      "optional": false,
+      "text": "(value: unknown) => readonly string[]"
+    },
+    "connectorDeclarationProblems": {
+      "optional": false,
+      "text": "(value: unknown) => readonly string[]"
+    },
+    "credentialAnswer": {
+      "optional": false,
+      "text": "(username: string, password: string) => string | undefined"
+    },
+    "declarationProblems": {
+      "optional": false,
+      "text": "(side: FeatureSide, value: unknown) => readonly string[]"
+    },
+    "defineConnector": {
+      "optional": false,
+      "text": "<Ports extends ConnectorPorts, Config>(spec: ConnectorSpec<Ports, Config>) => ConnectorAdapter<Ports>"
+    },
+    "defineHost": {
+      "optional": false,
+      "text": "<Ports extends HostPorts>(adapter: HostAdapter<Ports>) => HostAdapter<Ports>"
+    },
+    "defineTerminal": {
+      "optional": false,
+      "text": "(adapter: TerminalAdapter) => TerminalAdapter"
+    },
+    "effectiveOf": {
+      "optional": false,
+      "text": "(event: Pick<HookEvent, \"model\" | \"effort\" | \"permission\">) => EffectiveConfig"
+    },
+    "errorCode": {
+      "optional": false,
+      "text": "(error: unknown) => string | undefined"
+    },
+    "errorMessage": {
+      "optional": false,
+      "text": "(error: unknown) => string"
+    },
+    "exitText": {
+      "optional": false,
+      "text": "(code: number | null, stderr: string) => string"
+    },
+    "featuresOf": {
+      "optional": false,
+      "text": "<Side extends FeatureSide>(side: Side) => readonly FeatureRow<FeatureIdOf<Side>>[]"
+    },
+    "folderGlob": {
+      "optional": false,
+      "text": "(folder: string, platform: NodeJS.Platform) => string"
+    },
+    "hostAdapterProblems": {
+      "optional": false,
+      "text": "(value: unknown) => readonly string[]"
+    },
+    "hostCannotTell": {
+      "optional": false,
+      "text": "<T>() => Known<T>"
+    },
+    "hostDeclarationProblems": {
+      "optional": false,
+      "text": "(value: unknown) => readonly string[]"
+    },
+    "installRouteProblems": {
+      "optional": false,
+      "text": "(ports: Pick<HostPorts, \"plugin\" | \"userHooks\">) => readonly string[]"
+    },
+    "instantField": {
+      "optional": false,
+      "text": "(record: Readonly<Record<string, unknown>>, key: string) => number | undefined"
+    },
+    "isApiVersion": {
+      "optional": false,
+      "text": "(text: string) => boolean"
+    },
+    "isClaim": {
+      "optional": false,
+      "text": "(body: string) => boolean"
+    },
+    "isConnectorAdapter": {
+      "optional": false,
+      "text": "(value: unknown) => value is ConnectorAdapter<ConnectorPorts>"
+    },
+    "isConnectorDeclaration": {
+      "optional": false,
+      "text": "(value: unknown) => value is ConnectorDeclaration"
+    },
+    "isConnectorFeatureId": {
+      "optional": false,
+      "text": "(value: string) => value is \"tracker.issue-import\" | \"tracker.issue-read\" | \"tracker.thread-read\" | \"tracker.accept-label\" | \"tracker.watch\" | \"tracker.issue-open\" | \"tracker.comment\" | \"tracker.edit-body\" | \"tracker.close\" | \"tracker.reopen\" | \"tracker.labels\" | \"tracker.status-push\" | \"tracker.assign\" | \"tracker.claims\" | \"tracker.clocks\" | \"tracker.mentions\" | \"tracker.follow\" | \"tracker.links\" | \"tracker.fields\" | \"tracker.similar\" | \"tracker.search\" | \"tracker.security-alert\" | \"tracker.stamp\" | \"tracker.hidden-mark\" | \"codehost.pull-news\" | \"codehost.ci-excerpt\" | \"codehost.pr-conflicts\" | \"codehost.pr-land\" | \"codehost.review-posts\" | \"codehost.linked-pulls\" | \"codehost.pull-files\""
+    },
+    "isConnectorKind": {
+      "optional": false,
+      "text": "(value: unknown) => value is \"tracker\" | \"codehost\""
+    },
+    "isHookEventName": {
+      "optional": false,
+      "text": "(value: unknown) => value is \"session-start\" | \"session-end\" | \"prompt\" | \"tool-start\" | \"permission-prompt\" | \"tool-end\" | \"tool-failed\" | \"stop\" | \"stop-failed\" | \"helper-start\" | \"helper-stop\" | \"compact-start\" | \"compact-end\" | \"form-start\" | \"form-end\""
+    },
+    "isHostAdapter": {
+      "optional": false,
+      "text": "(value: unknown) => value is HostAdapter<HostPorts>"
+    },
+    "isHostDeclaration": {
+      "optional": false,
+      "text": "(value: unknown) => value is HostDeclaration"
+    },
+    "isHostFeatureId": {
+      "optional": false,
+      "text": "(value: string) => value is \"rules.session-start\" | \"rules.instruction-files\" | \"rules.rules-folder\" | \"rules.memory\" | \"rules.start-size\" | \"inbox.prompt-line\" | \"context.compact-hold\" | \"context.size\" | \"context.refresh\" | \"hooks.pretool-guard\" | \"hooks.file-guard\" | \"hooks.exec-review\" | \"hooks.readonly-allow\" | \"hooks.ask-refuse\" | \"hooks.permission-refuse\" | \"hooks.output-redact\" | \"hooks.prompt-secret\" | \"hooks.tool-failure\" | \"hooks.sandbox-writer\" | \"permissions.deny-lines\" | \"permissions.allow-sync\" | \"permissions.auto-mode-routes\" | \"sessions.open\" | \"sessions.resume\" | \"sessions.identity\" | \"sessions.wake\" | \"sessions.turn-end\" | \"sessions.process\" | \"sessions.in-tab\" | \"sessions.carry\" | \"sessions.effort-writeback\" | \"tabs.title-status\" | \"tabs.waiting-state\" | \"tabs.memory\" | \"wake.api-retry\" | \"wake.cost\" | \"skills.plugin\" | \"skills.team\" | \"skills.session-listing\" | \"helpers.start-rules\" | \"helpers.agent-types\" | \"move.host-files\" | \"plugin.hooks-file\" | \"plugin.hook-trust\" | \"plugin.install-update\" | \"plugin.cli-on-path\" | \"budget.transcripts\" | \"budget.usage\" | \"budget.model-share\" | \"budget.week-reading\" | \"budget.five-hour\" | \"budget.status-line\" | \"budget.helper-weight\" | \"budget.pools\" | \"budget.windows\" | \"budget.tuning\" | \"errors.kinds\" | \"os.windows-sessions\" | \"os.windows-hooks\" | \"os.linux\""
+    },
+    "isHostLabel": {
+      "optional": false,
+      "text": "(text: string) => boolean"
+    },
+    "isHostPortName": {
+      "optional": false,
+      "text": "(value: string) => value is keyof HostPorts"
+    },
+    "isInsideAuthor": {
+      "optional": false,
+      "text": "(association: string) => boolean"
+    },
+    "isKitRequest": {
+      "optional": false,
+      "text": "(value: unknown) => value is \"kit.panes\" | \"kit.front\" | \"kit.put\" | \"kit.openByHand\" | \"kit.wakes\" | \"kit.restarts\""
+    },
+    "isLevelNames": {
+      "optional": false,
+      "text": "(value: unknown) => value is Readonly<Record<\"goal\" | \"feature\" | \"task\" | \"subtask\", LevelName>>"
+    },
+    "isLogin": {
+      "optional": false,
+      "text": "(login: string) => boolean"
+    },
+    "isManifest": {
+      "optional": false,
+      "text": "<Side extends FeatureSide>(side: Side, value: unknown) => value is Manifest<Side>"
+    },
+    "isNonNegativeInteger": {
+      "optional": false,
+      "text": "(value: unknown) => value is number"
+    },
+    "isOs": {
+      "optional": false,
+      "text": "(value: unknown) => value is \"windows\" | \"linux\" | \"macos\""
+    },
+    "isOurAuthor": {
+      "optional": false,
+      "text": "(association: string, author: string, ours: OurLogins) => boolean"
+    },
+    "isPaneState": {
+      "optional": false,
+      "text": "(value: unknown) => value is \"idle\" | \"busy\" | \"asking\" | \"draft\" | \"gone\""
+    },
+    "isProofRef": {
+      "optional": false,
+      "text": "(value: unknown) => value is ProofRef"
+    },
+    "isRecord": {
+      "optional": false,
+      "text": "(value: unknown) => value is Readonly<Record<string, unknown>>"
+    },
+    "isStringArray": {
+      "optional": false,
+      "text": "(value: unknown) => value is readonly string[]"
+    },
+    "isSupport": {
+      "optional": false,
+      "text": "(value: unknown) => value is Support"
+    },
+    "isTerminalAdapter": {
+      "optional": false,
+      "text": "(value: unknown) => value is TerminalAdapter"
+    },
+    "isTerminalDeclaration": {
+      "optional": false,
+      "text": "(value: unknown) => value is TerminalDeclaration"
+    },
+    "isTerminalFeatureId": {
+      "optional": false,
+      "text": "(value: string) => value is \"pane.open\" | \"pane.split\" | \"pane.window\" | \"pane.focus\" | \"pane.close\" | \"pane.restart\" | \"pane.rename\" | \"pane.deliver\" | \"pane.is-idle\" | \"pane.list\" | \"pane.sees-draft\""
+    },
+    "isTerminalRequest": {
+      "optional": false,
+      "text": "(value: unknown) => value is \"open\" | \"close\" | \"split\" | \"focus\" | \"restart\" | \"rename\" | \"deliver\" | \"list\" | \"isIdle\""
+    },
+    "isToolKind": {
+      "optional": false,
+      "text": "(value: unknown) => value is \"search\" | \"shell\" | \"read\" | \"edit\" | \"web\" | \"helper\" | \"skill\" | \"ask\" | \"schedule\" | \"message\" | \"task-input\" | \"other\""
+    },
+    "isUnsupported": {
+      "optional": false,
+      "text": "(port: object) => port is Unsupported"
+    },
+    "issuePage": {
+      "optional": false,
+      "text": "(repo: string, number: number) => string"
+    },
+    "jsonSettingsDenyRules": {
+      "optional": false,
+      "text": "(paths: Pick<HostPaths, \"userSettings\" | \"folderSettings\">, deny: (settings: Readonly<Record<string, unknown>>) => readonly string[], setting: string) => HostDenyRules"
+    },
+    "jsonSettingsDocument": {
+      "optional": false,
+      "text": "(path: (userHome: string) => string, backupName: string) => PermissionsDocument"
+    },
+    "judgeTrust": {
+      "optional": false,
+      "text": "(rule: ResolvedTrust, facts: TrustFacts) => TrustVerdict"
+    },
+    "knownFrom": {
+      "optional": false,
+      "text": "<T>(value: T | undefined, source: \"status-line\" | \"hook-input\" | \"environment\" | \"transcript\", why?: \"not-told\" | \"host-cannot-tell\") => Known<T>"
+    },
+    "labelRefusal": {
+      "optional": false,
+      "text": "(label: string) => string | undefined"
+    },
+    "manifestProblems": {
+      "optional": false,
+      "text": "(side: FeatureSide, value: unknown) => readonly string[]"
+    },
+    "movedFolderSecrets": {
+      "optional": false,
+      "text": "(folder: string | undefined, names: readonly string[], platform: NodeJS.Platform) => readonly string[]"
+    },
+    "numberField": {
+      "optional": false,
+      "text": "(record: Readonly<Record<string, unknown>>, key: string) => number | undefined"
+    },
+    "observedPermission": {
+      "optional": false,
+      "text": "(hostWord: string, table: Readonly<Record<string, MappedPermissionMode>>) => ObservedPermission"
+    },
+    "parseInterfaceVersion": {
+      "optional": false,
+      "text": "(text: string) => InterfaceVersion | undefined"
+    },
+    "parseLabelFile": {
+      "optional": false,
+      "text": "(json: string) => LabelSpec[]"
+    },
+    "parseRef": {
+      "optional": false,
+      "text": "(ref: string | null | undefined) => IssueTarget | undefined"
+    },
+    "parseTrustRule": {
+      "optional": false,
+      "text": "(value: unknown, key: string, syntax: TrustSyntax, report: ConfigReport) => SiteTrust"
+    },
+    "pathKey": {
+      "optional": false,
+      "text": "(path: string, platform?: NodeJS.Platform) => string"
+    },
+    "pickKey": {
+      "optional": false,
+      "text": "(store: Pick<CredentialStore, \"readFirst\">, candidates: readonly KeyCandidate[]) => Promise<KeyPick>"
+    },
+    "plainLine": {
+      "optional": false,
+      "text": "(text: string) => string"
+    },
+    "portFeatureProblems": {
+      "optional": false,
+      "text": "(manifest: Manifest<\"host\">, ports: HostPorts) => readonly string[]"
+    },
+    "powerShellRequest": {
+      "optional": false,
+      "text": "(script: string) => PowerShellRequest"
+    },
+    "provedOn": {
+      "optional": false,
+      "text": "(support: Support) => readonly (\"windows\" | \"linux\" | \"macos\")[]"
+    },
+    "recordField": {
+      "optional": false,
+      "text": "(record: Readonly<Record<string, unknown>>, key: string) => Readonly<Record<string, unknown>> | undefined"
+    },
+    "refusalOf": {
+      "optional": false,
+      "text": "(verdict: HookVerdict | undefined) => HookRefusal | undefined"
+    },
+    "repoTokenName": {
+      "optional": false,
+      "text": "(repo: string) => string | undefined"
+    },
+    "resolveTrust": {
+      "optional": false,
+      "text": "(site: SiteTrust, project: string, defaults: TrustDefaults, publicProject: boolean, insideKey: string) => ResolvedTrust"
+    },
+    "samePath": {
+      "optional": false,
+      "text": "(a: string, b: string, platform?: NodeJS.Platform) => boolean"
+    },
+    "shellCommand": {
+      "optional": false,
+      "text": "(platform: NodeJS.Platform, folder: string, argv: readonly string[]) => string"
+    },
+    "skippedUserHookLine": {
+      "optional": false,
+      "text": "(skipped: SkippedUserHook) => string"
+    },
+    "stampCredit": {
+      "optional": false,
+      "text": "(version?: string) => StampCredit"
+    },
+    "stringField": {
+      "optional": false,
+      "text": "(record: Readonly<Record<string, unknown>>, key: string) => string | undefined"
+    },
+    "supportProblem": {
+      "optional": false,
+      "text": "(value: unknown) => string | undefined"
+    },
+    "targetText": {
+      "optional": false,
+      "text": "(target: IssueTarget) => string"
+    },
+    "terminalAdapterProblems": {
+      "optional": false,
+      "text": "(value: unknown) => readonly string[]"
+    },
+    "terminalDeclarationProblems": {
+      "optional": false,
+      "text": "(value: unknown) => readonly string[]"
+    },
+    "tokenName": {
+      "optional": false,
+      "text": "(owner: string) => string"
+    },
+    "unsupported": {
+      "optional": false,
+      "text": "(notice: string) => Unsupported"
+    },
+    "userHooksCounts": {
+      "optional": false,
+      "text": "(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>) => UserHooksCounts"
+    },
+    "windowsCommandLine": {
+      "optional": false,
+      "text": "(argv: readonly string[]) => string"
+    },
+    "withStampFooter": {
+      "optional": false,
+      "text": "(body: string, version?: string) => string"
+    },
+    "withoutStampFooter": {
+      "optional": false,
+      "text": "(body: string) => string"
+    }
+  }
+}
