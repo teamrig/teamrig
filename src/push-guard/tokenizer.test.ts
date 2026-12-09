@@ -796,4 +796,46 @@ describe('globbedText (T6784)', () => {
     assert.equal(textOf("git 'pu?h'"), undefined);
     assert.equal(textOf('git push'), undefined);
   });
+
+  it('reads an extglob group as the texts each of its forms may match (T6784)', () => {
+    const matching = (line: string, texts: readonly string[]): string[] => texts.filter((text) => textOf(line)?.test(text));
+    assert.deepEqual(matching('git p@(u|a)sh', ['push', 'pash', 'pish']), ['push', 'pash']);
+    assert.deepEqual(matching('git +(a)b', ['b', 'ab', 'aab']), ['ab', 'aab']);
+    assert.deepEqual(matching('git ?(a)b', ['b', 'ab', 'aab']), ['b', 'ab']);
+    assert.deepEqual(matching('git *(a)b', ['b', 'ab', 'aab', 'xb']), ['b', 'ab', 'aab']);
+    assert.deepEqual(matching('git @(a|[bc]|@(d|e?))', ['a', 'c', 'ex', 'x']), ['a', 'c', 'ex']);
+    assert.deepEqual(matching('git @(p"u"sh)', ['push', 'pash']), ['push']);
+    // `!(x)` matches every text but those x does: read as any text, never fewer than bash may match.
+    assert.deepEqual(matching('git !(status)', ['push', 'status']), ['push', 'status']);
+  });
+});
+
+describe('parseShell: bash extglob (T6784)', () => {
+  it('keeps an extglob group in its word, blanks, bars and separators inside it included', () => {
+    assert.deepEqual(words('git push origin ma@(i)n'), [['git', 'push', 'origin', 'ma@(i)n']]);
+    assert.deepEqual(words('echo @(a|b) +(x y) *(z) ?(w) a!(c;d) @(a|@(b|c)) e'), [['echo', '@(a|b)', '+(x y)', '*(z)', '?(w)', 'a!(c;d)', '@(a|@(b|c))', 'e']]);
+    assert.deepEqual(words('echo a; git push origin !(feature) b'), [['echo', 'a'], ['git', 'push', 'origin', '!(feature)', 'b']]);
+  });
+
+  it('reads the quotes and substitutions inside a group, and closes a substitution after it', () => {
+    assert.deepEqual(words('echo @("a b"|$(git push)) c'), [['git', 'push'], ['echo', '~@(a b|$(git push))', 'c']]);
+    assert.deepEqual(words('x $(echo @(a)) y'), [['echo', '@(a)'], ['x', '~$(echo @(a))', 'y']]);
+  });
+
+  it("leaves a leading !( a negated subshell, an escaped or quoted opener text, and arithmetic's parentheses alone", () => {
+    assert.deepEqual(words('!(git push) x'), [['!'], ['git', 'push'], ['x']]);
+    assert.deepEqual(words(String.raw`echo @\(x\)`), [['echo', '@(x)']]);
+    assert.deepEqual(words('(( 2*(3) )); a'), [['2*'], ['3'], ['a']]);
+  });
+
+  it('marks a line whose group never closes incomplete', () => {
+    assert.equal(complete('echo @(a'), false);
+    assert.equal(complete('echo @(a)'), true);
+  });
+
+  it('reads a group as a glob, and a word holding one as no static word', () => {
+    const line = String.raw`echo ma@(i)n +(a) a!(b) @\(x\) '@(y)'`;
+    assert.deepEqual((parseShell(line, 'bash').commands[0]?.words ?? []).map(globs), [false, true, true, true, false, false]);
+    assert.deepEqual((parseShell(line, 'bash').commands[0]?.words ?? []).map(isStaticWord), [true, false, false, false, true, true]);
+  });
 });

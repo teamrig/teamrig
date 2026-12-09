@@ -82,6 +82,8 @@ describe('hookSkips: options', () => {
       ['git comm?t --no-verify -m x', ['commit|--no-verify']],
       ['git pu[s]h --no-verify origin feature', ['push|--no-verify']],
       ['git st?tus --no-verify', []],
+      ['git comm@(i)t --no-verify -m x', ['commit|--no-verify']],
+      ['git st@(a)tus --no-verify', []],
     ]);
   });
 

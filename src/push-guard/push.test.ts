@@ -949,6 +949,16 @@ describe('evaluatePushes: the fail-safe', () => {
     ]);
   });
 
+  it('reads an extglob group as a glob, on its line or after a shopt that turns extglob on (T6784)', () => {
+    expectRows([
+      ['git push --force origin ma@(i)n', 'ask', 'doubt'],
+      ['shopt -s extglob\ngit push --force origin ma@(i)n', 'ask', 'doubt'],
+      ['git push origin !(feature)', 'ask', 'doubt'],
+      ['git p@(u|a)sh --force origin main', 'deny'],
+      ["git push origin 'ma@(i)n'", 'allow'],
+    ]);
+  });
+
   it('keeps the doubt of one refspec when another pushes a protected branch, so the line never reads as a normal push', () => {
     expectRows([
       ['git push origin main fe*', 'ask', 'doubt'],

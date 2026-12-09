@@ -537,19 +537,26 @@ function nativeCommand(words: readonly ShellWord[], text: VerbatimText | undefin
   return [...words.slice(0, start), ...nativeWords(argumentsOf(line, start, bareAt, arrays), written, runtime)];
 }
 
-/** Characters bash expands in unquoted text: a glob, or `~` for a home folder. */
-const EXPANDS = /[*?[~]/;
+/** Characters bash expands in unquoted text: a glob, an extglob group (see {@link GLOB}), or `~` for a home folder. */
+const EXPANDS = /[*?[~]|[@+!]\(/;
 
 /** A bash word whose text is its value: nothing in it is only known when it runs, and no unquoted text expands. */
 export function isStaticWord(word: ShellWord): boolean {
   return !word.dynamic && word.parts !== undefined && word.parts.every((part) => part.kind === 'text' && (part.quoted || !EXPANDS.test(part.text)));
 }
 
-/** Characters bash reads as a glob in unquoted text. */
-const GLOB = /[*?[]/;
+/**
+ * Characters bash reads as a glob in unquoted text: `*`, `?`, `[`, and the opener of an extglob group (`@(`, `+(`, `!(`;
+ * `*(` and `?(` hold a glob character already). The reader keeps a group in its word only in bash; see
+ * {@link Scanner.opensExtglob}.
+ */
+const GLOB = /[*?[]|[@+!]\(/;
+
+/** The characters that open a bash extglob group when `(` follows: `@(`, `*(`, `+(`, `?(`, `!(`. */
+const EXTGLOB_OPENER = /^[@*+?!]$/;
 
 /**
- * True for a bash word whose unquoted text holds a glob (`*`, `?` or `[`): when a file name in the folder matches it,
+ * True for a bash word whose unquoted text holds a glob (`*`, `?`, `[` or an extglob group): when a file name in the folder matches it,
  * bash puts every matching name in its place, any number of words, so `--no-dry-ru?` may reach git as `--no-dry-run`.
  * It is not part of {@link ShellWord.dynamic}, as guards read a pattern as written on purpose (an rm of `~/.t*`,
  * `pnpm add lib@workspace:*`). A guard whose softer reading needs every word known asks this too. PowerShell and cmd
@@ -586,7 +593,7 @@ function classCloseAt(chars: readonly WordChar[], from: number, mark: string): n
  * (`[[:alpha:]]`, `[[=a=]]`, `[[.a.]]`) or a range whose ends run backwards reads as any character: never fewer names
  * than bash may match.
  */
-function bracketAt(chars: readonly WordChar[], open: number): { readonly source: string; readonly end: number } | undefined {
+function bracketAt(chars: readonly WordChar[], open: number): PatternPiece | undefined {
   let at = open + 1;
   const negated = chars[at]?.quoted === false && (chars[at]?.char === '!' || chars[at]?.char === '^');
   at += negated ? 1 : 0;
@@ -649,20 +656,32 @@ function wordChars(word: ShellWord): readonly WordChar[] | undefined {
   return word.parts.flatMap((part): WordChar[] => (part.kind === 'text' ? [...part.text].map((char) => ({ char, quoted: part.quoted })) : []));
 }
 
-/** The pattern of `chars` from `start` on, case-blind, when an unquoted `*`, `?` or closed bracket stands there. */
+/** The pattern of `chars` from `start` on, case-blind, when an unquoted `*`, `?`, closed bracket or extglob group stands there. */
 function globPattern(chars: readonly WordChar[], start: number): RegExp | undefined {
+  const { source, globbing } = patternSource(chars.slice(start));
+  return globbing ? new RegExp(`^${source}$`, 'is') : undefined;
+}
+
+/** A glob piece of a word as a regular expression source, and the index after it. */
+interface PatternPiece {
+  readonly source: string;
+  readonly end: number;
+}
+
+/** `chars` as a regular expression source, and whether any of it globs. */
+function patternSource(chars: readonly WordChar[]): { readonly source: string; readonly globbing: boolean } {
   let source = '';
   let globbing = false;
-  for (let at = start; at < chars.length; ) {
+  for (let at = 0; at < chars.length; ) {
     const current = chars[at];
     if (current === undefined) {
       break;
     }
-    const bracket = !current.quoted && current.char === '[' ? bracketAt(chars, at) : undefined;
-    if (bracket !== undefined) {
-      source += bracket.source;
+    const piece = current.quoted ? undefined : current.char === '[' ? bracketAt(chars, at) : extglobAt(chars, at);
+    if (piece !== undefined) {
+      source += piece.source;
       globbing = true;
-      at = bracket.end;
+      at = piece.end;
       continue;
     }
     const wildcard = !current.quoted && (current.char === '*' || current.char === '?');
@@ -670,7 +689,47 @@ function globPattern(chars: readonly WordChar[], start: number): RegExp | undefi
     globbing ||= wildcard;
     at += 1;
   }
-  return globbing ? new RegExp(`^${source}$`, 'is') : undefined;
+  return { source, globbing };
+}
+
+/** What each extglob opener makes of its group's alternatives; `!` matches any text but theirs, read as any text. */
+const EXTGLOB_FORMS: Readonly<Record<string, (alternatives: string) => string>> = {
+  '@': (alternatives) => `(?:${alternatives})`,
+  '?': (alternatives) => `(?:${alternatives})?`,
+  '*': (alternatives) => `(?:${alternatives})*`,
+  '+': (alternatives) => `(?:${alternatives})+`,
+  '!': () => '.*',
+};
+
+/**
+ * The extglob group opening at `chars[open]` (`@(a|b)`, `+(x)`), as a regular expression source, and the index after
+ * its closing `)`; undefined when no unquoted `(` follows an opener or no unquoted `)` closes it. Each `|`-separated
+ * alternative is a pattern of its own, groups nested in it included.
+ */
+function extglobAt(chars: readonly WordChar[], open: number): PatternPiece | undefined {
+  const form = EXTGLOB_FORMS[chars[open]?.char ?? ''];
+  const paren = chars[open + 1];
+  if (form === undefined || paren === undefined || paren.quoted || paren.char !== '(') {
+    return undefined;
+  }
+  const alternatives: string[] = [];
+  let from = open + 2;
+  let depth = 1;
+  for (let at = from; at < chars.length; at += 1) {
+    const current = chars[at];
+    if (current === undefined || current.quoted) {
+      continue;
+    }
+    depth += current.char === '(' ? 1 : current.char === ')' ? -1 : 0;
+    if (depth === 0 || (depth === 1 && current.char === '|')) {
+      alternatives.push(patternSource(chars.slice(from, at)).source);
+      from = at + 1;
+    }
+    if (depth === 0) {
+      return { source: form(alternatives.join('|')), end: at + 1 };
+    }
+  }
+  return undefined;
 }
 
 /** How a piece of a word was written: unquoted text, quoted or escaped text, or something only known when it runs. */
@@ -1044,6 +1103,8 @@ class Scanner {
      * to the group, so they join that command, as those after a `{ }` group's `}` join the `}` command.
      */
     let closedGroup: ScannedCommand | undefined;
+    /** bash: how many parentheses of an extglob group are open in the word being read; see {@link opensExtglob}. */
+    let extglobDepth = 0;
 
     /** 5.1's line: which of `candidates`, this command's `markers` unless named, the binder takes; none in any other reading. */
     const takenMarkers = (candidates: readonly number[] = markers): readonly number[] => {
@@ -1195,7 +1256,7 @@ class Scanner {
           continue;
         }
       }
-      if (char === close && (close === '}' ? blocks : depth) === 0) {
+      if (char === close && extglobDepth === 0 && (close === '}' ? blocks : depth) === 0) {
         this.index += 1;
         endCommand();
         return;
@@ -1263,6 +1324,20 @@ class Scanner {
           // it starts a word of its own, as a quote's does: `$v. b` reaches a program as three words.
           endWord();
         }
+        continue;
+      }
+      if (extglobDepth > 0) {
+        // bash reads the group to its matching `)` as the pattern's text, so `@(a|b c;d)` stays one word.
+        extglobDepth += char === '(' ? 1 : char === ')' ? -1 : 0;
+        word.noteBrace(char);
+        word.add(char, 'unquoted');
+        this.index += 1;
+        continue;
+      }
+      if (arithmetic === undefined && this.opensExtglob(char, word.isStarted || words.length > 0 || awaiting !== undefined)) {
+        word.add(`${char}(`, 'unquoted');
+        this.index += 2;
+        extglobDepth = 1;
         continue;
       }
       if (this.endsLine(char)) {
@@ -1390,12 +1465,22 @@ class Scanner {
       }
     }
     endCommand();
-    if (close !== undefined || depth > 0) {
+    if (close !== undefined || depth > 0 || extglobDepth > 0) {
       this.complete = false;
     }
     if (this.dialect === 'bash') {
       this.subshells.length = Math.max(0, this.subshells.length - depth);
     }
+  }
+
+  /**
+   * True at a bash extglob group's opener: an unquoted `@`, `*`, `+`, `?` or `!` right before `(`. Read whether or not
+   * extglob is on: with it off such a line is a syntax error and runs nothing, while `shopt -s extglob` on an earlier
+   * line, `bash -O extglob` or BASHOPTS turn it on unseen, and `echo ma@(i)n` then prints `main` when that file exists.
+   * A `!(` that opens a command (`inWord` false) is `!` and a subshell. Inside `(( ))` it is arithmetic.
+   */
+  private opensExtglob(char: string, inWord: boolean): boolean {
+    return this.dialect === 'bash' && this.at(1) === '(' && EXTGLOB_OPENER.test(char) && (char !== '!' || inWord);
   }
 
   /**
