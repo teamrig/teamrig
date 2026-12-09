@@ -6461,6 +6461,11 @@ and `state/hand-trace.jsonl` after 7 days, the wake log `state/wakes.jsonl` and 
 their oldest record is a day past the window, so a run by hand is rarely needed. Only the oldest lines move, up to the
 first record inside the window.
 
+The inbox read marks `state/inbox-marks.jsonl` never age out whole: how far a session read an inbox, which inboxes a
+tab read, and where a handover's reading started count at any age. Of the marks over 14 days old, each inbox and
+session keeps its newest one, and only the older ones a newer one supersedes move; their writes do the same once such
+a mark is a day past the window. The `AGED inbox-marks` line counts them as superseded.
+
 Before a run replaces a file (the log, the snapshot, a segment a stopped run left, an aged log it trims), it copies
 it into the team's `backups/compact-<UTC time>/` (`-1`, `-2` when a run that second took the name), reads the copy
 back, and prints `BACKUP N file(s) as they were before this run: <folder>`. A copy that fails refuses the run with
@@ -6498,6 +6503,7 @@ AGED hand-trace: no line older than 7 days, 3 kept
 AGED acts: no line older than 30 days, 512 kept
 AGED wakes: 96 line(s) older than 14 days to archive/wakes-20301020.jsonl, 1104 kept
 AGED idle-pass: no line older than 14 days, 310 kept
+AGED inbox-marks: no line older than 14 days and 211 superseded to archive/inbox-marks-20301020.jsonl, 905 kept
 DRY RUN: nothing was written; teamrig compact writes the above
 ```
 
