@@ -13,7 +13,8 @@ import { SKILL_FLAG_KINDS } from '../../src/skills/lint.ts';
  */
 
 const TASKS = readFileSync(fileURLToPath(new URL('../../plugins/teamrig/skills/teamrig-guide/tasks.md', import.meta.url)), 'utf8');
-const ROW_KIND = /^\| `([A-Z][A-Z-]*)` \|/;
+// A kind may end in `?` (ANSWERED?), as one that asks its owner to judge.
+const ROW_KIND = /^\| `([A-Z][A-Z-]*\??)` \|/;
 
 /** The guide's "## Check flags" section, up to the next `## ` heading. */
 function checkFlagsSection(): string[] {
