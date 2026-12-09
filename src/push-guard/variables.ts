@@ -1,5 +1,5 @@
 import { ASSIGNMENT_LIKE, NAME, SETS_NAME, setsNamesUnseen, unquotedBindingName } from './setters.ts';
-import type { Redirection, ShellCommand, ShellParse, ShellWord, WordPart } from './tokenizer.ts';
+import { startsWithRuntimeTilde, type Redirection, type ShellCommand, type ShellParse, type ShellWord, type WordPart } from './tokenizer.ts';
 
 /** A heredoc's operator, `<<` or `<<-` with any descriptor; its target is the delimiter, never expanded. */
 export const HEREDOC_OPERATOR = /^\d*<<-?$/;
@@ -187,9 +187,13 @@ class LiteralBindings {
     return only === undefined || more.length > 0 ? redirection : { ...redirection, target: only };
   }
 
-  /** The words `word` becomes at command `index`, or `word` itself when a variable in it does not resolve. */
+  /**
+   * The words `word` becomes at command `index`, or `word` itself when a variable in it does not resolve. A word
+   * opening with a `~-`, `~+` or `~N` prefix stays as it is: the folder it names is only known when the line runs,
+   * so resolving its variables would leave it reading as text.
+   */
   private resolve(word: ShellWord, index: number): readonly ShellWord[] {
-    if (!word.dynamic || word.parts === undefined) {
+    if (!word.dynamic || word.parts === undefined || startsWithRuntimeTilde(word.parts)) {
       return [word];
     }
     const fields = new Fields(this.patterns);

@@ -959,6 +959,16 @@ describe('evaluatePushes: the fail-safe', () => {
     ]);
   });
 
+  it('reads a ~-, ~+ or ~N refspec as only known when the line runs (T6784)', () => {
+    expectRows([
+      ['OLDPWD=main; git push --force origin ~-', 'ask', 'doubt'],
+      ['git push --force origin ~+', 'ask', 'doubt'],
+      ['git push origin ~1', 'ask', 'doubt'],
+      ['B="x main"; git push --force origin ~-/$B', 'ask', 'doubt'],
+      ["git push origin '~-'", 'allow'],
+    ]);
+  });
+
   it('keeps the doubt of one refspec when another pushes a protected branch, so the line never reads as a normal push', () => {
     expectRows([
       ['git push origin main fe*', 'ask', 'doubt'],

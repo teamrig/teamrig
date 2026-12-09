@@ -285,6 +285,18 @@ describe('resolveLiteralVariables: the home folder', () => {
     }
   });
 
+  it('keeps a word opening with ~-, ~+ or ~N dynamic, its variables unresolved, as its folder is only known when it runs (T6784)', () => {
+    const rows: readonly (readonly [line: string, expected: string])[] = [
+      ['OLDPWD=main; git push origin ~-', 'git push origin ~~-'],
+      ['B="x main"; git push origin ~+/$B', 'git push origin ~~+/$B'],
+      ['B=x; git push origin ~2/$B', 'git push origin ~~2/$B'],
+      ['B=x; git push origin ~/$B', 'git push origin ~/x'],
+    ];
+    for (const [line, expected] of rows) {
+      assert.equal(pushCommand(line), expected, line);
+    }
+  });
+
   it('keeps HOME unknown when the line assigns it in a way it does not follow, or the caller does not know it', () => {
     for (const line of [
       'HOME=/h true; $HOME/git push',

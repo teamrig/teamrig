@@ -895,9 +895,27 @@ class WordBuilder {
     const held = this.tracksParts && SUBSTITUTION.test(this.literal) ? { held: this.literal } : {};
     const string = this.string ? { string: true as const } : {};
     const oneWord = this.tracksParts && this.dynamic && !this.splits && !this.braceList ? { oneWord: true as const } : {};
-    const word = { text: this.text, dynamic: this.dynamic || this.braceList, ...held, ...string, ...oneWord };
+    const runtimeTilde = this.tracksParts && this.parts !== undefined && startsWithRuntimeTilde(this.parts);
+    const word = { text: this.text, dynamic: this.dynamic || this.braceList || runtimeTilde, ...held, ...string, ...oneWord };
     return this.tracksParts && this.parts !== undefined && !this.braceList ? { ...word, parts: this.parts } : word;
   }
+}
+
+/** A bash tilde prefix naming `$OLDPWD` (`~-`), `$PWD` (`~+`) or a directory-stack entry (`~N`, `~+N`, `~-N`). */
+const RUNTIME_TILDE = /^~(?:[+-]?\d+|[+-])(?:\/|$)/;
+
+/**
+ * Whether a bash word opens with a tilde prefix whose folder is only known when the line runs: `OLDPWD=main; git push
+ * origin ~-` pushes `main`. The prefix runs to the first unquoted `/`, and a quoted character in it leaves it text, so
+ * `~-"x"` stays as written. `~` and `~/` stay text: guards read them as the user's home folder.
+ */
+export function startsWithRuntimeTilde(parts: readonly WordPart[]): boolean {
+  const [first] = parts;
+  if (first?.kind !== 'text' || first.quoted) {
+    return false;
+  }
+  const prefix = RUNTIME_TILDE.exec(first.text)?.[0];
+  return prefix !== undefined && (prefix.endsWith('/') || parts.length === 1);
 }
 
 /** `parts` with `text` added, joined to the last part when that is text quoted the same way. */

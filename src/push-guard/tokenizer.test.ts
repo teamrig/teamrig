@@ -810,6 +810,16 @@ describe('globbedText (T6784)', () => {
   });
 });
 
+describe('parseShell: bash tilde prefixes only known when the line runs (T6784)', () => {
+  it('reads an unquoted leading ~-, ~+ or directory-stack ~N as dynamic', () => {
+    assert.deepEqual(words('git push origin ~- ~+ ~1 ~+2 ~-3 ~-/x'), [['git', 'push', 'origin', '~~-', '~~+', '~~1', '~~+2', '~~-3', '~~-/x']]);
+  });
+
+  it('leaves a home tilde, a user name, a tilde not first and a partly quoted or escaped prefix as written', () => {
+    assert.deepEqual(words(String.raw`echo ~ ~/x ~user a~- "~-" ~-"x" \~- ~-x`), [['echo', '~', '~/x', '~user', 'a~-', '~-', '~-x', '~-', '~-x']]);
+  });
+});
+
 describe('parseShell: bash extglob (T6784)', () => {
   it('keeps an extglob group in its word, blanks, bars and separators inside it included', () => {
     assert.deepEqual(words('git push origin ma@(i)n'), [['git', 'push', 'origin', 'ma@(i)n']]);
