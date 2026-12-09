@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import { InboxDir } from './store.ts';
-import { formatTaskLines, taskLinesOf } from './task-lines.ts';
+import { formatTaskLines, namesTask, taskLinesOf } from './task-lines.ts';
 
 const DIR = 'state/inbox';
 const CORRECTION = '- 2030-01-07 09:00 po: T954 correction: keep the candles route (1d)';
@@ -42,6 +42,15 @@ describe('taskLinesOf', () => {
     const dir = await inboxes({ api: ['- 2030-01-07 10:00 lead: .* everything'] });
     assert.deepEqual(await taskLinesOf(dir, '.*'), []);
     assert.deepEqual(await taskLinesOf(await inboxes({}), 'T1'), []);
+  });
+});
+
+describe('namesTask', () => {
+  it('holds for the id as a whole word, never a longer id, another team task or a string that is no task id', () => {
+    assert.equal(namesTask('- 2030-01-07 10:00 lead: task:T954 yes', 'T954'), true);
+    assert.equal(namesTask('- 2030-01-07 10:00 lead: T9540 yes', 'T954'), false);
+    assert.equal(namesTask('- 2030-01-07 10:00 lead: web/T954 yes', 'T954'), false);
+    assert.equal(namesTask('- 2030-01-07 10:00 lead: .* yes', '.*'), false);
   });
 });
 

@@ -14,6 +14,7 @@ import {
   postLine,
   readInbox,
   readSinceOf,
+  senderOf,
   unseenLinesOf,
   type InboxDeps,
 } from './inbox.ts';
@@ -182,6 +183,14 @@ describe('lineOnClock', () => {
     assert.equal(lineOnClock('- 2030-01-08 10:00 lead: ship it', JERUSALEM), '- 2030-01-08 12:00 IST lead: ship it');
     assert.equal(lineOnClock('- 2030-01-08 23:30 lead: late', JERUSALEM), '- 2030-01-09 01:30 IST lead: late');
     assert.equal(lineOnClock('written by hand at 10:00', JERUSALEM), 'written by hand at 10:00');
+  });
+});
+
+describe('senderOf', () => {
+  it("names who posted a dated line, another team's by its address, and nothing for an undated line", () => {
+    assert.equal(senderOf('- 2030-01-08 10:00 lead: ship it'), 'lead');
+    assert.equal(senderOf('- 2030-01-08 10:00 solius/lead: ship it'), 'solius/lead');
+    assert.equal(senderOf('written by hand at 10:00 lead: ship it'), undefined);
   });
 });
 
