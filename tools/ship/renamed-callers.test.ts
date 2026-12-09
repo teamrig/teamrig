@@ -280,16 +280,25 @@ test('the real gate reads git repos, a kit home and a Claude Code folder found f
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
   };
-  const git = (dir: string, ...args: string[]): string => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  const gitConfig = join(root, 'gitconfig');
+  writeFileSync(gitConfig, '[maintenance]\n\tauto = false\n[user]\n\tname = t\n\temail = t@example.com\n[commit]\n\tgpgsign = false\n');
+  const inherited = Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && !/^GIT(?:HUB)?_/i.test(entry[0]));
+  const env = { ...Object.fromEntries(inherited), GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: root };
+  const git = (dir: string, ...args: string[]): string => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env }).trim();
+  const headSha = (dir: string): string => {
+    const gitDir = join(dir, '.git');
+    const head = readFileSync(join(gitDir, 'HEAD'), 'utf8').trim();
+    return head.startsWith('ref: ') ? readFileSync(join(gitDir, ...head.slice(5).split('/')), 'utf8').trim() : head;
+  };
   const commit = (dir: string, message: string): string => {
     git(dir, 'add', '-A');
-    git(dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', message);
-    return git(dir, 'rev-parse', 'HEAD');
+    git(dir, 'commit', '-q', '-m', message);
+    return headSha(dir);
   };
   const repo = (name: string, files: Readonly<Record<string, string>>): string => {
     const dir = join(root, name);
     mkdirSync(dir);
-    git(dir, 'init', '-q');
+    git(dir, 'init', '-q', '--template=');
     for (const [path, text] of Object.entries(files)) put(join(dir, path), text);
     return dir;
   };

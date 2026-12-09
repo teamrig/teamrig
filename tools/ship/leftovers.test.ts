@@ -227,12 +227,14 @@ describe('against a real origin', () => {
   // Built once with git and copied per test (T5032): about 30 git runs each test would otherwise repeat. The bare
   // origin sits in `outside`, so each copy has its own and re-points its remote there.
   let template: TempRepo;
+  let shas: Readonly<Record<string, string>> = {};
 
   before(() => {
     repo = new TempRepo('leftovers-template').init();
     origin = join(repo.outside, 'origin.git');
-    repo.git('init', '-q', '--bare', origin);
-    repo.git('remote', 'add', 'origin', origin);
+    repo.git('init', '-q', '--template=', '--bare', origin);
+    // Relative remote path resolves inside each copied TempRepo without spawning `git remote set-url`.
+    repo.git('remote', 'add', 'origin', '../outside/origin.git');
     repo.git('symbolic-ref', 'HEAD', 'refs/heads/main');
     commit(repo, 'plugin.json', '{"version":"1.0.0"}\n', 'first');
     repo.git('branch', 't9-done');
@@ -256,20 +258,28 @@ describe('against a real origin', () => {
     repo.git('checkout', '-q', 'main');
     repo.git('push', '-q', 'origin', 'main', 't5-old', 't5-new', 't6-work', 't7-merge', 't9-done');
     repo.git('remote', 'set-head', 'origin', 'main');
+    const entries = repo
+      .git('for-each-ref', '--format=%(refname:lstrip=2) %(objectname)', 'refs/heads/')
+      .trim()
+      .split('\n')
+      .flatMap((line): readonly (readonly [string, string])[] => {
+        const [name, sha] = line.split(' ');
+        return name !== undefined && sha !== undefined ? [[name, sha]] : [];
+      });
+    shas = Object.fromEntries(entries);
     template = repo;
   });
 
   beforeEach(() => {
     repo = new TempRepo('leftovers').copyFrom(template);
     origin = join(repo.outside, 'origin.git');
-    repo.git('remote', 'set-url', 'origin', origin);
   });
 
   afterEach(() => repo.remove());
 
   after(() => template.remove());
 
-  const shaOf = (branch: string): string => repo.git('rev-parse', branch).trim();
+  const shaOf = (branch: string): string => shas[branch] ?? repo.git('rev-parse', branch).trim();
   const originBranches = (): string[] => repo.git('--git-dir', origin, 'for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads/').trim().split('\n').sort();
   /** GitHub as seen after t6-work's pull request #6 closed unmerged at its sha, and t7-merge's #7 closed before its last push. */
   const closedPulls = (branch: string): HeadPull[] => {

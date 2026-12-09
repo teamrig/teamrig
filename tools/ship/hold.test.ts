@@ -1,30 +1,36 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { TempRepo } from '../lib/temp-repo.ts';
 import { holdHead, type HoldDeps } from './hold.ts';
 
 describe('holdHead', () => {
   let repo: TempRepo;
+  let template: TempRepo;
   let deps: HoldDeps;
   let logs: string[];
 
+  before(() => {
+    template = new TempRepo('hold-template').init();
+    template.write('a.txt', 'a\n');
+    template.git('add', '-A');
+    template.git('commit', '-q', '-m', 'a');
+  });
+
   beforeEach(() => {
-    repo = new TempRepo('hold').init();
-    repo.write('a.txt', 'a\n');
-    repo.git('add', '-A');
-    repo.git('commit', '-q', '-m', 'a');
+    repo = new TempRepo('hold').copyFrom(template);
     logs = [];
     deps = { git: (...args) => repo.git(...args).trim(), log: (line) => logs.push(line) };
   });
   afterEach(() => repo.remove());
+  after(() => template.remove());
 
   it('puts the branch back on its head with the plan uncommitted, after a take back, a move to another commit and a partial commit', () => {
     repo.write('b.txt', 'b\n');
     repo.git('add', '-A');
     repo.git('commit', '-q', '-m', 'core: b');
-    const head = repo.git('rev-parse', 'HEAD').trim();
+    const head = repo.head();
     repo.write('a.txt', 'a changed, uncommitted\n');
     repo.write('new.txt', 'new, untracked\n');
     const held = holdHead(deps);
@@ -65,7 +71,9 @@ describe('holdHead', () => {
   });
 
   it('with nothing uncommitted, puts back only the head', () => {
-    const head = repo.git('rev-parse', 'HEAD').trim();
+    // `copyFrom` leaves `.git/index` with the template's file timestamps; `git stash create` needs a refreshed index when clean.
+    repo.git('update-index', '-q', '--refresh');
+    const head = repo.head();
     const held = holdHead(deps);
     repo.write('c.txt', 'c\n');
     repo.git('add', '-A');

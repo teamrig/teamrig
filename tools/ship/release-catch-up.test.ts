@@ -1,52 +1,106 @@
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { TempRepo } from '../lib/temp-repo.ts';
 import { catchUpRelease, releaseMoveRefusal, repushHeldRelease } from './release-catch-up.ts';
 
 const RELEASE = 'release-please--branches--main';
 
+describe('releaseMoveRefusal (unit)', () => {
+  const SHA = '1111111111111111111111111111111111111111';
+  const TIP = '2222222222222222222222222222222222222222';
+  const fakeGit = (options: { config?: string | null; messages?: readonly string[]; touched?: string }): ((...args: string[]) => string) => {
+    const records = (options.messages ?? []).map((message, index) => `${String(index + 1).padStart(9, 'a')}\x1f${message}\x1e`).join('');
+    return (...args) => {
+      if (args[0] === 'cat-file') {
+        if (options.config === null) throw new Error('fatal: path not in tree');
+        return options.config ?? '{ "packages": { ".": {} } }\n';
+      }
+      if (args[0] === 'log' && args.includes('--')) return options.touched ?? '';
+      if (args[0] === 'log') return records;
+      throw new Error(`unexpected git ${args.join(' ')}`);
+    };
+  };
+
+  const shown: readonly (readonly [string, string, RegExp])[] = [
+    ['a feat', 'feat: b', /its type feat shows in the changelog/],
+    ['a fix', 'fix(core): b', /its type fix shows/],
+    ['a breaking ci', 'ci!: drop node 20', /breaking change/],
+    ['a BREAKING CHANGE footer', 'refactor: b\n\nBREAKING CHANGE: b is gone', /BREAKING CHANGE or Release-As footer/],
+    ['a Release-As footer', 'chore: b\n\nRelease-As: 2.0.0', /BREAKING CHANGE or Release-As footer/],
+    ['a subject that is not Conventional', 'Merge branch x', /not a Conventional Commits subject/],
+  ];
+  for (const [name, message, why] of shown) {
+    it(`refuses a move by ${name}`, () => {
+      assert.match(releaseMoveRefusal(fakeGit({ messages: [message] }), SHA, TIP) ?? '', why);
+    });
+  }
+
+  it("refuses a hidden-type move that edits release-please's manifest, a custom changelog-sections config, or a missing config", () => {
+    assert.match(releaseMoveRefusal(fakeGit({ messages: ['chore: seed the manifest'], touched: 'aaaaaaaaa' }), SHA, TIP) ?? '', /edits release-please-config\.json or \.release-please-manifest\.json/);
+    assert.match(releaseMoveRefusal(fakeGit({ config: '{ "changelog-sections": [] }\n' }), SHA, TIP) ?? '', /sets its own changelog-sections/);
+    assert.match(releaseMoveRefusal(fakeGit({ config: null }), SHA, TIP) ?? '', /has no release-please-config\.json/);
+  });
+});
+
 describe('release catch-up (T5055)', () => {
   let repo: TempRepo;
   let logged: string[];
   const git = (...args: string[]): string => repo.git(...args).trim();
   const commit = (path: string, content: string, message: string): string => {
+    const tracked = repo.has(path);
     repo.write(path, content);
-    git('add', '--all');
-    git('commit', '-q', '-m', message);
-    return git('rev-parse', 'HEAD');
+    if (tracked) {
+      git('commit', '-q', '-a', '-m', message);
+    } else {
+      git('add', '--all');
+      git('commit', '-q', '-m', message);
+    }
+    return repo.head();
   };
-  const onOrigin = (branch: string): string => git('ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0] ?? '';
-  /** main moved past the release head by `moves` ([path, content, message]), pushed; returns the release head and main's tip. */
+  const onOrigin = (branch: string): string => git('--git-dir', originOf(repo), 'rev-parse', `refs/heads/${branch}`);
+  const publish = (branch: string, sha: string = repo.head()): void => {
+    const ref = join(originOf(repo), 'refs', 'heads', ...branch.split('/'));
+    mkdirSync(dirname(ref), { recursive: true });
+    writeFileSync(ref, `${sha}\n`);
+  };
+  /** main moved past the release head by `moves` ([path, content, message]), published; returns the release head and main's tip. */
   const moveMain = (...moves: readonly (readonly [string, string, string])[]): { sha: string; tip: string } => {
-    git('switch', '-q', 'main');
     for (const [path, content, message] of moves) commit(path, content, message);
-    git('push', '-q', 'origin', 'main');
-    return { sha: onOrigin(RELEASE), tip: git('rev-parse', 'HEAD') };
+    const tip = repo.head();
+    publish('main', tip);
+    return { sha: releaseSha, tip };
   };
   const catchUp = (sha: string, tip: string) => catchUpRelease({ git, log: (line) => logged.push(line) }, { head: RELEASE, sha, tip, main: 'main' });
 
   const originOf = (of: TempRepo): string => join(of.outside, 'origin.git');
 
-  // main, its bare origin and the release head pushed there, made once with git and copied per test (T5274): their
+  // main, its bare origin and the release head published there, made once with git and copied per test (T5274): their
   // twelve git runs took most of each test's time on a loaded Windows host.
   let template: TempRepo;
+  let releaseSha = '';
 
   before(() => {
     repo = new TempRepo('release-catch-up-template').init();
     git('checkout', '-q', '-b', 'main');
     commit('release-please-config.json', '{ "packages": { ".": {} } }\n', 'chore: start');
     commit('src/a.ts', 'export const a = 1;\n', 'feat: a');
-    git('init', '-q', '--bare', originOf(repo));
-    git('remote', 'add', 'origin', originOf(repo));
-    git('push', '-q', 'origin', 'main');
+    git('init', '-q', '--template=', '--bare', originOf(repo));
+    mkdirSync(join(originOf(repo), 'objects', 'info'), { recursive: true });
+    // Sharing repo's object store lets setup publish refs directly without spawning `git push` (~350 ms on Windows).
+    writeFileSync(join(originOf(repo), 'objects', 'info', 'alternates'), '../../../repo/.git/objects\n');
+    // Relative remote path resolves inside each copied TempRepo without spawning `git remote set-url`.
+    git('remote', 'add', 'origin', '../outside/origin.git');
+    publish('main');
     git('switch', '-q', '-c', RELEASE);
     commit('CHANGELOG.md', '# Changelog\n\n## 1.1.0\n\n- a\n', 'chore(main): release 1.1.0');
     // The release tool's commit is older than any test's rebase, as it is live: a rebase within its second could
     // write the same sha again (T5915).
     git('commit', '-q', '--amend', '--no-edit', '--date', '2026-01-01T00:00:00Z');
     git('rebase', '-q', '--force-rebase', '--committer-date-is-author-date', 'HEAD^');
-    git('push', '-q', 'origin', RELEASE);
+    releaseSha = repo.head();
+    publish(RELEASE, releaseSha);
     git('switch', '-q', 'main');
     git('branch', '-q', '-D', RELEASE);
     template = repo;
@@ -54,8 +108,6 @@ describe('release catch-up (T5055)', () => {
 
   beforeEach(() => {
     repo = new TempRepo('release-catch-up').copyFrom(template);
-    // The copy's remote still names the template's origin; each test talks only to its own.
-    git('remote', 'set-url', 'origin', originOf(repo));
     logged = [];
   });
 
@@ -87,38 +139,26 @@ describe('release catch-up (T5055)', () => {
     assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
   });
 
-  const shown: readonly (readonly [string, string, RegExp])[] = [
-    ['a feat', 'feat: b', /its type feat shows in the changelog/],
-    ['a fix', 'fix(core): b', /its type fix shows/],
-    ['a breaking ci', 'ci!: drop node 20', /breaking change/],
-    ['a BREAKING CHANGE footer', 'refactor: b\n\nBREAKING CHANGE: b is gone', /BREAKING CHANGE or Release-As footer/],
-    ['a Release-As footer', 'chore: b\n\nRelease-As: 2.0.0', /BREAKING CHANGE or Release-As footer/],
-    ['a subject that is not Conventional', 'Merge branch x', /not a Conventional Commits subject/],
-  ];
-  for (const [name, message, why] of shown) {
-    it(`refuses a move by ${name} and leaves the release branch as it was`, () => {
-      const { sha, tip } = moveMain(['src/b.ts', 'export const b = 2;\n', message]);
+  // Every shown-commit and config refusal rule runs on a fake git above; these real-git specs prove the actual
+  // `git log` / `git cat-file` queries and that a refusal leaves the release branch on origin as it was (T5032).
+  it('refuses a move by a shown commit and leaves the release branch as it was', () => {
+    const { sha, tip } = moveMain(['src/b.ts', 'export const b = 2;\n', 'feat: b']);
 
-      const caught = catchUp(sha, tip);
+    const caught = catchUp(sha, tip);
 
-      assert.equal(caught.kind, 'refused');
-      assert.ok(caught.kind === 'refused');
-      assert.match(caught.reason, why);
-      assert.match(caught.reason, /the release tool rewrites that head/);
-      assert.equal(onOrigin(RELEASE), sha);
-    });
-  }
-
-  it("refuses a hidden-type move that edits release-please's manifest", () => {
-    const { sha, tip } = moveMain(['.release-please-manifest.json', '{ ".": "1.0.0" }\n', 'chore: seed the manifest']);
-
-    assert.match(releaseMoveRefusal(git, sha, tip) ?? '', /edits release-please-config\.json or \.release-please-manifest\.json/);
+    assert.equal(caught.kind, 'refused');
+    assert.ok(caught.kind === 'refused');
+    assert.match(caught.reason, /its type feat shows in the changelog/);
+    assert.match(caught.reason, /the release tool rewrites that head/);
+    assert.equal(onOrigin(RELEASE), sha);
   });
 
-  it('refuses any move once the config sets its own changelog sections', () => {
-    const { sha, tip } = moveMain(['release-please-config.json', '{ "changelog-sections": [] }\n', 'chore: show chores']);
+  it("refuses a hidden-type move that edits release-please's manifest or sets custom changelog-sections against real git", () => {
+    const manifestTip = commit('.release-please-manifest.json', '{ ".": "1.0.0" }\n', 'chore: seed the manifest');
+    assert.match(releaseMoveRefusal(git, releaseSha, manifestTip) ?? '', /edits release-please-config\.json or \.release-please-manifest\.json/);
 
-    assert.match(releaseMoveRefusal(git, sha, tip) ?? '', /sets its own changelog-sections/);
+    const configTip = commit('release-please-config.json', '{ "changelog-sections": [] }\n', 'chore: show chores');
+    assert.match(releaseMoveRefusal(git, releaseSha, configTip) ?? '', /sets its own changelog-sections/);
   });
 
   it('refuses a rebase that conflicts, with no rebase left in progress', () => {
@@ -134,7 +174,8 @@ describe('release catch-up (T5055)', () => {
   });
 
   it('refuses a repo dir with uncommitted changes before it switches anything', () => {
-    const { sha, tip } = moveMain(['.github/ci.yml', 'on: push\n', 'ci: cache downloads']);
+    const sha = releaseSha;
+    const tip = repo.head();
     repo.write('scratch.txt', 'mine\n');
 
     const caught = catchUp(sha, tip);
@@ -185,7 +226,7 @@ describe('release catch-up (T5055)', () => {
     assert.equal(git('rev-parse', `${pushed.sha}^`), tip);
 
     const shown = moveMain(['src/b.ts', 'export const b = 2;\n', 'feat: b']);
-    const refused = repush(shown.sha, shown.tip);
+    const refused = repush(pushed.sha, shown.tip);
     assert.ok(refused.kind === 'refused');
     assert.match(refused.reason, /its type feat shows in the changelog/);
     assert.equal(onOrigin(RELEASE), pushed.sha);

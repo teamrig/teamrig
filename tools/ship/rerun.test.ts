@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, test } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import { TempRepo } from '../lib/temp-repo.ts';
 import { type BranchCommit, earlierRunCommits, takeBackEarlierRun } from './rerun.ts';
 import { DIST, DIST_SUBJECT } from './ship-commits.ts';
@@ -45,6 +46,8 @@ describe('earlierRunCommits', () => {
 
 describe('takeBackEarlierRun', () => {
   let repo: TempRepo;
+  let template: TempRepo;
+  let afterRunTemplate: TempRepo;
   let logs: string[];
   let fork: string;
   const deps = () => ({ git: (...args: string[]) => repo.git(...args).trim(), log: (line: string) => logs.push(line) });
@@ -54,24 +57,7 @@ describe('takeBackEarlierRun', () => {
     repo.git('commit', '-q', '-m', subject);
   };
   const status = (): string[] => repo.git('status', '--porcelain', '--untracked-files=all').split('\n').filter((line) => line !== '').sort();
-  const head = (): string => repo.git('rev-parse', 'HEAD').trim();
-
-  beforeEach(() => {
-    logs = [];
-    repo = new TempRepo('rerun').init();
-    repo.git('symbolic-ref', 'HEAD', 'refs/heads/main');
-    commitFiles('base', { 'src/a.ts': 'a\n', [PLUGIN]: '{ "version": "0.1.0" }\n', [`${DIST}/a.js`]: 'a\n' });
-    const origin = join(repo.outside, 'origin.git');
-    repo.git('init', '-q', '--bare', origin);
-    repo.git('remote', 'add', 'origin', origin);
-    repo.git('push', '-q', 'origin', 'main');
-    repo.git('fetch', '-q', 'origin');
-    repo.git('checkout', '-q', '-b', 't1-change');
-    commitFiles('core: an earlier fix', { 'src/b.ts': 'b\n' });
-    fork = head();
-  });
-
-  afterEach(() => repo.remove());
+  const head = (): string => repo.head();
 
   const earlierRun = (): void => {
     commitFiles('core: a', { 'src/a.ts': 'a2\n', 'src/new.ts': 'new\n' });
@@ -79,8 +65,46 @@ describe('takeBackEarlierRun', () => {
     commitFiles(DIST_SUBJECT, { [`${DIST}/a.js`]: 'a2\n', [`${DIST}/new.js`]: 'new\n' });
   };
 
-  test("takes back the earlier run's chunks and dist with every change kept unstaged, a fix made since too", () => {
+  before(() => {
+    repo = new TempRepo('rerun-template').init();
+    repo.git('symbolic-ref', 'HEAD', 'refs/heads/main');
+    commitFiles('base', { 'src/a.ts': 'a\n', [PLUGIN]: '{ "version": "0.1.0" }\n', [`${DIST}/a.js`]: 'a\n' });
+    const origin = join(repo.outside, 'origin.git');
+    repo.git('init', '-q', '--template=', '--bare', origin);
+    mkdirSync(join(origin, 'objects', 'info'), { recursive: true });
+    writeFileSync(join(origin, 'objects', 'info', 'alternates'), '../../../repo/.git/objects\n');
+    // Relative remote path resolves inside each copy without spawning `git remote set-url`.
+    repo.git('remote', 'add', 'origin', '../outside/origin.git');
+    repo.git('push', '-q', 'origin', 'main');
+    repo.git('fetch', '-q', 'origin');
+    repo.git('checkout', '-q', '-b', 't1-change');
+    commitFiles('core: an earlier fix', { 'src/b.ts': 'b\n' });
+    fork = head();
+    template = repo;
+    repo = new TempRepo('rerun-after-template').copyFrom(template);
     earlierRun();
+    afterRunTemplate = repo;
+  });
+
+  beforeEach(() => {
+    logs = [];
+    repo = new TempRepo('rerun').copyFrom(template);
+  });
+
+  afterEach(() => repo.remove());
+
+  after(() => {
+    afterRunTemplate.remove();
+    template.remove();
+  });
+
+  const useAfterRun = (): void => {
+    repo.remove();
+    repo = new TempRepo('rerun-after').copyFrom(afterRunTemplate);
+  };
+
+  test("takes back the earlier run's chunks and dist with every change kept unstaged, a fix made since too", () => {
+    useAfterRun();
     repo.write('src/a.ts', 'a3, the fix after the failed gate\n');
     assert.equal(takeBackEarlierRun(deps(), CHUNKS, 'origin/main'), 3);
     assert.equal(head(), fork, 'the hand commit before the run stays');
@@ -100,7 +124,7 @@ describe('takeBackEarlierRun', () => {
   });
 
   test('leaves a branch that does not end in the plan as it is', () => {
-    earlierRun();
+    useAfterRun();
     commitFiles('core: a later hand commit', { 'src/c.ts': 'c\n' });
     const before = head();
     assert.equal(takeBackEarlierRun(deps(), CHUNKS, 'origin/main'), 0);
@@ -110,7 +134,7 @@ describe('takeBackEarlierRun', () => {
   });
 
   test('takes back commits already pushed to origin on the same branch: the next push replaces them with a lease (T4907)', () => {
-    earlierRun();
+    useAfterRun();
     repo.git('push', '-q', 'origin', 't1-change');
     assert.equal(takeBackEarlierRun(deps(), CHUNKS, 'origin/main'), 3);
     assert.equal(head(), fork);

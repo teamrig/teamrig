@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { TempRepo } from '../lib/temp-repo.ts';
-import { teamrigShipWritesOf } from './approval.ts';
+import { type GitText, teamrigShipWritesOf } from './approval.ts';
 import { releaseRefusal } from './release-pull.ts';
 import { profileFor, readProfiles, type ReleasePull } from './repos.ts';
 import { TEAMRIG_SHIP_VERSION_FILES } from './version-bump.ts';
@@ -17,17 +17,124 @@ const versionTs = (version: string): string => `export const KIT_VERSION = '${ve
 const releaseManifest = (version: string): string => `{\n  ".": "${version}"\n}\n`;
 const NOTES_BASE = '# Changelog\n\n## 0.1.0\n\n- first\n';
 const notesWith = (version: string): string => NOTES_BASE.replace('# Changelog\n', `# Changelog\n\n## ${version}\n\n- a feature\n`);
+const versions = (version: string): Record<string, string> => ({ [PLUGIN]: plugin(version), [VERSION_TS]: versionTs(version), [RELEASE_MANIFEST]: releaseManifest(version) });
 
+describe('releaseRefusal rules (unit)', () => {
+  const BASE = '1'.repeat(40);
+  const HEAD = '2'.repeat(40);
+  const ZERO = '0'.repeat(40);
+  const BASE_FILES: Readonly<Record<string, string>> = { ...versions('0.1.0'), [CHANGELOG]: NOTES_BASE, 'src/a.ts': 'a\n' };
+
+  interface Scene {
+    readonly parents?: readonly string[];
+    readonly changes?: readonly (readonly [string, string?, string?, string?])[];
+    readonly headFiles?: Readonly<Record<string, string>>;
+    readonly changelogDiff?: string;
+  }
+
+  function fakeGit(scene: Scene): GitText {
+    const headFiles: Readonly<Record<string, string>> = { ...BASE_FILES, ...scene.headFiles };
+    const changes = scene.changes ?? Object.keys(scene.headFiles ?? {}).sort().map((path) => [path] as const);
+    const raw = changes
+      .map(([path, status = 'M', oldMode = '100644', newMode = '100644']) => `:${oldMode} ${newMode} ${ZERO} ${ZERO} ${status}\0${path}\0`)
+      .join('');
+    const parents = scene.parents ?? [BASE];
+    return (args) => {
+      if (args[0] === 'merge-base') return `${BASE}\n`;
+      if (args[0] === 'rev-list') return `${HEAD}${parents.length > 0 ? ` ${parents.join(' ')}` : ''}\n`;
+      if (args[0] === 'diff' && args[1] === '--raw') return raw;
+      if (args[0] === 'cat-file') {
+        const spec = args[2] ?? '';
+        const colon = spec.indexOf(':');
+        const ref = spec.slice(0, colon);
+        const path = spec.slice(colon + 1);
+        const files = ref === BASE ? BASE_FILES : headFiles;
+        const text = files[path];
+        if (text === undefined) throw new Error(`missing blob ${spec}`);
+        return text;
+      }
+      if (args[0] === 'diff' && args[1] === '-U0') {
+        return scene.changelogDiff ?? '@@ -1,0 +2,4 @@\n+\n+## 0.2.0\n+\n+- a feature\n';
+      }
+      throw new Error(`unexpected git ${args.join(' ')}`);
+    };
+  }
+
+  const check = (scene: Scene, sha = HEAD): string | null => releaseRefusal(fakeGit(scene), 'main', sha, RELEASE, TEAMRIG_SHIP_VERSION_FILES);
+
+  it('refuses a head that also changes any other path, naming it', () => {
+    assert.match(check({ headFiles: { ...versions('0.2.0'), [CHANGELOG]: notesWith('0.2.0'), 'src/a.ts': 'a, changed\n' } }) ?? '', /^src\/a\.ts is neither a version file nor the changelog CHANGELOG\.md/);
+  });
+
+  it('refuses a version file changed past its version token', () => {
+    assert.equal(check({ headFiles: { ...versions('0.2.0'), [PLUGIN]: plugin('0.2.0', ',\n  "hooks": "./hooks.json"'), [CHANGELOG]: notesWith('0.2.0') } }), `${PLUGIN} changes more than its version token`);
+  });
+
+  it('refuses a version that does not rise over the merge base', () => {
+    assert.equal(check({ headFiles: versions('0.0.9') }), `${RELEASE_MANIFEST} sets version 0.0.9, which does not raise 0.1.0`);
+  });
+
+  it('refuses a head that leaves a version file unraised', () => {
+    assert.equal(check({ headFiles: { [PLUGIN]: plugin('0.2.0'), [VERSION_TS]: versionTs('0.2.0'), [CHANGELOG]: notesWith('0.2.0') } }), `the release pull request leaves the version of ${RELEASE_MANIFEST} as it was: a release raises every version file`);
+  });
+
+  it('refuses version files raised to different versions', () => {
+    assert.equal(check({ headFiles: { ...versions('0.2.0'), [VERSION_TS]: versionTs('0.3.0') } }), 'the version files name more than one version: 0.2.0, 0.3.0');
+  });
+
+  it('refuses a changelog line deleted or rewritten', () => {
+    assert.equal(
+      check({ headFiles: { ...versions('0.2.0'), [CHANGELOG]: notesWith('0.2.0') }, changelogDiff: '@@ -5 +9 @@\n-- first\n+- rewritten\n' }),
+      `${CHANGELOG} deletes or rewrites 1 line(s): the release pull request may only add its version's notes`,
+    );
+  });
+
+  it('refuses changelog notes added in a second place (T4712)', () => {
+    assert.equal(
+      check({ headFiles: { ...versions('0.2.0'), [CHANGELOG]: notesWith('0.2.0') }, changelogDiff: '@@ -1,0 +2,4 @@\n+## 0.2.0\n@@ -5,0 +10 @@\n+- slipped at the end\n' }),
+      `${CHANGELOG} changes 2 places: the release pull request adds its version's notes in one block`,
+    );
+  });
+
+  it('refuses changelog lines added above its title (T4712)', () => {
+    assert.equal(
+      check({ headFiles: { ...versions('0.2.0'), [CHANGELOG]: notesWith('0.2.0') }, changelogDiff: '@@ -0,0 +1,2 @@\n+## 0.2.0\n' }),
+      `${CHANGELOG} adds lines above its title: the release pull request adds its version's notes below it`,
+    );
+  });
+
+  it('refuses a non-text changelog', () => {
+    assert.equal(
+      check({ headFiles: { ...versions('0.2.0'), [CHANGELOG]: notesWith('0.2.0') }, changelogDiff: 'Binary files a/CHANGELOG.md and b/CHANGELOG.md differ\n' }),
+      `${CHANGELOG} is not text`,
+    );
+  });
+
+  it('refuses a head that is main itself, as no commit of a release', () => {
+    assert.equal(check({ parents: ['3'.repeat(40)] }, BASE), `the release pull request's head ${BASE} is not one commit on main: release-please writes its release as exactly one`);
+  });
+
+  it('refuses a head that changes nothing over main', () => {
+    assert.equal(check({ changes: [] }), `the release pull request's head ${HEAD} changes nothing over main`);
+  });
+});
+
+// Real-git specs prove every git query releaseRefusal runs (merge-base, rev-list --parents, diff --raw modes/statuses,
+// cat-file blob and diff -U0); pure validation rules run on a fake git above (T5032).
 describe('releaseRefusal: the release pull request merges only when it holds only a release (T4645)', () => {
   let repo: TempRepo;
   const git = (args: readonly string[]): string => repo.git(...args);
   const commitFiles = (subject: string, files: Readonly<Record<string, string>>): string => {
+    const allTracked = Object.keys(files).every((path) => repo.has(path));
     for (const [path, text] of Object.entries(files)) repo.write(path, text);
-    repo.git('add', '--', ...Object.keys(files));
-    repo.git('commit', '-q', '-m', subject);
-    return repo.git('rev-parse', 'HEAD').trim();
+    if (allTracked) {
+      repo.git('commit', '-q', '-a', '-m', subject);
+    } else {
+      repo.git('add', '--', ...Object.keys(files));
+      repo.git('commit', '-q', '-m', subject);
+    }
+    return repo.head();
   };
-  const versions = (version: string): Record<string, string> => ({ [PLUGIN]: plugin(version), [VERSION_TS]: versionTs(version), [RELEASE_MANIFEST]: releaseManifest(version) });
   const release = (version: string): string => commitFiles(`chore(main): release ${version}`, { ...versions(version), [CHANGELOG]: notesWith(version) });
   const refusal = (sha: string): string | null => releaseRefusal(git, 'main', sha, RELEASE, TEAMRIG_SHIP_VERSION_FILES);
 
@@ -50,20 +157,12 @@ describe('releaseRefusal: the release pull request merges only when it holds onl
 
   after(() => template.remove());
 
-  it('clears a head that raises every version file to one version and adds the notes', () => {
-    assert.equal(refusal(release('0.2.0')), null);
-  });
-
-  it('clears it when main moved on past the release branch, reading the change from their merge base', () => {
+  it('clears a head that raises every version file to one version and adds the notes, even when main moved on', () => {
     const sha = release('0.2.0');
+    assert.equal(refusal(sha), null);
     repo.git('checkout', '-q', 'main');
     commitFiles('feat: more', { 'src/a.ts': 'a2\n' });
-    assert.equal(refusal(sha), null);
-  });
-
-  it('refuses a head that also changes any other path, naming it', () => {
-    const sha = commitFiles('chore(main): release 0.2.0', { ...versions('0.2.0'), [CHANGELOG]: notesWith('0.2.0'), 'src/a.ts': 'a, changed\n' });
-    assert.match(refusal(sha) ?? '', /^src\/a\.ts is neither a version file nor the changelog CHANGELOG\.md/);
+    assert.equal(refusal(sha), null, 'reading the change from their merge base');
   });
 
   it('refuses a head of two commits, even when the second undoes what the first slipped in (T4712)', () => {
@@ -78,44 +177,9 @@ describe('releaseRefusal: the release pull request merges only when it holds onl
     commitFiles('feat: more', { 'src/a.ts': 'a2\n' });
     repo.git('checkout', '-q', RELEASE.head);
     repo.git('merge', '-q', '--no-edit', '--no-ff', 'main');
-    const sha = repo.git('rev-parse', 'HEAD').trim();
+    const sha = repo.head();
     assert.notEqual(sha, released);
     assert.equal(refusal(sha), `the release pull request's head ${sha} is not one commit on main: release-please writes its release as exactly one`);
-  });
-
-  it('refuses a version file changed past its version token', () => {
-    const sha = commitFiles('chore(main): release 0.2.0', { ...versions('0.2.0'), [PLUGIN]: plugin('0.2.0', ',\n  "hooks": "./hooks.json"'), [CHANGELOG]: notesWith('0.2.0') });
-    assert.equal(refusal(sha), `${PLUGIN} changes more than its version token`);
-  });
-
-  it('refuses a version that does not rise over the merge base', () => {
-    const sha = commitFiles('chore(main): release 0.0.9', versions('0.0.9'));
-    assert.equal(refusal(sha), `${RELEASE_MANIFEST} sets version 0.0.9, which does not raise 0.1.0`);
-  });
-
-  it('refuses a head that leaves a version file unraised', () => {
-    const sha = commitFiles('chore(main): release 0.2.0', { [PLUGIN]: plugin('0.2.0'), [VERSION_TS]: versionTs('0.2.0'), [CHANGELOG]: notesWith('0.2.0') });
-    assert.equal(refusal(sha), `the release pull request leaves the version of ${RELEASE_MANIFEST} as it was: a release raises every version file`);
-  });
-
-  it('refuses version files raised to different versions', () => {
-    const sha = commitFiles('chore(main): release 0.2.0', { ...versions('0.2.0'), [VERSION_TS]: versionTs('0.3.0') });
-    assert.equal(refusal(sha), 'the version files name more than one version: 0.2.0, 0.3.0');
-  });
-
-  it('refuses a changelog line deleted or rewritten', () => {
-    const sha = commitFiles('chore(main): release 0.2.0', { ...versions('0.2.0'), [CHANGELOG]: notesWith('0.2.0').replace('- first\n', '- rewritten\n') });
-    assert.equal(refusal(sha), `${CHANGELOG} deletes or rewrites 1 line(s): the release pull request may only add its version's notes`);
-  });
-
-  it('refuses changelog notes added in a second place (T4712)', () => {
-    const sha = commitFiles('chore(main): release 0.2.0', { ...versions('0.2.0'), [CHANGELOG]: `${notesWith('0.2.0')}- slipped at the end\n` });
-    assert.equal(refusal(sha), `${CHANGELOG} changes 2 places: the release pull request adds its version's notes in one block`);
-  });
-
-  it('refuses changelog lines added above its title (T4712)', () => {
-    const sha = commitFiles('chore(main): release 0.2.0', { ...versions('0.2.0'), [CHANGELOG]: `## 0.2.0\n\n${NOTES_BASE}` });
-    assert.equal(refusal(sha), `${CHANGELOG} adds lines above its title: the release pull request adds its version's notes below it`);
   });
 
   it('refuses a changelog made executable', () => {
@@ -148,17 +212,6 @@ describe('releaseRefusal: the release pull request merges only when it holds onl
     const sha = commitFiles('chore(main): release 0.2.0', { [PLUGIN]: plugin('0.2.0'), [VERSION_TS]: versionTs('0.2.0'), [CHANGELOG]: notesWith('0.2.0') });
     assert.equal(refusal(sha), `${RELEASE_MANIFEST} is a version file the release pull request must only edit, but its change is D 100644 to 000000`);
   });
-
-  it('refuses a head that is main itself, as no commit of a release', () => {
-    const sha = repo.git('rev-parse', 'HEAD').trim();
-    assert.equal(refusal(sha), `the release pull request's head ${sha} is not one commit on main: release-please writes its release as exactly one`);
-  });
-
-  it('refuses a head that changes nothing over main', () => {
-    repo.git('commit', '-q', '--allow-empty', '-m', 'chore(main): release 0.2.0');
-    const sha = repo.git('rev-parse', 'HEAD').trim();
-    assert.equal(refusal(sha), `the release pull request's head ${sha} changes nothing over main`);
-  });
 });
 
 describe("releaseRefusal on teamrig-pane's release, read by the shipped repos.json as ship.ts merge reads it (T4821)", () => {
@@ -168,10 +221,15 @@ describe("releaseRefusal on teamrig-pane's release, read by the shipped repos.js
   const PANE_PLUGIN = 'plugins/teamrig-pane/.claude-plugin/plugin.json';
   let repo: TempRepo;
   const commitFiles = (files: Readonly<Record<string, string>>): string => {
+    const allTracked = Object.keys(files).every((path) => repo.has(path));
     for (const [path, text] of Object.entries(files)) repo.write(path, text);
-    repo.git('add', '--', ...Object.keys(files));
-    repo.git('commit', '-q', '-m', 'commit');
-    return repo.git('rev-parse', 'HEAD').trim();
+    if (allTracked) {
+      repo.git('commit', '-q', '-a', '-m', 'commit');
+    } else {
+      repo.git('add', '--', ...Object.keys(files));
+      repo.git('commit', '-q', '-m', 'commit');
+    }
+    return repo.head();
   };
   const paneVersions = (version: string): Record<string, string> => ({ [UI_PLUGIN]: plugin(version), [PANE_PLUGIN]: plugin(version), [RELEASE_MANIFEST]: releaseManifest(version) });
   const refusal = (sha: string): string | null => {
