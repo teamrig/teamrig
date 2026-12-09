@@ -257,6 +257,10 @@ export function formatIssue(issue: ConfigIssue): string {
   return `${issue.path}: ${issue.message}`;
 }
 
+/** A repository as GitHub names it: an owner login, a slash, then letters, digits, `.`, `_` or `-`. */
+export const isRepoName: Check<string> = (repo) =>
+  /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,100}$/i.test(repo) ? undefined : 'expected a GitHub repository as owner/name';
+
 /** One line of at most `maxLength` characters that also passes `check`; for text printed into the rules. */
 export function shortLine(maxLength: number, check?: Check<string>): Check<string> {
   return (value) => {
