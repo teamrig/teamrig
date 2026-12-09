@@ -2,6 +2,7 @@ import { runsOf } from "../package-guard/programs.js";
 import { commandFindings } from "./commands.js";
 import { Location } from "../push-guard/location.js";
 import { credentialReadFindings, NO_SEARCH_START } from "./credential-reads.js";
+import { credentialWriteFindings } from "./credential-writes.js";
 import { bareFindings, envFindings, environmentReads, readsEnvironment } from "./env.js";
 import { fileFindings } from "./files.js";
 import { uniqueFindings } from "./findings.js";
@@ -28,6 +29,7 @@ export function shellFindings(command, context, rules, scripts, depth = 0) {
     const start = context.inWorkTree === undefined ? NO_SEARCH_START : { dir: new Location(context.cwd, context.home).dir, inWorkTree: context.inWorkTree };
     return uniqueFindings([
         ...credentialReadFindings(command, runs, start),
+        ...credentialWriteFindings(command, runs),
         ...scriptReadFindings(runs, scripts, context.home),
         ...printing.flatMap((run) => [
             ...fileFindings(run, rules),

@@ -382,9 +382,46 @@ describe('secretGuardReply on a read of a saved credential (T2654)', () => {
   });
 
   it('lets the gh and git lines that read no key pass', () => {
-    for (const command of ['gh auth status', 'gh issue list', 'git credential approve < c.txt', 'teamrig gh sync']) {
+    for (const command of ['gh auth status', 'gh issue list', 'teamrig gh sync', 'teamrig git-credential store']) {
       assert.equal(outputOf('Bash', command), '', command);
     }
+  });
+});
+
+describe('secretGuardReply on a write to the credential store (T6681)', () => {
+  const outputOf = (tool: string, command: string, overrides: Partial<SecretGuardEnv> = {}): string => secretGuardOutput(call(tool, { command }), env(overrides));
+
+  it("refuses a session's add, replace or delete of a store entry under any name, a name only known when it runs too", () => {
+    for (const [tool, command] of [
+      ['Bash', 'git credential approve < c.txt'],
+      ['Bash', 'N=some-key; cmdkey /delete:$N'],
+      ['PowerShell', 'cmdkey /generic:anything /user:me'],
+      ['PowerShell', '[CredMan]::CredDelete($name, 1, 0)'],
+      ['Bash', 'gh auth logout'],
+    ] as const) {
+      assert.equal(verdictOf(outputOf(tool, command))?.decision, 'deny', command);
+    }
+    assert.deepEqual(verdictOf(outputOf('PowerShell', 'cmdkey /delete:x')), {
+      decision: 'deny',
+      reason: secretReason([{ kind: 'store-write', via: 'cmdkey /add, /generic or /delete' }]),
+    });
+  });
+
+  it('says the store is never changed and who changes it, after a read, under secretGuard.secretReads', () => {
+    assert.equal(
+      secretReason([{ kind: 'store-write', via: 'cmdkey /add, /generic or /delete' }]),
+      "teamrig secret guard: this call writes or deletes an entry of the host's credential store (cmdkey /add, /generic or " +
+        '/delete). A session never changes the store: the owner adds or removes a key in their own terminal (`teamrig key ' +
+        "add`, `teamrig key remove` for teamrig's). [secretGuard.secretReads]",
+    );
+    const reason = secretReason([{ kind: 'credential', via: 'cmdkey /list' }, { kind: 'store-write', via: 'keyring set/del' }, { kind: 'file', path: '.env' }]);
+    assert.match(reason, /^teamrig secret guard: this call reads a saved credential .* It also writes or deletes an entry .*\(keyring set\/del\)\. .* It would also print the content of \.env into /);
+    assert.match(secretReason([{ kind: 'store-write', via: 'gh auth login/logout' }, { kind: 'literal', id: 'github-token', description: 'GitHub token' }]), / Its command line holds a secret as text/);
+  });
+
+  it('lets it run as secretGuard.secretReads says', () => {
+    assert.equal(outputOf('Bash', 'cmdkey /delete:x', { secretReads: 'allow' }), '');
+    assert.equal(verdictOf(outputOf('Bash', 'cmdkey /delete:x', { writes: 'allow' }))?.decision, 'deny');
   });
 });
 

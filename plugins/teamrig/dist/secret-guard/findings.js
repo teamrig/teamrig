@@ -5,6 +5,7 @@ export function describeFinding(finding) {
         case 'written':
             return finding.description;
         case 'credential':
+        case 'store-write':
             return finding.via;
         case 'file':
             return `the content of ${finding.path}`;

@@ -3,6 +3,7 @@ import { onLocalDrive } from "../core/local-drive.js";
 import { NODE_CODE, NODE_NO_SCRIPT, NODE_VALUED } from "../core/node-options.js";
 import { bashDrivePath, resolveDir } from "../push-guard/location.js";
 import { scriptCredentialFindings } from "./credential-reads.js";
+import { scriptCredentialWriteFindings } from "./credential-writes.js";
 /** For a line run somewhere else (a container, a remote host), whose script files are not on this host. */
 export const NO_SCRIPTS = { text: () => undefined };
 const NODES = new Set(['node', 'tsx', 'ts-node']);
@@ -66,7 +67,7 @@ function scriptEntryOf(run) {
  * interpreter or runs as its program, and each file a shell runs (`bash x.sh`, `pwsh -File x.ps1`), read through
  * `scripts` and matched for the store commands, store APIs and teamrig's token names. A word only known when the line
  * runs, a relative path from a folder only known then, a path off this host's drives (`onLocalDrive`) and a file
- * `scripts` cannot read hold no finding.
+ * `scripts` cannot read hold no finding. The same text's store writes count too (T6681).
  */
 export function scriptReadFindings(runs, scripts, home) {
     const entries = [
@@ -80,6 +81,6 @@ export function scriptReadFindings(runs, scripts, home) {
         const written = entry.dialect === 'bash' ? bashDrivePath(entry.word.text, home) : entry.word.text;
         const path = resolveDir(entry.dir, written, home);
         const text = path === undefined || !onLocalDrive(path) ? undefined : scripts.text(path);
-        return text === undefined || (entry.needsShebang && !text.startsWith('#!')) ? [] : scriptCredentialFindings(text, entry.word.text);
+        return text === undefined || (entry.needsShebang && !text.startsWith('#!')) ? [] : [...scriptCredentialFindings(text, entry.word.text), ...scriptCredentialWriteFindings(text, entry.word.text)];
     });
 }

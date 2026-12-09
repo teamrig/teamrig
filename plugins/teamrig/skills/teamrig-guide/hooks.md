@@ -662,6 +662,20 @@ printed or not. A session never reads the store: each tool's key stays with the 
 commands read theirs themselves). To check a saved key, ask the owner to look in their own terminal.
 [secretGuard.secretReads]"
 
+It refuses a line that adds, replaces or deletes an entry of the host's store as well, under any name, since a name
+built when the line runs (`cmdkey /delete:$N`) reads as no teamrig credential: `git credential approve` or `reject`,
+`git credential-<helper> store` or `erase`, a forge CLI's `auth login` or `logout`, `security add-generic-password`
+(and `add-internet-password`, `delete-*-password`, `delete-keychain`), `secret-tool store` or `clear`, every `cmdkey`
+but `/list`, `vaultcmd /addcreds` or `/deletecreds`, `keyring set` or `del` and `Set-Secret` or `Remove-Secret`; a
+store program run with a word only known when the line runs (`security $op`, `git credential $VERB`); and a
+line that names a store write API (`CredWrite`, `CredDelete`, `New-StoredCredential`, `Remove-StoredCredential`,
+`keyring.set_password`, `keyring.delete_password`), but for a line that only lists or searches files, as above. The
+script file a line starts is read for the same commands and APIs. teamrig's own `teamrig git-credential store` and
+`erase` pass: its helper keeps nothing. `secretGuard.secretReads` settles it. The reason: "teamrig secret guard: this
+call writes or deletes an entry of the host's credential store (cmdkey /add, /generic or /delete). A session never
+changes the store: the owner adds or removes a key in their own terminal (`teamrig key add`, `teamrig key remove` for
+teamrig's). [secretGuard.secretReads]"
+
 It also refuses a Bash or PowerShell line that holds a secret as text, a quiet one too, since the line itself stays in
 the transcript: a token by its shape (GitHub, Anthropic, `sk-`, AWS, Slack, Google, Stripe live, npm, a JSON web
 token, a private key block, a Discord or Slack webhook URL), credentials in a URL (`postgres://app:<the password>@db`), the credentials of an `Authorization`

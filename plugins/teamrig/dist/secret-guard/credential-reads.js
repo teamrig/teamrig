@@ -169,7 +169,7 @@ function listsOnly(run) {
  * program (a PowerShell expression can call a store API itself), none whose program the walker cannot name, no shell
  * fed from a pipe or read from a file, and no environment set for what it starts (`LD_PRELOAD=x.so ls`).
  */
-function onlyListings(runs) {
+export function onlyListings(runs) {
     return (runs.programs.length > 0 &&
         runs.programs.every(listsOnly) &&
         runs.bare.length === 0 &&
