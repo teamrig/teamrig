@@ -241,6 +241,61 @@ describe('checkTasks: BLOCKER-OPEN (T4329)', () => {
   });
 });
 
+describe('checkTasks: HOLDS-TOP (T6721)', () => {
+  const seen = { ownerSeenAt: FRESH, updatedAt: FRESH };
+  const held = testTask({ id: 'T1', priority: 3, ...seen });
+  const top = testTask({ id: 'T2', priority: 0, after: ['T1'], ...seen });
+  const holds = (tasks: Parameters<typeof checkTasks>[0]) =>
+    checkTasks(tasks, NOW, TimeZone.UTC, null, CONFIG).filter((flag) => flag.kind === 'HOLDS-TOP').map((flag) => `${flag.task.id}: ${flag.detail}`);
+
+  it('flags a less urgent task a p0 rests on, undated or dated past a day, naming the top task and the fix', () => {
+    const detail = 'T1: T2 (p0) rests on it: raise it to p0 or date it within a day';
+    assert.deepEqual(holds([held, top]), [detail]);
+    assert.deepEqual(holds([{ ...held, due: '2030-01-12' }, top]), [detail]);
+  });
+
+  it('flags a task a blocker waits on, naming the blocker', () => {
+    const waiter = { ...top, priority: BLOCKER_PRIORITY_ID, after: [], status: 'waiting' as const, waits: [{ kind: 'task' as const, id: 'T1' }] };
+    assert.deepEqual(holds([held, waiter]), ['T1: T2 (blocker) rests on it: raise it to blocker or date it within a day']);
+  });
+
+  it('leaves a task dated within a day, as urgent as the top task, or resting under a p1 or a finished task alone', () => {
+    assert.deepEqual(holds([{ ...held, due: '2030-01-11 06:00' }, top]), []);
+    assert.deepEqual(holds([{ ...held, priority: 0 }, top]), []);
+    assert.deepEqual(holds([held, { ...top, priority: 1 }]), []);
+    assert.deepEqual(holds([held, { ...top, status: 'done' }]), []);
+  });
+});
+
+describe('checkTasks: DATED-PAST-BLOCKER (T6721)', () => {
+  const seen = { ownerSeenAt: FRESH, updatedAt: FRESH };
+  const blocker = testTask({ id: 'T1', priority: 3, due: '2030-01-12', ...seen });
+  const top = testTask({ id: 'T2', priority: 1, after: ['T1'], due: '2030-01-20', ...seen });
+  const dated = (tasks: Parameters<typeof checkTasks>[0]) =>
+    checkTasks(tasks, NOW, TimeZone.UTC, null, CONFIG).filter((flag) => flag.kind === 'DATED-PAST-BLOCKER').map((flag) => `${flag.task.id}: ${flag.detail}`);
+
+  it('flags a p1 dated more than a day past the latest due of the tasks it rests on, with no reason given', () => {
+    assert.deepEqual(dated([blocker, top]), [
+      'T2: due 01-20, past T1\'s 01-12: date it at most a day after that, or say why (update T2 --due .. --why "..")',
+    ]);
+  });
+
+  it('reads the latest of its blockers, a task it waits on among them', () => {
+    const later = testTask({ id: 'T3', priority: 3, due: '2030-01-19', ...seen });
+    assert.deepEqual(dated([blocker, later, { ...top, after: ['T1', 'T3'] }]), []);
+    const waiting = { ...top, after: ['T1'], status: 'waiting' as const, waits: [{ kind: 'task' as const, id: 'T3' }] };
+    assert.deepEqual(dated([blocker, later, waiting]), []);
+  });
+
+  it('leaves a task with a reason, dated within a day of its blocker, below p1, or resting on an undated or finished task alone', () => {
+    assert.deepEqual(dated([blocker, { ...top, dueWhy: 'the release train leaves on the 20th' }]), []);
+    assert.deepEqual(dated([blocker, { ...top, due: '2030-01-13' }]), []);
+    assert.deepEqual(dated([blocker, { ...top, priority: 2 }]), []);
+    assert.deepEqual(dated([{ ...blocker, due: null }, top]), []);
+    assert.deepEqual(dated([{ ...blocker, status: 'done' }, top]), []);
+  });
+});
+
 describe('leaderWaitFlags', () => {
   const focus = { roadmapClass: 'Roadmap', defaultClass: 'Improvements', leaderWaitMinutes: 60 };
   const askedAt = '2030-01-10T10:30:00.000Z';

@@ -1,4 +1,4 @@
-import { MS_PER_DAY, MS_PER_HOUR, parseDayStart, showStored } from '../core/time.ts';
+import { MS_PER_DAY, MS_PER_HOUR, parseDayStart, parseUtcDeadline, showStored } from '../core/time.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { isRightNow, topPriority } from '../config/priorities.ts';
 import type { LeadTree } from '../config/lead-tree.ts';
@@ -9,10 +9,11 @@ import { taskNumber, timeInProgress, type Task } from './fold.ts';
 import { isFeatureDoneReady, isFeature } from './feature.ts';
 import { auditOf, runFileDrift, type RunFiles } from './hand-step.ts';
 import { leaderHolds, waitedMinutes, type LeaderWaitFocus } from './leader-wait.ts';
-import { ACTIVE_STATUSES, BLOCKER_PRIORITY_ID, hasIssueOrReason, priorityText, type TaskStatus } from './model.ts';
+import { ACTIVE_STATUSES, BLOCKER_PRIORITY_ID, hasIssueOrReason, isTopPriority, priorityText, type TaskStatus } from './model.ts';
 import { isProofAsk, isUngated, unreviewedSecurityWord } from './owner-waits.ts';
 import { isUntriaged, type Leaders } from './park.ts';
 import { loopFix, NO_TASKS_ELSEWHERE, pathText, planBand, TaskTree, type RankedPlace, type TasksElsewhere, type TreeRanking } from './tree.ts';
+import { blockerIds, datedBlockers, latestBlocker, TOP_DUE_SLACK_MS } from './top-due.ts';
 import { WATCH_USAGE } from './verify.ts';
 import { formatTask } from './views.ts';
 import { allReady, isPeerWait, isReady, unfinishedAfter, waitSpelling, type WaitContext } from './waits.ts';
@@ -23,6 +24,8 @@ export const FLAG_KINDS = [
   'BLOCKER-OPEN',
   'OVERDUE',
   'VERIFY-OVERDUE',
+  'HOLDS-TOP',
+  'DATED-PAST-BLOCKER',
   'SLICE-LATE',
   'LOOP',
   'VERIFY-BLOCKS',
@@ -89,6 +92,12 @@ export interface Flag {
  *   became one: a blocker is fixed now, so its owner fixes it, or its leader takes it over or lowers it (T4329);
  * - OVERDUE: past its effective deadline (its own due, or an earlier one of a task that needs it, named in the detail
  *   as `due 01-10, from T5`); VERIFY-OVERDUE when the task is verifying: that date is the date to verify it by;
+ * - HOLDS-TOP: a task an active p0 or blocker rests on (planned after it or waiting on it), less urgent than that task
+ *   and not due within a day: the top task cannot move until it does, so its owner or leader raises it or dates it
+ *   within a day (T6721);
+ * - DATED-PAST-BLOCKER: an active p1 or higher task (not a feature) due more than a day after the latest due of the
+ *   tasks it rests on, with no reason its due gave (`update --due --why`, T6721): a stale fallback date stands in for
+ *   the date its blocker allows, so its leader re-dates it from the blocker or gives the reason;
  * - LOOP: the lowest-numbered task of a loop among active tasks (`T2 -> T5 -> T2`), which none of them can finish:
  *   rows an older teamrig wrote, or links set before the register refused loops; the detail names how its first
  *   link goes;
@@ -178,6 +187,8 @@ export function checkTasks(
   const flags = active.flatMap((task) => [
     ...urgentFlags(task, tree),
     ...blockerOpenFlags(task, at, config.check, tree),
+    ...holdsTopFlags(task, at, tree),
+    ...datedPastBlockerFlags(task, tree),
     ...verifyFlags(task, tree, piles, config.maxVerifying),
     ...reparkedFlags(task, config.maxReparks),
     ...selfMadeFlags(task, runs, config.check.maxSelfMadePerDay),
@@ -442,6 +453,37 @@ function blockerOpenFlags(task: Task, at: number, check: RegisterCheckConfig, tr
   const hours = Math.floor(heldMs / MS_PER_HOUR);
   const detail = `a blocker since ${minute(task.priorityAt, tree.zone)}, ${hours} h, past ${check.blockerOpenAfterHours} h: its owner fixes it now, or its leader takes it over or lowers it`;
   return [{ kind: 'BLOCKER-OPEN', task, detail }];
+}
+
+/** HOLDS-TOP: the most urgent active p0 or blocker resting on `task`, when `task` is less urgent and not due within a day. */
+function holdsTopFlags(task: Task, at: number, tree: TaskTree): Flag[] {
+  const top = tree
+    .neededBy(task.id)
+    .filter((needer) => isRightNow(needer.priority) && ACTIVE_STATUSES.includes(needer.status) && !isFeature(needer) && needer.priority < task.priority)
+    .reduce<Task | undefined>((found, needer) => (found === undefined || needer.priority < found.priority ? needer : found), undefined);
+  if (top === undefined) {
+    return [];
+  }
+  const due = task.due === null ? undefined : parseUtcDeadline(task.due)?.getTime();
+  if (due !== undefined && due <= at + TOP_DUE_SLACK_MS) {
+    return [];
+  }
+  const level = priorityText(top.priority);
+  return [{ kind: 'HOLDS-TOP', task, detail: `${top.id} (${level}) rests on it: raise it to ${level} or date it within a day` }];
+}
+
+/** DATED-PAST-BLOCKER: an active top task due more than a day past the latest due of the tasks it rests on, with no reason given. */
+function datedPastBlockerFlags(task: Task, tree: TaskTree): Flag[] {
+  if (!isTopPriority(task.priority) || task.due === null || task.dueWhy !== null || isFeature(task)) {
+    return [];
+  }
+  const due = parseUtcDeadline(task.due)?.getTime();
+  const latest = latestBlocker(datedBlockers(blockerIds(task, task.after), (id) => tree.task(id) ?? tree.elsewhereOf(id)?.task));
+  if (due === undefined || latest === undefined || due <= latest.at + TOP_DUE_SLACK_MS) {
+    return [];
+  }
+  const detail = `due ${showStored(task.due, tree.zone)}, past ${latest.id}'s ${showStored(latest.due, tree.zone)}: date it at most a day after that, or say why (update ${task.id} --due .. --why "..")`;
+  return [{ kind: 'DATED-PAST-BLOCKER', task, detail }];
 }
 
 /** OVERDUE or VERIFY-OVERDUE on the effective due, then NOT-PICKED-UP or else STALE. */
