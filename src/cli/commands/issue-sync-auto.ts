@@ -81,7 +81,7 @@ async function writableState(runtime: CliRuntime, kit: Kit): Promise<SyncState |
  * the activity on a task's or a followed item (activity.ts), which wakes it for a question within the same gap, one to
  * each session told a watched issue's close, reopen or labels (issue-marks.ts), never woken, and one to the watcher for a
  * repository whose posts it could not read through, and one to the watcher naming the new issues that may be
- * duplicates (duplicates.ts), never woken, and one to each session github.failedRuns tells (the lead when it names none)
+ * duplicates (duplicates.ts), never woken, and one to each session the failed-run watch tells (the lead when it names none)
  * for a watched workflow that turned (failed-runs.ts): a failure wakes it and pages the owner, a pass again is quiet. It gives a line for each inbox line that was refused, such as an
  * issue title that matches a secret pattern.
  */
@@ -145,8 +145,9 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
     posts.push({ to: config.roles.lead, text: overCapLine(overCap, page.why), wake: true });
   }
   // A watched workflow that now fails wakes each session told and pages the owner; one passing again is a quiet line
-  // (github.failedRuns, T6803). The state holds the turn already, so a page that failed is told to the lead once.
-  const runTold = config.github.failedRuns.notify.length > 0 ? config.github.failedRuns.notify : [config.roles.lead];
+  // (failedRuns, T6803). The state holds the turn already, so a page that failed is told to the lead once.
+  const { notify } = config.github.failedRuns;
+  const runTold = notify.length > 0 ? notify : [config.roles.lead];
   for (const news of run.runNews) {
     const failed = news.kind === 'failed';
     runTold.forEach((to) => posts.push({ to, text: runNewsLine(news), wake: failed }));

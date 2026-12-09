@@ -61,14 +61,14 @@ describe('the lines of a change', () => {
   it('asks the sessions told to read a failure and fix it or hand it on, and pages the owner its workflow and run', () => {
     const news = watchStep(WORKFLOW, undefined, ran(9, 'failure')).news;
     assert.ok(news !== undefined);
-    assert.equal(runNewsLine(news), `GitHub workflow ${WORKFLOW} failed on its default branch (failure, commit 0123456789): read the run, then fix it or hand it on: https://github.com/acme/web/actions/runs/9`);
-    assert.equal(failedRunPage(news), `teamrig: GitHub workflow ${WORKFLOW} failed on its default branch (failure): https://github.com/acme/web/actions/runs/9`);
+    assert.equal(runNewsLine(news), `Workflow ${WORKFLOW} failed on its default branch (failure, commit 0123456789): read the run, then fix it or hand it on: https://github.com/acme/web/actions/runs/9`);
+    assert.equal(failedRunPage(news), `teamrig: workflow ${WORKFLOW} failed on its default branch (failure): https://github.com/acme/web/actions/runs/9`);
   });
 
   it('says a pass after a failure in a quiet line', () => {
     const news = watchStep(WORKFLOW, { id: 9, failed: true }, ran(10, 'success')).news;
     assert.ok(news !== undefined);
-    assert.equal(runNewsLine(news), `GitHub workflow ${WORKFLOW} passes again on its default branch (commit 0123456789): https://github.com/acme/web/actions/runs/10`);
+    assert.equal(runNewsLine(news), `Workflow ${WORKFLOW} passes again on its default branch (commit 0123456789): https://github.com/acme/web/actions/runs/10`);
   });
 });
 
@@ -115,7 +115,7 @@ describe('readWatchedRuns', () => {
     assert.deepEqual(read.runs, before);
     assert.deepEqual(read.news, []);
     assert.deepEqual(read.failures, [
-      { repo: WORKFLOW, reason: 'workflow runs: GitHub shows no such workflow (renamed, removed, or the token cannot read Actions)' },
+      { repo: WORKFLOW, reason: 'workflow runs: the code host shows no such workflow (renamed, removed, or the token cannot read its runs)' },
       { repo: OTHER, reason: 'workflow runs: HTTP 502' },
     ]);
   });
