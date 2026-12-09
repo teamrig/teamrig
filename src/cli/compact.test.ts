@@ -69,6 +69,7 @@ function noAged(acts: number): string[] {
     `AGED acts: no line older than 30 days, ${acts} kept`,
     'AGED wakes: no line older than 14 days, 0 kept',
     'AGED idle-pass: no line older than 14 days, 0 kept',
+    'AGED inbox-marks: no line older than 14 days, 0 kept',
   ];
 }
 /** The commands `twoTasks` runs, each with its act record. */
@@ -76,6 +77,7 @@ const SETUP_ACTS = 3;
 const WAKES_PATH = join(TEAM_HOME, 'state', 'wakes.jsonl');
 const IDLE_PASS_PATH = join(TEAM_HOME, 'state', 'idle-pass.jsonl');
 const ACTS_PATH = join(TEAM_HOME, 'state', 'acts.jsonl');
+const MARKS_PATH = join(TEAM_HOME, 'state', 'inbox-marks.jsonl');
 const SHOWN_PATH = join(TEAM_HOME, 'state', 'inbox-shown.jsonl');
 const HINTS_PATH = join(TEAM_HOME, 'state', 'bind-hints.jsonl');
 const ANSWERS_PATH = join(TEAM_HOME, 'state', 'prompt-answers.jsonl');
@@ -229,6 +231,24 @@ describe('teamrig compact', () => {
     );
   });
 
+  it('archives only the read marks over 14 days old a newer old one of their inbox and session supersedes (T4689)', async () => {
+    const kit = await twoTasks();
+    assert.equal((await kit.run(['compact'], AS_ALPHA)).code, EXIT.ok);
+    const mark = (area: string, at: string): string => toJsonlLine({ v: 1, area, line: 3, at, claudeSession: 'abc' });
+    const superseded = mark('dev', '2029-12-01T09:00:00.000Z');
+    const newestOld = mark('dev', '2029-12-02T09:00:00.000Z');
+    const otherInbox = mark('ops', '2029-12-01T09:00:00.000Z');
+    const recent = mark('dev', '2030-01-07T09:00:00.000Z');
+    await kit.files.write(MARKS_PATH, superseded + otherInbox + newestOld + recent);
+    const done = await kit.run(['compact'], AS_ALPHA);
+    assert.equal(done.code, EXIT.ok, done.stderr.join('\n'));
+    assert.ok(done.stdout.includes('AGED inbox-marks: no line older than 14 days and 1 superseded to archive/inbox-marks-20300108.jsonl, 3 kept'), done.stdout.join('\n'));
+    assert.deepEqual(
+      [kit.files.get(MARKS_PATH), kit.files.get(join(TEAM_HOME, 'state', 'archive', 'inbox-marks-20300108.jsonl'))],
+      [otherInbox + newestOld + recent, superseded],
+    );
+  });
+
   it("plans, then archives, the hooks' records over a week old when the register has nothing to rotate (T336)", async () => {
     const kit = await twoTasks();
     assert.equal((await kit.run(['compact'], AS_ALPHA)).code, EXIT.ok);
@@ -253,12 +273,12 @@ describe('teamrig compact', () => {
     ];
     const before = contents(kit);
     const dry = await kit.run(['compact', '--dry-run'], AS_ALPHA);
-    assert.deepEqual(dry.stdout.slice(-8), [...aged, 'DRY RUN: nothing was written; teamrig compact writes the above']);
+    assert.deepEqual(dry.stdout.slice(-(aged.length + 1)), [...aged, 'DRY RUN: nothing was written; teamrig compact writes the above']);
     assert.deepEqual(contents(kit), before);
 
     const done = await kit.run(['compact'], AS_ALPHA);
     assert.deepEqual(
-      [done.code, done.stdout.slice(-9)],
+      [done.code, done.stdout.slice(-(aged.length + 2))],
       [EXIT.ok, [...aged, `BACKUP 4 file(s) as they were before this run: ${BACKUP}-1`, 'DONE the aged log records past their keep window are archived; the register had nothing to rotate']],
     );
     assert.deepEqual(

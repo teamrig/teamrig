@@ -1,6 +1,6 @@
 import type { TeamPaths } from '../core/home.ts';
 import type { InboxDeps } from '../inbox/inbox.ts';
-import { inboxMarkLogOf, InboxDir, JsonlMarkLog } from '../inbox/store.ts';
+import { InboxDir, JsonlMarkLog } from '../inbox/store.ts';
 import { agedLogOf } from './aged-logs.ts';
 import type { CliRuntime } from './runtime.ts';
 
@@ -11,7 +11,7 @@ import type { CliRuntime } from './runtime.ts';
 export function inboxDepsOf(runtime: CliRuntime, paths: TeamPaths): InboxDeps {
   return {
     inboxes: new InboxDir(runtime.files, paths.inbox),
-    marks: inboxMarkLogOf(runtime.files, paths.inboxMarks),
+    marks: new JsonlMarkLog(agedLogOf(runtime, paths, 'inbox-marks')),
     shown: new JsonlMarkLog(agedLogOf(runtime, paths, 'inbox-shown')),
   };
 }

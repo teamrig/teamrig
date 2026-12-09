@@ -1,6 +1,6 @@
 import { ACT_LOG_AGE } from '../acts/act-log.ts';
 import { DEFAULT_LOCK } from '../config/defaults.ts';
-import { AgedLogFile, BY_AGE, byAge, HOOK_LOG_AGE, STATE_LOG_AGE, type AgePolicy, type AgeRule, type RecordKey } from '../core/aged-log.ts';
+import { AgedLogFile, BY_AGE, byAge, HOOK_LOG_AGE, STATE_LOG_AGE, supersededBefore, type AgePolicy, type AgeRule, type RecordKey } from '../core/aged-log.ts';
 import { stringField } from '../core/guards.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { markHostSessionOf } from '../inbox/marks.ts';
@@ -15,10 +15,10 @@ import { fileLockOf } from './file-locks.ts';
 const HOOK_LOGS = ['inbox-shown', 'bind-hints', 'prompt-answers', 'hand-trace'] as const;
 
 /**
- * The team's logs whose writes move their old records to the state archive: the hooks', the act log, and the wake and
- * idle-pass logs (T4689).
+ * The team's logs whose writes move their old records to the state archive: the hooks', the act log, the wake and
+ * idle-pass logs, and the inbox read marks (T4689).
  */
-export const AGED_LOGS = [...HOOK_LOGS, 'acts', 'wakes', 'idle-pass'] as const;
+export const AGED_LOGS = [...HOOK_LOGS, 'acts', 'wakes', 'idle-pass', 'inbox-marks'] as const;
 export type AgedLog = (typeof AGED_LOGS)[number];
 
 /** The team paths the aged logs live at. */
@@ -39,6 +39,8 @@ export type AgedLogTeamPaths = Pick<
   | 'wakeLogLock'
   | 'idlePassLog'
   | 'idlePassLogLock'
+  | 'inboxMarks'
+  | 'inboxMarksLock'
 >;
 
 /**
@@ -65,6 +67,23 @@ export const shownMarkKey: RecordKey = (record) => {
 /** inbox-shown's rule: by age, and each mark a newer one of its inbox and session supersedes. */
 const SHOWN_MARKS: AgeRule = byAge(shownMarkKey);
 
+/**
+ * The key of a read mark (inbox/marks.ts): its area and host session, or none. Every reader takes an area's newest
+ * mark, a tab's newest, or the set of areas a tab marked (soleAreaOf, security condition C1), and the newest of each
+ * pair keeps all three; a mark whose session is neither a string nor null has no key and stays.
+ */
+export const readMarkKey: RecordKey = (record) => {
+  const area = stringField(record, 'area');
+  const hostSession = markHostSessionOf(record);
+  return area === undefined || (hostSession !== null && typeof hostSession !== 'string') ? undefined : JSON.stringify([area, hostSession]);
+};
+
+/**
+ * inbox-marks' rule: no mark ages out, as a tab's areas and an area's last read count at any age; only an old mark a
+ * newer old one of its area and tab supersedes moves (T4689).
+ */
+const READ_MARKS: AgeRule = supersededBefore(readMarkKey, 'area and session');
+
 export function agedLogSpec(paths: AgedLogTeamPaths, log: AgedLog): AgedLogSpec {
   switch (log) {
     case 'inbox-shown':
@@ -81,6 +100,8 @@ export function agedLogSpec(paths: AgedLogTeamPaths, log: AgedLog): AgedLogSpec 
       return { live: paths.wakeLog, lock: paths.wakeLogLock, policy: STATE_LOG_AGE, rule: BY_AGE };
     case 'idle-pass':
       return { live: paths.idlePassLog, lock: paths.idlePassLogLock, policy: STATE_LOG_AGE, rule: BY_AGE };
+    case 'inbox-marks':
+      return { live: paths.inboxMarks, lock: paths.inboxMarksLock, policy: STATE_LOG_AGE, rule: READ_MARKS };
   }
 }
 

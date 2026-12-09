@@ -44,6 +44,7 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   idsLock: machine(),
   inbox: team(true),
   inboxMarks: team(),
+  inboxMarksLock: machine(),
   inboxShown: machine(),
   inboxShownLock: machine(),
   bindHints: machine(),
