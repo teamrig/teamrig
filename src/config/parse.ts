@@ -965,15 +965,16 @@ function parseGithub(read: ConfigReader, raw: JsonRecord, sessions: readonly str
 }
 
 /**
- * `github.failedRuns` (T6803): workflows of `repos` only, as the read reaches no other repository, and sessions of this
+ * The failed-run watch (T6803): workflows of `repos` only, as the read reaches no other repository, and sessions of this
  * team only, as an inbox line to another team's session would skip its lead; anything else is reported and left out,
  * each kept once.
  */
 function readFailedRuns(read: ConfigReader, raw: JsonRecord, repos: readonly string[], team: readonly string[]): FailedRunsConfig {
   const path = 'github.failedRuns';
+  const defaults = DEFAULT_GITHUB.failedRuns;
   const workflows: string[] = [];
-  const listed = CONFIG_LIMITS.githubFailedRunWorkflows;
-  for (const entry of read.stringList(raw, 'workflows', path, DEFAULT_GITHUB.failedRuns.workflows, shortLine(listed.maxLength, isWorkflowRef), listed.maxItems)) {
+  const listed = CONFIG_LIMITS.failedRunWorkflows;
+  for (const entry of read.stringList(raw, 'workflows', path, defaults.workflows, shortLine(listed.maxLength, isWorkflowRef), listed.maxItems)) {
     const ref = parseWorkflowRef(entry);
     if (ref === undefined) {
       continue;
@@ -988,8 +989,8 @@ function readFailedRuns(read: ConfigReader, raw: JsonRecord, repos: readonly str
     }
   }
   const notify: string[] = [];
-  const told = CONFIG_LIMITS.githubFailedRunNotify;
-  for (const session of read.stringList(raw, 'notify', path, DEFAULT_GITHUB.failedRuns.notify, shortLine(told.maxLength, isSessionName), told.maxItems)) {
+  const told = CONFIG_LIMITS.failedRunNotify;
+  for (const session of read.stringList(raw, 'notify', path, defaults.notify, shortLine(told.maxLength, isSessionName), told.maxItems)) {
     if (!team.includes(session)) {
       read.report(`${path}.notify`, `${describe(session)} is not one of the sessions`);
     } else if (notify.includes(session)) {

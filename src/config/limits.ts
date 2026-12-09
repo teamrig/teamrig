@@ -85,9 +85,9 @@ export const CONFIG_LIMITS = {
   /** A few people own design talk; a GitHub login is at most 39 characters. */
   githubDesignAssignees: { maxItems: 10, maxLength: 39 },
   /** Each sync reads one run per workflow, so the list stays short; a ref is at most WORKFLOW_REF_MAX_LENGTH. */
-  githubFailedRunWorkflows: { maxItems: 20, maxLength: 241 },
+  failedRunWorkflows: { maxItems: 20, maxLength: 241 },
   /** A session id is at most 32 characters (ID_PATTERN). */
-  githubFailedRunNotify: { maxItems: 10, maxLength: 32 },
+  failedRunNotify: { maxItems: 10, maxLength: 32 },
   /** A label name up to the longest tracker cap (255), past the shortest (50): one list serves every tracker. */
   syncScopeLabels: { maxItems: 20, maxLength: 255 },
   syncMaxOpen: { min: 0, max: 5000 },

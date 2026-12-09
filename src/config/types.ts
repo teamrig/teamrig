@@ -920,7 +920,7 @@ export interface GithubConfig {
 }
 
 /**
- * `github.failedRuns` (T6803): a run of a listed workflow on its repository's default branch that ends failed tells
+ * The failed-run watch (T6803): a run of a listed workflow on its repository's default branch that ends failed tells
  * `notify` with an urgent inbox line and pages the owner through `alerts`, once per change: a workflow that keeps
  * failing is not told again until a run passes. Only sessions of this team are told; a team above hears it through
  * its lead.

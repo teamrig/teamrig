@@ -3,11 +3,11 @@ import type { HostWorkflowRun, WorkflowRunRead } from '../issues/host.ts';
 import { parseWorkflowRef } from './workflow-ref.ts';
 
 /**
- * The failed-run part of the GitHub sync (T6803, `github.failedRuns`): each run reads the latest finished run of each
+ * The failed-run part of the issue sync (T6803): each run reads the latest finished run of each
  * watched workflow on its repository's default branch, and tells only a change. A run that ends failed after a passing
  * one (or as the first one read) wakes the sessions told and pages the owner; one that passes after a failed one is a
  * quiet line; a workflow that keeps failing, or keeps passing, says nothing. A conclusion that is neither (cancelled,
- * action_required, one GitHub adds later) and a read that fails leave what was known as it was, so a cancelled re-run
+ * action_required, one the code host adds later) and a read that fails leave what was known as it was, so a cancelled re-run
  * neither clears a failure nor raises a new one.
  */
 
@@ -20,7 +20,7 @@ const FAILED: ReadonlySet<string> = new Set(['failure', 'timed_out', 'startup_fa
 /** Conclusions of a run that did its job, or had nothing to do. */
 const PASSED: ReadonlySet<string> = new Set(['success', 'neutral', 'skipped']);
 
-/** The verdict of a conclusion as GitHub words it. */
+/** The verdict of a conclusion as the code host words it. */
 export function runVerdict(conclusion: string): RunVerdict {
   return FAILED.has(conclusion) ? 'failed' : PASSED.has(conclusion) ? 'passed' : 'unknown';
 }
@@ -73,13 +73,13 @@ const SHORT_SHA = 10;
 export function runNewsLine(news: RunNews): string {
   const commit = news.sha.slice(0, SHORT_SHA);
   return news.kind === 'failed'
-    ? `GitHub workflow ${news.workflow} failed on its default branch (${news.conclusion}, commit ${commit}): read the run, then fix it or hand it on: ${news.url}`
-    : `GitHub workflow ${news.workflow} passes again on its default branch (commit ${commit}): ${news.url}`;
+    ? `Workflow ${news.workflow} failed on its default branch (${news.conclusion}, commit ${commit}): read the run, then fix it or hand it on: ${news.url}`
+    : `Workflow ${news.workflow} passes again on its default branch (commit ${commit}): ${news.url}`;
 }
 
 /** The owner's page for a failure: which workflow, how it ended and where to read it. */
 export function failedRunPage(news: RunNews): string {
-  return `teamrig: GitHub workflow ${news.workflow} failed on its default branch (${news.conclusion}): ${news.url}`;
+  return `teamrig: workflow ${news.workflow} failed on its default branch (${news.conclusion}): ${news.url}`;
 }
 
 /** The watches kept for the next run: those of the workflows still watched, so one taken off the config is forgotten. */
@@ -134,8 +134,8 @@ function readProblem(read: HostWorkflowRun): string | undefined {
     case 'failed':
       return `workflow runs: ${read.reason}`;
     case 'missing':
-      // GitHub answers 404 both for a workflow that is not there and for a token without Actions: Read.
-      return 'workflow runs: GitHub shows no such workflow (renamed, removed, or the token cannot read Actions)';
+      // A code host may show a workflow its token cannot read the runs of as one that is not there.
+      return 'workflow runs: the code host shows no such workflow (renamed, removed, or the token cannot read its runs)';
     default:
       return undefined;
   }
@@ -144,7 +144,7 @@ function readProblem(read: HostWorkflowRun): string | undefined {
 /**
  * Reads the latest finished run of each workflow in `workflows` (`owner/name/file.yml`, the config's refs) through
  * `reader`, one at a time, and steps each watch from `before`: a workflow taken off the list is forgotten, one whose
- * read failed or that GitHub does not show keeps its watch and is a failure.
+ * read failed or that the code host does not show keeps its watch and is a failure.
  */
 export async function readWatchedRuns(reader: WorkflowRunRead, workflows: readonly string[], before: ReadonlyMap<string, WorkflowWatch>): Promise<WatchedRuns> {
   const runs = keptWatches(before, workflows);
@@ -175,7 +175,7 @@ export async function readWatchedRuns(reader: WorkflowRunRead, workflows: readon
 
 /** The lead's line when the owner was not paged for a failure: which workflow, and why no page went. */
 export function unpagedRunLine(news: RunNews, why: string): string {
-  return `GitHub workflow ${news.workflow} failed on its default branch, but the owner was not paged: ${why}`;
+  return `Workflow ${news.workflow} failed on its default branch, but the owner was not paged: ${why}`;
 }
 
 /**
