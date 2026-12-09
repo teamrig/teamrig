@@ -94,7 +94,7 @@ describe('coverage-cli', () => {
   it('fails a failing test and a skipped test', () => {
     const failing = gate({ 'src/sign.test.ts': `${FULL_TEST}it('breaks', () => {\n  assert.equal(sign(1), 'negative');\n});\n` });
     assert.equal(failing.status, 1, failing.output);
-    assert.match(failing.output, /1 failing and 0 cancelled test\(s\)/);
+    assert.match(failing.output, /1 failing and 0 cancelled test\(s\) \(with their suites\): breaks/);
     const skipped = gate({ 'src/sign.test.ts': `${FULL_TEST}it.skip('later', () => {});\n` });
     assert.equal(skipped.status, 1, skipped.output);
     assert.match(skipped.output, /1 skipped and 0 todo test\(s\)/);

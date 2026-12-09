@@ -17,6 +17,7 @@ import {
   parsePolicy,
   parseTapSummary,
   percent,
+  NAMED_NOT_OK_LIMIT,
   POLICY_FILE,
   sourceFiles,
   strayTests,
@@ -484,9 +485,22 @@ describe('coverageFindings', () => {
     assert.deepEqual(coverageFindings(run(report, ['src/a.ts'], { summary: { ...PASSED, notOk: ['limits', 'keys'] } }), POLICY), [
       '2 suite(s) failed outside any test, which the run counted as no failure (the error is above): limits; keys',
     ]);
-    // Counted failures say so first; their suites' `not ok` lines add no second finding.
+    // Counted failures say so first, naming their `not ok` lines; those lines add no second finding.
     assert.deepEqual(coverageFindings(run(report, ['src/a.ts'], { summary: { ...PASSED, fail: 1, notOk: ['breaks', 'outer'] }, status: 1 }), POLICY), [
-      '1 failing and 0 cancelled test(s)',
+      '1 failing and 0 cancelled test(s) (with their suites): breaks; outer',
+    ]);
+  });
+
+  it('names the failing tests up to its limit and counts the rest, as a log keeping only the last lines still shows them (T6849)', () => {
+    const report = [file('src/a.ts', 100)];
+    const names = Array.from({ length: NAMED_NOT_OK_LIMIT + 2 }, (_, i) => `test ${i + 1}`);
+    const shownNames = names.slice(0, NAMED_NOT_OK_LIMIT).join('; ');
+    assert.deepEqual(coverageFindings(run(report, ['src/a.ts'], { summary: { ...PASSED, fail: names.length, notOk: names }, status: 1 }), POLICY), [
+      `${names.length} failing and 0 cancelled test(s) (with their suites): ${shownNames}; and 2 more`,
+    ]);
+    const exactly = names.slice(0, NAMED_NOT_OK_LIMIT);
+    assert.deepEqual(coverageFindings(run(report, ['src/a.ts'], { summary: { ...PASSED, fail: exactly.length, notOk: exactly }, status: 1 }), POLICY), [
+      `${exactly.length} failing and 0 cancelled test(s) (with their suites): ${shownNames}`,
     ]);
   });
 
