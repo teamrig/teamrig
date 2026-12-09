@@ -380,7 +380,7 @@ export async function meetingEnd(args: ParsedArgs, runtime: CliRuntime): Promise
   if (args.flags.has('note')) {
     throw new UsageError('--note goes with meeting end <id>, a booked or on-the-spot meeting; the daily meeting records its decisions on the tasks');
   }
-  await endDaily(runtime, await meetingKit(args, runtime, 'write'));
+  await endDaily(runtime, await meetingKit(args, runtime, 'write'), !args.switches.has('owner-left'));
   return EXIT.ok;
 }
 
@@ -390,14 +390,18 @@ interface DailyEnd {
   readonly carried: readonly string[];
 }
 
-/** Ends the open or lapsed daily meeting (meetingEnd), printing its lines; refused with none. */
-async function endDaily(runtime: CliRuntime, mk: MeetingKit): Promise<DailyEnd> {
+/**
+ * Ends the open or lapsed daily meeting (meetingEnd), printing its lines; refused with none. With `ownerCheck`, an open
+ * one is refused while the owner is still in it (#921); `meeting end --owner-left` and `meeting postpone`, the lead
+ * stopping it on purpose, pass false.
+ */
+async function endDaily(runtime: CliRuntime, mk: MeetingKit, ownerCheck: boolean): Promise<DailyEnd> {
   const phase = phaseOf(await mk.store.read(), mk.now);
   if (phase.kind !== 'open' && phase.kind !== 'lapsed') {
     throw new RefusedError(`no meeting is open; ${KIT_NAME} meeting start opens one`);
   }
   const { meeting } = phase;
-  if (phase.kind === 'open' && !args.switches.has('owner-left')) {
+  if (phase.kind === 'open' && ownerCheck) {
     await refuseWhileOwnerIn(runtime, mk, meeting);
   }
   const rollUp = await meetingRegisters(runtime, mk);
@@ -452,7 +456,7 @@ export async function meetingPostpone(args: ParsedArgs, runtime: CliRuntime): Pr
   const mk = await meetingKit(args, runtime, 'write');
   // The time is read before the end, so a wrong one ends nothing.
   const to = postponeToOf(args, mk.now, mk.zone, true);
-  const { startedAt, carried } = await endDaily(runtime, mk);
+  const { startedAt, carried } = await endDaily(runtime, mk, false);
   if (to.kind === 'next-daily') {
     runtime.out.stdout(`POSTPONED to the next daily meeting: it asks the ${carried.length} open card(s) first`);
   } else if (carried.length === 0) {
