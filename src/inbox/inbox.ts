@@ -33,7 +33,7 @@ export function postedAt(line: string): Date | undefined {
 
 const LINE_SENDER = /^- \d{4}-\d{2}-\d{2} \d{2}:\d{2} ([^\s:]+):/;
 
-/** Who posted a stored line: the name after its stamp, `solius/lead` for another team's; undefined when it is not dated. */
+/** Who posted a stored line: the name after its stamp, `beta/lead` for another team's; undefined when it is not dated. */
 export function senderOf(line: string): string | undefined {
   return LINE_SENDER.exec(line)?.[1];
 }

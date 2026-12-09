@@ -189,7 +189,7 @@ describe('lineOnClock', () => {
 describe('senderOf', () => {
   it("names who posted a dated line, another team's by its address, and nothing for an undated line", () => {
     assert.equal(senderOf('- 2030-01-08 10:00 lead: ship it'), 'lead');
-    assert.equal(senderOf('- 2030-01-08 10:00 solius/lead: ship it'), 'solius/lead');
+    assert.equal(senderOf('- 2030-01-08 10:00 beta/lead: ship it'), 'beta/lead');
     assert.equal(senderOf('written by hand at 10:00 lead: ship it'), undefined);
   });
 });

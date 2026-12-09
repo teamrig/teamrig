@@ -32,9 +32,9 @@ describe('answeredFlags (T6311)', () => {
   });
 
   it("reads another team's party by its address, and a verifying task's proof waits too", () => {
-    const task = testTask({ status: 'verifying', proof: 'the run', waits: [{ kind: 'approval', who: 'solius/security' }] });
+    const task = testTask({ status: 'verifying', proof: 'the run', waits: [{ kind: 'approval', who: 'beta/security' }] });
     assert.deepEqual(
-      details([task], { alpha: ['- 2030-01-07 11:00 solius/security: T1 verdict PASS'] }).map((line) => line.slice(0, 13)),
+      details([task], { alpha: ['- 2030-01-07 11:00 beta/security: T1 verdict PASS'] }).map((line) => line.slice(0, 13)),
       ['ANSWERED? T1:'],
     );
   });
