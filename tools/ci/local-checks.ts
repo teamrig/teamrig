@@ -58,9 +58,10 @@ const TYPECHECKS: readonly LocalCheck[] = [
 ];
 
 /**
- * The three count checks, each in a few seconds: the layer boundaries of `src`, the host and tool words in each skill,
- * and the host words in the code outside the host adapters. Each fails when a count rose over the lower of the
- * branch's baseline and the base's, as CI holds it (T5014).
+ * The count checks, each in a few seconds: the layer boundaries of `src`, the host and tool words in each skill,
+ * and the host and terminal words in the code outside their adapters. Each fails when a count rose over the lower of
+ * the branch's baseline and the base's, as CI holds it (T5014). The plugin API gate runs beside them: it fails a
+ * surface change its snapshot has not recorded, and a breaking one under the same major (T6419).
  */
 function countChecks(base: string): readonly LocalCheck[] {
   return [
@@ -68,6 +69,7 @@ function countChecks(base: string): readonly LocalCheck[] {
     { name: 'provider words', argv: ['node', 'tools/ci/provider-words-cli.ts', '--base', base] },
     { name: 'host words', argv: ['node', 'tools/ci/host-words-cli.ts', '--base', base] },
     { name: 'terminal words', argv: ['node', 'tools/ci/terminal-words-cli.ts', '--base', base] },
+    { name: 'plugin API', argv: ['node', 'tools/ci/plugin-api-surface-cli.ts'] },
   ];
 }
 
