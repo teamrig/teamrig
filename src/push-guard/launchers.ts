@@ -30,6 +30,11 @@ interface Surroundings {
   readonly chdirs: readonly ShellWord[];
   /** True when `teamrig queue` or `teamrig test` starts it, so it runs under the host lock. */
   readonly runner: boolean;
+  /**
+   * The words of the innermost teamrig runner that starts it, from its subcommand up to its `--`, such as
+   * `queue --what check --task T1`: the step's own label, which only the runner's words hold. Undefined with no runner.
+   */
+  readonly runnerArgs: readonly ShellWord[] | undefined;
   /** True when a PowerShell assignment takes its output, as in `$x = Get-Content f`, so it never reaches the screen. */
   readonly captured: boolean;
 }
@@ -400,6 +405,8 @@ class LaunchReader {
   private called = false;
   /** True once a teamrig runner is read: what it starts runs under the host lock. */
   private runner = false;
+  /** The last teamrig runner's words up to its `--`; see {@link Surroundings.runnerArgs}. */
+  private runnerArgs: readonly ShellWord[] | undefined;
   /** True once a PowerShell assignment is read: its right side's output goes into a variable. */
   private captured = false;
 
@@ -548,7 +555,7 @@ class LaunchReader {
     if (name === 'teamrig') {
       return this.teamrig(args, head);
     }
-    return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, captured: this.captured };
+    return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
   }
 
   /**
@@ -677,11 +684,11 @@ class LaunchReader {
   }
 
   private script(script: ShellWord, dialect: ShellDialect, sameShell: boolean, from: readonly ShellWord[]): ScriptLaunch {
-    return { kind: 'script', script, dialect, sameShell, from, env: this.env, chdirs: this.chdirs, runner: this.runner, captured: this.captured };
+    return { kind: 'script', script, dialect, sameShell, from, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
   }
 
   private file(file: ShellWord, dialect: ShellDialect, command: readonly ShellWord[]): FileLaunch {
-    return { kind: 'file', file, dialect, command, env: this.env, chdirs: this.chdirs, runner: this.runner, captured: this.captured };
+    return { kind: 'file', file, dialect, command, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
   }
 
   /**
@@ -990,7 +997,7 @@ class LaunchReader {
       return { kind: 'opaque', reason: 'where the command teamrig runs starts is only known when it runs', gated: true, command: { program: head, args } };
     }
     if (!runner) {
-      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, captured: this.captured };
+      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
     }
     const shell = subcommand.text === 'redact-exec' ? redactExecShell(args) : SPAWN_SHELL;
     if (shell === undefined) {
@@ -1004,11 +1011,12 @@ class LaunchReader {
           return { kind: 'opaque', reason: 'the encoded command redact-exec runs cannot be decoded', gated: true, command: { program: head, args } };
         }
         this.runner = true;
+        this.runnerArgs = args;
         return this.script({ text: decoded, dynamic: false }, shell, false, [encoded]);
       }
     }
     if (end === -1) {
-      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, captured: this.captured };
+      return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
     }
     const words = args.slice(end + 1);
     const [only] = words;
@@ -1019,6 +1027,7 @@ class LaunchReader {
       return { kind: 'opaque', reason: 'redact-exec with --shell takes the command as one quoted word', gated: true, command: { program: head, args } };
     }
     this.runner = true;
+    this.runnerArgs = args.slice(0, end);
     if (words.length === 1) {
       return this.script(only, shell, false, [only]);
     }
