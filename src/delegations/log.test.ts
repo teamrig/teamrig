@@ -56,6 +56,7 @@ describe('parseDelegationLine', () => {
     assert.equal(parseDelegationLine(line(grant({ sha256: 'short' }))), 'grant of rebuildable-data with no sha256 of its conditions doc');
     assert.equal(parseDelegationLine(line(grant({ until: '31.12.2026' }))), 'grant of rebuildable-data with no until day');
     assert.equal(parseDelegationLine(line(grant({ evidence: [] }))), 'grant of rebuildable-data with no evidence names');
+    assert.equal(parseDelegationLine(line(grant({ evidence: ['archive', '../Proof\u001b[2J'] }))), 'grant of rebuildable-data with no evidence names');
     assert.equal(parseDelegationLine(line(grant({ trialUses: -1 }))), 'grant of rebuildable-data with a bad trialUses');
     assert.equal(parseDelegationLine(line(grant({ vetoHours: 0 }))), 'grant of rebuildable-data with a bad vetoHours');
   });
