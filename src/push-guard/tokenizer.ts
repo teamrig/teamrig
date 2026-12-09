@@ -627,11 +627,30 @@ function bracketAt(chars: readonly WordChar[], open: number): { readonly source:
  * Ignoring case reads a Windows file name as the shell finds it, and elsewhere only names more than bash may match.
  */
 export function globbedName(word: ShellWord): RegExp | undefined {
+  const chars = wordChars(word);
+  return chars === undefined ? undefined : globPattern(chars, chars.findLastIndex((entry) => entry.char === '/' || entry.char === '\\') + 1);
+}
+
+/**
+ * The texts a whole bash word may expand to, as a case-blind pattern, when it holds a glob (`pu?h`, `comm[i]t`);
+ * undefined when it holds none, or part of it is only known when it runs. For a word that names no file by its path,
+ * such as git's subcommand, which a glob turns into the name of a file in the folder.
+ */
+export function globbedText(word: ShellWord): RegExp | undefined {
+  const chars = wordChars(word);
+  return chars === undefined ? undefined : globPattern(chars, 0);
+}
+
+/** The characters of a bash word whose text is known as written; undefined for a dynamic word or one with no parts. */
+function wordChars(word: ShellWord): readonly WordChar[] | undefined {
   if (word.dynamic || word.parts === undefined) {
     return undefined;
   }
-  const chars = word.parts.flatMap((part): WordChar[] => (part.kind === 'text' ? [...part.text].map((char) => ({ char, quoted: part.quoted })) : []));
-  const start = chars.findLastIndex((entry) => entry.char === '/' || entry.char === '\\') + 1;
+  return word.parts.flatMap((part): WordChar[] => (part.kind === 'text' ? [...part.text].map((char) => ({ char, quoted: part.quoted })) : []));
+}
+
+/** The pattern of `chars` from `start` on, case-blind, when an unquoted `*`, `?` or closed bracket stands there. */
+function globPattern(chars: readonly WordChar[], start: number): RegExp | undefined {
   let source = '';
   let globbing = false;
   for (let at = start; at < chars.length; ) {

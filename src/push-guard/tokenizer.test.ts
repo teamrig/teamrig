@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { globbedName, globs, isStaticWord, parseHeldText, parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
+import { globbedName, globbedText, globs, isStaticWord, parseHeldText, parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
 
 const show = (word: ShellWord): string => (word.dynamic ? `~${word.text}` : word.text);
 
@@ -776,5 +776,24 @@ describe('globbedName (T6784)', () => {
     assert.equal(nameOf('gi[t push'), undefined);
     assert.equal(nameOf('$G? push'), undefined);
     assert.equal(globbedName({ text: 'gi?', dynamic: false }), undefined);
+  });
+});
+
+describe('globbedText (T6784)', () => {
+  /** The pattern `globbedText` reads from the second word of a bash line. */
+  const textOf = (line: string): RegExp | undefined => {
+    const word = parseShell(line, 'bash').commands[0]?.words[1];
+    assert.ok(word !== undefined, line);
+    return globbedText(word);
+  };
+
+  it('reads the whole word, slashes and all, as the texts it may expand to', () => {
+    assert.deepEqual(['push', 'PUSH', 'pull', 'x/push'].filter((name) => textOf('git pu?h')?.test(name)), ['push', 'PUSH']);
+    assert.deepEqual(['x/push', 'push'].filter((name) => textOf('git x/pu?h')?.test(name)), ['x/push']);
+  });
+
+  it('finds no glob in a quoted or plain word', () => {
+    assert.equal(textOf("git 'pu?h'"), undefined);
+    assert.equal(textOf('git push'), undefined);
   });
 });

@@ -76,6 +76,14 @@ describe('hookSkips: options', () => {
       ['l? commit --no-verify', []],
     ]);
   });
+
+  it('finds a skip under a git subcommand that is a glob, as each builtin it may name (T6784)', () => {
+    expectSkips([
+      ['git comm?t --no-verify -m x', ['commit|--no-verify']],
+      ['git pu[s]h --no-verify origin feature', ['push|--no-verify']],
+      ['git st?tus --no-verify', []],
+    ]);
+  });
 });
 
 describe('hookSkips: overrides', () => {

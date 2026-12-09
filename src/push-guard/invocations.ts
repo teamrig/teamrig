@@ -4,7 +4,7 @@ import { globMayName, isAssignment, launch, programName, staticWord, type Assign
 import { bashNativeWord, Location, resolveDir } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
 import { redirectsInput, stdinUse } from './stdin.ts';
-import { parseHeldText, parseShell, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from './tokenizer.ts';
+import { globbedText, parseHeldText, parseShell, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from './tokenizer.ts';
 import { resolveLiteralVariables } from './variables.ts';
 
 /** One git config value: set, unset (git exits 1), or unreadable (git failed or is missing). */
@@ -992,8 +992,17 @@ class GitInvocationFinder {
     }
     const state: GitState = { dir, gitDir, configOverride, aliases, aliasesUnknown, hooksOverride };
     const args = words.slice(index + 1);
+    const hooks = hooksOverride === undefined ? {} : { hooksOverride };
+    const globbed = globbedText(sub);
+    if (globbed !== undefined) {
+      // bash turns the glob into a file name of the folder, which may be any builtin's (`git pu?h`): each it may name
+      // is read, so a refused push stays refused and a hook skip is still found. An alias it may name keeps the doubt,
+      // which a glob that may name a push raises ungated, since the line never spells the push out.
+      this.doubt('the git command it runs is a glob the shell may turn into any file name', !globbed.test('push') && !globbed.test('send-pack'));
+      [...GIT_BUILTINS].filter((name) => globbed.test(name)).forEach((subcommand) => this.builtin({ dir: this.repoDir(state), subcommand, args, configOverride, ...hooks }, depth));
+      return;
+    }
     if (GIT_BUILTINS.has(sub.text)) {
-      const hooks = hooksOverride === undefined ? {} : { hooksOverride };
       this.builtin({ dir: this.repoDir(state), subcommand: sub.text, args, configOverride, ...hooks }, depth);
     } else {
       this.alias(sub.text, args, state, depth, aliasDepth);

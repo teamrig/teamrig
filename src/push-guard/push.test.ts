@@ -928,6 +928,17 @@ describe('evaluatePushes: the fail-safe', () => {
     ]);
   });
 
+  it('reads a git subcommand that is a glob as each builtin it may name, with a doubt (T6784)', () => {
+    expectRows([
+      ['git pu?h --force origin main', 'deny'],
+      ['git -C /w p[u]sh --force origin main', 'deny'],
+      ['git pu?h origin feature', 'ask', 'doubt'],
+      ['git p* origin feature', 'ask', 'doubt'],
+      ['git st?tus', 'allow'],
+      ["git 'pu?h' origin feature", 'allow'],
+    ]);
+  });
+
   it('keeps the doubt of one refspec when another pushes a protected branch, so the line never reads as a normal push', () => {
     expectRows([
       ['git push origin main fe*', 'ask', 'doubt'],
