@@ -208,8 +208,10 @@ describe('secretFindingsOf', () => {
         assert.deepEqual(grepOn(disk, glob), [], glob);
       }
       assert.deepEqual(disk.read, []);
-      assert.deepEqual(grepOn(disk, '{*.md,docs/**}'), []);
-      assert.deepEqual(disk.read.filter((dir) => !dir.startsWith('C:/w/docs')), [], 'only the docs/** alternative was walked');
+      const mixed = new FakeGuardFolders({ files: SOURCE });
+      assert.deepEqual(grepOn(mixed, '{*.md,docs/**}'), []);
+      assert.deepEqual(mixed.read.filter((dir) => !dir.startsWith('C:/w/docs')), [], 'only the docs/** alternative was walked');
+      assert.notDeepEqual(mixed.read, [], 'the docs/** alternative was walked');
     });
 
     it("reads the glob's text alone when any alternative's walk does not settle", () => {
