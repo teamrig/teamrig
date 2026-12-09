@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { COVERAGE_FILE, childFolder, isWhole, processDeps, routeChildCoverage, sweepChildCoverage } from './child-coverage.ts';
+import { COVERAGE_FILE, SHARD_COVERAGE_ENV, childFolder, isWhole, processDeps, routeChildCoverage, sweepChildCoverage } from './child-coverage.ts';
 
 const WHOLE = '{"result":[]}';
 const CUT = '{"result":[';
@@ -112,6 +112,29 @@ describe('routeChildCoverage', () => {
     assert.deepEqual(lines, [
       'coverage: dropped coverage-6-1700000000000-1.json, a coverage file a child of src/a.test.ts left cut short (such as one killed while it exited)',
     ]);
+  });
+
+  it('in a shared-isolation shard, clears its env marker and sweeps whole child files at exit', () => {
+    const exits: (() => void)[] = [];
+    const lines: string[] = [];
+    const env: NodeJS.ProcessEnv = { NODE_V8_COVERAGE: base, [SHARD_COVERAGE_ENV]: '1' };
+    routeChildCoverage({
+      env,
+      pid: 77,
+      file: 'src/shard.test.ts',
+      onExit: (listener) => exits.push(listener),
+      warn: (line) => lines.push(line),
+    });
+    const folder = childFolder(base, 77);
+    assert.equal(env[SHARD_COVERAGE_ENV], undefined);
+    assert.equal(env['NODE_V8_COVERAGE'], folder);
+    assert.equal(exits.length, 1);
+    writeFileSync(join(folder, 'coverage-7-1700000000000-1.json'), WHOLE);
+    writeFileSync(join(folder, 'coverage-8-1700000000000-1.json'), CUT);
+    exits[0]?.();
+    assert.deepEqual(readdirSync(base), ['coverage-7-1700000000000-1.json']);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0] ?? '', /coverage: dropped coverage-8-1700000000000-1\.json/);
   });
 
   it('leaves the runner process and a process outside a coverage run alone', () => {
