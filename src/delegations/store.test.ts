@@ -11,7 +11,7 @@ import { DelegationLog, sha256Of } from './store.ts';
 
 const LOG = '/team/state/delegations.jsonl';
 const DOC = '/team/conditions.md';
-const RULES: DelegationRules = { ownerGates: ['destructive data operations'], ownerSource: 'owner', delegateOf: (to) => (to === 'lead' ? 'captain' : undefined), zone: TimeZone.UTC };
+const RULES: DelegationRules = { ownerGates: ['destructive data operations'], securityGates: [], ownerSource: 'owner', delegateOf: (to) => (to === 'lead' ? 'captain' : undefined), zone: TimeZone.UTC };
 const NOW = new Date('2026-11-15T10:00:00Z');
 
 function setup(): { files: MemoryFiles; log: DelegationLog } {

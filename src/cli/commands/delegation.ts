@@ -43,6 +43,7 @@ export function delegationRules(config: KitConfig, team: Pick<Team, 'roster' | '
   const tree = new LeadTree(config);
   return {
     ownerGates: config.ownerGates,
+    securityGates: config.securityGates,
     ownerSource: config.register.ownerSource,
     zone: team.zone,
     delegateOf: (to) => {

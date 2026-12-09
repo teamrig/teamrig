@@ -10,6 +10,7 @@ const DOC = '/team/conditions/rebuildable-data.md';
 
 const RULES: DelegationRules = {
   ownerGates: ['destructive data operations', 'permissions', 'budget'],
+  securityGates: ['permissions'],
   ownerSource: 'owner',
   delegateOf: (to) => (to === 'lead' ? 'captain' : to === 'mate' ? 'mate' : undefined),
   zone: TimeZone.UTC,
@@ -108,6 +109,14 @@ describe('foldDelegations', () => {
       assert.deepEqual(fold.classes.map((entry) => [entry.status, entry.reason]), [['invalid', reason]], reason);
       assert.deepEqual(activeDelegations(fold), []);
     }
+  });
+
+  it('never delegates permissions or budget in any spelling, nor a security gate (security F3)', () => {
+    const rules: DelegationRules = { ...RULES, ownerGates: [' Permissions', 'BUDGET', 'money', 'destructive data operations'], securityGates: ['Money '] };
+    for (const gate of [' Permissions', 'BUDGET', 'money']) {
+      assert.deepEqual(foldDelegations(log(grant({ gate })), rules, NOW).classes.map((entry) => [entry.status, entry.reason]), [['invalid', `gate "${gate}" is never delegated`]], gate);
+    }
+    assert.equal(foldDelegations(log(grant()), rules, NOW).classes[0]?.status, 'active');
   });
 
   it('holds a grant dated ahead of now invalid, past a few minutes of clock drift (security F2)', () => {
