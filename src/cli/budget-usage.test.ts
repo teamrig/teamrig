@@ -18,7 +18,7 @@ function row(session: string, task: string | null, w: number, seconds: number): 
 }
 
 function useRow(session: string, useClass: UseClass, w: number, turns: number, seconds: number): UseRow {
-  return { session, useClass, model: 'opus', effort: 'high', w, input: w, cacheWrite: 0, cacheRead: 0, output: 0, turns, calls: turns, seconds };
+  return { session, useClass, reason: 'work', model: 'opus', effort: 'high', w, input: w, cacheWrite: 0, cacheRead: 0, output: 0, turns, calls: turns, seconds };
 }
 
 async function rollupDay(kit: CliHarness, day: string, rows: readonly UseRow[], tasks: readonly TaskRow[], team = 'app'): Promise<void> {
