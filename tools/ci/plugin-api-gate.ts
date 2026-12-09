@@ -1,4 +1,5 @@
-import type { Surface } from './plugin-api-surface.ts';
+import { isRecord, recordField, stringField } from '../lib/guards.ts';
+import type { Surface, SurfaceEntry } from './plugin-api-surface.ts';
 
 /**
  * The plugin API gate (T6419): a change that breaks an adapter may land only with a major rise of `API_VERSION`, the
@@ -88,6 +89,45 @@ export function gateVerdict(snapshot: Snapshot, surface: Surface, version: strin
   }
   const breaking = changes.some((change) => change.breaks);
   return breaking && !majorRose(snapshot.apiVersion, version) ? { kind: 'short', changes } : { kind: 'unrecorded', changes };
+}
+
+/** Why the snapshot file holds what it holds, written as its `$comment`. */
+const SNAPSHOT_COMMENT =
+  'The plugin API surface as it shipped (T6419): node tools/ci/plugin-api-surface-cli.ts fails a change that breaks an adapter without a major rise of API_VERSION, and --write records the surface.';
+
+/** The `API_VERSION` the surface exports, from its entry's printed literal type (`"2.0.0"`); throws when it holds none. */
+export function apiVersionOf(surface: Surface): string {
+  const text = surface['API_VERSION']?.text;
+  const version: unknown = text === undefined || !text.startsWith('"') ? undefined : JSON.parse(text);
+  if (typeof version !== 'string' || !SEMVER.test(version)) {
+    throw new Error(`the plugin API exports no API_VERSION literal like "2.0.0" (it prints ${text ?? 'nothing'})`);
+  }
+  return version;
+}
+
+function parseEntry(key: string, value: unknown): SurfaceEntry {
+  const text = isRecord(value) ? stringField(value, 'text') : undefined;
+  const optional = isRecord(value) ? value['optional'] : undefined;
+  if (text === undefined || typeof optional !== 'boolean') {
+    throw new Error(`the snapshot entry ${key} needs a text string and an optional boolean`);
+  }
+  return { optional, text };
+}
+
+/** A parsed snapshot file; throws on anything but `{ apiVersion: "<semver>", surface: { <key>: <entry> } }`. */
+export function parseSnapshot(value: unknown): Snapshot {
+  const apiVersion = isRecord(value) ? stringField(value, 'apiVersion') : undefined;
+  const surface = isRecord(value) ? recordField(value, 'surface') : undefined;
+  if (apiVersion === undefined || !SEMVER.test(apiVersion) || surface === undefined) {
+    throw new Error('the snapshot needs an "apiVersion" like "2.0.0" and a "surface" object');
+  }
+  return { apiVersion, surface: Object.fromEntries(Object.entries(surface).map(([key, entry]) => [key, parseEntry(key, entry)])) };
+}
+
+/** The snapshot file's text, keys sorted, so each OS writes the same bytes. */
+export function snapshotText(snapshot: Snapshot): string {
+  const surface = Object.fromEntries(Object.entries(snapshot.surface).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return `${JSON.stringify({ $comment: SNAPSHOT_COMMENT, apiVersion: snapshot.apiVersion, surface }, null, 2)}\n`;
 }
 
 /** At most this many changes are listed; the count names the rest. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { gateVerdict, majorRose, surfaceChanges, verdictLines, type Snapshot } from './plugin-api-gate.ts';
+import { apiVersionOf, gateVerdict, majorRose, parseSnapshot, snapshotText, surfaceChanges, verdictLines, type Snapshot } from './plugin-api-gate.ts';
 import type { Surface } from './plugin-api-surface.ts';
 
 const BEFORE: Surface = {
@@ -130,6 +130,34 @@ describe('plugin API gate', () => {
 
     it('says a version-only move with no change count', () => {
       assert.match(verdictLines(gateVerdict(SNAPSHOT, BEFORE, '3.0.0'), SNAPSHOT, '3.0.0')[0] ?? '', /is behind the surface at 3\.0\.0:$/u);
+    });
+  });
+
+  describe('apiVersionOf', () => {
+    it('reads the version from the API_VERSION literal the surface prints', () => {
+      assert.equal(apiVersionOf(BEFORE), '2.0.0');
+    });
+
+    it('refuses a surface with no API_VERSION, a widened one, or one that is no version', () => {
+      assert.throws(() => apiVersionOf({}), /exports no API_VERSION literal like "2\.0\.0" \(it prints nothing\)$/u);
+      assert.throws(() => apiVersionOf({ API_VERSION: { optional: false, text: 'string' } }), /\(it prints string\)$/u);
+      assert.throws(() => apiVersionOf({ API_VERSION: { optional: false, text: '"two"' } }), /\(it prints "two"\)$/u);
+    });
+  });
+
+  describe('snapshot file', () => {
+    it('round-trips through its text, keys sorted and a $comment saying why it exists', () => {
+      const text = snapshotText(SNAPSHOT);
+      assert.deepEqual(parseSnapshot(JSON.parse(text)), SNAPSHOT);
+      assert.match(text, /^\{\n {2}"\$comment": "The plugin API surface as it shipped \(T6419\)/u);
+      assert.ok(text.indexOf('"API_VERSION"') < text.indexOf('"Tracker"'), 'keys are sorted');
+    });
+
+    it('refuses a file with no version, no surface, or an entry missing a field', () => {
+      assert.throws(() => parseSnapshot([]), /needs an "apiVersion" like "2\.0\.0" and a "surface" object/u);
+      assert.throws(() => parseSnapshot({ apiVersion: 'next', surface: {} }), /needs an "apiVersion"/u);
+      assert.throws(() => parseSnapshot({ apiVersion: '2.0.0', surface: { A: { text: 'x' } } }), /the snapshot entry A needs a text string and an optional boolean/u);
+      assert.throws(() => parseSnapshot({ apiVersion: '2.0.0', surface: { A: 'x' } }), /the snapshot entry A needs/u);
     });
   });
 });
