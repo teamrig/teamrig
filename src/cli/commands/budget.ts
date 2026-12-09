@@ -61,6 +61,8 @@ import { NO_WORK, queuedWork, readTasks, readWork, type WorkByPriority } from '.
 import { JsonlMarkLog } from '../../inbox/store.ts';
 import { indexMarks } from '../../inbox/marks.ts';
 import type { Checkout } from '../../statusline/head-file.ts';
+import { ReadStampingFiles, writeContext, type StatusLineContext } from '../../statusline/context.ts';
+import { resolveKitHome } from '../../core/home.ts';
 import { TASK_ID } from '../../register/model.ts';
 import { accountWeekOn, kitHomeAccountsOf, otherTeamsOnAccount, peerMarksOf } from '../account-teams.ts';
 import { UsageError, onePositional, requiredFlag, type Flags, type ParsedArgs } from '../args.ts';
@@ -821,6 +823,18 @@ function rushSegmentOf(runtime: CliRuntime, team: LoadedTeam | undefined): strin
 }
 
 /**
+ * Keeps what this run read from the team as the session's status line context (statusline/context.ts), for a refresh
+ * that shows the line without opening the team again; a failed write is told on stderr, never breaking the status bar.
+ */
+async function keepContext(runtime: CliRuntime, snapshot: StatusSnapshot, context: StatusLineContext): Promise<void> {
+  try {
+    await writeContext(runtime.files, resolveKitHome(runtime.env, runtime.userHome), snapshot.sessionId, context);
+  } catch (error) {
+    runtime.out.stderr(`teamrig statusline: the status line context was not kept: ${errorMessage(error)}`);
+  }
+}
+
+/**
  * `statusline`: Claude Code's status line. It saves the status input's reading (the plan's use of the
  * week and its reset) as a snapshot for `budget`, dated by the session's previous snapshot (when the
  * session began to show it, and when it last showed another), folds it into the folder's week summary (the
@@ -828,7 +842,8 @@ function rushSegmentOf(runtime: CliRuntime, team: LoadedTeam | undefined): strin
  * summary, removes the folder's snapshots written more
  * than 8 days ago (at most one sweep an hour), and prints a short status: the model and its effort level, the
  * session's folder and branch, and the plan's use, the week's beside where the team's pace line stands, as the
- * team's `statusLine` config shows them. It always exits 0, so a bad input or a full disk never breaks the status bar; what
+ * team's `statusLine` config shows them. What it read from the team it keeps as the session's status line context in
+ * the kit home (`statusline/<session id>.json`, statusline/context.ts), stamped by the files it came from. It always exits 0, so a bad input or a full disk never breaks the status bar; what
  * went wrong goes to stderr. With --pass it prints the status input again instead of its own status, for
  * the status line after it in a pipe (`statusline install` puts it in front of one already there). The host's
  * ports read the status input: on a host that draws no status line it saves nothing and prints the host's reason,
@@ -855,13 +870,23 @@ export async function statusline(args: ParsedArgs, runtime: CliRuntime): Promise
     runtime.out.stderr(`teamrig statusline: the status input is not ${host ?? 'the host'}'s status JSON with a session id; nothing saved`);
     return EXIT.ok;
   }
+  // What is read from the team goes through stamping files, so the context kept below can be checked unchanged (T6808).
+  const stamping = new ReadStampingFiles(runtime.files);
+  const fromTeam: CliRuntime = { ...runtime, files: stamping };
   let shown: StatusLineShown = { show: DEFAULT_STATUS_LINE, paceSource: undefined, team: undefined };
+  let snapshotDir: string | undefined;
   try {
-    const setup = await statusLineSetup(runtime, snapshot.cwd);
+    const setup = await statusLineSetup(fromTeam, snapshot.cwd);
     shown = setup;
-    const dated = await saveSnapshot(runtime, setup.snapshotDir, snapshot, 'teamrig statusline');
+    snapshotDir = setup.snapshotDir;
+    await saveSnapshot(runtime, setup.snapshotDir, snapshot, 'teamrig statusline');
   } catch (error) {
     runtime.out.stderr(`teamrig statusline: the snapshot was not saved: ${errorMessage(error)}`);
+  }
+  const meeting = await meetingMarkOf(fromTeam, shown.team, snapshot.sessionId);
+  const rush = rushSegmentOf(runtime, shown.team);
+  if (snapshotDir !== undefined) {
+    await keepContext(runtime, snapshot, { cwd: snapshot.cwd, writtenAt: runtime.clock.now(), snapshotDir, show: shown.show, pace: shown.paceSource, meeting, rush, ...stamping.recorded() });
   }
   if (pass) {
     runtime.out.stdout(passed);
@@ -872,8 +897,8 @@ export async function statusline(args: ParsedArgs, runtime: CliRuntime): Promise
     host,
     effort: effortOfStatus(statusLine, input),
     pacePct: await pacePctOf(runtime, snapshot, shown),
-    meeting: await meetingMarkOf(runtime, shown.team, snapshot.sessionId),
-    rush: rushSegmentOf(runtime, shown.team),
+    meeting,
+    rush,
   };
   runtime.out.stdout(statusLineText(snapshot, statusLineView(runtime.checkout, dir, shown.show, reading)));
   return EXIT.ok;
