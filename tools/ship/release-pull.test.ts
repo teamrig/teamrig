@@ -183,11 +183,12 @@ describe('releaseRefusal: the release pull request merges only when it holds onl
   });
 
   it('refuses a changelog made executable', () => {
-    repo.write(CHANGELOG, notesWith('0.2.0'));
-    repo.git('add', '--', CHANGELOG);
+    const files = { ...versions('0.2.0'), [CHANGELOG]: notesWith('0.2.0') };
+    for (const [path, text] of Object.entries(files)) repo.write(path, text);
+    repo.git('add', '--', ...Object.keys(files));
     repo.git('update-index', '--chmod=+x', CHANGELOG);
-    const sha = commitFiles('chore(main): release 0.2.0', versions('0.2.0'));
-    assert.equal(refusal(sha), `${CHANGELOG} is the changelog the release pull request may only add lines to, but its change is M 100644 to 100755`);
+    repo.git('commit', '-q', '-m', 'chore(main): release 0.2.0');
+    assert.equal(refusal(repo.head()), `${CHANGELOG} is the changelog the release pull request may only add lines to, but its change is M 100644 to 100755`);
   });
 
   it('refuses a changelog the release adds, as main has one to add to (T4712)', () => {
@@ -200,11 +201,12 @@ describe('releaseRefusal: the release pull request merges only when it holds onl
   });
 
   it('refuses a version file made executable (T4712)', () => {
-    repo.write(PLUGIN, plugin('0.2.0'));
-    repo.git('add', '--', PLUGIN);
+    const files = { ...versions('0.2.0'), [CHANGELOG]: notesWith('0.2.0') };
+    for (const [path, text] of Object.entries(files)) repo.write(path, text);
+    repo.git('add', '--', ...Object.keys(files));
     repo.git('update-index', '--chmod=+x', PLUGIN);
-    const sha = commitFiles('chore(main): release 0.2.0', { [VERSION_TS]: versionTs('0.2.0'), [RELEASE_MANIFEST]: releaseManifest('0.2.0'), [CHANGELOG]: notesWith('0.2.0') });
-    assert.equal(refusal(sha), `${PLUGIN} is a version file the release pull request must only edit, but its change is M 100644 to 100755`);
+    repo.git('commit', '-q', '-m', 'chore(main): release 0.2.0');
+    assert.equal(refusal(repo.head()), `${PLUGIN} is a version file the release pull request must only edit, but its change is M 100644 to 100755`);
   });
 
   it('refuses a deleted version file', () => {
