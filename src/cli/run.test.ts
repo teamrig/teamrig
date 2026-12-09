@@ -5,6 +5,7 @@ import { CONFIG_MIGRATIONS, type ConfigFormat } from '../config/migrate.ts';
 import { CONFIG_VERSION } from '../config/types.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakePackageRegistry } from '../testing/fake-package-registry.ts';
+import { seedKitHome } from '../testing/kit-home.ts';
 import { KEPT_PUSH_RULE, keptPushLineOf, teamHomeOf, teamInboxOf, treeHarness } from '../testing/team-tree.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { ENV } from '../core/home.ts';
@@ -176,6 +177,18 @@ describe('runCli: help, version and usage errors', () => {
     assert.deepEqual([group.code, group.stderr], [EXIT.usage, [`inbox read|status|add\n\n${COMMAND_HELP.forCommand('inbox')}`]]);
     const unknown = await kit.run(['frob']);
     assert.match(unknown.stderr[0] ?? '', /^unknown command "frob"\n\nteamrig <command>.*\nCommands: add, set, update, refs, sweep, approve, audit, list, show, check, plan, verify, stats, report, goal, files, result, inbox, replies, exec, team, /);
+    assert.equal(unknown.stderr.length, 1, 'no newer teamrig is installed, so no note follows');
+  });
+
+  it('adds a note to an unknown command when a newer teamrig is installed than the one running (T5351)', async () => {
+    const kit = new CliHarness();
+    await seedKitHome(kit.files, KIT, '9999.0.0');
+    const unknown = await kit.run(['frob']);
+    assert.equal(unknown.code, EXIT.usage);
+    assert.match(unknown.stderr[0] ?? '', /^unknown command "frob"\n\n/);
+    assert.match(unknown.stderr[1] ?? '', new RegExp(`^NOTE teamrig 9999\\.0\\.0 is installed, but this tab still runs ${KIT_VERSION.replaceAll('.', '\\.')}, which may lack the command: `));
+    const group = await kit.run(['inbox']);
+    assert.equal(group.stderr.length, 1, 'a known command used wrongly gets no note');
   });
 
   it("prints one command's help for <command> --help or -h, or a group's, and exits 0", async () => {

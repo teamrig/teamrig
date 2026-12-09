@@ -9,7 +9,7 @@ import { MERGE_FLAGS, MERGE_SWITCHES } from './commands/merge-args.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './commands/queue-args.ts';
 import { CommandHelp } from './help.ts';
 import { isHookCommand, runHook } from './hook-run.ts';
-import { HELP, parseArgs, UsageError, VERSION, type CommandEffect, type CommandEffects, type CommandFlags, type CommandRest, type CommandSwitches, type ParsedArgs } from './args.ts';
+import { HELP, parseArgs, UnknownCommandError, UsageError, VERSION, type CommandEffect, type CommandEffects, type CommandFlags, type CommandRest, type CommandSwitches, type ParsedArgs } from './args.ts';
 import { RENAMED } from './renamed.ts';
 import { EXIT, RefusedError, type CliRuntime, type ProcessExit } from './runtime.ts';
 import { guardInputGate } from './hook-input-gate.ts';
@@ -1701,7 +1701,7 @@ export async function runCli(given: readonly string[], runtime: CliRuntime): Pro
     }
     const spec = COMMANDS[args.command];
     if (spec === undefined) {
-      throw new UsageError(`unknown command "${args.command}"`);
+      throw new UnknownCommandError(args.command);
     }
     const teamFlag = args.flags.get('team') ?? args.common.get('team');
     // Loaded only when the choice needs the team's list (host-choice.ts): a hook loads none of the config code for it.
@@ -1757,6 +1757,11 @@ export async function runCli(given: readonly string[], runtime: CliRuntime): Pro
   } catch (error) {
     if (error instanceof UsageError) {
       runtime.out.stderr(COMMAND_HELP.usageError(error.message, error.command ?? named));
+      // A command this teamrig lacks may be one a newer install has (T5351); loaded only then.
+      const note = error instanceof UnknownCommandError ? await (await import('./newer-install.ts')).newerInstallNote(runtime) : undefined;
+      if (note !== undefined) {
+        runtime.out.stderr(note);
+      }
       return EXIT.usage;
     }
     if (error instanceof UnlistedHostError && named !== undefined) {

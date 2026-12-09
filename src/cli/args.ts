@@ -10,6 +10,16 @@ export class UsageError extends Error {
   }
 }
 
+/**
+ * A first word that is no command. A tab that runs an older teamrig than the one installed since it started reads a
+ * new command as this, so the run adds a note when a newer one is installed (newer-install.ts, T5351).
+ */
+export class UnknownCommandError extends UsageError {
+  constructor(word: string) {
+    super(`unknown command "${word}"`);
+  }
+}
+
 /** Asks for the help of the command they follow, wherever a flag or word could stand: `set --help`, `inbox -h`. */
 export const HELP_FLAGS: ReadonlySet<string> = new Set(['--help', '-h']);
 /** The first words that print the usage; the LLM guide documents them as `teamrig help`. */
@@ -134,7 +144,7 @@ function commandOf(
     .map((name) => name.slice(first.length + 1));
   if (actions.length === 0) {
     const renamed = renamedCommands[first];
-    throw new UsageError(renamed === undefined ? `unknown command "${first}"` : `${first} was renamed: use ${renamed}`);
+    throw renamed === undefined ? new UnknownCommandError(first) : new UsageError(`${first} was renamed: use ${renamed}`);
   }
   if (second !== undefined && HELP_FLAGS.has(second)) {
     return { command: first, tail: argv.slice(1) };
