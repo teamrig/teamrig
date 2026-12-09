@@ -1,6 +1,7 @@
 import { formatUtcDay } from '../core/time.ts';
 import type { TranscriptReader, UsageMeter } from '../ports/host/index.ts';
 import { stopFeedbackOf, transcriptLineOf, type CallLine, type ToolUse, type TranscriptLine } from './line.ts';
+import { NO_REASON_CONTEXT, reasonsOf, type Reason, type ReasonContext, type TurnOpening } from './reason.ts';
 import { TASK_WORK_CLASSES, type DayRollup, type TaskRow, type UseClass, type UseRow } from './rollup-file.ts';
 import { TASKS_PER_TURN, tasksNamedBy } from './tasks.ts';
 import { isCoordinationTool } from './use-class.ts';
@@ -71,6 +72,12 @@ function coordinationOf(calls: readonly HeldCall[]): readonly boolean[] {
 interface TurnStart {
   readonly at: number | undefined;
   readonly pushed: boolean;
+  /** A compaction's summary is a push too, but it opens a refresh, not a wake. */
+  readonly continuation: boolean;
+}
+
+function openingOf(start: TurnStart | undefined): TurnOpening {
+  return start === undefined ? 'none' : start.continuation ? 'continuation' : start.pushed ? 'pushed' : 'prompt';
 }
 
 /** Each call's class. A call before any prompt answers nothing the rollup can read, so it is work, a lead's too. */
@@ -123,7 +130,19 @@ function compareText(a: string | null, b: string | null): number {
 }
 
 function compareRows(a: UseRow, b: UseRow): number {
-  return compareText(a.session, b.session) || compareText(a.useClass, b.useClass) || compareText(a.model, b.model) || compareText(a.effort, b.effort);
+  return (
+    compareText(a.session, b.session) ||
+    compareText(a.useClass, b.useClass) ||
+    compareText(a.reason, b.reason) ||
+    compareText(a.model, b.model) ||
+    compareText(a.effort, b.effort)
+  );
+}
+
+/** What a call was, and why: the keys of its row besides the session. */
+interface CallKind {
+  readonly useClass: UseClass;
+  readonly reason: Reason;
 }
 
 function compareTasks(a: TaskRow, b: TaskRow): number {
@@ -136,8 +155,8 @@ class DayTally {
   private readonly tasks = new Map<string, Mutable<TaskRow>>();
 
   /** A call's use, with its W and seconds as whole numbers; `opensTurn` for the first call of a turn. */
-  call(session: string, useClass: UseClass, call: HeldCall, w: number, seconds: number, opensTurn: boolean): void {
-    const row = this.rowOf(session, useClass, call);
+  call(session: string, kind: CallKind, call: HeldCall, w: number, seconds: number, opensTurn: boolean): void {
+    const row = this.rowOf(session, kind, call);
     row.w += w;
     row.input += call.input;
     row.cacheWrite += call.cacheWrite;
@@ -160,10 +179,10 @@ class DayTally {
     return { rows: [...this.rows.values()].sort(compareRows), tasks: [...this.tasks.values()].sort(compareTasks) };
   }
 
-  private rowOf(session: string, useClass: UseClass, call: HeldCall): Mutable<UseRow> {
+  private rowOf(session: string, { useClass, reason }: CallKind, call: HeldCall): Mutable<UseRow> {
     const { model, effort } = call;
-    const key = JSON.stringify([session, useClass, model, effort]);
-    const row = this.rows.get(key) ?? { session, useClass, model, effort, w: 0, input: 0, cacheWrite: 0, cacheRead: 0, output: 0, turns: 0, calls: 0, seconds: 0 };
+    const key = JSON.stringify([session, useClass, reason, model, effort]);
+    const row = this.rows.get(key) ?? { session, useClass, reason, model, effort, w: 0, input: 0, cacheWrite: 0, cacheRead: 0, output: 0, turns: 0, calls: 0, seconds: 0 };
     this.rows.set(key, row);
     return row;
   }
@@ -177,10 +196,12 @@ export class TranscriptFold {
   private calls: HeldCall[] = [];
   private start: TurnStart | undefined;
   private readonly usage: UsageMeter;
+  private readonly reasons: ReasonContext;
 
-  constructor(source: RollupSource, usage: UsageMeter, seen: Set<string>, dayOf: (day: string) => DayTally) {
+  constructor(source: RollupSource, usage: UsageMeter, seen: Set<string>, dayOf: (day: string) => DayTally, reasons: ReasonContext) {
     this.source = source;
     this.usage = usage;
+    this.reasons = reasons;
     this.seen = seen;
     this.dayOf = dayOf;
   }
@@ -190,7 +211,7 @@ export class TranscriptFold {
       this.reply(line);
     } else if (line.kind === 'prompt') {
       this.flush();
-      this.start = { at: line.at, pushed: line.pushed === true };
+      this.start = { at: line.at, pushed: line.pushed === true, continuation: line.trigger === 'continuation' };
     }
   }
 
@@ -223,19 +244,22 @@ export class TranscriptFold {
     this.calls = [];
     const classes = classesOf(calls, source, start);
     const seconds = secondsOf(calls, source, start);
+    const tasks = turnTasksOf(calls);
+    const reasons = reasonsOf({ opening: openingOf(start), calls: calls.map((call) => call.tools), tasks }, this.reasons);
     const taskWork = new Map<string, { w: number; seconds: number }>();
     calls.forEach((call, index) => {
       const useClass = classes[index] ?? 'work';
+      const reason = reasons[index] ?? 'work';
       const day = formatUtcDay(new Date(call.at));
       const w = Math.round(call.w);
       const callSeconds = seconds[index] ?? 0;
-      this.dayOf(day).call(source.session, useClass, call, w, callSeconds, index === 0 && !source.side);
+      this.dayOf(day).call(source.session, { useClass, reason }, call, w, callSeconds, index === 0 && !source.side);
       if (TASK_WORK_CLASSES.has(useClass)) {
         const held = taskWork.get(day) ?? { w: 0, seconds: 0 };
         taskWork.set(day, { w: held.w + w, seconds: held.seconds + callSeconds });
       }
     });
-    this.chargeTasks(taskWork, turnTasksOf(calls));
+    this.chargeTasks(taskWork, tasks);
   }
 
   /** A turn's task work splits equally over the tasks it named, on the days it fell on; with none named it stays a null row. */
@@ -257,13 +281,16 @@ export class RollupFold {
   private readonly days = new Map<string, DayTally>();
   /** The host's price of one call. */
   private readonly usage: UsageMeter;
+  /** What the reasons read from the register, the GitHub sync and the queue ledger. */
+  private readonly reasons: ReasonContext;
 
-  constructor(usage: UsageMeter) {
+  constructor(usage: UsageMeter, reasons: ReasonContext = NO_REASON_CONTEXT) {
     this.usage = usage;
+    this.reasons = reasons;
   }
 
   transcript(source: RollupSource): TranscriptFold {
-    return new TranscriptFold(source, this.usage, this.seen, (day) => this.dayTally(day));
+    return new TranscriptFold(source, this.usage, this.seen, (day) => this.dayTally(day), this.reasons);
   }
 
   /** The folded days, oldest first. */
