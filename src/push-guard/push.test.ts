@@ -317,6 +317,10 @@ describe('evaluatePushes: where a push hides', () => {
       ["echo x | xargs teamrig set T1 --note '$(git push origin main)'", 'ask', 'doubt'],
       ["./teamrig set T1 --note '$(git push origin main)'", 'ask', 'doubt'],
       ['teamrig set T1 --note "$(git push origin main)"', 'ask'],
+      // Where bash may read the prose again, it is no longer only stored text.
+      ["teamrig() { eval \"$4\"; }; teamrig set T1 --note '$(git push origin main)'", 'ask', 'doubt'],
+      ["teamrig set T1 --note '$(git push origin main)' | bash", 'ask', 'doubt'],
+      ["teamrig set T1 --note '$(git push origin main)' > run.sh", 'ask', 'doubt'],
     ]);
   });
 
