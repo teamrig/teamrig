@@ -9,7 +9,7 @@ import { TimeZone } from '../core/zone.ts';
 import type { ScheduledMeeting } from '../meeting/schedule.ts';
 import { defaultPrompt, meetingOnNote, meetPrompt, recoverPrompt, refreshPrompt, rehirePrompt, reopenPrompt, resumePrompt } from '../open/prompt.ts';
 import { continuePrompt } from '../restore/plan.ts';
-import { PromptMarks, promptMarksDir } from '../restore/prompt-marks.ts';
+import { PROMPT_MARK_MAX_AGE_MS, PromptMarks, promptMarksDir } from '../restore/prompt-marks.ts';
 import { testTask } from '../testing/task.ts';
 import { apiRetryPrompt } from '../wake/api-retry.ts';
 import { handedPrompt, urgentFirstPrompt, type WakeAsk } from '../wake/asks.ts';
@@ -380,6 +380,28 @@ describe('hook restore-track: who prompted (#921)', () => {
     const other = new CliHarness();
     await track(other, payload('SessionStart', { source: 'startup' }));
     assert.deepEqual([(await entryOf(other))?.ownerPromptAt, (await entryOf(other))?.lastPromptByKit], [undefined, undefined]);
+  });
+
+  it("removes the tab's mark at its session's end, and keeps another tab's", async () => {
+    const kit = new CliHarness();
+    const other = '0123abcd-0000-4000-8000-0000000000ff';
+    const marks = new PromptMarks(kit.files, promptMarksDir(KIT));
+    await track(kit, payload('SessionStart', { source: 'startup' }));
+    await marks.mark({ tab: CLAUDE_SESSION }, 'New work was handed to you.', kit.clock.now());
+    await marks.mark({ tab: other }, 'New work was handed to you.', kit.clock.now());
+    await track(kit, payload('Stop', { stop_hook_active: false }));
+    assert.notEqual(await marks.read({ tab: CLAUDE_SESSION }), undefined, 'a turn end keeps it');
+    await track(kit, payload('SessionEnd', { reason: 'other' }));
+    assert.equal(await marks.read({ tab: CLAUDE_SESSION }), undefined);
+    assert.notEqual(await marks.read({ tab: other }), undefined);
+  });
+
+  it("stamps a prompt whose mark is more than a few minutes old as the owner's", async () => {
+    const kit = new CliHarness();
+    await new PromptMarks(kit.files, promptMarksDir(KIT)).mark({ tab: CLAUDE_SESSION }, 'New work was handed to you.', kit.clock.now());
+    kit.clock.advance(PROMPT_MARK_MAX_AGE_MS + 1);
+    await track(kit, payload('UserPromptSubmit', { prompt: 'New work was handed to you.' }));
+    assert.deepEqual([(await entryOf(kit))?.ownerPromptAt, (await entryOf(kit))?.lastPromptByKit], [kit.clock.now(), false]);
   });
 
   it("stamps a prompt whose mark cannot be read as the owner's: an unread mark proves nothing", async () => {

@@ -152,9 +152,16 @@ async function promptEvent(prompt: string | undefined, event: TrackEvent, facts:
   }
   const { hostSession, team, session } = facts;
   const keys: PromptMarkKey[] = [{ tab: hostSession }, ...(team === undefined || session === undefined ? [] : [{ team, session }])];
-  const marked = await new PromptMarks(runtime.files, promptMarksDir(kitHome)).take(keys, prompt).catch(() => false);
+  const marked = await new PromptMarks(runtime.files, promptMarksDir(kitHome)).take(keys, prompt, facts.at).catch(() => false);
   const by: PromptBy = marked ? 'teamrig' : 'owner';
   return { kind: 'working', by };
+}
+
+/** Removes the tab's prompt mark at its session's end (#921): a prompt that never reached it can no longer come. */
+async function trackPromptMark(event: TrackEvent, facts: TrackFacts, runtime: CliRuntime, kitHome: string): Promise<void> {
+  if (event.kind === 'end') {
+    await new PromptMarks(runtime.files, promptMarksDir(kitHome)).forget({ tab: facts.hostSession });
+  }
 }
 
 /** The login event a turn end reports: a good one answered, a failed one failed on the login; undefined for any other. */
@@ -444,6 +451,7 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
   const event = await promptEvent(hook.prompt, await codedEvent(reported, facts, runtime), facts, runtime, kitHome);
   const login = trackLogin(event, facts, lookup, runtime, kitHome).catch(() => undefined);
   const dayProbe = trackDayProbe(event, facts, lookup, runtime, kitHome).catch(() => undefined);
+  const promptMark = trackPromptMark(event, facts, runtime, kitHome).catch(() => undefined);
   const kit = trackKitVersion(event, runtime, kitHome).catch(() => undefined);
   const launchers = trackLaunchers(event, facts, kit, runtime, kitHome).catch(() => undefined);
   const sweep = trackOldKitSweep(event, kit, runtime, kitHome).catch(() => false);
@@ -451,7 +459,7 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
   try {
     await trackEntry(event, facts, lookup, runtime, kitHome);
   } finally {
-    await Promise.all([login, dayProbe, launchers, kit, sweep, autoInstall]);
+    await Promise.all([login, dayProbe, promptMark, launchers, kit, sweep, autoInstall]);
   }
   return joinedNotes([await launchers, (await kit)?.note, await autoInstall]);
 }
@@ -460,9 +468,9 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
  * SessionStart, UserPromptSubmit, Stop, StopFailure and SessionEnd: records the session in the restore
  * registry (`<kit home>/restore/sessions`), in a team or not, so the restore after a reboot knows which tabs
  * it closed and what each was doing (a tool's end comes through `hook tool-end`). A prompt also stamps who submitted
- * it, teamrig by the mark it set (`<kit home>/restore/prompts`, taken here) or the owner, for `meeting end` (#921). At a turn's end it also follows the
- * login (`<kit home>/restore/login.json`): which tabs a turn that ended on Login expired left stuck, and when a
- * good turn showed the login works again; the first failure of an expiry pages the owner through the webhook the
+ * it, teamrig by the mark it set (`<kit home>/restore/prompts`, taken here, the tab's removed at its session's end) or
+ * the owner, for `meeting end` (#921). At a turn's end it also follows the login (`<kit home>/restore/login.json`):
+ * which tabs a turn that ended on Login expired left stuck, and when a good turn showed the login works again; the first failure of an expiry pages the owner through the webhook the
  * team's `alerts.pageWebhookFile` or `alerts.pageWebhookEnv` names. A good turn end also releases the day-start probe
  * (`<kit home>/restore/day-probe.json`), as does the probe tab's tool end. A turn that failed on a transient API error
  * after the wake check's last retry logs `api-error: gave up on <tab>` to the restore log. The first session start of a

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { PromptMarks, promptMarksDir } from './prompt-marks.ts';
+import { PROMPT_MARK_MAX_AGE_MS, PromptMarks, promptMarksDir } from './prompt-marks.ts';
 
 const KIT = join('/', 'kit');
 const DIR = promptMarksDir(KIT);
@@ -30,13 +30,31 @@ describe('PromptMarks', () => {
     const marks = new PromptMarks(files, DIR);
     await marks.mark({ tab: TAB }, WOKE, AT);
     await marks.mark({ team: 'app', session: 'alpha' }, 'the first prompt', AT);
-    assert.equal(await marks.take([{ tab: OTHER_TAB }], WOKE), false, 'another tab');
-    assert.equal(await marks.take([{ tab: TAB }], 'New work was handed to you: T2.'), false, 'a text the person edited is theirs');
-    assert.equal(await marks.take([{ tab: TAB }, { team: 'app', session: 'alpha' }], ` ${WOKE}\n`), true);
+    assert.equal(await marks.take([{ tab: OTHER_TAB }], WOKE, AT), false, 'another tab');
+    assert.equal(await marks.take([{ tab: TAB }], 'New work was handed to you: T2.', AT), false, 'a text the person edited is theirs');
+    assert.equal(await marks.take([{ tab: TAB }, { team: 'app', session: 'alpha' }], ` ${WOKE}\n`, AT), true);
     assert.equal(await marks.read({ tab: TAB }), undefined);
-    assert.equal(await marks.take([{ tab: TAB }], WOKE), false, 'the same text typed again is the owner’s');
-    assert.equal(await marks.take([{ tab: TAB }, { team: 'app', session: 'alpha' }], 'the first prompt'), true, "a fresh launch's mark, by its team session");
-    assert.equal(await marks.take([{ tab: TAB }, { team: 'app', session: 'alpha' }], 'the first prompt'), false);
+    assert.equal(await marks.take([{ tab: TAB }], WOKE, AT), false, 'the same text typed again is the owner’s');
+    assert.equal(await marks.take([{ tab: TAB }, { team: 'app', session: 'alpha' }], 'the first prompt', AT), true, "a fresh launch's mark, by its team session");
+    assert.equal(await marks.take([{ tab: TAB }, { team: 'app', session: 'alpha' }], 'the first prompt', AT), false);
+  });
+
+  it('takes a mark up to a few minutes old, and an older one marks nothing and is removed', async () => {
+    const files = new MemoryFiles();
+    const marks = new PromptMarks(files, DIR);
+    await marks.mark({ tab: TAB }, WOKE, AT);
+    assert.equal(await marks.take([{ tab: TAB }], WOKE, AT + PROMPT_MARK_MAX_AGE_MS), true);
+    await marks.mark({ tab: TAB }, WOKE, AT);
+    assert.equal(await marks.take([{ tab: TAB }], WOKE, AT + PROMPT_MARK_MAX_AGE_MS + 1), false);
+    assert.equal(await marks.read({ tab: TAB }), undefined, 'its prompt never arrived, so it goes');
+  });
+
+  it('takes a fresh mark under a later key past a stale one with the same text', async () => {
+    const marks = new PromptMarks(new MemoryFiles(), DIR);
+    const now = AT + PROMPT_MARK_MAX_AGE_MS + 1;
+    await marks.mark({ tab: TAB }, WOKE, AT);
+    await marks.mark({ team: 'app', session: 'alpha' }, WOKE, now);
+    assert.equal(await marks.take([{ tab: TAB }, { team: 'app', session: 'alpha' }], WOKE, now), true);
   });
 
   it('forgets a dropped prompt, and reads a damaged file or one of another format as no mark', async () => {
@@ -44,10 +62,10 @@ describe('PromptMarks', () => {
     const marks = new PromptMarks(files, DIR);
     await marks.mark({ tab: TAB }, WOKE, AT);
     await marks.forget({ tab: TAB });
-    assert.equal(await marks.take([{ tab: TAB }], WOKE), false);
-    for (const text of ['{not json', JSON.stringify({ v: 2, text: WOKE }), JSON.stringify({ v: 1 })]) {
+    assert.equal(await marks.take([{ tab: TAB }], WOKE, AT), false);
+    for (const text of ['{not json', JSON.stringify({ v: 2, text: WOKE, at: '2030-01-08T10:00:00.000Z' }), JSON.stringify({ v: 1 }), JSON.stringify({ v: 1, text: WOKE })]) {
       await files.write(join(DIR, `${TAB}.json`), text);
-      assert.equal(await marks.take([{ tab: TAB }], WOKE), false, text);
+      assert.equal(await marks.take([{ tab: TAB }], WOKE, AT), false, text);
     }
   });
 
