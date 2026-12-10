@@ -308,6 +308,11 @@ function fileCheckoutOf(file: string): FileCheckout | undefined {
   };
 }
 
+/** The version `git.gitVersion` reads in the folder `here` is in when asked, as the requirements check takes it. */
+export function gitVersionIn(git: Pick<MergeGit, 'gitVersion'>, here: { cwd(): string }): () => Promise<string | undefined> {
+  return async () => git.gitVersion(here.cwd());
+}
+
 /** The git CLI. */
 export const GIT_MERGE: MergeGit = {
   checkoutOf(dir) {
