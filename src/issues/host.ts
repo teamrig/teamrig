@@ -194,9 +194,11 @@ export type HostRerun =
  * One read of a workflow's latest finished run on the default branch (T6803): the run, with its id, its conclusion as
  * the host words it (`success`, `failure`, `timed_out`), the page showing it and the commit it ran on; none when the
  * branch has no finished run yet; missing when the access sees no such repository or workflow; else failed.
+ * `endedAt` (ISO, whole seconds, UTC) is when the run ended, for the stale watch (failedRuns.staleHours); a host that
+ * cannot say leaves it out, and its workflows never go stale.
  */
 export type HostWorkflowRun =
-  | { readonly kind: 'run'; readonly id: number; readonly conclusion: string; readonly url: string; readonly sha: string }
+  | { readonly kind: 'run'; readonly id: number; readonly conclusion: string; readonly url: string; readonly sha: string; readonly endedAt?: string }
   | { readonly kind: 'none' }
   | { readonly kind: 'missing' }
   | { readonly kind: 'failed'; readonly reason: string };
