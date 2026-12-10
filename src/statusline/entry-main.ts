@@ -1,17 +1,15 @@
 import { homedir } from 'node:os';
 import { extname } from 'node:path';
-import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { ignoreClosedPipe, processOutput } from '../cli/closed-pipe.ts';
 import { HOST_PROGRAM_TIMEOUT_MS, loadRunningHost } from '../composition/host-ports.ts';
 import { nodeFiles } from '../core/files.ts';
-import { errorMessage } from '../core/guards.ts';
 import { resolveKitHome } from '../core/home.ts';
 import { realSleep, systemClock } from '../core/lock.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
-import { isUnsupported } from '../ports/host/unsupported.ts';
+import { portIfSupported } from '../ports/host/unsupported.ts';
 import type { EntryDeps } from './entry.ts';
-import { runStatusLineEntry } from './entry-run.ts';
+import { runStatusLineEntry, streamEntryIo } from './entry-run.ts';
 import { HEAD_FILE_CHECKOUT } from './head-file.ts';
 
 /**
@@ -36,7 +34,7 @@ async function entryDeps(): Promise<EntryDeps> {
     kitHome: resolveKitHome(process.env, homedir()),
     cwd: process.cwd(),
     checkout: HEAD_FILE_CHECKOUT,
-    host: { name: running.name, statusLine, usage: isUnsupported(usage) ? undefined : usage },
+    host: { name: running.name, statusLine, usage: portIfSupported(usage) },
   };
 }
 
@@ -50,15 +48,5 @@ async function runFull(argv: readonly string[], input: string): Promise<void> {
   });
 }
 
-try {
-  await runStatusLineEntry(process.argv.slice(2), {
-    readStdin: () => text(process.stdin),
-    deps: entryDeps,
-    write: (line) => process.stdout.write(line),
-    writeError: (line) => process.stderr.write(line),
-    runFull,
-  });
-} catch (error) {
-  process.stderr.write(`teamrig statusline: ${errorMessage(error)}\n`);
-}
+await runStatusLineEntry(process.argv.slice(2), { ...streamEntryIo(process.stdin, process.stdout, process.stderr), deps: entryDeps, runFull });
 process.exitCode = 0;
