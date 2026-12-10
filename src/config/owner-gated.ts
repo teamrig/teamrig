@@ -21,6 +21,8 @@ export const OWNER_GATED_KEYS: readonly (readonly string[])[] = [
   ['alerts'],
   ['github', 'owners'],
   ['connectors'],
+  // Which chat connector gets each notice kind, its caps and the teams' names there: a session that could map a kind could send the team's data out (#2473 C1).
+  ['chat'],
   ['delivery', 'repos'],
   ['delivery', 'passEnv'],
   ['permissions'],

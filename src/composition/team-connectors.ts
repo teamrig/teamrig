@@ -27,3 +27,15 @@ export async function connectorLevelNames(config: KitConfig, importer: ModuleImp
   const loaded = connectors.flatMap((load) => (load.kind === 'loaded' ? [load.value] : []));
   return trackerLevelNames(loaded, teamConnectors(config));
 }
+
+/** The ids of the team's configured connector sections whose adapter declares the chat kind (#2473), in config order. */
+export function chatConnectorIds(declarations: readonly ConnectorDeclaration[], config: Pick<KitConfig, 'connectors'>): readonly string[] {
+  const chat = new Set(declarations.filter((declaration) => declaration.kinds.includes('chat')).map((declaration) => declaration.id));
+  return Object.keys(config.connectors).filter((id) => chat.has(id));
+}
+
+/** chatConnectorIds read from each adapter's declaration; one that does not load is no chat connector. */
+export async function teamChatConnectors(config: Pick<KitConfig, 'connectors'>, importer: ModuleImporter = importModule): Promise<readonly string[]> {
+  const { connectors } = await readDeclarations(importer);
+  return chatConnectorIds(connectors.flatMap((load) => (load.kind === 'loaded' ? [load.value] : [])), config);
+}

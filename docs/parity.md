@@ -202,6 +202,15 @@ The outside tools holding a team's issues (the `tracker` rows) or its code and p
 | `codehost.linked-pulls` | how many open pull requests close an issue | supported, built, not proven live | unsupported: Jira is a tracker: pull requests, their checks and their reviews need a code host connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `codehost.pull-files` | the paths a pull request changes, so issue intake asks only the owners of its areas | supported, built, not proven live | unsupported: Jira is a tracker: pull requests, their checks and their reviews need a code host connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 
+### chat
+
+| Feature | What it does | GitHub | Jira | Local |
+| --- | --- | --- | --- | --- |
+| `chat.send` | a notice sent to the user's chat app, its text and marks as core gave them | unsupported: GitHub is no chat app: notices reach the user through a chat connector | unsupported: Jira is no chat app: notices reach the user through a chat connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
+| `chat.split` | a long notice split at a section, list item, line or space, its marks kept on their text | unsupported: GitHub is no chat app: notices reach the user through a chat connector | unsupported: Jira is no chat app: notices reach the user through a chat connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
+| `chat.start` | the app made ready, a second reader on the same credential told as a conflict | unsupported: GitHub is no chat app: notices reach the user through a chat connector | unsupported: Jira is no chat app: notices reach the user through a chat connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
+| `chat.poll` | the user's replies read in order, each a request to the team, never an approval | unsupported: GitHub is no chat app: notices reach the user through a chat connector | unsupported: Jira is no chat app: notices reach the user through a chat connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
+
 ## Terminals
 
 The programs whose panes the sessions run in.

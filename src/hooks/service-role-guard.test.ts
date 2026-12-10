@@ -448,6 +448,15 @@ describe('config guard: every owner-gated key (T3083)', () => {
     assert.deepEqual(changedGatedKeys(undefined, 'not json'), []);
     assert.ok(OWNER_GATED_KEYS.some((keyPath) => keyPath.join('.') === 'serviceRoles'));
   });
+
+  it("names any write of a chat key or a chat connector's senders as gated (#2473 C1)", () => {
+    const base = { sessions: [] };
+    const before = JSON.stringify(base);
+    for (const chat of [{ notices: { blocker: ['phone'] } }, { caps: { perSenderPerHour: 600 } }, { aliases: { web: 'Web' } }]) {
+      assert.deepEqual(changedGatedKeys(before, JSON.stringify({ ...base, chat })), ['chat'], JSON.stringify(chat));
+    }
+    assert.deepEqual(changedGatedKeys(before, JSON.stringify({ ...base, connectors: { phone: { senders: [{ id: '42', role: 'owner' }] } } })), ['connectors']);
+  });
 });
 
 describe('exec log guard: the exec audit log a runtime pin and every approval live in (#870)', () => {
