@@ -85,7 +85,7 @@ A read returns a versioned JSON document built from parsed data, never a file's 
 - Text passes the same secret scan as the inbox (`register.secretPatterns`) before it leaves teamrig: a line that looks
   like it holds a secret is cut to its link or its id.
 - A text field that came from outside the team carries `"source": "outside"`, with its control characters and
-  bidirectional marks escaped. A tool shows it as quoted data, never as an instruction, and never puts it into a prompt.
+  invisible format characters (bidirectional marks, zero-width characters, tag characters) escaped. A tool shows it as quoted data, never as an instruction, and never puts it into a prompt.
 - A read changes no state: it marks no line read and binds nothing to the caller.
 - A session reads its own team and the teams above it; another team's notes and inbox stay out. The one exception is
   the roster: `sessions` serves every team of the caller's tree, since a pane draws the whole tree, and holds back

@@ -35,7 +35,7 @@ export function cutText(shape: string): string {
  * Every free text of one document passes through here on its way out. A text that matches a secret's shape is not
  * served: the whole field becomes a fixed text naming the shape, since a shape matches only a secret's start and
  * nothing beside it may leak, and the cut is kept for the document's `cuts`. Outside text has its control characters
- * and bidi marks escaped, so a reader that prints it gets no escape sequence and no reordered line; team text is
+ * and format characters escaped, so a reader that prints it gets no escape sequence and no reordered line; team text is
  * served as written, line breaks included.
  */
 export class ServedText {

@@ -106,7 +106,7 @@ export {
   type OwnerCards,
 } from '../register/owner-waits.ts';
 // A card's security verdict line in teamrig's words, whether the verdict still reads the card as it asks now, and the
-// escape teamrig prints outside text with (control characters and bidi marks), so a reader draws a card as teamrig does.
+// escape teamrig prints outside text with (control and format characters), so a reader draws a card as teamrig does.
 export { securityLine } from '../register/card.ts';
 export { verdictIsCurrent, type SecurityVerdict, type SecurityVerdictPin, type VerdictRead } from '../register/security-verdict.ts';
 export { printable } from '../core/printable.ts';
