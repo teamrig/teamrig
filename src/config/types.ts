@@ -1261,7 +1261,9 @@ export interface QueueConfig {
    * heavy steps sharing the host at once, small steps in a line of their own with at most maxSmallParallel of them at
    * once, and is the default; `serial` keeps one line in arrival order with no cap and one heavy step at a time, for a
    * team whose own deploy tool takes the lock file without first waiting for the shares to end. A step in line reads
-   * this key and the five after it again at each look, so an edit reaches the steps already waiting.
+   * this key and the five after it again at each look, so an edit reaches the steps already waiting. A team below
+   * another reads them from its tree's root team while both use the same host lock, so the one line has one set of
+   * them; a team with a lockPath of its own reads its own.
    */
   readonly admission: AdmissionMode;
   /** In `pipeline` admission, a waiting step's priority rises one level per this many minutes waited, never to p0; 0 ages nothing. */
