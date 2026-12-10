@@ -9,6 +9,9 @@ const CONCLUSION = /^[a-z_]{1,40}$/u;
 /** A commit's full sha. */
 const SHA = /^[0-9a-f]{40}$/u;
 
+/** A time as GitHub prints `updated_at`: ISO, whole seconds, UTC. */
+const ENDED_AT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/u;
+
 /** A run's page on GitHub, one plain line of path characters. */
 const RUN_PAGE = /^https:\/\/github\.com\/[\w./-]{1,300}$/u;
 
@@ -49,11 +52,16 @@ export function latestRunIn(stdout: string): HostWorkflowRun | undefined {
   const conclusion = stringField(run, 'conclusion');
   const url = stringField(run, 'html_url');
   const sha = stringField(run, 'head_sha');
+  // A finished run is last updated when it ends; GitHub always prints it, so one without it is another shape.
+  const endedAt = stringField(run, 'updated_at');
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) {
     return undefined;
   }
   if (conclusion === undefined || !CONCLUSION.test(conclusion) || url === undefined || !RUN_PAGE.test(url) || sha === undefined || !SHA.test(sha)) {
     return undefined;
   }
-  return { kind: 'run', id, conclusion, url, sha };
+  if (endedAt === undefined || !ENDED_AT.test(endedAt) || Number.isNaN(Date.parse(endedAt))) {
+    return undefined;
+  }
+  return { kind: 'run', id, conclusion, url, sha, endedAt };
 }
