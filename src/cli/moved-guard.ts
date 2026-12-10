@@ -7,10 +7,10 @@ import { RefusedError, type CliRuntime } from './runtime.ts';
 
 /**
  * The writes a frozen team still takes: the owner's own verbs that set and drop the mark, so a team marked by mistake
- * is thawed here and a mark is moved to another machine's name (T5476 design, close the old side).
+ * is thawed here and a mark is moved to another machine's name (T5476 design, close the old side), and `close`, so a
+ * tab of the team left open, or started here before the mark, can still be shut (T6844).
  */
-export const MOVED_TEAM_WRITES: ReadonlySet<string> = new Set(['team moved', 'team unmove']);
-
+export const MOVED_TEAM_WRITES: ReadonlySet<string> = new Set(['team moved', 'team unmove', 'close']);
 /** Why a write of a team moved to another machine is refused, and the two ways on. */
 export function movedRefusal(team: string, moved: TeamMoved, zone: TimeZone): string {
   return (

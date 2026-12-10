@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { TimeZone } from '../core/zone.ts';
-import { CliHarness, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { APP, CliHarness, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
 import { movedRefusal } from './moved-guard.ts';
 import { EXIT } from './runtime.ts';
 
@@ -56,5 +57,20 @@ describe('a team moved to another machine', () => {
 
   it('lets a team with no mark write', async () => {
     assert.equal((await new CliHarness().run(ADD)).code, EXIT.ok);
+  });
+
+  for (const start of [['launch', '--no-prompt'], ['idle-open']] as const) {
+    it(`refuses a ${start[0]} of one of its sessions and starts no tab (T6844)`, async () => {
+      const processes = new FakeProcesses();
+      const started = await movedKit().run([start[0], 'alpha', '--team', 'app', '--project', APP, ...start.slice(1)], { processes, probe: new FakePathProbe({ folders: [APP] }) });
+      assert.equal(started.code, EXIT.refused, started.stderr.join('\n'));
+      assert.match(started.stdout[0] ?? '', /^REFUSED team app moved to office-pc/);
+      assert.deepEqual(processes.started, []);
+    });
+  }
+
+  it('still closes one of its sessions (T6844)', async () => {
+    const closed = await movedKit().run(['close', 'alpha', '--yes', '--session', 'lead']);
+    assert.doesNotMatch(closed.stdout.join('\n'), /moved to/);
   });
 });
