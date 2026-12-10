@@ -48,8 +48,9 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `github` | [object](#github) |  | The team's GitHub repositories. teamrig issue sync reads their issues into the register as tasks of source github, and never writes to GitHub; local tasks stay local. teamrig issue migrate, teamrig issue reply, teamrig issue assign, teamrig issue label, teamrig issue edit and teamrig issue close, run by hand, write only to these repositories. Each owner's repositories are reached with the token saved as teamrig-gh-\<owner> in the system's credential store, never the gh login; no saved token, or one that cannot be read, stops the read or write for that owner (docs/github-sync.md). |
 | `sync` | [object](#sync) |  | What teamrig issue sync takes from each tracker (GitHub, Jira and every other connector): the scope each place's list is read with, and the caps on the tasks one tracker's import adds. A task the register already imports keeps following whatever the scope. A changed scope adds nothing on an automatic run until a session runs teamrig issue sync --yes once by hand. |
 | `serviceRoles` | map (at most 16 keys) from string (matching `^[a-z][a-z0-9-]{0,31}$`) to [object](#serviceroles) | `{}` | Service roles, by name: each lets the sessions that hold it run a few teamrig commands for an outside service past every permission check, Claude Code's auto mode included, from their own tab only. Commands are names from teamrig's fixed table, never free text; a holder not on the team, a misspelt key or a command that is not a name fails the load. A command name this teamrig's table lacks, which a newer teamrig may have written, is a config warning instead: it is not granted in that tab (a role left with no known command is left out), and writes keep running until the tab reloads. Written by teamrig roles grant and teamrig roles revoke, which the owner runs; a session's own edit of it is refused. |
-| `connectors` | map (at most 16 keys) from string (matching `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`) to object | `{}` | Each connector's own settings, by the connector's id: a connector is the adapter that reaches an outside tool holding issues or code. The keys under an id are that connector's, so it reads and checks them itself, and a key it does not take is refused by the command that reaches the connector, naming the keys it takes. Only the owner changes it, since it says what outside tool a connector reaches and how. |
+| `connectors` | map (at most 16 keys) from string (matching `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`) to [object](#connectors) | `{}` | Each connector's own settings, by the connector's id: a connector is the adapter that reaches an outside tool holding issues or code, or a chat app the user reads notices on. The keys under an id are that connector's, so it reads and checks them itself, and a key it does not take is refused by the command that reaches the connector, naming the keys it takes. A chat connector's section also takes senders, which teamrig reads itself: a list of { id, role }, the app's own user id and owner, the only role taken yet. Only the owner changes it, since it says what outside tool a connector reaches and how. |
 | `terminalHosts` | map (at most 8 keys) from string (matching `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`) to [object](#terminalhosts) | `{}` | The outside terminal hosts teamrig may run, by name: each a program that speaks the terminal protocol, pinned by its sha256. Give one of path, for a host of one file, and manifest, for a host of more files. teamrig runs no host whose files no longer match its pin, and check says so (HOST-CHANGED). Only the owner changes it, since it says which programs teamrig runs. |
+| `chat` | [object](#chat) |  | The team's chat notices (#2473): which chat connector gets each kind of notice, how notices fold and how many go out in an hour, and a team's short name in the chat. Only a team's lead and the host's alert jobs send; a worker reaches the user through its leader. A notice holds ids, statuses and counts; the free text of a decision's question, a blocker's title or an answer is redacted first and not sent when a secret or private shape is left. Only the owner changes it, since a session that could map a kind could send the team's data out. See docs/chat.md. |
 | `alerts` | [object](#alerts) |  | The alerting rule the core rules state, and where a page to the owner goes. |
 | `decisions` | [object](#decisions) |  | When the lead asks the owner the decisions waiting on them (tasks waiting on the owner's decision or approval), together in one batch instead of one at a time. A batch holds the waits not yet asked and the asked ones now past their due date; `teamrig decisions` prints it and `teamrig decisions asked` records it asked, as a meeting's start does. The lead's check says when one is due. |
 | `tabStatus` | [object](#tabstatus) |  | A colored circle before each terminal tab's title for what its session is doing: green ready, yellow working (or a helper still running), orange waiting on the user, blue waiting on the user's decision (a turn whose last message has a `Decision needed:` line), red an API error, purple compacting. |
@@ -746,6 +747,23 @@ Service roles, by name: each lets the sessions that hold it run a few teamrig co
 | `holders` (required) | one of `"team"` or array (at least 1 item, unique) of [session name](#shared-types) |  | The sessions of this team that hold the role, by id, or team for every session of it, which only a role whose every command checks its own caller may name. |
 | `commands` (required) | array (at least 1 item, unique) of one of `"issue close"`, `"issue migrate"`, `"queue ship"`, `"queue merge"` |  | The commands the role holds: issue close (teamrig issue close on a repository of github.repos), issue migrate (teamrig issue migrate --yes on a rows file in one of the team's task folders, opening an issue for each row's task and pointing that task's ref at it, any session's task of the team, never one kept local), queue ship and queue merge (teamrig queue --kind test, or --kind ship or merge for a merge, running the shipTool of a delivery repository on a worktree whose task branch the holding session owns, so a role of holders team gives each session its own ships only). The daily cap counts closes, comments and the issue rows of each migrate. |
 
+## `connectors.*`
+
+Each connector's own settings, by the connector's id: a connector is the adapter that reaches an outside tool holding issues or code, or a chat app the user reads notices on. The keys under an id are that connector's, so it reads and checks them itself, and a key it does not take is refused by the command that reaches the connector, naming the keys it takes. A chat connector's section also takes senders, which teamrig reads itself: a list of { id, role }, the app's own user id and owner, the only role taken yet. Only the owner changes it, since it says what outside tool a connector reaches and how.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `senders` | array (at most 8 items) of [object](#connectorssenders) |  | A chat connector's senders, read by teamrig, not the connector: each the app's own user id and its role. owner is the only role taken yet; a contact is refused at load until its own review. |
+
+## `connectors.*.senders[]`
+
+A chat connector's senders, read by teamrig, not the connector: each the app's own user id and its role. owner is the only role taken yet; a contact is refused at load until its own review.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `id` (required) | string (matching `^[A-Za-z0-9_@.:-]{1,64}$`) |  | The user's id in the chat app, as text. |
+| `role` (required) | one of `"owner"` |  | What the user is to the team: owner. |
+
 ## `terminalHosts.*`
 
 The outside terminal hosts teamrig may run, by name: each a program that speaks the terminal protocol, pinned by its sha256. Give one of path, for a host of one file, and manifest, for a host of more files. teamrig runs no host whose files no longer match its pin, and check says so (HOST-CHANGED). Only the owner changes it, since it says which programs teamrig runs.
@@ -756,6 +774,26 @@ The outside terminal hosts teamrig may run, by name: each a program that speaks 
 | `manifest` | string (matching `^(?:[A-Za-z]:)?[\\/][^\r\n]*$`) |  | The absolute path of the teamrig-host.json of a host of more files, which lists each file by its sha256. |
 | `sha256` (required) | string (matching `^[0-9a-f]{64}$`) |  | The sha256 of the pinned file's bytes: the program's with path, the manifest's with manifest, whose one hash then pins every file it lists. |
 | `args` | array (at most 32 items) of string (1 to 1024 characters) | `[]` | The arguments the host runs with, each as written, with no shell. |
+
+## `chat`
+
+The team's chat notices (#2473): which chat connector gets each kind of notice, how notices fold and how many go out in an hour, and a team's short name in the chat. Only a team's lead and the host's alert jobs send; a worker reaches the user through its leader. A notice holds ids, statuses and counts; the free text of a decision's question, a blocker's title or an answer is redacted first and not sent when a secret or private shape is left. Only the owner changes it, since a session that could map a kind could send the team's data out. See docs/chat.md.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `notices` | map from one of `"decision"`, `"blocker"`, `"page"`, `"meeting"`, `"answer"` to array (at most 8 items) of string (matching `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`) | `{}` | Each notice kind (decision, blocker, page, meeting, answer) to the ids of the chat connectors it goes to, each a section under connectors. A kind left out goes to none; with this map empty and exactly one chat connector configured, every kind goes to it. |
+| `caps` | [object](#chatcaps) |  | Rule 7's numbers. A blocker or a page goes out on its own at once; every other notice folds into one digest per sender. Past a cap, a notice is held and counted, never dropped, and goes out once the hour has room. |
+| `aliases` | map (at most 64 keys) from string to string (matching `^[A-Za-z0-9][A-Za-z0-9 ._-]{0,23}$`) | `{}` | A team's short name on a notice's first line, by team id; a team left out shows its id. |
+
+## `chat.caps`
+
+Rule 7's numbers. A blocker or a page goes out on its own at once; every other notice folds into one digest per sender. Past a cap, a notice is held and counted, never dropped, and goes out once the hour has room.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `digestMinutes` | integer (1 to 1440) | `10` | A sender's notices that are not urgent go out as one digest at most this often. |
+| `perSenderPerHour` | integer (1 to 600) | `12` | The messages one sender (a team's lead, or the host's alert jobs) sends in an hour. |
+| `treePerHour` | integer (1 to 3600) | `30` | The messages every sender of the tree sends together in an hour; at least perSenderPerHour. |
 
 ## `alerts`
 

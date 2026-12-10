@@ -86,6 +86,8 @@ import { rollUp, type RolledTeam, type RollUp } from '../roll-up.ts';
 import { tabCapExcessOf } from '../tab-cap.ts';
 import { tabCapWarnings } from '../tab-cap-check.ts';
 import { oversightRoleWarnings } from '../oversight-role-check.ts';
+import { chatConfigWarnings } from '../chat-check.ts';
+import { teamChatConnectors } from '../../composition/team-connectors.ts';
 import { splitUnowned } from '../unowned.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { addIssuePlan } from '../../sync/issue-at-add.ts';
@@ -103,6 +105,7 @@ import { markBoundary } from './refresh.ts';
 import { markKeepWorkingAsk } from './keep-working.ts';
 import { markLastTaskAsk } from './last-task-ask.ts';
 import { readSpentClasses } from '../class-share.ts';
+import { leadSender, raiseChatNotice } from '../chat-raise.ts';
 import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tellLine, wakeWaitedOn, type Team } from './register-team.ts';
 import { askTeam, treeCallerOf } from './team-ask.ts';
 import { levelLabelsFor, type LevelLabelSources } from '../level-labels.ts';
@@ -357,6 +360,12 @@ async function tellLeadersOfBlocker(runtime: CliRuntime, team: Team, by: string,
     if (receiver !== by && receiver !== task.owner && (await tellAnswer(runtime, team, by, receiver, blockerNotice(task), `${receiver} was not told that ${task.id} is a blocker`))) {
       told.push(receiver);
     }
+  }
+  // Beside the inbox lines (#2806): a blocker the lead sets goes to the chat too. A worker's blocker reaches the
+  // user through its lead, who hears it above and may set its own (D1).
+  if (by === lead) {
+    const sender = leadSender(team.config, (id) => team.roster.nameOf(id));
+    await raiseChatNotice(runtime, team.paths, team.config, sender, { kind: 'blocker', task: task.id, fields: { title: task.title, status: task.status } });
   }
   return told;
 }
@@ -1280,7 +1289,8 @@ function withOverLimit(sections: readonly CheckSection[], fit: WeekFit): CheckSe
  * src/cli/log-size-check.ts), each outside terminal host whose files no longer match its pin (HOST-CHANGED,
  * src/cli/host-changed-check.ts), a team past its tab cap (OVER-CAP, src/cli/tab-cap-check.ts), each session left ready with no restart coming (RESTART-STALLED,
  * src/cli/restart-stalled-check.ts) and each oversight role the team lacks or cannot reach (ROLE-MISSING,
- * ROLE-UNREACHABLE, src/cli/oversight-role-check.ts) are the unowned
+ * ROLE-UNREACHABLE, src/cli/oversight-role-check.ts) and the chat config's gaps (CHAT-UNROUTED, CHAT-UNKNOWN,
+ * CHAT-UNGATED, src/cli/chat-check.ts) are the unowned
  * warnings, which go to the lead (src/cli/unowned.ts, T951).
  */
 export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promise<CheckReport> {
@@ -1371,8 +1381,9 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const stalled = await restartStalledWarnings(transcriptsIfKept(runtime), runtime.files, sessionRuns, own.paths, own.config, zone, now.getTime());
   const autoMode = await autoModeStaleWarnings(runtime, own.paths, own.config);
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
+  const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
   const lead = own.config.roles.lead;
-  return { sections, scope, skills, skillsDir: own.paths.skills, hires, unowned: [...unowned, ...idle, ...hooks, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles], lead, decisions };
+  return { sections, scope, skills, skillsDir: own.paths.skills, hires, unowned: [...unowned, ...idle, ...hooks, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], lead, decisions };
 }
 
 /**

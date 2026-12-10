@@ -21,7 +21,9 @@ import { formatIdlePassTrouble, type IdlePassTrouble } from './idle-pass-log.ts'
  * whose files no longer match its pin (HOST-CHANGED) is the owner's to pin again; a team past its tab cap (OVER-CAP, T5479)
  * is the whole team's tab count, no one session's; a team with no security reviewer or delivery owner, or one named
  * on a team it cannot reach (ROLE-MISSING, ROLE-UNREACHABLE, T5477), is a gap in the team config, which only the
- * lead sets, as is an area label on open issues that the area map routes to no one (AREA-UNMAPPED, T5797). Such a
+ * lead sets, as is an area label on open issues that the area map routes to no one (AREA-UNMAPPED, T5797); a chat
+ * kind mapped to no chat connector, or to an id that is none (CHAT-UNROUTED, CHAT-UNKNOWN, #2473), is the owner's
+ * config, which the lead takes to the owner. Such a
  * warning goes to the team's lead, with the check it came from, so it never reaches no one: the lead fixes it, hands
  * it on or settles the check.
  */

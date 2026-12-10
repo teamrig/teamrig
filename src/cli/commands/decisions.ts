@@ -9,6 +9,7 @@ import { AskedStore } from '../../decisions/store.ts';
 import { taskLabel } from '../../register/views.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { asRead, withCardTexts, type CardRead } from '../card-texts.ts';
+import { leadSender, raiseChatNotice } from '../chat-raise.ts';
 import { readRunFiles } from '../hand-step-file.ts';
 import { callerOf } from '../inputs.ts';
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Access, type Kit } from '../kit.ts';
@@ -73,6 +74,24 @@ export async function decisions(args: ParsedArgs, runtime: CliRuntime): Promise<
   return EXIT.ok;
 }
 
+/**
+ * A decision notice per card of the batch the lead just asked (#2806), beside the meeting or the lead's own message:
+ * the card's question, its default and its due day. A wait of a team below names its task in the question, since a
+ * notice's task field is its own team's.
+ */
+async function chatTheBatch(runtime: CliRuntime, dk: DecisionsKit): Promise<void> {
+  const sender = leadSender(dk.config, (id) => dk.roster.nameOf(id));
+  for (const wait of [...dk.batch.pending, ...dk.batch.overdue]) {
+    const { card, due } = wait.task;
+    if (card === null) {
+      continue;
+    }
+    const question = wait.team === undefined ? card.question : `${taskLabel(wait.task, wait.team)}: ${card.question}`;
+    const fields = { question, ...(card.byDefault === '' ? {} : { default: card.byDefault }), ...(due === null ? {} : { due: dk.zone.day(new Date(due)).slice(5) }) };
+    await raiseChatNotice(runtime, dk.kit.paths, dk.config, sender, { kind: 'decision', ...(wait.team === undefined ? { task: wait.task.id } : {}), fields });
+  }
+}
+
 /** `decisions asked`: the lead records that it asked the owner the batch, the waits not yet asked and the ones past due. */
 export async function decisionsAsked(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const dk = await decisionsKit(args, runtime, 'write', asRead);
@@ -90,6 +109,7 @@ export async function decisionsAsked(args: ParsedArgs, runtime: CliRuntime): Pro
     return EXIT.ok;
   }
   await new AskedStore(runtime.files, dk.kit.paths.decisionsAsked).write({ askedAt: new Date(dk.now).toISOString(), by: dk.lead, ids });
+  await chatTheBatch(runtime, dk);
   runtime.out.stdout(`ASKED ${ids.length} decision(s) ${dk.zone.weekdayMinute(new Date(dk.now))}: ${ids.join(', ')}; ${nextBatchText(dk.batch, dk.zone)} holds the waits set since and the ones past due`);
   return EXIT.ok;
 }
