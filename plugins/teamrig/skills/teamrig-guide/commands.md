@@ -3118,7 +3118,7 @@ nothing yet. The team is yours or one below it, and it has no team below it: mar
 below a frozen one still works. Once marked, every write of the team on this machine is refused, naming the machine it
 moved to, while its files stay here for a rollback. Nothing here starts its sessions or works for it either: `launch`
 and the idle pass's reopen are refused, the logon restore drops its sessions with "its team moved to <machine>", and
-its GitHub watch does not start, a running one stopping at its next round; `close` still runs, to shut its tabs.
+its issue watch does not start, a running one stopping at its next round; `close` still runs, to shut its tabs.
 Marking a team marked before names the mark it replaces.
 
 It is refused, exit 2, when the caller is not the lead, for a team that is neither the caller's nor below it, and for a
