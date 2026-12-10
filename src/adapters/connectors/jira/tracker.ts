@@ -9,7 +9,9 @@ import {
   stampCredit,
   stringField,
   type CloseReason,
+  type CommentEdits,
   type HostAssignee,
+  type HostPostedComment,
   type HostComments,
   type HostEnd,
   type HostIssue,
@@ -290,6 +292,26 @@ function foundIssue(repo: string, project: JiraProject, value: unknown): FoundIs
   return { target: { repo, number }, title, state: isDoneStatus(status) ? 'closed' : 'open', pull: false };
 }
 
+/** A Jira comment id: digits, the first not 0. */
+const COMMENT_ID = /^[1-9][0-9]{0,18}$/u;
+
+/**
+ * The comment id `text` names: its digits, or a link to an issue's page on a site that names the comment, as Jira's
+ * own comment links do (`/browse/<KEY>?focusedCommentId=<id>`, with or without `#comment-<id>`); else undefined.
+ */
+export function jiraCommentId(text: string): string | undefined {
+  const trimmed = text.trim();
+  if (COMMENT_ID.test(trimmed)) {
+    return trimmed;
+  }
+  if (!URL.canParse(trimmed)) {
+    return undefined;
+  }
+  const url = new URL(trimmed);
+  const id = url.searchParams.get('focusedCommentId') ?? '';
+  return url.protocol === 'https:' && /^\/browse\/[A-Z][A-Z0-9_]*-[1-9][0-9]*$/u.test(url.pathname) && COMMENT_ID.test(id) ? id : undefined;
+}
+
 /** One read comment, or undefined when it does not read as one or was neither posted nor edited at or after `since`. */
 function readComment(value: unknown, since: number): ReadComment | undefined {
   if (!isRecord(value)) {
@@ -407,6 +429,44 @@ export class JiraTracker implements Tracker {
       ? { kind: 'unreachable', reason: signIn.reason }
       : { kind: 'reached', access: accessLine(project.site, use, this.client.method), scope: project.site };
   }
+
+  /**
+   * A posted comment's edit (T5081): its id read from digits or a comment's link, the comment read on the issue's own
+   * comment path (so one of another issue is not found) for its author's account and its text, and its text replaced,
+   * stamped as a comment is. An id of anything but digits sends nothing, so no text reaches the request's path.
+   */
+  readonly commentEdits: CommentEdits = {
+    commentId: jiraCommentId,
+    commentOf: async (target: IssueTarget, id: string): Promise<HostPostedComment> => {
+      const place = this.place(target);
+      if (place.kind === 'failed') {
+        return place;
+      }
+      if (!COMMENT_ID.test(id)) {
+        return { kind: 'missing' };
+      }
+      const answer = await this.client.get(place.project.site, `/issue/${place.key}/comment/${id}`);
+      if (answer.kind !== 'ok') {
+        return answer.kind === 'missing' ? { kind: 'missing' } : answer;
+      }
+      const author = isRecord(answer.body) ? accountId(recordField(answer.body, 'author')) : '';
+      return author === '' || !isRecord(answer.body) ? failed(`Jira's answer for the comment ${id} of ${place.key} names no author`) : { kind: 'read', author, body: adfText(answer.body['body']) };
+    },
+    editComment: async (target: IssueTarget, id: string, body: string): Promise<HostEnd> => {
+      const place = this.place(target);
+      if (place.kind === 'failed') {
+        return place;
+      }
+      if (!COMMENT_ID.test(id)) {
+        return failed(`${JSON.stringify(id)} is no Jira comment id: one is digits`);
+      }
+      if (textAdf(body).content.length === 0) {
+        return failed('a comment is not emptied: Jira takes no empty comment');
+      }
+      const answer = await this.client.put(place.project.site, `/issue/${place.key}/comment/${id}`, { body: this.document(body) });
+      return answer.kind === 'ok' ? { kind: 'done' } : answer.kind === 'missing' ? failed(`Jira shows no comment ${id} of ${place.key} the sign-in can see`) : answer;
+    },
+  };
 
   /**
    * A search of one project: one page of Jira's search for issues whose text holds the words, quoted as one JQL
