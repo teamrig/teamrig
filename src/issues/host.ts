@@ -429,8 +429,41 @@ export interface Renamable {
   readonly renames?: RepoRenames;
 }
 
+/**
+ * One posted comment as a comment edit reads it first: who wrote it, by the login the tracker's viewer read names
+ * (Assignees.viewer), and its text; missing when the thread holds no such comment the access can see, a comment of
+ * another thread among them; or the read failed.
+ */
+export type HostPostedComment =
+  | { readonly kind: 'read'; readonly author: string; readonly body: string }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+/** A tracker's edit of one posted comment in place (T5081): its link read, the comment read, its text replaced. */
+export interface CommentEdits {
+  /**
+   * The tracker's id of the comment `text` names: the id itself, or a link to the comment as the tracker shows it (a
+   * web page's address); undefined when it names none. The tracker reads its own links, so the core knows no host's.
+   */
+  commentId(text: string): string | undefined;
+  /** The comment `id` of the thread `target`, read before an edit so only one the team's access wrote is changed. */
+  commentOf(target: IssueTarget, id: string): Promise<HostPostedComment>;
+  /** Replaces the text of the comment `id` of the thread `target` with `body`; its author and place stay. */
+  editComment(target: IssueTarget, id: string, body: string): Promise<HostEnd>;
+}
+
+/** A tracker's comment edit, when it has one. */
+export interface CommentEditable {
+  /**
+   * A capability (an optional member, so no plugin API version rises), so a tracker that cannot edit a posted
+   * comment leaves it out and `issue edit --comment` says so.
+   */
+  readonly commentEdits?: CommentEdits;
+}
+
 /** A tracker: where a team's issues live, with every capability over them. */
-export interface Tracker extends HostAccess, IssueStore, Comments, Labels, Assignees, IssueLinks, IssueEvents, StatusFields, Searchable, Reopenable, Clocked, ThreadReadable, Renamable {}
+export interface Tracker
+  extends HostAccess, IssueStore, Comments, Labels, Assignees, IssueLinks, IssueEvents, StatusFields, Searchable, Reopenable, Clocked, ThreadReadable, Renamable, CommentEditable {}
 
 /** A code host's pull requests, read. */
 export interface PullRequests {

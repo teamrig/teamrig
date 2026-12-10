@@ -1,5 +1,6 @@
 import type {
   CloseReason,
+  CommentEdits,
   HostAssignee,
   HostComments,
   HostEnd,
@@ -60,6 +61,7 @@ export class StaleGuardTracker implements Tracker {
   readonly threadReads?: ThreadReads;
   readonly reopen?: IssueReopen;
   readonly renames?: RepoRenames;
+  readonly commentEdits?: CommentEdits;
   private readonly inner: Tracker;
   private readonly seen: ReadonlyMap<string, Seen>;
   private readonly now: number;
@@ -91,6 +93,15 @@ export class StaleGuardTracker implements Tracker {
     if (reopen !== undefined) {
       this.reopen = {
         reopenIssue: (target) => this.guarded(target, () => reopen.reopenIssue(target), (mark) => ({ ...mark, state: 'open' })),
+      };
+    }
+    const edits = inner.commentEdits;
+    if (edits !== undefined) {
+      // A mark counts comments and keeps no comment's text, so an edit moves nothing; it still needs the thread fresh.
+      this.commentEdits = {
+        commentId: (text) => edits.commentId(text),
+        commentOf: (target, id) => edits.commentOf(target, id),
+        editComment: (target, id, body) => this.guarded(target, () => edits.editComment(target, id, body), (mark) => mark),
       };
     }
   }

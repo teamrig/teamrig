@@ -134,6 +134,20 @@ describe('the stale-write gate (T3211)', () => {
     assert.deepEqual(host.calls, []);
   });
 
+  it('guards a comment edit, moving no mark, and passes its reads straight through (T5081)', async () => {
+    const host = new FakeIssueHost().holdsRead(7, READ).holdsComment(TARGET, '42', 'sync-bot', 'Old words');
+    const guard = guarded(host);
+    assert.equal(guard.commentEdits?.commentId('https://github.com/acme/web/issues/7#issuecomment-42'), '42');
+    assert.deepEqual(await guard.commentEdits?.commentOf(TARGET, '42'), { kind: 'read', author: 'sync-bot', body: 'Old words' });
+    assert.deepEqual(await guard.commentEdits?.editComment(TARGET, '42', 'New words'), { kind: 'done' });
+    assert.deepEqual(guard.kept().map((seen) => seen.mark), [markOf(READ)]);
+    assert.equal(host.commentText(TARGET, '42'), 'New words');
+    const stale = new FakeIssueHost().holdsRead(7, { ...READ, comments: 3 }).holdsComment(TARGET, '42', 'sync-bot', 'Old words');
+    assert.equal((await guarded(stale).commentEdits?.editComment(TARGET, '42', 'New words'))?.kind, 'failed');
+    assert.deepEqual(stale.calls, []);
+    assert.equal(guarded(new FakeIssueHost().withoutCommentEdits()).commentEdits, undefined);
+  });
+
   it('passes the rename read straight through, as it writes nothing (#1496)', async () => {
     const guard = guarded(new FakeIssueHost().moved('acme/old', 'acme/web'));
     assert.deepEqual(await guard.renames?.repoName('acme/web', 'acme/old'), { kind: 'found', name: 'acme/web' });
