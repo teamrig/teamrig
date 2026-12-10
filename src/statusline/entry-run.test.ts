@@ -1,11 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
 import { hostNameIfKnown, hostOf, usageIfMetered } from '../cli/host.ts';
 import { EXIT } from '../cli/runtime.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { APP, CliHarness, KIT, TEAM } from '../testing/cli-harness.ts';
 import type { EntryDeps } from './entry.ts';
-import { runStatusLineEntry, type EntryIo } from './entry-run.ts';
+import { runStatusLineEntry, streamEntryIo, type EntryIo } from './entry-run.ts';
 
 const SESSION = '0000000a-0000-4000-8000-000000000002';
 const LIMITED: JsonRecord = { ...TEAM, budget: { weeklyLimitW: 1_000_000_000 } };
@@ -99,5 +100,23 @@ describe('runStatusLineEntry', () => {
       assert.deepEqual(seen.full, [{ argv: ['statusline', ...argv], input: INPUT }], argv.join(' '));
       assert.equal(seen.depsAsked, 0, argv.join(' '));
     }
+  });
+
+  it('never rejects: a full command that fails is one line on stderr, so the launcher does not run it again', async () => {
+    const { io, seen } = recording(INPUT, NO_DEPS);
+    await runStatusLineEntry(['--other'], { ...io, runFull: () => Promise.reject(new Error('the CLI did not load')) });
+    assert.deepEqual(seen.stderr, ['teamrig statusline: the CLI did not load\n']);
+  });
+});
+
+describe('streamEntryIo', () => {
+  it('reads the whole stdin as text and writes each output to its own stream as given', async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const io = streamEntryIo(Readable.from(['{"a":', '1}\n']), { write: (line) => out.push(line) }, { write: (line) => err.push(line) });
+    assert.equal(await io.readStdin(), '{"a":1}\n');
+    io.write('line\n');
+    io.writeError('warning\n');
+    assert.deepEqual([out, err], [['line\n'], ['warning\n']]);
   });
 });
