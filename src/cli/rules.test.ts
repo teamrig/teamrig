@@ -129,12 +129,12 @@ describe('teamrig rules write', () => {
     assert.equal(await kit.files.read(RULES), undefined);
   });
 
-  it('refuses a text holding a bidi mark or an escape, and logs nothing, while line breaks and tabs pass', async () => {
+  it('refuses a text holding a bidi mark, an escape or a zero-width character, and logs nothing, while line breaks and tabs pass', async () => {
     const kit = new CliHarness(TEAM);
-    for (const hidden of ['- Ship ‮small.\n', '- Ship \x1b[8msmall.\n']) {
+    for (const hidden of ['- Ship \u202esmall.\n', '- Ship \x1b[8msmall.\n', '- Ship\u200b small.\n', '- Ship small.\u{e0041}\n']) {
       const result = await kit.run(['rules', 'write', '--session', 'lead', '--text', hidden, '--yes']);
       assert.equal(result.code, EXIT.refused, JSON.stringify(hidden));
-      assert.match(result.stdout[0] ?? '', /^REFUSED the text holds a control character or bidi mark/);
+      assert.match(result.stdout[0] ?? '', /^REFUSED the text holds a control character or invisible format character/);
     }
     assert.equal(await kit.files.read(RULES), undefined);
     assert.equal(await kit.files.read(LOG), undefined);
