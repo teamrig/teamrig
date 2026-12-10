@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { promptLine, replyLine, resultsLine, transcript, type FixtureTool } from '../testing/transcript-lines.ts';
+import { compactLine, promptLine, replyLine, resultsLine, summaryLine, transcript, type FixtureTool } from '../testing/transcript-lines.ts';
 import type { UsageMeter } from '../ports/host/index.ts';
 import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { shippedUsage } from '../testing/shipped-usage.ts';
-import { chainOf, nudgeLine, type Chain } from './loop-nudge.ts';
+import { chainOf, nudgeLine, turnToolsOf, type Chain } from './loop-nudge.ts';
 
 const reader = shippedTranscripts();
 const METER = shippedUsage();
@@ -42,6 +42,23 @@ describe('chainOf', () => {
 
   it('starts again at a prompt, so a run never spans two turns', () => {
     assert.equal(chain([...call(read()), ...call(read()), promptLine(AT), ...call(read())]).length, 1);
+  });
+
+  // The reset paths of the count (#1521): a compaction's summary starts the run again, as its context and so the
+  // price of a re-read are new; a Stop hook's push is the host's own text, so the run goes on through it.
+  it('starts again after a compaction, at the summary that resumes the turn', () => {
+    assert.equal(chain([promptLine(AT), ...call(read()), ...call(read()), compactLine(AT), summaryLine(AT), ...call(read())]).length, 1);
+  });
+
+  it("goes on through a Stop hook's push, which is no prompt", () => {
+    const push = JSON.stringify({ type: 'user', isMeta: true, isSidechain: false, timestamp: AT, message: { role: 'user', content: 'Stop hook feedback:\nkeep going' } });
+    assert.equal(chain([promptLine(AT), ...call(read()), ...call(read()), push, ...call(read())]).length, 3);
+  });
+
+  it("gives the lead's search count the same turn: a compaction's summary starts it again", () => {
+    const after = tool('Grep');
+    const lines = [promptLine(AT), ...call(tool('Grep')), ...call(tool('Grep')), compactLine(AT), summaryLine(AT), ...call(after)];
+    assert.deepEqual(turnToolsOf(reader, transcript(lines), false, undefined).map((each) => each.id), [after.id]);
   });
 
   it('ends the run at a call with several tools or one tool of another kind', () => {
