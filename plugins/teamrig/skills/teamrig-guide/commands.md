@@ -5457,8 +5457,8 @@ it. `permissions` and `budget` are never delegated, and a gate not in `[ownerGat
 team's `state/delegations.jsonl`, which only this command writes: a line added or changed by hand suspends every
 delegation until the owner fixes or moves the file.
 
-Only the owner runs it, typed at a terminal: it is refused where Claude Code sets `$CLAUDECODE` (an agent's tool call,
-a script it runs or a hook), and unless both its input and output are a terminal.
+Only the owner runs it, typed at a terminal: it is refused wherever an AI CLI marks its agent's processes (an agent's
+tool call, a script it runs or a hook), and unless both its input and output are a terminal.
 
 Flags:
 
