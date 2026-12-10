@@ -22,13 +22,18 @@ export interface MaybeTerminal {
   readonly isTTY?: boolean | undefined;
 }
 
+/** True when both stdin and stdout are a terminal: a person typing, not a session, a pipe or a file. */
+export function bothTerminals(stdin: MaybeTerminal, stdout: MaybeTerminal): boolean {
+  return stdin.isTTY === true && stdout.isTTY === true;
+}
+
 /**
  * The real terminal: the program shares this process's stdio, so what the person types goes to it and never passes
  * teamrig. No time limit, as it waits on the person.
  */
 export function nodeTerminal(stdin: MaybeTerminal, stdout: MaybeTerminal): Terminal {
   return {
-    interactive: stdin.isTTY === true && stdout.isTTY === true,
+    interactive: bothTerminals(stdin, stdout),
     run: (request) =>
       new Promise((resolve, reject) => {
         const env = request.env === undefined ? {} : { env: request.env };
