@@ -6,8 +6,11 @@ import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.
 import { commentNode, FakeGh, ghCommit, ghIssue, ghPull, ghPullStand, restComment, sentBody, sentOf, STAND_HEAD } from '../../../testing/fake-gh.ts';
 import {
   assigneeReadArgs,
+  commentReadArgs,
   commitReadArgs,
   isAssigneeRead,
+  isCommentEdit,
+  isCommentRead,
   isCommentsRead,
   isPullFilesRead,
   isIssueAssign,
@@ -52,7 +55,7 @@ import {
   type GhResult,
   type GhRunner,
 } from './gh.ts';
-import { fullNameIn, GitHubIssueHost, issueIdIn, labelNamesIn, loginIn, pullMarkIn, threadIn, threadReadIn } from './host.ts';
+import { fullNameIn, GitHubIssueHost, githubCommentId, issueIdIn, labelNamesIn, loginIn, postedCommentIn, pullMarkIn, threadIn, threadReadIn } from './host.ts';
 import { ISSUE_LIMIT, issuePageArgs } from './issues.ts';
 import { CLOSED_ISSUES_QUERY, PULL_PAGE_SIZE } from './queries.ts';
 import { PULL_LIMIT } from './pulls.ts';
@@ -489,6 +492,52 @@ describe('GitHubIssueHost long text (T5636)', () => {
     assert.deepEqual(await host.editBody(TARGET, long), { kind: 'done' });
     assert.deepEqual(gh.ran.map(sentBody), [withStampFooter(long), withStampFooter(long), withStampFooter(long)]);
     assert.ok(gh.ran.every((request) => request.args.join(' ').length < 100), 'every argument list stays short');
+  });
+});
+
+describe('GitHubIssueHost.commentEdits (T5081)', () => {
+  it('reads a comment id from its digits or a GitHub comment link, and nothing else', () => {
+    assert.equal(githubCommentId(' 123456 '), '123456');
+    assert.equal(githubCommentId('https://github.com/acme/web/issues/7#issuecomment-123456'), '123456');
+    assert.equal(githubCommentId('https://github.com/acme/web/pull/8#issuecomment-99'), '99');
+    for (const text of ['0123', 'abc', '', 'https://github.com/acme/web/issues/7', 'https://example.com/acme/web/issues/7#issuecomment-1', 'https://github.com/acme/web/issues/7#issuecomment-1 x']) {
+      assert.equal(githubCommentId(text), undefined, text);
+    }
+  });
+
+  it('reads the author and text of a comment of the thread named, elsewhere for another thread, undefined when a field lacks', () => {
+    const answer = (fields: Record<string, unknown>): string => JSON.stringify({ id: 5, body: 'Hi', user: { login: 'octo' }, issue_url: 'https://api.github.com/repos/acme/web/issues/7', ...fields });
+    assert.deepEqual(postedCommentIn(answer({}), 7), { author: 'octo', body: 'Hi' });
+    assert.equal(postedCommentIn(answer({}), 17), 'elsewhere');
+    assert.equal(postedCommentIn(answer({ issue_url: 'https://api.github.com/repos/acme/web/issues/77' }), 7), 'elsewhere');
+    for (const broken of [answer({ body: null }), answer({ user: null }), answer({ issue_url: 1 }), answer({ user: { login: 'not a login' } }), 'not json', '[]']) {
+      assert.equal(postedCommentIn(broken, 7), undefined, broken);
+    }
+  });
+
+  it('reads a comment of the thread through the allowlisted read, missing for another thread, a bad id or one GitHub does not show', async () => {
+    const gh = new FakeGh().holdsPostedComment('acme/web', 41, { issue: 7, author: 'octo', body: 'Old' }).holdsPostedComment('acme/web', 42, { issue: 8, author: 'octo', body: 'Other' });
+    const edits = hostWith(gh).commentEdits;
+    assert.deepEqual(await edits.commentOf(TARGET, '41'), { kind: 'read', author: 'octo', body: 'Old' });
+    assert.deepEqual(await edits.commentOf(TARGET, '42'), { kind: 'missing' });
+    assert.deepEqual(await edits.commentOf(TARGET, '43'), { kind: 'missing' });
+    assert.deepEqual(await edits.commentOf(TARGET, '4x'), { kind: 'missing' });
+    assert.deepEqual(gh.ran.map((request) => request.args), [commentReadArgs('acme/web', '41'), commentReadArgs('acme/web', '42'), commentReadArgs('acme/web', '43')]);
+    assert.ok(gh.ran.every((request) => isCommentRead(request.args)));
+    const odd = new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' });
+    const failed = await hostWith(odd).commentEdits.commentOf(TARGET, '41');
+    assert.ok(failed.kind === 'failed' && failed.reason === 'gh printed no author and text for the comment 41', JSON.stringify(failed));
+  });
+
+  it("replaces a comment's text stamped through the allowlisted edit, with the owner's token, and says a comment GitHub does not show", async () => {
+    const gh = new FakeGh().holdsPostedComment('acme/web', 41, { issue: 7, author: 'octo', body: 'Old' });
+    const host = hostWith(gh, new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token'));
+    assert.deepEqual(await host.commentEdits.editComment(TARGET, '41', 'New $(x) @file'), { kind: 'done' });
+    assert.deepEqual(gh.ran.map(sentOf), [{ args: ['api', 'repos/acme/web/issues/comments/41', '-X', 'PATCH', '--input', '-'], input: JSON.stringify({ body: withStampFooter('New $(x) @file') }) }]);
+    assert.ok(isCommentEdit(gh.ran[0] ?? { args: [] }));
+    assert.deepEqual(gh.ran.map((request) => request.env['GH_TOKEN']), ['acme-issues-token']);
+    assert.equal(gh.postedCommentText('acme/web', 41), withStampFooter('New $(x) @file'));
+    assert.deepEqual(await host.commentEdits.editComment(TARGET, '43', 'New'), { kind: 'failed', reason: 'GitHub shows no comment 43 the access can see' });
   });
 });
 

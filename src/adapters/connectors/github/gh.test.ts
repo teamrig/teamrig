@@ -13,6 +13,11 @@ import {
 import {
   assigneeReadArgs,
   blockedByAddArgs,
+  commentEditCall,
+  commentReadArgs,
+  isCommentEdit,
+  isCommentIdText,
+  isCommentRead,
   fieldValueSetArgs,
   issueTypeSetArgs,
   isFieldValueSet,
@@ -367,6 +372,46 @@ describe('isIssueReopen', () => {
   });
 });
 
+describe('a comment read and edit (T5081)', () => {
+  const READ = commentReadArgs('acme/web', '42');
+  const EDIT = commentEditCall('acme/web', '42', 'Fixed: $(x) @file | y');
+  const EDIT_ARGS = ['api', 'repos/acme/web/issues/comments/42', '-X', 'PATCH', '--input', '-'];
+
+  it('takes the read and the edit they build, the edit body JSON on stdin that stays text', () => {
+    assert.deepEqual(READ, ['api', 'repos/acme/web/issues/comments/42', '-X', 'GET']);
+    assert.equal(isCommentRead(READ) && isAllowedGh(READ), true);
+    assert.deepEqual(EDIT, { args: EDIT_ARGS, input: JSON.stringify({ body: 'Fixed: $(x) @file | y' }) });
+    assert.equal(isCommentEdit(EDIT) && isAllowedGhCall(EDIT), true);
+    assert.equal(bodyFieldOf(commentEditCall('acme/web', '42', LONG_BODY).input), LONG_BODY);
+  });
+
+  it('refuses another method, a field, a flag, a bad id or repository, any key beside the body, and a file for --input', () => {
+    for (const args of [
+      ['api', 'repos/acme/web/issues/comments/42', '-X', 'DELETE'],
+      ['api', 'repos/acme/web/issues/comments/42', '-X', 'GET', '-f', 'body=x'],
+      ['api', 'repos/acme/web/issues/comments/042', '-X', 'GET'],
+      ['api', 'repos/acme/web/issues/comments/x', '-X', 'GET'],
+      ['api', 'repos/acme/../x/issues/comments/42', '-X', 'GET'],
+      ['api', 'repos/acme/web/issues/comments/42'],
+    ]) {
+      assert.equal(isCommentRead(args) || isAllowedGh(args), false, args.join(' '));
+    }
+    for (const call of [
+      { args: EDIT_ARGS, input: JSON.stringify({ body: 'b', title: 't' }) },
+      { args: EDIT_ARGS, input: JSON.stringify({ body: 7 }) },
+      { args: [...EDIT_ARGS.slice(0, 4), '--input', 'secret.txt'], input: JSON.stringify({ body: 'b' }) },
+      { args: [...EDIT_ARGS, '-f', 'body=x'], input: JSON.stringify({ body: 'b' }) },
+      { args: ['api', 'repos/acme/web/issues/comments/42', '-X', 'POST', '--input', '-'], input: JSON.stringify({ body: 'b' }) },
+    ]) {
+      assert.equal(isCommentEdit(call) || isAllowedGhCall(call), false, call.args.join(' '));
+    }
+  });
+
+  it('reads a comment id as digits only, the first not 0', () => {
+    assert.deepEqual(['42', '1234567890123', '0', '07', '4 2', '', 'x'].map(isCommentIdText), [true, true, false, false, false, false, false]);
+  });
+});
+
 describe('isIssueBodyEdit', () => {
   const EDIT = issueBodyCall(ISSUE, 'New spec: $(x) @file | y');
   const EDIT_ARGS = ['api', 'repos/acme/web/issues/7', '-X', 'PATCH', '--input', '-'];
@@ -399,7 +444,6 @@ describe('isIssueBodyEdit', () => {
       ['api', 'repos/acme/web/issues/7', '-X', 'PUT', '--input', '-'],
       ['api', 'repos/acme/web/issues/7', '--input', '-'],
       ['api', 'repos/acme/web/issues/7/comments', '-X', 'PATCH', '--input', '-'],
-      ['api', 'repos/acme/web/issues/comments/7', '-X', 'PATCH', '--input', '-'],
       ['api', 'repos/acme/web/pulls/7', '-X', 'PATCH', '--input', '-'],
       ['api', 'repos/acme/../issues/7', '-X', 'PATCH', '--input', '-'],
       ['api', 'repos/acme/web/issues', '-X', 'PATCH', '--input', '-'],
@@ -407,6 +451,9 @@ describe('isIssueBodyEdit', () => {
       assert.equal(isIssueBodyEdit({ ...EDIT, args }), false, args.slice(1).join(' '));
       assert.equal(isAllowedGhCall({ ...EDIT, args }), false, args.slice(1).join(' '));
     }
+    const commentEdit = { ...EDIT, args: ['api', 'repos/acme/web/issues/comments/7', '-X', 'PATCH', '--input', '-'] };
+    assert.equal(isIssueBodyEdit(commentEdit), false, 'a comment edit is no body edit, though the runner takes it (T5081)');
+    assert.equal(isCommentEdit(commentEdit), true);
   });
 
   it('refuses a body write with no stdin, and stdin on any other run', () => {
@@ -1347,7 +1394,7 @@ describe('ghRunnerOver', () => {
     }
     await assert.rejects(
       ghRunnerOver(run).run({ args: ['issue', 'close', '7'], env: {} }),
-      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
+      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
     );
     assert.deepEqual(asked, []);
   });
