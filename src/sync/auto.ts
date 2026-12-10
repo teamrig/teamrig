@@ -99,6 +99,8 @@ export interface SyncRun {
   readonly runs: ReadonlyMap<string, WorkflowWatch>;
   /** The workflows whose verdict this run turned, failed or passed again (failed-runs.ts). */
   readonly runNews: readonly RunNews[];
+  /** The sessions the watch names to tell of that news (failedRuns.notify); none sends it to the lead. */
+  readonly runNotify: readonly string[];
 }
 
 /** A repository a sync could not read, or whose tasks the task list refused, and why. */

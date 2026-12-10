@@ -385,7 +385,8 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (auto) {
     // Only --auto tells a watched workflow's turn (failedRuns, T6803), so only it reads the runs; a read that
     // fails keeps the watch, so the next run still tells the turn.
-    const watchedRuns = await syncWatchedRuns(codeHost.workflowRuns, config.github.failedRuns.workflows, last?.runs ?? new Map());
+    const watch = config.github.failedRuns;
+    const watchedRuns = await syncWatchedRuns(codeHost.workflowRuns, watch.workflows, last?.runs ?? new Map());
     for (const failure of watchedRuns.failures) {
       say(`FAILED ${failure.repo}: ${failure.reason}; its watch stays as it was`);
       ends.push('failed');
@@ -394,7 +395,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     watchedRuns.news.forEach((news) => say(`RUN NEWS ${runNewsLine(news)}`));
     const duplicates = await newIssueDuplicates(register, issueAdded, new Date(runtime.clock.now()), config.github);
     duplicates.forEach((find) => say(duplicateRunLine(find, config.github.similarThreshold)));
-    (await reportAutoSync(runtime, kit, config, { added, failures, leftOut, pulls, pullNews: news, security, mentions, mentionRoutes, mentionCuts, activityRoutes: activity, issues: issueMarks, runs: watchedRuns.runs, runNews: watchedRuns.news, issueRoutes, scopeHolds, duplicates })).forEach(say);
+    (await reportAutoSync(runtime, kit, config, { added, failures, leftOut, pulls, pullNews: news, security, mentions, mentionRoutes, mentionCuts, activityRoutes: activity, issues: issueMarks, runs: watchedRuns.runs, runNews: watchedRuns.news, runNotify: watch.notify, issueRoutes, scopeHolds, duplicates })).forEach(say);
   } else if (news.size > 0) {
     say(`NOTE only ${KIT_NAME} issue sync --auto tells the pull request news and keeps what it read, so the next run names it again`);
   }

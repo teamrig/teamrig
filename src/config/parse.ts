@@ -960,18 +960,26 @@ function parseGithub(read: ConfigReader, raw: JsonRecord, sessions: readonly str
     ...readGithubWatcher(read, raw, sessions),
     ...(issueAtAdd === undefined ? {} : { issueAtAdd }),
     stamp: read.boolean(raw, 'stamp', 'github', DEFAULT_GITHUB.stamp),
-    failedRuns: readFailedRuns(read, read.section(raw, 'failedRuns', 'github'), repos, sessions),
+    failedRuns: readFailedRuns(read, { raw, section: 'github', defaults: DEFAULT_GITHUB.failedRuns }, repos, sessions),
   };
+}
+
+/** Where a code host's failed-run watch sits: the host's config section, read whole, and the defaults it falls back on. */
+interface FailedRunsSource {
+  readonly raw: JsonRecord;
+  readonly section: string;
+  readonly defaults: FailedRunsConfig;
 }
 
 /**
  * The failed-run watch (T6803): workflows of `repos` only, as the read reaches no other repository, and sessions of this
  * team only, as an inbox line to another team's session would skip its lead; anything else is reported and left out,
- * each kept once.
+ * each kept once. The code host's section is given, so the watch reads alike under any host that lists repositories.
  */
-function readFailedRuns(read: ConfigReader, raw: JsonRecord, repos: readonly string[], team: readonly string[]): FailedRunsConfig {
-  const path = 'github.failedRuns';
-  const defaults = DEFAULT_GITHUB.failedRuns;
+function readFailedRuns(read: ConfigReader, source: FailedRunsSource, repos: readonly string[], team: readonly string[]): FailedRunsConfig {
+  const { section, defaults } = source;
+  const path = `${section}.failedRuns`;
+  const raw = read.section(source.raw, 'failedRuns', section);
   const workflows: string[] = [];
   const listed = CONFIG_LIMITS.failedRunWorkflows;
   for (const entry of read.stringList(raw, 'workflows', path, defaults.workflows, shortLine(listed.maxLength, isWorkflowRef), listed.maxItems)) {
@@ -981,7 +989,7 @@ function readFailedRuns(read: ConfigReader, raw: JsonRecord, repos: readonly str
     }
     const key = workflowRefText(ref);
     if (!repos.includes(ref.repo)) {
-      read.report(`${path}.workflows`, `${describe(entry)} is not in one of github.repos`);
+      read.report(`${path}.workflows`, `${describe(entry)} is not in one of ${section}.repos`);
     } else if (workflows.includes(key)) {
       read.report(`${path}.workflows`, `${describe(entry)} is listed twice`);
     } else {
