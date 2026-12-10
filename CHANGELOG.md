@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.550.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.550.0...teamrig-v0.550.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **guard:** build the guard entry's host in a tested module, so its coverage never hangs on host load (T6851) ([4c2054c](https://github.com/teamrig/teamrig/commit/4c2054c626993faa92e67546b8c8a7083910d46b)), closes [#3266](https://github.com/teamrig/teamrig/issues/3266)
+* **guards:** the commit guard asks about a word only known when it runs that may turn the hooks off (T4163) ([a973357](https://github.com/teamrig/teamrig/commit/a973357c6a1e71a6026be7f169a5e81a8375a13c))
+* **hooks:** the handover guard refuses every handover write from a tab bound to no session (T6680) ([5a65e07](https://github.com/teamrig/teamrig/commit/5a65e0756e46a15a7869756fe8458547aa0b88e6))
+* **register:** a task another session waits on starts past its class's spent share (T6455) ([56615fd](https://github.com/teamrig/teamrig/commit/56615fd3a57bc7de6b54d8ea84c32a8c098a126c))
+
 ## [0.550.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.549.0...teamrig-v0.550.0) (2026-12-10)
 
 
