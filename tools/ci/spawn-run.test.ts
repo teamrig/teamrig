@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { spawnRun } from './spawn-run.ts';
 
 /** Prints its stdin, its first argument and its working folder, and exits with the second. */
@@ -41,6 +41,24 @@ describe('spawnRun', () => {
       ).stdout.trim();
     assert.equal(argOf(true), process.platform === 'win32' ? 'a b' : '"a b"');
     assert.equal(argOf(false), '"a b"');
+  });
+
+  it('starts a verbatim program whose path holds a space, as node under Program Files', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'spawn-run-'));
+    try {
+      // A linked folder with a space in its name reaches node's own folder, so its path holds a space on any machine.
+      const spaced = join(folder, 'with space');
+      symlinkSync(dirname(process.execPath), spaced, 'junction');
+      const result = spawnRun(
+        { file: join(spaced, basename(process.execPath)), args: ['-e', 'console.log(process.argv[1])', '"a b"'], input: '', verbatim: true },
+        { env: process.env, cwd: tmpdir(), timeout: 30_000 },
+      );
+      assert.equal(result.stderr, '');
+      assert.equal(result.stdout.trim(), process.platform === 'win32' ? 'a b' : '"a b"');
+      assert.equal(result.status, 0);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it('answers a program that cannot start with no exit and the error as its stderr', () => {

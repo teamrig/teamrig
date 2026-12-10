@@ -24,7 +24,7 @@ export function setMembersOf(deps) {
         ['secret-guard', guardMember(secretGuardReplyOf)],
         ['db-write-guard', guardMember(dbWriteGuardReplyOf)],
         ['exec-guard', guardMember(execGuardReplyOf)],
-        ['pass-record-guard', guardMember((_runtime, guard, event) => passRecordGuardReplyOf(event, () => Promise.resolve(guard)))],
+        ['pass-record-guard', guardMember((runtime, guard, event) => passRecordGuardReplyOf(runtime, event, () => Promise.resolve(guard)))],
         ['install-guard', guardMember((runtime, _guard, event) => installGuardReplyOf(runtime, event))],
         ['service-role-guard', guardMember(serviceRoleGuardReplyOf)],
         ['picker-guard', passMember((runtime, _guard, event) => pickerGuardReplyOf(runtime, event))],

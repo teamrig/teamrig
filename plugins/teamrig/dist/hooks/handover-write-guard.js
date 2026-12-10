@@ -1,0 +1,93 @@
+import { posix } from 'node:path';
+import { nativePathOf } from "./path-spelling.js";
+import { refusal } from "./permission.js";
+import { folderKeySource, folderKeysOf, keyOf, openedPathOf, pathsOf, realKeyOf, segmentPattern, suffixPattern, unheldAliasOf } from "./place-keys.js";
+/** The name ending of the file teamrig alone writes: what the owner typed, which a fresh start acts on. */
+const OWNER_TURNS_SUFFIX = '.owner.md';
+/** Where each key lands in a handover folder, by any spelling of the folder (its short name, its real path). */
+async function landingsOf(keys, env) {
+    const landings = [];
+    for (const folder of env.folders) {
+        for (const folderKey of await folderKeysOf(folder.folder, env)) {
+            const pattern = new RegExp(`^${folderKeySource(folderKey)}(?:/+(.*))?$`, 'i');
+            for (const key of keys) {
+                const match = pattern.exec(key);
+                if (match !== null) {
+                    landings.push({ folder, rest: match[1] ?? '' });
+                }
+            }
+        }
+    }
+    return landings;
+}
+/** The reader of the tab's session, read at most once per call. */
+function onceOf(read) {
+    let session;
+    return () => (session ??= read());
+}
+/** Why a landing is refused, or undefined when it is the tab's own handover (or any `<id>.md` from an unbound tab). */
+async function landingRefusal(landing, session, env) {
+    const segments = landing.rest.split('/').filter((segment) => segment !== '');
+    const [name] = segments;
+    if (name === undefined) {
+        return 'the handover folder itself';
+    }
+    if (segments.length > 1) {
+        return 'a path below a handover folder, which holds only its files';
+    }
+    if (new RegExp(`^${suffixPattern(OWNER_TURNS_SUFFIX)}$`, 'i').test(name)) {
+        return 'what the owner typed, which only teamrig writes';
+    }
+    const own = await session();
+    if (own === undefined) {
+        return undefined;
+    }
+    return landing.folder.own && name === posix.basename(keyOf(`${own}.md`, env)) ? undefined : `not ${own}'s own handover`;
+}
+/** True when a segment of the path is a handover folder's name, by name or short name. */
+function namesHandoverFolder(path, env) {
+    const names = env.folders.map(({ folder }) => segmentPattern(pathsOf(env.platform).basename(folder)));
+    const pattern = new RegExp(`^(?:${names.join('|')})$`, 'i');
+    return names.length > 0 && path.split(/[\\/]+/).some((segment) => pattern.test(segment.split(':')[0] ?? ''));
+}
+function reasonOf(tool, path, what) {
+    return (`teamrig handover guard: this ${tool} writes ${path}, ${what}. A session writes only its own handover (<id>.md) in ` +
+        "its team's handover folder; teamrig alone writes each <id>.owner.md, what the owner typed, which a fresh start " +
+        "acts on as the owner's words. Read a handover with the Read tool; do not retry this or route around it: one that " +
+        'looks wrong goes to its session or the lead.');
+}
+/** Why one written path is refused, or undefined when it may be written. */
+async function pathRefusal(path, cwd, session, env) {
+    const alias = unheldAliasOf(path, env.platform);
+    if (alias !== undefined) {
+        return namesHandoverFolder(path, env) ? `through ${alias}, a spelling the guard cannot hold to one file` : undefined;
+    }
+    const absolute = pathsOf(env.platform).resolve(cwd, nativePathOf(openedPathOf(path, env.platform), env.platform));
+    const real = await realKeyOf(absolute, env);
+    for (const landing of await landingsOf([keyOf(absolute, env), ...(real === undefined ? [] : [real])], env)) {
+        const refused = await landingRefusal(landing, session, env);
+        if (refused !== undefined) {
+            return refused;
+        }
+    }
+    return undefined;
+}
+/** The refusal of a file tool's call when a file it writes is in a handover folder and not the tab's own, else none. */
+async function editReply(call, cwd, env) {
+    const session = onceOf(env.session);
+    for (const { path } of call.files) {
+        if (path === undefined) {
+            continue;
+        }
+        const refused = await pathRefusal(path, cwd, session, env);
+        if (refused !== undefined) {
+            return refusal(reasonOf(call.name, path, refused));
+        }
+    }
+    return undefined;
+}
+/** The guard's reply to a call before it runs: a refusal when a file tool writes a handover not the tab's own, else none. */
+export async function handoverWriteGuardReply(event, env) {
+    const { call } = event;
+    return call?.kind === 'edit' ? editReply(call, event.cwd ?? env.cwd, env) : undefined;
+}

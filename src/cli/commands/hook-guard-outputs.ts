@@ -4,6 +4,7 @@ import type { KitConfig } from '../../config/types.ts';
 import { formatAddress } from '../../core/address.ts';
 import { query } from '../../core/git-run.ts';
 import { errorMessage } from '../../core/guards.ts';
+import { ID_PATTERN } from '../../core/ids.ts';
 import { KIT_INSTALL_ENTRIES, KIT_OVERLAY_FOLDER, resolveKitHome } from '../../core/home.ts';
 import { checkClient, clientRootOf } from '../../exec/client-integrity.ts';
 import { ClientInstalls, ShellPathSearch } from '../../exec/client-launch.ts';
@@ -12,6 +13,7 @@ import { deliveryWriteGuardReply, deliveryWritePlacesOf, writesAFile } from '../
 import { execGuardReply, type TabIdentity } from '../../hooks/exec-guard.ts';
 import { githubReposOf } from '../../hooks/gh-write-refusals.ts';
 import { remoteReposOf } from '../../hooks/gh-writes.ts';
+import { handoverWriteGuardReply, type HandoverFolder } from '../../hooks/handover-write-guard.ts';
 import { installGuardReply, type GuardedPlace } from '../../hooks/install-guard.ts';
 import { packageGuardOf, packageGuardReply } from '../../hooks/package-guard.ts';
 import { passRecordGuardReply } from '../../hooks/pass-record-guard.ts';
@@ -27,7 +29,7 @@ import { STAGING_FOLDER } from '../../team-move/import-apply.ts';
 import { IMPORT_RECORD_PATH } from '../../team-move/import-writes.ts';
 import { runBy } from '../agent-run.ts';
 import { hookFilePlacesOf, secretFilesOf, sessionVariablesOf, skillFolderPlacesOf } from '../host.ts';
-import { rosterOf, type Kit } from '../kit.ts';
+import { openKit, rosterOf, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { leadAboveOf, teamsFolderOf } from '../tree.ts';
 import type { GuardLoad } from './hook-guard-load.ts';
@@ -236,13 +238,48 @@ export function deliveryWriteGuardReplyOf(guard: GuardLoad | undefined, event: H
 }
 
 /**
+ * Every team's handover folder under the kit home (T6385), the tab's own team's marked own. A team whose config does
+ * not load still has its folder, so a broken config is no way around the guard.
+ */
+async function handoverFoldersOf(runtime: CliRuntime, kit: Kit | undefined): Promise<HandoverFolder[]> {
+  const own = kit?.paths.team;
+  const others = (await runtime.files.list(teamsFolderOf(runtime))).filter((team) => ID_PATTERN.test(team) && team !== own);
+  const folders = await Promise.all(others.map(async (team) => ({ folder: (await openKit(runtime, team)).paths.handover, own: false })));
+  return kit === undefined ? folders : [{ folder: kit.paths.handover, own: true }, ...folders];
+}
+
+/**
+ * The handover write guard's reply (T6385): a refusal of a file tool's write in any team's handover folder but the
+ * tab's own `<id>.md` in its own team's; none when it lets the call go. The tab's session is read only for a write
+ * that lands in a handover folder.
+ */
+export async function handoverWriteGuardReplyOf(runtime: CliRuntime, guard: GuardLoad | undefined, event: HookEvent): Promise<HookReply | undefined> {
+  const kit = guard?.kit;
+  return handoverWriteGuardReply(event, {
+    cwd: runtime.cwd,
+    platform: runtime.platform,
+    canonical: (path) => runtime.worktrees.files.canonical(path),
+    folders: await handoverFoldersOf(runtime, kit),
+    session: async () => {
+      const identity = await tabIdentityOf(runtime, kit, event.session ?? null);
+      return identity.kind === 'bound' ? identity.session : undefined;
+    },
+  });
+}
+
+/**
  * The pass record guard's reply, as `hook pass-record-guard` and its member of `hook guards` both give it: a refusal
  * of a session's own write of a tree's pass record, else of a file tool's write of the delivery queue's own files
- * (T4265). Only a file tool's call opens the team config.
+ * (T4265), else of a file tool's write of a handover not the tab's own (T6385). Only a file tool's call opens the team
+ * config.
  */
-export async function passRecordGuardReplyOf(event: HookEvent, guard: () => Promise<GuardLoad | undefined>): Promise<HookReply | undefined> {
+export async function passRecordGuardReplyOf(runtime: CliRuntime, event: HookEvent, guard: () => Promise<GuardLoad | undefined>): Promise<HookReply | undefined> {
   const passRecord = passRecordGuardReply(event);
-  return passRecord === undefined && writesAFile(event) ? deliveryWriteGuardReplyOf(await guard(), event) : passRecord;
+  if (passRecord !== undefined || !writesAFile(event)) {
+    return passRecord;
+  }
+  const load = await guard();
+  return deliveryWriteGuardReplyOf(load, event) ?? (await handoverWriteGuardReplyOf(runtime, load, event));
 }
 
 /**

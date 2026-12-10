@@ -4,6 +4,10 @@ import { lineOnClock, postedAt } from "./inbox.js";
 function naming(id) {
     return new RegExp(`(?<![\\w/])${id}(?!\\d)`);
 }
+/** Whether `line` names task `id` as a whole word of the team's own ids; never for a string that is no task id. */
+export function namesTask(line, id) {
+    return TASK_ID.test(id) && naming(id).test(line);
+}
 /**
  * Every line of the team's inboxes that names task `id`, in the order posted (T1196). A scope correction sent by line
  * then reaches the task's `show`, not only the handover of the session that read it, which a rewrite can drop

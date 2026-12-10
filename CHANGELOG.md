@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.549.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.548.1...teamrig-v0.549.0) (2026-12-10)
+
+
+### Features
+
+* **check:** check reads the inboxes of owners with an unanswered ask and raises ANSWERED? (T6311) ([842ee54](https://github.com/teamrig/teamrig/commit/842ee5476f0d3d00c187b92775e4f9033775bd7c))
+* **hooks:** a handover write guard keeps each session to its own handover (T6385) ([50bfa93](https://github.com/teamrig/teamrig/commit/50bfa933a328b93acd5d47a8c67c90242f84c792))
+* **hooks:** the pass record hook refuses a file tool's write of a handover not the tab's own (T6385) ([0daf65c](https://github.com/teamrig/teamrig/commit/0daf65cea89f86bb9cb98c4611e43fadf45e7aab))
+* **inbox:** read who posted a line and whether it names a task (T6311) ([ce3b21f](https://github.com/teamrig/teamrig/commit/ce3b21f2975aca461531e4557ae6803630fe0e1e))
+* **register:** ANSWERED? flags a wait its party answered by inbox line, not in the register (T6311) ([fae6e1c](https://github.com/teamrig/teamrig/commit/fae6e1c6d1d73097c0f9ceefb72f14ac3d2bdbbf))
+* **team-move:** a --skip-file line reads a reason after its path, behind a space and # (T6653) ([de0e21d](https://github.com/teamrig/teamrig/commit/de0e21df9602e5913ad4ef2ccf0982dbaf807a6b))
+* **team-move:** team export takes the paths to leave out from a --skip-file list (T6653) ([a1f7134](https://github.com/teamrig/teamrig/commit/a1f713461264c112ec697a7c7bd1871f8b35fb83))
+
+
+### Bug Fixes
+
+* **ci:** spawnRun quotes a verbatim program path, so one holding a space starts (T6847) ([4a52798](https://github.com/teamrig/teamrig/commit/4a527980215d7a145de4bf3c7958e399cd724610)), closes [#3261](https://github.com/teamrig/teamrig/issues/3261)
+
 ## [0.548.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.548.0...teamrig-v0.548.1) (2026-12-09)
 
 

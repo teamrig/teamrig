@@ -431,6 +431,8 @@ each flag (full table: [tasks.md](tasks.md#check-flags)):
   (`teamrig hire <id> --review <YYYY-MM-DD> --reason "<why>" --session lead --yes`), else retire it.
 - `OVERDUE` or `STALE`: ask the owner what blocks it, then re-date it (`--due`), have it split a `STALE` task at a proof point, or tell the human.
 - `READY`: a waiting task can go on: one inbox line to its owner, if it has not set the next status.
+- `ANSWERED?`: the party a task waits on answered it by inbox line, not in the register: one inbox line to its owner
+  to read it and set the next status.
 - `FEATURE-READY`: every part of a feature is finished: one inbox line to its owner to close it.
 - `ROADMAP-WAITS-ON-LEAD`: Roadmap work has waited on a leader past `focus.leaderWaitMinutes`: answer it before
   anything else (`teamrig approve <id>`, or the decision it asks for); it leads that leader's `WAITING ON YOU`. One
@@ -581,3 +583,26 @@ teamrig open front/ui
 3. The split ends with `VERIFIED` once both task lists read the same; a `PROBLEM` line exits 1 and names the task.
 4. Reopen each moved session from its new team, as the `NEXT` line says. Its start names the child team, its lead's
    approvals now come to you, and work you ask of it goes as `teamrig add --team front`.
+
+## Move a team to another machine
+
+The lead's tab, starting at least two days before move day, so what the real team's files hold is judged with time to
+fix it:
+
+```sh
+teamrig team export shop --subtree --out ./shop-dry --session lead
+teamrig team export shop --subtree --out ./shop-dry --skip-file ./shop-skip.txt --session lead
+```
+
+1. Run the dry run on the real team, never a copy or a test team: a real team's notes, logs and AI CLI files hold
+   what no test does (secret-like lines, files too big or unreadable, thousands of paths under no root).
+2. Judge every line it prints before move day: each `REFUSED` file is fixed at its source or left out, each count of
+   files teamrig does not know is checked, and each `UNRESOLVED` file is read for a path the new machine needs. Write
+   each path to leave out in the skip file, one per line, with a `#` line saying why, and rerun until it exits 0.
+3. Add a task for each fix the dry run asks of teamrig itself, so it can land before move day.
+4. On move day the owner runs the same command with `--yes` in their own terminal, keeping the same skip file, and
+   carries the bundle and the sha256 it prints to the new machine.
+5. On the new machine, run `teamrig team import <dir>` as a dry run (`--layout` and `--map` as its lines ask), then
+   the owner's `--yes --manifest-sha <sha256>`.
+6. Back on the old machine, `teamrig team moved <team> --to <machine>` as a dry run, then the owner's `--yes`, freezes the team there,
+   its files kept for a rollback; `team import --undo` on the new machine and `team unmove` here take the move back.

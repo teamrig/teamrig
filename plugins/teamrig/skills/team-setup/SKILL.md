@@ -291,6 +291,8 @@ Act on each flag:
 - `OVERDUE` or `STALE`: ask the owning session what blocks it, then re-date it (`--due`), have it split a `STALE` task at a proof point, or tell the user.
 - `READY`: a waiting task whose reasons have all cleared (its tasks finished, its time passed). Tell the owning
   session in one inbox line to go on.
+- `ANSWERED?`: the party a task waits on answered it by inbox line, not in the register. Tell the owning session in
+  one inbox line to read it and set the next status.
 - `FEATURE-READY`: every part of a feature is finished. Tell the owning session in one inbox line to close it.
 - `VERIFY-OVERDUE`: a shipped change past its date to verify by. Ask the owning session whether the proof came: `done` with it,
   `in-progress` if it failed, or a new date.

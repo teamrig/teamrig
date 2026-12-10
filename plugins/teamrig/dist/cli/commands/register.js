@@ -13,6 +13,7 @@ import { hireFlags } from "../../hiring/due.js";
 import { HiringLog } from "../../hiring/log.js";
 import { activeHires } from "../../hiring/record.js";
 import { scaleOutFlags } from "../../hiring/scale-out.js";
+import { answeredFlags, askingOwners } from "../../inbox/answered.js";
 import { formatTaskLines, taskLinesOf } from "../../inbox/task-lines.js";
 import { WakeAsks } from "../../wake/asks.js";
 import { teamDayStartAt } from "../../wake/day-start.js";
@@ -1038,9 +1039,10 @@ function weekFor(args, snapshot, now, zone) {
  * parent team's lead, `above`, is the lead's own approver's (T1140). `runFiles` is what each card's hand step file
  * hashes to now (RUN-CHANGED). `goals` are the register's own team's goal records, whose slices past their ship day
  * with no proof raise SLICE-LATE (T2203); `goalTags` are the goal records of the team and the teams above it
- * (UNKNOWN-GOAL).
+ * (UNKNOWN-GOAL). `askLines` are the inbox lines of each owner with an unanswered ask ({@link askingLinesOf}), for
+ * ANSWERED?.
  */
-function checkRegister({ snapshot, config, elsewhere, above, ranking }, goals, now, zone, week, leftPct, runFiles, goalTags, team) {
+function checkRegister({ snapshot, config, elsewhere, above, ranking }, goals, now, zone, week, leftPct, runFiles, goalTags, askLines, team) {
     const tasks = [...snapshot.state.tasks.values()];
     const tree = new TaskTree(snapshot.state.tasks, now, zone, week, elsewhere, ranking);
     const dayStart = teamDayStartAt(config.wake.dayStartUtc, now.getTime());
@@ -1056,9 +1058,19 @@ function checkRegister({ snapshot, config, elsewhere, above, ranking }, goals, n
         ...untriagedFlags(tasks, leads),
         ...noIssueFlags(tasks, config.github.issueAtAdd),
         ...unknownGoalFlags(tasks, goalTags),
+        ...answeredFlags(tasks, (owner) => askLines.get(owner) ?? [], zone),
         ...(progress === undefined ? [] : [progress]),
     ];
     return { team, flags: flags.sort(byFlagKind), tree };
+}
+/**
+ * The inbox lines ANSWERED? reads in `rolled`'s register: only the inboxes of owners with an unanswered decision or
+ * approval ({@link askingOwners}), as a team's inboxes together run to megabytes and `check` runs at every start.
+ */
+async function askingLinesOf(runtime, rolled) {
+    const { inboxes } = inboxDepsOf(runtime, rolled.paths);
+    const owners = askingOwners(rolled.snapshot.state.tasks.values());
+    return new Map(await Promise.all(owners.map(async (owner) => [owner, (await inboxes.lines(owner)) ?? []])));
 }
 /**
  * A team's own goal records, never a team's above it: a slice's tasks are ids of the register of the team holding
@@ -1140,8 +1152,9 @@ export async function checkReport(args, runtime) {
     const runFiles = await readRunFiles(runtime, teams.flatMap((rolled) => [...rolled.snapshot.state.tasks.values()]));
     const goals = await Promise.all(teams.map(async (rolled) => ownGoalsOf(runtime, rolled)));
     const goalTags = await Promise.all(teams.map((rolled) => new KitTreeGoals(runtime, rolled.paths, rolled.config).recorded()));
+    const askLines = await Promise.all(teams.map(async (rolled) => askingLinesOf(runtime, rolled)));
     const checked = teams.map((rolled, index) => {
-        const section = checkRegister(rolled, goals[index] ?? new Map(), now, teamZone(rolled.config, runtime), week, leftPct, runFiles, goalTags[index] ?? new Set(), tree ? rolled.team : undefined);
+        const section = checkRegister(rolled, goals[index] ?? new Map(), now, teamZone(rolled.config, runtime), week, leftPct, runFiles, goalTags[index] ?? new Set(), askLines[index] ?? new Map(), tree ? rolled.team : undefined);
         const ownFlags = rolled.team === own.team
             ? [...stopgapFlags(tags, rolled.snapshot.state.tasks, zone), ...(spent === undefined ? [] : overSizeFlags(rolled.snapshot.state.tasks.values(), spent, overSizeMultiple))]
             : [];

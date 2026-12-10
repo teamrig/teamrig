@@ -182,9 +182,9 @@ export async function serviceRoleGuard(args: ParsedArgs, runtime: CliRuntime): P
 
 /**
  * PreToolUse on Bash, PowerShell and the file-writing tools: refuses a session's own write of a tree's pass record,
- * and a file tool's write of the delivery queue's own files (T4265), files only teamrig's tools write. The delivery
- * check rides this hook, already on the file tools, so an edit starts no extra hook process; only a file tool's call
- * opens the team config.
+ * a file tool's write of the delivery queue's own files (T4265), files only teamrig's tools write, and a file tool's
+ * write of a handover not the tab's own (T6385). The delivery and handover checks ride this hook, already on the file
+ * tools, so an edit starts no extra hook process; only a file tool's call opens the team config.
  */
 export async function passRecordGuard(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
@@ -192,7 +192,7 @@ export async function passRecordGuard(args: ParsedArgs, runtime: CliRuntime): Pr
   if (event === undefined || (await hookTeam(event.cwd, runtime)).kind === 'none') {
     return EXIT.ok;
   }
-  writeReply(runtime, 'tool-start', await passRecordGuardReplyOf(event, () => guardLoadOf(event.cwd, runtime)));
+  writeReply(runtime, 'tool-start', await passRecordGuardReplyOf(runtime, event, () => guardLoadOf(event.cwd, runtime)));
   return EXIT.ok;
 }
 

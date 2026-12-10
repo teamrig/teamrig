@@ -1,48 +1,12 @@
-import { posix, win32 } from 'node:path';
 import { launch, programName } from "../push-guard/launchers.js";
 import { Location } from "../push-guard/location.js";
 import { pipesOn, printedText, redirectsInput, stdinUse } from "../push-guard/stdin.js";
 import { parseShell } from "../push-guard/tokenizer.js";
 import { MAX_POSSIBLE_READINGS, resolvePossibleVariables } from "../push-guard/possible-values.js";
-import { aliasFormOf, nativePathOf, samePathKey, streamFileOf } from "./path-spelling.js";
+import { nativePathOf } from "./path-spelling.js";
 import { refusal } from "./permission.js";
+import { escaped, folderKeySource, folderKeysOf, keyOf, openedPathOf, pathsOf, realKeyOf, segmentPattern, shortExtensionOf, suffixPattern, unheldAliasOf, } from "./place-keys.js";
 import { ANY, isPattern, ONE, REST, segmentRegExp, wordPathOf } from "./shell-word-path.js";
-/** The path functions of the platform. */
-function pathsOf(platform) {
-    return platform === 'win32' ? win32 : posix;
-}
-function escaped(text) {
-    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-/**
- * A path segment as a pattern: its name, or its 8.3 short name (`.teamrig` is `TEAMRI~1`, `current.json` is
- * `CURREN~1.JSO`), with the trailing dots Windows drops. Node's real path gives a short name back unchanged, so the
- * guard must know it by its form.
- */
-export function segmentPattern(name) {
-    const stripped = name.replace(/^\.+/, '');
-    const dot = name.startsWith('.') ? -1 : stripped.lastIndexOf('.');
-    const base = dot > 0 ? stripped.slice(0, dot) : stripped;
-    const extension = dot > 0 ? `\\.${escaped(stripped.slice(dot + 1, dot + 4))}` : '';
-    return `(?:${escaped(name)}|${escaped(base.slice(0, 2))}[^\\\\/.\\s'"]*~\\d+${extension})\\.*`;
-}
-/** The 8.3 short extension of a name's end (`.config.toml` gives `.tom`), or '' for an end with no dot. */
-function shortExtensionOf(suffix) {
-    const dot = suffix.lastIndexOf('.');
-    return dot === -1 ? '' : suffix.slice(dot, dot + 4);
-}
-/**
- * Any one segment that ends with `suffix`, as a pattern (T5542 S1, S3): its long name with the trailing dots Windows
- * drops, or any 8.3 short name with the suffix's short extension (`p.config.toml` is `PCONFI~1.TOM`), which no long
- * name's end matches. That keeps every short-named file of the extension in the folder, which is wider than needed.
- */
-export function suffixPattern(suffix) {
-    return `(?:[^\\\\/]*${escaped(suffix)}|[^\\\\/.\\s'"]*~\\d+${escaped(shortExtensionOf(suffix))})\\.*`;
-}
-/** A path's compare key with no trailing slash, so a root (`c:/`, `/`) prefixes its children as `<key>/`. */
-function keyOf(path, env) {
-    return samePathKey(nativePathOf(path, env.platform), env.cwd, env.platform).replace(/\/+$/, '');
-}
 /** True when the key is the folder's or under it. */
 function isWithin(key, folder) {
     return key === folder || key.startsWith(`${folder}/`);
@@ -57,11 +21,6 @@ function entriesPattern(place) {
 }
 /** A segment ends at a separator, a character a name cannot hold, or the end. */
 const SEGMENT_END = '(?=[\\\\/]|[^\\w.~-]|$)';
-/** A folder's compare key as a pattern, each segment by its name or short name: `c:/+u/+(?:\.teamrig|te…~1)`. */
-function folderKeySource(folderKey) {
-    const [head = '', ...rest] = folderKey.split('/');
-    return [escaped(head), ...rest.map(segmentPattern)].join('/+');
-}
 /** A place's entry on a compare key, anchored to the folder's key: `c:/u/.teamrig/current`. */
 function entryKeyPattern(folderKey, place) {
     return new RegExp(`^${folderKeySource(folderKey)}/+${entriesPattern(place)}(?:/|$)`, 'i');
@@ -73,53 +32,15 @@ function entryKeyPattern(folderKey, place) {
 function folderKeyPattern(folderKey) {
     return new RegExp(`^${folderKeySource(folderKey)}/*$`, 'i');
 }
-/** The folder spellings a place is reached by, as given and as its real path. */
-async function folderKeysOf(place, env) {
-    const real = await env.canonical(place.folder);
-    const keys = [keyOf(place.folder, env), ...(real === undefined ? [] : [keyOf(real, env)])];
-    return [...new Set(keys)];
-}
-/** The key of the path's real form: the real path of its deepest existing folder, with the rest as written. */
-async function realKeyOf(absolute, env) {
-    const paths = pathsOf(env.platform);
-    const rest = [];
-    let at = absolute;
-    for (;;) {
-        const real = await env.canonical(at);
-        if (real !== undefined) {
-            return keyOf(paths.join(real, ...rest), env);
-        }
-        const parent = paths.dirname(at);
-        if (parent === at) {
-            return undefined;
-        }
-        rest.unshift(paths.basename(at));
-        at = parent;
-    }
-}
 /** The guarded place a compare key is in, or is the folder of, or undefined. */
 async function placeOfKeys(keys, env) {
     for (const place of env.places) {
-        const patterns = (await folderKeysOf(place, env)).flatMap((folder) => [entryKeyPattern(folder, place), folderKeyPattern(folder)]);
+        const patterns = (await folderKeysOf(place.folder, env)).flatMap((folder) => [entryKeyPattern(folder, place), folderKeyPattern(folder)]);
         if (keys.some((key) => patterns.some((pattern) => pattern.test(key)))) {
             return place;
         }
     }
     return undefined;
-}
-/**
- * A Windows device or share path the guard refuses when any segment names a guarded part, as no text ties it to one
- * file; undefined for a plain path or a stream. A stream is on one file, so it is held to it ({@link openedPathOf})
- * and a prose word that only holds a colon, such as `--note "done: C:/u/.teamrig/teams/t/x.md"`, is not refused
- * for naming the kit home's folder (T5975).
- */
-function unheldAliasOf(path, platform) {
-    const alias = platform === 'win32' ? aliasFormOf(path) : undefined;
-    return alias === 'an alternate data stream' ? undefined : alias;
-}
-/** The path a file tool or shell word opens: on Windows a stream's file, which the guard checks as any path. */
-function openedPathOf(path, platform) {
-    return platform === 'win32' ? (streamFileOf(path) ?? path) : path;
 }
 /** True when a segment of the path is a place's folder name or entry, by name or short name. */
 function namesPlacePart(path, place, platform) {
@@ -290,7 +211,7 @@ async function placeOfPattern(native, cwd, env) {
     }
     const flags = env.platform === 'win32' ? 'i' : '';
     for (const place of env.places) {
-        for (const folderKey of await folderKeysOf(place, env)) {
+        for (const folderKey of await folderKeysOf(place.folder, env)) {
             const head = folderKey.split('/');
             const folder = head.map((wanted) => (segment) => segmentReaches(segment, wanted, flags));
             const names = [
@@ -481,7 +402,7 @@ async function wordsReply(call, cwd, env) {
 async function shellReach(call, cwd, place, env) {
     const cwdKey = keyOf(cwd, env);
     const readings = call.readings.length === 0 && call.command !== undefined ? [call.command] : call.readings;
-    for (const folderKey of await folderKeysOf(place, env)) {
+    for (const folderKey of await folderKeysOf(place.folder, env)) {
         if (entryKeyPattern(folderKey, place).test(cwdKey)) {
             return `this ${call.name} line runs in ${cwd}`;
         }

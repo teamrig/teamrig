@@ -27,6 +27,7 @@ export const FLAG_KINDS = [
   'LOOP',
   'VERIFY-BLOCKS',
   'READY',
+  'ANSWERED?',
   'FEATURE-READY',
   'ROADMAP-WAITS-ON-LEAD',
   'NO-REASON',
@@ -100,6 +101,9 @@ export interface Flag {
  *   reason its proof waited for is ready, so the proof should exist: its owner verifies it now; or decided (a leader
  *   recorded the owner's answer to its card, `update --decided`, T1366) with every wait left ready, none counting:
  *   its owner acts on the decision;
+ * - ANSWERED? (answered.ts, T6311): an active task with a decision or approval no answer met in the register, whose
+ *   waited-on party posted a line naming it to its owner's inbox since the wait began: its owner reads the line and
+ *   sets the next status, or waits again. A flag only: the inbox is a notice, the register the one source of status;
  * - FEATURE-READY: a feature (feature.ts, T5201) whose every part is done or dropped: its owner closes it. A feature
  *   is no work of its own, so it never raises URGENT, PRIORITY-SKIP (neither as the task skipped nor the one in hand),
  *   OVER-PACE (neither held nor counted in the pace) or STALE: its parts do;

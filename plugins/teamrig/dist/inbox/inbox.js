@@ -11,6 +11,11 @@ export function postedAt(line) {
     const stamp = LINE_DATE.exec(line)?.[1];
     return stamp === undefined ? undefined : parseUtcDeadline(stamp);
 }
+const LINE_SENDER = /^- \d{4}-\d{2}-\d{2} \d{2}:\d{2} ([^\s:]+):/;
+/** Who posted a stored line: the name after its stamp, `beta/lead` for another team's; undefined when it is not dated. */
+export function senderOf(line) {
+    return LINE_SENDER.exec(line)?.[1];
+}
 /** When the first unread line was posted; undefined when it is not dated. */
 export function unreadSince(unread) {
     return postedAt(unread.lines[0] ?? '');

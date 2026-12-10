@@ -24,7 +24,7 @@ import { teamRegister } from '../team-register.ts';
 import { loadTree, type KitTree, type TreeTeam } from '../tree.ts';
 
 /**
- * `team export <team[,team]> [--subtree] --out <dir> [--include-private] [--skip <paths>] [--yes]` (T5476 design, T5950 slice
+ * `team export <team[,team]> [--subtree] --out <dir> [--include-private] [--skip <paths>] [--skip-file <file>] [--yes]` (T5476 design, T5950 slice
  * E2): the lead's dry run of a team move's bundle. It walks each team's folder without following a link, sides every
  * file by the team's inventory, rewrites machine paths to tokens and scans the rewritten bytes for secrets, then
  * prints what the bundle would hold and what stops it. The AI CLIs the teams run on add their own files a move carries
@@ -232,6 +232,32 @@ function looseLines(loosePaths: readonly LoosePath[]): string[] {
   ];
 }
 
+/**
+ * The paths a `--skip-file` lists (T6653): one per line, blank lines and `#` comments left out, so the lead keeps the
+ * list judged at the dry run days before move day, each with its reason, and runs the move with the same list. A
+ * file that cannot be read stops the export: a list silently taken as empty would carry what it was written to leave out.
+ */
+async function skipFileLines(runtime: CliRuntime, flag: string | undefined): Promise<string[]> {
+  if (flag === undefined) {
+    return [];
+  }
+  const path = resolve(runtime.cwd, flag);
+  let text: string | undefined;
+  try {
+    text = await runtime.files.read(path);
+  } catch (error) {
+    throw new RefusedError(`--skip-file ${path} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (text === undefined) {
+    throw new RefusedError(`--skip-file ${path} is not there; check the path`);
+  }
+  // A `#` opening a line, or after a space or tab, starts the reason; one inside a name such as `c#.md` stays in it.
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/(^|\s)#.*$/, '').trim())
+    .filter((line) => line !== '');
+}
+
 export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const names = listOf('<team>', onePositional(args, 'team'));
   const caller = await moveCallerOf(args, runtime, 'exports a team');
@@ -240,7 +266,10 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
     throw new RefusedError(`--out ${out} is not an empty folder; a bundle goes in a new one`);
   }
   const skipFlag = args.flags.get('skip');
-  const skip = skipFlag === undefined ? [] : listOf('--skip', skipFlag).map((path) => resolve(runtime.cwd, path));
+  const skip = [
+    ...(skipFlag === undefined ? [] : listOf('--skip', skipFlag)),
+    ...(await skipFileLines(runtime, args.flags.get('skip-file'))),
+  ].map((path) => resolve(runtime.cwd, path));
   const loaded = await loadTree(runtime);
   const chosen = chosenTeams(names, args.switches.has('subtree'), loaded, reachOf(caller, args.flags.get('team'), loaded));
   const reads: TeamRead[] = [];
@@ -268,7 +297,7 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
   const writes = args.switches.has(WRITE_SWITCH);
   planLines(plan, out, reads, hosts, highestId, writes).forEach((line) => runtime.out.stdout(line));
   if (plan.unusedSkips.length > 0) {
-    throw new RefusedError(`--skip names no file of the teams exported: ${plan.unusedSkips.join(', ')}; check the path`);
+    throw new RefusedError(`--skip or --skip-file names no file of the teams exported: ${plan.unusedSkips.join(', ')}; check the path`);
   }
   if (plan.refusals.length > 0) {
     throw new RefusedError(`the export stops: ${plan.refusals.length} file(s) refused`);
