@@ -55,6 +55,7 @@ export const FLAG_KINDS = [
   'NO-ISSUE',
   'NO-PROGRESS',
   'STOPGAP-DONE',
+  'CASE-UNCONFIRMED',
   'STALE',
 ] as const;
 

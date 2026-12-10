@@ -60,6 +60,8 @@ export interface RegisterCheckConfig {
   readonly blockerOpenAfterHours: number;
   /** A session's in-progress task outranked this long by its own open task, on band and score, is a PRIORITY-SKIP. */
   readonly prioritySkipAfterHours: number;
+  /** A draft case record its owning session has not confirmed this long after it was written is CASE-UNCONFIRMED (#2931). */
+  readonly caseDraftAfterHours: number;
   /**
    * A session that added more tasks for itself (created by it, asked by no one else) in the last 24 h than this is a
    * SELF-MADE; 0 turns the flag off.

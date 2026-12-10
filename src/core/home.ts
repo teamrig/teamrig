@@ -147,6 +147,8 @@ export interface TeamPaths {
   readonly tasks: string;
   /** Each session's notes that belong to no task (research, boards, drafts), `<session>/` each (T1457). */
   readonly notes: string;
+  /** The team's case records, `C<n>-<slug>.md` each (src/cases/store.ts, #2539). */
+  readonly cases: string;
   /** The verify-loop notices given today (a held start's inbox line, a verify-by reminder), so each is given once a day. */
   readonly verifyNotices: string;
   /** The model notices each session's Stop hook already showed, `<id>.json` each. */
@@ -356,6 +358,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     handover: inHome(overrides.handover) ?? join(home, 'handover'),
     tasks: join(home, TASKS_FOLDER),
     notes: join(home, 'notes'),
+    cases: join(home, 'cases'),
     verifyNotices: join(state, 'verify-notices.jsonl'),
     modelNotices: join(state, 'model-notices'),
     leaderDigest: join(state, 'leader-digest'),

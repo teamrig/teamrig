@@ -431,6 +431,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   report done [--day <YYYY-MM-DD>] [--session <id|name>] [--all]   one day of the team's done work
       (default yesterday) in groups: owner asked, each goal, urgent p1, this week's plan, each row shown;
       other work and dropped as one line, or their rows with --all; --session: one owner's tasks
+  case confirm <C<n>> --why "<why>"   the owning session confirms a draft case record (one a bug,
+      incident, reopened or owner-decided task gets when set done), adding why the case went as it did
   goal add <tag> --title "<title>" --target <YYYY-MM-DD> [--start <YYYY-MM-DD>] [--parent <tag>]
       the lead adds one of the team's goals: a tag (A1, A2.1), a title and its planned window from
       --start (default today) to --target; --parent: the goal it is part of (a key result, refused past

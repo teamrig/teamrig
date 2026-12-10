@@ -32,6 +32,9 @@ import { bugHint } from '../../register/bug-hint.ts';
 import { similarTasks, type NewTaskText } from '../../register/similar-tasks.ts';
 import { clipEnd } from '../../core/clip.ts';
 import { withDescriptions } from '../card-texts.ts';
+import { caseStoreOf, draftCaseOnDone } from '../case-draft.ts';
+import type { CaseHeader } from '../../cases/record.ts';
+import { caseDraftFlags } from '../../register/case-drafts.ts';
 import { reviewGap, reviewGapText } from '../../register/review.ts';
 import { renderPlan } from '../../register/plan.ts';
 import { readGoals, type Goal } from '../../register/goals.ts';
@@ -639,6 +642,9 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   if (input.status === 'done') {
     await markBoundary(runtime, config, paths, by, id);
   }
+  if (verdict.ok && input.status === 'done' && verdict.value.before?.status !== 'done') {
+    await draftCaseOnDone(runtime, team, verdict.value.task, verdict.value.before);
+  }
   if (verdict.ok && (input.status === 'done' || input.status === 'dropped')) {
     await markLastTaskAsk(runtime, config, paths, verdict.value);
   }
@@ -1191,6 +1197,7 @@ function checkRegister(
   runFiles: RunFiles,
   goalTags: ReadonlySet<string>,
   askLines: ReadonlyMap<string, readonly string[]>,
+  caseDrafts: readonly CaseHeader[],
   team?: string,
 ): CheckSection {
   const tasks = [...snapshot.state.tasks.values()];
@@ -1209,6 +1216,7 @@ function checkRegister(
     ...noIssueFlags(tasks, config.github.issueAtAdd),
     ...unknownGoalFlags(tasks, goalTags),
     ...answeredFlags(tasks, (owner) => askLines.get(owner) ?? [], zone),
+    ...caseDraftFlags(caseDrafts, snapshot.state.tasks, now.getTime(), config.register.check.caseDraftAfterHours),
     ...(progress === undefined ? [] : [progress]),
   ];
   return { team, flags: flags.sort(byFlagKind), tree };
@@ -1313,6 +1321,18 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const goals = await Promise.all(teams.map(async (rolled) => ownGoalsOf(runtime, rolled)));
   const goalTags = await Promise.all(teams.map((rolled) => new KitTreeGoals(runtime, rolled.paths, rolled.config).recorded()));
   const askLines = await Promise.all(teams.map(async (rolled) => askingLinesOf(runtime, rolled)));
+  // A cases folder that cannot be read warns and raises no CASE-UNCONFIRMED for its team, as a failed draft write
+  // warns and keeps the done: the records are a reader's aid, and one team's folder never stops the whole check.
+  const caseDrafts = await Promise.all(
+    teams.map(async (rolled) => {
+      try {
+        return (await caseStoreOf(runtime, rolled).list({ status: 'draft' })).headers;
+      } catch (error) {
+        runtime.out.stderr(`WARN ${rolled.paths.cases}: case records not read, so no CASE-UNCONFIRMED for this team: ${errorMessage(error)}`);
+        return [];
+      }
+    }),
+  );
   const checked = teams.map((rolled, index) => {
     const section = checkRegister(
       rolled,
@@ -1324,6 +1344,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
       runFiles,
       goalTags[index] ?? new Set<string>(),
       askLines[index] ?? new Map(),
+      caseDrafts[index] ?? [],
       tree ? rolled.team : undefined,
     );
     const ownFlags =

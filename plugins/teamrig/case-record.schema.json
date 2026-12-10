@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/teamrig/teamrig/plugins/teamrig/case-record.schema.json",
+  "title": "teamrig case record header",
+  "description": "The JSON header of a case record, the block between the ---json and --- lines at the top of <team home>/cases/C<n>-<slug>.md (#2539). A new field raises v.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "kind", "title", "status", "tasks", "links", "areas", "decidedBy", "at", "context", "supersedes"],
+  "properties": {
+    "v": {
+      "description": "The header format: 1.",
+      "const": 1
+    },
+    "id": {
+      "description": "The record's id, C<n>, numbered per team.",
+      "type": "string",
+      "pattern": "^C[1-9]\\d{0,8}$"
+    },
+    "kind": {
+      "description": "What the record is about: a bug, an incident, an owner-decided task, a task reopened after done, an approach tried and given up (a dead end), or a change record (#2590).",
+      "enum": ["bug", "incident", "decision", "reopen", "dead-end", "change"]
+    },
+    "title": {
+      "description": "One line.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "status": {
+      "description": "draft until the owning session adds the why; only confirmed records are recalled. A draft the owning session turns down is dropped, and its file stays.",
+      "enum": ["draft", "confirmed", "dropped"]
+    },
+    "tasks": {
+      "description": "The tasks it is about, by id.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^T[1-9]\\d*$" }
+    },
+    "links": {
+      "description": "Pull requests, evidence and other pages it names.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 500 }
+    },
+    "areas": {
+      "description": "Area tags, for filters and the recall hit line.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" }
+    },
+    "decidedBy": {
+      "description": "The session that decided it, or owner.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "at": {
+      "description": "When it was written, a UTC time.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "context": {
+      "description": "Who wrote it: the model, the AI CLI and the team's size then.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "cli", "teamSize"],
+      "properties": {
+        "model": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "cli": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "teamSize": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "supersedes": {
+      "description": "The records it replaces. Which record replaces this one is derived by a reader, never written here.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^C[1-9]\\d{0,8}$" }
+    },
+    "change": {
+      "description": "A change record's own fields (#2590); present on a change record only.",
+      "type": "object"
+    }
+  },
+  "if": { "properties": { "kind": { "const": "change" } } },
+  "then": { "required": ["change"] },
+  "else": { "not": { "required": ["change"] } }
+}
