@@ -25,7 +25,7 @@ import { chatWebhook } from '../core/webhook.ts';
 import { CREDENTIAL_TIMEOUT_MS, systemCredentialKeeper, systemCredentials } from '../core/credentials.ts';
 import { nodeHttpClient } from '../core/http.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
-import { nodeTerminal } from '../core/terminal.ts';
+import { bothTerminals, nodeTerminal } from '../core/terminal.ts';
 import { nodeHostTerminal } from '../overlay/node-terminal.ts';
 import { installedPackagesSource } from '../overlay/installed.ts';
 import { loadOverlayPackages } from '../overlay/packages.ts';
@@ -111,7 +111,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     commitLog: GIT_COMMIT_LOG,
     secretsGit: gitSecrets(process.env),
     out: entry.out,
-    interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+    interactive: bothTerminals(process.stdin, process.stdout),
     platform: process.platform,
     host,
     shippedHosts,

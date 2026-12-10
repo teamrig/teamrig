@@ -12,3 +12,8 @@ export function unsupported(notice: string): Unsupported {
 export function isUnsupported(port: object): port is Unsupported {
   return 'kind' in port && port.kind === 'unsupported' && 'notice' in port && typeof port.notice === 'string';
 }
+
+/** The port itself, or `undefined` where its host gave an {@link Unsupported} in its place. */
+export function portIfSupported<P extends object>(port: P | Unsupported): P | undefined {
+  return isUnsupported(port) ? undefined : port;
+}
