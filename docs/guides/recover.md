@@ -37,7 +37,10 @@ teamrig restore run      # reopen the sessions the last shutdown killed
   for 3 hours, is listed apart as hung: only `k` ends its process and reopens it, as a live one may still work. A team session started by `teamrig open` comes back through `launch` as itself;
   any other resumes as it ran. Each resumes in the AI CLI's mode it ran in, such as Claude Code's Code Mode, whatever
   the environment you run `restore run` from, as a session started in that mode resumes only in it; to leave the
-  mode, close the session and `teamrig open <id> --fresh` it, which starts a new one in your environment. One that was mid-turn, hit an API error or had background jobs, cron jobs or a
+  mode, close the session and `teamrig open <id> --fresh` it, which starts a new one in your environment. The mode is
+  the one its AI CLI session began in: a resume started with another one set keeps it, and its start says so and
+  names that command; a resume of a session teamrig never saw begin records no mode, so a restore of it resumes in
+  your environment. One that was mid-turn, hit an API error or had background jobs, cron jobs or a
   wake-up live at the shutdown gets a prompt to re-check the state and carry on, and so does each lead, told how its
   team's sessions came back; the others reopen idle. The prompt names why it ended: the computer restarted only when
   it ended within the shutdown, else its Claude Code was killed (a power loss, a crash) or its tab closed, and a last
