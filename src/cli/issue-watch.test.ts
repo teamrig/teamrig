@@ -13,6 +13,8 @@ import { FakeProcesses } from '../testing/fake-processes.ts';
 import { EXIT } from './runtime.ts';
 
 const WATCH_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web', 'acme/api'], owners: { octocat: 'bravo' } } };
+/** WATCH_TEAM frozen here by `team moved`: its import runs on the machine it moved to (T6844). */
+const MOVED_WATCH_TEAM: JsonRecord = { ...WATCH_TEAM, team: { id: 'app', moved: { to: 'office-pc', at: '2030-01-08T09:00:00.000Z' } } };
 const LEASE = join(TEAM_HOME, 'state', 'connectors', 'github', 'watch.json');
 const MINUTE = 60_000;
 const CLAUDE_PID = 6100;
@@ -152,6 +154,7 @@ describe('the hooks start the GitHub watch', () => {
       [{ ...TEAM, github: { repos: ['acme/web'], probeSeconds: 0 } }, {}],
       [TEAM, {}],
       [WATCH_TEAM, { TEAMRIG_GITHUB: 'Off' }],
+      [MOVED_WATCH_TEAM, {}],
     ] as const) {
       const kit = new CliHarness(config);
       const processes = new FakeProcesses();
@@ -210,6 +213,24 @@ describe('teamrig issue watch', () => {
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.equal(result.stdout.filter((line) => line.startsWith('WROTE ')).length, 2, result.stdout.join('\n'));
     assert.ok(result.stdout.includes('FAILED acme/api issues: gh api exited with code 1: gh: Bad credentials (HTTP 401)'), result.stdout.join('\n'));
+  });
+
+  it('runs no round for a moved team, and a running watch stops at the round after the team is marked moved (T6844)', async () => {
+    const frozen = new CliHarness(MOVED_WATCH_TEAM);
+    const idle = new FakeGh();
+    const off = await frozen.run(['issue', 'watch'], { gh: idle });
+    assert.deepEqual(off.stdout, ['OFF the team moved to office-pc: its GitHub import runs there; no watch runs']);
+    assert.deepEqual(idle.probes(), []);
+
+    const kit = new CliHarness(WATCH_TEAM);
+    await leadRuns(kit);
+    const gh = new FakeGh().holds('acme/web', []).holds('acme/api', []);
+    const sleep = scripted(kit, [() => kit.files.write(CONFIG_PATH, JSON.stringify(MOVED_WATCH_TEAM))]);
+    const result = await kit.run(['issue', 'watch'], { gh, sleep });
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.equal(result.stdout.filter((line) => line.startsWith('WROTE ')).length, 1, result.stdout.join('\n'));
+    assert.equal(result.stdout.at(-1), 'STOP the team moved to office-pc: its GitHub import runs there');
+    assert.equal(kit.files.get(LEASE), undefined);
   });
 
   it('stops at once when another live watch holds the lease, and takes over one whose process ended', async () => {

@@ -50,6 +50,11 @@ export function watchOffReason(config: KitConfig, env: CliRuntime['env']): strin
   if (offBy !== undefined) {
     return `${offBy}=${CONNECTOR_OFF} turns the GitHub import off on this machine`;
   }
+  // A frozen team's import runs on the machine it moved to; one here would write the copy left for a rollback (T6844).
+  const moved = config.team?.moved;
+  if (moved !== undefined) {
+    return `the team moved to ${moved.to}: its GitHub import runs there`;
+  }
   if (config.github.repos.length === 0) {
     return 'no repository is listed under github.repos';
   }
