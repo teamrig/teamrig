@@ -146,8 +146,7 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
   }
   // A watched workflow that now fails wakes each session told and pages the owner; one passing again is a quiet line
   // (failedRuns, T6803). The state holds the turn already, so a page that failed is told to the lead once.
-  const { notify } = config.github.failedRuns;
-  const runTold = notify.length > 0 ? notify : [config.roles.lead];
+  const runTold = run.runNotify.length > 0 ? run.runNotify : [config.roles.lead];
   for (const news of run.runNews) {
     const failed = news.kind === 'failed';
     runTold.forEach((to) => posts.push({ to, text: runNewsLine(news), wake: failed }));
