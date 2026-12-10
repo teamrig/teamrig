@@ -17,7 +17,7 @@ import { handoverWriteGuardReply, type HandoverFolder } from '../../hooks/handov
 import { installGuardReply, type GuardedPlace } from '../../hooks/install-guard.ts';
 import { packageGuardOf, packageGuardReply } from '../../hooks/package-guard.ts';
 import { passRecordGuardReply } from '../../hooks/pass-record-guard.ts';
-import { commitsOf, protectedBranchesOf, pushGuardReply, pushToProtectedOf, skipHooksOf, type PushClearance } from '../../hooks/push-guard.ts';
+import { commitsOf, protectedBranchesOf, pushGuardReply, pushToProtectedOf, skipHooksOf, trustedScriptsOf, type PushClearance } from '../../hooks/push-guard.ts';
 import { secretGuardOf, secretGuardReply, secretPatternsOf } from '../../hooks/secret-guard.ts';
 import { serviceRoleGuardReply } from '../../hooks/service-role-guard.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
@@ -107,6 +107,7 @@ export function pushGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, event: H
     repo: runtime.git,
     protectedBranches: protectedBranchesOf(load),
     pushToProtected: pushToProtectedOf(load),
+    trustedScripts: trustedScriptsOf(load),
     commits: commitsOf(load),
     commitLog: runtime.commitLog,
     skipHooks: skipHooksOf(load),
