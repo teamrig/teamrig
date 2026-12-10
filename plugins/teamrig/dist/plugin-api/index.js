@@ -9,7 +9,8 @@ export { ADAPTER_ID, adapterEntry, declarationProblems } from "./declaration.js"
 export { defineHost, hostAdapterProblems, hostDeclarationProblems, isHostAdapter, isHostDeclaration } from "./host.js";
 export { HOST_PORT_FEATURES, isHostPortName, portFeatureProblems } from "./port-features.js";
 export { installRouteProblems } from "./install-route.js";
-export { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS, connectorAdapterProblems, connectorDeclarationProblems, defineConnector, isConnectorAdapter, isConnectorDeclaration, } from "./connector.js";
+export { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS, connectorAdapterProblems, chatDepsOf, connectorDeclarationProblems, defineChatConnector, defineConnector, isConnectorAdapter, isConnectorDeclaration, } from "./connector.js";
+export { chatCredentialPrefix, hostLimitedHttp, isChatCredentialName, ownKeyCredentials, } from "./chat.js";
 export { PANE_STATES, TERMINAL_REQUESTS, isPaneState, isTerminalRequest, KIT_MODE_ENV, KIT_REQUESTS, isKitRequest, } from "./terminal.js";
 export { defineTerminal, isTerminalAdapter, isTerminalDeclaration, PLATFORMS, terminalAdapterProblems, terminalDeclarationProblems, UNIX_DESKTOPS, } from "./terminal-adapter.js";
 export { CONNECTOR_FEATURES, CONNECTOR_KINDS, HOST_FEATURES, TERMINAL_FEATURES, featuresOf, isConnectorFeatureId, isConnectorKind, isHostFeatureId, isTerminalFeatureId, } from "../features/registry.js";

@@ -1,4 +1,5 @@
 import { CONFIG_KEYS } from "./config.js";
+const NOT_A_CHAT_APP = { kind: 'unsupported', notice: 'Jira is no chat app: notices reach the user through a chat connector' };
 /**
  * What the Jira Cloud connector says of itself. A row says what this adapter does today, not what Jira could do: a
  * method not built yet is unsupported, with the line its call answers. No row holds a proof until a run on a real
@@ -67,5 +68,9 @@ export const declaration = {
         'codehost.review-posts': NOT_A_CODE_HOST,
         'codehost.linked-pulls': NOT_A_CODE_HOST,
         'codehost.pull-files': NOT_A_CODE_HOST,
+        'chat.send': NOT_A_CHAT_APP,
+        'chat.split': NOT_A_CHAT_APP,
+        'chat.start': NOT_A_CHAT_APP,
+        'chat.poll': NOT_A_CHAT_APP,
     },
 };

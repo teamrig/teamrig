@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.552.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.551.0...teamrig-v0.552.0) (2026-12-10)
+
+
+### Features
+
+* **plugin-api:** a chat send may come to unknown, and a refusal says whether the app refused the marks ([#2806](https://github.com/teamrig/teamrig/issues/2806)) ([9d85b38](https://github.com/teamrig/teamrig/commit/9d85b3840e4f3b94971cac614eab48ebc375b503))
+* **plugin-api:** the chat connector kind, its port types and the fake chat connector ([#2806](https://github.com/teamrig/teamrig/issues/2806)) ([867b207](https://github.com/teamrig/teamrig/commit/867b2072f43fa28a4bb4bc496fe4781e7c4ba201))
+
+
+### Bug Fixes
+
+* **plugin-api:** a chat connector's other keys follow its name after a dot, which no connector id holds ([#2806](https://github.com/teamrig/teamrig/issues/2806)) ([fc2c3b2](https://github.com/teamrig/teamrig/commit/fc2c3b2d88c70b208eb64a9d9c407a262a44b74a))
+
 ## [0.551.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.550.1...teamrig-v0.551.0) (2026-12-10)
 
 

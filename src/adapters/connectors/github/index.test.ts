@@ -16,8 +16,8 @@ describe('the GitHub adapter', () => {
     assert.equal(apiVersionNotice(declaration.apiVersion, API_VERSION), undefined);
   });
 
-  it('supports every connector feature but the hidden mark, which GitHub has none of', () => {
-    const others = featuresOf('connector').filter((row) => row.id !== 'tracker.hidden-mark');
+  it('supports every tracker and code host feature but the hidden mark, which GitHub has none of', () => {
+    const others = featuresOf('connector').filter((row) => row.id !== 'tracker.hidden-mark' && row.group !== 'chat');
     for (const row of others) {
       assert.equal(declaration.manifest[row.id].kind, 'supported', row.id);
     }

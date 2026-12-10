@@ -1,3 +1,4 @@
+import { CHAT_FEATURES } from "./connector/chat.js";
 import { CODEHOST_FEATURES } from "./connector/codehost.js";
 import { TRACKER_FEATURES } from "./connector/tracker.js";
 import { BUDGET_FEATURES } from "./host/budget.js";
@@ -47,6 +48,7 @@ export const HOST_FEATURES = {
 export const CONNECTOR_FEATURES = {
     ...TRACKER_FEATURES,
     ...CODEHOST_FEATURES,
+    ...CHAT_FEATURES,
 };
 /**
  * Every feature a terminal's adapter must answer for; an id is `<group>.<name>`. Each group's rows live in their own

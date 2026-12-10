@@ -1,3 +1,4 @@
+const NOT_A_CHAT_APP = { kind: 'unsupported', notice: 'GitHub is no chat app: notices reach the user through a chat connector' };
 /**
  * What runs on GitHub today. A row with no proof yet shows built, not proven live on the parity page, and a row
  * proved on some operating systems shows unproved on the rest, until a live run there is recorded.
@@ -62,5 +63,9 @@ export const declaration = {
         'codehost.review-posts': SUPPORTED,
         'codehost.linked-pulls': SUPPORTED,
         'codehost.pull-files': SUPPORTED,
+        'chat.send': NOT_A_CHAT_APP,
+        'chat.split': NOT_A_CHAT_APP,
+        'chat.start': NOT_A_CHAT_APP,
+        'chat.poll': NOT_A_CHAT_APP,
     },
 };

@@ -1,6 +1,7 @@
 import { isRecord, stringField } from "../core/guards.js";
 import { featuresOf, isConnectorKind } from "../features/registry.js";
 import { MAX_LEVEL_LABEL, NAMED_LEVELS, isLevelNames } from "../register/level-names.js";
+import { hostLimitedHttp, ownKeyCredentials } from "./chat.js";
 import { adapterEntry, declarationProblems } from "./declaration.js";
 import { isSupport } from "./support.js";
 /**
@@ -20,9 +21,12 @@ function strayKeyProblem(declaration) {
     const known = Object.keys(declaration.configKeys);
     return `is no key of the ${declaration.name} connector; it takes ${known.length === 0 ? 'none' : known.join(', ')}`;
 }
-/** The default export of a connector's entry. */
+/** The default export of a connector's entry. A chat connector is made by defineChatConnector instead. */
 export function defineConnector(spec) {
     const { declaration } = spec;
+    if (declaration.kinds.includes('chat')) {
+        throw new Error(`${declaration.id}: a chat connector is made by defineChatConnector, which hands it ChatDeps alone`);
+    }
     return {
         declaration,
         configure: (section, report) => {
@@ -35,6 +39,49 @@ export function defineConnector(spec) {
             return (deps) => spec.create(deps, config);
         },
     };
+}
+/**
+ * The narrower deps a chat connector gets from the loader's (#2473 review C2): its https client held to its
+ * declaration's `chatHosts`, a credential handle that reads only its own keys, the scanner and the environment. The
+ * program runner and the full credential store never reach it.
+ */
+export function chatDepsOf(deps, declaration) {
+    return {
+        http: hostLimitedHttp(deps.http, declaration.chatHosts ?? []),
+        credentials: ownKeyCredentials(deps.credentials, declaration.id),
+        env: deps.env,
+        scanner: deps.scanner,
+    };
+}
+/** The default export of a chat connector adapter's entry: its port is built from chatDepsOf, never the full deps. */
+export function defineChatConnector(spec) {
+    const { declaration } = spec;
+    return {
+        declaration,
+        configure: (section, report) => {
+            for (const key of Object.keys(section)) {
+                if (!Object.hasOwn(declaration.configKeys, key)) {
+                    report(key, strayKeyProblem(declaration));
+                }
+            }
+            const config = spec.parseConfig(section, report);
+            return (deps) => ({ chat: spec.create(chatDepsOf(deps, declaration), config) });
+        },
+    };
+}
+const CHAT_HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+/** What is wrong with the chat fields of a declaration whose kinds are `kinds`. */
+function chatProblems(kinds, hosts) {
+    const chat = kinds.includes('chat');
+    if (!chat) {
+        return hosts === undefined ? [] : ['its chatHosts are only for a chat connector'];
+    }
+    return [
+        ...(kinds.length === 1 ? [] : ['a chat connector is of the chat kind alone']),
+        ...(Array.isArray(hosts) && hosts.length > 0 && hosts.every((host) => typeof host === 'string' && CHAT_HOST.test(host))
+            ? []
+            : ['its chatHosts must name each host its app is reached at, in lower case']),
+    ];
 }
 const REF_PREFIX = /^[a-z][a-z0-9-]*:$/;
 const CONFIG_KEY = /^[a-z][a-zA-Z0-9]*$/;
@@ -68,7 +115,7 @@ export function connectorDeclarationProblems(value) {
     const refPrefix = stringField(value, 'refPrefix');
     return [
         ...shared,
-        ...(kinds === undefined ? ['its kinds must list tracker, codehost or both, each once'] : strayKindProblems(kinds, value['manifest'])),
+        ...(kinds === undefined ? ['its kinds must list tracker, codehost or chat, each once'] : [...strayKindProblems(kinds, value['manifest']), ...chatProblems(kinds, value['chatHosts'])]),
         ...(refPrefix !== undefined && REF_PREFIX.test(refPrefix) ? [] : ['its refPrefix must be a lower-case word ending in a colon']),
         ...(isConfigKeys(value['configKeys']) ? [] : ['its configKeys must name each config key in camelCase beside one line on what it holds']),
         ...(value['levelNames'] === undefined || isLevelNames(value['levelNames'])

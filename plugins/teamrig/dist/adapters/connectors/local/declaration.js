@@ -39,5 +39,9 @@ export const declaration = {
         'codehost.review-posts': NONE,
         'codehost.linked-pulls': NONE,
         'codehost.pull-files': NONE,
+        'chat.send': NONE,
+        'chat.split': NONE,
+        'chat.start': NONE,
+        'chat.poll': NONE,
     },
 };
