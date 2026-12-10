@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.551.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.550.1...teamrig-v0.551.0) (2026-12-10)
+
+
+### Features
+
+* **cases:** a file store for case records under the team home ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([6b2140d](https://github.com/teamrig/teamrig/commit/6b2140d6234ed7d68300480d0035f340f7ccfde5))
+* **cases:** case record format, header checks and its JSON schema ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([3f04450](https://github.com/teamrig/teamrig/commit/3f0445052464a526540bc6f08428a14514181136))
+* **test-run:** a run silent past tests.idleStopSeconds is stopped with its whole tree and fails ([#1532](https://github.com/teamrig/teamrig/issues/1532)) ([758affe](https://github.com/teamrig/teamrig/commit/758affec3953e17a96bbd6e71486953b49eec481))
+
+
+### Bug Fixes
+
+* **budget:** match a Windows home folder without case ([#3189](https://github.com/teamrig/teamrig/issues/3189)) ([7ef98be](https://github.com/teamrig/teamrig/commit/7ef98bec5108ac9044b2a61247001de7f231d7c7))
+* **cases:** a heading line after any indent the section reader trims is escaped ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([58866e1](https://github.com/teamrig/teamrig/commit/58866e1ec0558d2ff6815d077e50a97e41377922))
+* **cases:** the store refuses a misfiled header and a bad time, and keeps a heading line inside its section ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([18d4325](https://github.com/teamrig/teamrig/commit/18d432512fa63bcfdceb6e5d752f963725691a1c))
+* **queue:** a queue told to end stops its running step and the step's tree first ([#1532](https://github.com/teamrig/teamrig/issues/1532)) ([efe903b](https://github.com/teamrig/teamrig/commit/efe903b46f9c46896e27aaa39795e147590869f4))
+* **test-run:** a queued run's watch starts on the queue's start line prefix, not its full label ([#1532](https://github.com/teamrig/teamrig/issues/1532)) ([3846267](https://github.com/teamrig/teamrig/commit/38462672a413cfd8c57ae775fcd0ba5d96604995))
+* **test-run:** a queued teamrig test times its silence from its step's start, not its wait in the queue ([#1532](https://github.com/teamrig/teamrig/issues/1532)) ([e80304c](https://github.com/teamrig/teamrig/commit/e80304c92e8df81085c7724cf154f293e6e6a5e4))
+* **test-run:** the idle stop sends SIGTERM before SIGKILL, so a queued step ends with it ([#1532](https://github.com/teamrig/teamrig/issues/1532)) ([fafd625](https://github.com/teamrig/teamrig/commit/fafd625cc55167a5d57b0b00af4cc9515351b615))
+
 ## [0.550.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.550.0...teamrig-v0.550.1) (2026-12-10)
 
 
