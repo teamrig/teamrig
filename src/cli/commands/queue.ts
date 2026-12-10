@@ -163,18 +163,23 @@ interface ShipToolGate {
   readonly read: ShipToolRead;
 }
 
-/** Why the step may not start now by the clock: the queue cutoff, or a pipeline freeze on its kind. */
-async function clockRefusal(runtime: CliRuntime, gate: StartGate): Promise<string | undefined> {
+/**
+ * Why the step may not start now by the clock: the queue cutoff, or a pipeline freeze on its kind. A step `inLine`
+ * already (a detached run, parked before the cutoff) is not refused for the cutoff: the line holds it through it (T2896).
+ */
+async function clockRefusal(runtime: CliRuntime, gate: StartGate, inLine: boolean): Promise<string | undefined> {
   const now = runtime.clock.now();
-  return queueCutoffReason(now, gate.cutoffUtc, gate.zone) ?? pipelineFrozenRefusal(await runtime.files.read(gate.pipelineFreezes), gate.pipelineFreezes, now, [gate.kind], gate.zone);
+  const cutoff = inLine ? undefined : queueCutoffReason(now, gate.cutoffUtc, gate.zone);
+  return cutoff ?? pipelineFrozenRefusal(await runtime.files.read(gate.pipelineFreezes), gate.pipelineFreezes, now, [gate.kind], gate.zone);
 }
 
 /**
- * Why a step that holds no lock may not start now (the queue cutoff, a pipeline freeze on its kind, a moved ship tool),
- * or undefined when it may; a ship tool's checkout git does not answer is read again after a wait (T3368).
+ * Why a step that holds no lock may not start now (the queue cutoff unless it is `inLine`, a pipeline freeze on its
+ * kind, a moved ship tool), or undefined when it may; a ship tool's checkout git does not answer is read again after a
+ * wait (T3368).
  */
-async function startRefusal(runtime: CliRuntime, gate: StartGate): Promise<string | undefined> {
-  return (await clockRefusal(runtime, gate)) ?? (gate.shipTool === undefined ? undefined : await shipToolStartRefusal(gate.shipTool.read, gate.shipTool.tool, runtime.sleep));
+async function startRefusal(runtime: CliRuntime, gate: StartGate, inLine: boolean): Promise<string | undefined> {
+  return (await clockRefusal(runtime, gate, inLine)) ?? (gate.shipTool === undefined ? undefined : await shipToolStartRefusal(gate.shipTool.read, gate.shipTool.tool, runtime.sleep));
 }
 
 /** The host lock a step took and why it may not start under it (undefined: it runs); or the lock not taken, as `take` ended. */
@@ -196,7 +201,8 @@ async function takeToStart(runtime: CliRuntime, gate: StartGate, lock: Pick<Host
     if (taking?.kind !== 'taken') {
       return { kind: 'missed', taking };
     }
-    const refusal = await clockRefusal(runtime, gate);
+    // The cutoff began between the step's turn and now: it took its turn just before, or waited for shares to end.
+    const refusal = await clockRefusal(runtime, gate, false);
     if (refusal !== undefined || gate.shipTool === undefined) {
       return { kind: 'took', taking, refusal };
     }
@@ -234,8 +240,8 @@ function shipToolCheckOf(runtime: CliRuntime, kit: Kit, config: KitConfig, words
   return { tool, read: 'refused' in pin ? () => ({ ok: true, value: pin.refused }) : shipToolStartRead(runtime.mergeGit, kit, config, pin) };
 }
 
-async function refuseUnstartable(runtime: CliRuntime, gate: StartGate): Promise<void> {
-  const reason = await startRefusal(runtime, gate);
+async function refuseUnstartable(runtime: CliRuntime, gate: StartGate, inLine: boolean): Promise<void> {
+  const reason = await startRefusal(runtime, gate, inLine);
   if (reason !== undefined) {
     throw new RefusedError(reason);
   }
@@ -582,9 +588,11 @@ interface Step {
 
 /**
  * `teamrig queue --what <label> -- <command ...>`: runs one queued step (a build, a test run, a database script)
- * under the host lock, so the host's queued steps run one at a time. Refused from `delivery.schedule.queueCutoffUtc`
- * to midnight UTC, also when the wait for the lock ran past it, and once its line for the lock has not moved for
- * `delivery.queue.waitMinutes`. The step is killed with every process it started after `maxRunMinutes`
+ * under the host lock, so the host's queued steps run one at a time. A new step is refused from
+ * `delivery.schedule.queueCutoffUtc` to midnight UTC; one already in line then (waiting, or a detached run parked
+ * before it) is held in its place until midnight UTC and takes its turn after (T2896), and one that took its turn just
+ * as the cutoff began is refused. Refused too once its line for the lock has not moved for
+ * `delivery.queue.waitMinutes`, the cutoff's hold not counted. The step is killed with every process it started after `maxRunMinutes`
  * (`--max-minutes`), the time its share is set aside (`teamrig step-away`) not counted, and its start and end go to the delivery ledger, with when it began to wait and, sampled
  * every `memorySampleSeconds`, the most its process tree held and the least free memory the host had. Its processes
  * get `$TEAMRIG_HOST_LOCK`, so a `queue` among them (a git hook's checks) runs at once under this lock. Every step
@@ -641,7 +649,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     if (parent !== undefined) {
       throw new UsageError('--detach under a live host lock: a step a queued step starts runs at once under its lock, and that step waits for its result; run it without --detach');
     }
-    await refuseUnstartable(runtime, gate);
+    await refuseUnstartable(runtime, gate, false);
     const id = detachedIdOf(runtime.clock.now(), runtime.pid);
     return await startQueueDetached(runtime, detachedPlacesOf(kit, config, id), args, { id, session, what, words });
   }
@@ -665,7 +673,9 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       const code = await runUnderParent(runtime, say, holderText({ kind: 'held', info: parent }, zone), step);
       return prePush === undefined ? code : await afterPrePush(runtime, prePush, what, code, 0);
     }
-    await refuseUnstartable(runtime, gate);
+    // A detached run was let in line when it was parked (its --detach call met the cutoff then), so the cutoff holds it
+    // in its place rather than refusing it; a step queued in the foreground is a new one.
+    await refuseUnstartable(runtime, gate, detachedId !== undefined);
     // The register and the front are read only for a step that queues: a nested step or one refused at once records nothing.
     const shipped = withShipTask(request, () => shipTaskOfWords(runtime.mergeGit, kit, config, words, runtime.cwd));
     const line = withRepo(await requests.current(shipped), () => shipSlotRepoOf(runtime.mergeGit, kit, config, words, runtime.cwd, runtime.platform));
@@ -694,7 +704,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
             waits.tell({ cause: causeOfLockWait(holder), text });
             say(text);
           },
-          { need, request: line, exclusive, arrivedAt },
+          { need, request: line, exclusive, arrivedAt, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }) },
           watching.stop,
         ),
       );
