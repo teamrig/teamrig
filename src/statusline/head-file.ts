@@ -1,4 +1,4 @@
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { GitRead } from '../core/git-run.ts';
 import { onLocalDrive } from '../core/local-drive.ts';
@@ -116,10 +116,12 @@ export const NODE_HEAD_FILE_DISK: HeadFileDisk = {
   read: (path, maxBytes) => {
     let fd: number | undefined;
     try {
-      if (statSync(path, { throwIfNoEntry: false })?.isFile() !== true) {
+      // The opened file's own stat, not the path's, so nothing can swap the file between the check and the read; a
+      // non-blocking open where POSIX has one, so opening a named pipe cannot wait for a writer.
+      fd = openSync(path, process.platform === 'win32' ? 'r' : constants.O_RDONLY | constants.O_NONBLOCK);
+      if (!fstatSync(fd).isFile()) {
         return undefined;
       }
-      fd = openSync(path, 'r');
       const buffer = Buffer.alloc(maxBytes);
       return buffer.toString('utf8', 0, readSync(fd, buffer, 0, maxBytes, 0));
     } catch {
