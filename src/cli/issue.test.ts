@@ -118,6 +118,7 @@ describe('teamrig issue reply (T3169)', () => {
     await kit.files.write(join(APP, 'empty.md'), ' ');
     await kit.files.write(join(APP, 'secret.md'), `key ${secret}`);
     await kit.files.write(join(APP, 'task.md'), 'Done in T12');
+    await kit.files.write(join(APP, 'inside.md'), 'It goes to the lead for approval.');
     const reply = (target: string, file: string, ...more: string[]): string[] => ['issue', 'reply', target, '--body-file', file, ...more];
     const cases: Array<[readonly string[], Readonly<Record<string, string>>, RegExp]> = [
       [reply('acme/web#7', 'reply.md'), { TEAMRIG_SESSION: 'stranger' }, /^REFUSED stranger is not a session on this team/u],
@@ -129,6 +130,8 @@ describe('teamrig issue reply (T3169)', () => {
       [reply('acme/web#7', 'task.md'), AS_LEAD.env, /^REFUSED --body-file names the task id T12/u],
       [reply('acme/web#7', 'reply.md', '--followup', 'Done in T12'), AS_LEAD.env, /^REFUSED --followup names the task id T12/u],
       [reply('acme/web#7', 'reply.md', '--note', 'x'), AS_LEAD.env, /^REFUSED --note go to the task with --status/u],
+      [reply('acme/web#7', 'inside.md'), AS_LEAD.env, /^REFUSED --body-file names "the lead", which only means something inside the team/u],
+      [reply('acme/web#7', 'reply.md', '--followup', 'Tracked on our side'), AS_LEAD.env, /^REFUSED --followup names "our side"/u],
     ];
     for (const [argv, env, error] of cases) {
       const result = await kit.run(argv, { env, gh });
@@ -730,6 +733,8 @@ describe('teamrig issue open (T4860)', () => {
       [['issue', 'open', '--repo', 'acme/web', '--title', ' ', '--body-file', 'issue.md'], 'Steps.', /the title is one line of 1 to 256 characters/u],
       [OPEN, 'Fixed in T12.', /names the task id T12/u],
       [OPEN, ' ', /the new issue: the body is empty/u],
+      [['issue', 'open', '--repo', 'acme/web', '--title', 'Ask the lead', '--body-file', 'issue.md'], 'Steps.', /--title names "the lead"/u],
+      [OPEN, 'The security reviewer checks it.', /--body-file names "security reviewer"/u],
       [[...OPEN, '--label', 'bug\u0007'], 'Steps.', /--label: the label "bug\\u0007" holds a control character/u],
       [['issue', 'open', '--repo', 'other/app', '--title', 'Login', '--body-file', 'issue.md'], 'Steps.', /other\/app is not one of the team's repositories/u],
     ];

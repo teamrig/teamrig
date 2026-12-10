@@ -27,7 +27,8 @@ import type { Hosts } from '../issue-hosts.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { set } from './register.ts';
 import { openTeam } from './register-team.ts';
-import { checkedRepo, hostsAfter, type CheckedRepo, type Posted } from './team-repo.ts';
+import { checkedRepo, hostsAfter, teamWordsOf, type CheckedRepo, type Posted } from './team-repo.ts';
+import { voiceRefusal } from '../../issues/voice.ts';
 
 /**
  * `issue reply <owner/name#n> --body-file <path> [--status <status>] [--pr <n>] [--followup <title>
@@ -58,7 +59,8 @@ export async function issueReply(args: ParsedArgs, runtime: CliRuntime): Promise
   const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
   const followup = await followupOf(args.flags, runtime, checked.config);
   const scanner = new SecretScanner(checked.config.register.secretPatterns);
-  const followupRefused = followup === undefined ? undefined : (postRefusal('--followup', followup.title, scanner) ?? (followup.body === '' ? undefined : postRefusal('--followup-body-file', followup.body, scanner)));
+  const words = teamWordsOf(checked);
+  const followupRefused = followup === undefined ? undefined : (postRefusal('--followup', followup.title, scanner) ?? voiceRefusal('--followup', followup.title, words) ?? (followup.body === '' ? undefined : (postRefusal('--followup-body-file', followup.body, scanner) ?? voiceRefusal('--followup-body-file', followup.body, words))));
   if (followupRefused !== undefined) {
     throw new RefusedError(followupRefused);
   }
@@ -467,6 +469,10 @@ export async function issueOpen(args: ParsedArgs, runtime: CliRuntime): Promise<
   const text = publicIssueText('the new issue', requiredFlag(args.flags, 'title'), body, new SecretScanner(checked.config.register.secretPatterns));
   if (!text.ok) {
     throw new RefusedError(text.error);
+  }
+  const titleRefused = voiceRefusal('--title', text.value.title, teamWordsOf(checked));
+  if (titleRefused !== undefined) {
+    throw new RefusedError(titleRefused);
   }
   const hosts = await hostsAfter(checked, runtime, { flag: '--body-file', text: body });
   if (hosts === undefined) {
