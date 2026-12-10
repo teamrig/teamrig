@@ -19,6 +19,9 @@ import { INSTALL_SCRIPT, NPM_REGISTRY, PACKAGE_BIN, PACKAGE_NAME, PACKED_FILES, 
  *    version published by hand or with a stolen credential fails;
  * 3. the tarball holds exactly the files the publish job packs, and its install script is the one the attested
  *    integrity list of that release holds (the check `kit update` makes).
+ * It also finds a version npm's `time` lists as published within RECENT_HOURS that `versions` no longer holds, since npm
+ * lets a version be unpublished for 72 hours and a rogue one could come and go between two runs, and a `maintainers`
+ * list other than NPM_MAINTAINERS, since a new maintainer is the usual first step of an account takeover.
  * Any read that fails counts as a finding too: a watch that cannot see says so rather than passing.
  */
 
@@ -33,6 +36,15 @@ export const PLACEHOLDER_VERSION = '0.0.0';
  * (T6269), so a day of missed runs still leaves each new version read at least once.
  */
 export const RECENT_HOURS = 48;
+
+/**
+ * The npm accounts that may publish the package, by name; the watch never reads or prints their e-mail. A change here
+ * goes through review like any code, so a maintainer added on npm alone is a finding.
+ */
+export const NPM_MAINTAINERS: readonly string[] = ['generala6'];
+
+/** The keys of npm's `time` that are no version: when the package was made, last changed, or wholly unpublished. */
+const TIME_KEYS: ReadonlySet<string> = new Set(['created', 'modified', 'unpublished']);
 
 /** The programs the watch runs, each started without a shell, the registry reads and the files it writes. */
 export interface NpmWatchPorts {
@@ -61,11 +73,15 @@ export interface NpmWatchResult {
   readonly findings: readonly string[];
 }
 
-/** What `npm view teamrig --json` says the watch reads: each dist-tag's version, each version and when it was published. */
+/**
+ * What `npm view teamrig --json` says the watch reads: each dist-tag's version, each version, when each version was
+ * published (an unpublished one too), and the maintainers' names.
+ */
 export interface PackageView {
   readonly distTags: ReadonlyMap<string, string>;
   readonly versions: readonly string[];
   readonly published: ReadonlyMap<string, string>;
+  readonly maintainers: readonly string[];
 }
 
 class Finding extends Error {
@@ -92,7 +108,37 @@ export function packageViewOf(text: string): PackageView | undefined {
   const versions = typeof listed === 'string' ? [listed] : Array.isArray(listed) ? listed.filter((entry) => typeof entry === 'string') : undefined;
   const distTags = stringMap(recordField(value, 'dist-tags'));
   if (versions === undefined || distTags.size === 0) return undefined;
-  return { distTags, versions, published: stringMap(recordField(value, 'time')) };
+  return { distTags, versions, published: stringMap(recordField(value, 'time')), maintainers: maintainerNames(value['maintainers']) };
+}
+
+/**
+ * The names of npm's maintainers list, which `npm view --json` prints as `name <e-mail>` and the registry as
+ * `{ name, email }`; the e-mail is dropped. An entry of neither shape reads as its JSON, so it can never match a name.
+ */
+function maintainerNames(listed: unknown): readonly string[] {
+  if (!Array.isArray(listed)) return [];
+  return listed.map((entry: unknown) => {
+    if (typeof entry === 'string') return entry.split(' <')[0]?.trim() ?? '';
+    return (isRecord(entry) ? stringField(entry, 'name') : undefined) ?? JSON.stringify(entry);
+  });
+}
+
+/** The versions npm's `time` lists as published within RECENT_HOURS of `now` that `versions` no longer holds. */
+export function unpublishedVersions(view: PackageView, now: Date): readonly string[] {
+  const since = now.getTime() - RECENT_HOURS * 3_600_000;
+  return [...view.published].flatMap(([version, at]) => {
+    const time = Date.parse(at);
+    return TIME_KEYS.has(version) || view.versions.includes(version) || Number.isNaN(time) || time < since ? [] : [version];
+  });
+}
+
+/** The finding for a maintainers list other than NPM_MAINTAINERS, by name only; undefined when it is exactly that list. */
+export function maintainersFinding(view: PackageView): string | undefined {
+  const added = view.maintainers.filter((name) => !NPM_MAINTAINERS.includes(name));
+  const missing = NPM_MAINTAINERS.filter((name) => !view.maintainers.includes(name));
+  if (added.length === 0 && missing.length === 0) return undefined;
+  const said = [added.length > 0 ? `adds ${added.join(', ')}` : '', missing.length > 0 ? `lacks ${missing.join(', ')}` : ''].filter((part) => part !== '');
+  return `${PACKAGE_NAME}'s npm maintainers ${said.join(' and ')}, against the reviewed list ${NPM_MAINTAINERS.join(', ')}`;
 }
 
 /** The versions to check: each a dist-tag names, then each published within RECENT_HOURS of `now`, once each. */
@@ -247,7 +293,11 @@ export async function watchNpm(ports: NpmWatchPorts, input: NpmWatchInput): Prom
   const view = packageViewOf(viewed.stdout);
   if (view === undefined) return { checked: [], findings: [`npm view ${PACKAGE_NAME} printed no package view with dist-tags and versions`] };
   const checked = versionsToCheck(view, input.now);
-  const findings: string[] = [];
+  const findings: string[] = unpublishedVersions(view, input.now).map(
+    (version) => `${PACKAGE_NAME}@${version} was published at ${view.published.get(version) ?? ''} and is gone from the registry's versions: unpublished since`,
+  );
+  const maintainers = maintainersFinding(view);
+  if (maintainers !== undefined) findings.push(maintainers);
   for (const version of checked) {
     try {
       await checkVersion(ports, input, view, version);

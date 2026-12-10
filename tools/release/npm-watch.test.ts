@@ -9,6 +9,8 @@ import { MemoryFiles } from '../../src/testing/memory-files.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
 import { INSTALL_SCRIPT, NODE_LINE, NPM_REGISTRY, PACKAGE_BIN, PACKED_FILES } from './npm-publish.ts';
 import {
+  maintainersFinding,
+  NPM_MAINTAINERS,
   NPM_PUBLISH_WORKFLOW,
   npmSubjectName,
   packageViewOf,
@@ -16,6 +18,7 @@ import {
   provenanceBundleOf,
   RECENT_HOURS,
   reportOf,
+  unpublishedVersions,
   verifiedSubjectNames,
   versionsToCheck,
   watchNpm,
@@ -42,8 +45,12 @@ function listText(script: string): string {
   return `${JSON.stringify({ files: { [INSTALL_SCRIPT]: clientFileHash(script), 'dist/cli/main.js': OTHER_HASH } }, null, 2)}\n`;
 }
 
-function viewText(distTags: Readonly<Record<string, string>>, time: Readonly<Record<string, string>>): string {
-  return JSON.stringify({ name: 'teamrig', 'dist-tags': distTags, versions: Object.keys(time), time: { created: OLD, modified: RECENT, ...time } });
+/** How `npm view --json` prints a maintainer: the name, then the e-mail the watch must never repeat. */
+const maintainerLine = (name: string): string => `${name} <${name}@example.com>`;
+const OUR_MAINTAINERS = NPM_MAINTAINERS.map(maintainerLine);
+
+function viewText(distTags: Readonly<Record<string, string>>, time: Readonly<Record<string, string>>, extra: Readonly<Record<string, unknown>> = {}): string {
+  return JSON.stringify({ name: 'teamrig', 'dist-tags': distTags, versions: Object.keys(time), time: { created: OLD, modified: RECENT, ...time }, maintainers: OUR_MAINTAINERS, ...extra });
 }
 
 function packOutput(version: string, files: readonly string[] = PACKED_FILES): string {
@@ -297,6 +304,27 @@ describe('npm watch', () => {
     assert.deepEqual(result, { checked: [], findings: ['npm view teamrig printed no package view with dist-tags and versions'] });
   });
 
+  it('finds a version published within the window and unpublished since, which no run may have seen listed (D4)', async () => {
+    const gone = '0.539.0';
+    rule('npm', ['view', 'teamrig', '--json'], exited(0, viewText({ latest: VERSION }, { [VERSION]: RECENT }, { time: { created: OLD, modified: RECENT, [VERSION]: RECENT, [gone]: RECENT } })));
+
+    const result = await watchNpm(ports(), input);
+
+    assert.deepEqual(result.checked, [VERSION]);
+    assert.deepEqual(result.findings, [`teamrig@${gone} was published at ${RECENT} and is gone from the registry's versions: unpublished since`]);
+  });
+
+  it('finds a maintainer the reviewed list does not name, by name alone, and still checks every version', async () => {
+    rule('npm', ['view', 'teamrig', '--json'], exited(0, viewText({ latest: VERSION }, { [VERSION]: RECENT }, { maintainers: [...OUR_MAINTAINERS, maintainerLine('mallory')] })));
+
+    const result = await watchNpm(ports(), input);
+
+    assert.deepEqual(result.checked, [VERSION]);
+    assert.deepEqual(result.findings, [`teamrig's npm maintainers adds mallory, against the reviewed list ${NPM_MAINTAINERS.join(', ')}`]);
+    assert.deepEqual(printed, [`npm-watch: teamrig@${VERSION} is ours`]);
+    assert.equal(result.findings.some((finding) => finding.includes('@example.com')), false);
+  });
+
   it('reports each bad version apart, so one never hides another', async () => {
     const other = '0.541.0';
     view({ latest: other }, { [VERSION]: RECENT, [other]: RECENT });
@@ -336,6 +364,32 @@ describe('npm watch: what it reads', () => {
 
     assert.deepEqual(versionsToCheck(view, NOW), ['0.3.0', '0.2.0']);
     assert.deepEqual(versionsToCheck(view, new Date('2026-12-09T14:00:01Z')), ['0.3.0']);
+  });
+
+  it(`lists as unpublished only a version of time, within ${String(RECENT_HOURS)} hours, that versions no longer holds`, () => {
+    const view = packageViewOf(
+      JSON.stringify({
+        'dist-tags': { latest: '0.3.0' },
+        versions: ['0.3.0'],
+        time: { created: RECENT, modified: RECENT, unpublished: RECENT, '0.1.0': OLD, '0.2.0': RECENT, '0.3.0': RECENT, '0.4.0': 'not a time' },
+      }),
+    );
+    assert.ok(view !== undefined);
+
+    assert.deepEqual(unpublishedVersions(view, NOW), ['0.2.0']);
+  });
+
+  it("reads maintainers' names from npm view's and the registry's shapes, dropping each e-mail", () => {
+    const view = (maintainers: unknown): ReturnType<typeof packageViewOf> => packageViewOf(JSON.stringify({ 'dist-tags': { latest: '0.1.0' }, versions: ['0.1.0'], maintainers }));
+    assert.deepEqual(view(OUR_MAINTAINERS)?.maintainers, NPM_MAINTAINERS);
+    assert.deepEqual(view(NPM_MAINTAINERS.map((name) => ({ name, email: `${name}@example.com` })))?.maintainers, NPM_MAINTAINERS);
+    assert.deepEqual(view(undefined)?.maintainers, []);
+
+    const ours = view(OUR_MAINTAINERS);
+    assert.ok(ours !== undefined);
+    assert.equal(maintainersFinding(ours), undefined);
+    assert.equal(maintainersFinding({ ...ours, maintainers: [] }), `teamrig's npm maintainers lacks ${NPM_MAINTAINERS.join(', ')}, against the reviewed list ${NPM_MAINTAINERS.join(', ')}`);
+    assert.equal(maintainersFinding({ ...ours, maintainers: ['mallory'] }), `teamrig's npm maintainers adds mallory and lacks ${NPM_MAINTAINERS.join(', ')}, against the reviewed list ${NPM_MAINTAINERS.join(', ')}`);
   });
 
   it("reads gh's verified subject names, and none from text that is no such output", () => {
