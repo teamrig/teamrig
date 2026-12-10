@@ -264,7 +264,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'meeting list': { effect: 'read', flags: ['session'], switches: ['all', 'json'], load: async () => (await meetingsCommands()).meetingList },
   'meeting move': { effect: 'write', flags: ['session', 'at', 'in', 'note'], load: async () => (await meetingsCommands()).meetingMove },
   'meeting drop': { effect: 'write', flags: ['session', 'note'], load: async () => (await meetingsCommands()).meetingDrop },
-  'meeting postpone': { effect: 'write', flags: ['session', 'in', 'at', 'note'], switches: ['tomorrow'], load: async () => (await meetingCommands()).meetingPostpone },
+  'meeting postpone': { effect: 'write', flags: ['session', 'in', 'at', 'note'], switches: ['tomorrow', 'owner-left'], load: async () => (await meetingCommands()).meetingPostpone },
   decisions: { effect: 'read', flags: ['session'], load: async () => (await decisionsCommands()).decisions },
   'decisions asked': { effect: 'write', flags: ['session'], load: async () => (await decisionsCommands()).decisionsAsked },
   open: { effect: 'write', flags: ['prompt', 'terminal', 'project'], switches: ['resume', 'fresh'], load: async () => (await openCommands()).open },
@@ -735,13 +735,14 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       owner prompted in the meeting's tab under meeting.ownerLeftMinutes ago, an end from a turn
       teamrig started (a reopen note, a wake) is refused, the daily meeting's too; --owner-left ends
       it anyway
-  meeting postpone (--in <n>m|<n>h | --at <time> | --tomorrow) [--session <id|name>]   the lead stops
-      the daily meeting before its cards are done: it ends as meeting end does, the open cards carried
-      to the next daily meeting; --in or --at also books the rest with the lead (M<n>) on the open cards
-      of the lead's own team, none when every card got an answer
-  meeting postpone <id> (--in <n>m|<n>h | --at <time>) [--note "<why>"]   a booked meeting later: a
-      scheduled one moves; a started one goes back to scheduled with only its tasks that got no Decided
-      or Later since its start, and a note of the part held; those it meets are told
+  meeting postpone (--in <n>m|<n>h | --at <time> | --tomorrow) [--owner-left] [--session <id|name>]
+      the lead stops the daily meeting before its cards are done: it ends as meeting end does, the open
+      cards carried to the next daily meeting; --in or --at also books the rest with the lead (M<n>) on
+      the open cards of the lead's own team, none when every card got an answer; while the owner is in
+      it, refused as meeting end is, a booked one's postpone too; --owner-left postpones it anyway
+  meeting postpone <id> (--in <n>m|<n>h | --at <time>) [--note "<why>"] [--owner-left]   a booked
+      meeting later: a scheduled one moves; a started one goes back to scheduled with only its tasks
+      that got no Decided or Later since its start, and a note of the part held; those it meets are told
   decisions | decisions asked [--session <id|name>]   the owner's decisions the lead asks in batches:
       decisions prints the waits on the owner not yet asked and the asked ones past due, as card facts,
       and whether a batch is due (a wait due before the next batch, decisions.batchAt not yet asked, or a

@@ -4859,7 +4859,7 @@ REFUSED meeting M3 is still on: the owner prompted in this tab 5 min ago and thi
 ```
 
 The lead ending a session's meeting reads `in web-front's tab`; the daily meeting's refusal names `the daily meeting`
-and `teamrig meeting end --owner-left`.
+and `teamrig meeting end --owner-left`. `meeting postpone` is refused the same way, naming its own command.
 
 Flags:
 
@@ -4906,6 +4906,8 @@ Flags:
 - `--at <time>`: a time ahead, on the team's clock unless marked.
 - `--tomorrow`: the daily meeting only: the open cards wait for the next daily meeting.
 - `--note "<why>"`: with a meeting id only, one line kept after the part-held note.
+- `--owner-left`: postpones a meeting that is on although the owner prompted in its tab under
+  `[meeting.ownerLeftMinutes]` ago and teamrig started this turn, as for `meeting end`.
 - `--session <area>`: who you are: the lead, or for a booked meeting the session met.
 
 Example:

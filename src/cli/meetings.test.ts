@@ -832,6 +832,59 @@ describe('runCli: meeting end while the owner is still in the meeting (#921)', (
     assert.equal(forced.code, EXIT.ok, said(forced));
   });
 
+  it('refuses the same turn a postpone of the daily meeting, naming that command, and --owner-left postpones it', async () => {
+    const kit = await team();
+    assert.equal((await kit.run(['meeting', 'start', '--session', 'lead'])).code, EXIT.ok);
+    await promptIn(kit, 'lead', LEAD_TAB, 'next card');
+    kit.clock.advance(3 * MS_PER_MINUTE);
+    await teamrigPromptIn(kit, 'lead', LEAD_TAB, 'New work was handed to you while this tab was idle.');
+    const anyway: [readonly string[], string][] = [
+      [['--tomorrow'], '--tomorrow'],
+      [['--in', '1h'], '--in 1h'],
+      [['--at', '2030-01-08 15:00'], '--at "2030-01-08 15:00"'],
+    ];
+    for (const [flags, named] of anyway) {
+      const refused = await kit.run(['meeting', 'postpone', ...flags, '--session', 'lead'], inTab(LEAD_TAB));
+      assert.equal(refused.code, EXIT.refused);
+      assert.equal(
+        said(refused),
+        `REFUSED the daily meeting is still on: the owner prompted in this tab 3 min ago and this turn was started by teamrig; the owner ends it, or it ends itself Tue 01-08 14:00 UTC; teamrig meeting postpone ${named} --owner-left ends it anyway`,
+      );
+    }
+    const forced = await kit.run(['meeting', 'postpone', '--tomorrow', '--owner-left', '--session', 'lead'], inTab(LEAD_TAB));
+    assert.equal(forced.code, EXIT.ok, said(forced));
+    assert.match(said(forced), /POSTPONED to the next daily meeting/);
+  });
+
+  it("postpones the daily meeting on the owner's own turn", async () => {
+    const kit = await team();
+    assert.equal((await kit.run(['meeting', 'start', '--session', 'lead'])).code, EXIT.ok);
+    await promptIn(kit, 'lead', LEAD_TAB, 'let us go on tomorrow');
+    const postponed = await kit.run(['meeting', 'postpone', '--tomorrow', '--session', 'lead'], inTab(LEAD_TAB));
+    assert.equal(postponed.code, EXIT.ok, said(postponed));
+  });
+
+  it('refuses the same turn a postpone of a booked meeting that is on, and postpones one not started yet', async () => {
+    const kit = await team();
+    await booked(kit, '--session', 'lead');
+    await promptIn(kit, 'alpha', ALPHA_TAB, 'is the meeting soon?');
+    await teamrigPromptIn(kit, 'alpha', ALPHA_TAB, reopenPrompt('app', 'alpha', SHIPPED_HOST_NAME));
+    const ahead = await kit.run(['meeting', 'postpone', 'M1', '--in', '2h', '--session', 'alpha'], inTab(ALPHA_TAB));
+    assert.equal(ahead.code, EXIT.ok, said(ahead));
+
+    assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'])).code, EXIT.ok);
+    await promptIn(kit, 'alpha', ALPHA_TAB, 'walk me through the cache design');
+    kit.clock.advance(5 * MS_PER_MINUTE);
+    await teamrigPromptIn(kit, 'alpha', ALPHA_TAB, reopenPrompt('app', 'alpha', SHIPPED_HOST_NAME));
+    const refused = await kit.run(['meeting', 'postpone', 'M2', '--in', '1h', '--session', 'alpha'], inTab(ALPHA_TAB));
+    assert.equal(refused.code, EXIT.refused);
+    assert.match(said(refused), /^REFUSED meeting M2 is still on: .*; teamrig meeting postpone M2 --in 1h --owner-left ends it anyway$/);
+    assert.equal((await stored(kit, 'M2'))?.status, 'started');
+    const forced = await kit.run(['meeting', 'postpone', 'M2', '--in', '1h', '--owner-left', '--session', 'alpha'], inTab(ALPHA_TAB));
+    assert.equal(forced.code, EXIT.ok, said(forced));
+    assert.equal((await stored(kit, 'M2'))?.status, 'scheduled');
+  });
+
   it('says in the first prompt of a session reopened while its meeting is on that only the owner ends it', async () => {
     const kit = await team();
     assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'])).code, EXIT.ok);

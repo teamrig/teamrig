@@ -2088,8 +2088,8 @@ export interface MeetingConfig {
   readonly statusLine: { readonly enabled: boolean; readonly colour: string; readonly heldText: string };
   /**
    * How long after the owner's last prompt in the meeting tab the owner counts as still in the meeting, in minutes
-   * (#921): until then `meeting end`, booked or daily, refuses a turn teamrig started (a reopen note, a wake), and
-   * `--owner-left` ends it anyway. 0: never refused.
+   * (#921): until then `meeting end` and `meeting postpone`, booked or daily, refuse a turn teamrig started (a reopen
+   * note, a wake), and `--owner-left` ends it anyway. 0: never refused.
    */
   readonly ownerLeftMinutes: number;
 }
