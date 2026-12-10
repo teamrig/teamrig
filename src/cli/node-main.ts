@@ -151,6 +151,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     sessionProcesses,
     starters: starterWatch(sessionProcesses, { pid: process.pid, shells: launchingShellsOf(process.env, process.ppid) }, isSessionProcess, nodeEvery),
     folderSignals: nodeFolderSignals,
+    signals: process,
     shell: nodeShellRunner(),
     steps: nodeStepRunner(process.platform),
     memory: sharedHostMemory(

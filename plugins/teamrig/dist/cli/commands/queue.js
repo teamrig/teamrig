@@ -16,6 +16,7 @@ import { causeOfLockWait, WaitLog } from "../../delivery/wait-log.js";
 import { queueCutoffReason, minutesText } from "../../delivery/schedule.js";
 import { endedText, startedByGit } from "../../delivery/starter-watch.js";
 import { exitCodeOf, STOPPED_EXIT, TIMED_OUT_EXIT } from "../../delivery/steps.js";
+import { stopOnSignal } from "../../core/ending-signals.js";
 import { errorMessage } from "../../core/guards.js";
 import { heldBackCredentials, withoutCredentials } from "../../core/child-env.js";
 import { MERGE_FLAGS, MERGE_SWITCHES } from "./merge-args.js";
@@ -39,6 +40,8 @@ import { postUrgentLine } from "../urgent-line.js";
 import { detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, unwatched, UNREPORTED } from "./detached-run.js";
 import { envSession, markedSessionOf } from "./hook-input.js";
 const MINUTE_MS = 60_000;
+/** The word a step's line starts with once it runs, after any wait for its turn; `teamrig test` times a queued run's silence from it. */
+export const STEP_RUNNING = 'running: ';
 /**
  * `--max-minutes`: whole minutes from 1 to the lock's TTL less its margin, so the step never outlives its lock, and for
  * a small step to `smallMaxRunMinutes`, so a step that shares the host stays short; unset, the config's.
@@ -228,11 +231,25 @@ function sharingText(reserveMb, taking) {
 function stepCount(count, kind) {
     return `${count} ${kind} step${count === 1 ? '' : 's'}`;
 }
+/**
+ * Runs a step that stops, with its whole tree, once a process that started this one ended or this process is told to
+ * end: the step has a process group of its own, so a signal to this process's group never reaches it.
+ */
+async function runStoppable(runtime, watching, run) {
+    const onSignal = stopOnSignal(runtime.signals, runtime.platform);
+    try {
+        const end = await run(AbortSignal.any([watching.stop, onSignal.stop]));
+        return { end, signal: onSignal.signal() };
+    }
+    finally {
+        onSignal.close();
+    }
+}
 /** How the run ended, with the exit code the ledger recorded, said first when it was killed. */
-function endedOf(say, end, maxRunMinutes, watching) {
+function endedOf(say, { end, signal }, maxRunMinutes, watching) {
     switch (end.kind) {
         case 'stopped':
-            say(`its launching shell ended (${endedText(watching)}): killed its process tree`);
+            say(`${signal === undefined ? `its launching shell ended (${endedText(watching)})` : `this run got ${signal}`}: killed its process tree`);
             return { code: EXIT.failed, last: `STOPPED killed, recorded as exit ${STOPPED_EXIT}; ${rerunAdvice('partway')}` };
         case 'timedOut':
             say(`timed out after ${minutesText(maxRunMinutes)}: killed its process tree`);
@@ -349,9 +366,9 @@ async function sessionOf(args, runtime, kit, roster, parent) {
  */
 async function runUnderParent(runtime, say, parent, step) {
     const { what, words, maxRunMinutes, watching, env } = step;
-    say(`running: ${what} under the host lock of ${parent} (killed after ${minutesText(maxRunMinutes)})`);
+    say(`${STEP_RUNNING}${what} under the host lock of ${parent} (killed after ${minutesText(maxRunMinutes)})`);
     await step.reporting.started();
-    const end = await runtime.steps.run({ command: commandLine(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS, stop: watching.stop });
+    const end = await runStoppable(runtime, watching, (stop) => runtime.steps.run({ command: commandLine(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS, stop }));
     return report(runtime, say, end, step);
 }
 /**
@@ -573,14 +590,14 @@ export async function queue(args, runtime) {
                 say(sharing);
             }
             const tree = runTree(runtime, say, folder, startTree);
-            say(`running: ${what} (killed after ${minutesText(maxRunMinutes)})`);
+            say(`${STEP_RUNNING}${what} (killed after ${minutesText(maxRunMinutes)})`);
             await reporting.started();
             // A merge that steps away while its checks run (teamrig step-away) holds nothing meanwhile: that time, and its wait
             // in line to take its share back, does not count against its limit (T4218).
             const awayMs = () => lock.awayMs(taking.lock.id);
-            const run = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: underLock(step.env, taking.lock), timeoutMs: maxRunMinutes * MINUTE_MS, awayMs, stop: watching.stop };
-            const mark = { ...owner, what, ...waited, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true }), ranIn: treeFieldsOf(folder, tree), request: run };
-            const end = await runRecorded(runtime, { places, delivery, opened: (start) => reporting.opened({ ledger: places.ledger, start }) }, mark);
+            const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: underLock(step.env, taking.lock), timeoutMs: maxRunMinutes * MINUTE_MS, awayMs };
+            const mark = { ...owner, what, ...waited, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true }), ranIn: treeFieldsOf(folder, tree) };
+            const end = await runStoppable(runtime, watching, (stop) => runRecorded(runtime, { places, delivery, opened: (start) => reporting.opened({ ledger: places.ledger, start }) }, { ...mark, request: { ...asked, stop } }));
             const code = await report(runtime, say, end, step);
             return prePush === undefined ? code : await afterPrePush(runtime, prePush, what, code, waitedMs);
         }

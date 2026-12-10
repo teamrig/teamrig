@@ -21,7 +21,8 @@ const WORKTREE_MARKS = ['--claude-worktrees-', '--worktrees-'] as const;
 /**
  * A project folder's name as a local report prints it (#3070): a worktree's folder folded into its repository's, so
  * a team working in worktrees reads as one project, and the person's home folder as `~`, so the name holds no
- * account name. A name that only looks like a worktree's (`-srv-my-worktrees-app`, no dot) stays as it is.
+ * account name. A name that only looks like a worktree's (`-srv-my-worktrees-app`, no dot) stays as it is. A
+ * Windows home (`C:\...`) matches without case, as Windows paths do: one session's folder may be `c--people-u`.
  */
 export function claudePlaceOf(folder: string, userHome: string | undefined): string {
   const cuts = WORKTREE_MARKS.map((mark) => folder.indexOf(mark)).filter((at) => at > 0);
@@ -29,9 +30,15 @@ export function claudePlaceOf(folder: string, userHome: string | undefined): str
   if (userHome === undefined) {
     return repo;
   }
+  const anyCase = WINDOWS_DRIVE.test(userHome);
   const home = claudeProjectSlug(userHome);
-  return repo === home ? '~' : repo.startsWith(`${home}-`) ? `~${repo.slice(home.length)}` : repo;
+  const seen = anyCase ? repo.toLowerCase() : repo;
+  const want = anyCase ? home.toLowerCase() : home;
+  return seen === want ? '~' : seen.startsWith(`${want}-`) ? `~${repo.slice(home.length)}` : repo;
 }
+
+/** A Windows path's drive, `C:\` or `C:/`. */
+const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/;
 
 /** Where Claude Code keeps a session's own transcript for a project folder: `<projects>/<project slug>/<session>.jsonl`. */
 export function projectTranscriptPath(projectsDir: string, project: string, hostSession: string): string {

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { attribute } from "./attribute.js";
 import { runMeter } from "./meter.js";
-import { sumUsage } from "./report.js";
+import { sumUsage } from "./store.js";
 import { MemoryUsageStore } from "./store.js";
 import { formatUtcDay, MS_PER_DAY } from "../core/time.js";
 /** The id use outside the team and its peer teams on the account is kept under, in its own store. */

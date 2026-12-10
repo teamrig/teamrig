@@ -45,6 +45,12 @@ describe('claudePlaceOf', () => {
     assert.equal(claudePlaceOf('-people-user2-shop', home), '-people-user2-shop');
     assert.equal(claudePlaceOf('D--people-u-shop', String.raw`D:\people\u`), '~-shop');
   });
+
+  it("matches a Windows home without case, a drive's letter or a folder's, but a POSIX home with it", () => {
+    assert.equal(claudePlaceOf('c--people-u', String.raw`C:\people\u`), '~');
+    assert.equal(claudePlaceOf('c--PEOPLE-U-dev-shop', String.raw`C:\people\u`), '~-dev-shop');
+    assert.equal(claudePlaceOf('-people-U', join('/', 'people', 'u')), '-people-U');
+  });
 });
 
 describe('discoverTranscripts', () => {

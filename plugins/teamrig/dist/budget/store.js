@@ -5,7 +5,7 @@ import { parseObject, recordVersion, VERSION_FIELD, writableObject } from "../co
 import { formatUtcDay, MS_PER_DAY } from "../core/time.js";
 import { TASK_ID } from "../register/model.js";
 import { INITIAL_MISS_STATE, parseMissState } from "./misses.js";
-import { INITIAL_PATTERN_STATE, parsePatternCounts, parsePatternState } from "./patterns.js";
+import { emptyPatterns, INITIAL_PATTERN_STATE, parsePatternCounts, PATTERN_FIELDS, parsePatternState } from "./patterns.js";
 import { NO_TURN, parseOpenTurn, TurnTasks } from "./tasks.js";
 /**
  * The format of the usage files this code writes; a damaged file or one older than `OLDEST_READ_FORMAT`
@@ -30,6 +30,23 @@ export const DAYS_KEPT = 8;
 export const CURSOR_DAYS_KEPT = 2;
 /** How many recent call keys a usage file keeps to skip a call logged twice. */
 export const RECENT_KEYS_KEPT = 200;
+/** The sum of several days' or stores' use; one that is undefined adds nothing. */
+export function sumUsage(usages) {
+    const patterns = emptyPatterns();
+    let w = 0;
+    let calls = 0;
+    for (const usage of usages) {
+        if (usage === undefined) {
+            continue;
+        }
+        w += usage.w;
+        calls += usage.calls;
+        for (const field of PATTERN_FIELDS) {
+            patterns[field] += usage.patterns[field];
+        }
+    }
+    return { w, calls, patterns };
+}
 export const EMPTY_USAGE = { byDay: {}, byHour: {}, byTask: {}, cursors: {}, recentKeys: [] };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HOUR = /^\d{4}-\d{2}-\d{2}T\d{2}$/;

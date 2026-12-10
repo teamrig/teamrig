@@ -13,7 +13,7 @@ import { liftedLine, type Lift, type LiftNames } from './lift.ts';
 import { TURN_TRIGGERS } from './line.ts';
 import { holdsPastPart, holdsTeamPast, isPastPart, type TeamDay } from './pace.ts';
 import { emptyPatterns, PATTERN_FIELDS, type PatternField } from './patterns.ts';
-import { DAYS_KEPT, type DayUsage, type UsageState } from './store.ts';
+import { DAYS_KEPT, sumUsage, type DayUsage, type UsageState } from './store.ts';
 import type { TaskUse } from './task-use.ts';
 import { FORECAST_SPAN_MS, type WeekForecast, type WeekReading } from './week.ts';
 
@@ -554,24 +554,6 @@ export const LOOP_ROWS: readonly CountRow[] = [
   { label: 'passing test runs, rent W', count: 'passRuns', w: 'passRentW' },
   { label: '  their output tokens', count: 'passTokens' },
 ];
-
-/** The sum of several days' or stores' use; one that is undefined adds nothing. */
-export function sumUsage(usages: readonly (DayUsage | undefined)[]): DayUsage {
-  const patterns = emptyPatterns();
-  let w = 0;
-  let calls = 0;
-  for (const usage of usages) {
-    if (usage === undefined) {
-      continue;
-    }
-    w += usage.w;
-    calls += usage.calls;
-    for (const field of PATTERN_FIELDS) {
-      patterns[field] += usage.patterns[field];
-    }
-  }
-  return { w, calls, patterns };
-}
 
 /** The days' totals over several stores, such as every session's. */
 export function sumDays(states: readonly UsageState[], days: readonly string[]): DayUsage[] {

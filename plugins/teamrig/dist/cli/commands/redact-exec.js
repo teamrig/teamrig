@@ -1,5 +1,5 @@
 import { ENV } from "../../core/home.js";
-import { exitCodeOfEnd as exitCodeOf } from "../../core/shell-end.js";
+import { exitCodeOfEnd } from "../../core/shell-end.js";
 import { secretGuardOf, secretPatternsOf } from "../../hooks/secret-guard.js";
 import { redactedLine, redactorOf, rotationText, rotatorOf } from "../../hooks/secret-redact.js";
 import { decodePrompt } from "../../open/prompt.js";
@@ -22,6 +22,10 @@ function writeOutput(runtime, text) {
         return;
     }
     runtime.out.stdout(text.replace(/\r?\n$/, ''));
+}
+/** The exit code for `end`; an idle end, which a run of redact-exec never has as it sets no idle limit, fails. */
+function exitCodeOf(end) {
+    return end.kind === 'idle' ? 1 : exitCodeOfEnd(end);
 }
 function shellFlagOf(args) {
     const value = args.flags.get('shell');

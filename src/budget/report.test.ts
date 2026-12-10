@@ -19,7 +19,6 @@ import {
   recountLines,
   sessionLines,
   sumDays,
-  sumUsage,
   todayLines,
   W_EXPLAINED,
   WARN_ONLY_ADVICE,
@@ -691,12 +690,6 @@ describe('burnLines', () => {
 
 const MISS_DAYS = ['2026-10-13', '2026-10-14'];
 
-describe('sumUsage', () => {
-  it('sums the use of several stores on one day, a missing one as zero', () => {
-    assert.deepEqual(sumUsage([usage(1, 1, { missCalls: 1 }), undefined, usage(2, 3, { missCalls: 2, heavySteps: 1 })]), usage(3, 4, { missCalls: 3, heavySteps: 1 }));
-    assert.deepEqual(sumUsage([]), usage(0, 0));
-  });
-});
 
 describe('missLines', () => {
   it("tables each rule's misses out of its chances by day", () => {

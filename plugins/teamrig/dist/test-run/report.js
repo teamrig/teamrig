@@ -27,7 +27,14 @@ function passed(end) {
 }
 /** How a failed command ended, as words after "the command": `exited 2`, `was ended by SIGTERM`. */
 function endedAs(end) {
+    if (end.kind === 'idle') {
+        return `was stopped, ${silentFor(end.silentMs)}`;
+    }
     return end.kind === 'exited' ? `exited ${end.code}` : `was ended by ${end.signal}`;
+}
+/** Why an idle run was stopped: `no output for 600 s, so every process it started was ended`. */
+export function silentFor(silentMs) {
+    return `no output for ${formatDuration(silentMs)}, so every process it started was ended (tests.idleStopSeconds)`;
 }
 /** The first line: PASS or FAIL by the exit code, with the counts when the runner printed them. */
 export function headline(run) {
@@ -43,7 +50,7 @@ export function headline(run) {
             : `PASS ${run.label}: the command exited 0, but ${formatCount(counts.failed)} of ${tests(counts.total)} failed, in ${took}. ${log}`;
     }
     if (counts === null) {
-        const how = run.end.kind === 'exited' ? `exit ${run.end.code}` : `ended by ${run.end.signal}`;
+        const how = run.end.kind === 'exited' ? `exit ${run.end.code}` : run.end.kind === 'idle' ? `stopped: ${silentFor(run.end.silentMs)}` : `ended by ${run.end.signal}`;
         return `FAIL ${run.label} in ${took} (${how}). ${log}`;
     }
     return counts.failed > 0

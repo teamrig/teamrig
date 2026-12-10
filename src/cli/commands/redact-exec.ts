@@ -1,11 +1,11 @@
 import { ENV } from '../../core/home.ts';
-import { exitCodeOfEnd as exitCodeOf } from '../../core/shell-end.ts';
+import { exitCodeOfEnd } from '../../core/shell-end.ts';
 import { secretGuardOf, secretPatternsOf } from '../../hooks/secret-guard.ts';
 import { redactedLine, redactorOf, rotationText, rotatorOf } from '../../hooks/secret-redact.ts';
 import { decodePrompt } from '../../open/prompt.ts';
 import type { HookEvent } from '../../ports/host/index.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
-import { commandLine, unrunnableReason } from '../../test-run/shell.ts';
+import { commandLine, unrunnableReason, type TestEnd } from '../../test-run/shell.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { secretFilesOf } from '../host.ts';
 import { namedCallerOf, shellWordsOf } from '../inputs.ts';
@@ -25,6 +25,11 @@ function writeOutput(runtime: Pick<CliRuntime, 'out'>, text: string): void {
     return;
   }
   runtime.out.stdout(text.replace(/\r?\n$/, ''));
+}
+
+/** The exit code for `end`; an idle end, which a run of redact-exec never has as it sets no idle limit, fails. */
+function exitCodeOf(end: TestEnd): ProcessExit {
+  return end.kind === 'idle' ? 1 : exitCodeOfEnd(end);
 }
 
 function shellFlagOf(args: ParsedArgs): string | undefined {

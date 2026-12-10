@@ -42,8 +42,11 @@ export async function pruneLogs(files, dir, session, keep = KEPT_LOGS) {
         await files.remove(join(dir, `${prefix}${old}${SUFFIX}`));
     }
 }
-/** How the command ended, as the log's last line: `exit 1`, or `ended by SIGTERM`. */
+/** How the command ended, as the log's last line: `exit 1`, `ended by SIGTERM`, or `stopped: no output for 600 s`. */
 export function endLine(end) {
+    if (end.kind === 'idle') {
+        return `stopped: no output for ${end.silentMs / 1000} s, every process it started ended`;
+    }
     return end.kind === 'exited' ? `exit ${end.code}` : `ended by ${end.signal}`;
 }
 /** The first line of a log: the command line, as a shell prompt shows it. */

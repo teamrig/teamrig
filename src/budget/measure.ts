@@ -6,7 +6,7 @@ import type { SessionTranscripts, TranscriptReader, TranscriptSet, UsageMeter } 
 import { attribute, type OutsideSession, type PeerTeam } from './attribute.ts';
 import type { TranscriptSource } from './discover.ts';
 import { runMeter } from './meter.ts';
-import { sumUsage } from './report.ts';
+import { sumUsage } from './store.ts';
 import { MemoryUsageStore, type DayUsage, type UsageState, type UsageStorage } from './store.ts';
 import { formatUtcDay, MS_PER_DAY } from '../core/time.ts';
 

@@ -6,7 +6,7 @@ import { parseObject, recordVersion, VERSION_FIELD, writableObject } from '../co
 import { formatUtcDay, MS_PER_DAY } from '../core/time.ts';
 import { TASK_ID } from '../register/model.ts';
 import { INITIAL_MISS_STATE, parseMissState, type MissState } from './misses.ts';
-import { INITIAL_PATTERN_STATE, parsePatternCounts, parsePatternState, type PatternCounts, type PatternState } from './patterns.ts';
+import { emptyPatterns, INITIAL_PATTERN_STATE, parsePatternCounts, PATTERN_FIELDS, parsePatternState, type PatternCounts, type PatternState } from './patterns.ts';
 import { NO_TURN, parseOpenTurn, TurnTasks, type ChargeTask, type OpenTurn } from './tasks.ts';
 
 /**
@@ -38,6 +38,24 @@ export interface DayUsage {
   readonly w: number;
   readonly calls: number;
   readonly patterns: PatternCounts;
+}
+
+/** The sum of several days' or stores' use; one that is undefined adds nothing. */
+export function sumUsage(usages: readonly (DayUsage | undefined)[]): DayUsage {
+  const patterns = emptyPatterns();
+  let w = 0;
+  let calls = 0;
+  for (const usage of usages) {
+    if (usage === undefined) {
+      continue;
+    }
+    w += usage.w;
+    calls += usage.calls;
+    for (const field of PATTERN_FIELDS) {
+      patterns[field] += usage.patterns[field];
+    }
+  }
+  return { w, calls, patterns };
 }
 
 /**

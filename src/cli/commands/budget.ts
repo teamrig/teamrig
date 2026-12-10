@@ -35,7 +35,6 @@ import {
   recountLines,
   sessionLines,
   sumDays,
-  sumUsage,
   taskLines,
   todayLines,
   unmeasuredWeekLine,
@@ -53,7 +52,7 @@ import {
   type StatusSnapshot,
 } from '../../budget/snapshot.ts';
 import { readFolderFiveHour } from '../../budget/five-hour-summary.ts';
-import { CURSOR_DAYS_KEPT, DAYS_KEPT, EMPTY_USAGE, MemoryUsageStore, UsageStore, type UsageState } from '../../budget/store.ts';
+import { CURSOR_DAYS_KEPT, DAYS_KEPT, EMPTY_USAGE, MemoryUsageStore, sumUsage, UsageStore, type UsageState } from '../../budget/store.ts';
 import { attributedW, taskUseOf } from '../../budget/task-use.ts';
 import { readTeamWeek } from '../../budget/team-week-file.ts';
 import { teamWeekOf, type TeamWeekPaths } from '../../budget/team-week.ts';

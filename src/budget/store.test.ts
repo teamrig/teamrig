@@ -4,9 +4,9 @@ import { NewerDataError } from '../core/jsonl.ts';
 import { fieldPaths } from '../testing/field-paths.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { INITIAL_MISS_STATE } from './misses.ts';
-import { emptyPatterns, INITIAL_PATTERN_STATE } from './patterns.ts';
+import { emptyPatterns, INITIAL_PATTERN_STATE, type PatternField } from './patterns.ts';
 import { NO_TURN, type OpenTurn } from './tasks.ts';
-import { EMPTY_USAGE, formatUsage, MemoryUsageStore, newCursor, parseUsage, pruneUsage, RECENT_KEYS_KEPT, USAGE_FORMAT, UsageStore, type UsageState } from './store.ts';
+import { EMPTY_USAGE, formatUsage, MemoryUsageStore, newCursor, parseUsage, pruneUsage, RECENT_KEYS_KEPT, sumUsage, USAGE_FORMAT, UsageStore, type DayUsage, type UsageState } from './store.ts';
 
 const DIR = '/state/usage';
 const FILE = '/state/usage/alpha.json';
@@ -338,5 +338,16 @@ describe('pruneUsage', () => {
       assert.deepEqual(pruned.byTask, {});
       assert.deepEqual(pruned.cursors['live']?.turn, turn);
     });
+  });
+});
+
+function usage(w: number, calls: number, patterns: Partial<Record<PatternField, number>> = {}): DayUsage {
+  return { w, calls, patterns: { ...emptyPatterns(), ...patterns } };
+}
+
+describe('sumUsage', () => {
+  it('sums the use of several stores on one day, a missing one as zero', () => {
+    assert.deepEqual(sumUsage([usage(1, 1, { missCalls: 1 }), undefined, usage(2, 3, { missCalls: 2, heavySteps: 1 })]), usage(3, 4, { missCalls: 3, heavySteps: 1 }));
+    assert.deepEqual(sumUsage([]), usage(0, 0));
   });
 });

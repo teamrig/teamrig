@@ -122,6 +122,7 @@ export function teamPaths(kitHome, team, hostSkills, overrides = {}) {
         handover: inHome(overrides.handover) ?? join(home, 'handover'),
         tasks: join(home, TASKS_FOLDER),
         notes: join(home, 'notes'),
+        cases: join(home, 'cases'),
         verifyNotices: join(state, 'verify-notices.jsonl'),
         modelNotices: join(state, 'model-notices'),
         leaderDigest: join(state, 'leader-digest'),

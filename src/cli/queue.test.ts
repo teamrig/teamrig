@@ -1,4 +1,5 @@
 import { describe, it } from 'node:test';
+import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -423,6 +424,41 @@ describe('teamrig queue', () => {
     const start = { type: 'heavy', id: 'id-2', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:00:02.000Z', exitCode: 129, endFreeMb: ROOMY_FREE_MB }]);
     assert.deepEqual([kit.files.get(LOCK), starters.openWatches], [undefined, 0]);
+  });
+
+  it('kills a running step when this run is told to end, then ends with its lock freed and exit 129 recorded (#1532)', async () => {
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+      const { kit, steps } = harness(SERIAL);
+      const signals = new EventEmitter();
+      const listening = (): number => ['SIGINT', 'SIGTERM', 'SIGHUP'].reduce((sum, each) => sum + signals.listenerCount(each), 0);
+      let during = 0;
+      steps.ends(0, MINUTE).whileRunning(async () => {
+        during = listening();
+        signals.emit(signal);
+      });
+      const result = await kit.run(BUILD, { steps, signals, platform: 'linux' });
+      assert.deepEqual(result.stdout, [
+        '2030-01-08 10:00:02 UTC running: build api (killed after 45m)',
+        `2030-01-08 10:00:02 UTC this run got ${signal}: killed its process tree`,
+        "STOPPED killed, recorded as exit 129; re-run the same command in the background with no human's OK, unless you or the human stopped it on purpose or its part run changed stored data",
+      ]);
+      assert.deepEqual([result.code, steps.ran[0]?.stop?.aborted, kit.files.get(LOCK)], [1, true, undefined]);
+      assert.deepEqual([during, listening()], [3, 0], 'listens only while the step runs');
+      const record = ledgerOf(kit).at(-1);
+      assert.ok(isRecord(record));
+      assert.equal(record['exitCode'], 129);
+    }
+  });
+
+  it('listens for no signal on Windows, where Ctrl-C reaches the step through the console', async () => {
+    const { kit, steps } = harness(SERIAL);
+    const signals = new EventEmitter();
+    let during = -1;
+    steps.whileRunning(async () => {
+      during = signals.listenerCount('SIGINT');
+    });
+    const result = await kit.run(BUILD, { steps, signals, platform: 'win32' });
+    assert.deepEqual([result.code, during], [0, 0]);
   });
 
   it("kills a step run under its parent's lock once its shell ended, leaving the parent's lock", async () => {

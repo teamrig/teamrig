@@ -7,7 +7,7 @@ import { liftedLine } from "./lift.js";
 import { TURN_TRIGGERS } from "./line.js";
 import { holdsPastPart, holdsTeamPast, isPastPart } from "./pace.js";
 import { emptyPatterns, PATTERN_FIELDS } from "./patterns.js";
-import { DAYS_KEPT } from "./store.js";
+import { DAYS_KEPT, sumUsage } from "./store.js";
 import { FORECAST_SPAN_MS } from "./week.js";
 /** The lines of `teamrig budget`: short by default, the key numbers and anything past its budget. */
 /** Sessions listed by default; `--all` lists every one. */
@@ -403,23 +403,6 @@ export const LOOP_ROWS = [
     { label: 'passing test runs, rent W', count: 'passRuns', w: 'passRentW' },
     { label: '  their output tokens', count: 'passTokens' },
 ];
-/** The sum of several days' or stores' use; one that is undefined adds nothing. */
-export function sumUsage(usages) {
-    const patterns = emptyPatterns();
-    let w = 0;
-    let calls = 0;
-    for (const usage of usages) {
-        if (usage === undefined) {
-            continue;
-        }
-        w += usage.w;
-        calls += usage.calls;
-        for (const field of PATTERN_FIELDS) {
-            patterns[field] += usage.patterns[field];
-        }
-    }
-    return { w, calls, patterns };
-}
 /** The days' totals over several stores, such as every session's. */
 export function sumDays(states, days) {
     return days.map((day) => sumUsage(states.map((state) => state.byDay[day])));

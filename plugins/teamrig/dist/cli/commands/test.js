@@ -13,6 +13,7 @@ import { commandLine } from "../../test-run/shell.js";
 import { sessionRef, shellWordsOf } from "../inputs.js";
 import { openKit, rosterOf, teamFolders } from "../kit.js";
 import { EXIT } from "../runtime.js";
+import { STEP_RUNNING } from "./queue.js";
 /** The session the run is for, as given: `--session`, else the session variable, else none. */
 function givenSession(args, runtime) {
     const flag = args.flags.get('session');
@@ -30,15 +31,15 @@ function givenSession(args, runtime) {
 async function logPlace(runtime, session) {
     const found = await resolveTeam(runtime.files, runtime.env, teamFolders(runtime, [runtime.cwd]));
     if (found.kind !== 'team') {
-        return { dir: join(resolveKitHome(runtime.env, runtime.userHome), 'logs'), session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, passEnv: DEFAULT_PASS_ENV, queued: false };
+        return { dir: join(resolveKitHome(runtime.env, runtime.userHome), 'logs'), session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, queued: false };
     }
     const kit = await openKit(runtime, found.team);
     if (kit.load.status !== 'loaded') {
-        return { dir: kit.paths.logs, session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, passEnv: DEFAULT_PASS_ENV, queued: false };
+        return { dir: kit.paths.logs, session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, queued: false };
     }
     const { config } = kit.load;
     const known = session === null ? undefined : (await rosterOf(runtime, kit, config)).lookup(session);
-    return { dir: kit.paths.logs, session: known?.ok === true ? known.id : session, maxFailureChars: config.tests.maxFailureChars, passEnv: config.delivery.passEnv, queued: true };
+    return { dir: kit.paths.logs, session: known?.ok === true ? known.id : session, maxFailureChars: config.tests.maxFailureChars, idleStopSeconds: config.tests.idleStopSeconds, passEnv: config.delivery.passEnv, queued: true };
 }
 /** A spec file's name, and the characters of a glob, which may match many. */
 const SPEC_FILE = /\.test\.[cm]?[jt]sx?$/;
@@ -62,7 +63,11 @@ export function runsOneSpecFile(words) {
 export function queuedWords(self, words, session) {
     const size = runsOneSpecFile(words) ? ['--small'] : [];
     const owner = session === null ? [] : ['--session', session];
-    return [self.node, self.script, 'queue', '--kind', 'test', ...size, '--what', `test: ${labelOf(words)}`, ...owner, '--', ...words];
+    return [self.node, self.script, 'queue', '--kind', 'test', ...size, '--what', queuedWhat(words), ...owner, '--', ...words];
+}
+/** The step's name in the host queue, which its start line (`running: <what>`) names too. */
+function queuedWhat(words) {
+    return `test: ${labelOf(words)}`;
 }
 /** Runs the command; when it cannot start, the log (holding the command line) says why before the error goes on. */
 async function runLogged(runtime, request, log, live) {
@@ -77,8 +82,10 @@ async function runLogged(runtime, request, log, live) {
 /**
  * `teamrig test -- <command ...>`: runs a test command in the shell (in a team through the host queue, `queuedWords`), writes all it printed to a
  * numbered log (the session's newest 20 are kept) and prints one PASS or FAIL line, then each failing
- * test within `tests.maxFailureChars`, so a long test run costs the model a few lines. Exit 0 when the
- * command passed, 1 otherwise.
+ * test within `tests.maxFailureChars`, so a long test run costs the model a few lines. A run that prints
+ * nothing for `tests.idleStopSeconds` (a queued one from its step's start) is stopped with every process it started
+ * and fails (#1532). Exit 0 when
+ * the command passed, 1 otherwise.
  */
 export async function test(args, runtime) {
     const words = shellWordsOf(args, runtime.platform);
@@ -90,7 +97,11 @@ export async function test(args, runtime) {
     const run = place.queued ? commandLine(queuedWords(runtime.self, words, place.session), runtime.platform) : command;
     const started = runtime.clock.now();
     const live = new LiveLog(runtime.files, log);
-    const result = await runLogged(runtime, { command: run, cwd: runtime.cwd, env: withoutCredentials(runtime.env, place.passEnv) }, log, live);
+    // A queued run is timed from its step's start line: its wait for its turn in the queue prints nothing for long spells.
+    // Only the line's start is matched: the label reaches the queue through a shell line, which may print it otherwise
+    // (cmd.exe expands %NAME% even inside double quotes), and before its step starts the queue prints nothing of the step's.
+    const idleFrom = place.queued ? { idleFrom: STEP_RUNNING } : {};
+    const result = await runLogged(runtime, { command: run, cwd: runtime.cwd, env: withoutCredentials(runtime.env, place.passEnv), idleMs: place.idleStopSeconds * 1000, ...idleFrom }, log, live);
     const tookMs = runtime.clock.now() - started;
     const output = cleanOutput(result.output);
     await live.end(result.end, result.heldOpen === true);
