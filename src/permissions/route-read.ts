@@ -56,6 +56,9 @@ export const READ_ROUTE_COMMANDS: ReadonlyMap<string, ReadPositionals> = new Map
   // Security T6901: reads only the team's local files (config, meeting file, register and its archive) and writes nothing.
   // C1: it leaves the route if it ever calls the tracker, reads a key, or opens a path the caller names.
   ['overview', 'none'],
+  // T2879: rule 6 sends every session to it while a class is delegated. It reads only the team's delegations log and
+  // prints each text from it through printable (security T6860 F4).
+  ['delegation list', 'none'],
 ]);
 
 /** The read commands that are no route, each with why: a person's prompt or the classifier still judges them. */
