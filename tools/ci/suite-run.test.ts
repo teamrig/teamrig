@@ -231,6 +231,27 @@ describe('watchSuite', () => {
     assert.deepEqual(child.signals, []);
   });
 
+  it('kills the tree when its cancel signal aborts and reports it exited, not idle', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const child = new FakeSuiteChild(88);
+    const held = heldKill();
+    const cancel = new AbortController();
+    const end = watchSuite(child, 1_000, held.kill, echoes(), calm(), cancel.signal);
+    cancel.abort();
+    assert.deepEqual(held.pids, [88]);
+    child.emit('close', null);
+    held.release();
+    assert.deepEqual(await end, { kind: 'exited', status: null });
+
+    const preAborted = new FakeSuiteChild(99);
+    const preHeld = heldKill();
+    const preEnd = watchSuite(preAborted, 1_000, preHeld.kill, echoes(), calm(), AbortSignal.abort());
+    assert.deepEqual(preHeld.pids, [99]);
+    preAborted.emit('close', null);
+    preHeld.release();
+    assert.deepEqual(await preEnd, { kind: 'exited', status: null });
+  });
+
   it('rejects when the suite cannot start, and kills nothing later', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const child = new FakeSuiteChild(4321);

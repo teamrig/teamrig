@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHECK_TIME_SCALE } from '../../src/core/time-limit.ts';
+import { SHARD_COVERAGE_ENV } from './child-coverage.ts';
 import {
   CHILD_COVERAGE_PRELOAD,
   SLOWEST_REPORTER,
@@ -88,6 +89,7 @@ describe('parsePolicy', () => {
     assert.deepEqual(policy.testSupport, []);
     assert.equal(policy.typeOnly.size, 0);
     assert.equal(policy.exceptions.size, 0);
+    assert.equal(policy.isolatedTests.size, 0);
     assert.equal(policy.suiteIdleSeconds, DEFAULT_SUITE_IDLE_SECONDS);
     assert.equal(DEFAULT_SUITE_IDLE_SECONDS, 300);
   });
@@ -120,6 +122,13 @@ describe('parsePolicy', () => {
   it('refuses a type-only entry with no reason', () => {
     assert.match(problemOf({ ...POLICY_JSON, typeOnly: ['src/types.ts'] }), /typeOnly must be an object keyed by file path/);
     assert.match(problemOf({ ...POLICY_JSON, typeOnly: { 'src/types.ts': ' ' } }), /typeOnly\["src\/types\.ts"\] needs a reason/);
+  });
+
+  it('reads isolatedTests and refuses an entry with no reason or a non-object list', () => {
+    const policy = policyOf({ ...POLICY_JSON, isolatedTests: { 'src/delivery/memory.test.ts': 'reads host process children' } });
+    assert.equal(policy.isolatedTests.get('src/delivery/memory.test.ts'), 'reads host process children');
+    assert.match(problemOf({ ...POLICY_JSON, isolatedTests: ['src/a.test.ts'] }), /isolatedTests must be an object keyed by file path/);
+    assert.match(problemOf({ ...POLICY_JSON, isolatedTests: { 'src/a.test.ts': ' ' } }), /isolatedTests\["src\/a\.test\.ts"\] needs a reason/);
   });
 
   it('refuses an exception with no reason, no floor or a floor that does not lower anything', () => {
@@ -219,8 +228,8 @@ describe('coverageOptions', () => {
 });
 
 describe('suiteEnv', () => {
-  it('drops the parent test runner context and keeps the rest, coverage included', () => {
-    assert.deepEqual(suiteEnv({ NODE_TEST_CONTEXT: 'child-v8', NODE_V8_COVERAGE: '/srv/work/cov', PATH: '/usr/bin', TEAMRIG_TIME_SCALE: '2' }), {
+  it('drops the parent test runner context and shard marker and keeps the rest, coverage included', () => {
+    assert.deepEqual(suiteEnv({ NODE_TEST_CONTEXT: 'child-v8', [SHARD_COVERAGE_ENV]: '1', NODE_V8_COVERAGE: '/srv/work/cov', PATH: '/usr/bin', TEAMRIG_TIME_SCALE: '2' }), {
       NODE_V8_COVERAGE: '/srv/work/cov',
       PATH: '/usr/bin',
       TEAMRIG_TIME_SCALE: '2',
@@ -450,10 +459,16 @@ describe('coverageFindings', () => {
   });
 
   it('reports policy entries for files that do not exist', () => {
-    const policy = policyOf({ ...POLICY_JSON, typeOnly: { 'src/gone.ts': 'types' }, exceptions: { 'src/old.ts': { lines: 10, reason: 'legacy' } } });
+    const policy = policyOf({
+      ...POLICY_JSON,
+      typeOnly: { 'src/gone.ts': 'types' },
+      exceptions: { 'src/old.ts': { lines: 10, reason: 'legacy' } },
+      isolatedTests: { 'src/missing.test.ts': 'gone' },
+    });
     assert.deepEqual(coverageFindings(run([file('src/a.ts', 100)], ['src/a.ts']), policy), [
       `src/old.ts: is listed in ${POLICY_FILE} but is not a source file; remove it`,
       `src/gone.ts: is listed in ${POLICY_FILE} but is not a source file; remove it`,
+      `src/missing.test.ts: is listed in ${POLICY_FILE} under isolatedTests but is not a test file; remove it`,
     ]);
   });
 

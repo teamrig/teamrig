@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { resolveKitHome } from '../../src/core/home.ts';
 import { withCheckTimeScale } from '../../src/core/time-limit.ts';
 import { isRecord } from '../lib/guards.ts';
+import { SHARD_COVERAGE_ENV } from './child-coverage.ts';
 
 /** The test files, as `npm test` runs them. */
 export const TEST_FILES: readonly string[] = ['tools/**/*.test.ts', 'src/**/*.test.ts'];
@@ -44,6 +45,8 @@ export interface CoveragePolicy {
   /** Files with no runtime code, which no test can load, each with the reason. */
   readonly typeOnly: ReadonlyMap<string, string>;
   readonly exceptions: ReadonlyMap<string, CoverageException>;
+  /** Test files that must run in their own process rather than a shared-isolation shard, each with the reason. */
+  readonly isolatedTests: ReadonlyMap<string, string>;
   /** How long the suite may print nothing before the gate stops it as hung, in seconds. */
   readonly suiteIdleSeconds: number;
 }
@@ -161,7 +164,12 @@ function parseTypeOnly(path: string, value: unknown): Parsed<string> {
   return reason === undefined ? fail(`typeOnly["${path}"] needs a reason`) : ok(reason);
 }
 
-const POLICY_KEYS: ReadonlySet<string> = new Set(['$comment', 'total', 'perFile', 'testSupport', 'typeOnly', 'exceptions', 'suiteIdleSeconds']);
+function parseIsolatedTest(path: string, value: unknown): Parsed<string> {
+  const reason = nonEmpty(value);
+  return reason === undefined ? fail(`isolatedTests["${path}"] needs a reason`) : ok(reason);
+}
+
+const POLICY_KEYS: ReadonlySet<string> = new Set(['$comment', 'total', 'perFile', 'testSupport', 'typeOnly', 'exceptions', 'isolatedTests', 'suiteIdleSeconds']);
 
 /** Reads the coverage policy, refusing unknown keys, so a typo never silently relaxes a floor. */
 export function parsePolicy(value: unknown): PolicyResult {
@@ -193,13 +201,17 @@ export function parsePolicy(value: unknown): PolicyResult {
   if (!exceptions.ok) {
     return invalid(exceptions.problem);
   }
+  const isolatedTests = parseMap(value['isolatedTests'], 'isolatedTests', parseIsolatedTest);
+  if (!isolatedTests.ok) {
+    return invalid(isolatedTests.problem);
+  }
   const suiteIdleSeconds = value['suiteIdleSeconds'] ?? DEFAULT_SUITE_IDLE_SECONDS;
   if (typeof suiteIdleSeconds !== 'number' || !Number.isInteger(suiteIdleSeconds) || suiteIdleSeconds < 1) {
     return invalid('suiteIdleSeconds must be a whole number of seconds, 1 or more');
   }
   return {
     kind: 'ok',
-    policy: { total: total.value, perFile: perFile.value, testSupport, typeOnly: typeOnly.value, exceptions: exceptions.value, suiteIdleSeconds },
+    policy: { total: total.value, perFile: perFile.value, testSupport, typeOnly: typeOnly.value, exceptions: exceptions.value, isolatedTests: isolatedTests.value, suiteIdleSeconds },
   };
 }
 
@@ -296,7 +308,7 @@ export function suiteArgs(policy: CoveragePolicy, lcovPath: string, tapPath: str
  * inherits NODE_TEST_CONTEXT, which makes `node --test` act as that runner's child and report to it.
  */
 export function suiteEnv(env: NodeJS.ProcessEnv, tempDir?: string): NodeJS.ProcessEnv {
-  const kept = Object.fromEntries(Object.entries(env).filter(([key]) => key !== 'NODE_TEST_CONTEXT'));
+  const kept = Object.fromEntries(Object.entries(env).filter(([key]) => key !== 'NODE_TEST_CONTEXT' && key !== SHARD_COVERAGE_ENV));
   // `node --test --experimental-test-coverage` points NODE_V8_COVERAGE at a fresh `<tmpdir>/node-coverage-*` folder and
   // removes it only when the run ends normally: a suite that is killed (a timeout, the idle stop, Ctrl-C) leaves it,
   // and on a small RAM-backed /tmp a few dozen of those fill the user's quota (#1585). The run's own temporary folder
@@ -583,6 +595,12 @@ export function coverageFindings(run: CoverageRun, policy: CoveragePolicy): stri
   for (const path of [...policy.exceptions.keys(), ...policy.typeOnly.keys()]) {
     if (!sourceSet.has(path)) {
       findings.push(`${path}: is listed in ${POLICY_FILE} but is not a source file; remove it`);
+    }
+  }
+  const testSet = new Set(run.listing.filter((path) => path.endsWith('.test.ts') && inSourceDir(path)));
+  for (const path of policy.isolatedTests.keys()) {
+    if (!testSet.has(path)) {
+      findings.push(`${path}: is listed in ${POLICY_FILE} under isolatedTests but is not a test file; remove it`);
     }
   }
   const totalGaps = gaps(totalOf([...byPath.values()]), policy.total);

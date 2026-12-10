@@ -57,20 +57,27 @@ export interface SuiteRequest {
  * limit passes on a busy host (`cpu` finds no room), the suite gets another `idleMs`, up to `BUSY_STRETCH` limits in
  * all; output while the host is read starts the limit again.
  */
-export function watchSuite(child: SuiteChild, idleMs: number, kill: TreeKill, echo: SuiteEcho, cpu: SuiteHostCpu): Promise<SuiteEnd> {
+export function watchSuite(child: SuiteChild, idleMs: number, kill: TreeKill, echo: SuiteEcho, cpu: SuiteHostCpu, cancel?: AbortSignal): Promise<SuiteEnd> {
   return new Promise((resolve, reject) => {
     let killed: Promise<void> | undefined;
+    let idleKilled = false;
     let closed = false;
     let silentMs = 0;
     // Counts each output, so a host reading that output overtook is dropped.
     let heardCount = 0;
-    const stop = (): void => {
+    const stop = (fromIdle: boolean): void => {
+      if (killed !== undefined) return;
+      idleKilled = fromIdle;
       killed = kill(child);
+    };
+    const onCancel = (): void => {
+      clearTimeout(timer);
+      stop(false);
     };
     const onIdle = (): void => {
       silentMs += idleMs;
       if (silentMs >= idleMs * BUSY_STRETCH) {
-        stop();
+        stop(true);
         return;
       }
       const silence = heardCount;
@@ -82,18 +89,25 @@ export function watchSuite(child: SuiteChild, idleMs: number, kill: TreeKill, ec
           if (look.kind === 'cpu') {
             timer = setTimeout(onIdle, idleMs);
           } else {
-            stop();
+            stop(true);
           }
         },
         // A host that cannot be read leaves the plain limit.
         () => {
           if (!closed && silence === heardCount) {
-            stop();
+            stop(true);
           }
         },
       );
     };
     let timer = setTimeout(onIdle, idleMs);
+    if (cancel !== undefined) {
+      if (cancel.aborted) {
+        onCancel();
+      } else {
+        cancel.addEventListener('abort', onCancel, { once: true });
+      }
+    }
     const heard = (): void => {
       if (killed === undefined) {
         heardCount += 1;
@@ -112,12 +126,14 @@ export function watchSuite(child: SuiteChild, idleMs: number, kill: TreeKill, ec
     });
     child.once('error', (error) => {
       clearTimeout(timer);
+      cancel?.removeEventListener('abort', onCancel);
       reject(error);
     });
     child.once('close', (code) => {
       closed = true;
       clearTimeout(timer);
-      void (killed ?? Promise.resolve()).then(() => resolve(killed === undefined ? { kind: 'exited', status: code } : { kind: 'idle', silentMs }));
+      cancel?.removeEventListener('abort', onCancel);
+      void (killed ?? Promise.resolve()).then(() => resolve(idleKilled ? { kind: 'idle', silentMs } : { kind: 'exited', status: code }));
     });
   });
 }
@@ -132,6 +148,7 @@ export function runSuite(
   kill: TreeKill = nodeTreeKill(platform),
   echo: SuiteEcho = { out: process.stdout, err: process.stderr },
   cpu: SuiteHostCpu = suiteHostCpu(),
+  cancel?: AbortSignal,
 ): Promise<SuiteEnd> {
   const child = spawn(request.program, [...request.args], {
     cwd: request.cwd,
@@ -140,7 +157,7 @@ export function runSuite(
     windowsHide: true,
     detached: platform !== 'win32',
   });
-  return watchSuite(child, request.idleMs, kill, echo, cpu);
+  return watchSuite(child, request.idleMs, kill, echo, cpu, cancel);
 }
 
 /** Per release line, the first minor whose test runner has the fix for nodejs/node#62704; lines not listed are older or newer as a whole. */
