@@ -40,6 +40,7 @@ const APP: RestoreTeam = {
   efforts: new Map([['alpha', 'medium']]),
   terminals: new Map([['alpha', 'headless']]),
   closed: new Set(),
+  moved: undefined,
 };
 
 const WEB: RestoreTeam = {
@@ -55,6 +56,7 @@ const WEB: RestoreTeam = {
   efforts: new Map(),
   terminals: new Map(),
   closed: new Set(),
+  moved: undefined,
 };
 
 describe('teamSessionOf', () => {

@@ -91,6 +91,11 @@ export interface JudgeFacts {
   readonly unread: ReadonlyMap<string, string>;
   /** The host sessions teamrig closed and has not reopened since (`RestoreTeam.closed`), of every team. */
   readonly closedByTeamrig: ReadonlySet<string>;
+  /**
+   * Each host session of a team that moved to another machine (`RestoreTeam.moved`), with the machine it moved to: it
+   * runs there now, so it is never reopened here (T6844).
+   */
+  readonly movedTo: ReadonlyMap<string, string>;
 }
 
 /** Reads an entry's place through one host's launcher, from the words the entry kept. */
@@ -106,6 +111,10 @@ export function judgeEntry(entry: RestoreEntry, facts: JudgeFacts): Judgement {
   }
   if (place === 'background') {
     return { verdict: 'discard', reason: 'background session' };
+  }
+  const movedTo = facts.movedTo.get(session);
+  if (movedTo !== undefined) {
+    return { verdict: 'discard', reason: `its team moved to ${movedTo}` };
   }
   if (entry.restoredAt !== undefined && entry.restoredAt >= entry.updatedAt && facts.now - entry.restoredAt < RESTORE_IN_FLIGHT_MS) {
     return { verdict: 'keep', reason: 'reopened, not started yet' };

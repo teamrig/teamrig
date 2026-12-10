@@ -83,6 +83,7 @@ const APP: RestoreTeam = {
   efforts: new Map(),
   terminals: new Map(),
   closed: new Set(),
+  moved: undefined,
 };
 /** {@link APP} after a config change set alpha's effort, which last ran at max. */
 const APP_CONFIGURED: RestoreTeam = { ...APP, efforts: new Map([['alpha', 'medium']]) };
@@ -484,6 +485,16 @@ describe('runRestore', () => {
     assert.deepEqual(reopened, []);
     assert.deepEqual(countdown.offered, []);
     assert.ok(!printed.some((line) => line.startsWith('Sessions closed outside a shutdown')), printed.join('\n'));
+  });
+
+  it('reopens no session of a team that moved to another machine, and still reopens the rest (T6844)', async () => {
+    const { deps, reopened } = await world();
+    const moved = { ...deps, teams: [{ ...APP, moved: { to: 'new-box', at: '2026-12-10T10:00:00.000Z' } }] };
+    assert.deepEqual(await runRestore(moved, LOGON), { opened: 1, failed: 0 });
+    assert.deepEqual(
+      reopened.map(({ hostSession }) => hostSession),
+      [LONE],
+    );
   });
 
   // 10-31: tabs frozen mid-turn with Claude Code still running were kept as `still running` and never offered.
