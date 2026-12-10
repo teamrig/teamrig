@@ -72,6 +72,36 @@ describe('the SessionStart hook records where the session started', () => {
     assert.equal((await store.read('alpha'))?.modes, undefined);
   });
 
+  it('keeps the modes a host session began with through a resume and a compaction, and says which ones the start set in vain (T6500)', async () => {
+    const kit = new CliHarness(TEAM);
+    const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
+    const codeMode = { ...AS_ALPHA, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' };
+    assert.equal(notesOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), sessionProcesses: UNDER_CLAUDE() })), undefined);
+    const resumed = await kit.run(['hook', 'session-start'], { env: codeMode, stdin: start('resume'), sessionProcesses: UNDER_CLAUDE() });
+    assert.deepEqual((await store.read('alpha'))?.modes, {});
+    assert.equal(
+      notesOf(resumed),
+      'Session alpha resumed a Claude Code session that keeps the modes it began with, so CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 from this start\'s environment does not apply: ' +
+        'it runs with no mode variable, as it began. To run in them, start a fresh one: teamrig open alpha --fresh.',
+    );
+    contextOf(await kit.run(['hook', 'session-start'], { env: codeMode, stdin: start('compact'), sessionProcesses: UNDER_CLAUDE() }));
+    assert.deepEqual((await store.read('alpha'))?.modes, {}, 'a compaction keeps them too');
+    assert.equal(notesOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('resume'), sessionProcesses: UNDER_CLAUDE() })), undefined, 'an environment that sets none says nothing');
+    assert.deepEqual((await store.read('alpha'))?.modes, {});
+  });
+
+  it('records no modes for a resume of a host session no record holds, and says so when the start set some (T6500)', async () => {
+    const kit = new CliHarness(TEAM);
+    const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
+    const result = await kit.run(['hook', 'session-start'], { env: { ...AS_ALPHA, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' }, stdin: start('resume'), sessionProcesses: UNDER_CLAUDE() });
+    assert.equal((await store.read('alpha'))?.hostSession, CLAUDE_SESSION);
+    assert.equal((await store.read('alpha'))?.modes, undefined);
+    assert.match(notesOf(result) ?? '', /CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 from this start's environment does not apply: teamrig cannot tell which modes it runs in, as no record holds its first start\. /);
+    kit.clock.advance(60_000);
+    contextOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('resume'), sessionProcesses: UNDER_CLAUDE() }));
+    assert.equal((await store.read('alpha'))?.modes, undefined, 'a later resume still knows none');
+  });
+
   it('records nothing for a tab that is no session', async () => {
     const kit = new CliHarness(TEAM);
     contextOf(await kit.run(['hook', 'session-start'], { stdin: start('startup'), sessionProcesses: UNDER_CLAUDE() }));

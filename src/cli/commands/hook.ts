@@ -401,6 +401,8 @@ type TeamParts = Pick<
 > & {
   /** Why the start's Claude Code process could not be recorded; undefined when it was, or there was nothing to record. */
   readonly recordNote: string | undefined;
+  /** The modes this start's environment set that its resumed host session does not run in; undefined when none. */
+  readonly modesNote: string | undefined;
   /** Why the tab `$TEAMRIG_SESSION` names could not be bound to its session; undefined when it was, or nothing names it. */
   readonly envBindNote: string | undefined;
 };
@@ -436,7 +438,7 @@ async function teamPartsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, sta
       await recordConfigDir(runtime.files, kit.paths.configDirRecord, hostHome).catch(() => undefined);
     }
   }
-  const recorded = id === undefined || hostSession === undefined ? undefined : await recordSessionStart(runtime, kit, roster.ids, id, hostSession, start.transcript);
+  const recorded = id === undefined || hostSession === undefined ? undefined : await recordSessionStart(runtime, kit, roster.ids, id, hostSession, start.transcript, start.start);
   if (id !== undefined && hostSession !== undefined && start.start === 'compacted') {
     // As logStart: a start never fails for its bookkeeping; the lines then stay as shown, as before T4228.
     await forgetShownAtCompact(runtime, kit, id, hostSession).catch(() => undefined);
@@ -444,6 +446,7 @@ async function teamPartsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, sta
   const envBindNote = fromEnv === undefined || id === undefined || hostSession === undefined ? undefined : await bindNamedTab(runtime, kit, id, hostSession);
   return {
     recordNote: recorded?.failure,
+    modesNote: recorded?.modes,
     envBindNote,
     duplicateNote: recorded?.duplicate,
     // A project's rules file the session's host cannot read comes after the teams' own, which keep the room first (T6158).
@@ -958,6 +961,7 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
       ? await teamPartsOf(runtime, kit, kit.load.config, event ?? UNKNOWN_START)
       : {
           recordNote: undefined,
+          modesNote: undefined,
           envBindNote: undefined,
           teamRules: [],
           keptRulesAbove: [],
@@ -992,7 +996,7 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
     await ensureWatch(runtime, kit, kit.load.config).catch(() => undefined);
   }
   const status = opens ? await statusNoticeOf(runtime, { kind: 'team', team: found.team, seat: startSeatOf(kit, parts) }, { kind: 'found', team: found.team, load: kit.load }, kit) : undefined;
-  writeReply(runtime, 'session-start', sessionStartReply(context, [status, parts.duplicateNote, parts.modelNote, parts.recordNote, parts.envBindNote, requirementsNote]));
+  writeReply(runtime, 'session-start', sessionStartReply(context, [status, parts.duplicateNote, parts.modelNote, parts.recordNote, parts.modesNote, parts.envBindNote, requirementsNote]));
   return EXIT.ok;
 }
 

@@ -1,6 +1,7 @@
 import { isRecord } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
 import { envKey } from '../core/path-search.ts';
+import type { StartKind } from '../ports/host/index.ts';
 
 /**
  * The mode variables a host session ran with (the host port's `childEnv.modes`), each set one by name and value. A
@@ -33,6 +34,45 @@ export function withModes(env: Env, names: readonly string[], recorded: HostMode
   const kept = Object.entries(env).filter(([name]) => !declared.has(name.toUpperCase()));
   const set = Object.entries(recorded).filter(([name]) => declared.has(name.toUpperCase()));
   return Object.fromEntries([...kept, ...set]);
+}
+
+/** The starts that begin a host session in this process's environment; any other carries on one begun elsewhere. */
+const OWN_START_KINDS: ReadonlySet<StartKind | undefined> = new Set<StartKind | undefined>(['new', 'cleared', undefined]);
+
+/** The modes a start records for its host session, and the ones its environment sets that the session does not run in. */
+export interface StartModes {
+  /** Undefined: none known (a host that declares none, or a resume of a host session no record holds). */
+  readonly modes: HostModes | undefined;
+  /** The environment's modes when they differ from `modes`, set to at least one variable; else undefined. */
+  readonly unapplied: HostModes | undefined;
+}
+
+/**
+ * The modes host session start `kind` runs with, as its hook reads `told` in its environment and the session's record
+ * kept `kept` for the same host session. A host session keeps the modes it began with through a compaction and a
+ * resume, whatever the resuming command's environment (Claude Code's Code Mode, T6500), so those are kept as
+ * recorded; a resume or fork of one no record holds is unknown, never guessed from the environment. A new host
+ * session, a /clear and a host that names no start kind run with `told`.
+ */
+export function startModesOf(told: HostModes | undefined, kind: StartKind | undefined, kept: HostModes | undefined): StartModes {
+  if (told === undefined) {
+    return { modes: undefined, unapplied: undefined };
+  }
+  const modes = kept ?? (OWN_START_KINDS.has(kind) ? told : undefined);
+  const unapplied = Object.keys(told).length > 0 && (modes === undefined || !sameModes(modes, told)) ? told : undefined;
+  return { modes, unapplied };
+}
+
+/** Whether `a` and `b` set the same variables to the same values. */
+export function sameModes(a: HostModes, b: HostModes): boolean {
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length && names.every((name) => b[name] === a[name]);
+}
+
+/** `modes` as words: `NAME=value` each, or that it sets none. */
+export function modesText(modes: HostModes): string {
+  const set = Object.entries(modes).map(([name, value]) => `${name}=${value}`);
+  return set.length === 0 ? 'no mode variable' : set.join(', ');
 }
 
 /**
