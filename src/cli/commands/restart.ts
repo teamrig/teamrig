@@ -5,6 +5,7 @@ import { withoutCredentials } from '../../core/child-env.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { postLine } from '../../inbox/inbox.ts';
+import { focusLostNote } from '../../open/open-tab.ts';
 import { refreshPrompt } from '../../open/prompt.ts';
 import { ClearAsks, clearAskDir } from '../../refresh/clear-asks.ts';
 import { personHoldOf, runRestart, type RestartResult } from '../../refresh/restart.ts';
@@ -39,7 +40,8 @@ function inboxLineOf(result: RestartResult): string | undefined {
   }
 }
 
-function resultLineOf(result: RestartResult, name: string): string {
+/** The restart's result as the line its run prints and logs. */
+export function resultLineOf(result: RestartResult, name: string): string {
   switch (result.kind) {
     case 'cancelled':
       return `CANCELLED the restart of ${name}: ${result.why}`;
@@ -48,7 +50,7 @@ function resultLineOf(result: RestartResult, name: string): string {
     case 'cleared':
       return `CLEARED ${name}: its tab ran /clear`;
     case 'restarted':
-      return `RESTARTED ${name} in ${result.where === 'same tab' ? 'the same tab' : 'a new tab'}`;
+      return `RESTARTED ${name} in ${result.where === 'same tab' ? 'the same tab' : 'a new tab'}${focusLostNote(result.focusLost)}`;
   }
 }
 
@@ -98,7 +100,10 @@ export async function restart(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
         // A restart is never typed by a person: its tab keeps the focus where the owner left it (T2510).
         const tab: SessionTab = { team, id, name, project, prompt: refreshPrompt(team, id, store.handoverPath(id)), terminal: terminalOf(config, id), teamWindow: config.open.teamWindow, focus: 'keep' };
         const { outcome } = await openSessionTab(runtime, tab);
-        return outcome.kind === 'opened' ? { kind: 'opened' } : outcome;
+        if (outcome.kind !== 'opened') {
+          return outcome;
+        }
+        return outcome.focusLost === true ? { kind: 'opened', focusLost: true } : { kind: 'opened' };
       },
       launchEffort: async () => {
         // Read afresh: a typed /effort writes its level back to the config while the restart waits.

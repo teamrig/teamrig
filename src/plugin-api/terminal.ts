@@ -74,8 +74,12 @@ export interface TerminalFailure {
   readonly why: string;
 }
 
-/** `pane` is the terminal's own id of the pane: the same across the terminal's restart, sent back on every later request. */
-export type OpenAnswer = { readonly kind: 'opened'; readonly pane: string } | Unserved | TerminalFailure;
+/**
+ * `pane` is the terminal's own id of the pane: the same across the terminal's restart, sent back on every later request.
+ * `focusLost` (optional): an open asked to keep the focus opened the pane, but could not hand the focus back to the
+ * window the person worked in.
+ */
+export type OpenAnswer = { readonly kind: 'opened'; readonly pane: string; readonly focusLost?: true } | Unserved | TerminalFailure;
 
 /**
  * A split answers no pane id: a split pane is no tab or window the terminal can find again by a name, so no later

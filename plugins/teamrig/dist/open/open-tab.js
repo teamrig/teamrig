@@ -16,9 +16,18 @@ export async function besideOf(env) {
     const found = besideTerminal(await placedTerminals(), env);
     return found === undefined || !isTerminalId(found.id) ? undefined : { terminal: found.id, beside: found.beside };
 }
-/** An opened tab in words for a log: `windows-terminal opened it`. A port answers no more of the launch than that it opened. */
+/**
+ * An opened tab in words for a log: `windows-terminal opened it`, and that the focus did not come back when the port
+ * says so, so the log counts how often the hand-back fails (T6723).
+ */
 export function openedWords(outcome) {
-    return `${outcome.terminal} opened it`;
+    return `${outcome.terminal} opened it${focusLostNote(outcome.focusLost)}`;
+}
+/** What a line about an opened tab adds when the terminal lost the focus to it, one wording for every log to count by (T6723). */
+export const FOCUS_LOST_NOTE = '; the focus did not come back to the window the person worked in';
+/** `FOCUS_LOST_NOTE` when the focus was lost, else nothing. */
+export function focusLostNote(focusLost) {
+    return focusLost === true ? FOCUS_LOST_NOTE : '';
 }
 /** The terminals a choice tries, in order: the one chosen, those `auto` finds by their declarations (`autoOrder`), or none for `print`. */
 export async function candidatesOf(choice, deps) {
@@ -55,7 +64,7 @@ export async function openTab(deps, choice, tab) {
         const answer = await reach.port.open({ ...tab, identity: {}, wakeToken: mintWakeToken() });
         switch (answer.kind) {
             case 'opened':
-                return { kind: 'opened', terminal, label: paneLabel(reach.declaration), pane: answer.pane };
+                return { kind: 'opened', terminal, label: paneLabel(reach.declaration), pane: answer.pane, ...(answer.focusLost === true ? { focusLost: true } : {}) };
             case 'unserved':
                 reasons.push(`${terminal} opens no tab`);
                 break;

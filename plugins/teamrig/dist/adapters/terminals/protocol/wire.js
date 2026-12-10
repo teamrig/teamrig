@@ -96,7 +96,8 @@ function mismatch(method) {
 }
 export function openAnswerOf(result) {
     if (result['kind'] === 'opened' && typeof result['pane'] === 'string' && result['pane'] !== '') {
-        return { kind: 'opened', pane: result['pane'] };
+        // Only a literal true counts: any other focusLost value is no claim the protocol has.
+        return result['focusLost'] === true ? { kind: 'opened', pane: result['pane'], focusLost: true } : { kind: 'opened', pane: result['pane'] };
     }
     return commonAnswer(result) ?? mismatch('open');
 }

@@ -5,6 +5,7 @@ import { withoutCredentials } from "../../core/child-env.js";
 import { KIT_NAME } from "../../core/home.js";
 import { SecretScanner } from "../../core/secrets.js";
 import { postLine } from "../../inbox/inbox.js";
+import { focusLostNote } from "../../open/open-tab.js";
 import { refreshPrompt } from "../../open/prompt.js";
 import { ClearAsks, clearAskDir } from "../../refresh/clear-asks.js";
 import { personHoldOf, runRestart } from "../../refresh/restart.js";
@@ -37,7 +38,8 @@ function inboxLineOf(result) {
             }
     }
 }
-function resultLineOf(result, name) {
+/** The restart's result as the line its run prints and logs. */
+export function resultLineOf(result, name) {
     switch (result.kind) {
         case 'cancelled':
             return `CANCELLED the restart of ${name}: ${result.why}`;
@@ -46,7 +48,7 @@ function resultLineOf(result, name) {
         case 'cleared':
             return `CLEARED ${name}: its tab ran /clear`;
         case 'restarted':
-            return `RESTARTED ${name} in ${result.where === 'same tab' ? 'the same tab' : 'a new tab'}`;
+            return `RESTARTED ${name} in ${result.where === 'same tab' ? 'the same tab' : 'a new tab'}${focusLostNote(result.focusLost)}`;
     }
 }
 /**
@@ -94,7 +96,10 @@ export async function restart(args, runtime) {
             // A restart is never typed by a person: its tab keeps the focus where the owner left it (T2510).
             const tab = { team, id, name, project, prompt: refreshPrompt(team, id, store.handoverPath(id)), terminal: terminalOf(config, id), teamWindow: config.open.teamWindow, focus: 'keep' };
             const { outcome } = await openSessionTab(runtime, tab);
-            return outcome.kind === 'opened' ? { kind: 'opened' } : outcome;
+            if (outcome.kind !== 'opened') {
+                return outcome;
+            }
+            return outcome.focusLost === true ? { kind: 'opened', focusLost: true } : { kind: 'opened' };
         },
         launchEffort: async () => {
             // Read afresh: a typed /effort writes its level back to the config while the restart waits.

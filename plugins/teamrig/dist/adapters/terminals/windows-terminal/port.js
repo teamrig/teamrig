@@ -20,12 +20,14 @@ export function launcherOf(request) {
     const { title, folder, argv, window } = request;
     return { command: 'wt.exe', args: ['-w', window ?? '0', 'new-tab', '--title', title, '-d', folder, '--', ...argv], cwd: request.folder, mode: 'exit' };
 }
-/** What the keep-focus script's exit says of the launch, as a plain start would have said it. */
+/** What the keep-focus script's exit says of the launch, as a plain start would have said it, and whether the focus was lost. */
 function keptStartOf(launcher, code) {
+    // The tab is open in both; focusLost says the hand-back failed, which the caller logs (T6723).
+    return code === KEEP_FOCUS_EXIT.focusLost ? { outcome: { kind: 'started', end: 'exited' }, focusLost: true } : { outcome: keptOutcomeOf(launcher, code), focusLost: false };
+}
+function keptOutcomeOf(launcher, code) {
     switch (code) {
         case 0:
-        // The tab is open; only the focus stayed with it, which no caller acts on.
-        case KEEP_FOCUS_EXIT.focusLost:
             return { kind: 'started', end: 'exited' };
         case KEEP_FOCUS_EXIT.running:
             return { kind: 'started', end: 'running' };
@@ -65,7 +67,7 @@ export function windowsTerminalPort(deps) {
         const env = { ...deps.env, [KEEP_FOCUS_PROGRAM_VAR]: launcher.command, [KEEP_FOCUS_ARGS_VAR]: windowsCommandLine(launcher.args) };
         // Hidden: a run from a hidden background program (an idle pass's reopen) would open powershell a console window.
         const outcome = await deps.processes.runHidden({ command: program, args, cwd: launcher.cwd, env });
-        return outcome.kind === 'exited' ? keptStartOf(launcher, outcome.code) : deps.processes.start(launcher);
+        return outcome.kind === 'exited' ? keptStartOf(launcher, outcome.code) : { outcome: await deps.processes.start(launcher), focusLost: false };
     }
     return {
         capabilities: async () => ({ requests: ['open', 'focus'], interfaces: [INTERFACE_VERSION], seesDraft: false }),
@@ -75,8 +77,11 @@ export function windowsTerminalPort(deps) {
                 return refused;
             }
             const launcher = launcherOf(request);
-            const outcome = request.focus === 'keep' ? await startKeepingFocus(launcher) : await deps.processes.start(launcher);
-            return outcome.kind === 'started' ? { kind: 'opened', pane: request.title } : notStarted(outcome);
+            const { outcome, focusLost } = request.focus === 'keep' ? await startKeepingFocus(launcher) : { outcome: await deps.processes.start(launcher), focusLost: false };
+            if (outcome.kind !== 'started') {
+                return notStarted(outcome);
+            }
+            return focusLost ? { kind: 'opened', pane: request.title, focusLost: true } : { kind: 'opened', pane: request.title };
         },
         // wt.exe split-pane acts on the most recent window's active pane, which need not be the caller's (T5831, T5870).
         split: async () => UNSERVED,

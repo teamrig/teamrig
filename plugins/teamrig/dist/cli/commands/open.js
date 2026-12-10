@@ -13,7 +13,7 @@ import { rehiredFrom } from "../../hiring/record.js";
 import { withModes } from "../../open/host-modes.js";
 import { findProgram } from "../../open/host-program.js";
 import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort, withConfigPins } from "../../open/session-start.js";
-import { openTab } from "../../open/open-tab.js";
+import { focusLostNote, openTab } from "../../open/open-tab.js";
 import { decodePrompt, defaultPrompt, encodePrompt, PROMPT_MAX, promptProblem, recoverPrompt, refreshPrompt, rehirePrompt, reopenPrompt, resumePrompt } from "../../open/prompt.js";
 import { shellCommand } from "../../open/quote.js";
 import { sessionCredentialFree, sessionEnv } from "../../open/session-env.js";
@@ -247,7 +247,7 @@ export async function openSession(caller, kit, config, roster, request) {
     // teamrig's own first prompt has a resumed session read its list; a --prompt one may not, so its wake check decides.
     const unnoted = resume !== undefined && request.prompt === undefined ? await noteResumedTab(runtime, kit, config, id, resume) : undefined;
     const wakeNote = unnoted === undefined ? '' : `; its wake state was not written, so its tab may wake once more for work it reads now: ${unnoted}`;
-    return { kind: 'opened', line: `OPENED ${name} (session ${id}) in a new ${outcome.label} in ${folder}, on ${describeLaunch(launchOf(config, id, launchHostOf(runtime).leadDefault))}${startNoteOf(hostNameOf(runtime), resume, fresh ? ASKED_FRESH : reopen)}${wakeNote}` };
+    return { kind: 'opened', line: `OPENED ${name} (session ${id}) in a new ${outcome.label} in ${folder}, on ${describeLaunch(launchOf(config, id, launchHostOf(runtime).leadDefault))}${startNoteOf(hostNameOf(runtime), resume, fresh ? ASKED_FRESH : reopen)}${wakeNote}${focusLostNote(outcome.focusLost)}` };
 }
 /**
  * A start asked fresh (`open --fresh`, meet): no earlier session resumes, so none of the modes it ran in is applied

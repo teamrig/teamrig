@@ -262,7 +262,7 @@ async function endSession(deps, plan, request, claude) {
     if (problem !== undefined) {
         return { kind: 'failed', why: `${problem}; the fresh session runs in a new tab, so close the old one` };
     }
-    return { kind: 'restarted', where: 'new tab', endCommand: await endHooks(deps, plan, request) };
+    return { kind: 'restarted', where: 'new tab', endCommand: await endHooks(deps, plan, request), ...(opened.focusLost === true ? { focusLost: true } : {}) };
 }
 /**
  * The automatic context refresh's restart, started hidden by the Stop hook once the session's handover is

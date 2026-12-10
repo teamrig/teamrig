@@ -73,6 +73,10 @@ describe('the terminal protocol wire', () => {
 
   it('reads each answer kind its request may give, and unserved or a quoted failure for any', () => {
     assert.deepEqual(openAnswerOf({ kind: 'opened', pane: 'p1', more: 1 }), { kind: 'opened', pane: 'p1' });
+    assert.deepEqual(openAnswerOf({ kind: 'opened', pane: 'p1', focusLost: true }), { kind: 'opened', pane: 'p1', focusLost: true });
+    for (const focusLost of [false, 'true', 1, null]) {
+      assert.deepEqual(openAnswerOf({ kind: 'opened', pane: 'p1', focusLost }), { kind: 'opened', pane: 'p1' }, `focusLost ${JSON.stringify(focusLost)} is no claim`);
+    }
     assert.deepEqual(splitAnswerOf({ kind: 'split', pane: 'p1' }), { kind: 'split' });
     assert.deepEqual(splitAnswerOf({ kind: 'unserved' }), { kind: 'unserved' });
     assert.deepEqual(paneAnswerOf('close', { kind: 'gone' }), { kind: 'gone' });

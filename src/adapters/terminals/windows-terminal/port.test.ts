@@ -82,7 +82,8 @@ describe('the Windows Terminal port', () => {
   it("reads each exit of the keep-focus script as the launch it was, starting nothing else", async () => {
     const cases = [
       [0, { kind: 'opened', pane: TITLE }],
-      [KEEP_FOCUS_EXIT.focusLost, { kind: 'opened', pane: TITLE }],
+      // The tab is open; the failed hand-back is said, so the opener's log counts it (T6723).
+      [KEEP_FOCUS_EXIT.focusLost, { kind: 'opened', pane: TITLE, focusLost: true }],
       [KEEP_FOCUS_EXIT.running, { kind: 'opened', pane: TITLE }],
       [KEEP_FOCUS_EXIT.missing, { kind: 'failed', why: 'Windows Terminal is not installed' }],
       [KEEP_FOCUS_EXIT.launcherFailed, { kind: 'failed', why: 'wt.exe exited with an error' }],
