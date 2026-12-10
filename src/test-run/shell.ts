@@ -126,18 +126,28 @@ export interface NodeShellOptions {
   readonly kill?: TreeKill;
   readonly cpu?: SilenceHostCpu;
   readonly signals?: SignalSource;
+  /** How a POSIX group is signalled; default `nodeGroupSignal`. */
+  readonly groupSignal?: GroupSignal;
 }
 
+/** Sends the process group led by `pid` a signal (0 only looks), throwing as `process.kill` does when it cannot. */
+export type GroupSignal = (pid: number, signal: NodeJS.Signals | 0) => void;
+
+/** The real group signal: `process.kill` with the group's negative id. */
+export const nodeGroupSignal: GroupSignal = (pid, signal) => {
+  process.kill(-pid, signal);
+};
+
 /** A POSIX kill that sends the held process's group SIGTERM, and `kill`s it only when it is still there `graceMs` later. */
-function termFirst(kill: TreeKill, graceMs: number): TreeKill {
+export function termFirst(kill: TreeKill, graceMs: number, send: GroupSignal = nodeGroupSignal): TreeKill {
   return async (held) => {
-    if (!signalGroup(held, 'SIGTERM')) {
+    if (!signalGroup(send, held, 'SIGTERM')) {
       return;
     }
     const until = Date.now() + graceMs;
     while (Date.now() < until) {
       await new Promise((done) => setTimeout(done, TERM_POLL_MS));
-      if (!signalGroup(held, 0)) {
+      if (!signalGroup(send, held, 0)) {
         return;
       }
     }
@@ -146,12 +156,12 @@ function termFirst(kill: TreeKill, graceMs: number): TreeKill {
 }
 
 /** Sends the held process's group `signal` (0 only looks); whether the group is still there. */
-function signalGroup(held: HeldProcess, signal: NodeJS.Signals | 0): boolean {
+function signalGroup(send: GroupSignal, held: HeldProcess, signal: NodeJS.Signals | 0): boolean {
   if (held.pid === undefined) {
     return false;
   }
   try {
-    process.kill(-held.pid, signal);
+    send(held.pid, signal);
     return true;
   } catch (error) {
     // EPERM: a process of the group may not be signalled (macOS says so of one that ended and is not reaped yet).
@@ -174,7 +184,7 @@ export function nodeShellRunner(options: NodeShellOptions = {}): ShellRunner {
   const platform = options.platform ?? process.platform;
   const graceMs = options.graceMs ?? HELD_OUTPUT_GRACE_MS;
   const treeKill = options.kill ?? nodeTreeKill(platform);
-  const kill = platform === 'win32' ? treeKill : termFirst(treeKill, options.termGraceMs ?? TERM_GRACE_MS);
+  const kill = platform === 'win32' ? treeKill : termFirst(treeKill, options.termGraceMs ?? TERM_GRACE_MS, options.groupSignal);
   const cpu = options.cpu ?? silenceHostCpu();
   const signals = options.signals ?? process;
   const grouped = platform !== 'win32';
