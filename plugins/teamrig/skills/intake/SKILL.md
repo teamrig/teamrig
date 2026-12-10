@@ -84,7 +84,10 @@ tool's own way of doing it, run `teamrig skills step <id>` and follow what it pr
    rebase, no cherry-pick, no commit of what the release makes, no test fix. The author rebases onto main, drops
    what the release makes and pushes the fixes. Only the lead may make an exception, for a security fix that cannot
    wait.
-8. Reply as yourself, in plain words, with the next step and its date, and keep each promise in a task.
+8. Reply as the maintainers ("we"), in plain words, with the next step and its date, and keep each promise in a task.
+   Name only what the reader acts on and when: never a session, a role ("the lead", "the security reviewer"), the
+   queue, a budget, a hold or "our side"; work left for later is an issue you link, never "tracked on our side".
+   `teamrig issue reply` refuses a session's name and those role phrases.
 
 ## Replying: the state with the words
 
