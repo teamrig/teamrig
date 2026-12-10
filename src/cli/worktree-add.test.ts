@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
 import { APP, CliHarness, TEAM, type CliResult } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
+import { FakeHttp } from '../testing/fake-http.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
 import { FakeWorktreeFiles, FakeWorktreeGit, type FakeGitAnswers } from '../testing/fake-worktrees.ts';
 import { NO_PATHS_HOST } from '../testing/host.ts';
@@ -132,18 +133,21 @@ describe('runCli: worktree add (T1305)', () => {
 describe("runCli: worktree add makes teamrig git's credential helper (T4897)", () => {
   const ORIGIN = 'https://github.com/acme/app.git';
   const HELPER = `credential.https://github.com.helper`;
-  const add = async (answers: FakeGitAnswers, options: { readonly credentials?: FakeCredentials; readonly self?: SelfLocation } = {}): Promise<{ git: FakeWorktreeGit; result: CliResult }> => {
+  // GitHub's answer to git's push request for acme/app with the saved key: a ref list unless a test says otherwise.
+  const RECEIVE = 'https://github.com/acme/app.git/info/refs?service=git-receive-pack';
+  const canPush = (): FakeHttp => new FakeHttp().answers('GET', RECEIVE, 200, '', { 'content-type': 'application/x-git-receive-pack-advertisement' });
+  const add = async (answers: FakeGitAnswers, options: { readonly credentials?: FakeCredentials; readonly self?: SelfLocation; readonly http?: FakeHttp } = {}): Promise<{ git: FakeWorktreeGit; result: CliResult }> => {
     const { git, ports } = world(answers);
     const credentials = options.credentials ?? new FakeCredentials().saves('teamrig-gh-acme', 'acme-key');
-    const result = await new CliHarness(null, null).run(['worktree', 'add', 't9/parser'], { worktrees: ports, cwd: '/w/t4', credentials, ...(options.self === undefined ? {} : { self: options.self }) });
+    const result = await new CliHarness(null, null).run(['worktree', 'add', 't9/parser'], { worktrees: ports, cwd: '/w/t4', credentials, http: options.http ?? canPush(), ...(options.self === undefined ? {} : { self: options.self }) });
     return { git, result };
   };
 
-  it("sets the helper for github.com in the repository's config when its owner has a saved key, reading no key", async () => {
+  it("sets the helper for github.com in the repository's config when the saved key can push there, never printing the key", async () => {
     const credentials = new FakeCredentials().saves('teamrig-gh-acme', 'acme-key');
     const { git, result } = await add({ origin: ORIGIN }, { credentials });
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
-    assert.equal(result.stdout.at(-1), `OK git in ${MAIN} now takes the key saved for acme for https://github.com, through teamrig git-credential`);
+    assert.equal(result.stdout.at(-1), `OK git in ${MAIN} now takes the key saved for acme for https://github.com, through teamrig git-credential, in every worktree of the repository`);
     assert.deepEqual(git.steps.filter((step) => step.startsWith('config')).map((step) => step.split(' = ')[0]), [`config --local ${HELPER}`, 'config --local credential.https://github.com.useHttpPath']);
     assert.match(git.steps.find((step) => step.startsWith(`config --local ${HELPER}`)) ?? '', / = "", "!'.+' git-credential" in /u);
     assert.doesNotMatch(result.stdout.join('\n'), /acme-key/u);
@@ -160,6 +164,25 @@ describe("runCli: worktree add makes teamrig git's credential helper (T4897)", (
     const { git, result } = await add({ origin: ORIGIN }, { self: { node: '/usr/bin/node', script: '/w/t4/dist/cli/main.js', execArgv: [] } });
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     assert.match(result.stdout.at(-1) ?? '', /^NOTE git's credential helper left as it was, REFUSED: .*main\.js is inside the worktree \/w\/t4/u);
+    assert.deepEqual(git.steps.filter((step) => step.startsWith('config')), []);
+  });
+
+  // A saved key GitHub refuses the push for (pull-request rights, no Contents write) would
+  // be git's only helper in every worktree, each push a 403: the worktree is made, git left as it was, and it says why.
+  it('leaves git as it was, the worktree added, for a saved key that cannot push to the origin', async () => {
+    const http = new FakeHttp().answers('GET', RECEIVE, 403, 'Write access to repository not granted.');
+    const { git, result } = await add({ origin: ORIGIN }, { credentials: new FakeCredentials().saves('teamrig-gh-acme.app', 'pr-only-key'), http });
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.match(result.stdout.at(-1) ?? '', /^NOTE git's credential helper left as it was: the key saved as teamrig-gh-acme\.app cannot push to acme\/app .*HTTP 403/u);
+    assert.deepEqual(git.steps.filter((step) => step.startsWith('config')), []);
+    assert.doesNotMatch(result.stdout.join('\n'), /pr-only-key/u);
+  });
+
+  it('leaves git as it was, the worktree added, when GitHub cannot be asked', async () => {
+    const http = new FakeHttp().failsOn('GET', RECEIVE, 'the server could not be reached (ENOTFOUND)');
+    const { git, result } = await add({ origin: ORIGIN }, { http });
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.match(result.stdout.at(-1) ?? '', /^NOTE git's credential helper left as it was: teamrig could not tell whether/u);
     assert.deepEqual(git.steps.filter((step) => step.startsWith('config')), []);
   });
 

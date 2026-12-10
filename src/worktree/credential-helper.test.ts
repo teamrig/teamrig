@@ -40,7 +40,7 @@ describe('wireCredentialHelper', () => {
     const git = new FakeWorktreeGit({ origin: ORIGIN, worktrees: WORKTREES });
     const reader = scopeReader(SCOPE);
     const end = await wireCredentialHelper(REQUEST, { git, scopeOf: reader.scopeOf });
-    assert.deepEqual(end, { kind: 'wired', line: 'git in /src/app now takes the key saved for acme for https://forge.test, through teamrig git-credential' });
+    assert.deepEqual(end, { kind: 'wired', line: 'git in /src/app now takes the key saved for acme for https://forge.test, through teamrig git-credential, in every worktree of the repository' });
     assert.deepEqual(reader.asked, [ORIGIN]);
     assert.deepEqual(git.steps, [
       `config --local credential.https://forge.test.helper = "", ${JSON.stringify(helperLine(REQUEST))} in /src/app`,

@@ -55,7 +55,7 @@ async function wireHelper(mainDir: string, runtime: CliRuntime): Promise<ExitCod
   const { node, execArgv, script } = runtime.self;
   const end = await wireCredentialHelper(
     { mainDir, node, execArgv, script, platform: runtime.platform },
-    { git: runtime.worktrees.git, scopeOf: async (url) => await keys.scopeOf(url) },
+    { git: runtime.worktrees.git, scopeOf: async (url) => await keys.scopeOf(url, runtime.http) },
   );
   switch (end.kind) {
     case 'wired':
