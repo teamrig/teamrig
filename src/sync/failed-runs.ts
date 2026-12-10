@@ -6,16 +6,20 @@ import { parseWorkflowRef } from './workflow-ref.ts';
  * The failed-run part of the issue sync (T6803): each run reads the latest finished run of each
  * watched workflow on its repository's default branch, and tells only a change. A run that ends failed after a passing
  * one (or as the first one read) wakes the sessions told and pages the owner; one that passes after a failed one is a
- * quiet line; a workflow that keeps failing, or keeps passing, says nothing. A conclusion that is neither (cancelled,
- * action_required, one the code host adds later) and a read that fails leave what was known as it was, so a cancelled re-run
- * neither clears a failure nor raises a new one.
+ * quiet line; a workflow that keeps failing, or keeps passing, says nothing. A cancelled run counts as failed, since a
+ * watch cancelled by hand or by a newer run that never ends did not do its job. A conclusion that is neither
+ * (action_required, one the code host adds later) and a read that fails leave what was known as it was.
+ *
+ * A workflow named in staleHours is also a dead-man's switch (D3): when its newest finished run, not failed, ended
+ * longer ago than its hours, it is told as stale as urgently as a failure, since a scheduled run that stopped or a
+ * disabled workflow otherwise reads as one that keeps passing; a run within the hours again is a quiet line.
  */
 
 /** What a run's conclusion says of the workflow: failed, passed, or nothing either way. */
 export type RunVerdict = 'failed' | 'passed' | 'unknown';
 
-/** Conclusions of a run that did not do its job: its steps failed, ran out of time or never started. */
-const FAILED: ReadonlySet<string> = new Set(['failure', 'timed_out', 'startup_failure']);
+/** Conclusions of a run that did not do its job: its steps failed, ran out of time, never started or were cancelled. */
+const FAILED: ReadonlySet<string> = new Set(['failure', 'timed_out', 'startup_failure', 'cancelled']);
 
 /** Conclusions of a run that did its job, or had nothing to do. */
 const PASSED: ReadonlySet<string> = new Set(['success', 'neutral', 'skipped']);
@@ -25,15 +29,18 @@ export function runVerdict(conclusion: string): RunVerdict {
   return FAILED.has(conclusion) ? 'failed' : PASSED.has(conclusion) ? 'passed' : 'unknown';
 }
 
-/** What the sync state keeps of a watched workflow: its latest run read with a verdict, and whether that one failed. */
+/**
+ * What the sync state keeps of a watched workflow: its latest run read with a verdict, whether that one failed, and
+ * whether the workflow was last told as stale.
+ */
 export interface WorkflowWatch {
   readonly id: number;
   readonly failed: boolean;
+  readonly stale: boolean;
 }
 
-/** A change a run brought: the workflow (`owner/name/file.yml`) now fails, or passes again, with the run that shows it. */
-export interface RunNews {
-  readonly kind: 'failed' | 'passed';
+/** The run a change is told with: the workflow (`owner/name/file.yml`) and the run that shows it. */
+interface RunShown {
   readonly workflow: string;
   readonly id: number;
   readonly conclusion: string;
@@ -41,45 +48,107 @@ export interface RunNews {
   readonly sha: string;
 }
 
-/** What one read leaves: the watch to keep (undefined: none known yet), and the news it brought, if any. */
+/** A turn of the verdict: the workflow now fails, or passes again. */
+export interface VerdictNews extends RunShown {
+  readonly kind: 'failed' | 'passed';
+}
+
+/** A turn of the age: the newest run ended more than `hours` ago (stale), or a newer one ran within them (fresh). */
+export interface AgeNews extends RunShown {
+  readonly kind: 'stale' | 'fresh';
+  readonly endedAt: string;
+  readonly hours: number;
+}
+
+/** A change a run brought. */
+export type RunNews = VerdictNews | AgeNews;
+
+/** A change that wakes the sessions told and pages the owner: a failure, or a workflow gone stale. */
+export type UrgentRunNews = (VerdictNews & { readonly kind: 'failed' }) | (AgeNews & { readonly kind: 'stale' });
+
+/** True for news the owner is paged for. */
+export function isUrgent(news: RunNews): news is UrgentRunNews {
+  return news.kind === 'failed' || news.kind === 'stale';
+}
+
+/** What one read leaves: the watch to keep (undefined: none known yet), and the news it brought, in order. */
 export interface WatchStep {
   readonly watch: WorkflowWatch | undefined;
-  readonly news: RunNews | undefined;
+  readonly news: readonly RunNews[];
+}
+
+/** How old a run may get: the workflow's stale hours (undefined: it never goes stale), and the time now in ms. */
+export interface StaleCheck {
+  readonly hours: number | undefined;
+  readonly now: number;
+}
+
+const HOUR_MS = 3_600_000;
+
+/** True when the run ended longer ago than `check.hours`; never for a workflow without hours or a run without an end. */
+function aged(read: { readonly endedAt?: string }, check: StaleCheck): boolean {
+  if (check.hours === undefined || read.endedAt === undefined) {
+    return false;
+  }
+  const ended = Date.parse(read.endedAt);
+  return !Number.isNaN(ended) && check.now - ended > check.hours * HOUR_MS;
 }
 
 /**
- * The watch and news after reading `workflow`'s latest run, given the watch `before` it: news only when the verdict
- * turns, a failure with nothing known before included; none, a missing workflow, a failed read and an unknown
- * conclusion keep `before`.
+ * The watch and news after reading `workflow`'s latest run, given the watch `before` it: verdict news only when the
+ * verdict turns, a failure with nothing known before included; age news only when staleness turns. A failed workflow is
+ * never stale, as its failure was told louder. None, a missing workflow and a failed read keep `before`; an unknown
+ * conclusion keeps the verdict known (none known: passing) but is still judged for age.
  */
-export function watchStep(workflow: string, before: WorkflowWatch | undefined, read: HostWorkflowRun): WatchStep {
+export function watchStep(workflow: string, before: WorkflowWatch | undefined, read: HostWorkflowRun, check: StaleCheck): WatchStep {
   if (read.kind !== 'run') {
-    return { watch: before, news: undefined };
+    return { watch: before, news: [] };
   }
+  const shown: RunShown = { workflow, id: read.id, conclusion: read.conclusion, url: read.url, sha: read.sha };
   const verdict = runVerdict(read.conclusion);
-  if (verdict === 'unknown') {
-    return { watch: before, news: undefined };
+  const news: RunNews[] = [];
+  // A first read of an unknown verdict starts a passing watch, so its staleness is kept and told once.
+  let id = before?.id ?? read.id;
+  let failed = before?.failed ?? false;
+  if (verdict !== 'unknown') {
+    const nowFailed = verdict === 'failed';
+    if (nowFailed ? before?.failed !== true : before?.failed === true) {
+      news.push({ ...shown, kind: nowFailed ? 'failed' : 'passed' });
+    }
+    id = read.id;
+    failed = nowFailed;
   }
-  const failed = verdict === 'failed';
-  const turned = failed ? before?.failed !== true : before?.failed === true;
-  const news: RunNews | undefined = turned ? { kind: failed ? 'failed' : 'passed', workflow, id: read.id, conclusion: read.conclusion, url: read.url, sha: read.sha } : undefined;
-  return { watch: { id: read.id, failed }, news };
+  const wasStale = before?.stale === true;
+  const stale = !failed && aged(read, check);
+  if (stale !== wasStale && check.hours !== undefined && read.endedAt !== undefined && !failed) {
+    news.push({ ...shown, kind: stale ? 'stale' : 'fresh', endedAt: read.endedAt, hours: check.hours });
+  }
+  return { watch: { id, failed, stale }, news };
 }
 
 /** The first characters of a commit, as a line shows it. */
 const SHORT_SHA = 10;
 
-/** The line told to each session for a change: a failure asks to be read and fixed or handed on. */
+/** The line told to each session for a change: a failure or a stale workflow asks to be read and fixed or handed on. */
 export function runNewsLine(news: RunNews): string {
   const commit = news.sha.slice(0, SHORT_SHA);
-  return news.kind === 'failed'
-    ? `Workflow ${news.workflow} failed on its default branch (${news.conclusion}, commit ${commit}): read the run, then fix it or hand it on: ${news.url}`
-    : `Workflow ${news.workflow} passes again on its default branch (commit ${commit}): ${news.url}`;
+  switch (news.kind) {
+    case 'failed':
+      return `Workflow ${news.workflow} failed on its default branch (${news.conclusion}, commit ${commit}): read the run, then fix it or hand it on: ${news.url}`;
+    case 'passed':
+      return `Workflow ${news.workflow} passes again on its default branch (commit ${commit}): ${news.url}`;
+    case 'stale':
+      return `Workflow ${news.workflow} has had no finished run on its default branch for over ${news.hours} h (the newest ended ${news.endedAt}): its schedule may have stopped or the workflow been disabled; read it, then fix it or hand it on: ${news.url}`;
+    case 'fresh':
+      return `Workflow ${news.workflow} ran again on its default branch within ${news.hours} h (commit ${commit}): ${news.url}`;
+  }
 }
 
-/** The owner's page for a failure: which workflow, how it ended and where to read it. */
-export function failedRunPage(news: RunNews): string {
-  return `teamrig: workflow ${news.workflow} failed on its default branch (${news.conclusion}): ${news.url}`;
+/** The owner's page for urgent news: which workflow, what went wrong and where to read it. */
+export function failedRunPage(news: UrgentRunNews): string {
+  return news.kind === 'failed'
+    ? `teamrig: workflow ${news.workflow} failed on its default branch (${news.conclusion}): ${news.url}`
+    : `teamrig: workflow ${news.workflow} has had no finished run on its default branch for over ${news.hours} h: ${news.url}`;
 }
 
 /** The watches kept for the next run: those of the workflows still watched, so one taken off the config is forgotten. */
@@ -87,9 +156,9 @@ export function keptWatches(watches: ReadonlyMap<string, WorkflowWatch>, workflo
   return new Map([...watches].filter(([workflow]) => workflows.includes(workflow)));
 }
 
-/** The stored `runs` object: each watched workflow to `{ id, failed }`. */
-export function watchesRecord(watches: ReadonlyMap<string, WorkflowWatch>): Record<string, { readonly id: number; readonly failed: boolean }> {
-  return Object.fromEntries([...watches].map(([workflow, watch]) => [workflow, { id: watch.id, failed: watch.failed }]));
+/** The stored `runs` object: each watched workflow to `{ id, failed, stale }`. */
+export function watchesRecord(watches: ReadonlyMap<string, WorkflowWatch>): Record<string, { readonly id: number; readonly failed: boolean; readonly stale: boolean }> {
+  return Object.fromEntries([...watches].map(([workflow, watch]) => [workflow, { id: watch.id, failed: watch.failed, stale: watch.stale }]));
 }
 
 /** The stored `runs` object read back; none when the file holds none, undefined when it is damaged. */
@@ -107,10 +176,11 @@ export function parseWatches(value: unknown): Map<string, WorkflowWatch> | undef
     }
     const id = entry['id'];
     const failed = entry['failed'];
-    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || typeof failed !== 'boolean') {
+    const stale = entry['stale'];
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || typeof failed !== 'boolean' || typeof stale !== 'boolean') {
       return undefined;
     }
-    watches.set(workflow, { id, failed });
+    watches.set(workflow, { id, failed, stale });
   }
   return watches;
 }
@@ -128,6 +198,12 @@ export interface WatchedRuns {
   readonly failures: readonly RunReadFailure[];
 }
 
+/** The watch a sync reads: the workflows (`owner/name/file.yml`, the config's refs) and each one's stale hours. */
+export interface RunWatchConfig {
+  readonly workflows: readonly string[];
+  readonly staleHours: Readonly<Record<string, number>>;
+}
+
 /** Why a watched workflow could not be judged, for the lead's failing line; undefined for a read that judges it. */
 function readProblem(read: HostWorkflowRun): string | undefined {
   switch (read.kind) {
@@ -142,15 +218,15 @@ function readProblem(read: HostWorkflowRun): string | undefined {
 }
 
 /**
- * Reads the latest finished run of each workflow in `workflows` (`owner/name/file.yml`, the config's refs) through
- * `reader`, one at a time, and steps each watch from `before`: a workflow taken off the list is forgotten, one whose
- * read failed or that the code host does not show keeps its watch and is a failure.
+ * Reads the latest finished run of each workflow of `watch` through `reader`, one at a time, and steps each watch from
+ * `before` at `now` (ms): a workflow taken off the list is forgotten, one whose read failed or that the code host does
+ * not show keeps its watch and is a failure.
  */
-export async function readWatchedRuns(reader: WorkflowRunRead, workflows: readonly string[], before: ReadonlyMap<string, WorkflowWatch>): Promise<WatchedRuns> {
-  const runs = keptWatches(before, workflows);
+export async function readWatchedRuns(reader: WorkflowRunRead, watch: RunWatchConfig, before: ReadonlyMap<string, WorkflowWatch>, now: number): Promise<WatchedRuns> {
+  const runs = keptWatches(before, watch.workflows);
   const news: RunNews[] = [];
   const failures: RunReadFailure[] = [];
-  for (const workflow of workflows) {
+  for (const workflow of watch.workflows) {
     const ref = parseWorkflowRef(workflow);
     if (ref === undefined) {
       // The config read refuses such a ref, so only a hand-built config reaches here.
@@ -162,20 +238,19 @@ export async function readWatchedRuns(reader: WorkflowRunRead, workflows: readon
     if (problem !== undefined) {
       failures.push({ repo: workflow, reason: problem });
     }
-    const step = watchStep(workflow, runs.get(workflow), read);
+    const step = watchStep(workflow, runs.get(workflow), read, { hours: watch.staleHours[workflow], now });
     if (step.watch !== undefined) {
       runs.set(workflow, step.watch);
     }
-    if (step.news !== undefined) {
-      news.push(step.news);
-    }
+    news.push(...step.news);
   }
   return { runs, news, failures };
 }
 
-/** The lead's line when the owner was not paged for a failure: which workflow, and why no page went. */
-export function unpagedRunLine(news: RunNews, why: string): string {
-  return `Workflow ${news.workflow} failed on its default branch, but the owner was not paged: ${why}`;
+/** The lead's line when the owner was not paged for urgent news: which workflow, what went wrong, and why no page went. */
+export function unpagedRunLine(news: UrgentRunNews, why: string): string {
+  const what = news.kind === 'failed' ? 'failed on its default branch' : `has had no finished run on its default branch for over ${news.hours} h`;
+  return `Workflow ${news.workflow} ${what}, but the owner was not paged: ${why}`;
 }
 
 /**
@@ -183,10 +258,10 @@ export function unpagedRunLine(news: RunNews, why: string): string {
  * one (no codehost.failed-runs), every watch kept and each workflow a failure, so the lead hears the config names
  * workflows nothing reads.
  */
-export async function syncWatchedRuns(reader: WorkflowRunRead | undefined, workflows: readonly string[], before: ReadonlyMap<string, WorkflowWatch>): Promise<WatchedRuns> {
+export async function syncWatchedRuns(reader: WorkflowRunRead | undefined, watch: RunWatchConfig, before: ReadonlyMap<string, WorkflowWatch>, now: number): Promise<WatchedRuns> {
   if (reader !== undefined) {
-    return readWatchedRuns(reader, workflows, before);
+    return readWatchedRuns(reader, watch, before, now);
   }
-  const failures = workflows.map((workflow) => ({ repo: workflow, reason: 'workflow runs: the code host reads no workflow runs' }));
-  return { runs: keptWatches(before, workflows), news: [], failures };
+  const failures = watch.workflows.map((workflow) => ({ repo: workflow, reason: 'workflow runs: the code host reads no workflow runs' }));
+  return { runs: keptWatches(before, watch.workflows), news: [], failures };
 }

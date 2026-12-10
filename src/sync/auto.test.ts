@@ -57,7 +57,7 @@ describe('the sync state file', () => {
     mentions: new Map([['acme/web', SCAN], ['acme/api', { cursor: '2030-01-08T09:00:00Z', seen: new Map() }]]),
     mentionWakes: new Map([['bravo gh:acme/web#7', NOW]]),
     issues: new Map([['acme/web', MARKS]]),
-    runs: new Map([['acme/web/release.yml', { id: 9, failed: true }]]),
+    runs: new Map([['acme/web/release.yml', { id: 9, failed: true, stale: false }]]),
   };
 
   it('writes the pinned fields of its format: a field added to the file raises SYNC_STATE_FORMAT', () => {
@@ -80,6 +80,7 @@ describe('the sync state file', () => {
         'pulls.*.open[].review',
         'runs.*.failed',
         'runs.*.id',
+        'runs.*.stale',
         'startedAt',
         'v',
       ],

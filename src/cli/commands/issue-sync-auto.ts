@@ -35,7 +35,7 @@ import { fileLockOf } from '../file-locks.ts';
 import { githubWatcher } from '../../sync/watcher.ts';
 import { githubState } from '../github-state.ts';
 import { duplicateLine } from '../../sync/duplicates.ts';
-import { failedRunPage, runNewsLine, unpagedRunLine } from '../../sync/failed-runs.ts';
+import { failedRunPage, isUrgent, runNewsLine, unpagedRunLine } from '../../sync/failed-runs.ts';
 
 /**
  * The automatic GitHub sync's report: `issue watch` (issue-watch.ts) runs `issue sync --auto` when GitHub changed,
@@ -144,13 +144,14 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
     lines.push(page.line);
     posts.push({ to: config.roles.lead, text: overCapLine(overCap, page.why), wake: true });
   }
-  // A watched workflow that now fails wakes each session told and pages the owner; one passing again is a quiet line
-  // (failedRuns, T6803). The state holds the turn already, so a page that failed is told to the lead once.
+  // A watched workflow that now fails or has gone stale wakes each session told and pages the owner; one passing or
+  // running again is a quiet line (failedRuns, T6803). The state holds the turn already, so a page that failed is told
+  // to the lead once.
   const runTold = run.runNotify.length > 0 ? run.runNotify : [config.roles.lead];
   for (const news of run.runNews) {
-    const failed = news.kind === 'failed';
-    runTold.forEach((to) => posts.push({ to, text: runNewsLine(news), wake: failed }));
-    if (failed) {
+    const urgent = isUrgent(news);
+    runTold.forEach((to) => posts.push({ to, text: runNewsLine(news), wake: urgent }));
+    if (urgent) {
       const page = await ownerPage(runtime, team, `workflow ${news.workflow}`, () => failedRunPage(news));
       lines.push(page.line);
       if (page.why !== undefined) {

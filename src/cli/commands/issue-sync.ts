@@ -386,7 +386,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     // Only --auto tells a watched workflow's turn (failedRuns, T6803), so only it reads the runs; a read that
     // fails keeps the watch, so the next run still tells the turn.
     const watch = config.github.failedRuns;
-    const watchedRuns = await syncWatchedRuns(codeHost.workflowRuns, watch.workflows, last?.runs ?? new Map());
+    const watchedRuns = await syncWatchedRuns(codeHost.workflowRuns, watch, last?.runs ?? new Map(), runtime.clock.now());
     for (const failure of watchedRuns.failures) {
       say(`FAILED ${failure.repo}: ${failure.reason}; its watch stays as it was`);
       ends.push('failed');
