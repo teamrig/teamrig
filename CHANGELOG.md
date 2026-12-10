@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.550.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.549.0...teamrig-v0.550.0) (2026-12-10)
+
+
+### Features
+
+* **open:** open, restore and restart lines say when the focus did not come back (T6723) ([3254018](https://github.com/teamrig/teamrig/commit/3254018ab850b61a666d2d1415111f92b6f82650))
+* **plugin-api:** an open answers focusLost when the terminal could not hand the focus back (T6723) ([fc8a9e2](https://github.com/teamrig/teamrig/commit/fc8a9e27210f1e249ff0121305635595c49eb573))
+
 ## [0.549.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.548.1...teamrig-v0.549.0) (2026-12-10)
 
 
