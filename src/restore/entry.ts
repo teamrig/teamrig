@@ -63,8 +63,8 @@ export interface RestoreEntry {
   readonly host?: string | undefined;
   /**
    * The host's mode variables the session ran with (src/open/host-modes.ts), so a restore resumes it in them (T6048);
-   * left out for a host that declares none and in an entry written before they were kept, which then resumes in the
-   * restoring command's environment.
+   * left out for a host that declares none, for a resume of a host session no entry held (T6500) and in an entry
+   * written before they were kept, which then resumes in the restoring command's environment.
    */
   readonly modes?: HostModes | undefined;
   /**
@@ -124,7 +124,7 @@ export interface TrackFacts {
   readonly session: string | undefined;
   /** The shipped host the hook ran for; undefined for the default host. */
   readonly host?: string | undefined;
-  /** The host's mode variables the session runs with; undefined for a host that declares none. */
+  /** The host's mode variables the session runs with; undefined for a host that declares none, or a resume that cannot tell them. */
   readonly modes?: HostModes | undefined;
 }
 
@@ -201,7 +201,9 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
     endedAt: undefined,
     endReason: undefined,
     ...hostOf(facts.host ?? existing?.host),
-    ...entryModes(facts.modes ?? existing?.modes),
+    // Set by the entry's first event only: a host session keeps the modes it began with through a resume, whatever the
+    // resuming environment, and an entry that knows none (a resume no entry held) never takes a later event's guess (T6500).
+    ...entryModes(existing === undefined ? facts.modes : existing.modes),
   }, prompts.ownerPromptAt, prompts.lastPromptByKit);
   const kept = existing?.apiError;
   switch (event.kind) {

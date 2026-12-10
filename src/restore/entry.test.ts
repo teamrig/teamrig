@@ -157,7 +157,11 @@ describe('formatEntry and parseEntry', () => {
     const started = written(applyEvent(undefined, { kind: 'start' }, facts({ modes })));
     assert.deepEqual(started.modes, modes);
     assert.deepEqual(written(applyEvent(started, { kind: 'ready' }, facts({ at: T1 + TOOL_END_WRITE_MS }))).modes, modes, 'an event naming none keeps them');
-    assert.deepEqual(written(applyEvent(started, { kind: 'start' }, facts({ modes: {} }))).modes, {}, 'a start in none of them records none');
+    assert.deepEqual(written(applyEvent(started, { kind: 'start' }, facts({ modes: {} }))).modes, modes, 'a resume keeps the ones it began with (T6500)');
+    const plain = written(applyEvent(undefined, { kind: 'start' }, facts({ modes: {} })));
+    assert.deepEqual(written(applyEvent(plain, { kind: 'start' }, facts({ modes }))).modes, {}, 'whatever the resuming environment sets (T6500)');
+    const unknown = written(applyEvent(undefined, { kind: 'start' }, facts()));
+    assert.equal('modes' in written(applyEvent(unknown, { kind: 'working' }, facts({ modes }))), false, 'an entry that knows none takes no later guess (T6500)');
     assert.equal('modes' in written(applyEvent(undefined, { kind: 'start' }, facts())), false, 'a host that declares none records none');
     const moded: RestoreEntry = { ...ENTRY, modes };
     assert.match(formatEntry(moded), /"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"/);

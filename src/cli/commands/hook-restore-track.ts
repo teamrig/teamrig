@@ -13,6 +13,7 @@ import { apiGaveUpLine, apiRetriesSpentOn } from '../../restore/api-error.ts';
 import { kitLauncherLogLine, launcherFollowing, syncKitLauncher } from '../../kit/hook-launcher.ts';
 import { cliLauncherFolder, cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { cliOnPathNote, cliOnPathSteps } from '../../restore/cli-on-path.ts';
+import { startModesOf } from '../../open/host-modes.ts';
 import { applyEvent, type PromptBy, type TrackEvent, type TrackFacts } from '../../restore/entry.ts';
 import { LAUNCHER_REFRESH_LOCK, launcherRecordPath, refreshLaunchers } from '../../restore/launcher-refresh.ts';
 import { AUTH_FAILED, LOGIN_LOCK, loginLogLine, loginMarkerPath, type LoginEvent } from '../../restore/login.ts';
@@ -427,7 +428,8 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
   }
   const told = identityOf(runtime);
   const host = hostIdOf(runtime);
-  const modes = recordedModesOf(runtime);
+  // A resume of a host session no entry holds runs in modes this environment cannot tell (T6500): none is recorded.
+  const { modes } = startModesOf(recordedModesOf(runtime), reported.kind === 'start' ? hook.start : undefined, undefined);
   const facts: TrackFacts = {
     hostSession,
     at: runtime.clock.now(),
