@@ -191,6 +191,8 @@ export interface TeamPaths {
   readonly lifts: string;
   /** The leaders' budget cuts, an append-only log (budget/cut.ts). */
   readonly cuts: string;
+  /** The leaders' holds on their groups, an append-only log (sessions/hold.ts). */
+  readonly holds: string;
   /** The lead's bursts and their ends, an append-only log. */
   readonly bursts: string;
   /** The team's hires and retires, an append-only log. */
@@ -380,6 +382,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     tasksWeek: join(state, 'usage', 'tasks.week.json'),
     lifts: join(state, 'usage', 'lifts.jsonl'),
     cuts: join(state, 'usage', 'cuts.jsonl'),
+    holds: join(state, 'holds.jsonl'),
     bursts: join(state, 'usage', 'bursts.jsonl'),
     hires: join(state, 'hires.jsonl'),
     configLock: join(state, 'hires.lock'),
