@@ -55,6 +55,12 @@ describe('a team moved to another machine', () => {
     assert.equal(kit.files.get(join(TEAM_HOME, 'state', 'events.jsonl')), undefined);
   });
 
+  it('leaves a --team that is no id to the command, which gives its usage error (T6844)', async () => {
+    const started = await movedKit().run(['launch', 'alpha', '--team', 'App', '--project', APP], { processes: new FakeProcesses(), probe: new FakePathProbe({ folders: [APP] }) });
+    assert.equal(started.code, EXIT.usage, started.stdout.join('\n'));
+    assert.match(started.stderr[0] ?? '', /^--team "App" is not an id/);
+  });
+
   it('lets a team with no mark write', async () => {
     assert.equal((await new CliHarness().run(ADD)).code, EXIT.ok);
   });

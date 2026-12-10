@@ -1,5 +1,6 @@
 import type { TeamMoved } from '../config/types.ts';
 import type { TimeZone } from '../core/zone.ts';
+import { ID_PATTERN } from '../core/ids.ts';
 import { actingTeamOf } from './acting-team.ts';
 import type { ParsedArgs } from './args.ts';
 import { openKit, teamZone } from './kit.ts';
@@ -21,13 +22,13 @@ export function movedRefusal(team: string, moved: TeamMoved, zone: TimeZone): st
 
 /**
  * Refuses a write of the team the run acts for while `team.moved` marks it moved to another machine (T6037), so the
- * copy left behind for a rollback never works beside the moved one. A run for no team, or one whose config does not
- * load, is left to the command: there is no mark to read.
+ * copy left behind for a rollback never works beside the moved one. A run for no team, one naming no team id (the
+ * command's own usage error), or one whose config does not load, is left to the command: there is no mark to read.
  */
 export async function refuseMovedTeam(args: ParsedArgs, runtime: CliRuntime): Promise<void> {
   if (MOVED_TEAM_WRITES.has(args.command)) return;
   const team = await actingTeamOf(args, runtime);
-  if (team === undefined) return;
+  if (team === undefined || !ID_PATTERN.test(team)) return;
   const { load } = await openKit(runtime, team);
   if (load.status !== 'loaded') return;
   const moved = load.config.team?.moved;
