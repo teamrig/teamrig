@@ -7750,7 +7750,10 @@ heavy steps run and host memory lets it in with every running step's MB counted;
 Beside another heavy step it also needs `delivery.queue.heavyIdleCpuPct` (25) of the host's CPU idle over two reads 2 s
 apart, since two test runs each fanning out over every core slow both until their time limits fire; while less is
 idle it waits (`host CPU 10% idle, 25% needed (delivery.queue.heavyIdleCpuPct) beside 1 heavy step: ...`, refused
-with `host CPU still busy: ...`). A heavy step alone on the host, and a small step, never wait on the CPU; 0 turns
+with `host CPU still busy: ...`). A heavy step of one of `delivery.queue.allCoreKinds` (`test`, `push`, `merge`,
+`ship`: a runner that starts a worker per core) waits while another such step shares the host, whatever the idle CPU,
+since a suite still starting its workers reads idle (`every core taken (delivery.queue.allCoreKinds) by ...`, refused
+with `every core still taken by ...`); `[]` turns that off. A heavy step alone on the host, and a small step, never wait on the CPU; 0 turns
 the check off. With `serial`, or with `--exclusive`, it
 takes the lock instead and holds it while it waits for every step sharing the host to end, so a step that must run
 alone still does, and no new share is let in meanwhile; a merge and a deploy always take the whole host this way. It

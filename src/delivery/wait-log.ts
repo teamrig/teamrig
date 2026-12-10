@@ -33,6 +33,7 @@ export function causeOfLockWait(wait: LockWait): WaitCause {
     case 'cpu':
     case 'shipSlot':
     case 'cutoff':
+    case 'allCore':
       return wait.kind;
   }
 }

@@ -41,7 +41,7 @@ import {
   type Withdrawal,
 } from './host-lock.ts';
 import { MemoryGate, type MemoryGateConfig } from './memory-gate.ts';
-import type { LineRequest, ProcessRequest, RequestSource } from './process-request.ts';
+import type { LineRequest, ProcessRequest, RequestSource, StepKind } from './process-request.ts';
 
 const PATH = '/kit/host.lock';
 const QUEUE = `${PATH}.queue`;
@@ -92,6 +92,9 @@ const noGap: Sleep = async () => undefined;
 /** The CPU gate's idle share in these specs: the config default of `delivery.queue.heavyIdleCpuPct`. */
 const CPU_NEED_PCT = 25;
 
+/** The step kinds whose runner uses every core in these specs (`delivery.queue.allCoreKinds`). */
+const ALL_CORE_KINDS: readonly StepKind[] = ['test', 'push'];
+
 /**
  * The host lock over files in memory at 10:00, with this process and `OTHER` running; `sleep` default the clock's.
  * With `memory`, every step passes a memory gate ({@link GATE}) over that host first; with `admission`, the line is
@@ -123,7 +126,7 @@ function world(
     },
     ...(memory === undefined ? {} : { memory: new MemoryGate(memory, noGap, GATE, noLoadingTabs) }),
     ...(admission === undefined ? {} : { admission: 'rules' in admission ? admission : fixedAdmission(admission) }),
-    ...(cpu === undefined ? {} : { cpu: new CpuGate(cpu, noGap, CPU_NEED_PCT) }),
+    ...(cpu === undefined ? {} : { cpu: new CpuGate(cpu, noGap, CPU_NEED_PCT, ALL_CORE_KINDS) }),
     ...(requests === undefined ? {} : { requests }),
   });
   return { files, clock, running, lock };
@@ -2256,6 +2259,49 @@ describe('HostLock CPU room for a second heavy step (T2700)', () => {
     const shared = world(Object.fromEntries([shareFile(heavyOf())]), undefined, new FakeHostMemory(16_000), PIPELINE, beside);
     const small = await shared.lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST });
     assert.deepEqual([heavy.kind, small.kind, lone.reads, beside.reads], ['taken', 'taken', 0, 0]);
+  });
+});
+
+describe('HostLock all-core steps never share the host (T6513)', () => {
+  /** A heavy test suite sharing the host, its runner a worker per core. */
+  const suite = heavyOf({ purpose: 'heavy: test', request: { ...REQUEST, needMb: 0, heavy: true, exclusive: false } });
+  const suiteText = 'every core taken (delivery.queue.allCoreKinds) by po (heavy: test) since 2030-01-08 09:50 UTC';
+
+  it('keeps a second all-core step waiting beside one, unread, though the CPU reads all idle, and says so', async () => {
+    const cpu = new FakeHostCpu(100);
+    const { files, lock } = world(Object.fromEntries([shareFile(suite)]), undefined, new FakeHostMemory(16_000), PIPELINE, cpu);
+    const told: string[] = [];
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: { ...REQUEST, kind: 'push' } });
+    const holder: LockWait = { kind: 'allCore', running: [suite] };
+    assert.deepEqual([taking, told, cpu.reads, await files.list(SHARED)], [{ kind: 'busy', holder }, [suiteText], 0, ['other.json']]);
+    assert.deepEqual([busyText(holder, TimeZone.UTC), waitText(holder, 1, TimeZone.UTC)], [`every core still taken by po (heavy: test) since 2030-01-08 09:50 UTC`, `${suiteText}; 1 ahead in line`]);
+  });
+
+  it('lets a step of another kind in beside an all-core step, and an all-core step beside a heavy step of another kind', async () => {
+    const beside = world(Object.fromEntries([shareFile(suite)]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(100));
+    const build = await beside.lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: { ...REQUEST, kind: 'build' } });
+    const other = world(Object.fromEntries([shareFile(heavyOf())]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(100));
+    const test = await other.lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+    assert.deepEqual([build.kind, test.kind], ['taken', 'taken']);
+  });
+
+  it('lets two all-core steps share the host when allCoreKinds is empty', async () => {
+    const files = new MemoryFiles(Object.fromEntries([shareFile(suite)]));
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const lock = new HostLock(PATH, TTL_MS, {
+      files,
+      clock,
+      sleep: clock.sleep,
+      pid: ME,
+      zone: JERUSALEM,
+      alive: () => true,
+      newId: () => 't1',
+      memory: new MemoryGate(new FakeHostMemory(16_000), noGap, GATE, noLoadingTabs),
+      admission: fixedAdmission(PIPELINE),
+      cpu: new CpuGate(new FakeHostCpu(100), noGap, CPU_NEED_PCT, []),
+    });
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+    assert.equal(taking.kind, 'taken');
   });
 });
 

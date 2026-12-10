@@ -66,7 +66,7 @@ function heldKill(): { readonly kill: TreeKill; readonly pids: (number | undefin
 
 /** The queue's CPU gate over a host whose idle share the test sets, 25% needed; its reads cost no time. */
 function hostCpu(cpu: FakeHostCpu): CpuGate {
-  return new CpuGate(cpu, new FakeClock().sleep, 25);
+  return new CpuGate(cpu, new FakeClock().sleep, 25, []);
 }
 
 /** A host with CPU to spare: the silence limit stays as set. */
@@ -179,7 +179,7 @@ describe('watchSuite', () => {
     const child = new FakeSuiteChild(77);
     const held = heldKill();
     const read = heldSleep();
-    const end = watchSuite(child, 1_000, held.kill, echoes(), new CpuGate(new FakeHostCpu(80), read.sleep, 25));
+    const end = watchSuite(child, 1_000, held.kill, echoes(), new CpuGate(new FakeHostCpu(80), read.sleep, 25, []));
     t.mock.timers.tick(1_000);
     child.stdout.write('a slow test passed\n');
     await flush();
@@ -198,7 +198,7 @@ describe('watchSuite', () => {
     const child = new FakeSuiteChild(77);
     const held = heldKill();
     const read = heldSleep();
-    const end = watchSuite(child, 1_000, held.kill, echoes(), new CpuGate(new FakeHostCpu(80), read.sleep, 25));
+    const end = watchSuite(child, 1_000, held.kill, echoes(), new CpuGate(new FakeHostCpu(80), read.sleep, 25, []));
     t.mock.timers.tick(1_000);
     child.emit('close', 0);
     read.wake();

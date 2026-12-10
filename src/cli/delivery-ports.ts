@@ -37,14 +37,15 @@ type LockRuntime = Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'pid' | 'sessi
  * and the commit charge under `open.headroom.commitMaxPct` with the reserve counted, the tabs still loading beside the
  * lock (`tabHoldsDir(path)`, written by `open`) holding their MB of both. Its line is ordered by the rules `admission`
  * gives at each look ({@link teamAdmissionOf}); a heavy step joins another
- * heavy one only while `delivery.queue.heavyIdleCpuPct` of the host's CPU is idle. A waiter's ticket says what it waits
+ * heavy one only while `delivery.queue.heavyIdleCpuPct` of the host's CPU is idle, and a step of one of
+ * `delivery.queue.allCoreKinds` never another such step. A waiter's ticket says what it waits
  * on with the times on `zone`'s clock. A step that waits in line reads its request again from `requests`, when given
  * (T4082): a command that queues a step passes its team's (`teamRequestsOf`), one that only reads the line none.
  */
 export function hostLockOf(
   runtime: LockRuntime & Pick<CliRuntime, 'memory' | 'cpu'>,
   path: string,
-  queue: Pick<QueueConfig, 'lockTtlMinutes' | 'memoryFloorMb' | 'heavyReserveMb' | 'heavyIdleCpuPct'>,
+  queue: Pick<QueueConfig, 'lockTtlMinutes' | 'memoryFloorMb' | 'heavyReserveMb' | 'heavyIdleCpuPct' | 'allCoreKinds'>,
   headroom: Pick<HeadroomConfig, 'commitMaxPct'>,
   admission: AdmissionSource,
   zone: TimeZone,
@@ -52,7 +53,7 @@ export function hostLockOf(
 ): HostLock {
   const tabs = new TabHolds(tabHoldsDir(path), runtime);
   const memory = new MemoryGate(runtime.memory, runtime.sleep, { floorMb: queue.memoryFloorMb, heavyReserveMb: queue.heavyReserveMb, commitMaxPct: headroom.commitMaxPct }, () => tabs.live());
-  const cpu = new CpuGate(runtime.cpu, runtime.sleep, queue.heavyIdleCpuPct);
+  const cpu = new CpuGate(runtime.cpu, runtime.sleep, queue.heavyIdleCpuPct, queue.allCoreKinds);
   return lockAt(runtime, path, queue.lockTtlMinutes * MINUTE_MS, zone, { memory, cpu, admission, ...(requests === undefined ? {} : { requests }) });
 }
 

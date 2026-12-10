@@ -310,6 +310,15 @@ export interface CpuWait {
 }
 
 /**
+ * A heavy step whose runner uses every core (`delivery.queue.allCoreKinds`) first in line, below the heavy cap, while
+ * another such step shares the host (`running`, T6513): each would get half the cores its per-test time limits assume.
+ */
+export interface AllCoreWait {
+  readonly kind: 'allCore';
+  readonly running: readonly HostShare[];
+}
+
+/**
  * A step that moves a main branch (`takesShipSlot`: a ship, a merge, a deploy) first in line while another such step
  * of the same repository (`sharesShipSlot`, #1711) shares the host (`running`, T2727): the two would race to main, and
  * the later one's rebase or merge would fail after its whole run.
@@ -323,8 +332,8 @@ export interface ShipSlotWait {
  * What a waiter waits on: the lock's holder, the earlier waiter the free lock goes to next, the steps sharing the host
  * that a step that took the lock waits to end, or, for the first in line, the host's free memory or commit charge
  * (`MemoryWait`). In admission's `pipeline` mode also its session's cap (`sessionCap`), the heavy steps sharing the
- * host at their cap (`heavyCap`) or with the CPU too busy for one more (`cpu`), the small steps sharing it at their cap
- * (`smallCap`, T3286), another step that moves a main branch
+ * host at their cap (`heavyCap`) or with the CPU too busy for one more (`cpu`) or another all-core step among them
+ * (`allCore`, T6513), the small steps sharing it at their cap (`smallCap`, T3286), another step that moves a main branch
  * holding the ship slot (`shipSlot`), and, for a moment, another step being admitted (`admitting`), which holds the
  * admit file. Any waiter, too, on the queue cutoff (`cutoff`), which holds the whole line in its order.
  */
@@ -337,6 +346,7 @@ export type LockWait =
   | HeavyCapWait
   | SmallCapWait
   | CpuWait
+  | AllCoreWait
   | ShipSlotWait
   | { readonly kind: 'admitting' }
   | CutoffWait;
@@ -643,6 +653,8 @@ export function holderText(holder: LockWait, zone: TimeZone): string {
       return `${stepsText(holder.running.length, 'small ')} running, the cap ${holder.cap} (delivery.queue.maxSmallParallel): ${heldText(holder.running, zone)}`;
     case 'cpu':
       return `host CPU ${holder.idlePct}% idle, ${holder.needPct}% needed (delivery.queue.heavyIdleCpuPct) beside ${stepsText(holder.running.length, 'heavy ')}: ${heldText(holder.running, zone)}`;
+    case 'allCore':
+      return `every core taken (delivery.queue.allCoreKinds) by ${heldText(holder.running, zone)}`;
     case 'shipSlot':
       return `the ship slot, held by ${heldText(holder.running, zone)}`;
     case 'admitting':
@@ -667,6 +679,7 @@ const CAUSE_WORDS: Readonly<Record<WaitCause, string>> = {
   shipSlot: 'the ship slot',
   smallCap: 'the small cap',
   cutoff: 'the queue cutoff',
+  allCore: 'an all-core step',
 };
 
 /**
@@ -763,6 +776,8 @@ export function busyText(holder: LockWait, zone: TimeZone): string {
       return `small cap still reached: ${holderText(holder, zone)}`;
     case 'cpu':
       return `host CPU still busy: ${holderText(holder, zone)}`;
+    case 'allCore':
+      return `every core still taken by ${heldText(holder.running, zone)}`;
     case 'shipSlot':
       return `ship slot still held: ${heldText(holder.running, zone)}`;
     case 'held':
@@ -798,6 +813,7 @@ function waitKey(holder: LockWait, ahead: number): string {
     case 'heavyCap':
     case 'smallCap':
     case 'cpu':
+    case 'allCore':
     case 'shipSlot':
       return `${holder.kind} ${idsOf(holder.running)} ${ahead}`;
     case 'admitting':
@@ -865,6 +881,7 @@ function standingBehind(ahead: readonly LockWaiter[], holder: LockWait): Set<str
     case 'heavyCap':
     case 'smallCap':
     case 'cpu':
+    case 'allCore':
     case 'shipSlot':
       for (const info of holder.running) {
         ids.add(info.id);
@@ -1669,9 +1686,17 @@ export class HostLock {
       if (running.length >= hold.cap) {
         return { kind: 'busy', holder: { kind: 'heavyCap', cap: hold.cap, running } };
       }
+      const cpuGate = this.ports.cpu;
+      // Read before the idle CPU: a suite still starting its workers leaves the CPU idle enough to let a second in.
+      if (cpuGate?.takesEveryCore(waiter.request?.kind) === true) {
+        const allCore = running.filter((share) => cpuGate.takesEveryCore(share.request?.kind));
+        if (allCore.length > 0) {
+          return { kind: 'busy', holder: { kind: 'allCore', running: allCore } };
+        }
+      }
       // A heavy step alone on the host is never held on CPU: a host the day's other work keeps busy would never ship.
-      if (running.length > 0 && this.ports.cpu !== undefined) {
-        const cpu = await this.ports.cpu.look();
+      if (running.length > 0 && cpuGate !== undefined) {
+        const cpu = await cpuGate.look();
         if (cpu.kind === 'cpu') {
           return { kind: 'busy', holder: { ...cpu, running } };
         }
