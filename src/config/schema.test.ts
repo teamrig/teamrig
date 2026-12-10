@@ -213,6 +213,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   githubFollowMax: 'github.followMax',
   githubDesignAssignees: 'github.designAssignees',
   failedRunWorkflows: 'github.failedRuns.workflows',
+  failedRunStaleHours: 'github.failedRuns.staleHours.*',
   failedRunNotify: 'github.failedRuns.notify',
   syncScopeLabels: 'sync.scope.labels',
   syncMaxOpen: 'sync.maxOpen',

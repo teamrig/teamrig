@@ -1766,6 +1766,16 @@
               "maxItems": 20,
               "default": []
             },
+            "staleHours": {
+              "description": "A dead-man's switch: a workflow of workflows, as owner/name/file.yml, to the hours its newest finished run may age before the sync tells it as stale, as urgently as a failure, since a scheduled run that stopped or a disabled workflow otherwise looks like one that passes. A workflow not named never goes stale, so one that runs only on a push may rest. Empty by default.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 720
+              },
+              "default": {}
+            },
             "notify": {
               "description": "The sessions of this team told of a failed run; empty, the default, tells the lead. A team above hears it through its lead.",
               "type": "array",
@@ -1780,6 +1790,7 @@
           },
           "default": {
             "workflows": [],
+            "staleHours": {},
             "notify": []
           }
         }

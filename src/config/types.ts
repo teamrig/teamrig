@@ -928,6 +928,12 @@ export interface GithubConfig {
 export interface FailedRunsConfig {
   /** Each workflow as `owner/name/file.yml`, its repository one of `repos` (kept in lowercase); empty turns it off. */
   readonly workflows: readonly string[];
+  /**
+   * A dead-man's switch per workflow (T6803 D3): a watched workflow, as in `workflows`, to the hours its newest
+   * finished run may age before the watch tells it as stale, as a scheduled run that stopped or a disabled workflow
+   * looks the same as one that passes. A workflow not named never goes stale: one that runs only on a push may rest.
+   */
+  readonly staleHours: Readonly<Record<string, number>>;
   /** The sessions told; empty tells the lead. */
   readonly notify: readonly string[];
 }

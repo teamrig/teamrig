@@ -86,6 +86,8 @@ export const CONFIG_LIMITS = {
   githubDesignAssignees: { maxItems: 10, maxLength: 39 },
   /** Each sync reads one run per workflow, so the list stays short; a ref is at most WORKFLOW_REF_MAX_LENGTH. */
   failedRunWorkflows: { maxItems: 20, maxLength: 241 },
+  /** An hourly schedule needs a margin over one hour; past 30 days a silent watch is no switch at all. */
+  failedRunStaleHours: { min: 2, max: 720 },
   /** A session id is at most 32 characters (ID_PATTERN). */
   failedRunNotify: { maxItems: 10, maxLength: 32 },
   /** A label name up to the longest tracker cap (255), past the shortest (50): one list serves every tracker. */

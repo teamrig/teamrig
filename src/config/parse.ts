@@ -1007,7 +1007,27 @@ function readFailedRuns(read: ConfigReader, source: FailedRunsSource, repos: rea
       notify.push(session);
     }
   }
-  return { workflows, notify };
+  return { workflows, staleHours: readStaleHours(read, read.section(raw, 'staleHours', path), `${path}.staleHours`, workflows), notify };
+}
+
+/** Each watched workflow's stale hours, its ref kept as `workflows` keeps it; one not watched is reported and left out. */
+function readStaleHours(read: ConfigReader, raw: JsonRecord, path: string, workflows: readonly string[]): Record<string, number> {
+  const staleHours: Record<string, number> = {};
+  for (const entry of Object.keys(raw)) {
+    const ref = parseWorkflowRef(entry);
+    const key = ref === undefined ? undefined : workflowRefText(ref);
+    if (key === undefined || !workflows.includes(key)) {
+      read.report(`${path}.${entry}`, 'is not one of the watched workflows');
+    } else if (staleHours[key] !== undefined) {
+      read.report(`${path}.${entry}`, 'is listed twice');
+    } else {
+      const hours = read.optionalInteger(raw, entry, path, CONFIG_LIMITS.failedRunStaleHours);
+      if (hours !== undefined) {
+        staleHours[key] = hours;
+      }
+    }
+  }
+  return staleHours;
 }
 
 const isWorkflowRef: Check<string> = (ref) => (parseWorkflowRef(ref) === undefined ? 'expected a workflow as owner/name/file.yml' : undefined);
