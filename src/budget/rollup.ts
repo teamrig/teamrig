@@ -282,7 +282,7 @@ export class RollupFold {
   private readonly days = new Map<string, DayTally>();
   /** The host's price of one call. */
   private readonly usage: UsageMeter;
-  /** What the reasons read from the register, the GitHub sync and the queue ledger. */
+  /** What the reasons read from the register, the tracker's sync and the queue ledger. */
   private readonly reasons: ReasonContext;
 
   constructor(usage: UsageMeter, reasons: ReasonContext = NO_REASON_CONTEXT) {

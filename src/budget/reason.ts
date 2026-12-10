@@ -9,11 +9,11 @@ import { HANDOVER_PATH, isCoordinationTool, teamrigWordsOf, touchesHandover } fr
  * Why a call was made, as T4411's design (section 3a) names the reasons: the Usage tab's "where usage goes, and why".
  * Each is read from what a call runs, never from text it only quotes. A call with no signal of its own takes the
  * reason of the call before it in its turn, so a diff read between two approvals stays a review. What only the
- * register, the GitHub sync or the queue ledger knows comes through a `ReasonContext`; without one those reasons
+ * register, the tracker's sync or the queue ledger knows comes through a `ReasonContext`; without one those reasons
  * are never found, and their calls count under the reason their own signals give.
  */
 
-/** Who opened a pull request, as the GitHub sync records it. */
+/** Who opened a pull request, as the tracker's sync records it. */
 export type PrAuthor = 'team' | 'outside' | 'bot';
 
 /** A `teamrig queue` or `teamrig merge` step, as the queue ledger names it. */
