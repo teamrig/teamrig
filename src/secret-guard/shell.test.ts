@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SECRET_GUARD } from '../config/defaults.ts';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
+import { FakeGitPicks } from '../testing/fake-git-picks.ts';
 import { testSecrets } from '../testing/host.ts';
 import { describeFinding } from './findings.ts';
 import { secretRulesOf } from './rules.ts';
@@ -86,5 +87,33 @@ describe('shellFindings', () => {
     assert.deepEqual(printed('ssh a kubectl config view --raw'), ["the secrets in this kubectl command's output"]);
     assert.deepEqual(printed('ssh a ssh b ssh c ssh d cat .env'), ['the content of .env']);
     assert.deepEqual(printed('ssh a ssh b ssh c ssh d ssh e cat .env'), []);
+  });
+
+  describe("a git grep pathspec settled by git's pick only on a line of repository searches alone", () => {
+    /** The findings with `picks` answering every git ask, in a folder git takes as a work tree. */
+    function picked(command: string, picks: FakeGitPicks, dialect: ShellDialect = 'bash'): string[] {
+      const context = { cwd: 'C:/w', home: 'C:/u', dialect, inWorkTree: () => true, gitPicks: picks };
+      return shellFindings(command, context, rules, NO_SCRIPTS).map(describeFinding);
+    }
+
+    it('passes a search line whose pathspec git picks no secret for', () => {
+      const picks = new FakeGitPicks(['C:/w/src/a.ts']);
+      assert.deepEqual(picked("git grep -n x origin/main -- 'src/**' ':!src/testing/**'", picks), []);
+      assert.equal(picks.asked.length, 1);
+    });
+
+    it('judges the pathspec by its text where another step on the line could change what git reads', () => {
+      const lines: readonly (readonly [string, ShellDialect])[] = [
+        ["git add -f .env; git grep --cached -e '' -- .env", 'bash'],
+        ["GIT_INDEX_FILE=x git grep --cached -e '' -- .env", 'bash'],
+        ["export GIT_DIR=x; git grep -e '' -- .env", 'bash'],
+        ["$env:GIT_INDEX_FILE = 'x'; git grep --cached -e '' -- .env", 'powershell'],
+      ];
+      for (const [line, dialect] of lines) {
+        const picks = new FakeGitPicks([]);
+        assert.ok(picked(line, picks, dialect).includes('the content of .env'), line);
+        assert.deepEqual(picks.asked, [], line);
+      }
+    });
   });
 });

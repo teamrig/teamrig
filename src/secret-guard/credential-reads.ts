@@ -162,9 +162,10 @@ export const NO_SEARCH_START: SearchStart = { dir: undefined, inWorkTree: () => 
  * environment set for what it starts (`NAME=value git`, `env NAME=value git`), since the environment can name a
  * program git starts. Each search runs where the line starts, on a line that moves no folder or folder stack at all
  * (no `cd`, `pushd`, `popd` or `Set-Location`, even one that seems to come back), so no misread of a move can place
- * a search elsewhere, and that folder lies inside a git work tree, asked last as it starts git.
+ * a search elsewhere, and that folder lies inside a git work tree, asked last as it starts git. The shell reader holds a
+ * `git grep` pathspec's git pick to the same terms (shell.ts), as any other step could change what git then reads.
  */
-function onlyRepoSearches(runs: LineRuns, start: SearchStart): boolean {
+export function onlyRepoSearches(runs: LineRuns, start: SearchStart): boolean {
   const dir = start.dir;
   return (
     dir !== undefined &&
