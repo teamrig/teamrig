@@ -831,10 +831,11 @@ describe('GitHubIssueHost', () => {
 
   it("reads a workflow's latest finished run on the default branch the repository read names (T6803)", async () => {
     const sha = 'a'.repeat(40);
-    const run = { id: 9, status: 'completed', conclusion: 'failure', html_url: 'https://github.com/acme/web/actions/runs/9', head_sha: sha };
+    const endedAt = '2026-12-09T10:00:00Z';
+    const run = { id: 9, status: 'completed', conclusion: 'failure', html_url: 'https://github.com/acme/web/actions/runs/9', head_sha: sha, updated_at: endedAt };
     const gh = new FakeGh().holdsWorkflowRuns('acme/web', 'release.yml', [run, { ...run, id: 8, conclusion: 'success' }], 'trunk');
     const { workflowRuns } = hostWith(gh);
-    assert.deepEqual(await workflowRuns.latestRun('acme/web', 'release.yml'), { kind: 'run', id: 9, conclusion: 'failure', url: run.html_url, sha });
+    assert.deepEqual(await workflowRuns.latestRun('acme/web', 'release.yml'), { kind: 'run', id: 9, conclusion: 'failure', url: run.html_url, sha, endedAt });
     assert.deepEqual(gh.ran.map((request) => request.args), [repoReadArgs('acme/web'), workflowRunsArgs('acme/web', 'release.yml', 'trunk')]);
     assert.ok(gh.ran.every((request) => isAllowedGh(request.args)));
     assert.ok(isWorkflowRunsRead(gh.ran[1]?.args ?? []));
