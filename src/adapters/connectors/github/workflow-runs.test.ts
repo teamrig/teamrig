@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { defaultBranchIn, latestRunIn } from './workflow-runs.ts';
 
 const SHA = 'a'.repeat(40);
-const RUN = { id: 48167767011, status: 'completed', conclusion: 'failure', html_url: 'https://github.com/acme/web/actions/runs/48167767011', head_sha: SHA };
+const RUN = { id: 48167767011, status: 'completed', conclusion: 'failure', html_url: 'https://github.com/acme/web/actions/runs/48167767011', head_sha: SHA, updated_at: '2030-01-08T09:12:44Z' };
 
 function page(runs: readonly unknown[]): string {
   return JSON.stringify({ total_count: runs.length, workflow_runs: runs });
@@ -30,6 +30,7 @@ describe('latestRunIn', () => {
       conclusion: 'failure',
       url: 'https://github.com/acme/web/actions/runs/48167767011',
       sha: SHA,
+      endedAt: '2030-01-08T09:12:44Z',
     });
   });
 
@@ -49,6 +50,9 @@ describe('latestRunIn', () => {
       page([{ ...RUN, html_url: 'https://example.com/run' }]),
       page([{ ...RUN, html_url: 'https://github.com/acme/web/runs/1\nnext' }]),
       page([{ ...RUN, head_sha: 'abc' }]),
+      page([{ ...RUN, updated_at: undefined }]),
+      page([{ ...RUN, updated_at: '2030-01-08 09:12:44' }]),
+      page([{ ...RUN, updated_at: '2030-13-45T09:12:44Z' }]),
     ];
     for (const stdout of wrong) {
       assert.equal(latestRunIn(stdout), undefined, stdout);
