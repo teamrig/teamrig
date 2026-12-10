@@ -7521,14 +7521,17 @@ task has none of, such as `{issue}` for a task with no issue ref. A fetch or `gi
 with `teamrig worktree remove <path> --delete-branch`.
 
 Last, it makes [teamrig git-credential](#teamrig-git-credential) git's credential helper in the repository's own
-config, when the repository's `origin` is an https URL of a host a connector serves and a key is saved for the
-repository's owner, so git there pushes on that key and never on the machine's login. It resets the host's helper
+config, when the repository's `origin` is an https URL of a host a connector serves and a key saved for the
+repository or its owner can push there, so git there pushes on that key and never on the machine's login. It asks the
+host first, with the request git's own push starts with: a key the host refuses (one saved for pull requests alone,
+for other repositories, or revoked) would turn every push from every worktree into a 403. It resets the host's helper
 list first, so no helper from the user's or the system's config answers after it, and has git send the repository's
 path. The helper line runs the Node.js program and the teamrig script running now, by absolute path; it is refused
 when either is relative or inside one of the repository's worktrees, where a branch could change it. The config is
 shared by every worktree of the repository, so the first `worktree add` wires them all and the next ones change
-nothing. Any other origin, an owner with no saved key, or a refused program leaves git as it was, said as a `NOTE`
-line, the worktree made; a config write git refuses is FAILED (exit 1). To undo it, run
+nothing. Any other origin, no saved key, a key that cannot push, a host that gives no clear answer (such as offline),
+or a refused program leaves git as it was, an earlier wiring too, said as a `NOTE` line, the worktree made; a config
+write git refuses is FAILED (exit 1). To undo it, run
 `git config --local --remove-section credential.https://<host>` in the repository.
 
 Flags:
