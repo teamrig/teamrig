@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
-import { FOCUS_TITLE_VAR } from '../adapters/terminals/windows-terminal/scripts.ts';
+import { FOCUS_EXIT, FOCUS_TITLE_VAR } from '../adapters/terminals/windows-terminal/scripts.ts';
 import { TabNeedStore, type TabNeed } from '../tabs/need.ts';
 import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
@@ -152,6 +152,14 @@ describe('runCli: hook needs-you-focus', () => {
     assert.deepEqual(answerOf(await focus(kit, 'lead', processes)), { kind: 'refused', why: 'lead asks nothing now' });
     const unnamed = await kit.run(['hook', 'needs-you-focus'], { stdin: JSON.stringify({ session_id: ALPHA_TAB, cwd: APP }), processes });
     assert.deepEqual(answerOf(unnamed), { kind: 'refused', why: 'stdin names no session' });
+  });
+
+  it("finds a tab its host retitled with the session's name, as Claude Code does with its own title on (T6868)", async () => {
+    const kit = await team();
+    await tabs(kit, ASKING);
+    const processes = new FakeProcesses().onRunAnswer('powershell.exe', (request) => ({ kind: 'exited', code: request.env[FOCUS_TITLE_VAR] === 'bravo' ? 0 : FOCUS_EXIT.noTab }));
+    assert.deepEqual(answerOf(await focus(kit, 'bravo', processes)), { kind: 'focused', text: 'focused [app] bravo' });
+    assert.deepEqual(processes.ranHidden.map((request) => request.env[FOCUS_TITLE_VAR]), ['[app] bravo', 'bravo']);
   });
 
   it("focuses in the asking session's own launch terminal, and says how to watch one that runs headless (T5093)", async () => {

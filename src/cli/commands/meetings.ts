@@ -474,7 +474,7 @@ async function deliver(runtime: CliRuntime, mk: MeetingsKit, meeting: ScheduledM
   const asks = new WakeAsks(runtime.files, mk.kit.paths.wakeAsks);
   if ((await liveRunOf(runtime, mk.kit.paths, mk.roster.ids, id)).kind === 'running') {
     const title = tabTitleOf(mk, id);
-    const focused = focusLine(await focusTab(runtime, terminalOf(mk.config, id), title), name, title);
+    const focused = focusLine(await focusTab(runtime, terminalOf(mk.config, id), sessionTabTitles(mk.kit.paths.team, name)), name, title);
     if (!mk.config.wake.enabled) {
       return [focused, `NOT WOKEN ${name}: wake.enabled is false on the team, so the meeting waits in its inbox for its next prompt`];
     }

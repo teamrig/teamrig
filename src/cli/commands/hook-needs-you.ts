@@ -4,7 +4,7 @@ import { sessionDisplay } from '../../core/ids.ts';
 import { LockBusyError } from '../../core/lock.ts';
 import { showNotice } from '../../meeting/notify.ts';
 import { MeetingStore, phaseOf } from '../../meeting/state.ts';
-import { focusTab, type FocusOutcome } from '../../open/focus.ts';
+import { focusTab, sessionTabTitles, type FocusOutcome } from '../../open/focus.ts';
 import type { NeedKind } from '../../tabs/need-kind.ts';
 import { TabNeedStore } from '../../tabs/need.ts';
 import { asksFor, NeedsYouSent, offersFocus, type AskingTab } from '../../tabs/needs-you.ts';
@@ -200,6 +200,6 @@ export async function needsYouFocus(args: ParsedArgs, runtime: CliRuntime): Prom
     return answer(runtime, { kind: 'refused', why: `the owner's meeting is open and ${target}'s ask is no p0 task's` });
   }
   const title = tabOf(scope, target);
-  const outcome = await focusTab(runtime, terminalOf(scope.config, target), title);
+  const outcome = await focusTab(runtime, terminalOf(scope.config, target), sessionTabTitles(scope.kit.paths.team, scope.roster.nameOf(target) ?? target));
   return answer(runtime, { kind: outcome.kind, text: focusText(outcome, title) });
 }
