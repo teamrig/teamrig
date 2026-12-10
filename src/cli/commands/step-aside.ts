@@ -3,8 +3,9 @@ import { deliveryPlaces } from '../../delivery/places.ts';
 import { ENV } from '../../core/home.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import { UsageError, type ParsedArgs } from '../args.ts';
-import { hostLockOf, logLineOf, teamAdmissionOf } from '../delivery-ports.ts';
-import { openTeamKit, reloadTeamConfig, requireConfig, teamZone } from '../kit.ts';
+import { hostLockOf, logLineOf } from '../delivery-ports.ts';
+import { lineAdmissionOf } from '../line-admission.ts';
+import { openTeamKit, requireConfig, teamZone } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 
 const MINUTE_MS = 60_000;
@@ -30,7 +31,7 @@ async function openLock(runtime: CliRuntime): Promise<Opened> {
   const config = requireConfig(kit, runtime, 'read');
   const zone = teamZone(config, runtime);
   const { delivery } = config;
-  const lock = hostLockOf(runtime, deliveryPlaces(delivery, kit.paths).hostLock, delivery.queue, config.open.headroom, teamAdmissionOf(config, () => reloadTeamConfig(runtime, kit)), zone);
+  const lock = hostLockOf(runtime, deliveryPlaces(delivery, kit.paths).hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone);
   return { lock, zone, waitMs: delivery.queue.waitMinutes * MINUTE_MS, pollMs: delivery.wait.pollSeconds * 1_000 };
 }
 
