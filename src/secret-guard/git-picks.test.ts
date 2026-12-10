@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { GitRun, GitRunner } from '../core/git-run.ts';
-import { GIT_PICKS_TIMEOUT_MS, gitPicksOf, type GitGrepSearch } from './git-picks.ts';
+import { FakeGitPicks } from '../testing/fake-git-picks.ts';
+import { gatedGitPicks, GIT_PICKS_TIMEOUT_MS, gitPicksOf, type GitGrepSearch } from './git-picks.ts';
 
 const TOP: GitRun = { status: 0, stdout: 'C:/w\n', stderr: '' };
 
@@ -49,6 +50,29 @@ describe('gitPicksOf', () => {
     const run = runner({ status: 0, stdout: 'src/a.ts\0', stderr: '' }, { status: 128, stdout: '', stderr: 'fatal: not a git repository' });
     assert.equal(gitPicksOf(run).files('C:/w', ON_TREE), undefined);
     assert.equal(run.calls.length, 1);
+  });
+
+  describe('gatedGitPicks', () => {
+    it('asks its picks while the gate holds, asking the gate once and only at the first pick', () => {
+      let gateAsks = 0;
+      const picks = new FakeGitPicks(['C:/w/src/a.ts']);
+      const gated = gatedGitPicks(picks, () => {
+        gateAsks += 1;
+        return true;
+      });
+      assert.equal(gateAsks, 0, 'no pick yet, no gate ask');
+      assert.deepEqual(gated.files('C:/w', ON_TREE), ['C:/w/src/a.ts']);
+      assert.deepEqual(gated.files('C:/w', ON_TREE), ['C:/w/src/a.ts']);
+      assert.equal(gateAsks, 1);
+      assert.equal(picks.asked.length, 2);
+    });
+
+    it('settles nothing and asks no pick where the gate does not hold', () => {
+      const picks = new FakeGitPicks([]);
+      const gated = gatedGitPicks(picks, () => false);
+      assert.equal(gated.files('C:/w', ON_TREE), undefined);
+      assert.deepEqual(picks.asked, []);
+    });
   });
 
   it("reads a real git's answer for a tree, the index and an exclude", () => {

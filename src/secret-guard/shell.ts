@@ -2,12 +2,12 @@ import { runsOf, type ProgramsContext } from '../package-guard/programs.ts';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
 import { commandFindings } from './commands.ts';
 import { Location } from '../push-guard/location.ts';
-import { credentialReadFindings, NO_SEARCH_START, type SearchStart } from './credential-reads.ts';
+import { credentialReadFindings, NO_SEARCH_START, onlyRepoSearches, type SearchStart } from './credential-reads.ts';
 import { credentialWriteFindings } from './credential-writes.ts';
 import { bareFindings, envFindings, environmentReads, readsEnvironment } from './env.ts';
 import { fileFindings } from './files.ts';
 import { uniqueFindings, type SecretFinding } from './findings.ts';
-import { NO_GIT_PICKS, type GitPicks } from './git-picks.ts';
+import { gatedGitPicks, NO_GIT_PICKS, type GitPicks } from './git-picks.ts';
 import { inlineFindings } from './inline.ts';
 import { quiet } from './output.ts';
 import { remoteFindings } from './remote.ts';
@@ -17,8 +17,8 @@ import { consoleWriteFindings, fileReadFindings } from './static-calls.ts';
 
 /**
  * Where a line runs; `inWorkTree` asks git about the folder it starts in, and without it no repository search is let
- * by. `gitPicks` asks git which tracked files a `git grep` reads (git-picks.ts); without it a pathspec is judged by
- * its text alone.
+ * by. `gitPicks` asks git which tracked files a `git grep` reads (git-picks.ts), on a line of repository searches
+ * alone in a work tree; without it, or on any other line, a pathspec is judged by its text alone.
  */
 export interface ShellContext extends ProgramsContext {
   readonly inWorkTree?: (dir: string) => boolean;
@@ -43,12 +43,16 @@ export function shellFindings(command: string, context: ShellContext, rules: Sec
   const printingBare = runs.bare.filter((bare) => !quiet(bare));
   // Resolved as runsOf resolves where the line starts, so a run that moved nowhere has this same folder.
   const start: SearchStart = context.inWorkTree === undefined ? NO_SEARCH_START : { dir: new Location(context.cwd, context.home).dir, inWorkTree: context.inWorkTree };
+  // A pick asks git as it stands when the hook runs: a step before the search on the same line (staging, a commit) or
+  // an environment pointing git at another repository or index makes the search read files the pick never saw, so
+  // only a line of repository searches alone may settle a pathspec by git's answer.
+  const picks = context.gitPicks === undefined ? NO_GIT_PICKS : gatedGitPicks(context.gitPicks, () => onlyRepoSearches(runs, start));
   return uniqueFindings([
     ...credentialReadFindings(command, runs, start),
     ...credentialWriteFindings(command, runs),
     ...scriptReadFindings(runs, scripts, context.home),
     ...printing.flatMap((run) => [
-      ...fileFindings(run, rules, context.gitPicks ?? NO_GIT_PICKS),
+      ...fileFindings(run, rules, picks),
       ...envFindings(run, rules.names),
       ...commandFindings(run, rules.commands),
       ...inlineFindings(run, rules),

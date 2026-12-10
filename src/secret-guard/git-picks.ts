@@ -22,6 +22,20 @@ export interface GitPicks {
 /** For a line not run on this host: no pick settles, so the guard reads a pathspec's text alone. */
 export const NO_GIT_PICKS: GitPicks = { files: () => undefined };
 
+/**
+ * `picks`, asked only while `allowed` holds; `allowed` is asked once, at the first pick, so a line with no pathspec to
+ * settle spends no git call on it. Where it does not hold, no pick settles and the text rule decides.
+ */
+export function gatedGitPicks(picks: GitPicks, allowed: () => boolean): GitPicks {
+  let open: boolean | undefined;
+  return {
+    files(dir, search) {
+      open ??= allowed();
+      return open ? picks.files(dir, search) : undefined;
+    },
+  };
+}
+
 /** Well inside a guard's time limit, as `gitWorkTree` (credential-reads.ts); a slower git leaves the text rule to decide. */
 export const GIT_PICKS_TIMEOUT_MS = 3_000;
 
