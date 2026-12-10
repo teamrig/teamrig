@@ -8,7 +8,7 @@ import { JiraClient } from './client.ts';
 import type { JiraProjectEntry } from './config.ts';
 import { NOT_BUILT } from './declaration.ts';
 import { CLASSIC_RUN_WARNING, CLASSIC_SAVE_WARNING } from './sign-in.ts';
-import { accessLine, BULK_KEYS, COMMENT_PAGE, JiraTracker, LISTED_MISSING, LISTED_TYPES, MAX_PAGES, PAGE_SIZE } from './tracker.ts';
+import { accessLine, BULK_KEYS, COMMENT_PAGE, jiraCommentId, JiraTracker, LISTED_MISSING, LISTED_TYPES, MAX_PAGES, PAGE_SIZE } from './tracker.ts';
 
 const API = 'https://acme.atlassian.net/rest/api/3';
 const SEARCH = `${API}/search/jql`;
@@ -752,6 +752,49 @@ describe('writing text on a Jira issue', () => {
     assert.deepEqual(await tracker.editBody(TARGET, 'The plan.'), failed('Jira answered 403: You may not edit this issue.'));
     assert.deepEqual(await tracker.comment({ repo: 'acme', number: 12 }, 'Done.'), failed(NOT_A_PROJECT));
     assert.equal(http.requests.length, 2);
+  });
+});
+
+describe('editing a posted comment of a Jira issue (T5081)', () => {
+  const COMMENT = `${ISSUE}/comment/10041`;
+
+  it('reads a comment id from its digits or a Jira comment link, and nothing else', () => {
+    assert.equal(jiraCommentId(' 10041 '), '10041');
+    assert.equal(jiraCommentId('https://acme.atlassian.net/browse/ENG-12?focusedCommentId=10041'), '10041');
+    assert.equal(jiraCommentId('https://acme.atlassian.net/browse/ENG-12?focusedCommentId=10041&page=x#comment-10041'), '10041');
+    for (const text of ['0041', 'x', '', 'https://acme.atlassian.net/browse/ENG-12', 'http://acme.atlassian.net/browse/ENG-12?focusedCommentId=1', 'https://acme.atlassian.net/jira/ENG-12?focusedCommentId=1', 'https://acme.atlassian.net/browse/ENG-12?focusedCommentId=1x']) {
+      assert.equal(jiraCommentId(text), undefined, text);
+    }
+  });
+
+  it("reads a comment on the issue's own comment path for its author's account and text, missing when Jira does not show it", async () => {
+    const { tracker, http } = kit();
+    http.answers('GET', COMMENT, 200, JSON.stringify({ id: '10041', author: { accountId: 'acc-1' }, body: doc('Old text') })).answers('GET', `${ISSUE}/comment/10042`, 404);
+    assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '10041'), { kind: 'read', author: 'acc-1', body: 'Old text' });
+    assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '10042'), { kind: 'missing' });
+    assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '1/../2'), { kind: 'missing' });
+    assert.deepEqual(sent(http), [['GET', '/issue/ENG-12/comment/10041'], ['GET', '/issue/ENG-12/comment/10042']]);
+  });
+
+  it('fails a comment read whose answer names no author, and one of no project', async () => {
+    const { tracker, http } = kit();
+    http.answers('GET', COMMENT, 200, JSON.stringify({ id: '10041', body: doc('Old text') }));
+    assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '10041'), failed("Jira's answer for the comment 10041 of ENG-12 names no author"));
+    assert.deepEqual(await tracker.commentEdits.commentOf({ repo: 'acme', number: 12 }, '10041'), failed(NOT_A_PROJECT));
+  });
+
+  it('replaces the text stamped, refuses an empty text or an id of more than digits before any request, and names a comment Jira does not show', async () => {
+    const { tracker, http } = kit({ stamp: true });
+    http.answers('PUT', COMMENT, 200, '{"id":"10041"}').answers('PUT', `${ISSUE}/comment/10042`, 404);
+    assert.deepEqual(await tracker.commentEdits.editComment(TARGET, '10041', 'New text'), { kind: 'done' });
+    assert.deepEqual(await tracker.commentEdits.editComment(TARGET, '10041', ' \n'), failed('a comment is not emptied: Jira takes no empty comment'));
+    assert.deepEqual(await tracker.commentEdits.editComment(TARGET, '1/2', 'New text'), failed('"1/2" is no Jira comment id: one is digits'));
+    assert.deepEqual(await tracker.commentEdits.editComment(TARGET, '10042', 'New text'), failed('Jira shows no comment 10042 of ENG-12 the sign-in can see'));
+    const text = { type: 'paragraph', content: [{ type: 'text', text: 'New text' }] };
+    assert.deepEqual(sent(http), [
+      ['PUT', '/issue/ENG-12/comment/10041', { body: { type: 'doc', version: 1, content: [text, CREDIT_PARAGRAPH] } }],
+      ['PUT', '/issue/ENG-12/comment/10042', { body: { type: 'doc', version: 1, content: [text, CREDIT_PARAGRAPH] } }],
+    ]);
   });
 });
 
