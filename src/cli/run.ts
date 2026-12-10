@@ -534,8 +534,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   team moved <team> --to <machine> [--yes]
       the lead's dry run of freezing its team, or one below it with no team below, once it was
       imported on another machine: every write of the team here is then refused, naming the
-      machine, while its files stay for a rollback; exit 2 on a refusal; --yes, the owner's alone,
-      writes team.moved into its config
+      machine, and no launch, idle reopen, logon restore or GitHub watch starts its sessions or
+      imports for it (close still runs), while its files stay for a rollback; exit 2 on a refusal;
+      --yes, the owner's alone, writes team.moved into its config
   team unmove <team> [--yes]
       the lead's dry run of thawing a team marked moved, so it takes writes here again; exit 2 on
       a refusal; --yes, the owner's alone, drops team.moved from its config
