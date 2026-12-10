@@ -1045,6 +1045,13 @@
               "minimum": 0,
               "maximum": 100,
               "default": 25
+            },
+            "allCoreKinds": {
+              "description": "The kinds of queued step (teamrig queue --kind) whose runner starts a worker per core, such as a test suite or a push or merge running the local gate: in pipeline admission a heavy step of one of them waits while another shares the host, whatever the idle CPU, since each would get half the cores its per-test time limits assume; empty turns the check off.",
+              "type": "array",
+              "maxItems": 8,
+              "items": { "enum": ["build", "test", "lint", "push", "merge", "deploy", "other", "ship"] },
+              "default": ["test", "push", "merge", "ship"]
             }
           }
         },

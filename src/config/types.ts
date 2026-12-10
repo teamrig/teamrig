@@ -4,6 +4,7 @@ import type { TaskStatus } from '../register/model.ts';
 import type { ItemType } from '../register/events.ts';
 import type { CoreRuleKey } from '../rules/keys.ts';
 import type { AdmissionMode } from '../delivery/admission.ts';
+import type { StepKind } from '../delivery/process-request.ts';
 import type { NeedKind } from '../tabs/need-kind.ts';
 import type { ServiceCommand } from '../permissions/service-commands.ts';
 import type { ChangeSourceId } from '../changes/ids.ts';
@@ -1296,6 +1297,13 @@ export interface QueueConfig {
    * other until their time limits fire; a heavy step alone on the host never waits on CPU; 0 reads no CPU.
    */
   readonly heavyIdleCpuPct: number;
+  /**
+   * The kinds of queued step (`teamrig queue --kind`) whose runner starts a worker per core, such as a test suite or a
+   * push or merge running the local gate: in `pipeline` admission a heavy step of one of them waits while another
+   * shares the host, whatever the idle CPU, since each would get half the cores its per-test time limits assume;
+   * empty turns the check off.
+   */
+  readonly allCoreKinds: readonly StepKind[];
 }
 
 /** How a delivery step waits. */
