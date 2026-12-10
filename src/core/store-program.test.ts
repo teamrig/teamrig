@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PathKind, PathProbe } from './path-probe.ts';
-import { storeInputWriter, storeWriter, storeWriters, type StoreProgramDeps } from './store-program.ts';
+import { processStoreWriters, storeInputWriter, storeWriter, storeWriters, type StoreProgramDeps } from './store-program.ts';
 
 /** A filesystem holding only `files` as files and `folders` as folders. */
 function holding(files: readonly string[], folders: readonly string[] = []): PathProbe {
@@ -140,5 +140,16 @@ describe('storeWriters', () => {
     assert.equal((await writers.prompting()).kind, 'refused');
     assert.equal((await writers.input()).kind, 'refused');
     assert.equal(calls, 3);
+  });
+});
+
+describe('processStoreWriters', () => {
+  it("reads the running process's current folder at each lookup, so moving into the repo holding the tool refuses it", async () => {
+    let folder = '/home/me';
+    const running = { env: { PATH: '/srv/repo/bin' }, platform: 'linux' as const, cwd: () => folder };
+    const writers = processStoreWriters(running, holding(['/srv/repo/bin/secret-tool'], ['/srv/repo/.git']));
+    assert.deepEqual(await writers.prompting(), { kind: 'found', path: '/srv/repo/bin/secret-tool' });
+    folder = '/srv/repo/src';
+    assert.equal((await writers.input()).kind, 'refused');
   });
 });

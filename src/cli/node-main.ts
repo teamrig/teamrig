@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { text } from 'node:stream/consumers';
 import { nodeTranscriptSource } from '../budget/discover.ts';
 import { HOST_PROGRAM_TIMEOUT_MS, loadHostPorts, loadShippedHosts } from '../composition/host-ports.ts';
 import { nodeTerminalPrograms } from '../composition/terminal-programs.ts';
@@ -18,7 +17,7 @@ import { idleSleep, realSleep, systemClock } from '../core/lock.ts';
 import { RELEASED_UI } from '../ui/pin.ts';
 import { NODE_PATH_PROBE } from '../core/path-probe.ts';
 import { NODE_FOLDER_LISTING } from '../core/folder-walk.ts';
-import { storeWriters } from '../core/store-program.ts';
+import { processStoreWriters } from '../core/store-program.ts';
 import { NODE_STORE_FOLDERS } from '../plugin-store/node-folders.ts';
 import { nodeKitTree } from '../kit/kit-tree.ts';
 import { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } from '../kit/install-mark.ts';
@@ -36,7 +35,7 @@ import { nodeExecSpawner } from '../exec/runner.ts';
 import { processRuntimeProbe } from '../exec/runtime-pin.ts';
 import { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS } from '../plugin-api/index.ts';
 import { GIT_PULLS } from '../sync/pull-conflicts.ts';
-import { GIT_MERGE } from '../merge/git.ts';
+import { GIT_MERGE, gitVersionIn } from '../merge/git.ts';
 import { nodeProcesses } from '../open/processes.ts';
 import { nodeLoadedModules, systemOwnerProof } from '../owner-proof/system.ts';
 import { nodeSessionProcesses } from '../open/session-processes.ts';
@@ -143,7 +142,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
       keeper: systemCredentialKeeper(
         process.platform,
         nodeProgramRunner(CREDENTIAL_TIMEOUT_MS),
-        storeWriters(() => ({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, cwd: process.cwd() })),
+        processStoreWriters(process, NODE_PATH_PROBE),
       ),
       terminal: nodeTerminal(process.stdin, process.stdout),
     },
@@ -153,7 +152,14 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     pluginStore: NODE_STORE_FOLDERS,
     transcripts: nodeTranscriptSource,
     self: { node: process.execPath, script: entry.script, execArgv: process.execArgv },
-    requirements: requirementsCheck({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, nodeVersion: process.versions.node, gitVersion: async () => GIT_MERGE.gitVersion(process.cwd()), host: () => runningHostOf({ host, shippedHosts, env: process.env, platform: process.platform }) }),
+    requirements: requirementsCheck({
+      env: process.env,
+      platform: process.platform,
+      probe: NODE_PATH_PROBE,
+      nodeVersion: process.versions.node,
+      gitVersion: gitVersionIn(GIT_MERGE, process),
+      host: () => runningHostOf({ host, shippedHosts, env: process.env, platform: process.platform }),
+    }),
     worktrees: { git: GIT_WORKTREES, files: NODE_WORKTREE_FILES },
     restore: {
       shutdowns: systemShutdownLog(process.platform, nodeProgramRunner(SHUTDOWN_QUERY_TIMEOUT_MS)),
@@ -177,6 +183,6 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     ownerProof: systemOwnerProof({ platform: process.platform, runner: nodeProgramRunner, loadedModules: nodeLoadedModules }),
     cmdShimLine,
     readStdin: entry.readStdin,
-    newId: () => randomUUID(),
+    newId: randomUUID,
   });
 }
