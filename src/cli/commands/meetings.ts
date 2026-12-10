@@ -33,7 +33,7 @@ import { SPOTLIGHT_LOG, spotlightHolderPath, spotlightLine, startSpotlight, type
 import { SpotlitStore, spotlitUntil } from '../../meeting/spotlit.ts';
 import { MeetingStore, phaseOf } from '../../meeting/state.ts';
 import { WAKE_TICK_MS } from '../../mod/wake-hand.ts';
-import { focusTab } from '../../open/focus.ts';
+import { focusTab, sessionTabTitles } from '../../open/focus.ts';
 import { shellCommand } from '../../open/quote.ts';
 import { WakeAsks, type WakeAsk } from '../../wake/asks.ts';
 import { noPositionals, onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
@@ -447,7 +447,7 @@ async function spotlightMeeting(runtime: CliRuntime, mk: MeetingsKit, meeting: S
   const startedAt = new Date(mk.now).toISOString();
   await new SpotlitStore(runtime.files, mk.kit.paths.meetingSpotlit).start(meeting.id, startedAt);
   const place: SpotlightPlace = {
-    title: tabTitleOf(mk, meeting.session),
+    titles: sessionTabTitles(mk.kit.paths.team, nameOf(mk, meeting.session)),
     meetingFile: mk.kit.paths.meetingSpotlit,
     startedAt,
     until: spotlitUntil(meeting, mk.now),

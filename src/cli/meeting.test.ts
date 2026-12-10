@@ -146,8 +146,8 @@ describe('runCli: the daily meeting', () => {
     assert.equal(started.stdout[2], 'GOALS none ranked: teamrig goal rank <tag> <n> --session lead');
     assert.equal(processes.hidden.length, 1);
     const env = processes.hidden[0]?.env ?? {};
-    // The lead's tab title, which the script looks the window up by.
-    assert.equal(env[SPOTLIGHT_VARS.title], '[app] lead');
+    // The lead's tab titles, which the script looks the window up by, the display form first (T6868).
+    assert.equal(env[SPOTLIGHT_VARS.titles], '[app] lead\napp-lead');
     assert.equal(env[SPOTLIGHT_VARS.startedAt], '2030-01-08T10:00:00.000Z');
     // The daily meeting lifts it at its lapse at the latest, 4 h after its start.
     assert.equal(env[SPOTLIGHT_VARS.until], String(Date.parse('2030-01-08T14:00:00.000Z')));

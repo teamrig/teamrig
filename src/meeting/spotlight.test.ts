@@ -16,7 +16,7 @@ import {
 const STARTED_AT = '2030-01-08T10:00:00.000Z';
 const UNTIL = Date.parse('2030-01-08T10:45:00.000Z');
 const TARGET: SpotlightPlace = {
-  title: 'app-lead',
+  titles: ['[app] lead', 'app-lead'],
   meetingFile: 'state/meeting.json',
   startedAt: STARTED_AT,
   until: UNTIL,
@@ -47,7 +47,7 @@ describe('spotlightRequest', () => {
     assert.equal(request.needsConsole, true, 'Windows PowerShell runs nothing without a console');
     assert.deepEqual(request.env, {
       PATH: 'bin',
-      [SPOTLIGHT_VARS.title]: 'app-lead',
+      [SPOTLIGHT_VARS.titles]: '[app] lead\napp-lead',
       [SPOTLIGHT_VARS.meeting]: 'state/meeting.json',
       [SPOTLIGHT_VARS.startedAt]: STARTED_AT,
       [SPOTLIGHT_VARS.until]: String(UNTIL),
@@ -60,7 +60,7 @@ describe('spotlightRequest', () => {
   });
 
   it('runs one fixed script, which holds none of the values, encoded within the command line limit', () => {
-    const request = spotlightRequest({ ...TARGET, title: 'a title "quoted" $(here)', dim: 0.6, liftMs: 120_000, windowClass: 'A_WINDOW_CLASS' }, {}, 'work');
+    const request = spotlightRequest({ ...TARGET, titles: ['a title "quoted" $(here)'], dim: 0.6, liftMs: 120_000, windowClass: 'A_WINDOW_CLASS' }, {}, 'work');
     const encoded = request.args.at(-1) ?? '';
     assert.equal(Buffer.from(encoded, 'base64').toString('utf16le'), WINDOWS_SPOTLIGHT_SCRIPT);
     assert.ok(!WINDOWS_SPOTLIGHT_SCRIPT.includes('quoted'));
@@ -75,6 +75,14 @@ describe('spotlightRequest', () => {
     assert.match(WINDOWS_SPOTLIGHT_SCRIPT, /\$meeting\.startedAt -ceq \$startedAt\) -and \(\$null -eq \$meeting\.endedAt\)/);
     assert.match(WINDOWS_SPOTLIGHT_SCRIPT, /ToUnixTimeMilliseconds\(\) -ge \$until\) \{ return \$false \}/);
     assert.match(WINDOWS_SPOTLIGHT_SCRIPT, /if \(\$unreadable -ge 3\) \{ exit 0 \}/);
+  });
+
+  // T6868: Claude Code titles the tab `✳ <name>` over `[<team>] <name>`, so the script looks for each title in turn.
+  it('frames the tab titled with the first of its titles any tab has, as the title or ending in a space and it', () => {
+    assert.match(WINDOWS_SPOTLIGHT_SCRIPT, /\$titles = @\(\$env:TEAMRIG_SPOTLIGHT_TITLES -split "`n"\)/);
+    const byTitle = WINDOWS_SPOTLIGHT_SCRIPT.indexOf('foreach ($title in $titles)');
+    assert.ok(byTitle >= 0 && WINDOWS_SPOTLIGHT_SCRIPT.indexOf('foreach ($window in') > byTitle, 'every tab is tried for the first title before the next');
+    assert.match(WINDOWS_SPOTLIGHT_SCRIPT, /\$name -ceq \$title -or \$name\.EndsWith\(' ' \+ \$title, \[StringComparison\]::Ordinal\)/);
   });
 
   it("hides the dimming for liftMs after a break-through of its own meeting, checked with the meeting file (T2524)", () => {
@@ -152,7 +160,7 @@ describe('spotlightLine', () => {
     assert.equal(spotlightLine({ kind: 'unsupported', why: 'it needs Windows, and this is linux' }, TARGET, 0.6), undefined);
     assert.equal(
       spotlightLine({ kind: 'start', outcome: { kind: 'started', end: 'spawned' } }, TARGET, 0.6),
-      'SPOTLIGHT every screen dimmed (0.6) but the window of app-lead, until the meeting ends; its errors go to state/logs/meeting-spotlight.log',
+      'SPOTLIGHT every screen dimmed (0.6) but the window of [app] lead, until the meeting ends; its errors go to state/logs/meeting-spotlight.log',
     );
     assert.equal(spotlightLine({ kind: 'start', outcome: { kind: 'missing' } }, TARGET, 0.6), 'NOT SPOTLIT: Windows PowerShell is not installed');
     assert.equal(spotlightLine({ kind: 'start', outcome: { kind: 'failed', error: 'EACCES' } }, TARGET, 0.6), 'NOT SPOTLIT: EACCES');

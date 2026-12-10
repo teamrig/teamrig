@@ -27,17 +27,17 @@ describe('focusTab', () => {
   });
 
   it('tries each title in turn, stopping at the first a tab has, and names them all when none has one (T6868)', async () => {
-    const titles = sessionTabTitles('app', 'alpha');
-    const processes = new FakeProcesses().onRunAnswer('powershell.exe', (request) => ({ kind: 'exited', code: request.env[FOCUS_TITLE_VAR] === 'alpha' ? 0 : FOCUS_EXIT.noTab }));
+    const titles = sessionTabTitles('app', 'app-alpha');
+    const processes = new FakeProcesses().onRunAnswer('powershell.exe', (request) => ({ kind: 'exited', code: request.env[FOCUS_TITLE_VAR] === 'app-alpha' ? 0 : FOCUS_EXIT.noTab }));
     assert.deepEqual(await focusTab(depsOf(processes), 'windows-terminal', titles), { kind: 'focused', terminal: 'windows-terminal', label: 'Windows Terminal tab' });
-    assert.deepEqual(processes.ranHidden.map((request) => request.env[FOCUS_TITLE_VAR]), [TITLE, 'alpha']);
+    assert.deepEqual(processes.ranHidden.map((request) => request.env[FOCUS_TITLE_VAR]), [TITLE, 'app-alpha']);
     processes.onRunAnswer('powershell.exe', () => ({ kind: 'exited', code: FOCUS_EXIT.noTab }));
-    assert.deepEqual(await focusTab(depsOf(processes), 'windows-terminal', titles), { kind: 'none', reasons: [`windows-terminal has no tab titled ${TITLE} or alpha`] });
+    assert.deepEqual(await focusTab(depsOf(processes), 'windows-terminal', titles), { kind: 'none', reasons: [`windows-terminal has no tab titled ${TITLE} or app-alpha`] });
   });
 
   it('tries no second title once a port answers other than gone', async () => {
     const processes = new FakeProcesses().onRun('powershell.exe', { kind: 'exited', code: 1 });
-    assert.deepEqual(await focusTab(depsOf(processes), 'windows-terminal', sessionTabTitles('app', 'alpha')), { kind: 'none', reasons: ['windows-terminal: Windows Terminal could not be searched (exit 1)'] });
+    assert.deepEqual(await focusTab(depsOf(processes), 'windows-terminal', sessionTabTitles('app', 'app-alpha')), { kind: 'none', reasons: ['windows-terminal: Windows Terminal could not be searched (exit 1)'] });
     assert.equal(processes.ranHidden.length, 1);
   });
 

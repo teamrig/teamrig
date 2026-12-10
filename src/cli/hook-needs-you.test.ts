@@ -157,9 +157,9 @@ describe('runCli: hook needs-you-focus', () => {
   it("finds a tab its host retitled with the session's name, as Claude Code does with its own title on (T6868)", async () => {
     const kit = await team();
     await tabs(kit, ASKING);
-    const processes = new FakeProcesses().onRunAnswer('powershell.exe', (request) => ({ kind: 'exited', code: request.env[FOCUS_TITLE_VAR] === 'bravo' ? 0 : FOCUS_EXIT.noTab }));
+    const processes = new FakeProcesses().onRunAnswer('powershell.exe', (request) => ({ kind: 'exited', code: request.env[FOCUS_TITLE_VAR] === 'app-bravo' ? 0 : FOCUS_EXIT.noTab }));
     assert.deepEqual(answerOf(await focus(kit, 'bravo', processes)), { kind: 'focused', text: 'focused [app] bravo' });
-    assert.deepEqual(processes.ranHidden.map((request) => request.env[FOCUS_TITLE_VAR]), ['[app] bravo', 'bravo']);
+    assert.deepEqual(processes.ranHidden.map((request) => request.env[FOCUS_TITLE_VAR]), ['[app] bravo', 'app-bravo']);
   });
 
   it("focuses in the asking session's own launch terminal, and says how to watch one that runs headless (T5093)", async () => {
