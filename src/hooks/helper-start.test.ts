@@ -24,6 +24,7 @@ function context(overrides: Partial<HelperStartInput> = {}): string {
     load: loaded(),
     teamRules: [],
     keptRulesAbove: [],
+    delegated: false,
     renames: [],
     agentType: 'general-purpose',
     session: 'alpha',
@@ -64,6 +65,10 @@ describe('helperStartContext', () => {
     const text = context();
     assert.ok(text.startsWith(renderCorePack(testConfig({ names: { lead: 'captain' } }), COMMAND, 'win32', RULES_CLOCK)));
     assert.ok(text.endsWith(`\n\nYou are a helper (\`general-purpose\`) of the \`alpha\` session of team \`app\` (name \`app-alpha\`). ${DUTY}`));
+  });
+
+  it("gives a helper its session's delegate clauses while the owner holds a class delegated (T2743)", () => {
+    assert.ok(context({ delegated: true }).startsWith(renderCorePack(testConfig({ names: { lead: 'captain' } }), COMMAND, 'win32', RULES_CLOCK, [], true)));
   });
 
   it('never gives the helper a session identity, the lead lines or a note only a session acts on', () => {

@@ -53,6 +53,9 @@ export const READ_ROUTE_COMMANDS: ReadonlyMap<string, ReadPositionals> = new Map
   // Security T6251: reads only the team's local replies file. C1: it leaves the route if it ever reads the tracker or a
   // key itself; C2: thread titles and authors stay plainLine and the title JSON-quoted (replyRowText, its spec holds both).
   ['replies', 'none'],
+  // T2879: rule 6 sends every session to it while a class is delegated. It reads only the team's delegations log and
+  // prints each text from it through printable (security T6860 F4).
+  ['delegation list', 'none'],
 ]);
 
 /** The read commands that are no route, each with why: a person's prompt or the classifier still judges them. */

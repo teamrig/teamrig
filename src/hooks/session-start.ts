@@ -30,6 +30,8 @@ export interface SessionStartInput {
   readonly teamRules: readonly TeamRules[];
   /** The kept local rules [ruleConflicts] of each team above the session's, root first; its own team's are in `load`. */
   readonly keptRulesAbove: readonly KeptRule[];
+  /** Whether the owner holds a class of an owner gate delegated now, which rules 6 and 11 then name (`renderCorePack`). */
+  readonly delegated: boolean;
   /** The team's rename log, so the session learns its current name and old names still find it. */
   readonly renames: readonly Rename[];
   /** What the hook did with the session's Claude Code title, when there is something to say. */
@@ -235,7 +237,7 @@ export function sessionStartContext(input: SessionStartInput): string {
   if (load.warnings.length > 0) {
     notes.push(`The team config has ${load.warnings.length} value(s) only a newer ${KIT_NAME} knows, left out here; reload to use them (${command} config validate lists them).`);
   }
-  const core = renderCorePack(load.config, command, input.platform, input.clock, input.keptRulesAbove);
+  const core = renderCorePack(load.config, command, input.platform, input.clock, input.keptRulesAbove, input.delegated);
   const rules = isLeadSession(roster, input.session) ? `${core}\n\n${renderLeadRules(load.config, command)}` : core;
   return fitContext(rules, notes, input.teamRules, command);
 }

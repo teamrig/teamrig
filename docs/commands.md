@@ -122,6 +122,17 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       owner.proof.adapter, the old config kept; without --yes it shows what it would do and asks nothing;
       refused when a key is pinned already or was ever enrolled, the adapter cannot make a key on this
       system, the gesture is declined, and with --yes where Claude Code sets $CLAUDECODE
+  delegation grant <class> --gate "<owner gate>" --conditions <file> --until <YYYY-MM-DD> --evidence <a,b>
+      [--to lead|<id|name>] [--trial-uses <n>] [--veto-hours <n>]   the owner lets a leader (default the
+      lead) approve one named class of an owner gate in their place, under the conditions doc, until the
+      day given (at most 90 days off; granting again renews it); each use carries the evidence files
+      named, and the first --trial-uses (default 3) wait --veto-hours (default 24) for the owner's veto;
+      an edit of the doc suspends the grant; permissions and budget are never delegated; refused where
+      Claude Code sets $CLAUDECODE and unless typed at a terminal
+  delegation revoke <class> [--note "<why>"]   the owner ends a grant at once; refused like grant
+  delegation list              each class the owner granted and where it stands: ACTIVE, CHANGED (its
+      conditions doc was edited), LAPSED, REVOKED or INVALID (fails a check on read), and SUSPENDED for
+      all when the log holds a line the command never writes
   restore                      what a restore would do now with each AI CLI session this machine
       recorded: RESTORE (how it comes back, at which effort), CLOSED (kept, reopened only on ask), HUNG
       (still running but mid-turn with its transcript unwritten 3 h, ended and reopened only on ask),

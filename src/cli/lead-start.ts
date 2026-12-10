@@ -1,10 +1,12 @@
 import { LeadTree } from '../config/lead-tree.ts';
+import { Roster } from '../config/roster.ts';
 import type { KitConfig } from '../config/types.ts';
 import { KIT_NAME } from '../core/home.ts';
 import type { LeadStart } from '../doctor/doctor.ts';
 import { sessionStartContext, type SessionStartInput } from '../hooks/session-start.ts';
 import type { Rename } from '../names/rename.ts';
 import { CONTEXT_MAX_CHARS } from '../rules/pack.ts';
+import { ownerDelegatesNow } from './commands/delegation.ts';
 import { blockStartOf, liveTasksNoteOf } from './commands/live-tasks.ts';
 import { rulesClockOf, teamZone, type Kit } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
@@ -30,6 +32,8 @@ export async function readLeadStart(runtime: CliRuntime, kit: Kit, kitTree: KitT
     load: kit.load,
     teamRules,
     keptRulesAbove: keptRulesAboveOf(kit, kitTree),
+    // The clauses an active grant adds to rules 6 and 11 are part of the start the lead gets now, so they count here.
+    delegated: await ownerDelegatesNow(runtime, kit.paths, config, new Roster(config, team, renames)),
     renames,
     titleNote: undefined,
     refreshNote: undefined,

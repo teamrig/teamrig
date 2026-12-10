@@ -5446,6 +5446,85 @@ Output:
 PREVIEW owner enrol: windows-hello makes the key teamrig-owner after the owner's gesture, and it is pinned as owner.proof.pins with owner.proof.adapter windows-hello; nothing asked or written (add --yes)
 ```
 
+### teamrig delegation grant
+
+The owner lets a leader approve one named class of an owner gate in their place
+(`teamrig delegation grant <class> --gate "<owner gate>" --conditions <file> --until <YYYY-MM-DD> --evidence <a,b>`):
+say, the lead approving deletes of data that can be rebuilt, under a conditions doc that says what the class covers.
+The grant is pinned to the doc's sha256: once the doc is edited, the grant shows CHANGED and approves nothing until the
+owner grants it again. It ends on its own on the `--until` day, at most 90 days off; granting the class again renews
+it. `permissions` and `budget` are never delegated, and a gate not in `[ownerGates]` is refused. It is written to the
+team's `state/delegations.jsonl`, which only this command writes: a line added or changed by hand suspends every
+delegation until the owner fixes or moves the file.
+
+Only the owner runs it, typed at a terminal: it is refused wherever an AI CLI marks its agent's processes (an agent's
+tool call, a script it runs or a hook), and unless both its input and output are a terminal.
+
+Flags:
+
+- `--gate "<owner gate>"`: the owner gate the class belongs to, as `[ownerGates]` names it.
+- `--conditions <file>`: the doc the delegate approves under; it must exist.
+- `--until <YYYY-MM-DD>`: the grant's last day, on the team's clock, from today to 90 days off.
+- `--evidence <a,b>`: the names of the evidence each use carries (say `archive,dry-run,parity`).
+- `--to lead|<id|name>`: who approves: the lead (the default), or a session that leads others.
+- `--trial-uses <n>`: how many first uses wait for the owner's veto (default 3; 0 for none).
+- `--veto-hours <n>`: how long each trial use waits (default 24).
+
+Example:
+
+```sh
+teamrig delegation grant rebuildable-data --gate "destructive data operations" --conditions conditions.md --until 2030-03-31 --evidence archive,dry-run,parity
+```
+
+Output:
+
+```text
+GRANTED rebuildable-data: shop-lead approves "destructive data operations" for this class in your place until 2030-03-31, under /work/conditions.md (sha256 3f1a0c9d2b7e); each use carries archive, dry-run, parity; the first 3 wait 24 h for your veto. An edit of the doc suspends it; teamrig delegation revoke rebuildable-data ends it at once
+```
+
+### teamrig delegation revoke
+
+The owner ends a grant at once (`teamrig delegation revoke <class>`): from then on only the owner approves that class
+again. Refused for a class never granted or revoked already, and refused as `delegation grant` is anywhere but the
+owner's own terminal.
+
+Flags:
+
+- `--note "<why>"`: why, kept on the record and shown by `delegation list`.
+
+Example:
+
+```sh
+teamrig delegation revoke rebuildable-data --note "pause until the parity tool is fixed"
+```
+
+Output:
+
+```text
+REVOKED rebuildable-data: from now only you approve it again
+```
+
+### teamrig delegation list
+
+Each class the owner ever granted, its latest grant, and where it stands: ACTIVE, CHANGED (its conditions doc was
+edited since the grant), LAPSED (past its `--until` day), REVOKED, or INVALID (it fails a check on read, say a gate
+no longer in `[ownerGates]` or a delegate who leads no one now). A SUSPENDED line comes first when the log holds a line
+the command never wrote: no class is delegated then until the owner fixes or moves the file. Any session may run it.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig delegation list
+```
+
+Output:
+
+```text
+ACTIVE rebuildable-data: shop-lead approves "destructive data operations" until 2030-03-31, granted 2030-01-08 12:00 IST; conditions /work/conditions.md (sha256 3f1a0c9d2b7e); evidence archive, dry-run, parity; the first 3 use(s) wait 24 h for a veto
+```
+
 ### teamrig launch
 
 What a tab started by `open` runs: it sets the session's variables and starts its AI CLI under the session's

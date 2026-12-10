@@ -4,7 +4,7 @@ import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { grantGaps } from './grants.ts';
 import type { SkillFile } from './lint.ts';
-import { localPath, MAX_FOLLOWED, MAX_TRIED, runScriptPaths, skillsToLint, withRunScripts } from './run-scripts.ts';
+import { MAX_FOLLOWED, MAX_TRIED, runScriptPaths, skillsToLint, withRunScripts } from './run-scripts.ts';
 
 const HOME = 'D:/devhome';
 const FOLDER = 'D:/devhome/skills/ship-it';
@@ -58,16 +58,6 @@ describe('runScriptPaths', () => {
       'node "\\\\?\\C:\\Work\\x.ts"',
     ].join('\n');
     assert.deepEqual(runScriptPaths(text, HOME), []);
-  });
-});
-
-describe('localPath', () => {
-  it('keeps a path absolute on a drive or a single root, normalised, and refuses a relative, UNC or device path', () => {
-    assert.equal(localPath('C:\\Work\\x\\..\\y.ts'), 'C:/Work/y.ts');
-    assert.equal(localPath('/opt/kit/d.sh'), '/opt/kit/d.sh');
-    for (const path of ['hostA/s/x.js', '../x.js', 'C:x.js', '//host/s/x.js', '\\\\host\\s\\x.js', '\\\\?\\UNC\\h\\s\\x.js', '\\\\.\\pipe\\p', '/\\host\\s\\x.js', 'C:/../x.js']) {
-      assert.equal(localPath(path), undefined, path);
-    }
   });
 });
 

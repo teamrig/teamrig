@@ -49,6 +49,8 @@ const REVIEWED: readonly string[] = [
   'secrets staged',
   'stable-periods',
   'deploy-status',
+  // T2879: reviewed in its security re-check (tr-security), as rule 6 sends every session to it while a class is delegated.
+  'delegation list',
 ];
 
 function settings(allow: readonly string[]): JsonRecord {

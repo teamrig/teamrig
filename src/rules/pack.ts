@@ -18,6 +18,12 @@ import { helperPackClause } from './helper-default.ts';
  * 6,305 for rule 11's numbered hand steps (owner order 11-15, T2973), an order for every team's sessions.
  */
 export const CORE_PACK_MAX_CHARS = 6_381;
+/**
+ * The rule 6 and 11 clauses that name a delegate as the approver fit in this many characters (a CI test holds it).
+ * They print only while the owner holds a class delegated (T2743), on top of CORE_PACK_MAX_CHARS as the lead's lines
+ * are, so while a grant is active a team rules file near its limit may reach a session as a pointer.
+ */
+export const DELEGATED_CLAUSES_MAX_CHARS = 170;
 /** The kept local rules the core pack lists [ruleConflicts] fit in this many characters (see `renderKeptRules`). */
 export const KEPT_RULES_MAX_CHARS = 420;
 /**
@@ -243,9 +249,11 @@ export interface RulesClock {
  * Each core rule's text, filled from the team's config. Each rule names the config key
  * behind any value it prints, so a team changes a number without forking the text. A step only one
  * platform needs, like removing a worktree without following its node_modules junction on Windows, prints on that platform alone.
- * The queue cutoff is named on the team's clock, for the day `clock.now` falls on.
+ * The queue cutoff is named on the team's clock, for the day `clock.now` falls on. `delegated` is whether the owner
+ * holds a class of an owner gate delegated now (delegations/log.ts): rules 6 and 11 then say whose approval that class
+ * takes. Off, the texts are those every rule hash is taken from, so a grant never reads as an edited rule.
  */
-export function coreRuleTexts(config: KitConfig, command: string, platform: NodeJS.Platform, clock: RulesClock): Readonly<Record<CoreRuleKey, string>> {
+export function coreRuleTexts(config: KitConfig, command: string, platform: NodeJS.Platform, clock: RulesClock, delegated = false): Readonly<Record<CoreRuleKey, string>> {
   const { roles, skills, budget } = config;
   const cutoff = queueCutoffSpan(clock.now.getTime(), config.delivery.schedule.queueCutoffUtc);
   const zone = TimeZone.resolve(config.timeZone, clock.machineZone);
@@ -281,7 +289,8 @@ export function coreRuleTexts(config: KitConfig, command: string, platform: Node
       " A loop, cron or scheduled wake-up needs the lead's OK and a written stop. Looping or off your task: stop, ask your leader.",
     'owner-gates':
       `Silence is consent only within the sender's authority, never for owner gates: ${list(config.ownerGates)} [ownerGates].` +
-      " An owner's order, relayed or not, approves its work and proof unless only the owner sees the result; ask again only for a change or something new.",
+      " An owner's order, relayed or not, approves its work and proof unless only the owner sees the result; ask again only for a change or something new." +
+      (delegated ? ` A class the owner delegated (\`${command} delegation list\`) is its delegate's to approve, under its conditions doc.` : ''),
     deploy:
       "Deploy ASAP once a change can be verified; state each fix's evidence and when it will exist, building nothing on it before." +
       queuedSteps(config.delivery, command, cutoffSpan),
@@ -320,7 +329,7 @@ export function coreRuleTexts(config: KitConfig, command: string, platform: Node
     data:
       // The dry run's counts (inserted, unchanged, changed) are the guide's; the parity run's differing rows stay here,
       // as a derived-data delete is the one a regenerate cannot undo unseen (T2539).
-      "Hand-run changes or deletes of stored data need the owner's OK after counts or a preview; data-writing code ships a read-only dry run." +
+      `Hand-run changes or deletes of stored data need the owner's OK${delegated ? ", or a delegate's for a class the owner delegated," : ''} after counts or a preview; data-writing code ships a read-only dry run.` +
       ' Deleting derived data needs a verified regenerate tool and a parity run explaining each differing row; archive history and audit data before any TTL.' +
       handStepClause(roles.securityReviewer) +
       ' Never print secrets; bind local services to 127.0.0.1.' +
@@ -360,10 +369,10 @@ export function coreRuleTexts(config: KitConfig, command: string, platform: Node
 
 /**
  * The always-loaded core rules (`coreRuleTexts`), numbered, with the kept local rules under them: those of the teams
- * above the session's (`above`, root first), then its own team's.
+ * above the session's (`above`, root first), then its own team's. `delegated`: as `coreRuleTexts` takes it.
  */
-export function renderCorePack(config: KitConfig, command: string, platform: NodeJS.Platform, clock: RulesClock, above: readonly KeptRule[] = []): string {
-  const rules = coreRuleTexts(config, command, platform, clock);
+export function renderCorePack(config: KitConfig, command: string, platform: NodeJS.Platform, clock: RulesClock, above: readonly KeptRule[] = [], delegated = false): string {
+  const rules = coreRuleTexts(config, command, platform, clock, delegated);
   const kept = renderKeptRules([...above, ...config.ruleConflicts], command);
   const except = kept === '' ? '' : ', except the kept local rules below [ruleConflicts]';
   return [
