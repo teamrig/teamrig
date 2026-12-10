@@ -445,11 +445,23 @@ A workflow whose failure needs a hand soon, a release or a publish, say, can be 
 ```
 
 Each automatic run reads the latest finished run of each watched workflow on its repository's default branch, with the
-owner's token, which then also needs **Actions: Read-only**. A run that ends failed, timed out or never started, after
-one that passed or as the first one read, wakes each session in `notify` (the lead when it names none) with a line
-naming the workflow, the commit and the run's link, and pages the owner through the `alerts` page webhook; when no page
-goes, the lead is woken with why. A workflow that keeps failing is not told again; its next passing run is told once,
-unwoken. A cancelled run, or one waiting on a person, changes nothing. A workflow GitHub does not show (renamed,
+owner's token, which then also needs **Actions: Read-only**. A run that ends failed, timed out, cancelled or never
+started, after one that passed or as the first one read, wakes each session in `notify` (the lead when it names none)
+with a line naming the workflow, the commit and the run's link, and pages the owner through the `alerts` page webhook;
+when no page goes, the lead is woken with why. A cancelled run counts as failed: a watched run cancelled by hand, or
+by a newer run that never ends, did not do its job. A workflow that keeps failing is not told again; its next passing
+run is told once, unwoken. A run waiting on a person changes nothing.
+
+A scheduled workflow that stops running, or one disabled, would otherwise read as one that keeps passing. Give it a
+number of hours (2 to 720) in `staleHours`, and its newest finished run ending longer ago than that is told and paged
+like a failure, once, naming when that run ended:
+
+```json
+"github": { "failedRuns": { "workflows": ["acme/web/release.yml"], "staleHours": { "acme/web/release.yml": 26 } } }
+```
+
+A run within the hours again is told once, unwoken. A failing workflow is never also told as stale, and a workflow
+not named in `staleHours` never goes stale (the default). A workflow GitHub does not show (renamed,
 removed, or a token without Actions: Read) fails the run, which the lead hears once, as for a repository it could not
 read. Only sessions of your own team are told: a team above hears it through your lead. With no workflow listed (the
 default), nothing is read.
