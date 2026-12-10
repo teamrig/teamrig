@@ -40,6 +40,7 @@ import { dueStartHolds, dueVerifyHold, heldStart, heldStartNotice, metStartNotic
 import { readAs, TaskTree } from "../../register/tree.js";
 import { approvalNotice, blockerNotice, endedNotice, formatTask, formatTaskDetail, formatTaskTree, formatVerifyRow, formatWatchRow, personWaitNotice, selectTasks } from "../../register/views.js";
 import { isPeerWait, sameWait, waitContext } from "../../register/waits.js";
+import { waitedOnByOthers } from "../../register/waited-on.js";
 import { wipHold } from "../../register/wip.js";
 import { lintSkills } from "../../skills/lint.js";
 import { skillsToLint } from "../../skills/run-scripts.js";
@@ -633,7 +634,8 @@ async function startGatesOf(register, goalRecords, caller, id, input, now, zone,
     const due = dueStartHolds(task, input.status, tasks, now, zone, config.register.maxVerifying);
     // The goal records count only for a task with a prep marker, so no other start reads them.
     const goals = task.prepares === null ? undefined : await goalRecords.sliced();
-    const wip = wipHold({ ...input, task, ...(goals === undefined ? {} : { goals }) }, tasks.values(), waitContext(tasks, now, zone, elsewhere), config.focus, config.register.ownerSource);
+    const waitedOn = waitedOnByOthers(tasks, elsewhere);
+    const wip = wipHold({ ...input, task, waitedOn, ...(goals === undefined ? {} : { goals }) }, tasks.values(), waitContext(tasks, now, zone, elsewhere), config.focus, config.register.ownerSource);
     return { held: holds.length === 0 ? undefined : { task, holds }, due: due.length === 0 ? undefined : { task, due }, wip };
 }
 /**

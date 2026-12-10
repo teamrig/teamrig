@@ -404,6 +404,18 @@ reason: "teamrig commit guard: this runs git without the repository's hooks: git
 are the repository's own checks: let them run and fix what they report; if a hook itself is broken, tell the lead.
 [commitGuard.skipHooks]"
 
+A word only known when the line runs may turn the hooks off too, and with none written out the guard refuses it as a
+question (as under `ask`, whatever `skipHooks` says unless `allow`), naming the word and how to write the line:
+
+- a word where git may read an option (`git commit -m fix $FLAGS`, `git push origin "$b"`), unless it starts with
+  written text other than a dash, such as `"feature/$b"`;
+- an option's value the shell may split into several words or drop: unquoted in bash (`-m $msg`), a `"$@"` or brace
+  list, or any PowerShell or cmd value (Windows PowerShell 5.1 splits one holding a double quote); in bash,
+  `-m "$msg"` and `-m "$(cat <<'EOF' ...)"` stay one word and pass;
+- a `git config` whose key is only known when the line runs.
+
+A word after `--` never counts. A push the push guard already holds back gives its own reason instead.
+
 `commitGuard.skipHooks` sets what such a line gets: `deny` (the default), `ask` (refused too, with the route to take), or `allow`; a missing or
 broken config keeps `deny`, so a config mistake never turns the guard off. It applies whatever
 `pushGuard.protectedBranches` lists, and under `ask` a push the push guard refuses stays refused. Like the push
@@ -1073,9 +1085,9 @@ writes in any team's handover folder (each team's under the kit home, wherever i
 the session's own `<id>.md` in its own team's: another session's handover, any `<id>.owner.md`, a path below the
 folder or the folder itself, in any spelling of the path (slashes, `.` and `..`, case, a link or a short name). The
 reason starts "teamrig handover guard: this Write writes <path>, ..." and names why: not the session's own handover,
-or what the owner typed, which only teamrig writes. A tab not bound to a session of the team keeps every `<id>.md`
-writable, so a roster it cannot read never stops a session writing its handover before a refresh; `<id>.owner.md`
-stays refused. Read a handover with the Read tool; one that looks wrong goes to its session or the lead. Like the
+or what the owner typed, which only teamrig writes. A tab not bound to a session of the team (its team config or
+roster did not load, or no session is bound) is refused every handover write, its own team's folder too, as it cannot
+tell whose handover a file is: fix the config, or bind the tab, before a refresh. Read a handover with the Read tool; one that looks wrong goes to its session or the lead. Like the
 delivery guard it reads only file tools' calls.
 
 ## Before a write or a shell command: the service-role guard

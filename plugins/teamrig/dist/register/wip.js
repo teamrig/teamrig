@@ -6,8 +6,8 @@ import { bandOf } from "./score.js";
  * Roadmap or Maintenance work is held while its owner holds Roadmap work that can move, or once its class has spent
  * its share of the week: under `focus.allocationPolicy` `work-conserving` (#2769) only while its owner holds work of a
  * class under its share that can move, as a session with nothing else to do would idle on a plan for the week; under
- * `fixed` until the week resets. Any start is held past `focus.wip.maxInProgress`, as work spread over many tasks
- * finishes none of them.
+ * `fixed` until the week resets. The share holds no task another session waits on (T6455). Any start is held past
+ * `focus.wip.maxInProgress`, as work spread over many tasks finishes none of them.
  */
 /** How many tasks a hold names before it counts the rest. */
 const NAMED_TASKS = 3;
@@ -63,8 +63,9 @@ function spentHold(task, workClass, others, spentClasses, context, focus) {
  * owner sets its status, so a reopen here is always the session's own. `--one-commit` is the way past for a small fix.
  * Near-term prep (a design, study or prep plan for a ranked goal's open or next slice) runs now, ahead of its turn
  * (T2453), so it skips the class holds; it still counts against the cap, as it is started work like any other.
+ * A task another session waits on skips only the class-share hold: that hold is budget, the others are order and focus.
  */
-export function wipHold({ task, status, oneCommit, spentClasses, goals }, tasks, context, focus, ownerSource) {
+export function wipHold({ task, status, oneCommit, spentClasses, waitedOn, goals }, tasks, context, focus, ownerSource) {
     const workClass = classOf(task, focus);
     if (focus.wip.mode === 'off' || status !== 'in-progress' || NOT_A_START.includes(task.status) || oneCommit === true || isExempt(task, workClass, focus, ownerSource)) {
         return undefined;
@@ -72,7 +73,8 @@ export function wipHold({ task, status, oneCommit, spentClasses, goals }, tasks,
     const others = [...tasks].filter((held) => held.owner === task.owner && held.id !== task.id);
     const nearPrep = goals !== undefined && prepStanding(task, goals) === 'near';
     if (!nearPrep && workClass !== focus.roadmapClass && workClass !== focus.maintenanceClass) {
-        const spent = spentClasses !== undefined && spentClasses.has(workClass) ? spentHold(task, workClass, others, spentClasses, context, focus) : undefined;
+        const shareHolds = spentClasses !== undefined && spentClasses.has(workClass) && waitedOn?.has(task.id) !== true;
+        const spent = shareHolds ? spentHold(task, workClass, others, spentClasses, context, focus) : undefined;
         if (spent !== undefined) {
             return spent;
         }

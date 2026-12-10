@@ -1,0 +1,104 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { text } from 'node:stream/consumers';
+import { nodeGuardHost, type GuardHostDeps, type GuardProcess } from './guard-host.ts';
+
+/** A stand-in for Node.js's process and globals that records what the host asks of them. */
+class FakeNode {
+  readonly listeners: { readonly event: string; readonly listener: (cause: unknown) => void }[] = [];
+  readonly exits: number[] = [];
+  readonly writes: { readonly fd: number; readonly text: string }[] = [];
+  readonly timers: { readonly ms: number; readonly fire: () => void; unrefs: number }[] = [];
+  readonly process: GuardProcess;
+
+  constructor(input: string) {
+    const { listeners, exits } = this;
+    this.process = {
+      on(event, listener) {
+        listeners.push({ event, listener });
+      },
+      exit(code) {
+        exits.push(code);
+      },
+      exitCode: undefined,
+      stdin: Readable.from([input]),
+    };
+  }
+
+  deps(): GuardHostDeps {
+    return {
+      process: this.process,
+      setTimeout: (fire, ms) => {
+        const timer = { ms, fire, unrefs: 0 };
+        this.timers.push(timer);
+        return {
+          unref: () => {
+            timer.unrefs += 1;
+          },
+        };
+      },
+      writeSync: (fd, written) => {
+        this.writes.push({ fd, text: written });
+      },
+      text,
+    };
+  }
+}
+
+describe('nodeGuardHost', () => {
+  it('hands both an uncaught exception and an unhandled rejection to the fatal listener', () => {
+    const node = new FakeNode('');
+    const seen: unknown[] = [];
+    nodeGuardHost(node.deps()).onFatal((cause) => seen.push(cause));
+    assert.deepEqual(
+      node.listeners.map((entry) => entry.event),
+      ['uncaughtException', 'unhandledRejection'],
+    );
+    for (const [index, entry] of node.listeners.entries()) {
+      entry.listener(`cause ${String(index)}`);
+    }
+    assert.deepEqual(seen, ['cause 0', 'cause 1']);
+  });
+
+  it('starts the limit as a timer that fires the call, and releases it by unref, never by clearing it', () => {
+    const node = new FakeNode('');
+    let fired = 0;
+    const limit = nodeGuardHost(node.deps()).startLimit(12_000, () => {
+      fired += 1;
+    });
+    const [timer] = node.timers;
+    assert.ok(timer !== undefined);
+    assert.equal(timer.ms, 12_000);
+    limit.release();
+    assert.equal(timer.unrefs, 1);
+    timer.fire();
+    assert.equal(fired, 1);
+  });
+
+  it('writes the answer to stdout and the reason to stderr, synchronously', () => {
+    const node = new FakeNode('');
+    const host = nodeGuardHost(node.deps());
+    host.write('{"ok":true}\n');
+    host.writeError('teamrig blocked this call\n');
+    assert.deepEqual(node.writes, [
+      { fd: 1, text: '{"ok":true}\n' },
+      { fd: 2, text: 'teamrig blocked this call\n' },
+    ]);
+  });
+
+  it('ends the process now on exit, and sets the code it ends with once its work drains', () => {
+    const node = new FakeNode('');
+    const host = nodeGuardHost(node.deps());
+    host.setExitCode(2);
+    assert.equal(node.process.exitCode, 2);
+    assert.deepEqual(node.exits, []);
+    host.exit(2);
+    assert.deepEqual(node.exits, [2]);
+  });
+
+  it("reads the hook's input as the whole of stdin", async () => {
+    const node = new FakeNode('{"tool_name":"Bash"}');
+    assert.equal(await nodeGuardHost(node.deps()).readStdin(), '{"tool_name":"Bash"}');
+  });
+});

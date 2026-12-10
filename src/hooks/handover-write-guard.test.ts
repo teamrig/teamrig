@@ -111,10 +111,11 @@ describe('handoverWriteGuardReply', () => {
     assert.match((await reasonOf(`${OWN}/lead.md:s`)) ?? '', /not dev's own handover/);
   });
 
-  it('lets an unbound tab write any <id>.md but never an .owner.md or a path below the folder', async () => {
+  it('refuses an unbound tab every handover write, its own team folder too (T6680)', async () => {
     const unbound = env({ session: undefined });
-    assert.equal(await reasonOf(`${OWN}/lead.md`, unbound), undefined);
-    assert.equal(await reasonOf(`${OTHER}/web.md`, unbound), undefined);
+    for (const path of [`${OWN}/lead.md`, `${OWN}/dev.md`, `${OTHER}/web.md`]) {
+      assert.match((await reasonOf(path, unbound)) ?? '', /from a tab bound to no team session/, path);
+    }
     assert.match((await reasonOf(`${OWN}/lead.owner.md`, unbound)) ?? '', /what the owner typed/);
     assert.match((await reasonOf(`${OWN}/old/lead.md`, unbound)) ?? '', /a path below a handover folder/);
   });

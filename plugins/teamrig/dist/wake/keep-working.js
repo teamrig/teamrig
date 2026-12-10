@@ -1,5 +1,6 @@
 import { KIT_NAME } from "../core/home.js";
 import { waitContext, waitsText } from "../register/waits.js";
+import { waitedOnByOthers } from "../register/waited-on.js";
 import { startableTasks } from "./day-start.js";
 import { taskListText } from "./decide.js";
 import { isExemptFromRest, restExemptionOf } from "./exempt.js";
@@ -36,8 +37,9 @@ export function keepWorkingOf(input) {
         return undefined;
     }
     const context = waitContext(tasks, new Date(now), zone, elsewhere);
+    const waitedOn = waitedOnByOthers(tasks, elsewhere);
     const allowed = (task) => !rest.held || isExemptFromRest(task, exemption);
-    const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => task.id !== waiting.id && allowed(task) && startsNow(task, tasks, context, startGate));
+    const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => task.id !== waiting.id && allowed(task) && startsNow(task, tasks, context, startGate, waitedOn));
     return startable.length === 0 ? undefined : { waiting, startable };
 }
 /**

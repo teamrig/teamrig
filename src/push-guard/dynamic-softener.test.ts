@@ -69,9 +69,16 @@ describe('hookSkips: a --verify with a word only known when it runs among the op
 
   it('still trusts a --verify with every option word written out, or the word after --', () => {
     for (const dialect of DIALECTS) {
-      for (const command of ['git commit --no-verify -m x --verify', 'git commit --no-verify --verify -- $v', 'git commit -m $v']) {
+      for (const command of ['git commit --no-verify -m x --verify', 'git commit --no-verify --verify -- $v']) {
         assert.deepEqual(skips(command, dialect), [], `${dialect}: ${command}`);
       }
+    }
+  });
+
+  it('doubts an unquoted value with no skip written, as the shell may split it into an option (T4163)', () => {
+    for (const dialect of DIALECTS) {
+      assert.deepEqual(skips('git commit -m $v', dialect), ['commit|$v'], dialect);
+      assert.equal(hookSkips(findGitInvocations('git commit -m $v', { cwd: CWD, home: HOME, dialect, git: new FeatureRepo() }).invocations)[0]?.doubt, true, dialect);
     }
   });
 });

@@ -26,6 +26,7 @@ import { asksReview, missedTaskIds, reviewGap, reviewGapText, reviewProblem, rev
 import { loopFix, needPath, NO_TASKS_ELSEWHERE, pathText, type TasksElsewhere } from './tree.ts';
 import { dueStartHolds, dueVerifyHold, heldStart, startHolds, WATCH_USAGE } from './verify.ts';
 import { isPeerWait, isReady, sameWait, sameWaits, unfinishedAfter, waitContext, waitSpelling, type PersonWait, type PersonWaitKind, type WaitReason } from './waits.ts';
+import { waitedOnByOthers } from './waited-on.ts';
 import { wipHold } from './wip.ts';
 import { MIGRATE_COMMAND } from '../permissions/service-commands.ts';
 import type { OwnerProofRecord } from '../owner-proof/record.ts';
@@ -534,7 +535,8 @@ export class RegisterPolicy {
     // Ranked work goes first and work in progress stays few (T2076); `warn` lets the start through and the CLI warns.
     const { focus } = this.config;
     const moves = waitContext(context.state.tasks, context.now, context.zone, context.elsewhere);
-    const wip = wipHold({ ...input, task, goals: context.goals }, context.state.tasks.values(), moves, focus, register.ownerSource);
+    const waitedOn = waitedOnByOthers(context.state.tasks, context.elsewhere);
+    const wip = wipHold({ ...input, task, goals: context.goals, waitedOn }, context.state.tasks.values(), moves, focus, register.ownerSource);
     if (wip !== undefined && focus.wip.mode === 'refuse') {
       return refuse(wip);
     }

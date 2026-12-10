@@ -1,0 +1,26 @@
+/**
+ * The host the guard entry runs its guard on (T1818), built here and not in the entry so its specs run in-process: the
+ * entry's own specs run it as a child, where a host too loaded to answer in time ends the run at the limit before the
+ * answer's writes, and those writes went uncounted by the coverage gate (T6851). Writes are synchronous: the runner may
+ * end the process right after one.
+ */
+export function nodeGuardHost(deps) {
+    const { process } = deps;
+    return {
+        onFatal: (listener) => {
+            process.on('uncaughtException', listener);
+            process.on('unhandledRejection', listener);
+        },
+        startLimit: (ms, fire) => {
+            const timer = deps.setTimeout(fire, ms);
+            return { release: () => timer.unref() };
+        },
+        write: (text) => deps.writeSync(1, text),
+        writeError: (text) => deps.writeSync(2, text),
+        exit: (code) => process.exit(code),
+        setExitCode: (code) => {
+            process.exitCode = code;
+        },
+        readStdin: () => deps.text(process.stdin),
+    };
+}

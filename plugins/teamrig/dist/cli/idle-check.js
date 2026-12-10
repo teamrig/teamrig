@@ -18,6 +18,7 @@ import { REPLY_TAIL_BYTES } from "../turn-log/reply.js";
 import { seenLinesOf, unseenLinesOf } from "../inbox/inbox.js";
 import { asksNowOf, urgentLinesText, WakeAsks } from "../wake/asks.js";
 import { startableTasks } from "../wake/day-start.js";
+import { waitedOnByOthers } from "../register/waited-on.js";
 import { startsNow } from "../wake/start-gate.js";
 import { queuedTasksOf } from "../wake/rush-poke.js";
 import { inboxDepsOf } from "./commands/inbox.js";
@@ -164,7 +165,8 @@ export function neverClosedWhy(config, roster, facts, id) {
 export function startableOf(config, facts, id, cap) {
     const { tasks, elsewhere, now, zone, startGate } = facts;
     const context = waitContext(tasks, new Date(now), zone, elsewhere);
-    return startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption).filter((task) => startsNow(task, tasks, context, startGate));
+    const waitedOn = waitedOnByOthers(tasks, elsewhere);
+    return startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption).filter((task) => startsNow(task, tasks, context, startGate, waitedOn));
 }
 /**
  * Whether `id` closes, with the checks in the order they cost: the delivery owner's role or a lead's that

@@ -25,7 +25,7 @@ function onceOf(read) {
     let session;
     return () => (session ??= read());
 }
-/** Why a landing is refused, or undefined when it is the tab's own handover (or any `<id>.md` from an unbound tab). */
+/** Why a landing is refused, or undefined when it is the tab's own handover; an unbound tab owns none. */
 async function landingRefusal(landing, session, env) {
     const segments = landing.rest.split('/').filter((segment) => segment !== '');
     const [name] = segments;
@@ -40,7 +40,7 @@ async function landingRefusal(landing, session, env) {
     }
     const own = await session();
     if (own === undefined) {
-        return undefined;
+        return 'from a tab bound to no team session (its team config or roster did not load, or no session is bound), which cannot tell whose handover this is';
     }
     return landing.folder.own && name === posix.basename(keyOf(`${own}.md`, env)) ? undefined : `not ${own}'s own handover`;
 }

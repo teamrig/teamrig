@@ -158,6 +158,8 @@ stopped. Before each Bash or PowerShell command, the push guard's hook also refu
 `--no-verify` on `git commit`, `push`, `merge`, `pull`, `rebase`, `am` or `send-email` (and `-n` where it means the
 same, on `commit` and `am`), a husky switch (`HUSKY=0`, `HUSKY_SKIP_HOOKS`), and a `core.hooksPath` override,
 whether given for the run (`git -c`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_<n>`) or written with `git config`.
+A word only known when the line runs that may do the same, such as `$FLAGS` where git reads options or an unquoted
+`-m $msg` the shell may split, is refused as a question; `-m "$msg"` in bash, or a path or branch after `--`, passes.
 `commitGuard.skipHooks` (`deny` by default, `ask` or `allow`) sets what such a line gets; a missing or broken config
 keeps `deny`. A rule in a team's instructions can be missed; the guard holds it on every line.
 

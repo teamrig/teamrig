@@ -20,6 +20,14 @@ export interface ShellWord {
   /** True when part of the word is only known when the shell runs it: a variable, a substitution, a brace list. */
   readonly dynamic: boolean;
   /**
+   * bash only: true for a dynamic word bash always hands on as one word, whatever its value: every expansion in it is
+   * quoted (`"$msg"`, `"$(cat f)"`) and none is `$@` or `${list[@]}`, which make one word per item. An unquoted
+   * expansion is split at spaces and dropped when empty, and a brace list makes several words. Absent elsewhere, so a
+   * reader that needs one word takes a PowerShell or cmd word as possibly several: Windows PowerShell 5.1 splits a
+   * native argument at a double quote in its value, and cmd reads `%NAME%`'s value as part of the line.
+   */
+  readonly oneWord?: true;
+  /**
    * bash only: the word as text and plain variable references, in order. Absent when anything else in it
    * is only known when it runs: a substitution, `${...}` with an operator, `$1` or `$@`, a brace list.
    */
@@ -596,6 +604,8 @@ class WordBuilder {
   /** The text kept as written, every piece but the dynamic ones; see {@link ShellWord.held}. */
   private literal = '';
   private dynamic = false;
+  /** True once a piece may make the word several words or none; see {@link ShellWord.oneWord}. */
+  private splits = false;
   private started = false;
   private brace = false;
   private braceList = false;
@@ -630,21 +640,20 @@ class WordBuilder {
     return this.dynamic;
   }
 
-  /** Adds text; a piece read through a quote or an escape is `quoted`, as is any text outside bash. */
+  /**
+   * Adds text; a piece read through a quote or an escape is `quoted`, as is any text outside bash. A `dynamic` piece
+   * may make the word several words or none (see {@link ShellWord.oneWord}).
+   */
   add(chars: string, piece: Piece = 'quoted'): void {
-    if (this.cut) {
-      return;
-    }
-    const nul = this.cutsAtNul ? chars.indexOf('\0') : -1;
-    const kept = nul === -1 ? chars : chars.slice(0, nul);
-    this.cut = nul !== -1;
-    this.text += kept;
-    this.literal += piece === 'dynamic' ? '' : kept;
-    this.started = true;
-    this.dynamic ||= piece === 'dynamic';
-    if (this.parts !== undefined) {
-      this.parts = piece === 'dynamic' ? undefined : withText(this.parts, kept, piece === 'quoted');
-    }
+    this.append(chars, piece, piece === 'dynamic');
+  }
+
+  /**
+   * Adds a bash command substitution as written, `quoted` inside double quotes or an expanding body, where its output
+   * stays one word. A process substitution stays one word too: bash hands on the name of a pipe, such as `/dev/fd/63`.
+   */
+  addSubstitution(written: string, quoted: boolean): void {
+    this.append(written, 'dynamic', !quoted);
   }
 
   /** Adds a `$` expansion as written; a plain variable stays a part, `quoted` inside double quotes or an expanding body. */
@@ -655,8 +664,27 @@ class WordBuilder {
     this.text += written;
     this.started = true;
     this.dynamic = true;
+    // A quoted `$@` or `${list[@]}` still makes one word per item; a `@` anywhere else in it counts too.
+    this.splits ||= !quoted || written.includes('@');
     if (this.parts !== undefined) {
       this.parts = withVariable(this.parts, written, quoted);
+    }
+  }
+
+  private append(chars: string, piece: Piece, splits: boolean): void {
+    if (this.cut) {
+      return;
+    }
+    const nul = this.cutsAtNul ? chars.indexOf('\0') : -1;
+    const kept = nul === -1 ? chars : chars.slice(0, nul);
+    this.cut = nul !== -1;
+    this.text += kept;
+    this.literal += piece === 'dynamic' ? '' : kept;
+    this.started = true;
+    this.dynamic ||= piece === 'dynamic';
+    this.splits ||= splits;
+    if (this.parts !== undefined) {
+      this.parts = piece === 'dynamic' ? undefined : withText(this.parts, kept, piece === 'quoted');
     }
   }
 
@@ -679,6 +707,7 @@ class WordBuilder {
     this.text = '';
     this.literal = '';
     this.dynamic = false;
+    this.splits = false;
     this.started = false;
     this.brace = false;
     this.braceList = false;
@@ -692,7 +721,8 @@ class WordBuilder {
   word(): ShellWord {
     const held = this.tracksParts && SUBSTITUTION.test(this.literal) ? { held: this.literal } : {};
     const string = this.string ? { string: true as const } : {};
-    const word = { text: this.text, dynamic: this.dynamic || this.braceList, ...held, ...string };
+    const oneWord = this.tracksParts && this.dynamic && !this.splits && !this.braceList ? { oneWord: true as const } : {};
+    const word = { text: this.text, dynamic: this.dynamic || this.braceList, ...held, ...string, ...oneWord };
     return this.tracksParts && this.parts !== undefined && !this.braceList ? { ...word, parts: this.parts } : word;
   }
 }
@@ -1346,7 +1376,7 @@ class Scanner {
       } else if (char === '$') {
         this.readDollar(word, true);
       } else if (this.dialect === 'bash' && char === '`') {
-        this.readBackticks(word);
+        this.readBackticks(word, true);
       } else {
         word.add(char);
         this.index += 1;
@@ -1479,7 +1509,7 @@ class Scanner {
     } else if (char === '\\') {
       this.readEscape(word);
     } else if (char === '`') {
-      this.readBackticks(word);
+      this.readBackticks(word, false);
     } else if (char === '$') {
       this.readDollar(word, false);
     } else {
@@ -1593,7 +1623,7 @@ class Scanner {
       } else if (this.dialect !== 'cmd' && char === '$') {
         this.readDollar(word, true);
       } else if (this.dialect === 'bash' && char === '`') {
-        this.readBackticks(word);
+        this.readBackticks(word, true);
       } else if (this.dialect === 'cmd' && (char === '%' || char === '!')) {
         this.readCmdVariable(word);
       } else {
@@ -1739,7 +1769,7 @@ class Scanner {
       } else if (char === '$') {
         this.readDollar(inner, true);
       } else if (char === '`') {
-        this.readBackticks(inner);
+        this.readBackticks(inner, true);
       } else {
         this.index += 1;
       }
@@ -1786,7 +1816,7 @@ class Scanner {
       if (char === '$') {
         this.readDollar(inner, quoted);
       } else if (char === '`') {
-        this.readBackticks(inner);
+        this.readBackticks(inner, quoted);
       } else if (char === '"') {
         this.readDoubleQuoted(inner);
       } else if (char === '\\') {
@@ -1813,10 +1843,11 @@ class Scanner {
   }
 
   /**
-   * bash backticks: the commands inside are read as their own line, in a subshell; the word keeps them as written. An
-   * escaped backtick is part of that line, so it opens a nested substitution only when the line is read.
+   * bash backticks, `quoted` inside double quotes or an expanding body: the commands inside are read as their own line,
+   * in a subshell; the word keeps them as written. An escaped backtick is part of that line, so it opens a nested
+   * substitution only when the line is read.
    */
-  private readBackticks(word: WordBuilder): void {
+  private readBackticks(word: WordBuilder, quoted: boolean): void {
     const start = this.index;
     let inner = '';
     this.index += 1;
@@ -1849,7 +1880,7 @@ class Scanner {
       this.skipped ||= nested.skipped;
       this.bindingsUnclear ||= nested.bindingsUnclear;
     }
-    word.add(this.source.slice(start, this.index), 'dynamic');
+    word.addSubstitution(this.source.slice(start, this.index), quoted);
   }
 
   /** bash `<(...)` and `>(...)`: a process substitution, read like `$(...)`; false at a plain redirection. */
@@ -1860,7 +1891,7 @@ class Scanner {
     const start = this.index;
     this.index += 2;
     this.readSubstitution();
-    word.add(this.source.slice(start, this.index), 'dynamic');
+    word.addSubstitution(this.source.slice(start, this.index), true);
     return true;
   }
 

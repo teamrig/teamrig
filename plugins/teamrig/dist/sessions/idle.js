@@ -6,6 +6,7 @@ import { asksDecision, inputTextOf } from "../tabs/status.js";
 import { replyOf } from "../turn-log/reply.js";
 import { startableTasks } from "../wake/day-start.js";
 import { isNews } from "../wake/decide.js";
+import { waitedOnByOthers } from "../register/waited-on.js";
 import { startsNow } from "../wake/start-gate.js";
 /**
  * Whether an idle session closes and a closed one reopens, pure (T1100). One rule serves both: a session closes when
@@ -136,7 +137,8 @@ export function reopenVerdict(input) {
         return { kind: 'needed', waiting };
     }
     const context = waitContext(tasks, new Date(now), zone, elsewhere);
-    const starts = (task) => startsNow(task, tasks, context, input.startGate);
+    const waitedOn = waitedOnByOthers(tasks, elsewhere);
+    const starts = (task) => startsNow(task, tasks, context, input.startGate, waitedOn);
     const handed = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption).filter((task) => isNews(task, session, tasks, elsewhere, zone) && starts(task));
     if (handed.length > 0) {
         return { kind: 'handed', tasks: handed };

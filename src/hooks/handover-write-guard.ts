@@ -26,8 +26,9 @@ export interface HandoverWriteGuardEnv extends PlaceKeyEnv {
   readonly folders: readonly HandoverFolder[];
   /**
    * The team session the tab is bound to, or undefined for an unbound tab, read only when a write lands in a handover
-   * folder. An unbound tab keeps its own `<id>.md` writable, as a roster it cannot read must never stop a session
-   * writing its handover before a refresh; every other entry stays refused.
+   * folder. An unbound tab (its team config or roster did not load, or no session is bound) is refused every handover
+   * write, its own team's folder too: it cannot tell whose `<id>.md` it holds, so letting it write one would let it
+   * overwrite a teammate's next steps (security T6677, T6680).
    */
   readonly session: () => Promise<string | undefined>;
 }
@@ -64,7 +65,7 @@ function onceOf(read: () => Promise<string | undefined>): () => Promise<string |
   return () => (session ??= read());
 }
 
-/** Why a landing is refused, or undefined when it is the tab's own handover (or any `<id>.md` from an unbound tab). */
+/** Why a landing is refused, or undefined when it is the tab's own handover; an unbound tab owns none. */
 async function landingRefusal(landing: Landing, session: () => Promise<string | undefined>, env: HandoverWriteGuardEnv): Promise<string | undefined> {
   const segments = landing.rest.split('/').filter((segment) => segment !== '');
   const [name] = segments;
@@ -79,7 +80,7 @@ async function landingRefusal(landing: Landing, session: () => Promise<string | 
   }
   const own = await session();
   if (own === undefined) {
-    return undefined;
+    return 'from a tab bound to no team session (its team config or roster did not load, or no session is bound), which cannot tell whose handover this is';
   }
   return landing.folder.own && name === posix.basename(keyOf(`${own}.md`, env)) ? undefined : `not ${own}'s own handover`;
 }

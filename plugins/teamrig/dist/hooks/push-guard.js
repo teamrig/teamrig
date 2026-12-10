@@ -24,11 +24,35 @@ export function commitsOf(load) {
 export function skipHooksOf(load) {
     return load?.status === 'loaded' ? load.config.commitGuard.skipHooks : DEFAULT_COMMIT_GUARD.skipHooks;
 }
-/** Why the guard stops a line that runs git without the repository's hooks, naming each skip as written. */
+/** Each skip among `skips` as `git <command> (<what>)`, once. */
+function namedSkips(skips) {
+    return [...new Set(skips.map((skip) => `git ${skip.subcommand} (${skip.by})`))].join(', ');
+}
+/**
+ * Why the guard stops a line that runs git without the repository's hooks, naming each skip as written, then each
+ * word only known when it runs that may turn them off, with how to write the line so the guard can read it.
+ */
 export function skipHooksReason(skips) {
-    const named = [...new Set(skips.map((skip) => `git ${skip.subcommand} (${skip.by})`))].join(', ');
-    return (`teamrig commit guard: this runs git without the repository's hooks: ${named}. The hooks are the repository's ` +
-        "own checks: let them run and fix what they report; if a hook itself is broken, tell the lead. [commitGuard.skipHooks]");
+    const written = skips.filter((skip) => !skip.doubt);
+    const doubts = skips.filter((skip) => skip.doubt);
+    const said = written.length === 0 ? [] : [`this runs git without the repository's hooks: ${namedSkips(written)}.`];
+    const doubted = doubts.length === 0
+        ? []
+        : [
+            // The guard's prefix ends in a colon: the first sentence after it starts in lower case.
+            `${said.length === 0 ? 'a' : 'A'} word only known when it runs may turn the repository's hooks off: ` +
+                `${namedSkips(doubts)}. Write that word out, give an option's value in double quotes in bash ` +
+                '(-m "$msg"), or put a path or a branch after --.',
+        ];
+    return (`teamrig commit guard: ${[...said, ...doubted].join(' ')} The hooks are the repository's own checks: let them run ` +
+        'and fix what they report; if a hook itself is broken, tell the lead. [commitGuard.skipHooks]');
+}
+/**
+ * How the guard holds back a line with hook skips: as `skipHooks` says when one is written out; a line whose only
+ * skips are doubts is held back as a question, as the push guard holds a push it cannot read.
+ */
+export function skipHooksHold(skipHooks, skips) {
+    return skips.some((skip) => !skip.doubt) ? skipHooks : 'ask';
 }
 /** The large commits the updates would send, each once. A range git cannot list or gave no answer for adds none, so a broken or slow log never blocks a push. */
 function largeCommitsIn(updates, env) {
@@ -137,9 +161,10 @@ export async function pushGuardReply(event, env) {
     });
     const verdict = strictestVerdict(readings.map((reading) => reading.verdict));
     if (env.skipHooks !== 'allow') {
-        const skips = readings.flatMap(({ found }) => hookSkips(found.invocations));
+        // A push the guard already holds back names its own doubt about the line, which says more than a hooks doubt.
+        const skips = readings.flatMap(({ found }) => hookSkips(found.invocations)).filter((skip) => !skip.doubt || verdict.decision === 'allow');
         if (skips.length > 0 && (env.skipHooks === 'deny' || verdict.decision !== 'deny')) {
-            return heldBack(env.skipHooks, skipHooksReason(skips));
+            return heldBack(skipHooksHold(env.skipHooks, skips), skipHooksReason(skips));
         }
     }
     if (verdict.decision === 'allow' && verdict.protectedPush === undefined) {

@@ -124,8 +124,8 @@ describe('runCli: help, version and usage errors', () => {
       "      while its owner holds work under its class's share that can move (focus.allocationPolicy",
       '      work-conserving), or until the week resets (fixed); and any start past focus.wip.maxInProgress tasks',
       '      in progress;',
-      '      a reopen of a verifying or done task is never held; --one-commit starts a one-commit fix all the same,',
-      '      and show keeps the mark on its status line',
+      '      the share holds no task another session waits on, and nothing holds a reopen of a verifying or done',
+      '      task; --one-commit starts a one-commit fix all the same, and show keeps the mark on its status line',
       '      verifying and done need --followups: the tasks the work leaves (a finding, a next step), or none',
       '      (register.requireFollowupsOn); show lists them',
       "      waiting needs --waits: the lead's or the owner's decision or approval, a task to finish first",
@@ -1066,13 +1066,15 @@ describe('runCli: hook pass-record-guard', () => {
     assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: bash(`cat ${handover('app', 'bravo.md')}`) }), { code: EXIT.ok, stdout: [], stderr: [] });
   });
 
-  it('on a broken config, still refuses a write of the owner turns and leaves a tab it cannot bind its <id>.md (T6385)', async () => {
+  it('on a broken config, refuses a tab it cannot bind every handover write, the owner turns and its own <id>.md (T6385, T6680)', async () => {
     const kit = new CliHarness('{ not json');
     const run: RunOptions = { env: { TEAMRIG_SESSION: 'alpha' }, platform: process.platform };
     const owner = await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(TEAM_HOME, 'handover', 'alpha.owner.md')) });
     assert.equal(decisionOf(owner), 'deny');
     assert.match(reasonOf(owner) ?? '', /teamrig handover guard/);
-    assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(TEAM_HOME, 'handover', 'alpha.md')) }), { code: EXIT.ok, stdout: [], stderr: [] });
+    const own = await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(TEAM_HOME, 'handover', 'alpha.md')) });
+    assert.equal(decisionOf(own), 'deny');
+    assert.match(reasonOf(own) ?? '', /teamrig handover guard: .*from a tab bound to no team session/);
   });
 
   it("prints nothing outside a team's projects or for input that is not a hook payload", async () => {

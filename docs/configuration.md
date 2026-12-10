@@ -299,7 +299,7 @@ The commit guard: what a Bash or PowerShell call that runs git without the repos
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `skipHooks` | one of `"deny"`, `"ask"`, `"allow"` | `"deny"` | A Bash or PowerShell call that runs git without the repository's hooks: --no-verify (or -n for git commit and git am), HUSKY set for it, or a core.hooksPath that -c, a GIT\_CONFIG\* variable or git config sets or unsets: deny refuses it, ask refuses it too, its reason naming the route to take (no teamrig hook asks a person), allow lets it run. |
+| `skipHooks` | one of `"deny"`, `"ask"`, `"allow"` | `"deny"` | A Bash or PowerShell call that runs git without the repository's hooks: --no-verify (or -n for git commit and git am), HUSKY set for it, or a core.hooksPath that -c, a GIT\_CONFIG\* variable or git config sets or unsets: deny refuses it, ask refuses it too, its reason naming the route to take (no teamrig hook asks a person), allow lets it run. A word only known when it runs that may do the same (one git may read as an option, an option value the shell may split, or a git config key) is refused as under ask unless this is allow. |
 
 ## `prompts`
 
