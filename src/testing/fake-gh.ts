@@ -4,6 +4,8 @@ import {
   isAssigneeRead,
   isIssueAssigneeRead,
   isCommentsRead,
+  isCommentRead,
+  isCommentEdit,
   COMMENTS_PAGE,
   isUserRead,
   isViewerRead,
@@ -479,6 +481,13 @@ export interface FakeFields {
 /** A file a fake pull request changes: its path, or a rename from the earlier path `from`. */
 export type FakePullFile = string | { readonly filename: string; readonly from: string };
 
+/** A comment `holdsPostedComment` sets: the number of the thread it is on, its author's login and its text. */
+export interface FakePostedComment {
+  readonly issue: number;
+  readonly author: string;
+  readonly body: string;
+}
+
 /**
  * A gh that reaches no network: each request is recorded, so a test can hold every one to a read. A page of the
  * open or closed issue query gets the issues `holds` set for the repository in that state, closed ones changed
@@ -529,6 +538,22 @@ export class FakeGh implements GhRunner {
   private readonly pullReads = new Map<string, PullMark>();
   /** By `owner/name#n`: what the issue writes taken did to the thread, which its REST read shows. */
   private readonly taken = new Map<string, Took>();
+  /** By `<repo> <id>`: the posted comments one comment's read answers and its edit changes. */
+  private readonly postedComments = new Map<string, FakePostedComment>();
+
+  /**
+   * From now on, `repo` holds the comment numbered `id` on its thread `comment.issue`: one comment's read answers it
+   * in REST's shape, and its edit replaces its text; an id it does not hold answers Not Found, as GitHub does.
+   */
+  holdsPostedComment(repo: string, id: number, comment: FakePostedComment): this {
+    this.postedComments.set(`${repo} ${id}`, comment);
+    return this;
+  }
+
+  /** The text the comment numbered `id` of `repo` holds now, after any edit taken; undefined for one it does not hold. */
+  postedCommentText(repo: string, id: number): string | undefined {
+    return this.postedComments.get(`${repo} ${id}`)?.body;
+  }
 
   /**
    * From now on, issue `number` of `repo` (held by `holds`) is a pull request whose own read answers `mark`'s head,
@@ -821,6 +846,12 @@ export class FakeGh implements GhRunner {
     if (isCommentsRead(request.args)) {
       return this.commentsAnswer ?? this.commentsRead(request.args);
     }
+    if (isCommentRead(request.args)) {
+      return this.postedCommentRead(request.args[1] ?? '');
+    }
+    if (isCommentEdit(request)) {
+      return this.writeFailure ?? this.postedCommentEdit(request);
+    }
     if (isIssueRead(request.args)) {
       return this.issueRead(request.args[1] ?? '');
     }
@@ -1091,6 +1122,34 @@ export class FakeGh implements GhRunner {
     return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ total_count: items.length, incomplete_results: false, items }), stderr: '' };
   }
 
+  /**
+   * One comment's read as GitHub's REST API answers it: what a test set for the repository, else the held comment's
+   * id, text, author and the API link of its thread, else Not Found.
+   */
+  private postedCommentRead(path: string): GhResult {
+    const [repo = '', id = ''] = postedCommentKey(path);
+    const canned = this.canned.get(repo);
+    if (canned !== undefined) {
+      return canned;
+    }
+    const held = this.postedComments.get(`${repo} ${id}`);
+    return held === undefined
+      ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' }
+      : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ id: Number(id), body: held.body, user: { login: held.author, type: 'User' }, issue_url: `https://api.github.com/repos/${repo}/issues/${held.issue}` }), stderr: '' };
+  }
+
+  /** One comment's edit as GitHub takes it: the held comment's text becomes the body sent on stdin; Not Found for one it does not hold. */
+  private postedCommentEdit(request: GhRequest): GhResult {
+    const [repo = '', id = ''] = postedCommentKey(request.args[1] ?? '');
+    const key = `${repo} ${id}`;
+    const held = this.postedComments.get(key);
+    if (held === undefined) {
+      return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' };
+    }
+    this.postedComments.set(key, { ...held, body: sentBody(request) ?? '' });
+    return { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' };
+  }
+
   /** One page of the pull request's files, in REST's shape with a patch beside each name; Not Found for one it does not hold. */
   private filesRead(path: string): GhResult {
     const [, owner = '', name = '', , number = ''] = path.split('/');
@@ -1269,6 +1328,12 @@ function issueNodeIs(node: JsonRecord, at: IssueAt): boolean {
 const LINK_WRITE = /^repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/(sub_issues|dependencies\/blocked_by)$/;
 
 /** A comment node of the issue queries' shape, as GitHub's REST API spells it. */
+/** The repository and comment id of `repos/<owner>/<name>/issues/comments/<id>`, as `[repo, id]`. */
+function postedCommentKey(path: string): readonly [string, string] {
+  const [, owner = '', name = '', , , id = ''] = path.split('/');
+  return [`${owner}/${name}`, id];
+}
+
 function restCommentOfNode(comment: JsonRecord): JsonRecord {
   const author = recordField(comment, 'author');
   return {

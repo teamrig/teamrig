@@ -547,6 +547,50 @@ export function isIssueBodyEdit(call: GhCall): boolean {
 }
 
 /**
+ * `repos/<owner>/<name>/issues/comments/<id>`: one comment of a repository's issues and pull requests, by its id,
+ * which GitHub numbers across the repository (an issue's number is no part of the path).
+ */
+const COMMENT_PATH = /^repos\/([^/]+\/[^/]+)\/issues\/comments\/([1-9][0-9]{0,18})$/u;
+
+/** Whether `id` is a comment id as GitHub numbers one: digits, the first not 0. */
+export function isCommentIdText(id: string): boolean {
+  return /^[1-9][0-9]{0,18}$/u.test(id);
+}
+
+/** The command line that reads one comment by its id, for its author, its text and the thread it is on (T5081). */
+export function commentReadArgs(repo: string, id: string): string[] {
+  return ['api', `repos/${repo}/issues/comments/${id}`, '-X', 'GET'];
+}
+
+/** The run that replaces the text of one comment, the body a JSON body on stdin so it stays text of any length (T5081). */
+export function commentEditCall(repo: string, id: string, body: string): GhCall {
+  return { args: ['api', `repos/${repo}/issues/comments/${id}`, '-X', 'PATCH', ...STDIN_BODY], input: JSON.stringify({ body }) };
+}
+
+/** The method of `gh api <one comment's path> -X <method>`, when the path is one comment's of a repository; else undefined. */
+function commentMethod(args: readonly string[]): string | undefined {
+  const match = COMMENT_PATH.exec(args[1] ?? '');
+  return args[0] === 'api' && match !== null && REPO_NAME.test(match[1] ?? '') && args[2] === '-X' ? args[3] : undefined;
+}
+
+/**
+ * True for `gh api repos/<owner>/<name>/issues/comments/<id> -X GET` and nothing more: the read of one comment. A
+ * field (which gh would send as a query, or turn the call into a write) is refused.
+ */
+export function isCommentRead(args: readonly string[]): boolean {
+  return commentMethod(args) === 'GET' && args.length === 4;
+}
+
+/**
+ * True for `gh api repos/<owner>/<name>/issues/comments/<id> -X PATCH --input -` with a stdin of JSON holding a string
+ * body and nothing more: the text of one comment replaced. Another key in the body, a field or flag on the command
+ * line, or `--input` naming a file is refused, so the edit changes the text and nothing else (DELETE among them).
+ */
+export function isCommentEdit(call: GhCall): boolean {
+  return commentMethod(call.args) === 'PATCH' && sameArgs(call.args.slice(4), STDIN_BODY) && bodyFieldOf(call.input) !== undefined;
+}
+
+/**
  * True for `gh api repos/<owner>/<name>/issues/<number>/labels -X POST -f labels[]=<label> ...` and nothing more:
  * one or more labels added to one issue or pull request. Another field, flag or method (PUT, which would replace
  * every label) is refused.
@@ -1164,24 +1208,24 @@ export function isPullMerge(args: readonly string[]): boolean {
   return target !== undefined && FULL_SHA.test(head) && sameArgs(args, pullMergeArgs(target, head));
 }
 
-/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, link, type or field, a failed job's log, a CI run's read or re-run, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
+/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
 export class GhRefusedError extends Error {
   override readonly name = 'GhRefusedError';
 
   constructor(args: readonly string[]) {
-    super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
+    super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
   }
 }
 
 /**
- * True for each fixed run the runner starts with stdin (isAllowedGh for one without): the three that send an issue's
- * text there, an issue's create, a comment and a body edit, and nothing else.
+ * True for each fixed run the runner starts with stdin (isAllowedGh for one without): the four that send an issue's
+ * text there, an issue's create, a comment, a body edit and a comment's edit, and nothing else.
  */
 export function isAllowedGhCall(call: GhCall): boolean {
   if (call.input === undefined) {
     return isAllowedGh(call.args);
   }
-  return isIssueCreate(call) || isIssueComment(call) || isIssueBodyEdit(call);
+  return isIssueCreate(call) || isIssueComment(call) || isIssueBodyEdit(call) || isCommentEdit(call);
 }
 
 /**
@@ -1193,6 +1237,7 @@ export function isAllowedGh(args: readonly string[]): boolean {
   return (
     isIssueQuery(args) ||
     isCommentsRead(args) ||
+    isCommentRead(args) ||
     isIssueClose(args) ||
     isIssueReopen(args) ||
     isLabelAdd(args) ||

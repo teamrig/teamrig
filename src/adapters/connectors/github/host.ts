@@ -47,6 +47,8 @@ import {
   type IssueHost,
   type IssueQuery,
   type IssueReopen,
+  type CommentEdits,
+  type HostPostedComment,
   type IssueSearch,
   type IssueState,
   type IssueTarget,
@@ -65,7 +67,10 @@ import {
 import {
   assigneeReadArgs,
   blockedByAddArgs,
+  commentEditCall,
+  commentReadArgs,
   commentsReadArgs,
+  isCommentIdText,
   fieldValueSetArgs,
   pullFilesArgs,
   issueAssignArgs,
@@ -377,6 +382,33 @@ export class GitHubIssueHost implements IssueHost {
   readonly reopen: IssueReopen = {
     reopenIssue: (target: IssueTarget): Promise<HostEnd> => this.write(target, { args: issueReopenArgs(target) }, 'reopen'),
   };
+
+  /**
+   * A posted comment's edit (T5081), through its allowlisted lines (gh.ts isCommentRead, isCommentEdit): its id read
+   * from digits or a comment's link, the comment read and kept to the thread named, its text replaced, stamped as a
+   * comment is.
+   */
+  readonly commentEdits: CommentEdits = {
+    commentId: githubCommentId,
+    commentOf: (target: IssueTarget, id: string): Promise<HostPostedComment> => this.postedComment(target, id),
+    editComment: (target: IssueTarget, id: string, body: string): Promise<HostEnd> =>
+      this.write(target, commentEditCall(target.repo, id, this.stamped(body)), `edit the comment ${id} of`, `GitHub shows no comment ${id} the access can see`),
+  };
+
+  private async postedComment(target: IssueTarget, id: string): Promise<HostPostedComment> {
+    if (!isCommentIdText(id)) {
+      return { kind: 'missing' };
+    }
+    const read = await this.read(target.repo, commentReadArgs(target.repo, id), `the comment ${id} of ${targetText(target)}`);
+    if (read.kind !== 'found') {
+      return read;
+    }
+    const posted = postedCommentIn(read.stdout, target.number);
+    if (posted === 'elsewhere') {
+      return { kind: 'missing' };
+    }
+    return posted === undefined ? { kind: 'failed', reason: `gh printed no author and text for the comment ${id}` } : { kind: 'read', ...posted };
+  }
 
   /**
    * Reads the one issue for its `id`: found with it, missing when GitHub answers Not Found (no such issue, or one the
@@ -964,6 +996,38 @@ export function rerunFailureText(repo: string, runId: number, code: number, stde
 
 /** What one read gave: found with what gh printed, missing on Not Found, or failed with the reason. */
 type HostRead = { readonly kind: 'found'; readonly stdout: string } | { readonly kind: 'missing' } | { readonly kind: 'failed'; readonly reason: string };
+
+/** A comment's link as GitHub shows one: an issue's or a pull request's page, ending `#issuecomment-<id>`. */
+const COMMENT_LINK = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/(?:issues|pull)\/[1-9][0-9]*#issuecomment-([1-9][0-9]{0,18})$/u;
+
+/** The comment id `text` names: its digits, or a GitHub comment link; undefined for anything else. */
+export function githubCommentId(text: string): string | undefined {
+  const trimmed = text.trim();
+  return isCommentIdText(trimmed) ? trimmed : COMMENT_LINK.exec(trimmed)?.[1];
+}
+
+/**
+ * The author and text of a comment as `gh api repos/<o>/<n>/issues/comments/<id>` prints it; `elsewhere` when its
+ * `issue_url` is no thread numbered `number` (a comment of another issue), else undefined when it lacks one of them.
+ */
+export function postedCommentIn(stdout: string, number: number): { readonly author: string; readonly body: string } | 'elsewhere' | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed)) {
+    return undefined;
+  }
+  const { body, user } = parsed;
+  const issueUrl = parsed['issue_url'];
+  const login = isRecord(user) ? user['login'] : undefined;
+  if (typeof body !== 'string' || typeof issueUrl !== 'string' || typeof login !== 'string' || !isLogin(login)) {
+    return undefined;
+  }
+  return issueUrl.endsWith(`/issues/${number}`) ? { author: login, body } : 'elsewhere';
+}
 
 /** The `login` of a user as `gh api users/<login>` prints it, when it has a login's shape; else undefined. */
 export function loginIn(stdout: string): string | undefined {
