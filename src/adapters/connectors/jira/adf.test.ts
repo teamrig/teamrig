@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isClaim, stampCredit } from '../../../plugin-api/index.ts';
-import { adfText, textAdf } from './adf.ts';
+import { adfText, textAdf, withoutCredit } from './adf.ts';
 
 function text(value: string): object {
   return { type: 'text', text: value };
@@ -151,5 +151,21 @@ describe('textAdf', () => {
       assert.equal(adfText(textAdf(body, credit)), `${body}\n\nMade with teamrig 2.0.0`, body);
     }
     assert.equal(adfText(textAdf('Made with teamrig 1.0.0')), 'Made with teamrig 1.0.0');
+  });
+});
+
+describe('withoutCredit', () => {
+  it('reads a stamped document back as the text the team wrote', () => {
+    assert.equal(withoutCredit(adfText(textAdf('Done.\n\nMore.', stampCredit('1.0.0'))), 'teamrig'), 'Done.\n\nMore.');
+  });
+
+  it('gives the empty text for a document that is the credit alone', () => {
+    assert.equal(withoutCredit('Made with teamrig 1.0.0', 'teamrig'), '');
+  });
+
+  it('keeps a last paragraph that is not the credit alone', () => {
+    for (const text of ['Done.\n\nMade with care 1.0.0', 'Done.\n\nMade with teamrig 1.0.0 and more', 'Done.\n\nMade with teamrig 1.0.0\nand a second line', 'Done.']) {
+      assert.equal(withoutCredit(text, 'teamrig'), text, text);
+    }
   });
 });
