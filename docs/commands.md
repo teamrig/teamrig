@@ -132,7 +132,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       day given (at most 90 days off; granting again renews it); each use carries the evidence files
       named, and the first --trial-uses (default 3) wait --veto-hours (default 24) for the owner's veto;
       an edit of the doc suspends the grant; permissions and budget are never delegated; refused where
-      Claude Code sets $CLAUDECODE and unless typed at a terminal
+      an AI CLI's agent mark is set and unless typed at a terminal
   delegation revoke <class> [--note "<why>"]   the owner ends a grant at once; refused like grant
   delegation list              each class the owner granted and where it stands: ACTIVE, CHANGED (its
       conditions doc was edited), LAPSED, REVOKED or INVALID (fails a check on read), and SUSPENDED for

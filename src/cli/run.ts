@@ -290,7 +290,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'owner later': { effect: 'write', flags: ['until'], load: async () => (await ownerCommands()).ownerLater },
   'owner wake': { effect: 'write', flags: ['terminal', 'project'], load: async () => (await ownerWakeCommands()).ownerWake },
   'owner enrol': { effect: 'write', flags: ['adapter', 'key'], switches: ['yes'], load: async () => (await ownerEnrolCommands()).ownerEnrol },
-  // Grant and revoke act as the owner: refused under CLAUDECODE and off a terminal (commands/delegation.ts, T2879).
+  // Grant and revoke act as the owner: refused under a host's agent mark and off a terminal (commands/delegation.ts, T2879).
   'delegation grant': {
     effect: 'write',
     flags: ['gate', 'conditions', 'until', 'evidence', 'to', 'trial-uses', 'veto-hours'],
@@ -645,7 +645,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       day given (at most 90 days off; granting again renews it); each use carries the evidence files
       named, and the first --trial-uses (default 3) wait --veto-hours (default 24) for the owner's veto;
       an edit of the doc suspends the grant; permissions and budget are never delegated; refused where
-      Claude Code sets $CLAUDECODE and unless typed at a terminal
+      an AI CLI's agent mark is set and unless typed at a terminal
   delegation revoke <class> [--note "<why>"]   the owner ends a grant at once; refused like grant
   delegation list              each class the owner granted and where it stands: ACTIVE, CHANGED (its
       conditions doc was edited), LAPSED, REVOKED or INVALID (fails a check on read), and SUSPENDED for
