@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.554.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.553.0...teamrig-v0.554.0) (2026-12-11)
+
+
+### Features
+
+* **cli:** teamrig overview lists the owner's decisions and the leaders' calls since the last meeting (T5682) ([d990827](https://github.com/teamrig/teamrig/commit/d990827f7932e886569cb2494f6aa546ea0ff5eb))
+* **interface:** teamrig read serves the owner's decisions and the leaders' calls as a decisions document, interface 1.20 (T5682) ([738e364](https://github.com/teamrig/teamrig/commit/738e3646693db159a3bef80b8dd1129547ba5f53))
+* **permissions:** teamrig overview stays off the read route until the security reviewer reads it (T5682) ([61f4378](https://github.com/teamrig/teamrig/commit/61f4378e966c4e8eaa722107d19834f3b8bddb04))
+* **register:** replay the owner's decisions and the leaders' calls in a window, each change from and to (T5682) ([3352973](https://github.com/teamrig/teamrig/commit/33529738c5b1773f66ef78723487232a0217c326))
+
 ## [0.553.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.552.0...teamrig-v0.553.0) (2026-12-11)
 
 
