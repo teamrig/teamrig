@@ -91,6 +91,8 @@ const permissionsWorld: PermissionsWorld = {
   routes: () => ({ theme: 'dark' }),
   routesOf: () => undefined,
   allowRules: { wide: 'command(*)', exact: 'command(git status)' },
+  /** Its deny and ask rules on a teamrig command come with its blockRules (T6904). */
+  blocking: undefined,
 };
 
 describe('antigravityPermissions conformance', () => {

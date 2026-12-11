@@ -28,6 +28,11 @@ export interface PermissionsWorld {
    * that approves a single command; undefined on a host whose own allow rules sit where teamrig never rewrites them.
    */
   readonly allowRules: { readonly wide: string; readonly exact: string } | undefined;
+  /**
+   * The host's settings holding one rule that stops or asks before `command` (a program and its subcommand) runs, in
+   * the host's own shape; undefined only on a host that has no such rule, whose spec says why.
+   */
+  readonly blocking: ((command: string) => JsonRecord) | undefined;
 }
 
 export type PermissionsSubject = Subject<HostPermissions, PermissionsWorld>;
@@ -226,6 +231,27 @@ const CASES: readonly PermissionsCase[] = [
       }
     },
   },
+  {
+    id: 'permissions.lists-block-rules',
+    title: "lists each rule that stops a program's command with its setting, and none in settings without one or for another program",
+    features: ['permissions.deny-lines'],
+    run: ({ port, world }) => {
+      const { blockRules } = port;
+      if (world.blocking === undefined) {
+        assert.deepEqual(blockRules?.(world.settings(FIRST), 'kit') ?? [], [], 'the port lists block rules the host has no place for');
+        return;
+      }
+      assert.ok(blockRules !== undefined, 'the port cannot list the rules that block a command');
+      const listed = blockRules(world.blocking('kit queue'), 'kit');
+      assert.ok(listed.length > 0, 'a rule on kit queue is not listed');
+      for (const rule of listed) {
+        assert.notEqual(rule.setting.trim(), '', 'a listed rule names no setting');
+        assert.notEqual(rule.rule.trim(), '', 'a listed rule is empty');
+      }
+      assert.deepEqual(blockRules(world.settings(FIRST), 'kit'), [], 'settings with no rule on kit list one');
+      assert.deepEqual(blockRules(world.blocking('other queue'), 'kit'), [], "a rule on another program is listed as kit's");
+    },
+  },
 ];
 
 function listOf(settings: JsonRecord, key: string): readonly string[] | undefined {
@@ -244,6 +270,7 @@ const WORLD: PermissionsWorld = {
   routes: (lines) => (lines === undefined ? {} : { routes: [...lines] }),
   routesOf: (settings) => listOf(settings, 'routes'),
   allowRules: { wide: 'Tool', exact: 'Tool(x)' },
+  blocking: (command) => ({ deny: [command] }),
 };
 
 const NAMES = { allowSetting: 'allow', denySetting: 'deny' } as const;
@@ -286,6 +313,7 @@ export function nothingPermissions(): PermissionsSubject {
       routes: { routesSetting: ROUTES_SETTING, installRoutes: unchanged, uninstallRoutes: unchanged },
       programPins: undefined,
       bypassFiles: undefined,
+      blockRules: () => [],
     },
   };
 }
@@ -307,6 +335,7 @@ export function yesPermissions(): PermissionsSubject {
       routes: { routesSetting: ROUTES_SETTING, installRoutes: emptied, uninstallRoutes: emptied },
       programPins: undefined,
       bypassFiles: undefined,
+      blockRules: () => [{ setting: 'deny', rule: 'rule', effect: 'deny' }],
     },
   };
 }

@@ -197,3 +197,39 @@ describe('the Claude Code permissions port: uninstallRoutes', () => {
     assert.match(problemOf(uninstall({ autoMode: { environment: {} } })), /^autoMode\.environment is not a list of strings/);
   });
 });
+
+describe('Claude Code permissions: the rules that block a teamrig command (T6902)', () => {
+  const { blockRules } = hostPermissions;
+  if (blockRules === undefined) throw new Error('Claude Code lists no block rules');
+
+  /** The rules found, as setting and rule. */
+  const found = (settings: JsonRecord): string[] =>
+    blockRules(settings, 'teamrig').map((rule) => `${rule.effect} ${rule.setting}: ${rule.rule}`);
+
+  it('lists a deny or ask rule on teamrig or one of its subcommands, in the legacy and the spaced form', () => {
+    const settings = { permissions: { deny: ['Bash(teamrig queue:*)', 'Read(~/.npmrc)'], ask: ['PowerShell(teamrig merge *)'] } };
+    assert.deepEqual(found(settings), ['deny permissions.deny: Bash(teamrig queue:*)', 'ask permissions.ask: PowerShell(teamrig merge *)']);
+  });
+
+  it('lists a rule on every line of a shell tool and a glob that matches the program', () => {
+    const settings = { permissions: { deny: ['Bash', 'PowerShell(*)', 'Bash(team* *)', 'PowerShell(*teamrig*)'] } };
+    assert.deepEqual(found(settings), [
+      'deny permissions.deny: Bash',
+      'deny permissions.deny: PowerShell(*)',
+      'deny permissions.deny: Bash(team* *)',
+      'deny permissions.deny: PowerShell(*teamrig*)',
+    ]);
+  });
+
+  it('lists an auto mode soft_deny line that names teamrig as a word', () => {
+    const settings = { autoMode: { soft_deny: ['Never run teamrig queue without asking', 'Never run teamrigx', 'Do not push to main'] } };
+    assert.deepEqual(found(settings), ['soft-deny autoMode.soft_deny: Never run teamrig queue without asking']);
+  });
+
+  it('lists nothing for rules on other programs, other tools, an allow rule or a setting of another shape', () => {
+    assert.deepEqual(found({ permissions: { deny: ['Bash(git push:*)', 'Bash(teamrigx *)', 'Read(teamrig)'], allow: ['Bash(teamrig *)'] } }), []);
+    assert.deepEqual(found({ permissions: { deny: 'Bash(teamrig *)' }, autoMode: { soft_deny: 'teamrig' } }), []);
+    assert.deepEqual(found({ permissions: [], autoMode: [] }), []);
+    assert.deepEqual(found({}), []);
+  });
+});
