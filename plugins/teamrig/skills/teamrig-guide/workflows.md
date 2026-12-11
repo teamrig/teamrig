@@ -603,6 +603,9 @@ teamrig team export shop --subtree --out ./shop-dry --skip-file ./shop-skip.txt 
 4. On move day the owner runs the same command with `--yes` in their own terminal, keeping the same skip file, and
    carries the bundle and the sha256 it prints to the new machine.
 5. On the new machine, run `teamrig team import <dir>` as a dry run (`--layout` and `--map` as its lines ask), then
-   the owner's `--yes --manifest-sha <sha256>`.
+   the owner's `--yes --manifest-sha <sha256>`. Where no logon entry starts the restore there (Windows), its last
+   line is `NEXT on this machine: teamrig restore install --yes, ...`: the owner runs it, so a restart of the new
+   machine brings the sessions back; until then `teamrig check` (RESTORE-MISSING) and `teamrig doctor`
+   (`restore-missing`) say so.
 6. Back on the old machine, `teamrig team moved <team> --to <machine>` as a dry run, then the owner's `--yes`, freezes the team there,
    its files kept for a rollback; `team import --undo` on the new machine and `team unmove` here take the move back.

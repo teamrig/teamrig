@@ -851,6 +851,9 @@ the restore's record (`<kit home>/bin/launchers.json`, written by [restore insta
 `uninstall` and a newer version's first session start) RESTORE-DEAD: a logon entry or shortcut teamrig set up that
 starts a Node or launcher that is gone, such as one left on a Node an upgrade removed, and RESTORE-STRAY: a `Restore
 Claude Sessions` shortcut or logon entry that starts something else; `teamrig restore install --yes` repoints both,
+and RESTORE-MISSING: on Windows, a record that lists no logon entry starting the restore while nobody ran `restore
+uninstall`, as on a machine a team was moved to, so a restart brings no session back; `teamrig restore install --yes`
+sets it up, `teamrig restore uninstall --yes` records that nothing should restore at logon,
 PROMPT-HELD: a tab of the team has waited 10 minutes or more on a permission prompt nobody answered, so its
 session and every session waiting on it stand still; the [idle pass](hooks.md#the-idle-pass) pages the owner once a
 hold, and only a person at that tab can answer it, and RESTART-STALLED: a session the automatic restart covers
@@ -3068,6 +3071,9 @@ folder into place, never over a folder already there, each with `state/imported.
 Then it writes the AI CLIs' files, each read back against its sha256; the first team's record lists them, so when a
 write stops partway, `team import --undo <team>` for that team takes back what was written. On a fresh machine no
 team is here yet, so the owner runs the import, its dry run and `--undo` in their own terminal with no `--session`.
+An import that nothing refuses, its dry run too, ends with `NEXT on this machine: teamrig restore install --yes, so a
+restart brings the sessions back` where the system keeps a logon entry for the [restore](#teamrig-restore-install)
+(Windows), none starts it and nobody ran `restore uninstall` here.
 
 `--undo <team>` takes an import back by that record, with no bundle: its dry run lists each file the import wrote,
 to remove when it still holds what was written, changed since (kept) or gone, and each entry the import did not
@@ -6294,7 +6300,7 @@ Claude Code or Node.js, [the check](requirements.md#the-requirements-check)), `n
 `roles.securityReviewer` or `roles.deliveryOwner` of `<team>/<id>` whose team is not above this one, or whose
 session does not hold that role there), `name-two-teams`, `effort-env`, `model-env`, `settings-json`, `launch-model`, `launch-effort`,
 `allow-wide`, `quiet-ask`, `deny-missing`, `project-missing`, `shell-history`, `page-webhook`, `cli-path`,
-`handover-long` (a session's handover past [refresh.handoverWarnBytes], which each fresh start reads whole: move its
+`restore-missing`, `handover-long` (a session's handover past [refresh.handoverWarnBytes], which each fresh start reads whole: move its
 how-tos to skills and its code maps to reference files it names).
 
 A `tree-parent` or `tree-role` finding of the session's own team also shows in each session start note, since what
@@ -6404,6 +6410,14 @@ Either way, a terminal opened before that keeps its old PATH.
 
 ```text
 WARN cli-path C:\Users\you\.teamrig\bin is not on the user's PATH (HKCU\Environment Path), so `teamrig` is not found in a terminal you open: the next session start of the team adds it (cliOnPath.enabled); start one, then open a new terminal
+```
+
+`restore-missing` is no logon entry starting the [restore](#teamrig-restore-install), read live where the system
+keeps it, while nobody ran `restore uninstall` here: a restart of this machine brings no session back, as on a
+machine a team was moved to. Only Windows has such an entry so far, so elsewhere it never shows.
+
+```text
+WARN restore-missing no logon entry at HKCU\Software\Microsoft\Windows\CurrentVersion\Run TeamrigSessionRestore starts the restore, so a restart of this machine brings no session back: run teamrig restore install --yes, or teamrig restore uninstall --yes where nothing should restore at logon
 ```
 
 ### teamrig ui

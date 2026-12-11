@@ -71,7 +71,10 @@ teamrig restore run      # reopen the sessions the last shutdown killed
   each logon of this user, through a small launcher that each time runs the kit launcher, which checks the kit home's current
   version before it runs it, else the Claude Code plugin's CLI, so an update needs no new install, on any AI CLI. When the shutdown killed sessions, the check opens a tab titled `Restore Claude sessions`
   that runs the restore and closes by itself once they are open. `restore uninstall --yes` stops it. macOS and Linux
-  have no logon entry yet: there you run `teamrig restore run` after a crash or reboot.
+  have no logon entry yet: there you run `teamrig restore run` after a crash or reboot. A machine with no logon
+  entry where nobody ran `restore uninstall`, such as one a team was just moved to, is flagged by `teamrig check`
+  (RESTORE-MISSING) and `teamrig doctor` (`restore-missing`), and `teamrig team import` names the install as its
+  next step.
 - By hand, from anywhere: the same install adds the Start-menu shortcut `Restore Claude Sessions` (pin it to the
   taskbar if you like). It opens a window running `teamrig restore run`, with its list and countdown, after a crash,
   a reboot or a window you closed, with no terminal or folder to pick first. An older shortcut of that name, pinned or
