@@ -16,6 +16,7 @@ import { wideAllowText } from '../permissions/report.ts';
 import type { WideAllow } from '../permissions/trim.ts';
 import { describeRequirement, type RequirementProblem } from '../requirements/requirements.ts';
 import { handoverSizeWarning } from '../refresh/decide.ts';
+import { restoreMissingDetail } from '../restore/logon.ts';
 import { CONTEXT_MAX_CHARS, TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
 import type { ContextFiles } from './context-files.ts';
 import { missingDenyLines, type SettingsDeny } from './deny-lines.ts';
@@ -170,6 +171,16 @@ export interface CliPathState {
   readonly enabled: boolean;
 }
 
+/** The restore's logon entry on this machine (T6908), on a system where teamrig sets one. */
+export interface RestoreLogonState {
+  /** Where the entry lives (`LogonEntry.where`). */
+  readonly where: string;
+  /** Whether the entry is there now, read live, never from the launcher record. */
+  readonly present: boolean;
+  /** Whether `restore uninstall` took it out last, so its absence is the person's choice (the launcher record's mark). */
+  readonly uninstalled: boolean;
+}
+
 /** A session and the model and effort it starts on. */
 export interface SessionLaunch {
   readonly id: string;
@@ -235,6 +246,8 @@ export interface DoctorInput {
   /** Why the page webhook the team's alerts name gives no URL (`pageCheckOf`); undefined when it resolves or none is named. */
   readonly page: PageProblem | undefined;
   readonly cliPath: CliPathState;
+  /** The restore's logon entry; undefined on a system where teamrig sets none. */
+  readonly restoreLogon: RestoreLogonState | undefined;
   /** The handover each session on the team has written, and the team's `refresh.handoverWarnBytes` (0: off). */
   readonly handovers: { readonly files: readonly HandoverSize[]; readonly warnBytes: RefreshConfig['handoverWarnBytes'] };
   /** The team's own budget switch and quiet hours: `quietHours` is no account key, so a child team is checked on its own. */
@@ -641,6 +654,17 @@ function cliPathFindings({ cliPath, command }: DoctorInput): Finding[] {
   return [{ kind: 'cli-path', detail: `${missing}: ${fix}` }];
 }
 
+/**
+ * No logon entry starts the restore while nobody ran `restore uninstall` (T6908): a restart of this machine brings no
+ * session back, as on a machine a team was moved or imported to. The words are `check`'s RESTORE-MISSING line's.
+ */
+function restoreLogonFindings({ restoreLogon }: DoctorInput): Finding[] {
+  if (restoreLogon === undefined || restoreLogon.present || restoreLogon.uninstalled) {
+    return [];
+  }
+  return [{ kind: 'restore-missing', detail: restoreMissingDetail(restoreLogon.where) }];
+}
+
 /** Each session whose handover is past the warning size, named as the team knows it; the size note is the refresh's own. */
 function handoverFindings({ handovers: { files, warnBytes }, roster }: DoctorInput): Finding[] {
   return files.flatMap(({ session, path, bytes }): Finding[] => {
@@ -677,7 +701,7 @@ function quietHoursFindings({ budget, now, zone }: DoctorInput): Finding[] {
  * inboxes nobody reads, rules too long to show, a lead's start past the cap or with a rules file cut to a pointer, text every call re-reads over its budget (files, and the lists the newest
  * session holds), a broken tree of teams or a session name two teams use, a variable that overrides every model or effort
  * choice, a launch with a model but no effort, local allow rules that approve a whole tool or program or hold a credential,
- * quiet hours that ask before a helper launch nobody answers at night, secret deny lines no settings file holds, a configured project folder that is no folder here, a PowerShell history no profile keeps credentials out of, a page webhook that gives no URL, a teamrig bin folder off the user's PATH, and a handover past its warning size.
+ * quiet hours that ask before a helper launch nobody answers at night, secret deny lines no settings file holds, a configured project folder that is no folder here, a PowerShell history no profile keeps credentials out of, a page webhook that gives no URL, a teamrig bin folder off the user's PATH, no logon entry starting the restore, and a handover past its warning size.
  * It reads only; every fix is the user's.
  */
 export function doctorFindings(input: DoctorInput): Finding[] {
@@ -700,6 +724,7 @@ export function doctorFindings(input: DoctorInput): Finding[] {
     ...shellHistoryFindings(input),
     ...pageFindings(input),
     ...cliPathFindings(input),
+    ...restoreLogonFindings(input),
     ...handoverFindings(input),
   ];
 }

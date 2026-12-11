@@ -5,7 +5,18 @@ import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import type { PathProbe } from '../../core/path-probe.ts';
 import { readContextFiles } from '../../doctor/context-files.ts';
 import { readDenyRules } from '../../doctor/deny-lines.ts';
-import { doctorFindings, formatFinding, type CliPathState, type ConfiguredProject, type ContextInput, type HandoverSize, type PageProblem, type SecretDeny, type SessionLaunch } from '../../doctor/doctor.ts';
+import {
+  doctorFindings,
+  formatFinding,
+  type CliPathState,
+  type ConfiguredProject,
+  type ContextInput,
+  type HandoverSize,
+  type PageProblem,
+  type RestoreLogonState,
+  type SecretDeny,
+  type SessionLaunch,
+} from '../../doctor/doctor.ts';
 import { readSessionLists } from '../../doctor/session-lists.ts';
 import { readSettingsEnv, sessionSettingsFiles } from '../../doctor/settings-env.ts';
 import { readShellHistory } from '../../doctor/shell-history.ts';
@@ -15,6 +26,7 @@ import { inboxStatus } from '../../inbox/inbox.ts';
 import { JsonlRenameLog } from '../../names/log.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { cliLauncherFolder } from '../../restore/cli-launcher.ts';
+import { readLauncherRecord } from '../../restore/launcher-refresh.ts';
 import { readWideAllow } from '../allow-scope.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { hostNameIfKnown, launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from '../host.ts';
@@ -112,6 +124,19 @@ async function cliPathOf(runtime: CliRuntime, config: KitConfig): Promise<CliPat
   return { folder, where: userPath.where, onPath: await userPath.holds(folder), enabled: config.cliOnPath.enabled };
 }
 
+/**
+ * The restore's logon entry, read live where the system keeps it, and the launcher record's `restore uninstall` mark;
+ * undefined on a system where teamrig sets no logon entry.
+ */
+async function restoreLogonOf(runtime: CliRuntime): Promise<RestoreLogonState | undefined> {
+  const { logon } = runtime.restore;
+  if (logon === undefined) {
+    return undefined;
+  }
+  const record = await readLauncherRecord(runtime.files, resolveKitHome(runtime.env, runtime.userHome));
+  return { where: logon.where, present: (await logon.read()) !== undefined, uninstalled: record?.uninstalled ?? false };
+}
+
 /** What doctor found for a team: its kit, or the refusal a team command gives where there is none. */
 type KitLook = { readonly kind: 'found'; readonly team: string; readonly kit: Kit } | { readonly kind: 'none'; readonly refusal: RefusedError };
 
@@ -166,7 +191,8 @@ function seatOfNamed(config: KitConfig, kit: Kit, name: string): StatusSeat {
  * holds (src/doctor/deny-lines.ts); and the user's PowerShell history file when no PowerShell profile keeps
  * credentials out of it (src/doctor/shell-history.ts; the history is probed, never read); and a page webhook the team's
  * alerts name that resolves to no https URL (src/cli/login-page.ts; resolved, never posted or printed); and the kit home's
- * bin folder missing from the user's PATH (src/restore/user-path.ts; read, never written). After the findings, an
+ * bin folder missing from the user's PATH (src/restore/user-path.ts; read, never written); and no logon entry starting
+ * the restore while nobody ran `restore uninstall` (src/restore/logon.ts, T6908; read, never written). After the findings, an
  * INSTALL section: each install step every host shares, probed live, with the fix for one missing
  * (src/install/core-steps.ts), then, for a team whose config loads, a SETUP section: the team setup flow's checks
  * (src/install/setup-steps.ts). First of all, a STATUS line, the one a session opens with (status/report.ts, T6213), and
@@ -214,6 +240,7 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     shellHistory: await readShellHistory(runtime.files, runtime.probe, { env: runtime.env, userHome: runtime.userHome, platform: runtime.platform }),
     page: pageProblemOf(await pageCheckOf(runtime, paths.team)),
     cliPath: await cliPathOf(runtime, config),
+    restoreLogon: await restoreLogonOf(runtime),
     handovers: { files: await handoverSizes(new RefreshStore(runtime.files, paths), roster.ids), warnBytes: config.refresh.handoverWarnBytes },
     budget: config.budget,
     now: new Date(runtime.clock.now()),

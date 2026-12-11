@@ -1,4 +1,5 @@
 import { win32 } from 'node:path';
+import { KIT_NAME } from '../core/home.ts';
 import { powerShellRequest } from '../core/powershell.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import { powerShellOutput } from './powershell-output.ts';
@@ -15,6 +16,17 @@ export interface LogonEntry {
   write(command: string): Promise<void>;
   /** Takes the entry out; nothing happens when there is none. */
   remove(): Promise<void>;
+}
+
+/**
+ * What `check` (RESTORE-MISSING) and `doctor` (restore-missing) say when no logon entry at `where` starts the restore
+ * and nobody ran `restore uninstall` (T6908), as on a machine a team was moved or imported to: the two fixes.
+ */
+export function restoreMissingDetail(where: string): string {
+  return (
+    `no logon entry at ${where} starts the restore, so a restart of this machine brings no session back: ` +
+    `run ${KIT_NAME} restore install --yes, or ${KIT_NAME} restore uninstall --yes where nothing should restore at logon`
+  );
 }
 
 /** The current user's Run key: Windows runs the command of each of its values at logon. */
