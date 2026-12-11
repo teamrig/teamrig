@@ -39,6 +39,7 @@ export async function readLeadStart(runtime: CliRuntime, kit: Kit, kitTree: KitT
     duplicateNote: undefined,
     worktreeNote: undefined,
     treeNote: undefined,
+    autoModeNote: undefined,
     session: lead,
     sessionInEnv: true,
     platform: runtime.platform,

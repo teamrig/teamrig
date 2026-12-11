@@ -25,6 +25,7 @@ import { helperOf } from '../../hooks/helper-start.ts';
 import { opensSession, sessionStartContext, sessionStartReply, type CuttableNote, type SessionStartInput } from '../../hooks/session-start.ts';
 import { treeNoteOf } from '../../hooks/tree-note.ts';
 import { worktreeNoteOf } from '../../hooks/worktree-note.ts';
+import { autoModeStartNote } from '../automode-install-check.ts';
 import { stopModelNotices } from '../../hooks/stop-model.ts';
 import { leadStopLine, leadTallyOf } from '../../hooks/lead-boundary.ts';
 import { turnToolsOf } from '../../hooks/loop-nudge.ts';
@@ -396,7 +397,7 @@ const UNKNOWN_START: StartEvent = { session: undefined, cwd: undefined, transcri
 
 type TeamParts = Pick<
   SessionStartInput,
-  'teamRules' | 'keptRulesAbove' | 'renames' | 'titleNote' | 'refreshNote' | 'liveTasksNote' | 'modelNote' | 'verifyNote' | 'duplicateNote' | 'worktreeNote' | 'treeNote' | 'session' | 'sessionInEnv' | 'tree'
+  'teamRules' | 'keptRulesAbove' | 'renames' | 'titleNote' | 'refreshNote' | 'liveTasksNote' | 'modelNote' | 'verifyNote' | 'duplicateNote' | 'worktreeNote' | 'treeNote' | 'autoModeNote' | 'session' | 'sessionInEnv' | 'tree'
 > & {
   /** Why the start's Claude Code process could not be recorded; undefined when it was, or there was nothing to record. */
   readonly recordNote: string | undefined;
@@ -456,6 +457,8 @@ async function teamPartsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, sta
     verifyNote: await verifyStartNoteOf(runtime, kit.paths, id),
     worktreeNote: worktreeNoteOf(start.cwd, pathsIfKnown(runtime)),
     treeNote: treeNoteOf(kitTree.tree, kit.paths.team, KIT_NAME),
+    // As logStart: a start never fails for a read of the person's settings; the flags then wait for doctor and check.
+    autoModeNote: await autoModeStartNote(runtime, kit.paths, config).catch(() => undefined),
     session,
     sessionInEnv: fromEnv !== undefined,
     tree: kitTree.tree.placeOf(kit.paths.team),
@@ -967,6 +970,7 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
           duplicateNote: undefined,
           worktreeNote: undefined,
           treeNote: undefined,
+          autoModeNote: undefined,
           session: undefined,
           sessionInEnv: false,
           tree: undefined,

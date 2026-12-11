@@ -30,6 +30,7 @@ import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.t
 import { readTeamRules } from '../team-rules.ts';
 import { loadTree } from '../tree.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
+import { autoModeInstallFindings } from '../automode-install-check.ts';
 
 /**
  * What the context findings weigh (`ContextInput`): the instruction files, memory index and skill listing of `project`
@@ -208,6 +209,7 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     routingOverrides: modelsIfKnown(runtime)?.routingOverrides ?? [],
     settingsEnv: await readSettingsEnv(runtime.files, sessionSettingsOf(runtime, project)),
     settingsDeny: await readSecretDeny(runtime, project),
+    autoModeInstall: await autoModeInstallFindings(runtime, paths, config),
     wideAllow: await readWideAllow(runtime, { paths, config, project }),
     launches: sessionLaunches(config, roster.ids, launchHostOf(runtime)),
     projects: await configuredProjects(runtime.probe, config, roster.ids),
