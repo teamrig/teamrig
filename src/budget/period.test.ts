@@ -86,6 +86,13 @@ describe('nextPeriod', () => {
     });
   });
 
+  it('keeps a guessed start that moved past its latest reading, so a fall in that read still opens a new budget', () => {
+    const end = END + 2 * HOUR;
+    const guessed: Period = { start: end - WEEK, end, kind: 'assumed', startPct: 0, lastPct: 40, lastAt: START + HOUR };
+    const low = 40 - RESET_DROP_PTS;
+    assert.deepEqual(nextPeriod(guessed, { end, use: use(low, NOW, end) }), { start: end - WEEK, end, kind: 'reset', startPct: low, lastPct: low, lastAt: NOW });
+  });
+
   it('guesses again when weeks went unseen, or when the end comes before the start', () => {
     assert.deepEqual(nextPeriod(STORED, { end: END + 2 * WEEK, use: undefined }), { start: END + WEEK, end: END + 2 * WEEK, kind: 'assumed', startPct: 0, lastPct: 0, lastAt: END + WEEK });
     assert.equal(nextPeriod(STORED, { end: START - HOUR, use: undefined }).kind, 'assumed');

@@ -161,10 +161,14 @@ function resetMovedOff(stored: Period, end: number, use: WeekUse | undefined): b
   return use !== undefined && use.at < stored.end && use.resetsAt === end && end > stored.end + HALF_WEEK;
 }
 
-/** The stored period moved on to what `sight` shows, before any inference (`nextPeriod`). */
+/**
+ * The stored period moved on to what `sight` shows, before any inference (`nextPeriod`). A start after the latest
+ * reading is one an older teamrig set in the future, and is guessed again; a guessed start may pass that reading by
+ * moving with the end, and is kept, so a fall in this read still opens a new budget.
+ */
 function movedOn(stored: Period | undefined, sight: PeriodSight): Period {
   const { end, use } = sight;
-  if (stored === undefined || end <= stored.start || end > stored.end + MS_PER_WEEK + HALF_WEEK || resetMovedOff(stored, end, use) || stored.start > stored.lastAt) {
+  if (stored === undefined || end <= stored.start || end > stored.end + MS_PER_WEEK + HALF_WEEK || resetMovedOff(stored, end, use) || (stored.kind !== 'assumed' && stored.start > stored.lastAt)) {
     return opened(end - MS_PER_WEEK, end, 'assumed', use);
   }
   if (end > stored.end + HALF_WEEK) {
