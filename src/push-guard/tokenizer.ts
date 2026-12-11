@@ -555,6 +555,19 @@ const GLOB = /[*?[]|[@+!]\(/;
 /** The characters that open a bash extglob group when `(` follows: `@(`, `*(`, `+(`, `?(`, `!(`. */
 const EXTGLOB_OPENER = /^[@*+?!]$/;
 
+/** bash's reserved words after which a command starts, as `if !(cmd)` or `{ !(cmd); }` runs `!` and a subshell. */
+const COMMAND_OPENERS: ReadonlySet<string> = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', 'time', '!', '{']);
+
+/**
+ * True when the command's words so far leave the scanner in command position: none, or only reserved words that open a
+ * command (`time -p` among them). A `!(` there is `!` and a subshell, the stricter reading even with extglob on, since
+ * the command inside is read; after any other word, an assignment too, it stays a glob (T6879 L1). A quoted `'if'` is
+ * taken as the keyword as well, which only reads more.
+ */
+function opensCommand(words: readonly ShellWord[]): boolean {
+  return words.every((word, at) => COMMAND_OPENERS.has(word.text) || (word.text === '-p' && words[at - 1]?.text === 'time'));
+}
+
 /**
  * True for a bash word whose unquoted text holds a glob (`*`, `?`, `[` or an extglob group): when a file name in the folder matches it,
  * bash puts every matching name in its place, any number of words, so `--no-dry-ru?` may reach git as `--no-dry-run`.
@@ -1352,7 +1365,7 @@ class Scanner {
         this.index += 1;
         continue;
       }
-      if (arithmetic === undefined && this.opensExtglob(char, word.isStarted || words.length > 0 || awaiting !== undefined)) {
+      if (arithmetic === undefined && this.opensExtglob(char, word.isStarted || !opensCommand(words) || awaiting !== undefined)) {
         word.add(`${char}(`, 'unquoted');
         this.index += 2;
         extglobDepth = 1;

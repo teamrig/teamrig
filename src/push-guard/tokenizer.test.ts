@@ -838,6 +838,16 @@ describe('parseShell: bash extglob (T6784)', () => {
     assert.deepEqual(words('(( 2*(3) )); a'), [['2*'], ['3'], ['a']]);
   });
 
+  it('reads a !( after reserved words that open a command as ! and a subshell, and after any other word as a glob (T6879 L1)', () => {
+    const pushes = (line: string): boolean => words(line).some((command) => command.join(' ') === 'git push x');
+    for (const line of ['if !(git push x); then :; fi', 'then !(git push x)', 'do !(git push x)', '! !(git push x)', '{ !(git push x); }', 'time -p !(git push x)', 'until !(git push x); do :; done']) {
+      assert.ok(pushes(line), line);
+    }
+    // bash refuses `x=1 !(..)` with extglob off and globs it with extglob on, so after an assignment it stays a word.
+    assert.equal(pushes('x=1 !(git push x)'), false);
+    assert.equal(pushes('echo !(git push x)'), false);
+  });
+
   it('marks a line whose group never closes incomplete', () => {
     assert.equal(complete('echo @(a'), false);
     assert.equal(complete('echo @(a)'), true);

@@ -959,6 +959,26 @@ describe('evaluatePushes: the fail-safe', () => {
     ]);
   });
 
+  it('reads a !( after a reserved word that opens a command as ! and a subshell, so a push inside it is judged (T6879 L1)', () => {
+    const rows: Row[] = [
+      ['if !(git push --force origin main); then :; fi', 'deny'],
+      ['while !(git push --force origin main); do :; done', 'deny'],
+      ['until !(git push -f origin main); do :; done', 'deny'],
+      ['time !(git push --force origin main)', 'deny'],
+      ['time -p !(git push --force origin main)', 'deny'],
+      ['{ !(git push --force origin main); }', 'deny'],
+      ['if true; then !(git push -f origin main); fi', 'deny'],
+      ['if true; then :; else !(git push -f origin main); fi', 'deny'],
+      ['if false; then :; elif !(git push -f origin main); then :; fi', 'deny'],
+      ['for i in 1; do !(git push -f origin main); done', 'deny'],
+      ['! !(git push -f origin main)', 'deny'],
+      ['true && !(git push --force origin main)', 'deny'],
+      ['!(git push --force origin main)', 'deny'],
+    ];
+    expectRows(rows);
+    expectRows([["if !(git pu''sh --force origin main); then :; fi", 'deny']], { pushToProtected: 'allow' });
+  });
+
   it('reads a ~-, ~+ or ~N refspec as only known when the line runs (T6784)', () => {
     expectRows([
       ['OLDPWD=main; git push --force origin ~-', 'ask', 'doubt'],

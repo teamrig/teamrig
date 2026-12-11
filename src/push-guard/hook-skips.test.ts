@@ -77,6 +77,16 @@ describe('hookSkips: options', () => {
     ]);
   });
 
+  it('finds a skip inside a !( subshell after a reserved word that opens a command (T6879 L1)', () => {
+    expectSkips([
+      ['if !(git commit --no-verify -m x); then :; fi', ['commit|--no-verify']],
+      ['{ !(git commit --no-verify -m x); }', ['commit|--no-verify']],
+      ['time !(git commit -n -m x)', ['commit|-n']],
+      ['while !(git commit --no-verify -m x); do :; done', ['commit|--no-verify']],
+      ['true && !(git commit --no-verify -m x)', ['commit|--no-verify']],
+    ]);
+  });
+
   it('finds a skip under a git subcommand that is a glob, as each builtin it may name (T6784)', () => {
     expectSkips([
       ['git comm?t --no-verify -m x', ['commit|--no-verify']],
