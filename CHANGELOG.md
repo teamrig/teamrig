@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.556.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.555.1...teamrig-v0.556.0) (2026-12-11)
+
+
+### Features
+
+* **meeting:** meeting end refuses a turn teamrig started while the owner is still in the meeting ([#921](https://github.com/teamrig/teamrig/issues/921)) ([4d13abb](https://github.com/teamrig/teamrig/commit/4d13abb9bf1abbbb38049700508bba92090f16ee))
+* **meeting:** meeting postpone refuses a turn teamrig started while the owner is still in the meeting ([#921](https://github.com/teamrig/teamrig/issues/921)) ([55e7096](https://github.com/teamrig/teamrig/commit/55e7096dca9ee1b114d724f6e202568eedb1fdc2))
+* **restore:** mark the prompts teamrig submits and stamp who prompted on the tab's restore entry ([#921](https://github.com/teamrig/teamrig/issues/921)) ([bdfcaa5](https://github.com/teamrig/teamrig/commit/bdfcaa5735d8dda44ae2b30f3a7b7b06c8c1467d))
+
+
+### Bug Fixes
+
+* **restore:** a prompt mark is taken a few minutes at most after it was set, and goes at its tab's session end ([#921](https://github.com/teamrig/teamrig/issues/921)) ([ab56d63](https://github.com/teamrig/teamrig/commit/ab56d630cc4bab8b0ee02d2b4474a688e4b1b1be))
+* **secrets:** a long letters-only part of a token key's name must read as CamelCase words ([#2588](https://github.com/teamrig/teamrig/issues/2588)) ([d860870](https://github.com/teamrig/teamrig/commit/d8608707fc9cb9e90cfce50c3ab63c21feec5bcf))
+* **secrets:** a token key's name of words and short sizes passes, with no vendor list ([#2588](https://github.com/teamrig/teamrig/issues/2588)) ([996d8d8](https://github.com/teamrig/teamrig/commit/996d8d83ad1a39af9c30724bdb1d257cc6a7b374))
+* **wake:** a wake whose prompt mark cannot be written still wakes, saying so ([#921](https://github.com/teamrig/teamrig/issues/921)) ([79fb8fc](https://github.com/teamrig/teamrig/commit/79fb8fc7eb4dc4a2e1004e974b93f6026c8d03b5))
+* **worktree:** wire the git helper only for a key that can push ([#3139](https://github.com/teamrig/teamrig/issues/3139)) ([14b5668](https://github.com/teamrig/teamrig/commit/14b56686d2c0c5f0eb2a50f663480ca553c6de0b))
+
 ## [0.555.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.555.0...teamrig-v0.555.1) (2026-12-11)
 
 
