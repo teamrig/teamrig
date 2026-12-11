@@ -31,9 +31,10 @@ const LOGIN: readonly string[] = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', '
 
 /**
  * Claude Code's modes: Code Mode (https://code.claude.com/docs/en/code-mode) is on for a session started with this
- * variable, and a session started in it resumes only with it set.
+ * variable, and a session started in it resumes only with it set. A resumed or compacted session keeps the mode it
+ * began in, whatever the resuming command's environment (T6500).
  */
 const MODES: readonly string[] = ['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE'];
 
 /** What a program started from a Claude Code session may inherit of the session's variables. */
-export const CHILD_ENVIRONMENT: ChildEnvironment = { session: SESSION, parked: PARKED, login: LOGIN, modes: MODES };
+export const CHILD_ENVIRONMENT: ChildEnvironment = { session: SESSION, parked: PARKED, login: LOGIN, modes: MODES, modesOnResume: 'kept' };
