@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { describe, it } from 'node:test';
-import { projectNames } from './project-names.ts';
+import { namedProjects, projectNames } from './project-names.ts';
 
 describe('projectNames', () => {
   const core = resolve('/teams/core');
@@ -36,5 +36,26 @@ describe('projectNames', () => {
 
   it('names no project for a team with no repos', () => {
     assert.equal(projectNames([{ team: 'core', folder: core, repos: {} }]).size, 0);
+  });
+});
+
+describe('namedProjects', () => {
+  const core = resolve('/teams/core');
+  const web = resolve('/teams/web');
+
+  it('ties a folder two teams name to the first, the team above, and a second folder to its own team (T6842)', () => {
+    const projects = namedProjects([
+      { team: 'core', folder: core, repos: { api: { mainCheckout: resolve('/src/api') } } },
+      { team: 'web', folder: web, repos: { api: { mainCheckout: resolve('/src/api') }, site: { mainCheckout: resolve('/src/site') } } },
+      { team: 'ops', folder: web, repos: { api: { mainCheckout: resolve('/other/api') } } },
+    ]);
+    assert.deepEqual(
+      [...projects],
+      [
+        ['api', { folder: resolve('/src/api'), team: 'core' }],
+        ['site', { folder: resolve('/src/site'), team: 'web' }],
+        ['ops.api', { folder: resolve('/other/api'), team: 'ops' }],
+      ],
+    );
   });
 });
