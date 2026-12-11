@@ -40,6 +40,7 @@ import { sliceLateFlags } from '../../register/slice-late.ts';
 import { overSizeFlags } from '../../register/over-size.ts';
 import type { AddInput, AskInput, StatusInput, Verdict } from '../../register/policy.ts';
 import type { GoalTagsReader, Register, RotationOutcome, WriteResult } from '../../register/register.ts';
+import { notelessOwnerCalls } from '../../register/calls.ts';
 import { ACTIVE_STATUSES, BLOCKER_PRIORITY_ID, type TaskStatus } from '../../register/model.ts';
 import { layoutPaths } from '../../register/layout.ts';
 import { lacksEventsOf, type RegisterSnapshot } from '../../register/snapshot.ts';
@@ -380,6 +381,23 @@ function noteRegisterOnly(runtime: CliRuntime, team: Team, by: string, note: str
   const leaders = new Set([lead, ...new LeadTree(team.config, team.above).chainOf(by)]);
   if (!told.some((who) => leaders.has(who))) {
     runtime.out.stderr(REGISTER_ONLY_LINE);
+  }
+}
+
+/**
+ * After a leader's `update` with no note that changed the priority, dates, scope or budget of a task the
+ * owner asked for and the leader does not own (notelessOwnerCalls, T5682): one WARN line on stderr, as the owner
+ * overview and the meeting's agenda show that call with `why: none given`. The write stands.
+ */
+function warnNotelessOwnerCall(runtime: CliRuntime, team: Team, verdict: Verdict<WriteResult>): void {
+  if (!verdict.ok || verdict.value.before === null) {
+    return;
+  }
+  const tree = new LeadTree(team.config, team.above);
+  const { ownerSource } = team.config.register;
+  const [call] = notelessOwnerCalls({ before: verdict.value.before, events: verdict.value.events }, ownerSource, (by) => tree.isLeader(by));
+  if (call !== undefined) {
+    runtime.out.stderr(`WARN ${call.task} is a task ${ownerSource} asked for, and this ${call.category} change gave no --note: say why on such a change, as ${ownerSource}'s overview and meeting agenda show it with why: none given`);
   }
 }
 
@@ -858,6 +876,7 @@ export async function update(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const sizeBase = typeof changes.size === 'number' ? await readSizeBase(runtime, team.paths, team.config.sessions, id, runtime.clock.now()) : undefined;
   const verdict = await team.register.update(by, id, changeIds(team.roster, changes), args.flags.get('note'), sizeBase);
   const code = report(runtime, verdict, 'UPDATED', team);
+  warnNotelessOwnerCall(runtime, team, verdict);
   const told = [...(await tellNewOwner(runtime, team, by, verdict)), ...(await tellLeadersOfBlocker(runtime, team, by, verdict))];
   noteRegisterOnly(runtime, team, by, args.flags.get('note'), verdict, [...told, ...(await wakeWaitedOn(runtime, team, by, verdict, told))]);
   return code;
