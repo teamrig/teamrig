@@ -1,7 +1,7 @@
 import { isRecord } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
 import { envKey } from '../core/path-search.ts';
-import type { StartKind } from '../ports/host/index.ts';
+import type { ModesOnResume, StartKind } from '../ports/host/index.ts';
 
 /**
  * The mode variables a host session ran with (the host port's `childEnv.modes`), each set one by name and value. A
@@ -49,14 +49,18 @@ export interface StartModes {
 
 /**
  * The modes host session start `kind` runs with, as its hook reads `told` in its environment and the session's record
- * kept `kept` for the same host session. A host session keeps the modes it began with through a compaction and a
- * resume, whatever the resuming command's environment (Claude Code's Code Mode, T6500), so those are kept as
- * recorded; a resume or fork of one no record holds is unknown, never guessed from the environment. A new host
- * session, a /clear and a host that names no start kind run with `told`.
+ * kept `kept` for the same host session. On a host whose sessions keep the modes they began with through a compaction
+ * and a resume (`onResume` `kept`, the host port's `childEnv.modesOnResume`, T6500), those are kept as recorded,
+ * whatever the resuming command's environment; a resume or fork of one no record holds is unknown, never guessed from
+ * the environment. A new host session, a /clear, a host that names no start kind and every start on a host whose
+ * resumes take the environment's modes run with `told`.
  */
-export function startModesOf(told: HostModes | undefined, kind: StartKind | undefined, kept: HostModes | undefined): StartModes {
+export function startModesOf(told: HostModes | undefined, onResume: ModesOnResume, kind: StartKind | undefined, kept: HostModes | undefined): StartModes {
   if (told === undefined) {
     return { modes: undefined, unapplied: undefined };
+  }
+  if (onResume === 'environment') {
+    return { modes: told, unapplied: undefined };
   }
   const modes = kept ?? (OWN_START_KINDS.has(kind) ? told : undefined);
   const unapplied = Object.keys(told).length > 0 && (modes === undefined || !sameModes(modes, told)) ? told : undefined;

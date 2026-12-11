@@ -42,7 +42,7 @@ import type { Files } from '../core/files.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { holdFileLock } from '../testing/held-file-lock.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
-import { hostHooking, hostReadingLines, hostTelling, NO_SESSION_HOST, SHIPPED_HOST, SHIPPED_HOST_NAME, shippedHost } from '../testing/host.ts';
+import { hostHooking, hostNaming, hostReadingLines, hostTelling, NO_SESSION_HOST, SHIPPED_HOST, SHIPPED_HOST_NAME, shippedHost, testChildEnv, testSessionVariables } from '../testing/host.ts';
 import { quietHost } from '../testing/quiet-host.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { kitReleaseLauncher, kitReleaseMain, writeKitRelease } from '../testing/kit-release.ts';
@@ -195,6 +195,15 @@ describe('hook restore-track', () => {
     await track(unheld, payload('UserPromptSubmit'), codeMode);
     const later = await entryOf(unheld);
     assert.deepEqual([later?.state, later?.modes], ['working', undefined], 'a later event never guesses them');
+  });
+
+  it("records the resuming environment's modes on a host that declares modes but not that a resume keeps them (T6500)", async () => {
+    const { session, parked, login } = testChildEnv();
+    const host = hostNaming(testSessionVariables(), {}, { session, parked, login, modes: ['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE'] });
+    const kit = new CliHarness();
+    const codeMode = { ...LAUNCHED, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' };
+    await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'resume' }), env: codeMode, sessionProcesses: new FakeSessionProcesses(7000), host });
+    assert.deepEqual((await entryOf(kit))?.modes, { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' });
   });
 
   it('names a tab opened by hand in its log lines by the session that read its inbox there, and keeps that out of its entry (#820)', async () => {

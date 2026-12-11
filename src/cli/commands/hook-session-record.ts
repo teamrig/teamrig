@@ -1,10 +1,10 @@
 import { errorMessage } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
-import { modesText, startModesOf, type HostModes } from '../../open/host-modes.ts';
+import { modesText, type HostModes } from '../../open/host-modes.ts';
 import type { StartKind } from '../../ports/host/index.ts';
 import { SessionRecordStore, type SessionRecord } from '../../sessions/record.ts';
-import { hostIdOf, hostNameOf, recordedModesOf, recordHostNameOf } from '../host.ts';
+import { hostIdOf, hostNameOf, hostStartModesOf, recordHostNameOf } from '../host.ts';
 import type { Kit } from '../kit.ts';
 import { isLiveRunOwn, liveRunOf, type LiveRun } from '../live-run.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -74,7 +74,7 @@ export async function recordSessionStart(
     const store = new SessionRecordStore(runtime.files, kit.paths);
     const prior = await store.read(id);
     const kept = prior?.hostSession === hostSession ? prior.modes : undefined;
-    const { modes, unapplied } = startModesOf(recordedModesOf(runtime), kind, kept);
+    const { modes, unapplied } = hostStartModesOf(runtime, kind, kept);
     const record: SessionRecord = {
       claudePid: sessionPid,
       hostSession,
