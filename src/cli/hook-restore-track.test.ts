@@ -204,6 +204,11 @@ describe('hook restore-track', () => {
     const codeMode = { ...LAUNCHED, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' };
     await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'resume' }), env: codeMode, sessionProcesses: new FakeSessionProcesses(7000), host });
     assert.deepEqual((await entryOf(kit))?.modes, { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' });
+    const held = new CliHarness();
+    for (const [source, env] of [['startup', LAUNCHED], ['resume', codeMode]] as const) {
+      await held.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source }), env, sessionProcesses: new FakeSessionProcesses(7000), host });
+    }
+    assert.deepEqual((await entryOf(held))?.modes, { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' }, 'a resume of a held entry too');
   });
 
   it('names a tab opened by hand in its log lines by the session that read its inbox there, and keeps that out of its entry (#820)', async () => {

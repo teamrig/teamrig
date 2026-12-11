@@ -26,7 +26,7 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { openKit } from '../kit.ts';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
-import { hostIdOf, hostStartModesOf, identityOf, transcriptsIfKept } from '../host.ts';
+import { hostIdOf, hostModesOnResume, hostStartModesOf, identityOf, transcriptsIfKept } from '../host.ts';
 import { loginPageLogLine, loginPageOf, sendLoginPage, type LoginPage } from '../login-page.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hookParentSession, hookSession } from '../session-process.ts';
@@ -446,6 +446,7 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
     ...(host === DEFAULT_HOST ? {} : { host }),
     // So a restore resumes it in the modes it ran in (T6048), whatever the restoring command's environment.
     ...(modes === undefined ? {} : { modes }),
+    modesOnResume: hostModesOnResume(runtime),
   };
   const lookup = teamLookupOf(runtime, hook);
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);
