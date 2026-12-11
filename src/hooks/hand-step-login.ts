@@ -2,7 +2,7 @@ import { runsOf } from '../package-guard/programs.ts';
 import { subcommandOf } from '../package-guard/runners.ts';
 import { GIT_VALUED_OPTIONS } from '../push-guard/invocations.ts';
 import type { ShellDialect, ShellWord } from '../push-guard/tokenizer.ts';
-import type { HandStepKind } from '../register/hand-step.ts';
+import type { ShellStepKind } from '../register/hand-step.ts';
 import { mayBeGhCall } from './gh-writes.ts';
 
 /**
@@ -140,7 +140,7 @@ function markdownScripts(text: string): { readonly script: string; readonly dial
  * Each call the hand step file of `kind` with `text` makes on the human's login, once each, in file order: a `.ps1`
  * read as PowerShell, a `.sh` as bash, a `.md`'s fenced blocks by their info string and its inline code spans other than one plain name.
  */
-export function loginCallsOf(text: string, kind: HandStepKind, home: string): LoginCall[] {
+export function loginCallsOf(text: string, kind: ShellStepKind, home: string): LoginCall[] {
   const scripts = kind === '.md' ? markdownScripts(text) : [{ script: text, dialects: [kind === '.ps1' ? 'powershell' : 'bash'] satisfies ShellDialect[] }];
   const seen = new Set<string>();
   const calls: LoginCall[] = [];

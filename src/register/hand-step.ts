@@ -3,14 +3,38 @@ import { isRecord } from '../core/guards.ts';
 // No node: import here: the fold and the views reach this file, and the read entry (src/read) runs without Node's
 // built-ins. The CLI reads and hashes a hand step file (src/cli/hand-step-file.ts).
 
+/** The hand step kinds read as shell: a PowerShell script, a bash script, a steps file whose code blocks are shell. */
+export const SHELL_STEP_KINDS = ['.ps1', '.sh', '.md'] as const;
+
+export type ShellStepKind = (typeof SHELL_STEP_KINDS)[number];
+
 /**
- * The file kinds a hand step for the human comes as (T2312, core rule 11), each with its own run line: a PowerShell
- * script, a bash script, or a steps file the human follows by hand (provider-console clicks). Any other kind is
- * refused, so a team off Windows is served and nothing runs through a program the line does not name.
+ * The hand step kinds Node runs (T5149, issue #2201): teamrig needs Node, so every host has it, and Node 22.18 runs a
+ * `.ts` or `.mts` file by stripping its types. The audit takes one only as a single file that loads nothing but
+ * Node's built-ins (src/hooks/hand-step-modules.ts), so the pin covers every line that runs.
  */
-export const HAND_STEP_KINDS = ['.ps1', '.sh', '.md'] as const;
+export const NODE_STEP_KINDS = ['.mjs', '.mts', '.js', '.ts'] as const;
+
+export type NodeStepKind = (typeof NODE_STEP_KINDS)[number];
+
+/**
+ * The file kinds a hand step for the human comes as (T2312, core rule 11), each with its own run line: the shell
+ * kinds, a Python script (T5149) and the Node kinds. Any other kind is refused, so a team off Windows is served and
+ * nothing runs through a program the line does not name.
+ */
+export const HAND_STEP_KINDS = [...SHELL_STEP_KINDS, '.py', ...NODE_STEP_KINDS] as const;
 
 export type HandStepKind = (typeof HAND_STEP_KINDS)[number];
+
+/** Whether `kind` is read as shell (its login calls scanned), so a `.py` or Node step is never read as bash. */
+export function isShellStepKind(kind: HandStepKind): kind is ShellStepKind {
+  return SHELL_STEP_KINDS.some((shell) => shell === kind);
+}
+
+/** Whether Node runs a step of `kind`, so the audit checks what the file loads. */
+export function isNodeStepKind(kind: HandStepKind): kind is NodeStepKind {
+  return NODE_STEP_KINDS.some((node) => node === kind);
+}
 
 /** The extension of the last name in `path`, after either separator, as node's extname gives it: '' for none or a dot file. */
 function extensionOf(path: string): string {
@@ -30,13 +54,45 @@ export function handStepFileProblem(path: string): string | undefined {
   return handStepKindOf(path) === undefined ? `${path} is not a hand step file: only ${HAND_STEP_KINDS.join(', ')} files have a run line` : undefined;
 }
 
-/** How the human runs a hand step file of each kind, quoted so a path with spaces or quotes runs as one. */
+/** `path` as one single-quoted PowerShell word: such a string takes a quote as two, and expands nothing. */
+function powershellWord(path: string): string {
+  return `'${path.replaceAll("'", "''")}'`;
+}
+
+/** `path` as one single-quoted bash word: such a string cannot hold a quote, so close it, put an escaped one, open it again. */
+function bashWord(path: string): string {
+  return `'${path.replaceAll("'", "'\\''")}'`;
+}
+
+/**
+ * Whether the absolute path an audit pinned is a Windows one (a drive or a UNC path), so its Python and Node run lines
+ * are written for PowerShell, as the `.ps1` line is: cmd.exe would run a planted `py.exe` or `node.exe` from the
+ * current folder before PATH, and PowerShell does not. The CLI resolved the path on the host the human runs it on.
+ */
+function isWindowsPath(path: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\');
+}
+
+/** The line Node runs a step by: in PowerShell on Windows, else through env, with the variables that preload code cleared. */
+function nodeRunLine(path: string): string {
+  return isWindowsPath(path) ? `$env:NODE_OPTIONS = $null; $env:NODE_PATH = $null; node ${powershellWord(path)}` : `env -u NODE_OPTIONS -u NODE_PATH node ${bashWord(path)}`;
+}
+
+/**
+ * How the human runs a hand step file of each kind, quoted so a path with spaces or quotes runs as one. Python runs
+ * isolated (`-I`: no script folder, user site or PYTHON* variables on its path, so a planted module beside the file
+ * is not loaded), as `py -3` on Windows, where `python3` is often the store's stub. Node has no such flag, so its line
+ * clears NODE_OPTIONS and NODE_PATH, which could load code before the step (T5149, tr-security's T6909 note N1).
+ */
 const RUN_LINES: Readonly<Record<HandStepKind, (path: string) => string>> = {
-  // A single-quoted PowerShell string takes a quote as two, and expands nothing.
-  '.ps1': (path) => `& '${path.replaceAll("'", "''")}'`,
-  // A single-quoted bash string cannot hold a quote: close it, put an escaped one, open it again.
-  '.sh': (path) => `bash '${path.replaceAll("'", "'\\''")}'`,
+  '.ps1': (path) => `& ${powershellWord(path)}`,
+  '.sh': (path) => `bash ${bashWord(path)}`,
   '.md': (path) => `follow the steps in ${path}`,
+  '.py': (path) => (isWindowsPath(path) ? `py -3 -I ${powershellWord(path)}` : `python3 -I ${bashWord(path)}`),
+  '.mjs': nodeRunLine,
+  '.mts': nodeRunLine,
+  '.js': nodeRunLine,
+  '.ts': nodeRunLine,
 };
 
 /** The line the human runs the hand step file at `path` by, after its kind; undefined for a file of no hand step kind. */

@@ -66,7 +66,7 @@ describe('runCli: audit, the security reviewer pins a hand step file for a task 
       [['--file', STEP, '--session', 'alpha'], 'REFUSED alpha owns T1, so it does not audit its own hand step (core rule 11); who audits it: the security reviewer (bravo)'],
       [['--file', STEP, '--session', 'lead'], "REFUSED lead does not audit a hand step of alpha's; who audits it: the security reviewer (bravo)"],
       [['--file', join(APP, 'steps', 'missing.ps1'), '--session', 'bravo'], `REFUSED no file ${join(APP, 'steps', 'missing.ps1')}`],
-      [['--file', join(APP, 'steps', 'grant-read.exe'), '--session', 'bravo'], `REFUSED ${join(APP, 'steps', 'grant-read.exe')} is not a hand step file: only .ps1, .sh, .md files have a run line`],
+      [['--file', join(APP, 'steps', 'grant-read.exe'), '--session', 'bravo'], `REFUSED ${join(APP, 'steps', 'grant-read.exe')} is not a hand step file: only .ps1, .sh, .md, .py, .mjs, .mts, .js, .ts files have a run line`],
     ];
     for (const [extra, line] of refusals) {
       const result = await kit.run(['audit', 'T1', ...extra]);

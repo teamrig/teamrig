@@ -1,6 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { auditOf, handStepFileProblem, handStepKindOf, handStepShapeOf, parseAuditPin, runLineOf, shortSha256, withAudit, type HandStepAudit } from './hand-step.ts';
+import { auditOf, handStepFileProblem, handStepKindOf, handStepShapeOf, isNodeStepKind, isShellStepKind, parseAuditPin, runLineOf, shortSha256, withAudit, type HandStepAudit } from './hand-step.ts';
+
+describe('isShellStepKind and isNodeStepKind', () => {
+  it('read the shell kinds as shell, the Node kinds as Node, and a Python step as neither', () => {
+    assert.deepEqual((['.ps1', '.sh', '.md', '.py', '.mjs'] as const).map(isShellStepKind), [true, true, true, false, false]);
+    assert.deepEqual((['.ps1', '.py', '.mjs', '.mts', '.js', '.ts'] as const).map(isNodeStepKind), [false, false, true, true, true, true]);
+  });
+});
 
 describe('handStepShapeOf', () => {
   it('names code typed for the human: a backticked span, the call operator, a write cmdlet, a JSON object', () => {
@@ -31,8 +38,12 @@ describe('handStepKindOf', () => {
     assert.deepEqual(['/w/add-key.ps1', '/w/ADD.PS1', '/w/run.sh', 'C:\\w\\steps.Md'].map(handStepKindOf), ['.ps1', '.ps1', '.sh', '.md']);
   });
 
+  it('names a Python step and each Node kind (T5149)', () => {
+    assert.deepEqual(['/w/load.py', '/w/load.mjs', '/w/load.MTS', '/w/load.js', 'C:\\w\\load.ts'].map(handStepKindOf), ['.py', '.mjs', '.mts', '.js', '.ts']);
+  });
+
   it('names no other file, nor one without an extension', () => {
-    assert.deepEqual(['/w/run.mjs', '/w/run.cmd', '/w/run.bat', '/w/run.ps1.txt', '/w/run', '/w/.ps1x'].map(handStepKindOf), [undefined, undefined, undefined, undefined, undefined, undefined]);
+    assert.deepEqual(['/w/run.cjs', '/w/run.cmd', '/w/run.bat', '/w/run.ps1.txt', '/w/run', '/w/.ps1x'].map(handStepKindOf), [undefined, undefined, undefined, undefined, undefined, undefined]);
   });
 
   it('reads the extension of the file name only, never of a folder, after either separator', () => {
@@ -82,7 +93,7 @@ describe('withAudit', () => {
 describe('handStepFileProblem', () => {
   it('passes a file of a hand step kind and names the kinds to any other', () => {
     assert.equal(handStepFileProblem('/w/add-key.ps1'), undefined);
-    assert.equal(handStepFileProblem('/w/run.mjs'), '/w/run.mjs is not a hand step file: only .ps1, .sh, .md files have a run line');
+    assert.equal(handStepFileProblem('/w/run.cjs'), '/w/run.cjs is not a hand step file: only .ps1, .sh, .md, .py, .mjs, .mts, .js, .ts files have a run line');
   });
 });
 
@@ -99,7 +110,21 @@ describe('runLineOf', () => {
 
   it('says to follow the steps of a steps file, and has no line for a file of no hand step kind', () => {
     assert.equal(runLineOf('/w/steps.md'), 'follow the steps in /w/steps.md');
-    assert.equal(runLineOf('/w/run.mjs'), undefined);
+    assert.equal(runLineOf('/w/run.cjs'), undefined);
+  });
+
+  it('runs a Python step isolated: py -3 -I in PowerShell for a drive or UNC path, python3 -I in bash otherwise', () => {
+    assert.equal(runLineOf("C:\\w\\it's\\load.py"), "py -3 -I 'C:\\w\\it''s\\load.py'");
+    assert.equal(runLineOf('\\\\host\\share\\load.py'), "py -3 -I '\\\\host\\share\\load.py'");
+    assert.equal(runLineOf("/w/it's/load.py"), "python3 -I '/w/it'\\''s/load.py'");
+  });
+
+  it('runs a Node step with NODE_OPTIONS and NODE_PATH cleared, in PowerShell for a drive path, through env otherwise', () => {
+    assert.equal(runLineOf('C:/w/load data.mjs'), "$env:NODE_OPTIONS = $null; $env:NODE_PATH = $null; node 'C:/w/load data.mjs'");
+    for (const name of ['load.mjs', 'load.mts', 'load.js', 'load.ts']) {
+      assert.equal(runLineOf(`/w/${name}`), `env -u NODE_OPTIONS -u NODE_PATH node '/w/${name}'`);
+    }
+    assert.equal(runLineOf("/w/it's.mts"), "env -u NODE_OPTIONS -u NODE_PATH node '/w/it'\\''s.mts'");
   });
 });
 

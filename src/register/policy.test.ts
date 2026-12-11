@@ -1771,8 +1771,8 @@ describe('RegisterPolicy.setStatus: the decision card', () => {
         `${step} changed since gamma audited it at sha256 aaaaaaaa (now bbbbbbbb): an edit needs a new audit (core rule 11)`,
       );
       assert.equal(
-        error(set(audited, { waits: OWNER_DECISION, card: TEST_OWNER_CARD, run: { path: '/w/grant-read.mjs', sha256 } })),
-        '/w/grant-read.mjs is not a hand step file: only .ps1, .sh, .md files have a run line',
+        error(set(audited, { waits: OWNER_DECISION, card: TEST_OWNER_CARD, run: { path: '/w/grant-read.cjs', sha256 } })),
+        '/w/grant-read.cjs is not a hand step file: only .ps1, .sh, .md, .py, .mjs, .mts, .js, .ts files have a run line',
       );
     });
 
@@ -1793,7 +1793,7 @@ describe('RegisterPolicy.setStatus: the decision card', () => {
     const pasteCard: DecisionCard = { ...TEST_OWNER_CARD, recommend: 'Yes: one paste adds the key file to the guard paths' };
     const refusal =
       "--recommend hands owner a step as text (an ask to paste): core rule 11 hands owner a step only as a file its auditor read. " +
-      `Write the step to a .ps1, .sh, .md file, have it audited (the security reviewer (bravo), with teamrig audit ${TASK.id} --file <path>) and give --run <path>; ` +
+      `Write the step to a .ps1, .sh, .md, .py, .mjs, .mts, .js, .ts file, have it audited (the security reviewer (bravo), with teamrig audit ${TASK.id} --file <path>) and give --run <path>; ` +
       'a card that hands no step says so without code or an ask to paste ("the line is in")';
 
     it("refuses code or an ask to paste in a card on the owner's decision or approval, naming rule 11 and who audits", () => {
@@ -1961,7 +1961,7 @@ describe('RegisterPolicy.audit: a hand step file pinned at its sha256 (T2312)', 
 
   it('refuses a finished task, a file of a kind with no run line, and a note with a secret', () => {
     assert.equal(error(reviewed.audit(testTask({ status: 'done' }), 'bravo', FILE, undefined)), 'T1 is done: a hand step is audited for a task still to finish');
-    assert.equal(error(reviewed.audit(TASK, 'bravo', { kind: 'file', pin: { ...PIN, path: 'C:/steps/grant-read.txt' } }, undefined)), 'C:/steps/grant-read.txt is not a hand step file: only .ps1, .sh, .md files have a run line');
+    assert.equal(error(reviewed.audit(TASK, 'bravo', { kind: 'file', pin: { ...PIN, path: 'C:/steps/grant-read.txt' } }, undefined)), 'C:/steps/grant-read.txt is not a hand step file: only .ps1, .sh, .md, .py, .mjs, .mts, .js, .ts files have a run line');
     assert.equal(error(reviewed.audit(TASK, 'bravo', { kind: 'file', pin: { ...PIN, path: 'C:/steps/GRANT.SH' } }, undefined)), 'allowed');
     assert.notEqual(error(reviewed.audit(TASK, 'bravo', FILE, credentialUrl())), 'allowed');
   });
