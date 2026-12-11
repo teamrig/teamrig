@@ -155,6 +155,8 @@ describe('runCli: meeting schedule', () => {
       assert.equal(result.code, EXIT.usage, minutes);
     }
     assert.equal(await kit.files.read(MEETINGS_PATH), undefined);
+    const persian = await kit.run(['meeting', 'schedule', '--meets', 'alpha', '--at', '2030-01-08 14:00', '--about', 'برنامه\u200cها', '--session', 'lead']);
+    assert.equal(persian.code, EXIT.ok, `a ZWNJ inside a Persian word is the word's own: ${said(persian)}`);
   });
 });
 
