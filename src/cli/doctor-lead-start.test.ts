@@ -8,7 +8,7 @@ import { TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
 const RULES = join(TEAM_HOME, 'rules.md');
 
 async function leadStartLines(kit: CliHarness): Promise<string[]> {
-  await kit.holdSecretDeny();
+  await kit.holdSetUpMachine();
   // The largest file the team rules share holds, so `rules-long` stays quiet and only the lead's start can cut it.
   await kit.files.write(RULES, 'x'.repeat(TEAM_RULES_MAX_CHARS));
   return (await kit.run(['doctor'])).stdout.filter((line) => line.startsWith('WARN lead-start'));

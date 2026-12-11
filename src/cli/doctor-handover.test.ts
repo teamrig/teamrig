@@ -10,7 +10,7 @@ const HANDOVER = join(TEAM_HOME, 'handover', 'alpha.md');
 /** The harness's team with `refresh.handoverWarnBytes` at `warnBytes`, its PATH and deny lines held so only this check speaks. */
 async function doctorWith(warnBytes: number, handover: string | undefined): Promise<readonly string[]> {
   const kit = new CliHarness({ ...TEAM, refresh: { handoverWarnBytes: warnBytes } });
-  await kit.holdSecretDeny();
+  await kit.holdSetUpMachine();
   if (handover !== undefined) {
     await kit.files.write(HANDOVER, handover);
   }

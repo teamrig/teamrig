@@ -9,7 +9,7 @@ const FOLDER = cliLauncherFolder(KIT);
 /** The harness's team with `cliOnPath.enabled` set to `enabled`, its secret deny lines held so only this check speaks. */
 async function teamWith(enabled: boolean): Promise<CliHarness> {
   const kit = new CliHarness({ ...TEAM, cliOnPath: { enabled } });
-  await kit.holdSecretDeny();
+  await kit.holdSetUpMachine();
   return kit;
 }
 
