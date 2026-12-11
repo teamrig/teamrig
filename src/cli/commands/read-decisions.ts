@@ -1,10 +1,13 @@
 import { LeadTree } from '../../config/lead-tree.ts';
+import type { KitConfig } from '../../config/types.ts';
 import { splitAddress } from '../../core/address.ts';
 import { SecretScanner } from '../../core/secrets.ts';
-import { decisionsBody, type Connector } from '../../interface/index.ts';
+import { decisionsBody, type Connector, type DecisionsBody } from '../../interface/index.ts';
 import { MeetingStore, phaseOf, stoppedAt, type Meeting } from '../../meeting/state.ts';
 import { callRows } from '../../register/calls.ts';
 import { layoutPaths } from '../../register/layout.ts';
+import type { Kit } from '../kit.ts';
+import type { CliRuntime } from '../runtime.ts';
 import { eventsSinceOf, stampsOf, type DocumentSource, type ReadScope } from './read-source.ts';
 
 /** How far back the calls reach when the last meeting ended later than this, so a reader can show the last week. */
@@ -46,23 +49,48 @@ export function decisionsSource(connectors: readonly Connector[]): (scope: ReadS
           ],
         };
       },
-      async build() {
-        const now = runtime.clock.now();
-        const meetingEnded = meetingEndOf(await new MeetingStore(runtime.files, kit.paths.meeting).read(), now);
-        const since = Math.min(now - DECISIONS_WINDOW_MS, meetingEnded ?? now);
-        const read = await eventsSinceOf(runtime, kit.paths, layout, since);
-        const tree = new LeadTree(config);
-        const rows = callRows({
-          atStart: read.atStart,
-          events: read.events,
-          since,
-          until: now,
-          ownerSource: config.register.ownerSource,
-          isLeader: (by) => tree.isLeader(by) || splitAddress(by)?.team !== undefined,
-        });
-        const body = decisionsBody({ since, until: now, meetingEnded, rows, tasks: read.tasks, connectors, shapes: new SecretScanner(config.register.secretPatterns) });
-        return { body, problems: read.problems };
-      },
+      build: () => readDecisions({ runtime, kit, config }, connectors, documentSince),
     };
   };
+}
+
+/** The `decisions` document's window start: the last meeting's end or a week back, the earlier. */
+export function documentSince(meetingEnded: number | null, now: number): number {
+  return Math.min(now - DECISIONS_WINDOW_MS, meetingEnded ?? now);
+}
+
+/** What the calls are read from: the team's kit and its config. */
+export interface DecisionsScope {
+  readonly runtime: CliRuntime;
+  readonly kit: Kit;
+  readonly config: KitConfig;
+}
+
+/** The decisions body and what could only partly be read. */
+export interface DecisionsRead {
+  readonly body: DecisionsBody;
+  readonly problems: readonly string[];
+}
+
+/**
+ * The owner's decisions and the leaders' calls from `sinceOf(meetingEnded, now)` to now, as the `decisions` document
+ * and `teamrig overview` both serve them, so the two never differ on a row.
+ */
+export async function readDecisions(scope: DecisionsScope, connectors: readonly Connector[], sinceOf: (meetingEnded: number | null, now: number) => number): Promise<DecisionsRead> {
+  const { runtime, kit, config } = scope;
+  const now = runtime.clock.now();
+  const meetingEnded = meetingEndOf(await new MeetingStore(runtime.files, kit.paths.meeting).read(), now);
+  const since = sinceOf(meetingEnded, now);
+  const read = await eventsSinceOf(runtime, kit.paths, layoutPaths(kit.paths.events), since);
+  const tree = new LeadTree(config);
+  const rows = callRows({
+    atStart: read.atStart,
+    events: read.events,
+    since,
+    until: now,
+    ownerSource: config.register.ownerSource,
+    isLeader: (by) => tree.isLeader(by) || splitAddress(by)?.team !== undefined,
+  });
+  const body = decisionsBody({ since, until: now, meetingEnded, rows, tasks: read.tasks, connectors, shapes: new SecretScanner(config.register.secretPatterns) });
+  return { body, problems: read.problems };
 }
