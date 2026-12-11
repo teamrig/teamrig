@@ -63,7 +63,7 @@ import { projectRulesOf } from '../project-rules.ts';
 import { keptRulesAboveOf, readTeamRules } from '../team-rules.ts';
 import { loadTree } from '../tree.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
-import { bindAfterClear, bindHintOnce, bindNamedTab, bindTab, inboxLinesFor, readTitle, type TitleRead } from './hook-bind.ts';
+import { bindAfterClear, bindHintOnce, bindNamedTab, bindTab, inboxLinesFor, readTitle, titleAtPrompt, titleAtStart, type TitleRead } from './hook-bind.ts';
 import { helperGateReply, promptBudgetLine, stopBudgetLines } from './hook-budget.ts';
 import { ensureWatch } from './issue-watch.ts';
 import { turnEndIdlePass } from './hook-turn-end-pass.ts';
@@ -232,7 +232,7 @@ export async function inboxReminder(args: ParsedArgs, runtime: CliRuntime): Prom
     return EXIT.ok;
   }
   const { config } = kit.load;
-  const title = await readTitle(runtime, event);
+  const title = await titleAtPrompt(runtime, kit, hostSession, await readTitle(runtime, event));
   const own = { team: kit.paths.team, roster: await rosterOf(runtime, kit, config) };
   const binding = await bindTab(runtime, kit, own, hostSession, title);
   const bound = boundPromptNote(binding.outcome, own, KIT_NAME, hostNameOf(runtime));
@@ -415,8 +415,8 @@ type TeamParts = Pick<
  * and after a compaction has the prompt hook show its unread inbox lines again.
  */
 async function teamPartsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, start: StartEvent): Promise<TeamParts> {
-  const title = await readTitle(runtime, start);
   const hostSession = start.session;
+  const title = await titleAtStart(runtime, kit, start.start, hostSession, await readTitle(runtime, start));
   const bound = hostSession === undefined ? undefined : await startBindNoteOf(runtime, kit, config, start.start, hostSession, title);
   const renamed = sessionStartNote(await titleOutcome(runtime, kit, config, hostSession, title), hostNameOf(runtime));
   const titleNote = bound === undefined || renamed === undefined ? (bound ?? renamed) : `${bound} ${renamed}`;
