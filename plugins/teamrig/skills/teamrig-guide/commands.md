@@ -828,7 +828,13 @@ source checkout or a host whose folder is not on the machine never shows it, AUT
 `[teamrig <team>]` lines in the host's `autoMode.environment` differ from what `teamrig automode install` writes now
 (a config change such as a repository rename, or an upgrade that adds a line), so auto mode reads the team as it was;
 `teamrig automode install` shows the change, and writing it with `--yes` is the owner's call, as it changes the
-person's permission settings; a machine with none of the team's lines never shows it, FIVE-HOUR: the account's five-hour
+person's permission settings, AUTOMODE-WIPED: the settings file no longer holds the allow rules `automode install`
+wrote there (its record in teamrig's home names them) nor any of the team's lines, so something rewrote the file
+whole and teamrig commands stop at a prompt or auto mode's classifier, AUTOMODE-MISSING: install never ran on this
+machine or part of it is gone, AUTOMODE-BLOCKED: a rule in the AI CLI's settings stops or asks before a teamrig
+command (a `permissions.deny` or `permissions.ask` rule on `teamrig` or one of its subcommands, an
+`autoMode.soft_deny` line naming it), listed with its setting for you to remove, as teamrig never edits it; the first
+two name `teamrig automode install --yes`, which `doctor` and the session start say too, FIVE-HOUR: the account's five-hour
 window has reached 80% [budget.fiveHourWarnPct] or rises fast enough to fill before it resets, and at 100% every
 session stalls until that reset; it is raised once a window, and a plan with no such window never shows it,
 RESET-EXPIRING: a reset grant in [budget.resets] with uses left expires within 14 days, and one not spent by then is
@@ -2929,7 +2935,10 @@ on, and a `TAB STATUS on` line says the team's tabs show it; a `NOTE` line inste
 tab of Claude Code, or `tabStatus.enabled` in a kept config, which a repeat leaves as it is. A root team's lead gets
 its first task, `Set up the team`, in progress, so the setup shows in the task pane and the register like any work;
 the lead closes it once every session runs its first task. A repeat keeps it, and a team that already has tasks
-gets none; a sub-team's lead gets its first task from its parent's lead.
+gets none; a sub-team's lead gets its first task from its parent's lead. Until `teamrig automode install --yes` writes
+the team's auto mode lines and teamrig's allow rules into the AI CLI's settings, an `AUTOMODE-MISSING` line names the
+file and the line to type once on the machine (it changes the person's permission settings, so `team create` never
+runs it), and an `AUTOMODE-BLOCKED` line names a rule there that stops teamrig's commands; neither shows on a dry run.
 
 Flags:
 
@@ -2962,6 +2971,7 @@ ADDED .teamrig.json to /home/you/shop/.git/info/exclude: git ignores it in this 
 NOTE each tab of team shop shows a colored circle before its title for what its session is doing once you add "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1" to "env" in /home/you/.claude/settings.json and restart Claude Code, so it stops writing its own title over the circle (tabs of projects outside teamrig then keep the terminal's title)
 ADDED T1 Set up the team, in progress, owner lead: close it with teamrig set T1 --status done once every session runs its first task
 Team shop: lead lead, sessions api, web.
+AUTOMODE-MISSING /home/you/.claude/settings.json lacks team shop's auto mode lines and 66 of teamrig's allow rules, so a session's teamrig commands may stop at a prompt or auto mode's classifier. Type `teamrig automode install --yes` once on this machine (it changes the person's permission settings, the owner's call).
 Next: teamrig add --session lead --owner <id> --priority p<n> --title "<first task>" --description "<what and why>" for each session, then teamrig open <id> for each.
 ```
 

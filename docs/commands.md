@@ -848,7 +848,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       adds teamrig's own allow rules for the commands that touch only the team's files, taking out only
       rules it wrote that are no longer synced (on a host with no auto mode setting, only the allow
       rules); run it again after a config change or an upgrade (check flags AUTOMODE-STALE until
-      then); without --yes it shows the change and writes nothing
+      then; check, doctor and the session start flag AUTOMODE-MISSING before it ever ran here,
+      AUTOMODE-WIPED once the settings file lost them, AUTOMODE-BLOCKED for a rule there that stops
+      teamrig's commands); without --yes it shows the change and writes nothing
   automode uninstall [--yes]   takes the team's lines back out, leaving every other line and teamrig's
       allow rules
   permissions trim [--all] [--yes]   removes the local allow rules off the config's permissions.keepAllow
