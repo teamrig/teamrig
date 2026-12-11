@@ -703,10 +703,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       that shows its words; issue reply, edit, close, label and assign on it are refused, writing
       nothing, until your session has read it, and again once anyone else changes it (a comment, a
       push, a review, an edit, a label), naming each change; your own writes keep the mark
-  issue edit <owner/name#n> --body-file <path>   replaces the body (the description) of one issue or
-      pull request of the team's repositories with the file's text, with the same access and checks as
-      issue reply; the title, state, labels and assignees stay; the host keeps the old body in its
-      edit history
+  issue edit <owner/name#n> --body-file <path> [--comment <id|link> [--yes]]   replaces the body (the
+      description) of one issue or pull request of the team's repositories with the file's text, with
+      the same access and checks as issue reply; the title, state, labels and assignees stay; the host
+      keeps the old body in its edit history; with --comment, the file's text replaces that posted
+      comment instead, only one the team's access wrote, a dry run without --yes
   issue close <owner/name#n> [--comment <text>] [--reason completed|not-planned|duplicate]
       [--duplicate-of <owner/name#n>]   closes one issue or pull request of the team's repositories,
       first posting --comment when given, with the same checks; a failed comment closes nothing;

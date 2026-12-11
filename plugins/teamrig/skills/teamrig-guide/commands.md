@@ -1864,10 +1864,20 @@ relative path is read from the working folder. A file the secret guard keeps (`s
 a key file) is refused before it is read. It prints `EDITED <target>: its body is now <n> characters`, or
 `FAILED <target>: <reason>; the body is as it was`. Exit 1 when it failed, 2 when refused, else 0.
 
+With `--comment`, the file's text replaces one posted comment of that thread instead, under the same checks. Only a
+comment the team's access wrote is changed: the comment is read first, and one another login wrote is refused, as an
+edit there would put the team's words under someone else's name. The made-with footer teamrig stamped on the comment
+is left out when the old text is compared with the new. Without `--yes` it is a dry run: `DRY RUN <target>: comment
+<id>, now <n> characters, would become <m>; rerun with --yes to edit it`. With `--yes` it prints `EDITED <target>:
+comment <id> is now <m> characters`; `SAME` when the comment already says that, and `FAILED <target>: <reason>;
+comment <id> is as it was` when the tracker refused the edit. `--yes` without `--comment` is refused.
+
 Flags:
 
 - `--session <id|name>`: the caller, a session of the team.
-- `--body-file <path>`: the file holding the new body, required.
+- `--body-file <path>`: the file holding the new body, or the comment's new text, required.
+- `--comment <id|link>`: the comment to edit, by its id or the link to it as the tracker shows it.
+- `--yes`: edit the comment; without it, `--comment` only shows what would change.
 
 Example:
 
