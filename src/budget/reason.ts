@@ -61,7 +61,9 @@ const HELD: ReadonlySet<Reason> = new Set([...REVIEWS, 'rerun']);
 const OPENING: ReadonlySet<Reason> = new Set(['wake', 'refresh']);
 
 const SECURITY_SKILL = /^(?:security-|teamrig:security$)/;
-const OUTSIDE_PR_SKILLS: ReadonlySet<string> = new Set(['dev-github-intake', 'teamrig:intake']);
+// The plugin's own intake skill: a repository's wrapper of it (teamrig's dev-*) runs it, so naming one here would tie
+// shipped code to one repository.
+const OUTSIDE_PR_SKILLS: ReadonlySet<string> = new Set(['teamrig:intake']);
 const HANDOVER_TOOLS: ReadonlySet<string> = new Set(['Read', 'Edit', 'Write']);
 /** The `teamrig exec` verbs of the security reviewer's verdict. */
 const SECURITY_VERDICTS: ReadonlySet<string> = new Set(['approve', 'refuse', 'escalate']);

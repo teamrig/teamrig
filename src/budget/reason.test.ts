@@ -46,9 +46,9 @@ describe('signalOf, the reviews', () => {
     assert.equal(signal(bash('teamrig gh -- pr view')), 'review:own-pr');
   });
 
-  it('takes the intake skills as an outside review', () => {
-    assert.equal(signal(skill('dev-github-intake')), 'review:outside-pr');
+  it("takes the plugin's intake skill as an outside review, and no repository's own skill", () => {
     assert.equal(signal(skill('teamrig:intake')), 'review:outside-pr');
+    assert.notEqual(signal(skill('dev-github-intake')), 'review:outside-pr');
   });
 
   it('reads a CI review from a run read or rerun', () => {
