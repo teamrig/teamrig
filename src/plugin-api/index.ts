@@ -157,6 +157,7 @@ export {
   type ModelLadder,
   type ModelPlace,
   type HostPaths,
+  type HostBlockRule,
   type HostBypassFiles,
   type HostBypassPlace,
   type HostDenyRules,

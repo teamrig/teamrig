@@ -138,6 +138,19 @@ export interface HostDenyRules {
 }
 
 /**
+ * A rule in the host's settings that stops, or asks before, a shell line starting with a program: what makes a
+ * session's teamrig commands stall although teamrig's own lines and allow rules are in (T6902).
+ */
+export interface HostBlockRule {
+  /** The setting it sits in, as a person looks it up in the host's settings. */
+  readonly setting: string;
+  /** The rule as the file holds it, so the person can find and remove it. */
+  readonly rule: string;
+  /** deny: the host refuses the call; ask: it prompts first; soft-deny: its automatic approval reads the rule as a reason to stop. */
+  readonly effect: 'deny' | 'ask' | 'soft-deny';
+}
+
+/**
  * The host's permission rules: the allow and deny lists a settings file holds, the deny lines that keep a session off
  * the well-known credential homes, and, where the host has them, its trusted routes.
  * The core reads and writes the settings files; this port only reads their content and says how it changes.
@@ -174,4 +187,12 @@ export interface HostPermissions {
   readonly programPins: HostProgramPins | undefined;
   /** The other files that can turn prompts off; undefined on a host whose rules file holds that setting (`read`'s `bypass`). */
   readonly bypassFiles: HostBypassFiles | undefined;
+  /**
+   * The rules in these settings that stop or ask before a shell line starting with `program` runs, in file order, none
+   * when no rule reaches it: a rule on the program or one of its subcommands, one on every command of a shell tool, and
+   * a prose rule the host's automatic approval reads that names the program. Doctor, `check` and the session start
+   * name each with its setting (T6902). Added in plugin API 2.x as optional, so an adapter built before it still
+   * loads; there the core says the host cannot tell.
+   */
+  readonly blockRules?: (settings: JsonRecord, program: string) => readonly HostBlockRule[];
 }
