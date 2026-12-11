@@ -62,6 +62,7 @@ function input(overrides: Partial<DoctorInput> & { readonly names?: Record<strin
     page: undefined,
     cliPath: { folder: CLI_FOLDER, where: 'HKCU\\Environment Path', onPath: true, enabled: true },
     kitHome: { kind: 'private', path: KIT_HOME },
+    restoreLogon: undefined,
     handovers: { files: [], warnBytes: 10_000 },
     budget: { enabled: true },
     now: NOW,
@@ -573,6 +574,23 @@ describe('doctorFindings of a kit home others can read (T7185, F2)', () => {
 
   it('is quiet for a kit home that is the user\'s alone', () => {
     assert.deepEqual(lines(input()), []);
+  });
+});
+
+describe('doctorFindings of the restore logon entry (T6908)', () => {
+  const where = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run TeamrigSessionRestore';
+
+  it('flags no logon entry starting the restore while nobody ran restore uninstall, with both fixes', () => {
+    assert.deepEqual(lines(input({ restoreLogon: { where, present: false, uninstalled: false } })), [
+      `WARN restore-missing no logon entry at ${where} starts the restore, so a restart of this machine brings no session back: ` +
+        'run teamrig restore install --yes, or teamrig restore uninstall --yes where nothing should restore at logon',
+    ]);
+  });
+
+  it('is quiet when the entry is there, when restore uninstall took it out, and on a system with no logon entry', () => {
+    assert.deepEqual(lines(input({ restoreLogon: { where, present: true, uninstalled: false } })), []);
+    assert.deepEqual(lines(input({ restoreLogon: { where, present: false, uninstalled: true } })), []);
+    assert.deepEqual(lines(input({ restoreLogon: undefined })), []);
   });
 });
 

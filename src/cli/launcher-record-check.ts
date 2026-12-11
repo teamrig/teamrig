@@ -2,6 +2,7 @@ import type { Files } from '../core/files.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { launcherRecordPath, readLauncherRecord } from '../restore/launcher-refresh.ts';
 import type { RegisteredPart } from '../restore/launcher-survey.ts';
+import { restoreMissingDetail } from '../restore/logon.ts';
 import type { UnownedWarning } from './unowned.ts';
 
 /** The first of the part's program and script that is gone; undefined when both are there. */
@@ -35,7 +36,7 @@ export async function restoreLauncherWarnings(files: Files, kitHome: string, log
   const source = `the restore launcher record ${launcherRecordPath(kitHome)}`;
   const hasLogon = [...survey.registered, ...survey.found].some((part) => part.kind === 'logon');
   const missing: UnownedWarning[] =
-    logonWhere === undefined || record.uninstalled || hasLogon ? [] : [{ key: 'restore-missing', source, text: restoreMissingText(logonWhere) }];
+    logonWhere === undefined || record.uninstalled || hasLogon ? [] : [{ key: 'restore-missing', source, text: `RESTORE-MISSING ${restoreMissingDetail(logonWhere)}` }];
   const dead: UnownedWarning[] = [];
   for (const part of survey.registered) {
     const gone = await goneOf(files, part);
@@ -52,12 +53,4 @@ export async function restoreLauncherWarnings(files: Files, kitHome: string, log
       `or remove it and run ${KIT_NAME} restore install --yes (uninstall --yes where nothing should restore at logon) to update the record`,
   }));
   return [...missing, ...dead, ...stray];
-}
-
-/** The RESTORE-MISSING line, which `doctor` shares: no logon entry at `where` starts the restore, and the two fixes. */
-export function restoreMissingText(where: string): string {
-  return (
-    `RESTORE-MISSING no logon entry at ${where} starts the restore, so a restart of this machine brings no session back: ` +
-    `run ${KIT_NAME} restore install --yes, or ${KIT_NAME} restore uninstall --yes where nothing should restore at logon`
-  );
 }
