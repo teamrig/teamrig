@@ -490,8 +490,8 @@ function withKnownProjectNames(read, config) {
 }
 /**
  * `meeting`: the agenda panel's switch, the spotlight's with its dim, bounded so the screen stays readable, and how
- * long a break-through lifts it, and the status line's marks, with a colour the ANSI code can take and a held text
- * that keeps the line one row.
+ * long a break-through lifts it, the status line's marks, with a colour the ANSI code can take and a held text
+ * that keeps the line one row, and how long the owner counts as still in the meeting after a prompt.
  */
 function parseMeeting(read, raw) {
     const spotlight = read.section(raw, 'spotlight', 'meeting');
@@ -509,6 +509,7 @@ function parseMeeting(read, raw) {
             dim: read.number(spotlight, 'dim', 'meeting.spotlight', DEFAULT_MEETING.spotlight.dim, CONFIG_LIMITS.spotlightDim),
             breakthroughSeconds: read.integer(spotlight, 'breakthroughSeconds', 'meeting.spotlight', DEFAULT_MEETING.spotlight.breakthroughSeconds, CONFIG_LIMITS.spotlightBreakthroughSeconds),
         },
+        ownerLeftMinutes: read.integer(raw, 'ownerLeftMinutes', 'meeting', DEFAULT_MEETING.ownerLeftMinutes, CONFIG_LIMITS.meetingOwnerLeftMinutes),
     };
 }
 /** `turnLog`: kept from an hour to a week. */

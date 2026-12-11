@@ -27,6 +27,17 @@ function entryModes(modes) {
 function withApiError(entry, apiError) {
     return apiError === undefined ? entry : { ...entry, apiError };
 }
+/** `entry` with who prompted in it last and when the owner did, each left out when it is not known. */
+function withPrompts(entry, ownerPromptAt, lastPromptByKit) {
+    return { ...entry, ...(ownerPromptAt === undefined ? {} : { ownerPromptAt }), ...(lastPromptByKit === undefined ? {} : { lastPromptByKit }) };
+}
+/** Who prompted, as a prompt by `by` stamps it on the entry: the owner's moves `ownerPromptAt`; with no `by`, as it was. */
+function promptedBy(existing, by, at) {
+    if (by === undefined) {
+        return { ownerPromptAt: existing?.ownerPromptAt, lastPromptByKit: existing?.lastPromptByKit };
+    }
+    return { ownerPromptAt: by === 'owner' ? at : existing?.ownerPromptAt, lastPromptByKit: by === 'teamrig' };
+}
 /**
  * How an event changes a session's entry. An end the person or Claude Code chose removes it: nothing is
  * left to restore. A start begins it afresh (ready, no restore pending). A first event that names no folder
@@ -36,6 +47,10 @@ function withApiError(entry, apiError) {
  *
  * A failed turn records its error and keeps the retry count; a good turn end or a start clears both. A prompt keeps
  * them, since a retry's own prompt starts the turn that may fail again.
+ *
+ * A prompt whose submitter is known stamps who prompted (#921): the owner's moves `ownerPromptAt`, and
+ * `lastPromptByKit` says whether teamrig's started the turn. Every other event keeps both, a start too: a resumed
+ * tab is the same tab the owner prompted in.
  */
 export function applyEvent(existing, event, facts) {
     if (event.kind === 'end' && event.reason !== undefined && INTENTIONAL_END_REASONS.has(event.reason)) {
@@ -48,7 +63,8 @@ export function applyEvent(existing, event, facts) {
     if (projectDir === undefined) {
         return { kind: 'none' };
     }
-    const base = {
+    const prompts = promptedBy(existing, event.kind === 'working' ? event.by : undefined, facts.at);
+    const base = withPrompts({
         hostSession: facts.hostSession,
         projectDir,
         transcriptPath: facts.transcriptPath ?? existing?.transcriptPath,
@@ -66,7 +82,7 @@ export function applyEvent(existing, event, facts) {
         endReason: undefined,
         ...hostOf(facts.host ?? existing?.host),
         ...entryModes(facts.modes ?? existing?.modes),
-    };
+    }, prompts.ownerPromptAt, prompts.lastPromptByKit);
     const kept = existing?.apiError;
     switch (event.kind) {
         case 'end':
@@ -110,6 +126,8 @@ export function entryRecord(entry) {
         host: entry.host,
         modes: entry.modes,
         apiError: apiError === undefined ? undefined : { code: apiError.code, failedAt: isoOf(apiError.failedAt), retries: apiError.retries, retriedAt: isoOf(apiError.retriedAt) },
+        ownerPromptAt: isoOf(entry.ownerPromptAt),
+        lastPromptByKit: entry.lastPromptByKit,
     };
 }
 /** The entry's file text: `entryRecord` as indented JSON. */
@@ -213,5 +231,8 @@ export function entryOfRecord(record) {
         // A damaged one costs only the modes: the restore after a reboot still needs the entry.
         ...entryModes(hostModesField(record['modes'])),
     };
-    return withApiError(entry, apiErrorOf(record['apiError']));
+    // A damaged prompt stamp never skips the entry, which the restore needs: it reads as no stamp.
+    const ownerPromptAt = instantField(record, 'ownerPromptAt') ?? undefined;
+    const byKit = record['lastPromptByKit'];
+    return withPrompts(withApiError(entry, apiErrorOf(record['apiError'])), ownerPromptAt, typeof byKit === 'boolean' ? byKit : undefined);
 }

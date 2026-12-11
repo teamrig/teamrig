@@ -4846,10 +4846,27 @@ runs it, and the session met and those joining, but the caller, are told by one 
 its daily meeting open ends that one first. The daily meeting takes no `--note`: its decisions are recorded on their
 tasks.
 
+Only the owner ends a meeting the owner is still in (#921). While a meeting is on, `meeting end`, of a booked meeting or
+the daily one, is refused from a turn teamrig started (a reopen note, a wake, any prompt teamrig submitted itself)
+when the owner prompted in the meeting's tab under `[meeting.ownerLeftMinutes]` ago (15 by default; 0 turns the check
+off). The owner's own turn ends it at once: the owner asked. So does a run from a terminal of its own, which no tab's
+turn started. Teamrig tells its own prompts apart by a mark it sets where it submits them (`launch`'s first prompt and
+the wake check's answer), not by their words. A session reopened while its meeting is on reads in its first prompt
+`A meeting with the owner is on in this tab (M3, until Thu 10-15 18:00 IDT): it stays on; only the owner ends it.`
+
+```text
+REFUSED meeting M3 is still on: the owner prompted in this tab 5 min ago and this turn was started by teamrig; the owner ends it, or it ends itself Thu 10-15 18:00 IDT; teamrig meeting end M3 --owner-left ends it anyway
+```
+
+The lead ending a session's meeting reads `in web-front's tab`; the daily meeting's refusal names `the daily meeting`
+and `teamrig meeting end --owner-left`. `meeting postpone` is refused the same way, naming its own command.
+
 Flags:
 
 - `--session <area>`: who you are: the lead, or for a scheduled meeting the session met.
 - `--note "<what came of it>"`: with a meeting id only, one line kept on the meeting.
+- `--owner-left`: ends the meeting although the owner prompted in its tab under `[meeting.ownerLeftMinutes]` ago and
+  teamrig started this turn: use it only once you know the owner has left.
 
 Example:
 
@@ -4889,6 +4906,8 @@ Flags:
 - `--at <time>`: a time ahead, on the team's clock unless marked.
 - `--tomorrow`: the daily meeting only: the open cards wait for the next daily meeting.
 - `--note "<why>"`: with a meeting id only, one line kept after the part-held note.
+- `--owner-left`: postpones a meeting that is on although the owner prompted in its tab under
+  `[meeting.ownerLeftMinutes]` ago and teamrig started this turn, as for `meeting end`.
 - `--session <area>`: who you are: the lead, or for a booked meeting the session met.
 
 Example:
@@ -7521,14 +7540,17 @@ task has none of, such as `{issue}` for a task with no issue ref. A fetch or `gi
 with `teamrig worktree remove <path> --delete-branch`.
 
 Last, it makes [teamrig git-credential](#teamrig-git-credential) git's credential helper in the repository's own
-config, when the repository's `origin` is an https URL of a host a connector serves and a key is saved for the
-repository's owner, so git there pushes on that key and never on the machine's login. It resets the host's helper
+config, when the repository's `origin` is an https URL of a host a connector serves and a key saved for the
+repository or its owner can push there, so git there pushes on that key and never on the machine's login. It asks the
+host first, with the request git's own push starts with: a key the host refuses (one saved for pull requests alone,
+for other repositories, or revoked) would turn every push from every worktree into a 403. It resets the host's helper
 list first, so no helper from the user's or the system's config answers after it, and has git send the repository's
 path. The helper line runs the Node.js program and the teamrig script running now, by absolute path; it is refused
 when either is relative or inside one of the repository's worktrees, where a branch could change it. The config is
 shared by every worktree of the repository, so the first `worktree add` wires them all and the next ones change
-nothing. Any other origin, an owner with no saved key, or a refused program leaves git as it was, said as a `NOTE`
-line, the worktree made; a config write git refuses is FAILED (exit 1). To undo it, run
+nothing. Any other origin, no saved key, a key that cannot push, a host that gives no clear answer (such as offline),
+or a refused program leaves git as it was, an earlier wiring too, said as a `NOTE` line, the worktree made; a config
+write git refuses is FAILED (exit 1). To undo it, run
 `git config --local --remove-section credential.https://<host>` in the repository.
 
 Flags:

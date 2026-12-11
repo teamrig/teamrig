@@ -51,7 +51,7 @@ export async function add(args, runtime) {
 async function wireHelper(mainDir, runtime) {
     const keys = gitKeys(runtime.credentials);
     const { node, execArgv, script } = runtime.self;
-    const end = await wireCredentialHelper({ mainDir, node, execArgv, script, platform: runtime.platform }, { git: runtime.worktrees.git, scopeOf: async (url) => await keys.scopeOf(url) });
+    const end = await wireCredentialHelper({ mainDir, node, execArgv, script, platform: runtime.platform }, { git: runtime.worktrees.git, scopeOf: async (url) => await keys.scopeOf(url, runtime.http) });
     switch (end.kind) {
         case 'wired':
             runtime.out.stdout(`OK ${end.line}`);

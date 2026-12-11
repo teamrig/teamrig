@@ -1,11 +1,13 @@
 import { githubGitAnswer, githubHelperScope, type GitAnswer } from '../adapters/connectors/github/git-credential.ts';
 import { RepoTokens } from '../adapters/connectors/github/tokens.ts';
+import type { HttpClient } from '../core/http.ts';
 import type { CredentialAsk, CredentialStore, HelperScope, HelperSkip } from '../plugin-api/index.ts';
 
 /** teamrig's git credential helper over the saved keys: what it answers git's `get` with, and where it is wired. */
 export interface GitKeys {
   answer(ask: CredentialAsk): Promise<GitAnswer>;
-  scopeOf(remoteUrl: string): Promise<HelperScope | HelperSkip>;
+  /** `http` asks the host whether the key can push there before the helper is wired. */
+  scopeOf(remoteUrl: string, http: HttpClient): Promise<HelperScope | HelperSkip>;
 }
 
 /**
@@ -17,6 +19,6 @@ export function gitKeys(store: CredentialStore): GitKeys {
   const tokens = new RepoTokens(store, {});
   return {
     answer: async (ask) => await githubGitAnswer(ask, tokens),
-    scopeOf: async (remoteUrl) => await githubHelperScope(remoteUrl, tokens),
+    scopeOf: async (remoteUrl, http) => await githubHelperScope(remoteUrl, tokens, http),
   };
 }

@@ -9,6 +9,6 @@ export function gitKeys(store) {
     const tokens = new RepoTokens(store, {});
     return {
         answer: async (ask) => await githubGitAnswer(ask, tokens),
-        scopeOf: async (remoteUrl) => await githubHelperScope(remoteUrl, tokens),
+        scopeOf: async (remoteUrl, http) => await githubHelperScope(remoteUrl, tokens, http),
     };
 }

@@ -1,4 +1,4 @@
-import { CREDENTIAL_QUIT, credentialAnswer, type CredentialAsk, type HelperScope, type HelperSkip } from '../../../plugin-api/index.ts';
+import { CREDENTIAL_QUIT, credentialAnswer, type CredentialAsk, type HelperScope, type HelperSkip, type HttpClient } from '../../../plugin-api/index.ts';
 import { NoAccessError, type RepoTokens } from './tokens.ts';
 
 /** The user name GitHub takes with a token as the password over https. */
@@ -68,12 +68,45 @@ export async function githubGitAnswer(ask: CredentialAsk, keys: Pick<RepoTokens,
 }
 
 /**
+ * Whether a key may push to a repository: `can`, `cannot` (GitHub refused it), or
+ * `unknown` (no answer teamrig can read as either). `why` never holds the key.
+ */
+export type PushRights = { readonly kind: 'can' } | { readonly kind: 'cannot' | 'unknown'; readonly why: string };
+
+/**
+ * Asks GitHub what it answers git's own first push request with this key: the ref list
+ * of `git-receive-pack` (`GET /<owner>/<name>.git/info/refs?service=git-receive-pack`), which GitHub gives only to a key
+ * that may write the repository's contents. A fine-grained key with no Contents write, a key for other repositories, or
+ * a stale one is refused there (401, 403 or 404) as its push would be. Any other answer, or none, is `unknown`.
+ */
+export async function githubPushRights(http: HttpClient, repo: { readonly owner: string; readonly name: string }, key: string): Promise<PushRights> {
+  const where = `${repo.owner}/${repo.name}`;
+  const result = await http.send({
+    method: 'GET',
+    url: `https://${GITHUB_HOST}/${where}.git/info/refs?service=git-receive-pack`,
+    headers: { authorization: `Basic ${Buffer.from(`${GITHUB_GIT_USER}:${key}`, 'utf8').toString('base64')}`, 'user-agent': 'git/2 (teamrig)' },
+  });
+  if (result.kind === 'failed') {
+    return { kind: 'unknown', why: `GitHub's push check got no answer: ${result.reason}` };
+  }
+  if (result.status === 401 || result.status === 403 || result.status === 404) {
+    return { kind: 'cannot', why: `GitHub refused git's push request to ${where} with it (HTTP ${result.status})` };
+  }
+  const advertised = result.status === 200 && (result.headers['content-type'] ?? '').startsWith('application/x-git-receive-pack-advertisement');
+  return advertised ? { kind: 'can' } : { kind: 'unknown', why: `GitHub answered git's push request to ${where} with HTTP ${result.status} and no ref list` };
+}
+
+/**
  * Where teamrig's git helper answers for a remote URL: `https://github.com`, when the URL is https to github.com itself
  * (no user, password or port), names an `<owner>/<name>` repository, and the store holds a key for it or its owner.
  * Any other URL, or a repository with no key, is skipped, so git there keeps the helper it had: wiring a helper that
  * could only answer `quit=1` would break a push that works today.
+ *
+ * So is a repository the key cannot push to, or one teamrig cannot tell it can
+ * ({@link githubPushRights}): the helper is git's only one for every worktree of the repository, so a key saved for a
+ * narrower use (pull requests alone, say) would turn every push there into a 403.
  */
-export async function githubHelperScope(remoteUrl: string, keys: Pick<RepoTokens, 'accessFor'>): Promise<HelperScope | HelperSkip> {
+export async function githubHelperScope(remoteUrl: string, keys: Pick<RepoTokens, 'accessFor'>, http: HttpClient): Promise<HelperScope | HelperSkip> {
   // The raw prefix too: URL drops a default `:443`, which git would still send as the host, so the helper would quit there.
   const url = URL.canParse(remoteUrl) && remoteUrl.toLowerCase().startsWith(`https://${GITHUB_HOST}/`) ? new URL(remoteUrl) : undefined;
   if (url === undefined || url.protocol !== 'https:' || url.hostname !== GITHUB_HOST || url.port !== '' || url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
@@ -87,7 +120,24 @@ export async function githubHelperScope(remoteUrl: string, keys: Pick<RepoTokens
   if (access instanceof NoAccessError) {
     return { skip: access.message };
   }
-  return { urlPrefix: `https://${GITHUB_HOST}`, owner: repo.owner };
+  const key = access.env['GH_TOKEN'];
+  if (key === undefined) {
+    return { skip: `the key saved as ${access.credential} could not be read` };
+  }
+  const rights = await githubPushRights(http, repo, key);
+  switch (rights.kind) {
+    case 'can':
+      return { urlPrefix: `https://${GITHUB_HOST}`, owner: repo.owner };
+    case 'cannot':
+      return {
+        skip:
+          `the key saved as ${access.credential} cannot push to ${repo.owner}/${repo.name} (${rights.why}), so git keeps its own helper and login; ` +
+          `teamrig wires its helper only for a key with Contents read and write there. If git here already takes that key, ` +
+          `remove it with git config --local --remove-section credential.https://${GITHUB_HOST}`,
+      };
+    case 'unknown':
+      return { skip: `teamrig could not tell whether the key saved as ${access.credential} can push to ${repo.owner}/${repo.name} (${rights.why}), so git keeps its own helper and login: run it again to retry` };
+  }
 }
 
 function quit(why: string): GitAnswer {

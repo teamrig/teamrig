@@ -6,7 +6,7 @@ import { changedSincePoke, decideRushPoke, pokeMarkOf, queuedTasksOf, rushPokePr
 import { BurstLog } from "../../budget/burst-log.js";
 import { pathsIfKnown, sessionTranscriptsIfKnown } from "../host.js";
 import { autoRestartOf } from "../../config/refresh.js";
-import { stringField } from "../../core/guards.js";
+import { errorMessage, stringField } from "../../core/guards.js";
 import { LockBusyError } from "../../core/lock.js";
 import { MeetingStore, phaseOf } from "../../meeting/state.js";
 import { restartMayAct } from "../../refresh/restart.js";
@@ -17,6 +17,7 @@ import { DayProbeStore } from "../../restore/day-probe-store.js";
 import { LOGIN_LOCK, loginHoldsDayStart, loginMarkerPath, loginRetryLine } from "../../restore/login.js";
 import { LoginStore } from "../../restore/login-store.js";
 import { apiRetryLine, claimApiRetry } from "../../restore/api-error.js";
+import { PromptMarks, promptMarksDir } from "../../restore/prompt-marks.js";
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from "../../restore/registry.js";
 import { unfinishedAfter, waitContext } from "../../register/waits.js";
 import { parkRulesOf } from "../../register/park.js";
@@ -476,10 +477,19 @@ export async function wakeAnswerOf(runtime, scope, cwd) {
 }
 /**
  * A wake, its text kept first, so the prompt it submits is told teamrig's: by the turn log when it is on, always by
- * the last-typed mark a UI follows, which must not move to a woken tab (T5388), and in the restart log when it
- * cancels a restart, which runs with the turn log off too. The text is teamrig's own, not the person's.
+ * the last-typed mark a UI follows, which must not move to a woken tab (T5388), in the restart log when it cancels a
+ * restart, which runs with the turn log off too, and marked as teamrig's for the tab (#921), so the turn it starts is
+ * recorded as one teamrig started. The text is teamrig's own, not the person's. A mark that cannot be written is said
+ * and the wake goes on: it is logged already, and an unmarked prompt only reads as the owner's, which lets `meeting
+ * end` through as before.
  */
 async function rememberWake(runtime, scope, value) {
+    try {
+        await new PromptMarks(runtime.files, promptMarksDir(scope.kit.paths.kitHome)).mark({ tab: scope.tab }, value.text, runtime.clock.now());
+    }
+    catch (error) {
+        runtime.out.stderr(`WARN the wake was not marked as teamrig's, so its turn reads as the owner's: ${errorMessage(error)}`);
+    }
     await new WakePrompts(runtime.files, scope.kit.paths.wake).remember(scope.id, { tab: scope.tab, text: value.text });
     return value;
 }
@@ -498,5 +508,9 @@ export async function wakeDropped(args, runtime) {
     const reason = (request === undefined ? undefined : stringField(request.fields, 'reason')) ?? 'no reason given';
     await logWake(agedLogOf(runtime, scope.kit.paths, 'wakes'), { kind: 'dropped', at: runtime.clock.now(), session: scope.id, tab: scope.tab, reason });
     await new WakePrompts(runtime.files, scope.kit.paths.wake).forget(scope.id, scope.tab);
+    // A mark left behind matches only this wake's exact text, which a typed prompt rarely repeats: say it, end cleanly.
+    await new PromptMarks(runtime.files, promptMarksDir(scope.kit.paths.kitHome))
+        .forget({ tab: scope.tab })
+        .catch((error) => runtime.out.stderr(`WARN the dropped wake's mark was not removed: ${errorMessage(error)}`));
     return EXIT.ok;
 }

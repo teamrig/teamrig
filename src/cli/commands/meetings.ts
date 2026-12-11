@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { terminalOf } from '../../config/launch.ts';
+import { identityOf } from '../host.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { KIT_NAME } from '../../core/home.ts';
@@ -19,6 +20,7 @@ import {
   isMissed,
   isOpenMeeting,
   meetingInTabOf,
+  meetingsOnOf,
   MeetingSchedule,
   nextMeetingId,
   type MeetingsRead,
@@ -31,7 +33,8 @@ import { inMinutes, minutesIn, partHeldNote, POSTPONE_IN_MAX_MINUTES, restOf, ty
 import { meetingRows } from '../../meeting/rows.ts';
 import { SPOTLIGHT_LOG, spotlightHolderPath, spotlightLine, startSpotlight, type SpotlightPlace } from '../../meeting/spotlight.ts';
 import { SpotlitStore, spotlitUntil } from '../../meeting/spotlit.ts';
-import { MeetingStore, phaseOf } from '../../meeting/state.ts';
+import { ownerInRefusal, ownerStillIn } from '../../meeting/owner-left.ts';
+import { MEETING_LAPSE_MS, MeetingStore, phaseOf } from '../../meeting/state.ts';
 import { WAKE_TICK_MS } from '../../mod/wake-hand.ts';
 import { focusTab, sessionTabTitles } from '../../open/focus.ts';
 import { shellCommand } from '../../open/quote.ts';
@@ -679,11 +682,45 @@ async function liftSpotlight(runtime: CliRuntime, mk: MeetingsKit, id: string): 
 }
 
 /**
+ * Refuses to end or postpone meeting `id` (`verb`) while it is on and the owner is still in it (#921): the caller's turn
+ * was started by a prompt teamrig submitted and the owner prompted in the tab of the session met under
+ * `meeting.ownerLeftMinutes` ago (src/meeting/owner-left.ts). `--owner-left` does it anyway, the run `anyway` names.
+ */
+async function refuseWhileOwnerIn(args: ParsedArgs, runtime: CliRuntime, mk: MeetingsKit, id: string, verb: 'end' | 'postpone', anyway: string): Promise<void> {
+  if (args.switches.has('owner-left')) {
+    return;
+  }
+  const meeting = meetingsOnOf((await mk.schedule.read()).meetings, mk.now).find((on) => on.id === id);
+  if (meeting === undefined) {
+    return;
+  }
+  mayChange(mk, meeting.session, `${verb} ${id}`);
+  const callerIsMet = meeting.session === mk.caller;
+  const tab = { team: mk.kit.paths.team, session: meeting.session, callerIsMet };
+  const minutes = await ownerStillIn(runtime.files, mk.kit.paths.kitHome, identityOf(runtime).sessionId, tab, mk.now, mk.config.meeting.ownerLeftMinutes);
+  if (minutes === undefined) {
+    return;
+  }
+  throw new RefusedError(
+    ownerInRefusal({
+      what: `meeting ${id}`,
+      where: callerIsMet ? 'this tab' : `${nameOf(mk, meeting.session)}'s tab`,
+      minutes,
+      endsAt: mk.zone.weekdayMinute(new Date(meeting.changedAt + MEETING_LAPSE_MS)),
+      anyway,
+    }),
+  );
+}
+
+/**
  * `meeting end <id>`: the meeting was held; scheduled or started, it is done. Those it met are told, with what came of
- * it, as a move or a drop tells them (T2775).
+ * it, as a move or a drop tells them (T2775). While the owner is still in it, a turn teamrig started is refused
+ * (refuseWhileOwnerIn).
  */
 export async function meetingEndScheduled(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const mk = await meetingsKit(args, runtime, 'write');
+  const id = onePositional(args, 'meeting id');
+  await refuseWhileOwnerIn(args, runtime, mk, id, 'end', `${KIT_NAME} meeting end ${id} --owner-left`);
   const note = noteOf(args.flags.get('note'), new SecretScanner(mk.config.register.secretPatterns));
   const ended = await change(args, mk, 'end', ['scheduled', 'started'], (meeting) => ({ ...meeting, status: 'done', note: note ?? meeting.note }));
   await liftSpotlight(runtime, mk, ended.id);
@@ -725,6 +762,13 @@ export function postponeToOf(args: ParsedArgs, now: number, zone: TimeZone, dail
   return { kind: 'at', at };
 }
 
+/** The time flag a postpone was given, as it is typed again. */
+export function postponeTimeOf(args: ParsedArgs): string {
+  const inFlag = args.flags.get('in');
+  const at = args.flags.get('at');
+  return inFlag !== undefined ? `--in ${inFlag}` : at !== undefined ? `--at "${at}"` : '--tomorrow';
+}
+
 /** The time a booked meeting's postpone names: never the next daily meeting. */
 function postponedAt(args: ParsedArgs, mk: MeetingsKit): number {
   const to = postponeToOf(args, mk.now, mk.zone, false);
@@ -738,12 +782,15 @@ function postponedAt(args: ParsedArgs, mk: MeetingsKit): number {
  * `meeting postpone <id> --in|--at [--note]`: a scheduled meeting moves, as `meeting move` does. A started one goes back
  * to scheduled at the new time with only the tasks that got no owner's answer since its start (a Decided or a Later,
  * by anyone: the session met records its own), and a note of the part held, so one meeting keeps one thread; its
- * spotlight lifts. Those it meets are told.
+ * spotlight lifts. Those it meets are told. While the owner is still in a started one, a turn teamrig started is refused
+ * (refuseWhileOwnerIn).
  */
 export async function meetingPostponeScheduled(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const mk = await meetingsKit(args, runtime, 'write');
   const at = postponedAt(args, mk);
   const note = noteOf(args.flags.get('note'), new SecretScanner(mk.config.register.secretPatterns));
+  const id = onePositional(args, 'meeting id');
+  await refuseWhileOwnerIn(args, runtime, mk, id, 'postpone', `${KIT_NAME} meeting postpone ${id} ${postponeTimeOf(args)} --owner-left`);
   const { events } = (await ownRegister(runtime)).own.snapshot.read;
   const { before, changed: postponed } = await changeFrom(args, mk, 'postpone', ['scheduled', 'started'], (meeting) => {
     if (meeting.status === 'scheduled') {

@@ -32,7 +32,8 @@ export async function wireCredentialHelper(request, ports) {
             return { kind: 'failed', why: `git config --local ${name} in ${mainDir}: ${set.reason}; undo it with git config --local --remove-section ${key} there` };
         }
     }
-    return { kind: 'wired', line: `git in ${mainDir} now takes the key saved for ${scope.owner} for ${scope.urlPrefix}, through teamrig git-credential` };
+    // The config is shared, so the line says every worktree of the repository changes with it.
+    return { kind: 'wired', line: `git in ${mainDir} now takes the key saved for ${scope.owner} for ${scope.urlPrefix}, through teamrig git-credential, in every worktree of the repository` };
 }
 /**
  * Why the helper may not carry node's launch options, or undefined when each is on `teamrig exec`'s list of options

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { terminalOf } from "../../config/launch.js";
+import { identityOf } from "../host.js";
 import { KIT_NAME } from "../../core/home.js";
 import { sessionDisplay } from "../../core/ids.js";
 import { hasUnprintable } from "../../core/printable.js";
@@ -7,14 +8,15 @@ import { MS_PER_MINUTE } from "../../core/time.js";
 import { SecretScanner } from "../../core/secrets.js";
 import { inboxLineOf, postLines } from "../../inbox/inbox.js";
 import { lineHash } from "../../inbox/line-hash.js";
-import { ABOUT_MAX, byTime, DEFAULT_MEETING_MINUTES, isMeetingId, isMissed, isOpenMeeting, meetingInTabOf, MeetingSchedule, nextMeetingId, } from "../../meeting/schedule.js";
+import { ABOUT_MAX, byTime, DEFAULT_MEETING_MINUTES, isMeetingId, isMissed, isOpenMeeting, meetingInTabOf, meetingsOnOf, MeetingSchedule, nextMeetingId, } from "../../meeting/schedule.js";
 import { answeredIds } from "../../meeting/carried.js";
 import { liveMeetingsOf, liveRefusal } from "../../meeting/live.js";
 import { inMinutes, minutesIn, partHeldNote, POSTPONE_IN_MAX_MINUTES, restOf } from "../../meeting/postpone.js";
 import { meetingRows } from "../../meeting/rows.js";
 import { SPOTLIGHT_LOG, spotlightHolderPath, spotlightLine, startSpotlight } from "../../meeting/spotlight.js";
 import { SpotlitStore, spotlitUntil } from "../../meeting/spotlit.js";
-import { MeetingStore, phaseOf } from "../../meeting/state.js";
+import { ownerInRefusal, ownerStillIn } from "../../meeting/owner-left.js";
+import { MEETING_LAPSE_MS, MeetingStore, phaseOf } from "../../meeting/state.js";
 import { WAKE_TICK_MS } from "../../mod/wake-hand.js";
 import { focusTab, sessionTabTitles } from "../../open/focus.js";
 import { shellCommand } from "../../open/quote.js";
@@ -585,11 +587,42 @@ async function liftSpotlight(runtime, mk, id) {
     await new SpotlitStore(runtime.files, mk.kit.paths.meetingSpotlit).end(id, new Date(mk.now).toISOString());
 }
 /**
+ * Refuses to end or postpone meeting `id` (`verb`) while it is on and the owner is still in it (#921): the caller's turn
+ * was started by a prompt teamrig submitted and the owner prompted in the tab of the session met under
+ * `meeting.ownerLeftMinutes` ago (src/meeting/owner-left.ts). `--owner-left` does it anyway, the run `anyway` names.
+ */
+async function refuseWhileOwnerIn(args, runtime, mk, id, verb, anyway) {
+    if (args.switches.has('owner-left')) {
+        return;
+    }
+    const meeting = meetingsOnOf((await mk.schedule.read()).meetings, mk.now).find((on) => on.id === id);
+    if (meeting === undefined) {
+        return;
+    }
+    mayChange(mk, meeting.session, `${verb} ${id}`);
+    const callerIsMet = meeting.session === mk.caller;
+    const tab = { team: mk.kit.paths.team, session: meeting.session, callerIsMet };
+    const minutes = await ownerStillIn(runtime.files, mk.kit.paths.kitHome, identityOf(runtime).sessionId, tab, mk.now, mk.config.meeting.ownerLeftMinutes);
+    if (minutes === undefined) {
+        return;
+    }
+    throw new RefusedError(ownerInRefusal({
+        what: `meeting ${id}`,
+        where: callerIsMet ? 'this tab' : `${nameOf(mk, meeting.session)}'s tab`,
+        minutes,
+        endsAt: mk.zone.weekdayMinute(new Date(meeting.changedAt + MEETING_LAPSE_MS)),
+        anyway,
+    }));
+}
+/**
  * `meeting end <id>`: the meeting was held; scheduled or started, it is done. Those it met are told, with what came of
- * it, as a move or a drop tells them (T2775).
+ * it, as a move or a drop tells them (T2775). While the owner is still in it, a turn teamrig started is refused
+ * (refuseWhileOwnerIn).
  */
 export async function meetingEndScheduled(args, runtime) {
     const mk = await meetingsKit(args, runtime, 'write');
+    const id = onePositional(args, 'meeting id');
+    await refuseWhileOwnerIn(args, runtime, mk, id, 'end', `${KIT_NAME} meeting end ${id} --owner-left`);
     const note = noteOf(args.flags.get('note'), new SecretScanner(mk.config.register.secretPatterns));
     const ended = await change(args, mk, 'end', ['scheduled', 'started'], (meeting) => ({ ...meeting, status: 'done', note: note ?? meeting.note }));
     await liftSpotlight(runtime, mk, ended.id);
@@ -629,6 +662,12 @@ export function postponeToOf(args, now, zone, daily) {
     }
     return { kind: 'at', at };
 }
+/** The time flag a postpone was given, as it is typed again. */
+export function postponeTimeOf(args) {
+    const inFlag = args.flags.get('in');
+    const at = args.flags.get('at');
+    return inFlag !== undefined ? `--in ${inFlag}` : at !== undefined ? `--at "${at}"` : '--tomorrow';
+}
 /** The time a booked meeting's postpone names: never the next daily meeting. */
 function postponedAt(args, mk) {
     const to = postponeToOf(args, mk.now, mk.zone, false);
@@ -641,12 +680,15 @@ function postponedAt(args, mk) {
  * `meeting postpone <id> --in|--at [--note]`: a scheduled meeting moves, as `meeting move` does. A started one goes back
  * to scheduled at the new time with only the tasks that got no owner's answer since its start (a Decided or a Later,
  * by anyone: the session met records its own), and a note of the part held, so one meeting keeps one thread; its
- * spotlight lifts. Those it meets are told.
+ * spotlight lifts. Those it meets are told. While the owner is still in a started one, a turn teamrig started is refused
+ * (refuseWhileOwnerIn).
  */
 export async function meetingPostponeScheduled(args, runtime) {
     const mk = await meetingsKit(args, runtime, 'write');
     const at = postponedAt(args, mk);
     const note = noteOf(args.flags.get('note'), new SecretScanner(mk.config.register.secretPatterns));
+    const id = onePositional(args, 'meeting id');
+    await refuseWhileOwnerIn(args, runtime, mk, id, 'postpone', `${KIT_NAME} meeting postpone ${id} ${postponeTimeOf(args)} --owner-left`);
     const { events } = (await ownRegister(runtime)).own.snapshot.read;
     const { before, changed: postponed } = await changeFrom(args, mk, 'postpone', ['scheduled', 'started'], (meeting) => {
         if (meeting.status === 'scheduled') {

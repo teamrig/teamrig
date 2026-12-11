@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { identityOf } from "../host.js";
 import { resetSummaryLine } from "../../budget/resets.js";
 import { terminalOf } from "../../config/launch.js";
 import { deliveryPlaces } from "../../delivery/places.js";
@@ -11,6 +12,7 @@ import { agendaLines, agendaSince, askedDecisions } from "../../meeting/agenda.j
 import { answeredKeys, carriedKeys } from "../../meeting/carried.js";
 import { mergeDigestLines } from "../../meeting/merges.js";
 import { decisionsByOwner, endNotice } from "../../meeting/notices.js";
+import { ownerInRefusal, ownerStillIn } from "../../meeting/owner-left.js";
 import { MeetingSchedule } from "../../meeting/schedule.js";
 import { SPOTLIGHT_LOG, spotlightHolderPath, spotlightLine, startSpotlight } from "../../meeting/spotlight.js";
 import { MEETING_LAPSE_MS, MeetingStore, phaseOf, startingKindOf, stoppedAt } from "../../meeting/state.js";
@@ -34,7 +36,7 @@ import { weekLineOf } from "./budget.js";
 import { read } from "./inbox.js";
 import { inboxDepsOf } from "../inbox-deps.js";
 import { decidedByOf, decisionAgendaOf } from "./meeting-registers.js";
-import { agendaMeetingLines, bookDailyRest, clearForDailyStart, meetingEndScheduled, meetingPostponeScheduled, meetingStartNow, meetingStartScheduled, ownMeetingIdOf, postponeToOf } from "./meetings.js";
+import { agendaMeetingLines, bookDailyRest, clearForDailyStart, meetingEndScheduled, meetingPostponeScheduled, meetingStartNow, meetingStartScheduled, ownMeetingIdOf, postponeTimeOf, postponeToOf } from "./meetings.js";
 import { taskTreeOf, weekFitOf } from "./register.js";
 import { foldStats, statsTopLines } from "./stats.js";
 /** The caller's team, refused unless the caller is its lead: the meeting is the lead's with the owner, over its subtree. */
@@ -282,12 +284,26 @@ async function withEventsSince(rolled, since) {
     return windowOpensAfter(rolled.snapshot, since) ? { ...rolled, snapshot: await rolled.history() } : rolled;
 }
 /**
+ * Refuses to end the open daily meeting while the owner is still in it (#921): the lead's turn was started by a prompt
+ * teamrig submitted and the owner prompted in the lead's tab under `meeting.ownerLeftMinutes` ago
+ * (src/meeting/owner-left.ts).
+ */
+async function refuseWhileOwnerIn(runtime, mk, meeting, anyway) {
+    const tab = { team: mk.kit.paths.team, session: mk.lead, callerIsMet: true };
+    const minutes = await ownerStillIn(runtime.files, mk.kit.paths.kitHome, identityOf(runtime).sessionId, tab, mk.now, mk.config.meeting.ownerLeftMinutes);
+    if (minutes !== undefined) {
+        const endsAt = mk.zone.weekdayMinute(new Date(Date.parse(meeting.startedAt) + MEETING_LAPSE_MS));
+        throw new RefusedError(ownerInRefusal({ what: 'the daily meeting', where: 'this tab', minutes, endsAt, anyway }));
+    }
+}
+/**
  * `meeting end`: closes the open meeting, or one that lapsed unended, and tells each session whose tasks the lead
  * updated during the meeting those updates (the decisions recorded) by one inbox line, in a team under the lead's
  * too (T1018); a session with none gets no line. Every card the agenda asked that got no answer (a Decided or a Later)
  * carries over (carried.ts): recorded on the meeting, the next agenda asks it first (T2775). `meeting end <id>` ends a
  * scheduled meeting instead (meetings.ts), and with no id, the meeting on in the caller's tab, the lead's daily one
- * first (T2985).
+ * first (T2985). While the owner is still in the open meeting, a turn teamrig started is refused, `--owner-left` ending
+ * it anyway (#921).
  */
 export async function meetingEnd(args, runtime) {
     if (args.positionals.length > 0) {
@@ -300,16 +316,23 @@ export async function meetingEnd(args, runtime) {
     if (args.flags.has('note')) {
         throw new UsageError('--note goes with meeting end <id>, a booked or on-the-spot meeting; the daily meeting records its decisions on the tasks');
     }
-    await endDaily(runtime, await meetingKit(args, runtime, 'write'));
+    await endDaily(runtime, await meetingKit(args, runtime, 'write'), args.switches.has('owner-left') ? undefined : `${KIT_NAME} meeting end --owner-left`);
     return EXIT.ok;
 }
-/** Ends the open or lapsed daily meeting (meetingEnd), printing its lines; refused with none. */
-async function endDaily(runtime, mk) {
+/**
+ * Ends the open or lapsed daily meeting (meetingEnd), printing its lines; refused with none. An open one is refused while
+ * the owner is still in it (#921), naming `anyway`, the command that ends it anyway; undefined, its run with
+ * `--owner-left`, checks nothing.
+ */
+async function endDaily(runtime, mk, anyway) {
     const phase = phaseOf(await mk.store.read(), mk.now);
     if (phase.kind !== 'open' && phase.kind !== 'lapsed') {
         throw new RefusedError(`no meeting is open; ${KIT_NAME} meeting start opens one`);
     }
     const { meeting } = phase;
+    if (phase.kind === 'open' && anyway !== undefined) {
+        await refuseWhileOwnerIn(runtime, mk, meeting, anyway);
+    }
     const rollUp = await meetingRegisters(runtime, mk);
     const startedAt = Date.parse(meeting.startedAt);
     const own = await withEventsSince(rollUp.own, startedAt);
@@ -343,8 +366,9 @@ async function endDaily(runtime, mk) {
  * `meeting postpone --in|--at|--tomorrow` (T2775): the owner stops the daily meeting before its cards are done. It ends
  * as `meeting end` does, so the answers recorded go to their owners and the open cards carry to the next daily
  * meeting, asked there first; `--tomorrow` leaves them for it. A time books the rest as a meeting with the lead
- * (M<n>), on the open cards of the lead's own team; none is booked when every card got an answer. `meeting postpone
- * <id>` postpones a booked meeting instead (meetings.ts).
+ * (M<n>), on the open cards of the lead's own team; none is booked when every card got an answer. While the owner is
+ * still in the meeting, a turn teamrig started is refused as `meeting end` refuses it (#921). `meeting postpone <id>`
+ * postpones a booked meeting instead (meetings.ts).
  */
 export async function meetingPostpone(args, runtime) {
     if (args.positionals.length > 0) {
@@ -356,7 +380,7 @@ export async function meetingPostpone(args, runtime) {
     const mk = await meetingKit(args, runtime, 'write');
     // The time is read before the end, so a wrong one ends nothing.
     const to = postponeToOf(args, mk.now, mk.zone, true);
-    const { startedAt, carried } = await endDaily(runtime, mk);
+    const { startedAt, carried } = await endDaily(runtime, mk, args.switches.has('owner-left') ? undefined : `${KIT_NAME} meeting postpone ${postponeTimeOf(args)} --owner-left`);
     if (to.kind === 'next-daily') {
         runtime.out.stdout(`POSTPONED to the next daily meeting: it asks the ${carried.length} open card(s) first`);
     }

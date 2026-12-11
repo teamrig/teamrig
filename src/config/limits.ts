@@ -170,6 +170,8 @@ export const CONFIG_LIMITS = {
   ownerProofTtlSeconds: { min: 30, max: 600 },
   /** A key per device the owner signs from, with room to rotate; more is a pin list no one audits (T4758). */
   ownerProofPins: { maxItems: 8 },
+  /** 0 turns the check off; past 4 hours the meeting has lapsed by itself (MEETING_LAPSE_MS). */
+  meetingOwnerLeftMinutes: { min: 0, max: 240 },
 } as const;
 
 /**

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { CredentialAsk } from '../../../plugin-api/index.ts';
 import { FakeCredentials } from '../../../testing/fake-credentials.ts';
-import { githubGitAnswer, githubHelperScope, repoOfGitPath } from './git-credential.ts';
+import { FakeHttp } from '../../../testing/fake-http.ts';
+import { githubGitAnswer, githubHelperScope, githubPushRights, repoOfGitPath } from './git-credential.ts';
 import { RepoTokens } from './tokens.ts';
 
 /** Put after a URL's userinfo from here, so the repository's scrub does not read `user@host` as an e-mail address. */
@@ -11,6 +12,15 @@ const ASK: CredentialAsk ={ protocol: 'https', host: 'github.com', path: 'Acme/a
 
 function keys(store: FakeCredentials): RepoTokens {
   return new RepoTokens(store, {});
+}
+
+/** GitHub's answer to git's push request for `owner/name`: the ref list a key that can push gets. */
+const RECEIVE = (repo: string): string => `https://github.com/${repo}.git/info/refs?service=git-receive-pack`;
+const REF_LIST = { 'content-type': 'application/x-git-receive-pack-advertisement' };
+function pushes(...repos: string[]): FakeHttp {
+  const http = new FakeHttp();
+  repos.forEach((repo) => http.answers('GET', RECEIVE(repo), 200, '001f# service=git-receive-pack\n0000', REF_LIST));
+  return http;
 }
 
 describe('repoOfGitPath', () => {
@@ -91,7 +101,7 @@ describe('githubHelperScope', () => {
   it("serves https://github.com for an https origin whose owner has a saved key, in any case of the host and owner", async () => {
     const store = new FakeCredentials().saves('teamrig-gh-acme', 'acme-key');
     for (const url of ['https://github.com/Acme/app.git', 'https://GitHub.com/acme/app', 'https://github.com/acme/app/']) {
-      assert.deepEqual(await githubHelperScope(url, keys(store)), { urlPrefix: 'https://github.com', owner: 'acme' }, url);
+      assert.deepEqual(await githubHelperScope(url, keys(store), pushes('acme/app')), { urlPrefix: 'https://github.com', owner: 'acme' }, url);
     }
   });
 
@@ -111,7 +121,7 @@ describe('githubHelperScope', () => {
       'https://github.com/acme/app.git#x',
       'not a url',
     ]) {
-      const scope = await githubHelperScope(url, keys(store));
+      const scope = await githubHelperScope(url, keys(store), new FakeHttp());
       assert.ok('skip' in scope, url);
       assert.match(scope.skip, /is no https:\/\/github\.com\/<owner>\/<name> URL/u, url);
     }
@@ -121,7 +131,7 @@ describe('githubHelperScope', () => {
   it('skips an origin naming no owner/name repository', async () => {
     const store = new FakeCredentials().saves('teamrig-gh-acme', 'acme-key');
     for (const url of ['https://github.com/acme', 'https://github.com/acme/app/info/refs', 'https://github.com/']) {
-      const scope = await githubHelperScope(url, keys(store));
+      const scope = await githubHelperScope(url, keys(store), new FakeHttp());
       assert.ok('skip' in scope, url);
       assert.match(scope.skip, /names no <owner>\/<name> repository/u, url);
     }
@@ -129,13 +139,74 @@ describe('githubHelperScope', () => {
   });
 
   it('skips an owner with no saved key, so git keeps the helper it had', async () => {
-    const scope = await githubHelperScope('https://github.com/other/app.git', keys(new FakeCredentials().saves('teamrig-gh-acme', 'acme-key')));
+    const scope = await githubHelperScope('https://github.com/other/app.git', keys(new FakeCredentials().saves('teamrig-gh-acme', 'acme-key')), new FakeHttp());
     assert.ok('skip' in scope);
     assert.doesNotMatch(scope.skip, /acme-key/u);
   });
 
   it("serves an origin whose repository alone has a saved key", async () => {
     const store = new FakeCredentials().saves('teamrig-gh-other.app', 'app-key');
-    assert.deepEqual(await githubHelperScope('https://github.com/other/app.git', keys(store)), { urlPrefix: 'https://github.com', owner: 'other' });
+    assert.deepEqual(await githubHelperScope('https://github.com/other/app.git', keys(store), pushes('other/app')), { urlPrefix: 'https://github.com', owner: 'other' });
+  });
+});
+
+// worktree add wires the helper, git's only one for every worktree of the repository, only for a key GitHub lets push
+// there: a key saved for a narrower use (a fine-grained key with pull-request rights and no Contents write) would make
+// every push from the shared checkout and its worktrees a 403.
+describe('the helper is wired only for a key that can push', () => {
+  const ORIGIN = 'https://github.com/acme/app.git';
+
+  it("asks GitHub git's own push request with the picked key, a repository's own key before its owner's", async () => {
+    const store = new FakeCredentials().saves('teamrig-gh-acme.app', 'repo-key').saves('teamrig-gh-acme', 'owner-key');
+    const http = pushes('acme/app');
+    assert.deepEqual(await githubHelperScope(ORIGIN, keys(store), http), { urlPrefix: 'https://github.com', owner: 'acme' });
+    assert.equal(http.requests.length, 1);
+    const [request] = http.requests;
+    assert.equal(request?.method, 'GET');
+    assert.equal(request?.url, RECEIVE('acme/app'));
+    assert.equal(request?.headers?.['authorization'], `Basic ${Buffer.from('x-access-token:repo-key').toString('base64')}`);
+  });
+
+  it('skips, saying why and how to undo an earlier wiring, for each key kind GitHub refuses the push', async () => {
+    // 403: a fine-grained key with pull-request rights and no Contents write, or a read-only classic key;
+    // 404: a fine-grained key for other repositories, which GitHub answers as if there were none; 401: a revoked key.
+    for (const status of [403, 404, 401]) {
+      const store = new FakeCredentials().saves('teamrig-gh-acme.app', 'pr-only-key');
+      const http = new FakeHttp().answers('GET', RECEIVE('acme/app'), status, 'Write access to repository not granted.');
+      const scope = await githubHelperScope(ORIGIN, keys(store), http);
+      assert.ok('skip' in scope, `${status}: ${JSON.stringify(scope)}`);
+      assert.match(scope.skip, new RegExp(`cannot push to acme/app .*HTTP ${status}.*Contents read and write.*--remove-section credential\\.https://github\\.com$`, 'u'), String(status));
+      assert.doesNotMatch(scope.skip, /pr-only-key/u);
+    }
+  });
+
+  it('skips when GitHub gives no answer teamrig can read as a ref list, so a push that works today keeps working', async () => {
+    const store = new FakeCredentials().saves('teamrig-gh-acme', 'acme-key');
+    const answers: readonly [string, FakeHttp][] = [
+      ['unreachable', new FakeHttp().failsOn('GET', RECEIVE('acme/app'), 'the server could not be reached (ENOTFOUND)')],
+      ['a server error', new FakeHttp().answers('GET', RECEIVE('acme/app'), 500)],
+      ['a redirect', new FakeHttp().answers('GET', RECEIVE('acme/app'), 302, '', { location: 'https://github.com/login' })],
+      ['a 200 with no ref list', new FakeHttp().answers('GET', RECEIVE('acme/app'), 200, '<html>', { 'content-type': 'text/html' })],
+    ];
+    for (const [what, http] of answers) {
+      const scope = await githubHelperScope(ORIGIN, keys(store), http);
+      assert.ok('skip' in scope, what);
+      assert.match(scope.skip, /could not tell whether the key saved as teamrig-gh-acme can push to acme\/app/u, what);
+      assert.doesNotMatch(scope.skip, /acme-key/u, what);
+    }
+  });
+
+  it('sends no request for an origin it skips before any key is picked', async () => {
+    const http = new FakeHttp();
+    await githubHelperScope('https://github.com/other/app.git', keys(new FakeCredentials().saves('teamrig-gh-acme', 'acme-key')), http);
+    await githubHelperScope('git@github.com:acme/app.git', keys(new FakeCredentials().saves('teamrig-gh-acme', 'acme-key')), http);
+    assert.deepEqual(http.requests, []);
+  });
+
+  it('githubPushRights reads only a 200 ref list as can', async () => {
+    const repo = { owner: 'acme', name: 'app' };
+    assert.deepEqual(await githubPushRights(pushes('acme/app'), repo, 'k'), { kind: 'can' });
+    assert.equal((await githubPushRights(new FakeHttp().answers('GET', RECEIVE('acme/app'), 403), repo, 'k')).kind, 'cannot');
+    assert.equal((await githubPushRights(new FakeHttp().answers('GET', RECEIVE('acme/app'), 200), repo, 'k')).kind, 'unknown');
   });
 });

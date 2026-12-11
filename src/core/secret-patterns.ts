@@ -157,6 +157,42 @@ function isSecretName(value: string, match: RegExpMatchArray): boolean {
   return !PASSWORD_KEY.test(match[0]) || (/^[A-Z\d._-]+$/.test(value) && /[A-Z]/.test(value)) || SECRET_NAME_PART.test(value);
 }
 
+/** One `_`-joined part of a name given to a token key: letters alone, or a short number with an optional unit (`10kg`). */
+const NAME_PART = /^(?:[a-z]+|\d{1,4}[a-z]{0,3})$/i;
+
+/** The longest such name let through, in characters and in `_`-joined parts. */
+const NAME_MAX = { chars: 48, parts: 6, wordRun: 12 } as const;
+
+/** A run of CamelCase words: each capital followed by two or more lower-case letters (`FlatRatePaddedEnvelope`, `smallBox`). */
+const CAMEL_WORDS = /^[a-z]*(?:[A-Z][a-z]{2,})+$/;
+
+/** True when `part` is a name part: letters alone or a short size, and a long letters-only part reads as CamelCase words. */
+function isNamePart(part: string): boolean {
+  return NAME_PART.test(part) && (part.length <= NAME_MAX.wordRun || CAMEL_WORDS.test(part));
+}
+
+/** The key word a match of the assigned-secret pattern starts with: `token`, `password`, `api_key`. */
+const KEY_WORD = /^[\w-]+/;
+
+/**
+ * True when `value`, given to a key ending in `token`, is a name made of `_`-joined parts, each letters alone or a short
+ * number with an optional unit, within a short length: an enum such as a parcel template id (`FlatRate_Box_10kg`), with
+ * no vendor list. No part holds a random run of letters and digits, and a letters-only part over
+ * {@link NAME_MAX}`.wordRun` characters must read as CamelCase words (`FlatRatePaddedEnvelope`), since a machine token of
+ * random letters can hold no digit. Under any other key word (password, secret, api key) the same shape may be a
+ * passphrase, so it is still a secret.
+ */
+function isTokenKeyName(value: string, match: RegExpMatchArray): boolean {
+  const parts = value.split('_');
+  return (
+    KEY_WORD.exec(match[0])?.[0].toLowerCase() === 'token' &&
+    value.length <= NAME_MAX.chars &&
+    parts.length >= 2 &&
+    parts.length <= NAME_MAX.parts &&
+    parts.every(isNamePart)
+  );
+}
+
 /**
  * A quoted literal of 12 or more characters given to a secret-like name: the scrub's rule in the repository and part of
  * the write-time set. Stricter than `secret-assignment`, so documentation and prose pass. The key word may end a longer
@@ -171,7 +207,7 @@ export const ASSIGNED_SECRET = {
   pattern:
     /(?:(?<coordination>(?<![\w$])(?:claim|lock|lease|fencing)[_-]?token)|password|passwd|passphrase|secret[_-]?key(?:[_-]?base)?|secret|token|(?:api|access|private|signing|encryption)[_-]?key)\b["']?\s*[:=]\s*["']([^"'\s]{12,})["']/i,
   secretGroup: 2,
-  isAllowedValue: (value, match) => isSecretName(value, match) || isCoordinationId(value, match) || isScriptPath(value),
+  isAllowedValue: (value, match) => isSecretName(value, match) || isCoordinationId(value, match) || isScriptPath(value) || isTokenKeyName(value, match),
 } satisfies SecretPattern;
 
 /**
