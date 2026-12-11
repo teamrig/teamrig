@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { errorCode, errorMessage } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
 
@@ -34,6 +34,12 @@ export type StartOutcome =
 
 export interface RunRequest extends ProgramRequest {
   readonly env: Env;
+  /**
+   * For `run` only: the most characters of the program's error output to keep, still shown on this process's stderr as
+   * it comes, so a caller can save why a program in a window that closes with it failed (T5404). Without it the
+   * program's stderr is this process's own.
+   */
+  readonly keepErrors?: number;
 }
 
 /** A hidden background program; nobody reads its output unless it goes to a log. */
@@ -48,7 +54,11 @@ export interface HiddenRequest extends RunRequest {
   readonly needsConsole?: boolean;
 }
 
-export type RunOutcome = { readonly kind: 'exited'; readonly code: number } | { readonly kind: 'missing' } | { readonly kind: 'failed'; readonly error: string };
+/** `errors`: the last of the program's error output, when the request kept it (`keepErrors`) and there was some. */
+export type RunOutcome =
+  | { readonly kind: 'exited'; readonly code: number; readonly errors?: string }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'failed'; readonly error: string };
 
 /** What a terminal's adapter starts and runs to open and find its panes: a launcher, and a program it waits for. */
 export interface TerminalProcesses {
@@ -296,16 +306,28 @@ function runAttached(request: RunRequest, interrupts: Interrupts): Promise<RunOu
       interrupts.off('SIGINT', ignore);
       resolve(outcome);
     };
-    let child;
+    const keep = request.keepErrors;
+    let child: ChildProcess;
     try {
-      // Shown on purpose: the program runs in this tab, on its console.
-      child = spawn(request.command, request.args, { cwd: request.cwd, env: { ...request.env }, stdio: 'inherit' });
+      // Shown on purpose: the program runs in this tab, on its console; its stderr is copied there when kept.
+      const stdio: StdioOptions = keep === undefined ? 'inherit' : ['inherit', 'inherit', 'pipe'];
+      child = spawn(request.command, request.args, { cwd: request.cwd, env: { ...request.env }, stdio });
     } catch (error) {
       settle(outcomeOfError(error));
       return;
     }
+    let errors = '';
+    if (keep !== undefined && child.stderr !== null) {
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk: string) => {
+        process.stderr.write(chunk);
+        errors = `${errors}${chunk}`.slice(-keep);
+      });
+    }
     child.once('error', (error) => settle(outcomeOfError(error)));
-    child.once('exit', (code) => settle({ kind: 'exited', code: code ?? 1 }));
+    // 'close', not 'exit': a piped stderr may still hold the last of its output when the program exits; with every
+    // slot inherited there is no pipe, so it follows the exit at once.
+    child.once('close', (code) => settle({ kind: 'exited', code: code ?? 1, ...(errors === '' ? {} : { errors }) }));
   });
 }
 
