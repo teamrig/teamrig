@@ -5,6 +5,7 @@ import { KIT_VERSION } from '../core/version.ts';
 import { LAUNCHER_RECORD_FORMAT, launcherRecordPath } from '../restore/launcher-refresh.ts';
 import type { FoundPart, RegisteredPart } from '../restore/launcher-survey.ts';
 import { CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME } from '../testing/cli-harness.ts';
+import { FakeLogonEntry, quietRestore } from '../testing/fake-restore.ts';
 import { EXIT } from './runtime.ts';
 
 const RECORD = launcherRecordPath(KIT);
@@ -18,8 +19,8 @@ const SHORTCUT_PART: RegisteredPart = { kind: 'shortcut', where: SHORTCUT, progr
 const STRAY: FoundPart = { kind: 'shortcut', where: join(USER_HOME, 'Desktop', 'teamrig restore.lnk'), runs: 'cmd.exe /c start.bat' };
 
 /** Writes a launcher record of `format` that lists `registered` and `found`, of this version, so no refresh is due. */
-async function writeRecord(kit: CliHarness, registered: readonly RegisteredPart[], found: readonly FoundPart[], format: number = LAUNCHER_RECORD_FORMAT): Promise<void> {
-  const record = { v: format, version: KIT_VERSION, at: '2030-01-08T09:00:00.000Z', registered, found };
+async function writeRecord(kit: CliHarness, registered: readonly RegisteredPart[], found: readonly FoundPart[], format: number = LAUNCHER_RECORD_FORMAT, uninstalled: boolean = false): Promise<void> {
+  const record = { v: format, version: KIT_VERSION, at: '2030-01-08T09:00:00.000Z', registered, found, ...(uninstalled ? { uninstalled: true } : {}) };
   await kit.files.write(RECORD, `${JSON.stringify(record, null, 2)}\n`);
 }
 
@@ -31,8 +32,8 @@ async function makeThere(kit: CliHarness, ...paths: string[]): Promise<void> {
 }
 
 /** The lead's check rows from the restore launcher record. */
-async function restoreRows(kit: CliHarness): Promise<string[]> {
-  const result = await kit.run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' } });
+async function restoreRows(kit: CliHarness, logon?: FakeLogonEntry): Promise<string[]> {
+  const result = await kit.run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' }, ...(logon === undefined ? {} : { restore: { ...quietRestore(), logon } }) });
   assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
   return result.stdout.filter((line) => line.includes('the restore launcher record'));
 }
@@ -93,5 +94,35 @@ describe('check RESTORE-DEAD and RESTORE-STRAY (T2030)', () => {
     const lines = inbox.split('\n').filter((line) => line.includes(`the restore launcher record ${RECORD} raised a warning no session owns`));
     assert.equal(lines.length, 1, inbox);
     assert.match(lines[0] ?? '', /so it is yours as lead: RESTORE-DEAD the logon entry teamrig-restore starts /);
+  });
+});
+
+describe('check RESTORE-MISSING (T6908)', () => {
+  const missingRow = (where: string): string =>
+    `${SOURCE} RESTORE-MISSING no logon entry at ${where} starts the restore, so a restart of this machine brings no session back: ` +
+    'run teamrig restore install --yes, or teamrig restore uninstall --yes where nothing should restore at logon';
+
+  it('flags a record that lists no logon entry on a system that has one', async () => {
+    const kit = new CliHarness(TEAM);
+    const logon = new FakeLogonEntry();
+    await writeRecord(kit, [], []);
+    assert.deepEqual(await restoreRows(kit, logon), [missingRow(logon.where)]);
+  });
+
+  it('flags nothing once restore uninstall marked the record, or while the record lists a logon entry', async () => {
+    const uninstalled = new CliHarness(TEAM);
+    await writeRecord(uninstalled, [], [], LAUNCHER_RECORD_FORMAT, true);
+    assert.deepEqual(await restoreRows(uninstalled, new FakeLogonEntry()), []);
+    const installed = new CliHarness(TEAM);
+    await writeRecord(installed, [LOGON_PART], []);
+    await makeThere(installed, NODE, SCRIPT);
+    assert.deepEqual(await restoreRows(installed, new FakeLogonEntry()), []);
+  });
+
+  it('flags nothing on a system with no logon entry teamrig can set, or with no record', async () => {
+    const kit = new CliHarness(TEAM);
+    await writeRecord(kit, [], []);
+    assert.deepEqual(await restoreRows(kit), []);
+    assert.deepEqual(await restoreRows(new CliHarness(TEAM), new FakeLogonEntry()), []);
   });
 });
