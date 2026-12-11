@@ -62,9 +62,12 @@ only previews what it would write. It needs git and Node.js 22.18 or later.
 ### Requirements
 
 Claude Code 2.1.139 or later and Node.js 22.18 or later. teamrig checks for anything else when you set up a team and
-when a session starts, and tells you in plain words what is missing and how to fix it. Auto mode runs `teamrig` as is;
-in default mode, `teamrig automode install` allows the commands that touch only the team's files
-([permissions](../../plugins/teamrig/skills/teamrig-guide/hooks.md#permissions)). Windows and Linux: a fresh install, a
+when a session starts, and tells you in plain words what is missing and how to fix it. Run
+`teamrig automode install --yes` once on each machine, in auto mode too: it allows the commands that touch only the
+team's files, and gives auto mode the team's facts, so neither a prompt nor auto mode's classifier stops them
+([permissions](../../plugins/teamrig/skills/teamrig-guide/hooks.md#permissions)); `teamrig doctor`, `teamrig check`
+and the session start say when that install is missing or was wiped, or when a rule in your AI CLI's settings blocks
+a teamrig command. Windows and Linux: a fresh install, a
 first team and every hook pass on both; tab circles and teamrig-pane: Windows only.
 
 Not sure teamrig is running? Run `teamrig doctor` in a terminal: it checks every install step and prints the fix for
