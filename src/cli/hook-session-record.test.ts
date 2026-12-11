@@ -90,6 +90,19 @@ describe('the SessionStart hook records where the session started', () => {
     assert.deepEqual((await store.read('alpha'))?.modes, {});
   });
 
+  it("records the resuming environment's modes on a host that declares modes but not that a resume keeps them (T6500)", async () => {
+    const kit = new CliHarness(TEAM);
+    const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
+    const { session, parked, login } = testChildEnv();
+    const fromEnvironment = hostNaming(testSessionVariables(), {}, { session, parked, login, modes: ['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE'] });
+    const codeMode = { ...AS_ALPHA, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' };
+    contextOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), sessionProcesses: UNDER_CLAUDE(), host: fromEnvironment }));
+    assert.deepEqual((await store.read('alpha'))?.modes, {});
+    const resumed = await kit.run(['hook', 'session-start'], { env: codeMode, stdin: start('resume'), sessionProcesses: UNDER_CLAUDE(), host: fromEnvironment });
+    assert.deepEqual((await store.read('alpha'))?.modes, { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' });
+    assert.equal(notesOf(resumed), undefined, 'modes the resume runs in are no modes set in vain');
+  });
+
   it('records no modes for a resume of a host session no record holds, and says so when the start set some (T6500)', async () => {
     const kit = new CliHarness(TEAM);
     const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
