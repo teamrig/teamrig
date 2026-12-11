@@ -305,7 +305,7 @@ describe('teamrig queue', () => {
       ],
       stderr: [],
     });
-    const start = { type: 'heavy', id: 'id-2', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { lock: 30 * MINUTE, cutoff: 13.5 * 60 * MINUTE + FIRST_IN_LINE_POLL_MS }, queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-09T00:00:02.000Z', endedAt: null, exitCode: null };
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { lock: 30 * MINUTE, cutoff: 13.5 * 60 * MINUTE + FIRST_IN_LINE_POLL_MS }, queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-09T00:00:02.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-09T00:01:02.000Z', exitCode: 0 }]);
   });
 
