@@ -88,6 +88,14 @@ describe('fitsReadRoute', () => {
     }
   });
 
+  it('passes overview and overview --since (security T6901), never with a positional or a flag value starting with -', () => {
+    assert.equal(fits('overview --session tr-x'), true);
+    assert.equal(fits('overview --since 24h'), true);
+    for (const line of ['overview T1', 'overview --since -7d']) {
+      assert.equal(fits(line), false, line);
+    }
+  });
+
   it('refuses a command that is no read route', () => {
     for (const line of ['set T1 --status done', 'inbox read', 'inbox add --to x --text y', 'exec run', 'merge']) {
       assert.equal(fits(line), false, line);
