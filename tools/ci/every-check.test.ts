@@ -110,7 +110,7 @@ describe('checkEveryJob', () => {
   /** A relist that records each pause instead of sleeping. */
   function relisting(tries: number): { relist: Relist; pauses: number[] } {
     const pauses: number[] = [];
-    return { relist: { tries, pauseMs: 10_000, sleep: (ms) => { pauses.push(ms); return Promise.resolve(); } }, pauses };
+    return { relist: { pausesMs: Array.from({ length: tries }, () => 10_000), sleep: (ms) => { pauses.push(ms); return Promise.resolve(); } }, pauses };
   }
 
   /** Checks a run whose jobs API lists `listings` in turn, one page each. */
@@ -150,9 +150,20 @@ describe('checkEveryJob', () => {
     assert.deepEqual(result, { code: EXIT_FINDINGS, lines: ['every-check: lint ended failure'], listed: 1, pauses: [] });
   });
 
-  it('waits 10 s between listings, 6 times at most, by default', () => {
-    assert.equal(RELIST.tries, 6);
-    assert.equal(RELIST.pauseMs, 10_000);
+  it('waits longer between listings as the lag lasts, a minute at most and 490 s in all, by default', () => {
+    assert.deepEqual(RELIST.pausesMs, [10_000, 10_000, 20_000, 30_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000]);
+    assert.equal(RELIST.pausesMs.reduce((sum, ms) => sum + ms, 0), 490_000);
+  });
+
+  it('passes on the run 48598498999 hit: a matrix leg still listed in_progress with no conclusion past 60 s, then success (T6883)', async () => {
+    const lagging = [job('coverage gate', 'success'), job('test (ubuntu-latest, node 22)', 'success'), job('test (macos-latest, node 22)', null, 'in_progress'), job(SELF, null, 'in_progress')];
+    const concluded = [job('coverage gate', 'success'), job('test (ubuntu-latest, node 22)', 'success'), job('test (macos-latest, node 22)', 'success'), job(SELF, null, 'in_progress')];
+    const pauses: number[] = [];
+    const lines: string[] = [];
+    const served = ghServing([...Array.from({ length: 7 }, () => page(lagging.length, lagging)), page(concluded.length, concluded)]);
+    const code = await checkEveryJob(RUN, SELF, served.gh, (line) => lines.push(line), { ...RELIST, sleep: (ms) => { pauses.push(ms); return Promise.resolve(); } });
+    assert.deepEqual({ code, lines, listed: served.calls.length }, { code: EXIT_CLEAN, lines: ['every-check: all 3 jobs of run 43 passed'], listed: 8 });
+    assert.equal(pauses.reduce((sum, ms) => sum + ms, 0) > 60_000, true, 'it waited past the old 60 s window');
   });
 
   it('passes when every other job completed with success', async () => {
