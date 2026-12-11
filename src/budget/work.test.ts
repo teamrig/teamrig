@@ -4,9 +4,11 @@ import { DEFAULT_REGISTER } from '../config/defaults.ts';
 import { recordField, type JsonRecord } from '../core/guards.ts';
 import { parseObject, VERSION_FIELD } from '../core/jsonl.ts';
 import { TimeZone } from '../core/zone.ts';
+import { AuditLog } from '../exec/audit.ts';
+import { decideReview, RANDOM_NONCES, UnsignedReviews } from '../exec/review.ts';
 import type { SizeBase } from '../register/events.ts';
 import { layoutPaths } from '../register/layout.ts';
-import { OWN_NUMBERS } from '../register/numbering.ts';
+import { ownNumbersFrom, OWN_NUMBERS } from '../register/numbering.ts';
 import { RegisterPolicy } from '../register/policy.ts';
 import { NO_GOAL_RECORDS, NOTHING_ELSEWHERE, Register, type SkillCatalog } from '../register/register.ts';
 import { JsonlEventLog } from '../register/store.ts';
@@ -16,8 +18,9 @@ import { InlineMutex } from '../testing/inline-mutex.ts';
 import { BLOCKER_PRIORITY_ID } from '../register/model.ts';
 import { MemoryFiles, normalisePath } from '../testing/memory-files.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
+import { execRequest } from '../testing/exec-request.ts';
 import { rotateRegister } from '../testing/rotation.ts';
-import { cachedWork, queuedWork, readTasks, readWork, WORK_CACHE_FILE, workWeightOf, workWeights, type WorkByPriority, type WorkTask } from './work.ts';
+import { cachedWork, queuedWork, readTasks, readWork, WORK_CACHE_FILE, workWeightOf, workWeights, type AskSources, type TreeAsks, type WorkByPriority, type WorkTask } from './work.ts';
 
 const { priorities } = DEFAULT_REGISTER;
 /** An hour after the register's clock below: a task it finishes is done inside the like window. */
@@ -213,6 +216,52 @@ describe('queuedWork', () => {
   });
 });
 
+describe('queuedWork with the asks across the tree (T3143)', () => {
+  /** Team app's own register: an open task of alpha's, a done one of bravo's, and lead's wait on alpha's. */
+  const OWN = [
+    workTask({ id: 'T1', owner: 'alpha', status: 'open', priority: 3 }),
+    workTask({ id: 'T2', owner: 'bravo', status: 'done', priority: 3 }),
+    workTask({ id: 'T3', owner: 'lead', status: 'waiting', priority: 2, waits: [{ kind: 'task', id: 'T1' }] }),
+  ];
+
+  function tree(below: TreeAsks['below'], reviews: TreeAsks['reviews'] = new Map()): TreeAsks {
+    return { team: 'app', below, reviews };
+  }
+
+  it("keeps the team's own asks as they were when nothing below it asks", () => {
+    const own = queuedWork(OWN, priorities, NOW).awaited;
+    assert.deepEqual([...own], [['alpha', ['T1']]]);
+    assert.deepEqual([...queuedWork(OWN, priorities, NOW, tree([])).awaited], [...own]);
+  });
+
+  it('counts a wait below that names a session of the team by <team>/<id>, and none that names another team or is not waiting', () => {
+    const below = [
+      workTask({ id: 'T10', owner: 'web1', status: 'waiting', priority: 2, waits: [{ kind: 'approval', who: 'app/bravo' }] }),
+      workTask({ id: 'T11', owner: 'web1', status: 'waiting', priority: 2, waits: [{ kind: 'decision', who: 'app/lead' }, { kind: 'approval', who: 'ops/bravo' }] }),
+      workTask({ id: 'T12', owner: 'web1', status: 'waiting', priority: 2, waits: [{ kind: 'approval', who: 'bravo' }, { kind: 'approval', who: 'web/bravo' }] }),
+      workTask({ id: 'T13', owner: 'web1', status: 'in-progress', priority: 2, waits: [{ kind: 'approval', who: 'app/bravo' }] }),
+    ];
+    const work = queuedWork(OWN, priorities, NOW, tree([{ team: 'web', tasks: below }]));
+    assert.deepEqual([...work.awaited], [['alpha', ['T1']], ['bravo', ['T10']], ['lead', ['T11']]]);
+  });
+
+  it("counts a wait below on the team's queued task for its owner, once, and none on a finished task or on one the register below holds", () => {
+    const below = [
+      workTask({ id: 'T20', owner: 'web1', status: 'waiting', priority: 2, waits: [{ kind: 'task', id: 'T1' }, { kind: 'task', id: 'T2' }] }),
+      workTask({ id: 'T21', owner: 'ui1', status: 'waiting', priority: 2, waits: [{ kind: 'task', id: 'T1' }] }),
+    ];
+    const shadow = [workTask({ id: 'T1', owner: 'ops1', status: 'open', priority: 2 }), workTask({ id: 'T30', owner: 'ops1', status: 'waiting', priority: 2, waits: [{ kind: 'task', id: 'T1' }] })];
+    const work = queuedWork(OWN, priorities, NOW, tree([{ team: 'web', tasks: below }, { team: 'ops', tasks: shadow }]));
+    assert.deepEqual([...work.awaited], [['alpha', ['T1']]]);
+  });
+
+  it("adds each reviewer's pending exec reviews after the register's asks", () => {
+    const reviews = new Map([['bravo', ['app exec R1', 'web exec R2']]]);
+    const work = queuedWork(OWN, priorities, NOW, tree([], reviews));
+    assert.deepEqual([...work.awaited], [['alpha', ['T1']], ['bravo', ['app exec R1', 'web exec R2']]]);
+  });
+});
+
 describe('readTasks', () => {
   const PATH = '/kit/teams/app/state/events.jsonl';
 
@@ -335,8 +384,8 @@ describe('cachedWork', () => {
     const { files } = await team();
     assert.deepEqual([...(await cachedWork(files, PATH, CACHE, priorities, NOW)).weights], BOTH);
     assert.deepEqual(cacheIn(files), {
-      [VERSION_FIELD]: 9,
-      key: { tail: await files.stamp(tail), snapshot: null, priorities: [1, 2, 3, 4, 5] },
+      [VERSION_FIELD]: 10,
+      key: { tail: await files.stamp(tail), snapshot: null, priorities: [1, 2, 3, 4, 5], team: null, asks: [] },
       work: { alpha: { 1: 5 }, bravo: { 3: 3 } },
       urgent: {},
       blockers: {},
@@ -422,7 +471,8 @@ describe('cachedWork', () => {
   type Damage = (cache: JsonRecord, key: JsonRecord) => string;
   const DAMAGES: readonly (readonly [string, Damage])[] = [
     ['damaged', (cache) => JSON.stringify(cache).slice(0, -2)],
-    ['in another format', (cache) => JSON.stringify({ ...cache, [VERSION_FIELD]: 10, work: {} })],
+    ['in another format', (cache) => JSON.stringify({ ...cache, [VERSION_FIELD]: 11, work: {} })],
+    ['in the ninth format, keyed by its own register alone', (cache) => JSON.stringify({ ...cache, [VERSION_FIELD]: 9, work: {} })],
     ['in the eighth format, its blockers not apart from its p0s', (cache) => JSON.stringify({ ...cache, [VERSION_FIELD]: 8, work: {} })],
     ['without its blocker ids', (cache) => JSON.stringify({ ...cache, work: {}, blockers: 'none' })],
     ['with blocker ids that are not text', (cache) => JSON.stringify({ ...cache, work: {}, blockers: { alpha: [5] } })],
@@ -451,6 +501,9 @@ describe('cachedWork', () => {
     ['with a tail stamp that is not text', (cache, key) => JSON.stringify({ ...cache, key: { ...key, tail: 7 } })],
     ['with a snapshot stamp that is not text', (cache, key) => JSON.stringify({ ...cache, key: { ...key, snapshot: 7 } })],
     ['with priorities that are not numbers', (cache, key) => JSON.stringify({ ...cache, key: { ...key, priorities: ['p1'] } })],
+    ['with a team that is not text', (cache, key) => JSON.stringify({ ...cache, key: { ...key, team: 7 } })],
+    ['without the stamps of its asks', (cache, key) => JSON.stringify({ ...cache, key: { ...key, asks: 'none' } })],
+    ['with an ask stamp that is not one', (cache, key) => JSON.stringify({ ...cache, key: { ...key, asks: [{ as: 'below web', path: 7, stamp: null }] } })],
   ];
   for (const [what, damage] of DAMAGES) {
     it(`reads the register again and rewrites a cache ${what}`, async () => {
@@ -508,5 +561,116 @@ describe('cachedWork', () => {
     const faulty = new FaultyFiles(files).fail('read', CACHE, systemError('EIO')).fail('write', CACHE, systemError('EACCES'));
     assert.deepEqual([...(await cachedWork(faulty, PATH, CACHE, priorities, NOW)).weights], BOTH);
     assert.deepEqual(cacheIn(files)['work'], {});
+  });
+
+  describe('with the asks across the tree (T3143)', () => {
+    const BELOW = '/kit/teams/web/state/events.jsonl';
+    const AUDIT = '/kit/teams/app/exec/audit.jsonl';
+    /** Team app's sources: team web below it, and app's own exec log, which alpha reviews. */
+    const SOURCES: AskSources = { team: 'app', below: [{ team: 'web', events: BELOW }], execLogs: [{ team: 'app', path: AUDIT, security: 'alpha', reviewer: 'alpha' }] };
+    const START = '2030-01-07T09:00:00.000Z';
+
+    /** Starts web's task `id` by web1 and sets it waiting for app/alpha's approval. */
+    type AskAbove = (id: string) => Promise<void>;
+
+    /** Team web's register over `files`, below team app, whose security reviewer is app's alpha; its ids start at T100. */
+    function webOn(files: MemoryFiles): { readonly add: () => Promise<void>; readonly askAbove: AskAbove } {
+      const register = new Register({
+        team: 'web',
+        log: new JsonlEventLog(files, BELOW),
+        mutex: new InlineMutex(),
+        numbering: ownNumbersFrom(100),
+        elsewhere: NOTHING_ELSEWHERE,
+        goals: NO_GOAL_RECORDS,
+        clock: new FakeClock(START),
+        policy: new RegisterPolicy(testConfig({ sessions: ['lead', 'web1'], roles: { lead: 'lead', securityReviewer: 'app/alpha' } })),
+        skills: new NoSkills(),
+        zone: TimeZone.UTC,
+        autoArchive: false,
+      });
+      let added = 0;
+      return {
+        add: async () => {
+          added += 1;
+          const verdict = await register.add('lead', { title: `Web part ${added}`, description: 'what and why', owner: 'web1', source: 'lead', priority: 2 });
+          assert.ok(verdict.ok, verdict.ok ? '' : verdict.error);
+        },
+        askAbove: async (id) => {
+          const started = await register.setStatus('web1', id, { status: 'in-progress' });
+          assert.ok(started.ok, started.ok ? '' : started.error);
+          const verdict = await register.setStatus('web1', id, { status: 'waiting', note: 'review the script', waits: [{ kind: 'approval', who: 'app/alpha' }] });
+          assert.ok(verdict.ok, verdict.ok ? '' : verdict.error);
+        },
+      };
+    }
+
+    /** Team app's exec log over `files`: a request of bravo's with its dry run logged, and alpha's review of it. */
+    function execOn(files: MemoryFiles): { readonly ask: () => Promise<void>; readonly review: () => Promise<void> } {
+      const clock = new FakeClock(START);
+      const log = new AuditLog(AUDIT, files, new InlineMutex(), clock);
+      return {
+        ask: async () => {
+          assert.ok((await log.append(() => ({ type: 'request', request: execRequest({ requester: 'bravo' }) }))).ok);
+          const dryRun = { exitCode: 0, timedOut: false, outputSha256: 'c'.repeat(64), outputFile: '/kit/teams/app/exec/out/R1-dry.log', tail: 'inserted 12' };
+          assert.ok((await log.append(() => ({ type: 'dry-run', id: 'R1', outcome: dryRun }))).ok);
+        },
+        review: async () => {
+          const kit = { reviewers: { owner: 'owner', security: 'alpha' }, signer: new UnsignedReviews(), nonces: RANDOM_NONCES };
+          const result = await log.append((state) => decideReview(state, { id: 'R1', decision: 'approved', reviewer: 'alpha', note: 'script read' }, clock.now(), kit));
+          assert.ok(result.ok, result.ok ? '' : result.refusal);
+        },
+      };
+    }
+
+    it('keeps the stamps of the sources in its key, a missing file as null', async () => {
+      const { files } = await team();
+      await cachedWork(files, PATH, CACHE, priorities, NOW, SOURCES);
+      const below = layoutPaths(BELOW);
+      assert.deepEqual(keyIn(files)['team'], 'app');
+      assert.deepEqual(keyIn(files)['asks'], [
+        { as: 'below web', path: below.tail, stamp: null },
+        { as: 'below web', path: below.snapshot, stamp: null },
+        { as: 'exec app alpha alpha', path: AUDIT, stamp: null },
+      ]);
+    });
+
+    it("counts a wait below on a session of the team, and reads again when only the register below changed", async () => {
+      const { files } = await team();
+      const web = webOn(files);
+      await web.add();
+      assert.deepEqual([...(await cachedWork(files, PATH, CACHE, priorities, NOW, SOURCES)).awaited], []);
+      await web.askAbove('T100');
+      assert.deepEqual([...(await cachedWork(files, PATH, CACHE, priorities, NOW, SOURCES)).awaited], [['alpha', ['T100']]]);
+      assert.deepEqual(cacheIn(files)['awaited'], { alpha: ['T100'] });
+      assert.deepEqual([...(await cachedWork(unreadable(files), PATH, CACHE, priorities, NOW, SOURCES)).awaited], [['alpha', ['T100']]]);
+    });
+
+    it('counts a pending exec review for its reviewer, and stops once it is answered', async () => {
+      const { files } = await team();
+      const exec = execOn(files);
+      await exec.ask();
+      assert.deepEqual([...(await cachedWork(files, PATH, CACHE, priorities, NOW, SOURCES)).awaited], [['alpha', ['app exec R1']]]);
+      await exec.review();
+      assert.deepEqual([...(await cachedWork(files, PATH, CACHE, priorities, NOW, SOURCES)).awaited], []);
+    });
+
+    it('reads the same as readWork, uncached', async () => {
+      const { files } = await team();
+      await webOn(files).add();
+      await webOn(files).askAbove('T100');
+      await execOn(files).ask();
+      assert.deepEqual([...(await readWork(files, PATH, priorities, NOW, SOURCES)).awaited], [['alpha', ['T100', 'app exec R1']]]);
+    });
+
+    it('holds no asks from a register below or an exec log that cannot be read, and still weighs the own work', async () => {
+      const { files } = await team();
+      await webOn(files).add();
+      await webOn(files).askAbove('T100');
+      await files.write(AUDIT, 'not a log line\n');
+      const faulty = new FaultyFiles(files).fail('read', layoutPaths(BELOW).tail, systemError('EIO'));
+      const work = await cachedWork(faulty, PATH, CACHE, priorities, NOW, SOURCES);
+      assert.deepEqual([...work.weights], BOTH);
+      assert.deepEqual([...work.awaited], []);
+    });
   });
 });
