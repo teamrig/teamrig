@@ -44,6 +44,14 @@ function pointerGit(answer: PointerInGit): PointerGit {
   return { state: () => answer };
 }
 
+/** The run's auto mode step for team shop, checked to name the settings file, what it lacks and the line to type (T6902). */
+function autoModeLine(result: CliResult, team = 'shop'): string {
+  const line = result.stdout.find((text) => text.startsWith('AUTOMODE-')) ?? '';
+  assert.ok(line.startsWith(`AUTOMODE-MISSING ${SETTINGS} lacks team ${team}'s auto mode lines and `), line);
+  assert.ok(line.includes('Type `teamrig automode install --yes` once on this machine'), line);
+  return line;
+}
+
 function create(kit: CliHarness, argv: readonly string[] = CREATE, env: Record<string, string> = {}, cwd?: string): Promise<CliResult> {
   return kit.run(argv, { probe: FOLDERS, env, ...(cwd === undefined ? {} : { cwd }) });
 }
@@ -54,7 +62,7 @@ describe('teamrig team create', () => {
     const result = await create(kit);
     assert.deepEqual(result, {
       code: EXIT.ok,
-      stdout: [`CREATED ${SHOP_CONFIG}`, `CREATED ${SHOP_POINTER}`, tabNote('shop'), SETUP_ADDED, 'Team shop: lead lead, sessions api, web.', NEXT],
+      stdout: [`CREATED ${SHOP_CONFIG}`, `CREATED ${SHOP_POINTER}`, tabNote('shop'), SETUP_ADDED, 'Team shop: lead lead, sessions api, web.', autoModeLine(result), NEXT],
       stderr: [],
     });
     assert.deepEqual(JSON.parse((await kit.files.read(SHOP_CONFIG)) ?? ''), {
@@ -82,9 +90,23 @@ describe('teamrig team create', () => {
       tabNote('shop'),
       SETUP_KEPT,
       'Team shop: lead lead, sessions web, api.',
+      autoModeLine(again),
       NEXT,
     ]);
     assert.equal(again.code, EXIT.ok);
+  });
+
+  it('names no auto mode step once automode install wrote the team its lines, nor on a host whose settings it does not know (T6902)', async () => {
+    const kit = new CliHarness(null, null);
+    await create(kit);
+    const install = await kit.run(['automode', 'install', '--yes'], { probe: FOLDERS, cwd: SHOP });
+    assert.equal(install.code, EXIT.ok, install.stderr.join('\n'));
+    const again = await create(kit);
+    assert.deepEqual(again.stdout.filter((line) => line.startsWith('AUTOMODE-')), []);
+    assert.equal(again.stdout.at(-1), NEXT);
+    const unknown = await kit.run(['team', 'create', 'app2', '--sessions', 'one', '--project', APP], { probe: FOLDERS, host: NO_PATHS_HOST });
+    assert.equal(unknown.code, EXIT.ok, unknown.stderr.join('\n'));
+    assert.deepEqual(unknown.stdout.filter((line) => line.startsWith('AUTOMODE-')), []);
   });
 
   it('with --new refuses a team whose config is already there, and writes nothing', async () => {
@@ -360,6 +382,7 @@ describe('teamrig team create', () => {
         `UNCHANGED ${POINTER}: the project stays tied to team app, in the same tree as web; open web's sessions with teamrig open web/<id>`,
         tabNote('web'),
         'Team web, under team app: lead lead, sessions front, back.',
+        autoModeLine(result, 'web'),
         "Next: app's lead runs teamrig add --team web --priority p<n> --title \"<first task>\" --description \"<what and why>\", then teamrig open web/lead: web's lead hands its sessions their parts and opens them.",
       ],
       stderr: [],

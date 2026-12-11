@@ -48,6 +48,7 @@ export async function rules(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     duplicateNote: undefined,
     worktreeNote: undefined,
     treeNote: undefined,
+    autoModeNote: undefined,
     session: flag ?? (inEnv ? fromEnv : undefined),
     sessionInEnv: inEnv,
     tree: kitTree.tree.placeOf(team),

@@ -31,6 +31,7 @@ function context(overrides: Partial<SessionStartInput> = {}): string {
     duplicateNote: undefined,
     worktreeNote: undefined,
     treeNote: undefined,
+    autoModeNote: undefined,
     session: 'alpha',
     sessionInEnv: true,
     tree: undefined,
@@ -147,6 +148,13 @@ VERIFY 1, oldest first:
     assert.ok(text.endsWith(`${NAMES}
 VERIFY 1, oldest first:
   T1 (proof: the nightly run)
+WORKTREE line.`));
+  });
+
+  it('says the auto mode install line before the other notes, so a size cut never drops it (T6902)', () => {
+    const text = context({ autoModeNote: 'AUTOMODE-WIPED line.', worktreeNote: 'WORKTREE line.' });
+    assert.ok(text.endsWith(`${NAMES}
+AUTOMODE-WIPED line.
 WORKTREE line.`));
   });
 

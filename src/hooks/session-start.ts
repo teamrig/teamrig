@@ -52,6 +52,8 @@ export interface SessionStartInput {
   readonly worktreeNote: string | undefined;
   /** When the team's own place in its tree is broken (a parent or a role holder missing): the line naming each fix (hooks/tree-note.ts). */
   readonly treeNote: string | undefined;
+  /** When teamrig's auto mode install is wiped or missing on this machine, or a host rule stops teamrig commands: the flag lines with the line to type (cli/automode-install-check.ts, T6902). */
+  readonly autoModeNote: string | undefined;
   /**
    * Who the session is: an id or any name it has had, from `$TEAMRIG_SESSION`, a `--session` flag, or
    * the area this Claude Code session last read its inbox as.
@@ -204,6 +206,9 @@ export function sessionStartContext(input: SessionStartInput): string {
   // A short note, so the size budget that may cut the team's rules.md or a long note never cuts it.
   if (input.duplicateNote !== undefined) {
     notes.push(input.duplicateNote);
+  }
+  if (input.autoModeNote !== undefined) {
+    notes.push(input.autoModeNote);
   }
   if (input.refreshNote !== undefined) {
     notes.push(input.refreshNote);

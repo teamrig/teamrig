@@ -145,6 +145,8 @@ describe('installTeamrig', () => {
     ]);
     assert.ok(report.lines.includes('WROTE skills'));
     assert.match(report.lines.at(-1) ?? '', /trust teamrig's hooks/);
+    // The auto mode step needs a team, so the install names it as the step after team setup (T6902).
+    assert.match(report.lines.at(-1) ?? '', /Once a team is set up, type `teamrig automode install --yes` once on this machine/);
   });
 
   it("gives a host no skills when its hooks fail, and names the skills step when it fails", () => {

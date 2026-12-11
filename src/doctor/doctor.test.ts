@@ -52,6 +52,7 @@ function input(overrides: Partial<DoctorInput> & { readonly names?: Record<strin
       addTo: '/u/.claude/settings.json',
       howToAdd: (file, lines) => `add ${lines.join(', ')} to ${file}`,
     },
+    autoModeInstall: [],
     wideAllow: { local: { files: 0, counts: [] }, committed: { files: 0, counts: [] } },
     launches: [],
     projects: [],
@@ -472,6 +473,15 @@ describe('doctorFindings of the secret deny lines', () => {
       { kind: 'deny', path: LOCAL, loads: 'always', deny: SECRET_DENY_LINES.slice(3) },
     ] as const;
     assert.deepEqual(lines(input({ settingsDeny: deny(files) })), []);
+  });
+});
+
+describe('doctorFindings of the auto mode install (T6902)', () => {
+  it('prints each line the install check gives as its own WARN, and nothing when it gives none', () => {
+    const wiped = 'AUTOMODE-WIPED /u/.claude/settings.json no longer holds the 2 allow rule(s) teamrig wrote there';
+    const blocked = 'AUTOMODE-BLOCKED /u/.claude/settings.json holds 1 rule(s) that stop or ask before teamrig commands';
+    assert.deepEqual(lines(input({ autoModeInstall: [wiped, blocked] })), [`WARN automode-install ${wiped}`, `WARN automode-install ${blocked}`]);
+    assert.deepEqual(lines(input({ autoModeInstall: [] })), []);
   });
 });
 
