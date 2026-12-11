@@ -33,7 +33,7 @@ import type { HookRunner } from '../deploy/hooks.ts';
 import type { PackageRegistry } from '../package-guard/registry.ts';
 import type { WorktreePorts } from '../worktree/remove.ts';
 import type { RestorePorts } from '../restore/ports.ts';
-import type { BundleVerifier } from '../kit/kit-attestation.ts';
+import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { KitTree } from '../kit/kit-tree.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
 import type { Processes } from '../open/processes.ts';
@@ -149,6 +149,8 @@ export interface CliRuntime {
   readonly http: HttpClient;
   /** The check `kit update` makes of a release's Sigstore bundle, against the pinned trusted root (kit/kit-attestation.ts). */
   readonly releaseVerifier: BundleVerifier;
+  /** Where `kit update` reads a release's attestation bundles: the release host's adapter (composition/release-attestations.ts). */
+  readonly releaseAttestations: ReleaseAttestations;
   /** Whether a folder or a program is there. */
   readonly probe: PathProbe;
   /** A folder's entries as lstat sees them, a link never followed: the walk `team export` takes of a team's folder. */

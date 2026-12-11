@@ -4,7 +4,7 @@ import { beforeEach, describe, it } from 'node:test';
 import type { ProgramRequest, ProgramResult } from '../../core/program-runner.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import { clientFileHash } from '../../exec/client-integrity.ts';
-import { attestationsUrl, attestedListName } from '../../kit/kit-attestation.ts';
+import { attestedListName } from '../../kit/kit-attestation.ts';
 import { channelListingArgs, KIT_RELEASE_REPO } from '../../kit/kit-release.ts';
 import { kitInstallLockPath } from '../../kit/kit-self-install.ts';
 import { KIT_LOCK_BUSY, kitCurrentPath, kitVersionFolder, readKitCurrent } from '../../kit/kit-versions.ts';
@@ -37,7 +37,7 @@ describe('teamrig kit update', () => {
   /** The commit a clone of the tag checks out. */
   let cloned: string;
   let cloneFails: boolean;
-  /** GitHub's attestations API and its verifier: the newer release's list is attested under its own name unless a spec says else. */
+  /** The release host's attestations and their verifier: the newer release's list is attested under its own name unless a spec says else. */
   let attestations: FakeReleaseAttestations;
   /** The newer release's integrity list, as its clone holds it. */
   let list: string;
@@ -62,7 +62,7 @@ describe('teamrig kit update', () => {
       kitTree: new MemoryKitTree(kit.files),
       program: git,
       probe: new FakePathProbe({ files: [GIT] }),
-      http: attestations,
+      releaseAttestations: attestations,
       releaseVerifier: attestations.verify,
       env: { PATH: '/usr/bin', ...env },
     };
@@ -88,7 +88,7 @@ describe('teamrig kit update', () => {
       `PREVIEW nothing written (add --yes to write): clone teamrig ${NEWER} (github-release v${NEWER} ${HEAD}) of the stable channel into ${kitVersionFolder(KIT, NEWER)}, checking its attestation; current ${CURRENT} -> ${NEWER} unless a pin holds it`,
     ]);
     assert.deepEqual(asked, [{ program: GIT, args: channelListingArgs('release') }]);
-    assert.deepEqual(attestations.requests, []);
+    assert.deepEqual(attestations.asked, []);
     assert.equal(kit.files.get(kitCurrentPath(KIT)), `${CURRENT}\n`);
   });
 
@@ -107,10 +107,7 @@ describe('teamrig kit update', () => {
         ['-C', CLONE, 'rev-parse', 'HEAD'],
       ],
     );
-    assert.deepEqual(
-      attestations.requests.map((each) => each.url),
-      [attestationsUrl('teamrig/teamrig', clientFileHash(list))],
-    );
+    assert.deepEqual(attestations.asked, [clientFileHash(list)]);
     assert.deepEqual((await readKitCurrent(kit.files, KIT))?.source, { kind: 'github-release', tag: `v${NEWER}`, commit: HEAD });
     assert.equal(kit.files.get(cliLauncherPath(KIT)), LAUNCHER);
     assert.deepEqual(await kit.files.list(CLONE), []);
@@ -179,7 +176,7 @@ describe('teamrig kit update', () => {
     assert.equal(skipped.code, EXIT.ok, skipped.stdout.join('\n'));
     assert.match(skipped.stdout[0] ?? '', /^NOTE the attestation check skipped \(--no-attestation\): /u);
     assert.equal(kit.files.get(kitCurrentPath(KIT)), `${NEWER}\n`);
-    assert.deepEqual(attestations.requests, []);
+    assert.deepEqual(attestations.asked, []);
   });
 
   it('says in its preview what --no-attestation skips, writing nothing', async () => {

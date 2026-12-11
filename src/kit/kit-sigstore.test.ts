@@ -3,14 +3,21 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
-import { derUtf8String, exactly, releasePolicy, verifyListBundle, type ReleaseSigner } from './kit-sigstore.ts';
+import { derUtf8String, exactly, releasePolicy, verifyListBundle, type SignerPolicy } from './kit-sigstore.ts';
 import { SIGSTORE_TRUSTED_ROOT } from './sigstore-trusted-root.ts';
 
 // A real attestation: the bundle the attestations API served for teamrig 0.550.0's integrity list, signed by the
 // release workflow on main. Every failing case below is a copy of it with one part changed.
 const FIXTURE = join(import.meta.dirname, 'testdata', 'teamrig-v0.550.0.sigstore.json');
 const LIST = { name: 'teamrig-v0.550.0.integrity.json', sha256: '7e808a7ed6af83fe7a701091e190c187169147a0ad87b7ad0747d8f00f67b520' };
-const SIGNER: ReleaseSigner = { slug: 'teamrig/teamrig', workflow: '.github/workflows/release.yml', ref: 'refs/heads/main' };
+// The policy the release repository's adapter gives for its release workflow on main.
+const SIGNER: SignerPolicy = {
+  subjectAlternativeName: 'https://github.com/teamrig/teamrig/.github/workflows/release.yml@refs/heads/main',
+  issuer: 'https://token.actions.githubusercontent.com',
+  runnerEnvironment: 'github-hosted',
+  sourceRepositoryUri: 'https://github.com/teamrig/teamrig',
+  sourceRepositoryRef: 'refs/heads/main',
+};
 
 async function bundle(): Promise<JsonRecord> {
   const value: unknown = JSON.parse(await readFile(FIXTURE, 'utf8'));
@@ -49,10 +56,13 @@ describe('verifyListBundle', () => {
     assert.match(check.kind === 'failed' ? check.why : '', /did not verify/u);
   });
 
+  // Each case changes one value of the policy alone, so each line of releasePolicy is held against the real certificate.
   for (const [what, signer] of [
-    ['another repository', { ...SIGNER, slug: 'teamrig/teamrig-pane' }],
-    ['another workflow', { ...SIGNER, workflow: '.github/workflows/ci.yml' }],
-    ['another ref', { ...SIGNER, ref: 'refs/heads/release' }],
+    ['another workflow', { ...SIGNER, subjectAlternativeName: 'https://github.com/teamrig/teamrig/.github/workflows/ci.yml@refs/heads/main' }],
+    ['another issuer', { ...SIGNER, issuer: 'https://issuer.example.test' }],
+    ['a self-hosted runner', { ...SIGNER, runnerEnvironment: 'self-hosted' }],
+    ['another repository', { ...SIGNER, sourceRepositoryUri: 'https://github.com/teamrig/teamrig-pane' }],
+    ['another ref', { ...SIGNER, sourceRepositoryRef: 'refs/heads/release' }],
   ] as const) {
     it(`fails a signer of ${what}`, async () => {
       const check = verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, signer, LIST);
@@ -71,9 +81,8 @@ describe('verifyListBundle', () => {
 });
 
 describe('releasePolicy', () => {
-  // The whole policy, written out apart from the code: the signer specs above fail at the SAN first, so only this one
-  // fails when the runner, repository or ref line is dropped (the runner line is gh's --deny-self-hosted-runners).
-  it('holds the workflow SAN, the GitHub Actions issuer, a GitHub-hosted runner and the repository and ref', () => {
+  // The whole policy, written out apart from the code: each value of the signer in its place, the SAN anchored.
+  it('holds the workflow SAN whole, the issuer, and the runner, repository and ref as their Fulcio extensions', () => {
     const utf8 = (text: string): Buffer => Buffer.concat([Buffer.from([0x0c, text.length]), Buffer.from(text, 'utf8')]);
     assert.deepEqual(releasePolicy(SIGNER), {
       subjectAlternativeName: /^https:\/\/github\.com\/teamrig\/teamrig\/\.github\/workflows\/release\.yml@refs\/heads\/main$/u,

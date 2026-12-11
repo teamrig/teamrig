@@ -6,15 +6,26 @@ import { errorMessage, isRecord, recordField, stringField } from '../core/guards
 /**
  * The check `kit update` makes of a release's Sigstore attestation bundle, in teamrig rather than through gh (T6917):
  * @sigstore/verify checks the Fulcio chain to the pinned trusted root, the Rekor entry and its signed time, and the DSSE
- * signature; this code sets the policy gh was given (the release workflow on main, a GitHub-hosted runner, this
- * repository) and checks the in-toto statement's predicate and its one subject, the integrity list by name and sha256.
+ * signature; this code holds the certificate to the signer policy the release host's adapter gives (the workflow,
+ * issuer, runner, repository and ref gh was given) and checks the in-toto statement's predicate and its one subject,
+ * the integrity list by name and sha256. The policy is data: which CI signs a release is the adapter's to say.
  */
 
-/** Who must have signed a release: the repository as `<owner>/<name>`, its release workflow's path and the ref it ran on. */
-export interface ReleaseSigner {
-  readonly slug: string;
-  readonly workflow: string;
-  readonly ref: string;
+/**
+ * Who must have signed a release, in the terms of the certificate Fulcio issued the signer, each value matched whole.
+ * Every field is required, so no policy leaves one of Fulcio's v2 extensions unchecked.
+ */
+export interface SignerPolicy {
+  /** The certificate's subject alternative name: the workflow that signed, at its ref. */
+  readonly subjectAlternativeName: string;
+  /** The OIDC issuer of the signer's token, which Fulcio records in the certificate. */
+  readonly issuer: string;
+  /** Where the signing run ran (Fulcio's Runner Environment): a hosted runner, not one the repository's owner runs. */
+  readonly runnerEnvironment: string;
+  /** The repository the run came from (Fulcio's Source Repository URI). */
+  readonly sourceRepositoryUri: string;
+  /** The ref the run came from (Fulcio's Source Repository Ref). */
+  readonly sourceRepositoryRef: string;
 }
 
 /** What the attestation must say it is about: the list's subject name and its sha256 (clientFileHash, LF line ends as the build wrote it). */
@@ -24,9 +35,6 @@ export interface AttestedList {
 }
 
 export type BundleCheck = { readonly kind: 'verified'; readonly sha256: string } | { readonly kind: 'failed'; readonly why: string };
-
-/** The OIDC issuer of GitHub Actions' workflow tokens, which Fulcio records in each certificate it issues them. */
-export const GITHUB_ACTIONS_ISSUER = 'https://token.actions.githubusercontent.com';
 
 /** The in-toto statement type a DSSE envelope of an attestation carries. */
 export const IN_TOTO_PAYLOAD_TYPE = 'application/vnd.in-toto+json';
@@ -59,19 +67,15 @@ function oid(id: readonly number[], value: string): ObjectIdentifierValuePair {
   return { oid: { id: [...id] }, value: derUtf8String(value) };
 }
 
-/**
- * The policy `gh attestation verify --repo --signer-workflow --source-ref --deny-self-hosted-runners` set: the
- * certificate names the release workflow at `ref` as its signer, the run came from this repository at that ref on a
- * GitHub-hosted runner, and GitHub Actions issued its token.
- */
-export function releasePolicy(signer: ReleaseSigner): VerificationPolicy {
+/** The verifier's policy for `signer`: its SAN matched whole, its issuer, and each Fulcio extension as its DER value. */
+export function releasePolicy(signer: SignerPolicy): VerificationPolicy {
   return {
-    subjectAlternativeName: exactly(`https://github.com/${signer.slug}/${signer.workflow}@${signer.ref}`),
-    extensions: { issuer: GITHUB_ACTIONS_ISSUER },
+    subjectAlternativeName: exactly(signer.subjectAlternativeName),
+    extensions: { issuer: signer.issuer },
     oids: [
-      oid(FULCIO_OID.runnerEnvironment, 'github-hosted'),
-      oid(FULCIO_OID.sourceRepositoryUri, `https://github.com/${signer.slug}`),
-      oid(FULCIO_OID.sourceRepositoryRef, signer.ref),
+      oid(FULCIO_OID.runnerEnvironment, signer.runnerEnvironment),
+      oid(FULCIO_OID.sourceRepositoryUri, signer.sourceRepositoryUri),
+      oid(FULCIO_OID.sourceRepositoryRef, signer.sourceRepositoryRef),
     ],
   };
 }
@@ -104,11 +108,11 @@ function statementSubjects(payload: Buffer): readonly Subject[] | undefined {
 }
 
 /**
- * Verifies one Sigstore bundle (its JSON as the attestations API serves it) against `trustedRoot` and `signer`, and
+ * Verifies one Sigstore bundle (its JSON as the release host serves it) against `trustedRoot` and `signer`, and
  * that its statement attests `list` and nothing else. Fails closed: any throw, another payload or predicate, or a
  * statement of more than one subject (which release it is would stay unsaid) is a failure, with what failed named.
  */
-export function verifyListBundle(bundleJson: unknown, trustedRoot: unknown, signer: ReleaseSigner, list: AttestedList): BundleCheck {
+export function verifyListBundle(bundleJson: unknown, trustedRoot: unknown, signer: SignerPolicy, list: AttestedList): BundleCheck {
   const { sha256 } = list;
   let payload: Buffer;
   try {

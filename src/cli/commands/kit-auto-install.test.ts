@@ -28,7 +28,7 @@ describe('teamrig kit auto-install (T6180)', () => {
   let kit: CliHarness;
   let asked: ProgramRequest[];
   let tag: string;
-  /** GitHub's attestations API and its verifier, the newer release's list attested under its own name. */
+  /** The release host's attestations and their verifier, the newer release's list attested under its own name. */
   let attestations: FakeReleaseAttestations;
 
   /** git lists `tag` at the head of both channels and clones it. */
@@ -50,7 +50,7 @@ describe('teamrig kit auto-install (T6180)', () => {
       kitTree: new MemoryKitTree(kit.files),
       program,
       probe: new FakePathProbe({ files: [GIT] }),
-      http: attestations,
+      releaseAttestations: attestations,
       releaseVerifier: attestations.verify,
       env: { PATH: '/usr/bin', CLAUDECODE: '1' },
     };
@@ -84,7 +84,7 @@ describe('teamrig kit auto-install (T6180)', () => {
     assert.match(result.stdout[0] ?? '', /^WROTE current 0\.510\.0 \(was 0\.509\.0\): teamrig 0\.510\.0 \(github-release v0\.510\.0 a{40}\)$/u);
     assert.equal(kit.files.get(kitCurrentPath(KIT)), `${NEWER}\n`);
     assert.deepEqual(asked[0]?.args, channelListingArgs('preview'));
-    assert.equal(attestations.requests.length, 1, 'the attestation is always checked');
+    assert.equal(attestations.asked.length, 1, 'the attestation is always checked');
     assert.ok(asked.every((request) => request.program === GIT), 'git is the only program it runs');
     assert.deepEqual((await readKitAutoInstall(kit.files, KIT)).installed, { version: NEWER, previous: CURRENT });
     assert.match(kit.files.get(restoreLogPath(KIT)) ?? '', /kit auto-install: installed 0\.510\.0 \(was 0\.509\.0\) from v0\.510\.0, attested sha256 [0-9a-f]{64}\n$/u);

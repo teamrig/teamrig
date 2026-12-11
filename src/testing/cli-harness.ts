@@ -37,7 +37,7 @@ import type { CredentialStore } from '../core/credentials.ts';
 import type { KeyPorts } from '../core/terminal.ts';
 import type { OverlayPorts } from '../overlay/overlay-ports.ts';
 import type { HttpClient } from '../core/http.ts';
-import type { BundleVerifier } from '../kit/kit-attestation.ts';
+import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { GhRunner } from '../adapters/connectors/github/gh.ts';
 import type { ShellRunner } from '../test-run/shell.ts';
 import type { KitTree } from '../kit/kit-tree.ts';
@@ -248,6 +248,8 @@ export interface RunOptions {
   readonly http?: HttpClient;
   /** The check of a release's Sigstore bundle; default one that verifies none. */
   readonly releaseVerifier?: BundleVerifier;
+  /** A release's attestations as its host serves them; default one that has none filed. */
+  readonly releaseAttestations?: ReleaseAttestations;
   /** The folders and programs the CLI sees; default none. */
   readonly probe?: PathProbe;
   /** The plugin store the idle pass dates; default one with nothing in it. */
@@ -394,6 +396,7 @@ export class CliHarness {
       ...(options.overlay === undefined ? {} : { overlay: options.overlay }),
       ...(options.http === undefined ? {} : { http: options.http }),
       ...(options.releaseVerifier === undefined ? {} : { releaseVerifier: options.releaseVerifier }),
+      ...(options.releaseAttestations === undefined ? {} : { releaseAttestations: options.releaseAttestations }),
       ...(options.probe === undefined ? {} : { probe: options.probe }),
       ...(options.pluginStore === undefined ? {} : { pluginStore: options.pluginStore }),
       ...(options.requirements === undefined ? {} : { requirements: options.requirements }),

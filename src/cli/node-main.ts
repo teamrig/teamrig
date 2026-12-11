@@ -27,6 +27,7 @@ import { chatWebhook } from '../core/webhook.ts';
 import { CREDENTIAL_TIMEOUT_MS, systemCredentialKeeper, systemCredentials } from '../core/credentials.ts';
 import { nodeHttpClient } from '../core/http.ts';
 import { sigstoreVerifier } from '../kit/kit-attestation.ts';
+import { kitReleaseAttestations } from '../composition/release-attestations.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
 import { nodeTerminal } from '../core/terminal.ts';
 import { nodeHostTerminal } from '../overlay/node-terminal.ts';
@@ -174,6 +175,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     },
     http: nodeHttpClient(),
     releaseVerifier: sigstoreVerifier(),
+    releaseAttestations: kitReleaseAttestations(nodeHttpClient()),
     probe: NODE_PATH_PROBE,
     folders: NODE_FOLDER_LISTING,
     pluginStore: NODE_STORE_FOLDERS,
