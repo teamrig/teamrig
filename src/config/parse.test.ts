@@ -1793,6 +1793,16 @@ describe('parseConfig', () => {
     assert.equal(config.register.requireDescription, true);
   });
 
+  it('reads raiseWaitedOn, on by default, and falls back to on for a value that is not true or false', () => {
+    assert.equal(parseConfig(ROSTER).config.register.raiseWaitedOn, true);
+    const off = parseConfig({ ...ROSTER, register: { raiseWaitedOn: false } });
+    assert.deepEqual([off.issues, off.config.register.raiseWaitedOn], [[], false]);
+    const { config, issues } = parseConfig({ ...ROSTER, register: { raiseWaitedOn: 'no' } });
+    assert.deepEqual(paths(issues), ['register.raiseWaitedOn']);
+    assert.match(issues[0]?.message ?? '', /true or false/);
+    assert.equal(config.register.raiseWaitedOn, true);
+  });
+
   it('reads the verify loop keys, and falls back to the default on a wrong one', () => {
     const set = parseConfig({ ...ROSTER, register: { requireProofOnVerifying: false, verifyGate: 'warn', maxVerifying: 0, maxReparks: 0 } });
     assert.deepEqual(set.issues, []);

@@ -235,6 +235,11 @@
           "type": "boolean",
           "default": true
         },
+        "raiseWaitedOn": {
+          "description": "Whether a task another session's task waits on (teamrig set --status waiting --waits task:<id>, or --ask) rises to p1, or to the waiting task's priority when that is more urgent, in the same write: a review or approval that holds a merge wakes its owner. A session's wait on its own task changes nothing, and a task of another team is never touched.",
+          "type": "boolean",
+          "default": true
+        },
         "similarThreshold": {
           "description": "The score, from 0 to 1, at which an active task counts as like a new one: teamrig add names up to 3 such tasks after it adds one, and --dry-run before adding, by the cosine of their TF-IDF word vectors over title and description. Higher lists fewer, closer tasks. It never refuses an add.",
           "type": "number",
