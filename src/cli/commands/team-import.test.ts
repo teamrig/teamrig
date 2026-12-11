@@ -11,11 +11,15 @@ import type { HostSource } from '../../composition/host-ports.ts';
 import type { HostMoveKind, MoveScope } from '../../ports/host/index.ts';
 import { BUNDLE_FILE_MAX_BYTES, BUNDLE_MANIFEST, bundleFilePath, bundleHostFilePath } from '../../team-move/bundle-format.ts';
 import { bareHost } from '../../testing/bare-host.ts';
-import { CliHarness, type CliResult, type RunOptions, USER_HOME } from '../../testing/cli-harness.ts';
+import { KIT_VERSION } from '../../core/version.ts';
+import { launcherRecordPath, LAUNCHER_RECORD_FORMAT } from '../../restore/launcher-refresh.ts';
+import { CliHarness, type CliResult, KIT, type RunOptions, USER_HOME } from '../../testing/cli-harness.ts';
+import { FakeLogonEntry, quietRestore } from '../../testing/fake-restore.ts';
 import { shippedHost } from '../../testing/host.ts';
 import { teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { EXIT, type SelfLocation } from '../runtime.ts';
 import { configSchemaPathOf } from './config.ts';
+import { RESTORE_NEXT_LINE } from './team-import.ts';
 
 const SELF: SelfLocation = { node: 'node', script: join('/', 'opt', 'teamrig', 'dist', 'cli', 'main.js'), execArgv: [] };
 const SCHEMA_TEXT = await readFile(new URL('../../../plugins/teamrig/config.schema.json', import.meta.url), 'utf8');
@@ -522,6 +526,42 @@ describe("teamrig team import of an AI CLI's own files", () => {
       'REFUSED hosts/claude-code: no file of the host moves with a team; its files cannot go in on this machine',
       'REFUSED hosts/antigravity-cli: is not a host this teamrig ships; its files cannot go in on this machine',
     ]);
+  });
+});
+
+describe('teamrig team import on a machine whose restore no logon entry starts (T6908)', () => {
+  function withLogon(logon: FakeLogonEntry | undefined): RunOptions {
+    return { restore: { ...quietRestore(), logon } };
+  }
+
+  it('names the restore install as the next step, in the dry run and the write', async () => {
+    const kit = await withBundle();
+    const dry = await importOf(kit, [], 'lead', withLogon(new FakeLogonEntry()));
+    assert.equal(dry.code, EXIT.ok, printed(dry));
+    assert.deepEqual(startingWith(dry, 'NEXT '), [RESTORE_NEXT_LINE]);
+    assert.equal(RESTORE_NEXT_LINE, 'NEXT on this machine: teamrig restore install --yes, so a restart brings the sessions back');
+    const written = await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)], 'lead', withLogon(new FakeLogonEntry()));
+    assert.equal(written.code, EXIT.ok, printed(written));
+    assert.equal(written.stdout.at(-1), RESTORE_NEXT_LINE);
+  });
+
+  it('says nothing of it when the entry is there, restore uninstall took it out, or the system has none', async () => {
+    const present = await importOf(await withBundle(), [], 'lead', withLogon(new FakeLogonEntry('"conhost.exe" --headless "node" "check.js"')));
+    const none = await importOf(await withBundle(), [], 'lead', withLogon(undefined));
+    const optedOut = await withBundle();
+    const record = { v: LAUNCHER_RECORD_FORMAT, version: KIT_VERSION, at: '2030-01-08T09:00:00.000Z', registered: [], found: [], uninstalled: true };
+    await optedOut.files.write(launcherRecordPath(KIT), `${JSON.stringify(record, null, 2)}\n`);
+    const uninstalled = await importOf(optedOut, [], 'lead', withLogon(new FakeLogonEntry()));
+    for (const result of [present, none, uninstalled]) {
+      assert.equal(result.code, EXIT.ok, printed(result));
+      assert.deepEqual(startingWith(result, 'NEXT '), [], printed(result));
+    }
+  });
+
+  it('says nothing of it when the plan refuses', async () => {
+    const result = await importOf(await withBundle({ onDisk: shopConfig().replace('lead', 'boss') }), [], 'lead', withLogon(new FakeLogonEntry()));
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.deepEqual(startingWith(result, 'NEXT '), []);
   });
 });
 

@@ -1,7 +1,8 @@
 import { join, relative, resolve, sep } from 'node:path';
 import { walkFolder } from '../../core/folder-walk.ts';
 import { osErrorText } from '../../core/guards.ts';
-import { resolveKitHome } from '../../core/home.ts';
+import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
+import { readLauncherRecord } from '../../restore/launcher-refresh.ts';
 import type { AccountBudget } from '../../config/types.ts';
 import { parseObject } from '../../core/jsonl.ts';
 import { WRITE_SWITCH } from '../../core/settings-writers.ts';
@@ -42,6 +43,7 @@ import { configSchemaPathOf } from './config.ts';
  * written after the teams (src/team-move/import-host-apply.ts), listed in the first team's record.
  * `team import --undo <team> [--yes]` (T6036) takes an import back by the record it left in the team's folder
  * (src/team-move/import-undo.ts), the AI CLIs' files too: a dry run first, the owner's `--yes` to remove.
+ * An import with no refusal ends with the restore's install as the next step when no logon entry starts it here (T6908).
  */
 
 /** The `--layout` word that makes a team a root team. */
@@ -349,7 +351,26 @@ export async function teamImport(args: ParsedArgs, runtime: CliRuntime): Promise
     await writeTeams(runtime, kitHome, join(kitHome, STAGING_FOLDER, stampOf(now)), plan, writesOfTeams);
     await writeHosts(runtime, plan, hosts);
   }
+  if (await restoreMissing(runtime)) {
+    runtime.out.stdout(RESTORE_NEXT_LINE);
+  }
   return EXIT.ok;
+}
+
+/** What an import says on a machine whose restore no logon entry starts, as a fresh one the team moves to (T6908). */
+export const RESTORE_NEXT_LINE = `NEXT on this machine: ${KIT_NAME} restore install --yes, so a restart brings the sessions back`;
+
+/**
+ * Whether the system has a logon entry for the restore and it is not there, read live, while nobody ran `restore
+ * uninstall` here (the launcher record's mark): the same reading as check's RESTORE-MISSING and doctor's restore-missing.
+ */
+async function restoreMissing(runtime: CliRuntime): Promise<boolean> {
+  const { logon } = runtime.restore;
+  if (logon === undefined || (await logon.read()) !== undefined) {
+    return false;
+  }
+  const record = await readLauncherRecord(runtime.files, resolveKitHome(runtime.env, runtime.userHome));
+  return record?.uninstalled !== true;
 }
 
 /** Who the import's records name as running it: the lead's session, or the owner for the person's own run. */
