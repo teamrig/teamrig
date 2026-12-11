@@ -112,6 +112,35 @@ async function reopenForUrgent(runtime: CliRuntime, team: Team, adder: { readonl
 }
 
 /**
+ * The owners of the tasks a waiting status raised (T6896, `register.raiseWaitedOn`): each hears, in one line per task,
+ * which of its tasks rose and which wait raised it, as the note on the raise says. No wake ask is posted: the raised
+ * task is p1 or more urgent, which the idle pass wakes an idle owner for like any such task, and a right-now waiter's
+ * ask comes from {@link wakeWaitedOn}. Never the writer, nor a session `told` already heard of the task (an asked
+ * session hears of its new task, at its raised priority). The sessions told.
+ */
+export async function tellRaised(runtime: CliRuntime, team: Team, by: string, verdict: Verdict<WriteResult>, told: readonly string[]): Promise<readonly string[]> {
+  if (!verdict.ok) {
+    return [];
+  }
+  const { task, events, state } = verdict.value;
+  const reached: string[] = [];
+  for (const event of events) {
+    if (event.type !== 'update' || event.id === task.id || event.changes.priority === undefined) {
+      continue;
+    }
+    const raised = state.tasks.get(event.id);
+    if (raised === undefined || raised.owner === by || told.includes(raised.owner)) {
+      continue;
+    }
+    const text = `your ${raised.id} "${raised.title}": ${event.note ?? `raised to ${priorityText(raised.priority)}`}`;
+    if (await tellLine(runtime, team, by, raised.owner, text, `${raised.owner} was not told its ${raised.id} rose`)) {
+      reached.push(raised.owner);
+    }
+  }
+  return reached;
+}
+
+/**
  * Right-now work (p0 or above, T4414) a write left waiting on other sessions of the team ({@link TaskTree.waitsOn}):
  * each it newly waits on, by its add, a raised priority, a new owner or a new wait or need, gets a line saying what
  * (`T12 (p0, owner bravo) waits on your T7`) and a wake ask, and one teamrig closed reopens now, as `inbox add --wake

@@ -201,7 +201,10 @@ Flags:
   stays waiting until every reason has cleared. A new decision or approval wait posts the lead one inbox line
   (`T1 waits on your approval: <the card's question, else the note>`; an owner wait too, since the lead keeps the
   owner's queue), unless the lead set it. A task wait (or an `--ask`) that would close a loop is refused with the fix
-  ([errors](errors.md)). `--waits none` clears a verifying task's waits; with `register.requireProofOnVerifying` on, its
+  ([errors](errors.md)). A task wait (or an `--ask`) on another session's task less urgent than p1 raises it in the
+  same write, to p1 or to the waiter's own p0, and tells its owner why (`your T5 "..": Raised to p1: T1 (web, p1)
+  waits on it.`): a review or approval that holds a merge is that merge's blocker and wakes its owner
+  (`register.raiseWaitedOn`, on by default; a wait on your own task raises nothing). `--waits none` clears a verifying task's waits; with `register.requireProofOnVerifying` on, its
   proof must still name when it runs.
 - `--question "<what is decided>"`: the decision card's question. The card (this flag, `--options`, `--recommend`
   and `--default`) is required on a wait on the owner's decision or approval (`register.requireDecisionCard`),

@@ -111,7 +111,7 @@ import { markBoundary } from './refresh.ts';
 import { markKeepWorkingAsk } from './keep-working.ts';
 import { markLastTaskAsk } from './last-task-ask.ts';
 import { readSpentClasses } from '../class-share.ts';
-import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tellLine, wakeWaitedOn, type Team } from './register-team.ts';
+import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tellLine, tellRaised, wakeWaitedOn, type Team } from './register-team.ts';
 import { askTeam, treeCallerOf } from './team-ask.ts';
 import { levelLabelsFor, type LevelLabelSources } from '../level-labels.ts';
 
@@ -673,7 +673,8 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   if (verdict.ok && input.status === 'waiting') {
     await markKeepWorkingAsk(runtime, paths, verdict.value);
   }
-  noteRegisterOnly(runtime, team, by, input.note, verdict, [...told, ...(await wakeWaitedOn(runtime, team, by, verdict, told))]);
+  const heard = [...told, ...(await tellRaised(runtime, team, by, verdict, told))];
+  noteRegisterOnly(runtime, team, by, input.note, verdict, [...heard, ...(await wakeWaitedOn(runtime, team, by, verdict, heard))]);
   return exit;
 }
 
@@ -691,7 +692,7 @@ async function setAsking(runtime: CliRuntime, team: Team, by: string, id: string
   const exit = report(runtime, verdict, 'SET', team);
   const assigned = verdict.ok && verdict.value.asked.owner !== by && (await tellAssigned(runtime, team, by, verdict.value.asked)) ? [verdict.value.asked.owner] : [];
   const told = await tellLeadersOfWaits(runtime, team, by, verdict);
-  const lined = [...assigned, ...told];
+  const lined = [...assigned, ...told, ...(await tellRaised(runtime, team, by, verdict, [...assigned, ...told]))];
   noteRegisterOnly(runtime, team, by, input.note, verdict, [...lined, ...(await wakeWaitedOn(runtime, team, by, verdict, lined))]);
   if (verdict.ok) {
     await markKeepWorkingAsk(runtime, team.paths, verdict.value);
