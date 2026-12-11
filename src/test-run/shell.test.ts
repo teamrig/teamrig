@@ -152,7 +152,7 @@ describe('nodeShellRunner', () => {
 
 describe('nodeShellRunner idle stop (#1532)', () => {
   // A host with CPU to spare, so the silence limit is not stretched.
-  const calm = new CpuGate(new FakeHostCpu(80), new FakeClock().sleep, 25);
+  const calm = new CpuGate(new FakeHostCpu(80), new FakeClock().sleep, 25, []);
   const kill = nodeTreeKill(process.platform);
 
   /** Whether a process id still names a live process; one this user may not signal is alive too. */
