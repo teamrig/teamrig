@@ -66,3 +66,34 @@ describe('hasUnprintable', () => {
     }
   });
 });
+
+describe('hasUnprintable: joiners a script or an emoji needs', () => {
+  it('passes a Persian word with a ZWNJ between its letters', () => {
+    assert.equal(hasUnprintable('می\u200cخواهم'), false);
+  });
+
+  it('passes a Hindi conjunct with a joiner after its virama, and a ZWNJ after one', () => {
+    assert.equal(hasUnprintable('क्\u200dष'), false);
+    assert.equal(hasUnprintable('क्\u200cष'), false);
+  });
+
+  it('passes an emoji ZWJ sequence, after a presentation selector and after a skin tone too', () => {
+    assert.equal(hasUnprintable('👩\u200d💻'), false);
+    assert.equal(hasUnprintable('❤️\u200d🔥'), false);
+    assert.equal(hasUnprintable('👩🏽\u200d💻'), false);
+  });
+
+  it('refuses a joiner at an edge, beside a space, in a run, or beside another format character', () => {
+    for (const text of ['\u200dab', 'ab\u200c', 'a \u200db', 'a\u200d b', 'a\u200d\u200db', 'a\u200c\u200cb', 'a\u200d\u202eb', 'a\u202e\u200db']) {
+      assert.equal(hasUnprintable(text), true, JSON.stringify(text));
+    }
+  });
+
+  it('still refuses a zero-width space between letters, which no script needs', () => {
+    assert.equal(hasUnprintable('a\u200bb'), true);
+  });
+
+  it('leaves printable escaping every joiner, for text from outside', () => {
+    assert.equal(printable('می\u200cخواهم'), 'می\\u200cخواهم');
+  });
+});

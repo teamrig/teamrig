@@ -52,7 +52,24 @@ export function plainLine(text: string): string {
   return text.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
-/** Whether `text` holds a control or format character, which `printable` would escape. */
+/**
+ * A zero-width non-joiner (U+200C) or joiner (U+200D) standing alone between two characters it joins or keeps apart:
+ * after a letter, a mark (a virama, a vowel sign, the emoji presentation selector) or an emoji or its skin tone, and
+ * before a letter or an emoji. Persian writes ZWNJ inside words (`می\u200cخواهم`),
+ * Hindi and the other Indic scripts a joiner after a virama (`क्\u200dष`), and an emoji sequence ZWJ
+ * between its emoji (`\u{1f469}\u200d\u{1f4bb}`). One there shapes the letters around it and carries no text of its
+ * own; a run of them, one at an edge or one beside a space or another format character does not, so those stay
+ * refused. Written as escapes, like every invisible character in source, so the source shows what it holds.
+ */
+const JOINER_IN_TEXT =
+  /(?<=[\p{L}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}])[\u200c\u200d](?=[\p{L}\p{Extended_Pictographic}])/gu;
+
+/**
+ * Whether `text`, written by the team itself (a rule, a meeting line, a case record), holds a control or format
+ * character that `printable` would escape, besides a joiner its script or emoji needs (`JOINER_IN_TEXT`). Text from
+ * outside goes through `printable`, which escapes every one of them.
+ */
 export function hasUnprintable(text: string): boolean {
-  return printable(text) !== text;
+  const unjoined = text.replace(JOINER_IN_TEXT, '');
+  return printable(unjoined) !== unjoined;
 }
