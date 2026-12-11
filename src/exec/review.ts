@@ -251,3 +251,20 @@ export function decidePinReview(state: AuditState, ask: ReviewAsk, kit: Pick<Rev
   const review: UnsignedPinReview = { id: ask.id, decision, reviewer: ask.reviewer, note: ask.note, pinSha256: pinSha256(record.pin), scheme: kit.signer.scheme };
   return { type: 'pin-review', review: { ...review, signature: kit.signer.sign(pinReviewPayload(review)) } };
 }
+
+/**
+ * The requests and runtime pins in `state` that wait on the security reviewer `security` (as the log's team names it,
+ * roles.securityReviewer) and on nothing else, in the log's order (T3143): the ones it may settle now (reviewerProblem,
+ * pinReviewerProblem). A request waits so once its dry run is logged, or at once when it has none, until a review
+ * settles or escalates it; an owner-gated one, an escalated one and the reviewer's own wait on the owner instead, and
+ * a settled one on no one. The budget counts each as an answer another session waits on, so a reviewer is never held
+ * from it.
+ */
+export function awaitingReview(state: AuditState, security: string): string[] {
+  const requests = [...state.records.values()].filter(({ request, dryRun, escalation, review }) => {
+    const reviewable = dryRun !== undefined || request.dryRunArgv === null;
+    return review === undefined && escalation === undefined && reviewable && !request.ownerGated && request.requester !== security;
+  });
+  const pins = [...state.pins.values()].filter(({ pin, review }) => review === undefined && pin.requester !== security);
+  return [...requests.map(({ request }) => request.id), ...pins.map(({ pin }) => pin.id)];
+}
