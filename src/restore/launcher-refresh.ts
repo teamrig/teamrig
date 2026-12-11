@@ -23,8 +23,11 @@ import { restoreLogPath } from './registry.ts';
  * even where it changes nothing, so a machine with no install costs those reads once per version too.
  */
 
-/** The record's format; a field added to it raises this. Format 2 added the survey's `registered` and `found` lists. */
-export const LAUNCHER_RECORD_FORMAT = 2;
+/**
+ * The record's format; a field added to it raises this. Format 2 added the survey's `registered` and `found` lists,
+ * format 3 the `uninstalled` mark.
+ */
+export const LAUNCHER_RECORD_FORMAT = 3;
 
 /**
  * The record's lock: a refresh spawns a few system commands (the logon entry and the shortcut scan), and a waiter
@@ -50,6 +53,11 @@ export interface LauncherRecord {
   readonly version?: string;
   /** What starts the restore; absent in a record of another format, or one whose lists are damaged. */
   readonly survey?: LauncherSurvey;
+  /**
+   * Whether `restore uninstall` took the restore out on purpose, so a machine with no logon entry is no gap `check`
+   * and `doctor` flag; `restore install` clears it, and a refresh keeps it.
+   */
+  readonly uninstalled: boolean;
 }
 
 /** The record's text as `LauncherRecord`; undefined for no text, or one that is no record. */
@@ -61,7 +69,7 @@ function recordOf(text: string | undefined): LauncherRecord | undefined {
   }
   const version = stringField(record, 'version');
   const survey = format === LAUNCHER_RECORD_FORMAT ? surveyOf(record) : undefined;
-  return { format, ...(version === undefined ? {} : { version }), ...(survey === undefined ? {} : { survey }) };
+  return { format, ...(version === undefined ? {} : { version }), ...(survey === undefined ? {} : { survey }), uninstalled: record['uninstalled'] === true };
 }
 
 /** The launcher record of the kit home; undefined when there is none, or it is damaged. */
@@ -126,28 +134,30 @@ export async function lowerRecordSteps(files: Files, kitHome: string, version: s
   }
   const from = recorded.kind === 'version' ? recorded.text : 'a newer format';
   const survey = record?.survey;
+  const uninstalled = record?.uninstalled === true;
   return [
     {
       line: `SET ${path}: ${from} -> ${version}, so the next start of a newer teamrig refreshes what this writes`,
-      act: () => files.write(path, formatRecord({ version, at: now, ...(survey === undefined ? {} : { survey }) })),
+      act: () => files.write(path, formatRecord({ version, at: now, ...(survey === undefined ? {} : { survey }), uninstalled })),
     },
   ];
 }
 
 /**
  * The step that records `survey`, what starts the restore once `restore install` or `restore uninstall` took its steps,
- * which it takes last. None when the record holds that survey already, or when there is no record and nothing starts
- * the restore. A record of another format holds no survey this teamrig reads, so it is written in this one: one of a
- * newer format left as it was would keep naming parts an uninstall removed, which its check then flags as dead, and
- * a newer teamrig reads this format's record as an older one's, which flags nothing. Taken, it reads the record again
- * and keeps the version it names; with none named, the next session start refreshes and records the survey it reads
- * itself.
+ * which it takes last, with `uninstalled` true for an uninstall and false for an install. None when the record holds
+ * that survey and mark already, or when there is no record, nothing starts the restore and it is no uninstall (an
+ * uninstall on a machine never set up still writes its mark, so check flags no missing logon entry there). A record of
+ * another format holds no survey this teamrig reads, so it is written in this one: one of a newer format left as it
+ * was would keep naming parts an uninstall removed, which its check then flags as dead, and a newer teamrig reads this
+ * format's record as an older one's, which flags nothing. Taken, it reads the record again and keeps the version it
+ * names; with none named, the next session start refreshes and records the survey it reads itself.
  */
-export async function surveyRecordSteps(files: Files, kitHome: string, survey: LauncherSurvey, now: number): Promise<MachineStep[]> {
+export async function surveyRecordSteps(files: Files, kitHome: string, survey: LauncherSurvey, uninstalled: boolean, now: number): Promise<MachineStep[]> {
   const path = launcherRecordPath(kitHome);
   const record = recordOf(await files.read(path));
   const held = record === undefined ? EMPTY_SURVEY : record.format === LAUNCHER_RECORD_FORMAT ? record.survey : undefined;
-  if (held !== undefined && sameSurvey(held, survey)) {
+  if (held !== undefined && sameSurvey(held, survey) && (record?.uninstalled === true) === uninstalled) {
     return [];
   }
   return [
@@ -155,20 +165,24 @@ export async function surveyRecordSteps(files: Files, kitHome: string, survey: L
       line: `WRITE ${path}: what starts the restore now, which teamrig check reads`,
       act: async () => {
         const version = recordOf(await files.read(path))?.version;
-        await files.write(path, formatRecord({ ...(version === undefined ? {} : { version }), at: now, survey }));
+        await files.write(path, formatRecord({ ...(version === undefined ? {} : { version }), at: now, survey, uninstalled }));
       },
     },
   ];
 }
 
-/** The record's text: its format, the version that refreshed (when one did), when it was written, and the survey. */
-function formatRecord(fields: { readonly version?: string; readonly at: number; readonly survey?: LauncherSurvey }): string {
-  const { version, at, survey } = fields;
+/**
+ * The record's text: its format, the version that refreshed (when one did), when it was written, the survey, and the
+ * uninstall mark, written only when set.
+ */
+function formatRecord(fields: { readonly version?: string; readonly at: number; readonly survey?: LauncherSurvey; readonly uninstalled: boolean }): string {
+  const { version, at, survey, uninstalled } = fields;
   const record = {
     [VERSION_FIELD]: LAUNCHER_RECORD_FORMAT,
     ...(version === undefined ? {} : { version }),
     at: new Date(at).toISOString(),
     ...(survey === undefined ? {} : surveyFields(survey)),
+    ...(uninstalled ? { uninstalled: true } : {}),
   };
   return `${JSON.stringify(record, null, 2)}\n`;
 }
@@ -213,8 +227,9 @@ export async function refreshLaunchers(refresh: LauncherRefresh): Promise<Launch
   }
   try {
     return await lock.run(async () => {
-      const recorded = recordedOf(recordOf(await machine.files.read(path)));
-      return isDue(recorded, running) ? await refreshUnderLock(refresh, recorded) : CURRENT;
+      const record = recordOf(await machine.files.read(path));
+      const recorded = recordedOf(record);
+      return isDue(recorded, running) ? await refreshUnderLock(refresh, recorded, record?.uninstalled === true) : CURRENT;
     });
   } catch (error) {
     if (error instanceof LockBusyError) {
@@ -224,8 +239,11 @@ export async function refreshLaunchers(refresh: LauncherRefresh): Promise<Launch
   }
 }
 
-/** Reads what is out of date and takes each step in order, logging each; writes the record once all are done. */
-async function refreshUnderLock(refresh: LauncherRefresh, recorded: Recorded): Promise<LauncherRefreshOutcome> {
+/**
+ * Reads what is out of date and takes each step in order, logging each; writes the record once all are done, keeping
+ * its uninstall mark, since a refresh only brings up to date what is there.
+ */
+async function refreshUnderLock(refresh: LauncherRefresh, recorded: Recorded, uninstalled: boolean): Promise<LauncherRefreshOutcome> {
   const { machine, others, parts = [], version, now } = refresh;
   const { files, kitHome } = machine;
   const from = recorded.kind === 'version' ? recorded.text : 'none';
@@ -256,6 +274,6 @@ async function refreshUnderLock(refresh: LauncherRefresh, recorded: Recorded): P
     }
     await log(step.line);
   }
-  await files.write(launcherRecordPath(kitHome), formatRecord({ version, at: now, survey: after }));
+  await files.write(launcherRecordPath(kitHome), formatRecord({ version, at: now, survey: after, uninstalled }));
   return { kind: 'refreshed', steps: steps.map((step) => step.line) };
 }
