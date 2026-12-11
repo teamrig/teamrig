@@ -318,7 +318,7 @@ async function launcherWritten(runtime: KitRuntime & Pick<CliRuntime, 'files'>, 
   return EXIT.ok;
 }
 
-type KitUpdateRuntime = KitRuntime & Pick<CliRuntime, 'files' | 'platform' | 'probe' | 'self' | 'run' | 'pid' | 'http' | 'releaseVerifier'>;
+type KitUpdateRuntime = KitRuntime & Pick<CliRuntime, 'files' | 'platform' | 'probe' | 'self' | 'run' | 'pid' | 'releaseAttestations' | 'releaseVerifier'>;
 
 /** The channel a command follows: `--channel`, else stable. */
 function channelOf(args: ParsedArgs, command: string): KitChannel {
@@ -349,17 +349,17 @@ async function gitOf(runtime: KitUpdateRuntime): Promise<string> {
   return git;
 }
 
-/** What checks a release's attestation: GitHub's attestations API, read anonymously, and the Sigstore verifier. */
+/** What checks a release's attestation: the release host's attestations, read anonymously, and the Sigstore verifier. */
 function attestationPortsOf(runtime: KitUpdateRuntime): NonNullable<KitUpdatePorts['attestation']> {
-  return { http: runtime.http, verify: runtime.releaseVerifier };
+  return { attestations: runtime.releaseAttestations, verify: runtime.releaseVerifier };
 }
 
 /**
  * `teamrig kit update [--channel stable|preview] [--no-attestation] [--yes]`: the already-installed teamrig finds the
  * newest release tag at the head of the channel's branch, clones it by that tag into a folder of the kit home's
  * `install/`, checks the clone's HEAD is the tag's commit and that the release workflow attested its integrity list
- * under the tag's name (teamrig reads the attestation from GitHub's API and verifies its Sigstore bundle itself, so no
- * gh program or sign-in is needed; `--no-attestation` skips that check, and the run then says what it skipped), and
+ * under the tag's name (teamrig reads the attestation from the release host's API and verifies its Sigstore bundle
+ * itself, so no gh program or sign-in is needed; `--no-attestation` skips that check, and the run then says what it skipped), and
  * installs it as `kit install` does: current moves to it unless a pin holds it, and the launcher is written. It
  * refuses a release older than current (only `kit use` moves down) and touches no hooks file. Without `--yes` it shows
  * the release and writes nothing; its write is a settings writer's, as `kit install`'s is.

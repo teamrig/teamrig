@@ -1,26 +1,34 @@
 import { isRecord } from '../core/guards.ts';
-import type { HttpClient, HttpRequest, HttpResult } from '../core/http.ts';
 import { clientFileHash } from '../exec/client-integrity.ts';
-import { attestationsUrl, type BundleVerifier } from '../kit/kit-attestation.ts';
-import { KIT_RELEASE_REPO } from '../kit/kit-release.ts';
+import type { AttestationRead, BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation.ts';
+import type { SignerPolicy } from '../kit/kit-sigstore.ts';
 
-/** The release repository's slug, as the attestations API's URL names it. */
-const SLUG = KIT_RELEASE_REPO.replace(/^https:\/\/github\.com\//u, '').replace(/\.git$/u, '');
-
-/** The part of an attestations URL before the digest, which every request this fake answers starts with. */
-const URL_PREFIX = attestationsUrl(SLUG, '').replace(/\?.*$/u, '');
+/** The signer policy the fake serves with each bundle: an invented release workflow, which `verify` does not read. */
+export const FAKE_RELEASE_SIGNER: SignerPolicy = {
+  subjectAlternativeName: 'https://ci.example.test/acme/tool/release@refs/heads/main',
+  issuer: 'https://token.ci.example.test',
+  runnerEnvironment: 'hosted',
+  sourceRepositoryUri: 'https://ci.example.test/acme/tool',
+  sourceRepositoryRef: 'refs/heads/main',
+};
 
 /**
- * GitHub's attestations API for the release repository, held in memory, with the verifier that goes with it: a test
- * files an attestation of a list's text under a subject name, the API serves it under that text's digest (404 where
- * none is filed, as GitHub answers), and `verify` passes a served bundle only for the list and name it was filed for.
- * Each bundle is a plain `{subject, sha256}` record standing in for a Sigstore bundle, whose real check
- * kit-sigstore.test.ts covers on a recorded one.
+ * The release host's attestations held in memory, with the verifier that goes with them: a test files an attestation
+ * of a list's text under a subject name, the port serves it under that text's digest (missing in `where` where none is
+ * filed), and `verify` passes a served bundle only for the list and name it was filed for. Each bundle is a plain
+ * `{subject, sha256}` record standing in for a Sigstore bundle, whose real check kit-sigstore.test.ts covers on a
+ * recorded one, and the host's API the adapter's own spec covers.
  */
-export class FakeReleaseAttestations implements HttpClient {
-  /** The requests sent, in order. */
-  readonly requests: HttpRequest[] = [];
+export class FakeReleaseAttestations implements ReleaseAttestations {
+  /** The digests asked for, in order. */
+  readonly asked: string[] = [];
   private readonly filed = new Map<string, string[]>();
+  /** The repository a missing attestation is named as looked for in. */
+  private readonly where: string;
+
+  constructor(where: string = 'teamrig/teamrig') {
+    this.where = where;
+  }
 
   /** Files an attestation of the list `text` under the subject `name`. */
   attest(text: string, name: string): this {
@@ -29,14 +37,11 @@ export class FakeReleaseAttestations implements HttpClient {
     return this;
   }
 
-  async send(request: HttpRequest): Promise<HttpResult> {
-    this.requests.push(request);
-    const sha256 = request.method === 'GET' && request.url.startsWith(URL_PREFIX) ? request.url.slice(URL_PREFIX.length).replace(/\?.*$/u, '') : undefined;
-    if (sha256 === undefined) return { kind: 'failed', reason: `no answer for ${request.method} ${request.url}` };
+  async bundlesOf(sha256: string): Promise<AttestationRead> {
+    this.asked.push(sha256);
     const names = this.filed.get(sha256);
-    if (names === undefined) return { kind: 'answered', status: 404, headers: {}, body: '{"message":"Not Found"}' };
-    const attestations = names.map((subject) => ({ bundle: { subject, sha256 } }));
-    return { kind: 'answered', status: 200, headers: {}, body: JSON.stringify({ attestations }) };
+    if (names === undefined) return { kind: 'missing', where: this.where };
+    return { kind: 'served', bundles: names.map((subject) => ({ subject, sha256 })), signer: FAKE_RELEASE_SIGNER };
   }
 
   /** Passes a bundle filed for exactly this list's digest and subject name. */
