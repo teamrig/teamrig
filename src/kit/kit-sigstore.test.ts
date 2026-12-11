@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
-import { derUtf8String, exactly, verifyListBundle, type ReleaseSigner } from './kit-sigstore.ts';
+import { derUtf8String, exactly, releasePolicy, verifyListBundle, type ReleaseSigner } from './kit-sigstore.ts';
 import { SIGSTORE_TRUSTED_ROOT } from './sigstore-trusted-root.ts';
 
 // A real attestation: the bundle the attestations API served for teamrig 0.550.0's integrity list, signed by the
@@ -67,6 +67,23 @@ describe('verifyListBundle', () => {
 
   it('fails what is no bundle', () => {
     assert.equal(verifyListBundle({ mediaType: 'text/plain' }, SIGSTORE_TRUSTED_ROOT, SIGNER, LIST).kind, 'failed');
+  });
+});
+
+describe('releasePolicy', () => {
+  // The whole policy, written out apart from the code: the signer specs above fail at the SAN first, so only this one
+  // fails when the runner, repository or ref line is dropped (the runner line is gh's --deny-self-hosted-runners).
+  it('holds the workflow SAN, the GitHub Actions issuer, a GitHub-hosted runner and the repository and ref', () => {
+    const utf8 = (text: string): Buffer => Buffer.concat([Buffer.from([0x0c, text.length]), Buffer.from(text, 'utf8')]);
+    assert.deepEqual(releasePolicy(SIGNER), {
+      subjectAlternativeName: /^https:\/\/github\.com\/teamrig\/teamrig\/\.github\/workflows\/release\.yml@refs\/heads\/main$/u,
+      extensions: { issuer: 'https://token.actions.githubusercontent.com' },
+      oids: [
+        { oid: { id: [1, 3, 6, 1, 4, 1, 57264, 1, 11] }, value: utf8('github-hosted') },
+        { oid: { id: [1, 3, 6, 1, 4, 1, 57264, 1, 12] }, value: utf8('https://github.com/teamrig/teamrig') },
+        { oid: { id: [1, 3, 6, 1, 4, 1, 57264, 1, 14] }, value: utf8('refs/heads/main') },
+      ],
+    });
   });
 });
 
