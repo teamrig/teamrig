@@ -330,7 +330,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
     load: async () => (await issueCommands()).issueReply,
   },
   'issue read': { effect: 'write', flags: ['session'], load: async () => (await issueCommands()).issueRead },
-  'issue edit': { effect: 'write', flags: ['session', 'body-file'], load: async () => (await issueCommands()).issueEdit },
+  'issue edit': { effect: 'write', flags: ['session', 'body-file', 'comment'], switches: ['yes'], load: async () => (await issueCommands()).issueEdit },
   'issue close': { effect: 'write', flags: ['session', 'comment', 'reason', 'duplicate-of'], load: async () => (await issueCommands()).issueClose },
   'issue reopen': { effect: 'write', flags: ['session', 'comment'], load: async () => (await issueCommands()).issueReopen },
   'issue label': { effect: 'write', flags: ['session', 'add', 'remove'], load: async () => (await issueCommands()).issueLabel },
@@ -1190,10 +1190,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       that shows its words; issue reply, edit, close, label and assign on it are refused, writing
       nothing, until your session has read it, and again once anyone else changes it (a comment, a
       push, a review, an edit, a label), naming each change; your own writes keep the mark
-  issue edit <owner/name#n> --body-file <path>   replaces the body (the description) of one issue or
-      pull request of the team's repositories with the file's text, with the same access and checks as
-      issue reply; the title, state, labels and assignees stay; the host keeps the old body in its
-      edit history
+  issue edit <owner/name#n> --body-file <path> [--comment <id|link> [--yes]]   replaces the body (the
+      description) of one issue or pull request of the team's repositories with the file's text, with
+      the same access and checks as issue reply; the title, state, labels and assignees stay; the host
+      keeps the old body in its edit history; with --comment, the file's text replaces that posted
+      comment instead, only one the team's access wrote, a dry run without --yes
   issue close <owner/name#n> [--comment <text>] [--reason completed|not-planned|duplicate]
       [--duplicate-of <owner/name#n>]   closes one issue or pull request of the team's repositories,
       first posting --comment when given, with the same checks; a failed comment closes nothing;

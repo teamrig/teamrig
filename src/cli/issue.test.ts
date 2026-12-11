@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
 import { withStampFooter } from '../core/stamp.ts';
-import { isAreaLabelCreate, isIssueAssign, isIssueAssigneeRead, isIssueBodyEdit, isIssueClose, isIssueComment, isIssueCreate, isIssueRead, isIssueReopen, isIssueSearch, isIssueUnassign, issueSearchArgs, isLabelAdd, isLabelFileRead, isLabelRead, isLabelRemove, isUserRead, labelCreateArgs } from '../adapters/connectors/github/gh.ts';
+import { isAreaLabelCreate, isCommentEdit, isIssueAssign, isIssueAssigneeRead, isIssueBodyEdit, isIssueClose, isIssueComment, isIssueCreate, isIssueRead, isIssueReopen, isIssueSearch, isIssueUnassign, issueSearchArgs, isLabelAdd, isLabelFileRead, isLabelRead, isLabelRemove, isUserRead, labelCreateArgs } from '../adapters/connectors/github/gh.ts';
 import { areaLabelSpec } from '../issues/managed-labels.ts';
 import { APP, CliHarness, EVENTS_PATH, TEAM } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
+import { FAKE_VIEWER } from '../testing/fake-issue-host.ts';
 import { commentNode, FakeGh, ghIssue, sentBody, sentOf } from '../testing/fake-gh.ts';
 import { rotateRegister } from '../testing/rotation.ts';
 import { EXIT } from './runtime.ts';
@@ -547,6 +548,62 @@ describe('teamrig issue edit', () => {
     assert.equal(off.code, EXIT.ok);
     assert.match(off.stdout.join('\n'), /^OFF /u);
     assert.deepEqual(gh.ran, []);
+  });
+
+  describe('--comment (T5081)', () => {
+    const LINK = 'https://github.com/acme/web/issues/7#issuecomment-41';
+
+    /** A gh whose acme/web holds issue 7 with comment 41 on it, written by `author`. */
+    function withComment(author: string): FakeGh {
+      return holding(7).holdsPostedComment('acme/web', 41, { issue: 7, author, body: withStampFooter('Old words.') });
+    }
+
+    it('shows, as a dry run without --yes, what would change and writes nothing', async () => {
+      const kit = new CliHarness(GITHUB_TEAM);
+      await kit.files.write(SPEC, BODY);
+      const gh = withComment(FAKE_VIEWER);
+      await readFirst(kit, gh, 'acme/web#7');
+      const result = await kit.run(['issue', 'edit', 'acme/web#7', '--body-file', SPEC, '--comment', '41'], { ...AS_LEAD, gh });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      assert.deepEqual(result.stdout, [LOGIN, `DRY RUN acme/web#7: comment 41, now ${'Old words.'.length} characters, would become ${BODY.length}; rerun with --yes to edit it`]);
+      assert.equal(gh.ran.filter((request) => isCommentEdit(request)).length, 0);
+      assert.equal(gh.postedCommentText('acme/web', 41), withStampFooter('Old words.'));
+    });
+
+    it('replaces the text of a comment the access wrote, named by its link, with --yes', async () => {
+      const kit = new CliHarness(GITHUB_TEAM);
+      await kit.files.write(SPEC, BODY);
+      const gh = withComment(FAKE_VIEWER);
+      await readFirst(kit, gh, 'acme/web#7');
+      const result = await kit.run(['issue', 'edit', 'acme/web#7', '--body-file', SPEC, '--comment', LINK, '--yes'], { ...AS_LEAD, gh });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      assert.deepEqual(result.stdout, [LOGIN, `EDITED acme/web#7: comment 41 is now ${BODY.length} characters`]);
+      assert.equal(gh.postedCommentText('acme/web', 41), withStampFooter(BODY));
+    });
+
+    it('refuses --yes without --comment, running no gh', async () => {
+      const kit = new CliHarness(GITHUB_TEAM);
+      await kit.files.write(SPEC, BODY);
+      const gh = new FakeGh();
+      const result = await kit.run(['issue', 'edit', 'acme/web#7', '--body-file', SPEC, '--yes'], { ...AS_LEAD, gh });
+      const printed = [...result.stdout, ...result.stderr].join('\n');
+      assert.equal(result.code, EXIT.refused, printed);
+      assert.match(printed, /^REFUSED --yes confirms a --comment edit/mu);
+      assert.deepEqual(gh.ran, []);
+    });
+
+    it('refuses a comment another login wrote, changing nothing', async () => {
+      const kit = new CliHarness(GITHUB_TEAM);
+      await kit.files.write(SPEC, BODY);
+      const gh = withComment('octo');
+      await readFirst(kit, gh, 'acme/web#7');
+      const result = await kit.run(['issue', 'edit', 'acme/web#7', '--body-file', SPEC, '--comment', '41', '--yes'], { ...AS_LEAD, gh });
+      const printed = [...result.stdout, ...result.stderr].join('\n');
+      assert.equal(result.code, EXIT.refused, printed);
+      assert.match(printed, new RegExp(`^REFUSED comment 41 of acme/web#7 was written by octo, not ${FAKE_VIEWER} whose access writes: .*; nothing was changed$`, 'mu'));
+      assert.equal(gh.ran.filter((request) => isCommentEdit(request)).length, 0);
+      assert.equal(gh.postedCommentText('acme/web', 41), withStampFooter('Old words.'));
+    });
   });
 });
 

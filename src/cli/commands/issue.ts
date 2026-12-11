@@ -16,7 +16,7 @@ import { SeenStore, seenRef } from '../../issues/seen-store.ts';
 import { StaleGuardTracker } from '../../issues/stale-guard.ts';
 import { holderOf } from '../../issues/status-push.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
-import { editIssueBody, labelIssue, labelRefusal, postRefusal, reopenIssue, writeIssue, type IssueWrite, type ReopenWrite } from '../../issues/write.ts';
+import { editIssueBody, editPostedComment, labelIssue, labelRefusal, postRefusal, reopenIssue, writeIssue, type IssueWrite, type ReopenWrite } from '../../issues/write.ts';
 import type { Task } from '../../register/fold.ts';
 import { publicIssueText } from '../../sync/migrate.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
@@ -174,13 +174,30 @@ async function holdingTask(runtime: CliRuntime, target: IssueTarget): Promise<Ta
  * `issue edit <owner/name#n> --body-file <path>` (T3021): replaces the body (the description) of one issue or pull
  * request of the team's repositories with the text of a file, through the same host and checks as `issue reply`;
  * the title, state, labels and assignees stay. A file is the input, as a full description runs to many lines a shell
- * argument would mangle; a byte-order mark an editor put at its start is dropped. Exit 1 when the host failed, else 0.
+ * argument would mangle; a byte-order mark an editor put at its start is dropped. With `--comment <id|link>` (T5081)
+ * the file's text replaces that posted comment instead, only one the team's access wrote, and only with `--yes`:
+ * without it, a dry run says what would change. Exit 1 when the host failed, 2 when refused, else 0.
  */
 export async function issueEdit(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const target = targetOf(args);
+  const comment = args.flags.get('comment');
+  const confirmed = args.switches.has('yes');
+  if (comment === undefined && confirmed) {
+    throw new RefusedError('--yes confirms a --comment edit: give the comment to edit with --comment, or leave --yes out');
+  }
   const checked = await checkedRepo(args, runtime, target.repo);
   const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
-  return gated(checked, runtime, { flag: '--body-file', text: body }, [target], async (hosts) => ((await editIssueBody(hosts.tracker, { target, body }, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
+  const say = (line: string): void => runtime.out.stdout(line);
+  if (comment === undefined) {
+    return gated(checked, runtime, { flag: '--body-file', text: body }, [target], async (hosts) => ((await editIssueBody(hosts.tracker, { target, body }, say)) ? EXIT.ok : EXIT.failed));
+  }
+  return gated(checked, runtime, { flag: '--body-file', text: body }, [target], async (hosts) => {
+    const end = await editPostedComment(hosts.tracker, { target, comment, body, confirmed }, say);
+    if (end.kind === 'refused') {
+      throw new RefusedError(`${end.reason}; nothing was changed`);
+    }
+    return end.kind === 'failed' ? EXIT.failed : EXIT.ok;
+  });
 }
 
 /**
