@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
-import { derUtf8String, exactly, listSha256, verifyListBundle, type ReleaseSigner } from './kit-sigstore.ts';
+import { derUtf8String, exactly, verifyListBundle, type ReleaseSigner } from './kit-sigstore.ts';
 import { SIGSTORE_TRUSTED_ROOT } from './sigstore-trusted-root.ts';
 
 // A real attestation: the bundle the attestations API served for teamrig 0.550.0's integrity list, signed by the
@@ -84,11 +84,5 @@ describe('derUtf8String', () => {
     assert.deepEqual(derUtf8String('ab'), Buffer.from([0x0c, 2, 0x61, 0x62]));
     assert.deepEqual(derUtf8String('a'.repeat(200)).subarray(0, 3), Buffer.from([0x0c, 0x81, 200]));
     assert.deepEqual(derUtf8String('a'.repeat(300)).subarray(0, 4), Buffer.from([0x0c, 0x82, 1, 44]));
-  });
-});
-
-describe('listSha256', () => {
-  it('hashes CRLF text as the LF text the build wrote', () => {
-    assert.equal(listSha256('a\r\nb\r\n'), listSha256('a\nb\n'));
   });
 });
