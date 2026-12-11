@@ -1686,10 +1686,19 @@ A tab whose last turn ended on an API error a later try may not meet comes next:
 for a 5xx answer, no answer in time, or a network failure) or `overloaded`. Claude Code already retried the request
 within the turn, so the check waits 1 minute after the failure before it sends the turn on, then 5 and 15 minutes
 after the last retry (or a later failure), 3 retries in all. The tab's restore entry counts them, and its next good
-turn or fresh start clears the count. A rate limit, an expired login and every other error are not retried. The
+turn or fresh start clears the count. An expired login and every other error are not retried this way. The
 prompt names the error, when the turn failed and which retry it is; its budget does not hold it, and handed work
 wakes the tab at the check after it. The wake log marks the wake with `retry: api`, and `restore/restore.log` gets
 `api-error: retried <team>/<session> (<tab>), its turn ended on <error>; retry <n> of 3`.
+
+A tab whose last turn stopped on the plan's usage limit (`rate_limit`, the five-hour or the weekly window) comes next.
+No try passes before the limit resets, so the check holds the tab until a minute after the reset: nothing else wakes
+it meanwhile, not handed work, urgent lines, the day's start or a poke. The reset comes from the tab's last status
+line reading of the plan's windows (`budget.statusSnapshotDir`): the latest window read full, else the earliest still
+to reset, since a reading taken before the stop may not show the window full yet; with no reading that resets after
+the stop, the check tries an hour after it. The turn is sent on once per stop; a turn that stops on the limit again
+(the other window was the full one) waits for its own reset. The wake log marks the wake with `retry: limit`, and
+`restore/restore.log` gets `usage-limit: resumed <team>/<session> (<tab>), its turn ended on rate_limit`.
 
 ### Urgent lines
 
