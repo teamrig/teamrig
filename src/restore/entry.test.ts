@@ -163,6 +163,9 @@ describe('formatEntry and parseEntry', () => {
     assert.deepEqual(written(applyEvent(plain, { kind: 'start' }, facts({ modes, modesOnResume: kept }))).modes, {}, 'whatever the resuming environment sets (T6500)');
     const unknown = written(applyEvent(undefined, { kind: 'start' }, facts()));
     assert.equal('modes' in written(applyEvent(unknown, { kind: 'working' }, facts({ modes, modesOnResume: kept }))), false, 'an entry that knows none takes no later guess (T6500)');
+    const firstSeen = written(applyEvent(undefined, { kind: 'working' }, facts({ modes, modesOnResume: kept })));
+    assert.equal('modes' in firstSeen, false, 'a first event that is no start, of a session begun before teamrig saw it, records none (T6500)');
+    assert.deepEqual(written(applyEvent(undefined, { kind: 'start' }, facts({ modes, modesOnResume: kept }))).modes, modes, "a first start records the modes its kind's hook read (T6500)");
     assert.equal('modes' in written(applyEvent(undefined, { kind: 'start' }, facts())), false, 'a host that declares none records none');
     const moded: RestoreEntry = { ...ENTRY, modes };
     assert.match(formatEntry(moded), /"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"/);
