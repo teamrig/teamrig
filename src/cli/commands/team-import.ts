@@ -21,6 +21,7 @@ import { moveScopeOf } from '../../team-move/move-scope.ts';
 import { suppliedKeyPath, type ParentSupply } from '../../team-move/parent-supply.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { TimeZone } from '../../core/zone.ts';
+import { hostFolderNamings } from '../host-folder-namings.ts';
 import { pairsOf } from '../inputs.ts';
 import { readTeamConfig, teamZone, type KitReader } from '../kit.ts';
 import { moveCallerOf, type MoveCaller } from '../move-caller.ts';
@@ -197,6 +198,7 @@ async function planHosts(runtime: CliRuntime, manifest: BundleManifest, entries:
     hostFiles: manifest.hostFiles,
     entries,
     platform: runtime.platform,
+    namings: hostFolderNamings(runtime),
     projects: scope.projects,
     places: placesOf(runtime, manifest, scope),
   });
@@ -327,6 +329,7 @@ export async function teamImport(args: ParsedArgs, runtime: CliRuntime): Promise
     kitHome,
     userHome: runtime.userHome,
     platform: runtime.platform,
+    namings: hostFolderNamings(runtime),
     folderOf: (team) => join(teamsFolder, team),
     layout,
     map,

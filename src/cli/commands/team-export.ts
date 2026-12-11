@@ -17,6 +17,7 @@ import { textOfBytes } from '../../team-move/file-text.ts';
 import { moveScopeOf } from '../../team-move/move-scope.ts';
 import type { PathRoot } from '../../team-move/path-tokens.ts';
 import { onePositional, requiredFlag, type ParsedArgs } from '../args.ts';
+import { hostFolderNamings } from '../host-folder-namings.ts';
 import { listOf } from '../inputs.ts';
 import { moveCallerOf, type MoveCaller } from '../move-caller.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -289,6 +290,7 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
     hostFolders: hosts.folders,
     roots: rootsOf(runtime, loaded, scope.projects),
     platform: runtime.platform,
+    namings: hostFolderNamings(runtime),
     includePrivate: args.switches.has('include-private'),
     skip,
     scanner: new SecretScanner([...patterns]),

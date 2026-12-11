@@ -41,6 +41,7 @@ function input(files: readonly BundledHostFile[] = [MEMORY, SKILL], extra: Parti
     hostFiles: files.map(manifestFile),
     entries: files.map(entryOf),
     platform: 'linux',
+    namings: new Map(),
     projects: new Map([['app', '/w/src/app']]),
     places: new Map([['cli', PLACES]]),
     ...extra,
@@ -144,6 +145,22 @@ describe('planHostImport', () => {
     const plan = planHostImport(input([first, second]));
     assert.deepEqual(reasons(plan), [
       'token team:z: has no path on this machine (first in hosts/cli/project-memory/app/notes/MEMORY.md); give one with --map team:z=<path>',
+    ]);
+  });
+
+  it("writes a host's folder name for this machine's path by the naming the host gives here", () => {
+    const file: BundledHostFile = { ...SKILL, text: 'see {{tr:team:a|folder:cli}}-x' };
+    const plan = planHostImport(input([file], { namings: new Map([['cli', (path: string) => path.replaceAll('/', '-')]]) }));
+    assert.deepEqual(plan.refusals, []);
+    assert.equal(plan.files[0]?.text, 'see -w-.teamrig-teams-a-x');
+  });
+
+  it('refuses the folder names of a host that names no folder here once, naming the first file', () => {
+    const first: BundledHostFile = { ...MEMORY, text: '{{tr:team:a|folder:other}}' };
+    const second: BundledHostFile = { ...SKILL, text: '{{tr:team:a|folder:other}}' };
+    const plan = planHostImport(input([first, second]));
+    assert.deepEqual(reasons(plan), [
+      'folder names of other: are tokens this teamrig cannot write: other names no folder here (first in hosts/cli/project-memory/app/notes/MEMORY.md); update teamrig',
     ]);
   });
 

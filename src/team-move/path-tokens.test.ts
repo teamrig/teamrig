@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { absolutePathsIn, isTokenName, pathInForm, resolveTokens, tokenText, tokenizeText, tokensIn, type PathRoot } from './path-tokens.ts';
+import { absolutePathsIn, isTokenName, pathInForm, resolveTokens, tokenText, tokenizeText, tokensIn, type FolderNamings, type PathRoot } from './path-tokens.ts';
 
 const WIN_ROOTS: readonly PathRoot[] = [
   { name: 'kitHome', path: 'D:\\u\\.teamrig' },
@@ -10,6 +10,11 @@ const POSIX_ROOTS: readonly PathRoot[] = [
   { name: 'kitHome', path: '/u/.teamrig' },
   { name: 'userHome', path: '/u' },
 ];
+
+/** No AI CLI names a folder after a path. */
+const NONE: FolderNamings = new Map();
+/** A host `x` naming a folder after a path with every char but a letter or digit made `-`. */
+const DASHES: FolderNamings = new Map([['x', (path: string) => path.replace(/[^A-Za-z0-9]/g, '-')]]);
 
 describe('isTokenName and tokenText', () => {
   it('takes the four root names and nothing else', () => {
@@ -40,6 +45,7 @@ describe('pathInForm', () => {
       assert.equal(pathInForm('/u/.teamrig/', form, 'linux'), '/u/.teamrig');
     }
   });
+
 });
 
 describe('tokenizeText', () => {
@@ -51,7 +57,7 @@ describe('tokenizeText', () => {
       'url file:///D:/u/.teamrig/y',
       'home D:\\u\\code',
     ].join('\n');
-    const out = tokenizeText(text, WIN_ROOTS, 'win32');
+    const out = tokenizeText(text, WIN_ROOTS, 'win32', NONE);
     assert.equal(
       out.text,
       [
@@ -66,31 +72,74 @@ describe('tokenizeText', () => {
   });
 
   it('writes a url-only spelling as the url token', () => {
-    const out = tokenizeText('file:///D:/u/My%20Files/a', [{ name: 'project:p', path: 'D:\\u\\My Files' }], 'win32');
+    const out = tokenizeText('file:///D:/u/My%20Files/a', [{ name: 'project:p', path: 'D:\\u\\My Files' }], 'win32', NONE);
     assert.equal(out.text, 'file:///{{tr:project:p|url}}/a');
   });
 
   it('matches a root only on a whole-path boundary', () => {
     const roots: readonly PathRoot[] = [{ name: 'userHome', path: '/u/a' }];
-    const out = tokenizeText('/u/a/x /u/ab /x/u/a "/u/a" /u/a', roots, 'linux');
+    const out = tokenizeText('/u/a/x /u/ab /x/u/a "/u/a" /u/a', roots, 'linux', NONE);
     assert.equal(out.text, '{{tr:userHome}}/x /u/ab /x/u/a "{{tr:userHome}}" {{tr:userHome}}');
     assert.equal(out.replaced.get('userHome'), 3);
   });
 
   it('ignores case on Windows and macOS, never on Linux', () => {
-    assert.equal(tokenizeText('d:\\U\\.TeamRig\\a', WIN_ROOTS, 'win32').text, '{{tr:kitHome}}\\a');
-    assert.equal(tokenizeText('/U/.teamrig', POSIX_ROOTS, 'darwin').text, '{{tr:kitHome}}');
-    assert.equal(tokenizeText('/U/.teamrig', POSIX_ROOTS, 'linux').text, '/U/.teamrig');
+    assert.equal(tokenizeText('d:\\U\\.TeamRig\\a', WIN_ROOTS, 'win32', NONE).text, '{{tr:kitHome}}\\a');
+    assert.equal(tokenizeText('/U/.teamrig', POSIX_ROOTS, 'darwin', NONE).text, '{{tr:kitHome}}');
+    assert.equal(tokenizeText('/U/.teamrig', POSIX_ROOTS, 'linux', NONE).text, '/U/.teamrig');
   });
 
   it('lets the longest root win: a team inside the kit home inside the user home', () => {
     const roots: readonly PathRoot[] = [...POSIX_ROOTS, { name: 'team:a', path: '/u/.teamrig/teams/a' }];
-    const out = tokenizeText('/u/.teamrig/teams/a/rules.md /u/.teamrig/teams/b /u/x', roots, 'linux');
+    const out = tokenizeText('/u/.teamrig/teams/a/rules.md /u/.teamrig/teams/b /u/x', roots, 'linux', NONE);
     assert.equal(out.text, '{{tr:team:a}}/rules.md {{tr:kitHome}}/teams/b {{tr:userHome}}/x');
   });
 
+  it("replaces a root's folder name by each host's naming, after the home it sits under", () => {
+    const roots: readonly PathRoot[] = [
+      { name: 'kitHome', path: 'D:\\u\\a\\.teamrig' },
+      { name: 'userHome', path: 'D:\\u\\a' },
+    ];
+    const text = [
+      'D:\\u\\a\\.claude\\projects\\D--u-a--teamrig-scratch-x\\s.jsonl',
+      'see "d--u-a-code-app" and D--u-a',
+    ].join('\n');
+    const out = tokenizeText(text, roots, 'win32', DASHES);
+    assert.equal(
+      out.text,
+      [
+        '{{tr:userHome}}\\.claude\\projects\\{{tr:kitHome|folder:x}}-scratch-x\\s.jsonl',
+        'see "{{tr:userHome|folder:x}}-code-app" and {{tr:userHome|folder:x}}',
+      ].join('\n'),
+    );
+    assert.deepEqual(Object.fromEntries(out.replaced), { userHome: 3, kitHome: 1 });
+  });
+
+  it('replaces a POSIX project folder name after the projects folder', () => {
+    const roots: readonly PathRoot[] = [{ name: 'userHome', path: '/srv/a' }];
+    const out = tokenizeText('/srv/a/.claude/projects/-srv-a-code-app/s.jsonl', roots, 'linux', DASHES);
+    assert.equal(out.text, '{{tr:userHome}}/.claude/projects/{{tr:userHome|folder:x}}-code-app/s.jsonl');
+  });
+
+  it('looks for no folder name when no host names a folder after a path', () => {
+    const roots: readonly PathRoot[] = [{ name: 'userHome', path: '/srv/a' }];
+    assert.equal(tokenizeText('projects/-srv-a-code-app', roots, 'linux', NONE).text, 'projects/-srv-a-code-app');
+  });
+
+  it("matches a folder name only on its own boundaries: never inside a word nor before another name's letter", () => {
+    const roots: readonly PathRoot[] = [{ name: 'userHome', path: 'D:\\u\\a' }];
+    const text = 'xD--u-a D--u-ab D--u-a1 -D--u-a';
+    assert.equal(tokenizeText(text, roots, 'win32', DASHES).text, text);
+  });
+
+  it('gives a root of one name no folder form, so -u or D--u in a text stays as written', () => {
+    assert.equal(tokenizeText('run -u now', POSIX_ROOTS, 'linux', DASHES).text, 'run -u now');
+    assert.equal(tokenizeText('see D--u here', WIN_ROOTS, 'win32', DASHES).text, 'see D--u here');
+    assert.equal(tokenizeText('see D--u--teamrig-x', WIN_ROOTS, 'win32', DASHES).text, 'see {{tr:kitHome|folder:x}}-x');
+  });
+
   it('leaves a text with no roots as it was', () => {
-    const out = tokenizeText('/u/a', [], 'linux');
+    const out = tokenizeText('/u/a', [], 'linux', NONE);
     assert.equal(out.text, '/u/a');
     assert.equal(out.replaced.size, 0);
   });
@@ -99,23 +148,38 @@ describe('tokenizeText', () => {
 describe('resolveTokens', () => {
   it('round-trips a Windows text to another user on another drive', () => {
     const text = 'a D:\\u\\.teamrig\\x\nb "D:\\\\u\\\\.teamrig"\nc D:/u/code';
-    const tokenized = tokenizeText(text, WIN_ROOTS, 'win32').text;
+    const tokenized = tokenizeText(text, WIN_ROOTS, 'win32', NONE).text;
     const paths = new Map([
       ['kitHome', 'E:\\w\\.teamrig'],
       ['userHome', 'E:\\w'],
     ]);
-    const out = resolveTokens(tokenized, paths, 'win32');
+    const out = resolveTokens(tokenized, paths, 'win32', NONE);
     assert.equal(out.text, 'a E:\\w\\.teamrig\\x\nb "E:\\\\w\\\\.teamrig"\nc E:/w/code');
     assert.deepEqual(out.unmapped, []);
   });
 
   it('writes a POSIX home in each form a Windows file held', () => {
-    const out = resolveTokens('{{tr:kitHome}} {{tr:kitHome|json}} {{tr:kitHome|url}}', new Map([['kitHome', '/w x/.teamrig']]), 'linux');
+    const out = resolveTokens('{{tr:kitHome}} {{tr:kitHome|json}} {{tr:kitHome|url}}', new Map([['kitHome', '/w x/.teamrig']]), 'linux', NONE);
     assert.equal(out.text, '/w x/.teamrig /w x/.teamrig /w%20x/.teamrig');
   });
 
+  it("round-trips a Windows project folder name to a Linux user's folder name", () => {
+    const roots: readonly PathRoot[] = [{ name: 'userHome', path: 'D:\\u\\a' }];
+    const tokenized = tokenizeText('projects\\D--u-a-code-app\\s.jsonl', roots, 'win32', DASHES).text;
+    const out = resolveTokens(tokenized, new Map([['userHome', '/srv/w']]), 'linux', DASHES);
+    assert.equal(out.text, 'projects\\-srv-w-code-app\\s.jsonl');
+    assert.deepEqual(out.unnamed, []);
+  });
+
+  it('leaves a folder token of a host with no naming here as written and lists the host once', () => {
+    const out = resolveTokens('{{tr:userHome|folder:y}}-a {{tr:userHome|folder:x}} {{tr:userHome|folder:y}}', new Map([['userHome', '/srv/w']]), 'linux', DASHES);
+    assert.equal(out.text, '{{tr:userHome|folder:y}}-a -srv-w {{tr:userHome|folder:y}}');
+    assert.deepEqual(out.unnamed, ['y']);
+    assert.deepEqual(out.unmapped, []);
+  });
+
   it('leaves a token with no path as written and lists its name once', () => {
-    const out = resolveTokens('{{tr:team:b}} {{tr:kitHome}} {{tr:team:b|slash}}', new Map([['kitHome', '/w']]), 'linux');
+    const out = resolveTokens('{{tr:team:b}} {{tr:kitHome}} {{tr:team:b|slash}}', new Map([['kitHome', '/w']]), 'linux', NONE);
     assert.equal(out.text, '{{tr:team:b}} /w {{tr:team:b|slash}}');
     assert.deepEqual(out.unmapped, ['team:b']);
   });
@@ -123,9 +187,10 @@ describe('resolveTokens', () => {
 
 describe('tokensIn', () => {
   it('finds each token with its form and line', () => {
-    assert.deepEqual(tokensIn('x\n{{tr:kitHome}} y\n\nz {{tr:project:p|url}}'), [
+    assert.deepEqual(tokensIn('x\n{{tr:kitHome}} y\n\nz {{tr:project:p|url}} {{tr:userHome|folder:claude-code}}-x'), [
       { name: 'kitHome', form: 'native', line: 2 },
       { name: 'project:p', form: 'url', line: 4 },
+      { name: 'userHome', form: 'folder:claude-code', line: 4 },
     ]);
   });
 
