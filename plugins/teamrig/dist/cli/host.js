@@ -593,6 +593,18 @@ export function hostNameIfKnown(runtime) {
     return isUnsupported(launcher) ? undefined : launcher.programName;
 }
 /**
+ * The AI CLI the run works in, for the requirements check: its name and its steps, whose `version` is its floor.
+ * Undefined when nothing names it (`hostNameIfKnown`).
+ */
+export function runningHostOf(runtime) {
+    const name = hostNameIfKnown(runtime);
+    if (name === undefined) {
+        return undefined;
+    }
+    const { steps } = hostOf(runtime);
+    return { name, steps: isUnsupported(steps) ? undefined : steps };
+}
+/**
  * Whether the run's host wakes its sessions through its own program, as Codex CLI does: such a host has no tab mod
  * running the wake check, and with it the team's idle pass, while its session sits idle (src/cli/host-wake.ts).
  */

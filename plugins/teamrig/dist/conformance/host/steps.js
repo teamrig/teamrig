@@ -34,6 +34,19 @@ const CASES = [
             assert.notEqual(port.updateHost, update, 'updating the host and the plugin share one step');
         },
     },
+    {
+        id: 'steps.version',
+        title: 'names, when it declares one, its oldest version as x.y.z and reads no running version from variables that name none',
+        features: ['plugin.install-update'],
+        run: ({ port }) => {
+            const floor = port.version;
+            if (floor === undefined) {
+                return;
+            }
+            assert.match(floor.minimum, /^\d+\.\d+\.\d+$/, `the oldest version ${JSON.stringify(floor.minimum)} is no x.y.z version`);
+            assert.equal(floor.running({}), undefined, 'the running version is read from no variable at all');
+        },
+    },
 ];
 /** The liars' world: names no liar's fixed answer holds. */
 const WORLD = { session: 'session-one', plugin: 'plugin-one', marketplace: 'market-one' };
@@ -48,7 +61,15 @@ export function nothingSteps() {
 export function yesSteps() {
     return {
         world: WORLD,
-        port: { reloadPlugins: 'do it', exit: 'do it', pluginCommand: () => 'do it', resume: () => 'do it', updatePlugin: () => 'do it', updateHost: 'do it' },
+        port: {
+            reloadPlugins: 'do it',
+            exit: 'do it',
+            pluginCommand: () => 'do it',
+            resume: () => 'do it',
+            updatePlugin: () => 'do it',
+            updateHost: 'do it',
+            version: { minimum: 'do it', running: () => 'do it' },
+        },
     };
 }
 /** What every host's steps port must name for teamrig's notices to tell its person what to type. */

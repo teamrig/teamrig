@@ -39,7 +39,7 @@ import { RefreshStore } from "../../refresh/store.js";
 import { readContextTokens } from "../../refresh/usage.js";
 import { noPositionals } from "../args.js";
 import { agedLogOf } from "../aged-logs.js";
-import { contextSourceIfTold, hostHomeIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from "../host.js";
+import { contextSourceIfTold, hostHomeIfKnown, hostNameIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from "../host.js";
 import { openKit, renameDepsOf, rosterOf, rulesClockOf, teamZone } from "../kit.js";
 import { EXIT } from "../runtime.js";
 import { readStatus, seatOf } from "../status.js";
@@ -901,7 +901,7 @@ export async function sessionStart(args, runtime) {
         log: new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints')),
         hostSession: event?.session ?? null,
         now: new Date(runtime.clock.now()),
-        command: KIT_NAME,
+        words: { command: KIT_NAME, host: hostNameIfKnown(runtime) },
     });
     if (kit.load.status === 'loaded') {
         // A team whose sessions all stopped has no watch; the first to start brings it back, before any turn ends.

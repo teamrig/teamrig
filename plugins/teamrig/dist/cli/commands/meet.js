@@ -3,7 +3,7 @@ import { KIT_NAME } from "../../core/home.js";
 import { sessionDisplay } from "../../core/ids.js";
 import { meetCardLines } from "../../meeting/meet.js";
 import { WAKE_TICK_MS } from "../../mod/wake-hand.js";
-import { focusTab } from "../../open/focus.js";
+import { focusTab, sessionTabTitles } from "../../open/focus.js";
 import { meetAsk, meetPrompt } from "../../open/prompt.js";
 import { ownerCardsBySession } from "../../register/owner-waits.js";
 import { onePositional, UsageError } from "../args.js";
@@ -93,7 +93,7 @@ export async function meet(args, runtime) {
     const terminal = terminalFlag(args.flags.get('terminal')) ?? terminalOf(config, id);
     if ((await runningRecordOf(runtime, kit.paths, roster.ids, id)) !== undefined) {
         const title = sessionDisplay(kit.paths.team, name);
-        runtime.out.stdout(focusLine(await focusTab(runtime, terminal, title), name, title));
+        runtime.out.stdout(focusLine(await focusTab(runtime, terminal, sessionTabTitles(kit.paths.team, name)), name, title));
         runtime.out.stdout(await wakeToMeet(runtime, facts));
         return EXIT.ok;
     }

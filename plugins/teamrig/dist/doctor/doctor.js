@@ -397,7 +397,7 @@ function quietHoursFindings({ budget, now, zone }) {
  */
 export function doctorFindings(input) {
     return [
-        ...input.requirements.map((problem) => ({ kind: 'requirement', detail: describeRequirement(problem, input.command) })),
+        ...input.requirements.map((problem) => ({ kind: 'requirement', detail: describeRequirement(problem, { command: input.command, host: input.host }) })),
         ...nameFindings(input),
         ...configFindings(input),
         ...renameLogFindings(input),

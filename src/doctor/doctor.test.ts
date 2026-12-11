@@ -63,6 +63,7 @@ function input(overrides: Partial<DoctorInput> & { readonly names?: Record<strin
     now: NOW,
     zone: TimeZone.UTC,
     command: 'teamrig',
+    host: 'Claude Code',
     ...rest,
   };
 }
@@ -291,6 +292,14 @@ describe('doctorFindings of requirements', () => {
     assert.deepEqual(found, [
       'WARN requirement git is not installed or not on PATH, and teamrig needs it: install it from git-scm.com, then restart Claude Code.',
       'WARN requirement Node.js 20.11.1 is older than teamrig supports (22.18.0 or later): install the current LTS from nodejs.org, then restart Claude Code.',
+    ]);
+  });
+});
+
+describe('doctorFindings of requirements, under another AI CLI', () => {
+  it('tells the person to restart the AI CLI the run works in (T5587)', () => {
+    assert.deepEqual(lines(input({ host: 'Codex CLI', requirements: [{ kind: 'git-missing' }] })), [
+      'WARN requirement git is not installed or not on PATH, and teamrig needs it: install it from git-scm.com, then restart Codex CLI.',
     ]);
   });
 });

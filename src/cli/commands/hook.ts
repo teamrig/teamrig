@@ -52,7 +52,7 @@ import { RefreshStore } from '../../refresh/store.ts';
 import { readContextTokens } from '../../refresh/usage.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { agedLogOf } from '../aged-logs.ts';
-import { contextSourceIfTold, hostHomeIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from '../host.ts';
+import { contextSourceIfTold, hostHomeIfKnown, hostNameIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from '../host.ts';
 import { openKit, renameDepsOf, rosterOf, rulesClockOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readStatus, seatOf } from '../status.ts';
@@ -981,7 +981,7 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
     log: new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints')),
     hostSession: event?.session ?? null,
     now: new Date(runtime.clock.now()),
-    command: KIT_NAME,
+    words: { command: KIT_NAME, host: hostNameIfKnown(runtime) },
   });
   if (kit.load.status === 'loaded') {
     // A team whose sessions all stopped has no watch; the first to start brings it back, before any turn ends.

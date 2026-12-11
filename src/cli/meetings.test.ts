@@ -437,7 +437,7 @@ describe('runCli: meeting start <id>', () => {
     assert.equal(processes.hidden.length, 1);
     const env = processes.hidden[0]?.env ?? {};
     // The title deliver() brings to the front, the file the script watches, the start it watches for there.
-    assert.equal(env[SPOTLIGHT_VARS.title], '[app] alpha');
+    assert.equal(env[SPOTLIGHT_VARS.titles], '[app] alpha\napp-alpha');
     assert.equal(env[SPOTLIGHT_VARS.meeting], SPOTLIT_PATH);
     assert.equal(env[SPOTLIGHT_VARS.startedAt], '2030-01-08T10:00:00.000Z');
     // Its 30 minutes and the 15 minutes' grace from the start, not the daily meeting's 4 h.

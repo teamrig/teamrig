@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { isUiMode, UI_MODES } from "../../config/types.js";
 import { ID_PATTERN, ID_RULE } from "../../core/ids.js";
+import { KIT_VERSION } from "../../core/version.js";
 import { besideOf, openSplit, openTab } from "../../open/open-tab.js";
 import { RELEASED_UI } from "../../ui/pin.js";
 import { releasedEntry } from "../../ui/released.js";
@@ -48,23 +49,53 @@ async function entryOf(runtime, kit, pin) {
     if (!released.ok) {
         throw new RefusedError(released.reason);
     }
-    return { entry: released.entry, env: releasedEnv(runtime.env) };
+    return { entry: released.entry, env: releasedEnv(runtime.env), version: pin.version };
 }
-function uiExit(runtime, node, result) {
+/** Why the UI run failed, after FAILED; undefined when it exited 0. */
+function uiFailure(node, result) {
     switch (result.kind) {
         case 'exited':
-            if (result.code === 0) {
-                return EXIT.ok;
-            }
-            runtime.out.stderr(`FAILED the UI exited with code ${result.code}`);
-            return EXIT.failed;
+            return result.code === 0 ? undefined : `the UI exited with code ${result.code}`;
         case 'missing':
-            runtime.out.stderr(`FAILED ${node} is gone`);
-            return EXIT.failed;
+            return `${node} is gone`;
         case 'failed':
-            runtime.out.stderr(`FAILED ${node}: ${result.error}`);
-            return EXIT.failed;
+            return `${node}: ${result.error}`;
     }
+}
+/** The most of the UI's error output a failed run keeps, the end of it, where a crash's reason and stack are. */
+export const UI_ERRORS_KEPT = 4000;
+/**
+ * The file a failed UI run here writes, so the reason outlives a window that closed with the UI (T5404); the next
+ * `teamrig ui` names it once, then moves it to `uiFailureShownPath`.
+ */
+export function uiFailurePath(kitHome) {
+    return join(kitHome, 'ui', 'last-failure.log');
+}
+export function uiFailureShownPath(kitHome) {
+    return join(kitHome, 'ui', 'last-failure.shown.log');
+}
+/** Saves why the UI run failed: when, which teamrig and UI, the failure, and the last of the UI's error output. */
+async function saveUiFailure(runtime, kitHome, uiVersion, failure, result) {
+    const errors = result.kind === 'exited' ? result.errors : undefined;
+    const lines = [
+        `at: ${new Date(runtime.clock.now()).toISOString()}`,
+        `teamrig: ${KIT_VERSION}`,
+        `ui: ${uiVersion}`,
+        `failed: ${failure}`,
+        ...(errors === undefined ? ['stderr: none'] : [`stderr (its last ${UI_ERRORS_KEPT} characters at most):`, errors.trimEnd()]),
+    ];
+    await runtime.files.write(uiFailurePath(kitHome), `${lines.join('\n')}\n`);
+}
+/** Names the failure an earlier UI run saved, once: it is moved to the shown file, replacing an older one. */
+async function noteUiFailure(runtime, kitHome) {
+    const text = await runtime.files.read(uiFailurePath(kitHome));
+    if (text === undefined) {
+        return;
+    }
+    const shown = uiFailureShownPath(kitHome);
+    await runtime.files.write(shown, text);
+    await runtime.files.remove(uiFailurePath(kitHome));
+    runtime.out.stdout(`NOTE the last UI run failed; why, with its error output, is in ${shown}`);
 }
 /** `--mode`, else `ui.mode`. */
 function modeOf(args, config) {
@@ -259,7 +290,8 @@ async function placeUi(runtime, config, kit, mode, start, session) {
  * it runs under this CLI's Node.js and is handed this CLI to call back (ui/start.ts). `pin` is the released UI it
  * starts: `RELEASED_UI` in the CLI, another in a spec. While the UI runs here, `startTicker` runs
  * the teams' idle passes beside it (ui-idle-ticker.ts), and `startGuard` ends it once a newer teamrig is installed or
- * its terminal is gone (ui-guard.ts), which ends this run as ok.
+ * its terminal is gone (ui-guard.ts), which ends this run as ok. A UI that fails otherwise leaves its reason and the
+ * last of its error output in `uiFailurePath`, which the next run names (T5404).
  */
 export function uiCommand(pin, startTicker = startUiIdleTicker, startGuard = startCliUiGuard) {
     return async (args, hostRuntime) => {
@@ -268,11 +300,12 @@ export function uiCommand(pin, startTicker = startUiIdleTicker, startGuard = sta
         const runtime = homeRuntimeOf(args, hostRuntime);
         const kit = await kitOf(args.flags.get('team'), runtime);
         const config = requireConfig(kit, runtime, 'read');
+        await noteUiFailure(runtime, kit.paths.kitHome);
         const mode = modeOf(args, config);
         const named = args.flags.get('session');
         const session = named === undefined ? undefined : sessionIdOf(await rosterOf(runtime, kit, config), named);
         // The entry is checked before a window opens, so a window never opens on a UI that cannot start.
-        const { entry, env } = await entryOf(runtime, kit, pin);
+        const { entry, env, version } = await entryOf(runtime, kit, pin);
         // A session named is one of this team, so it pins the team too; with neither, the UI covers every team (T5249).
         const start = { team: kit.paths.team, pinned: args.flags.get('team') !== undefined || session !== undefined };
         const placed = await placeUi(runtime, config, kit, mode, start, session);
@@ -280,7 +313,10 @@ export function uiCommand(pin, startTicker = startUiIdleTicker, startGuard = sta
             return { shown: EXIT.ok, failed: EXIT.failed, refused: EXIT.refused }[placed];
         }
         const { node, script } = runtime.self;
-        const request = uiRequest({ entry, node, script, ...start, cwd: runtime.cwd, env, ...(session === undefined ? {} : { session }) });
+        const request = {
+            ...uiRequest({ entry, node, script, ...start, cwd: runtime.cwd, env, ...(session === undefined ? {} : { session }) }),
+            keepErrors: UI_ERRORS_KEPT,
+        };
         await markUiStarted(runtime, kit.paths.kitHome);
         // While it is up, the UI runs the teams' idle passes, for a host with no wake check between turns (T5634).
         const ticker = startTicker(runtime);
@@ -297,7 +333,13 @@ export function uiCommand(pin, startTicker = startUiIdleTicker, startGuard = sta
                 runtime.out.stdout(uiEndText(reason));
                 return EXIT.ok;
             }
-            return uiExit(runtime, node, outcome);
+            const failure = uiFailure(node, outcome);
+            if (failure === undefined) {
+                return EXIT.ok;
+            }
+            runtime.out.stderr(`FAILED ${failure}`);
+            await saveUiFailure(runtime, kit.paths.kitHome, version, failure, outcome);
+            return EXIT.failed;
         }
         finally {
             guard.stop();

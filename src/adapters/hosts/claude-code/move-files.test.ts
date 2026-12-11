@@ -35,4 +35,9 @@ describe("the Claude Code files a team's move carries", () => {
     const folders = hostMoveFiles(hostPaths({ CLAUDE_CONFIG_DIR: config }, process.platform)).folders({ userHome: USER_HOME, projects: new Map(), skillPrefixes: ['tr-'] });
     assert.deepEqual(folders, [{ kind: 'team-skill', project: undefined, folder: join(config, 'skills'), namePrefixes: ['tr-'] }]);
   });
+
+  it('names a folder after a path as Claude Code names a project folder: every char but a letter or digit made -', () => {
+    assert.equal(moves.folderName?.('D:\\u\\a\\.teamrig'), 'D--u-a--teamrig');
+    assert.equal(moves.folderName?.('/srv/a/my app'), '-srv-a-my-app');
+  });
 });

@@ -19,7 +19,8 @@ import { windowClassOf } from "../open/open-tab.js";
 export const SPOTLIGHT_LOG = 'meeting-spotlight.log';
 /** The variables the spotlight script reads its values from. */
 export const SPOTLIGHT_VARS = {
-    title: 'TEAMRIG_SPOTLIGHT_TITLE',
+    /** The tab's titles, one per line, the most exact first (sessionTabTitles, T6868). */
+    titles: 'TEAMRIG_SPOTLIGHT_TITLES',
     meeting: 'TEAMRIG_SPOTLIGHT_MEETING',
     startedAt: 'TEAMRIG_SPOTLIGHT_STARTED',
     until: 'TEAMRIG_SPOTLIGHT_UNTIL',
@@ -101,8 +102,8 @@ const SPOTLIGHT_TYPES = [
     "'@",
 ];
 /**
- * Windows PowerShell 5.1: finds the terminal window, by the class its terminal declares, with a tab whose name is the title or ends with a space and
- * the title (as focus.ts does), dims every screen but that window, and follows it; while no such window shows (closed,
+ * Windows PowerShell 5.1: finds the terminal window, by the class its terminal declares, with a tab whose name is one
+ * of the titles or ends with a space and one (as focus.ts does), the first title tried on every tab before the next, dims every screen but that window, and follows it; while no such window shows (closed,
  * minimized, not found), nothing is dimmed, nor while a break-through of this meeting lifts it. It exits 0 once the
  * meeting it was started for is no longer open, 1 with the reason on stderr when it cannot run.
  */
@@ -115,7 +116,7 @@ export const WINDOWS_SPOTLIGHT_SCRIPT = [
     ...SPOTLIGHT_TYPES,
     // Before the first window of this process, which UI Automation may make too.
     '  [TeamrigSpotlightNative]::BeDpiAware()',
-    `  $title = $env:${SPOTLIGHT_VARS.title}`,
+    `  $titles = @($env:${SPOTLIGHT_VARS.titles} -split "\`n")`,
     `  $meetingFile = $env:${SPOTLIGHT_VARS.meeting}`,
     `  $startedAt = $env:${SPOTLIGHT_VARS.startedAt}`,
     `  $until = [long]$env:${SPOTLIGHT_VARS.until}`,
@@ -129,10 +130,12 @@ export const WINDOWS_SPOTLIGHT_SCRIPT = [
     '  $terminalWindow = [System.Windows.Automation.PropertyCondition]::new($element::ClassNameProperty, $windowClass)',
     '  $tabItem = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)',
     '  function Find-LeadWindow {',
-    '    foreach ($window in $element::RootElement.FindAll($scope::Children, $terminalWindow)) {',
-    '      foreach ($tab in $window.FindAll($scope::Descendants, $tabItem)) {',
-    '        $name = $tab.Current.Name',
-    "        if ($name -ceq $title -or $name.EndsWith(' ' + $title, [StringComparison]::Ordinal)) { return [IntPtr]$window.Current.NativeWindowHandle }",
+    '    foreach ($title in $titles) {',
+    '      foreach ($window in $element::RootElement.FindAll($scope::Children, $terminalWindow)) {',
+    '        foreach ($tab in $window.FindAll($scope::Descendants, $tabItem)) {',
+    '          $name = $tab.Current.Name',
+    "          if ($name -ceq $title -or $name.EndsWith(' ' + $title, [StringComparison]::Ordinal)) { return [IntPtr]$window.Current.NativeWindowHandle }",
+    '        }',
     '      }',
     '    }',
     '    return [IntPtr]::Zero',
@@ -188,7 +191,7 @@ export const WINDOWS_SPOTLIGHT_SCRIPT = [
     '  exit 1',
     '}',
 ].join('\n');
-/** The hidden program that spotlights the window of `target.title` until the meeting is no longer open. */
+/** The hidden program that spotlights the window of `target.titles` until the meeting is no longer open. */
 export function spotlightRequest(target, env, cwd) {
     const { program, args } = powerShellRequest(WINDOWS_SPOTLIGHT_SCRIPT);
     return {
@@ -200,7 +203,7 @@ export function spotlightRequest(target, env, cwd) {
         needsConsole: true,
         env: {
             ...env,
-            [SPOTLIGHT_VARS.title]: target.title,
+            [SPOTLIGHT_VARS.titles]: target.titles.join('\n'),
             [SPOTLIGHT_VARS.meeting]: target.meetingFile,
             [SPOTLIGHT_VARS.startedAt]: target.startedAt,
             [SPOTLIGHT_VARS.until]: String(target.until),
@@ -244,7 +247,7 @@ export function spotlightLine(outcome, target, dim) {
         case 'start':
             switch (outcome.outcome.kind) {
                 case 'started':
-                    return `SPOTLIGHT every screen dimmed (${dim}) but the window of ${target.title}, until the meeting ends; its errors go to ${target.log}`;
+                    return `SPOTLIGHT every screen dimmed (${dim}) but the window of ${target.titles[0]}, until the meeting ends; its errors go to ${target.log}`;
                 case 'missing':
                     return 'NOT SPOTLIT: Windows PowerShell is not installed';
                 case 'failed':

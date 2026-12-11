@@ -5,7 +5,7 @@ import { KIT_NAME } from '../../core/home.ts';
 import { sessionDisplay } from '../../core/ids.ts';
 import { meetCardLines } from '../../meeting/meet.ts';
 import { WAKE_TICK_MS } from '../../mod/wake-hand.ts';
-import { focusTab } from '../../open/focus.ts';
+import { focusTab, sessionTabTitles } from '../../open/focus.ts';
 import { meetAsk, meetPrompt } from '../../open/prompt.ts';
 import { ownerCardsBySession, type OwnerCards } from '../../register/owner-waits.ts';
 import type { TaskTree } from '../../register/tree.ts';
@@ -113,7 +113,7 @@ export async function meet(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   const terminal = terminalFlag(args.flags.get('terminal')) ?? terminalOf(config, id);
   if ((await runningRecordOf(runtime, kit.paths, roster.ids, id)) !== undefined) {
     const title = sessionDisplay(kit.paths.team, name);
-    runtime.out.stdout(focusLine(await focusTab(runtime, terminal, title), name, title));
+    runtime.out.stdout(focusLine(await focusTab(runtime, terminal, sessionTabTitles(kit.paths.team, name)), name, title));
     runtime.out.stdout(await wakeToMeet(runtime, facts));
     return EXIT.ok;
   }

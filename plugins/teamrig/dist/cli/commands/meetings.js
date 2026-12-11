@@ -16,7 +16,7 @@ import { SPOTLIGHT_LOG, spotlightHolderPath, spotlightLine, startSpotlight } fro
 import { SpotlitStore, spotlitUntil } from "../../meeting/spotlit.js";
 import { MeetingStore, phaseOf } from "../../meeting/state.js";
 import { WAKE_TICK_MS } from "../../mod/wake-hand.js";
-import { focusTab } from "../../open/focus.js";
+import { focusTab, sessionTabTitles } from "../../open/focus.js";
 import { shellCommand } from "../../open/quote.js";
 import { WakeAsks } from "../../wake/asks.js";
 import { noPositionals, onePositional, requiredFlag, UsageError } from "../args.js";
@@ -370,7 +370,7 @@ async function spotlightMeeting(runtime, mk, meeting) {
     const startedAt = new Date(mk.now).toISOString();
     await new SpotlitStore(runtime.files, mk.kit.paths.meetingSpotlit).start(meeting.id, startedAt);
     const place = {
-        title: tabTitleOf(mk, meeting.session),
+        titles: sessionTabTitles(mk.kit.paths.team, nameOf(mk, meeting.session)),
         meetingFile: mk.kit.paths.meetingSpotlit,
         startedAt,
         until: spotlitUntil(meeting, mk.now),
@@ -396,7 +396,7 @@ async function deliver(runtime, mk, meeting, posted) {
     const asks = new WakeAsks(runtime.files, mk.kit.paths.wakeAsks);
     if ((await liveRunOf(runtime, mk.kit.paths, mk.roster.ids, id)).kind === 'running') {
         const title = tabTitleOf(mk, id);
-        const focused = focusLine(await focusTab(runtime, terminalOf(mk.config, id), title), name, title);
+        const focused = focusLine(await focusTab(runtime, terminalOf(mk.config, id), sessionTabTitles(mk.kit.paths.team, name)), name, title);
         if (!mk.config.wake.enabled) {
             return [focused, `NOT WOKEN ${name}: wake.enabled is false on the team, so the meeting waits in its inbox for its next prompt`];
         }

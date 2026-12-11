@@ -45,7 +45,7 @@ function planText(read, input, unread) {
     if (held.length > 0) {
         return { kind: 'refused', reason: `already holds a teamrig path token on line ${held.map((token) => token.line).join(', ')}; an import would rewrite it, so name it in --skip or edit it` };
     }
-    const { text, replaced } = tokenizeText(read, input.roots, input.platform);
+    const { text, replaced } = tokenizeText(read, input.roots, input.platform, input.namings);
     const secret = input.scanner.find(text);
     if (secret !== undefined) {
         const line = secretLine(text, input.scanner);

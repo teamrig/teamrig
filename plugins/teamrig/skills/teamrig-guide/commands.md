@@ -4796,9 +4796,10 @@ WAKES shop-web with the meeting's opening prompt once its tab is idle, within ab
 ```
 
 A running tab is brought to the front: in Windows Terminal through UI Automation, by its title, in tmux by its
-window's name. Windows may keep another app's window in front: the tab is then selected in its own window
-(`SELECTED shop-web's Windows Terminal tab, [shop] web, in its window; ...`). A terminal with no call that selects a
-tab by its title prints `NOT FOCUSED shop-web's tab, [shop] web: <why>`, so the owner finds the tab by that title.
+window's name. The title looked for is `[shop] web`, then the session's name, `shop-web`, ending the title an AI CLI
+wrote over it, such as `✳ shop-web`. Windows may keep another app's window in front: the tab is then selected in its
+own window (`SELECTED shop-web's Windows Terminal tab, [shop] web, in its window; ...`). A terminal with no call that
+selects a tab by its title prints `NOT FOCUSED shop-web's tab, [shop] web: <why>`, so the owner finds the tab by that title.
 
 A session with no tab running prints `OPENED shop-web (session web) in a new Windows Terminal tab ...; its first
 prompt opens the meeting`. Where no terminal can open it prints `MANUAL` and the command to run; with no room on the
@@ -6471,7 +6472,14 @@ ENDED the UI: teamrig 0.512.0 is installed, and this UI ran 0.511.0; run teamrig
 ENDED the UI: WindowsTerminal.exe 17460, which it ran under, has ended
 ```
 
-`FAILED the UI exited with code <n>` and exit 1 when the UI ended any other way.
+`FAILED the UI exited with code <n>` and exit 1 when the UI ended any other way. The UI's error output still shows
+as it comes, and a failed run also writes `<kit home>/ui/last-failure.log`: when, the teamrig and UI versions, the
+FAILED reason and the last 4000 characters of that output, so the reason outlives a window that closed with the UI.
+The next `teamrig ui` names it once and moves it to `last-failure.shown.log`:
+
+```text
+NOTE the last UI run failed; why, with its error output, is in <kit home>/ui/last-failure.shown.log
+```
 
 ### teamrig page test
 

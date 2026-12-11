@@ -1,5 +1,6 @@
 import { basename, dirname, join, posix, win32 } from 'node:path';
 import type { HostDeps, HostPaths } from '../../../plugin-api/index.ts';
+import { claudeProjectSlug } from './transcript-layout.ts';
 
 /** Moves Claude Code's own folder (settings, plugins, transcripts) away from `~/.claude`. */
 const CONFIG_DIR = 'CLAUDE_CONFIG_DIR';
@@ -17,11 +18,6 @@ const FOLDER_SETTINGS = [
 const FOLDER_INSTRUCTIONS: readonly (readonly string[])[] = [['CLAUDE.md'], ['CLAUDE.local.md'], [PROJECT_DIR, 'CLAUDE.md']];
 /** The index of a project's memory, the one memory file Claude Code loads at a session's start. */
 const MEMORY_INDEX = 'MEMORY.md';
-
-/** Claude Code's folder name for a project: its path with every character but a letter or digit made `-`. */
-function projectSlug(project: string): string {
-  return project.replace(/[^A-Za-z0-9]/g, '-');
-}
 
 /** The variable's value, or undefined when it is unset or blank: a blank one moves nothing. */
 function setIn(env: HostDeps['env'], name: string): string | undefined {
@@ -57,7 +53,7 @@ export function hostPaths(env: HostDeps['env'], platform: HostDeps['platform']):
   /** Its temporary files: a session's scratchpad is `<it>/<project folder>/<session>/scratchpad`. */
   const temp = (systemTemp: string): string => join(setIn(env, TEMP_DIR) ?? systemTemp, 'claude');
   /** A project's memory: `<its folder>/projects/<the project's folder name>/memory`. */
-  const memoryFolder = (userHome: string, project: string): string => join(home(userHome), 'projects', projectSlug(project), 'memory');
+  const memoryFolder = (userHome: string, project: string): string => join(home(userHome), 'projects', claudeProjectSlug(project), 'memory');
   return {
     home,
     userSettings: (userHome) => join(home(userHome), 'settings.json'),

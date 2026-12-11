@@ -5,7 +5,7 @@ import { sha256Of } from '../setup/backup.ts';
 import type { HostMoveKind } from '../ports/host/move-files.ts';
 import { bundleHostFolder, bundleStamp, isProjectSegment } from './bundle-format.ts';
 import { sideOf, type InventoryEntry, type PathRules } from './inventory.ts';
-import { absolutePathsIn, tokenizeText, tokensIn, type PathRoot } from './path-tokens.ts';
+import { absolutePathsIn, tokenizeText, tokensIn, type FolderNamings, type PathRoot } from './path-tokens.ts';
 
 /**
  * The plan of a team export (T5476 design, T5950 slice E2): which of each team's files go in the bundle, each one's
@@ -50,6 +50,8 @@ export interface ExportInput {
   readonly hostFolders?: readonly ExportHostFolder[];
   readonly roots: readonly PathRoot[];
   readonly platform: NodeJS.Platform;
+  /** Each AI CLI's folder naming, so a file naming a root's folder in a host's home carries it as a token. */
+  readonly namings: FolderNamings;
   /** Private files (the secret incident log) go in only when the owner asks. */
   readonly includePrivate: boolean;
   /**
@@ -215,7 +217,7 @@ function planText(read: string | undefined, input: ExportInput, unread: string |
   if (held.length > 0) {
     return { kind: 'refused', reason: `already holds a teamrig path token on line ${held.map((token) => token.line).join(', ')}; an import would rewrite it, so name it in --skip or edit it` };
   }
-  const { text, replaced } = tokenizeText(read, input.roots, input.platform);
+  const { text, replaced } = tokenizeText(read, input.roots, input.platform, input.namings);
   const secret = input.scanner.find(text);
   if (secret !== undefined) {
     const line = secretLine(text, input.scanner);

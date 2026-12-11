@@ -59,7 +59,7 @@ import { processStopWatch } from "../restore/stops.js";
 import { nodeMarkExecutable } from "../restore/cli-on-path.js";
 import { USER_PATH_TIMEOUT_MS, systemUserPath } from "../restore/user-path.js";
 import { CMD_SHIM_LINE_ENV } from "./cmd-shim.js";
-import { sessionProcessCheckOf } from "./host.js";
+import { runningHostOf, sessionProcessCheckOf } from "./host.js";
 import { runCli } from "./run.js";
 /** The process's own stdout and stderr, a line at a time; `stdoutClosed` is what `ignoreClosedPipe` gave for stdout. */
 export function processOutput(stdoutClosed) {
@@ -152,7 +152,7 @@ export async function runWithNode(argv, entry) {
         pluginStore: NODE_STORE_FOLDERS,
         transcripts: nodeTranscriptSource,
         self: { node: process.execPath, script: entry.script, execArgv: process.execArgv },
-        requirements: requirementsCheck({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, nodeVersion: process.versions.node, gitVersion: async () => GIT_MERGE.gitVersion(process.cwd()) }),
+        requirements: requirementsCheck({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, nodeVersion: process.versions.node, gitVersion: async () => GIT_MERGE.gitVersion(process.cwd()), host: () => runningHostOf({ host, shippedHosts, env: process.env, platform: process.platform }) }),
         worktrees: { git: GIT_WORKTREES, files: NODE_WORKTREE_FILES },
         restore: {
             shutdowns: systemShutdownLog(process.platform, nodeProgramRunner(SHUTDOWN_QUERY_TIMEOUT_MS)),

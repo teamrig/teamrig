@@ -106,15 +106,15 @@ function planTokens(input, refuse) {
  * its bytes, a text one with its tokens resolved; or why it cannot be imported: missing, unreadable, changed since
  * the export, or no text where the manifest carries text.
  */
-export function resolvedEntry(entries, at, recorded, paths, platform) {
+export function resolvedEntry(entries, at, recorded, paths, platform, namings) {
     if (recorded.binary !== true) {
-        return resolvedTextEntry(entries, at, recorded, paths, platform);
+        return resolvedTextEntry(entries, at, recorded, paths, platform, namings);
     }
     const bytes = recordedBytes(entries, at, recorded);
-    return 'problem' in bytes ? bytes : { text: undefined, bytes: bytes.bytes, size: recorded.size, sha256: recorded.sha256, unmapped: [] };
+    return 'problem' in bytes ? bytes : { text: undefined, bytes: bytes.bytes, size: recorded.size, sha256: recorded.sha256, unmapped: [], unnamed: [] };
 }
 /** A bundle entry the manifest carries as text, with its tokens resolved; a file that is no UTF-8 text is a problem. */
-export function resolvedTextEntry(entries, at, recorded, paths, platform) {
+export function resolvedTextEntry(entries, at, recorded, paths, platform, namings) {
     const read = recordedBytes(entries, at, recorded);
     if ('problem' in read) {
         return read;
@@ -123,9 +123,9 @@ export function resolvedTextEntry(entries, at, recorded, paths, platform) {
     if (text === undefined) {
         return { problem: 'is no UTF-8 text, but the manifest carries it as text' };
     }
-    const resolved = resolveTokens(text, paths, platform);
+    const resolved = resolveTokens(text, paths, platform, namings);
     const out = Uint8Array.from(Buffer.from(resolved.text, 'utf8'));
-    return { text: resolved.text, bytes: out, size: out.length, sha256: sha256Of(out), unmapped: resolved.unmapped };
+    return { text: resolved.text, bytes: out, size: out.length, sha256: sha256Of(out), unmapped: resolved.unmapped, unnamed: resolved.unnamed };
 }
 /** A bundle entry's bytes, once they match the size and sha256 its manifest line records. */
 function recordedBytes(entries, at, recorded) {
@@ -141,30 +141,48 @@ function recordedBytes(entries, at, recorded) {
     }
     return { bytes: entry.bytes };
 }
-/** The refusal of a token with no path on this machine, naming the first file that holds it. */
-export function unmappedRefusal(name, first) {
-    return { subject: `token ${name}`, reason: `has no path on this machine (first in ${first}); give one with --map ${name}=<path>` };
+/**
+ * The refusals of what a resolved file left as written, naming the file: a token with no path on this machine, and a
+ * folder-form token of an AI CLI that names no folder here.
+ */
+function leftRefusals(resolved, at) {
+    return [
+        ...resolved.unmapped.map((name) => ({ subject: `token ${name}`, reason: `has no path on this machine (first in ${at}); give one with --map ${name}=<path>` })),
+        ...resolved.unnamed.map((host) => ({
+            subject: `folder names of ${host}`,
+            reason: `are tokens this teamrig cannot write: ${host} names no folder here (first in ${at}); update teamrig`,
+        })),
+    ];
+}
+/** Keeps each refusal of what files left as written once, at the first file that left it. */
+export class LeftAsWritten {
+    #first = new Map();
+    add(resolved, at) {
+        for (const refusal of leftRefusals(resolved, at).filter((refusal) => !this.#first.has(refusal.subject))) {
+            this.#first.set(refusal.subject, refusal);
+        }
+    }
+    refusals() {
+        return [...this.#first.values()];
+    }
 }
 function planFiles(input, entries, tokens, refuse) {
     const rules = pathRules(input.platform);
     const paths = new Map(tokens.map((token) => [token.name, token.path]));
-    const unmapped = new Map();
+    const left = new LeftAsWritten();
     const files = [];
     for (const file of input.manifest.files) {
         const at = bundleFilePath(file.team, file.path);
-        const resolved = resolvedEntry(entries, at, file, paths, input.platform);
+        const resolved = resolvedEntry(entries, at, file, paths, input.platform, input.namings);
         if ('problem' in resolved) {
             refuse(at, resolved.problem);
             continue;
         }
-        for (const name of resolved.unmapped.filter((name) => !unmapped.has(name))) {
-            unmapped.set(name, at);
-        }
+        left.add(resolved, at);
         const target = rules.join(input.folderOf(file.team), ...file.path.split('/'));
         files.push({ team: file.team, path: file.path, target, text: resolved.text, bytes: resolved.bytes, size: resolved.size, sha256: resolved.sha256 });
     }
-    for (const [name, first] of unmapped) {
-        const refusal = unmappedRefusal(name, first);
+    for (const refusal of left.refusals()) {
         refuse(refusal.subject, refusal.reason);
     }
     return files;

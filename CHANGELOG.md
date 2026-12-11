@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.555.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.554.0...teamrig-v0.555.0) (2026-12-11)
+
+
+### Features
+
+* **host:** a host's steps declare its oldest version, read from its own variables (T5587) ([865f153](https://github.com/teamrig/teamrig/commit/865f1539de7c3028c5b502b8574e1d898b869e62))
+* **open:** a run program's error output can be kept, its last characters, while it still shows (T5404) ([fd22b85](https://github.com/teamrig/teamrig/commit/fd22b850fa5c5f8a3b7f8910bd7060fe5266c728))
+* **plugin-api:** a host's move files may name the folder it keeps for a path, Claude Code's project folder (T6897) ([1bcb3b6](https://github.com/teamrig/teamrig/commit/1bcb3b6298f3755b0ef1ebe2292b47b40e4e63e0))
+* **requirements:** check the AI CLI the run is in against its adapter's floor, and restart that one (T5587) ([d8cef76](https://github.com/teamrig/teamrig/commit/d8cef76e0756c907d69bb2d40c164ff9f59ca72c))
+
+
+### Bug Fixes
+
+* **host:** the Claude Code steps adapter takes Env from the plugin API, and the boundary baseline falls (T5587) ([e2e2f0e](https://github.com/teamrig/teamrig/commit/e2e2f0e6194af23b7a6ff088026a78b1e6c167ca))
+* **meeting:** the spotlight frames a tab its host retitled with the session's name (T6868) ([fd94271](https://github.com/teamrig/teamrig/commit/fd94271f7eee66a5e4d1e3ade989f629802c6c28))
+* **open:** focus finds a tab its host retitled with the session's name (T6868) ([57c10c5](https://github.com/teamrig/teamrig/commit/57c10c5492224fc1f38f2ba702be6ddbdae803eb))
+* **open:** mark a kept-errors run's spawn as shown on purpose, as the hidden-children scan asks (T5404) ([6fe053f](https://github.com/teamrig/teamrig/commit/6fe053fa2dbfe380429e58e8a6feea6fc76ee656))
+* **team-move:** a team move rewrites an AI CLI's folder name for a path as it rewrites the path, bundle format 4 (T6897) ([668ff27](https://github.com/teamrig/teamrig/commit/668ff27eb27ad33524ab7b8545a20bb732dd1494))
+* **ui:** a failed UI run keeps why in the kit home's ui/last-failure.log, named once by the next teamrig ui (T5404) ([222fd29](https://github.com/teamrig/teamrig/commit/222fd298ea90076366c1f5572e653b1481821657))
+
 ## [0.554.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.553.0...teamrig-v0.554.0) (2026-12-11)
 
 

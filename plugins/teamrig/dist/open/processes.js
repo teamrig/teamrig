@@ -191,6 +191,27 @@ function startHiddenProgram(request) {
     });
 }
 /**
+ * Starts a program on this tab's console, shown on purpose. With `keepErrors` its stderr is a pipe, copied to this
+ * process's stderr as it comes, its last characters kept.
+ */
+function spawnAttached(request) {
+    const options = { cwd: request.cwd, env: { ...request.env } };
+    const keep = request.keepErrors;
+    if (keep === undefined) {
+        // Shown on purpose: the program runs on this tab's own console.
+        return { child: spawn(request.command, request.args, { ...options, stdio: 'inherit' }), errors: () => '' };
+    }
+    // Shown on purpose: the program runs on this tab's own console; only its stderr is piped.
+    const child = spawn(request.command, request.args, { ...options, stdio: ['inherit', 'inherit', 'pipe'] });
+    let errors = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => {
+        process.stderr.write(chunk);
+        errors = `${errors}${chunk}`.slice(-keep);
+    });
+    return { child, errors: () => errors };
+}
+/**
  * Ctrl+C reaches every process in the terminal. Claude Code handles it itself, and this parent must
  * outlive it: the tab ends when its first process does.
  */
@@ -202,17 +223,22 @@ function runAttached(request, interrupts) {
             interrupts.off('SIGINT', ignore);
             resolve(outcome);
         };
-        let child;
+        let attached;
         try {
-            // Shown on purpose: the program runs in this tab, on its console.
-            child = spawn(request.command, request.args, { cwd: request.cwd, env: { ...request.env }, stdio: 'inherit' });
+            attached = spawnAttached(request);
         }
         catch (error) {
             settle(outcomeOfError(error));
             return;
         }
+        const { child, errors } = attached;
         child.once('error', (error) => settle(outcomeOfError(error)));
-        child.once('exit', (code) => settle({ kind: 'exited', code: code ?? 1 }));
+        // 'close', not 'exit': a piped stderr may still hold the last of its output when the program exits; with every
+        // slot inherited there is no pipe, so it follows the exit at once.
+        child.once('close', (code) => {
+            const kept = errors();
+            settle({ kind: 'exited', code: code ?? 1, ...(kept === '' ? {} : { errors: kept }) });
+        });
     });
 }
 /**

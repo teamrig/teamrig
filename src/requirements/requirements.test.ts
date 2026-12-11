@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Env } from '../core/home.ts';
 import type { PathProbe } from '../core/path-probe.ts';
+import type { HostSteps } from '../ports/host/index.ts';
 import { FakePathProbe } from '../testing/fake-processes.ts';
+import { OTHER_STEPS } from '../testing/shipped-steps.ts';
 import {
-  claudeCodeVersion,
   describeRequirement,
   isOlder,
-  MIN_CLAUDE_CODE,
   MIN_GIT,
   MIN_NODE,
   parseVersion,
@@ -16,14 +16,23 @@ import {
   versionText,
   type RequirementDeps,
   type RequirementProblem,
+  type RunningHost,
 } from './requirements.ts';
 
 const GIT = '/usr/bin/git';
 const PATH = '/usr/local/bin:/usr/bin';
-const CURRENT: Env = { PATH, AI_AGENT: 'claude-code_2-1-300_harness' };
+/** The variable the made-up host below tells its running version in. */
+const OTHER_VERSION = 'OTHER_VERSION';
+const CURRENT: Env = { PATH, [OTHER_VERSION]: '3.2.0' };
+
+/** A made-up AI CLI whose adapter declares its floor, 3.1.0, read from `$OTHER_VERSION`. */
+function otherHost(minimum = '3.1.0'): RunningHost {
+  const steps: HostSteps = { ...OTHER_STEPS, version: { minimum, running: (env) => env[OTHER_VERSION] } };
+  return { name: 'Other CLI', steps };
+}
 
 function deps(overrides: Partial<RequirementDeps> = {}): RequirementDeps {
-  return { env: CURRENT, platform: 'linux', probe: new FakePathProbe({ files: [GIT] }), nodeVersion: '22.19.0', gitVersion: async () => '2.43.0', ...overrides };
+  return { env: CURRENT, platform: 'linux', probe: new FakePathProbe({ files: [GIT] }), nodeVersion: '22.19.0', gitVersion: async () => '2.43.0', host: () => otherHost(), ...overrides };
 }
 
 function problems(overrides: Partial<RequirementDeps> = {}): Promise<readonly RequirementProblem[]> {
@@ -37,23 +46,12 @@ describe('versions', () => {
     assert.equal(parseVersion('latest'), undefined);
   });
 
-  it("reads the running Claude Code from $AI_AGENT, a hook's or the Bash tool's", () => {
-    assert.deepEqual(claudeCodeVersion({ AI_AGENT: 'claude-code_2-1-300_harness' }), { major: 2, minor: 1, patch: 300 });
-    assert.deepEqual(claudeCodeVersion({ AI_AGENT: 'claude-code_2-1-139_agent' }), { major: 2, minor: 1, patch: 139 });
-    assert.deepEqual(claudeCodeVersion({ AI_AGENT: 'claude-code_3-0-0' }), { major: 3, minor: 0, patch: 0 });
-  });
-
-  it('knows no version without $AI_AGENT or from another agent', () => {
-    assert.equal(claudeCodeVersion({}), undefined);
-    assert.equal(claudeCodeVersion({ AI_AGENT: 'cursor_1-2-3' }), undefined);
-    assert.equal(claudeCodeVersion({ AI_AGENT: 'claude-code_2-1-300x' }), undefined);
-  });
-
   it('orders by major, then minor, then patch', () => {
-    assert.equal(isOlder({ major: 2, minor: 1, patch: 138 }, MIN_CLAUDE_CODE), true);
-    assert.equal(isOlder({ major: 2, minor: 1, patch: 139 }, MIN_CLAUDE_CODE), false);
-    assert.equal(isOlder({ major: 2, minor: 2, patch: 0 }, MIN_CLAUDE_CODE), false);
-    assert.equal(isOlder({ major: 1, minor: 9, patch: 999 }, MIN_CLAUDE_CODE), true);
+    const minimum = { major: 2, minor: 1, patch: 139 };
+    assert.equal(isOlder({ major: 2, minor: 1, patch: 138 }, minimum), true);
+    assert.equal(isOlder({ major: 2, minor: 1, patch: 139 }, minimum), false);
+    assert.equal(isOlder({ major: 2, minor: 2, patch: 0 }, minimum), false);
+    assert.equal(isOlder({ major: 1, minor: 9, patch: 999 }, minimum), true);
     assert.equal(isOlder({ major: 24, minor: 0, patch: 0 }, MIN_NODE), false);
   });
 
@@ -69,7 +67,7 @@ describe('versions', () => {
 });
 
 describe('requirementsCheck', () => {
-  it('finds nothing when git is on PATH and Claude Code and Node.js are new enough', async () => {
+  it('finds nothing when git is on PATH and the AI CLI and Node.js are new enough', async () => {
     assert.deepEqual(await problems(), []);
   });
 
@@ -79,7 +77,7 @@ describe('requirementsCheck', () => {
 
   it('finds git.exe on Windows', async () => {
     const probe = new FakePathProbe({ files: ['C:\\Program Files\\Git\\cmd\\git.exe'] });
-    assert.deepEqual(await problems({ platform: 'win32', env: { Path: 'C:\\Program Files\\Git\\cmd', AI_AGENT: 'claude-code_2-1-300_agent' }, probe }), []);
+    assert.deepEqual(await problems({ platform: 'win32', env: { Path: 'C:\\Program Files\\Git\\cmd', [OTHER_VERSION]: '3.2.0' }, probe }), []);
   });
 
   it('finds a git older than teamrig needs, Windows builds too (#1566)', async () => {
@@ -97,8 +95,22 @@ describe('requirementsCheck', () => {
     assert.deepEqual(await problems({ probe: new FakePathProbe(), gitVersion: unasked }), [{ kind: 'git-missing' }]);
   });
 
-  it('finds a Claude Code older than the hooks need', async () => {
-    assert.deepEqual(await problems({ env: { ...CURRENT, AI_AGENT: 'claude-code_2-1-138_agent' } }), [{ kind: 'claude-code-old', running: '2.1.138' }]);
+  it("finds the running AI CLI older than its adapter's floor, with the adapter's update step (T5587)", async () => {
+    assert.deepEqual(await problems({ env: { ...CURRENT, [OTHER_VERSION]: '3.0.9' } }), [{ kind: 'host-old', host: 'Other CLI', running: '3.0.9', minimum: '3.1.0', update: 'other upgrade' }]);
+    assert.deepEqual(await problems({ env: { ...CURRENT, [OTHER_VERSION]: '3.1' } }), []);
+  });
+
+  it('says nothing of the AI CLI when no adapter names it, it declares no floor or it tells no running version', async () => {
+    assert.deepEqual(await problems({ host: () => undefined }), []);
+    assert.deepEqual(await problems({ host: () => ({ name: 'Other CLI', steps: undefined }) }), []);
+    assert.deepEqual(await problems({ host: () => ({ name: 'Other CLI', steps: OTHER_STEPS }) }), []);
+    assert.deepEqual(await problems({ env: { PATH } }), []);
+  });
+
+  it("fails the AI CLI's check, naming the adapter, when its floor is no version", async () => {
+    assert.deepEqual(await problems({ host: () => otherHost('latest') }), [
+      { kind: 'check-failed', requirement: 'the AI CLI', reason: 'Other CLI\'s adapter names "latest" as its oldest version, which is no version' },
+    ]);
   });
 
   it('finds a Node.js older than package.json supports', async () => {
@@ -110,8 +122,8 @@ describe('requirementsCheck', () => {
   });
 
   it('reports every problem at once', async () => {
-    const found = await problems({ env: { AI_AGENT: 'claude-code_2-1-120_agent' }, nodeVersion: '18.20.0' });
-    assert.deepEqual(found, [{ kind: 'git-missing' }, { kind: 'claude-code-old', running: '2.1.120' }, { kind: 'node-old', running: '18.20.0' }]);
+    const found = await problems({ env: { [OTHER_VERSION]: '2.0.0' }, nodeVersion: '18.20.0' });
+    assert.deepEqual(found, [{ kind: 'git-missing' }, { kind: 'host-old', host: 'Other CLI', running: '2.0.0', minimum: '3.1.0', update: 'other upgrade' }, { kind: 'node-old', running: '18.20.0' }]);
   });
 
   it('turns a check that throws into a check-failed problem and still runs the others', async () => {
@@ -129,20 +141,30 @@ describe('requirementsCheck', () => {
 });
 
 describe('describeRequirement', () => {
+  const WORDS = { command: 'teamrig', host: 'Claude Code' };
+
   it('says what is wrong, then the fix, in plain words', () => {
-    assert.equal(describeRequirement({ kind: 'git-missing' }, 'teamrig'), 'git is not installed or not on PATH, and teamrig needs it: install it from git-scm.com, then restart Claude Code.');
+    assert.equal(describeRequirement({ kind: 'git-missing' }, WORDS), 'git is not installed or not on PATH, and teamrig needs it: install it from git-scm.com, then restart Claude Code.');
     assert.equal(
-      describeRequirement({ kind: 'claude-code-old', running: '2.1.130' }, 'teamrig'),
-      `Claude Code 2.1.130 is older than teamrig needs (${versionText(MIN_CLAUDE_CODE)} or later): run claude update, then restart Claude Code.`,
-    );
-    assert.equal(
-      describeRequirement({ kind: 'node-old', running: '20.11.1' }, 'teamrig'),
+      describeRequirement({ kind: 'node-old', running: '20.11.1' }, WORDS),
       'Node.js 20.11.1 is older than teamrig supports (22.18.0 or later): install the current LTS from nodejs.org, then restart Claude Code.',
     );
     assert.equal(
-      describeRequirement({ kind: 'git-old', running: '2.30.2' }, 'teamrig'),
+      describeRequirement({ kind: 'git-old', running: '2.30.2' }, WORDS),
       'git 2.30.2 is older than teamrig needs (2.36.0 or later): install a newer git from git-scm.com, then restart Claude Code.',
     );
-    assert.equal(describeRequirement({ kind: 'check-failed', requirement: 'git', reason: 'EACCES' }, 'teamrig'), 'The teamrig check for git failed (EACCES).');
+    assert.equal(describeRequirement({ kind: 'check-failed', requirement: 'git', reason: 'EACCES' }, WORDS), 'The teamrig check for git failed (EACCES).');
+  });
+
+  it('tells the person to restart the AI CLI they run, or to open a new terminal when none is known (T5587)', () => {
+    assert.match(describeRequirement({ kind: 'git-missing' }, { command: 'teamrig', host: 'Codex CLI' }), /, then restart Codex CLI\.$/);
+    assert.match(describeRequirement({ kind: 'git-missing' }, { command: 'teamrig', host: undefined }), /, then open a new terminal\.$/);
+  });
+
+  it("names an old AI CLI's own floor and update step, and restarts that AI CLI", () => {
+    assert.equal(
+      describeRequirement({ kind: 'host-old', host: 'Codex CLI', running: '0.40.0', minimum: '0.50.0', update: 'npm install -g @openai/codex' }, { command: 'teamrig', host: undefined }),
+      'Codex CLI 0.40.0 is older than teamrig needs (0.50.0 or later): run npm install -g @openai/codex, then restart Codex CLI.',
+    );
   });
 });

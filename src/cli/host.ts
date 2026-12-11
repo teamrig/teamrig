@@ -27,6 +27,7 @@ import {
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import type { HostSource } from '../composition/host-ports.ts';
 import { modesOf, type HostModes } from '../open/host-modes.ts';
+import type { RunningHost } from '../requirements/requirements.ts';
 import type { SessionRecord } from '../sessions/record.ts';
 import type { LaunchHost } from '../config/launch.ts';
 import { isEffortLevel, type LaunchConfig } from '../config/types.ts';
@@ -694,6 +695,19 @@ export function hostNameIfKnown(runtime: Pick<CliRuntime, 'host' | 'shippedHosts
   }
   const { launcher } = hostOf(runtime);
   return isUnsupported(launcher) ? undefined : launcher.programName;
+}
+
+/**
+ * The AI CLI the run works in, for the requirements check: its name and its steps, whose `version` is its floor.
+ * Undefined when nothing names it (`hostNameIfKnown`).
+ */
+export function runningHostOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' | 'platform'>): RunningHost | undefined {
+  const name = hostNameIfKnown(runtime);
+  if (name === undefined) {
+    return undefined;
+  }
+  const { steps } = hostOf(runtime);
+  return { name, steps: isUnsupported(steps) ? undefined : steps };
 }
 
 /**

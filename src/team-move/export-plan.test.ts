@@ -28,6 +28,7 @@ function input(teams: readonly ExportTeam[], extra: Partial<ExportInput> = {}): 
       { name: 'userHome', path: '/u' },
     ],
     platform: 'linux',
+    namings: new Map(),
     includePrivate: false,
     skip: [],
     scanner: new SecretScanner(['INTERNAL-[0-9]+']),
@@ -260,6 +261,13 @@ describe('planExport with an AI CLI folder', () => {
     assert.equal(plan.refusals[0]?.team, 'hosts/claude-code/project-memory/api');
     assert.equal(plan.refusals[0]?.path, 'notes.md');
     assert.match(plan.refusals[0]?.reason ?? '', /looks like it holds a secret/);
+  });
+
+  it("carries a root's folder name as a host names it, by the naming the caller passes", () => {
+    const namings = new Map([['claude-code', (path: string) => path.replace(/[^A-Za-z0-9]/g, '-')]]);
+    const roots = [{ name: 'project:api', path: '/u/code/api' }];
+    const plan = planExport(input([], { roots, namings, hostFolders: [hostFolder([{ path: `${MEMORY}/m.md`, text: 'see -u-code-api' }])] }));
+    assert.equal(plan.hostFiles[0]?.text, 'see {{tr:project:api|folder:claude-code}}');
   });
 
   it("joins host tokens with the teams' tokens in the manifest", () => {

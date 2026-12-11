@@ -1364,7 +1364,7 @@ describe('runCli: hook session-start shows the human the status line (T6213)', (
   it('names a missing git once, in the status line, and keeps a requirement no install step checks as its own note', async () => {
     const kit = new CliHarness(SET_UP_TEAM);
     await kit.openedOnce(['lead', 'bravo']);
-    const requirements = { problems: async () => [{ kind: 'git-missing' as const }, { kind: 'claude-code-old' as const, running: '1.0.0' }] };
+    const requirements = { problems: async () => [{ kind: 'git-missing' as const }, { kind: 'host-old' as const, host: 'Claude Code', running: '1.0.0', minimum: '2.1.139', update: 'claude update' }] };
     const start = { ...INSTALLED, env: { ...INSTALLED.env, TEAMRIG_SESSION: 'app-alpha' }, requirements };
     const opened = noticeOf(await kit.run(['hook', 'session-start'], { ...start, stdin: JSON.stringify({ cwd: APP, session_id: 'tab-1', source: 'startup' }) })) ?? '';
     assert.match(opened, /· 1 problem\(s\): no git on PATH; fix: install git/);

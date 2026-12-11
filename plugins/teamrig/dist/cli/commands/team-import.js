@@ -20,6 +20,7 @@ import { moveScopeOf } from "../../team-move/move-scope.js";
 import { suppliedKeyPath } from "../../team-move/parent-supply.js";
 import { onePositional, UsageError } from "../args.js";
 import { TimeZone } from "../../core/zone.js";
+import { hostFolderNamings } from "../host-folder-namings.js";
 import { pairsOf } from "../inputs.js";
 import { readTeamConfig, teamZone } from "../kit.js";
 import { moveCallerOf } from "../move-caller.js";
@@ -178,6 +179,7 @@ async function planHosts(runtime, manifest, entries, plan, checks) {
         hostFiles: manifest.hostFiles,
         entries,
         platform: runtime.platform,
+        namings: hostFolderNamings(runtime),
         projects: scope.projects,
         places: placesOf(runtime, manifest, scope),
     });
@@ -300,6 +302,7 @@ export async function teamImport(args, runtime) {
         kitHome,
         userHome: runtime.userHome,
         platform: runtime.platform,
+        namings: hostFolderNamings(runtime),
         folderOf: (team) => join(teamsFolder, team),
         layout,
         map,

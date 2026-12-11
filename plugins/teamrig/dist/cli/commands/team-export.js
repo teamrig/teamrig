@@ -14,6 +14,7 @@ import { teamInventory } from "../../team-move/inventory.js";
 import { textOfBytes } from "../../team-move/file-text.js";
 import { moveScopeOf } from "../../team-move/move-scope.js";
 import { onePositional, requiredFlag } from "../args.js";
+import { hostFolderNamings } from "../host-folder-namings.js";
 import { listOf } from "../inputs.js";
 import { moveCallerOf } from "../move-caller.js";
 import { EXIT, RefusedError } from "../runtime.js";
@@ -240,6 +241,7 @@ export async function teamExport(args, runtime) {
         hostFolders: hosts.folders,
         roots: rootsOf(runtime, loaded, scope.projects),
         platform: runtime.platform,
+        namings: hostFolderNamings(runtime),
         includePrivate: args.switches.has('include-private'),
         skip,
         scanner: new SecretScanner([...patterns]),

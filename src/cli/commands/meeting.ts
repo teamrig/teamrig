@@ -5,7 +5,7 @@ import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { deliveryPlaces } from '../../delivery/places.ts';
 import { formatAddress } from '../../core/address.ts';
-import { sessionDisplay } from '../../core/ids.ts';
+import { sessionTabTitles } from '../../open/focus.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import type { TimeZone } from '../../core/zone.ts';
@@ -310,7 +310,7 @@ export async function meetingStart(args: ParsedArgs, runtime: CliRuntime): Promi
   const extra = meeting.kind === 'extra' ? ", an extra meeting after the day's daily one" : '';
   runtime.out.stdout(`MEETING started ${mk.zone.weekdayMinute(new Date(mk.now))}${extra}: messages to ${mk.leadName} are held but CRITICAL ones (the hook tells each sender)`);
   const spotlit: SpotlightPlace = {
-    title: sessionDisplay(mk.kit.paths.team, mk.leadName),
+    titles: sessionTabTitles(mk.kit.paths.team, mk.leadName),
     meetingFile: mk.kit.paths.meeting,
     startedAt: meeting.startedAt,
     until: Date.parse(meeting.startedAt) + MEETING_LAPSE_MS,

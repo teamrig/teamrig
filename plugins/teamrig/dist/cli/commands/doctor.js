@@ -15,7 +15,7 @@ import { RefreshStore } from "../../refresh/store.js";
 import { cliLauncherFolder } from "../../restore/cli-launcher.js";
 import { readWideAllow } from "../allow-scope.js";
 import { noPositionals } from "../args.js";
-import { launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from "../host.js";
+import { hostNameIfKnown, launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from "../host.js";
 import { stepLines } from "../../install/steps.js";
 import { statusLines } from "../../status/report.js";
 import { readStatus, seatOf } from "../status.js";
@@ -201,6 +201,7 @@ export async function doctor(args, runtime) {
         now: new Date(runtime.clock.now()),
         zone: teamZone(config, runtime),
         command: KIT_NAME,
+        host: hostNameIfKnown(runtime),
     });
     runtime.out.stdout(findings.length === 0 ? `DOCTOR clean, team ${paths.team}` : `DOCTOR ${findings.length} finding(s), team ${paths.team}`);
     findings.forEach((finding) => runtime.out.stdout(formatFinding(finding)));

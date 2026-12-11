@@ -3,7 +3,7 @@ import { resetSummaryLine } from "../../budget/resets.js";
 import { terminalOf } from "../../config/launch.js";
 import { deliveryPlaces } from "../../delivery/places.js";
 import { formatAddress } from "../../core/address.js";
-import { sessionDisplay } from "../../core/ids.js";
+import { sessionTabTitles } from "../../open/focus.js";
 import { KIT_NAME } from "../../core/home.js";
 import { SecretScanner } from "../../core/secrets.js";
 import { postLine } from "../../inbox/inbox.js";
@@ -249,7 +249,7 @@ export async function meetingStart(args, runtime) {
     const extra = meeting.kind === 'extra' ? ", an extra meeting after the day's daily one" : '';
     runtime.out.stdout(`MEETING started ${mk.zone.weekdayMinute(new Date(mk.now))}${extra}: messages to ${mk.leadName} are held but CRITICAL ones (the hook tells each sender)`);
     const spotlit = {
-        title: sessionDisplay(mk.kit.paths.team, mk.leadName),
+        titles: sessionTabTitles(mk.kit.paths.team, mk.leadName),
         meetingFile: mk.kit.paths.meeting,
         startedAt: meeting.startedAt,
         until: Date.parse(meeting.startedAt) + MEETING_LAPSE_MS,

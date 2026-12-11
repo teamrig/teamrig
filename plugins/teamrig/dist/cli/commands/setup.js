@@ -10,7 +10,7 @@ import { tabStatusLine } from "../../setup/tab-status-note.js";
 import { applyTeamSetup, planTeamSetup, teamSpecOf } from "../../setup/team-create.js";
 import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { pointerTeam, resolveTeam } from "../../core/team.js";
-import { hostIdOf, identityOf, launcherIfTold, pathsIfKnown } from "../host.js";
+import { hostIdOf, hostNameIfKnown, identityOf, launcherIfTold, pathsIfKnown } from "../host.js";
 import { unpassedRestriction } from "../../open/session-start.js";
 import { openKit, requireConfig, teamFolders, teamProjectOf } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
@@ -165,7 +165,7 @@ export async function teamCreate(args, runtime) {
         throw new UsageError(spec.problem);
     }
     const restriction = restrictionFlagsOf(args, runtime);
-    (await runtime.requirements.problems()).forEach((problem) => runtime.out.stdout(`WARN ${describeRequirement(problem, KIT_NAME)}`));
+    (await runtime.requirements.problems()).forEach((problem) => runtime.out.stdout(`WARN ${describeRequirement(problem, { command: KIT_NAME, host: hostNameIfKnown(runtime) })}`));
     const project = await projectOf(runtime, args.flags.get('project'));
     const configPath = teamConfigFile(resolveKitHome(runtime.env, runtime.userHome), team);
     const format = runtime.configFormat ?? SHIPPED_CONFIG_FORMAT;

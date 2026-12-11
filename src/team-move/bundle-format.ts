@@ -12,9 +12,10 @@ export const BUNDLE_MANIFEST = 'bundle.json';
  * changed after export, so it refuses the whole bundle up front and names the teamrig to install. Format 3 (T6608)
  * adds an AI CLI's own files beside the teams' (`hostFiles`, under `hosts/`), which a format-2 importer would refuse
  * as files the manifest does not name, not as a bundle to update teamrig for; a format-2 bundle has no `hostFiles`
- * and still imports.
+ * and still imports. Format 4 (T6897) adds an AI CLI's folder-name path form (`{{tr:userHome|folder:<host>}}`),
+ * which a format-3 importer would leave in the files as written without a word; a format-3 bundle holds none and still imports.
  */
-export const BUNDLE_FORMAT = 3;
+export const BUNDLE_FORMAT = 4;
 
 /**
  * The biggest file a bundle carries, read whole by the export and again by the import, so both refuse past one size

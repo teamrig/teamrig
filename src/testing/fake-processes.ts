@@ -21,6 +21,7 @@ export class FakeProcesses implements Processes {
   readonly hidden: HiddenRequest[] = [];
   private readonly startOutcomes = new Map<string, StartOutcome>();
   private readonly runOutcomes = new Map<string, RunOutcome>();
+  private readonly runAnswers = new Map<string, (request: RunRequest) => RunOutcome>();
 
   /** The launchers started through the script that keeps the focus where it was (T2510), in order. */
   get keptFocus(): string[] {
@@ -39,6 +40,12 @@ export class FakeProcesses implements Processes {
     return this;
   }
 
+  /** From now on, running `command`, plainly or with no window, gives what `answer` says of each request; over onRun. */
+  onRunAnswer(command: string, answer: (request: RunRequest) => RunOutcome): this {
+    this.runAnswers.set(command, answer);
+    return this;
+  }
+
   async start(request: StartRequest): Promise<StartOutcome> {
     this.started.push(request);
     return this.startOutcomes.get(request.command) ?? { kind: 'missing' };
@@ -46,12 +53,16 @@ export class FakeProcesses implements Processes {
 
   async run(request: RunRequest): Promise<RunOutcome> {
     this.ran.push(request);
-    return this.runOutcomes.get(request.command) ?? { kind: 'exited', code: 0 };
+    return this.runOutcomeOf(request);
   }
 
   async runHidden(request: RunRequest): Promise<RunOutcome> {
     this.ranHidden.push(request);
-    return this.runOutcomes.get(request.command) ?? { kind: 'exited', code: 0 };
+    return this.runOutcomeOf(request);
+  }
+
+  private runOutcomeOf(request: RunRequest): RunOutcome {
+    return this.runAnswers.get(request.command)?.(request) ?? this.runOutcomes.get(request.command) ?? { kind: 'exited', code: 0 };
   }
 
   async startHidden(request: HiddenRequest): Promise<StartOutcome> {

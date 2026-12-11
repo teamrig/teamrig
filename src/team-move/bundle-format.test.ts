@@ -41,6 +41,12 @@ describe('readManifest', () => {
     assert.equal(readManifest(JSON.stringify({ v: 1 }), 3).kind, 'read');
   });
 
+  it('writes format 4, which a format-3 importer refuses for its folder-form tokens, and still reads format 3', () => {
+    assert.equal(BUNDLE_FORMAT, 4);
+    assert.equal(readManifest(JSON.stringify({ v: 4 }), 3).kind, 'refused');
+    assert.equal(readManifest(JSON.stringify({ v: 3 })).kind, 'read');
+  });
+
   it('refuses a newer format and names the writer and the version to update to', () => {
     const read = readManifest(JSON.stringify({ v: BUNDLE_FORMAT + 1, teamrig: '9.0.0' }));
     assert.deepEqual(read, {

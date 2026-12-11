@@ -43,4 +43,10 @@ export interface HostMoveFiles {
    * the new machine's scope, the ones it writes. A project or kind the host keeps no folder for has none.
    */
   folders(scope: MoveScope): readonly HostMoveFolder[];
+  /**
+   * The name the host gives a folder of its own for a path, when it names folders so (one per project, say): a moved
+   * file may hold that name, so a move rewrites it for the new machine's path as it does the path. Omitted when the
+   * host names no folder after a path.
+   */
+  folderName?(path: string): string;
 }

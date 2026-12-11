@@ -1,3 +1,16 @@
+import type { Env } from '../../core/home.ts';
+
+/**
+ * The oldest version of a host teamrig runs on, and how a run reads the running one, so the requirements check names
+ * a host too old for teamrig with the host's own update step.
+ */
+export interface HostVersion {
+  /** The oldest version teamrig runs on, as `2.1.139`. */
+  readonly minimum: string;
+  /** The running host's version, from the variables it sets for the processes it starts; undefined when they name none. */
+  running(env: Env): string | undefined;
+}
+
 /**
  * The steps a host's person types, named in teamrig's notices: in a session (load a newly installed plugin, end the
  * session, run a plugin's command) and in a terminal (reopen a session, update a plugin, update the host). The core
@@ -19,4 +32,9 @@ export interface HostSteps {
   updatePlugin(plugin: string, marketplace: string): string;
   /** The terminal command that updates the host itself. */
   readonly updateHost: string;
+  /**
+   * The host's oldest version teamrig runs on, which {@link updateHost} moves past: left out while no floor is known or
+   * the host tells no running version, and the requirements check then skips the host.
+   */
+  readonly version?: HostVersion;
 }

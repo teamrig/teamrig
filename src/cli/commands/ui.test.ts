@@ -15,7 +15,8 @@ import { EXIT, RefusedError } from '../runtime.ts';
 import type { Sleep } from '../../core/lock.ts';
 import type { UiGuard } from '../ui-guard.ts';
 import type { UiIdleTicker } from '../ui-idle-ticker.ts';
-import { UI_NOWHERE, UI_START_WAIT_MS, uiCommand, uiStartedPath } from './ui.ts';
+import { KIT_VERSION } from '../../core/version.ts';
+import { UI_ERRORS_KEPT, UI_NOWHERE, UI_START_WAIT_MS, uiCommand, uiFailurePath, uiFailureShownPath, uiStartedPath } from './ui.ts';
 
 const NODE = '/usr/bin/node';
 const SCRIPT = '/opt/teamrig/dist/cli/main.js';
@@ -198,6 +199,43 @@ describe('teamrig ui', () => {
       const result = await runUi(new CliHarness(), ['ui'], { processes });
       assert.deepEqual([result.code, result.stderr], [1, [line]]);
     }
+  });
+
+  it('keeps the last of a failed UI’s error output, and names it once at the next run (T5404)', async () => {
+    const kit = new CliHarness();
+    const processes = new FakeProcesses().onRun(NODE, { kind: 'exited', code: 1, errors: 'TypeError: x is undefined\n    at main.js:3\n' });
+    assert.equal((await runUi(kit, ['ui'], { processes })).code, 1);
+    assert.equal(processes.ran[0]?.keepErrors, UI_ERRORS_KEPT);
+    assert.equal(
+      await kit.files.read(uiFailurePath(KIT)),
+      [
+        `at: ${new Date(kit.clock.now()).toISOString()}`,
+        `teamrig: ${KIT_VERSION}`,
+        `ui: ${VERSION}`,
+        'failed: the UI exited with code 1',
+        `stderr (its last ${UI_ERRORS_KEPT} characters at most):`,
+        'TypeError: x is undefined\n    at main.js:3\n',
+      ].join('\n'),
+    );
+
+    const next = await runUi(kit, ['ui'], { processes: new FakeProcesses() });
+    assert.deepEqual(next, { code: 0, stdout: [`NOTE the last UI run failed; why, with its error output, is in ${uiFailureShownPath(KIT)}`], stderr: [] });
+    assert.equal(await kit.files.read(uiFailurePath(KIT)), undefined);
+    assert.match((await kit.files.read(uiFailureShownPath(KIT))) ?? '', /^failed: the UI exited with code 1$/m);
+    assert.deepEqual((await runUi(kit, ['ui'], { processes: new FakeProcesses() })).stdout, []);
+  });
+
+  it('saves a UI run that could not start too, with no error output, and none when the guard ended it', async () => {
+    const kit = new CliHarness();
+    await runUi(kit, ['ui'], { processes: new FakeProcesses().onRun(NODE, { kind: 'missing' }) });
+    assert.match((await kit.files.read(uiFailurePath(KIT))) ?? '', new RegExp(`^failed: ${NODE} is gone\nstderr: none\n$`, 'm'));
+
+    const guarded = new CliHarness();
+    const processes = new FakeProcesses().onRun(NODE, { kind: 'exited', code: 1, errors: 'killed' });
+    const startGuard = (): UiGuard => ({ reason: () => ({ kind: 'superseded', current: '9.0.0' }), problem: () => undefined, stop: () => undefined });
+    const ticker = (): UiIdleTicker => ({ stop: () => undefined, ended: Promise.resolve() });
+    assert.equal(await uiCommand(PIN, ticker, startGuard)(uiArgs(), guarded.runtime({ processes, http: serving() })), 0);
+    assert.equal(await guarded.files.read(uiFailurePath(KIT)), undefined);
   });
 
   describe('the released UI', () => {

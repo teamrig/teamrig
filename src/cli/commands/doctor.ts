@@ -17,7 +17,7 @@ import { RefreshStore } from '../../refresh/store.ts';
 import { cliLauncherFolder } from '../../restore/cli-launcher.ts';
 import { readWideAllow } from '../allow-scope.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from '../host.ts';
+import { hostNameIfKnown, launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from '../host.ts';
 import type { TeamLook } from '../../install/core-steps.ts';
 import { stepLines } from '../../install/steps.ts';
 import { statusLines, type StatusReport, type StatusSeat } from '../../status/report.ts';
@@ -219,6 +219,7 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     now: new Date(runtime.clock.now()),
     zone: teamZone(config, runtime),
     command: KIT_NAME,
+    host: hostNameIfKnown(runtime),
   });
   runtime.out.stdout(findings.length === 0 ? `DOCTOR clean, team ${paths.team}` : `DOCTOR ${findings.length} finding(s), team ${paths.team}`);
   findings.forEach((finding) => runtime.out.stdout(formatFinding(finding)));

@@ -262,6 +262,14 @@ describe('nodeProcesses', () => {
     assert.equal(interrupts.listenerCount('SIGINT'), 0);
   });
 
+  it('keeps the last of a run program’s error output when asked, still showing it, and none when not asked (T5404)', async () => {
+    const script = 'process.stderr.write("early ".repeat(50) + "boom: bad config"); process.exit(3)';
+    const kept = await processes.run({ command: NODE, args: ['-e', script], cwd: DIR, env: process.env, keepErrors: 16 });
+    assert.deepEqual(kept, { kind: 'exited', code: 3, errors: 'boom: bad config' });
+    assert.deepEqual(await processes.run({ command: NODE, args: ['-e', 'process.exit(0)'], cwd: DIR, env: process.env, keepErrors: 16 }), { kind: 'exited', code: 0 });
+    assert.deepEqual(await processes.run({ command: NODE, args: ['-e', script], cwd: DIR, env: process.env }), { kind: 'exited', code: 3 });
+  });
+
   it('runs a helper with no window in its folder with the given variables, none of its input or output this process\'s, until it exits (T6057)', async () => {
     writeFileSync(join(DIR, 'marker.txt'), '');
     const script = 'process.exit(process.env.TEAMRIG_SESSION === "api" && require("node:fs").existsSync("marker.txt") && !process.stdin.isTTY && !process.stdout.isTTY ? 7 : 8)';

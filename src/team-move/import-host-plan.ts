@@ -3,7 +3,8 @@ import type { HostMoveFolder, HostMoveKind } from '../ports/host/move-files.ts';
 import { bundleHostFilePath, bundleHostFolder, BUNDLE_HOSTS } from './bundle-format.ts';
 import type { ManifestHostFile } from './bundle-manifest.ts';
 import { isCarried } from './export-plan.ts';
-import { resolvedTextEntry, unmappedRefusal, type BundleEntry, type ImportPlan, type ImportRefusal } from './import-plan.ts';
+import { LeftAsWritten, resolvedTextEntry, type BundleEntry, type ImportPlan, type ImportRefusal } from './import-plan.ts';
+import type { FolderNamings } from './path-tokens.ts';
 
 /**
  * The plan of the AI CLIs' own files a team import places (T6608): each host file the manifest lists goes to the
@@ -23,6 +24,8 @@ export interface HostImportInput {
   readonly hostFiles: readonly ManifestHostFile[];
   readonly entries: readonly BundleEntry[];
   readonly platform: NodeJS.Platform;
+  /** Each AI CLI's folder naming here, which writes a folder-form token. */
+  readonly namings: FolderNamings;
   /** The imported teams' projects by name, to their folders on this machine: the scope `places` came from. */
   readonly projects: ReadonlyMap<string, string>;
   /** Each host the bundle carries files of, by id; a host missing here is one this teamrig does not ship. */
@@ -71,7 +74,7 @@ export function planHostImport(input: HostImportInput): HostImportPlan {
   const paths = new Map(input.plan.tokens.map((token) => [token.name, token.path]));
   const refusedHosts = new Set<string>();
   const targets = new Map<string, string>();
-  const unmapped = new Map<string, string>();
+  const left = new LeftAsWritten();
   const files: PlannedHostImport[] = [];
   for (const file of input.hostFiles) {
     const at = bundleHostFilePath(file.host, file.kind, file.project, file.path);
@@ -99,24 +102,17 @@ export function planHostImport(input: HostImportInput): HostImportPlan {
       continue;
     }
     targets.set(targetKey(target), at);
-    const resolved = resolvedTextEntry(entries, at, file, paths, input.platform);
+    const resolved = resolvedTextEntry(entries, at, file, paths, input.platform, input.namings);
     if ('problem' in resolved) {
       refuse(at, resolved.problem);
       continue;
     }
-    for (const name of resolved.unmapped.filter((name) => !unmapped.has(name))) {
-      unmapped.set(name, at);
-    }
+    left.add(resolved, at);
     const projectFolder = file.project === undefined ? undefined : input.projects.get(file.project);
     const { host, kind, project, path } = file;
     files.push({ host, kind, project, projectFolder, folder: place.folder, path, target, text: resolved.text, size: resolved.size, sha256: resolved.sha256 });
   }
   const refusedAlready = new Set(input.plan.refusals.map((refusal) => refusal.subject));
-  for (const [name, first] of unmapped) {
-    const refusal = unmappedRefusal(name, first);
-    if (!refusedAlready.has(refusal.subject)) {
-      refusals.push(refusal);
-    }
-  }
+  refusals.push(...left.refusals().filter((refusal) => !refusedAlready.has(refusal.subject)));
   return { files, refusals };
 }

@@ -42,6 +42,7 @@ function input(extra: Partial<ImportInput> = {}): ImportInput {
     kitHome: '/w/.teamrig',
     userHome: '/w',
     platform: 'linux',
+    namings: new Map(),
     folderOf: (team) => `/w/.teamrig/teams/${team}`,
     layout: new Map(),
     map: new Map(),
@@ -167,6 +168,17 @@ describe('planImport', () => {
     assert.deepEqual(reasons(plan), ['token project:app: has no path on this machine (first in teams/a/one.md); give one with --map project:app=<path>']);
   });
 
+  it("writes a host's folder name for the new path by the naming given, and refuses one of a host with none", () => {
+    const files: Bundled[] = [
+      { team: 'a', path: 'one.md', text: 'at {{tr:kitHome|folder:cli}}-x' },
+      { team: 'b', path: 'two.md', text: 'at {{tr:kitHome|folder:gone}}' },
+    ];
+    const namings = new Map([['cli', (path: string) => path.replaceAll('/', '-')]]);
+    const plan = planImport(input({ manifest: manifest(files, { tokens: ['kitHome'] }), entries: files.map(entryOf), namings }));
+    assert.equal(plan.files.find((file) => file.path === 'one.md')?.text, 'at -w-.teamrig-x');
+    assert.deepEqual(reasons(plan), ['folder names of gone: are tokens this teamrig cannot write: gone names no folder here (first in teams/b/two.md); update teamrig']);
+  });
+
   it('takes a mapped project path, and lets a map override a machine default', () => {
     const files: Bundled[] = [{ team: 'a', path: 'one.md', text: '{{tr:project:app|slash}} {{tr:userHome}}' }];
     const map = new Map([
@@ -233,33 +245,33 @@ describe('resolvedEntry', () => {
   const entries = new Map<string, BundleEntry>([['x/one.md', { path: 'x/one.md', kind: 'file', bytes }]]);
 
   it('resolves the tokens it has paths for, with the new bytes, size and sha256, and names the rest', () => {
-    const resolved = resolvedEntry(entries, 'x/one.md', recorded, new Map([['kitHome', '/w/.teamrig']]), 'linux');
+    const resolved = resolvedEntry(entries, 'x/one.md', recorded, new Map([['kitHome', '/w/.teamrig']]), 'linux', new Map());
     const out = 'at /w/.teamrig and {{tr:team:gone}}';
     const outBytes = Uint8Array.from(Buffer.from(out, 'utf8'));
-    assert.deepEqual(resolved, { text: out, bytes: outBytes, size: outBytes.length, sha256: sha256Of(outBytes), unmapped: ['team:gone'] });
+    assert.deepEqual(resolved, { text: out, bytes: outBytes, size: outBytes.length, sha256: sha256Of(outBytes), unmapped: ['team:gone'], unnamed: [] });
   });
 
   it('carries a binary entry as its bytes, unresolved', () => {
     const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0xff]);
     const binary = new Map<string, BundleEntry>([['x/a.png', { path: 'x/a.png', kind: 'file', bytes: png }]]);
     const at = { size: png.length, sha256: sha256Of(png), binary: true };
-    assert.deepEqual(resolvedEntry(binary, 'x/a.png', at, new Map(), 'linux'), { text: undefined, bytes: png, size: png.length, sha256: sha256Of(png), unmapped: [] });
-    assert.deepEqual(resolvedEntry(binary, 'x/a.png', { size: at.size, sha256: at.sha256 }, new Map(), 'linux'), { problem: 'is no UTF-8 text, but the manifest carries it as text' });
+    assert.deepEqual(resolvedEntry(binary, 'x/a.png', at, new Map(), 'linux', new Map()), { text: undefined, bytes: png, size: png.length, sha256: sha256Of(png), unmapped: [], unnamed: [] });
+    assert.deepEqual(resolvedEntry(binary, 'x/a.png', { size: at.size, sha256: at.sha256 }, new Map(), 'linux', new Map()), { problem: 'is no UTF-8 text, but the manifest carries it as text' });
   });
 
   it('names the problem of a missing or unreadable entry', () => {
-    assert.deepEqual(resolvedEntry(entries, 'x/two.md', recorded, new Map(), 'linux'), { problem: 'is in the manifest but not in the bundle folder' });
+    assert.deepEqual(resolvedEntry(entries, 'x/two.md', recorded, new Map(), 'linux', new Map()), { problem: 'is in the manifest but not in the bundle folder' });
     const unread = new Map<string, BundleEntry>([['x/one.md', { path: 'x/one.md', kind: 'file', bytes: undefined }]]);
-    assert.deepEqual(resolvedEntry(unread, 'x/one.md', recorded, new Map(), 'linux'), { problem: 'could not be read' });
+    assert.deepEqual(resolvedEntry(unread, 'x/one.md', recorded, new Map(), 'linux', new Map()), { problem: 'could not be read' });
   });
 
   it('says why an entry could not be read when the caller knows (T6781)', () => {
     const unread = new Map<string, BundleEntry>([['x/one.md', { path: 'x/one.md', kind: 'file', bytes: undefined, unread: 'EIO: i/o error, read' }]]);
-    assert.deepEqual(resolvedEntry(unread, 'x/one.md', recorded, new Map(), 'linux'), { problem: 'could not be read (EIO: i/o error, read)' });
+    assert.deepEqual(resolvedEntry(unread, 'x/one.md', recorded, new Map(), 'linux', new Map()), { problem: 'could not be read (EIO: i/o error, read)' });
   });
 
   it('names the problem of a changed entry', () => {
-    assert.deepEqual(resolvedEntry(entries, 'x/one.md', { ...recorded, size: recorded.size + 1 }, new Map(), 'linux'), {
+    assert.deepEqual(resolvedEntry(entries, 'x/one.md', { ...recorded, size: recorded.size + 1 }, new Map(), 'linux', new Map()), {
       problem: 'differs from the size or sha256 the manifest records; the bundle was changed after its export',
     });
   });

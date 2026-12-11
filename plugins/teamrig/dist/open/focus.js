@@ -1,9 +1,11 @@
 import { terminalPortOf } from "../composition/terminal-ports.js";
+import { sessionDisplay } from "../core/ids.js";
 import { candidatesOf } from "./open-tab.js";
 import { paneLabel } from "./terminal-places.js";
 /**
  * Bringing a running session's tab to the front (T1358 `meeting start`). The tab is the one titled with the session
- * (`[<team>] <name>`, sessionDisplay), which is the pane id the built-in terminals answer `open` with. Each terminal's
+ * (`[<team>] <name>`, sessionDisplay), which is the pane id the built-in terminals answer `open` with, or with the
+ * session's name (`app-bravo`) where the host wrote its own title over that one (sessionTabTitles). Each terminal's
  * port does the focus. A terminal whose port serves no focus is named with its own `pane.focus` notice, which says why
  * (and, for headless, how to watch the session instead); one whose row claims a focus it did not serve is only named
  * among those that cannot select a tab by its title.
@@ -13,8 +15,28 @@ function unservedNotice(declaration) {
     const focus = declaration.manifest['pane.focus'];
     return focus.kind === 'unsupported' ? focus.notice : undefined;
 }
-/** Brings the tab titled `title` to the front in the chosen terminal, or the first `auto` finds that has it. */
-export async function focusTab(deps, choice, title) {
+/**
+ * The titles a session's tab may carry, the most exact first: `[<team>] <name>` (sessionDisplay), which `open` gives
+ * the tab and tab status writes, then the session's name alone. A host that writes the tab's title of its own, as
+ * Claude Code does until its title switch is set (hook-tab-status.ts), titles it after the host session's name, which
+ * teamrig sets to the session's name (`--name`, tabTitleFor), with its own mark before it: `✳ <name>` (T6868).
+ */
+export function sessionTabTitles(team, name) {
+    const display = sessionDisplay(team, name);
+    return display === name ? [display] : [display, name];
+}
+/** What a terminal's port answers for the first of `titles` it finds a tab for; gone when it finds none. */
+async function focusFirst(port, titles) {
+    for (const title of titles) {
+        const answer = await port.focus(title);
+        if (answer.kind !== 'gone') {
+            return answer;
+        }
+    }
+    return { kind: 'gone' };
+}
+/** Brings the tab titled with the first of `titles` one has to the front in the chosen terminal, or the first `auto` finds that has one. */
+export async function focusTab(deps, choice, titles) {
     const reasons = [];
     const titleless = [];
     const terminalDeps = { env: deps.env, platform: deps.platform, processes: deps.processes, cwd: deps.cwd };
@@ -24,14 +46,14 @@ export async function focusTab(deps, choice, title) {
             reasons.push(`${terminal}: ${reach.why}`);
             continue;
         }
-        const answer = await reach.port.focus(title);
+        const answer = await focusFirst(reach.port, titles);
         switch (answer.kind) {
             case 'done':
                 return { kind: 'focused', terminal, label: paneLabel(reach.declaration) };
             case 'selected':
                 return { kind: 'behind', terminal, label: paneLabel(reach.declaration) };
             case 'gone':
-                reasons.push(`${terminal} has no tab titled ${title}`);
+                reasons.push(`${terminal} has no tab titled ${titles.join(' or ')}`);
                 break;
             case 'unserved': {
                 const notice = unservedNotice(reach.declaration);

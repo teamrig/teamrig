@@ -14,5 +14,5 @@ export async function requirementsNoteOnce(input) {
     if (input.hostSession !== null && !(await firstHint(input.log, input.hostSession, REQUIREMENTS_HINT, input.now))) {
         return undefined;
     }
-    return input.problems.map((problem) => describeRequirement(problem, input.command)).join('\n');
+    return input.problems.map((problem) => describeRequirement(problem, input.words)).join('\n');
 }

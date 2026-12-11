@@ -4,7 +4,7 @@ import { sessionDisplay } from "../../core/ids.js";
 import { LockBusyError } from "../../core/lock.js";
 import { showNotice } from "../../meeting/notify.js";
 import { MeetingStore, phaseOf } from "../../meeting/state.js";
-import { focusTab } from "../../open/focus.js";
+import { focusTab, sessionTabTitles } from "../../open/focus.js";
 import { TabNeedStore } from "../../tabs/need.js";
 import { asksFor, NeedsYouSent, offersFocus } from "../../tabs/needs-you.js";
 import { noPositionals } from "../args.js";
@@ -152,6 +152,6 @@ export async function needsYouFocus(args, runtime) {
         return answer(runtime, { kind: 'refused', why: `the owner's meeting is open and ${target}'s ask is no p0 task's` });
     }
     const title = tabOf(scope, target);
-    const outcome = await focusTab(runtime, terminalOf(scope.config, target), title);
+    const outcome = await focusTab(runtime, terminalOf(scope.config, target), sessionTabTitles(scope.kit.paths.team, scope.roster.nameOf(target) ?? target));
     return answer(runtime, { kind: outcome.kind, text: focusText(outcome, title) });
 }
