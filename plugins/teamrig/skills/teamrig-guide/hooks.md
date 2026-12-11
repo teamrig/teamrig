@@ -289,7 +289,10 @@ A tab whose session is known (`$TEAMRIG_SESSION`, `inbox read`, a binding) but t
 current name as its Claude Code title at its next prompt: the hook answers in JSON, with its lines as
 `additionalContext` and the name as `sessionTitle`. Claude Code keeps a title across `/clear`, so the session a
 `/clear` starts binds itself by it at its start. A tab with a title keeps it: the title is the user's, and a new one
-is a rename (below). A title the hook cannot read is left alone.
+is a rename (below). A title the hook cannot read is left alone. The title a host gives a fork is not the user's:
+Claude Code titles the session a `/branch` starts `<title> (Branch)` before its start, so a forked start records that
+title (in `state/bind-hints.jsonl`) and the hooks read it as none: the tab gets its session's name back at its next prompt,
+and nothing is renamed. A later title that differs is the user's again.
 
 The same hook notices when the user renamed this Claude Code session (`/rename` or `--name`) and records the new
 name, in lowercase, as the session's team name, as `teamrig rename` would; a title equal to the session's id or
