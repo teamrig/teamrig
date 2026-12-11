@@ -259,6 +259,8 @@ describe('runCli: context refresh', () => {
     assert.deepEqual(await store.carried('alpha'), { transcript: third, crons: [job] }, 'a plain /clear moves it on');
     await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: start('compact', third) });
     assert.deepEqual(await store.carried('alpha'), { transcript: third, crons: [job] }, 'a compaction keeps it');
+    await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: start('fork', third) });
+    assert.deepEqual(await store.carried('alpha'), { transcript: third, crons: [job] }, 'a fork keeps it: its process is not known');
     await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: start('startup', third) });
     assert.equal(await store.carried('alpha'), undefined, 'a new process ends it');
   });

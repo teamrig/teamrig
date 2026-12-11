@@ -592,10 +592,12 @@ async function ownerTurnsNoteOf(runtime: CliRuntime, store: RefreshStore, id: st
 /**
  * Keeps the record of the jobs live in the session's process at a start the refresh did not carry: a /clear moves
  * it on to the fresh transcript with the jobs the cleared session made, a compaction keeps the transcript and the
- * record, and a new process ends them all. Says, never throws, when it cannot.
+ * record, and a new process ends them all. A fork keeps it too: no host says whether the fork runs in the old
+ * process (Claude Code's /branch) or a new one, so the next /clear or new process settles it. Says, never throws,
+ * when it cannot.
  */
 async function carryRecordAt(runtime: CliRuntime, store: RefreshStore, id: string, { start, transcript: fresh }: StartEvent): Promise<string | undefined> {
-  if (start === undefined || start === 'compacted') {
+  if (start === undefined || start === 'compacted' || start === 'forked') {
     return undefined;
   }
   try {
