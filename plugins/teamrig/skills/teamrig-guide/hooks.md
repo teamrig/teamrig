@@ -1150,9 +1150,9 @@ its holder does not stall on a prompt for a job the owner gave it, such as closi
 With `prompts.routeAllow` on (its default), whatever `prompts.hookAsks` says, `hook route-allow` lets a Bash line run
 with no permission check when all of these hold:
 
-- **it is one role call, as written**: `teamrig issue close <owner/name#n> [--comment "<text>"]` or `teamrig issue
-  comment <owner/name#n> --body "<text>"` or `teamrig issue migrate <rows file> --yes`, through this install's own launcher, with `--session <you>`, required, the
-  only other flag, as one plain command (an output redirect such as `2>&1` aside). The issue's repository is on
+- **it is one role call, as written**: `teamrig issue close <owner/name#n> [--reason completed|not-planned|duplicate]
+  [--duplicate-of <owner/name#n>] [--comment "<text>"]` or `teamrig issue migrate <rows file> --yes`, through this
+  install's own launcher, with `--session <you>`, required, and no flag but these, as one plain command (an output redirect such as `2>&1` aside). The issue's repository is on
   `github.repos`. A text is double-quoted with no `"`, `\`, `$`, backtick or line break inside, and the line has no
   single quote or backslash outside one, so bash runs the text as written. Every text the Bash tool's shell may run
   reads as the same call. A ship is `teamrig queue --kind test --session <you> --what "<text>" [--task
