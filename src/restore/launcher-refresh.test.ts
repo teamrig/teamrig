@@ -163,6 +163,12 @@ describe('refreshLaunchers', () => {
     assert.equal(files.get(RECORD), recordText({ v: LAUNCHER_RECORD_FORMAT, version: '0.282.1', at: AT, registered: [], found: [] }));
   });
 
+  it('keeps the uninstall mark of the record it refreshes', async () => {
+    const { files, refresh } = worldOf({ files: { [RECORD]: recordText({ v: LAUNCHER_RECORD_FORMAT, version: '0.282.0', at: '2030-01-01T10:00:00.000Z', registered: [], found: [], uninstalled: true }) } });
+    assert.deepEqual(await refreshLaunchers(refresh), { kind: 'refreshed', steps: [] });
+    assert.equal(files.get(RECORD), recordText({ v: LAUNCHER_RECORD_FORMAT, version: '0.282.1', at: AT, registered: [], found: [], uninstalled: true }));
+  });
+
   it('writes a missing create launcher, keeps it current, and still leaves a missing plain one missing', async () => {
     const inboxAdd: Launcher = { path: 'D:\\homes\\pat\\.teamrig\\bin\\inbox-add.mjs', text: '// the inbox-add launcher\n', create: true };
     const { files, refresh } = worldOf({});
@@ -293,15 +299,22 @@ describe('lowerRecordSteps', () => {
     await takeAll(await lowerRecordSteps(files, KIT, '0.282.1', NOW));
     assert.equal(files.get(RECORD), recordText({ v: LAUNCHER_RECORD_FORMAT, version: '0.282.1', at: AT, ...surveyFields(SURVEY) }));
   });
+
+  it('keeps the uninstall mark when it lowers the version', async () => {
+    const files = new MemoryFiles({ [RECORD]: recordText({ v: LAUNCHER_RECORD_FORMAT, version: '0.290.0', at: '2030-01-01T10:00:00.000Z', registered: [], found: [], uninstalled: true }) });
+    await takeAll(await lowerRecordSteps(files, KIT, '0.282.1', NOW));
+    assert.equal(files.get(RECORD), recordText({ v: LAUNCHER_RECORD_FORMAT, version: '0.282.1', at: AT, registered: [], found: [], uninstalled: true }));
+  });
 });
 
 describe('the launcher record', () => {
   it('writes the pinned fields of its format: a field added to the record raises LAUNCHER_RECORD_FORMAT', async () => {
     const written: Readonly<Record<number, readonly string[]>> = {
       2: ['at', 'found[].kind', 'found[].runs', 'found[].where', 'registered[].kind', 'registered[].program', 'registered[].script', 'registered[].where', 'v', 'version'],
+      3: ['at', 'found[].kind', 'found[].runs', 'found[].where', 'registered[].kind', 'registered[].program', 'registered[].script', 'registered[].where', 'uninstalled', 'v', 'version'],
     };
     const files = new MemoryFiles({ [RECORD]: record('0.282.0') });
-    await takeAll(await surveyRecordSteps(files, KIT, SURVEY, NOW));
+    await takeAll(await surveyRecordSteps(files, KIT, SURVEY, true, NOW));
     assert.deepEqual(fieldPaths(JSON.parse(files.get(RECORD) ?? '')), written[LAUNCHER_RECORD_FORMAT]);
   });
 });
@@ -311,14 +324,14 @@ describe('surveyRecordSteps', () => {
   const held = (survey: LauncherSurvey): string => recordText({ v: LAUNCHER_RECORD_FORMAT, version: '0.282.0', at: '2030-01-01T10:00:00.000Z', ...surveyFields(survey) });
 
   it('writes nothing when the record holds this survey, or there is no record and nothing starts the restore', async () => {
-    assert.deepEqual(await surveyRecordSteps(new MemoryFiles({ [RECORD]: held(SURVEY) }), KIT, SURVEY, NOW), []);
-    assert.deepEqual(await surveyRecordSteps(new MemoryFiles({ [RECORD]: held(EMPTY_SURVEY) }), KIT, EMPTY_SURVEY, NOW), []);
-    assert.deepEqual(await surveyRecordSteps(new MemoryFiles(), KIT, EMPTY_SURVEY, NOW), []);
+    assert.deepEqual(await surveyRecordSteps(new MemoryFiles({ [RECORD]: held(SURVEY) }), KIT, SURVEY, false, NOW), []);
+    assert.deepEqual(await surveyRecordSteps(new MemoryFiles({ [RECORD]: held(EMPTY_SURVEY) }), KIT, EMPTY_SURVEY, false, NOW), []);
+    assert.deepEqual(await surveyRecordSteps(new MemoryFiles(), KIT, EMPTY_SURVEY, false, NOW), []);
   });
 
   it('records a changed survey and keeps the version, writing nothing before the step is taken', async () => {
     const files = new MemoryFiles({ [RECORD]: held(EMPTY_SURVEY) });
-    const steps = await surveyRecordSteps(files, KIT, SURVEY, NOW);
+    const steps = await surveyRecordSteps(files, KIT, SURVEY, false, NOW);
     assert.deepEqual([steps.map((step) => step.line), files.get(RECORD)], [[LINE], held(EMPTY_SURVEY)]);
     await takeAll(steps);
     assert.equal(files.get(RECORD), recordText({ v: LAUNCHER_RECORD_FORMAT, version: '0.282.0', at: AT, ...surveyFields(SURVEY) }));
@@ -326,7 +339,7 @@ describe('surveyRecordSteps', () => {
 
   it('writes a record of no version when there was none, so the next session start refreshes', async () => {
     const files = new MemoryFiles();
-    await takeAll(await surveyRecordSteps(files, KIT, SURVEY, NOW));
+    await takeAll(await surveyRecordSteps(files, KIT, SURVEY, false, NOW));
     assert.equal(files.get(RECORD), recordText({ v: LAUNCHER_RECORD_FORMAT, at: AT, ...surveyFields(SURVEY) }));
   });
 
@@ -339,16 +352,28 @@ describe('surveyRecordSteps', () => {
     ];
     for (const [text, version] of cases) {
       const files = new MemoryFiles({ [RECORD]: text });
-      const steps = await surveyRecordSteps(files, KIT, EMPTY_SURVEY, NOW);
+      const steps = await surveyRecordSteps(files, KIT, EMPTY_SURVEY, false, NOW);
       assert.deepEqual(steps.map((step) => step.line), [LINE], text);
       await takeAll(steps);
       assert.equal(files.get(RECORD), recordText({ v: LAUNCHER_RECORD_FORMAT, version, at: AT, registered: [], found: [] }), text);
     }
   });
 
+  it('marks an uninstall, even on a machine with no record where nothing starts the restore, and an install clears the mark', async () => {
+    const files = new MemoryFiles();
+    await takeAll(await surveyRecordSteps(files, KIT, EMPTY_SURVEY, true, NOW));
+    const marked = recordText({ v: LAUNCHER_RECORD_FORMAT, at: AT, registered: [], found: [], uninstalled: true });
+    assert.equal(files.get(RECORD), marked);
+    assert.deepEqual(await surveyRecordSteps(files, KIT, EMPTY_SURVEY, true, NOW), []);
+    const steps = await surveyRecordSteps(files, KIT, EMPTY_SURVEY, false, NOW);
+    assert.deepEqual(steps.map((step) => step.line), [LINE]);
+    await takeAll(steps);
+    assert.equal(files.get(RECORD), recordText({ v: LAUNCHER_RECORD_FORMAT, at: AT, registered: [], found: [] }));
+  });
+
   it('reads the record again when taken, so it keeps a version a step before it wrote', async () => {
     const files = new MemoryFiles({ [RECORD]: record('0.290.0') });
-    const steps = [...(await lowerRecordSteps(files, KIT, '0.282.1', NOW)), ...(await surveyRecordSteps(files, KIT, SURVEY, NOW))];
+    const steps = [...(await lowerRecordSteps(files, KIT, '0.282.1', NOW)), ...(await surveyRecordSteps(files, KIT, SURVEY, false, NOW))];
     await takeAll(steps);
     assert.equal(files.get(RECORD), recordText({ v: LAUNCHER_RECORD_FORMAT, version: '0.282.1', at: AT, ...surveyFields(SURVEY) }));
   });

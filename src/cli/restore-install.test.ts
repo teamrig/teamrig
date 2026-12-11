@@ -51,9 +51,9 @@ const LOGON_PART: RegisteredPart = { kind: 'logon', where: WHERE, program: '/usr
 const shortcutPart = (where: string): RegisteredPart => ({ kind: 'shortcut', where, program: '/usr/bin/node', script: RUN_LAUNCHER });
 
 /** The record's text with these fields, in this order. */
-function recordText(fields: { readonly version?: string; readonly at: string; readonly registered: readonly RegisteredPart[]; readonly found?: readonly FoundPart[] }): string {
-  const { version, at, registered, found = [] } = fields;
-  return `${JSON.stringify({ v: LAUNCHER_RECORD_FORMAT, ...(version === undefined ? {} : { version }), at, registered, found }, null, 2)}\n`;
+function recordText(fields: { readonly version?: string; readonly at: string; readonly registered: readonly RegisteredPart[]; readonly found?: readonly FoundPart[]; readonly uninstalled?: true }): string {
+  const { version, at, registered, found = [], uninstalled } = fields;
+  return `${JSON.stringify({ v: LAUNCHER_RECORD_FORMAT, ...(version === undefined ? {} : { version }), at, registered, found, ...(uninstalled === undefined ? {} : { uninstalled }) }, null, 2)}\n`;
 }
 
 /** The record as a session start of `version` wrote it at `at`, on a machine whose logon entry install set up. */
@@ -255,7 +255,7 @@ describe('teamrig restore uninstall', () => {
     await kit.files.write(LAUNCHER, RESTORE_CHECK_LAUNCHER_SCRIPT);
     await kit.files.write(RUN_LAUNCHER, RESTORE_RUN_LAUNCHER_SCRIPT);
     const entry = new FakeLogonEntry(COMMAND);
-    const steps = [`  REMOVE ${WHERE}: ${COMMAND}`, `  REMOVE ${LAUNCHER}`, `  REMOVE ${RUN_LAUNCHER}`];
+    const steps = [`  REMOVE ${WHERE}: ${COMMAND}`, `  REMOVE ${LAUNCHER}`, `  REMOVE ${RUN_LAUNCHER}`, SURVEY_LINE];
     const preview = await kit.run(['restore', 'uninstall'], onWindows(entry));
     assert.deepEqual([preview.code, preview.stdout], [EXIT.ok, ['PREVIEW nothing written (add --yes to write)', ...steps]]);
     assert.deepEqual([kit.files.get(LAUNCHER), entry.command], [RESTORE_CHECK_LAUNCHER_SCRIPT, COMMAND]);
@@ -275,7 +275,7 @@ describe('teamrig restore uninstall', () => {
     assert.deepEqual([failed.code, failed.stdout], [EXIT.failed, [`FAILED REMOVE ${WHERE}: ${COMMAND}: ${entry.failWith}`, '  nothing was changed']]);
     assert.equal(kit.files.get(LAUNCHER), RESTORE_CHECK_LAUNCHER_SCRIPT);
     const leftOver = await kit.run(['restore', 'uninstall', '--yes'], onWindows(new FakeLogonEntry()));
-    assert.deepEqual(leftOver.stdout, ['WROTE the changes below', `  REMOVE ${LAUNCHER}`]);
+    assert.deepEqual(leftOver.stdout, ['WROTE the changes below', `  REMOVE ${LAUNCHER}`, SURVEY_LINE]);
     assert.equal(kit.files.get(LAUNCHER), undefined);
   });
 
@@ -302,9 +302,19 @@ describe('teamrig restore uninstall', () => {
       ],
     );
     assert.deepEqual([...shortcuts.shortcuts], [[DESKTOP, OLD]]);
-    assert.equal(kit.files.get(RECORD), recordText({ at: NOW_AT, registered: [], found: [{ kind: 'shortcut', where: DESKTOP, runs: shortcutLine(OLD) }] }));
+    assert.equal(kit.files.get(RECORD), recordText({ at: NOW_AT, registered: [], found: [{ kind: 'shortcut', where: DESKTOP, runs: shortcutLine(OLD) }], uninstalled: true }));
     const again = await kit.run(['restore', 'uninstall', '--yes'], onWindows(entry, shortcuts));
     assert.deepEqual(again.stdout, [`UNCHANGED ${WHERE}: the restore check does not run at logon`, `UNCHANGED no Restore Claude Sessions.lnk runs ${RUN_LAUNCHER}`]);
+  });
+
+  it('marks the record uninstalled, so check flags no missing logon entry, and a later install clears the mark', async () => {
+    const kit = new CliHarness(null, null);
+    const entry = new FakeLogonEntry();
+    const result = await kit.run(['restore', 'uninstall', '--yes'], onWindows(entry));
+    assert.deepEqual([result.stdout, kit.files.get(RECORD)], [['WROTE the changes below', SURVEY_LINE], recordText({ at: NOW_AT, registered: [], uninstalled: true })]);
+    const install = await kit.run(['restore', 'install', '--yes'], onWindows(entry));
+    assert.equal(install.code, EXIT.ok, install.stdout.join('\n'));
+    assert.equal(kit.files.get(RECORD), recordText({ at: NOW_AT, registered: [LOGON_PART] }));
   });
 
   it('waits for a session start refreshing the launchers to let go of the record lock, and keeps the version it names', async () => {
@@ -317,7 +327,7 @@ describe('teamrig restore uninstall', () => {
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     assert.deepEqual(
       [seen, kit.files.get(LAUNCHER), kit.files.get(RECORD), kit.files.get(RECORD_LOCK)],
-      [[RESTORE_CHECK_LAUNCHER_SCRIPT], undefined, recordText({ version: '99.0.0', at: new Date(kit.clock.now()).toISOString(), registered: [] }), undefined],
+      [[RESTORE_CHECK_LAUNCHER_SCRIPT], undefined, recordText({ version: '99.0.0', at: new Date(kit.clock.now()).toISOString(), registered: [], uninstalled: true }), undefined],
     );
   });
 });

@@ -26,6 +26,8 @@ import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.t
  * a newer one then writes back. Last, both record in it what starts the restore once their steps are taken (the
  * entry and each shortcut install set up, and each shortcut of that name left running anything else), which
  * `teamrig check` reads (src/cli/launcher-record-check.ts); a record that holds that already is left as it is.
+ * Uninstall also marks the record uninstalled and install clears the mark, so check and doctor flag a machine with no
+ * logon entry only where nobody took the restore out on purpose.
  */
 
 /** A machine with a logon entry teamrig can set, which install and uninstall need. */
@@ -41,7 +43,7 @@ export async function restoreInstall(args: ParsedArgs, runtime: CliRuntime): Pro
     const { steps, unchanged, after } = await restorePlan(machine, 'install');
     const now = runtime.clock.now();
     const lower = steps.length === 0 ? [] : await lowerRecordSteps(machine.files, machine.kitHome, KIT_VERSION, now);
-    return apply(args, runtime, [...lower, ...steps, ...(await surveyRecordSteps(machine.files, machine.kitHome, after, now))], unchanged);
+    return apply(args, runtime, [...lower, ...steps, ...(await surveyRecordSteps(machine.files, machine.kitHome, after, false, now))], unchanged);
   });
 }
 
@@ -67,7 +69,7 @@ export async function restoreUninstall(args: ParsedArgs, runtime: CliRuntime): P
       unchanged.push(`no ${RESTORE_SHORTCUT_NAME} runs ${run.path}`);
     }
     steps.push(...(await removeIfThere(runtime, check.path)), ...(await removeIfThere(runtime, run.path)));
-    const survey = await surveyRecordSteps(runtime.files, kitHome, { registered: [], found: kept }, runtime.clock.now());
+    const survey = await surveyRecordSteps(runtime.files, kitHome, { registered: [], found: kept }, true, runtime.clock.now());
     return apply(args, runtime, [...steps, ...survey], unchanged);
   });
 }
