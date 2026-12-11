@@ -6,7 +6,8 @@ import { formatMeeting, type Meeting } from '../../meeting/state.ts';
 import { EVENT_VERSION, type RegisterEvent, type TaskFields } from '../../register/events.ts';
 import { CliHarness, EVENTS_PATH, TEAM_HOME } from '../../testing/cli-harness.ts';
 import { UsageError } from '../args.ts';
-import { windowOf } from './overview.ts';
+import type { ServedCall } from '../../interface/index.ts';
+import { overviewLines, windowOf } from './overview.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -90,5 +91,39 @@ describe('windowOf (T5682)', () => {
       [NOW - HOUR, NOW - 7 * DAY, NOW - DAY, NOW - 7 * DAY, Date.parse('2030-01-07T08:00:00.000Z')],
     );
     assert.throws(() => windowOf('soon', NOW, zone), UsageError);
+  });
+
+  it('names each window for the header', () => {
+    const zone = TimeZone.UTC;
+    const meeting = windowOf('meeting', NOW, zone);
+    assert.deepEqual(
+      [meeting.label(NOW - HOUR), meeting.label(null), windowOf('24h', NOW, zone).label(null), windowOf('7d', NOW, zone).label(null), windowOf('2030-01-07 08:00', NOW, zone).label(null)],
+      ['since the last meeting', 'no meeting has ended, so the last 7 days', 'the last 24 hours', 'the last 7 days', 'since the time given'],
+    );
+  });
+});
+
+describe('overviewLines (T5682)', () => {
+  const call = (fields: Partial<ServedCall>): ServedCall => ({ task: 'T1', title: null, at: iso(NOW - HOUR), by: 'owner', kind: 'owner', category: 'order', changes: [], why: null, ownerSet: false, outcome: null, ...fields });
+
+  it('lists the owner first, an order by its category, and folds approvals to their tasks once each', () => {
+    const lines = overviewLines(
+      [
+        call({ title: { text: 'Ship it', source: 'team' }, why: 'needed now', outcome: 'open' }),
+        call({ task: 'T2', category: 'approval', kind: 'lead', by: 'lead' }),
+        call({ task: 'T2', category: 'approval' }),
+        call({ task: 'T3', category: 'dates', kind: 'lead', by: 'lead', changes: [{ field: 'due', from: null, to: '2030-01-10' }] }),
+      ],
+      'Tue 01-08 09:00 UTC (since the last meeting)',
+      TimeZone.UTC,
+    );
+    assert.deepEqual(lines, [
+      'DECISIONS since Tue 01-08 09:00 UTC (since the last meeting): 1 by the owner, 1 by leaders, 2 approvals',
+      "OWNER'S DECISIONS 1:",
+      '  Tue 01-08 09:00 UTC T1 "Ship it" order by owner, why: "needed now" -> open',
+      "LEADERS' CALLS 1, 0 on what the owner set (!):",
+      '  Tue 01-08 09:00 UTC T3 due none -> 2030-01-10 by lead, why: none given -> no longer in the working set',
+      'APPROVALS 2: T2',
+    ]);
   });
 });
