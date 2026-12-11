@@ -143,7 +143,7 @@ The AI CLIs a session runs in.
 
 | Feature | What it does | Claude Code | Codex CLI | Antigravity CLI |
 | --- | --- | --- | --- | --- |
-| `errors.kinds` | a failed turn told apart by kind: rate limit, overload, auth, context too long, other | partial (missing: a rule of its own for a rate-limit hit and for a context too long), built, not proven live | unsupported: not built for Codex CLI yet | unsupported: Antigravity has no StopFailure error kinds |
+| `errors.kinds` | a failed turn told apart by kind: rate limit, overload, auth, context too long, other | partial (missing: a rule of its own for a context too long), built, not proven live | unsupported: not built for Codex CLI yet | unsupported: Antigravity has no StopFailure error kinds |
 
 ### os
 
