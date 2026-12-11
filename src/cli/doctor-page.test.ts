@@ -8,7 +8,7 @@ const HOOK_FILE = '/chat/secrets.yaml';
 /** The harness with app's alerts naming the page URL by `PAGE_URL` in a secrets file holding `text`. */
 async function keyedHarness(text: string): Promise<CliHarness> {
   const kit = new CliHarness({ ...TEAM, alerts: { pageWebhookFile: HOOK_FILE, pageWebhookKey: 'PAGE_URL' } });
-  await kit.holdSecretDeny();
+  await kit.holdSetUpMachine();
   await kit.files.write(HOOK_FILE, text);
   return kit;
 }
@@ -41,7 +41,7 @@ describe('teamrig doctor: the page webhook', () => {
 
   it('stays clean when no team names a page webhook', async () => {
     const kit = new CliHarness();
-    await kit.holdSecretDeny();
+    await kit.holdSetUpMachine();
     assert.deepEqual(findingLines((await kit.run(['doctor'])).stdout), ['DOCTOR clean, team app']);
   });
 });

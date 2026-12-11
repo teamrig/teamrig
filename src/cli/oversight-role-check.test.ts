@@ -101,7 +101,7 @@ describe('check: ROLE-MISSING (T5477)', () => {
 
   it("shows the lead's start the same warnings, and posts them to the lead's inbox", async () => {
     const kit = new CliHarness(TEAM);
-    await kit.holdSecretDeny();
+    await kit.holdSetUpMachine();
     const start = await kit.run(['start', '--all'], { env: { TEAMRIG_SESSION: 'lead' } });
     assert.equal(start.code, EXIT.ok, start.stderr.join('\n'));
     assert.equal(start.stdout.filter((line) => line.includes('ROLE-MISSING team app')).length, 2, start.stdout.join('\n'));

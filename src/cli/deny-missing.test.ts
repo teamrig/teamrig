@@ -62,7 +62,7 @@ describe('the deny-missing flag', () => {
 
   it('is quiet once the settings hold every line', async () => {
     const kit = new CliHarness();
-    await kit.holdSecretDeny();
+    await kit.holdSetUpMachine();
     const doctor = await kit.run(['doctor'], OPTIONS);
     assert.ok(!doctor.stdout.some((line) => line.includes('deny-missing')), doctor.stdout.join('\n'));
     const check = await kit.run(['check', '--all', '--session', 'lead'], OPTIONS);

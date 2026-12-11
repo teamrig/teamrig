@@ -23,6 +23,7 @@ describe('teamrig doctor: what overrides a model or effort choice', () => {
     await kit.files.write(USER_SETTINGS, JSON.stringify({ ...HELD_DENY, env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', ANTHROPIC_API_KEY: 'not a real key' } }));
     await kit.files.write(PROJECT_SETTINGS, '{ not json');
     await kit.files.write(LOCAL_SETTINGS, JSON.stringify({ env: { CLAUDE_CODE_EFFORT_LEVEL: 'medium' } }));
+    await kit.installAutoMode();
     const result = await kit.run(['doctor'], { env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' } });
     assert.equal(result.code, EXIT.ok);
     // The project settings file that is no JSON object holds no deny rules the AI CLI obeys either, so the secret deny
@@ -50,6 +51,7 @@ describe('teamrig doctor: what overrides a model or effort choice', () => {
   it('stays clean with the variables unset, valid settings and every named model given an effort', async () => {
     const kit = new CliHarness({ ...TEAM, launch: { lead: { model: 'sonnet' }, alpha: { model: 'opus', effort: 'xhigh' } } });
     await kit.files.write(USER_SETTINGS, JSON.stringify({ ...HELD_DENY, env: { DISABLE_TELEMETRY: '1' } }));
+    await kit.installAutoMode();
     assert.deepEqual(findingLines((await kit.run(['doctor'])).stdout), ['DOCTOR clean, team app']);
   });
 });
@@ -63,7 +65,7 @@ describe('teamrig doctor: the project folders the config names', () => {
   it('probes team.project and each launch.<id>.project, and flags the ones that are no folder', async () => {
     const probe = new FakePathProbe({ folders: [web], files: [notes] });
     const kit = new CliHarness(config);
-    await kit.holdSecretDeny();
+    await kit.holdSetUpMachine();
     const result = await kit.run(['doctor'], { probe });
     assert.deepEqual(kinds(findingLines(result.stdout)), ['DOCTOR 2', 'WARN project-missing', 'WARN project-missing']);
     assert.ok(findingLines(result.stdout)[1]?.startsWith(`WARN project-missing team.project names ${shared}, which is missing on this machine`), findingLines(result.stdout)[1]);
@@ -73,14 +75,14 @@ describe('teamrig doctor: the project folders the config names', () => {
   it('stays clean when every one is a folder', async () => {
     const probe = new FakePathProbe({ folders: [shared, web, notes] });
     const kit = new CliHarness(config);
-    await kit.holdSecretDeny();
+    await kit.holdSetUpMachine();
     assert.deepEqual(findingLines((await kit.run(['doctor'], { probe })).stdout), ['DOCTOR clean, team app']);
   });
 
   it("probes a project named by its repository at that repository's main checkout, and names one matching no repository (T5943)", async () => {
     const named = { ...TEAM, team: { id: 'app', project: 'web' }, launch: { alpha: { project: 'docs' } }, delivery: { repos: { web: { mainCheckout: web } } } };
     const kit = new CliHarness(named);
-    await kit.holdSecretDeny();
+    await kit.holdSetUpMachine();
     const result = await kit.run(['doctor'], { probe: new FakePathProbe({ folders: [] }) });
     assert.deepEqual(kinds(findingLines(result.stdout)), ['DOCTOR 1', 'WARN project-missing']);
     assert.ok(findingLines(result.stdout)[1]?.startsWith(`WARN project-missing team.project names ${web}, which is missing on this machine`), findingLines(result.stdout)[1]);
@@ -95,7 +97,7 @@ describe('teamrig doctor: the lists a session holds in its context', () => {
   it("flags the project's newest session whose lists are over their budget", async () => {
     const transcripts = new MemoryTranscripts({ [session]: transcript([skillListingLine(skills(20))]) });
     const kit = new CliHarness(TEAM);
-    await kit.holdSecretDeny();
+    await kit.holdSetUpMachine();
     const result = await kit.run(['doctor'], { transcripts });
     assert.deepEqual(kinds(findingLines(result.stdout)), ['DOCTOR 1', 'WARN context-lists']);
     assert.ok(findingLines(result.stdout)[1]?.includes(`(${session}): `));
@@ -105,7 +107,7 @@ describe('teamrig doctor: the lists a session holds in its context', () => {
   it('stays clean with the lists under their budget', async () => {
     const transcripts = new MemoryTranscripts({ [session]: transcript([skillListingLine(skills(2))]) });
     const kit = new CliHarness(TEAM);
-    await kit.holdSecretDeny();
+    await kit.holdSetUpMachine();
     assert.deepEqual(findingLines((await kit.run(['doctor'], { transcripts })).stdout), ['DOCTOR clean, team app']);
   });
 });
@@ -120,7 +122,7 @@ describe("teamrig doctor: the user's PowerShell history", () => {
 
   it('flags a history file when no profile exists', async () => {
     const kit = new CliHarness(TEAM);
-    await kit.holdSecretDeny();
+    await kit.holdSetUpMachine();
     const result = await kit.run(['doctor'], { platform: 'win32', env, probe });
     assert.deepEqual(kinds(findingLines(result.stdout)), ['DOCTOR 1', 'WARN shell-history']);
     assert.ok(findingLines(result.stdout)[1]?.includes(`in its console in ${history}, `), findingLines(result.stdout)[1]);
@@ -129,11 +131,11 @@ describe("teamrig doctor: the user's PowerShell history", () => {
 
   it("stays clean with a history handler in the profile under OneDrive's Documents, or no history file", async () => {
     const kit = new CliHarness(TEAM);
-    await kit.holdSecretDeny();
+    await kit.holdSetUpMachine();
     await kit.files.write(profile, 'try { Set-PSReadLineOption -AddToHistoryHandler { param([string]$line) $true } } catch { }');
     assert.deepEqual(findingLines((await kit.run(['doctor'], { platform: 'win32', env, probe })).stdout), ['DOCTOR clean, team app']);
     const bare = new CliHarness(TEAM);
-    await bare.holdSecretDeny();
+    await bare.holdSetUpMachine();
     assert.deepEqual(findingLines((await bare.run(['doctor'], { platform: 'win32', env })).stdout), ['DOCTOR clean, team app']);
   });
 });
