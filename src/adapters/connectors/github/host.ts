@@ -7,6 +7,7 @@ import {
   parseLabelFile,
   plainLine,
   targetText,
+  withoutStampFooter,
   withStampFooter,
   type CloseReason,
   type Env,
@@ -407,7 +408,7 @@ export class GitHubIssueHost implements IssueHost {
     if (posted === 'elsewhere') {
       return { kind: 'missing' };
     }
-    return posted === undefined ? { kind: 'failed', reason: `gh printed no author and text for the comment ${id}` } : { kind: 'read', ...posted };
+    return posted === undefined ? { kind: 'failed', reason: `gh printed no author and text for the comment ${id}` } : { kind: 'read', author: posted.author, body: withoutStampFooter(posted.body) };
   }
 
   /**

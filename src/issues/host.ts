@@ -431,8 +431,9 @@ export interface Renamable {
 
 /**
  * One posted comment as a comment edit reads it first: who wrote it, by the login the tracker's viewer read names
- * (Assignees.viewer), and its text; missing when the thread holds no such comment the access can see, a comment of
- * another thread among them; or the read failed.
+ * (Assignees.viewer), and its text without the made-with footer the tracker stamped on it, so it reads as the text
+ * the team wrote and compares with a new one; missing when the thread holds no such comment the access can see, a
+ * comment of another thread among them; or the read failed.
  */
 export type HostPostedComment =
   | { readonly kind: 'read'; readonly author: string; readonly body: string }
