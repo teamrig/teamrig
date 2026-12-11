@@ -4797,9 +4797,9 @@ WAKES shop-web with the meeting's opening prompt once its tab is idle, within ab
 
 A running tab is brought to the front: in Windows Terminal through UI Automation, by its title, in tmux by its
 window's name. The title looked for is `[shop] web`, then the session's name, `shop-web`, ending the title an AI CLI
-wrote over it (Claude Code's `✳ shop-web` while its own title is on). Windows may keep another app's window in
-front: the tab is then selected in its own window (`SELECTED shop-web's Windows Terminal tab, [shop] web, in its window; ...`). A terminal with no call that selects a
-tab by its title prints `NOT FOCUSED shop-web's tab, [shop] web: <why>`, so the owner finds the tab by that title.
+wrote over it, such as `✳ shop-web`. Windows may keep another app's window in front: the tab is then selected in its
+own window (`SELECTED shop-web's Windows Terminal tab, [shop] web, in its window; ...`). A terminal with no call that
+selects a tab by its title prints `NOT FOCUSED shop-web's tab, [shop] web: <why>`, so the owner finds the tab by that title.
 
 A session with no tab running prints `OPENED shop-web (session web) in a new Windows Terminal tab ...; its first
 prompt opens the meeting`. Where no terminal can open it prints `MANUAL` and the command to run; with no room on the
