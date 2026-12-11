@@ -168,7 +168,7 @@ export function chatDepsOf(deps: ConnectorDeps, declaration: ConnectorDeclaratio
   };
 }
 
-/** The default export of a chat connector adapter's entry: its port is built from chatDepsOf, never the full deps. */
+/** The default export of a chat connector's entry: its port is built from chatDepsOf, never the full deps. */
 export function defineChatConnector<Config>(spec: ChatConnectorSpec<Config>): ConnectorAdapter<{ readonly chat: ChatPort }> {
   const { declaration } = spec;
   return {
