@@ -1000,7 +1000,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       (the steps teamrig needs its person to take, as teamrig steps lists them: each one's title, why,
       what it changes and what the person types), replies (the replies the team owes on its trackers,
       as teamrig replies lists them, first due first: each thread's ref and page, title, author, owner,
-      assignee and due time; --owner keeps the ones one session answers), inbox (--session's own
+      assignee and due time; --owner keeps the ones one session answers), decisions (the owner's
+      decisions and the leaders' calls since the last meeting or the last week, the earlier: each
+      one's task, who, when, what it changed from and to, why, and the task's status now), inbox (--session's own
       lines, marking none read: the unread ones and the read ones of the last --since hours, 24
       unless given), sessions (every
       session of your tree of teams: its place, hire, state and unread count; a hire's and a
