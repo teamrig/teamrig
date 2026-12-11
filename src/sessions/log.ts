@@ -114,6 +114,16 @@ export function closedOf(records: readonly SessionLogRecord[], session: string):
   return newest?.kind === 'close' ? newest : undefined;
 }
 
+/**
+ * When teamrig last reopened `session` (its newest reopen record), as epoch ms; undefined when it never did. The idle
+ * check counts a reopened tab quiet from here at the earliest (T6922): a resumed tab may write nothing for minutes, and
+ * its old transcript's last turn would read it quiet since before its close.
+ */
+export function lastReopenAtOf(records: readonly SessionLogRecord[], session: string): number | undefined {
+  const reopen = records.findLast((record): record is ReopenRecord => record.kind === 'reopen' && record.session === session);
+  return reopen === undefined ? undefined : Date.parse(reopen.at);
+}
+
 /** Each session's records, oldest first, by session id: what a reader shows of one session's closes and reopens. */
 export function sessionLogBySession(records: readonly SessionLogRecord[]): ReadonlyMap<string, readonly SessionLogRecord[]> {
   const bySession = new Map<string, SessionLogRecord[]>();

@@ -500,6 +500,35 @@ describe('teamrig idle-close', () => {
     );
   });
 
+  it('keeps a tab teamrig reopened a minute ago, though its old transcript was last written 75 min ago (T6922)', async () => {
+    const alpha = await runningAlpha();
+    const log = new SessionLog(alpha.kit.files, LOG);
+    await log.append({ kind: 'close', session: 'alpha', by: 'idle-pass', at: new Date(NOW - 3 * MINUTE_MS).toISOString(), hostSession: CLAUDE_SESSION, idleMinutes: 75, freedMb: 1300, folder: APP });
+    await log.append({ kind: 'reopen', session: 'alpha', at: new Date(NOW - MINUTE_MS).toISOString(), resumed: CLAUDE_SESSION });
+    const kept = await idleClose(alpha);
+    assert.equal(kept.code, 0, kept.stderr.join('\n'));
+    assert.match(kept.stdout.join('\n'), /^KEPT app-alpha \(session alpha\) has been quiet 1 min; it closes after 60 \(open\.headroom\.closeIdleMinutes\)$/);
+    assert.deepEqual(alpha.processes.ends, []);
+  });
+
+  it('keeps a tab whose start was recorded 2 min ago, though its transcript was last written 75 min ago (T6922)', async () => {
+    const alpha = await runningAlpha();
+    await new SessionRecordStore(alpha.kit.files, { sessions: SESSIONS }).write('alpha', { claudePid: CLAUDE.pid, hostSession: CLAUDE_SESSION, at: new Date(NOW - 2 * MINUTE_MS).toISOString() });
+    const kept = await idleClose(alpha);
+    assert.equal(kept.code, 0, kept.stderr.join('\n'));
+    assert.match(kept.stdout.join('\n'), /^KEPT app-alpha \(session alpha\) has been quiet 2 min; it closes after 60/);
+    assert.deepEqual(alpha.processes.ends, []);
+  });
+
+  it('closes a tab reopened longer than open.headroom.closeIdleMinutes ago and quiet since (T6922)', async () => {
+    const alpha = await runningAlpha(90);
+    await new SessionLog(alpha.kit.files, LOG).append({ kind: 'reopen', session: 'alpha', at: new Date(NOW - 70 * MINUTE_MS).toISOString(), resumed: CLAUDE_SESSION });
+    const closed = await idleClose(alpha);
+    assert.equal(closed.code, 0, closed.stderr.join('\n'));
+    assert.match(closed.stdout.join('\n'), /^CLOSED app-alpha \(session alpha\): quiet 70 min, its AI CLI holds 1300 MB, now free$/);
+    assert.deepEqual(alpha.processes.ends, [{ pid: TAB.pid, how: 'ask' }]);
+  });
+
   it('weighs work as the wake check does: p2 work does not keep it open where only p1 wakes, p1 work does', async () => {
     const alpha = await runningAlpha(75, reply(40_000), undefined, WAKES_P1);
     const added = await alpha.kit.run(['add', '--title', 'Tidy the docs', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--session', 'lead']);
