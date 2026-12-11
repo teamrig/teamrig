@@ -2628,6 +2628,42 @@ REPLIES OWED 1 by web, first due first:
 
 With none owed it prints one line, `NO REPLIES OWED by web: no thread waits on an answer of ours`.
 
+### teamrig overview
+
+Lists the owner's decisions and the leaders' calls on this team's register since the last meeting, so the owner sees
+what was decided without them: the tasks the owner asked for and the owner's answers and edits, then each change a
+leader made to the priority, dates, scope or budget of a task it does not own. Each row gives its time, the task and
+its title, what changed from and to, who made it, the note it was written with (`none given` when there was none)
+and the task's status now. A leader's call on what the owner set (a task the owner asked for, or a field the owner
+set last) is marked `!` and comes first; approvals fold into one count line. A parent team's lead counts as a
+leader here. It reads the register and the meeting file and writes nothing; it is not `teamrig decisions`, the
+batch of waits the lead asks the owner.
+
+Flags:
+
+- `--since <meeting|24h|7d|time>`: where the list starts: `meeting` (the default) at the last meeting's end, or 7
+  days back when none has ended; `24h` or `7d` back from now; or a past time on the team's clock. Anything else is
+  refused.
+- `--json`: the same calls as the `decisions` document of `teamrig read` serves them.
+
+Example:
+
+```sh
+teamrig overview --since 24h
+```
+
+Output:
+
+```text
+DECISIONS since Tue 01-07 10:00 IST (the last 24 hours): 0 by the owner, 2 by leaders, 1 approvals
+LEADERS' CALLS 2, 1 on what the owner set (!):
+! Wed 01-08 11:00 IST T12 "Ship checkout" priority p3 -> p1 by lead, why: "launch moved up" -> in-progress
+  Wed 01-08 09:30 IST T15 "Tidy logs" due none -> 2030-01-10 by web-lead, why: none given -> open
+APPROVALS 1: T9
+```
+
+With no call it prints one line, `NO DECISIONS since ...: neither the owner nor a leader made a call`.
+
 ### teamrig replies assign
 
 Hands the answer a thread waits on to another session, in place of its routed owner, until that wait ends: once we
