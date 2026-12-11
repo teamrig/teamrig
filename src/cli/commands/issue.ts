@@ -202,7 +202,7 @@ async function bodyFileOf(given: string, runtime: CliRuntime, config: KitConfig)
 }
 
 /** The mark some Windows editors write first in a UTF-8 file; it is no part of the text. */
-const BYTE_ORDER_MARK = '﻿';
+const BYTE_ORDER_MARK = '\ufeff';
 
 /**
  * `issue close <owner/name#n> [--comment <text>] [--reason completed|not-planned|duplicate] [--duplicate-of

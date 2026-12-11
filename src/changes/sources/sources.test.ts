@@ -126,7 +126,7 @@ describe('the notes source', () => {
   });
 
   it('reads a front matter line of any length in linear time', async () => {
-    const read = await assertWithin(1000, () => readNote('changes/a.md', note(`area:${' '.repeat(120_000)}open web`)));
+    const read = await assertWithin(1000, () => readNote('changes/a.md', note(`area:${' '.repeat(120_000)}open\u2028web`)));
     assert.equal(read.kind === 'entry' ? read.entry.area : read.warning, 'open web');
   });
 

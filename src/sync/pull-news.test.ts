@@ -290,7 +290,7 @@ describe('pullTasks', () => {
   it("names the pull request instead of a trusted title that is empty, looks like it holds a secret, or is cut to the title's length", () => {
     const titles = pullTasks(
       [
-        opened(pull(27, { head: 'x', title: ' ​ ' })),
+        opened(pull(27, { head: 'x', title: ' \u200b ' })),
         opened(pull(28, { head: 'x', title: `use tok_${'a1'.repeat(4)} here` })),
         opened(pull(29, { head: 'x', authorAssociation: 'COLLABORATOR', author: 'helper', title: 'y'.repeat(60) })),
       ],

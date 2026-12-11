@@ -29,7 +29,7 @@ export function sessionSettingsFiles({ paths, userHome }: SessionSettingsHost, p
 export function jsonObjectOf(text: string): Readonly<Record<string, unknown>> | undefined {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text.replace(/^﻿/, ''));
+    parsed = JSON.parse(text.replace(/^\ufeff/, ''));
   } catch {
     return undefined;
   }

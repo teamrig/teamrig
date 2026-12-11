@@ -219,7 +219,7 @@ describe('planSync', () => {
   });
 
   it("writes the issue's page as teamrig builds it for evidence, never the address the API sent", () => {
-    for (const url of ['https://github.com/acme/web/issues/1\u001b[2J‮', 'https://elsewhere.example/acme/web/issues/1', 'https://github.com/acme/web/issues/1?then=text']) {
+    for (const url of ['https://github.com/acme/web/issues/1\u001b[2J\u202e', 'https://elsewhere.example/acme/web/issues/1', 'https://github.com/acme/web/issues/1?then=text']) {
       const plan = planSync([issue(1, { state: 'closed', stateReason: 'COMPLETED', url })], importedTasks([imported('T1', 1)], GITHUB_SOURCE), RULES, GITHUB_TRACKER);
       assert.deepEqual(plan.steps, [
         { kind: 'status', ref: 'gh:acme/web#1', id: 'T1', input: { status: 'done', note: 'closed on GitHub as completed', evidence: 'https://github.com/acme/web/issues/1' } },

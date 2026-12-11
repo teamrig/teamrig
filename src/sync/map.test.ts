@@ -128,7 +128,7 @@ describe('taskDescription', () => {
   });
 
   it('keeps the lines, turning control and format characters into spaces and closing up blank lines', () => {
-    const body = '\n\n## Steps  \r\n1. log\u001b[31m in‮\r\n\r\n\r\n\r\n2. see\tthe error\n\n';
+    const body = '\n\n## Steps  \r\n1. log\u001b[31m in\u202e\r\n\r\n\r\n\r\n2. see\tthe error\n\n';
     assert.equal(taskDescription(body, SECRETS, 'GitHub'), '## Steps\n1. log [31m in\n\n2. see the error');
   });
 
@@ -179,7 +179,7 @@ describe('secretBody and isSecretBody (T5301)', () => {
 
 describe('taskTitle', () => {
   it('strips control and format characters, so an outside title stays one plain line', () => {
-    assert.equal(taskTitle(issue({ title: 'Fix\u001b[31m login‮\r\nnow' }), 140, 'GitHub'), 'Fix [31m login now');
+    assert.equal(taskTitle(issue({ title: 'Fix\u001b[31m login\u202e\r\nnow' }), 140, 'GitHub'), 'Fix [31m login now');
   });
 
   it('cuts a long title to the cap, never between the halves of a character', () => {
@@ -189,7 +189,7 @@ describe('taskTitle', () => {
   });
 
   it('names the issue when its title has nothing left', () => {
-    assert.equal(taskTitle(issue({ title: ' \u0007​ ' }), 140, 'GitHub'), 'GitHub issue acme/web#7');
+    assert.equal(taskTitle(issue({ title: ' \u0007\u200b ' }), 140, 'GitHub'), 'GitHub issue acme/web#7');
     assert.equal(taskTitle(issue({ title: '' }), 140, 'Jira'), 'Jira issue acme/web#7');
   });
 });

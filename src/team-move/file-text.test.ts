@@ -10,7 +10,7 @@ describe('textOfBytes', () => {
   it('keeps a leading byte order mark, so the text writes back byte for byte', () => {
     const bytes = Uint8Array.from([0xef, 0xbb, 0xbf, 0x61]);
     const text = textOfBytes(bytes);
-    assert.equal(text, '﻿a');
+    assert.equal(text, '\ufeffa');
     assert.deepEqual(Uint8Array.from(Buffer.from(text ?? '', 'utf8')), bytes);
   });
 

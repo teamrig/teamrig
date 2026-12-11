@@ -110,7 +110,7 @@ describe('the texts', () => {
   });
 
   it("keeps an outsider's title and login to one plain line", () => {
-    const [row] = owedReplies(clocksOf(clock(1, { title: 'Crash\n‮evil', author: 'ada\u0007' })), 'alpha', T0, TARGETS);
+    const [row] = owedReplies(clocksOf(clock(1, { title: 'Crash\n\u202eevil', author: 'ada\u0007' })), 'alpha', T0, TARGETS);
     assert.ok(row !== undefined);
     assert.equal(replyRowText(row, T0, zone), 'gh:acme/web#1 (bug, alpha) "Crash evil" by ada: waited 0 h, due 11-16 08:00 UTC');
   });

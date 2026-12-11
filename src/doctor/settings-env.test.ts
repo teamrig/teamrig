@@ -54,7 +54,7 @@ describe('readSettingsEnv', () => {
   });
 
   it('reads a file that starts with a byte order mark', async () => {
-    const files = new MemoryFiles({ [USER]: `﻿${JSON.stringify({ env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' } })}` });
+    const files = new MemoryFiles({ [USER]: `\ufeff${JSON.stringify({ env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' } })}` });
     assert.deepEqual(await readSettingsEnv(files, [USER]), [{ kind: 'env', path: USER, env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' } }]);
   });
 

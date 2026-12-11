@@ -17,7 +17,7 @@ export interface JobLogExcerpt {
 const ESCAPE_SEQUENCE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 
 /** The time Actions writes at the head of each log line, which a reader of the excerpt does not need. */
-const LINE_TIME = /^﻿?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/;
+const LINE_TIME = /^\ufeff?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/;
 
 /**
  * The excerpt of what `gh run view --job <id> --log-failed` printed: each line is `<job>\t<step>\t<time> <text>`, the
