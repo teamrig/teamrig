@@ -2670,6 +2670,10 @@ APPROVALS 1: T9
 
 With no call it prints one line, `NO DECISIONS since ...: neither the owner nor a leader made a call`.
 
+The daily meeting's agenda lists the same leaders' calls since the meeting before, as `LEADERS' CALLS`, `!` ones
+first. A leader's `update` with no `--note` that makes such a call on a task the owner asked for prints a
+`WARN` line, as the owner reads it with `why: none given`; the write stands.
+
 ### teamrig replies assign
 
 Hands the answer a thread waits on to another session, in place of its routed owner, until that wait ends: once we

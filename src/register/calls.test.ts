@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { callRows, type CallRow, type CallsInput } from './calls.ts';
+import { callRows, notelessOwnerCalls, type CallRow, type CallsInput } from './calls.ts';
 import { EVENT_VERSION, type RegisterEvent, type TaskFields, type UpdateEvent } from './events.ts';
 import { foldEvents, type Task } from './fold.ts';
 import type { TaskStatus } from './model.ts';
@@ -143,5 +143,27 @@ describe('callRows: the window', () => {
 
   it('skips an event on a task it does not know', () => {
     assert.deepEqual(rowsOf([update(10, 'lead', { priority: 1 })]), []);
+  });
+});
+
+describe('notelessOwnerCalls (T5682)', () => {
+  const before = (fields: Partial<TaskFields> = {}): Task => {
+    const task = foldEvents([create(9, fields)]).tasks.get('T1');
+    assert.ok(task !== undefined);
+    return task;
+  };
+  const noteless = (task: Task, events: readonly RegisterEvent[]): CallRow[] => notelessOwnerCalls({ before: task, events }, 'owner', (by) => LEADERS.has(by));
+
+  it("finds a leader's noteless change to a task the owner asked for, and its drop", () => {
+    const owners = before({ source: 'owner' });
+    assert.deepEqual(noteless(owners, [update(10, 'lead', { due: '2030-01-20' })]).map((row) => row.category), ['dates']);
+    assert.deepEqual(noteless(owners, [status(10, 'lead', 'dropped')]).map((row) => row.category), ['scope']);
+  });
+
+  it('finds none with a note, on a task someone else asked for, on the leader own task, or from a session that leads none', () => {
+    assert.deepEqual(noteless(before({ source: 'owner' }), [update(10, 'lead', { priority: 1 }, { note: 'the release needs it' })]), []);
+    assert.deepEqual(noteless(before(), [update(10, 'lead', { priority: 1 })]), []);
+    assert.deepEqual(noteless(before({ source: 'owner', owner: 'lead' }), [update(10, 'lead', { priority: 1 })]), []);
+    assert.deepEqual(noteless(before({ source: 'owner' }), [update(10, 'alpha', { priority: 1 })]), []);
   });
 });

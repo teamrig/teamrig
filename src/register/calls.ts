@@ -237,3 +237,26 @@ class CallReader {
 export function callRows(input: CallsInput): CallRow[] {
   return new CallReader(input).rows();
 }
+
+/** A write as `update` made it: the task before it and the events it wrote, oldest first. */
+export interface WrittenCall {
+  readonly before: Task;
+  readonly events: readonly RegisterEvent[];
+}
+
+/**
+ * The leaders' calls a write made with no note on a task the owner asked for (T5682): those the owner overview and the
+ * meeting's agenda show marked `!` with `why: none given`, so `update` warns the leader as it writes (only a task's owner sets its status, so a leader's drop never comes through `set`). Read
+ * from the write alone, so a field the owner set last on a task someone else asked for is left to the overview, which
+ * replays the window: finding it here would replay the task's whole history on every write.
+ */
+export function notelessOwnerCalls(write: WrittenCall, ownerSource: string, isLeader: (by: string) => boolean): CallRow[] {
+  return callRows({
+    atStart: new Map([[write.before.id, write.before]]),
+    events: write.events,
+    since: Number.NEGATIVE_INFINITY,
+    until: Number.POSITIVE_INFINITY,
+    ownerSource,
+    isLeader,
+  }).filter((row) => row.kind === 'lead' && row.ownerSet && row.why === null);
+}
