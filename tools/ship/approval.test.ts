@@ -347,9 +347,10 @@ describe("sensitivePathsOf: the security verdict's paths stay sensitive under th
   ];
   /** Paths named like docs or tests that still steer an agent or a gate, which the sensitive list carves out of the low-risk one. */
   const CARVED = ['docs/CLAUDE.md', 'docs/.claude/commands/x.md', 'docs/skills/x/SKILL.md', 'tools/ship/approval.test.ts', 'src/merge/merge.test.ts', 'src/testing/fake-guard.ts'];
+  const hostGlobs = shippedHostGlobs();
 
   it('names each of them, and clears only docs text and pictures', async () => {
-    const team = await standing(await waitingKit(), 'alpha', await shippedHostGlobs()());
+    const team = await standing(await waitingKit(), 'alpha', await hostGlobs());
     assert.deepEqual(sensitivePathsOf([...VERDICT, ...CARVED], team), [...VERDICT, ...CARVED]);
     const ranOnHost = ['src/cli/list.test.ts', 'src/testing/fake-steps.ts', 'web/app.spec.tsx', 'docs/build.ts', 'docs/setup.sh', 'docs/tools/run.mjs'];
     assert.deepEqual(sensitivePathsOf(ranOnHost, team), ranOnHost, 'tests and any code, in docs too, run on the host');
@@ -359,24 +360,24 @@ describe("sensitivePathsOf: the security verdict's paths stay sensitive under th
   });
 
   it("keeps the gate's own code, secrets and agent rules sensitive inside a team's broad low-risk folder", async () => {
-    const broad = { lowRisk: ['*'], sensitive: [...DEFAULT_SENSITIVE_PATHS, ...(await shippedHostGlobs()())] };
+    const broad = { lowRisk: ['*'], sensitive: [...DEFAULT_SENSITIVE_PATHS, ...(await hostGlobs())] };
     const held = ['src/config/defaults.ts', 'src/cli/ship-approval.ts', 'src/register/approval.ts', 'src/core/secrets.ts', 'tsconfig.json', 'plugins/teamrig/skills/a/SKILL.md', 'src/CLAUDE.md'];
     assert.deepEqual(sensitivePathsOf([...held, 'src/pane/view.ts'], broad), held);
   });
 
   it("keeps every shipped host's instruction files and folders sensitive in a team whose own lists name none of them", async () => {
     const kit = new CliHarness({ ...TEAM, pushGuard: { lowRiskPaths: ['*'], sensitivePaths: [] } });
-    const team = await mergeStandingOf(kit.runtime(), 'app', 'alpha', 'T1', await shippedHostGlobs()());
+    const team = await mergeStandingOf(kit.runtime(), 'app', 'alpha', 'T1', await hostGlobs());
     const held = ['CLAUDE.md', 'CLAUDE.local.md', 'src/.claude/settings.json', 'plugins/x/.claude-plugin/plugin.json', 'GEMINI.md', '.agents/rules.md'];
     assert.deepEqual(sensitivePathsOf([...held, 'src/pane/view.ts'], team), held);
   });
 
   it("keeps a host's instruction files sensitive when its paths port is not built, under the default lists and a team's list naming none (T3448)", async () => {
     const codex = ['AGENTS.md', 'docs/AGENTS.override.md', 'docs/x/AGENTS.md', 'src/.codex/hooks.json'];
-    const byDefault = await standing(await waitingKit(), 'alpha', await shippedHostGlobs()());
+    const byDefault = await standing(await waitingKit(), 'alpha', await hostGlobs());
     assert.deepEqual(sensitivePathsOf([...codex, 'docs/commands.md'], byDefault), codex);
     const kit = new CliHarness({ ...TEAM, pushGuard: { lowRiskPaths: ['*'], sensitivePaths: ['tools/**'] } });
-    const team = await mergeStandingOf(kit.runtime(), 'app', 'alpha', 'T1', await shippedHostGlobs()());
+    const team = await mergeStandingOf(kit.runtime(), 'app', 'alpha', 'T1', await hostGlobs());
     assert.deepEqual(sensitivePathsOf([...codex, 'src/pane/view.ts'], team), codex);
   });
 });
@@ -492,6 +493,7 @@ describe('clearMerge', () => {
 
 describe('changedPathsOf: the paths a head changes over main, as the review gate lists them (T3448)', () => {
   let repo: TempRepo;
+  let template: TempRepo;
   const git = (args: readonly string[]): string => repo.git(...args);
   const commitFiles = (subject: string, files: Readonly<Record<string, string>>): void => {
     for (const [path, text] of Object.entries(files)) repo.write(path, text);
@@ -499,14 +501,21 @@ describe('changedPathsOf: the paths a head changes over main, as the review gate
     repo.git('commit', '-q', '-m', subject);
   };
 
-  beforeEach(() => {
-    repo = new TempRepo('changed').init();
+  before(() => {
+    repo = new TempRepo('changed-template').init();
     repo.git('symbolic-ref', 'HEAD', 'refs/heads/main');
     commitFiles('base', { 'src/a.ts': 'a\n', 'src/old.ts': 'old\n', 'dist/a.js': 'a\n' });
     repo.git('checkout', '-q', '-b', 't1-change');
+    template = repo;
+  });
+
+  beforeEach(() => {
+    repo = new TempRepo('changed').copyFrom(template);
   });
 
   afterEach(() => repo.remove());
+
+  after(() => template.remove());
 
   it('lists an edit, an added file, both sides of a rename, and a name with a space, less the generated folders', () => {
     commitFiles('core: change', { 'src/a.ts': 'a2\n', 'docs/a b.md': 'doc\n', 'dist/a.js': 'a2\n', 'dist/new.js': 'n\n' });
@@ -602,10 +611,15 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
   let repo: TempRepo;
   const git = (args: readonly string[]): string => repo.git(...args);
   const commitFiles = (subject: string, files: Readonly<Record<string, string>>): string => {
+    const allTracked = Object.keys(files).every((path) => repo.has(path));
     for (const [path, text] of Object.entries(files)) repo.write(path, text);
-    repo.git('add', '--', ...Object.keys(files));
-    repo.git('commit', '-q', '-m', subject);
-    return repo.git('rev-parse', 'HEAD').trim();
+    if (allTracked) {
+      repo.git('commit', '-q', '-a', '-m', subject);
+    } else {
+      repo.git('add', '--', ...Object.keys(files));
+      repo.git('commit', '-q', '-m', subject);
+    }
+    return repo.head();
   };
   const raise = (version: string): string => commitFiles(`plugin: version ${version}`, { [MANIFEST]: manifest(version), [VERSION_TS]: versionTs(version) });
   const patch = (rev = 'HEAD'): string => changePatch(git, rev, 'main', WRITES);
@@ -614,6 +628,8 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
   // main's base commit and t1-change's one commit on it, built once with git and copied per test (T5032): each test
   // then starts at t1-change with no git run of its own setup.
   let template: TempRepo;
+  let stampedCache: { readonly repo: TempRepo; readonly approved: string } | undefined;
+  let sinceCache: { readonly repo: TempRepo; readonly approved: string } | undefined;
 
   before(() => {
     repo = new TempRepo('approval-template').init();
@@ -630,7 +646,11 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
 
   afterEach(() => repo.remove());
 
-  after(() => template.remove());
+  after(() => {
+    stampedCache?.repo.remove();
+    sinceCache?.repo.remove();
+    template.remove();
+  });
 
   it('is a sha256, the same on the same change', () => {
     assert.match(patch(), /^[0-9a-f]{64}$/);
@@ -713,19 +733,27 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
 
   /**
    * A change that adds config migration 2, stamped with the version it ships in, approved at its raise to 0.2.0; then
-   * main takes 0.2.0, and the same change is made again on it, its raise and stamp set to 0.3.0 (T3419).
+   * main takes 0.2.0, and the same change is made again on it, its raise and stamp set to 0.3.0 (T3419). Built once
+   * and copied per test, like `template` above.
    */
   function stampedAgain(): string {
-    commitFiles('config: migration 2', { [MIGRATE_TS]: `${migration(1, '0.1.0')}${migration(2, '0.2.0')}` });
-    raise('0.2.0');
-    const approved = repo.git('rev-parse', 'HEAD').trim();
-    repo.git('checkout', '-q', 'main');
-    raise('0.2.0');
-    repo.git('checkout', '-q', '-b', 't1-again');
-    commitFiles('core: a', { 'src/a.ts': lines(1, 20).replace('line 15\n', 'line fifteen\n'), 'src/new.ts': 'new\n' });
-    commitFiles('config: migration 2', { [MIGRATE_TS]: `${migration(1, '0.1.0')}${migration(2, '0.3.0')}` });
-    raise('0.3.0');
-    return approved;
+    if (stampedCache === undefined) {
+      const saved = repo;
+      repo = new TempRepo('approval-stamped-template').copyFrom(template);
+      commitFiles('config: migration 2', { [MIGRATE_TS]: `${migration(1, '0.1.0')}${migration(2, '0.2.0')}` });
+      const approved = raise('0.2.0');
+      repo.git('checkout', '-q', 'main');
+      raise('0.2.0');
+      repo.git('checkout', '-q', '-b', 't1-again');
+      commitFiles('core: a', { 'src/a.ts': lines(1, 20).replace('line 15\n', 'line fifteen\n'), 'src/new.ts': 'new\n' });
+      commitFiles('config: migration 2', { [MIGRATE_TS]: `${migration(1, '0.1.0')}${migration(2, '0.3.0')}` });
+      raise('0.3.0');
+      stampedCache = { repo, approved };
+      repo = saved;
+    }
+    repo.remove();
+    repo = new TempRepo('approval-stamped').copyFrom(stampedCache.repo);
+    return stampedCache.approved;
   }
 
   it("keeps the fingerprint and each patch id when a migration's release stamp is set again with the raise on a newer main (T3419)", () => {
@@ -745,23 +773,31 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
 
   /**
    * A change that adds a docs line naming the version it ships in, approved at its raise to 0.2.0; then main takes
-   * 0.2.0, and the same change is made again on it, its raise and the line's version set to 0.3.0 (#1411).
+   * 0.2.0, and the same change is made again on it, its raise and the line's version set to 0.3.0 (#1411). Built once
+   * and copied per test.
    */
   function sinceAgain(): string {
-    const docs = (version: string): Record<string, string> => ({
-      [GUIDE]: `${GUIDE_BASE}- \`open.idle.x\` (since ${version}) reopens it.\n`,
-      [SCHEMA]: `{ "x": { "description": "Reopens it (since ${version})." } }\n`,
-    });
-    commitFiles('docs: x', docs('0.2.0'));
-    raise('0.2.0');
-    const approved = repo.git('rev-parse', 'HEAD').trim();
-    repo.git('checkout', '-q', 'main');
-    raise('0.2.0');
-    repo.git('checkout', '-q', '-b', 't1-again');
-    commitFiles('core: a', { 'src/a.ts': lines(1, 20).replace('line 15\n', 'line fifteen\n'), 'src/new.ts': 'new\n' });
-    commitFiles('docs: x', docs('0.3.0'));
-    raise('0.3.0');
-    return approved;
+    if (sinceCache === undefined) {
+      const saved = repo;
+      repo = new TempRepo('approval-since-template').copyFrom(template);
+      const docs = (version: string): Record<string, string> => ({
+        [GUIDE]: `${GUIDE_BASE}- \`open.idle.x\` (since ${version}) reopens it.\n`,
+        [SCHEMA]: `{ "x": { "description": "Reopens it (since ${version})." } }\n`,
+      });
+      commitFiles('docs: x', docs('0.2.0'));
+      const approved = raise('0.2.0');
+      repo.git('checkout', '-q', 'main');
+      raise('0.2.0');
+      repo.git('checkout', '-q', '-b', 't1-again');
+      commitFiles('core: a', { 'src/a.ts': lines(1, 20).replace('line 15\n', 'line fifteen\n'), 'src/new.ts': 'new\n' });
+      commitFiles('docs: x', docs('0.3.0'));
+      raise('0.3.0');
+      sinceCache = { repo, approved };
+      repo = saved;
+    }
+    repo.remove();
+    repo = new TempRepo('approval-since').copyFrom(sinceCache.repo);
+    return sinceCache.approved;
   }
 
   it("keeps the fingerprint and each patch id when an added docs line's since is set again with the raise on a newer main (#1411)", () => {
@@ -783,14 +819,9 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
   });
 
   it('keeps the fingerprint of a head whose raise is not committed yet, its stamp the next release, made again on a newer main (T3419)', () => {
-    commitFiles('config: migration 2', { [MIGRATE_TS]: `${migration(1, '0.1.0')}${migration(2, '0.2.0')}` });
-    const approved = repo.git('rev-parse', 'HEAD').trim();
-    repo.git('checkout', '-q', 'main');
-    raise('0.2.0');
-    repo.git('checkout', '-q', '-b', 't1-again');
-    commitFiles('core: a', { 'src/a.ts': lines(1, 20).replace('line 15\n', 'line fifteen\n'), 'src/new.ts': 'new\n' });
-    commitFiles('config: migration 2', { [MIGRATE_TS]: `${migration(1, '0.1.0')}${migration(2, '0.3.0')}` });
-    raise('0.3.0');
+    // In `stampedAgain()`, `approved~1` is the exact unraised head (migration 2 stamped 0.2.0 before the 0.2.0 raise),
+    // and HEAD is the same change made again on main at 0.2.0 with stamp and raise at 0.3.0.
+    const approved = `${stampedAgain()}~1`;
     assert.equal(patch(), patch(approved));
     assert.deepEqual(workChanges(workCommitsOf(git, approved, 'main', WRITES), workCommitsOf(git, 'HEAD', 'main', WRITES)), []);
   });
@@ -897,19 +928,25 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
 describe('a branch stacked on a parent that merged first keeps its approval once rebased past the parent (T3343)', () => {
   const WRITES = shipWritesOf(['dist/', MANIFEST, VERSION_TS], TEAMRIG_VERSION_FILES, TEAMRIG_RELEASE_STAMPS);
   let repo: TempRepo;
+  let template: TempRepo;
   const git = (args: readonly string[]): string => repo.git(...args);
   const commitFiles = (subject: string, files: Readonly<Record<string, string>>): string => {
+    const allTracked = Object.keys(files).every((path) => repo.has(path));
     for (const [path, text] of Object.entries(files)) repo.write(path, text);
-    repo.git('add', '--', ...Object.keys(files));
-    repo.git('commit', '-q', '-m', subject);
-    return repo.git('rev-parse', 'HEAD').trim();
+    if (allTracked) {
+      repo.git('commit', '-q', '-a', '-m', subject);
+    } else {
+      repo.git('add', '--', ...Object.keys(files));
+      repo.git('commit', '-q', '-m', subject);
+    }
+    return repo.head();
   };
   const raise = (version: string): string => commitFiles(`plugin: version ${version}`, { [MANIFEST]: manifest(version), [VERSION_TS]: versionTs(version) });
   let parentWork = '';
   let approved = '';
 
-  beforeEach(() => {
-    repo = new TempRepo('approval-stacked').init();
+  before(() => {
+    repo = new TempRepo('approval-stacked-template').init();
     repo.git('symbolic-ref', 'HEAD', 'refs/heads/main');
     commitFiles('base', { 'src/a.ts': 'a\n', 'dist/a.js': 'a\n', [MANIFEST]: manifest('0.1.0'), [VERSION_TS]: versionTs('0.1.0') });
     repo.git('checkout', '-q', '-b', 't8-parent');
@@ -926,9 +963,14 @@ describe('a branch stacked on a parent that merged first keeps its approval once
     repo.git('checkout', '-q', '-b', 't9-rebased');
     repo.git('cherry-pick', approved.slice(0, 12) + '~1');
     raise('0.2.1');
+    template = repo;
   });
 
-  afterEach(() => repo.remove());
+  beforeEach(() => {
+    repo = template;
+  });
+
+  after(() => template.remove());
 
   const landed = (rev: string): readonly WorkCommit[] => landedRun(workCommitsOf(git, rev, 'main', WRITES), workCommitsOf(git, 'main', rev, WRITES));
 
@@ -959,7 +1001,9 @@ describe('a branch stacked on a parent that merged first keeps its approval once
     assert.throws(() => reads.workOf('HEAD'), /regenerated path x/);
   });
 
-  it('still tells an edited own commit apart', () => {
+  it('still tells an edited own commit apart', (t) => {
+    repo = new TempRepo('approval-stacked').copyFrom(template);
+    t.after(() => repo.remove());
     commitFiles('core: c, more', { 'src/c.ts': 'c, more\n' });
     assert.notEqual(changePatchFrom(git, parentWork, approved, WRITES), changePatch(git, 'HEAD', 'main', WRITES));
   });

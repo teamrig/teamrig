@@ -32,9 +32,16 @@ class FakeSuiteChild extends EventEmitter implements WatchedChild {
 /** A stream that keeps what is written to it. */
 class Collected extends Writable {
   private readonly chunks: string[] = [];
+  private readonly onWrite: ((text: string) => void) | undefined;
+
+  constructor(onWrite?: (text: string) => void) {
+    super();
+    this.onWrite = onWrite;
+  }
 
   override _write(chunk: Buffer, _encoding: BufferEncoding, done: (error?: Error | null) => void): void {
     this.chunks.push(chunk.toString('utf8'));
+    this.onWrite?.(this.text());
     done();
   }
 
@@ -43,8 +50,8 @@ class Collected extends Writable {
   }
 }
 
-function echoes(): SuiteEcho & { readonly out: Collected; readonly err: Collected } {
-  return { out: new Collected(), err: new Collected() };
+function echoes(onOut?: (text: string) => void): SuiteEcho & { readonly out: Collected; readonly err: Collected } {
+  return { out: new Collected(onOut), err: new Collected() };
 }
 
 /** A tree kill that records each pid and settles only when the test releases it. */
@@ -71,6 +78,31 @@ function hostCpu(cpu: FakeHostCpu): CpuGate {
 
 /** A host with CPU to spare: the silence limit stays as set. */
 const calm = (): CpuGate => hostCpu(new FakeHostCpu(80));
+
+/**
+ * A calm host whose look waits for `ready` before declaring room (capped at `waitMs` so a child that never prints is
+ * still stopped and fails the assertion). Lets the real-process idle test keep a short idle window after output
+ * without flaking when a loaded host takes seconds to start node.
+ */
+function calmAfter(ready: Promise<void>, waitMs: number): { readonly cpu: SuiteHostCpu; cancel(): void } {
+  let timer: NodeJS.Timeout | undefined;
+  const gate = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, waitMs);
+    void ready.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+  return {
+    cpu: {
+      look: async () => {
+        await gate;
+        return { kind: 'room', idlePct: 100 };
+      },
+    },
+    cancel: () => clearTimeout(timer),
+  };
+}
 
 /** A sleep between the gate's two CPU reads that ends only when the test wakes it, to land output during the read. */
 function heldSleep(): { readonly sleep: Sleep; wake(): void } {
@@ -258,15 +290,34 @@ describe('runSuite', () => {
   });
 
   it('kills a real program that prints once and then never ends', async () => {
-    const echo = echoes();
+    let markStarted = (): void => {};
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const echo = echoes((text) => {
+      if (text.includes('started')) {
+        markStarted();
+      }
+    });
     const script = "process.stdout.write('started'); setInterval(() => {}, 1000);";
-    // The idle clock starts at spawn, and calm() turns off the busy-host stretch, so a short window can end before a
-    // loaded host has even started node ('' is not 'started'). The first output gets a load-tolerant window; the
-    // program's silence after it still ends the run.
-    const idleMs = 10_000;
-    const end = await runSuite({ program: process.execPath, args: ['-e', script], cwd: process.cwd(), env: process.env, idleMs }, process.platform, kill, echo, calm());
-    assert.deepEqual(end, { kind: 'idle', silentMs: idleMs });
-    assert.equal(echo.out.text(), 'started');
+    // The idle clock starts at spawn, so a short window can fire before a loaded host has started node. Holding the
+    // CPU look until `'started'` arrives lets the startup tolerate load while keeping the post-output silence short:
+    // watchSuite drops any pre-output look once `'started'` arrives and then kills after one `idleMs` of silence.
+    const idleMs = 100;
+    const host = calmAfter(started, 15_000);
+    try {
+      const end = await runSuite(
+        { program: process.execPath, args: ['-e', script], cwd: process.cwd(), env: process.env, idleMs },
+        process.platform,
+        kill,
+        echo,
+        host.cpu,
+      );
+      assert.deepEqual(end, { kind: 'idle', silentMs: idleMs });
+      assert.equal(echo.out.text(), 'started');
+    } finally {
+      host.cancel();
+    }
   });
 });
 

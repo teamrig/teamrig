@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { catchUp, ownDiff, type CatchUpDeps, type CatchUpRequest } from './catch-up.ts';
 import { TEAMRIG_REGENERATION, listedPaths, regenerationFor, workPathspec } from './regenerate.ts';
@@ -150,29 +150,81 @@ test('a head not checked out, or a repo dir with uncommitted changes, is refused
   }
 });
 
+/** Template and config folders made for this file, removed once the file ends. */
+const templates: string[] = [];
+
+after(() => {
+  for (const root of templates) rmSync(root, { recursive: true, force: true });
+});
+
+/** Makes its value the first time it is asked for and hands that same one back after. */
+function once<T>(make: () => T): () => T {
+  let made: { readonly value: T } | undefined;
+  return () => (made ??= { value: make() }).value;
+}
+
+/** Inherited git variables must never steer a throwaway test repo. */
+const INHERITED_GIT = /^GIT(?:HUB)?_/i;
+
+/** Shared isolated global gitconfig for real-git tests in this file: no system config, no background maintenance. */
+const gitConfigFile = once((): string => {
+  const dir = mkdtempSync(join(tmpdir(), 'catch-up-gitconfig-'));
+  templates.push(dir);
+  const path = join(dir, 'gitconfig');
+  writeFileSync(path, '[maintenance]\n\tauto = false\n[user]\n\tname = t\n\temail = t@example.com\n[commit]\n\tgpgsign = false\n[core]\n\tautocrlf = false\n');
+  return path;
+});
+
+const baseEnv = once((): Readonly<Record<string, string>> => {
+  const inherited = Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && !INHERITED_GIT.test(entry[0]));
+  return { ...Object.fromEntries(inherited), GIT_CONFIG_GLOBAL: gitConfigFile(), GIT_CONFIG_NOSYSTEM: '1' };
+});
+
+function gitEnv(ceiling: string): Readonly<Record<string, string>> {
+  return { ...baseEnv(), GIT_CEILING_DIRECTORIES: ceiling };
+}
+
+/** Reads HEAD's loose sha directly when present so fixture setup skips a `git rev-parse HEAD` spawn. */
+function headSha(dir: string, git: (...args: string[]) => string): string {
+  const gitDir = join(dir, '.git');
+  try {
+    const head = readFileSync(join(gitDir, 'HEAD'), 'utf8').trim();
+    const sha = head.startsWith('ref: ') ? readFileSync(join(gitDir, ...head.slice(5).split('/')), 'utf8').trim() : head;
+    if (/^[0-9a-f]{40}$/.test(sha)) return sha;
+  } catch {
+    // Packed ref: fall back to git.
+  }
+  return git('rev-parse', 'HEAD');
+}
+
 test("a main edit within git's 3 context lines of the change changes its own diff; one further away does not (the security review's F1)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'catch-up-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const git = (...args: string[]): string => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  const env = gitEnv(dir);
+  const git = (...args: string[]): string => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env }).trim();
   const filler = Array.from({ length: 6 }, (_, at) => `// line ${at}`);
   const write = (lines: readonly string[]): void => writeFileSync(join(dir, 'guard.ts'), `${lines.join('\n')}\n`);
-  const commit = (lines: readonly string[]): string => {
+  const commit = (lines: readonly string[], tracked = true): string => {
     write(lines);
-    git('add', '-A');
-    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'x');
-    return git('rev-parse', 'HEAD');
+    if (tracked) {
+      git('commit', '-q', '-a', '-m', 'x');
+    } else {
+      git('add', 'guard.ts');
+      git('commit', '-q', '-m', 'x');
+    }
+    return headSha(dir, git);
   };
   const BASE_LINES = ['export function check(cmd) {', '  const c = parse(cmd);', '  log(c);', '  return allow();', '}', ...filler, 'export const far = 1;'];
-  git('init', '-q');
-  const base = commit(BASE_LINES);
+  git('init', '-q', '--template=');
+  const base = commit(BASE_LINES, false);
   const change = commit(BASE_LINES.flatMap((line) => (line === '  log(c);' ? [line, '  if (isForce(c)) return deny();'] : [line])));
   const own = ownDiff(git, base, change);
   const onMain = (from: string, to: string): string => {
     git('checkout', '-q', base);
     const tip = commit(BASE_LINES.map((line) => (line === from ? to : line)));
     git('checkout', '-q', change);
-    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'rebase', '-q', tip);
-    return ownDiff(git, tip, git('rev-parse', 'HEAD'));
+    git('rebase', '-q', tip);
+    return ownDiff(git, tip, headSha(dir, git));
   };
   assert.notEqual(onMain('  const c = parse(cmd);', '  const c = parse(cmd).slice(1);'), own, 'the added check now tests another value');
   assert.equal(onMain('export const far = 1;', 'export const far = 2;'), own);
@@ -181,18 +233,23 @@ test("a main edit within git's 3 context lines of the change changes its own dif
 test("two different changes have different own diffs even where the repo's attributes filter the file's diff through a textconv (T3358)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'catch-up-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const git = (...args: string[]): string => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
-  const commit = (content: string): string => {
+  const env = gitEnv(dir);
+  const git = (...args: string[]): string => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env }).trim();
+  const commit = (content: string, tracked = true): string => {
     writeFileSync(join(dir, 'a.txt'), content);
-    git('add', '-A');
-    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'x');
-    return git('rev-parse', 'HEAD');
+    if (tracked) {
+      git('commit', '-q', '-a', '-m', 'x');
+    } else {
+      git('add', '-A');
+      git('commit', '-q', '-m', 'x');
+    }
+    return headSha(dir, git);
   };
-  git('init', '-q');
+  git('init', '-q', '--template=');
   // A textconv that prints nothing makes every version of a.txt read alike, so a diff through it shows no change.
-  git('config', 'diff.same.textconv', 'true');
+  appendFileSync(join(dir, '.git', 'config'), '\n[diff "same"]\n\ttextconv = true\n');
   writeFileSync(join(dir, '.gitattributes'), '*.txt diff=same\n');
-  const base = commit('base\n');
+  const base = commit('base\n', false);
   const allowed = commit('allow\n');
   git('checkout', '-q', base);
   const denied = commit('deny\n');
@@ -224,56 +281,46 @@ interface TeamrigRepo {
   readonly build: () => void;
   readonly commitFiles: (files: Readonly<Record<string, string>>, message: string) => string;
   readonly raise: (version: string, message: string) => string;
+  /** Publishes a local commit to the bare origin ref directly (origin shares objects via alternates), skipping setup `git push`. */
+  readonly publish: (branch: string, sha?: string) => void;
 }
 
 /**
  * Real-git catch-up tests start from repos built once for the file and copied per test (T5032, T5274): the git runs
  * that make them took most of each test's time on a loaded Windows host, and copying their files costs far less.
- * These are the template folders made so far, removed once the file ends.
  */
-const templates: string[] = [];
 
-after(() => {
-  for (const root of templates) rmSync(root, { recursive: true, force: true });
-});
-
-/** Makes its value the first time it is asked for and hands that same one back after. */
-function once<T>(make: () => T): () => T {
-  let made: { readonly value: T } | undefined;
-  return () => (made ??= { value: make() }).value;
-}
-
-/** A copy of the repo and origin under `from` in a new folder, with its remote and hooks folder re-pointed there. */
+/** A copy of the repo and origin under `from` in a new folder: relative origin and hooks paths resolve inside it. */
 function copyOf(from: string, prefix: string): { readonly root: string; readonly repo: TeamrigRepo } {
   const root = mkdtempSync(join(tmpdir(), prefix));
   cpSync(from, root, { recursive: true });
-  const repo = baseRepo(root);
-  // The copy's remote and hooks folder still name the template's; each copy talks only to its own origin.
-  repo.git('remote', 'set-url', 'origin', join(root, 'origin.git'));
-  repo.git('config', 'core.hooksPath', join(root, 'no-hooks'));
-  return { root, repo };
+  return { root, repo: baseRepo(root) };
 }
 
 /** The base repo every real-git test starts from: one commit at 0.1.0 and its dist, pushed to no origin yet. */
 const baseTemplate = once((): string => {
   const root = mkdtempSync(join(tmpdir(), 'catch-up-template-'));
   templates.push(root);
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', join(root, 'origin.git')]);
+  const env = gitEnv(root);
+  execFileSync('git', ['init', '-q', '--template=', '--bare', '-b', 'main', join(root, 'origin.git')], { env });
+  mkdirSync(join(root, 'origin.git', 'objects', 'info'), { recursive: true });
+  // Sharing work's object store lets setup publish branches by writing origin's loose ref (0.1 ms vs ~350 ms `git push` on Windows).
+  writeFileSync(join(root, 'origin.git', 'objects', 'info', 'alternates'), '../../work/.git/objects\n');
   mkdirSync(join(root, 'work'));
-  const { git, commitFiles, build } = baseRepo(root);
-  git('init', '-q', '-b', 'main');
-  for (const [key, value] of [['user.name', 't'], ['user.email', 't@example.com'], ['commit.gpgsign', 'false'], ['core.hooksPath', join(root, 'no-hooks')], ['core.autocrlf', 'false']] as const) git('config', key, value);
-  git('remote', 'add', 'origin', join(root, 'origin.git'));
+  const { dir, git, commitFiles, build } = baseRepo(root);
+  git('init', '-q', '--template=', '-b', 'main');
+  // Relative remote and hooks paths stay inside each copy without spawning `git remote set-url` or `git config`.
+  appendFileSync(join(dir, '.git', 'config'), '\n[core]\n\thooksPath = ../no-hooks\n[remote "origin"]\n\turl = ../origin.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n');
   commitFiles({ 'src/a.ts': 'export const a = 1;\n', [KIT]: "export const KIT_VERSION = '0.1.0';\n", [PLUGIN]: '{\n  "name": "teamrig",\n  "version": "0.1.0"\n}\n', 'README.md': '# r\n', [RELEASE]: release('0.0.5') }, 'base');
   build();
   commitFiles({}, 'build: the first dist');
   return root;
 });
 
-/** A template built on the base: a copy of it with `setUp` run once, and what `setUp` returned. */
-function templateOnBase<S>(prefix: string, setUp: (repo: TeamrigRepo) => S): () => S & { readonly root: string } {
+/** A template built on `from` (baseTemplate by default) with `setUp` run once, and what `setUp` returned. */
+function templateOn<S>(prefix: string, setUp: (repo: TeamrigRepo) => S, from: () => string = baseTemplate): () => S & { readonly root: string } {
   return once(() => {
-    const { root, repo } = copyOf(baseTemplate(), prefix);
+    const { root, repo } = copyOf(from(), prefix);
     templates.push(root);
     return { ...setUp(repo), root };
   });
@@ -289,7 +336,8 @@ function teamrigRepo(t: { after: (fn: () => void) => void }, from: string = base
 /** The steps on the repo at `<root>/work`, whatever is in it yet. */
 function baseRepo(root: string): TeamrigRepo {
   const dir = join(root, 'work');
-  const git = (...args: string[]): string => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  const env = gitEnv(root);
+  const git = (...args: string[]): string => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env }).trim();
   const write = (path: string, text: string): void => {
     mkdirSync(join(dir, path, '..'), { recursive: true });
     writeFileSync(join(dir, path), text);
@@ -298,17 +346,30 @@ function baseRepo(root: string): TeamrigRepo {
     for (const name of readdirSync(join(dir, 'src')).filter((file) => file.endsWith('.ts'))) write(`plugins/teamrig/dist/${name.replace(/\.ts$/, '.js')}`, `// built\n${readFileSync(join(dir, 'src', name), 'utf8')}`);
   };
   const commitFiles = (files: Readonly<Record<string, string>>, message: string): string => {
+    const paths = Object.keys(files);
+    const allTracked = paths.length > 0 && paths.every((path) => existsSync(join(dir, path)));
     for (const [path, text] of Object.entries(files)) write(path, text);
-    git('add', '-A');
-    git('commit', '-q', '-s', '-m', message);
-    return git('rev-parse', 'HEAD');
+    if (allTracked) {
+      git('commit', '-q', '-s', '-a', '-m', message);
+    } else {
+      git('add', '-A');
+      git('commit', '-q', '-s', '-m', message);
+    }
+    return headSha(dir, git);
   };
   const raise = (version: string, message: string): string => {
-    commitFiles({ [PLUGIN]: `{\n  "name": "teamrig",\n  "version": "${version}"\n}\n`, [KIT]: `export const KIT_VERSION = '${version}';\n` }, message);
+    write(PLUGIN, `{\n  "name": "teamrig",\n  "version": "${version}"\n}\n`);
+    write(KIT, `export const KIT_VERSION = '${version}';\n`);
+    git('commit', '-q', '-s', '-a', '-m', message);
     build();
     return commitFiles({}, 'build: rebuild the plugin dist');
   };
-  return { dir, git, build, commitFiles, raise };
+  const publish = (branch: string, sha: string = headSha(dir, git)): void => {
+    const ref = join(root, 'origin.git', 'refs', 'heads', ...branch.split('/'));
+    mkdirSync(dirname(ref), { recursive: true });
+    writeFileSync(ref, `${sha}\n`);
+  };
+  return { dir, git, build, commitFiles, raise, publish };
 }
 
 /** What the change and main each commit before main moves past the change. */
@@ -320,21 +381,44 @@ interface MovedPastWork {
 const MOVED_PAST_WORK: MovedPastWork = { work: { 'src/a.ts': 'export const a = 2;\n' } };
 const MAIN_WORK: Readonly<Record<string, string>> = { 'src/b.ts': 'export const b = 1;\n' };
 
-/** Moves main to 0.2.0 with `mainWork` and its dist, pushed; then commits `work` from the base on HEAD at 0.1.1, pushed. */
-function moveMainPast({ git, commitFiles, raise }: TeamrigRepo, { work, mainWork = MAIN_WORK }: MovedPastWork): { readonly base: string; readonly tip: string; readonly sha: string } {
-  const base = git('rev-parse', 'HEAD');
-  commitFiles(mainWork, 'main: its own work');
+/** main moved to 0.2.0 with MAIN_WORK and its dist, pushed to origin, ready to branch from `base`. */
+const mainMovedTemplate = templateOn('catch-up-main-moved-template-', ({ dir, git, commitFiles, raise, publish }) => {
+  const base = headSha(dir, git);
+  commitFiles(MAIN_WORK, 'main: its own work');
   const tip = raise('0.2.0', 'plugin: version 0.2.0, b arrives');
-  git('push', '-q', 'origin', 'main');
+  publish('main', tip);
+  return { base, tip };
+});
+
+/** Commits `work` from `base` on HEAD at 0.1.1 and publishes it to origin. */
+function commitBranchWork({ git, commitFiles, raise, publish }: TeamrigRepo, base: string, work: Readonly<Record<string, string>>): string {
   git('switch', '-q', '--create', HEAD, base);
   commitFiles(work, 'a: a changes (T9)');
   const sha = raise('0.1.1', 'plugin: version 0.1.1, a changes (T9)\n\nThe raise for a.');
-  git('push', '-q', 'origin', HEAD);
+  publish(HEAD, sha);
+  return sha;
+}
+
+/** Moves main to 0.2.0 with `mainWork` and its dist, published; then commits `work` from the base on HEAD at 0.1.1, published. */
+function moveMainPast(repo: TeamrigRepo, { work, mainWork = MAIN_WORK }: MovedPastWork): { readonly base: string; readonly tip: string; readonly sha: string } {
+  const { git, commitFiles, raise, publish } = repo;
+  const base = headSha(repo.dir, git);
+  commitFiles(mainWork, 'main: its own work');
+  const tip = raise('0.2.0', 'plugin: version 0.2.0, b arrives');
+  publish('main', tip);
+  const sha = commitBranchWork(repo, base, work);
   return { base, tip, sha };
 }
 
 /** The repo main moved past with the default work, shared by most tests that read it. */
-const movedPastTemplate = templateOnBase('catch-up-moved-template-', (repo) => moveMainPast(repo, MOVED_PAST_WORK));
+const movedPastTemplate = templateOn(
+  'catch-up-moved-template-',
+  (repo) => {
+    const { base, tip } = mainMovedTemplate();
+    return { base, tip, sha: commitBranchWork(repo, base, MOVED_PAST_WORK.work) };
+  },
+  () => mainMovedTemplate().root,
+);
 
 /**
  * main moved to 0.2.0 with its own work (a new src/b.ts unless `change` says) and dist; the change, from the base,
@@ -344,6 +428,11 @@ function movedPast(t: { after: (fn: () => void) => void }, change?: MovedPastWor
   if (change === undefined) {
     const made = movedPastTemplate();
     return catchUpOf(teamrigRepo(t, made.root), made);
+  }
+  if (change.mainWork === undefined) {
+    const { root, base, tip } = mainMovedTemplate();
+    const repo = teamrigRepo(t, root);
+    return catchUpOf(repo, { base, tip, sha: commitBranchWork(repo, base, change.work) });
   }
   const repo = teamrigRepo(t);
   return catchUpOf(repo, moveMainPast(repo, change));
@@ -363,8 +452,9 @@ test('a teamrig head main moved past drops its version and dist commits, replays
   assert.equal(caught.kind, 'rebased');
   const head = caught.kind === 'rebased' ? caught.head : '';
   assert.equal(head, HEAD);
-  assert.equal(git('rev-parse', 'HEAD'), caught.kind === 'rebased' ? caught.sha : '');
-  assert.equal(git('ls-remote', '--heads', 'origin', `refs/heads/${HEAD}`).split('\t')[0], git('rev-parse', 'HEAD'), 'pushed to the same branch, so the same pull request');
+  const rebased = headSha(dir, git);
+  assert.equal(rebased, caught.kind === 'rebased' ? caught.sha : '');
+  assert.equal(git('--git-dir', join(dir, '..', 'origin.git'), 'rev-parse', `refs/heads/${HEAD}`), rebased, 'pushed to the same branch, so the same pull request');
   assert.deepEqual(git('log', '--format=%s', `${tip}..HEAD`).split('\n'), ['build: rebuild the plugin dist', 'plugin: version 0.2.1, a changes (T9)', 'a: a changes (T9)']);
   assert.match(git('log', '-1', '--format=%B', 'HEAD~1'), /^plugin: version 0\.2\.1, a changes \(T9\)\n\nThe raise for a\.\n\nSigned-off-by: t <t@example\.com>$/);
   assert.match(git('log', '-1', '--format=%B', 'HEAD'), /^build: rebuild the plugin dist\n\nCompiled from the commits above by npm run build\.\n\n(.+\n)*Co-Authored-By: /);
@@ -376,38 +466,36 @@ test('a teamrig head main moved past drops its version and dist commits, replays
   assert.equal(git('show', 'HEAD:plugins/teamrig/dist/b.js'), "// built\nexport const b = 1;", 'main\'s own dist stays');
   assert.equal(git('status', '--porcelain'), '');
   assert.equal(ownDiff(git, tip, 'HEAD', workPathspec(TEAMRIG_REGENERATION)), ownDiff(git, base, sha, workPathspec(TEAMRIG_REGENERATION)), 'the approved work, unchanged');
-  assert.deepEqual(log, [`main moved to ${tip.slice(0, 7)}, which ${HEAD} ${sha.slice(0, 7)} does not contain: replayed its work with the same diff, raised the version 0.1.1 again as 0.2.1, rebuilt the dist (1 file(s)), and pushed it to ${HEAD} ${git('rev-parse', 'HEAD').slice(0, 7)}; merging that`]);
+  assert.deepEqual(log, [`main moved to ${tip.slice(0, 7)}, which ${HEAD} ${sha.slice(0, 7)} does not contain: replayed its work with the same diff, raised the version 0.1.1 again as 0.2.1, rebuilt the dist (1 file(s)), and pushed it to ${HEAD} ${rebased.slice(0, 7)}; merging that`]);
 });
 
 test('a teamrig head with no raise and no dist replays its work and makes nothing again (T2988)', (t) => {
-  const repo = teamrigRepo(t);
-  const { git, commitFiles, raise } = repo;
-  const base = git('rev-parse', 'HEAD');
-  commitFiles({ 'src/b.ts': 'export const b = 1;\n' }, 'main: its own work');
-  const tip = raise('0.2.0', 'plugin: version 0.2.0');
+  const { root, base, tip } = mainMovedTemplate();
+  const repo = teamrigRepo(t, root);
+  const { git, commitFiles, publish } = repo;
   git('switch', '-q', '--create', HEAD, base);
   const sha = commitFiles({ 'tools/x.ts': 'export const x = 1;\n' }, 'tools: x');
-  git('push', '-q', 'origin', HEAD);
+  publish(HEAD, sha);
   const log: string[] = [];
   const caught = catchUp({ git, log: (line) => log.push(line), ...NO_REGENERATION }, { head: HEAD, tip, main: 'main', regenerated: listedPaths(TEAMRIG_REGENERATION) });
   assert.equal(caught.kind, 'rebased');
   assert.deepEqual(git('log', '--format=%s', `${tip}..HEAD`).split('\n'), ['tools: x']);
   assert.match(log[0] ?? '', new RegExp(`does not contain: replayed its work with the same diff, nothing to make again, and pushed it to ${HEAD} `));
-  assert.notEqual(git('rev-parse', 'HEAD'), sha);
+  assert.notEqual(headSha(repo.dir, git), sha);
 });
 
 test('a teamrig head caught up onto a main that tracks no dist drops its dist commit and builds none (T4355)', (t) => {
   const repo = teamrigRepo(t);
-  const { git, commitFiles } = repo;
-  const base = git('rev-parse', 'HEAD');
+  const { git, commitFiles, publish } = repo;
+  const base = headSha(repo.dir, git);
   git('rm', '-r', '-q', '--cached', 'plugins/teamrig/dist');
   const tip = commitFiles({ '.gitignore': 'plugins/teamrig/dist/\n' }, 'build: main tracks no dist');
-  git('push', '-q', 'origin', 'main');
+  publish('main', tip);
   git('switch', '-q', '--create', HEAD, base);
   commitFiles({ 'src/a.ts': 'export const a = 2;\n' }, 'a: a changes (T9)');
   repo.build();
-  commitFiles({}, 'build: rebuild the plugin dist');
-  git('push', '-q', 'origin', HEAD);
+  const sha = commitFiles({}, 'build: rebuild the plugin dist');
+  publish(HEAD, sha);
   const log: string[] = [];
   const builds: string[] = [];
   const deps: CatchUpDeps = {
@@ -426,35 +514,46 @@ test('a teamrig head caught up onto a main that tracks no dist drops its dist co
 });
 
 /** The repo dir as a refused catch-up must leave it: on the head, clean, and no new branch here or on origin. */
-function assertRestored(git: (...args: string[]) => string, sha: string): void {
-  assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), HEAD);
-  assert.equal(git('rev-parse', 'HEAD'), sha);
+function assertRestored(dir: string, git: (...args: string[]) => string, sha: string): void {
+  assert.equal(readFileSync(join(dir, '.git', 'HEAD'), 'utf8').trim(), `ref: refs/heads/${HEAD}`);
+  assert.equal(headSha(dir, git), sha);
   assert.equal(git('status', '--porcelain', '--untracked-files=all'), '');
-  assert.equal(git('branch', '--list', `${HEAD}-*`), '', 'no new branch here');
-  assert.equal(git('ls-remote', '--heads', 'origin', `refs/heads/${HEAD}-*`), '', 'no new branch on origin');
-  assert.equal(git('ls-remote', '--heads', 'origin', `refs/heads/${HEAD}`).split('\t')[0], sha, 'origin still holds the head as it was');
+  const localRefs = readdirSync(join(dir, '.git', 'refs', 'heads')).filter((name) => name.startsWith(`${HEAD}-`));
+  assert.deepEqual(localRefs, [], 'no new branch here');
+  const originHeads = new Map(
+    git('--git-dir', join(dir, '..', 'origin.git'), 'for-each-ref', '--format=%(refname:lstrip=2) %(objectname)', 'refs/heads/')
+      .split('\n')
+      .flatMap((line): readonly (readonly [string, string])[] => {
+        const [name, oid] = line.split(' ');
+        return name !== undefined && oid !== undefined ? [[name, oid]] : [];
+      }),
+  );
+  assert.deepEqual([...originHeads.keys()].filter((name) => name.startsWith(`${HEAD}-`)), [], 'no new branch on origin');
+  assert.equal(originHeads.get(HEAD), sha, 'origin still holds the head as it was');
 }
 
 const reasonOf = (caught: ReturnType<typeof catchUp>): string => (caught.kind === 'refused' ? caught.reason : '');
 
 /** main moved to 0.2.0, and the change's tools edit from the base checked out on HEAD, unpushed: what each manifestChange starts from. */
-const manifestTemplate = templateOnBase('catch-up-manifest-template-', ({ git, commitFiles, raise }) => {
-  const base = git('rev-parse', 'HEAD');
-  commitFiles(MAIN_WORK, 'main: its own work');
-  const tip = raise('0.2.0', 'plugin: version 0.2.0');
-  git('push', '-q', 'origin', 'main');
-  git('switch', '-q', '--create', HEAD, base);
-  commitFiles({ 'tools/x.ts': 'export const x = 1;\n' }, 'tools: x');
-  return { base, tip };
-});
+const manifestTemplate = templateOn(
+  'catch-up-manifest-template-',
+  ({ git, commitFiles }) => {
+    const { base, tip } = mainMovedTemplate();
+    git('switch', '-q', '--create', HEAD, base);
+    commitFiles({ 'tools/x.ts': 'export const x = 1;\n' }, 'tools: x');
+    return { base, tip };
+  },
+  () => mainMovedTemplate().root,
+);
 
 /** main moved to 0.2.0; the change, from the base at 0.1.0, carries a tools edit and then what `change` commits (T4298). */
 function manifestChange(t: { after: (fn: () => void) => void }, change: (repo: TeamrigRepo) => void) {
   const { root, base, tip } = manifestTemplate();
   const repo = teamrigRepo(t, root);
   change(repo);
-  repo.git('push', '-q', 'origin', HEAD);
-  return catchUpOf(repo, { base, tip, sha: repo.git('rev-parse', 'HEAD') });
+  const sha = headSha(repo.dir, repo.git);
+  repo.publish(HEAD, sha);
+  return catchUpOf(repo, { base, tip, sha });
 }
 
 const SET_MANIFEST = (version: string): string => `fix(release): the release manifest starts from main's version, ${version} (T9)`;
@@ -490,23 +589,31 @@ const manifest = (version: string, repository: string, description = 'd'): strin
 const OLD_URL = 'https://example.com/old/teamrig';
 const NEW_URL = 'https://example.com/new/teamrig';
 
+/** Shared base for repositoryChange: plugin.json updated, branch pushed, main ready for its 0.2.0 raise. */
+const repositoryChangeTemplate = templateOn('catch-up-repo-change-template-', ({ git, commitFiles, publish }) => {
+  const base = commitFiles({ [PLUGIN]: manifest('0.1.0', OLD_URL) }, 'plugin: describe it');
+  git('switch', '-q', '--create', HEAD, base);
+  commitFiles({ [PLUGIN]: manifest('0.1.0', NEW_URL) }, 'plugin: the repository moved (T9)');
+  const sha = commitFiles({ [PLUGIN]: manifest('0.1.1', NEW_URL), [KIT]: "export const KIT_VERSION = '0.1.1';\n" }, 'plugin: version 0.1.1 (T9)');
+  publish(HEAD, sha);
+  git('switch', '-q', 'main');
+  commitFiles(MAIN_WORK, 'main: its own work');
+  return { base, sha };
+});
+
 /**
  * main, from a base whose plugin.json is `manifest`, moved to 0.2.0 with `mainDescription`; the change edits its
  * repository URL alone, then raises to 0.1.1 (T5869).
  */
 function repositoryChange(t: { after: (fn: () => void) => void }, mainDescription = 'd') {
-  const repo = teamrigRepo(t);
-  const { git, commitFiles, build } = repo;
-  const base = commitFiles({ [PLUGIN]: manifest('0.1.0', OLD_URL) }, 'plugin: describe it');
-  commitFiles(MAIN_WORK, 'main: its own work');
+  const { root, base, sha } = repositoryChangeTemplate();
+  const repo = teamrigRepo(t, root);
+  const { git, commitFiles, build, publish } = repo;
   commitFiles({ [PLUGIN]: manifest('0.2.0', OLD_URL, mainDescription), [KIT]: "export const KIT_VERSION = '0.2.0';\n" }, 'plugin: version 0.2.0');
   build();
   const tip = commitFiles({}, 'build: rebuild the plugin dist');
-  git('push', '-q', 'origin', 'main');
-  git('switch', '-q', '--create', HEAD, base);
-  commitFiles({ [PLUGIN]: manifest('0.1.0', NEW_URL) }, 'plugin: the repository moved (T9)');
-  const sha = commitFiles({ [PLUGIN]: manifest('0.1.1', NEW_URL), [KIT]: "export const KIT_VERSION = '0.1.1';\n" }, 'plugin: version 0.1.1 (T9)');
-  git('push', '-q', 'origin', HEAD);
+  publish('main', tip);
+  git('switch', '-q', HEAD);
   return catchUpOf(repo, { base, tip, sha });
 }
 
@@ -520,23 +627,23 @@ test('a commit that edits plugin.json beyond its version is replayed as work and
 });
 
 test("a plugin.json edit that replays cleanly but reads otherwise on main's tip is refused, the repo dir back on the head (T5869)", (t) => {
-  const { git, request, deps, sha } = repositoryChange(t, 'main describes it');
+  const { dir, git, request, deps, sha } = repositoryChange(t, 'main describes it');
   assert.match(reasonOf(catchUp(deps, request)), /its work in plugins\/teamrig\/\.claude-plugin\/plugin\.json reads otherwise when replayed onto that tip: rebase it by hand/);
-  assertRestored(git, sha);
+  assertRestored(dir, git, sha);
 });
 
 test('a work commit that conflicts with main is aborted and refused, the repo dir back on the head (T2988)', (t) => {
-  const { git, request, deps, sha } = movedPast(t, { work: { 'src/a.ts': 'export const a = 2;\n' }, mainWork: { 'src/a.ts': 'export const a = 3;\n' } });
+  const { dir, git, request, deps, sha } = movedPast(t, { work: { 'src/a.ts': 'export const a = 2;\n' }, mainWork: { 'src/a.ts': 'export const a = 3;\n' } });
   assert.match(reasonOf(catchUp(deps, request)), /, and replaying its commit [0-9a-f]{9} onto that tip conflicts: rebase it by hand, ship it again with its plan \(ship\.ts <dir> <plan\.json> --merge\)/);
-  assertRestored(git, sha);
+  assertRestored(dir, git, sha);
 });
 
 // Every rule that refuses a change before any rebase runs on a fake git in regenerate.test.ts; this is the one real-git
 // proof that such a refusal reaches the ship's reason and leaves the repo dir as it was (T5032).
 test('a commit that mixes work with the version files is refused before any rebase (T2988)', (t) => {
-  const { git, request, deps, sha } = movedPast(t, { work: { 'src/a.ts': 'export const a = 2;\n', [KIT]: "export const KIT_VERSION = '0.1.1';\n" } });
+  const { dir, git, request, deps, sha } = movedPast(t, { work: { 'src/a.ts': 'export const a = 2;\n', [KIT]: "export const KIT_VERSION = '0.1.1';\n" } });
   assert.match(reasonOf(catchUp(deps, request)), /, and its commit [0-9a-f]{9} changes the version files or the dist together with its work, so they cannot be made again apart: ship it again with its plan/);
-  assertRestored(git, sha);
+  assertRestored(dir, git, sha);
 });
 
 test('a failed build is refused with its error, its leftovers cleaned and the repo dir back on the head (T2988)', (t) => {
@@ -549,24 +656,25 @@ test('a failed build is refused with its error, its leftovers cleaned and the re
     },
   };
   assert.match(reasonOf(catchUp(failing, request)), /, and making its version raise or dist again on that tip failed: tsc: error TS2322$/);
-  assertRestored(git, sha);
+  assertRestored(dir, git, sha);
 });
 
 test('a failed push of a caught-up head is refused, the repo dir back on the head (T2988)', (t) => {
-  const { git, request, deps, sha } = movedPast(t);
+  const { dir, git, request, deps, sha } = movedPast(t);
   git('remote', 'set-url', '--push', 'origin', join(tmpdir(), 'no-such-origin-t2988.git'));
   const caught = catchUp(deps, request);
   assert.match(reasonOf(caught), /, and pushing it caught up to t9-change failed: /);
   git('config', '--unset', 'remote.origin.pushurl');
-  assertRestored(git, sha);
+  assertRestored(dir, git, sha);
 });
 
 test('another merge landing the same version while the catch-up push runs its gate is caught up again and lands with the next version (T4131)', (t) => {
   const { git, dir, request, deps, sha } = movedPast(t);
   // Another session's merge, from its own clone: its raise takes 0.2.1, the version this catch-up raises to.
   const other = join(dir, '..', 'other');
-  execFileSync('git', ['clone', '-q', join(dir, '..', 'origin.git'), other]);
-  const inOther = (...args: string[]): string => execFileSync('git', ['-C', other, '-c', 'user.name=o', '-c', 'user.email=o@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+  const otherEnv = gitEnv(join(dir, '..'));
+  execFileSync('git', ['clone', '-q', '--template=', join(dir, '..', 'origin.git'), other], { env: otherEnv });
+  const inOther = (...args: string[]): string => execFileSync('git', ['-C', other, ...args], { encoding: 'utf8', env: otherEnv }).trim();
   let gateRuns = 0;
   const racing: CatchUpDeps = {
     ...deps,
@@ -586,7 +694,7 @@ test('another merge landing the same version while the catch-up push runs its ga
   assert.equal(first.kind, 'moved');
   const landed = inOther('rev-parse', 'HEAD');
   assert.equal(first.kind === 'moved' ? first.tip : '', landed);
-  assertRestored(git, sha);
+  assertRestored(dir, git, sha);
 
   const second = catchUp(racing, { ...request, tip: first.kind === 'moved' ? first.tip : '' });
   assert.equal(second.kind, 'rebased');
@@ -594,10 +702,35 @@ test('another merge landing the same version while the catch-up push runs its ga
   assert.equal(git('merge-base', 'HEAD', landed), landed, 'on the other merge');
   assert.equal(readFileSync(join(dir, PLUGIN), 'utf8'), '{\n  "name": "teamrig",\n  "version": "0.2.2"\n}\n');
   assert.equal(readFileSync(join(dir, KIT), 'utf8'), "export const KIT_VERSION = '0.2.2';\n");
-  assert.equal(git('ls-remote', '--heads', 'origin', `refs/heads/${HEAD}`).split('\t')[0], git('rev-parse', 'HEAD'));
+  assert.equal(git('--git-dir', join(dir, '..', 'origin.git'), 'rev-parse', `refs/heads/${HEAD}`), headSha(dir, git));
 });
 
 type Files = Readonly<Record<string, string>>;
+
+/** Shared start for stacked tests: main at 0.2.0, t8-parent branched from base with its first commit. */
+const stackedBaseTemplate = templateOn(
+  'catch-up-stacked-base-template-',
+  ({ git, commitFiles }) => {
+    const { base } = mainMovedTemplate();
+    git('switch', '-q', '--create', 't8-parent', base);
+    commitFiles({ 'src/a.ts': 'export const a = 2;\n' }, "a: the parent's work 1 (T8)");
+    return { base };
+  },
+  () => mainMovedTemplate().root,
+);
+
+/** Shared start for stacked tests whose parent has only its first commit: t8-parent raised to 0.1.1, HEAD with c=1. */
+const stackedDefaultParentTemplate = templateOn(
+  'catch-up-stacked-parent-template-',
+  ({ git, commitFiles, raise }) => {
+    const { base } = stackedBaseTemplate();
+    raise('0.1.1', 'plugin: version 0.1.1, a changes (T8)');
+    git('switch', '-q', '--create', HEAD);
+    commitFiles({ 'src/c.ts': 'export const c = 1;\n' }, 'c: c arrives 1 (T9)');
+    return { base };
+  },
+  () => stackedBaseTemplate().root,
+);
 
 /**
  * A head stacked on a parent branch (t8-parent, cut from the base) that rebase-merged first (T3343): main holds the
@@ -606,23 +739,32 @@ type Files = Readonly<Record<string, string>>;
  * `landedWork` what main lands of it (the same by default); `ownWork` the head's own.
  */
 function stackedOnLanded(t: { after: (fn: () => void) => void }, options: { parentWork?: readonly Files[]; landedWork?: readonly Files[]; ownWork?: readonly Files[] } = {}) {
+  const defaultParent = options.parentWork === undefined;
   const parentWork = options.parentWork ?? [{ 'src/a.ts': 'export const a = 2;\n' }];
-  const repo = teamrigRepo(t);
-  const { git, commitFiles, raise } = repo;
-  const base = git('rev-parse', 'HEAD');
-  commitFiles({ 'src/b.ts': 'export const b = 1;\n' }, 'main: its own work');
-  raise('0.2.0', 'plugin: version 0.2.0, b arrives');
-  git('switch', '-q', '--create', 't8-parent', base);
-  parentWork.forEach((files, at) => commitFiles(files, `a: the parent's work ${at + 1} (T8)`));
-  raise('0.1.1', 'plugin: version 0.1.1, a changes (T8)');
-  git('switch', '-q', '--create', HEAD);
-  (options.ownWork ?? [{ 'src/c.ts': 'export const c = 1;\n' }]).forEach((files, at) => commitFiles(files, `c: c arrives ${at + 1} (T9)`));
+  const ownWork = options.ownWork ?? [{ 'src/c.ts': 'export const c = 1;\n' }];
+  let repo: TeamrigRepo;
+  let base: string;
+  if (defaultParent) {
+    const made = stackedDefaultParentTemplate();
+    base = made.base;
+    repo = teamrigRepo(t, made.root);
+    ownWork.slice(1).forEach((files, at) => repo.commitFiles(files, `c: c arrives ${at + 2} (T9)`));
+  } else {
+    const made = stackedBaseTemplate();
+    base = made.base;
+    repo = teamrigRepo(t, made.root);
+    parentWork.slice(1).forEach((files, at) => repo.commitFiles(files, `a: the parent's work ${at + 2} (T8)`));
+    repo.raise('0.1.1', 'plugin: version 0.1.1, a changes (T8)');
+    repo.git('switch', '-q', '--create', HEAD);
+    ownWork.forEach((files, at) => repo.commitFiles(files, `c: c arrives ${at + 1} (T9)`));
+  }
+  const { git, commitFiles, raise, publish } = repo;
   const sha = raise('0.1.2', 'plugin: version 0.1.2, c arrives (T9)');
-  git('push', '-q', 'origin', HEAD);
+  publish(HEAD, sha);
   git('switch', '-q', 'main');
   (options.landedWork ?? parentWork).forEach((files, at) => commitFiles(files, `a: the parent's work ${at + 1} (T8)`));
   const tip = raise('0.2.1', 'plugin: version 0.2.1, a changes (T8)');
-  git('push', '-q', 'origin', 'main');
+  publish('main', tip);
   git('switch', '-q', HEAD);
   const logs: string[] = [];
   const request: CatchUpRequest = { head: HEAD, tip, main: 'main', regenerated: listedPaths(TEAMRIG_REGENERATION) };
@@ -639,36 +781,36 @@ test("a head stacked on a parent that merged first replays only its own work fro
 });
 
 test("a stacked head in a repo that makes nothing again is rebased from the parent's tip, its own diff read from there (T3343)", (t) => {
-  const { git, commitFiles } = teamrigRepo(t);
-  const base = git('rev-parse', 'HEAD');
+  const { dir, git, commitFiles, publish } = teamrigRepo(t);
+  const base = headSha(dir, git);
   commitFiles({ 'src/b.ts': 'export const b = 1;\n' }, 'main: its own work');
   git('switch', '-q', '--create', HEAD, base);
   commitFiles({ 'src/a.ts': 'export const a = 2;\n' }, "a: the parent's work (T8)");
   const sha = commitFiles({ 'src/c.ts': 'export const c = 1;\n' }, 'c: c arrives (T9)');
-  git('push', '-q', 'origin', HEAD);
+  publish(HEAD, sha);
   git('switch', '-q', 'main');
   const tip = commitFiles({ 'src/a.ts': 'export const a = 2;\n' }, "a: the parent's work (T8)");
-  git('push', '-q', 'origin', 'main');
+  publish('main', tip);
   git('switch', '-q', HEAD);
   const deps: CatchUpDeps = { git, log: () => undefined, readText: () => '', writeText: () => undefined, build: () => undefined };
   const caught = catchUp(deps, { head: HEAD, tip, main: 'main', regenerated: [] });
   assert.equal(reasonOf(caught), '');
   assert.deepEqual(git('log', '--format=%s', `${tip}..HEAD`).split('\n'), ['c: c arrives (T9)']);
-  assert.notEqual(git('rev-parse', 'HEAD'), sha);
+  assert.notEqual(headSha(dir, git), sha);
 });
 
 test("a stacked head with a commit main holds after its own work is refused, untouched (T3343)", (t) => {
   const late = { 'src/d.ts': 'export const d = 1;\n' };
-  const { git, request, deps, sha } = stackedOnLanded(t, { ownWork: [{ 'src/c.ts': 'export const c = 1;\n' }, late], landedWork: [{ 'src/a.ts': 'export const a = 2;\n' }, late] });
+  const { dir, git, request, deps, sha } = stackedOnLanded(t, { ownWork: [{ 'src/c.ts': 'export const c = 1;\n' }, late], landedWork: [{ 'src/a.ts': 'export const a = 2;\n' }, late] });
   assert.match(reasonOf(catchUp(deps, request)), /, and its commit [0-9a-f]{9} is on main already but follows the branch's own work: rebase it by hand, push it under a new name and merge that$/);
-  assertRestored(git, sha);
+  assertRestored(dir, git, sha);
 });
 
 test('a head stacked on a parent amended before it merged is refused at the amended commit, untouched (T3343)', (t) => {
-  const { git, request, deps, sha } = stackedOnLanded(t, {
+  const { dir, git, request, deps, sha } = stackedOnLanded(t, {
     parentWork: [{ 'src/a.ts': 'export const a = 2;\n' }, { 'src/e.ts': 'export const e = 1;\n' }],
     landedWork: [{ 'src/a.ts': 'export const a = 2;\n' }, { 'src/e.ts': 'export const e = 2;\n' }],
   });
   assert.match(reasonOf(catchUp(deps, request)), /, and replaying its commit [0-9a-f]{9} onto that tip conflicts: rebase it by hand/);
-  assertRestored(git, sha);
+  assertRestored(dir, git, sha);
 });
