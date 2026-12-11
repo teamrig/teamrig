@@ -2,6 +2,7 @@ import { DOCUMENT_CONNECTORS } from '../../composition/document-connectors.ts';
 import { parseTypedInstant, typedTimeHint } from '../../core/time.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import type { ServedCall } from '../../interface/index.ts';
+import { listed } from '../../meeting/agenda.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { openTeamKit, requireConfig, teamZone } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -86,6 +87,21 @@ export function overviewLines(calls: readonly ServedCall[], since: string, zone:
     lines.push(`APPROVALS ${approvals.length}: ${[...new Set(approvals.map((call) => call.task))].join(', ')}`);
   }
   return lines;
+}
+
+/**
+ * The daily meeting agenda's LEADERS' CALLS block (T5682): each leader's call in the agenda's window, those on what the
+ * owner set first, marked `!`, so the owner hears them in the meeting. The owner's own decisions and the approvals stay
+ * out: the owner made the first, and an approval is a leader's job. No block when no leader made a call.
+ */
+export function agendaCallLines(calls: readonly ServedCall[], zone: TimeZone, command: string): string[] {
+  const leaders = calls.filter((call) => call.category !== 'approval' && call.kind === 'lead');
+  if (leaders.length === 0) {
+    return [];
+  }
+  const onOwners = leaders.filter((call) => call.ownerSet);
+  const rows = [...onOwners.map((call) => `! ${callText(call, zone)}`), ...leaders.filter((call) => !call.ownerSet).map((call) => `  ${callText(call, zone)}`)];
+  return listed(`LEADERS' CALLS ${leaders.length} since the meeting before, ${onOwners.length} on what the owner set (!)`, rows, `${command} overview`);
 }
 
 function callText(call: ServedCall, zone: TimeZone): string {
