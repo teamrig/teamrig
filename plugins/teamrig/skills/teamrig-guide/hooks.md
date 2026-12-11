@@ -2107,7 +2107,13 @@ goes on the same way: the session's own open or in-progress task that another ow
 (`task:<id>`), and another owner's waiting task that waits on its approval or decision (`approval:<id>`,
 `decision:<id>`). It reads `except the answers other sessions wait on you for (T9): they go on past the daily stop.`
 (both kinds together: `except your p0 work (T5) and the answers other sessions wait on you for (T9): they go on`).
-Waits are read from the session's own team register only.
+The asks are read across the team tree: the team's own register, the register of every team below it, where a
+waiting task names the session by `<team>/<id>` (`approval:app/security`) or waits on its open task, and the
+`teamrig exec` requests and runtime pins waiting on its review, its own team's and those of a team below whose
+`roles.securityReviewer` names it (`app exec R3` in the line). A request counts once its dry run is logged (at once
+with none) until the reviewer settles or escalates it; one that waits on the owner does not count. A register or
+exec log that cannot be read adds no asks and never stops the budget. Each ask also adds a step to the session's
+part of the day, up to 5.
 
 In quiet hours, `budget.quietHours.action` applies to helper launches as well (`ask` or `block`; `warn` only
 says the team rests), and the stronger of the two wins. Nothing else is ever held, so a fix in hand always
