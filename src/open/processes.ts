@@ -308,8 +308,10 @@ function spawnAttached(request: RunRequest): Attached {
   const options = { cwd: request.cwd, env: { ...request.env } };
   const keep = request.keepErrors;
   if (keep === undefined) {
+    // Shown on purpose: the program runs on this tab's own console.
     return { child: spawn(request.command, request.args, { ...options, stdio: 'inherit' }), errors: () => '' };
   }
+  // Shown on purpose: the program runs on this tab's own console; only its stderr is piped.
   const child = spawn(request.command, request.args, { ...options, stdio: ['inherit', 'inherit', 'pipe'] });
   let errors = '';
   child.stderr.setEncoding('utf8');
