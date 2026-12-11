@@ -1,8 +1,8 @@
 import type { HintLog } from './hint-log.ts';
 
 /**
- * A title the host gave a session itself, not one a person set: a host may title the session a fork starts (Claude
- * Code's /branch writes one before the fork's SessionStart), and teamrig would otherwise read it as a rename and never
+ * A title the host gave a session itself, not one a person set: a host may title the session a fork starts (one
+ * host writes it before the fork's start hook runs), and teamrig would otherwise read it as a rename and never
  * give the tab its session's name back. Kept in the hint log, once per host session and title, so it ages out with
  * the other hints; a later title that differs is the person's again.
  */
