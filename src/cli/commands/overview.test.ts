@@ -7,7 +7,8 @@ import { EVENT_VERSION, type RegisterEvent, type TaskFields } from '../../regist
 import { CliHarness, EVENTS_PATH, TEAM_HOME } from '../../testing/cli-harness.ts';
 import { UsageError } from '../args.ts';
 import type { ServedCall } from '../../interface/index.ts';
-import { overviewLines, windowOf } from './overview.ts';
+import { AGENDA_ROWS } from '../../meeting/agenda.ts';
+import { agendaCallLines, overviewLines, windowOf } from './overview.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -125,5 +126,36 @@ describe('overviewLines (T5682)', () => {
       '  Tue 01-08 09:00 UTC T3 due none -> 2030-01-10 by lead, why: none given -> no longer in the working set',
       'APPROVALS 2: T2',
     ]);
+  });
+});
+
+describe('agendaCallLines (T5682)', () => {
+  const call = (fields: Partial<ServedCall>): ServedCall => ({ task: 'T1', title: null, at: iso(NOW - HOUR), by: 'lead', kind: 'lead', category: 'priority', changes: [{ field: 'priority', from: 'p2', to: 'p1' }], why: null, ownerSet: false, outcome: 'open', ...fields });
+
+  it("lists only the leaders' calls, those on what the owner set first, with no approvals or owner's decisions", () => {
+    const lines = agendaCallLines(
+      [call({ task: 'T1' }), call({ task: 'T2', ownerSet: true, why: 'sooner' }), call({ task: 'T3', category: 'approval', changes: [] }), call({ task: 'T4', kind: 'owner', by: 'owner', category: 'decision', changes: [] })],
+      TimeZone.UTC,
+      'teamrig',
+    );
+    assert.deepEqual(lines, [
+      "LEADERS' CALLS 2 since the meeting before, 1 on what the owner set (!)",
+      '! Tue 01-08 09:00 UTC T2 priority p2 -> p1 by lead, why: "sooner" -> open',
+      '  Tue 01-08 09:00 UTC T1 priority p2 -> p1 by lead, why: none given -> open',
+    ]);
+  });
+
+  it('gives no block when no leader made a call', () => {
+    assert.deepEqual(agendaCallLines([call({ category: 'approval' }), call({ kind: 'owner', by: 'owner' })], TimeZone.UTC, 'teamrig'), []);
+  });
+
+  it(`cuts the rows at ${AGENDA_ROWS} and names overview for the rest`, () => {
+    const lines = agendaCallLines(
+      Array.from({ length: AGENDA_ROWS + 2 }, (_, index) => call({ task: `T${index + 1}` })),
+      TimeZone.UTC,
+      'teamrig',
+    );
+    assert.equal(lines.length, AGENDA_ROWS + 2);
+    assert.equal(lines.at(-1), '  +2 more: teamrig overview');
   });
 });

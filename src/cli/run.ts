@@ -702,8 +702,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the owner: start holds messages to the lead until its end (one starting CRITICAL goes; the hook
       tells each sender, so no session is told) and prints the agenda: the stats' Health, flow and
       limit lines over the last 7 days, the owner's decisions as card facts, the late tasks, what
-      finished since the last meeting, the branches merged with no approval (under pushToProtected
-      gated), the lead's inbox and the week's use and fit; agenda prints it again; end tells each
+      finished since the last meeting, the leaders' calls since then (as overview lists them), the
+      branches merged with no approval (under pushToProtected gated), the lead's inbox and the
+      week's use and fit; agenda prints it again; end tells each
       session the owner's answers recorded on its tasks (update --decided or --later) by one inbox
       line, and no other session, and carries each card asked with no answer to the next meeting, whose
       agenda asks it first; in a tree of teams each team's lead holds its own, and its stats,

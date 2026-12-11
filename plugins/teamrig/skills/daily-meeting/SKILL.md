@@ -43,6 +43,10 @@ Then it prints the agenda:
 - `DONE`: what finished since the last meeting, in groups (owner asked, each goal, urgent p1, this week's plan);
   other work and the dropped tasks are one count line each; then each team's under you: its counts and, at 5 rows or
   fewer, its grouped rows;
+- `LEADERS' CALLS`: each change you or another leader made since the last meeting to the priority, dates, scope or
+  budget of a task the leader does not own, those on what the human set first, marked `!`, each with what it changed,
+  why and the task's status now (`teamrig overview` lists them all): tell the human each `!` call, so they can say
+  which ones they want asked next time;
 - `STATS`, `HEALTH`, `FLOW` and `LIMIT`: the week's numbers of your team and the teams under it, as
   `teamrig stats --tree` prints them: give the human the Health tiles in one line, each `[bad]` one with its
   number; a `LIMIT` day sat at the usage limit, so its quiet is no slack;
