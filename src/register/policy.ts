@@ -22,6 +22,7 @@ import { commitsNamed } from './head-sha.ts';
 import { ACTIVE_STATUSES, BLOCKER_PRIORITY_ID, FOLLOWUP_STATUSES, GITHUB_SOURCE, hasIssueOrReason, IMPORT_SOURCES, isImportSource, isIssueRef, isLocalRef, isTopPriority, ISSUE_LATER_REF_PREFIX, LOCAL_REF_PREFIX, priorityText, SESSION_NAME, WAIT_STATUSES, type ImportSource, type TaskStatus } from './model.ts';
 import { ITEM_TYPE_TRAITS, traitsOf } from './item-types.ts';
 import { waitsOnOwner } from './owner-waits.ts';
+import { waitedRaises, type WaitedRaise } from './waited-raise.ts';
 import { asksReview, missedTaskIds, reviewGap, reviewGapText, reviewProblem, reviewTexts, type ProblemReview } from './review.ts';
 import { loopFix, needPath, NO_TASKS_ELSEWHERE, pathText, type TasksElsewhere } from './tree.ts';
 import { dueStartHolds, dueVerifyHold, heldStart, startHolds, WATCH_USAGE } from './verify.ts';
@@ -516,6 +517,15 @@ export class RegisterPolicy {
     };
     // The asked task carries the goals of the task that waits on it, held to the goal records when they were named.
     return this.create(asked, state, (source) => this.teamSourceProblem(source), NO_TASKS_ELSEWHERE, new Set(task.goals));
+  }
+
+  /**
+   * The tasks a waiting status raises (waited-raise.ts): another session's task it waits on rises to p1, or to its
+   * priority when more urgent, so the review or approval that holds it wakes its owner. None with
+   * `register.raiseWaitedOn` off, or for any status but waiting: a verifying task's proof wait is a run, not an ask.
+   */
+  waitedRaises(task: Task, change: StatusChange, state: RegisterState): WaitedRaise[] {
+    return this.config.register.raiseWaitedOn && change.status === 'waiting' ? waitedRaises(task, change.waits ?? [], state.tasks) : [];
   }
 
   setStatus(task: Task, caller: string, input: StatusInput, context: StatusContext): Verdict<StatusChange> {
