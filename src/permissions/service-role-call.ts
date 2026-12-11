@@ -9,7 +9,9 @@ import { shipCallOf, shipNearMissOf, type ShipCallContext, type ShipRun } from '
 
 /**
  * The call shapes a service role lets run (T2984, design 1): each table command as the CLI's own parser reads it, with
- * typed slots and no wildcard. `teamrig issue close <owner/name#n> [--comment "<text>"]`, through this install's own launcher, on a
+ * typed slots and no wildcard. `teamrig issue close <owner/name#n> [--reason <why>] [--duplicate-of <owner/name#n>]
+ * [--comment "<text>"]` (T6950: every real close names its reason; the CLI refuses a reason it does not list and a
+ * duplicate-of that is not an issue of the same repository), through this install's own launcher, on a
  * repository of `github.repos`, as one plain command. The route gate (route-line.ts) refuses `#` and every joining character even inside quotes, which an issue
  * target and a comment need, so this reader masks exactly those parts first, after proving them literal to bash: the
  * target word as `owner/name#n` (a `#` inside a word starts no comment), and each double-quoted text holding no `"`,
@@ -21,7 +23,7 @@ import { shipCallOf, shipNearMissOf, type ShipCallContext, type ShipRun } from '
 
 /** The shape of each issue command; a new table entry adds its shape here, with a security review. */
 const SHAPES: Readonly<Record<IssueCommand, KitShape>> = {
-  'issue close': { commands: ['issue close'], options: ['session', 'comment'], positionals: 'one' },
+  'issue close': { commands: ['issue close'], options: ['session', 'comment', 'reason', 'duplicate-of'], positionals: 'one' },
 };
 
 /**
