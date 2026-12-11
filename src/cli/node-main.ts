@@ -26,6 +26,7 @@ import { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } from '../kit/install-mark.ts
 import { chatWebhook } from '../core/webhook.ts';
 import { CREDENTIAL_TIMEOUT_MS, systemCredentialKeeper, systemCredentials } from '../core/credentials.ts';
 import { nodeHttpClient } from '../core/http.ts';
+import { sigstoreVerifier } from '../kit/kit-attestation.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
 import { nodeTerminal } from '../core/terminal.ts';
 import { nodeHostTerminal } from '../overlay/node-terminal.ts';
@@ -172,6 +173,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
       terminal: nodeTerminal(process.stdin, process.stdout),
     },
     http: nodeHttpClient(),
+    releaseVerifier: sigstoreVerifier(),
     probe: NODE_PATH_PROBE,
     folders: NODE_FOLDER_LISTING,
     pluginStore: NODE_STORE_FOLDERS,
