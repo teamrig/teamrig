@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import type { ProgramRequest, ProgramResult } from '../core/program-runner.ts';
+import { CLIENT_MANIFEST, clientFileHash } from '../exec/client-integrity.ts';
+import { FakeHttp } from '../testing/fake-http.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { writeKeptKitVersion, writeKitRelease } from '../testing/kit-release.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { MemoryKitTree } from '../testing/memory-kit-tree.ts';
+import { attestationsUrl, type BundleVerifier } from './kit-attestation.ts';
 import { channelListingArgs } from './kit-release.ts';
 import { applyKitUpdate, findKitUpdate, kitUpdateCloneFolder, releaseOrder, type KitUpdatePorts } from './kit-update.ts';
 import { readKitCurrent, useKitVersion } from './kit-versions.ts';
@@ -74,10 +77,41 @@ describe('findKitUpdate', () => {
 });
 
 describe('applyKitUpdate', () => {
-  function ports(files: MemoryFiles, run: KitUpdatePorts['run']): KitUpdatePorts {
-    return { git: { git: GIT, run }, gh: undefined, run, files, tree: new MemoryKitTree(files), kitHome: KIT, pid: PID, lock: new InlineMutex() };
+  function ports(files: MemoryFiles, run: KitUpdatePorts['git']['run'], attestation: KitUpdatePorts['attestation'] = undefined): KitUpdatePorts {
+    return { git: { git: GIT, run }, attestation, files, tree: new MemoryKitTree(files), kitHome: KIT, pid: PID, lock: new InlineMutex() };
   }
   const release = { tag: `v${NEWER}`, commit: HEAD, version: NEWER };
+
+  /** The sha256 the release's integrity list hashes to, as its clone writes it. */
+  async function releaseListSha(): Promise<string> {
+    const scratch = new MemoryFiles();
+    await writeKitRelease(scratch, 'r', NEWER);
+    return clientFileHash(scratch.get(join('r', CLIENT_MANIFEST)) ?? '');
+  }
+
+  /** A verifier passing every bundle, as the release workflow's own would. */
+  const verify: BundleVerifier = async (_bundle, _signer, list) => ({ kind: 'verified', sha256: list.sha256 });
+
+  it("checks the clone's attestation before it installs, and says the attested digest", async () => {
+    const files = new MemoryFiles();
+    await keptCurrent(files);
+    const sha = await releaseListSha();
+    const http = new FakeHttp().answers('GET', attestationsUrl('teamrig/teamrig', sha), 200, JSON.stringify({ attestations: [{ bundle: {} }] }));
+    const applied = await applyKitUpdate(ports(files, gitFake(files, NEWER, []), { http, verify }), release);
+    assert.equal(applied.kind === 'applied' ? applied.sha256 : applied.why, sha);
+    assert.equal((await readKitCurrent(files, KIT))?.version, NEWER);
+  });
+
+  it('fails, removes the clone and keeps current when the attestation check fails', async () => {
+    const files = new MemoryFiles();
+    await keptCurrent(files);
+    const sha = await releaseListSha();
+    const http = new FakeHttp().answers('GET', attestationsUrl('teamrig/teamrig', sha), 404);
+    const applied = await applyKitUpdate(ports(files, gitFake(files, NEWER, []), { http, verify }), release);
+    assert.deepEqual(applied, { kind: 'failed', why: `v${NEWER}'s integrity list (sha256 ${sha}) has no attestation in teamrig/teamrig` });
+    assert.equal((await readKitCurrent(files, KIT))?.version, CURRENT);
+    assert.deepEqual(await files.list(CLONE), []);
+  });
 
   it('installs the cloned release as current with its tag as the source, and removes the clone', async () => {
     const files = new MemoryFiles();

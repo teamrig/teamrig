@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { CLIENT_MANIFEST, clientFileHash, clientManifestText } from '../exec/client-integrity.ts';
 import { kitVersionFolder } from '../kit/kit-versions.ts';
 import { KIT_LAUNCHER_FILE } from '../restore/cli-launcher.ts';
-import type { MemoryFiles } from './memory-files.ts';
+import { MemoryFiles } from './memory-files.ts';
 
 /** The kit launcher a fake release ships, which names its version so a spec can tell which copy is on PATH. */
 export function kitReleaseLauncher(version: string): string {
@@ -44,6 +44,13 @@ export async function writeKitRelease(files: MemoryFiles, root: string, version:
   await files.write(join(root, 'skills', 'guide', 'SKILL.md'), '# guide\n');
   const list = new Map(Object.entries(client).map(([path, text]) => [path, clientFileHash(text)]));
   await files.write(join(root, CLIENT_MANIFEST), clientManifestText(list));
+}
+
+/** The integrity list a fake release of `version` ships, the same wherever it is written: what its attestation covers. */
+export async function kitReleaseListText(version: string, build: KitReleaseBuild = {}): Promise<string> {
+  const files = new MemoryFiles();
+  await writeKitRelease(files, 'release', version, build);
+  return files.get(join('release', CLIENT_MANIFEST)) ?? '';
 }
 
 /**

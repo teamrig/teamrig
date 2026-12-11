@@ -11,7 +11,7 @@ import { kitAutoUpdateText, readKitAutoUpdate, sameKitAutoUpdate, writeKitAutoUp
 import { recordKitAutoInstalled } from '../../kit/kit-auto-install.ts';
 import { kitMarkedPaths, markedMutex } from '../../kit/install-mark.ts';
 import { isKitChannel, KIT_CHANNELS, type KitChannel } from '../../kit/kit-release.ts';
-import { applyKitUpdate, findKitUpdate, releaseSource } from '../../kit/kit-update.ts';
+import { applyKitUpdate, findKitUpdate, releaseSource, type KitUpdatePorts } from '../../kit/kit-update.ts';
 import { findProgram } from '../../open/host-program.ts';
 import { cliLauncherFolder, cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { cliOnPathSteps } from '../../restore/cli-on-path.ts';
@@ -318,7 +318,7 @@ async function launcherWritten(runtime: KitRuntime & Pick<CliRuntime, 'files'>, 
   return EXIT.ok;
 }
 
-type KitUpdateRuntime = KitRuntime & Pick<CliRuntime, 'files' | 'platform' | 'probe' | 'self' | 'run' | 'pid'>;
+type KitUpdateRuntime = KitRuntime & Pick<CliRuntime, 'files' | 'platform' | 'probe' | 'self' | 'run' | 'pid' | 'http' | 'releaseVerifier'>;
 
 /** The channel a command follows: `--channel`, else stable. */
 function channelOf(args: ParsedArgs, command: string): KitChannel {
@@ -349,34 +349,27 @@ async function gitOf(runtime: KitUpdateRuntime): Promise<string> {
   return git;
 }
 
-/** The gh program that checks the attestation, or undefined under --no-attestation; refused when PATH has none. */
-async function attestationGhOf(args: ParsedArgs, runtime: KitUpdateRuntime): Promise<string | undefined> {
-  if (args.switches.has(NO_ATTESTATION_SWITCH)) return undefined;
-  const gh = await programOf(runtime, 'gh');
-  if (gh === undefined) {
-    throw new RefusedError(
-      `teamrig kit update: no gh program is on PATH, which checks that the release workflow built the release; install gh, sign it in (gh auth login) and run this again, or add --${NO_ATTESTATION_SWITCH} to install without that check; nothing written`,
-    );
-  }
-  return gh;
+/** What checks a release's attestation: GitHub's attestations API, read anonymously, and the Sigstore verifier. */
+function attestationPortsOf(runtime: KitUpdateRuntime): NonNullable<KitUpdatePorts['attestation']> {
+  return { http: runtime.http, verify: runtime.releaseVerifier };
 }
 
 /**
  * `teamrig kit update [--channel stable|preview] [--no-attestation] [--yes]`: the already-installed teamrig finds the
  * newest release tag at the head of the channel's branch, clones it by that tag into a folder of the kit home's
  * `install/`, checks the clone's HEAD is the tag's commit and that the release workflow attested its integrity list
- * under the tag's name (`gh attestation verify`; gh must be on PATH unless the person types `--no-attestation`, and
- * the run then says what it skipped), and installs it as `kit install` does: current moves to it unless a pin holds
- * it, and the launcher is written. It refuses a release older than current (only `kit use` moves down) and touches no
- * hooks file. Without `--yes` it shows the release and writes nothing; its write is a settings writer's, as
- * `kit install`'s is.
+ * under the tag's name (teamrig reads the attestation from GitHub's API and verifies its Sigstore bundle itself, so no
+ * gh program or sign-in is needed; `--no-attestation` skips that check, and the run then says what it skipped), and
+ * installs it as `kit install` does: current moves to it unless a pin holds it, and the launcher is written. It
+ * refuses a release older than current (only `kit use` moves down) and touches no hooks file. Without `--yes` it shows
+ * the release and writes nothing; its write is a settings writer's, as `kit install`'s is.
  */
 export async function kitUpdate(args: ParsedArgs, runtime: KitUpdateRuntime): Promise<ExitCode> {
   noPositionals(args);
   const channel = channelOf(args, 'kit update');
   const kitHome = kitHomeOf(runtime);
   const git = { git: await gitOf(runtime), run: runtime.run };
-  const gh = await attestationGhOf(args, runtime);
+  const attestation = args.switches.has(NO_ATTESTATION_SWITCH) ? undefined : attestationPortsOf(runtime);
   const found = await findKitUpdate({ git, files: runtime.files, kitHome }, channel);
   switch (found.kind) {
     case 'failed':
@@ -397,13 +390,13 @@ export async function kitUpdate(args: ParsedArgs, runtime: KitUpdateRuntime): Pr
   if (!args.switches.has(WRITE_SWITCH)) {
     runtime.out.stdout(
       `PREVIEW nothing written (add --${WRITE_SWITCH} to write): clone ${text} of the ${channel} channel into ${kitVersionFolder(kitHome, release.version)}` +
-        `${gh === undefined ? '' : ', checking its attestation with gh'}; current ${current ?? 'no version'} -> ${release.version} unless a pin holds it`,
+        `${attestation === undefined ? '' : ', checking its attestation'}; current ${current ?? 'no version'} -> ${release.version} unless a pin holds it`,
     );
-    if (gh === undefined) runtime.out.stdout(`NOTE ${skipped}`);
+    if (attestation === undefined) runtime.out.stdout(`NOTE ${skipped}`);
     return EXIT.ok;
   }
   const applied = await applyKitUpdate(
-    { git, gh, run: runtime.run, files: runtime.files, tree: runtime.kitTree, kitHome, pid: runtime.pid, lock: commandLockOf(runtime, kitHome) },
+    { git, attestation, files: runtime.files, tree: runtime.kitTree, kitHome, pid: runtime.pid, lock: commandLockOf(runtime, kitHome) },
     release,
   );
   if (applied.kind === 'failed') {
@@ -487,7 +480,7 @@ async function autoInstallFailed(runtime: KitAutoInstallRuntime, kitHome: string
 /**
  * `teamrig kit auto-install`: internal; what a session start runs hidden once the person turned `kit auto-update` on
  * (src/cli/commands/kit-auto-install.ts). It installs the chosen channel's newest release as `kit update --yes` does,
- * always with the attestation check (no gh is a failure, never a skip), never moving current down nor past a
+ * always with the attestation check (never a skip), never moving current down nor past a
  * `kit use` pin. Off, it checks nothing. A release it installs is recorded for the next session start to tell the
  * person (src/kit/kit-auto-install.ts); an install or a failure is logged to the restore log. It is no settings
  * writer: the person's own `kit auto-update on --yes` is the write that let it run, and a hook's child runs it.
@@ -501,10 +494,9 @@ export async function kitAutoInstall(args: ParsedArgs, runtime: KitAutoInstallRu
     return EXIT.ok;
   }
   const { channel } = choice;
-  const [git, gh] = await Promise.all([programOf(runtime, 'git'), programOf(runtime, 'gh')]);
+  const git = await programOf(runtime, 'git');
   if (git === undefined) return autoInstallFailed(runtime, kitHome, 'no git program is on PATH');
-  if (gh === undefined) return autoInstallFailed(runtime, kitHome, 'no gh program is on PATH, which checks that the release workflow built the release');
-  const ports = { git: { git, run: runtime.run }, gh, run: runtime.run, files: runtime.files, tree: runtime.kitTree, kitHome, pid: runtime.pid };
+  const ports = { git: { git, run: runtime.run }, attestation: attestationPortsOf(runtime), files: runtime.files, tree: runtime.kitTree, kitHome, pid: runtime.pid };
   const found = await findKitUpdate(ports, channel);
   switch (found.kind) {
     case 'failed':

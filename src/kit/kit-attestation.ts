@@ -1,16 +1,17 @@
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
-import { isRecord, recordField, stringField } from '../core/guards.ts';
-import type { ProgramRunner } from '../core/program-runner.ts';
+import { isRecord } from '../core/guards.ts';
+import type { HttpClient } from '../core/http.ts';
 import { CLIENT_MANIFEST, clientFileHash } from '../exec/client-integrity.ts';
-import { KIT_RELEASE_REPO, runFailure, type KitRelease } from './kit-release.ts';
+import { KIT_RELEASE_REPO, type KitRelease } from './kit-release.ts';
+import type { AttestedList, BundleCheck, ReleaseSigner } from './kit-sigstore.ts';
 
 /**
- * The check `teamrig kit update` makes before it installs a release (T5278 design D, C3): the release's integrity
- * list, which holds the sha256 of every dist file, carries a build provenance attestation that this repository's
- * release workflow signed on main, its subject named by the release's tag. `gh attestation verify` checks the
- * signature, the workflow and the ref; this code checks the subject's name and digest in what gh verified, since the
- * run's source commit is main's head when it started and so does not tie the attestation to the tag.
+ * The check `teamrig kit update` makes before it installs a release (T5278 design D, C3; T6917 without gh): the
+ * release's integrity list, which holds the sha256 of every dist file, carries a build provenance attestation that this
+ * repository's release workflow signed on main, its one subject named by the release's tag. GitHub's attestations API
+ * serves the bundles filed under the list's digest, anonymously; each is verified here (kit-sigstore.ts) against the
+ * pinned Sigstore trusted root, so the API is trusted for nothing but delivery.
  */
 
 /** The workflow that signs each release's attestation, as a path in the release repository. */
@@ -32,110 +33,94 @@ export function attestedListName(version: string): string {
   return `teamrig-v${version}.integrity.json`;
 }
 
-/** The predicate type of the build provenance the release workflow signs; another type proves nothing about the build. */
-export const KIT_PROVENANCE_PREDICATE = 'https://slsa.dev/provenance/v1';
+/**
+ * The attestations API's list of what is filed under `sha256` in `slug`: 100 a page, far past the one or two a release
+ * list gets, so one page holds them all.
+ */
+export function attestationsUrl(slug: string, sha256: string): string {
+  return `https://api.github.com/repos/${slug}/attestations/sha256:${sha256}?per_page=100`;
+}
+
+/** The headers the attestations API is asked with: its JSON and the API version this reader was written for. */
+export const ATTESTATIONS_HEADERS: Readonly<Record<string, string>> = {
+  accept: 'application/vnd.github+json',
+  'x-github-api-version': '2022-11-28',
+};
+
+/** Checks one bundle as the attestations API served it, for this signer and list. */
+export type BundleVerifier = (bundleJson: unknown, signer: ReleaseSigner, list: AttestedList) => Promise<BundleCheck>;
 
 /**
- * The `gh` arguments that verify `file`'s attestation: this repository, its release workflow, main, a hosted runner,
- * SLSA build provenance. `--signer-workflow` alone does not pin the ref: a release.yml run on another branch passes it.
+ * The verifier `kit update` runs: Sigstore's, against `trustedRoot` (the pinned one unless a spec names another). It
+ * loads the Sigstore code and the pinned root only when a bundle is checked: every CLI start builds the runtime this
+ * verifier is part of, hooks included, and loading Sigstore's packages there would cost each start ~0.1 s for a check
+ * only `kit update` and `kit auto-install` make.
  */
-export function attestationArgs(file: string, slug: string): readonly string[] {
-  return [
-    'attestation',
-    'verify',
-    file,
-    '--repo',
-    slug,
-    '--signer-workflow',
-    `${slug}/${KIT_RELEASE_WORKFLOW}`,
-    '--source-ref',
-    KIT_RELEASE_REF,
-    '--deny-self-hosted-runners',
-    '--predicate-type',
-    KIT_PROVENANCE_PREDICATE,
-    '--format',
-    'json',
-  ];
+export function sigstoreVerifier(trustedRoot?: unknown): BundleVerifier {
+  return async (bundleJson, signer, list) => {
+    const [{ verifyListBundle }, root] = await Promise.all([
+      import('./kit-sigstore.ts'),
+      trustedRoot === undefined ? import('./sigstore-trusted-root.ts').then((loaded) => loaded.SIGSTORE_TRUSTED_ROOT) : trustedRoot,
+    ]);
+    return verifyListBundle(bundleJson, root, signer, list);
+  };
 }
 
-/** A subject an attestation names: its name and sha256. */
-export interface AttestedSubject {
-  readonly name: string;
-  readonly sha256: string;
-}
-
-/** Each subject of each statement gh's JSON output says it verified; empty when the text is no such output. */
-export function attestedSubjects(text: string): readonly AttestedSubject[] {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(value)) return [];
-  const subjects: AttestedSubject[] = [];
-  for (const entry of value) {
-    const result = isRecord(entry) ? recordField(entry, 'verificationResult') : undefined;
-    const statement = result === undefined ? undefined : recordField(result, 'statement');
-    const listed: unknown = statement?.['subject'];
-    if (!Array.isArray(listed)) continue;
-    for (const subject of listed) {
-      if (!isRecord(subject)) continue;
-      const name = stringField(subject, 'name');
-      const digest = recordField(subject, 'digest');
-      const sha256 = digest === undefined ? undefined : stringField(digest, 'sha256');
-      if (name !== undefined && sha256 !== undefined) subjects.push({ name, sha256 });
-    }
-  }
-  return subjects;
-}
-
-/** The ports the check takes: gh by its absolute path, the runner that starts it, and the files it reads and writes. */
+/** The ports the check takes: the HTTP client that reaches the API, the files it reads the list from, and the verifier. */
 export interface KitAttestationPorts {
-  readonly gh: string;
-  readonly run: ProgramRunner;
-  readonly files: Pick<Files, 'read' | 'write'>;
+  readonly http: HttpClient;
+  readonly files: Pick<Files, 'read'>;
+  readonly verify: BundleVerifier;
 }
 
 export type AttestationCheck = { readonly kind: 'verified'; readonly sha256: string } | { readonly kind: 'failed'; readonly why: string };
 
+/** Each `bundle` of the API's answer; undefined when the text is no `{attestations: [...]}` object. */
+export function servedBundles(text: string): readonly unknown[] | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const listed = isRecord(value) ? value['attestations'] : undefined;
+  if (!Array.isArray(listed)) return undefined;
+  return listed.flatMap((entry: unknown) => (isRecord(entry) && entry['bundle'] !== undefined ? [entry['bundle']] : []));
+}
+
 /**
- * Checks the attestation of the integrity list in `pluginRoot`, the clone of `release`. The list is copied, LF line
- * ends as the release workflow built it, to `folder` under its attested name, so a checkout that wrote CRLF still
- * hashes as the build did; `folder` is the clone's own, removed with it.
+ * Checks the attestation of the integrity list in `pluginRoot`, the clone of `release`. The list is hashed with LF
+ * line ends, as the release workflow built it, so a checkout that wrote CRLF still hashes as the build did. Exactly one
+ * served bundle must verify: two would leave which attestation stands unsaid, so more than one fails closed, as none
+ * does.
  */
-export async function checkAttestation(ports: KitAttestationPorts, release: KitRelease, pluginRoot: string, folder: string): Promise<AttestationCheck> {
+export async function checkAttestation(ports: KitAttestationPorts, release: KitRelease, pluginRoot: string): Promise<AttestationCheck> {
   const slug = releaseSlugOf(KIT_RELEASE_REPO);
   if (slug === undefined) {
-    return { kind: 'failed', why: `the release repository ${KIT_RELEASE_REPO} is no repository gh can check an attestation in` };
+    return { kind: 'failed', why: `the release repository ${KIT_RELEASE_REPO} is no GitHub repository an attestation can be read from` };
   }
-  const list = await ports.files.read(join(pluginRoot, CLIENT_MANIFEST));
-  if (list === undefined) {
+  const text = await ports.files.read(join(pluginRoot, CLIENT_MANIFEST));
+  if (text === undefined) {
     return { kind: 'failed', why: `${release.tag} has no ${CLIENT_MANIFEST} to check the attestation of` };
   }
-  const name = attestedListName(release.version);
-  const copy = join(folder, name);
-  await ports.files.write(copy, list.replace(/\r\n/gu, '\n'));
-  const sha256 = clientFileHash(list);
-  const verified = await ports.run({ program: ports.gh, args: attestationArgs(copy, slug) });
-  if (verified.end.kind !== 'exited' || verified.end.code !== 0) {
-    return { kind: 'failed', why: `${release.tag}'s attestation: ${runFailure('gh attestation verify', verified.end, verified.stderr)}` };
+  const list: AttestedList = { name: attestedListName(release.version), sha256: clientFileHash(text) };
+  const what = `${release.tag}'s integrity list (sha256 ${list.sha256})`;
+  const answer = await ports.http.send({ method: 'GET', url: attestationsUrl(slug, list.sha256), headers: ATTESTATIONS_HEADERS });
+  if (answer.kind === 'failed') return { kind: 'failed', why: `${what}: the attestations API: ${answer.reason}` };
+  if (answer.status === 404) return { kind: 'failed', why: `${what} has no attestation in ${slug}` };
+  if (answer.status !== 200) return { kind: 'failed', why: `${what}: the attestations API answered HTTP ${String(answer.status)}` };
+  const bundles = servedBundles(answer.body);
+  if (bundles === undefined) return { kind: 'failed', why: `${what}: the attestations API's answer is no list of attestations` };
+  const signer: ReleaseSigner = { slug, workflow: KIT_RELEASE_WORKFLOW, ref: KIT_RELEASE_REF };
+  const checks = await Promise.all(bundles.map((bundle) => ports.verify(bundle, signer, list)));
+  const verified = checks.filter((check) => check.kind === 'verified').length;
+  if (verified === 1) return { kind: 'verified', sha256: list.sha256 };
+  if (verified > 1) {
+    return { kind: 'failed', why: `${what} has ${String(verified)} verified attestations, not exactly one, so which one stands stays unsaid` };
   }
-  // gh matches by digest alone, so the subject's name is what ties the list to this tag. Exactly one verified subject
-  // is taken: two would leave which release the list is unsaid, so more than one fails closed, as none does.
-  const subjects = attestedSubjects(verified.stdout);
-  if (subjects.length > 1) {
-    return {
-      kind: 'failed',
-      why: `${release.tag}'s integrity list (sha256 ${sha256}) has ${String(subjects.length)} verified subjects, not exactly one, so which release it is stays unsaid`,
-    };
-  }
-  const only = subjects[0];
-  if (only === undefined || only.name !== name || only.sha256 !== sha256) {
-    return {
-      kind: 'failed',
-      why: `${release.tag}'s integrity list (sha256 ${sha256}) is attested by the release workflow under no subject named ${name}, so the attestation is not this release's`,
-    };
-  }
-  return { kind: 'verified', sha256 };
+  const whys = checks.flatMap((check) => (check.kind === 'failed' ? [check.why] : []));
+  return {
+    kind: 'failed',
+    why: `${what} has no attestation the release workflow signed on ${KIT_RELEASE_REF} for ${list.name}${whys.length === 0 ? '' : `: ${whys.join('; ')}`}`,
+  };
 }

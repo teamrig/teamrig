@@ -14,13 +14,13 @@ import { terminalProgram } from './terminal-protocol-host.ts';
  * The outside tools a run reaches: a connector's program and HTTP API, saved keys, the package registry, the webhook,
  * the pinned terminal program the kit checks.
  */
-export type ServicesWorld = Pick<CliRuntime, 'run' | 'terminalPrograms' | 'credentials' | 'keys' | 'http' | 'packageRegistry' | 'webhook' | 'ownerProof'>;
+export type ServicesWorld = Pick<CliRuntime, 'run' | 'terminalPrograms' | 'credentials' | 'keys' | 'http' | 'releaseVerifier' | 'packageRegistry' | 'webhook' | 'ownerProof'>;
 
 /**
  * Outside tools when a run does not care about them: the one program a connector's tool runner runs is gh, which sees
- * no repository, a key is saved for each of TEST_OWNERS, no person types at the terminal, no outside API answers, the
- * package registry holds no package, a pinned terminal program is the reference terminal over the protocol, staged
- * nowhere, and no owner proof adapter is proved, as on a machine today.
+ * no repository, a key is saved for each of TEST_OWNERS, no person types at the terminal, no outside API answers, no
+ * release bundle verifies, the package registry holds no package, a pinned terminal program is the reference terminal
+ * over the protocol, staged nowhere, and no owner proof adapter is proved, as on a machine today.
  */
 export function quietServices(): ServicesWorld {
   const credentials = new FakeCredentials().savesTokensFor(TEST_OWNERS);
@@ -30,6 +30,7 @@ export function quietServices(): ServicesWorld {
     credentials,
     keys: { keeper: credentials, terminal: new FakeTerminal() },
     http: new FakeHttp(),
+    releaseVerifier: async () => ({ kind: 'failed', why: 'no release bundle verifies in a quiet world' }),
     packageRegistry: new FakePackageRegistry(),
     webhook: new FakeWebhook(),
     ownerProof: unprovedOwnerProof,

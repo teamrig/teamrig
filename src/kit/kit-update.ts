@@ -1,9 +1,8 @@
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
 import type { Mutex } from '../core/lock.ts';
-import type { ProgramRunner } from '../core/program-runner.ts';
 import { compareVersions, parseVersion } from '../core/release-version.ts';
-import { checkAttestation } from './kit-attestation.ts';
+import { checkAttestation, type KitAttestationPorts } from './kit-attestation.ts';
 import { channelReleaseOf, cloneRelease, KIT_CHANNELS, listChannel, type KitChannel, type KitRelease, type KitReleaseGit } from './kit-release.ts';
 import type { KitTree } from './kit-tree.ts';
 import { installKitVersion, readKitCurrent, type KitInstallOutcome, type KitSource } from './kit-versions.ts';
@@ -63,9 +62,8 @@ export async function findKitUpdate(ports: KitUpdateFindPorts, channel: KitChann
 /** The ports installing the release takes. */
 export interface KitUpdatePorts {
   readonly git: KitReleaseGit;
-  /** gh by its absolute path, which checks the attestation; undefined only when the person skipped that check. */
-  readonly gh: string | undefined;
-  readonly run: ProgramRunner;
+  /** What checks the release's attestation (the API and the verifier); undefined only when the person skipped that check. */
+  readonly attestation: Omit<KitAttestationPorts, 'files'> | undefined;
   readonly files: Files;
   readonly tree: KitTree;
   readonly kitHome: string;
@@ -88,8 +86,8 @@ export function kitUpdateCloneFolder(kitHome: string, pid: number): string {
 }
 
 /**
- * Clones `release` by its tag, checks its attestation unless `gh` is undefined, and installs it: current moves to it
- * unless a pin holds it. The clone is removed however it ends.
+ * Clones `release` by its tag, checks its attestation unless the person skipped it, and installs it: current moves to
+ * it unless a pin holds it. The clone is removed however it ends.
  */
 export async function applyKitUpdate(ports: KitUpdatePorts, release: KitRelease): Promise<KitUpdateApplied> {
   const folder = kitUpdateCloneFolder(ports.kitHome, ports.pid);
@@ -98,8 +96,8 @@ export async function applyKitUpdate(ports: KitUpdatePorts, release: KitRelease)
     const clone = await cloneRelease(ports.git, release, folder);
     if (clone.kind === 'failed') return clone;
     let sha256: string | undefined;
-    if (ports.gh !== undefined) {
-      const check = await checkAttestation({ gh: ports.gh, run: ports.run, files: ports.files }, release, clone.pluginRoot, folder);
+    if (ports.attestation !== undefined) {
+      const check = await checkAttestation({ ...ports.attestation, files: ports.files }, release, clone.pluginRoot);
       if (check.kind === 'failed') return check;
       sha256 = check.sha256;
     }

@@ -1,50 +1,53 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, describe, it } from 'node:test';
-import type { ProgramRequest, ProgramResult } from '../core/program-runner.ts';
+import { isRecord } from '../core/guards.ts';
 import { CLIENT_MANIFEST, clientFileHash } from '../exec/client-integrity.ts';
+import { FakeHttp } from '../testing/fake-http.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { attestationArgs, attestedListName, attestedSubjects, checkAttestation, KIT_RELEASE_WORKFLOW, releaseSlugOf } from './kit-attestation.ts';
+import {
+  ATTESTATIONS_HEADERS,
+  attestationsUrl,
+  attestedListName,
+  checkAttestation,
+  KIT_RELEASE_REF,
+  KIT_RELEASE_WORKFLOW,
+  releaseSlugOf,
+  servedBundles,
+  sigstoreVerifier,
+  type BundleVerifier,
+} from './kit-attestation.ts';
 import { KIT_RELEASE_REPO, type KitRelease } from './kit-release.ts';
+import type { AttestedList, ReleaseSigner } from './kit-sigstore.ts';
 
-const GH = '/usr/bin/gh';
-const FOLDER = '/srv/ada/.teamrig/install/kit-update-7';
-const PLUGIN = join(FOLDER, 'plugins', 'teamrig');
+const PLUGIN = join('/srv/ada/.teamrig/install/kit-update-7', 'plugins', 'teamrig');
 const RELEASE: KitRelease = { tag: 'v0.510.0', commit: 'a'.repeat(40), version: '0.510.0' };
 const LIST = '{\n  "files": {\n    "dist/cli/main.js": "abc"\n  }\n}\n';
-const COPY = join(FOLDER, 'teamrig-v0.510.0.integrity.json');
+const SHA = clientFileHash(LIST);
+const API_URL = attestationsUrl('teamrig/teamrig', SHA);
+const FIXTURE = join(import.meta.dirname, 'testdata', 'teamrig-v0.550.0.sigstore.json');
 
-type Subject = { readonly name: string; readonly sha256: string };
-
-/** One entry of gh's JSON output: a verified attestation naming these subjects. */
-function verifiedEntry(subjects: readonly Subject[]): object {
-  return {
-    attestation: { bundle: {} },
-    verificationResult: {
-      statement: { _type: 'https://in-toto.io/Statement/v1', subject: subjects.map(({ name, sha256 }) => ({ name, digest: { sha256 } })) },
-    },
-  };
-}
-
-/** gh's JSON output for one verified attestation naming these subjects. */
-function verifiedOutput(subjects: readonly Subject[]): string {
-  return JSON.stringify([verifiedEntry(subjects)]);
+/** The API's answer serving these bundles. */
+function served(...bundles: readonly unknown[]): string {
+  return JSON.stringify({ attestations: bundles.map((bundle) => ({ repository_id: 1, bundle_url: 'https://example.test/b', bundle })) });
 }
 
 describe('kit attestation', () => {
   let files: MemoryFiles;
-  let asked: ProgramRequest[];
-  let answer: ProgramResult;
+  let http: FakeHttp;
+  let asked: { readonly bundle: unknown; readonly signer: ReleaseSigner; readonly list: AttestedList }[];
 
-  function run(request: ProgramRequest): Promise<ProgramResult> {
-    asked.push(request);
-    return Promise.resolve(answer);
-  }
+  /** A verifier passing a bundle `{ good: true }` and failing any other, naming it. */
+  const verify: BundleVerifier = async (bundle, signer, list) => {
+    asked.push({ bundle, signer, list });
+    return isRecord(bundle) && bundle['good'] === true ? { kind: 'verified', sha256: list.sha256 } : { kind: 'failed', why: 'the bundle did not verify: bad' };
+  };
 
   beforeEach(async () => {
     files = new MemoryFiles();
+    http = new FakeHttp();
     asked = [];
-    answer = { end: { kind: 'exited', code: 0 }, stdout: verifiedOutput([{ name: attestedListName('0.510.0'), sha256: clientFileHash(LIST) }]), stderr: '' };
     await files.write(join(PLUGIN, CLIENT_MANIFEST), LIST);
   });
 
@@ -55,105 +58,102 @@ describe('kit attestation', () => {
     assert.equal(releaseSlugOf('https://github.com/ada/tool/tree/main'), undefined);
   });
 
-  it('verifies against this repository, its release workflow, main and a hosted runner, as JSON', () => {
-    assert.deepEqual(attestationArgs('/f', 'ada/tool'), [
-      'attestation',
-      'verify',
-      '/f',
-      '--repo',
-      'ada/tool',
-      '--signer-workflow',
-      `ada/tool/${KIT_RELEASE_WORKFLOW}`,
-      '--source-ref',
-      'refs/heads/main',
-      '--deny-self-hosted-runners',
-      '--predicate-type',
-      'https://slsa.dev/provenance/v1',
-      '--format',
-      'json',
+  it('asks the attestations API for what is filed under the list digest, anonymously, and checks each bundle for the release workflow on main', async () => {
+    http.answers('GET', API_URL, 200, served({ good: true }));
+    assert.deepEqual(await checkAttestation({ http, files, verify }, RELEASE, PLUGIN), { kind: 'verified', sha256: SHA });
+    assert.deepEqual(http.requests, [{ method: 'GET', url: `https://api.github.com/repos/teamrig/teamrig/attestations/sha256:${SHA}?per_page=100`, headers: ATTESTATIONS_HEADERS }]);
+    assert.deepEqual(asked, [
+      {
+        bundle: { good: true },
+        signer: { slug: 'teamrig/teamrig', workflow: KIT_RELEASE_WORKFLOW, ref: KIT_RELEASE_REF },
+        list: { name: attestedListName('0.510.0'), sha256: SHA },
+      },
     ]);
   });
 
-  it("reads each verified statement's subjects, skipping what is no subject", () => {
-    const text = JSON.stringify([
-      { verificationResult: { statement: { subject: [{ name: 'a', digest: { sha256: '1' } }, { name: 'b' }, 'c'] } } },
-      { verificationResult: {} },
-      'other',
-      { verificationResult: { statement: { subject: [{ name: 'd', digest: { sha256: '2' } }] } } },
-    ]);
-    assert.deepEqual(attestedSubjects(text), [
-      { name: 'a', sha256: '1' },
-      { name: 'd', sha256: '2' },
-    ]);
-    assert.deepEqual(attestedSubjects('not json'), []);
-    assert.deepEqual(attestedSubjects('{"verificationResult":{}}'), []);
-  });
-
-  it('checks a copy of the list under its attested name and passes when gh verified that name and digest', async () => {
-    const check = await checkAttestation({ gh: GH, run, files }, RELEASE, PLUGIN, FOLDER);
-    assert.deepEqual(check, { kind: 'verified', sha256: clientFileHash(LIST) });
-    assert.deepEqual(asked, [{ program: GH, args: attestationArgs(COPY, 'teamrig/teamrig') }]);
-    assert.equal(files.get(COPY), LIST);
-  });
-
-  it('copies a list checked out with CRLF line ends as the build wrote it, with LF', async () => {
+  it('hashes a list checked out with CRLF line ends as the build wrote it, with LF', async () => {
     await files.write(join(PLUGIN, CLIENT_MANIFEST), LIST.replace(/\n/gu, '\r\n'));
-    const check = await checkAttestation({ gh: GH, run, files }, RELEASE, PLUGIN, FOLDER);
-    assert.equal(check.kind, 'verified');
-    assert.equal(files.get(COPY), LIST);
+    http.answers('GET', API_URL, 200, served({ good: true }));
+    assert.deepEqual(await checkAttestation({ http, files, verify }, RELEASE, PLUGIN), { kind: 'verified', sha256: SHA });
   });
 
-  it("refuses an attestation of the same list under an older release's name", async () => {
-    answer = { ...answer, stdout: verifiedOutput([{ name: attestedListName('0.509.0'), sha256: clientFileHash(LIST) }]) };
-    assert.deepEqual(await checkAttestation({ gh: GH, run, files }, RELEASE, PLUGIN, FOLDER), {
+  it('passes when one bundle of several verifies, as another workflow may attest the same file', async () => {
+    http.answers('GET', API_URL, 200, served({ good: false }, { good: true }));
+    assert.equal((await checkAttestation({ http, files, verify }, RELEASE, PLUGIN)).kind, 'verified');
+    assert.equal(asked.length, 2);
+  });
+
+  it('refuses two bundles that both verify, as more than one', async () => {
+    http.answers('GET', API_URL, 200, served({ good: true }, { good: true }));
+    assert.deepEqual(await checkAttestation({ http, files, verify }, RELEASE, PLUGIN), {
       kind: 'failed',
-      why: `v0.510.0's integrity list (sha256 ${clientFileHash(LIST)}) is attested by the release workflow under no subject named teamrig-v0.510.0.integrity.json, so the attestation is not this release's`,
+      why: `v0.510.0's integrity list (sha256 ${SHA}) has 2 verified attestations, not exactly one, so which one stands stays unsaid`,
     });
   });
 
-  it('refuses a subject of the right name with another digest', async () => {
-    answer = { ...answer, stdout: verifiedOutput([{ name: attestedListName('0.510.0'), sha256: 'f'.repeat(64) }]) };
-    assert.equal((await checkAttestation({ gh: GH, run, files }, RELEASE, PLUGIN, FOLDER)).kind, 'failed');
-  });
-
-  it("refuses a statement naming this release's subject beside another one, as not exactly one subject", async () => {
-    const subject = { name: attestedListName('0.510.0'), sha256: clientFileHash(LIST) };
-    answer = { ...answer, stdout: verifiedOutput([subject, { name: attestedListName('0.509.0'), sha256: clientFileHash(LIST) }]) };
-    assert.deepEqual(await checkAttestation({ gh: GH, run, files }, RELEASE, PLUGIN, FOLDER), {
+  it('refuses when no bundle verifies, naming why each failed', async () => {
+    http.answers('GET', API_URL, 200, served({ good: false }));
+    assert.deepEqual(await checkAttestation({ http, files, verify }, RELEASE, PLUGIN), {
       kind: 'failed',
-      why: `v0.510.0's integrity list (sha256 ${clientFileHash(LIST)}) has 2 verified subjects, not exactly one, so which release it is stays unsaid`,
+      why: `v0.510.0's integrity list (sha256 ${SHA}) has no attestation the release workflow signed on refs/heads/main for teamrig-v0.510.0.integrity.json: the bundle did not verify: bad`,
     });
   });
 
-  it("refuses two verified attestations that both match this release's subject, as more than one match", async () => {
-    const entry = verifiedEntry([{ name: attestedListName('0.510.0'), sha256: clientFileHash(LIST) }]);
-    answer = { ...answer, stdout: JSON.stringify([entry, entry]) };
-    const check = await checkAttestation({ gh: GH, run, files }, RELEASE, PLUGIN, FOLDER);
-    assert.equal(check.kind, 'failed');
-    assert.match(check.kind === 'failed' ? check.why : '', /has 2 verified subjects, not exactly one/u);
-  });
-
-  it('refuses a verified output that names no subject at all', async () => {
-    answer = { ...answer, stdout: verifiedOutput([]) };
-    const check = await checkAttestation({ gh: GH, run, files }, RELEASE, PLUGIN, FOLDER);
-    assert.equal(check.kind, 'failed');
-    assert.match(check.kind === 'failed' ? check.why : '', /under no subject named teamrig-v0\.510\.0\.integrity\.json/u);
-  });
-
-  it("refuses when gh could not verify, naming its exit and last line", async () => {
-    answer = { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'Loaded digest sha256:abc\nno attestations found\n' };
-    assert.deepEqual(await checkAttestation({ gh: GH, run, files }, RELEASE, PLUGIN, FOLDER), {
+  it('refuses an empty list of attestations', async () => {
+    http.answers('GET', API_URL, 200, served());
+    const check = await checkAttestation({ http, files, verify }, RELEASE, PLUGIN);
+    assert.deepEqual(check, {
       kind: 'failed',
-      why: "v0.510.0's attestation: gh attestation verify failed (exit 1): no attestations found",
+      why: `v0.510.0's integrity list (sha256 ${SHA}) has no attestation the release workflow signed on refs/heads/main for teamrig-v0.510.0.integrity.json`,
     });
   });
 
-  it('refuses a release with no integrity list, running no gh', async () => {
-    const empty = new MemoryFiles();
-    assert.deepEqual(await checkAttestation({ gh: GH, run, files: empty }, RELEASE, PLUGIN, FOLDER), {
+  it('refuses a digest with no attestation (404), another status, an answer of another shape and no answer, each named', async () => {
+    const what = `v0.510.0's integrity list (sha256 ${SHA})`;
+    http.answers('GET', API_URL, 404, '{"message":"Not Found"}');
+    assert.deepEqual(await checkAttestation({ http, files, verify }, RELEASE, PLUGIN), { kind: 'failed', why: `${what} has no attestation in teamrig/teamrig` });
+    http = new FakeHttp().answers('GET', API_URL, 403, '{"message":"API rate limit exceeded"}');
+    assert.deepEqual(await checkAttestation({ http, files, verify }, RELEASE, PLUGIN), { kind: 'failed', why: `${what}: the attestations API answered HTTP 403` });
+    http = new FakeHttp().answers('GET', API_URL, 200, '[]');
+    assert.deepEqual(await checkAttestation({ http, files, verify }, RELEASE, PLUGIN), {
+      kind: 'failed',
+      why: `${what}: the attestations API's answer is no list of attestations`,
+    });
+    http = new FakeHttp().failsOn('GET', API_URL, 'the server could not be reached (ENOTFOUND)');
+    assert.deepEqual(await checkAttestation({ http, files, verify }, RELEASE, PLUGIN), {
+      kind: 'failed',
+      why: `${what}: the attestations API: the server could not be reached (ENOTFOUND)`,
+    });
+    assert.deepEqual(asked, []);
+  });
+
+  it('refuses a release with no integrity list, asking nothing', async () => {
+    assert.deepEqual(await checkAttestation({ http, files: new MemoryFiles(), verify }, RELEASE, PLUGIN), {
       kind: 'failed',
       why: `v0.510.0 has no ${CLIENT_MANIFEST} to check the attestation of`,
     });
-    assert.deepEqual(asked, []);
+    assert.deepEqual(http.requests, []);
+  });
+
+  it("reads each entry's bundle, skipping an entry with none, and nothing from text of another shape", () => {
+    assert.deepEqual(servedBundles(JSON.stringify({ attestations: [{ bundle: { a: 1 } }, { bundle_url: 'u' }, 'x', { bundle: 2 }] })), [{ a: 1 }, 2]);
+    assert.equal(servedBundles('not json'), undefined);
+    assert.equal(servedBundles('{"attestations":{}}'), undefined);
+  });
+
+  it("verifies a real release's bundle with the pinned trusted root, and refuses it for another list", async () => {
+    const bundle: unknown = JSON.parse(await readFile(FIXTURE, 'utf8'));
+    const signer: ReleaseSigner = { slug: 'teamrig/teamrig', workflow: KIT_RELEASE_WORKFLOW, ref: KIT_RELEASE_REF };
+    const list: AttestedList = { name: attestedListName('0.550.0'), sha256: '7e808a7ed6af83fe7a701091e190c187169147a0ad87b7ad0747d8f00f67b520' };
+    assert.deepEqual(await sigstoreVerifier()(bundle, signer, list), { kind: 'verified', sha256: list.sha256 });
+    assert.equal((await sigstoreVerifier()(bundle, signer, { ...list, name: attestedListName('0.551.0') })).kind, 'failed');
+  });
+
+  it('loads no Sigstore code until a bundle is checked: every CLI start, hooks included, imports these modules', async () => {
+    const sigstore = /^import\s+(?!type\s)[^;]*from\s+'(?:@sigstore\/[^']+|\.\/kit-sigstore\.ts|\.\/sigstore-trusted-root\.ts)'/mu;
+    for (const module of ['kit-attestation.ts', 'kit-update.ts']) {
+      const source = await readFile(join(import.meta.dirname, module), 'utf8');
+      assert.doesNotMatch(source, sigstore, `${module} imports Sigstore code at load`);
+    }
   });
 });
