@@ -539,6 +539,11 @@ describe('GitHubIssueHost.commentEdits (T5081)', () => {
     assert.equal(gh.postedCommentText('acme/web', 41), withStampFooter('New $(x) @file'));
     assert.deepEqual(await host.commentEdits.editComment(TARGET, '43', 'New'), { kind: 'failed', reason: 'GitHub shows no comment 43 the access can see' });
   });
+
+  it('reads a stamped comment as the text the team wrote, so the same text again is no change', async () => {
+    const gh = new FakeGh().holdsPostedComment('acme/web', 41, { issue: 7, author: 'octo', body: withStampFooter('Done.\n\nMore.', '0.1.0') });
+    assert.deepEqual(await hostWith(gh).commentEdits.commentOf(TARGET, '41'), { kind: 'read', author: 'octo', body: 'Done.\n\nMore.' });
+  });
 });
 
 describe('GitHubIssueHost', () => {
