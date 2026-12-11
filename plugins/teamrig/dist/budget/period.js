@@ -41,8 +41,9 @@ function opened(start, end, kind, use) {
 }
 /**
  * The period after what is seen, from the one stored:
- * - none stored, an end before its start, or one over a week and a half past its end (weeks went unseen): the
- *   week before the end, a guess;
+ * - none stored, an end before its start, one over a week and a half past its end (weeks went unseen), a reset
+ *   that moved off its end (`resetMovedOff`) or a stored start after its latest reading (one such a move wrote
+ *   before #3068): the week before the end, a guess;
  * - an end over half a week past its end: the next week, from its end (case a);
  * - else it runs to the end now seen (the end can move, case d), a guessed start moving with it. A reading taken
  *   after its latest one and `RESET_DROP_PTS` or more below it opens a new budget (case b) from that latest
@@ -92,10 +93,18 @@ function inferStart(period, use, metered) {
 function mayPredateReset(period, use) {
     return period.kind === 'reset' && use.after !== undefined && use.after < period.lastAt && use.usedPct >= period.lastPct + RESET_DROP_PTS;
 }
+/**
+ * Whether a reading taken before the stored period's end already names a reset over half a week past it: the stored
+ * end never comes, as the week runs on another schedule now (a switch to an account whose week resets on another
+ * day). Its new week is not the one after the stored end, which would start in the future and count no use.
+ */
+function resetMovedOff(stored, end, use) {
+    return use !== undefined && use.at < stored.end && use.resetsAt === end && end > stored.end + HALF_WEEK;
+}
 /** The stored period moved on to what `sight` shows, before any inference (`nextPeriod`). */
 function movedOn(stored, sight) {
     const { end, use } = sight;
-    if (stored === undefined || end <= stored.start || end > stored.end + MS_PER_WEEK + HALF_WEEK) {
+    if (stored === undefined || end <= stored.start || end > stored.end + MS_PER_WEEK + HALF_WEEK || resetMovedOff(stored, end, use) || stored.start > stored.lastAt) {
         return opened(end - MS_PER_WEEK, end, 'assumed', use);
     }
     if (end > stored.end + HALF_WEEK) {

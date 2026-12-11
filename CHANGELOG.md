@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.555.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.555.0...teamrig-v0.555.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **budget:** a reset moved half a week off by an account switch counts the week before it, never from a future time ([#3068](https://github.com/teamrig/teamrig/issues/3068)) ([b7e06ca](https://github.com/teamrig/teamrig/commit/b7e06ca8041da19719e234cad881f27a78448c83))
+
 ## [0.555.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.554.0...teamrig-v0.555.0) (2026-12-11)
 
 

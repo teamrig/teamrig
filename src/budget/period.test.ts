@@ -65,6 +65,27 @@ describe('nextPeriod', () => {
     assert.deepEqual(nextPeriod(STORED, { end: END + WEEK - 60_000, use: undefined }), { start: END, end: END + WEEK - 60_000, kind: 'week', startPct: 0, lastPct: 0, lastAt: END });
   });
 
+  it('guesses the week before a reset that moved over half a week off, read before the stored end, never one starting in the future', () => {
+    // A switch to an account whose week resets 5 days later: its reading comes before the stored end.
+    const moved = END + 5 * 24 * HOUR;
+    assert.deepEqual(nextPeriod(STORED, { end: moved, use: use(37, NOW, moved) }), { start: moved - WEEK, end: moved, kind: 'assumed', startPct: 0, lastPct: 37, lastAt: NOW });
+    // Moved on from there, the next reading keeps the period and its start.
+    const after = nextPeriod(nextPeriod(STORED, { end: moved, use: use(37, NOW, moved) }), { end: moved, use: use(38, NOW + HOUR, moved) });
+    assert.deepEqual([after.start, after.kind, after.lastPct], [moved - WEEK, 'assumed', 38]);
+  });
+
+  it('guesses again from a stored period whose start comes after its latest reading, as that move wrote it before', () => {
+    const future: Period = { start: END, end: END + 5 * 24 * HOUR, kind: 'reset', startPct: 2, lastPct: 37, lastAt: NOW };
+    assert.deepEqual(nextPeriod(future, { end: future.end, use: use(38, NOW + HOUR, future.end) }), {
+      start: future.end - WEEK,
+      end: future.end,
+      kind: 'assumed',
+      startPct: 0,
+      lastPct: 38,
+      lastAt: NOW + HOUR,
+    });
+  });
+
   it('guesses again when weeks went unseen, or when the end comes before the start', () => {
     assert.deepEqual(nextPeriod(STORED, { end: END + 2 * WEEK, use: undefined }), { start: END + WEEK, end: END + 2 * WEEK, kind: 'assumed', startPct: 0, lastPct: 0, lastAt: END + WEEK });
     assert.equal(nextPeriod(STORED, { end: START - HOUR, use: undefined }).kind, 'assumed');
