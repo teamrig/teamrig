@@ -48,10 +48,10 @@ describe('check AUTOMODE-STALE (T5338)', () => {
     assert.deepEqual(await staleRows(await installed(withRepos(['me/app']))), []);
   });
 
-  it("flags the team's lines once a config change makes install write another line", async () => {
+  it("flags the team's lines once a config change makes install write others: the repositories are in the delivery and GitHub role lines (T5645)", async () => {
     const kit = await installed(withRepos(['me/app']));
     await kit.files.write(join(TEAM_HOME, 'config.json'), formatConfig(withRepos(['org/app'])));
-    assert.deepEqual(await staleRows(kit), [`${FLAG} (1 of its 7 lines missing or out of date, 1 no longer written), ${ENDING}`]);
+    assert.deepEqual(await staleRows(kit), [`${FLAG} (2 of its 8 lines missing or out of date, 2 no longer written), ${ENDING}`]);
     await kit.run(['automode', 'install', '--yes']);
     assert.deepEqual(await staleRows(kit), []);
   });
@@ -60,7 +60,7 @@ describe('check AUTOMODE-STALE (T5338)', () => {
     const kit = await installed(TEAM);
     const routes = routesIn(kit);
     await kit.files.write(SETTINGS, JSON.stringify({ autoMode: { environment: routes.slice(0, -1) } }));
-    assert.deepEqual(await staleRows(kit), [`${FLAG} (1 of its 7 lines missing or out of date), ${ENDING}`]);
+    assert.deepEqual(await staleRows(kit), [`${FLAG} (1 of its 8 lines missing or out of date), ${ENDING}`]);
   });
 
   it("is quiet on a machine with none of the team's lines, an unreadable settings file, or a host whose settings teamrig does not know", async () => {
