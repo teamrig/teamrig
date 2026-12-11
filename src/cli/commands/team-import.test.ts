@@ -4,7 +4,10 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { loadConfig } from '../../config/load.ts';
 import type { JsonRecord } from '../../core/guards.ts';
+import { parseObject } from '../../core/jsonl.ts';
 import type { PathProbe } from '../../core/path-probe.ts';
+import { TEAM_POINTER } from '../../core/team.ts';
+import type { PointerGit } from '../../setup/pointer-ignore.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import { sha256Of } from '../../setup/backup.ts';
 import type { HostSource } from '../../composition/host-ports.ts';
@@ -24,9 +27,9 @@ const SCHEMA_TEXT = await readFile(new URL('../../../plugins/teamrig/config.sche
 const BUNDLE = resolve('/', 'bundle');
 
 /** Team `shop`'s config text, a root team or one under `parent`, with `project` as its team.project when given. */
-function shopConfig(parent?: string, project?: string, budget?: JsonRecord): string {
+function shopConfig(parent?: string, project?: string, budget?: JsonRecord, repos?: JsonRecord): string {
   const team = { id: 'shop', ...(parent === undefined ? {} : { parent }), ...(project === undefined ? {} : { project }) };
-  return `${JSON.stringify({ configVersion: 1, team, sessions: ['lead'], roles: { lead: 'lead', deliveryOwner: 'lead' }, ...(budget === undefined ? {} : { budget }) })}\n`;
+  return `${JSON.stringify({ configVersion: 1, team, sessions: ['lead'], roles: { lead: 'lead', deliveryOwner: 'lead' }, ...(budget === undefined ? {} : { budget }), ...(repos === undefined ? {} : { delivery: { repos } }) })}\n`;
 }
 
 /** A file of team `shop` in the bundle: its text as the manifest names it, and as the folder holds it. */
@@ -47,6 +50,8 @@ interface BundleShape {
   readonly project?: string;
   /** Team `shop`'s budget block, when it sets one. */
   readonly budget?: JsonRecord;
+  /** Team `shop`'s `delivery.repos`, when it names any. */
+  readonly repos?: JsonRecord;
   /** What the tree's root team `app`, already here, adds to its config. */
   readonly root?: JsonRecord;
   readonly tokens?: readonly string[];
@@ -87,7 +92,7 @@ async function withBundle(shape: BundleShape = {}): Promise<CliHarness> {
 /** The schema beside the CLI and the bundle of team `shop` written into `kit`'s files. */
 async function bundleInto(kit: CliHarness, shape: BundleShape = {}): Promise<CliHarness> {
   await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
-  const files: Bundled[] = [{ path: 'config.json', text: shopConfig(shape.parent, shape.project, shape.budget), onDisk: shape.onDisk }, ...(shape.extra ?? [])];
+  const files: Bundled[] = [{ path: 'config.json', text: shopConfig(shape.parent, shape.project, shape.budget, shape.repos), onDisk: shape.onDisk }, ...(shape.extra ?? [])];
   const manifest = {
     v: shape.format ?? 1,
     teamrig: '1.2.3',
@@ -344,6 +349,74 @@ describe('teamrig team import on a fresh machine (T6716)', () => {
     const result = await (await freshHome()).run(['team', 'import', BUNDLE], { self: SELF, env: { CLAUDECODE: '1' } });
     assert.equal(result.code, EXIT.usage, printed(result));
     assert.match(printed(result), /--session \(or \$TEAMRIG_SESSION\) is required/);
+  });
+});
+
+describe("teamrig team import of a mapped project's team pointer (T6842)", () => {
+  /** The project folder the owner maps on the new machine, as the CLI resolves it. */
+  const SHOP = resolve('/', 'code', 'shop');
+  const SHOP_POINTER = join(SHOP, TEAM_POINTER);
+  const MAP = ['--map', 'project:shop=/code/shop'];
+
+  /** A fresh machine and a bundle of team `shop`, whose repo `shop` is the project its token names. */
+  function projectBundle(): Promise<CliHarness> {
+    return bundleInto(new CliHarness(null, null), { tokens: ['project:shop'], repos: { shop: { mainCheckout: '{{tr:project:shop}}' } } });
+  }
+
+  function ownImport(kit: CliHarness, argv: readonly string[]): Promise<CliResult> {
+    return kit.run(['team', 'import', BUNDLE, ...MAP, ...argv], { self: SELF });
+  }
+
+  it('lists the pointer it would write on the dry run, and writes nothing', async () => {
+    const kit = await projectBundle();
+    const dry = await ownImport(kit, []);
+    assert.equal(dry.code, EXIT.ok, printed(dry));
+    assert.deepEqual(startingWith(dry, 'MARKER '), [`MARKER ${SHOP_POINTER}: writes {"team": "shop"} for project shop`]);
+    assert.equal(await kit.files.read(SHOP_POINTER), undefined, 'a dry run writes no pointer');
+  });
+
+  it('writes the pointer with --yes, so open in the project finds the team', async () => {
+    const kit = await projectBundle();
+    const before = await kit.run(['open', 'lead'], { self: SELF, cwd: SHOP });
+    assert.match(printed(before), /no team here/, 'the old machine move left open with no team');
+    const result = await ownImport(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, `WROTE ${SHOP_POINTER}`), [`WROTE ${SHOP_POINTER}: ties project shop to team shop`]);
+    assert.deepEqual(parseObject((await kit.files.read(SHOP_POINTER)) ?? ''), { team: 'shop' });
+    const after = await kit.run(['open', 'lead'], { self: SELF, cwd: SHOP });
+    assert.doesNotMatch(printed(after), /no team here/, printed(after));
+  });
+
+  it('keeps a pointer that ties the project to the same team, and writes nothing over it', async () => {
+    const kit = await projectBundle();
+    await kit.files.write(SHOP_POINTER, '{"team":"shop"}');
+    const result = await ownImport(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'MARKER '), [`MARKER ${SHOP_POINTER}: ties project shop to team shop already, kept`]);
+    assert.equal(await kit.files.read(SHOP_POINTER), '{"team":"shop"}');
+  });
+
+  it("never writes over another team's pointer: it warns, naming it, and the import goes on", async () => {
+    const kit = await projectBundle();
+    await kit.files.write(SHOP_POINTER, '{"team": "other"}');
+    const result = await ownImport(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.deepEqual(startingWith(result, 'WARN '), [
+      `WARN ${SHOP_POINTER} ties ${SHOP} to team other, not shop; the import never writes over it: if the folder is shop's, remove it and write {"team": "shop"} at ${SHOP_POINTER}`,
+    ]);
+    assert.equal(await kit.files.read(SHOP_POINTER), '{"team": "other"}');
+    assert.deepEqual(startingWith(result, 'WROTE shop:'), ['WROTE shop: 1 file(s) and state/imported.json']);
+  });
+
+  it('adds the pointer to the git exclude of the repository it lands in, as team create does', async () => {
+    const kit = await projectBundle();
+    const exclude = join(SHOP, '.git', 'info', 'exclude');
+    const pointerGit: PointerGit = { state: () => ({ kind: 'open', exclude }) };
+    const dry = await kit.run(['team', 'import', BUNDLE, ...MAP], { self: SELF, pointerGit });
+    assert.deepEqual(startingWith(dry, 'WOULD ADD '), [`WOULD ADD ${TEAM_POINTER} to ${exclude}: git ignores it in this clone only, as the team it names exists on this machine only`]);
+    const result = await kit.run(['team', 'import', BUNDLE, ...MAP, '--yes', '--manifest-sha', await manifestShaOf(kit)], { self: SELF, pointerGit });
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.equal(await kit.files.read(exclude), `${TEAM_POINTER}\n`);
   });
 });
 
