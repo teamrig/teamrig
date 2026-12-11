@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.553.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.552.0...teamrig-v0.553.0) (2026-12-11)
+
+
+### Features
+
+* **config:** secretGuard.fixtureSkip, the owner's off switch for the likely-fixture skip (T5803) ([6804d57](https://github.com/teamrig/teamrig/commit/6804d572ffdd241d47ec4456ebead45ef6bbdb0c))
+* **install:** the install script takes --channel preview, moving the kit on through its own kit update (T6211) ([2868b5b](https://github.com/teamrig/teamrig/commit/2868b5b235f20a68c8b4428a29a6b0abd5afcfa8))
+* **install:** the install script takes a first word install, and points any other word at the installed teamrig (T6211) ([24752fc](https://github.com/teamrig/teamrig/commit/24752fce2cd8ec55a796d654197d0a6e221df811))
+* **install:** the npm package's install clones nothing when the kit home runs its release, and never moves the kit down (T6211) ([2673a49](https://github.com/teamrig/teamrig/commit/2673a494a10c62f23c8410a9894d4ce8bc92568e))
+* **install:** the npm package's install clones the release it was cut from by its tag, checking the commit (T6211) ([9f96af0](https://github.com/teamrig/teamrig/commit/9f96af0ea0120e5352b5ac3b8406931bfd1d5ae0))
+* **install:** with no --host the install script sets up every AI CLI found, through setup hosts (T6211) ([a1c7545](https://github.com/teamrig/teamrig/commit/a1c7545e5278abce69ac1df3dfdad821a2d1b7f6))
+* **secret-guard:** a likely test fixture a read or search showed is masked and logged with no rotation task (T5803) ([a2c2bf6](https://github.com/teamrig/teamrig/commit/a2c2bf65a77b5628e314244f589bbe25563968be))
+* **secret-guard:** judge which assigned-secret hits are likely test fixtures (T5803) ([8f2a3c8](https://github.com/teamrig/teamrig/commit/8f2a3c870cdb96d16ab763ea256d557140272f27))
+* **secret-guard:** the incident log marks a fixture line, which never stands for the day's task (T5803) ([13f107c](https://github.com/teamrig/teamrig/commit/13f107cf2865a6ce462e31fae5c9b9a2e012ba6e))
+* **secret-guard:** the redactor names every shape that found each value (T5803) ([7e96fcd](https://github.com/teamrig/teamrig/commit/7e96fcda7a4fd3cdbc43e0609e5e55baf9312508))
+
+
+### Bug Fixes
+
+* **github:** a moved team's GitHub watch starts no more, and a running one stops at its next round (T6844) ([c82f98c](https://github.com/teamrig/teamrig/commit/c82f98cf3827cddd684040a198117d0e44665332))
+* **install:** the install script starts with a node line, so the npm package's bin runs on Linux and macOS (T6211) ([ef9ee54](https://github.com/teamrig/teamrig/commit/ef9ee548b625b9e6bcd7ff26cb5bfff9e955e03c))
+* **issues:** issue similar names an issue two tasks mirror once, at its best score (T6612) ([5d845cb](https://github.com/teamrig/teamrig/commit/5d845cbc923a3687a2179daae274110a30f6f596))
+* **queue:** hold a step already in line through the queue cutoff (T2896) ([2c1c75f](https://github.com/teamrig/teamrig/commit/2c1c75f13dc0996f83deddcd8ba3b9599d7c8438))
+* **restore:** the logon restore reopens no session of a team that moved to another machine (T6844) ([bd1f747](https://github.com/teamrig/teamrig/commit/bd1f74776ad76914ebe7c692da1df6fecb449e5e))
+* **secret-guard:** the fixture skip trusts only where the call shows a result came from (T5803) ([8779778](https://github.com/teamrig/teamrig/commit/87797786445c9b4a44ffe8cc9395d114fa1142b2))
+* **team-move:** a moved team's launch and idle reopen are refused, its close still runs (T6844) ([7ee886a](https://github.com/teamrig/teamrig/commit/7ee886a049eaabd46996767d2f045c5bdcefe675))
+* **team-move:** the moved guard leaves a --team that is no team id to the command's own usage error (T6844) ([6acf6e4](https://github.com/teamrig/teamrig/commit/6acf6e4e16d9fa6dd99637aa45f84971efe8b03e))
+* **test-run:** the group stop takes a group-signal port, so its specs run on every OS and none is skipped (T6884) ([dd48c70](https://github.com/teamrig/teamrig/commit/dd48c700fe990c9ece0b851aed16fde043ac4bb0))
+* **testing:** the fake disk resolves a drive or relative path to itself (T5803) ([46f1705](https://github.com/teamrig/teamrig/commit/46f170553a6b22b69c95eaa1cd39368a94f995a2))
+
+
+### Performance Improvements
+
+* **cli:** the CLI start wires the terminal programs without the conformance kit (T6807) ([ec787ee](https://github.com/teamrig/teamrig/commit/ec787ee6a3688bc3bea68383fb17cba8119d9dea))
+* **hooks:** a guard reads the tab's session without loading the inbox command (T6807) ([0f161ff](https://github.com/teamrig/teamrig/commit/0f161ffd1def2b885d545cbd7ea7dc8a10fb9b20))
+* **hooks:** a tool's end finds its session and inbox without the wake and inbox commands (T6807) ([f210473](https://github.com/teamrig/teamrig/commit/f2104739d0cd3ecdf04bcfe0d0d9823263e66259))
+* **hooks:** each guard's hook loads only its own module (T6807) ([0783191](https://github.com/teamrig/teamrig/commit/07831910ff116eb59f4a67e2306427b7331e18c2))
+* **hooks:** hook guards loads each member's module only when it runs it (T6807) ([a042e40](https://github.com/teamrig/teamrig/commit/a042e4019d691b348d2afadfac523ef4db2848f5))
+
 ## [0.552.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.551.0...teamrig-v0.552.0) (2026-12-10)
 
 
