@@ -4,6 +4,7 @@ import { SEARCH_PAGE, stampCredit, type HostIssue, type HttpRequest, type JsonRe
 import { connectorDeps } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials } from '../../../testing/fake-credentials.ts';
 import { FakeHttp } from '../../../testing/fake-http.ts';
+import { textAdf } from './adf.ts';
 import { JiraClient } from './client.ts';
 import type { JiraProjectEntry } from './config.ts';
 import { NOT_BUILT } from './declaration.ts';
@@ -774,6 +775,12 @@ describe('editing a posted comment of a Jira issue (T5081)', () => {
     assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '10042'), { kind: 'missing' });
     assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '1/../2'), { kind: 'missing' });
     assert.deepEqual(sent(http), [['GET', '/issue/ENG-12/comment/10041'], ['GET', '/issue/ENG-12/comment/10042']]);
+  });
+
+  it('reads a stamped comment as the text the team wrote, its credit paragraph left out', async () => {
+    const { tracker, http } = kit();
+    http.answers('GET', COMMENT, 200, JSON.stringify({ id: '10041', author: { accountId: 'acc-1' }, body: textAdf('Done.\n\nMade with care', stampCredit('0.1.0')) }));
+    assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '10041'), { kind: 'read', author: 'acc-1', body: 'Done.\n\nMade with care' });
   });
 
   it('fails a comment read whose answer names no author, and one of no project', async () => {
