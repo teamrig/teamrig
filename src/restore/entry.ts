@@ -4,6 +4,7 @@ import { ID_PATTERN } from '../core/ids.ts';
 import { parseObject } from '../core/jsonl.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import { hostModesField, type HostModes } from '../open/host-modes.ts';
+import type { ModesOnResume } from '../ports/host/index.ts';
 
 /**
  * A Claude Code session as the restore after a reboot sees it: where it runs and what it was doing at its
@@ -126,6 +127,8 @@ export interface TrackFacts {
   readonly host?: string | undefined;
   /** The host's mode variables the session runs with; undefined for a host that declares none, or a resume that cannot tell them. */
   readonly modes?: HostModes | undefined;
+  /** Which modes a resumed or compacted session of the host runs in (the host port's `childEnv.modesOnResume`); left out, `environment`. */
+  readonly modesOnResume?: ModesOnResume | undefined;
 }
 
 export type TrackChange = { readonly kind: 'write'; readonly entry: RestoreEntry } | { readonly kind: 'remove' } | { readonly kind: 'none' };
@@ -138,6 +141,19 @@ function hostOf(host: string | undefined): Pick<RestoreEntry, 'host'> {
 /** The entry's `modes` field, left out for none. */
 function entryModes(modes: HostModes | undefined): Pick<RestoreEntry, 'modes'> {
   return modes === undefined ? {} : { modes };
+}
+
+/**
+ * The modes an entry records at an event. On a host whose sessions keep the modes they began with through a resume
+ * (`modesOnResume` `kept`), the entry's first event sets them, whatever a resuming environment sets, and an entry that
+ * knows none (a resume no entry held) never takes a later event's guess (T6500). On any other host a session runs in
+ * its latest environment's modes, so each event that names them records them, and one naming none keeps the entry's.
+ */
+function eventModes(existing: RestoreEntry | undefined, facts: TrackFacts): HostModes | undefined {
+  if (existing === undefined) {
+    return facts.modes;
+  }
+  return facts.modesOnResume === 'kept' ? existing.modes : (facts.modes ?? existing.modes);
 }
 
 /** `entry` with its failed turn's state, left out when there is none. */
@@ -201,9 +217,7 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
     endedAt: undefined,
     endReason: undefined,
     ...hostOf(facts.host ?? existing?.host),
-    // Set by the entry's first event only: a host session keeps the modes it began with through a resume, whatever the
-    // resuming environment, and an entry that knows none (a resume no entry held) never takes a later event's guess (T6500).
-    ...entryModes(existing === undefined ? facts.modes : existing.modes),
+    ...entryModes(eventModes(existing, facts)),
   }, prompts.ownerPromptAt, prompts.lastPromptByKit);
   const kept = existing?.apiError;
   switch (event.kind) {

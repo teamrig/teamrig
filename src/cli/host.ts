@@ -20,6 +20,7 @@ import {
   type SessionLauncher,
   type SessionTranscripts,
   type SessionVariables,
+  type ModesOnResume,
   type StartKind,
   type StatusLine,
   type TranscriptReader,
@@ -245,8 +246,12 @@ export function recordedModesOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'plat
  * and those the session's record kept for the same host session.
  */
 export function hostStartModesOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>, kind: StartKind | undefined, kept: HostModes | undefined): StartModes {
-  const onResume = launcherIfTold(runtime)?.childEnv.modesOnResume ?? 'environment';
-  return startModesOf(recordedModesOf(runtime), onResume, kind, kept);
+  return startModesOf(recordedModesOf(runtime), hostModesOnResume(runtime), kind, kept);
+}
+
+/** Which modes a resumed or compacted session of this run's host runs in (`childEnv.modesOnResume`), `environment` when it gives none. */
+export function hostModesOnResume(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): ModesOnResume {
+  return launcherIfTold(runtime)?.childEnv.modesOnResume ?? 'environment';
 }
 
 /**
