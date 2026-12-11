@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { errorCode, errorMessage } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
 
@@ -294,6 +294,32 @@ function startHiddenProgram(request: HiddenRequest): Promise<StartOutcome> {
   });
 }
 
+/** A program run in this tab, and the last of its error output kept so far ('' when none is kept). */
+interface Attached {
+  readonly child: ChildProcess;
+  readonly errors: () => string;
+}
+
+/**
+ * Starts a program on this tab's console, shown on purpose. With `keepErrors` its stderr is a pipe, copied to this
+ * process's stderr as it comes, its last characters kept.
+ */
+function spawnAttached(request: RunRequest): Attached {
+  const options = { cwd: request.cwd, env: { ...request.env } };
+  const keep = request.keepErrors;
+  if (keep === undefined) {
+    return { child: spawn(request.command, request.args, { ...options, stdio: 'inherit' }), errors: () => '' };
+  }
+  const child = spawn(request.command, request.args, { ...options, stdio: ['inherit', 'inherit', 'pipe'] });
+  let errors = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk: string) => {
+    process.stderr.write(chunk);
+    errors = `${errors}${chunk}`.slice(-keep);
+  });
+  return { child, errors: () => errors };
+}
+
 /**
  * Ctrl+C reaches every process in the terminal. Claude Code handles it itself, and this parent must
  * outlive it: the tab ends when its first process does.
@@ -306,28 +332,21 @@ function runAttached(request: RunRequest, interrupts: Interrupts): Promise<RunOu
       interrupts.off('SIGINT', ignore);
       resolve(outcome);
     };
-    const keep = request.keepErrors;
-    let child: ChildProcess;
+    let attached: Attached;
     try {
-      // Shown on purpose: the program runs in this tab, on its console; its stderr is copied there when kept.
-      const stdio: StdioOptions = keep === undefined ? 'inherit' : ['inherit', 'inherit', 'pipe'];
-      child = spawn(request.command, request.args, { cwd: request.cwd, env: { ...request.env }, stdio });
+      attached = spawnAttached(request);
     } catch (error) {
       settle(outcomeOfError(error));
       return;
     }
-    let errors = '';
-    if (keep !== undefined && child.stderr !== null) {
-      child.stderr.setEncoding('utf8');
-      child.stderr.on('data', (chunk: string) => {
-        process.stderr.write(chunk);
-        errors = `${errors}${chunk}`.slice(-keep);
-      });
-    }
+    const { child, errors } = attached;
     child.once('error', (error) => settle(outcomeOfError(error)));
     // 'close', not 'exit': a piped stderr may still hold the last of its output when the program exits; with every
     // slot inherited there is no pipe, so it follows the exit at once.
-    child.once('close', (code) => settle({ kind: 'exited', code: code ?? 1, ...(errors === '' ? {} : { errors }) }));
+    child.once('close', (code) => {
+      const kept = errors();
+      settle({ kind: 'exited', code: code ?? 1, ...(kept === '' ? {} : { errors: kept }) });
+    });
   });
 }
 
