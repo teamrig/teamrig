@@ -6472,7 +6472,14 @@ ENDED the UI: teamrig 0.512.0 is installed, and this UI ran 0.511.0; run teamrig
 ENDED the UI: WindowsTerminal.exe 17460, which it ran under, has ended
 ```
 
-`FAILED the UI exited with code <n>` and exit 1 when the UI ended any other way.
+`FAILED the UI exited with code <n>` and exit 1 when the UI ended any other way. The UI's error output still shows
+as it comes, and a failed run also writes `<kit home>/ui/last-failure.log`: when, the teamrig and UI versions, the
+FAILED reason and the last 4000 characters of that output, so the reason outlives a window that closed with the UI.
+The next `teamrig ui` names it once and moves it to `last-failure.shown.log`:
+
+```text
+NOTE the last UI run failed; why, with its error output, is in <kit home>/ui/last-failure.shown.log
+```
 
 ### teamrig page test
 
