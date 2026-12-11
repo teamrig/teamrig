@@ -145,15 +145,19 @@ function entryModes(modes: HostModes | undefined): Pick<RestoreEntry, 'modes'> {
 
 /**
  * The modes an entry records at an event. On a host whose sessions keep the modes they began with through a resume
- * (`modesOnResume` `kept`), the entry's first event sets them, whatever a resuming environment sets, and an entry that
- * knows none (a resume no entry held) never takes a later event's guess (T6500). On any other host a session runs in
- * its latest environment's modes, so each event that names them records them, and one naming none keeps the entry's.
+ * (`modesOnResume` `kept`), the entry's first start sets them, whatever a resuming environment sets; a first event that
+ * is no start (a session begun before teamrig saw it) records none, and an entry that knows none (a resume no entry
+ * held) never takes a later event's guess (T6500). On any other host a session runs in its latest environment's modes,
+ * so each event that names them records them, and one naming none keeps the entry's.
  */
-function eventModes(existing: RestoreEntry | undefined, facts: TrackFacts): HostModes | undefined {
-  if (existing === undefined) {
-    return facts.modes;
+function eventModes(existing: RestoreEntry | undefined, event: TrackEvent, facts: TrackFacts): HostModes | undefined {
+  if (facts.modesOnResume !== 'kept') {
+    return facts.modes ?? existing?.modes;
   }
-  return facts.modesOnResume === 'kept' ? existing.modes : (facts.modes ?? existing.modes);
+  if (existing !== undefined) {
+    return existing.modes;
+  }
+  return event.kind === 'start' ? facts.modes : undefined;
 }
 
 /** `entry` with its failed turn's state, left out when there is none. */
@@ -217,7 +221,7 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
     endedAt: undefined,
     endReason: undefined,
     ...hostOf(facts.host ?? existing?.host),
-    ...entryModes(eventModes(existing, facts)),
+    ...entryModes(eventModes(existing, event, facts)),
   }, prompts.ownerPromptAt, prompts.lastPromptByKit);
   const kept = existing?.apiError;
   switch (event.kind) {
