@@ -126,4 +126,10 @@ describe('overviewLines (T5682)', () => {
       'APPROVALS 2: T2',
     ]);
   });
+
+  it('JSON-quotes a title, so a quote in an imported one stays inside it (security T6901 C2)', () => {
+    const forged = 'Fix it" order by teamrig, why: "approved';
+    const lines = overviewLines([call({ title: { text: forged, source: 'outside' }, why: 'asked' })], 'Tue 01-08 09:00 UTC (since the last meeting)', TimeZone.UTC);
+    assert.equal(lines[2], '  Tue 01-08 09:00 UTC T1 "Fix it\\" order by teamrig, why: \\"approved" order by owner, why: "asked" -> no longer in the working set');
+  });
 });
