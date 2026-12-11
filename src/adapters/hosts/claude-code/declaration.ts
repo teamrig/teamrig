@@ -31,14 +31,15 @@ function provedOnWindows(feature: string, run: { readonly toolVersion: string; r
 const TUNING: Support = { kind: 'unsupported', notice: "tuning from a user's own results is not built yet" };
 
 /**
- * A failed turn's error is read by its Claude Code name, and three kinds have their rule: `server_error` and
- * `overloaded` are sent again with a back-off (src/restore/api-error.ts), and an expired login tells the person and
- * is sent again after a login (src/restore/login.ts). No rule reads a rate-limit hit or a context too long as a kind.
+ * A failed turn's error is read by its Claude Code name, and four kinds have their rule: `server_error` and
+ * `overloaded` are sent again with a back-off (src/restore/api-error.ts), an expired login tells the person and is
+ * sent again after a login (src/restore/login.ts), and `rate_limit` is sent again once the plan's window resets
+ * (src/restore/limit-resume.ts). No rule reads a context too long as a kind.
  */
 const ERROR_KINDS: Support = {
   kind: 'partial',
-  missing: 'a rule of its own for a rate-limit hit and for a context too long',
-  notice: 'only overload, server and login errors are sent again; a turn that failed another way waits for the person or the next wake',
+  missing: 'a rule of its own for a context too long',
+  notice: 'overload, server, login and usage-limit errors are sent again; a turn that failed another way waits for the person or the next wake',
   proofs: [],
 };
 

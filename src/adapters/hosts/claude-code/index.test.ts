@@ -45,7 +45,9 @@ describe('the Claude Code adapter', () => {
     assert.deepEqual(declaration.manifest['budget.tuning'], { kind: 'unsupported', notice: "tuning from a user's own results is not built yet" });
     const errors = declaration.manifest['errors.kinds'];
     assert.equal(errors.kind, 'partial');
-    assert.match(errors.kind === 'partial' ? errors.missing : '', /rate-limit hit.*context too long/);
+    const missing = errors.kind === 'partial' ? errors.missing : '';
+    assert.match(missing, /context too long/);
+    assert.doesNotMatch(missing, /rate-limit/, 'a usage-limit stop has its rule (T6892)');
   });
 
   it('enters through defineHost with that declaration, and fills every host port', () => {
