@@ -53,6 +53,9 @@ export const READ_ROUTE_COMMANDS: ReadonlyMap<string, ReadPositionals> = new Map
   // Security T6251: reads only the team's local replies file. C1: it leaves the route if it ever reads the tracker or a
   // key itself; C2: thread titles and authors stay plainLine and the title JSON-quoted (replyRowText, its spec holds both).
   ['replies', 'none'],
+  // Security T6901: reads only the team's local files (config, meeting file, register and its archive) and writes nothing.
+  // C1: it leaves the route if it ever calls the tracker, reads a key, or opens a path the caller names.
+  ['overview', 'none'],
 ]);
 
 /** The read commands that are no route, each with why: a person's prompt or the classifier still judges them. */
@@ -65,7 +68,6 @@ export const READ_ROUTE_EXCLUDED: ReadonlyMap<string, string> = new Map([
   ['issue search', 'new with T4860: it reads the tracker with the key saved for the repository and prints outside text; a prompt judges it until the security reviewer reads it as a route'],
   ['issue show', 'new with T4860: it reads the tracker with the key saved for the repository and prints outside text; a prompt judges it until the security reviewer reads it as a route'],
   ['kit versions', 'new with T5278: it stays judged by a prompt until the security reviewer reads it as a route'],
-  ['overview', 'new with T5682: it prints task titles and notes, an imported title outside text; a prompt judges it until the security reviewer reads it as a route'],
 ]);
 
 /** Flags that make a listed command no route: each opens a folder the caller names and prints from it (C4). */
