@@ -158,18 +158,18 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the copy and the PATH steps and writes nothing; only the person writes it
   kit update [--channel stable|preview] [--no-attestation] [--yes]   installs the newest release of the
       channel (default stable): the release tag at the head of its branch, cloned by that tag and checked to
-      be the tag's commit, its integrity list checked with gh attestation verify to be one the release
-      workflow attested under the tag's name, then copied in as kit install does; refuses without gh on PATH
-      unless --no-attestation, which says what it skips; refuses a release older than current (only kit use
-      goes down) and changes no hooks file; without --yes it shows the release and writes nothing; only the
-      person writes it
+      be the tag's commit, its integrity list checked to be one the release workflow attested under the tag's
+      name (the attestation read from the repository host's API and verified by teamrig itself, no gh needed),
+      then copied in as kit install does; --no-attestation skips that check and says what it skips; refuses a
+      release older than current (only kit use goes down) and changes no hooks file; without --yes it shows the
+      release and writes nothing; only the person writes it
   kit auto-update [on [--channel stable|preview] | off] [--yes]   whether a session start installs the
       channel's newest release by itself (default off; on takes stable unless --channel names preview), held
       to the same tag and attestation checks as kit update, never moving current down nor past a kit use pin;
       bare, it says the choice; without --yes it shows the change and writes nothing; only the person writes it
   kit auto-install   started hidden by a session start while kit auto-update is on, at most every 6 hours: installs
       the chosen channel's newest release as kit update --yes does, always with the attestation check (fails
-      without gh), never moving current down nor past a kit use pin, logs the outcome to the restore log, and
+      when it cannot be read or verified), never moving current down nor past a kit use pin, logs the outcome to the restore log, and
       the next session start says what it installed and how to go back
   kit uninstall [--yes]        takes teamrig's handlers out of each hooks file of yours whose host runs the
       kit launcher, only those running this kit home's (your own and another kit home's stay, the old file is

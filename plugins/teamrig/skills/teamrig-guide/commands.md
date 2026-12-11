@@ -5944,8 +5944,8 @@ repository (`release` for stable, `preview` for preview), takes the release tag 
 commit deep into a folder of the kit home's `install/`, checks the clone is at the tag's commit, checks
 that the repository's release workflow attested the release's integrity list (the sha256 of every file it runs)
 under the tag's name, and copies it in as `kit install` does, the launcher too; the clone is removed after. The
-attestation check runs the repository host's command-line tool, which must be on PATH and signed in; a refusal names
-the tool and its sign-in command. It never moves current down (`teamrig kit use` does)
+attestation is read from the repository host's public API and its signature verified by teamrig itself, so no
+command-line tool or sign-in is needed. It never moves current down (`teamrig kit use` does)
 and changes no hooks file, so the hook lines and the trust a host gave them stay. Without `--yes` it shows the release
 and writes nothing. It moves the code every host's guards run, so only the person writes it: `--yes` is refused where
 an agent runs it.
@@ -5953,7 +5953,7 @@ an agent runs it.
 Flags:
 
 - `--channel <stable|preview>`: the release line to follow, stable by default; another name is a usage error.
-- `--no-attestation`: install without the attestation check, where that tool cannot be installed; it prints a `NOTE` that
+- `--no-attestation`: install without the attestation check, where the API cannot be reached; it prints a `NOTE` that
   only the tag names the release. Type it yourself; never let an agent add it.
 - `--yes`: clone and install it; without it, only show the release.
 
@@ -5973,10 +5973,10 @@ WROTE /srv/ada/.teamrig/bin/teamrig.mjs: the kit launcher of teamrig 0.510.0
 
 When current is the channel's newest release it prints `UNCHANGED`, and a pin prints a `NOTE` naming it, the new
 version kept beside it. It is `REFUSED`, nothing written, for a release older than current, a branch head not tagged
-yet (run it again once the release is tagged), a clone at another commit than the tag's, no git on PATH, no
-attestation tool on PATH without `--no-attestation`, an attestation the tool cannot verify (the tool signed out, a
-release from before attestations, a signature from another workflow or branch, or of no build provenance), one
-under another release's name or naming more than one subject, and a failed listing or clone.
+yet (run it again once the release is tagged), a clone at another commit than the tag's, no git on PATH, an
+attestation API that cannot be read without `--no-attestation`, no attestation that verifies (a release from before
+attestations, a signature from another workflow or branch, or of no build provenance), one under another release's
+name or naming more than one subject, more than one that verifies, and a failed listing or clone.
 
 ### teamrig kit auto-update
 
