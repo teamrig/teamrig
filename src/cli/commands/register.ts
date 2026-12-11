@@ -1358,7 +1358,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const resets = resetExpiryWarnings(own.config.budget, zone, now.getTime());
   const late = await githubLateWarnings(runtime.files, own.paths, zone, now.getTime(), own.config.replies);
   const areas = await areaLabelWarnings(runtime.files, own.paths, own.config.github.areaOwners);
-  const restore = await restoreLauncherWarnings(runtime.files, resolveKitHome(runtime.env, runtime.userHome));
+  const restore = await restoreLauncherWarnings(runtime.files, resolveKitHome(runtime.env, runtime.userHome), runtime.restore.logon?.where);
   const holds = await promptHoldWarnings(runtime, own.paths, zone, new SecretScanner(own.config.register.secretPatterns), now.getTime());
   const logs = await logSizeWarnings(runtime.files, own.paths);
   const changedHosts = await hostChangedWarnings(own.config.terminalHosts, hostPinChanges(terminalHostsDir(own.paths.kitHome, own.team), async (path) => await runtime.fileBytes.read(path)));
