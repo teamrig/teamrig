@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { bundleFromJSON } from '@sigstore/bundle';
 import { TrustedRoot } from '@sigstore/protobuf-specs';
 import { Verifier, toSignedEntity, toTrustMaterial, type ObjectIdentifierValuePair, type VerificationPolicy } from '@sigstore/verify';
@@ -18,7 +17,7 @@ export interface ReleaseSigner {
   readonly ref: string;
 }
 
-/** What the attestation must say it is about: the list's subject name and its sha256 (listSha256). */
+/** What the attestation must say it is about: the list's subject name and its sha256 (clientFileHash, LF line ends as the build wrote it). */
 export interface AttestedList {
   readonly name: string;
   readonly sha256: string;
@@ -75,11 +74,6 @@ export function releasePolicy(signer: ReleaseSigner): VerificationPolicy {
       oid(FULCIO_OID.sourceRepositoryRef, signer.ref),
     ],
   };
-}
-
-/** The sha256 the release workflow attests the list under: its text with LF line ends, as the build wrote it. */
-export function listSha256(text: string): string {
-  return createHash('sha256').update(text.replace(/\r\n/gu, '\n'), 'utf8').digest('hex');
 }
 
 interface Subject {
