@@ -123,19 +123,26 @@ describe('nodeShellRunner', () => {
   });
 
   it('ends a grace after the command exits while a process it started holds the output, with the command end (#719)', async () => {
-    // The command prints, starts a child that keeps stdout and stderr open for 5 s, and exits 3 at once. The child is
-    // detached: on Windows a child that is not dies with its parent's job object, and never holds the pipe.
+    // The command prints, starts a child that keeps stdout and stderr open for 20 s, then exits 3 a while later,
+    // printing the time it exits at. The child is detached: on Windows a child that is not dies with its parent's job
+    // object, and never holds the pipe.
     const command = script(
       'orphan.mjs',
       "import { spawn } from 'node:child_process';\nconsole.log('before');\n" +
-        "spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] }).unref();\nprocess.exitCode = 3;\n",
+        "spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] }).unref();\n" +
+        // As long as a slow start on a loaded host: a bound counted from the run's start would fail here (T6898).
+        'setTimeout(() => { console.log(`exit ${Date.now()}`); process.exitCode = 3; }, 4_100);\n',
     );
-    const started = Date.now();
     // The orphan outlives the test and keeps its working folder busy; on Windows that folder cannot be removed
     // until it exits, so it runs in the system temp folder, not in DIR, which after() removes.
     const result = await nodeShellRunner({ graceMs: 200 }).run({ command, cwd: tmpdir(), env: ENV, idleMs: 0 });
-    assert.ok(Date.now() - started < 4_000, `ended ${Date.now() - started} ms after the start, not when the orphan let go`);
-    assert.deepEqual(result, { end: { kind: 'exited', code: 3 }, output: 'before\n', heldOpen: true });
+    const ended = Date.now();
+    const exited = /^exit (\d+)$/mu.exec(result.output)?.[1];
+    assert.ok(exited !== undefined, `no exit time in ${JSON.stringify(result.output)}`);
+    // Counted from the command's own exit, so host load before it cannot fail the spec; heldOpen says the grace,
+    // not the orphan letting go 20 s on, ended the run.
+    assert.ok(ended - Number(exited) < 10_000, `ended ${ended - Number(exited)} ms after the command exited, not when the grace ran out`);
+    assert.deepEqual(result, { end: { kind: 'exited', code: 3 }, output: `before\nexit ${exited}\n`, heldOpen: true });
   });
 
   it('rejects when the command cannot start, such as in a missing folder', async () => {
