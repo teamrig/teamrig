@@ -39,6 +39,18 @@ function taskAfter(events: readonly RegisterEvent[]): Task {
   return task;
 }
 
+describe('RegisterFold.task', () => {
+  it('gives a task as the events so far left it, and none before its create or after it moved', () => {
+    const fold = new RegisterFold();
+    assert.equal(fold.task('T1'), undefined);
+    fold.apply(create(9));
+    fold.apply(update(10, { priority: 1 }));
+    assert.equal(fold.task('T1')?.priority, 1);
+    fold.apply({ v: EVENT_VERSION, type: 'moved', id: 'T1', at: at(11), by: 'lead', to: 'other' });
+    assert.equal(fold.task('T1'), undefined);
+  });
+});
+
 describe('foldEvents: the note a task shows', () => {
   it("takes an update's note from the task's owner, as a restated set note", () => {
     assert.equal(taskAfter([create(9), status(10, 'waiting'), noted(11, 'alpha', 'restated')]).note, 'restated');

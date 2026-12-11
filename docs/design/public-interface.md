@@ -107,7 +107,7 @@ event, a team import that carried the task to this machine and cleared what was 
 the published index's `at` for each document, when its file was built, since the publisher builds a document past its
 `validUntil` again with no revision moved; 1.17 added `tasks`' `decided.of` and `history`'s update `decidedOf`, the
 leader whose own decision wait a Decided answered, absent on the owner's; 1.18 added `tasks`' `card.securityVerdict`,
-the security reviewer's verdict, who gave it, when, and whether the card still asks what it read; 1.19: `replies`); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
+the security reviewer's verdict, who gave it, when, and whether the card still asks what it read; 1.19: `replies`; 1.20: `decisions`); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
 the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and
@@ -189,6 +189,14 @@ the design above left open is settled this way:
   author are served as outside text. Whether a reply is late is left out, as `revision` leaves out the clock: the
   reader compares `due` with its own clock. A replies file missing, damaged or from a newer teamrig serves no reply
   and says why in `problems`, never a refusal.
+- **`decisions` (1.20).** What the owner decided and what leaders changed on tasks they do not own was spread over
+  each task's history, so the owner could not see in one place what was decided without them. `decisions` replays
+  the register's events from the last meeting's end or a week back, the earlier, and serves each owner's order,
+  decision, approval or edit and each leader's approval or change to a task's priority, dates, scope or budget, with
+  what it changed from and to, the note it was written with and the task's status now; `teamrig overview` prints the
+  same rows. Nothing new is written for it. `meetingEnded` lets a reader show "since the meeting" or the last day
+  from one document. Only the asked team's register is read: a parent team's lead counts as a leader there, and a
+  team below is read by its own run.
 
 ## Act
 

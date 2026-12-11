@@ -14,6 +14,7 @@ export { eventKeyOf, historyBody, } from "./history.js";
 export { inboxBody } from "./inbox.js";
 export { meetingsBody } from "./meetings.js";
 export { planBody, } from "./plan.js";
+export { decisionsBody } from "./decisions.js";
 export { refOf } from "./ref.js";
 export { repliesBody } from "./replies.js";
 export { revisionText } from "./revision.js";

@@ -1,6 +1,6 @@
 import { basename, isAbsolute, relative, sep } from 'node:path';
 import { layoutPaths, MissingSegmentError, readHistory, readWorkingSet } from "../../register/layout.js";
-import { lacksEventsOf } from "../../register/snapshot.js";
+import { lacksEventsOf, windowOpensAfter } from "../../register/snapshot.js";
 /** `load`, run at the first call and answered from that one run after it. */
 export function once(load) {
     let loaded;
@@ -92,6 +92,25 @@ export async function wholeHistoryOf(runtime, folder, layout) {
         if (error instanceof MissingSegmentError) {
             const segment = servedPathOf(folder, error.path);
             return { events: [], problems: [`${segment}: missing, so the register's archive is incomplete and its numbers cannot be counted`] };
+        }
+        throw error;
+    }
+}
+/**
+ * The register's events from `since` (epoch ms) on, with what they fold onto: from the working set where its event
+ * window opens at or before `since`, else from the whole history, whose cost grows with the archive. An archive with
+ * a segment gone serves no event and says why, as {@link workingSetOf} does.
+ */
+export async function eventsSinceOf(runtime, folder, layout, since) {
+    try {
+        const recent = await readWorkingSet(runtime.files, layout);
+        const snapshot = windowOpensAfter(recent, since) ? await readHistory(runtime.files, layout) : recent;
+        return { atStart: snapshot.window?.tasks ?? new Map(), events: snapshot.read.events, tasks: snapshot.state.tasks, problems: damageOf(snapshot, folder, layout.tail) };
+    }
+    catch (error) {
+        if (error instanceof MissingSegmentError) {
+            const segment = servedPathOf(folder, error.path);
+            return { atStart: new Map(), events: [], tasks: new Map(), problems: [`${segment}: missing, so the register's archive is incomplete and its calls cannot be read`] };
         }
         throw error;
     }

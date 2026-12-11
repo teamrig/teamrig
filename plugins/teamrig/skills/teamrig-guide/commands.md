@@ -2628,6 +2628,42 @@ REPLIES OWED 1 by web, first due first:
 
 With none owed it prints one line, `NO REPLIES OWED by web: no thread waits on an answer of ours`.
 
+### teamrig overview
+
+Lists the owner's decisions and the leaders' calls on this team's register since the last meeting, so the owner sees
+what was decided without them: the tasks the owner asked for and the owner's answers and edits, then each change a
+leader made to the priority, dates, scope or budget of a task it does not own. Each row gives its time, the task and
+its title, what changed from and to, who made it, the note it was written with (`none given` when there was none)
+and the task's status now. A leader's call on what the owner set (a task the owner asked for, or a field the owner
+set last) is marked `!` and comes first; approvals fold into one count line. A parent team's lead counts as a
+leader here. It reads the register and the meeting file and writes nothing; it is not `teamrig decisions`, the
+batch of waits the lead asks the owner.
+
+Flags:
+
+- `--since <meeting|24h|7d|time>`: where the list starts: `meeting` (the default) at the last meeting's end, or 7
+  days back when none has ended; `24h` or `7d` back from now; or a past time on the team's clock. Anything else is
+  refused.
+- `--json`: the same calls as the `decisions` document of `teamrig read` serves them.
+
+Example:
+
+```sh
+teamrig overview --since 24h
+```
+
+Output:
+
+```text
+DECISIONS since Tue 01-07 10:00 IST (the last 24 hours): 0 by the owner, 2 by leaders, 1 approvals
+LEADERS' CALLS 2, 1 on what the owner set (!):
+! Wed 01-08 11:00 IST T12 "Ship checkout" priority p3 -> p1 by lead, why: "launch moved up" -> in-progress
+  Wed 01-08 09:30 IST T15 "Tidy logs" due none -> 2030-01-10 by web-lead, why: none given -> open
+APPROVALS 1: T9
+```
+
+With no call it prints one line, `NO DECISIONS since ...: neither the owner nor a leader made a call`.
+
 ### teamrig replies assign
 
 Hands the answer a thread waits on to another session, in place of its routed owner, until that wait ends: once we
@@ -3333,12 +3369,13 @@ Nothing else is written to stdout, so every line there parses; a refusal is one 
 and no document, where other commands print it to stdout. It writes no file, marks nothing read and takes no lock.
 
 The five documents of interface 1.0 are served, and `plan`, which 1.1 added, `goals`, which 1.2 added, `history`,
-which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, and `replies`, which 1.19 added. `tasks` is the register's working set, the active tasks and the
+which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, `replies`, which 1.19 added, and `decisions`, which 1.20 added. `tasks` is the register's working set, the active tasks and the
 finished ones not yet archived. `plan` is the team's active tasks in plan order, each as teamrig's own lists place
 it. `goals` is the goals a task of the team may serve. `history` is every event of the one task `--task` names.
 `stats` is the register's numbers over `--range`, as `teamrig stats` counts them. `steps` is the one-time steps
 teamrig needs its person to take, as `teamrig steps` lists them. `replies` is the replies the team owes on its
-trackers, as `teamrig replies` lists them. `inbox` is the asking
+trackers, as `teamrig replies` lists them. `decisions` is the owner's decisions and the leaders' calls, as
+`teamrig overview` lists them. `inbox` is the asking
 session's own inbox. `sessions` is every session of your tree of teams. `meetings` is the team's meetings still
 scheduled or started. `config` is the team's config key by key, and the one document a run with no team is
 answered.
@@ -3572,6 +3609,18 @@ session `teamrig replies assign` gave it, else `null`; `answerer` the one that a
 UTC times. Whether a reply is late is not served, since it moves with the clock alone: compare `due` with your own
 clock. With no replies file yet, an unreadable one or one a newer teamrig wrote, no reply is served and `problems`
 says why; damaged rows are left out and counted there.
+
+`decisions` (since interface 1.20) holds `since`, `until`, `meetingEnded`, `calls` and `cuts`: the owner's decisions
+and the leaders' calls on the team's register written between `since` and `until`, UTC times; the window opens at
+the end of the owner's last finished meeting or a week back, the earlier. `meetingEnded` is when that meeting ended
+or lapsed, `null` when none has: keep the calls from it on to show "since the meeting", or the last 24 hours to show
+the last day. `calls` is oldest first, each `{ "task", "title", "at", "by", "kind", "category", "changes", "why",
+"ownerSet", "outcome" }`: `title` the task's title now, marked as outside text for an imported task, `null` for one
+no longer in the working set; `by` the writer, the owner's source word, a leader's id, or a parent team's lead as
+`<team>/<id>`; `kind` `owner` or `lead`; `category` one of `order`, `decision`, `approval`, `priority`, `dates`,
+`scope`, `budget`; `changes` each changed field as `{ "field", "from", "to" }`, text or `null`, empty for an order or
+a decision; `why` the note it was written with, `null` when it gave none; `ownerSet` true for a leader's call on a
+task the owner asked for or a field the owner set last; `outcome` the task's status now, `null` as `title` is.
 
 `inbox` adds `session` (`{ "id", "name" }`), `unread` (how many lines the session has not read; `null` when it never
 ran `teamrig inbox read`, and then every line counts as unread), `lines` and `cuts`. `lines` holds every unread line

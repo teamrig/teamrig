@@ -244,6 +244,14 @@ export class RegisterFold {
     return true;
   }
 
+  /**
+   * One task as the events so far left it; undefined for an id never created here, or one that moved. A replay that
+   * reads each task before and after its events asks this, as {@link state} copies the whole register each time.
+   */
+  task(id: string): Task | undefined {
+    return this.tasks.get(id);
+  }
+
   /** The state so far. Its maps are copies, so later events never change a state already handed out. */
   state(): RegisterState {
     return { tasks: new Map(this.tasks), orphans: this.orphans, nextId: `T${this.maxId + 1}`, moved: new Map(this.moved) };

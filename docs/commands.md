@@ -481,6 +481,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       until the wait ends (our answer in words), and gets one unwoken inbox line; --to its routed owner
       gives it back; a leader's call: the lead moves any wait, a sub-lead only among the sessions it
       leads; refuses anyone else and a ref no clock runs on
+  overview [--since meeting|24h|7d|<time>] [--json]   the owner's decisions and the leaders' calls on this
+      team's register, each with what it changed, why and the task's status now; a leader's call on what
+      the owner set first (!), approvals as one count line; --since meeting (the default) from the last
+      meeting's end, the last 7 days when none has ended; --json the decisions document's body
   exec request --file <request.json>   asks to run a privileged command: the JSON names the command, its
       code binding, variables, dry run or preview, purpose, expected effect and rollback; logged as R<n>
   exec dry-run R<n>    runs the request's read-only dry run, logged for the reviewer
@@ -515,7 +519,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       (the steps teamrig needs its person to take, as teamrig steps lists them: each one's title, why,
       what it changes and what the person types), replies (the replies the team owes on its trackers,
       as teamrig replies lists them, first due first: each thread's ref and page, title, author, owner,
-      assignee and due time; --owner keeps the ones one session answers), inbox (--session's own
+      assignee and due time; --owner keeps the ones one session answers), decisions (the owner's
+      decisions and the leaders' calls since the last meeting or the last week, the earlier: each
+      one's task, who, when, what it changed from and to, why, and the task's status now), inbox (--session's own
       lines, marking none read: the unread ones and the read ones of the last --since hours, 24
       unless given), sessions (every
       session of your tree of teams: its place, hire, state and unread count; a hire's and a

@@ -7,7 +7,7 @@ import type { Task } from '../../register/fold.ts';
 import type { RegisterEvent } from '../../register/events.ts';
 import type { StatsRange } from '../../register/stats.ts';
 import { layoutPaths, MissingSegmentError, readHistory, readWorkingSet, type LayoutPaths } from '../../register/layout.ts';
-import { lacksEventsOf, type RegisterSnapshot } from '../../register/snapshot.ts';
+import { lacksEventsOf, windowOpensAfter, type RegisterSnapshot } from '../../register/snapshot.ts';
 import type { Kit, LoadedConfig } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import type { KitTree } from '../tree.ts';
@@ -174,6 +174,34 @@ export async function wholeHistoryOf(runtime: CliRuntime, folder: ServedFolder, 
     if (error instanceof MissingSegmentError) {
       const segment = servedPathOf(folder, error.path);
       return { events: [], problems: [`${segment}: missing, so the register's archive is incomplete and its numbers cannot be counted`] };
+    }
+    throw error;
+  }
+}
+
+/** The register's events from a time on, the tasks they fold onto, and the tasks now. */
+export interface EventsSince {
+  /** Each task as it stood before `events`: the working set's window tasks, else none, as the events hold every create. */
+  readonly atStart: ReadonlyMap<string, Task>;
+  readonly events: readonly RegisterEvent[];
+  readonly tasks: ReadonlyMap<string, Task>;
+  readonly problems: readonly string[];
+}
+
+/**
+ * The register's events from `since` (epoch ms) on, with what they fold onto: from the working set where its event
+ * window opens at or before `since`, else from the whole history, whose cost grows with the archive. An archive with
+ * a segment gone serves no event and says why, as {@link workingSetOf} does.
+ */
+export async function eventsSinceOf(runtime: CliRuntime, folder: ServedFolder, layout: LayoutPaths, since: number): Promise<EventsSince> {
+  try {
+    const recent = await readWorkingSet(runtime.files, layout);
+    const snapshot = windowOpensAfter(recent, since) ? await readHistory(runtime.files, layout) : recent;
+    return { atStart: snapshot.window?.tasks ?? new Map(), events: snapshot.read.events, tasks: snapshot.state.tasks, problems: damageOf(snapshot, folder, layout.tail) };
+  } catch (error) {
+    if (error instanceof MissingSegmentError) {
+      const segment = servedPathOf(folder, error.path);
+      return { atStart: new Map(), events: [], tasks: new Map(), problems: [`${segment}: missing, so the register's archive is incomplete and its calls cannot be read`] };
     }
     throw error;
   }

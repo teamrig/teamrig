@@ -21,6 +21,7 @@ import { loadTree } from "../tree.js";
 import { configSource, teamlessConfigSource } from "./read-config.js";
 import { goalsSource } from "./read-goals.js";
 import { historySource } from "./read-history.js";
+import { decisionsSource } from "./read-decisions.js";
 import { repliesSource } from "./read-replies.js";
 import { statsSource } from "./read-stats.js";
 import { stepsSource } from "./read-steps.js";
@@ -55,6 +56,7 @@ const SOURCES = {
     stats: statsSource(DOCUMENT_CONNECTORS),
     steps: stepsSource,
     replies: repliesSource(DOCUMENT_CONNECTORS),
+    decisions: decisionsSource(DOCUMENT_CONNECTORS),
 };
 /** The documents a run with no team is still answered: what a setup screen reads before there is a team to read. */
 const TEAMLESS = {
@@ -303,7 +305,7 @@ export async function sourcesOf(request, runtime) {
 /**
  * The documents `events --publish` writes for the whole team (T5655), so each tab reads one built copy instead of
  * spawning a `read` of its own. Each is the team-wide view: no owner, no conversation. `inbox` is one session's and
- * `meetings`, `goals`, `history`, `stats` and `replies` are read on demand, so none of them is published.
+ * `meetings`, `goals`, `history`, `stats`, `replies` and `decisions` are read on demand, so none of them is published.
  */
 export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps'];
 /**

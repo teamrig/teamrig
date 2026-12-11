@@ -23,6 +23,7 @@ const reportCommands = () => import("./commands/report.js");
 const goalCommands = () => import("./commands/goal.js");
 const inboxCommands = () => import("./commands/inbox.js");
 const repliesCommands = () => import("./commands/replies.js");
+const overviewCommand = () => import("./commands/overview.js");
 const configCommands = () => import("./commands/config.js");
 const stepsCommands = () => import("./commands/steps.js");
 const hookCommands = () => import("./commands/hook.js");
@@ -196,6 +197,7 @@ const COMMANDS = {
     'inbox status': { effect: 'read', flags: ['session'], load: async () => (await inboxCommands()).status },
     'inbox add': { effect: 'write', flags: ['session', 'from', 'to', 'text', 'wake', 'wake-by'], load: async () => (await inboxCommands()).add },
     replies: { effect: 'read', flags: ['session'], switches: ['all'], load: async () => (await repliesCommands()).replies },
+    overview: { effect: 'read', flags: ['since'], switches: ['json'], load: async () => (await overviewCommand()).overview },
     'replies assign': { effect: 'write', flags: ['session', 'to'], load: async () => (await repliesCommands()).assign },
     'exec request': { effect: 'write', flags: ['session', 'file'], load: async () => (await execCommands()).request },
     'exec dry-run': { effect: 'write', flags: [], load: async () => (await execCommands()).dryRun },
@@ -934,6 +936,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       until the wait ends (our answer in words), and gets one unwoken inbox line; --to its routed owner
       gives it back; a leader's call: the lead moves any wait, a sub-lead only among the sessions it
       leads; refuses anyone else and a ref no clock runs on
+  overview [--since meeting|24h|7d|<time>] [--json]   the owner's decisions and the leaders' calls on this
+      team's register, each with what it changed, why and the task's status now; a leader's call on what
+      the owner set first (!), approvals as one count line; --since meeting (the default) from the last
+      meeting's end, the last 7 days when none has ended; --json the decisions document's body
   exec request --file <request.json>   asks to run a privileged command: the JSON names the command, its
       code binding, variables, dry run or preview, purpose, expected effect and rollback; logged as R<n>
   exec dry-run R<n>    runs the request's read-only dry run, logged for the reviewer
@@ -968,7 +974,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       (the steps teamrig needs its person to take, as teamrig steps lists them: each one's title, why,
       what it changes and what the person types), replies (the replies the team owes on its trackers,
       as teamrig replies lists them, first due first: each thread's ref and page, title, author, owner,
-      assignee and due time; --owner keeps the ones one session answers), inbox (--session's own
+      assignee and due time; --owner keeps the ones one session answers), decisions (the owner's
+      decisions and the leaders' calls since the last meeting or the last week, the earlier: each
+      one's task, who, when, what it changed from and to, why, and the task's status now), inbox (--session's own
       lines, marking none read: the unread ones and the read ones of the last --since hours, 24
       unless given), sessions (every
       session of your tree of teams: its place, hire, state and unread count; a hire's and a
