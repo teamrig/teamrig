@@ -1,7 +1,7 @@
 import { KIT_NAME } from '../core/home.ts';
 import { privateShapeIn } from '../core/private-shapes.ts';
 import type { SecretScanner } from '../core/secrets.ts';
-import { targetText, type CloseReason, type Comments, type HostAccess, type IssueStore, type IssueTarget, type LabelFiles, type Labels, type Reopenable } from './host.ts';
+import { targetText, type Assignees, type CloseReason, type CommentEditable, type Comments, type HostAccess, type IssueStore, type IssueTarget, type LabelFiles, type Labels, type Reopenable } from './host.ts';
 import type { HostLabelFile, LabelNaming, LabelSpec } from './host.ts';
 import { LABEL_FILE } from './label-file.ts';
 import { areaLabelSpec, MANAGED_LABEL_SPECS, specHeldAs } from './managed-labels.ts';
@@ -51,6 +51,78 @@ export async function editIssueBody(host: HostAccess & IssueStore, write: BodyWr
   }
   say(`EDITED ${shown}: its body is now ${write.body.length} characters`);
   return true;
+}
+
+/**
+ * The new text of one comment posted on an issue or pull request (T5081): `comment` as the caller named it (the
+ * tracker's id or a link to it), `confirmed` once the caller saw the dry run and asked for the edit.
+ */
+export interface CommentWrite {
+  readonly target: IssueTarget;
+  readonly comment: string;
+  readonly body: string;
+  readonly confirmed: boolean;
+}
+
+/** How a comment edit ended: the text replaced, only shown (a dry run, or no change), refused before any write, or failed. */
+export type CommentEditEnd = { readonly kind: 'edited' | 'shown' | 'failed' } | { readonly kind: 'refused'; readonly reason: string };
+
+/**
+ * Replaces the text of one posted comment through `host`, one line said for each step: ACCESS, then DRY RUN (without
+ * `confirmed`), SAME (the text is already the new one) or EDITED, or FAILED with the host's reason. A tracker without
+ * the comment edit capability, or a comment the tracker's links do not name, is failed before anything is reached. The
+ * comment is read first, and only one the access's own login wrote is changed: another's is refused, as an edit there
+ * would put the team's words under someone else's name; one the thread does not hold is failed.
+ */
+export async function editPostedComment(host: HostAccess & Assignees & CommentEditable, write: CommentWrite, say: (line: string) => void): Promise<CommentEditEnd> {
+  const shown = targetText(write.target);
+  const failed = (reason: string): CommentEditEnd => {
+    say(`FAILED ${shown}: ${reason}; nothing was changed`);
+    return { kind: 'failed' };
+  };
+  const edits = host.commentEdits;
+  if (edits === undefined) {
+    return failed('its tracker cannot edit a posted comment');
+  }
+  const id = edits.commentId(write.comment);
+  if (id === undefined) {
+    return { kind: 'refused', reason: `--comment ${write.comment} names no comment: give its id or the link to it, as the tracker shows it` };
+  }
+  const reach = await host.reach(write.target.repo, 'write');
+  if (reach.kind === 'unreachable') {
+    return failed(reach.reason);
+  }
+  say(`ACCESS ${reach.access}`);
+  const viewer = await host.viewer(write.target.repo);
+  if (viewer.kind === 'failed') {
+    return failed(viewer.reason);
+  }
+  const posted = await edits.commentOf(write.target, id);
+  if (posted.kind === 'failed') {
+    return failed(posted.reason);
+  }
+  if (posted.kind === 'missing') {
+    return failed(`it holds no comment ${id} the access can see`);
+  }
+  // Logins differ only in case on GitHub; a tracker whose ids are case-exact never gives two that fold together.
+  if (posted.author.toLowerCase() !== viewer.login.toLowerCase()) {
+    return { kind: 'refused', reason: `comment ${id} of ${shown} was written by ${posted.author}, not ${viewer.login} whose access writes: only a comment that access posted is edited` };
+  }
+  if (posted.body === write.body) {
+    say(`SAME ${shown}: comment ${id} already says that`);
+    return { kind: 'shown' };
+  }
+  if (!write.confirmed) {
+    say(`DRY RUN ${shown}: comment ${id}, now ${posted.body.length} characters, would become ${write.body.length}; rerun with --yes to edit it`);
+    return { kind: 'shown' };
+  }
+  const edited = await edits.editComment(write.target, id, write.body);
+  if (edited.kind === 'failed') {
+    say(`FAILED ${shown}: ${edited.reason}; comment ${id} is as it was`);
+    return { kind: 'failed' };
+  }
+  say(`EDITED ${shown}: comment ${id} is now ${write.body.length} characters`);
+  return { kind: 'edited' };
 }
 
 /** The labels to add to one issue or pull request and those to take off it. */
