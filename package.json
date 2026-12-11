@@ -10,7 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.mod.json",
-    "build": "node tools/build/clean.ts && tsc -p tsconfig.build.json && node tools/build/integrity.ts",
+    "build": "node tools/build/clean.ts && tsc -p tsconfig.build.json && node tools/build/vendor.ts && node tools/build/integrity.ts",
     "test": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tools/ci/slowest-reporter.ts --test-reporter-destination=stdout \"tools/**/*.test.ts\" \"src/**/*.test.ts\"",
     "verify": "npm run typecheck && npm run build && npm test",
     "scrub": "node tools/scrub/cli.ts --tree",

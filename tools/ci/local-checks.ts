@@ -69,10 +69,11 @@ function countChecks(base: string): readonly LocalCheck[] {
   ];
 }
 
-/** `npm run build`'s three steps: the dist cleared, compiled and its integrity list written. */
+/** `npm run build`'s four steps: the dist cleared, compiled, its runtime dependencies copied in and its integrity list written. */
 const BUILD: readonly LocalCheck[] = [
   { name: 'build: clean', argv: ['node', 'tools/build/clean.ts'] },
   { name: 'build: compile', argv: ['node', TSC, '-p', 'tsconfig.build.json'] },
+  { name: 'build: vendor', argv: ['node', 'tools/build/vendor.ts'] },
   { name: 'build: integrity', argv: ['node', 'tools/build/integrity.ts'] },
 ];
 
